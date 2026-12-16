@@ -2,7 +2,7 @@
 // count leaves the cache unknown (`Usage.cacheKnown`), never a known 0% hit; and an event of a kind this path has not
 // met leaves the answer whole.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { eventStream, standIn, type StreamedEvent } from '../workers/fixture.js';
+import { eventStream, standIn, type Heard, type StreamedEvent } from '../workers/fixture.js';
 import { anthropicProvider } from './anthropic.js';
 import type { StreamEvent } from './types.js';
 
@@ -16,15 +16,17 @@ const answer = (start: Counts, delta: Counts, between: readonly StreamedEvent[] 
   { type: 'message_stop' },
 ];
 
-/** Every event one request said, the real SDK reading `stream` — or the stand-in's whole answer — off the stand-in. */
-const saidOn = async (stream: readonly StreamedEvent[] | ReturnType<typeof eventStream>): Promise<readonly StreamEvent[]> => {
+/** Every event one request said, the real SDK reading `stream` — or the stand-in's whole answer — off the stand-in, and
+ *  the request as the stand-in heard it. */
+const streamedOn = async (stream: readonly StreamedEvent[] | ReturnType<typeof eventStream>): Promise<{ readonly said: readonly StreamEvent[]; readonly heard: readonly Heard[] }> => {
   const stand = await standIn(() => ('status' in stream ? stream : eventStream(stream)));
   vi.stubEnv('ANTHROPIC_BASE_URL', stand.url);
   const said: StreamEvent[] = [];
   for await (const event of anthropicProvider('test-key').stream({ model: 'claude-opus-5-5', prefix: 'p', messages: [{ role: 'user', content: 'yes or no?' }], tools: [], toolChoice: 'none', maxOutputTokens: 8, effort: 'medium' })) said.push(event);
   stand.close();
-  return said;
+  return { said, heard: stand.heard };
 };
+const saidOn = async (stream: Parameters<typeof streamedOn>[0]): Promise<readonly StreamEvent[]> => (await streamedOn(stream)).said;
 
 /** The event one request ended on, with the start's and the closing delta's usage as the server gave them. */
 const doneWith = async (start: Counts, delta: Counts = {}): Promise<StreamEvent | null> => (await saidOn(answer(start, delta))).find((e) => e.type === 'done') ?? null;
@@ -80,6 +82,33 @@ describe('an answer on the Messages API', () => {
     expect(said.filter((e) => e.type === 'error')).toEqual([]);
     expect(said.flatMap((e) => (e.type === 'delta' ? [e.text] : [])).join('')).toBe('yes, it does');
     expect(said.filter((e) => e.type === 'done')).toHaveLength(1);
+  });
+});
+
+// The owner, 2026-12-16: the chat's row said `Deep in thought` for 7 min 41 s and nothing beside its clock — this path said
+// a thought's start and end, and the stream sends nothing else while the model thinks unless its count is asked for.
+describe('a thought on the Messages API', () => {
+  it('asks for the vendor’s running count, says it each time it grows, and sends the block back as the API gave it', async () => {
+    const delta = (d: Record<string, unknown>): StreamedEvent => ({ type: 'content_block_delta', index: 0, delta: d });
+    const { said, heard } = await streamedOn(
+      answer({}, {}, [
+        { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } },
+        delta({ type: 'thinking_delta', thinking: '', estimated_tokens: 40 }),
+        delta({ type: 'thinking_delta', thinking: '', estimated_tokens: null }),
+        delta({ type: 'thinking_delta', thinking: '', estimated_tokens: 60 }),
+        delta({ type: 'signature_delta', signature: 'sealed' }),
+        { type: 'content_block_stop', index: 0 },
+      ]),
+    );
+    expect(heard.map((h) => h.beta)).toEqual(['thinking-token-count-2026-05-13']);
+    expect(said.filter((e) => e.type === 'thinking')).toEqual([
+      { type: 'thinking', tokens: 0, ended: false },
+      { type: 'thinking', tokens: 40, ended: false },
+      { type: 'thinking', tokens: 100, ended: false },
+      { type: 'thinking', tokens: 100, ended: true },
+    ]);
+    const done = said.find((e) => e.type === 'done');
+    expect(done?.type === 'done' ? done.replay : null).toEqual([{ type: 'thinking', thinking: '', signature: 'sealed' }]);
   });
 });
 

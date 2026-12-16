@@ -30,6 +30,28 @@ describe('the draft as rows', () => {
     for (const row of rows) expect(widthOf(row)).toBeLessThanOrEqual(7);
   });
 
+  // The owner, 2026-12-16: a long pasted line broke in the middle of its words. A word that fits moves down whole, its
+  // space left at the end of the row it ends; only a word wider than the row is cut, on the cell.
+  it('breaks after the last space that fits, and cuts only a word wider than the row', () => {
+    expect(texts('follow it where it goes', 10)).toEqual(['follow it ', 'where it ', 'goes']);
+    expect(texts('ab cdefghijklmn', 6)).toEqual(['ab ', 'cdefgh', 'ijklmn', '']);
+    // A space with no cell left begins the next row rather than be drawn past the edge.
+    expect(texts('abcdef gh', 6)).toEqual(['abcdef', ' gh']);
+    for (const row of texts('follow it where it goes', 10)) expect(widthOf(row)).toBeLessThanOrEqual(10);
+  });
+
+  it('keeps ↓ and a press past a short row on that row, not on the head of the next', () => {
+    const rows = wrapDraft('follow it where it goes', 10);
+    // `follow it ` ends at 10, the head of `where it `: past `where it ` (9 cells) is its space, index 18.
+    expect(indexOfCell(rows, 1, 9)).toBe(18);
+    expect(placeOf(rows, indexOfCell(rows, 1, 9)).row).toBe(1);
+    expect(indexOfCell(rows, 2, 99)).toBe(23);
+    // A row cut on the cell — a word wider than the box — keeps its end as the next row's head, as before (review).
+    const cut = wrapDraft('ab cdefghijklmn', 6);
+    expect(indexOfCell(cut, 1, 6)).toBe(9);
+    expect(placeOf(cut, 9)).toEqual({ row: 2, cell: 0 });
+  });
+
   it('wraps each line of the draft on its own, and says where every row starts', () => {
     expect(wrapDraft('abcd\nef', 3)).toEqual([{ text: 'abc', at: 0 }, { text: 'd', at: 3 }, { text: 'ef', at: 5 }]);
   });
@@ -97,8 +119,9 @@ describe('the draft as rows', () => {
 });
 
 /** The wrap as it was before row 41, and the one it is held to: what is left of a line measured again before every
- *  cut, the cut the longest run of graphemes whose own cells fit, and one grapheme when none does. It costs the
- *  square of the line, and it is right by construction. */
+ *  cut, the cut the longest run of graphemes whose own cells fit — taken back to just after its last space when the
+ *  grapheme that does not fit is a word's (2026-12-16) — and one grapheme when none does. It costs the square of the
+ *  line, and it is right by construction. */
 const cutByCut = (text: string, cols: number): DraftRow[] => {
   const rows: DraftRow[] = [];
   let at = 0;
@@ -108,7 +131,8 @@ const cutByCut = (text: string, cols: number): DraftRow[] => {
       const chars = graphemes(rest);
       let fits = 0;
       while (fits < chars.length && chars.slice(0, fits + 1).reduce((n, ch) => n + widthOf(ch), 0) <= cols) fits += 1;
-      const cut = chars.slice(0, Math.max(1, fits)).join('');
+      const space = fits < chars.length && chars[fits] !== ' ' ? chars.slice(0, fits).lastIndexOf(' ') : -1;
+      const cut = chars.slice(0, space >= 0 ? space + 1 : Math.max(1, fits)).join('');
       rows.push({ text: cut, at });
       at += cut.length;
       rest = rest.slice(cut.length);

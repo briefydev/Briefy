@@ -593,30 +593,37 @@ describe('the board’s rows', () => {
   });
 
   // 2026-11-26: the owner's board said "Needs you 187"; 60 of those rows were fixes of work that had merged days before.
-  it('takes a fix off the board once the work it fixes has merged — never one filed after it, or whose work has not landed', () => {
+  // 2026-12-16: 13 under needs you, most of them repairs of problems long gone — a merged goal PR's among them, whose work
+  // (`reviewOf: 'g3'`) is no task the board holds, so the old walk to a merged task never let it go.
+  it('keeps an ended fix, review or repair off needs you: the work it serves is the row that waits', () => {
     const row = (i: number, o: Partial<ReturnType<typeof boardRow>>): ReturnType<typeof boardRow> => ({ ...boardRow(i, 'done'), ...o });
     const MERGED = 100;
     const wire = [
       row(0, { state: 'merged', mergedAt: MERGED, at: 10 }),
-      // Filed before the merge: a finished fix, a failed fix of its review's notes, a paused fix of the first fix.
+      // Fixes of landed work: a finished fix, a review, a failed fix of the review, a paused fix of the first fix, and one
+      // filed after the merge.
       row(1, { reviewOf: '1', at: 50 }),
       row(2, { mode: 'review', reviewOf: '1', at: 40 }),
       row(3, { state: 'failed', reviewOf: '3', at: 60 }),
       row(4, { state: 'paused', reviewOf: '2', at: 70 }),
-      // Filed after it: new work on landed code.
       row(5, { reviewOf: '1', at: MERGED + 1 }),
-      // Work that has not landed, its fix, and a fix whose work this client does not hold.
+      // Work that has not landed, and its finished fix; a fix whose work this client does not hold; a failed repair of a
+      // goal's pull request; a fix still at work.
       row(6, { at: 5 }),
       row(7, { reviewOf: '7', at: 20 }),
       row(8, { reviewOf: '999', at: 30 }),
+      row(9, { state: 'failed', reviewOf: 'g3', at: 80 }),
+      { ...boardRow(10, 'running'), reviewOf: '7' },
     ];
     const base = frameInput();
     const f = { ...base, live: { ...base.live, tree: restoreTree(wire), now: 1_000 } };
-    expect([...keys(f)].sort()).toEqual(['done today:1', 'needs you:6', 'needs you:7', 'needs you:8', 'needs you:9']);
-    expect(needsYou(boardOf(f, { focused: false }))).toBe(4);
-    // The moment the work lands, its fix goes with it: #7 merges, and #8 was filed before that.
+    expect([...keys(f)].sort()).toEqual(['done today:1', 'needs you:7', 'running:11']);
+    expect(needsYou(boardOf(f, { focused: false }))).toBe(1);
+    // A card on a fix asks you now: that row stands, as any card's does.
+    expect(keys({ ...f, live: { ...f.live, waiting: new Set(['10']) } })).toContain('needs you:10');
+    // The work lands, and nothing of it is left waiting.
     const landed = reduceTree(f.live.tree, ev({ type: 'task.merged', taskId: '7', branch: 'b7', files: [] }));
-    expect(keys({ ...f, live: { ...f.live, tree: landed, now: AT + MINUTE } }).filter((k) => k.endsWith(':8'))).toEqual([]);
+    expect(keys({ ...f, live: { ...f.live, tree: landed, now: AT + MINUTE } }).filter((k) => k.startsWith('needs you'))).toEqual([]);
   });
 
   // The first-time walk, 2026-11-28: "Needs you 8" for one goal waiting on its merge — two plans, three reviews, a merge

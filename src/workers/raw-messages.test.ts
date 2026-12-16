@@ -148,10 +148,10 @@ describe('old tool outputs are cleared by the API, never edited here', () => {
     expect(outputsIn(one?.body ?? {})).toEqual(Array.from({ length: 25 }, (_, i) => `out ${String(i)}`));
   });
 
-  it('a request that clears nothing asks for no clearing and no beta', async () => {
+  it('a request that clears nothing asks for no clearing and no clearing beta — only the thought’s count, as it thinks', async () => {
     const [one] = await heardOf(request({ messages: toolTurns(5) }));
     expect(one?.body['context_management']).toBeUndefined();
-    expect(one?.beta).toBe('');
+    expect(one?.beta).toBe('thinking-token-count-2026-05-13');
   });
 
   it('the raw worker sends its history whole and has the API clear in the masking steps, so the cache holds between them', async () => {

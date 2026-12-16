@@ -6,6 +6,7 @@ import type { CommandForm } from '../ui/command-form.js';
 // program is told when its pane gains and loses the keys, and when the window does.
 import { PASTE_OFF, PASTE_ON } from '../core/vt-talk.js';
 import { reduceEditor } from '../ui/editor.js';
+import { boardHasKeys, toChat } from '../ui/keymap-board.js';
 import { askingKey, editDraft } from '../ui/new-form.js';
 import { overTerminal, topModal } from '../ui/modal-stack.js';
 import { pastedInto } from '../ui/settings-keys.js';
@@ -82,8 +83,11 @@ export const paste = (s: Pick<Session, 'state' | 'updateEditor' | 'frame' | 'pat
   if (pasteCommand(s, text)) return;
   if (pasteExisting(s, text) || overTerminal(f)) return;
   const to = pasted(s.state(), text);
-  if (to !== null) o.call('task.keys', to);
-  else if (!o.insertDrop(text)) { s.updateEditor((e) => reduceEditor(e, { type: 'insert', text })); s.patch({ menuIndex: 0 }); }
+  if (to !== null) { o.call('task.keys', to); return; }
+  if (!o.insertDrop(text)) s.updateEditor((e) => reduceEditor(e, { type: 'insert', text }));
+  // The text is in the box, so the keys are too, as a letter typed on the board gives them back (`keymap.ts
+  // boardOrInput`): left with the board, the next Enter opened its lit row while the paste waited in the box.
+  s.patch({ menuIndex: 0, ...(boardHasKeys(f) ? toChat(f).patch : {}) });
 };
 
 type Told = { readonly taskId: string; readonly focused: boolean };

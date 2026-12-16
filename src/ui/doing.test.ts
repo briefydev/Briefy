@@ -86,9 +86,10 @@ describe('the status row through a turn', () => {
   });
 });
 
-// Task row 98 (the owner: "instead of showing just thinking … build something better of our own"): the words go deeper
-// the longer one thought runs, the vendor's estimate counts while it does, the answer carries what it took, and a
-// thought whose estimates stopped says how long it has been quiet.
+// Task row 98 (the owner: "instead of showing just thinking … build something better of our own"): the vendor's estimate
+// counts while a thought runs, the answer carries what it took, and a thought whose estimates stopped says how long it
+// has been quiet. Changed on purpose (the owner, 2026-12-16: the row said `Deep in thought` for 7 min 41 s, "a person
+// cannot tell thinking from stuck … not a made-up sentence"): no words go deeper with the clock alone.
 describe('the thought, as it goes', () => {
   /** An event at an exact time on the daemon's clock. */
   const at = (ms: number, o: Record<string, unknown>): ReturnType<typeof asStamped> => asStamped(o, { seq: ms, at: ms, repo: '' });
@@ -96,20 +97,21 @@ describe('the thought, as it goes', () => {
   const row = (s: Screen, now: number, width = 80): string => (tailLines({ screen: s, width, now, turnStartedAt: 0, queue: [], welcome: [], look: LOOK })[1] ?? []).map((span) => span.text).join('').trimEnd();
   const thinking = (s: Screen, ms: number, tokens: number, ended = false): Screen => reduce(s, at(ms, { type: 'turn.thinking', turnId: 't1', tokens, ended }));
 
-  it('goes deeper the longer the first wait runs, on a path that says nothing while it thinks', () => {
+  it('says no more than its stream said, however long the wait, on a path that says nothing while it thinks', () => {
     const s = opened();
     expect(row(s, 3000)).toBe('✳ Thinking… (3s)');
-    expect(row(s, 10_000)).toBe('✳ Thinking it over… (10s)');
-    expect(row(s, 25_000)).toBe('✳ Thinking it through… (25s)');
-    expect(row(s, 41_000)).toBe('✳ Deep in thought… (41s)');
+    expect(row(s, 10_000)).toBe('✳ Thinking… (10s)');
+    expect(row(s, 25_000)).toBe('✳ Thinking… (25s)');
+    expect(row(s, 41_000)).toBe('✳ Thinking… (41s)');
+    // The owner's wait, 2026-12-16: the row said `Deep in thought` at 7 min 41 s, words its stream never gave.
+    expect(row(s, 461_000)).toBe('✳ Thinking… (7m41s)');
   });
 
   it('counts the vendor’s estimate while a thought is open, and says what it took once the answer comes', () => {
     let s = thinking(opened(), 1000, 0);
     expect(row(s, 1500)).toBe('✳ Thinking… (1s)');
     s = thinking(s, 2000, 1400);
-    // Deeper by the stretch's own clock, which began at 1 s: 12 s in at 13 s.
-    expect(row(s, 13_000)).toBe('✳ Thinking it over… (13s · 1.4k tokens)');
+    expect(row(s, 13_000)).toBe('✳ Thinking… (13s · 1.4k tokens)');
     s = reduce(thinking(s, 7000, 1400, true), at(7100, { type: 'turn.delta', turnId: 't1', text: 'Yes: post twice a week. ' }));
     expect(row(s, 8000)).toBe('✳ Answering… (8s · thought 6s)');
     // A thought under a second is not worth a word beside the answer.
@@ -119,19 +121,19 @@ describe('the thought, as it goes', () => {
 
   it('says how long a thought has been quiet once its estimates stop, and holds the light still while it is', () => {
     const s = thinking(thinking(opened(), 1000, 0), 2000, 1400);
-    expect(row(s, 31_000, 100)).toBe('✳ Thinking it through… (31s · 1.4k tokens)');
+    expect(row(s, 31_000, 100)).toBe('✳ Thinking… (31s · 1.4k tokens)');
     // The count that stopped gives way to how long it has been quiet.
-    expect(row(s, 40_000, 100)).toBe('✳ Thinking it through… (40s)   38s since last event');
+    expect(row(s, 40_000, 100)).toBe('✳ Thinking… (40s)   38s since last event');
     const cells = statusRowOf({ screen: s, width: 100, now: 40_000, turnStartedAt: 0, queue: [], welcome: [], look: LOOK, alive: true })?.cells ?? [];
-    expect(cells.some((cell) => cell.text === 'Thinking it through…')).toBe(true);
-    // A thought whose vendor sends no estimate (the API path) is never called quiet: it may just be long.
-    expect(row(thinking(opened(), 1000, 0), 40_000, 100)).toBe('✳ Thinking it through… (40s)');
+    expect(cells.some((cell) => cell.text === 'Thinking…')).toBe(true);
+    // A thought whose vendor sends no estimate is never called quiet: it may just be long.
+    expect(row(thinking(opened(), 1000, 0), 40_000, 100)).toBe('✳ Thinking… (40s)');
   });
 
-  it('says plain thinking where the deeper words do not fit, never a cut phrase', () => {
-    const s = thinking(thinking(opened(), 1000, 0), 2000, 1400);
-    // 36 columns, not 48: the row lost its `esc to interrupt` (the design, 2026-10-22), and 48 now holds the deeper words.
-    expect(row(s, 13_000, 36)).toBe('✳ Thinking… (13s · 1.4k tokens)');
+  it('says plain thinking where what the vendor says the thought is about does not fit, never a cut phrase', () => {
+    const s = reduce(thinking(thinking(opened(), 1000, 0), 2000, 1400), at(2100, { type: 'turn.doing', turnId: 't1', text: 'Weighing the posting schedule against the reach numbers' }));
+    expect(row(s, 13_000, 120)).toBe('✳ Thinking · Weighing the posting schedule against the reach numbers… (13s · 1.4k tokens)');
+    expect(row(s, 13_000, 48)).toBe('✳ Thinking… (13s · 1.4k tokens)');
   });
 
   it('starts every turn with no thought, and takes none after the turn is over', () => {

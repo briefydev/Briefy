@@ -176,19 +176,21 @@ describe('a second and a third press', () => {
   });
 
   it('takes a word that straddles the end of a wrapped row, whole', () => {
-    // The hard one: the word is cut across two rows by the wrap. A double-click on the half on the first row
-    // must take all eight characters, because a word is a run of the *draft* and the break is a fact about the
-    // box. The width is measured off the frame rather than assumed, so the case cannot rot with the layout.
+    // The hard one: the word is cut across two rows by the wrap. Rows break after a space, so only a word wider
+    // than the row is cut; this one is four cells wider. A double-click on its first row must take all of it,
+    // because a word is a run of the *draft* and the break is a fact about the box. The width is measured off
+    // the frame rather than assumed, so the case cannot rot with the layout.
     const r = rig('x'.repeat(300));
     const field = (r.rows()[r.top()] ?? '').trimEnd().length - r.left();
-    const text = `${'x'.repeat(field - 4)} finality`;
+    const word = `${'x'.repeat(field - 4)}finality`;
+    const text = `${word} end`;
     r.set(text);
     // Four cells before the break: `fina` is on the first row and `lity` on the second.
     const onFirst = field - 3;
     clickAt(r, onFirst, 0);
     clickAt(r, onFirst, QUICK);
     const range = rangeOf(r.editor());
-    expect(text.slice(range?.from ?? 0, range?.to ?? 0)).toBe('finality');
+    expect(text.slice(range?.from ?? 0, range?.to ?? 0)).toBe(word);
   });
 
   it('is two carets when the two presses are a second apart', () => {

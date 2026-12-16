@@ -38,6 +38,16 @@ describe('editor', () => {
     expect(editor.text).toBe(chip ?? input);
     expect(submitEditor(editor).text).toBe(input);
   });
+  // A bracketed paste reaches the reducer as one insert, never through keyToAction (pty-input.ts `paste`), and the
+  // terminal had sent its line breaks as `\r`: the draft drew "follow it.Where" glued, and the model got the `\r`.
+  it('makes a pasted \\r or \\r\\n a line break, on the line, in the chip and in what is sent', () => {
+    const short = type(emptyEditor(), 'follow it.\rWhere');
+    expect(short.text).toBe('follow it.\nWhere');
+    expect(submitEditor(short).text).toBe('follow it.\nWhere');
+    const long = type(emptyEditor(), 'one\r\ntwo\r\nthree');
+    expect(long.text).toBe('[Pasted text #1 +3 lines]');
+    expect(submitEditor(long).text).toBe('one\ntwo\nthree');
+  });
 
   it('moves the cursor, edits in the middle, kills words and lines', () => {
     let e = type(emptyEditor(), 'add a licence file');
@@ -80,6 +90,7 @@ describe('editor', () => {
     expect(keyToAction('', { ...none, leftArrow: true, meta: true })).toEqual({ type: 'wordBack' });
     expect(keyToAction('', { ...none, backspace: true })).toEqual({ type: 'backspace' });
     expect(keyToAction('pasted\ntext\n', none)).toEqual({ type: 'insert', text: 'pasted\ntext' });
+    expect(keyToAction('pasted\r\ntext\r\n', none)).toEqual({ type: 'insert', text: 'pasted\ntext' });
     expect(keyToAction('', none)).toBeNull();
   });
   // A terminal with no kitty keyboard sends a control key as its raw byte. The table that reads them held the six

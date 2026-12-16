@@ -66,21 +66,32 @@ describe('chat reflow on resize', () => {
     const lookup: Screen = { ...live, lines: [{ ...call, look: true }] };
     const defaults = frameInput().ui;
     const ui = { ...defaults, motion: true, cockpit: { ...defaults.cockpit, front: true } };
+    // A call's row is its own words; what it was given waits behind a press on it (the owner, 2026-12-16: "Long greps
+    // fill the screen. Show one short plain line for each, with the command one key away").
+    const given = { 'front:given:1': true };
+    const shut = { kind: 'call', id: 'given:1', open: false } as const;
+    const opened = { ...shut, open: true } as const;
+    const cases = [
+      { state: 'live', screen: live, folds: {}, hit: shut, sees: '▸' },
+      { state: 'completed', screen: done, folds: {}, hit: shut, sees: '▸' },
+      { state: 'live-open', screen: live, folds: given, hit: opened, sees: 'sentinel' },
+      { state: 'completed-open', screen: done, folds: given, hit: opened, sees: 'sentinel' },
+      { state: 'lookup-folded', screen: lookup, folds: {}, hit: { kind: 'call', id: 'look:c1', open: false, next: true }, sees: 'Running' },
+      { state: 'lookup-open', screen: lookup, folds: { 'front:look:c1': true, ...given }, hit: { kind: 'call', id: 'look:c1', open: true, next: false }, sees: 'sentinel' },
+    ] as const;
     for (const columns of [80, 120, 200]) {
       const rows = columns === 80 ? 24 : 40;
       const width = talkCols(dockFieldOf({ columns, rows, ui }));
-      for (const [state, screen, folds] of [['live', live, {}], ['completed', done, {}], ['lookup-folded', lookup, {}], ['lookup-open', lookup, { 'front:look:c1': true }]] as const) {
+      for (const { state, screen, folds, hit, sees } of cases) {
+        const at = `${state} at ${String(columns)}`;
         const talk = transcriptRows(screen, width, [], { look, now: 0, alive: true, folds });
         const words = talk.map((r) => r.cells.map((cell) => cell.text).join(''));
-        expect(words.filter((s) => widthOf(s) > width), `${state} at ${String(columns)}`).toEqual([]);
-        if (state === 'lookup-folded') {
-          expect(talk.find((r) => r.hit?.kind === 'call')?.hit).toMatchObject({ kind: 'call', next: true });
-        } else {
-          const sentence = talk.flatMap((r) => r.cells.filter((cell) => cell.ink === 't1' || cell.ink === 't2').map((cell) => cell.text)).join(' ').replace(/\s+/gu, ' ');
-          expect(sentence).toContain(arg);
-        }
+        expect(words.filter((s) => widthOf(s) > width), at).toEqual([]);
+        expect(talk.find((r) => r.hit?.kind === 'call')?.hit, at).toEqual(hit);
+        // The argument is drawn whole only where its fold is open.
+        expect(words.join(' ').replace(/\s+/gu, ' ').includes(arg), at).toBe(sees === 'sentinel');
         const drawn = renderGrid(compose(planFrame(frameInput({ ui, size: { columns, rows }, look, talk })), { cols: columns, rows, ground: '' }));
-        expect(drawn.join('\n'), `${state} at ${String(columns)}`).toContain(state === 'lookup-folded' ? 'Running' : 'sentinel');
+        expect(drawn.join('\n'), at).toContain(sees);
       }
     }
   });
@@ -2058,11 +2069,13 @@ describe('the flow map (UITodo C)', () => {
     // second row. The duration sits beside what it timed, two columns along (T1). The finished turn is the
     // working row settled: the same glyph, its span and the clock, dim — no token count (task row 81).
     // Changed on purpose (the design, 2026-10-22): Briefy's look-ups fold to one dim line, past tense, their time and
-    // `▸` at the right; the turn ends on the reference CLI's own words, `✻ Worked for 12s · done 11:35`.
+    // `▸` at the right; the turn ends on the reference CLI's own words, `✻ Worked for 12s · done 11:35`. Changed on
+    // purpose (the owner, 2026-12-16): a call is said in its own words, what it was given no longer run on after them —
+    // this search, given a `query` its tool does not name (`tools/search.ts` takes a `pattern`), says it searched.
     expect(rows).toEqual([
       '❯ why',
       '',
-      expect.stringMatching(/^ {2}Read a\.ts, searched x · 2 lookups · 1\.4s ▸$/u),
+      expect.stringMatching(/^ {2}Read a\.ts, searched · 2 lookups · 1\.4s ▸$/u),
       '',
       '⏺ Because.',
       '',
@@ -2100,13 +2113,14 @@ describe('the flow map (UITodo C)', () => {
     expect(inkOf(2, '⏺')).toBe('#ff6b6b');
   });
 
-  // Task row 84: the shell's call row read `⏺ shell command · background`, its input's keys, where the command is
-  // the one thing a person reads it for.
-  it('draws a shell call as the command it ran', () => {
+  // Task row 84: the shell's call row read `⏺ shell command · background`, its input's keys. Changed on purpose (the
+  // owner, 2026-12-16: "Long greps fill the screen. Show one short plain line for each, with the command one key
+  // away"): the program it ran, and the command behind a press on that row.
+  it('draws a shell call as the program it ran, its command one press away', () => {
     let s = reduce(initial('x'), { type: 'turn.started', turnId: 't1', kind: 'chat', input: 'caffeinate the session for an hour', seq: 1, at, repo: '' });
     s = reduce(s, { type: 'tool.called', turnId: 't1', callId: 'c1', name: 'shell', input: { command: 'caffeinate -t 3600', background: true }, seq: 2, at, repo: '' });
     s = reduce(s, { type: 'tool.result', turnId: 't1', callId: 'c1', name: 'shell', output: 'running on, pid 51479: kill 51479 stops it', ms: 30, seq: 3, at, repo: '' });
-    expect(drawn(s).slice(2, 4)).toEqual([expect.stringMatching(/^⏺ Started caffeinate -t 3600 +30 ms$/u), '  ⎿  running on, pid 51479: kill 51479 stops it']);
+    expect(drawn(s).slice(2, 4)).toEqual([expect.stringMatching(/^⏺ Started caffeinate ▸ +30 ms$/u), '  ⎿  running on, pid 51479: kill 51479 stops it']);
   });
 
   it('ends no turn that answered with a block or in the corner: the working row keeps its two rows of air instead', () => {
