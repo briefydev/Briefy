@@ -8,12 +8,23 @@
 // attempt only where it failed an assertion there, passed on its author's own checkout, and sits in a file red on the
 // base — a test binds the task only if it fails before the build.
 import { loadedRunOf, ranNoTest, testRunOf, UNLOADED } from './check-words.js';
-import { importsOf } from './cases.js';
 import { failuresOf } from './own-cases.js';
 import { failedCasesOf, redLinesOf, startupError } from './red-alone.js';
 import type { Check } from './verify.js';
 import { withoutAnsi } from '../workers/filter.js';
 import { posix } from 'node:path';
+
+/** One name a JS text imports by `import { a, b as c } from './x.js'`: as the module exports it, and as the file calls it. */
+type Imported = { readonly name: string; readonly local: string; readonly from: string };
+const IMPORT = /\bimport\s+(?:\w+\s*,\s*)?\{([^{}]*)\}\s*from\s*(['"])([^'"\n]*)\2/gu;
+const SPECIFIER = /^(?:type\s+)?(\w+)(?:\s+as\s+(\w+))?$/u;
+const importsOf = (text: string): readonly Imported[] =>
+  [...text.matchAll(IMPORT)].flatMap((m) =>
+    (m[1] ?? '').split(',').flatMap((s) => {
+      const [, name = '', local = name] = SPECIFIER.exec(s.trim()) ?? [];
+      return name === '' ? [] : [{ name, local, from: m[3] ?? '' }];
+    }),
+  );
 
 /** One test file's run on one checkout. `green` and `red` ran; `cases` is each failed case by its full name with the
  *  first error line under it, null where the runner names none (node's own runner). `unloaded`: the runner ran and the

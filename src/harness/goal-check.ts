@@ -16,7 +16,7 @@ import { verdictSaid } from './merge-after.js';
 import { git } from './results.js';
 import { landedTaskOf } from './merge-way.js';
 import { reinstallIn } from './throwaway.js';
-import { changedIn, verifyWorktree } from './verify.js'; import { isTestFile } from './hollow.js';
+import { changedIn, verifyWorktree } from './verify.js'; import { isTestFile } from './test-files.js';
 import { GOAL_TESTS_COVERED, NOT_APPLICABLE, subsetNoted } from './verify-scope.js';
 import type { GoalProof } from '../memory/goal-completion.js';
 

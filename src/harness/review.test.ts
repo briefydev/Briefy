@@ -1,6 +1,7 @@
 // What a reviewer is actually handed (M17 E1): the diff and the spec, and the one ask the field measured —
 // gaps against a written contract, never an opinion about how the code reads. A reviewer given only the task's
 // headline has to guess what the task was for, and then argues about naming.
+import { TESTS_CUT } from './test-files.js';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { err, ok } from '../core/result.js';
 import { branchedRepo, BRANCHED, commitFiles, fixtureRepo, gitSync, headSha, until } from '../workers/fixture.js';
@@ -35,7 +36,6 @@ import { rowNews } from './row-news.js';
 import { answeringReviews, executedReviewCheck, reviewerHarness, reviewRef } from './review-fixture.js';
 import { reportDone } from './fixture.js';
 import { taskCost } from './spend.js';
-import { assertionsDropped } from './hollow.js';
 import type { StartTask } from '../tools/types.js';
 import { proofBody } from './pr-body.js';
 import { diffRead } from './branch-diff.js';
@@ -712,7 +712,6 @@ describe('the reviewer’s request', () => {
     expect(h.seen.filter((e) => e.type === 'task.created').map((e) => 'start' in e)).toEqual([true]);
   });
 
-  // Plan review S2: a shrink the report accounted for, or assertions rewritten, passes the verifier; the reviewer is told.
   it('tells the reviewer what the verifier saw the change do to the tests, and nothing when it did nothing', async () => {
     const h = recordedHarness();
     const briefsAfter = async (branch: string, checks: Extract<Stamped, { type: 'task.verified' }>['checks']): Promise<readonly string[]> => {
@@ -720,22 +719,13 @@ describe('the reviewer’s request', () => {
       h.bus.emit({ type: 'task.verified', taskId: id, passed: true, checks });
       return requestedReview(h, id);
     };
-    const shrank = { name: 'suite held', ok: true, evidence: 'the suite shrank and the report says so, file by file: src/a.test.ts: 1 cases removed', rule: '' };
-    const pairs = [1, 2].map((n) => [`expect(read(${String(n)})).toBe(${String(n)});`, `expect(read(${String(n)})).toBeDefined();`] as const);
-    const suiteAt = (side: 0 | 1): string => ["it('reads', () => {", ...pairs.map((pair) => pair[side]), '});'].join('\n');
-    const repo = await fixtureRepo({ 'b.test.ts': suiteAt(0) }, 'initial expectations');
-    const base = headSha(repo);
-    await commitFiles(repo, { 'b.test.ts': suiteAt(1) }, 'change expectations');
-    const evidence = await assertionsDropped(repo, base, ['b.test.ts'], { deltas: [] });
-    expect(evidence).toContain('b.test.ts: 2 assertion lines rewritten or removed');
-    const rewrote = { name: 'assertions', ok: true, warning: true as const, evidence: `warning: ${evidence ?? ''}`, rule: '' };
-    const told = await briefsAfter('briefy/task-1', [shrank, rewrote]);
+    const cut = { name: TESTS_CUT, ok: true, warning: true as const, evidence: 'warning: src/a.test.ts deleted — read why before you merge', rule: '' };
+    const told = await briefsAfter('briefy/task-1', [cut]);
     expect(told).toHaveLength(1);
-    expect(told[0]).toContain(`The verifier saw the tests change — suite held: ${shrank.evidence} · assertions: ${rewrote.evidence}.`);
-    for (const assertion of pairs.flat()) expect(told[0]?.split(assertion)).toHaveLength(2);
-    const quiet = await briefsAfter('briefy/task-2', [{ ...shrank, evidence: '1 file with tests touched, no cases lost' }]);
+    expect(told[0]).toContain(`The verifier saw tests cut — ${cut.evidence}.`);
+    const quiet = await briefsAfter('briefy/task-2', [{ name: TESTS_CUT, ok: true, evidence: 'no test file cut', rule: '' }]);
     expect(quiet).toHaveLength(1);
-    expect(quiet[0]).not.toContain('The verifier saw the tests change');
+    expect(quiet[0]).not.toContain('The verifier saw tests cut');
   });
 
   // S98: review #220 of task #215 asked again what the owner had settled on #215's cards at 04:51, 05:12, 05:16 and

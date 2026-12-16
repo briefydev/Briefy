@@ -23,7 +23,7 @@ const MARK = 'old-lines-set-right';
 /** How far back a repeat is read: a cap, not a window. */
 const READ = 20_000;
 /** The names Briefy's own checks have had, as the loop's old lines spelt them (`pass <name> before reporting done`). */
-const BRIEFYS_CHECKS: ReadonlySet<string> = new Set(['brief', 'brief is work', 'committed', 'summary', 'checks', 'suite held', 'the tester’s tests', 'read the change', 'changed nothing', 'findings placed', 'assumptions']);
+const BRIEFYS_CHECKS: ReadonlySet<string> = new Set(['brief', 'brief is work', 'committed', 'summary', 'checks', 'suite held', 'tests cut', 'the tester’s tests', 'read the change', 'changed nothing', 'findings placed', 'assumptions']);
 /** …and the two kinds named by what they ran: a spec's acceptance line, a check in the paired browser. */
 const NAMED_BY_WHAT_RAN = /^(?:accept|browser):/u;
 const OLD_LESSON = /^pass (.+) before reporting done$/u;

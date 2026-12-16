@@ -20,7 +20,6 @@ import { createBeside } from '../harness/spec-beside.js';
 import { tellRunning } from '../harness/tell-card.js';
 import { parseSpec, splitSpec } from '../harness/spec.js';
 import * as checks from '../harness/checks.js';
-import * as paths from '../harness/spec-paths.js';
 import * as childProcess from 'node:child_process';
 import * as files from 'node:fs/promises';
 import { promisify } from 'node:util';
@@ -299,7 +298,6 @@ describe('what codex finished with', () => {
     const ask = { taskId: '1', line, mode: 'implement' as const, cwd: repo, base: 'fork' };
     const h = bootHarness();
     h.store.ensureTask('1', line, 'implement');
-    const listed = vi.spyOn(paths, 'pathsAt').mockResolvedValue(new Set(['src/a.ts']));
     vi.spyOn(checks, 'declaredChecks').mockResolvedValue({ checks: [], source: 'none', note: '' });
     const interrupt = vi.fn(() => ok('queued'));
     const told = new Map<string, string[]>();
@@ -321,7 +319,7 @@ describe('what codex finished with', () => {
         expect.objectContaining({ taskId: '1', brief: kept, size: 'small', lessons: [] }),
       ]);
       expect([h.seen.filter((e) => e.type === 'task.told').length, told.size]).toEqual([0, 0]);
-      expect([interrupt.mock.calls.length, listed.mock.calls.length]).toEqual([0, 0]);
+      expect(interrupt).not.toHaveBeenCalled();
     } finally {
       vi.restoreAllMocks();
       h.store.close();
@@ -516,13 +514,12 @@ describe('a Codex worker’s plan-compatible model catalog', () => {
 // stood in. Its calls now reach Codex's own PreToolUse hook, in the shapes CLI 0.166.0 sent a stand-in on 2026-11-16.
 const PATCH = '*** Begin Patch\n*** Add File: note.txt\n+hi\n*** Update File: src/kept.ts\n@@\n-a\n+b\n*** End Patch\n';
 const KEPT = 'Never touch src/kept.ts';
-const AGAIN = '. If the work cannot be done without it, make the same change again and say why in your report';
-/** A worker spawned in its own home, its `forbid` composed as the pool composes a task worker's: the task's Constraint
- *  lines, then the HEAD guard. */
+/** A worker spawned in its own home, its `forbid` composed as the pool composes a task worker's: the guarded file,
+ *  then the HEAD guard. */
 const heldWorker = async (o: { readonly forbid?: SpawnOptions['forbid'] } = {}): Promise<{ readonly home: string; readonly cwd: string; readonly ended: readonly string[]; readonly worker: ReturnType<ReturnType<typeof codexAdapterFor>['spawn']> }> => {
   const cwd = await tempDir(), home = await tempDir(), ended: string[] = [];
-  const constraints = taskConstraints((brief) => Promise.resolve(brief.includes(KEPT) ? (file: string) => (file === 'src/kept.ts' ? KEPT : undefined) : null));
-  await constraints.read('1', `Fix it\nConstraint: ${KEPT}`, 'HEAD');
+  const constraints = taskConstraints();
+  constraints.guard('1', 'src/kept.ts');
   const forbid: SpawnOptions['forbid'] = o.forbid ?? keepingHead(cwd, constraints.holding(cwd, () => '1', () => null));
   return { home, cwd, ended, worker: codexAdapterFor(null).spawn({ ...rawSpawn({ cwd, onPermission: () => Promise.resolve('allow'), forbid }), vendorHome: home, ended: (id) => { ended.push(id); } }) };
 };
@@ -580,7 +577,7 @@ describe('a codex worker asks Briefy before every call', () => {
       const command = String(callHook(home).handler['command']);
       const answer = async (tool: string, input: unknown): Promise<unknown> => { const said = await fireHook(command, codexCall(cwd, tool, input)); return said === '' ? null : JSON.parse(said); };
       expect(await answer('Bash', { command: 'git checkout -b x' })).toEqual(refusedWith(`forbidden by rule: ${HEAD_REFUSAL}`));
-      expect(await answer('apply_patch', { command: PATCH })).toEqual(refusedWith(`forbidden by rule: src/kept.ts is disallowed by the task’s Constraint: ${KEPT}${AGAIN}`));
+      expect(await answer('apply_patch', { command: PATCH })).toEqual(refusedWith(`forbidden by rule: src/kept.ts is disallowed by the task’s Constraint: ${KEPT}`));
       expect(await answer('apply_patch', { command: 'no patch' })).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } });
       expect(await answer('Bash', { command: 'git status' })).toBeNull();
       expect(await answer('apply_patch', { command: PATCH.replace('src/kept.ts', 'src/free.ts') })).toBeNull();
@@ -596,7 +593,7 @@ describe('a codex worker asks Briefy before every call', () => {
     const runs = holding.runs, events: WorkerEvent[] = [];
     const sent = (async () => { for await (const e of worker.send('go')) events.push(e); })();
     await vi.waitFor(() => { expect(holding.runs).toBe(runs + 1); });
-    const why = `forbidden by rule: src/kept.ts is disallowed by the task’s Constraint: ${KEPT}${AGAIN}`;
+    const why = `forbidden by rule: src/kept.ts is disallowed by the task’s Constraint: ${KEPT}`;
     expect(JSON.parse(await fireHook(String(callHook(home).handler['command']), codexCall(cwd, 'apply_patch', { command: PATCH })))).toEqual(refusedWith(why));
     open();
     await sent;

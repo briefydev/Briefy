@@ -1,7 +1,7 @@
 // **Work lands where your rule says** (task row 93): `always merge into dev` lands on dev past a checkout on main — the
 // checkout never touched, the merge held to the gate before dev moves — and says what only your checkout can do. The
 // repo sits beside the run's temp dir, never in it: the jail the gate runs in makes every temp dir scratch.
-import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { MergeWay } from '../core/prefer.js';
 import { createBus } from '../core/events.js';
@@ -34,7 +34,7 @@ import * as results from './results.js';
 import * as verification from './verify.js';
 import * as throwaway from './throwaway.js';
 import * as diffBase from './diff-base.js';
-import { evidenceBriefOf, toQueue } from './merge-queue.js';
+import { evidenceBriefOf } from './merge-queue.js';
 import { cleanReviewRecord, recordCleanVerdict } from './review-fixture.js';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
@@ -61,30 +61,11 @@ const landing = (way: MergeWay = 'squash'): Landing => ({ branch: 'feat/x', id: 
 /** When the gate's record was made: a time, whichever. */
 const AT: unknown = expect.any(Number);
 const tip = (repo: string, ref: string): string => sh(repo, ['rev-parse', ref]).trim();
-/** A branch carrying a log file as evidence, and a git whose pushes are only recorded. */
-const evidenceRepo = async (): Promise<{ readonly repo: string; readonly push: Mock<typeof git>; readonly read: typeof git }> => {
-  const repo = await repoWith({ 'worker.log': 'evidence\n' });
-  const push = vi.fn<typeof git>().mockResolvedValue(ok(''));
-  return { repo, push, read: (cwd, args) => args[0] === 'push' ? push(cwd, args) : git(cwd, args) };
-};
-
-it.each([null, 'Write `worker.log`.'])('checks committed evidence before a queue push using only its task brief: %s', async (brief) => {
-  const { repo, push, read } = await evidenceRepo();
-  const sha = tip(repo, 'feat/x');
-  const result = await toQueue(read, repo, { label: 'task #1', ref: 'queue/task-1', sha, base: tip(repo, 'dev'), brief });
-  if (brief === null) {
-    expect(result.ok ? result.value : result.error).toContain('Blocked evidence: "worker.log"');
-    expect(push).not.toHaveBeenCalled();
-  } else {
-    expect(result).toEqual({ ok: true, value: '' });
-    expect(push).toHaveBeenCalledExactlyOnceWith(repo, ['push', '--force', 'origin', `${sha}:refs/heads/queue/task-1`]);
-  }
-});
 
 onHost('lands evidence its brief named through the trial commit hook, and refuses it unnamed', async () => {
   const repo = await repoWith({ 'worker.log': 'evidence\n' });
   const hooks = mkdtempSync(join(tmpdir(), 'hooks-'));
-  writeFileSync(join(hooks, 'pre-commit'), `#!/bin/sh\nexec bun ${JSON.stringify(resolve('src/harness/hook-paths.ts'))} --staged\n`);
+  writeFileSync(join(hooks, 'pre-commit'), `#!/bin/sh\nexec bun ${JSON.stringify(resolve('scripts/evidence.mts'))} --staged\n`);
   chmodSync(join(hooks, 'pre-commit'), 0o755);
   sh(repo, ['config', 'core.hooksPath', hooks]);
   const land = (brief?: string): ReturnType<typeof landWhere> => landWhere({ store: { byKind: () => ok([]) }, gits: { repo: git, checkout: results.inCheckout }, repo, into: null, message: 'Merge task #1: the work', still: () => null }, { branch: 'feat/x', id: '1', label: 'task #1', kind: 'task', worktree: null, ...(brief === undefined ? {} : { brief }) });
@@ -96,16 +77,10 @@ onHost('lands evidence its brief named through the trial commit hook, and refuse
   expect(sh(repo, ['show', 'main:worker.log'])).toBe('evidence\n');
 });
 
-it('lets a goal queue evidence its line or one of its task briefs named, and nothing else', async () => {
-  const { repo, push, read } = await evidenceRepo();
-  const goal = { id: 'g1', kind: 'goal', brief: 'Ship the replacement.' } as const;
-  const queued = (briefs: readonly string[]): ReturnType<typeof toQueue> => toQueue(read, repo, { label: 'goal g1', ref: 'queue/g1', sha: tip(repo, 'feat/x'), base: tip(repo, 'dev'), brief: evidenceBriefOf({ goalTasks: () => ok(briefs.map((brief) => ({ brief }))) }, goal) });
-  const refused = await queued(['Write `other.log`.']);
-  expect(refused.ok ? refused.value : refused.error).toContain('Blocked evidence: "worker.log"');
-  expect(push).not.toHaveBeenCalled();
-  expect(await queued(['Write `other.log`.', 'Write `worker.log`.'])).toEqual({ ok: true, value: '' });
-  expect(push).toHaveBeenCalledTimes(1);
-  expect(evidenceBriefOf({ goalTasks: () => ok([]) }, { ...goal, kind: 'task' })).toBe('Ship the replacement.');
+it('gives the commit hook a goal’s own line with its tasks’ briefs, and a task its own', () => {
+  const goal = { id: 'g1', kind: 'goal', brief: 'Ship it.' } as const;
+  expect(evidenceBriefOf({ goalTasks: () => ok([]) }, goal)).toContain('Ship it.');
+  expect(evidenceBriefOf({ goalTasks: () => ok([]) }, { ...goal, kind: 'task' })).toBe('Ship it.');
 });
 
 it('lets a goal with an owner-killed task finish, reported as stopped by you, and eligible to merge', async () => {

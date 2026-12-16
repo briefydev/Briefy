@@ -281,7 +281,7 @@ describe('the goal’s final test check', () => {
     expect(ran.mock.calls.map(([, jailed]) => jailed.args.at(-1))).toEqual(["pick 'src/alpha.test.ts' 'src/overlap.ts'", "tests 'src/overlap.test.ts'", "pick 'src/alpha.test.ts' 'src/landing.ts' 'src/overlap.ts'", "tests 'src/overlap.test.ts' 'src/landing.test.ts'"]);
     // Unknown, never red (speed plan principle 2): g165's recheck under load was marked failed on such a timeout (2026-10-28).
     // The subset is Briefy's pick: its red, a timeout or not, is a note, and the merge's full run decides (owner, 2026-12-05).
-    expect([verdict.passed, verdict.text.endsWith(`test ✓ · suite held ✓ · note: ${SUBSET_NOTE}`)]).toEqual([true, true]);
+    expect([verdict.passed, verdict.text.endsWith(`test ✓ · tests cut ✓ · note: ${SUBSET_NOTE}`)]).toEqual([true, true]);
     expect(install).toHaveBeenCalledTimes(2);
     // A run cut after a file failed is red, with that file named: its other files never finished, so nothing vouches for them.
     printed = ' FAIL  src/overlap.test.ts > overlap';

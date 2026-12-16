@@ -14,7 +14,7 @@ import { assignmentHome, binsOf, briefedAt, briefedThen, hostPolicyOf, bornOn, s
 import type { Egress } from './egress.js';
 import { createHolds, type Parked } from './holds.js';
 import { createSubagents } from './subagents.js';
-import { keepingHead } from './head-guard.js'; import { taskConstraints, type ReadConstraints } from './task-constraints.js';
+import { keepingHead } from './head-guard.js'; import { taskConstraints } from './task-constraints.js';
 import type { Browsers } from './browsers.js'; import { outsideIn } from './outside.js';
 import { homedir } from 'node:os';
 import { freePort, prepareWorkerShells, workerGit } from './env.js';
@@ -37,7 +37,7 @@ type AnswerSession = { readonly answer?: true };
 const answerSession = (answer: true | undefined): AnswerSession => answer === undefined ? {} : { answer };
 export type Leased = AnswerSession & { readonly admit?: (ref: WorkerRef) => void; readonly ownerCheck?: () => Result<void, string>; readonly retirementAuthority?: () => Result<void, string>; readonly worker: Worker; readonly worktree: Worktree; readonly adapter: AdapterId; /** The model the role named at spawn, or null for the adapter's own tier. */ readonly model: string | null; readonly taskId: string | null; readonly mode: Mode; /** The context servers it was spawned with (`/context`), as one key: a spare whose key is not today's is respawned on its claim. */ readonly context?: string; /** The binary it was spawned on (`Capability.bin`), '' for an adapter that spawns no CLI: a spare on another than today's is respawned on its claim (task row 63). */ readonly bin?: string; /** The one attended work would have run, where nobody is asked and it was another (`pool-room.ts binsOf`). */ readonly passedOver?: string; /** The boundary this worker runs inside; the verifier runs the repo's checks inside the same one. */ readonly jail: Jail; /** The loopback port this worker's server listens on (`env.ts freePort`): found free once, and kept by every worker the task is handed to after. */ readonly port: number; /** The mark every process of this leg carries (`owned.ts legMark`), ended with it (`pool-room.ts closeLeg`). */ readonly leg?: string; /** The machine that end reads (`PoolOptions.sweeper`). */ readonly sweeper?: Leg['sweeper']; /** Whether this repo sent a brief recently enough that the bytes in front of the ask are still in the provider's prompt cache (M17 E6). A pool serves one repo, so "this pool handed out a worker inside `CACHE.windowMs`" is the closest thing it knows to "this repo's prefix is warm" — the lease is a moment or two before the request, never after it, so the reading is conservative. */ readonly warm: boolean };
 
-export type PoolOptions = Pick<SpawnOptions, 'forbid'> & { /** The never-rules that need the worker's own checkout, asked after `forbid` (`harness/folder-rules.ts`). */ readonly forbidAt?: (root: string, taskOf?: () => string | null) => Forbid; /** `forbid` for the worker's task, where the rules want to know it: an override the task spent lets its later calls through (`harness/judge.ts spendOverride`). */ readonly forbidFor?: (taskOf: () => string | null) => Forbid; /** A task's Constraint lines, read against its base before each claim and asked at each of its workers' calls (`task-constraints.ts`). */ readonly constraints?: ReadConstraints;
+export type PoolOptions = Pick<SpawnOptions, 'forbid'> & { /** The never-rules that need the worker's own checkout, asked after `forbid` (`harness/folder-rules.ts`). */ readonly forbidAt?: (root: string, taskOf?: () => string | null) => Forbid; /** `forbid` for the worker's task, where the rules want to know it: an override the task spent lets its later calls through (`harness/judge.ts spendOverride`). */ readonly forbidFor?: (taskOf: () => string | null) => Forbid;
   readonly repo: string;
   /** Whether anyone can be asked about this repo's work: the runner's own (`never.ts nobodyAskedFor`). */ readonly nobodyAsked?: () => boolean;
   /** Read again at every use on the daemon (task row 109): a key given while it runs is a worker for the next task. */
@@ -127,7 +127,7 @@ const BYTES_PER_MB = 1_048_576;
 let workers = 0;
 
 /** `kept`: the session an earlier worker of the task left, taken up again only in the checkout it ran in (5a) · `from`: the ref the task's branch starts at (its goal's branch, A2). */
-type Acquire = AnswerSession & { /** The literal task text, distinct from commit.brief's signed identifier. Absent for a checkout with no task brief. */ readonly brief?: string; /** The developer's own CLI in a room instead of a worker (rooms P1b, `pool-room.ts`). */ readonly room?: RoomClaim; readonly adapter: AdapterId; readonly taskId: string; readonly mode: Mode; readonly kept?: KeptSession; readonly from?: string; /** The model the task's role named (16.5); absent means the adapter's tier for the mode. */ readonly model?: string; /** The task's branch, in full and already unique in this repo (§5, `core/branch.ts`). */ readonly branch: string; /** False where the branch is this task's own from an earlier run and must be taken up, not cut again (§5). */ readonly fresh?: boolean; /** The checkout's folder when it is not the branch's name: a room's number (task row 92, `worktree.ts Cut`). */ readonly dir?: string; /** What the worker is told to put in its commits: the brief it answers, whether the repo asked for a model trailer, and whether Briefy's co-author line goes in, and as which identity (`harness/credit.ts`). */ readonly commit?: { readonly brief: string; readonly attribution: string; readonly coauthor?: boolean; readonly line?: string } };
+type Acquire = AnswerSession & { /** The literal task text, distinct from commit.brief's signed identifier. Absent for a checkout with no task brief. */ readonly brief?: string; /** The file this worker is asked to change and must be refused: Briefy's own check of a new CLI version (`task-constraints.ts`). */ readonly guarded?: string; /** The developer's own CLI in a room instead of a worker (rooms P1b, `pool-room.ts`). */ readonly room?: RoomClaim; readonly adapter: AdapterId; readonly taskId: string; readonly mode: Mode; readonly kept?: KeptSession; readonly from?: string; /** The model the task's role named (16.5); absent means the adapter's tier for the mode. */ readonly model?: string; /** The task's branch, in full and already unique in this repo (§5, `core/branch.ts`). */ readonly branch: string; /** False where the branch is this task's own from an earlier run and must be taken up, not cut again (§5). */ readonly fresh?: boolean; /** The checkout's folder when it is not the branch's name: a room's number (task row 92, `worktree.ts Cut`). */ readonly dir?: string; /** What the worker is told to put in its commits: the brief it answers, whether the repo asked for a model trailer, and whether Briefy's co-author line goes in, and as which identity (`harness/credit.ts`). */ readonly commit?: { readonly brief: string; readonly attribution: string; readonly coauthor?: boolean; readonly line?: string } };
 
 export type Pool = {
   readonly toolDoor?: ToolBridge;
@@ -169,7 +169,7 @@ export type Pool = {
 };
 
 export const createPool = (o: PoolOptions): Pool => {
-  const scratch = createScratches(), spares = new Map<AdapterId, Leased[]>(), constraints = taskConstraints(o.constraints);
+  const scratch = createScratches(), spares = new Map<AdapterId, Leased[]>(), constraints = taskConstraints();
   const active = new Set<Leased>(), parked = new Set<Leased>(), refills = new Set<Promise<unknown>>();
   const tasks = new Map<string, { taskId: string; mode: Mode }>(), tools = createWorkerTools(o.repo, (id) => tasks.get(id)?.taskId ?? null);
   const byId = { get: (id: AdapterId): WorkerAdapter | undefined => listOf(o.adapters).find((a) => a.capability.id === id) };
@@ -464,8 +464,7 @@ export const createPool = (o: PoolOptions): Pool => {
       if (closed) return err(CLOSED);
       seat.touch();
       claiming += 1;
-      // A task's Constraint lines are read before its claim, so no worker of it makes a call they have not been read for; a room's are the developer's own.
-      const claimed = await tryCatch(async () => { await constraints.read(a.taskId, a.room === undefined ? a.brief : undefined, a.from ?? 'HEAD'); return fenced(a); }).finally(() => (claiming -= 1)), got = claimed.ok ? claimed.value : err(claimed.error instanceof WorkerCleanupError ? cleanupHold(claimed.error) : claimed.error.message);
+      const claimed = await tryCatch(async () => { constraints.guard(a.taskId, a.guarded); return await fenced(a); }).finally(() => (claiming -= 1)), got = claimed.ok ? claimed.value : err(claimed.error instanceof WorkerCleanupError ? cleanupHold(claimed.error) : claimed.error.message);
       if (!got.ok) settle();
       // The pool closed while this claim cut its checkout: the worker is nobody's, so it goes, and the checkout
       // stays for the task the way a finished one's does.

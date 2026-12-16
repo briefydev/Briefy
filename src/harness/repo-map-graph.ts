@@ -19,9 +19,9 @@ const run = promisify(execFile);
 export type Reference = { readonly from: number; readonly to: number; readonly name: string; readonly weight: number };
 export type Graph = { readonly files: readonly string[]; readonly exports: readonly (readonly string[])[]; readonly refs: readonly Reference[] };
 
-/** A TS or JS path, as `cases.ts` reads one. Every other language is left out of the map. */
+/** A TS or JS path. Every other language is left out of the map. */
 const SCRIPT = /\.[cm]?[jt]sx?$/u;
-/** A big tree's listing is megabytes (`spec-paths.ts`). */
+/** A big tree's listing is megabytes. */
 const LIST_BYTES = 67_108_864;
 /** A script past this was generated or bundled, not written: it is not read. */
 const FILE_BYTES = 262_144;

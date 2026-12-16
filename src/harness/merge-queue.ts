@@ -13,14 +13,13 @@ import type { Store } from '../memory/store.js';
 import { defaultBranch } from '../workers/daemon-git.js';
 import { hostChecks, landedLine, said } from './merge-after.js';
 import { hostReview, type CarriedReview } from './merge-wait.js';
-import { checkEvidence } from './hook-paths.js';
 
 type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 type Work = { readonly id: string; readonly kind: 'task' | 'goal'; readonly landed: string | null };
 
-/** The briefs a merge's new evidence may be named in (`hook-paths.ts checkEvidence`): a task's own; for a goal, its line
+/** The brief a merge's trial commit carries for the repo's own commit hook to read (`merge-into.ts`): a task's own; for a goal, its line
  *  and every brief of its tasks, read where they live (`goalTasks`). A failed read leaves the goal's line alone, stricter.
- *  Only the evidence check reads this: the landing's message and a fix's brief keep the goal's line (`goalOf`). */
+ *  Only that hook reads this: the landing's message and a fix's brief keep the goal's line (`goalOf`). */
 /** All a goal's evidence needs of its tasks is their briefs. */
 type BriefsOf = { readonly goalTasks: (goalId: string) => Result<readonly { readonly brief: string }[], Error> };
 export const evidenceBriefOf = (store: BriefsOf, row: { readonly id: string; readonly kind: 'task' | 'goal'; readonly brief: string }): string => {
@@ -44,9 +43,7 @@ export const viaQueue = async (git: Git, repo: string, onto: string): Promise<bo
 
 /** The merge's commit into the queue, in place of an older entry of the same work. The repo's own pre-push hook runs on
  *  it, and starts the runner. */
-export const toQueue = async (git: Git, repo: string, o: { readonly label: string; readonly ref: string; readonly sha: string; readonly base: string; readonly brief: string | null }): Promise<Result<string, string>> => {
-  const evidence = await checkEvidence(git, repo, { diff: { base: o.base, candidate: o.sha }, brief: o.brief });
-  if (!evidence.ok) return err(`${o.label} did not reach the merge queue: ${evidence.error}; nothing landed`);
+export const toQueue = async (git: Git, repo: string, o: { readonly label: string; readonly ref: string; readonly sha: string }): Promise<Result<string, string>> => {
   const pushed = await git(repo, ['push', '--force', 'origin', `${o.sha}:refs/heads/${o.ref}`]);
   return pushed.ok ? ok('') : err(`${o.label} did not reach the merge queue: ${pushed.error.trim()}; nothing landed`);
 };

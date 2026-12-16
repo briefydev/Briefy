@@ -29,7 +29,6 @@ import { approvalFor, FOLDER_ACCESS } from '../workers/codex-room.js';
 import { neverAskOf, standingOf } from '../memory/rules.js';
 import { carriesSecret, copiesOff, fetchesOff } from './carries.js';
 import { causeOf } from './cause.js';
-import { caseNames, importsOf, JS, testAliases } from './cases.js';
 import { declarationOf } from './checks.js';
 import { ratchetOf } from './declared-ratchet.js';
 import { bothInsertions } from './docs-append.js';
@@ -43,7 +42,6 @@ import { proofBody } from './prove.js';
 import { scanSource } from './repo-map-scan.js';
 import { runnerOf, writesAFile } from './shell-line.js';
 import { fill, slowShapes, type Read } from './speed-fixture.js';
-import { without } from './hollow.js';
 
 type Shapes = Readonly<Record<string, (chars: number) => string>>;
 
@@ -71,7 +69,6 @@ const moved = (text: string): unknown => {
 };
 const declared = (n: number, key: string, item: (i: number) => string): string => `{"${key}":[${Array.from({ length: Math.ceil(n / 40) }, (_, i) => item(i)).join(',')}]}`;
 /** The lines a tester's diff took out and put back, as `base-lines.ts` holds them against each other. */
-const lost = (text: string): unknown => without(text.split('\n'), text.split('\n').reverse());
 
 /** Each reader, by what it reads, and the runs it is timed on. */
 const READERS: Readonly<Record<string, readonly [Read, Shapes]>> = {
@@ -116,16 +113,12 @@ const READERS: Readonly<Record<string, readonly [Read, Shapes]>> = {
   'marked (a plan step or a card command)': [(text) => marked(text, 'subtext0'), { 'one long word': (n) => fill('a', n) }],
   'routeLine (a line sent from the composer)': [sent, { '/settings, blanks, a break': (n) => `/settings${fill(' ', n)}\nx\ny` }],
   'reduceEditor (^W at the end of a paste)': [wordTakenBack, { 'a long word and one more': (n) => `${fill('a', n)} b` }],
-  'JS.cases (a test file a worker wrote)': [(text) => JS.cases(text), { 'tables that never close': (n) => fill('it .each(', n), 'conditions that never close': (n) => fill('it.skipIf(', n), 'conditions closed with no call': (n) => `${fill('it.runIf((', n / 2)}${fill(')', n / 2)}` }],
-  'caseNames (a test file a worker wrote)': [(text) => caseNames(text, JS), { 'titles left open': (n) => fill("it('", n), 'calls with nothing on their line': (n) => fill('it(\n', n), 'a long title': (n) => `it('${fill('a', n)}` }],
-  'testAliases and importsOf (a test file a worker wrote)': [(text) => [testAliases(text), importsOf(text)], { 'bindings with no test': (n) => fill('const a = ', n), 'imports that never close': (n) => fill('import {', n), 'blanks after an import': (n) => `import ${fill(' ', n)}x` }],
   'bothInsertions (a doc two tasks added to)': [bothInsertions, { 'marker lines and no end': (n) => fill('<<<<<<<\n|||||||\n', n), 'openers and no base': (n) => fill('<<<<<<< a\nx\n', n) }],
   'ratchetOf (a declaration a worker wrote)': [moved, { 'many checks': (n) => declared(n, 'checks', (i) => `{"name":"check ${String(i)}","run":"npm test"}`), 'many rules': (n) => declared(n, 'ask', (i) => `"never touch f${String(i)}.ts"`) }],
   'ranNothing (what a check printed)': [(stdout) => ranNothing({ exit: 0, stdout, stderr: '' }), { 'ignored tests on one line, a return': (n) => `test result: ok. 0 passed; 0 failed;\n${fill('test a ... ignored', n)}\r` }],
   'causeOf (why a task failed)': [causeOf, { 'reports and no reason': (n) => fill('no report ', n) }],
   'FOLDER_ACCESS (a room’s opening screen)': [(screen) => FOLDER_ACCESS.screen.test(screen), { 'the heading and no choice': (n) => fill('Folder access ', n) }],
   'hunksOf (a diff of a worker’s branch)': [hunksOf, { 'one long hunk': (n) => `@@ -0,0 +1,${String(n)} @@\n${fill('+a\n', n)}` }],
-  'without (the lines a tester took out)': [lost, { 'distinct lines': (n) => Array.from({ length: Math.ceil(n / 8) }, (_, i) => `l${String(i)}`).join('\n') }],
   'scanSource (a file the repo map reads)': [
     scanSource,
     {

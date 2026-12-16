@@ -214,8 +214,8 @@ const ruleRuling = (rules: readonly Memory[], act: Act, facts: () => Facts = clo
   const table = compileStanding(withDefaults(rules).map((m) => ({ id: m.id, text: m.text })));
   return rulingOn(table, act, table.some((c) => c.condition !== null) ? facts() : clockOnly());
 };
-/** Who holds a spent override, per store, by rule and task. `whole`: the owner let the rule through for the whole task
- *  on its own card (`letThrough`). Otherwise a plain `/override`, spent by one call of that task: "the next action it
+/** Who holds a spent override, per store, by rule and task. `whole`: one act of Briefy's own, whose every check
+ *  is that act's, held until its call ends. Otherwise a plain `/override`, spent by one call of that task: "the next action it
  *  refuses, once" — so that call's other checks pass and nothing after. One call meets the hook and then the gate
  *  (walk 7), and a Codex patch is checked file by file in one go (`codex-hooks.ts heldRefusal`): what the call names is
  *  the same on every route (`holdKey`), so each act it named passes one more check, and every other act of the task
@@ -256,13 +256,6 @@ export const releaseHolds = (store: Store, task: string): void => {
   const all = spentBy.get(store);
   if (all === undefined) return;
   for (const [key, held] of all) if (held.task === task) all.delete(key);
-};
-
-/** The owner let a rule through for one task, on that task's own card. Not an override in the rule's run: the card
- *  said the rule stays kept, so it neither counts toward demotion nor waits for another task to take it. */
-export const letThrough = (store: Store, id: number, task: string): Result<void, string> => {
-  hold(store, id, task);
-  return ok(undefined);
 };
 
 /** A ruling as it stands: let through by a pending override, or counted on its rule.

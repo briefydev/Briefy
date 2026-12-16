@@ -22,9 +22,6 @@ export const REQUESTED_GUARD_RULE = 'A concrete way around a refusal or guard th
 /** The one word that does not stand in the way — everything else in the list blocks. */
 const QUIET = 'nit';
 
-/** How the finding of a review's own check that ran and failed opened, on a review an earlier version stored. */
-export const OWN_CHECK = "the review's own check of this change failed: ";
-
 /** Does this finding stand in the way?
  *
  *  **Anything the vocabulary does not know blocks.** The defect this module exists to stop is a finding that

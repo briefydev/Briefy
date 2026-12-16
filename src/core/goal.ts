@@ -42,7 +42,7 @@ export type Plan = z.infer<typeof planSchema>;
 
 /** What leads a carried line of done, and a worker rule's constraint: said so the worker reads which is which. */
 const CARRIED = 'exactly as the goal says: ';
-export const WORKER_RULE = 'how you work, never what you build: ';
+const WORKER_RULE = 'how you work, never what you build: ';
 /** Carry entries keep their layout and quoted whitespace as well as their words. */
 const nonempty = (items: readonly string[] | undefined): readonly string[] => (items ?? []).filter((s) => s.trim() !== '');
 
