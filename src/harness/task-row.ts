@@ -1,6 +1,6 @@
 // **A task moves through one door** (the lint rule `movesTask` keeps every other file of this folder off the store's own):
 // `moveTask` saves the row and the event that says it as one write, so no client hears of a move that was not kept or
-// misses one that was, and `board` writes a row with nothing to say. The store holds each move to the lifecycle table.
+// misses one that was, and `board` writes a row alone, its news told apart. The store holds each move to the lifecycle table.
 import type { Event, EventBus, PendingEvent, Stamped } from '../core/events.js';
 import { log } from '../core/log.js';
 import { ok, type Result } from '../core/result.js';
