@@ -4,8 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { Store } from '../memory/store.js';
 import { commitFiles, fixtureRepo, headSha } from '../workers/fixture.js';
 import { doneTask } from '../harness/fixture.js';
-import { lockSaid, numstatOf, quietIn, renamedIn, within } from './changes.js';
-import { err, ok, type Result } from './result.js';
+import { lockSaid, numstatOf, quietIn, within } from './changes.js';
 import { landedLine } from '../harness/merge-after.js';
 import { git as gitRun } from '../harness/results.js';
 import { hunksFor } from '../harness/branch-diff.js';
@@ -47,18 +46,6 @@ describe('what a task changed', () => {
       { file: 'logo.png', added: 0, removed: 0 },
       { file: 'new.ts', added: 2, removed: 0 },
     ]);
-  });
-
-  // Walk 5 (2026-11-29): the same file on the base is there by its old name; the probe ran the new one there, which held nothing.
-  it('says where each renamed file was, by where it went, asking git for renames whatever its settings; none where git cannot read', async () => {
-    const asked: (readonly string[])[] = [];
-    const answers = (said: Result<string, string>) => (_cwd: string, args: readonly string[]): Promise<Result<string, string>> => {
-      asked.push(args);
-      return Promise.resolve(said);
-    };
-    expect([...(await renamedIn(answers(ok(NUMSTAT)), '/repo', 'a..b'))]).toEqual([['new.ts', 'old.ts']]);
-    expect(asked).toEqual([['diff', '--numstat', '-z', '-M', 'a..b']]);
-    expect((await renamedIn(answers(err('bad revision')), '/repo', 'a..b')).size).toBe(0);
   });
 
   it('is read in whole files up to a budget, and the first file always comes', () => {

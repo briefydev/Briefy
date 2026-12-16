@@ -199,7 +199,6 @@ export const NATIVE_REFUSED = {
 } as const;
 /** An opted-in stop that has no weekly reading, with the vendor's reason when its read failed. Kept a refusal by its start. */
 export const nativeUnread = (reason: string | null): string => reason === null ? NATIVE_REFUSED.unread : `${NATIVE_REFUSED.unread} Codex said: ${reason}`;
-export const nativeRefused = (message: string): boolean => Object.values(NATIVE_REFUSED).some((said) => message.startsWith(said));
 /** **How a failure opens when the fault is Briefy's own**: a brief its own code could not build, no worker's fault and
  *  no check's. Said so nobody looks for it in their project, and never read as a failure of the work:
  *  g3 (the third walk, 2026-11-28) was filed in a user's repo to "find and fix the root cause" of four reviews that
@@ -208,7 +207,6 @@ export const nativeRefused = (message: string): boolean => Object.values(NATIVE_
  *  A hold on a correction, thrown at a resume, was said as "a fault in Briefy…" and drawn as a failure (the fourth walk,
  *  2026-11-29). */
 export const OWN_FAULT = 'a fault in Briefy, not in your work: ';
-export const ownFault = (message: string): boolean => message.startsWith(OWN_FAULT);
 const MINUTE_MS = 60_000;
 /** The usage refusal with the reset the account's own reading names, rounded up to the minute: `harness/quota.ts
  *  resetIn` reads it back, so the hold lasts to the reset, never a 5-minute retry (2026-10-30). */

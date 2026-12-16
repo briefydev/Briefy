@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Stamped } from '../core/events.js';
 import { waitFor } from '../core/wait.js';
 import { taskRows } from '../memory/store.js';
-import { causeOf, daysText, failuresByDay, failuresText, tally, yieldByDay, type Cause } from './cause.js';
+import { causeOf, daysText, failuresByDay, failuresText, tally, yieldByDay } from './cause.js';
 import { dependabilityOf } from './dependability.js';
 import { filedTask, freshStore } from './fixture.js';
 import { fakeDone } from './completion-fixture.js';
@@ -50,7 +50,7 @@ it('never counts a judged failed goal as stuck on later reporting days', () => {
 
 /** Every shape of ending the owner's own store held on 2026-10-01 (44 failed or blocked rows, read-only), with the
  *  cause a person reading it would name. */
-const MINED: readonly (readonly [string, Cause])[] = [
+const MINED: readonly (readonly [string, ReturnType<typeof causeOf>])[] = [
   ['Codex Exec exited with code 1: Reading prompt from stdin...', 'vendor'],
   ['ERROR codex_models_manager::manager: failed to refresh available models: timeout waiting', 'vendor'],
   ['worker threw: aborted', 'vendor'],

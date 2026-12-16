@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { UNASKED, WITHDRAWN } from './ask.js';
 import { answering, bootHarness, judgeSaying } from './fixture.js';
-import type { BaseRed, ReadBase } from './base-red.js';
+import type { ReadBase } from './base-red.js';
 import { afterRefusal, type Refusals } from './recourse.js';
 import type { Report } from '../workers/report.js';
 import type { Check, Verification } from './verify.js';
@@ -246,7 +246,7 @@ describe('a verdict refused by timeouts alone', () => {
 
 /** A refused test check, and what the starting commit says of it. */
 const RED: Check = { name: 'test', ok: false, tests: true, evidence: 'FAIL sum.test.mjs > adds', failing: ['sum.test.mjs'] };
-const onBase = (red: BaseRed['red']): ReadBase => () => Promise.resolve({ branch: 'main', red });
+const onBase = (red: Awaited<ReturnType<ReadBase>>['red']): ReadBase => () => Promise.resolve({ branch: 'main', red });
 const alerts = (h: ReturnType<typeof bootHarness>): readonly string[] => h.seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : []));
 
 describe('a check already red before the task began', () => {

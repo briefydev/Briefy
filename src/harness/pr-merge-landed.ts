@@ -16,9 +16,6 @@ const mergedMarks = (by: Landing): readonly string[] => {
   const sha = by.intent?.merge?.mergedSha ?? by.mergedSha;
   return typeof sha === 'string' ? [`${MERGED_AS}${sha}`] : [];
 };
-/** The commit a merged PR put on its base, or null where none was recorded. */
-export const mergedAs = (pr: PrRow): string | null =>
-  pr.state === 'merged' ? pr.seen.findLast((mark) => mark.startsWith(MERGED_AS))?.slice(MERGED_AS.length) ?? null : null;
 const prepareLanding = (d: PrWatchDeps, by: Landing): Result<void, Error> => {
   if (by.intent !== undefined) return savePublication(d, { ...by.intent, state: 'confirmed' }, 'creating');
   return by.external === undefined ? ok(undefined) : publicationWorkCurrent(d.store, by.external);

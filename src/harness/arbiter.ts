@@ -46,7 +46,7 @@ const mayRetry = (ask: Pick<RecourseAsk, 'repeated' | 'retries'>): boolean => !a
 const LOOP_NOTE = 'fix what the verifier refused and report again';
 
 /** The default of gate (a): the loop as it was, one round shorter where the failure repeated. */
-export const defaultRecourse = (ask: Pick<RecourseAsk, 'repeated' | 'retries'>): Recourse => {
+const defaultRecourse = (ask: Pick<RecourseAsk, 'repeated' | 'retries'>): Recourse => {
   if (mayRetry(ask)) return { kind: 'retry', note: LOOP_NOTE };
   return { kind: 'kill', why: ask.repeated ? 'the same check refused it twice with the same output' : 'the retries are spent' };
 };

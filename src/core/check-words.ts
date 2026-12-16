@@ -220,49 +220,6 @@ const crashLine = (said: readonly string[]): number =>
   said.findIndex((line, i) => ERROR_NAMED.test(line) && (CARET.test(said[i - 1] ?? '') || said.slice(0, i).some((above) => TRACEBACK.test(above))));
 export const crashedIn = (lines: readonly string[]): boolean => crashLine(lines.filter((line) => line.trim() !== '')) !== -1;
 
-/** node:test's TAP reporter's row for a test that failed, `not ok 3 - name`; what a test printed is a `# ` note there. */
-const TAP_FAILED = /^not ok \d+ - (?<name>.+)$/u;
-const TAP_NOTE = /^# /u;
-/** How far above the error node shows the place it died: that place, its source line, the caret. */
-const PLACE_ABOVE = 3;
-/** A place of the run's own files — a path or a file URL, with its line — never one of node's own (`node:internal/…`). */
-const OWN_PLACE = /^(?:file:\/\/)?\/\S*:\d+$/u;
-const bare = (path: string): string => path.replace(/^\.\//u, '');
-/** Every test a node:test run says failed, by name: its spec reporter's `✖` rows and its TAP reporter's `not ok` ones. */
-const failedNames = (said: string): readonly string[] => said.split('\n').flatMap((line) => (NODE_FAILED.exec(line) ?? TAP_FAILED.exec(line))?.groups?.['name'] ?? []);
-/** Whether every test a node:test run says failed is `file` itself: the name node gives a file that died outside any test. */
-const onlyFile = (said: string, file: string): boolean => {
-  const names = failedNames(said);
-  return names.length > 0 && names.every((name) => bare(name) === bare(file));
-};
-
-/** **Whether a node:test run of `file` ran a test of it**, so loaded it: it passed one, or failed one that is not the
- *  file itself. Never inferred from an error it cannot read: a run that counted only the file failed died before any
- *  test of it, however it said so — a `process.exit(1)`, a thrown string, no error shown (`unloadedFile` reads none
- *  there); one that counted nothing, or whose failed names no row here reads, is no proof it loaded either. */
-export const ranOwnTest = (text: string, file: string): boolean => {
-  const said = withoutAnsi(text);
-  const run = loadedRunOf(said);
-  return run !== null && (run.passed > 0 || failedNames(said).some((name) => bare(name) !== bare(file)));
-};
-
-/** **A test file node:test could not load** (walk 5, 2026-11-29). node counts a file that died before any test of it ran
- *  — a module it imports removed or renamed, a SyntaxError, an export it names missing — as one failed test named after
- *  the file, so a TypeScript conversion whose imports still named the renamed `.js` files read as a loaded red ("tests: 2
- *  failed, 0 passed").
- *  The error the file died on, as node said it (`crashedIn`'s shape), with the place node showed above it where that is
- *  one of the run's own files; null for any other run — one that passed a test, or failed one that is not `file`. */
-export const unloadedFile = (text: string, file: string): string | null => {
-  const said = withoutAnsi(text);
-  const run = testRunOf(said);
-  if (run === null || run.passed > 0 || !onlyFile(said, file)) return null;
-  const lines = said.split('\n').map((line) => line.replace(TAP_NOTE, '')).filter((line) => line.trim() !== '');
-  const at = crashLine(lines);
-  if (at === -1) return null;
-  const place = lines[at - PLACE_ABOVE]?.trim() ?? '';
-  return `${lines[at]?.trim() ?? ''}${OWN_PLACE.test(place) ? ` (${place})` : ''}`;
-};
-
 /** **Whether a check's run ran no test**: its runner said so (`ungated`, `nothing-ran.ts ranNothing`), it counted none
  *  (`loadedRunOf`), or it said nothing at all. A run in a dialect no count here reads — go's `ok pkg 0.01s`,
  *  playwright's `3 passed (2s)`, rspec's `3 examples, 0 failures` — that says neither is no proof it ran none, and is
@@ -318,20 +275,6 @@ export const failureLines = (all: string): readonly string[] => {
   // The count comes after a time limit's line and before what failed (task row 105).
   return tally === null ? [...red, ...clones] : [...red.filter((l) => l.startsWith(STOPPED)), tally, ...red.filter((l) => !l.startsWith(STOPPED)), ...clones];
 };
-
-/** A passing test, or a file the runner names: no words of a failure, however they read. */
-const PASSING = /^\s*(?:✔|✓|√|PASS\b|ok \d|briefy-test-ran )/u;
-const FAILURE_MARK = /errors?\b|unhandled|exception|traceback|\bpanic|segmentation fault|\bkilled\b|briefy-test-setup|[✖✗×✘✕❌●❯]|\bfail|\bnot ok\b|\bexpected\b|\bassert|^\s*\d+\) /iu;
-/** A row of progress dots, and what stands in it for a test that failed (pytest, rspec, mocha, Playwright). */
-const DOTS = /^[.․·sxXEFPTN*±!-]+$/u;
-const BAD_DOT = /[EFT!]/u;
-const dotFailed = (line: string): boolean => {
-  const last = line.replace(/\[\s*\d+%\]\s*$/u, '').trim().split(/\s+/u).at(-1) ?? '';
-  return DOTS.test(last) && BAD_DOT.test(last);
-};
-/** **Whether a run's whole output holds any mark of a failure**, in any runner's words: where it cannot be told, it does. */
-export const printedFailure = (said: string): boolean =>
-  withoutAnsi(said).split('\n').some((line) => !PASSING.test(line) && (FAILURE_MARK.test(line) || dotFailed(line)));
 
 /** Its last words, after the lines that say what failed where those are earlier than the last words reach. */
 const withRed = (last: string, red: readonly string[]): string => (red.every((l) => last.includes(l)) ? last : `${red.join('\n')}\n…\n${last}`);

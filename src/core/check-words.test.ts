@@ -1,6 +1,6 @@
 // Task row 102: a goal's verdict said `test ✗` and nothing else, then `test ✗ (diff: 'simple')` — the tail of a stack.
 import { describe, expect, it } from 'vitest';
-import { ALONE_RUN, crashedIn, executionLines, executionOf, failedBy, failingFiles, failureLines, loadedRunOf, printedCases, ranNoTest, ranOwnTest, ranPastTime, testRunOf, unloadedFile } from './check-words.js';
+import { ALONE_RUN, crashedIn, executionLines, executionOf, failedBy, failingFiles, failureLines, loadedRunOf, printedCases, ranNoTest, ranPastTime, testRunOf } from './check-words.js';
 import { fill, slowShapes } from '../harness/speed-fixture.js';
 import { CARGO_FAIL, JEST_FAIL, JEST_PASS, NODE_FAIL, PYTEST_FAIL, VITEST_FAIL, VITEST_PASS } from '../harness/test-run-fixture.js';
 
@@ -273,42 +273,6 @@ describe('a program that died on an uncaught error', () => {
   it('is not a line that holds the word, nor an error a run logged and went on from', () => {
     expect(crashedIn(['src/a.ts:12: throw new TypeError("x")', 'found 1 Error'])).toBe(false);
     expect(crashedIn(['✔ rejects bad input', 'Error: bad input', '    at parse (a.js:2:9)', 'ℹ pass 1'])).toBe(false);
-  });
-});
-
-// Walk 5 (2026-11-29): node counted each test file a TypeScript conversion left unable to load as one failed test, and
-// the throw-probe read the run as a loaded red. The words are node 24.18's own.
-describe('a test file node:test could not load', () => {
-  const MISSING = "Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/repo/src/store.js' imported from /repo/test/store.test.ts";
-  const RESOLVE = ['node:internal/modules/esm/resolve:271', '    throw new ERR_MODULE_NOT_FOUND(', '          ^'];
-  /** node's spec reporter on a run of `file` that died on `error`, under `above`: the place, source line and caret. */
-  const died = (file: string, o: { readonly error?: string; readonly above?: readonly string[]; readonly pass?: number; readonly more?: string } = {}): string => [
-    ...(o.above ?? RESOLVE), '', o.error ?? MISSING, '    at finalizeResolution (node:internal/modules/esm/resolve:271:11)', '', 'Node.js v24.18.0',
-    `✖ ${file} (33.1ms)`, ...(o.more === undefined ? [] : [o.more]), `ℹ tests ${String(1 + (o.pass ?? 0))}`, `ℹ pass ${String(o.pass ?? 0)}`, 'ℹ fail 1', '',
-    '✖ failing tests:', '', `test at ${file}:1:1`, `✖ ${file} (33.1ms)`, "  'test failed'",
-  ].join('\n');
-
-  it('is the error the file died on, with the place node showed where it is the run’s own file', () => {
-    expect(unloadedFile(died('test/store.test.ts'), 'test/store.test.ts')).toBe(MISSING);
-    const syntax = { error: "SyntaxError: Unexpected token ';'", above: ['file:///repo/src/lib.js:2', '  const sum = a +;', '                 ^'] };
-    expect(unloadedFile(died('./test/a.test.js', syntax), 'test/a.test.js')).toBe("SyntaxError: Unexpected token ';' (file:///repo/src/lib.js:2)");
-  });
-
-  it('is read the same off node’s TAP reporter', () => {
-    const tap = ['TAP version 13', ...RESOLVE.map((line) => `# ${line}`), `# ${MISSING}`, '# Subtest: test/store.test.ts', 'not ok 1 - test/store.test.ts', '  ---', "  error: 'test failed'", '  ...', '1..1', '# tests 1', '# pass 0', '# fail 1'];
-    expect(unloadedFile(tap.join('\n'), 'test/store.test.ts')).toBe(MISSING);
-  });
-
-  it('is not a run where a case ran, one of another file, or one that showed no error it died on', () => {
-    const file = 'test/store.test.ts';
-    for (const said of [died(file, { pass: 1 }), died(file, { more: '✖ adds a link (0.3ms)' }), died('test/other.test.ts'), died(file, { above: [], error: 'it exited 1' })]) expect(unloadedFile(said, file)).toBe(null);
-  });
-
-  // Walk 5's review: a base that died with no error shown was taken for one where the file loaded.
-  it('ran a test of the file only where one passed or one that is not the file failed — never by an error it cannot read', () => {
-    const file = 'test/store.test.ts';
-    const runs = [died(file, { pass: 1 }), died(file, { more: '✖ adds a link (0.3ms)' }), died(file), died(file, { above: [], error: 'it exited 1' }), 'ℹ tests 0'];
-    expect(runs.map((said) => ranOwnTest(said, file))).toEqual([true, true, false, false, false]);
   });
 });
 
