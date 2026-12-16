@@ -125,25 +125,25 @@ export const shellGrantTarget = (command: string): string => {
  *  key to read, and every new site a question at the one door out (`egress-policy.ts`) — so it runs. What a review's
  *  command changed is refused where its report arrives (`verify.ts`), and a task filed for less is said once there
  *  (`salvage.ts sayChanged`). */
-const writeRuling = (mode: Mode): Ruling => (mode === 'review' ? refuses(REVIEW_REFUSAL) : plainly('allow'));
+const writes = (req: PermissionRequest): boolean => sessionReachOf(req) === 'edits' || FILE_TOOLS.has(req.tool);
+
+/** By the reach the request names: a run outside the sandbox, a file past the worktree, or the first commit on your checkout. */ const reachesPast = (req: PermissionRequest): boolean => isUnjailed(req) || req.blastRadius.includes('OUTSIDE');
+/** Held by the wall, or doing nothing itself: a sub-agent's own calls are ruled here, and `outside` only asks. */ const walled = (req: PermissionRequest): boolean => isShell(req) || READ_TOOLS.has(req.tool) || sessionReachOf(req) !== null || req.tool === OUTSIDE_TOOL_WIRE || startsSubagent(req.tool);
 
 /** **Every mode but review holds the browser**: an act the browser layer says changes the world, or a goal whose own words
  *  pay, asks whatever the mode; a review judges a diff and drives nothing. */
 const browserRuling = (mode: Mode, req: PermissionRequest): Ruling => plainly(mode === 'review' || browserChangesTheWorld(req) ? 'ask' : 'allow');
 
-/** What one mode says about one request, and why. `ask` means a card, `deny` means the worker is told no. A run outside
- *  the sandbox is a question even for a read: nothing fences it. The call that asks for one only asks (`workers/outside.ts`),
- *  and starting a sub-agent does nothing: each call it makes is ruled here. */
+/** What one mode says about one request, and why. `ask` means a card, `deny` means the worker is told no. */
 export const ruleFor = (mode: Mode, req: PermissionRequest): Ruling => {
-  if (isUnjailed(req)) return plainly('ask');
-  const session = sessionReachOf(req);
-  if (session === 'edits' || FILE_TOOLS.has(req.tool)) return writeRuling(mode);
-  if (session === 'reads' || isShell(req) || READ_TOOLS.has(req.tool) || req.tool === OUTSIDE_TOOL_WIRE || startsSubagent(req.tool)) return plainly('allow');
+  if (mode === 'review' && writes(req)) return refuses(REVIEW_REFUSAL);
+  if (reachesPast(req)) return plainly('ask');
+  if (writes(req) || walled(req)) return plainly('allow');
   return BROWSER_TOOL.test(req.tool) ? browserRuling(mode, req) : plainly('ask');
 };
 
-/** full-auto asks only where nothing fences the call: outside the sandbox, or a page's act that changes the world. */
-const underFullAuto = (base: Ruling, req: PermissionRequest): Ruling => (base.verdict === 'ask' && !isUnjailed(req) && !browserChangesTheWorld(req) ? plainly('allow') : base);
+/** full-auto leaves to the gate what reaches past the worktree or changes the world on a page. */
+const underFullAuto = (base: Ruling, req: PermissionRequest): Ruling => (base.verdict === 'ask' && !reachesPast(req) && !browserChangesTheWorld(req) ? plainly('allow') : base);
 
 /** Nothing of the person's is written while a plan is made: a file tool is refused in the plan's own words. */
 const underPlan = (req: PermissionRequest): Ruling => {

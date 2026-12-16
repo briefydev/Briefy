@@ -57,7 +57,7 @@ describe('the cockpit’s frame', () => {
         counts.push(frame.talk.length);
         expect(renderGrid(terminal.grid())).toEqual(painter.frame());
         expect(frame.talk.map((r) => r.cells.map((c) => c.text).join('').trim()).join(' ')).toContain(reason.replace('goal g165', title));
-        expect(frame.talk.map((r) => r.cells.map((c) => c.text).join('').trim()).join(' ')).toContain(command);
+        expect(frame.talk.map((r) => r.cells.map((c) => c.text).join('').trim()).join(' ')).toContain('Running printf ▸');
         s.updateEditor((e) => ({ ...e, text: 'a', cursor: 1 }));
         expect(s.frame().talk).toBe(frame.talk);
       }

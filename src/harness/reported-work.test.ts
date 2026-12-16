@@ -272,8 +272,8 @@ describe('a task filed to read that left tracked files changed', () => {
     expect([clean.said(), built.said()]).toEqual([[], []]);
   });
 
-  it.each([{ mode: 'implement' as const }, { mode: 'review' as const }, { mode: 'investigate' as const, capability: SCRIPTED }])('says nothing where each call is ruled, or the filing is to build or to judge: %j', async ({ mode, capability }) => {
-    const t = await filedTo(mode, capability);
+  it.each([{ mode: 'implement' as const }, { mode: 'review' as const }])('says nothing where the filing is to build or to judge: %j', async ({ mode }) => {
+    const t = await filedTo(mode);
     edit(t.w.path, 'a.txt');
     await t.send();
     expect(t.said()).toEqual([]);

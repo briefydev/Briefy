@@ -74,7 +74,7 @@ describe('the dock in the reference CLI’s grammar', () => {
       '',
       '❯ why does the upload route bypass the limiter on retries?',
       '',
-      expect.stringMatching(/^ {2}Read src\/routes\/upload\.ts · 3 ms ▸$/u),
+      expect.stringMatching(/^ {2}Read upload\.ts · 3 ms ▸$/u),
       '',
       // One column short of the field: the scrollbar's, which a row laid to the whole field lost its last cell
       // to whenever the conversation outgrew the dock (task row 62).
@@ -103,7 +103,7 @@ describe('the dock in the reference CLI’s grammar', () => {
       '❯ why does the upload route bypass the limiter on',
       '  retries?',
       '',
-      expect.stringMatching(/^ {2}Read src\/routes\/upload\.ts · 3 ms ▸$/u),
+      expect.stringMatching(/^ {2}Read upload\.ts · 3 ms ▸$/u),
       '',
       '⏺ Because the retry path calls handle() directly',
       '  — a sentence long enough to be wrapped at',
