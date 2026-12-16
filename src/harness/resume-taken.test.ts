@@ -184,15 +184,15 @@ describe('a resume taken (row 41)', () => {
     { kind: 'a review filed against its writer', mode: 'review', reviewOf: '9', placed: 'model-a', stamped: false },
     { kind: 'work stopped once its identity was stamped, before its branch was cut', mode: 'implement', reviewOf: null, placed: undefined, stamped: true },
   ] as const)('of $kind, queued from a branch and paused there for an update, starts from that branch on the next daemon', async ({ mode, reviewOf, placed, stamped }) => {
-    const repo = await fixtureRepo({ 'README.md': 'base\n' }, 'base');
+    const repo = await fixtureRepo({ 'README.md': 'base\n', '.briefy.json': '{"checks":[],"limits":{"here":1}}' }, 'base');
     gitSync(repo, ['checkout', '-q', '-b', 'feat/x']);
     await commitFiles(repo, { 'auth.js': 'export const auth = 1;\n' }, 'the reviewed work');
     gitSync(repo, ['checkout', '-q', '-']);
     const db = join(await tempDir(), 'store.sqlite');
     let release = (): void => undefined;
     const ahead = new Promise<void>((r) => { release = r; });
-    // A loaded machine leaves one slot (`core/pressure.ts admission`), and task 0 holds it until released.
-    const first = await bootOn(repo, db, [oneStepWorker(async function* () { await ahead; yield toolEvent('Read', { file_path: 'README.md' }); })], { load: () => ({ avg: 64, cores: 1 }) });
+    // The repo's own limit leaves one slot, and task 0 holds it until released.
+    const first = await bootOn(repo, db, [oneStepWorker(async function* () { await ahead; yield toolEvent('Read', { file_path: 'README.md' }); })]);
     if (first.runner === null) throw new Error('no runner');
     // Task 9 wrote feat/x on model-b, the one a review placed with nothing to run against takes: a review of it runs
     // against that identity (`fix-line.ts reviewAt`), so on model-a.
@@ -202,7 +202,7 @@ describe('a resume taken (row 41)', () => {
     first.store.updateTask('1', { reviewOf });
     const holding = first.runner.run('0', 'read the readme', 'implement');
     await untilEvent(first, (e) => e.type === 'task.started' && e.taskId === '0');
-    const queued = untilEvent(first, (e) => e.type === 'task.alert' && e.taskId === '1' && e.detail.includes('for a slot'));
+    const queued = untilEvent(first, (e) => e.type === 'task.alert' && e.taskId === '1' && e.detail.includes('1 of 1 running here'));
     const ran = first.runner.run('1', 'review the auth work', mode, { from: 'feat/x', ...(reviewOf === null ? {} : { against: identityOf('codex', 'model-b') }) });
     await queued;
     first.runner.pause('1', FOR_AN_UPDATE);

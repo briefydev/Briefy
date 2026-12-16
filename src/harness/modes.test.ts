@@ -36,6 +36,11 @@ describe('what a mode says', () => {
     expect(under('auto-edits', 'implement', call(OUTSIDE_TOOL_WIRE))).toBe('allow');
   });
 
+  it('asks for a file past the worktree and for the first commit on your own checkout, below full-auto and on it', () => {
+    const past = { ...WRITE, blastRadius: 'a file OUTSIDE the worktree' }, first = { ...call('command'), blastRadius: 'the first commit on your own checkout, OUTSIDE every worktree' };
+    for (const dial of ['manual', 'auto-edits', 'full-auto'] as const) expect([under(dial, 'implement', past), under(dial, 'implement', first), under(dial, 'review', past)], dial).toEqual(['ask', 'ask', 'deny']);
+  });
+
   it('allows the browser in every mode but review, and asks only what the browser layer marks or a goal that pays', () => {
     for (const mode of EVERY_MODE) expect(ruleFor(mode, DO('open the cart')).verdict, mode).toBe(mode === 'review' ? 'ask' : 'allow');
     const press = { ...call('mcp__briefy__browser_act'), blastRadius: worldChangeReach('https://x.example.com') };

@@ -79,7 +79,7 @@ describe("a task's start, on its route's CLI", () => {
       vi.spyOn(h.store, 'usage').mockImplementation((filter) => (filter.taskId === undefined ? usage(filter) : err(new Error('ledger unavailable'))));
       return Promise.resolve(ok(lease));
     });
-    const runner = createTaskRunner({ ...options, nobodyAsked: () => o.nobody });
+    const runner = createTaskRunner({ ...options, nobodyAsked: () => o.nobody, commandsUnasked: () => o.nobody });
     try {
       const asked = await answerInWorker({ ...h, runner })('which CLI does this route run?', { mode: 'investigate' });
       const row = h.store.task('1');
