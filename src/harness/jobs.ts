@@ -4,7 +4,6 @@
 // nobody else is asking. The same job asked again while one runs shares it (design §4.3: "coalesce the same job").
 import { err, ok, type Result } from '../core/result.js';
 import { askThread, threadHub, type Ear } from '../workers/thread-hub.js';
-import type { EditsAsk, EditsRead } from './edits-read.js';
 import type { FromThread, TapeAsk, ToThread } from './jobs-wire.js';
 import type { Line, TapeBytes } from '../memory/tape.js';
 import type { Store } from '../memory/store.js';
@@ -14,9 +13,6 @@ const hub = threadHub<ToThread, FromThread, Ear<FromThread>>({ path: 'harness/jo
 /** What a thread answering some other question than the one asked is told as: never taken for the answer. */
 const ASKED_ELSE = 'the jobs thread answered another question';
 
-/** The longest an edited-after look may read: a whole look of the owner's week took seconds on the loop at worst,
- *  under swap; ten times the worst seen leaves a slow disk its time and still frees a thread a hung git holds. */
-const EDITS_MS = 600_000;
 /** The longest a picture may take to be checked and written: a full screen is a few megabytes. */
 const FRAME_MS = 30_000;
 /** The longest a tape may take to be made or read: #543's 26,468 events took about 50 ms on the loop. */
@@ -34,13 +30,6 @@ const job = (key: string, question: (k: number) => ToThread, limitMs: number): P
   running.set(key, asked);
   void asked.finally(() => running.delete(key));
   return asked;
-};
-
-/** One edited-after look's reading of a repo (`edits-read.ts readEdits`). */
-export const editsOff = async (ask: EditsAsk): Promise<Result<EditsRead, string>> => {
-  const r = await job(`edited-after look of ${ask.cwd}`, (k) => ({ k, t: 'edits', ask }), EDITS_MS);
-  if (!r.ok) return r;
-  return r.value.t === 'edits' ? ok(r.value.read) : err(ASKED_ELSE);
 };
 
 /** A folder's picture being written, and the newest one asked for since — written next, any between it dropped — with

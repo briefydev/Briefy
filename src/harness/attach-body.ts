@@ -282,10 +282,10 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<
     const spilled = spill({ bus, asker, keys: sh.keys, chat: { candidate: () => front.candidate, list: () => front.list(), say: (line) => void front.run(line) }, whenOut: () => shared.config().whenOut, keep: (rule, to) => shared.save((now) => ({ whenOut: { ...now.whenOut, [rule]: to } })) });
     const goals = goalsOf({ store, bus, asker, tasks, dial, repo, jail: workers?.jail ?? 'off', setProfile, workers });
     dial.goals = goals;
-    const review = reviewFor({ store, bus, repo, config, asker, plan: tasks.plan, start: tasks.start, reviewerFor: (against) => workers?.assign.roles(against).find((r) => r.role === 'reviewer')?.model ?? '', saved: asReviewMode(config().review) ?? 'on', save: (m) => save({ review: m }), unattended: () => inForce(dial.profile, sh.shadow()) === 'full-auto', effort: () => dial.effort, tests: sh.tests, settled: (taskId) => { dial.goals?.reviewed(taskId); if (config().scale.subscriptions) rowAgain(store, bus, taskId); } }, workers);
+    const review = reviewFor({ store, bus, repo, config, asker, plan: tasks.plan, start: tasks.start, reviewerFor: (against) => workers?.assign.roles(against).find((r) => r.role === 'reviewer')?.model ?? '', saved: asReviewMode(config().review) ?? 'on', save: (m) => save({ review: m }), unattended: () => inForce(dial.profile, sh.shadow()) === 'full-auto', settled: (taskId) => { dial.goals?.reviewed(taskId); if (config().scale.subscriptions) rowAgain(store, bus, taskId); } }, workers);
     dial.review = review;
     // After the review loop, which starts again a goal's review or fix an update paused before it ran (S262).
-    const restarting = goOn(cut, { store, bus, resume: (id) => tasks.resume(id, undefined, 'briefy'), review: (request) => dial.review?.recover(request), refile: (id) => dial.review?.resumeFiled(id), ...queueAfterRestart(workers, { store, bus, repo }), updated: pausedForUpdate(store), again: front.again });
+    const restarting = goOn(cut, { store, bus, resume: (id) => tasks.resume(id, undefined, 'briefy'), review: (id) => { dial.review?.recover(id); }, refile: (id) => dial.review?.resumeFiled(id), ...queueAfterRestart(workers, { store, bus, repo }), updated: pausedForUpdate(store), again: front.again });
     // A goal that was running when the daemon stopped is picked back up: nothing else would land or report it. Once what the
     // restart carries on is queued again, so a goal never waits on a task that is about to go on (`goal-rest.ts`).
     goals.resume();

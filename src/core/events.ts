@@ -391,14 +391,14 @@ const eventSchema = z.discriminatedUnion('type', [
    *  said so, so no client learnt of it and the loop that learns from a reversed decision had nothing to read
    *  (R29, part E item 2). */
   z.object({ type: z.literal('task.reverted'), taskId: z.string(), branch: z.string(), summary: z.string(), completion: completionRef.optional() }),
-  /** The owner's own commit on a landed task's files within a week of its merge (`harness/edited-after.ts`, S5). */
+  /** The owner's own commit on a landed task's files within a week of its merge. Older versions wrote it; nothing does now. */
   z.object({ type: z.literal('task.edited'), taskId: z.string(), sha: z.string(), files: z.array(z.string()), subject: z.string() }),
   /** One acceptance line the owner should not have to say twice, put to them (part E item 2). It is emitted
    *  **before** the card, so the digest carries the proposal whether or not anybody was there to answer it —
    *  and it is the record "proposed once" is read back from. */
   z.object({ type: z.literal('feedback.proposed'), taskId: z.string(), shall: z.string(), source: z.enum(['rejection', 'review', 'tell', 'reversal', 'edited']), mode: z.string(), paths: z.array(z.string()).default([]) }),
   /** A proposal taken back before anybody answered it: made from a commit that was Briefy's own, not the owner's
-   *  correction (`harness/edited-after.ts`, S204). The digest no longer shows it waiting on a `y`. */
+   *  correction. The digest no longer shows it waiting on a `y`. */
   z.object({ type: z.literal('feedback.withdrawn'), taskId: z.string(), shall: z.string(), why: z.string() }),
   z.object({ type: z.literal('memory.why'), id: z.number(), kind: z.string(), text: z.string(), bornAt: z.number(), source: z.string(), provenance: z.string(), why: z.string(), corrections: z.array(z.object({ at: z.number(), from: z.string() })), target: z.string(), targetDetail: z.string(), fired: z.number(), lastFiredAt: z.number().nullable(), overrides: z.number(), /** The last override given, kept when a later refusal breaks the run. */ lastOverride: z.object({ at: z.number(), why: z.string() }).nullable().optional(), /** The repo the fact belongs to — `scope`, because `repo` is the envelope's stamp. */ scope: z.string().nullable() }),
   z.object({ type: z.literal('task.progress'), taskId: z.string(), check: z.string(), ok: z.boolean(), /** The run had no test in it (`harness/nothing-ran.ts`): no failure, and said as itself, never a pass. */ ungated: z.boolean().optional(), /** The run was killed at its time cap: neither a pass nor the work's failure. */ timedOut: z.boolean().optional(), ms: z.number(), runs: z.number(), /** What a red run said, bounded (`progress.ts` `excerpt`): the failing tests, else its first lines. Absent on a green one. */ excerpt: z.string().optional() }),

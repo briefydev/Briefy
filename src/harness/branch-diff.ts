@@ -170,14 +170,6 @@ export const diffRead = (store: Store, repo: string, id: string, at: Read | { re
   });
 };
 
-/** The whole diff of the task's branch, never cut, and the commits it was read at — for a review read in batches
- *  (`review-batches.ts`). */
-export const wholeDiff = (store: Store, repo: string, id: string, since?: string): Promise<Result<Pin & { readonly text: string }, string>> =>
-  withListed<Pin & { readonly text: string }>(store, repo, { id, read: 'review', pin: true, ...(since === undefined ? {} : { since }) }, async (_row, { command, range, base, head }) => {
-    const diff = await git(repo, [...command, '-p', ...pathsOf()]);
-    return diff.ok ? ok({ text: `${diff.value}${quietSaid(await quietRead(repo, 'review', { command, range }))}`, base, head }) : diff;
-  });
-
 /** The diff of the task's work against the commit it started from, plus a stat header: its branch, or as it is shown. */
 export const diffOf = async (store: Store, repo: string, id: string, read: Read = 'branch'): Promise<Result<string, string>> => textOf(await diffRead(store, repo, id, read));
 

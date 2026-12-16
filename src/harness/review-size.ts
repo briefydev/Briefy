@@ -2,7 +2,7 @@
 // the task line, the size it was filed at and the paths its report named, and say `none`, `one-call` or `session`.
 // Past a trivial change the change itself says it now: the code lines it moved — added and removed, test files and the
 // lock file not counted, as the research counted them. At most `SMALL_CHANGE_LINES`, one call on another model (or in a
-// fresh session of the writer's own, where no other is set up: `clean-review.ts quickReviewer`);
+// fresh session of the writer's own, where no other is set up: `review-state.ts quickReviewer`);
 // more, a reviewer's session on the branch. Free, instant and the same every time: no model call before the review.
 //
 // Why the lines (row 60's research — this repo's history, two blind judges, kappa 0.74): the share of changes that
@@ -204,7 +204,7 @@ export const endUnreviewed = (bus: EventBus, row: TaskRow, why: Unread): void =>
   if (row.branch !== null && row.branch !== '') bus.emit({ type: 'task.unreviewed', taskId: row.id, why });
 };
 
-type DepthDeps = { readonly store: Store; readonly repo: string; readonly bus: EventBus; readonly judge: Arbiter; /** A model to make one call: none (the dry run), and a small change is a session's too, and its row says so. */ readonly callable: boolean; /** That call is the writer's own model in a fresh session, no other being set up (`clean-review.ts quickReviewer`): its row says so. */ readonly own?: boolean; /** A review of it is on record and is not of this commit: read, whatever its size. */ readonly owed?: boolean; /** The verdict before this review and the commit it read (`review.ts at`): what moved since is what this review reads, so that is what is measured — where it shows every must-fix that verdict left (`shownSince`). */ readonly previous?: { readonly tip: string; readonly findings: readonly Finding[] } | undefined };
+type DepthDeps = { readonly store: Store; readonly repo: string; readonly bus: EventBus; readonly judge: Arbiter; /** A model to make one call: none (the dry run), and a small change is a session's too, and its row says so. */ readonly callable: boolean; /** That call is the writer's own model in a fresh session, no other being set up (`review-state.ts quickReviewer`): its row says so. */ readonly own?: boolean; /** A review of it is on record and is not of this commit: read, whatever its size. */ readonly owed?: boolean; /** The verdict before this review and the commit it read (`review.ts at`): what moved since is what this review reads, so that is what is measured — where it shows every must-fix that verdict left (`shownSince`). */ readonly previous?: { readonly tip: string; readonly findings: readonly Finding[] } | undefined };
 
 /** What this review reads, measured: the fix alone where a verdict already read the rest (`since`), else the change. */
 const measuredRead = async (d: DepthDeps, row: TaskRow): Promise<{ readonly read: Awaited<ReturnType<typeof diffRead>>; readonly fix: boolean }> => {
@@ -235,16 +235,6 @@ const measuredDepth = async (d: DepthDeps, row: TaskRow): Promise<Depth> => {
   return d.judge.depth({ size });
 };
 
-/** **Whether this change's first review will be one call**, measured as `depthOf` measures it but saying nothing on its
- *  row: made no file, more than trivial, and its code lines small but some — a branch that changes nothing is read by
- *  nobody (`reviewWork`), so no reviewer is bought for it early. The early review (`review.ts early`) starts on this
- *  alone, while the checks run; `depthOf` still decides and says the depth when the task is done. */
-export const quickBySize = async (store: Store, repo: string, row: TaskRow): Promise<boolean> => {
-  if (madeOf(store, row.id).files.length > 0 || (parseSpec(row.brief)?.size ?? 'large') === 'trivial') return false;
-  const read = await diffRead(store, repo, row.id, 'review');
-  return read.ok && read.value.files.length > 0 && small(codeLines(read.value.files));
-};
-
 /** **How much review this finished change gets, said on its row.** A task that made a file — a film, a deck, a workbook,
  *  a PDF — is read by a reviewer's session, whatever its lines, its size and whether another model is callable (the walk
  *  of 2026-11-29: a new user asked for a 30-second Short, and the quick read of its 83 code lines passed the 15-second
@@ -258,7 +248,7 @@ export const depthOf = async (d: DepthDeps, row: TaskRow): Promise<Depth> => {
   return 'session';
 };
 
-/** **A trivial change gets no review, unless it made a file** (`review.ts byEffort`, own calls on): no judge is asked
+/** **A trivial change gets no review, unless it made a file** (`review.ts bySize`, own calls on): no judge is asked
  *  there, so its size alone decides. A review of it on record is owed a read, and a file it made is a session's
  *  (`depthOf`). */
 export const waivedTrivial = (store: Store, row: TaskRow): boolean =>

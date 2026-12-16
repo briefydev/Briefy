@@ -48,7 +48,7 @@ import { filePlanTasks } from './goal-planning.js';
 import * as choices from './choices.js';
 import { createReview } from './review.js';
 import { backToGoal, resumeOn } from './goal-waits.js';
-import { ASKED_AGAIN } from '../memory/short-jobs.js';
+import { LEFT_BEHIND } from '../memory/short-jobs.js';
 import type { StartTask } from '../tools/types.js';
 import { EMPTY_USAGE } from '../providers/types.js';
 import * as workerEnv from '../workers/env.js';
@@ -1354,6 +1354,7 @@ describe('work a restart interrupted', () => {
     const store = freshStore();
     const { bus, seen } = recording();
     const reviewed = filed(store, 'add a README', { state: 'done' });
+    store.updateTask(reviewed, { branch: 'feature/readme' });
     const brief = 'Review it.\n\nThis is a short reviewer job. Read only the supplied evidence.';
     const job = filed(store, brief, { state: 'paused', reviewOf: reviewed, summary });
     // …and a goal's planner (g188, 10:56 the same day: resumed beside the planner the goal's own boot started).
@@ -1399,6 +1400,8 @@ describe('work a restart interrupted', () => {
       const blocker = { path: 'src/a.ts', line: 1, severity: 'must-fix', claim: 'standing blocker' };
       target = seedTask(first, 'change a', { state: 'done', branch: 'task', base: originalBase, reviewFindings: JSON.stringify([blocker]), review: { state: 'reviewed', blocking: 1, other: 0, confidence: null, upTo: older } });
       fix = seedTask(first, 'fix what the review found', { state: 'done', branch: 'fix', reviewOf: target });
+      const ended = fakeDone(first.store, fix);
+      if (!ended.ok) throw ended.error;
       job = seedTask(first, `Review prefix\n\nRe-check fix #${fix} of task #${target}: what it changed\n\nThis is a short reviewer job. Read only the supplied evidence.`, { mode: 'review', reviewOf: target, base: fixCommit, state: 'running', workerId: 'lost-worker' });
     } finally { await first.stop(); }
 
@@ -1407,13 +1410,13 @@ describe('work a restart interrupted', () => {
     try {
       expect(await until(() => rowOf(second.store, target).review?.upTo === fixCommit, 10_000)).toBe(true);
       expect([gitIn(cwd, ['rev-parse', 'task']), rowOf(second.store, target).review?.blocking]).toEqual([fixCommit, 0]);
-      expect(await until(() => rowOf(second.store, job).summary === ASKED_AGAIN, 10_000)).toBe(true);
+      expect(await until(() => rowOf(second.store, job).summary === LEFT_BEHIND, 10_000)).toBe(true);
       noted = rowOf(second.store, target).reviewFindings;
     } finally { await second.stop(); }
 
     const third = await boot();
     try {
-      expect([rowOf(third.store, target).reviewFindings, rowOf(third.store, job).summary]).toEqual([noted, ASKED_AGAIN]);
+      expect([rowOf(third.store, target).reviewFindings, rowOf(third.store, job).summary]).toEqual([noted, LEFT_BEHIND]);
     } finally { await third.stop(); }
   });
 
@@ -1426,6 +1429,7 @@ describe('work a restart interrupted', () => {
     const line = (place: number): string => queuedLine({ here: { running: 1, limit: 1 }, all: { taken: 1, limit: 1 }, place, holds: 4, rank: 'build' });
     const waiters = [1, 2, 3].map((place) => filed(store, `slot waiter ${String(place)}`, { state: 'queued', lastAction: line(place) }));
     const reviewed = filed(store, 'add a README', { state: 'done' });
+    store.updateTask(reviewed, { branch: 'feature/readme' });
     const brief = 'Review it.\n\nThis is a short reviewer job. Read only the supplied evidence.';
     const job = fileReviewTask({ store, bus, start: () => undefined }, brief, 'review', { of: rowOf(store, reviewed), from: 'feature/readme', against: 'writer:model-a', persist: true, inputState: { head: 'saved-head' } });
     if (!job.ok) throw new Error(job.error);
@@ -1445,7 +1449,7 @@ describe('work a restart interrupted', () => {
     const reviews: unknown[] = [];
     goOn(found, { store, bus, resume: () => Promise.resolve(), review: (request) => { reviews.push(request); }, updated: pausedForUpdate(store), ...queueAfterRestart({ runner: { run, resume }, assign: { rank: () => [], pin: () => ok('') }, offers: () => [] }, { store, bus }) });
     await vi.waitFor(() => { expect(started).toEqual([...waiters, job.value]); });
-    expect(run).toHaveBeenCalledWith(job.value, brief, 'review', { from: 'feature/readme', against: 'writer:model-a' });
+    expect(run).toHaveBeenCalledWith(job.value, brief, 'review', { from: 'saved-head', against: 'writer:model-a' });
     expect([rowOf(store, job.value).state, seen.some((e) => e.type === 'task.failed' && e.taskId === job.value), reviews]).toEqual(['queued', false, [reviewed]]);
     expect(seen.flatMap((e) => e.type === 'task.alert' && e.detail.startsWith('resumed after an update') ? [e.detail] : []))
       .toEqual(hold === 'paused' ? ['resumed after an update · started a fresh session'] : []);

@@ -13,23 +13,16 @@ import { err, ok, type Result } from '../core/result.js';
 import { FINDING_PLACED, findingSchema, type Finding } from '../workers/report.js';
 import { isBlocking, setDown, SEVERITIES } from './severity.js';
 import { reviewerAsk, type ReviewerJob } from './review-session.js';
-import { prepareReviewers } from './review-filing.js';
 import { lineOf } from '../providers/models.js';
 import { findingCheckSchema, REVIEW_CHECK_EXAMPLE } from '../workers/review-check.js';
 import { lostItemWhy, reviewJson } from './review-output.js';
 import { isObject } from '../core/schema.js';
 
 /** What one call found, and who it was put to (`<sign-in>:<model>`). Each must-fix carries its check. */
-export type Called = { readonly findings: readonly Finding[]; readonly by: string; readonly reviewInput?: string };
-
-/** A batch publishes one verdict: every part's findings, each must-fix with its own check. */
-export const combinedReviews = (parts: readonly Called[], input?: string): Called => {
-  const by = parts[0]?.by ?? '';
-  return { findings: parts.flatMap((part) => part.findings), by, ...(input === undefined ? {} : { reviewInput: input }) };
-};
+export type Called = { readonly findings: readonly Finding[]; readonly by: string };
 
 /** What the call is given: the task's own review line (`review.ts reviewLineOf` — the ask, the owner's settled word
- *  on scope above the spec (S98), the spec, what to report), the repo's decisions (`decided.ts decidedBlock`, '' for none — T27), the diff, and who wrote it. */
+ *  on scope above the spec (S98), the spec, what to report), the repo's decisions (`review-state.ts decidedBlock`, '' for none — T27), the diff, and who wrote it. */
 export type CallInput = { readonly line: string; readonly decided?: string; readonly diff: string; /** The touched files whole (`review-files.ts`), '' for none. */ readonly files?: string; readonly wrote: string; readonly job?: ReviewerJob };
 
 const PREFIX = 'You are reviewing a change, not fixing it. You are shown the task, its spec, what the repo decided, the diff, and the files it touches as the branch leaves them — nothing else. A claim about code you were not shown is a guess, not a finding: leave it out rather than write "if X does not exist". Answer with the JSON object asked for and nothing else: no prose, no fences.';
@@ -178,33 +171,16 @@ export const pickReviewer = (models: readonly Offered[], wrote: string, options:
 const askOf = (i: CallInput): { readonly job: ReviewerJob | undefined; readonly prompt: string; readonly tokens: number } =>
   ({ job: i.job === undefined ? undefined : { ...i.job, wrote: i.wrote, answer: 'findings' }, prompt: oneCallPrompt(i), tokens: REVIEW.oneCallTokens });
 
-/** Every call's request saved together, exactly as each will ask it, before the first is asked (`prepareReviewers`);
- *  each call then starts its own saved row. Calls with no job are given back as they came. */
-export const preparedCalls = (inputs: readonly CallInput[]): Result<readonly CallInput[], string> => {
-  const asks = inputs.flatMap((i) => { const a = askOf(i); return a.job === undefined ? [] : [{ ...a, job: a.job }]; });
-  if (asks.length === 0 || asks.length < inputs.length) return ok(inputs);
-  const ids = prepareReviewers(asks);
-  if (!ids.ok) return ids;
-  const saved = ids.value;
-  return ok(inputs.map((i, n) => (i.job === undefined ? i : { ...i, job: { ...i.job, prepared: saved[n] ?? '' } })));
-};
-
-const capturedInput = (job: ReviewerJob | undefined): string | undefined => job?.replay?.inputState?.reviewInput ?? job?.inputState?.reviewInput;
-
-/** What one call asks, whole: the same key is the same question to the same reviewer, so an answer started early
- *  (`review.ts early`) stands for the call made at the task's end only where nothing it was shown has moved. */
-export const callKey = (i: CallInput): string => JSON.stringify([oneCallPrompt(i), i.wrote, i.job?.inputState?.reviewInput ?? '']);
-
 /** One call's answer read as its findings, each blocker on its own confirmation; an answer that is not findings is
  *  the caller's cue for a session. */
-export const calledFrom = (said: { readonly text: string; readonly by: string }, input?: string): Result<Called, string> => {
+export const calledFrom = (said: { readonly text: string; readonly by: string }): Result<Called, string> => {
   const read = reviewJson(said.text, answerSchema);
   if (read === null) return err(notFindings(said.by, said.text));
-  return ok({ findings: confirmedOnly(read.findings), by: said.by, ...(input === undefined ? {} : { reviewInput: input }) });
+  return ok({ findings: confirmedOnly(read.findings), by: said.by });
 };
 
 export const reviewInOneCall = async (i: CallInput): Promise<Result<Called, string>> => {
   const asked = askOf(i);
   const said = await reviewerAsk(asked.job, asked.prompt, asked.tokens);
-  return said.ok ? calledFrom(said.value, capturedInput(i.job)) : said;
+  return said.ok ? calledFrom(said.value) : said;
 };

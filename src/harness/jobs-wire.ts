@@ -4,12 +4,10 @@
 import type { Result } from '../core/result.js';
 import type { Line, TapeBytes } from '../memory/tape.js';
 import type { Failed } from '../workers/thread-serve.js';
-import type { EditsAsk, EditsRead } from './edits-read.js';
 
 /** What the daemon asks, under the key `k` its answer comes back with. A picture to keep is the client's own params,
  *  checked on the thread. */
 export type ToThread = { readonly k: number } & (
-  | { readonly t: 'edits'; readonly ask: EditsAsk }
   | { readonly t: 'frame'; readonly ask: unknown }
   | { readonly t: 'tape'; readonly ask: TapeAsk }
   | { readonly t: 'decode'; readonly ask: TapeBytes & { readonly taskId: string } }
@@ -21,7 +19,6 @@ export type TapeAsk = { readonly taskId: string; readonly had: TapeBytes | null;
 /** The answer to the question `k`, or why it failed. */
 export type FromThread =
   | ({ readonly k: number } & (
-      | { readonly t: 'edits'; readonly read: EditsRead }
       | { readonly t: 'frame'; readonly kept: Result<string, string> }
       | { readonly t: 'tape'; readonly made: TapeBytes & { readonly events: number } }
       | { readonly t: 'decode'; readonly lines: readonly Line[] }

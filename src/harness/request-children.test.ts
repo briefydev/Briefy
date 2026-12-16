@@ -11,8 +11,6 @@ import { filePlanTasks } from './goal-plan-filing.js';
 import { startRace } from './race.js';
 import type { AdapterId } from '../workers/adapter.js';
 import { fileReviewTask } from './review-session.js';
-import { prepareReviewers } from './review-filing.js';
-import { reviewerHarness } from './review-fixture.js';
 
 const value = <T>(r: Result<T, Error | string>): T => {
   if (!r.ok) throw r.error instanceof Error ? r.error : new Error(r.error);
@@ -45,14 +43,6 @@ describe('a child of existing work spends its request', () => {
     const again = value(fileReviewTask(session(store), 'Review the fix', 'review', { of: rowOf(store, fix), persist: true }));
     expect([root, review, fix, again].map((id) => requestOf(store, id))).toEqual([line, line, line, line]);
   }); });
-
-  it('files a batched review’s parts under the request of the work they review, in one commit', () => {
-    const r = reviewerHarness({ answer: '{"findings":[]}' });
-    const { line, root } = typed(r.h.store);
-    const job = { ...r.job, of: rowOf(r.h.store, root) };
-    const parts = value(prepareReviewers([1, 2].map((n) => ({ job, prompt: `Review part ${String(n)} of the change`, tokens: 500 }))));
-    expect(parts.map((id) => requestOf(r.h.store, id))).toEqual([line, line]);
-  });
 
   it('gives work filed with no request one labelled root, kept by it and every child', () => { inStore((store) => {
     const root = value(store.addTask('older work, filed before requests', 'implement'));

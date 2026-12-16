@@ -21,10 +21,6 @@ export const coauthorLine = (identity: string): Result<string, string> =>
   IDENTITY.test(identity) ? ok(`${TOKEN}: ${identity}`) : err(`.briefy.json identity ${JSON.stringify(identity)} is not one a co-author line can carry — write it as Name <address>`);
 
 export const BRIEFY_COAUTHOR = `${TOKEN}: ${BRIEFY_IDENTITY}`;
-/** Briefy's line before the App's address (2026-11-03): work already building carries it, so the hook still takes it
- *  and the owner's edits are still read without the commits it marks (`harness/edited-after.ts`). */
-export const BRIEFY_LEGACY_COAUTHOR = `${TOKEN}: Briefy <briefy@briefy.sh>`;
-
 const COAUTHOR = /^co-authored-by:\s*(\S.*)$/iu;
 const TASK_TRACE = /^Briefy-Task: \S/u;
 /** The trace a commit of a piece of work ends with — a worker's own and a landing of Briefy's alike — so which work it

@@ -84,7 +84,7 @@ describe('a review still out holds the task it reads', () => {
     const drain = review.drain();
     expect(review.drain()).toBe(drain);
     expect(await review.review(id)).toEqual({ ok: false, error: 'the review loop is stopped' });
-    expect(review.recover(id)).toEqual({ ok: false, error: 'the review loop is stopped' });
+    review.recover(id);
     expect(review.resumeFiled(id)).toBeNull();
     await drain;
     expect(let_go).toEqual([id]);
@@ -124,7 +124,7 @@ describe('a review still out holds the task it reads', () => {
     const joined = vi.spyOn(reviewerAnswer, 'awaitReviewer').mockImplementation((...args) => { waiting.resolve(undefined); return awaitReviewer(...args); });
     let drain = Promise.resolve();
     try {
-      expect(recovered.recover(w.id).ok).toBe(true);
+      recovered.recover(w.id);
       await waiting.promise;
       expect(joined).toHaveBeenCalledTimes(1);
       expect(recovered.reviewing(w.id)).toBe(true);
@@ -208,12 +208,12 @@ const quick = async (depth: 'one-call' | 'session' = 'one-call') => {
       w.h.bus.emit({ type: 'task.failed', taskId: id, message: 'the reviewer stopped' });
     },
     /** The next daemon on the same store: what the last one left is asked again, as `goOn` asks it. */
-    restart: async (): Promise<readonly unknown[]> => {
+    restart: async (): Promise<readonly string[]> => {
       await loop().drain();
       const reread = afterRestart(w.h.store, w.h.bus, '', undefined).reread ?? [];
       const waits = joined.mock.calls.length, starts = started.length;
       loops.push(createReview(options));
-      for (const request of reread) expect(loop().recover(request).ok).toBe(true);
+      for (const id of reread) loop().recover(id);
       // Recovery joined the row, started its replay or published what the row says: past this, what it chose is made. With nothing to ask, only
       // the new loop's own start (a microtask) is left.
       if (reread.length > 0) expect(await until(() => joined.mock.calls.length > waits || started.length > starts || !loop().reviewing(w.id), WAIT_MS)).toBe(true);
@@ -230,7 +230,7 @@ const quick = async (depth: 'one-call' | 'session' = 'one-call') => {
 };
 
 /** A restart takes the task's review up, and it comes to its end. */
-const takenUp = async (q: { readonly id: string; readonly restart: () => Promise<readonly unknown[]>; readonly settle: () => Promise<void> }): Promise<void> => {
+const takenUp = async (q: { readonly id: string; readonly restart: () => Promise<readonly string[]>; readonly settle: () => Promise<void> }): Promise<void> => {
   expect(await q.restart()).toEqual([q.id]);
   await q.settle();
 };
@@ -292,30 +292,9 @@ describe('a quick review the owner pauses keeps its one reader', () => {
     await q.unreviewed();
   });
 
-  it.each([['cannot be read', err('saved commit unavailable')], ['is empty', ok([])]] as const)('a diff that %s says nothing of a review you paused, at any boot', async (_how, diff) => {
-    const q = await quick();
-    await q.pause();
-    vi.spyOn(branchDiff, 'reviewChanges').mockResolvedValue(diff);
-    const before = taskIn(q.h.store, q.id), said = (): number => q.h.seen.filter((e) => e.type === 'task.unreviewed' || (e.type === 'task.alert' && e.taskId === q.id && e.detail.includes('lost'))).length;
-    const heard = said();
-    for (let boot = 0; boot < 2; boot += 1) { await q.restart(); await q.settle(); }
-    expect([said(), taskIn(q.h.store, q.id)?.review, taskIn(q.h.store, q.job)?.state]).toEqual([heard, before?.review, 'paused']);
-    await q.close();
-  });
-
-  it('publishes nothing a second time where the task was reviewed since the paused job was filed', async () => {
-    const q = await quick();
-    await q.pause();
-    await q.restart();
-    expect(q.h.store.appendEvent({ type: 'task.reviewed', taskId: q.id, reviewTaskId: '', adapter: 'plan-session:model-b', blockers: 0, blocking: 0, fixTaskId: '', findings: [], seq: q.h.store.lastSeq() + 1, repo: q.repo, at: Date.now() }).ok).toBe(true);
-    q.answer();
-    await q.settle();
-    expect([q.verdicts().length, q.reads().length]).toEqual([0, 1]);
-    await q.close();
-  });
 });
 
-describe('a replayed quick review that cannot answer goes to a session', () => {
+describe('a quick review asked again that cannot answer goes to a session', () => {
   const left = async () => {
     const q = await quick();
     startedJob(q.h.store, q.job);
@@ -380,8 +359,6 @@ describe('a restart between a review’s answer and its verdict', () => {
     said(q, [MUST_FIX]);
     return q;
   };
-  const alerts = (q: Awaited<ReturnType<typeof quick>>): readonly string[] => q.h.seen.flatMap((e) => e.type === 'task.alert' && e.detail.startsWith('short job recovery') ? [e.detail] : []);
-
   it.each(['one-call', 'session'] as const)('%s: a clean answer is published once from its row', async (depth) => {
     const q = await quick(depth);
     await q.loop().drain();
@@ -392,13 +369,16 @@ describe('a restart between a review’s answer and its verdict', () => {
     await q.close();
   });
 
-  it('says the work was not reviewed where its branch moved on meanwhile', async () => {
+  it('asks the review again where the branch moved on meanwhile, and says nothing from the old answer', async () => {
     const q = await answeredMustFix();
     await movedOn(q);
-    await q.restart();
+    expect(await q.restart()).toEqual([q.id]);
+    expect(q.started).toHaveLength(2);
+    expect(q.verdicts()).toEqual([]);
+    q.answer(q.started[1]);
     await q.settle();
-    expect([q.verdicts(), await q.restart()]).toEqual([[], []]);
-    await q.unreviewed();
+    expect(q.verdicts()).toMatchObject([{ taskId: q.id, blockers: 0 }]);
+    await q.close();
   });
 
   it.each([{ state: 'merged' }, { dismissedAt: 1 }] as const)('publishes nothing on a task since made %o', async (patch) => {
@@ -408,53 +388,27 @@ describe('a restart between a review’s answer and its verdict', () => {
     await q.close();
   });
 
-  it('publishes nothing from an answer a newer finish of the task came after, and asks nothing again', async () => {
+  it('asks nothing by itself for work that finished over a day ago, and never shows it as reviewed', async () => {
     const q = await answeredMustFix();
-    q.finish();
-    expect([await q.restart(), q.verdicts()]).toEqual([[], []]);
-    expect(q.loop().recover(q.id).ok).toBe(true);
-    await q.settle();
-    expect(q.started).toEqual([q.job]);
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now + 172_800_000);
+    expect([await q.restart(), q.verdicts(), q.started, taskIn(q.h.store, q.id)?.review?.state]).toEqual([[], [], [q.job], 'none']);
     await q.close();
   });
 
-  const details = (q: Awaited<ReturnType<typeof quick>>, start: string): readonly string[] => q.h.seen.flatMap((e) => e.type === 'task.alert' && e.detail.startsWith(start) ? [e.detail] : []);
-  /** Said once on the row with the command that asks again, held from the merge, and nothing started or published. */
-  const lost = async (q: Awaited<ReturnType<typeof quick>>, why: string): Promise<void> => {
-    const started = [...q.started];
-    await takenUp(q);
-    expect(details(q, 'review: lost')).toEqual([expect.stringContaining(why)]);
-    const row = taskRows(q.h.store).find((r) => r.id === q.id);
-    expect(row?.state).toBe('done');
-    expect(row?.lastAction).toContain(`/review ${q.id} again`);
-    expect([await q.restart(), q.started, q.verdicts(), details(q, 'review: lost').length, alerts(q)]).toEqual([[], started, [], 1, []]);
-    expect(q.reads().filter((r) => ['queued', 'running'].includes(r.state))).toEqual([]);
-    await q.unreviewed();
-  };
-  const LATER_MS = 172_800_000;
-  it.each(['one-call', 'session'] as const)('%s: an answer of two days ago starts nothing and says its review was lost', async (depth) => {
-    const q = await answeredMustFix(depth);
-    const now = Date.now();
-    vi.spyOn(Date, 'now').mockReturnValue(now + LATER_MS);
-    await lost(q, 'over a day ago');
-  });
-
-  it.each(['one-call', 'session'] as const)('%s: work whose change its landing branch already holds starts nothing and says so', async (depth) => {
-    const q = await answeredMustFix(depth);
-    gitSync(q.repo, ['merge', '-q', '--squash', BRANCHED.branch]);
-    gitSync(q.repo, ['commit', '-q', '-m', 'the same change by another road']);
-    await lost(q, 'already holds this change');
-  });
-
-  it('a diff that cannot be read is said once', async () => {
+  it('a diff that cannot be read is said once, and nothing is started', async () => {
     const q = await answeredMustFix();
     vi.spyOn(branchDiff, 'reviewChanges').mockResolvedValue(err('saved commit unavailable'));
-    await lost(q, 'cannot read the diff: saved commit unavailable');
+    await takenUp(q);
+    expect(taskIn(q.h.store, q.id)?.lastAction).toContain('cannot read the diff: saved commit unavailable');
+    expect([await q.restart(), q.started, q.verdicts()]).toEqual([[], [q.job], []]);
+    await q.unreviewed();
   });
 
   it('an empty diff ends as a finished task with nothing to read does, once', async () => {
     const q = await answeredMustFix();
-    vi.spyOn(branchDiff, 'reviewChanges').mockResolvedValue(ok([]));
+    gitSync(q.repo, ['checkout', '-q', BRANCHED.branch]);
+    gitSync(q.repo, ['revert', '--no-edit', 'HEAD']);
     await takenUp(q);
     expect(q.h.seen.flatMap((e) => e.type === 'task.unreviewed' ? [e.why] : [])).toEqual(['unchanged']);
     expect([await q.restart(), q.started, q.verdicts()]).toEqual([[], [q.job], []]);

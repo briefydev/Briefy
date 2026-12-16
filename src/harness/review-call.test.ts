@@ -11,10 +11,8 @@ import { buildBrief } from './brief.js';
 import { floorSpec, withSpec } from './spec.js';
 import { reviewNameOf, workNamed } from './review-name.js';
 import { createAssign, type Assign, type Placement } from './assign.js';
-import { reviewInBatches } from './review-batches.js';
 import { filedTask, reportDone } from './fixture.js';
 import { taskIn } from '../memory/store.js';
-import { commitFiles, fixtureRepo, headSha } from '../workers/fixture.js';
 import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
 import { createCapacity } from './capacity.js';
 import { createSwitcher } from './task-switch.js';
@@ -329,34 +327,6 @@ describe('review jobs on the existing worker path', () => {
     expect(built.text).toContain(doneWhen.at(-1));
     // A full session's asks sit after the spec in the same way.
     expect(buildBrief(r.h.store, { line: reviewLineOf({ id: '7', brief, base: 'abc' }), mode: 'review' }).text).toContain('Done when: findings listed by severity with file:line, each blocker and must-fix with its check');
-  });
-
-  it('batched review returns every part without a direct call', async () => {
-    const r = reviewerHarness({ answer: ANSWER });
-    const repo = await fixtureRepo({ 'src/a.ts': 'a\n', 'src/b.ts': 'b\n' }, 'base');
-    const base = headSha(repo);
-    await commitFiles(repo, { 'src/a.ts': `${'a'.repeat(30_000)}\n`, 'src/b.ts': `${'b'.repeat(30_000)}\n` }, 'change');
-    const id = filedTask(r.h, 'review both files', { state: 'done', branch: 'HEAD', base });
-    const row = taskIn(r.h.store, id);
-    if (row === undefined) throw new Error('missing task');
-    // A restart between two parts must find the whole batch on record: every part is saved before the first starts.
-    const start = r.job.session.start;
-    const saved: string[][] = [];
-    const job = { ...r.job, session: { ...r.job.session, start: (...a: Parameters<typeof start>) => {
-      if (saved.length === 0) {
-        const batch = taskIn(r.h.store, a[0])?.shortRequest?.inputState.batchId;
-        const rows = r.h.store.tasks();
-        saved.push(rows.ok ? rows.value.filter((t) => batch !== undefined && t.shortRequest?.inputState.batchId === batch && t.shortRequest.inputState.batchSize === 2).map((t) => t.id) : []);
-      }
-      start(...a);
-    } } };
-    const result = await reviewInBatches({ store: r.h.store, repo, row, line: 'Review', decided: '', wrote: 'writer-cli:model-a', job });
-    expect(result).toEqual(ok({ findings: [FOUND, FOUND], by: 'review-cli:model-b', head: headSha(repo) }));
-    assertReviewRoute(r, 2);
-    expect(saved).toEqual([r.starts.map((s) => s.id)]);
-    expect(new Set(r.starts.map((s) => s.id)).size).toBe(2);
-    expect(r.starts[0]?.line).toContain('part 1 of 2');
-    expect(r.starts[1]?.line).toContain('part 2 of 2');
   });
 
   it.each([

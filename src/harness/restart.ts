@@ -30,8 +30,9 @@ import { attempt, err, type Result } from '../core/result.js';
 import { RESTARTED } from './ask.js';
 import { decisionsLeft, leftWhy } from './cards-left.js';
 import type { TaskRunner } from './tasks.js';
-import { leftReviews } from './review-owed.js';
-import { heldForUpdate, untaken, type RecoveryRequest } from './job-request.js';
+import { endLeftShortJobs } from './review-session.js';
+import { leftReviews } from './review-left.js';
+import { heldForUpdate, untaken } from './job-request.js';
 import { answerAgain, failedAnswer, reviewSource, type AnswerDeps } from './worker-answer.js';
 import { endLeftShellLines } from './shell.js';
 import { startFiledReview } from './review-size.js';
@@ -226,9 +227,9 @@ const inQueueOrder = (store: Store, rows: TaskRow[]): readonly TaskRow[] => {
 };
 
 /** `queued`: the slot waits, with every saved short job no worker took (`untaken`), in their old queue order.
- *  `reread`: the reviews the last daemon left unfinished, taken up again (`review-owed.ts leftReviews`).
+ *  `reread`: the reviews the last daemon left unfinished, taken up again (`review-left.ts leftReviews`).
  *  `refiled`: the reviews filed and never started (`filedReview`). */
-type Restarted = { readonly cut: readonly string[]; readonly queued: readonly TaskRow[]; readonly reread?: readonly RecoveryRequest[]; readonly refiled?: readonly string[] };
+type Restarted = { readonly cut: readonly string[]; readonly queued: readonly TaskRow[]; readonly reread?: readonly string[]; readonly refiled?: readonly string[] };
 /** A task the restart cut short is paused and said so, and true where that pause was written — all but a room,
  *  which is not paused (`rooms.ts revive`). */
 const cutShort = (store: Store, bus: EventBus, r: TaskRow, left: readonly string[]): boolean => {
@@ -278,7 +279,8 @@ const reportUnknownStates = (store: Store, bus: EventBus, repo: string, rows: re
 /** What the boot found, and the tasks a restart only interrupted, which are what may go on
  *  by themselves (`boot.ts`, on the one dial on which Briefy acts unasked). */
 export const afterRestart = (store: Store, bus: EventBus, repo: string, pool: Pool | undefined): Restarted => {
-  const reread = leftReviews(store, bus);
+  endLeftShortJobs(store, bus);
+  const reread = leftReviews(store);
   endLeftShellLines(store, bus);
   const rows = rowsAtBoot(store, bus);
   reportUnknownStates(store, bus, repo, rows);
@@ -305,27 +307,13 @@ const quotaDue = (store: Store, r: TaskRow): number => (quotaWaiting(r.lastActio
 /** **Crash-only** (the owner, 2026-09-26: "dependable above all"): the work a restart only interrupted goes on by
  *  itself, once, on every dial, as an update's does — a daemon updated or killed mid-goal left every task paused for a
  *  `/resume` nobody was there to type. */
-type GoOn = { readonly store: Store; readonly bus: EventBus; readonly resume: (taskId: string) => Promise<unknown>; readonly queue?: (taskId: string, rank: Rank | undefined) => Promise<unknown>; readonly updated: readonly string[]; review?(request: RecoveryRequest): unknown; readonly refile?: (taskId: string) => unknown; readonly again?: () => void; readonly restoreHolds?: () => void };
-type LegacyGoOn = Omit<GoOn, 'review'> & { readonly review?: (taskId: string) => unknown };
-const recoveryError = (value: unknown): string | null => {
-  if (value === null || typeof value !== 'object' || !('ok' in value) || value.ok !== false || !('error' in value)) return null;
-  return String(value.error);
-};
-const recoverReview = (o: GoOn, request: RecoveryRequest): void => {
-  const taskId = typeof request === 'string' ? request : request.jobId;
-  const alert = (detail: string): void => { o.bus.emit({ type: 'task.alert', taskId, kind: 'no-start', detail: `short job recovery: ${detail}` }); };
-  try {
-    const recovered = o.review?.(request);
-    const failed = recoveryError(recovered);
-    if (failed !== null) alert(failed);
-  } catch (cause) { alert(cause instanceof Error ? cause.message : String(cause)); }
-};
-/** What an update paused goes on by itself, and the reviews whose short jobs the last daemon left are asked again — a
+type GoOn = { readonly store: Store; readonly bus: EventBus; readonly resume: (taskId: string) => Promise<unknown>; readonly queue?: (taskId: string, rank: Rank | undefined) => Promise<unknown>; readonly updated: readonly string[]; readonly review?: (taskId: string) => unknown; readonly refile?: (taskId: string) => unknown; readonly again?: () => void; readonly restoreHolds?: () => void };
+/** What an update paused goes on by itself, and the reviews the last daemon left unsaid are asked again — a
  *  review is no merge: on any dial, read where one is already on record. So does a command the person had answered as
  *  taken, a `/merge`, that the last daemon never saw end (`front-actions.ts createLater`): they asked for it already. */
 const wake = (found: Restarted, o: GoOn, carried: ReadonlySet<string>): void => {
   for (const id of o.updated) if (!carried.has(id)) void o.resume(id);
-  for (const request of found.reread ?? []) recoverReview(o, request);
+  if (o.review !== undefined) found.reread?.forEach(o.review);
   // …and a review filed and never started starts from where it was filed, as `/resume` starts it (`review.ts resumeFiled`).
   for (const id of found.refiled ?? []) o.refile?.(id);
   o.again?.();
@@ -333,8 +321,7 @@ const wake = (found: Restarted, o: GoOn, carried: ReadonlySet<string>): void => 
 };
 const unchangedQueueRow = (before: TaskRow, now: TaskRow | null): boolean =>
   now !== null && now.state === before.state && now.summary === before.summary && now.lastAction === before.lastAction && (now.stopRevision ?? 0) === (before.stopRevision ?? 0);
-export function goOn(found: Restarted, o: LegacyGoOn, now?: number): { readonly stop: () => void };
-export function goOn(found: Restarted, o: GoOn, now: number = Date.now()): { readonly stop: () => void } {
+export const goOn = (found: Restarted, o: GoOn, now: number = Date.now()): { readonly stop: () => void } => {
   let stopped = false;
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const carry = (r: TaskRow, queue: NonNullable<typeof o.queue>): void => {
@@ -367,7 +354,7 @@ export function goOn(found: Restarted, o: GoOn, now: number = Date.now()): { rea
   wake(found, o, carried);
   for (const id of found.cut) void o.resume(id);
   return { stop: () => { stopped = true; for (const timer of timers) clearTimeout(timer); timers.clear(); } };
-}
+};
 
 type Kept = AnswerDeps & { readonly runner: Pick<TaskRunner, 'run'>; readonly repo?: string };
 /** **A short job no worker took goes on as it was filed** (the owner, 2026-10-28 22:24): on its own row and id, at its

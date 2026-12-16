@@ -19,7 +19,6 @@ import { createPrReviews } from './pr-review.js';
 import { takeIssues } from './issues.js';
 import { LINEAR_DOOR, takeLinear } from './linear.js';
 import { linearTeamOf } from './linear-said.js';
-import { watchEdits } from './edited-after.js';
 import { runSchedules } from './every.js';
 import { originOf, repoOffers, type RepoOffers } from './goal-publish.js';
 import { queueOn } from './merge-queue.js';
@@ -98,8 +97,6 @@ export const createPrRoad = (d: Omit<PrWatchDeps, 'gh'> & { readonly dial: () =>
   const linear = takeLinear({ key: () => d.store.doorOf(LINEAR_DOOR), team: () => linearTeamOf(repoKey(d.cwd)), file: () => (front === undefined ? null : (line) => front.file(line)) });
   // Lines on a clock, filed through the same door when their time comes (`every.ts`).
   const clock = runSchedules({ folder: folderKey(d.cwd, d.repo), cwd: repoKey(d.cwd), file: () => (front === undefined ? null : (line) => front.file(line)) });
-  // What the owner changed after a task landed, said once a commit (`edited-after.ts`, S5).
-  const edits = watchEdits({ cwd: d.cwd, store: d.store, bus: d.bus, repo: d.repo });
   const origin = async (): ReturnType<Parameters<typeof repoOffers>[0]['origin']> => {
     const at = await originOf(d.cwd);
     if (await queueOn(git, d.cwd)) return 'other';
@@ -115,7 +112,7 @@ export const createPrRoad = (d: Omit<PrWatchDeps, 'gh'> & { readonly dial: () =>
   let asking: Promise<Publishing | null> | null = null; const door = d.publishing;
   const choose = async (id: string): Promise<Publishing | null> => (door === undefined ? 'merge' : ((await door.now()) ?? (asking ??= asked(d.asker, door, id).finally(() => { asking = null; }))));
   let stopped = false;
-  const stop = (): Promise<void> => { if (!stopped) { stopped = true; reviews.stop(); issues.stop(); linear.stop(); clock.stop(); edits.stop(); offers.stop(); } return watch.stop(); };
+  const stop = (): Promise<void> => { if (!stopped) { stopped = true; reviews.stop(); issues.stop(); linear.stop(); clock.stop(); offers.stop(); } return watch.stop(); };
   // Preserve the queue's provisioning hold. With either setting, goal members wait for the judged goal landing.
   return { ...watch, stop, drain: stop, merge: unlessHeld(offers.waits, publishOrMerge({ ...own, lift: offers.lift, choose }, d.cwd, unlessHeld(offers.unreached, here))), publishes: () => publishes(own, d.cwd), perTask: offers.perTask };
 };

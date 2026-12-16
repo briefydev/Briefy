@@ -16,8 +16,8 @@ import { recordedRepair } from './landing.js';
 import { shutFor } from './goal-waits.js';
 import { announceFiled, nameFiled } from './review-name.js';
 import { LEFT_BEHIND, pendingJob, SHORT_REVIEW, type JobInput, type ShortJobRequest } from '../memory/short-jobs.js';
-import { ownerPausedReview, quickReview, recoveryOf, unfinishedWork, requestIn, reviewRequest, runReturned, untaken, type RecoveryRequest } from './job-request.js';
-import { awaitReviewer, originalReviewer, reviewerRefusal, sameInput } from './reviewer-answer.js';
+import { quickReview, unfinishedWork, requestIn, reviewRequest, runReturned, untaken } from './job-request.js';
+import { awaitReviewer, originalReviewer, reviewerRefusal } from './reviewer-answer.js';
 import { ASIDE, spentOnTask } from './spend.js';
 import { LAND_MARKER } from './land-fix.js';
 import { newestVerdict } from './nothing-ran.js';
@@ -98,14 +98,12 @@ export type ReviewerJob = {
   readonly proof?: true;
   /** A quick review keeps its writer-exclusion refusal; the full session owns same-model fallback. */
   readonly ownCheck?: true;
-  /** The row its batch saved for this ask before any part started (`prepareReviewers`): it is started, never filed again. */
-  readonly prepared?: string;
   /** What a job reviewing no task of Briefy's is called on its row (`reviewNamed`): a PR review's PR. */
   readonly name?: string;
   /** The loop that awaits this job, stopped: the wait ends with no answer (`inSession`). */
   readonly stopped?: AbortSignal;
 };
-type Filed = { readonly from?: string; readonly against?: string; readonly of?: TaskRow; readonly replay?: TaskRow; readonly inputState?: JobInput; readonly name?: string; readonly persist?: true; readonly onFiled?: (id: string) => void; readonly prepared?: string };
+type Filed = { readonly from?: string; readonly against?: string; readonly of?: TaskRow; readonly replay?: TaskRow; readonly inputState?: JobInput; readonly name?: string; readonly persist?: true; readonly onFiled?: (id: string) => void };
 type Answer = ReviewAnswer;
 
 /** Reconcile direct-call spend onto the board row, and announce the same delta to connected clients. */
@@ -134,17 +132,10 @@ const startFor = (o: Filed, request: ShortJobRequest | undefined): { readonly fr
   return { ...(from === undefined ? {} : { from }), ...(against === undefined ? {} : { against }) };
 };
 const keepStart = (o: Filed): boolean => o.of === undefined || o.persist === true;
-/** A saved part is started only as the request it was saved for, and only once. */
-const preparedRow = (store: Store, id: string, request: ShortJobRequest | undefined): Result<string, string> => {
-  const saved = taskIn(store, id);
-  if (saved?.shortRequest === undefined || request === undefined || !sameInput(saved.shortRequest, request) || saved.shortRequest.inputState.batchId !== request.inputState.batchId) return err(`saved reviewer request #${id} is not this request`);
-  return saved.state === 'queued' ? ok(id) : err(`saved reviewer request #${id} has already started`);
-};
 const newRow = (d: SessionDeps, row: { readonly line: string; readonly mode: Mode; readonly request: ShortJobRequest | undefined }, o: Filed): Result<string, string> => {
   // A review of a dropped goal's task, or the fix it asks for, is not filed (`goal-waits.ts goalShut`).
   const shut = shutFor(d.store, row.request?.goalId ?? o.of?.goalId);
   if (shut !== null) return err(shut);
-  if (o.prepared !== undefined) return preparedRow(d.store, o.prepared, row.request);
   // A review, a fix and a re-check spend the request of the work they answer to (`accounting-parent.ts fileChild`).
   const filed = fileChild(d.store, o.of ?? o.replay, () => d.store.addTask(row.line, row.mode, row.request, o.replay?.id));
   return filed.ok ? filed : err(filed.error.message);
@@ -202,20 +193,17 @@ export const refusedReview = (store: Store, event: Stamped): { readonly of: stri
 export const reviewable = (store: Pick<Store, 'events'>, row: TaskRow): boolean => row.reviewOf === null && asMode(row.mode) === 'implement' && row.branch !== null && !recordedRepair(store, row);
 
 /** **A short reviewer job never outlives the daemon that asked it**: its caller waited in that daemon, so a job a worker
- *  had — paused for an update or cut by a restart — is ended, never resumed, and the reviews they were for are asked again
- *  here (`boot.ts`). #2344 (2026-10-28) ran again for nobody after an update, and eight such jobs did in two days. So is a
- *  worker's answer to a goal's planner or judge (`answerJob`): the goal plans or judges again at boot by itself, and
- *  g188's resumed planner #2422 ran beside the new one, #2424 (10:56, the same day). A saved job no worker took is kept as
- *  it is (`untaken`) — its row, id and queue place (the owner, 22:24 the same day) — and the restart starts it where it
- *  waited (`restart.ts startKept`); its review is asked again too, and waits on that row.
- *  A quick review the owner paused is left as it is, and its review asked again too, only to wait on that row's `/resume`.
- *  What it returns: the tasks the reviewer jobs were reviewing. */
-export const endLeftShortJobs = (store: Pick<Store, 'tasks' | 'writeRowEvent' | 'close'>, bus: Pick<EventBus, 'inject'>): readonly RecoveryRequest[] => {
+ *  had — paused for an update or cut by a restart — is ended, never resumed, and its task's review is asked again
+ *  (`review-left.ts`). So is a worker's answer to a goal's planner or judge (`answerJob`): the goal plans or judges again at
+ *  boot by itself. A saved job no worker took is kept as it is (`untaken`) — its row, id and queue place — and the restart
+ *  starts it where it waited (`restart.ts startKept`); a quick review the owner paused waits for its `/resume`. The caller
+ *  asking again waits on that same row (`reviewer-answer.ts originalReviewer`). */
+export const endLeftShortJobs = (store: Pick<Store, 'tasks' | 'writeRowEvent' | 'close'>, bus: Pick<EventBus, 'inject'>): void => {
   const read = store.tasks();
   if (!read.ok) throw read.error;
   const jobs = read.value.filter((r) => !ownsWork(store, 'task', r.id) && (shortReview(r) || answerJob(r)));
   const interrupted = (r: TaskRow): boolean => r.state !== 'paused' || pausedBy(r.summary) !== BY_YOU;
-  // An early quick review no worker took is ended too: what it was for is the task's own end (`unfinishedWork`).
+  // A quick review no worker took, of work reopened since, is ended too: the task's own next end asks its review.
   const byId = new Map(read.value.map((r) => [r.id, r])), early = (r: TaskRow): boolean => untaken(r) && quickReview(r) && unfinishedWork(byId.get(r.targetId ?? ''));
   const left = jobs.filter((r) => interrupted(r) && r.state !== 'dropped' && (!untaken(r) || early(r)) && !['done', 'failed'].includes(columnOf(r.state, { waiting: false, review: true })));
   for (const r of left) {
@@ -223,10 +211,6 @@ export const endLeftShortJobs = (store: Pick<Store, 'tasks' | 'writeRowEvent' | 
       { type: 'task.failed', taskId: r.id, message: LEFT_BEHIND, at: Date.now(), repo: r.repo ?? '' }, bus.inject);
     if (!written.ok) throw written.error;
   }
-  return [...new Set(jobs.filter((r) => pendingJob(r) || untaken(r) || ownerPausedReview(r)).flatMap((r) => {
-    const request = recoveryOf(r);
-    return request === null ? [] : [request];
-  }))];
 };
 
 const filedOptions = (job: ReviewerJob, onFiled: (id: string) => void): Filed => ({
@@ -249,7 +233,7 @@ const inSession = (d: SessionDeps, job: ReviewerJob, brief: string): Promise<Ans
   // **Paused for its route is a wait, not an answer** (2026-11-16): a re-check whose reviewer route was shut or at capacity
   // ended here, and the fix's blockers stood for good while the job only waited. Spend refusals, unlike route capacity,
   // cannot clear by waiting; return the reason so the caller ends this review without another session.
-  // So is the owner's own pause of a quick review: ended there, its resumed answer had no reader (`ownerPausedReview`).
+  // So is the owner's own pause of a quick review: ended there, its resumed answer had no reader.
   const paused = (e: { readonly why: string; readonly lift: string }): void => {
     const refusal = reviewerRefusal(id, e.why);
     if (refusal !== null) finish(err(refusal));
@@ -285,7 +269,7 @@ const briefFor = (job: ReviewerJob, prompt: string, tokens: number): string => j
 ].join('\n\n');
 
 /** The request a bounded job is saved under, rebuilt exactly as it is filed. */
-export const savedRequest = (job: ReviewerJob, brief: string): Result<ShortJobRequest, string> => {
+const savedRequest = (job: ReviewerJob, brief: string): Result<ShortJobRequest, string> => {
   const request = attempt(() => filedRequest(brief, filedOptions(job, () => undefined)));
   if (!request.ok) return err(request.error.message);
   return request.value === undefined ? err('the reviewer job has no saved request') : ok(request.value);
@@ -294,7 +278,6 @@ export const savedRequest = (job: ReviewerJob, brief: string): Result<ShortJobRe
 const requestedSession = async (d: SessionDeps, job: ReviewerJob, brief: string): Promise<Answer> => {
   const request = savedRequest(job, brief);
   if (!request.ok) return request;
-  if (job.prepared !== undefined) return inSession(d, job, brief);
   const prior = originalReviewer(d.store, request.value, job.replay);
   if (!prior.ok) return prior;
   if (prior.value === undefined) return inSession(d, job, brief);
@@ -312,9 +295,9 @@ const unnamedQuick = (job: ReviewerJob, wrote: string | undefined): boolean => j
  *  a fresh session on it without the writer exclusion, as the full session already falls back (`review.ts start`).
  *  A fix's re-check and a clean verdict's check were refused there, so one model left its blockers standing for good and
  *  its clean review unrecorded. Another model configured keeps every refusal. The quick review took the same road on
- *  2026-12-03 (`clean-review.ts quickReviewer`); it still refuses a writer whose model it cannot name, and its caller
+ *  2026-12-03 (`review-state.ts quickReviewer`); it still refuses a writer whose model it cannot name, and its caller
  *  files the full session for that one. */
-export const sessionAsk = (job: ReviewerJob, prompt: string, tokens: number): Result<{ readonly d: SessionDeps; readonly brief: string; readonly job: ReviewerJob }, string> => {
+const sessionAsk = (job: ReviewerJob, prompt: string, tokens: number): Result<{ readonly d: SessionDeps; readonly brief: string; readonly job: ReviewerJob }, string> => {
   const d = job.session;
   if (d === undefined) return err('no reviewer worker session is available');
   if (prompt.trim() === '') return err('the reviewer job has no brief');
