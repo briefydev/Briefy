@@ -619,7 +619,7 @@ describe('/merge, /drop and /pr say what git actually did', () => {
     const { repo, store, id } = await readyTask();
     const pushed = await prTask({ store, bus: createBus() }, repo, id);
     expect(pushed.ok).toBe(false);
-    expect(pushed.ok ? '' : pushed.error).toContain('publication origin is missing; no push or PR create was attempted');
+    expect(pushed.ok ? '' : pushed.error).toContain('this repo has no remote named origin; nothing was pushed');
     expect(store.prOf(id)).toEqual(ok(null));
   });
 });
