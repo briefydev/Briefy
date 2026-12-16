@@ -420,6 +420,21 @@ describe('a restart between a review’s answer and its verdict', () => {
     await q.close();
   });
 
+  it('ends a round the writer’s own session finished, however late, and buys no review', async () => {
+    const q = await answeredMustFix();
+    await takenUp(q);
+    const findings = [{ ...MUST_FIX, check: { file: 'spelled.test.sh', content: 'exit 1', run: 'sh spelled.test.sh' } }];
+    q.set(q.id, { reviewFindings: JSON.stringify(findings) });
+    q.h.bus.emit({ type: 'task.reviewed', taskId: q.id, reviewTaskId: q.job, adapter: 'plan-session', blockers: 1, blocking: 1, fixTaskId: '', inSession: true, findings });
+    await q.loop().drain();
+    q.finish();
+    twoDaysOn();
+    await takenUp(q);
+    expect([q.started, saidUnread(q)]).toEqual([[q.job], 0]);
+    expect(taskIn(q.h.store, q.id)?.reviewFindings).not.toContain('"must-fix"');
+    await q.close();
+  });
+
   it('never calls a review unread that read an earlier finish of the same work', async () => {
     const q = await quick();
     await q.loop().drain();

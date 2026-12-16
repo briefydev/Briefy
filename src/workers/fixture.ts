@@ -229,14 +229,15 @@ const scriptChecks = (pkg: string | undefined): readonly { readonly name: string
   return SCRIPTS.filter((name) => isObject(scripts) && name in scripts).map((name) => ({ name, run: `npm run -s ${name}` }));
 };
 
-/** These files written into a repo, folders and all, and committed as one commit. */
-export const commitFiles = async (dir: string, files: Readonly<Record<string, string>>, message: string): Promise<void> => {
+/** These files written into a folder, their own folders and all. */
+export const writeTree = async (dir: string, files: Readonly<Record<string, string>>): Promise<void> => {
   for (const [path, text] of Object.entries(files)) {
     await mkdir(dirname(join(dir, path)), { recursive: true });
     await writeFile(join(dir, path), text);
   }
-  commitAll(dir, message);
 };
+/** The same, committed as one commit. */
+export const commitFiles = (dir: string, files: Readonly<Record<string, string>>, message: string): Promise<void> => writeTree(dir, files).then(() => { commitAll(dir, message); });
 
 /** A repo with these files committed: the fixture every real-worker eval starts from. */
 export const fixtureRepo = async (files: Readonly<Record<string, string>>, message: string): Promise<string> => {

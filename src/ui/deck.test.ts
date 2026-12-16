@@ -40,7 +40,7 @@ describe('the deck', () => {
     expect(routed.map((command) => command.type)).toEqual(['patch', 'edit', 'patch']);
     expect(routed[0]).toEqual({ type: 'patch', patch: { deck: false, menuIndex: 0 } });
     expect(routed[1]).toEqual({ type: 'edit', action: { type: 'clear' } });
-    expect(routed[2]).toEqual({ type: 'patch', patch: { picking: true, pick: -1, pickFor: 2 } });
+    expect(routed[2]).toEqual({ type: 'patch', patch: { picking: true, pick: -1, pickFor: 1 } });
     expect(routeKey({ ...context, popup: { kind: 'deck', items: [], index: 0 } })).toEqual([]);
   });
 

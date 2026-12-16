@@ -628,12 +628,6 @@ request. A race still costs every attempt's usage.
 
 Every blocking review finding either names its automatic fix task or gets a one-line task notice explaining why no fix was filed, including host-only findings that require a host run.
 
-When existing assertion lines change but the test cases remain, the reviewer sees their exact before and after
-text with file and line numbers. A request line that cites the old location appears beside them; otherwise the
-warning says the request clause is unknown. Whole changed blocks fit within the existing test excerpt limit,
-with an “and N more” count for omitted assertions. This is evidence for review: a requested change can require
-rewriting an assertion, so the warning does not block the work by itself.
-
 ## What Briefy can control on each route
 
 Each way Briefy runs or opens an agent declares, in its own code, what Briefy can do to its work while it runs. A
@@ -911,8 +905,7 @@ When you open a CLI yourself, more of it is yours:
 - **The native weekly heads-up keeps your answer through reset-time corrections and restarts.** Its saved week identity follows the nearest provider week; the meter and reopening time still show the latest reported reset.
 - **Native workers ask Briefy before each command, file change and context tool.** Each one is checked against your
   never-rules and Briefy's rule against moving the checkout's HEAD, and a refused one does not run; the model is told
-  it was rejected and the turn goes on. The first change to a file the task's Constraint lines name is sent back with
-  that line; made again, it goes through, and the report says why. A browser or device goal is a command, so it
+  it was rejected and the turn goes on. A browser or device goal is a command, so it
   is checked the same way. Not checked per action: Codex's own web search, which runs on the vendor's side, and
   `view_image`, which only reads; sub-agents are switched off on this route, and typed input reaches no running
   command. A command's own child processes are not checked one by one, on any route.
@@ -1182,9 +1175,9 @@ When you open a CLI yourself, more of it is yours:
   and a goal's planner settles one task's conflict once: met again, the goal waits for you. Timeouts remain unresolved
   checks, not code defects, while an owner-requested recheck still spends retry allowance. A failed pre-dispatch marker
   starts no worker turn. The one review follow-up a request has stays spent.
-- **Briefy's own checks send work back once.** A test file that lost cases nobody accounted for, a file left uncommitted
+- **Briefy's own checks send work back once.** A file left uncommitted
   beside the commits and a finding with no line each go back to the worker with the
-  reason. Found again, each is a note on the verdict, for you and the reviewer. Only the project's checks, or a branch
+  reason. A test file the work deleted or cut down is a note at once. Found again, each is a note on the verdict, for you and the reviewer. Only the project's checks, or a branch
   with no work on it, can end a task at its verdict.
 - **Only money stops a task's work.** How many tokens or legs a task uses, a failure it repeats, the words its worker
   uses and a session that keeps going silent (replaced each time from its checkout) never stop it. The limits are

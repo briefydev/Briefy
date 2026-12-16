@@ -32,6 +32,12 @@ const owesRound = (store: Store, row: TaskRow): boolean => {
   const of = fixedIn(store, row);
   return of === null || sentTo(findingsOf(store, of.id), row.id).length > 0;
 };
+/** Its finish ends a fix round, which no model reads: a fix task's own, or the writer's session the verdict sent it back to. */
+const roundOut = (store: Store, row: TaskRow): boolean => {
+  if (fixedIn(store, row) !== null) return true;
+  const last = store.events(row.id, 1, ['task.reviewed']), e = last.ok ? last.value.at(-1) : undefined;
+  return e?.type === 'task.reviewed' && e.inSession === true && sentTo(findingsOf(store, row.id), undefined).length > 0;
+};
 /** A goal the owner paused is asked nothing, no token spent on it, until a daemon finds it running again. */
 const heldByOwner = (store: Store, row: TaskRow): boolean => {
   const goal = row.goalId === null ? null : store.goal(row.goalId);
@@ -42,12 +48,12 @@ const heldByOwner = (store: Store, row: TaskRow): boolean => {
 const builtWork = (r: TaskRow): boolean => r.state === 'done' && r.dismissedAt === 0 && (r.branch ?? '') !== '' && asMode(r.mode) === 'implement';
 
 /** The finished work the last daemon left with its review unsaid, but one whose review already said it read nothing. Past
- *  `LEFT_MS` nothing new is bought: a saved answer is still read, and a review of this finish with none is said unread, once. */
+ *  `LEFT_MS` nothing new is bought: a saved answer is still read, a round still ended, and a review of this finish with neither is said unread, once. */
 export const leftReviews = (store: Store, bus: Pick<EventBus, 'emit'>): readonly string[] => {
   const ended = unsettled(store), rows = taskRows(store), late = (r: TaskRow): boolean => Date.now() - (ended.get(r.id) ?? 0) > LEFT_MS;
   const left = rows.filter((r) => ended.has(r.id) && builtWork(r) && r.review?.state !== 'failed' && !sessionOut(rows, r.id) && owesRound(store, r) && !heldByOwner(store, r));
   const asked = (r: TaskRow): TaskRow | undefined => rows.findLast((x) => x.reviewOf === r.id && asMode(x.mode) === 'review' && x.at >= (ended.get(r.id) ?? 0) && x.dismissedAt === 0);
-  const past = left.filter((r) => late(r) && asked(r)?.state !== 'done');
+  const past = left.filter((r) => late(r) && asked(r)?.state !== 'done' && !roundOut(store, r));
   for (const r of past) {
     const job = asked(r); if (job === undefined) continue;
     const detail = reviewMissing({ taskId: r.id, reviewTaskId: job.id, why: 'Briefy stopped before it ended, over a day ago' });

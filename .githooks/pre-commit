@@ -4,7 +4,6 @@
 # place tracked files name the hosts, on the owner's word (2026-09-21).
 # Explicit arguments expose the evidence command; Git's ordinary no-argument hook keeps all existing rules.
 # .githooks/pre-commit --staged [--brief <task-brief-file>]
-# .githooks/pre-commit --base <commit> --candidate <commit> [--brief <task-brief-file>]
 # With no --brief, the task's own brief is the one Briefy keeps in this checkout's Git dir (`briefy-task-brief`).
 if [ "$#" -gt 0 ]; then
   exec bun "$(dirname "$0")/../scripts/evidence.mts" "$@"

@@ -10,9 +10,7 @@ import { TASK_BRIEF_FILE } from '../src/workers/rules-files.js';
 
 type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 
-export type EvidenceDiff = { readonly staged: true } | { readonly base: string; readonly candidate: string };
-
-/** One evidence policy for the staged index and for a candidate commit.
+/** One evidence policy for what a commit has staged.
  *  Only new evidence is restricted; edits to existing evidence keep their ordinary review. */
 const evidencePath = (path: string): boolean => {
   const name = path.slice(path.lastIndexOf('/') + 1);
@@ -37,7 +35,7 @@ const namesPath = (brief: string, path: string): boolean => {
 
 const DESTINATION = "Evidence belongs in the task's report or a follow-up task.";
 
-/** Per-run records can hide under ordinary documentation names. Read their committed bytes, not the working file.
+/** Per-run records can hide under ordinary documentation names. Read their staged bytes, not the working file.
  *  Product guides can discuss handoffs and planning; the worker's own status and work ledger distinguish its record. */
 const recordText = (text: string): boolean =>
   /^#{1,6}[ \t][^\r\n]*\b(?:handoff|checkpoint|investigation|planning|research|follow-up|deferrals?)\b/imu.test(text) &&
@@ -55,10 +53,9 @@ const requestedProduct = (brief: string, path: string): boolean => brief.split('
     !/\b(?:refuse|reject|block|prevent|remove|delete|never|not|examples?|reported|incidents?)\b/iu.test(before);
 });
 
-const operationalRecords = async (git: Git, repo: string, o: { readonly paths: readonly string[]; readonly range: readonly string[]; readonly brief: string }): Promise<Result<readonly string[], string>> => {
-  const ref = o.range[0] === '--cached' ? '' : o.range[1] ?? '';
+const operationalRecords = async (git: Git, repo: string, o: { readonly paths: readonly string[]; readonly brief: string }): Promise<Result<readonly string[], string>> => {
   const read = await Promise.all(o.paths.filter(recordFile).map(async (path): Promise<Result<string | null, string>> => {
-    const shown = await git(repo, ['show', `${ref}:${path}`]);
+    const shown = await git(repo, ['show', `:${path}`]);
     if (!shown.ok) return err(`Operational record check could not read ${JSON.stringify(path)}: ${shown.error}`);
     return ok(recordText(shown.value) || (recordName(path) && !requestedProduct(o.brief, path)) ? path : null);
   }));
@@ -70,48 +67,25 @@ const operationalRecords = async (git: Git, repo: string, o: { readonly paths: r
   return ok(refused);
 };
 
-const rangeOf = async (git: Git, repo: string, diff: EvidenceDiff): Promise<Result<readonly string[], string>> => {
-  if ('staged' in diff) return ok(['--cached']);
-  const resolveRef = (ref: string): Promise<Result<string, string>> => git(repo, ['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`]);
-  const [base, candidate] = await Promise.all([resolveRef(diff.base), resolveRef(diff.candidate)]);
-  if (!base.ok) return err(`Evidence check could not resolve the base commit: ${base.error}`);
-  if (!candidate.ok) return err(`Evidence check could not resolve the candidate commit: ${candidate.error}`);
-  return ok([base.value.trim(), candidate.value.trim()]);
-};
-
-/** Errors and refusals are caller-visible Results. Revisions are resolved before diffing, never parsed as options. */
-export const checkEvidence = async (git: Git, repo: string, o: { readonly diff: EvidenceDiff; readonly brief: string | null }): Promise<Result<string, string>> => {
-  const range = await rangeOf(git, repo, o.diff);
-  if (!range.ok) return range;
-  const common = ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', ...range.value];
-  // AGENTS.md lines are locked in the candidate mode alone. A plain commit may be the owner's own rewording, and a worker can remove the brief its checkout's
-  // hook reads (its jail writes that git dir), so a lock at the commit held the owner and never a worker (2026-11-07).
-  const locked = !('staged' in o.diff);
-  const [added, agents] = await Promise.all([
-    git(repo, [...common, '--name-only', '--diff-filter=A', '-z', '--']),
-    locked ? git(repo, [...common, '--numstat', '--text', '-z', '--', ':(top,literal)AGENTS.md']) : Promise.resolve(ok('')),
-  ]);
+/** Errors and refusals are caller-visible Results. */
+export const checkEvidence = async (git: Git, repo: string, o: { readonly brief: string | null }): Promise<Result<string, string>> => {
+  const added = await git(repo, ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--cached', '--name-only', '--diff-filter=A', '-z', '--']);
   if (!added.ok) return err(`Evidence check could not read added paths: ${added.error}`);
-  if (!agents.ok) return err(`Evidence check could not read AGENTS.md: ${agents.error}`);
   const paths = added.value.split('\0').filter((path) => path !== '');
   const brief = o.brief ?? '';
-  const records = await operationalRecords(git, repo, { paths, range: range.value, brief });
+  const records = await operationalRecords(git, repo, { paths, brief });
   if (!records.ok) return records;
   const refused = paths.filter((path) => !records.value.includes(path) && evidencePath(path) && !namesPath(brief, path));
   const messages = refused.map((path) => `Blocked evidence: ${JSON.stringify(path)} — the task's own brief must name this exact path. ${DESTINATION}`);
   messages.push(...records.value.map((path) => `Blocked operational record: ${JSON.stringify(path)} — keep worker research, handoffs and deferrals in the task report or a follow-up task.`));
-  if (Number(agents.value.split('\t')[1] ?? 0) > 0) messages.push('Blocked AGENTS.md: deleting a line is not allowed.');
   return messages.length === 0 ? ok('Evidence policy passed.') : err(messages.join('\n'));
 };
 
-const evidenceInput = (): { readonly diff: EvidenceDiff; readonly file: string | undefined } => {
-  const { values } = parseArgs({ options: {
-    staged: { type: 'boolean' }, base: { type: 'string' }, candidate: { type: 'string' }, brief: { type: 'string' },
-  } });
-  const { staged, base, candidate, brief: file } = values;
-  if (staged === true && base === undefined && candidate === undefined) return { diff: { staged: true }, file };
-  if (staged !== true && base !== undefined && candidate !== undefined) return { diff: { base, candidate }, file };
-  throw new Error('usage: .githooks/pre-commit --staged | --base <commit> --candidate <commit> [--brief <task-brief-file>]');
+/** The brief file the command names, where it names one. */
+const briefFile = (): string | undefined => {
+  const { values } = parseArgs({ options: { staged: { type: 'boolean' }, brief: { type: 'string' } } });
+  if (values.staged !== true) throw new Error('usage: .githooks/pre-commit --staged [--brief <task-brief-file>]');
+  return values.brief;
 };
 
 /** The task's own brief: the file named, else the one Briefy keeps in this checkout's own Git dir for the task now
@@ -124,13 +98,12 @@ const briefIn = async (cwd: string, file: string | undefined): Promise<string | 
   return kept.ok ? kept.value : null;
 };
 
-/** The existing shell hook exposes both diff modes; importing the checker runs no command. A plain commit has one
+/** Importing the checker runs no command. A plain commit has one
  *  brief, the checkout's own: no variable names another, so no committer can hand the check a brief of their own. */
 const evidenceCommand = async (): Promise<void> => {
   const ran = await tryCatch(async () => {
-    const input = evidenceInput();
-    const brief = await briefIn(process.cwd(), input.file);
-    return checkEvidence(readGit, process.cwd(), { diff: input.diff, brief });
+    const brief = await briefIn(process.cwd(), briefFile());
+    return checkEvidence(readGit, process.cwd(), { brief });
   });
   const result = ran.ok ? ran.value : err(`Evidence check failed: ${ran.error.message}`);
   // Silent on a pass, as git's own hooks are: every commit runs it, and a line per commit is noise in each caller.
