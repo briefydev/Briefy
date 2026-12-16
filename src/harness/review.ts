@@ -249,11 +249,7 @@ export const createReview = (o: ReviewOptions): Review => {
     if (reviewed === null) return;
     if (verdictsOf(reviewed.id).some((e) => e.reviewTaskId === review.id)) return;
     const report = reportOf(review);
-    // **A review that could not read the change files no verdict** (row 4). The gate refuses such a report
-    // (`verify.ts reviewed`), so this is the second half of the same rule: by whatever road a report reaches
-    // `task.done` — the judge accepting the refusal is one (`recourse.ts`) — nothing turns "I could not read it"
-    // into "nothing was found", which is what `0 blockers · 0 blocking · []` says to every screen and to
-    // `disposition.ts`. Without a readable report there is no verdict either: keep any earlier findings standing.
+    // **A review that could not read the change files no verdict**: "I could not read it" is never "nothing was found", and earlier findings stand.
     if (report === null || !reviewRan(report)) {
       sayNoReview(reviewed.id, review.id, report === null ? 'the review left no readable report' : notRead(report));
       return;
@@ -377,9 +373,7 @@ export const createReview = (o: ReviewOptions): Review => {
       fly([row.id, of.id], () => roundEnded(of, row));
       return;
     }
-    // **Every other road ends unread, and says so** (the first-time walk, 2026-11-28): a plan, a merge resolve, a repair
-    // or a fix whose work another row's review reads went silent here, and its done news waited out the whole review
-    // hold (`front-wake.ts reviewing`, ten minutes) for a verdict that never comes — then landed amid later work.
+    // Every other road ends unread and says so, so its done news never waits for a verdict that never comes.
     unreviewed(row, unreadWhy(row, of));
   };
   /** Why a row ends unread: the dial, for your own work it would have read; its kind, for everything else. */
