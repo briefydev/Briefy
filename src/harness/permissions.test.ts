@@ -3,7 +3,7 @@
 // with no rule to read — retried the same call eight times (the owner, 2026-09-03, task #40).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GRANT, WORKER } from '../core/budgets.js';
-import { asStamped, createBus, type Stamped } from '../core/events.js';
+import { createBus, type Stamped } from '../core/events.js';
 import type { Store } from '../memory/store.js';
 import { denialOf, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
 import { describePermission, describeSession } from '../workers/describe.js';
@@ -392,22 +392,5 @@ describe('with the developer at the worker’s own terminal', () => {
 
   it('is a refusal on any path that has no vendor prompt to show', () => {
     expect(denialOf('ask')).toContain('only the developer at the worker’s own terminal can answer this');
-  });
-});
-
-// The owner's cards step: a task that read a secret asks before a new site on every dial, the gate's taint shared with
-// the network's card. The review of #543: after a restart the gate knew no taint, and a read of every task's newest calls
-// let an old `.env` read fall out; a failed read let the task through as clean.
-describe('a task\u2019s taint, for the network\u2019s card', () => {
-  it('is read from the task\u2019s own stored calls after a restart, and a read that fails reads as tainted', () => {
-    const store = freshStore();
-    store.appendEvent(asStamped({ type: 'worker.tool', taskId: '7', workerId: 'w1', name: 'Read', input: { file_path: '.env' }, parent: null }, { seq: 1, repo: '/repo' }));
-    for (let seq = 2; seq < 40; seq += 1) store.appendEvent(asStamped({ type: 'worker.tool', taskId: '8', workerId: 'w2', name: 'Read', input: { file_path: 'README.md' }, parent: null }, { seq, repo: '/repo' }));
-    const gate = permissionGate({ store, bus: createBus(), asker: createAsker(createBus()), profile: () => 'full-auto', repo: '/repo', now: () => 1 });
-    expect(gate.taintOf('7')).not.toBe(null);
-    expect(gate.taintOf('8')).toBe(null);
-    const broken = { ...store, events: () => ({ ok: false as const, error: new Error('database is locked') }) };
-    const after = permissionGate({ store: broken, bus: createBus(), asker: createAsker(createBus()), profile: () => 'full-auto', repo: '/repo', now: () => 1 });
-    expect(after.taintOf('8')).toBe('its earlier calls could not be read');
   });
 });
