@@ -4,6 +4,8 @@ import { err, ok, type Result } from '../core/result.js';
 import type { Once } from '../harness/answerer.js';
 import { expect, vi } from 'vitest';
 import type { DriveDeps } from './drive.js';
+import type { FlowKey, Flows, Kept } from './flows.js';
+import { goalKey } from '../memory/store-flows.js';
 import type { Answer, Asked } from '../browser/protocol.js';
 import type { Backend } from '../browser/backend.js';
 import { createCalls } from '../browser/calls.js';
@@ -89,4 +91,47 @@ export const withGoalClock = async <T>(deps: DriveDeps, run: (deps: DriveDeps) =
   } finally {
     vi.useRealTimers();
   }
+};
+
+const keyOf = (k: FlowKey): string => [k.hands, k.origin, goalKey(k.goal)].join('|');
+const sansOrigin = (keyed: string): string => keyed.split('|').filter((_, i) => i !== 1).join('|');
+/** The same key without its site: one goal on whichever hands, wherever it ran. */
+const goalOf = (k: FlowKey): string => [k.hands, goalKey(k.goal)].join('|');
+/** Flows kept in memory, for a test with no store. */
+export const createFlows = (): Flows => {
+  const kept = new Map<string, Kept>();
+  const ids = new Map<number, string>();
+  let next = 0;
+  const patch = (id: number, change: (row: Kept) => Kept): void => {
+    const k = ids.get(id);
+    const row = k === undefined ? undefined : kept.get(k);
+    if (k !== undefined && row !== undefined) kept.set(k, change(row));
+  };
+  const origins = new Map<string, string>();
+  const goals = new Map<string, string>();
+  return {
+    get: (key) => kept.get(keyOf(key)) ?? null,
+    onSite: (hands, origin) => [...kept.entries()].filter(([k]) => k.startsWith(`${hands}|${origin}|`)).sort(([, a], [, b]) => b.okRuns - a.okRuns).map(([k, row]) => ({ goal: goals.get(k) ?? '', steps: row.steps, ended: row.ended, requests: row.requests })),
+    everywhere: (key) =>
+      [...kept.entries()].filter(([k]) => sansOrigin(k) === goalOf(key)).sort(([, a], [, b]) => a.id - b.id).map(([k, row]) => ({ origin: origins.get(k) ?? '', steps: row.steps })),
+    put: (key, flow) => {
+      next += 1;
+      const before = kept.get(keyOf(key));
+      kept.set(keyOf(key), { id: next, steps: flow.steps, prints: flow.prints, requests: flow.requests, module: before?.module ?? null, okRuns: 1, ended: flow.ended ?? '' });
+      ids.set(next, keyOf(key));
+      origins.set(keyOf(key), key.origin);
+      goals.set(keyOf(key), key.goal);
+      return next;
+    },
+    ran: (id) => {
+      patch(id, (row) => ({ ...row, okRuns: row.okRuns + 1 }));
+    },
+    drop: (id) => {
+      const k = ids.get(id);
+      if (k !== undefined) kept.delete(k);
+    },
+    module: (id, path) => {
+      patch(id, (row) => ({ ...row, module: path }));
+    },
+  };
 };
