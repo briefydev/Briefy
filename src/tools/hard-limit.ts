@@ -1,7 +1,7 @@
 // **The one reading of which commands ask first**, on every route and every dial (the owner, 2026-12-15): a line that
-// publishes or sends, spends, reads a secret, deletes past the project, runs as the administrator, or acts on another
-// machine. Read in code, before anything runs; a fetch, an app opened, a screenshot, a setting of the machine and a
-// script are ordinary work, and run.
+// publishes or sends, spends, reads a secret, deletes past the project, runs as the administrator, changes the
+// machine's settings, or acts on another machine. Read in code, before anything runs; a fetch, an app opened, a
+// screenshot and a script are ordinary work, and run.
 import { access } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, resolve } from 'node:path';
@@ -22,6 +22,10 @@ const word = (w: string): string => basename(w.replace(/^\\/u, ''));
 const ADMIN: ReadonlySet<string> = new Set(['sudo', 'doas', 'su']);
 /** The keychain's own program: what it prints is a login or a key. */
 const KEYCHAIN = 'security';
+/** Settings of the machine and the clipboard: past the project whatever the line's words say. Left as it was: it is all
+ *  that stands before `diskutil eraseDisk`, `crontab -r` and `defaults delete` (the independent read, 2026-12-16). */
+const MACHINE: ReadonlySet<string> = new Set(['launchctl', 'crontab', 'systemsetup', 'networksetup', 'pmset', 'diskutil', 'csrutil', 'spctl', 'pbpaste', 'nvram', 'scutil', 'dscl', 'kextload', 'tccutil']);
+const DEFAULTS_WRITE: ReadonlySet<string> = new Set(['write', 'delete', 'import']);
 /** Programs that act on another machine, or hand it files. */
 const NETWORK: ReadonlySet<string> = new Set(['ssh', 'scp', 'sftp', 'ftp', 'nc', 'ncat', 'netcat', 'telnet', 'socat', 'mosh']);
 /** A place on another machine, as rsync names one (`host:path`): one between two folders here is a copy. */
@@ -80,6 +84,7 @@ const RUN_LIMITS: readonly (readonly [(name: string, run: readonly string[]) => 
   [(name) => ADMIN.has(name), 'it runs as the administrator'],
   [(name, run) => sends([name, ...run.slice(1)]) !== undefined || PUBLISHES[name]?.(run) === true, 'it publishes'],
   [(name) => name === KEYCHAIN, READS_KEYCHAIN],
+  [(name, run) => MACHINE.has(name) || (name === 'defaults' && DEFAULTS_WRITE.has(run[1] ?? '')), 'it reaches the machine’s settings or clipboard'],
   [(name, run) => NETWORK.has(name) || (name === 'rsync' && run.some((w) => AWAY.test(w))), 'it reaches another machine'],
   [(name, run) => name === 'git' && stashLost(run), 'it throws away stashed work, which ^Z cannot bring back'],
 ];

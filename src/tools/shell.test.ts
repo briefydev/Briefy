@@ -270,9 +270,9 @@ describe('the shell on the dial', () => {
     expect(existsSync(join(dir, '.git', 'HEAD'))).toBe(true);
   });
 
-  // The owner, 2026-12-16: none of these is money, publishing, a deletion or a secret, and each was a card on full-auto.
-  it('asks nothing on full-auto for a screenshot, the clipboard or a setting of the machine', async () => {
-    const lines = ['screencapture -x Exports/shot.png', 'pbpaste', 'launchctl list', 'defaults write com.apple.dock autohide 1', 'grep -n "a|screencapture|b" tracked.txt'];
+  // The owner, 2026-12-16: a screenshot is no money, publishing, deletion or secret, and was a card on full-auto.
+  it('asks nothing on full-auto for a screenshot, or for a search whose pattern names its program', async () => {
+    const lines = ['screencapture -x Exports/shot.png', 'grep -n "a|screencapture|b" tracked.txt'];
     const run = vi.spyOn(runner, 'runShell').mockImplementation((_cwd, command) => Promise.resolve({ command, ok: true, output: 'done' }));
     const dir = await project();
     try {

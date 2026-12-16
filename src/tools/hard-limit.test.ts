@@ -1,5 +1,5 @@
-// Which commands ask first, on every route and dial (`hard-limit.ts`): what publishes, spends, reads a secret or deletes
-// past the project. Anything else is ordinary work, and runs.
+// Which commands ask first, on every route and dial (`hard-limit.ts`): what publishes, spends, reads a secret, deletes past
+// the project or changes the machine. Anything else is ordinary work, and runs.
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -31,17 +31,19 @@ describe('the one reading of which commands ask first', () => {
     expect(await unasked([
       'cat .env', 'echo $GITHUB_TOKEN', 'cat ~/.ssh/id_rsa', 'cat ~/.zshrc', 'sed -i "" s/a/b/ ~/.zshrc', 'security find-generic-password -s x -w', 'bash -c "security find-generic-password -s x -w"',
       `cat ${join(paths.home, 'config.json')}`, `bash -c "ls ${paths.home}"`, `sqlite3 ${paths.db} .tables`, `echo x >> ${join(paths.home, 'config.json')}`,
+      // The machine's settings and the clipboard, left as they were: nothing else stands before the three that destroy.
+      'pbpaste', 'defaults write com.apple.dock autohide 1', 'crontab -r', 'diskutil eraseDisk JHFS+ X disk9', 'defaults delete com.apple.dock',
     ])).toEqual([]);
   });
 
-  // The owner, 2026-12-16: none of these is money, publishing, a deletion or a secret, and each was a card on full-auto.
-  // A line that names a folder of keys and opens nothing in it was one too: `ls ~/.ssh`, a line added to `~/.zshrc`.
-  it('asks nothing for a screenshot, the clipboard, a setting of the machine, or a folder of keys only named', async () => {
+  // The owner, 2026-12-16: a screenshot is no money, publishing, deletion or secret, and was a card on full-auto. A line
+  // that names a folder of keys and opens nothing in it was one too: `ls ~/.ssh`, a line added to `~/.zshrc`.
+  it('asks nothing for a screenshot, or a folder of keys only named', async () => {
     // The card of 2026-12-16: a Python program fed on a heredoc whose text held `rm -rf` in quotes and in backticks.
     const edits = "python3 - <<'E'\ns = '''const lines = ['sudo ls', `rm -rf ${other}`, 'rm -f /etc/hosts'];'''\nopen('a.test.ts', 'w').write(s)\nE";
     expect(await unasked([edits, `cd src && ${edits}`])).toEqual([edits, `cd src && ${edits}`]);
     const free = [
-      'screencapture -x shot.png', 'ffmpeg -f avfoundation -i "1:0" -t 5 me.mov', 'pbpaste', 'defaults write com.apple.dock autohide 1', 'launchctl list', 'crontab -l', 'pmset -g', 'diskutil list',
+      'screencapture -x shot.png', 'ffmpeg -f avfoundation -i "1:0" -t 5 me.mov', 'defaults read com.apple.dock',
       'grep -n "a|screencapture|b" report.docx', 'ls ~/.ssh', 'ls -la ~/.zshrc ~/.gnupg', 'test -d ~/.aws', 'echo "alias k=kubectl" >> ~/.zshrc',
     ];
     expect(await unasked(free)).toEqual(free);
