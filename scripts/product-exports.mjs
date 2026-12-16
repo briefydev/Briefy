@@ -69,10 +69,7 @@ const TEST_ONLY = {
   'src/evals/board-frame-fixture.ts': 'synthetic inspector states for board golden frames and visual inspection; the product builds board views from live daemon facts, never these staged states',
   'src/evals/tabs-fixture.ts': 'the strip and the key the ctrl+q tests press on it, in one place so the toggle\'s and the cards\' tests agree; the product builds its tabs from what you open',
   'src/evals/png-fixture.ts': 'a PNG written by hand for the tests that decode, size or draw one (T18 row 9); the product reads PNGs, it never writes one',
-  'src/evals/shared/screens/compare.ts': 'the E44 golden comparison its survivor tests (screens.test.ts) call; the product draws live screens and never compares them to a reference',
-  'src/evals/shared/screens/capture.ts': 'E44 golden comparison and F-e76 layout tests paint and compare captured grids; the product composes live screens, never reference captures',
-  'src/evals/shared/screens/remap.ts': 'maps reference capture colours for E44 golden tests; the product draws its own theme, never remaps the reference CLI',
-  'src/evals/shared/screens/states.ts': 'recorded view models for E44 golden and F-e76 calibration tests; the product builds views from its live state',
+  'src/evals/shared/screens/capture.ts': 'paints a screen into a grid and finds its boxes for the layout and pane tests; the product draws live screens and never scans them',
   'src/evals/shared/paint/snapshot.ts': 'retained F-e63 recorded-paint and palette judges for snapshot/paint tests and the manual capture script; the product never scores or records its own paint',
   'src/evals/shared/layout/containers.ts': 'retained F-e76 container scanner for layout calibration tests; the product lays out containers, never discovers them in a painted reference grid',
   'src/evals/shared/layout/prose.ts': 'retained F-e76 transcript and source scanners for layout/prose tests; the product paints prose, it never judges its own output',
@@ -121,15 +118,8 @@ const TEST_ONLY = {
  *  2026-09-12, the deletion pass). Sixteen of the original thirty went; these fourteen are not all dead, so
  *  **read the reason before deleting a line**. The historical list may only shrink. A finding that disappears
  *  fails this gate until its line goes too.
- *
- *  One of the reasons is a finding about *this gate*, not about the code (§25.76): `src/evals/shared/screens/states.test.ts`
- *  is not a unit test but the cockpit's golden comparison against `reference/*.ans`, so what it consumes is
- *  load-bearing. The other, that a caller in `scripts/` was invisible, is gone: `knip.json` reads `scripts/` now. */
+ */
 const KNOWN = [
-  // E44's golden comparison **mask**, read off the arithmetic that drew the sidebar rather than re-derived beside
-  // it (R7). Deleting it forces that duplication back into the comparison. It was `stateWordRows` until the
-  // sidebar had three deviations to excuse rather than one (2026-09-17); one export still, under one name.
-  'src/ui/screens/cockpit-sidebar.ts#excusedRows',
   // §12 phase 0's remappable keys, **half-built**: `MEANINGS` is live, and the client reads `~/.briefy/keys.json`
   // for one action, `leave` (rooms task row 4) — `briefy keys` says the rest are fixed for now. The precedence
   // resolver is written and tested and unreachable; wiring the rest is the owner's to settle.

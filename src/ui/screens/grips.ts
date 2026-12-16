@@ -2,7 +2,7 @@
 // at the centre of that edge, and the grip is the only thing that drags. Four edges — the sidebar's rail, the
 // dock's top border between the front and the workers, the diff pane's left edge, and every split between two
 // panes — one arithmetic for where each grip is, read by the frame that draws it, by the hit test that answers a
-// press on it, and by E44's mask (R7): a click on a grip is a click on the cells that were drawn.
+// press on it (R7): a click on a grip is a click on the cells that were drawn.
 //
 // At rest a grip is the quiet step, so the edge reads as a rule with a handle on it; under the pointer it is
 // the text ink, so the hand knows it has found something; while it is held it is the accent, like the pane

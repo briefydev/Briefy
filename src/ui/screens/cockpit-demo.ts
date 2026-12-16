@@ -1,4 +1,4 @@
-// The cockpit's view models, for the screens registry and its goldens. One place, so E44 and E63 and the eval
+// The cockpit's view models, for the screens registry and its goldens. One place, so the recorded screens and the eval
 // that diffs our frame against herdr's captures are all looking at the same four screens.
 //
 // The repos and workers are the fixtures the reference was captured against — `alpha` two commits ahead of its

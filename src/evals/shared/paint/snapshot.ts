@@ -1,8 +1,7 @@
 // The resolved paint, per screen per look (E63): what `paint.ts` hands off — colour, weight, background — for
 // every cell, before Ink turns that into terminal bytes. Ink's own SGR encoding is a vendor library's job (R3,
-// not owned code); this is the boundary Briefy's own code controls, and the one E44 never looks past — it
-// compares ink *names* ('t2' vs 'plain'), never what they resolve to, so two roles sharing one colour was
-// invisible to it. This is that check, in both themes since M17 17.0.
+// not owned code); this is the boundary Briefy's own code controls, and two roles sharing one colour show
+// here where their ink names would not. Both themes, every depth.
 import { paintRow } from '../../../ui/paint/paint.js';
 import { screenIds, screenOf } from '../../../ui/screens/index.js';
 import { ADAPTER_IDS } from '../../../workers/adapter.js';
@@ -31,7 +30,7 @@ export const STATE_INKS: readonly Ink[] = ['ok', 'fail', 'busy', 'teal', 'stop']
 
 export type Resolved = { readonly id: string; readonly theme: Theme; readonly depth: Depth; readonly rows: readonly (readonly Span[])[] };
 
-/** One screen, fully resolved in one look — null when the id names no renderer (E44 catches that separately). */
+/** One screen, fully resolved in one look — null when the id names no renderer. */
 export const resolvedOf = (id: string, look: Look): Resolved | null => {
   const screen = screenOf(id);
   return screen === null ? null : { id, theme: look.theme, depth: look.depth, rows: screen.rows.map((r) => paintRow(r, look)) };
@@ -39,7 +38,7 @@ export const resolvedOf = (id: string, look: Look): Resolved | null => {
 
 /** Every vendor name a demo screen can show, each its own placeholder (R18) — one screen names the worker on
  *  the current task and a second, contrasting one for a sibling task, so more than the first adapter can appear.
- *  Same convention as E44's `{a0}` in `spec.jsonl`, extended to every declared adapter. Substituted as plain text
+ *  Substituted as plain text
  *  on the raw JSON line, before it is parsed — the placeholder sits inside an already-quoted string value, so
  *  swapping it changes no JSON structure, and this file never has to carry `Span`'s stricter optional typing
  *  just to shuttle a string through. */
