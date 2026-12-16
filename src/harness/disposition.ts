@@ -37,7 +37,7 @@ import { watchClean } from './merge-card.js';
 import { heldInShadow } from './shadow.js';
 import { isGoalId } from '../core/goal.js';
 import type { Mode } from '../core/intent.js';
-import { publishedAsAsked } from './pr-asked.js'; import { decidedAgain } from './proof-conflict.js';
+import { publishedAsAsked } from './pr-asked.js'; import { decidedAgain } from './decided-again.js';
 
 export type DispositionInput = {
   readonly profile: Profile;

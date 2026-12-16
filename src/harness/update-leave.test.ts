@@ -21,7 +21,7 @@ import { beginRetryDispatch, retryDispatchHold } from './retry-limits.js';
 import { taskRequest } from '../memory/task-completion.js';
 import type { Store } from '../memory/store.js';
 import { identify } from './identity.js';
-import { board } from './row-news.js';
+import { board } from './task-row.js';
 import { parseSpec, withSpec } from './spec.js';
 
 const requestFor = (store: Store, id: string): string => { const request = taskRequest(store, id); if (!request.ok) throw request.error; return request.value; };

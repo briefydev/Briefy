@@ -20,7 +20,7 @@ import { logTail, OWN_MARK } from './pr-read.js';
 import { git } from './results.js';
 import { carryTo } from './carry.js';
 import { keepOrAsk } from './keep-or-ask.js';
-import { rowSaved } from './row-news.js';
+import { rowSaved } from './task-row.js';
 import { repairOffline } from './pr-offline.js';
 import { WATCHED } from './pr-outside.js';
 import { pushFix } from './pr-repair-push.js';

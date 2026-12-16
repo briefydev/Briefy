@@ -195,7 +195,7 @@ describe('the board-pane row-menu sheet', () => {
       for (const confirming of [false, true]) {
         it(`${theme}, ${String(width)} columns, ${confirming ? 'inline confirmation' : 'menu'} golden`, () => {
           const drawn = drawSheet({ ...SHEET, confirming }, { theme, depth: 'truecolor' }, { x: 3, y: 2, w: width, h: 20 });
-          // Text and resolved paint from E44's real compositor, including the full selection gradient.
+          // Text and resolved paint from the real compositor, including the full selection gradient.
           expect(drawn.sheet.map((r) => [
             r.map((cell) => cell.ch).join(''),
             [...new Set(r.map((cell) => `${cell.fg}${cell.bold ? ' bold' : ''}`))].join(','),

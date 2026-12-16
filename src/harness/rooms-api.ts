@@ -17,7 +17,7 @@ import type { Store, TaskRow } from '../memory/store.js';
 import type { EventBus } from '../core/events.js';
 import type { Meter } from '../core/meter.js';
 import type { HeldHere } from './held-work.js';
-import { rowSaved } from './row-news.js';
+import { board } from './task-row.js';
 
 /** How a room opens: `/again`'s — the commit its branch starts at, where that turn began, and the prompt its CLI starts
  *  on — or the `+` form's pick (2026-10-01): the prompt, and the model and effort it runs at, each absent for the CLI's
@@ -100,7 +100,7 @@ export const roomStarted = (bus: Pick<EventBus, 'emit'>, at: { readonly taskId: 
 /** Publish a fresh room's assignment and included files before its first prompt is released. */
 export const roomOpened = async (o: { readonly store: Pick<Store, 'updateTask'>; readonly bus: Pick<EventBus, 'emit'>; readonly repo: string }, at: { readonly taskId: string; readonly lease: Leased; readonly row: Pick<TaskRow, 'rulesHash' | 'cardHash'>; readonly cli: RoomCli }): Promise<void> => {
   const { taskId, lease: l, row, cli } = at;
-  if (!rowSaved(o.bus, taskId, o.store.updateTask(taskId, { state: 'running', fromStates: ['queued'], workerId: l.worker.id, adapter: l.adapter, model: l.model, worktree: l.worktree.path, branch: l.worktree.branch, base: l.worktree.base, rulesHash: row.rulesHash, cardHash: row.cardHash, dismissedAt: 0 }))) return;
+  if (!board(o, taskId, { state: 'running', fromStates: ['queued'], workerId: l.worker.id, adapter: l.adapter, model: l.model, worktree: l.worktree.path, branch: l.worktree.branch, base: l.worktree.base, rulesHash: row.rulesHash, cardHash: row.cardHash, dismissedAt: 0 }).ok) return;
   const copied = await copyIncluded(o.repo, l.worktree.path);
   const said = [`your own ${l.adapter} ${cli.version}`, cli.note, `PORT ${String(l.port)}`, copied.length === 0 ? '' : `${copied.join(', ')} copied in`];
   roomStarted(o.bus, at, said.filter((w) => w !== '').join(' · '));

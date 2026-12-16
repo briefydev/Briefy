@@ -20,7 +20,6 @@ afterEach(() => { vi.restoreAllMocks(); });
 
 const ROOT = '/work/checkout';
 const THREAD = 'thread-1';
-const KEPT = 'Never touch src/kept.ts';
 type Params = Readonly<Record<string, unknown>>;
 
 /** The server's two channels for one thread, held where a test can drive them. */
@@ -33,11 +32,11 @@ const channels = () => {
   return { server, held, ask: (method: string, p: Params) => held.answer?.(method, { threadId: THREAD, ...p }) ?? Promise.resolve('unanswered') };
 };
 
-/** A worker's `forbid` as the pool composes it: the owner's rules (`owner`), the task's Constraint lines, the HEAD guard. */
-const thread = async (owner: Forbid = () => null) => {
+/** A worker's `forbid` as the pool composes it: the owner's rules (`owner`), the guarded file, the HEAD guard. */
+const thread = (owner: Forbid = () => null) => {
   const rules = vi.fn(owner);
-  const lines = taskConstraints((brief) => Promise.resolve(brief.includes(KEPT) ? (file: string) => (file === 'src/kept.ts' ? KEPT : undefined) : null));
-  await lines.read('7', `Constraint: ${KEPT}`, 'HEAD');
+  const lines = taskConstraints();
+  lines.guard('7', 'src/kept.ts');
   const c = channels();
   const close = nativeAsks(c.server, THREAD, { ...rawSpawn({ cwd: ROOT, onPermission: () => Promise.resolve('allow') }), forbid: keepingHead(ROOT, lines.holding(ROOT, () => '7', rules)) });
   const started = (item: Params): void => { c.held.heard?.({ method: 'item/started', params: { threadId: THREAD, item } }); };
@@ -54,28 +53,28 @@ const QUESTION = 'item/tool/requestUserInput';
 
 describe('the native thread’s asks', () => {
   it('declines a move of HEAD and accepts an ordinary command, asking the owner’s rules once each', async () => {
-    const t = await thread();
+    const t = thread();
     expect(await t.ask(COMMAND, command('call_1', 'git switch main'))).toEqual({ decision: 'decline' });
     expect(await t.ask(COMMAND, command('call_2', 'ls'))).toEqual({ decision: 'accept' });
     expect(t.rules.mock.calls).toEqual([['Bash', { command: "/bin/zsh -c 'git switch main'" }, undefined], ['Bash', { command: "/bin/zsh -c 'ls'" }, undefined]]);
   });
 
   it('declines a command an owner rule refuses', async () => {
-    const t = await thread((tool, input) => (tool === 'Bash' && JSON.stringify(input).includes('npm publish') ? 'never run npm publish' : null));
+    const t = thread((tool, input) => (tool === 'Bash' && JSON.stringify(input).includes('npm publish') ? 'never run npm publish' : null));
     expect(await t.ask(COMMAND, command('call_1', 'npm publish'))).toEqual({ decision: 'decline' });
   });
 
-  it('declines the first change to a Constraint file, a move onto one too, and accepts another, by the paths its item started with', async () => {
-    const t = await thread();
+  it('declines a change to the guarded file, a move onto it too, and accepts another, by the paths its item started with', async () => {
+    const t = thread();
     t.started(change('call_4', 'src/old.ts', 'src/kept.ts'));
     t.started(change('call_5', 'src/kept.ts'));
     t.started(change('call_6', 'ordinary.txt'));
-    expect(await Promise.all(['call_4', 'call_5', 'call_6'].map((itemId) => t.ask(CHANGE, { itemId })))).toEqual([{ decision: 'decline' }, { decision: 'accept' }, { decision: 'accept' }]);
+    expect(await Promise.all(['call_4', 'call_5', 'call_6'].map((itemId) => t.ask(CHANGE, { itemId })))).toEqual([{ decision: 'decline' }, { decision: 'decline' }, { decision: 'accept' }]);
     expect(t.rules).toHaveBeenCalledWith('Edit', { file_path: join(ROOT, 'ordinary.txt') }, undefined);
   });
 
   it('declines, unasked, what it cannot read: a change it never saw start or saw end, a grant of a root, terminal input', async () => {
-    const t = await thread();
+    const t = thread();
     t.started(change('call_7', 'ordinary.txt'));
     t.held.heard?.({ method: 'item/completed', params: { threadId: THREAD, item: { ...change('call_7', 'ordinary.txt'), status: 'completed' } } });
     t.started(change('call_8', 'ordinary.txt'));
@@ -85,7 +84,7 @@ describe('the native thread’s asks', () => {
   });
 
   it('puts a context tool to the owner’s rules by the name every route gives it, and lets it run only as asked', async () => {
-    const t = await thread((tool) => (tool === 'mcp__probe__deploy' ? 'never deploy' : null));
+    const t = thread((tool) => (tool === 'mcp__probe__deploy' ? 'never deploy' : null));
     t.started({ type: 'mcpToolCall', id: 'call_1', server: 'probe', tool: 'deploy', arguments: { target: 'prod' }, status: 'inProgress' });
     t.started({ type: 'mcpToolCall', id: 'call_2', server: 'probe', tool: 'search', arguments: { q: 'x' }, status: 'inProgress' });
     expect(await t.ask(QUESTION, toolAsk('call_1'))).toBeNull();
@@ -94,7 +93,7 @@ describe('the native thread’s asks', () => {
   });
 
   it('answers no other question or request, and nothing once it is closed', async () => {
-    const t = await thread();
+    const t = thread();
     t.started({ type: 'mcpToolCall', id: 'call_1', server: 'probe', tool: 'search', arguments: {}, status: 'inProgress' });
     const mixed = { itemId: 'call_1', questions: [toolQuestion('call_1'), { id: 'pick', options: [{ label: 'Allow' }] }] };
     expect(await Promise.all([t.ask(QUESTION, mixed), t.ask('mcpServer/elicitation/request', {}), t.ask('item/permissions/requestApproval', {})])).toEqual([null, null, null]);

@@ -59,7 +59,7 @@ const headRow = (head: readonly Cell[], hint: string, to: number): Row => {
  *  The weight is *inverted* from the spec's first drawing (2.1c iv, decided 2026-09-02 — the owner delegated the
  *  call with one rule: build the AO that makes a developer's life easy). A developer opening `/` is reading
  *  *descriptions* to find a command; the name is short and recognisable at any weight. Drawing the one thing
- *  being read in the dimmest ink on the row was backwards. The spec digest (plan.md 12) and the E44 fixture
+ *  being read in the dimmest ink on the row was backwards. The spec digest (plan.md 12) and the recorded screen
  *  moved first, then this line — the order plan.md section 0 demands, because the screen is binding. */
 export const itemRow = (o: { readonly item: Item; readonly focused: boolean; readonly detailAt: number; readonly focusDetail: 't1' | 't2' | 't3'; readonly to?: number }): Row => {
   const { item, focused } = o;
@@ -182,7 +182,7 @@ export const MODE_DEMO: Popup = {
   hint: MODE_CHROME.hint,
   items: [
     // The one glyph the cockpit's own dial table and this demo agree on, taken from the table rather than
-    // repeated (§1). The other three are the Screens page's own vocabulary, which E44's spec gates.
+    // repeated (§1). The other three are the Screens page's own vocabulary, which the recorded screens gate.
     { name: mode([c('t3', DIAL_MARK.manual), p('  ')], 'manual', 't2'), detail: 'every side effect asks', right: '' },
     { name: mode([c('accent', '⏵⏵'), p(' ')], 'accept edits', 't1'), detail: 'edits and safe shell in the worktree run', right: '' },
     { name: mode([c('plan', '▪'), p('  ')], 'plan', 't2'), detail: 'read only · produces a plan you approve', right: '' },

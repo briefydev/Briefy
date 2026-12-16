@@ -1,4 +1,4 @@
-// A summary is a headline (`readied.ts`): a story goes back once for a short one, one only too long is cut here.
+// A summary is a headline (`readied.ts`): a story, or one too long, is cut here and never sent back.
 import { describe, expect, it } from 'vitest';
 import { commitFiles, fixtureRepo } from '../workers/fixture.js';
 import { adapterOf, observe, readIn, reportWith, runOne } from '../evals/kit.js';
@@ -7,8 +7,6 @@ import { HEADLINE_CHARS, headlineOf } from '../workers/report.js';
 
 const BUILT = 'export const dbl = (x) => x * 2;\n';
 
-// The owner, 2026-10-15: a summary is a headline. A story goes back once for a short one, and only once; one only too
-// long is cut here (decision 26).
 const STORY = 'I started by reading dbl.mjs, which returned 0 for everything. Then I made it double its number and ran the tests.';
 const HEADLINE = 'Make dbl double its number';
 
@@ -29,18 +27,11 @@ const summarising = async (summaries: readonly string[]): Promise<{ readonly ask
 };
 
 describe('a story for a summary', () => {
-  it('goes back once for a headline, and a second story is not sent back again: its first sentence is the headline, the story kept in notes', async () => {
+  it('is cut to its first sentence at once, never sent back, the story kept in notes', async () => {
     const r = await summarising([STORY]);
-    expect(r.asked).toHaveLength(1);
-    expect(r.asked[0]).toContain('one headline line');
+    expect(r.asked).toEqual([]);
     expect(r.summary).toBe(headlineOf(STORY));
     expect(r.notes).toContain(STORY);
-  }, 60_000);
-
-  it('is taken as it is rewritten', async () => {
-    const r = await summarising([STORY, HEADLINE]);
-    expect(r).toMatchObject({ summary: HEADLINE, notes: '' });
-    expect(r.asked).toHaveLength(1);
   }, 60_000);
 
   it('a headline goes through with no rewrite', async () => {

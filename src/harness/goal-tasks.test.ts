@@ -9,7 +9,7 @@ import { latestCompletion } from '../memory/task-completion.js';
 import { err } from '../core/result.js';
 import { recording } from './fixture.js';
 import { reconcileMerged } from './landed.js';
-import { rowSaved } from './row-news.js';
+import { rowSaved } from './task-row.js';
 
 /** The ready task under a goal whose branch is cut from `from`: the task's own branch (landed) or main (never). */
 const inGoal = async (from: (r: Ready) => string): Promise<Ready & { readonly goal: { readonly id: string; readonly branch: string } }> => {

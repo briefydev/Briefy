@@ -8,7 +8,7 @@ import { parsePlan, singlePlan, type Plan } from '../core/goal.js';
 import { asMode, type Mode } from '../core/intent.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { log } from '../core/log.js';
-import { rowSaved } from './row-news.js'; import { goalShutdown } from './goal-shutdown.js';
+import { rowSaved } from './task-row.js'; import { goalShutdown } from './goal-shutdown.js';
 import { beforeGoalReport, saveGoalReport } from './goal-report.js'; import type { GoalProof } from '../memory/goal-completion.js';
 import type { Compiled } from '../memory/compile.js';
 import { partsOrRows } from '../memory/goal-parts.js';

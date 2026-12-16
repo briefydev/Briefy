@@ -15,7 +15,6 @@ import { briefOf } from '../core/goal.js';
 import { briefLine, compileIntent, parseBriefLine } from '../core/intent.js';
 import { floorSpec, NOTES_ARE, parseSpec, readersBrief, readersSpec, renderSpec, reviewedSpec, splitSpec, withSpec, workerLine, type Spec } from './spec.js';
 import * as checks from './checks.js';
-import * as paths from './spec-paths.js';
 import { reviewLineOf } from './review-session.js';
 import { fixLineOf } from './fix-line.js';
 import { fixBrief } from './integrate.js';
@@ -79,8 +78,7 @@ describe('multiline brief framing', () => {
   });
 });
 
-/** The repo the cases below are about: every path a spec names is there, since a spec keeps only paths that exist
- *  (T68 row 2, `spec-paths.ts`). */
+/** The repo the cases below are about. */
 const TODO_APP = { 'src/todo.ts': 'export {};\n', 'src/todo.test.ts': '\n', 'src/widgets/HotDog.ts': 'export {};\n' };
 
 describe('the code-made floor, kept as the spec', () => {
@@ -89,7 +87,6 @@ describe('the code-made floor, kept as the spec', () => {
   const ask = { taskId: '1', line, mode: 'implement' as const, cwd: repo, base: 'fork' };
   beforeEach(() => {
     vi.spyOn(checks, 'declaredChecks').mockResolvedValue({ checks: [], source: 'none', note: 'no checks' });
-    vi.spyOn(paths, 'pathsAt').mockResolvedValue(new Set(['src/todo.ts']));
   });
   afterEach(() => { vi.restoreAllMocks(); });
 
@@ -98,10 +95,6 @@ describe('the code-made floor, kept as the spec', () => {
     h.store.ensureTask('1', line, 'implement');
     const compile = createCompiler({ ...h, repo });
     return { h, compile };
-  };
-  /** The floor was the code's own: no path looked up. */
-  const madeNoCalls = (): void => {
-    expect(vi.mocked(paths.pathsAt).mock.calls).toHaveLength(0);
   };
 
   // 2026-12-08: the worker was asked to write a spec in its first reply, and its prose was read as spec lines
@@ -116,7 +109,6 @@ describe('the code-made floor, kept as the spec', () => {
     if (!lesson.ok) throw new Error(lesson.error);
     const beside = createBeside({ told: new Map(), killed: () => false, stop: () => undefined, tell: () => undefined });
     const out = await beside.compile(w.compile, ask);
-    expect(paths.pathsAt).toHaveBeenCalledTimes(0);
     expect(out.refused).toBe('');
     const floor = parseSpec(out.brief);
     if (floor === null) throw new Error('no code-made floor');
@@ -208,7 +200,6 @@ Evidence: report every Accept and Omission line with the command you ran to prov
     // The floor written again keeps the owner's two corrections and adds no line of its own, a fix's included.
     expect(parseSpec(out.brief)?.omissions.map((a) => a.shall)).toEqual([correction, 'preserve chromatic fidelity']);
     expect(buildBrief(w.h.store, { line: out.brief }).droppedItems['spec']).toEqual([]);
-    madeNoCalls();
     expect(parseSpec(out.brief)?.writer).toBeUndefined();
     expect(w.h.store.task('1')).toMatchObject({ ok: true, value: { brief: out.brief } });
     expect(w.h.seen.filter((e) => e.type === 'task.compiled')).toEqual([
@@ -217,7 +208,6 @@ Evidence: report every Accept and Omission line with the command you ran to prov
     expect(raceOf(out.brief)).toBe(race);
     // Compiled again (a restart, a resume), the floor comes out the same: nothing grows on reuse.
     expect((await w.compile({ ...ask, line: out.brief })).brief).toBe(out.brief);
-    madeNoCalls();
   });
 
   // Lessons are handed no more (2026-12-13), so a same-writer brief is not rewritten for its notes: it goes as it was kept.
@@ -238,7 +228,6 @@ Race r1 · attempt 2 of 2 · scripted
     const first = await w.compile({ ...ask, line: carried });
     expect(first).toEqual({ brief: carried, refused: '' });
     expect(await w.compile({ ...ask, line: first.brief })).toEqual(first);
-    madeNoCalls();
   });
 
 });

@@ -6,14 +6,6 @@ import { ADAPTER_IDS } from '../../../workers/adapter.js';
 import { screenIds } from '../../../ui/screens/index.js';
 import { paintRow } from '../../../ui/paint/paint.js';
 
-// F-e63 ledger (2026-08-31 audit / plan 25.12): run.ts's e63-{screen}-{theme}-{depth}
-// and sets/e63.jsonl's e63-{screen} move to "resolves every screen in every look — both themes, every depth".
-// Preserve all 26 selected screens and eight looks, comparing complete recorded paint, not a new capture.
-// K9/K10 remain in the retained data as before, outside the old set. Only the duplicate runner/set retire.
-const RECORDED_SCREENS = [
-  'C1', 'C2', 'C3', 'P1', 'P2', 'P3', 'P4', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7',
-  'S8', 'S9', 'S10', 'D1', 'K1', 'K2', 'K3', 'K4', 'K5', 'K6', 'K7', 'K8',
-];
 const snapshot = z.object({
   id: z.string(), theme: z.enum(['clay', 'paper']).default('clay'), depth: z.enum(['truecolor', '256', '16', 'mono']),
   rows: z.array(z.array(z.unknown())),
@@ -24,7 +16,7 @@ describe('snapshot', () => {
   it('resolves every screen in every look — both themes, every depth', () => {
     expect(allResolved()).toHaveLength(screenIds().length * LOOKS.length);
     expect(resolvedOf('not-a-screen', { depth: 'truecolor', theme: 'clay' })).toBeNull();
-    for (const id of RECORDED_SCREENS) {
+    for (const id of screenIds()) {
       const wants = recorded.filter((want) => want.id === id);
       expect(wants.map((want) => `${want.theme}/${want.depth}`).sort(), `e63-${id.toLowerCase()}`).toEqual(LOOKS.map((look) => `${look.theme}/${look.depth}`).sort());
       for (const want of wants) {

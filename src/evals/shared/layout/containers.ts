@@ -21,7 +21,7 @@ export type Container = {
   /** The whole region, border and all. */
   readonly rect: Rect;
   /** The region a ground may fill. herdr insets an entry's *ink* by a column and lets its *block* bleed to the
-   *  container's own edge (`cockpit-sidebar.ts`, and the captures E44 gates it against), so C6's "from the inset
+   *  container's own edge (`cockpit-sidebar.ts`), so C6's "from the inset
    *  column" is about the ink and this is what a lift is measured against. */
   readonly block: Rect;
   /** The region whose cells are text. */

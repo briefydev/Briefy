@@ -29,7 +29,7 @@ import { dropEmpty, named, namesRoom, roomCut, titleOf } from './room-branch.js'
 import { carriedLanding, sayLanding, toldOf } from './lands-on.js';
 import { askReady, atWork, chosen, metered, ownNews, reviveAll, firstClaim, firstSpawn, ledgerOf, offerOf, restRoom, roomScreen, roomStarted, roomOpened, rowLineOf, sessionWritten, unavailableRoom, type Carried, type OwnNews, type RoomCliOffer, type RoomOpen, type Rooms } from './rooms-api.js';
 import { carriedOn, carriedTo, firstOf, retuneOf, saying, targetFor, tunedTo, type Target } from './room-carry.js';
-import { rowSaved } from './row-news.js'; import { roomsHeld } from './held-work.js';
+import { board, moveTask, rowSaved } from './task-row.js'; import { roomsHeld } from './held-work.js';
 
 // The rooms' own API (`Rooms`, `Ledgered`, `RoomOpen`) is in `rooms-api.ts`: split out when this file reached its three
 // hundred lines (2026-10-01).
@@ -173,7 +173,7 @@ export const createRooms = (o: RoomsOptions): Rooms => {
   const working = (taskId: string, h: Held, row: TaskRow): void => {
     h.checked = null;
     o.asker.withdraw(taskId);
-    if (!rowSaved(o.bus, taskId, o.store.updateTask(taskId, { state: 'running', fromStates: ['done'] }))) return;
+    if (!board(o, taskId, { state: 'running', fromStates: ['done'] }).ok) return;
     if (h.lease !== null) roomStarted(o.bus, { taskId, lease: h.lease, row });
   };
 
@@ -327,9 +327,8 @@ export const createRooms = (o: RoomsOptions): Rooms => {
       const got = await o.pool.acquire({ adapter: cli, taskId, mode: 'implement', ...roomCut(taskId, brief), brief, fresh: true, ...firstClaim(how), commit: { brief: id.brief, ...(await leasedCredit(o, taskId)) }, room: { door, spawn: { session, resume: false, cli: checked.value, told: (news) => news.kind === 'asked' ? started.promise.then(() => held.get(taskId) === h ? heard(taskId)(news) : undefined) : heard(taskId)(news), permit: roomPermit(o, taskId, () => h.lease?.worker.id ?? `#${taskId}`), token: tokenOf(cli), ...firstSpawn(how) } } });
       if (!got.ok) {
         held.delete(taskId);
-        if (!rowSaved(o.bus, taskId, o.store.updateTask(taskId, { state: 'failed', fromStates: ['queued'], summary: `${cli} did not open: ${got.error}` }))) return err('could not save work state');
-        o.bus.emit({ type: 'task.failed', taskId, message: `${cli} did not open: ${got.error}` });
-        return err(got.error);
+        const message = `${cli} did not open: ${got.error}`;
+        return rowSaved(o.bus, taskId, moveTask(o, taskId, { state: 'failed', fromStates: ['queued'], summary: message }, { type: 'task.failed', message })) ? err(got.error) : err('could not save work state');
       }
       await leased(taskId, h, got.value);
       await roomOpened(o, { taskId, lease: got.value, row: id, cli: checked.value });
@@ -379,8 +378,7 @@ export const createRooms = (o: RoomsOptions): Rooms => {
       if (h === undefined) return err(`#${taskId} is not an agent`);
       const ended = await tryCatch(() => letGo(taskId, h)); if (!ended.ok) { const reason = cleanupHold(ended.error); say(taskId, reason); return err(reason); }
       const said = `killed by you: ${why}`;
-      if (!rowSaved(o.bus, taskId, o.store.updateTask(taskId, { state: 'failed', fromStates: ['queued', 'running', 'done'], summary: said, lastAction: '' }))) return err('could not save closed room state');
-      o.bus.emit({ type: 'task.failed', taskId, message: said });
+      if (!rowSaved(o.bus, taskId, moveTask(o, taskId, { state: 'failed', fromStates: ['queued', 'running', 'done'], summary: said, lastAction: '' }, { type: 'task.failed', message: said }))) return err('could not save closed room state');
       const row = rowOf(taskId);
       return ok(`agent #${taskId} is closed — ${row !== undefined && (await dropEmpty(o, row)) ? 'it changed nothing, so its checkout and branch are gone' : 'its checkout and branch stay'}`);
     },

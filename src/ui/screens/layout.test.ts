@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { layout, MAX_WIDTH, MIN_WIDTH, MOBILE_MAX } from './layout.js';
 import { DOCK_MIN } from './cockpit-dock.js';
 import type { Stamped } from '../../core/events.js';
@@ -10,12 +10,10 @@ import { transcriptBlocks, transcriptRows } from '../conversation.js';
 import { initial, reduce } from '../state.js';
 import { paintRow } from '../paint/paint.js';
 import { CHAT_TURN, frameInput } from '../../evals/frame-fixture.js';
-import { STATES } from '../../evals/shared/screens/states.js';
 import { gridOfScreen } from '../../evals/shared/screens/capture.js';
 import { containersOf } from '../../evals/shared/layout/containers.js';
 import { RULES, type Failure } from '../../evals/shared/layout/rules.js';
 import { b7, b8 } from '../../evals/shared/layout/prose.js';
-import { write } from '../../evals/runner.js';
 
 describe('the cockpit layout', () => {
   it('80x24: sidebar 26, one tab row, work takes the rest and the diff is a rectangle of no size', () => {
@@ -145,18 +143,7 @@ describe('the cockpit layout', () => {
   });
 });
 
-// F-e76 file ledger: run.ts + sets/e76.jsonl (design system §9, spacing request 2026-09-16).
-// e76-01..14 retain their exact input names below, all available 120x40/80x24/50x20
-// STATES fixtures, clay/truecolor, container geometry and B1–B6 scans in beforeAll.
-// Review #1279: these are ungated measurements, not test cases. Capture equality belongs
-// to E44; no new captures or passing rewrites. Each corpus id still labels its output.
-// e76-live -> "e76-live — scans the live frame at %ix%i": same two sizes, repo and B1–B6.
-// e76-transcript -> "e76-transcript — scans two turns at %i columns": same CHAT_TURN plus
-// t2, two-column gutter, actual transcript blocks/painted rows, independent B7/B8 predicates.
-// e76-browse -> "e76-browse — scans our folder browser": same 120x40 demo and sole shared
-// dialog B3 exemption. e76-source -> prose.test.ts's "e76-source — uses only theme tokens in UI source".
-// All 18 groups survive; only their standalone runner and dataset become duplicate.
-// Retain containers.ts/prose.ts/rules.ts and the sibling-owned stream-pane.test.ts unchanged.
+// The spacing rules, scanned over the live frame, two turns of the conversation and the folder browser.
 describe('E76 — breathing over the actual cockpit and transcript', () => {
   const look: Look = { depth: 'truecolor', theme: 'clay' };
   const chat: readonly Stamped[] = [
@@ -172,32 +159,6 @@ describe('E76 — breathing over the actual cockpit and transcript', () => {
     return containersOf(view, grid, size).flatMap((container) =>
       RULES.flatMap((rule) => rule(grid, container).map((failure) => ({ ...failure, rule: `${failure.rule} (${container.name})` }))));
   };
-
-  beforeAll(() => {
-    for (const [id, name] of [
-      ['e76-01', '01-single-pane'],
-      ['e76-02', '02-two-panes-vertical'],
-      ['e76-03', '03-two-panes-focus-right'],
-      ['e76-04', '04-four-panes'],
-      ['e76-05', '05-zoomed'],
-      ['e76-06', '06-sidebar-collapsed'],
-      ['e76-07', '07-sidebar-two-spaces'],
-      ['e76-08', '08-agents-all-states'],
-      ['e76-09', '09-tab-overflow'],
-      ['e76-10', '10-scrolled-back'],
-      ['e76-12', '12-toast'],
-      ['e76-13', '13-context-menu'],
-      ['e76-11', '11-modal'],
-      ['e76-14', '14-mobile'],
-    ] as const) {
-      for (const [cols, rows] of [[120, 40], [80, 24], [50, 20]] as const) {
-        const model = STATES[name]?.[`${String(cols)}x${String(rows)}`];
-        if (model === undefined) continue; // As before: only sizes with a recorded model are calibration frames.
-        const failures = failuresOn({ ...model, id: 'X', name, cols, rows }, cols, rows);
-        write(`${id} ${String(cols)}x${String(rows)}: ${String(failures.length)} calibration failures\n${failures.map((f) => `${String(f.row)}:${String(f.col)} ${f.rule}`).join('\n')}`);
-      }
-    }
-  });
 
   it.each([[120, 40], [80, 24]])('e76-live — scans the live frame at %ix%i', (cols, rows) => {
     const view = cockpitFrom(frameInput({
@@ -221,7 +182,7 @@ describe('E76 — breathing over the actual cockpit and transcript', () => {
 
   it('e76-browse — scans our folder browser', () => {
     const failures = failuresOn({ ...COCKPIT_BROWSE_DEMO, cols: 120, rows: 40 }, 120, 40);
-    // The same drawModal title row as 11-modal; E44's capture takes precedence over B3.
+    // A dialog's title sits on the row under its border, so B3's blank row is waived there.
     expect(failures.filter((f) => f.rule !== 'B3 no blank row under the top border (overlay)')).toEqual([]);
   });
 });

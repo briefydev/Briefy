@@ -62,12 +62,10 @@ export const BRIEF = {
   total: 8000,
 } as const;
 
-/** What a task's spec keeps: the omission lines carried into the brief, ranked — feedback, then this repo's lessons,
- *  then the template — and the existing test lines that pin what a change moves (`assertion-pins.ts`): the branch
- *  naming line of 2026-09-26 overturned one its words never named (`branch.test.ts`, 32 such lines, ~900 tokens). */
+/** What a task's spec keeps: the omission lines carried into the brief, ranked — feedback, then this repo's
+ *  lessons, then the template. */
 export const SPEC = {
   omissions: 6,
-  pinLines: 40, pinTokens: 1_000,
 } as const;
 
 /** Workers (R15, §7): a warm spare per adapter hides the boot; each CLI compacts its own context. */
@@ -218,15 +216,6 @@ export const KILL = {
   fanOut: 1000, // sub-agents one worker may start: as many as its work asks for; a person's own lower limit holds
   verifyRetries: 2, // a report the verifier refuses goes back at most this many times — each one the judge's call, never the loop's (`harness/recourse.ts`)
   verifyTimeoutMs: 300_000, // one verifier command, where its repo gives it no time of its own
-} as const;
-
-/** What one read of the hollow pass may cost (§25.97, strays N3): every changed file that can hold a case is read at
- *  two commits, and a read that could not be bounded was a read that could not be trusted. The bytes are node's own
- *  default buffer, which every such read already stopped at — so no file the pass could count before goes uncounted
- *  now; what changes is that a file past it is said to be past it, rather than read as empty. */
-export const HOLLOW = {
-  readBytes: 1_048_576, // one side of one file, or one file's diff: 1 MiB
-  readMs: 10_000, // one git read of it: a blob this size is milliseconds, so this is a hung git, not a slow one
 } as const;
 
 /** The raw-harness worker (R13): our own loop over any API model; tool output is filtered before it costs tokens. */

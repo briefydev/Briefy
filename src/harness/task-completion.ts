@@ -1,7 +1,7 @@
 // Keep the verification's request and revision before any checks or acceptance decision can await.
 import type { WorkerEvent } from '../workers/adapter.js';
 import type { CompletionRef } from '../core/completion.js';
-import { createBus, type PendingEvent, type Stamped } from '../core/events.js';
+import { createBus, type Stamped } from '../core/events.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { guardLifecycle } from '../core/lifecycle.js';
 import type { Store, TaskRow, TaskPatch } from '../memory/store.js';
@@ -10,7 +10,7 @@ import { daemonGit } from '../workers/daemon-git.js';
 import type { Report } from '../workers/report.js';
 import type { Verification } from './verify.js';
 import { pausedBy, type Leg, type Progress, type TaskRunnerOptions } from './legs.js';
-import { rowSaved } from './row-news.js';
+import { moveTask, rowSaved } from './task-row.js';
 import { OWNERS_READ, steeringAtInput } from './answers.js';
 import { DONE_STATES } from './landing.js';
 import { readersBrief, readersSpec, splitSpec } from './spec.js';
@@ -180,10 +180,10 @@ export const announceDone = (o: Announcer, taskId: string, report: Report, worke
     guardLifecycle('task', before.state, patch.state, patch.fromStates);
     const allowed = taskCompletionPolicy(o.store)({ kind: 'task', id: taskId, before, patch, event });
     if (!allowed.ok) throw allowed.error;
-    const written = o.store.writeRowEvent({ kind: 'task', id: taskId, expectedState: before.state, patch }, event, (committed) => {
+    const written = moveTask(o, { id: taskId, expectedState: before.state, publish: (committed) => {
       // The publisher runs only after the outermost commit, even when completion is nested.
       if (committed.type === 'task.done') learnedDone(o, committed, report);
-    });
+    } }, patch, event);
     if (!written.ok) throw written.error;
   });
   rowSaved(o.bus, taskId, saved);
@@ -191,14 +191,14 @@ export const announceDone = (o: Announcer, taskId: string, report: Report, worke
 };
 
 /** Undo reuses the original primary claim's durable proof; it cannot invent a fresh completion. */
-const reversalOf = (store: Store, id: string, repo: string): { readonly row: TaskRow; readonly event: PendingEvent } => {
+const reversalOf = (store: Store, id: string, repo: string) => {
   const read = store.task(id), history = store.events(id, 1, ['task.done']);
   if (!read.ok) throw read.error;
   if (!history.ok) throw history.error;
   const row = read.value; if (row === null) throw new Error(`no task #${id}`);
   const last = history.value.find((event) => event.type === 'task.done');
   const completion = last?.type === 'task.done' ? last.completion : undefined;
-  return { row, event: { type: 'task.reverted', taskId: id, branch: row.branch ?? '', summary: row.summary, ...(completion === undefined ? {} : { completion }), repo, at: Date.now() } };
+  return { row, event: { type: 'task.reverted', taskId: id, branch: row.branch ?? '', summary: row.summary, ...(completion === undefined ? {} : { completion }), repo, at: Date.now() } as const };
 };
 const reversalPatch = (row: TaskRow): TaskPatch => ({ state: 'done', fromStates: ['merged'], summary: `merge undone: ${row.summary}`, landed: '' });
 export const checkTaskReversal = (store: Store, id: string, repo: string): Result<void, Error> => attempt(() => {
@@ -206,8 +206,7 @@ export const checkTaskReversal = (store: Store, id: string, repo: string): Resul
   const checked = store.checkRowEvent({ kind: 'task', id, expectedState: 'merged', patch: reversalPatch(row) }, event);
   if (!checked.ok) throw checked.error;
 });
-export const restoreTaskCompletion = (o: Pick<Announcer, 'store' | 'bus'>, id: string, repo: string): Result<void, Error> => attempt(() => {
-  const { row, event } = reversalOf(o.store, id, repo);
-  const saved = o.store.writeRowEvent({ kind: 'task', id, expectedState: 'merged', patch: reversalPatch(row) }, event, o.bus.inject);
-  if (!saved.ok) throw saved.error;
-});
+export const restoreTaskCompletion = (o: Pick<Announcer, 'store' | 'bus'>, id: string, repo: string): Result<void, Error> => {
+  const found = attempt(() => reversalOf(o.store, id, repo));
+  return found.ok ? moveTask(o, { id, expectedState: 'merged' }, reversalPatch(found.value.row), found.value.event) : found;
+};

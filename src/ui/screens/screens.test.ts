@@ -11,8 +11,6 @@ import { tasksScreen } from './tasks.js';
 import { initial, reduce } from '../state.js';
 import { GLYPH } from '../../core/glyphs.js';
 import { emptyTree, reduceTree } from '../tree.js';
-import { ADAPTER } from './adapter.js';
-import { diff, loadSpec, movedLine, spacing, SPEC, where } from '../../evals/shared/screens/compare.js';
 import { COCKPIT_COLUMNS, isCockpit } from './cockpit.js';
 import { MOBILE_MAX } from './layout.js';
 import type { Line } from '../markdown.js';
@@ -69,40 +67,6 @@ describe('e40-01 — degradation matrix (§12 complaint 6)', () => {
       expect(colours.length, 'colour matches the depth: nonempty').toBeGreaterThan(0);
       for (const colour of colours) expect(colour.startsWith('#'), 'colour matches the depth').toBe(look.depth !== '16');
     }
-  });
-});
-
-// F-e44 ledger: E44 "the screens, exactly" (§4a), src/evals/e44/run.ts over its own set src/evals/sets/e44.jsonl.
-// Every row of that set is below with its id and input unchanged, and is the case `<id> — <spec title>`. The fixture
-// is that id's row of src/evals/shared/screens/spec.jsonl with {a0} filled from ADAPTER, as run.ts filled it. The predicate is
-// run.ts's own: drawn by a renderer, and diff() empty — every row's content and ink, the gate, with movedLine's
-// re-record advice when it fails. spacing(), the columns, stays reported and never gated, as run.ts's header has it:
-// an annotation on the case. run.ts:44's "drawn, but not in the spec" is the equality in the test after it. The 27
-// reference captures and their masked design exceptions stay in src/evals/shared/screens/states.test.ts, untouched. Only the
-// duplicate execution retires: run.ts, sets/e44.jsonl and their registrations.
-const E44_SET = [
-  { id: 'e44-c1', input: 'C1' }, { id: 'e44-c2', input: 'C2' }, { id: 'e44-c3', input: 'C3' },
-  { id: 'e44-p1', input: 'P1' }, { id: 'e44-p2', input: 'P2' }, { id: 'e44-p3', input: 'P3' }, { id: 'e44-p4', input: 'P4' },
-  { id: 'e44-s1', input: 'S1' }, { id: 'e44-s2', input: 'S2' }, { id: 'e44-s3', input: 'S3' }, { id: 'e44-s4', input: 'S4' },
-  { id: 'e44-s5', input: 'S5' }, { id: 'e44-s6', input: 'S6' }, { id: 'e44-s7', input: 'S7' }, { id: 'e44-s8', input: 'S8' },
-  { id: 'e44-s9', input: 'S9' }, { id: 'e44-s10', input: 'S10' }, { id: 'e44-d1', input: 'D1' },
-  { id: 'e44-k1', input: 'K1' }, { id: 'e44-k2', input: 'K2' }, { id: 'e44-k3', input: 'K3' }, { id: 'e44-k4', input: 'K4' },
-  { id: 'e44-k5', input: 'K5' }, { id: 'e44-k6', input: 'K6' }, { id: 'e44-k7', input: 'K7' }, { id: 'e44-k8', input: 'K8' },
-  { id: 'e44-k9', input: 'K9' }, { id: 'e44-k10', input: 'K10' },
-] as const;
-const SPECS = await loadSpec(SPEC, ADAPTER);
-
-describe('e44 — the screens, exactly (§4a)', () => {
-  // `for`, not `each`: only `for` hands a case its context, and the column notes go out through its `annotate`.
-  test.for(E44_SET.map((c) => ({ ...c, title: SPECS.find((s) => s.id === c.input)?.title ?? 'not in the spec' })))('$id — $title', async ({ input }, { annotate }) => {
-    const spec = SPECS.find((s) => s.id === input);
-    const drawn = screenOf(input);
-    expect({ inSpec: spec !== undefined, drawn: drawn !== null }, `${input}: in the spec and drawn by a renderer`).toEqual({ inSpec: true, drawn: true });
-    if (spec === undefined || drawn === null) return;
-    const bad = diff(spec, drawn.rows);
-    expect(bad, movedLine(bad.map(where))).toEqual([]);
-    const gaps = spacing(spec, drawn.rows);
-    if (gaps.length > 0) await annotate(`${String(gaps.length)} column notes over ${String(spec.rows.length)} rows, reported and not gated:\n${gaps.join('\n')}`, 'columns');
   });
 });
 
@@ -198,16 +162,10 @@ const frameOf = (texts: readonly string[], over: Partial<Frame> = {}): Frame => 
 });
 
 describe('the screens', () => {
-  test('every screen in the spec is drawn by a renderer', () => {
-    // The room's eighteen and the cockpit's ten (M17 17.5, §C11's browser, T62's scrolled conversation, T64's report).
+  test('every registered screen is drawn by a renderer', () => {
     expect(screenIds()).toHaveLength(28);
     expect(screenIds().every((id) => screenOf(id) !== null)).toBe(true);
-    // E44's set, the spec and the registry name the same 28: nothing drawn outside the spec, no case left unchecked.
-    const ids = E44_SET.map((c) => c.input);
-    expect([...screenIds()].sort()).toEqual([...ids].sort());
-    expect(SPECS.map((s) => s.id).sort()).toEqual([...ids].sort());
   });
-
 
   test.each(NEVER_SHOW)('%s — eight forbidden-frame scans', (id, input) => {
     for (const width of widthsFor(input)) {

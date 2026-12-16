@@ -10,7 +10,6 @@ import { BY_YOU, type StartTask } from '../tools/types.js';
 import { identityOf, sameModel, splitIdentity } from '../workers/adapter.js';
 import { REVIEW_HEAD, reviewedSpec, splitSpec } from './spec.js';
 import { settledScope } from './answers.js';
-import { FILE_SCOPE_RULE, scopeRules } from './spec-paths.js';
 import { recordedRepair } from './landing.js';
 import { shutFor } from './goal-waits.js';
 import { announceFiled, nameFiled } from './review-name.js';
@@ -20,28 +19,30 @@ import { awaitReviewer, originalReviewer, reviewerRefusal } from './reviewer-ans
 import { ASIDE, spentOnTask } from './spend.js';
 import { LAND_MARKER } from './land-fix.js';
 import { newestVerdict } from './nothing-ran.js';
-import { testsSaid } from './hollow.js';
+import { testsSaid } from './test-files.js';
 import { FINDING_CHECK_ASK } from '../workers/review-check.js';
 import { ownsWork } from './work-owner.js';
 import { pausedBy } from './legs.js';
 import { fileChild } from './accounting-parent.js';
 import { notesOf, type ReviewAnswer } from './review-output.js';
 import { REQUESTED_GUARD_RULE } from './severity.js';
+import { moveTask } from './task-row.js';
 export { reportOf, reviewerOutput, reviewerResult, reviewFindings } from './review-output.js';
 export { independentReviewAssignments } from './worker-answer.js';
 
 /** The review checks each contract line, rather than judging the worker's headline. */
 const REVIEW_ASK = 'Check every Accept and Omission line one by one, and name each one the change leaves unmet: a finding the task was given that the diff does not settle is unmet, however much else it fixed, and a line that does not apply to this change is no gap. Check that the listed edge cases have tests, and nothing outside the task’s scope changed; report gaps, not style preferences. A departure from what the spec marks as assumed is a nit, never a must-fix: nobody decided it, and a reasonable other choice is not a defect. Worker research, planning records, handoffs, deferrals and acceptance evidence belong in reports or follow-up tasks. Removing those repo artifacts is not loss of the record; retain useful content in the report or a follow-up task. Distinguish them from product documentation and assets explicitly requested by the task.';
+const FILE_SCOPE_RULE = 'File:line citations in prose or findings are evidence, not an allowed-file list. Explicit owner Scope lines and Constraints govern edits; otherwise use the files needed for the requested change. Files lists are implementation plans, not exclusive limits.';
 const NIT_TEST = 'a missing test is a nit; must-fix is for what breaks the task: a requirement not met, a bug, a security hole.';
 const ASKS: readonly string[] = [FILE_SCOPE_RULE, REVIEW_ASK, `Unless the request itself asks for that test, a weak test is a nit at every effort, and ${NIT_TEST}`, REQUESTED_GUARD_RULE];
 const clausesOf = (asked: ReturnType<typeof parseBriefLine>, spec: string): readonly string[] => [
   ...(spec === '' ? (asked.constraints.length === 0 ? [] : [`It was told: ${asked.constraints.join(' · ')}`]) : asked.constraints.map((c) => `Constraint: ${c}`)),
   ...(spec !== '' || asked.doneWhen.length === 0 ? [] : [`It had to satisfy: ${asked.doneWhen.join(' · ')}`]),
 ];
-/** `suite`: what the verifier said of the tests the change shrank or rewrote (`hollow.ts testsSaid`). */
+/** `suite`: what the verifier said of the tests the change cut (`test-files.ts testsSaid`). */
 export type ReviewAt = { readonly owner?: string; readonly suite?: string; /** What the task's checks kept of its result, and where its sheet is (`kept-shown.ts`). */ readonly kept?: string; readonly previous?: { readonly tip: string; readonly findings: readonly { readonly path: string; readonly line: number; readonly severity: string; readonly claim: string }[] } };
 
-/** What the verifier said of the tests the change shrank or rewrote, for a review that is not handed the whole verdict. */
+/** What the verifier said of the tests the change cut, for a review that is not handed the whole verdict. */
 export const verifiedTests = (store: Pick<Store, 'events'>, row: Pick<TaskRow, 'id'>): string => testsSaid(newestVerdict(store, row.id)?.checks ?? []);
 
 const reviewRange = (row: Pick<TaskRow, 'brief' | 'base'>, at: ReviewAt): string => {
@@ -67,12 +68,12 @@ export const reviewLineOf = (row: Pick<TaskRow, 'id' | 'brief' | 'base'>, diff: 
     // first (`core/made.ts madeForReview`), and the spec and the diff come after.
     ...(at.kept === undefined || at.kept === '' ? [] : [at.kept]),
     ...clausesOf(asked, spec),
-    ...scopeRules(line).map((rule) => `Constraint: ${rule}`),
+    ...line.split('\n').filter((l) => l.startsWith('Scope:')),
     // The spec ends here and the review job begins (`spec.ts REVIEW_HEAD`): the brief caps only the spec above it.
     ...(spec === '' ? [] : [reviewedSpec(spec, asked.doneWhen), REVIEW_HEAD]),
     ...(resolution ? ['Review only the conflict resolutions and subsequent edits this task made; main’s incoming changes and earlier branch work are already reviewed. An empty remerge diff means there are no conflict resolution changes to review.'] : []),
     diff === 'attached' ? 'Its diff follows.' : reviewRange(row, at),
-    ...(at.suite === undefined || at.suite === '' ? [] : [`The verifier saw the tests change — ${at.suite}. Judge the exact before/after assertions against the original request; a requested change may require a rewrite. An unmatched request clause is unknown, not proof of weakening.`]),
+    ...(at.suite === undefined || at.suite === '' ? [] : [`The verifier saw tests cut — ${at.suite}. Read that part of the diff and say whether the request asked for it.`]),
     ...earlierReview(at),
     ...ASKS,
     FINDING_CHECK_ASK,
@@ -194,7 +195,7 @@ export const reviewable = (store: Pick<Store, 'events'>, row: TaskRow): boolean 
 /** **A short job never outlives the daemon that asked it**: one a worker had is ended, never resumed, and its review, plan
  *  or judgement is asked again at boot. A saved job no worker took (`untaken`) keeps its row and queue place, and the caller
  *  asking again (`asked`) waits on it; a quick review the owner paused waits for its `/resume`. */
-export const endLeftShortJobs = (store: Pick<Store, 'tasks' | 'writeRowEvent' | 'close'>, bus: Pick<EventBus, 'inject'>, asked: readonly string[] = []): void => {
+export const endLeftShortJobs = (store: Pick<Store, 'task' | 'tasks' | 'writeRowEvent' | 'close'>, bus: Pick<EventBus, 'inject'>, asked: readonly string[] = []): void => {
   const read = store.tasks();
   if (!read.ok) throw read.error;
   const jobs = read.value.filter((r) => !ownsWork(store, 'task', r.id) && (shortReview(r) || answerJob(r)));
@@ -203,8 +204,7 @@ export const endLeftShortJobs = (store: Pick<Store, 'tasks' | 'writeRowEvent' | 
   const early = (r: TaskRow): boolean => untaken(r) && quickReview(r) && !asked.includes(r.targetId ?? '');
   const left = jobs.filter((r) => interrupted(r) && r.state !== 'dropped' && (!untaken(r) || early(r)) && !['done', 'failed'].includes(columnOf(r.state, { waiting: false, review: true })));
   for (const r of left) {
-    const written = store.writeRowEvent({ kind: 'task', id: r.id, expectedState: r.state, patch: { state: 'failed', fromStates: ['queued', 'running', 'verifying', 'paused', 'blocked'], summary: LEFT_BEHIND } },
-      { type: 'task.failed', taskId: r.id, message: LEFT_BEHIND, at: Date.now(), repo: r.repo ?? '' }, bus.inject);
+    const written = moveTask({ store, bus }, { id: r.id, expectedState: r.state }, { state: 'failed', fromStates: ['queued', 'running', 'verifying', 'paused', 'blocked'], summary: LEFT_BEHIND }, { type: 'task.failed', message: LEFT_BEHIND });
     if (!written.ok) throw written.error;
   }
 };

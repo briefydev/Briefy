@@ -100,8 +100,9 @@ want first. [The guide](docs/guide.md#uninstall) covers `briefy lid off`, the br
 4. **Check.** Briefy runs exactly the test, lint and typecheck commands `.briefy.json` declares, and guesses none.
    Where your repository declares none, the agent may declare them on its branch, and `/checks ci` has it write them.
    `/checks` shows them. A repository with none has no gate, and the task says so.
-5. **Review.** Another model reads the diff. A must-fix goes back to the worker: one repair runs unasked, then
-   Briefy asks you. A change sized trivial gets no review, and a model family with only one model reviews itself.
+5. **Review.** Another model reads the diff. A must-fix that comes with a check Briefy can run goes back to
+   the worker once; Briefy runs the check again, and what is still red is a note on the work. A change sized trivial
+   gets no review, and a model family with only one model reviews itself.
 6. **Land.** A goal finishes on its tasks' own checks and its branch's, and lands as one branch: by Briefy on
    full-auto, or by your `/merge` or `/pr`.
 

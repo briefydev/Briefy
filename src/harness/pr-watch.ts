@@ -30,7 +30,7 @@ import { wholeSubject } from '../core/phrase.js';
 import { createPrRecovery } from './pr-recovery.js';
 import { createPrActs } from './pr-cards.js';
 import { log } from '../core/log.js';
-import { rowSaved } from './row-news.js';
+import { rowSaved } from './task-row.js';
 
 export type PrWatchDeps = PrKnownDeps & { readonly everyMs?: number; /** This folder's `/github` word; absent (a test's), full-auto merges as before. */ readonly publishing?: PublishingDoor };
 type Watching = PrWatchDeps & Knowing;

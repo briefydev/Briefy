@@ -1,5 +1,5 @@
 // `briefy screens` (§4a, R27): the spec's screens, drawn by the client that ships them — same renderers, same
-// palette, same terminal capabilities as the TUI, through the same grid the engine paints. What E44 proves on
+// palette, same terminal capabilities as the TUI, through the same grid the engine paints. What the recorded screens prove on
 // rows is what this prints on a terminal, one screen after another in the normal buffer.
 import { composeRow, GUTTERS } from '../../engine/grid.js';
 import { sgrOf } from '../../engine/emit.js';

@@ -32,7 +32,7 @@ import { waitFor } from '../core/wait.js';
 import { goalHeld, heldByTheDay, pastTheDay, pausedByOwner } from './park.js';
 import { allowanceUnavailable, dayAllowance, reserveDayTokens, settleReservation, type SpendDispatch } from './spend.js';
 import { askOf, callFit } from './spend-reservations.js';
-import { rowSaved } from './row-news.js';
+import { board } from './task-row.js';
 
 
 /** The longest one step of a wait may be, and how many steps a task will wait through. A plan window that
@@ -219,8 +219,8 @@ export const createGate = (o: GateOptions): Gate => {
     for (let holders: string | null = first; holders !== null; holders = await blockFor(at), look += 1) {
       // Said once, as a quota's wait is: the holders as the block filled, not a line rewritten every second.
       if (look === 0) {
-        const saved = o.store.updateTask(taskId, { state: 'queued', fromStates: ['queued'], lastAction: doorLine(holders) });
-        if (!rowSaved(o.bus, taskId, saved)) throw saved.error;
+        const saved = board(o, taskId, { state: 'queued', fromStates: ['queued'], lastAction: doorLine(holders) });
+        if (!saved.ok) throw saved.error;
         o.bus.emit({ type: 'task.alert', taskId, kind: 'no-start', detail: doorLine(holders), wait: waitFor.capacity('door') });
       }
       await new Promise<void>((resolve, reject) => {
@@ -243,7 +243,7 @@ export const createGate = (o: GateOptions): Gate => {
       const blocked = o.slots.blockedBy(id);
       const line = held !== '' ? heldLine(held) : shutOr(id, place > 0 ? queuedLine({ here, all, place, holds, slowed, blocked, ...(rank === undefined ? {} : { rank }) }) : '');
       if (line === '') continue;
-      if (!rowSaved(o.bus, id, o.store.updateTask(id, { state: 'queued', fromStates: ['queued'], lastAction: line }))) continue;
+      if (!board(o, id, { state: 'queued', fromStates: ['queued'], lastAction: line }).ok) continue;
       if (said.get(id) === line) continue;
       said.set(id, line);
       // The board alone reached only the next client to attach (R29): an open one drew a queued task with no
@@ -306,7 +306,7 @@ export const createGate = (o: GateOptions): Gate => {
       const over = (step: number, held: Held): boolean => held.ms === 0 || (step >= QUOTA_STEPS && gaveBack === undefined && (held.reset ?? null) === null);
       // Said **once**, on the first step: a row that rewrites the same sentence every minute looks busy.
       const sayOnce = (held: Held): void => {
-        if (!rowSaved(o.bus, taskId, o.store.updateTask(taskId, { state: 'queued', fromStates: ['queued', 'running', 'verifying'], lastAction: held.line }))) return;
+        if (!board(o, taskId, { state: 'queued', fromStates: ['queued', 'running', 'verifying'], lastAction: held.line }).ok) return;
         // A reset the vendor named is a start promised for that hour, and is said as one (`wait.ts startsAt`).
         o.bus.emit({ type: 'task.alert', taskId, kind: 'no-start', detail: held.line, wait: typeof held.reset === 'number' ? waitFor.reset(held.reset) : waitFor.quota(Date.now() + held.ms) });
         gaveBack = holding.get(taskId);

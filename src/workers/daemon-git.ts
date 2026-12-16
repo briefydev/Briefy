@@ -148,8 +148,8 @@ const runIn = async (args: readonly string[], where: { readonly cwd?: string; re
   return ok(raw === true ? r.value.stdout : r.value.stdout.trim());
 };
 
-/** The default branch as GitHub has it: `origin/HEAD`, else `main`. One reading for the main watch and for the
- *  hollow pass's merged main (`hollow.ts` `mainMerged`), so the two never name different branches main. */
+/** The default branch as GitHub has it: `origin/HEAD`, else `main`. One reading for every asker, so no two name
+ *  different branches main. */
 export const defaultBranch = async (path: string): Promise<string> => {
   const head = await daemonGit(path, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);
   return head.ok && head.value !== '' ? head.value.replace(/^origin\//u, '') : 'main';

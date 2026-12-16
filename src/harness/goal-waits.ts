@@ -13,7 +13,7 @@ import { unstamped } from './diff-base.js';
 import { clip } from './landing.js';
 import { waiting, type TaskRunnerOptions } from './legs.js';
 import type { TaskRunner } from './tasks.js';
-import { rowSaved } from './row-news.js';
+import { moveTask, rowSaved, type TaskMoves } from './task-row.js';
 import { settledCarry } from './retry-limits.js';
 import { reportIn } from '../workers/report.js';
 
@@ -84,16 +84,15 @@ export const neverRan = (row: TaskRow): row is TaskRow & { readonly goalId: stri
 
 /** A task that never ran, queued again by its `/resume`: the pause is said nowhere on its row any more — #1338 sat
  *  queued 7 h under `paused for an update; /resume to continue` (S262). */
-export const queuedAgain = (o: { readonly store: Pick<Store, 'updateTask'>; readonly bus: EventBus }, taskId: string): void => {
-  if (!rowSaved(o.bus, taskId, o.store.updateTask(taskId, { state: 'queued', fromStates: ['queued', 'paused'], lastAction: '', summary: '' }))) return;
-  o.bus.emit({ type: 'task.resumed', taskId });
+export const queuedAgain = (o: TaskMoves & { readonly bus: EventBus }, taskId: string): void => {
+  rowSaved(o.bus, taskId, moveTask(o, taskId, { state: 'queued', fromStates: ['queued', 'paused'], lastAction: '', summary: '' }, { type: 'task.resumed' }));
 };
 
 /** `/resume` of a task of a goal that was paused before it ever ran (S197, #649 review) — still `after #N`, or held in
  *  the slot queue: run on its own it started at once, off HEAD and without its predecessors' reports. It is queued
  *  again and `relaunch` hands it to its goal, which starts it once they have landed, from the goal branch. Null for
  *  any other task: no goal, one its goal does not start (`goalStarts`), not paused, or with a branch to resume on. */
-export const backToGoal = (o: { readonly store: Pick<Store, 'goal' | 'tasks' | 'updateTask'>; readonly bus: EventBus }, taskId: string, relaunch: (goalId: string) => void): string | null => {
+export const backToGoal = (o: { readonly store: Pick<Store, 'goal' | 'tasks' | 'task' | 'writeRowEvent'>; readonly bus: EventBus }, taskId: string, relaunch: (goalId: string) => void): string | null => {
   const rows = o.store.tasks();
   const row = rows.ok ? rows.value.find((r) => r.id === taskId) : undefined;
   if (row === undefined || !neverRan(row) || !goalStarts(row)) return null;

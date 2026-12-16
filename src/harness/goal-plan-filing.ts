@@ -12,6 +12,7 @@ import { shutFor } from './goal-waits.js';
 import { pausedByOwner } from './park.js';
 import { INVESTIGATION } from './spec.js';
 import { carriesOn } from './goal-block.js';
+import { moveTask } from './task-row.js';
 
 type Approval = { readonly expected: string; readonly accepted: Plan };
 export type PlanFiling = Pick<GoalsOptions, 'store' | 'bus' | 'pin'> & { readonly starting?: Pick<TaskRow, 'base'>; readonly approval?: Approval; readonly continuedFrom?: string; readonly expected?: string; readonly expectedSource?: string };
@@ -103,8 +104,8 @@ const link = (o: PlanFiling, at: Links): void => {
   const mapped = (indexes: readonly number[]): string => JSON.stringify(indexes.flatMap((index) => at.ids[index] === undefined ? [] : [at.ids[index]]));
   at.plan.tasks.forEach((task, index) => {
     const id = at.ids[index] ?? '';
-    const saved = o.store.writeRowEvent({ kind: 'task', id, patch: { goalId: at.goalId, ...(at.repo === undefined ? {} : { repo: at.repo }), dependsOn: mapped(task.depends_on), ...(task.shares_on === undefined ? {} : { sharesOn: mapped(task.shares_on) }), ...o.starting } },
-      { type: 'task.created', ...partMetadata(at, index, task), taskId: id, brief: briefFor(task, at.handed), compiled: null, ...plannedFiles(task), repo: at.repo === undefined ? (taskIn(o.store, id)?.repo ?? '') : (at.repo ?? ''), at: Date.now() }, at.publish);
+    const saved = moveTask({ store: o.store, bus: { inject: at.publish } }, id, { goalId: at.goalId, ...(at.repo === undefined ? {} : { repo: at.repo }), dependsOn: mapped(task.depends_on), ...(task.shares_on === undefined ? {} : { sharesOn: mapped(task.shares_on) }), ...o.starting },
+      { type: 'task.created', ...partMetadata(at, index, task), brief: briefFor(task, at.handed), compiled: null, ...plannedFiles(task) });
     if (!saved.ok) throw saved.error;
   });
 };

@@ -54,7 +54,6 @@ describe('a changed target requires a fresh plan instead of a refreshed guard', 
   const changed = (over: Partial<Obstacle> = {}): Obstacle => obstacle({ error: 'step 3 click: e2 changed since it was read: name "Save" → "Saving…"', kind: 'changed', goal: 'press Continue on https://app.example/next', ...over });
   it('is told apart by the runner\'s own word', () => {
     expect(failedKind('step 3 click: e2 changed since it was read: name "Save" → "Saving…"')).toBe('changed');
-    expect(failedKind('step 1 click: e2 is covered by dialog "Cookies" [e9]')).toBe('covered');
   });
   it('replans on the guard\'s evidence even when the fingerprint is unchanged, with no locator or URL fallback', () => {
     expect(heal(changed())).toEqual({ rung: 're-plan' });

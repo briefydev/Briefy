@@ -20,7 +20,7 @@
 // Both pressures act **inside a rank** (S58, the owner's decision 2026-10-17). The load fix every other task waited on
 // sat `2nd for a slot` while two new builds took the slots it was waiting for, because nothing here knew one task
 // unblocks the rest. So a freed slot goes to the best rank with room first, in a fixed order: a task the owner put
-// first (`/first`), a fix for a red main, a review or a review's fix (it unblocks a merge), then new build work.
+// first (`/first`), a review or a review's fix (it unblocks a merge), then new build work.
 // Inside that rank the bounded run and the switch decide as they always have. It is still the one queue.
 //
 // A rank is a priority, not a starvation (D33): a waiter that better-ranked work keeps passing climbs a rank for every

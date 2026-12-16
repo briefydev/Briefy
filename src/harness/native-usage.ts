@@ -2,7 +2,7 @@
 import { err, ok } from '../core/result.js';
 import type { NativeUsageSink } from '../core/native-usage.js';
 import type { Progress, TaskRunnerOptions } from './legs.js';
-import { rowSaved } from './row-news.js';
+import { rowSaved } from './task-row.js';
 import { legTag } from './legs-usage.js';
 
 export const nativeUsageFor = (o: Pick<TaskRunnerOptions, 'store' | 'bus'>, p: Progress): NativeUsageSink => {

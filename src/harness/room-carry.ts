@@ -19,7 +19,7 @@ import { carriedInto } from '../workers/room-home.js';
 import { homeAside, homeOf } from './room-homes.js';
 import { roomRefused } from './room-login.js';
 import { roomStarted, type Carried, type Carry, type Handed } from './rooms-api.js';
-import { rowSaved } from './row-news.js';
+import { board } from './task-row.js';
 
 /** A carry with its CLI found and checked: the door it opens through, and the binary that answered its check. */
 export type Target = Carry & { readonly adapter: AdapterId; readonly door: RoomDoor; readonly cli: RoomCli };
@@ -104,7 +104,7 @@ export const carriedTo = async (o: Stepping, at: { readonly taskId: string; read
  *  (`Worker.draft`): its first line as yours, the rest as one paste. */
 export const carriedOn = async (o: { readonly store: Pick<Store, 'updateTask'>; readonly bus: Pick<EventBus, 'emit'> }, l: Leased, r: { readonly row: TaskRow; readonly first: string | undefined; readonly to: Target | undefined }): Promise<Carried> => {
   if (r.to === undefined) return 'said';
-  if (!rowSaved(o.bus, r.row.id, o.store.updateTask(r.row.id, { state: 'running', fromStates: ['running', 'done'], workerId: l.worker.id, adapter: l.adapter, model: l.model, dismissedAt: 0 }))) return 'unsaid';
+  if (!board(o, r.row.id, { state: 'running', fromStates: ['running', 'done'], workerId: l.worker.id, adapter: l.adapter, model: l.model, dismissedAt: 0 }).ok) return 'unsaid';
   roomStarted(o.bus, { taskId: r.row.id, lease: l, row: r.row }, [`your own ${r.to.adapter} ${r.to.cli.version}`, r.to.cli.note].filter((w) => w !== '').join(' · '));
   if (r.first === undefined || r.to.door.takesFirst !== false) return handedBy(r.to)?.way === 'chat' ? 'chat' : 'said';
   const [ask = '', ...rest] = r.first.split('\n');

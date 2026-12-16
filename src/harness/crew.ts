@@ -9,8 +9,7 @@
 // starts again is back in the crew (`tasks.ts` writes 0 on the start), because a worker is on it.
 //
 // **A task waiting on one you removed goes with it** (the owner, 2026-10-13: "I have removed those workers myself").
-// Two tasks stopped and were removed; the five tasks blocked behind them had never run, so the board kept five rows
-// with no work, each opening an empty tab. A blocked row behind a removed task that stopped leaves with it, and so does
+// A blocked row behind a removed task that stopped leaves with it, and so does
 // what waits on that row. A task you stopped counts as removed (the board shows neither): what its goal blocks behind it
 // leaves the moment it is blocked (`goal-block.ts`). It stays `blocked`: should the task it waits on be resumed and finish, it
 // runs, back in the crew. The tasks after a finished one stay, and so do those behind a task that failed on its own.
@@ -19,6 +18,7 @@ import type { Store, TaskRow } from '../memory/store.js';
 import { err, ok, type Result } from '../core/result.js';
 import { plural, stoppedBy } from '../core/words.js';
 import { FAILED_STATES, idsOf } from './landing.js';
+import { moveTask, type TaskMoves } from './task-row.js';
 
 /** The states a row is over in — the crew's own reading, which has no `dropped`: a dropped task is a merged or
  *  failed one whose checkout went (`results.ts`), and the row still wears the state it ended in. */
@@ -38,14 +38,11 @@ const endRoom = async (d: Removing, row: TaskRow): Promise<Result<string, string
   const closing = d.close?.(row.id, 'removed from the crew') ?? null;
   if (closing !== null) return closing;
   const said = 'removed from the crew';
-  const written = d.store.updateTask(row.id, { state: 'failed', fromStates: ['queued', 'running', 'verifying', 'paused', 'blocked'], summary: said, lastAction: '' });
-  if (!written.ok) return err(written.error.message);
-  d.bus.emit({ type: 'task.failed', taskId: row.id, message: said });
-  return ok(said);
+  const written = moveTask(d, row.id, { state: 'failed', fromStates: ['queued', 'running', 'verifying', 'paused', 'blocked'], summary: said, lastAction: '' }, { type: 'task.failed', message: said });
+  return written.ok ? ok(said) : err(written.error.message);
 };
 
-type Letting = { readonly store: Pick<Store, 'updateTask'>; readonly bus: Pick<EventBus, 'emit'> };
-type Sweeping = Letting & { readonly store: Pick<Store, 'tasks'> };
+type Sweeping = TaskMoves & { readonly store: Pick<Store, 'tasks'> };
 
 /** Gone from the board, and what waits on it with it: a task that stopped and was removed, or that you stopped. A goal
  *  waits on none of these (`goal-block.ts waitedOn`). */
@@ -58,15 +55,8 @@ const waitingOn = (rows: readonly TaskRow[], gone: ReadonlySet<string>): readonl
 };
 
 /** Out of the crew, each said on the bus as one removal is (R29). */
-const letGo = (d: Letting, rows: readonly TaskRow[]): readonly string[] => {
-  const gone: string[] = [];
-  for (const r of rows) {
-    if (!d.store.updateTask(r.id, { dismissedAt: Date.now() }).ok) continue;
-    d.bus.emit({ type: 'task.dismissed', taskId: r.id });
-    gone.push(r.id);
-  }
-  return gone;
-};
+const letGo = (d: TaskMoves, rows: readonly TaskRow[]): readonly string[] =>
+  rows.filter((r) => moveTask(d, r.id, { dismissedAt: Date.now() }, { type: 'task.dismissed' }).ok).map((r) => r.id);
 
 /** What leaves with `id`: its waiters where it stopped, nothing where it finished. */
 const takenWith = (d: Sweeping, id: string): readonly string[] => {
@@ -83,7 +73,7 @@ export const sweepWaiters = (d: Sweeping): readonly string[] => {
 };
 
 /** A task its goal just blocked behind `on`: out of the crew with them where one of them is gone from the board. */
-export const blockedOut = (d: Letting, row: TaskRow, on: readonly TaskRow[]): void => {
+export const blockedOut = (d: TaskMoves, row: TaskRow, on: readonly TaskRow[]): void => {
   if (on.some(outOfCrew)) letGo(d, [row]);
 };
 
@@ -109,7 +99,7 @@ export const removeRow = async (d: Removing, id: string): Promise<Result<string,
     if (!ended.ok) return ended;
   }
   // The row and the owner's mark commit together: the mark is what drops an accepted goal part on it (plan S5).
-  const written = d.store.writeRowEvent({ kind: 'task', id, patch: { dismissedAt: Date.now() } }, { type: 'task.dismissed', taskId: id, by: 'owner', repo: row.repo ?? '', at: Date.now() }, d.bus.inject);
+  const written = moveTask(d, id, { dismissedAt: Date.now() }, { type: 'task.dismissed', by: 'owner' });
   if (!written.ok) return err(written.error.message);
   return ok(leftLine(id, takenWith(d, id)));
 };

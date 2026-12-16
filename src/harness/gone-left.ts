@@ -27,7 +27,7 @@ import { awayWork, openGoals, openTasks, setAsideKey } from './gone-away.js';
 import { deleted } from './gone-checkouts.js';
 import { saidDelete, settledIds } from './reclaim.js';
 import { bytesUnder } from './repo-holdings.js';
-import { rowSaved } from './row-news.js';
+import { rowSaved } from './task-row.js';
 
 /** One folder Briefy keeps: a task's or a goal's checkout, or a goal's files, at the path the disk resolves. `key`
  *  names it on the card's id. */
