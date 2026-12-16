@@ -91,17 +91,6 @@ export const spentOf = (u: Usage, cacheRatio: number): Spent => {
   return { raw, weighted: raw - u.cacheRead * (1 - cacheRatio), cacheRatio };
 };
 
-/** What these rows spent, read as the task kill reads a leg (`spentOf`, task row 75): the input side once, whichever
- *  way the vendor counts its cache, a cache read at what it is billed — the table's typical weight, since a ledger
- *  row names no model. Summed whole, the goal and day lines were the bug the task kill had fixed on 2026-09-16: a
- *  healthy goal "spent" 13.8M, Codex's cache was counted twice, and the day's line parked three tasks of a plan's
- *  day nobody paid for (2026-09-25). One reading of what a task, a goal and a day spent, so their lines nest. */
-export const spentTokens = (store: Store, filter: { readonly taskId?: string; readonly since?: number }, counts: (r: UsageRow) => boolean = () => true): number => {
-  const rows = store.usage(filter);
-  const ratio = cachedInputRatio(null);
-  return rows.ok ? rows.value.filter(counts).reduce((n, r) => n + spentOf(r, ratio).weighted, 0) : 0;
-};
-
 /** A share of what a task cost: which leg spent it, and how much. First-seen order, so a split reads in the
  *  order the work happened — the builder before the fix. */
 export type Share = { readonly role: string; readonly costUsd: number };
