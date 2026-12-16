@@ -42,7 +42,7 @@ export type Alone = (file: string, name?: string) => Promise<Check>;
 type Runs = { readonly first: Check; readonly again: () => Promise<Check>; readonly alone?: Alone };
 
 /** A run stopped at its time limit (`failedBy`): killed before it could say pass or fail, it proved nothing either way. */
-export const stopped = (c: Check): boolean => c.timedOut === true || ranPastTime(c.evidence);
+const stopped = (c: Check): boolean => c.timedOut === true || ranPastTime(c.evidence);
 
 /** Stopped and reporting no failure: a run killed at its cap still names the files that failed before the kill
  *  (`verify.ts` failingOf, redCasesOf), and those are a red, run alone as any other. */

@@ -15,7 +15,7 @@ import { announce, leg, settled, type Leg, type Progress } from './legs.js';
 import { createCapacity, MOVE, taskCapacity, WAIT } from './capacity.js';
 import { createSwitcher, type Wanted } from './task-switch.js';
 import { freshStore, recording } from './fixture.js';
-import { legProgress } from './task-fixture.js';
+import { legProgress, switcherOn } from './task-fixture.js';
 import { createAsker, type Asker } from './ask.js';
 import { relayUsage } from './legs-usage.js';
 import type { Alert } from './watch.js';
@@ -458,11 +458,7 @@ describe('the assigned model while calls finish', () => {
     }, 'investigate');
     store.ensureTask('7', 'inspect routing', 'investigate');
     store.updateTask('7', { state: 'running', adapter: lease.adapter, workerId: lease.worker.id, model: ORIGINAL });
-    const switcher = createSwitcher({
-      store, bus, active: new Map([['7', lease]]), switches: new Map(), told: new Map(),
-      interrupt: () => ok('interrupted'),
-      board: (id, patch) => { store.updateTask(id, patch); },
-    });
+    const switcher = switcherOn({ store, bus }, lease);
     try {
       const p = switcher.held(legProgress('7', lease));
       await leg({ store, bus }, p, { input: 'continue', onAlert: (alert) => { alerts.push(alert); } });

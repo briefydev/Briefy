@@ -234,6 +234,13 @@ const takenUp = async (q: { readonly id: string; readonly restart: () => Promise
   expect(await q.restart()).toEqual([q.id]);
   await q.settle();
 };
+/** A restart asks the review again: one more job started. */
+const askedAgain = async (q: { readonly id: string; readonly restart: () => Promise<readonly string[]>; readonly started: readonly string[] }): Promise<void> => {
+  expect(await q.restart()).toEqual([q.id]);
+  expect(q.started).toHaveLength(2);
+};
+/** The one verdict is clean. */
+const oneClean = (q: { readonly id: string; readonly verdicts: () => readonly unknown[] }): void => { expect(q.verdicts()).toMatchObject([{ taskId: q.id, blockers: 0 }]); };
 /** The reviewed branch has a commit the review did not read. */
 const movedOn = async (q: { readonly repo: string }): Promise<void> => {
   gitSync(q.repo, ['checkout', '-q', BRANCHED.branch]);
@@ -249,7 +256,7 @@ describe('a quick review the owner pauses keeps its one reader', () => {
     expect(q.h.seen.flatMap((e) => e.type === 'task.alert' ? [e.detail] : [])).toEqual([expect.stringContaining('review: quick'), `review waits for its reviewer #${q.job}: by you — /resume ${q.job} carries on`]);
     q.answer();
     await q.settle();
-    expect(q.verdicts()).toMatchObject([{ taskId: q.id, blockers: 0 }]);
+    oneClean(q);
     expect(q.started).toEqual([q.job]);
     await q.close();
   });
@@ -305,8 +312,7 @@ describe('a quick review asked again that cannot answer goes to a session', () =
   const left = async () => {
     const q = await quick();
     startedJob(q.h.store, q.job);
-    expect(await q.restart()).toEqual([q.id]);
-    expect(q.started).toHaveLength(2);
+    await askedAgain(q);
     return { ...q, replay: q.started[1] ?? '' };
   };
   it.each(['failed', 'bad answer'] as const)('%s: one session, as the same failure goes live, and none again at the next restart', async (how) => {
@@ -379,12 +385,11 @@ describe('a restart between a review’s answer and its verdict', () => {
   it('asks the review again where the branch moved on meanwhile, and says nothing from the old answer', async () => {
     const q = await answeredMustFix();
     await movedOn(q);
-    expect(await q.restart()).toEqual([q.id]);
-    expect(q.started).toHaveLength(2);
+    await askedAgain(q);
     expect(q.verdicts()).toEqual([]);
     q.answer(q.started[1]);
     await q.settle();
-    expect(q.verdicts()).toMatchObject([{ taskId: q.id, blockers: 0 }]);
+    oneClean(q);
     await q.close();
   });
 
