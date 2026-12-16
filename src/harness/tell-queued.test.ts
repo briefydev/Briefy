@@ -18,7 +18,6 @@ import { reviewOnRecord } from './findings.js';
 import { executedReviewCheck } from './review-fixture.js';
 import { taskRows, type TaskRow } from '../memory/store.js';
 import * as verification from './verify.js';
-import * as throwProbe from './throw-probe.js';
 import * as progress from './progress.js';
 
 const LEG_MS = 250;
@@ -182,8 +181,6 @@ const arithmeticUntested = async (b: Awaited<ReturnType<typeof feedbackHarness>>
 it('delivers an approved verifier retry once on the same task and session', async () => {
   const { inputs, b, seen, runner } = await feedbackHarness('verifier-feedback', {});
   const evidence = 'src/sum.ts:7 expected number, got string';
-  const probe = vi.fn<throwProbe.Probe>(() => Promise.resolve([{ kind: 'reachable', file: 'src/sum.test.ts', hits: ['src/sum.ts:7'], why: 'the failing test reached the changed implementation' }]));
-  const attribution = vi.spyOn(throwProbe, 'probeOn').mockReturnValue(probe);
   const checks = vi.spyOn(verification, 'verifyWorktree')
     .mockResolvedValueOnce({ passed: false, checks: [{ name: 'typecheck', ok: false, evidence }] })
     .mockResolvedValue({ passed: true, checks: [] });
@@ -198,8 +195,7 @@ it('delivers an approved verifier retry once on the same task and session', asyn
     expect(seen.filter((e) => e.type === 'worker.rotated')).toEqual([]);
     expect(b.store.tasks()).toMatchObject({ ok: true, value: [{ id: '1', state: 'done' }] });
     expect(checks).toHaveBeenCalledTimes(2);
-    expect(probe).not.toHaveBeenCalled();
-  } finally { checks.mockRestore(); attribution.mockRestore(); await b.stop(); }
+  } finally { checks.mockRestore(); await b.stop(); }
 });
 
 it('stops the watch a send-back started after a swap when the move it then asked for finds no worker', async () => {

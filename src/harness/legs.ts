@@ -90,10 +90,8 @@ export type TaskRunnerOptions = Pick<GateOptions, 'holds' | 'slowed' | 'doors'> 
    *  the loop answered: back until the retries are spent, and never a third round on the same failure. */
   readonly judge?: Arbiter;
   /** Whether nobody is asked here — the dial at full-auto, or `never ask me` kept (`never.ts nobodyAskedFor`) — so
-   *  the judge's `ask` is not on offer and no card goes up that nobody would answer. Absent reads as somebody is.
-   *  `dial` and `publishes`: the main watch's own gate for a heal, the repo's dial and whether the repo publishes
-   *  (`pr-auto.ts publishes`); a task's probe files one only where both say so (`main-watch.ts healHeld`). */
-  readonly nobodyAsked?: () => boolean; readonly dial?: () => import('./modes.js').Profile; readonly publishes?: () => Promise<boolean>;
+   *  the judge's `ask` is not on offer and no card goes up that nobody would answer. Absent reads as somebody is. */
+  readonly nobodyAsked?: () => boolean;
   /** A run task's checks in the paired Chrome at its report (T5, `browse-run.ts`), on the task's port and brief.
    *  Absent — an eval, a test — and a run task verifies as it always did. */
   readonly browse?: (p: { readonly taskId: string; readonly port: number; readonly brief: string; readonly cwd: string; readonly mode: Mode; readonly drive?: Result<DriveTurn, string> }) => Promise<readonly Check[]>;

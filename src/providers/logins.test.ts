@@ -12,7 +12,6 @@ import { err } from '../core/result.js';
 import { NO_QUOTA, recordedHarness } from '../harness/fixture.js';
 import { createRouteRefusals, workerLoginCheck } from '../harness/login-refused.js';
 import { announce } from '../harness/legs.js';
-import { createRootCause } from '../harness/root-cause.js';
 import type { Placement } from '../harness/assign.js';
 
 it.each([true, false])('refreshes session admission and recovery after boot signedIn=%s', async (bootSignedIn) => {
@@ -26,8 +25,6 @@ it.each([true, false])('refreshes session admission and recovery after boot sign
   });
   const check = workerLoginCheck({}, { ...NOTHING_SIGNED_IN, sessionLogin: bootSignedIn }, { store: h.store });
   const holds = createRouteRefusals({ ...h, ...check, quota: NO_QUOTA, current: () => pick, resume });
-  const file = vi.fn(() => Promise.reject(new Error('a sign-in incident must not create a code repair')));
-  const roots = createRootCause({ ...h, file });
   const changed = (what: string) => { h.bus.emit({ type: 'settings.changed', what }); return holds.recheck(); };
   try {
     h.store.ensureTask('1', 'inspect the failure', 'investigate');
@@ -60,10 +57,9 @@ it.each([true, false])('refreshes session admission and recovery after boot sign
     expect(resume).toHaveBeenCalledTimes(2);
     for (const taskId of ['1', '2']) expect(h.store.task(taskId)).toMatchObject({ ok: true, value: { state: 'queued', taskPin: '' } });
     expect(h.asker.pending()).toEqual([]);
-    expect(file).not.toHaveBeenCalled();
     expect(h.store.goals()).toEqual({ ok: true, value: [] });
     expect(h.seen.filter((e) => e.type === 'task.failed')).toHaveLength(0);
-  } finally { holds.stop(); roots.stop(); h.asker.denyAll(); h.store.close(); status.mockRestore(); binary.mockRestore(); }
+  } finally { holds.stop(); h.asker.denyAll(); h.store.close(); status.mockRestore(); binary.mockRestore(); }
 });
 
 describe('the ways to give briefy a model', () => {

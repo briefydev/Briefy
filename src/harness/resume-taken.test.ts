@@ -21,7 +21,6 @@ import { commitFiles, fixtureRepo, gitSync, tempDir } from '../workers/fixture.j
 import type { Booted } from './boot.js';
 import { OWNERS_PRECEDENCE } from './brief.js';
 import { identify } from './identity.js';
-import * as throwProbe from './throw-probe.js';
 import { pausedOutcome } from './legs.js';
 import { withRetryOwner } from './retry-fixture.js';
 import { keepRefusals } from './retry-limits.js';
@@ -262,32 +261,6 @@ const pausedOn = async (brief: string, summary: string, on?: Capability['id']): 
 };
 
 describe('a resume with what holds now', () => {
-  it('hands an unowned goal red’s repair, evidence and introducing commit to the resumed worker', async () => {
-    const { b, told, over } = await pausedOn('fix the client', 'repaired the goal red');
-    const goal = b.store.addGoal('ship the client');
-    if (!goal.ok) throw goal.error;
-    const branch = rowOf(b, '1')?.landsOn ?? 'main';
-    b.store.updateGoal(goal.value, { branch });
-    b.store.updateTask('1', { goalId: goal.value, state: 'failed', summary: 'held: test unresolved — it reached the change, but it is red on the base too' });
-    b.bus.emit({ type: 'task.verified', taskId: '1', passed: false, checks: [{ name: 'test', ok: false, evidence: 'FAIL client.test.ts', rule: '' }] });
-    const introduced = 'c'.repeat(40);
-    const probe = vi.fn<throwProbe.Probe>(() => Promise.resolve([{ kind: 'goal', file: 'client.test.ts', goalId: goal.value, branch, base: 'b'.repeat(40), introduced, owner: null, evidence: 'FAIL client.test.ts\nAssertionError: Expected a frame, received blank', run: 'vitest' }]));
-    const mocked = vi.spyOn(throwProbe, 'probeOn').mockReturnValue(probe);
-    try {
-      const resumed = await b.tasks.resume('1');
-      await over;
-      expect(resumed.ok).toBe(true);
-      expect(probe.mock.calls).toEqual([['1', [{ name: 'test', failing: ['client.test.ts'] }]]]);
-      expect(told[0]).toContain(`goal ${goal.value} (${branch})`);
-      expect(told[0]).toContain(`introduced by ${introduced}`);
-      expect(told[0]).toContain('Repair client.test.ts as your own responsibility; commit the repair before reporting');
-      expect(told[0]).toContain('Expected a frame, received blank');
-    } finally {
-      mocked.mockRestore();
-      await b.stop();
-    }
-  });
-
   it('tells the worker what was settled since it stopped, beside its checkpoint, and says so', async () => {
     const { b, told, over } = await pausedOn('write a note', 'kept the setup rows');
     const said = await b.tasks.resume('1', 'the repo’s picker test holds: keep the setup rows');

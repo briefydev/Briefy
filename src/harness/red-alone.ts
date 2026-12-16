@@ -1,17 +1,6 @@
-// **Red together, green alone?** (#184, 2026-10-13; the owner's rule 9.5: "a red under load — re-run the red test files
-// alone"). On 10-13 nine of ten heals of a red main failed: their tests were red in the whole suite on a loaded machine
-// and green on their own, and each heal's worker ran all 6,111 tests to find out. `merge-after.ts ranIn` already runs a
-// red check twice; this asks the next question of what stayed red — each failing file (`check-words.ts failingFiles`)
-// run alone, one after another, by the check's own command with the file named, jailed in a checkout of its own as every
-// gate here is. Every file runs alone, however many the batch left red (S253).
-import { inSeries } from '../core/series.js';
-import { loadedRunOf, ranNoTest } from './check-words.js';
-import type { DeclaredCheck } from './checks.js';
-import type { Git } from '../workers/deps.js';
+// What a test run's failures say: the files and cases it names, and the command that runs only those files or one case.
+import { testRunOf } from './check-words.js';
 import { withoutAnsi } from '../workers/filter.js';
-import { runnerIn } from './merge-after.js';
-import { checkoutAt } from './throwaway.js';
-import type { Check } from './verify.js';
 
 /** A package script hands on what follows `--`; a runner named directly takes the files as they are. */
 const SCRIPT = /^(?:npm|pnpm|yarn)\s/u;
@@ -76,7 +65,7 @@ export const redLinesOf = (said: string): readonly string[] => {
 /** node's test runner under `✖ failing tests:`: `test at <file>:<line>:<col>`, its path from the run's folder, and on
  *  the next line `✖ <case> (<time>)`. Read as `file > case`. **A red already on the base was charged to the task**
  *  (the 17-job matrix, 2026-11-30: `node --test` red the same way before and after; no case was read on either side, so
- *  the throw-probe held it "inconclusive" and the verifier's card blamed the task). An absolute path differs between
+ *  the verifier's card blamed the task). An absolute path differs between
  *  the two checkouts, so it is no name to compare: null, as a FAIL line with no case is, and as a file that did not load. */
 const NODE_AT = /^\s*test at (\S+?):\d+:\d+$/u;
 const NODE_CASE = /^\s*✖ (.+?) \(\d[\d.]*m?s\)$/u;
@@ -94,7 +83,7 @@ const nodeCasesOf = (lines: readonly string[]): readonly string[] | null => {
 };
 
 /** Every case a run said failed, once, by its full name — `file > suite > case` — whatever it failed of. Null where a
- *  FAIL names only its file: which of its cases failed cannot be told then (the throw-probe's `based`, S259). */
+ *  FAIL names only its file: which of its cases failed cannot be told then (S259). */
 export const failedCasesOf = (said: string): readonly string[] | null => {
   const lines = said.split('\n');
   const named = lines.map((line) => FAIL_LINE.exec(line)).filter((m) => m !== null);
@@ -106,48 +95,14 @@ export const failedCasesOf = (said: string): readonly string[] | null => {
 export const withCase = (run: string, name: string): string =>
   `${run} --testNamePattern ${quoted(`^${name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}$`)}`;
 
-/** A case's name as a run's name filter takes it: what follows its file, suites and case said with spaces, as vitest
- *  joins a full name (`redCasesOf`). */
-const nameOf = (c: string): string => c.slice(c.indexOf(' > ') + ' > '.length).replaceAll(' > ', ' ');
-
-/** How many failing cases one file runs alone by name on the base, each a run of its own; past them, inconclusive. */
-const BY_NAME_MAX = 8;
-
-/** Each failing case run alone by its full name on the base (`withCase`), one after another, until one is green there:
- *  that case, the change's (the throw-probe's, `throw-probe.ts onBase`). Null where none was — every one red alone
- *  proves nothing of the file's run, so is never based — or a run counted anything but that one case: a runner that took
- *  no name filter, or a name the base has no test for. */
-export const byName = async (cases: readonly string[], o: { readonly run: (c: DeclaredCheck) => Promise<Check>; readonly check: DeclaredCheck }): Promise<string | null> => {
-  for (const c of cases.slice(0, BY_NAME_MAX)) {
-    const ran = await o.run({ ...o.check, run: withCase(o.check.run, nameOf(c)) });
-    const counted = loadedRunOf(ran.evidence);
-    if (counted === null || counted.passed + counted.failed !== 1) return null;
-    if (ran.ok && counted.passed === 1) return c;
-    if (ran.ok || counted.failed !== 1) return null;
-  }
-  return null;
-};
-
-/** The failing files still red when each runs alone, at `sha`: [] where all of them pass so. A checkout or a jail that
- *  cannot be had proves nothing, and every file stays red; so does a run that ran no test, green or not — it did not
- *  load (`check-words.ts ranNoTest`); a green run whose count no dialect here reads is green. `repo` is any checkout of
- *  the repo: the one run in is cut from the main one, whose packages the jail can read (`throwaway.ts checkoutAt`). */
-export const stillRed = async (git: Git<string>, repo: string, o: { readonly sha: string; readonly check: DeclaredCheck; readonly files: readonly string[] }): Promise<readonly string[]> => {
-  const out = await checkoutAt(git, repo, o.sha);
-  if (!out.ok) return o.files;
-  try {
-    const run = runnerIn(out.value.dir, { whole: true });
-    if (!run.ok) return o.files;
-    const groups = aloneGroups(o.files);
-    const ran = await inSeries(
-      groups.map((files) => ({ ...o.check, run: withFiles(o.check.run, files) })),
-      run.value,
-    );
-    return groups.flatMap((files, i) => {
-      const was = ran[i];
-      return was?.ok === true && !ranNoTest(was) ? [] : files;
-    });
-  } finally {
-    await out.value.drop();
-  }
+/** A runner's startup error, never inferred from missing filenames or an uncounted assertion alone. Vitest/Jest
+ *  identify setup and load errors in their output; permissions must name setup or the runner's own files. */
+export const startupError = (evidence: string): string | null => {
+  const text = withoutAnsi(evidence);
+  if (testRunOf(text) !== null) return null;
+  const error = text.split('\n').map((line) => line.trim()).find((line) => /^(?:\w*Error(?: \[[A-Z_]+\])?:|Cannot find (?:module|package)\b|Failed to (?:load|resolve)\b|error:.*preload.*not found)/u.test(line));
+  if (error === undefined || /^AssertionError\b/u.test(error)) return null;
+  const setup = /global[ -]?setup|_initializeGlobalSetup|startup error|failed to load (?:config|module|url)|cannot find (?:module|package)|ERR_MODULE_NOT_FOUND|failed to resolve import|SyntaxError:|preload.*not found/iu.test(text);
+  const runnerFile = /\b(?:EPERM|EACCES)\b/u.test(error) && /\.briefy-test\b|[/\\]node_modules[/\\]|[/\\]\.vitest\b|[/\\]\.vite\b/u.test(error);
+  return setup || runnerFile ? error : null;
 };

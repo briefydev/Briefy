@@ -16,12 +16,10 @@ import { addDeclaredCheck } from './checks.js';
 import type { Gh } from './gh.js';
 import { prSnapshot, sayPr, sayPrState } from './pr-open.js';
 import { failureOf, type PrAct } from './pr-decide.js';
-import { logTail } from './pr-read.js';
+import { logTail, OWN_MARK } from './pr-read.js';
 import { git } from './results.js';
 import { carryTo } from './carry.js';
 import { keepOrAsk } from './keep-or-ask.js';
-import { MARK } from './root-cause.js';
-import { escalate, priorFixes, repairLanded, rootProgress, rootRepairs } from './pr-escalate.js';
 import { rowSaved } from './row-news.js';
 import { repairOffline } from './pr-offline.js';
 import { WATCHED } from './pr-outside.js';
@@ -46,7 +44,13 @@ export type PrRepair = Pick<TaskRow, 'id' | 'brief' | 'summary' | 'branch' | 'ba
 
 /** The tracked fix owns `answering`; a sibling finishing first must leave both in hand. */
 export const ownsFix = (pr: PrRow, id: string): boolean => pr.fixing === id || pr.fixing === `landing:${id}`;
-const linkedFix = (pr: PrRow, id: string): boolean => ownsFix(pr, id) || rootRepairs(pr).includes(id);
+export const repairLanded = (pr: PrRow, id: string): boolean => pr.seen.some((key) => key.startsWith(`fix:${id}:`));
+/** The fixes already pushed to this PR, each with the commits it went between. */
+const priorFixes = (pr: PrRow): readonly { readonly id: string; readonly before: string; readonly sha: string }[] =>
+  pr.seen.flatMap((key) => {
+    const match = /^fix:(\d+):([0-9a-f]{40}):([0-9a-f]{40})$/u.exec(key);
+    return match === null ? [] : [{ id: match[1] ?? '', before: match[2] ?? '', sha: match[3] ?? '' }];
+  });
 
 const SHORT = 8;
 const SAID_CHARS = 600;
@@ -54,9 +58,6 @@ const SAID_CHARS = 600;
  *  starts with — a backquote, another mark, or only a blank — never by a blank traded back and forth (row 41): a
  *  lesson of 20k blanks and two backquotes cost the square of them. The same lessons and commands. */
 const CHECK_LESSON = /^check ([^:]+):\s*(?:`([^`]+)`?|([^`\s][^`]*)`?|\s`?)$/u;
-
-/** The merged repair of main a check waited on, '' for any other. */
-const waited = (c: Fix['checks'][number]): string => c.waited ?? '';
 
 const clip = (t: string): string => (t.length <= SAID_CHARS ? t : `${t.slice(0, SAID_CHARS)}…`);
 
@@ -66,8 +67,7 @@ const fixBrief = (pr: PrRow, fix: Fix, tails: ReadonlyMap<string, string>, previ
   const lines = [
     `Fix PR #${String(pr.number)} so it can merge. GitHub found on commit ${pr.pushed.slice(0, SHORT)}:`,
     ...(previous === '' ? [] : [`Previous fixes (do not repeat a change that left this check red):\n${previous}`]),
-    ...fix.checks.flatMap((c) => [`- CI check \`${c.name}\` failed (${c.url})`, ...((tails.get(c.name) ?? '') === '' ? [] : ['  its log ends:', ...(tails.get(c.name) ?? '').split('\n').map((l) => `    ${l}`)]),
-      ...(waited(c) === '' ? [] : [`  ${waited(c)}: ${pr.base} carries it and that run did not. Merge origin/${pr.base} into your checkout, where HEAD already is, before anything else; if that ends the failure, the merge is the whole fix — never check out a branch by name`])]),
+    ...fix.checks.flatMap((c) => [`- CI check \`${c.name}\` failed (${c.url})`, ...((tails.get(c.name) ?? '') === '' ? [] : ['  its log ends:', ...(tails.get(c.name) ?? '').split('\n').map((l) => `    ${l}`)])]),
     ...fix.said.map((s) => `- ${s.author} said${s.path === '' ? '' : ` on ${s.path}`}: "${clip(s.body)}"`),
     // "Into your checkout, where HEAD is": "merge into it" sent two fixes to check the PR's branch out by name, which a
     // worker may not write — the merge was made and could never be committed (proof runs 10 and 11, 2026-09-26).
@@ -80,7 +80,7 @@ const fixBrief = (pr: PrRow, fix: Fix, tails: ReadonlyMap<string, string>, previ
 
 /** Why the fix was filed, in one line for the room: `test failed · 2 comments`. */
 const whyLine = (fix: Fix): string =>
-  [...fix.checks.map((c) => `${c.name} failed${waited(c) === '' ? '' : ` (${waited(c)})`}`), ...(fix.said.length === 0 ? [] : [`${String(fix.said.length)} comment${fix.said.length === 1 ? '' : 's'}`]), ...(fix.conflict ? ['a conflict'] : [])].join(' · ');
+  [...fix.checks.map((c) => `${c.name} failed`), ...(fix.said.length === 0 ? [] : [`${String(fix.said.length)} comment${fix.said.length === 1 ? '' : 's'}`]), ...(fix.conflict ? ['a conflict'] : [])].join(' · ');
 
 /** Every key counted once more; CI repairs share the review-fix round limit. */
 const tried = (pr: PrRow, keys: readonly string[]): Readonly<Record<string, number>> =>
@@ -126,27 +126,34 @@ const previousFixes = async (d: PrFixDeps, pr: PrRow): Promise<string> => {
   return lines.join('\n');
 };
 
-/** The same task creation, ownership and branch for an ordinary repair and its root-cause successor. */
-const startFix = (d: PrFixDeps, pr: PrRow, brief: string, patch: Partial<PrRow> | null = {}): Result<string, Error> => {
+/** The repair's task, on the PR's own branch. */
+const startFix = (d: PrFixDeps, pr: PrRow, brief: string, patch: Partial<PrRow>): Result<string, Error> => {
   // The repair spends the request of the work that opened the PR (`accounting-parent.ts fileChild`).
   const filed = fileChild(d.store, { id: pr.workId, repo: pr.repo }, () => d.store.addTask(brief, 'implement'));
   if (!filed.ok) return filed;
   d.store.updateTask(filed.value, { reviewOf: pr.workId, repo: pr.repo, base: pr.pushed });
-  if (patch !== null) d.store.keepPr(pr.workId, { ...patch, fixing: filed.value });
+  d.store.keepPr(pr.workId, { ...patch, fixing: filed.value });
   d.bus.emit({ type: 'task.created', taskId: filed.value, brief, compiled: null });
   d.start(filed.value, brief, 'implement', { from: pr.branch });
   return filed;
 };
 
-/** A failed escalation ends bounded repairs; earlier evidence failures can retry on the next read. */
-const repairError = (d: PrFixDeps, pr: PrRow, why: string, failure: { readonly capped: boolean; readonly error: unknown }): void => {
-  const { capped, error } = failure;
-  if (capped && !rowSaved(d.bus, pr.workId, d.store.keepPr(pr.workId, { state: 'stopped', fromStates: ['open', 'waiting', 'stopped'] }))) return;
-  const current = d.store.prOf(pr.workId);
+/** Why a repair could not be filed now, said once; the next read tries again. */
+const repairError = (d: PrFixDeps, pr: PrRow, why: string, error: unknown): void => {
+  const current = d.store.prOf(pr.workId), mark = `${pr.pushed}:repair-error:${String(error)}`;
   const seen = current.ok && current.value !== null ? current.value.seen : pr.seen;
-  if (seen.includes(`${pr.pushed}:repair-error:${String(error)}`)) return;
-  d.store.keepPr(pr.workId, { seen: [...seen, `${pr.pushed}:repair-error:${String(error)}`] });
-  sayPr(d, pr.workId, `PR #${String(pr.number)}: ${why} — ${capped ? 'stopped at the repair bound — root-cause filing failed' : 'repair could not proceed'}: ${error instanceof Error ? error.message : String(error)}`);
+  if (seen.includes(mark)) return;
+  d.store.keepPr(pr.workId, { seen: [...seen, mark] });
+  sayPr(d, pr.workId, `PR #${String(pr.number)}: ${why} — repair could not proceed: ${error instanceof Error ? error.message : String(error)}`);
+};
+
+/** **Still red after its repairs**: the PR stops and is the person's, said on its row and on GitHub with what is red. */
+const stillRed = async (d: PrFixDeps, pr: PrRow, checks: Fix['checks']): Promise<void> => {
+  const n = `PR #${String(pr.number)}`, names = checks.map((c) => c.name).join(', ');
+  const words = `${names} still fails after ${String(REVIEW.fixRounds)} repairs, so Briefy stopped here: it is yours.`;
+  if (!rowSaved(d.bus, pr.workId, sayPrState(d, pr, { state: 'stopped', fromStates: ['open', 'waiting', 'stopped'] }, `${n}: ${words} · ${pr.url}`))) return;
+  const posted = await d.gh(d.cwd, ['pr', 'comment', String(pr.number), '--body', `${words} ${OWN_MARK}`]);
+  if (!posted.ok) sayPr(d, pr.workId, `${n}: could not post on the PR: ${posted.error}`);
 };
 
 /** The card and the logs take their time: a PR stopped, closed, moved or under repair meanwhile is asked nothing more. */
@@ -157,35 +164,26 @@ const stillAsked = (d: PrFixDeps, pr: PrRow): boolean => {
   return false;
 };
 
-/** A repair told to merge the base starts from that base or not at all: a fetch that failed is made again on the next look. */
-const baseIn = async (d: PrFixDeps, pr: PrRow, fix: Fix, why: string): Promise<boolean> => {
-  if (fix.checks.every((c) => waited(c) === '')) return true;
-  const fetched = await git(d.cwd, ['fetch', 'origin', pr.base]);
-  if (!fetched.ok) repairError(d, pr, why, { capped: false, error: `could not fetch ${pr.base} — ${fetched.error}` });
-  return fetched.ok;
-};
-
 /** **File the fix** — on full-auto at once, on every other dial when the owner says so. */
 export const fileFix = async (d: PrFixDeps, pr: PrRow, fix: Fix): Promise<void> => {
   const why = whyLine(fix);
-  if (!(await baseIn(d, pr, fix, why))) return;
   if (!(await wanted(d, pr, fix, why))) return;
   if (fix.conflict) await git(d.cwd, ['fetch', 'origin', pr.base]);
   const tails = await tailsOf(d, fix.checks);
-  const capped = fix.checks.some((c) => (pr.tries[`ci:${c.name}`] ?? 0) >= REVIEW.fixRounds);
+  const spent = fix.checks.filter((c) => (pr.tries[`ci:${c.name}`] ?? 0) >= REVIEW.fixRounds);
   let previous = '';
   try {
     if (fix.checks.some((c) => (pr.tries[`ci:${c.name}`] ?? 0) > 0)) {
-      if (!capped) requireLogs(fix, tails);
+      if (spent.length === 0) requireLogs(fix, tails);
       previous = await previousFixes(d, pr);
     }
     if (!stillAsked(d, pr)) return;
-    if (capped) {
-      await escalate({ ...d, file: (brief) => startFix(d, pr, brief, null) }, pr, fix.checks, { tails, previous });
+    if (spent.length > 0) {
+      await stillRed(d, pr, spent);
       return;
     }
   } catch (error) {
-    repairError(d, pr, why, { capped, error });
+    repairError(d, pr, why, error);
     return;
   }
   const brief = fixBrief(pr, fix, tails, previous);
@@ -253,8 +251,7 @@ const recordFix = (d: PrFixDeps, pr: PrRow, fix: PrRepair, { sha, was, owned, li
   if (row.branch !== pr.branch || row.pushed !== pr.pushed) throw new Error('PR changed while recording its repair');
   return rowSaved(d.bus, pr.workId, sayPrState(d, row, {
     pushed: sha, seen: [...row.seen.filter((key) => !key.startsWith(`publishing:${fix.id}:`)), `fix:${fix.id}:${was}:${sha}`],
-    ...(owned ? { fixing: '', answering: [], ...(fix.brief.includes(MARK) ? { state: 'open', fromStates: ['waiting', 'stopped', 'open'] } : {}) } : {}),
-    ...rootProgress(row, fix.id),
+    ...(owned ? { fixing: '', answering: [] } : {}),
   }, line));
 };
 
@@ -281,7 +278,7 @@ export const landFix = async (d: PrFixDeps, pr: PrRow, fix: PrRepair): Promise<v
   if (!pushed.ok) {
     if (triesAgain(d, pr, fix.id, pushed.error)) throw new Error(pushed.error);
     const current = prSnapshot(d.store, pr.workId);
-    rowSaved(d.bus, pr.workId, sayPrState(d, current, { seen: current.seen.filter((mark) => !mark.startsWith(`publishing:${fix.id}:`)), ...(linkedFix(current, fix.id) ? { fixing: '' } : {}), state: 'stopped', fromStates: ['open', 'waiting', 'stopped'] },
+    rowSaved(d.bus, pr.workId, sayPrState(d, current, { seen: current.seen.filter((mark) => !mark.startsWith(`publishing:${fix.id}:`)), ...(ownsFix(current, fix.id) ? { fixing: '' } : {}), state: 'stopped', fromStates: ['open', 'waiting', 'stopped'] },
       `${n}: fix #${fix.id} did not push — ${pushed.error} · stopped here, it is yours · ${pr.url}`));
     return;
   }
@@ -301,7 +298,7 @@ export const landFix = async (d: PrFixDeps, pr: PrRow, fix: PrRepair): Promise<v
 export const failedFix = (d: PrFixDeps, pr: PrRow, fix: PrRepair): void => {
   const mark = `fix-failed:${fix.id}`;
   if (pr.seen.includes(mark)) return;
-  rowSaved(d.bus, pr.workId, sayPrState(d, pr, { seen: [...pr.seen, mark], ...(linkedFix(pr, fix.id) ? { fixing: '' } : {}), state: 'stopped', fromStates: ['open', 'waiting', 'stopped'] },
+  rowSaved(d.bus, pr.workId, sayPrState(d, pr, { seen: [...pr.seen, mark], ...(ownsFix(pr, fix.id) ? { fixing: '' } : {}), state: 'stopped', fromStates: ['open', 'waiting', 'stopped'] },
     `PR #${String(pr.number)}: fix #${fix.id} ${fix.state} — stopped here, it is yours · ${pr.url}`));
 };
 

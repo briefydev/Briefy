@@ -19,7 +19,7 @@ import { WAIT_EVENTS } from './slot-waits.js';
 const SENDERS_SINCE = 'senders kept from 2026-10-27; before, every line reads as yours';
 
 /** A task as these numbers read it. */
-export type DeliveryRow = { readonly id: string; readonly at: number; readonly mode: string; readonly reviewOf: string | null; readonly state: string; readonly goalId: string | null };
+type DeliveryRow = { readonly id: string; readonly at: number; readonly mode: string; readonly reviewOf: string | null; readonly state: string; readonly goalId: string | null };
 /** A goal as these numbers read it: its id and when it was filed. */
 type Filed = { readonly id: string; readonly at: number };
 
@@ -97,8 +97,8 @@ const land = (e: Stamped, unitOf: (id: string) => readonly [string, Open] | unde
 };
 
 /** The piece a task or goal belongs to, and its id: a goal's task is its goal's. */
-/** The id of the piece a task belongs to: its goal's, else the task its reviews and fixes grew from (`phase-watch.ts` too). */
-export const pieceIdOf = (byId: ReadonlyMap<string, DeliveryRow>, id: string): string => {
+/** The id of the piece a task belongs to: its goal's, else the task its reviews and fixes grew from. */
+const pieceIdOf = (byId: ReadonlyMap<string, DeliveryRow>, id: string): string => {
   const root = rootOf(byId, id);
   const goal = byId.get(root)?.goalId ?? '';
   return goal === '' ? root : goal;

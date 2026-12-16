@@ -111,7 +111,7 @@ const byRunner: Arm['run'] = async ({ repo, id, line }) => {
   const usage = usageDuring(b.store);
   const story = storyDuring(b.store);
   const started = performance.now();
-  // **The task is announced as the real doors announce one** (`harness/main-watch.ts`, `room-branch.ts`): with no
+  // **The task is announced as the real doors announce one** (`room-branch.ts`): with no
   // `task.created` its time had no filing to count from, and `harness/task-time.ts timeSplit` gave `other` and `total`
   // as unknown (2026-11-16: 55.0 s in parts of a 57.35 s task, and no total to check them against).
   b.bus.emit({ type: 'task.created', taskId, brief: line, compiled: null });

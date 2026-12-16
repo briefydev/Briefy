@@ -28,7 +28,7 @@ export const nodeHoldsIn = async (dir: string, test: string, hear?: Hear): Promi
   }
 };
 
-/** Whether the tree in `dir` passes a file oracle. `answer` and `quiet` are read off what the tool did, not off a
+/** Whether the tree in `dir` passes a file oracle. `answer` is read off what the tool did, not off a
  *  tree (`ladder-run.ts`), so a tree alone never passes them. */
 export const holdsIn = (dir: string, oracle: Oracle, hear?: Hear): Promise<boolean> => {
   if (oracle.kind === 'node') return nodeHoldsIn(dir, oracle.test, hear);

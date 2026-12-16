@@ -1,12 +1,12 @@
 // Front-door E6: what Briefy's own work took to deliver, off the store. The scenario is written out by hand, so every
 // number below is the scenario's, not the code's.
 import { describe, expect, it } from 'vitest';
-import { deliveryLines, deliveryOf, studyGet, unitsOf, type DeliveryRow } from './delivery.js';
+import { deliveryLines, deliveryOf, studyGet, unitsOf } from './delivery.js';
 import { freshStore } from './fixture.js';
 import type { Stamped } from '../core/events.js';
 
 const HOUR = 3_600_000;
-const row = (id: string, at: number, o: { readonly mode?: string; readonly reviewOf?: string; readonly goalId?: string } = {}): DeliveryRow => ({ id, at, mode: o.mode ?? 'implement', reviewOf: o.reviewOf ?? null, state: 'done', goalId: o.goalId ?? null });
+const row = (id: string, at: number, o: { readonly mode?: string; readonly reviewOf?: string; readonly goalId?: string } = {}): Parameters<typeof unitsOf>[0][number] => ({ id, at, mode: o.mode ?? 'implement', reviewOf: o.reviewOf ?? null, state: 'done', goalId: o.goalId ?? null });
 const base = { repo: '' } as const;
 const merged = (taskId: string, at: number, seq: number): Stamped => ({ type: 'task.merged', taskId, branch: 'b', files: [], auto: false, at, seq, ...base });
 const typed = (input: string, at: number, seq: number, kind: 'command' | 'event' = 'command'): Stamped => ({ type: 'turn.started', turnId: `t${String(seq)}`, kind, input, at, seq, ...base });

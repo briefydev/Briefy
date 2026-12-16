@@ -9,7 +9,7 @@ import { freshStore, judgeSaying } from './fixture.js';
 import { createAsker, UNASKED } from './ask.js';
 import { afterRefusal } from './recourse.js';
 import type { Recourse } from './arbiter.js';
-import type { Probe } from './throw-probe.js';
+import type { ReadBase } from './base-red.js';
 import type { Verification } from './verify.js';
 import { emptyReport } from '../workers/report.js';
 import { bareOrigin, branchOf, commitMore, git, readyTask } from './task-fixture.js';
@@ -673,14 +673,14 @@ const TEST = { name: 'test', ok: false, evidence: 'FAIL sum.test.mjs', failing: 
 const LINTED: Verification = { passed: false, checks: [LINT] };
 const LATE: Verification = { passed: false, timedOut: true, checks: [{ name: 'test', ok: true, scoped: true, evidence: 'ok' }, { name: 'lint', ok: false, timedOut: true, evidence: 'timed out' }] };
 type Accepting = { readonly v: Verification; readonly says: readonly Recourse[]; readonly answer?: string; readonly by?: 'owner'; readonly nobody?: true };
-const unrelated: Probe = () => Promise.resolve([{ kind: 'zero', file: 'sum.test.mjs', planted: 2, ran: { passed: 0, failed: 1 } }]);
+const redBefore: ReadBase = (_id, red) => Promise.resolve({ branch: 'main', red: red.filter((c) => c.name === 'test').map((c) => ({ name: c.name, tests: 1 })) });
 /** A refused report taken by the product's own recourse, its events kept, and the task finished on it. */
 const acceptRefused = async (h: Rig, o: Accepting): Promise<void> => {
   const bus = createBus((e) => h.store.nextSeq(e)), asker = createAsker(bus), words = [...o.says];
   bus.subscribe((e) => { if (e.type === 'question.asked') asker.answer(e.questionId, o.answer ?? 'accept', o.by); });
   const { judge } = judgeSaying({ recourse: () => words.shift() ?? { kind: 'kill', why: 'nothing left to say' } });
   bus.emit({ type: 'task.verified', taskId: h.id, passed: false, checks: o.v.checks.map((c) => ({ name: c.name, ok: c.ok, evidence: c.evidence, rule: '' })) });
-  const next = await afterRefusal({ store: h.store, bus, asker, repo: h.repo, judge, probe: unrelated, ...(o.nobody === undefined ? {} : { nobodyAsked: () => true }) }, { taskId: h.id, line: 'add a file' }, { v: o.v, report: emptyReport({ summary: 'did it', confidence: 1 }) }, { retries: 0, refused: '' });
+  const next = await afterRefusal({ store: h.store, bus, asker, repo: h.repo, judge, onBase: redBefore, ...(o.nobody === undefined ? {} : { nobodyAsked: () => true }) }, { taskId: h.id, line: 'add a file' }, { v: o.v, report: emptyReport({ summary: 'did it', confidence: 1 }) }, { retries: 0, refused: '' });
   expect('outcome' in next && next.outcome.ok).toBe(true);
   completedAs(h, 'accepted', o.v);
 };
@@ -695,9 +695,9 @@ describe('who accepted a red check, as the pull request says it', () => {
     ['the judge', { v: LINTED, says: [TAKES] }, BY_JUDGE],
     ['the judge, the dial having taken the card', { v: LINTED, says: [ASKS, TAKES], answer: UNASKED }, BY_JUDGE],
     ['a judge that only says the owner did', { v: LINTED, says: [{ kind: 'accept', why: 'the owner accepted it' }] }, NOT_RECORDED],
-    ['the throw-probe', { v: { passed: false, checks: [TEST] }, says: [] }, 'accepted by Briefy: its throw-probe found the failing tests unrelated to the change; checks did not pass.'],
+    ['the starting commit, red the same way', { v: { passed: false, checks: [TEST] }, says: [] }, 'accepted by Briefy: its failing tests failed the same way before the task began; checks did not pass.'],
     ['full-auto, on a timed-out check', { v: LATE, says: [], nobody: true }, 'accepted by Briefy: its scoped checks passed; checks did not pass.'],
-    ['the owner, beside tests the throw-probe set aside', { v: { passed: false, checks: [TEST, LINT] }, says: [ASKS], by: 'owner' }, 'accepted by the owner, and Briefy’s throw-probe set failing tests aside as unrelated to the change; checks did not pass.'],
+    ['the owner, beside tests red before the task', { v: { passed: false, checks: [TEST, LINT] }, says: [ASKS], by: 'owner' }, 'accepted by the owner; checks did not pass.'],
   ])('%s', async (_who, accepting, words) => {
     const h = await rig();
     await acceptRefused(h, accepting);

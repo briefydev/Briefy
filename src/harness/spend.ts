@@ -303,7 +303,7 @@ const SMALL: ReadonlySet<string> = new Set(['trivial', 'small']);
  *  rows only: a task's whole ledger put last week's spend in a sample said to be the last 24 h (review of #448). */
 const perTask = (store: Store, ids: readonly string[], since: number, none: string): Sample => (ids.length === 0 ? { unavailable: none } : { total: ids.reduce((n, taskId) => n + spentTokens(store, { taskId, since }), 0), of: ids.length });
 
-const UNRELATED_RED: Sample = { unavailable: 'no record counts an unrelated-red round — the throw-probe says its ruling, and books none' };
+const UNRELATED_RED: Sample = { unavailable: 'no record counts an unrelated-red round — the verifier says it, and books none' };
 
 /** Every sample, where the store could not be read: the error said on each, never a zero standing in for it. */
 const unread = (e: Error): Readonly<Record<SampleKey, Sample>> => {
@@ -313,7 +313,7 @@ const unread = (e: Error): Readonly<Record<SampleKey, Sample>> => {
 
 /** **What was measured since `since`, sample by sample** — off the ledger, the board and the event log, and only
  *  what one of them records. A sample nothing records is unavailable, with why: an unrelated red is a ruling the
- *  throw-probe says (`recourse.ts`), never a row any reader can count, so that sample is never a number here.
+ *  verifier says (`recourse.ts`), never a row any reader can count, so that sample is never a number here.
  *  **Every sample is the period's**: a task counts where it spent in it, and only what it spent in it — never a task
  *  some update touched in the period, carrying a ledger from before it (review of #448). */
 export const measuredSamples = (store: Store, since: number): Readonly<Record<SampleKey, Sample>> => {

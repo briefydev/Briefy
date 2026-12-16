@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('node:child_process', () => ({ execFileSync: vi.fn() }));
 
 const script = new URL('../../scripts/product-exports.mjs', import.meta.url);
-const staged = 'src/harness/slow-checks.ts';
+const staged = 'src/harness/not-wired.ts';
 // Keep unrelated historical findings present, as knip reports them, while guarding the connected reader.
 const historical = [...readFileSync(script, 'utf8').matchAll(/^\s+'(src\/[^']+)',?$/gmu)]
   .map((match) => match[1] ?? '').filter((key) => key !== staged);

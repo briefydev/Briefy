@@ -84,7 +84,7 @@ const namesIn = (text: string, known: ReadonlySet<string>): readonly string[] =>
     })
     .map(([s]) => bare(s));
 };
-export const inside = (file: string, path: string): boolean => file === path || file.startsWith(`${path}/`) || matchesGlob(file, path);
+const inside = (file: string, path: string): boolean => file === path || file.startsWith(`${path}/`) || matchesGlob(file, path);
 
 const ONLY = /\b(?:only|limited to|restricted to|allowed files)\b/iu;
 const NEVER = /\b(?:do not|don't|never|must not|avoid|read.only|leave\b.*\b(?:alone|unchanged))\b/iu;

@@ -12,42 +12,23 @@ import { correctionCause, keepRefusals, refusalDecision, renewAttempts, type Dur
 // **The same check failing twice with the same output never runs a third time** — the owner's rule, kept in
 // code (`arbiter.ts mayRetry`), so the judge is never the thing a worker argues into a fourth round.
 //
-// **A failing test is the worker's only on the throw-probe's word** (the owner's quality rule, 2026-10-16): every red
-// test check is put to the probe first (`throw-probe.ts`) — a startup error is compared on the base
-// by the whole check; otherwise one that named no failing file has nothing to probe, and is inconclusive. Reached and
-// attributed, it goes back with the lines it reached; green alone or zero hits everywhere, it is taken as unrelated with that proof kept; red on the
-// base too with no new failing case, it is a red that was already there: taken as unrelated, both case lists kept, and
-// that red filed once as its own fix, the row naming that heal (S259); unavailable probes and tests that could not
-// start stay unresolved with their evidence, as does other inconclusive evidence
-// — back to the worker with it, then the owner's card, or held — never taken by briefy on its own (`unresolved`).
-//
-// **A change the probe finds empty** — no path at all between base and head — had nothing to test, so the whole
-//     refusal is the judge's: a "done" that changed nothing is a false done (eval e9). A change of docs, JSON or tests
-//     alone is not empty, and its "adds no code" stays inconclusive.
+// **A failure goes back to the worker that made the change**, with what failed: it knows the change, so nothing here works
+// out whose fault a red is. One fact is read first (`base-red.ts`): a check red the same way before the task began is set
+// apart, said on the task, and never sent back or held.
 import { REVIEW, WORKER } from '../core/budgets.js';
-import { err, ok, tryCatch, type Result } from '../core/result.js';
-import type { StartTask } from '../tools/types.js';
+import { err, ok, type Result } from '../core/result.js';
 import type { Report } from '../workers/report.js';
-import { arbiterOn, defaultRecourse, failureKey, type Recourse } from './arbiter.js';
+import { arbiterOn, failureKey, type Recourse } from './arbiter.js';
 import { cardId, NO_CLIENT, UNASKED, WITHDRAWN } from './ask.js';
 import { pausedOutcome, type Progress, type TaskRunnerOptions } from './legs.js';
-import { filesOf, healed, healedSaid, healLanding } from './base-heal.js';
-import { sharedRetries } from './heal-charge.js';
-import { evidenceLine, probeOn, ruling, startupError, type Evidence, type Probe } from './throw-probe.js';
-import { attributionOf } from './root-cause.js';
+import { baseRedOn, type ReadBase } from './base-red.js';
 
-/** What this reads of the runner and the task: named, so a test can hand it exactly that. `probe`: a test seam — absent,
- *  the throw-probe runs on the task's own checkout. `start`: what starts a heal for a red already on the base — absent
- *  (a test, an eval), nothing is filed; `dial` decides whether one is (`base-heal.ts`). */
-type Deps = Pick<TaskRunnerOptions, 'store' | 'bus' | 'asker' | 'repo' | 'judge' | 'nobodyAsked' | 'dial' | 'publishes'> & { readonly probe?: Probe; readonly start?: StartTask; /** The owner's own word sent it back: its attempts start over. */ readonly renew?: () => void };
-type Task = Pick<Progress, 'taskId' | 'line' | 'request' | 'stopRevision'> & { readonly taskAt?: number | undefined };
+/** What this reads of the runner and the task: named, so a test can hand it exactly that. `onBase`: a test seam — absent,
+ *  the refused checks are run on the commit the task started from. */
+type Deps = Pick<TaskRunnerOptions, 'store' | 'bus' | 'asker' | 'repo' | 'judge' | 'nobodyAsked'> & { readonly onBase?: ReadBase; /** The owner's own word sent it back: its attempts start over. */ readonly renew?: () => void };
+type Task = Pick<Progress, 'taskId' | 'line' | 'request' | 'stopRevision'>;
 import { refusedBy, verifierPrompt, type Check, type Verification } from './verify.js';
-import { ACCEPTED_OVER, acceptedOverRed, CHECKS_HELD, OWNER_ACCEPTED, passedApartFromBase, SCOPED_PASSED, SET_ASIDE } from '../core/words.js';
-import { failingOf, testRunOf } from './check-words.js';
-import type { TaskRow } from '../memory/store.js';
-import { failedCasesOf, redCasesOf } from './red-alone.js';
-import { stopped } from './steady.js';
-import { withoutAnsi } from '../workers/filter.js';
+import { ACCEPTED_OVER, acceptedOverRed, CHECKS_HELD, OWNER_ACCEPTED, passedApartFromBase, SCOPED_PASSED } from '../core/words.js';
 
 /** The original task keeps correction counts and the last refusal key across runners and routes.
  *  Direct unit callers may supply the same small in-memory shape; supervised work always loads durable state. */
@@ -66,27 +47,6 @@ export type Refused = { readonly v: Verification; readonly report: Report };
  *  off its ending (`words.ts endedAtChecks`, S220): what a `/resume` with words has the worker act on before they run again. */
 const HELD = CHECKS_HELD;
 
-/** The ordinary /resume path reuses its last recorded refusal and the same probe. No scheduler or new permission:
- *  only a checks-held goal task, never an explicit user stop, gets a repair added above its checkpoint. */
-const goalRedEvidence = async (o: Pick<Deps, 'store' | 'bus' | 'probe'>, row: TaskRow): Promise<string | undefined> => {
-  if (row.goalId === null || !row.summary.startsWith(HELD) || !row.summary.includes('red on the base')) return undefined;
-  const read = o.store.events(row.id, 1, ['task.verified']);
-  const verified = read.ok ? read.value.find((e) => e.type === 'task.verified') : undefined;
-  if (verified?.type !== 'task.verified') return undefined;
-  const red = verified.checks.flatMap((c) => {
-    const failing = failingOf(c.evidence).failing ?? [];
-    return c.ok || failing.length === 0 ? [] : [{ name: c.name, failing }];
-  });
-  if (red.length === 0) return undefined;
-  const evidence = await (o.probe ?? probeOn(o.store))(row.id, red);
-  if (!evidence.some((e) => e.kind === 'goal')) return undefined;
-  const note = [`This task was held at its checks: ${row.summary}`, ...evidence.map(evidenceLine)].join('\n');
-  o.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'declared', detail: note });
-  return note;
-};
-
-export const goalRedCarry = (o: Pick<Deps, 'store' | 'bus' | 'probe'>, row: TaskRow): Promise<string | undefined> => goalRedEvidence(o, row);
-
 /** The options the card offers, in the words the answer comes back in, and what each does — the line under the
  *  row the bar is on (`card-model.ts cost`). The card's own keys (`r` · `a` · `k`) are the card model's. */
 const CHOICES = ['retry', 'accept', 'kill'] as const;
@@ -98,18 +58,8 @@ const tailOf = (text: string): string => text.trim().split('\n').slice(-CARD_TAI
 const names = (v: Verification): readonly string[] => v.checks.filter((c) => !c.ok).map((c) => c.name);
 /** A check that only ran past its time: killed at its cap before it named a failing file. One that named some failed. */
 const onlyLate = (c: Check): boolean => c.timedOut === true && (c.failing ?? []).length === 0;
-/** The files a run stopped at its time limit picked and named no failure of: they may not have finished, and the files it
- *  named cannot vouch for them (`steady.ts isolates`). None where no pick was kept, or it ran to its end. */
-const unfinished = (c: Check): readonly string[] => (stopped(c) ? (c.picked ?? []).filter((file) => !filesOf(c).includes(file)) : []);
 const CUT = 'its run was stopped at its time limit';
 const CUT_PART = `${CUT} and not all of it ran`;
-/** A cleared check whose run was cut, in words: its unfinished files were run alone (`probedCut`), or no pick says which.
- *  The flag decides where no pick was kept, as the probe's "named" files are then all that is known. */
-const cutWords = (c: Check): readonly string[] => {
-  const picked = (c.picked ?? []).length > 0;
-  if (c.timedOut !== true && !(picked && stopped(c))) return [];
-  return [`${c.name}: ${CUT}, so ${picked ? 'every file of it was run alone' : 'not every file of it ran'}`];
-};
 /** A check that ran past its time, by name, with the files it named as failing before it was cut. */
 const lateWords = (c: Check): string => (onlyLate(c) ? c.name : `${c.name} (${CUT_PART}; it named ${(c.failing ?? []).join(', ')} as failing)`);
 /** The same for a verdict: its checks, its card, and what a retry is told. Only where none named a failure did nothing fail. */
@@ -143,13 +93,12 @@ export const unanswered = (said: string): boolean => said === NO_CLIENT || said 
  *  raises no such card, so the judge answers again as it would have under full-auto — with nobody to ask. */
 const asked = async (o: Deps, p: Task, v: Verification, round: number): Promise<Recourse | null> => wordOf(await cardOf(o, p, { v, round }));
 
-/** The card raised, and its answer as it came back. `probe`: the throw-probe's evidence, said under the checks. */
-const cardOf = async (o: Deps, p: Task, { v, round, probe = [] }: { readonly v: Verification; readonly round: number; readonly probe?: readonly string[] }): Promise<string> => {
+/** The card raised, and its answer as it came back. */
+const cardOf = async (o: Deps, p: Task, { v, round }: { readonly v: Verification; readonly round: number }): Promise<string> => {
   const refused = v.checks.filter((c) => !c.ok);
   // The check by name and the last lines it printed — the card is the gate's face (fix 5). No `Task #n:` — the
   // dialog's chip says whose it is — and no sentence about the keys: each row says what it does under itself.
-  const said = probe.length === 0 ? [] : [`the throw-probe:\n${probe.join('\n')}`];
-  const text = [`the verifier refused the report — ${refused.map((c) => `\`${c.name}\``).join(', ')} failed`, ...refused.map((c) => `${c.name}:\n${tailOf(c.evidence)}`), ...said].join('\n');
+  const text = [`the verifier refused the report — ${refused.map((c) => `\`${c.name}\``).join(', ')} failed`, ...refused.map((c) => `${c.name}:\n${tailOf(c.evidence)}`)].join('\n');
   const answer = await cardSaid(o, p, { id: `verify-${p.taskId}-${String(round)}`, text, choices: CHOICES, does: DOES });
   if (wordOf(answer)?.kind === 'retry') o.renew?.();
   return answer;
@@ -177,12 +126,12 @@ type Settled = Exclude<Recourse, { readonly kind: 'ask' }>;
 /** A judge that still says ask with nobody to ask is unsure, and unsure ends the task rather than waits on nobody. */
 const settled = (said: Recourse): Settled => (said.kind === 'ask' ? { kind: 'kill', why: 'the judge could not settle it and nobody could be asked' } : said);
 
-/** What the first refusing check said, in the ending itself: a root-cause task read only the check's name and guessed (2026-12-11). */
+/** What the first refusing check said, in the ending itself: a later reader saw only the check's name and guessed (2026-12-11). */
 const saidLast = (v: Verification, why: string): string => [v.checks.find((c) => !c.ok)?.evidence.split('\n')[0]?.slice(0, REVIEW.claimChars) ?? ''].map((e) => (e === '' || why.includes(e) ? '' : ` — it said last: ${e}`)).join('');
-/** `by`: whose word it is — the judge's unless the throw-probe's evidence said it. `onBase`: every red was already red on
- *  the base, so the take is said as a pass apart from those tests (`words.ts passedApartFromBase`). */
+/** `by`: whose word it is. `onBase`: every red was red the same way before the task began, so the take is said as a pass
+ *  apart from those tests (`words.ts passedApartFromBase`). */
 type OnBase = { readonly tests: number; readonly branch: string };
-const acted = (o: Deps, p: Task, { v, report }: Refused, said: Settled & { readonly by?: 'throw-probe' | 'verifier'; readonly onBase?: OnBase }): Next => {
+const acted = (o: Deps, p: Task, { v, report }: Refused, said: Settled & { readonly by?: 'verifier'; readonly onBase?: OnBase }): Next => {
   const by = said.by ?? 'judge', failed = names(v);
   if (said.kind === 'retry') return { retry: `${verifierPrompt(v)}\nThe ${by}’s note: ${said.note}` };
   if (said.kind === 'accept') {
@@ -244,7 +193,7 @@ const unprovedRefusal = (o: Deps, p: Task, refused: Refused): Promise<Next> | un
 /** A refused report, judged. `l` is the run's own count and is advanced here: the retry the judge grants is the
  *  one the next round is counted against. */
 export const afterRefusal = async (o: Deps, p: Task, refused: Refused, l: Refusals): Promise<Next> => {
-  const row = o.store.task(p.taskId); p = { ...p, taskAt: row.ok ? row.value?.at : undefined }; const on = { ...o, renew: () => { renewAttempts(o, p, l); } };
+  const on = { ...o, renew: () => { renewAttempts(o, p, l); } };
   const { v } = refused, why = noChangeReason(refused);
   // An honest empty branch ends the task with its report, a note on its row — never a pause.
   if (why !== undefined) { o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: noChangeNote(why) }); return { outcome: ok(refused.report) }; }
@@ -253,10 +202,9 @@ export const afterRefusal = async (o: Deps, p: Task, refused: Refused, l: Refusa
   // probed as failed tests): `Verification.timedOut` leaves it out, as nothing then proved the work, so it is read here.
   const timeout = unprovedRefusal(on, p, refused); if (timeout !== undefined) return refusalDecision({ ...o, diagnosticCause: 'unknown' }, p, l, await timeout);
   const key = hashOf(failureKey(v.checks));
-  // A heal and the request that found it spend one correction limit (`heal-charge.ts`): a new task resets nothing.
-  const at: Round = { repeated: key === l.refused, retries: l.retries + sharedRetries(o.store, p.taskId), canAsk: !(o.nobodyAsked?.() ?? false) };
+  const at: Round = { repeated: key === l.refused, retries: l.retries, canAsk: !(o.nobodyAsked?.() ?? false) };
   keepRefusals(o, p, l, { refused: key, status: 'failed', grant: '' });
-  return refusalDecision({ ...o, diagnosticCause: correctionCause(v) }, p, l, await probed(on, p, refused, { at, l }));
+  return refusalDecision({ ...o, diagnosticCause: correctionCause(v) }, p, l, await answered(on, p, refused, at));
 };
 
 /** What a round knows of itself: the same failure again, the retries spent so far, and whether anyone can be asked. */
@@ -269,158 +217,18 @@ const judged = async (o: Deps, p: Task, refused: Refused, round: Round): Promise
   return acted(o, p, refused, settled(said.kind === 'ask' ? ((await asked(o, p, refused.v, round.retries)) ?? (await judge.recourse({ ...round, canAsk: false }))) : said));
 };
 
-/** A red test check: one whose declared check runs tests — whatever it printed, a crash at load or words no runner's
- *  count reads included — or one that named the files it failed in, or whose output a runner counted. */
-const redTest = (c: Check): boolean => !c.ok && (c.tests === true || filesOf(c).length > 0 || testRunOf(c.evidence) !== null);
-
-/** Why a red test check that named no failing file was never probed. */
-const NONE_NAMED = 'it named no failing test file, so nothing was probed';
-/** Every red was one that named no failing file: the probe had nothing to go on. */
-const allUnnamed = (evidence: readonly Evidence[]): boolean => evidence.length > 0 && evidence.every((e) => e.kind === 'inconclusive' && e.why === NONE_NAMED);
-/** Named failing files are probed; a startup error asks for the whole check instead. A red that named
- *  no file is run whole on the base (`throw-probe.ts wholeOnBase`); where that could not settle it, it stays unnamed. */
-const probedFor = async (o: Deps, taskId: string, tests: readonly Check[]): Promise<readonly Evidence[]> => {
-  const checks = tests.map((c) => {
-    const startup = (c.execution?.setupFailed.length ?? 0) === 0 ? startupError(c.evidence) : null;
-    return { name: c.name, failing: filesOf(c), ...(startup === null ? {} : { startup }) };
-  });
-  // A red that named no file is run whole on the base (`throw-probe.ts`): only its red there, or its reach, settles it.
-  const unnamed = new Set(checks.filter((c) => c.failing.length === 0 && c.startup === undefined).map((c) => c.name)), named = checks.filter((c) => !unnamed.has(c.name));
-  const files = named.flatMap((c) => (c.startup === undefined ? c.failing : [c.name]));
-  const ran = await tryCatch(() => (o.probe ?? probeOn(o.store))(taskId, checks));
-  const evidence = ran.ok ? ran.value.filter((e) => !unnamed.has(e.file) || e.kind === 'based' || e.kind === 'reachable') : files.map((file): Evidence => ({ kind: 'unavailable', file, why: ran.error.message }));
-  const missing = (list: readonly string[], why: string): readonly Evidence[] => list.filter((file) => !evidence.some((e) => e.file === file)).map((file) => ({ kind: 'inconclusive', file, why }));
-  return [...evidence, ...missing([...unnamed], NONE_NAMED), ...missing(files, 'the probe returned no attribution')];
-};
-
-/** What the throw-probe found of a refusal's red tests: `which` names them, `proof` is its evidence in words, `rest` is
- *  the refusal without them — what the judge still decides once the probe has spoken for them — and `others` whether
- *  anything in it is still red. `cut`: each run
- *  of them stopped at its time limit, in words. */
-type Probed = { readonly which: string; readonly proof: readonly string[]; readonly rest: Refused; readonly others: boolean; /** Every red named no failing file: the probe had nothing to go on. */ readonly unnamed: boolean; readonly cut: readonly string[]; /** How many failing cases were red the same way on the base, where every red was (`based`); absent otherwise. */ readonly onBase?: number };
-
-/** Where every red the probe ruled on was red on the base the same way, how many cases fail: the ones already there. A
- *  run stopped at its limit never ran every file, so it is no pass apart from them (`probed`). */
-const allOnBase = (evidence: readonly Evidence[], tests: readonly Check[]): { readonly onBase?: number } => {
-  const based = evidence.flatMap((e) => (e.kind === 'based' ? [e] : []));
-  return based.length === 0 || based.length !== evidence.length || tests.some(stopped) ? {} : { onBase: based.reduce((n, e) => n + Math.max(1, e.cases.head.length), 0) };
-};
-
-/** Keep the runner's own diagnostics beside only the headers attributed to this change. Consecutive headers can
- *  share one hook error, so filter those headers together before retaining their shared diagnostic. */
-const changeCheck = (c: Check, changes: readonly Evidence[]): Check | undefined => {
-  const mine = changes.filter((e) => filesOf(c).includes(e.file) || c.name === e.file);
-  if (mine.length === 0) return undefined;
-  if (filesOf(c).every((file) => mine.some((e) => e.file === file)) && mine.every((e) => e.kind !== 'based')) return c;
-  const output: string[] = [];
-  let headers: string[] = [];
-  let body: string[] = [];
-  const flush = (): void => {
-    const kept = headers.filter((line) => mine.some((e) => redCasesOf(line).some((test) => test.file === e.file)
-      && (e.kind !== 'based' || (failedCasesOf(line) ?? []).some((name) => !e.cases.base.includes(name)))));
-    if (kept.length > 0) output.push(...kept, ...body);
-    [headers, body] = [[], []];
-  };
-  for (const line of withoutAnsi(c.evidence).split('\n')) {
-    if (redCasesOf(line).length > 0) {
-      if (body.length > 0) flush();
-      headers.push(line);
-    } else if (headers.length > 0) body.push(line);
-  }
-  flush();
-  return { ...c, failing: mine.map((e) => e.file), evidence: output.join('\n') || 'The throw-probe identified a regression; see its note below.' };
-};
-
-// A check that only ran past its time failed nothing: never the probe's, whose "named no failing file" would hold it.
-const probes = (c: Check): boolean => redTest(c) && !onlyLate(c);
-
-/** The red tests' evidence. **Where every named file is cleared, the files a cut run never finished are run too** (#3774),
- *  alone, by the same probe and once: each is then one of its check's files, ruled on as any the run named. */
-const probedCut = async (o: Deps, taskId: string, v: Verification): Promise<{ readonly v: Verification; readonly evidence: readonly Evidence[] }> => {
-  const tests = v.checks.filter(probes);
-  const named = await probedFor(o, taskId, tests);
-  const rest = tests.map((c): Check => ({ name: c.name, ok: false, evidence: '', failing: unfinished(c) })).filter((c) => filesOf(c).length > 0);
-  if (rest.length === 0 || ruling(named).kind !== 'unrelated') return { v, evidence: named };
-  const withRest = (c: Check): Check => {
-    const files = rest.find((r) => r.name === c.name)?.failing;
-    return files === undefined || !probes(c) ? c : { ...c, failing: [...(c.failing ?? []), ...files] };
-  };
-  return { v: { ...v, checks: v.checks.map(withRest) }, evidence: [...named, ...(await probedFor(o, taskId, rest))] };
-};
-
-/** Attribute every red test before retry, including the brief's named files. The probe compares immutable commits;
- *  naming a file is no evidence that the change caused its failure. */
-const probed = async (o: Deps, p: Task, refused: Refused, { at, l }: { readonly at: Round; readonly l: Refusals }): Promise<Next> => {
-  if (!refused.v.checks.some(probes)) return judged(o, p, refused, at);
-  const { v, evidence } = await probedCut(o, p.taskId, refused.v);
-  refused = { ...refused, v };
-  const tests = v.checks.filter(probes);
-  const caveats = evidence.filter((e) => e.kind === 'startup' || e.kind === 'unavailable').map(evidenceLine);
-  if (caveats.length > 0) refused = { ...refused, report: { ...refused.report, decisions: [...refused.report.decisions, ...caveats] } };
-  const attributed = evidence.map((e) => ({
-    evidence: e,
-    decision: attributionOf({ evidence: e, message: tests.find((c) => filesOf(c).includes(e.file) || c.name === e.file)?.evidence ?? evidenceLine(e) }),
-  }));
-  if (evidence.some((e) => e.kind === 'unchanged' && caveats.length === 0)) return judged(o, p, refused, at);
-  const owners = evidence.filter((e) => e.kind === 'goal' && e.owner !== null).map(evidenceLine);
-  const scoped = owners.length === 0 ? refused : { ...refused, report: { ...refused.report, notes: [refused.report.notes ?? '', ...owners].filter((s) => s !== '').join('\n') } };
-  const rest: Refused = { ...scoped, v: { ...v, checks: v.checks.filter((c) => !probes(c)) } };
-  const changed = attributed.some(({ decision }) => decision.kind === 'change');
-  const cleared = attributed.length > 0 && attributed.every(({ decision, evidence: e }) => e.kind !== 'unavailable' && (decision.kind === 'base' || decision.kind === 'unrelated'));
-  // Filed before it is said, so the row names the heal that has each red already on the base (S259).
-  const heals = await healed(o, p.taskId, tests, attributed.flatMap(({ decision, evidence: e }) => decision.kind === 'base' ? [e] : []));
-  // Keep each independent cause, even beside a regression; a run-wide verdict used to discard the base evidence.
-  const proof = attributed.map(({ decision, evidence: e }) => decision.kind === 'change' && e.kind === 'based'
-    ? `${e.file}: red only with the change: ${e.cases.head.filter((c) => !e.cases.base.includes(c)).join('; ')}`
-    : healedSaid(heals)(e));
-  const found: Probed = { which: tests.map((c) => c.name).join(', '), proof, cut: tests.flatMap(cutWords), rest, others: rest.v.checks.some((c) => !c.ok), unnamed: allUnnamed(evidence), ...allOnBase(evidence, tests) };
-  if (changed) {
-    const changes = attributed.flatMap(({ decision, evidence: e }) => decision.kind === 'change' ? [e] : []);
-    const aside = proof.filter((_, i) => attributed[i]?.decision.kind !== 'change');
-    if (aside.length > 0) o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: `set aside from worker retry:\n${aside.join('\n')}` });
-    const retry: Refused = { ...refused, v: { ...v, checks: v.checks.flatMap((c) => {
-      const check = probes(c) ? changeCheck(c, changes) : c;
-      return check === undefined ? [] : [check];
-    }) } };
-    return reached(o, p, retry, { at, l, found: { ...found, proof: [...proof.filter((_, i) => attributed[i]?.decision.kind === 'change'), ...owners] }, startup: changes.some((e) => e.kind === 'startup-regression') });
-  }
-  return cleared ? unrelated(o, p, scoped, { at, found }) : unresolved(o, p, refused, { at, found });
-};
-
-/** A proven regression goes back within the normal budget; only a retry carrying startup proof spends its one turn. */
-const reached = (o: Deps, p: Task, refused: Refused, { at, l, found, startup }: { readonly at: Round; readonly l: Refusals; readonly found: Probed; readonly startup: boolean }): Next => {
-  if (startup && l.startupRetried === true) return { outcome: err(`${HELD}${found.which} unresolved — ${found.proof.join('; ')}`) };
-  const said = defaultRecourse(at);
-  if (startup && said.kind === 'retry') keepRefusals(o, p, l, { startupRetried: true });
-  return acted(o, p, refused, { ...(said.kind === 'retry' ? { kind: 'retry', note: found.proof.join('\n') } : settled(said)), by: 'throw-probe' });
-};
-
-/** Proven unrelated failures are set aside, their evidence kept on the task; other checks still decide it. A run
- *  of them that was cut is said with them. */
-const unrelated = (o: Deps, p: Task, refused: Refused, { at, found }: { readonly at: Round; readonly found: Probed }): Promise<Next> => {
-  const proof = [...found.proof, ...found.cut].join('; ');
-  // The branch the red was already on: where the work lands, a goal task's goal branch, else the default branch.
-  const landing = healLanding(o.store, p.taskId);
-  const onBase = found.onBase === undefined ? {} : { onBase: { tests: found.onBase, branch: landing.ok && landing.value !== null ? landing.value : 'main' } };
-  if (!found.others) return Promise.resolve(acted(o, p, refused, { kind: 'accept', why: proof, by: 'throw-probe', ...onBase }));
-  o.bus.emit({ type: 'supervisor.decided', taskId: p.taskId, what: `set ${found.which} ${SET_ASIDE} — ${proof}`, outcome: 'allowed', rule: '', lift: '', until: 0, routine: false });
-  return judged(o, p, found.rest, at);
-};
-
-/** What a worker sent back over a red nobody could attribute is told: whose it is is unknown, so it reads its own run. */
-const UNKNOWN_NOTE = 'nothing here can say whether this red is your change’s. Run the check yourself and read what failed: if your change caused it, fix it; if it did not, change nothing for it and say in your report why it is not yours, with what shows it.';
-
-/** Evidence missing or inconclusive. **It goes back to the worker first, on every dial** (2026-12-16): the probe knows
- *  less of the change than the session that made it, whose own run is the evidence there is. The same red again, or the
- *  retries spent, is the owner's card, and their word stands; with nobody to answer, your check is still red and the
- *  task ends on it: held with the probe's evidence, or in the check's own last lines where it named no file. */
-const unresolved = async (o: Deps, p: Task, refused: Refused, { at, found }: { readonly at: Round; readonly found: Probed }): Promise<Next> => {
-  const proof = found.proof.length === 0 ? 'no throw-probe evidence' : found.proof.join('; ');
-  if (defaultRecourse(at).kind === 'retry') return acted(o, p, refused, { kind: 'retry', note: `${proof}\n${UNKNOWN_NOTE}`, by: 'throw-probe' });
-  const said = at.canAsk ? await cardOf(o, p, { v: refused.v, round: at.retries, probe: found.proof }) : UNASKED;
-  const word = unanswered(said) ? null : wordOf(said);
-  if (word !== null) return acted(o, p, refused, settled(word));
-  if (at.canAsk || !found.unnamed) return { outcome: err(`${HELD}${found.which} unresolved — ${proof}`) };
-  const output = refused.v.checks.filter((c) => !c.ok).map((c) => tailOf(c.evidence).split('\n').filter((l) => l.trim() !== '').join(' · ')).join('; ');
-  return acted(o, p, refused, { kind: 'kill', why: `red with no failing test file named, and its retry is spent: ${output}`, by: 'throw-probe' });
+/** **The checks already red before the task are set apart, said once; the rest is the worker's.** Nothing left, the report
+ *  is taken as a pass apart from them. */
+const answered = async (o: Deps, p: Task, refused: Refused, at: Round): Promise<Next> => {
+  const reds = refused.v.checks.filter((c) => !c.ok);
+  const before = await (o.onBase ?? baseRedOn(o.store))(p.taskId, reds.filter((c) => !onlyLate(c)));
+  if (before.red.length === 0) return judged(o, p, refused, at);
+  const apart = new Set(before.red.map((r) => r.name)), tests = before.red.reduce((n, r) => n + r.tests, 0);
+  const cut = reds.filter((c) => apart.has(c.name) && c.timedOut === true).map((c) => c.name);
+  const why = `${[...apart].join(', ')} failed the same way before this task began${cut.length === 0 ? '' : `; ${cut.join(', ')} stopped at its time limit, so not all of it ran`}`;
+  // A pass apart from them only where they are counted and ran to their end; else it is said as taken over a red check.
+  const pass = before.red.every((r) => r.tests > 0) && cut.length === 0 ? { onBase: { tests, branch: before.branch } } : {};
+  if (reds.every((c) => apart.has(c.name))) return acted(o, p, refused, { kind: 'accept', why, by: 'verifier', ...pass });
+  o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: `${why} — not sent back to the worker` });
+  return judged(o, p, { ...refused, v: { ...refused.v, checks: refused.v.checks.filter((c) => !apart.has(c.name)) } }, at);
 };

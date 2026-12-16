@@ -8,7 +8,6 @@ import type { EditsAsk, EditsRead } from './edits-read.js';
 import type { FromThread, TapeAsk, ToThread } from './jobs-wire.js';
 import type { Line, TapeBytes } from '../memory/tape.js';
 import type { Store } from '../memory/store.js';
-import type { TipAsk, TipRead } from './main-tip.js';
 
 const hub = threadHub<ToThread, FromThread, Ear<FromThread>>({ path: 'harness/jobs-thread', named: 'the jobs thread', closed: 'the jobs thread closed before it answered' });
 
@@ -18,8 +17,6 @@ const ASKED_ELSE = 'the jobs thread answered another question';
 /** The longest an edited-after look may read: a whole look of the owner's week took seconds on the loop at worst,
  *  under swap; ten times the worst seen leaves a slow disk its time and still frees a thread a hung git holds. */
 const EDITS_MS = 600_000;
-/** The longest the main watch's read of its tip may take: a fetch on a slow network, and a declaration read. */
-const TIP_MS = 300_000;
 /** The longest a picture may take to be checked and written: a full screen is a few megabytes. */
 const FRAME_MS = 30_000;
 /** The longest a tape may take to be made or read: #543's 26,468 events took about 50 ms on the loop. */
@@ -44,13 +41,6 @@ export const editsOff = async (ask: EditsAsk): Promise<Result<EditsRead, string>
   const r = await job(`edited-after look of ${ask.cwd}`, (k) => ({ k, t: 'edits', ask }), EDITS_MS);
   if (!r.ok) return r;
   return r.value.t === 'edits' ? ok(r.value.read) : err(ASKED_ELSE);
-};
-
-/** The main watch's read of the default branch's tip (`main-tip.ts readTip`). */
-export const tipOff = async (ask: TipAsk): Promise<Result<TipRead, string>> => {
-  const r = await job(`main-watch tip of ${ask.cwd}`, (k) => ({ k, t: 'tip', ask }), TIP_MS);
-  if (!r.ok) return r;
-  return r.value.t === 'tip' ? ok(r.value.read) : err(ASKED_ELSE);
 };
 
 /** A folder's picture being written, and the newest one asked for since — written next, any between it dropped — with

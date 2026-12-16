@@ -68,7 +68,7 @@ export const publicationEvidence = (store: Store, workId: string, sha: string): 
 const READ = 200;
 const NOT_RECORDED = 'accepted; who accepted is not recorded';
 /** Whose word the alert of a taken refusal names (`recourse.ts acted`), in the words the pull request says it. */
-const RULES = [['judge', 'its judge took the report'], ['throw-probe', 'its throw-probe found the failing tests unrelated to the change']] as const;
+const RULES = [['judge', 'its judge took the report'], ['verifier', 'its failing tests failed the same way before the task began'], ['throw-probe', 'its throw-probe found the failing tests unrelated to the change']] as const;
 type Decided = Extract<Stamped, { readonly type: 'supervisor.decided' }>;
 const read = <T>(r: Result<T, Error>): T => {
   if (!r.ok) throw r.error;
@@ -97,7 +97,7 @@ const ruleOf = (decided: Decided, after: readonly Stamped[]): string | undefined
   const named = RULES.find(([by]) => alerts.some(({ detail, onBase }) => {
     const [lead = '', ...rest] = detail.split(` — the ${by}: `), why = rest.join(` — the ${by}: `), head = acceptedOverRed([]);
     if (rest.length === 0) return false;
-    // A take whose only red was already red on the base is said as a pass apart from it (`recourse.ts unrelated`).
+    // A take whose only red was already red on the base is said as a pass apart from it (`recourse.ts answered`).
     if (onBase !== undefined) return lead === passedApartFromBase(onBase) && decided.what.startsWith(`${ACCEPTED_OVER} `) && decided.what.endsWith(` failing — ${why}`);
     return lead.startsWith(head) && decided.what === `${ACCEPTED_OVER} ${lead.slice(head.length)} failing — ${why}`;
   }));

@@ -9,7 +9,6 @@ import { attempt, err, ok, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import type { Gh } from './gh.js';
 import { prFacts, type PrFacts } from '../core/rpc.js';
-import { attributionOf } from './root-cause.js';
 
 type CheckState = 'pass' | 'fail' | 'pending';
 export type PrCheck = {
@@ -18,8 +17,6 @@ export type PrCheck = {
   readonly tail?: string;
   /** CI evidence is separate from tail, whose presence identifies a local check to pr-fix. */
   readonly failure?: CheckFailure;
-  /** Main's merged repair this check waited on (`pr-attribution.ts`): this check's own repair brings the base in. */
-  readonly waited?: string;
 };
 
 /** One thing a person said: a review thread's first comment, or a plain comment on the PR. `trusted`: said by
@@ -255,7 +252,7 @@ export const readFailures = async (gh: Gh, repo: string, checks: readonly PrChec
       continue;
     }
     evidence.set(check.name, failure.value);
-    if (attributionOf({ message: failure.value.tail, classification: failure.value }).kind === 'outside') {
+    if (failure.value.infrastructure) {
       infrastructure.add(check.name);
       runs.add(failure.value.run);
     }

@@ -9,8 +9,5 @@
     { "name": "product", "run": "npm run -s knip:product", "covers": ["src/**", "scripts/**", "extension/**", "knip.json", "knip.product.js", "package.json", "package-lock.json"] },
     { "name": "skills", "run": "npm run -s skills:check", "covers": ["skills/**", ".*-plugin/**", "scripts/skills-check.mjs", "package.json"] },
     { "name": "screens", "run": "npm run -s screens:near", "covers": ["src/**", "scripts/**", "extension/**"] }
-  ],
-  "slowChecks": [
-    { "name": "full", "verdict": "~/.local/state/briefy-gate/verdicts/{tree}.json" }
   ]
 }

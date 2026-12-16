@@ -1,6 +1,7 @@
 // **A login or a key the vendor refused is not the work failing** (#180, #181 and #183, 2026-10-13: one refused API key,
 // three tasks failed the same way, each a fresh start the key could never pass). When its selected route is refused, the task pauses with the fix in its words — paste a working key, or sign in again — and
 // `/resume` takes it up. Nothing moves it to another way of paying by itself: plan or key is the owner's choice.
+import { createHash } from 'node:crypto';
 import { attempt, err, tryCatch, type Result } from '../core/result.js';
 import type { Report } from '../workers/report.js';
 import { NO_WORKER, type Placement } from './assign.js';
@@ -14,7 +15,6 @@ import type { AuthStatus } from '../providers/auth.js';
 import { holdsPlan, planStatus } from '../providers/chatgpt-plan.js';
 import { asAdapterId, type WorkerAdapter } from '../workers/adapter.js';
 import { roleOfMode } from './roles.js';
-import { attributionOf, markOf } from './root-cause.js';
 import { waitFor } from '../core/wait.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import { asMode, type Mode } from '../core/intent.js';
@@ -41,9 +41,11 @@ export const refusedLogin = (last: Result<Report, string>, quota = false): Resul
   return err(pausedOutcome(`— the vendor refused its login (“${said}”): paste a working key with /key, or sign in again`));
 };
 
+/** The card's id keeps its old spelling: a card put up before an update is still the one answered after it. */
+const ID_HEX = 8;
 /** A refusal is the owner's decision. Answering acknowledges the hold; it never chooses a new billing route. */
 const askRefused = (asker: Pick<Asker, 'ask' | 'pending'>, signature: string, why: string): string => {
-  const id = `route-refused:${markOf(signature)}`;
+  const id = `route-refused:root-cause:${createHash('sha256').update(signature).digest('hex').slice(0, ID_HEX)}`;
   if (!asker.pending().some((q) => q.questionId === id)) {
     void asker.ask(`${why}\n\nAffected tasks are held on their selected routes. Resolve the diagnostic above, then check again. Briefy keeps the selected login and billing route.`, ['Check again', 'Keep paused'], { id, kind: 'question', stopsWithTurn: id, kept: true });
   }
@@ -161,12 +163,11 @@ export const createRouteRefusals = (o: HoldOptions): RouteRefusals => {
   const hold = (input: PlacedCheck, outcome: string, diagnostic: LoginRow | undefined, quota = false): void => {
     const { taskId, pick, mode } = input;
     const route = loginRoute(pick);
-    const decision = attributionOf({ message: outcome, incident: `${quota ? 'quota' : 'sign-in'}:${route}`, wait: quota ? waitFor.quota() : waitFor.vendor(route) });
-    if (decision.kind !== 'outside') return;
+    const signature = `${quota ? 'quota' : 'sign-in'}:${route}`;
     const detail = diagnostic === undefined ? `${roleOfMode(mode)}: ${pick.adapter}:${pick.model ?? ''} — ${outcome}` : `${diagnostic.line}\n${outcome}`;
-    const card = askRefused(o.asker, decision.signature, detail);
+    const card = askRefused(o.asker, signature, detail);
     held.set(taskId, { pick, mode, outcome, card, quota });
-    waiting(o, taskId, detail, { wait: waitFor.card(card), why: decision.signature, routeHold: { ...pick, outcome, quota } });
+    waiting(o, taskId, detail, { wait: waitFor.card(card), why: signature, routeHold: { ...pick, outcome, quota } });
   };
   const stillHeld = (id: string, route: HeldRoute): boolean => {
     if (inactive(id) || held.get(id) !== route || !sameRoute(route.pick, o.current(id, route.mode))) return false;

@@ -23,7 +23,6 @@
 #
 # The records are the machine's, under one folder for every clone and worktree (a tree is the same tree in each):
 # `quick` and `full`, one `<tree> <commit> <time> [word…]` line each.
-# Final and saved full results are also exported atomically as `verdicts/<full-tree>.json`, without another run.
 set -uo pipefail
 # A git hook exports GIT_DIR (a worktree's push names its own git folder): left on, every test's throwaway repo is
 # this clone, and the 10-15 run wrote 294 commits on main, 64 branches and core.bare into it. The repo is found from here.
@@ -236,9 +235,6 @@ blame() {
   if [ -n "$files" ]; then bun scripts/near.mts suspects "$from" "$tip" $files | sed 's/^/  suspect: /'; return 0; fi
   git log --first-parent --format='  in the range: %h %s' "$from..$tip"
 }
-export_full() {
-  bun scripts/gate-verdict.mts "$state" "$1" || echo "gate: verdict export failed for $1" >&2
-}
 # A task check waiting for a lane goes before the full run's next step (2026-10-22): task checks waited out whole runs,
 # 45 and 56 min, as pushes chained one after another. The steps run at nice 15 and never count against a lane
 # (`check-lane.ts checkQueue`), so a check waits only for other checks' lanes, and the full run holding back frees none:
@@ -307,16 +303,15 @@ killed() {
     echo "${files:-(none visible in log)}"
   } >> "$log"
   note "$tree" "$tip" "red check killed by signal $((rc - 128)) ($log)" full
-  export_full "$tree"
   return 0
 }
 full_once() {
   local tip=$1 wt=$2 tree log rc files evred flaky evrc static redlog s
   tree=$(git rev-parse "$tip^{tree}")
-  if [ -n "$(seen "$tree" full)" ]; then export_full "$tree"; return 1; fi
+  if [ -n "$(seen "$tree" full)" ]; then return 1; fi
   log="$state/logs/full-$(git rev-parse --short "$tip").log"
   echo "$(git rev-parse --short "$tip") since $(date '+%H:%M')" > "$state/lock/what"
-  checkout "$tip" "$wt" > "$log" 2>&1 || { note "$tree" "$tip" "red checkout ($log)" full; export_full "$tree"; return 0; }
+  checkout "$tip" "$wt" > "$log" 2>&1 || { note "$tree" "$tip" "red checkout ($log)" full; return 0; }
   # Lower than anything an agent runs: nobody waits on this one. The static checks beside the suite (`beside`).
   static="${log%.log}.static.log"
   full_step env BRIEFY_VITEST_STARTS=1 nice -n 15 bash -c "$(declare -f beside); beside \"\$@\"" beside "$static" npm run check:static -- npm test >> "$log" 2>&1
@@ -343,7 +338,7 @@ full_once() {
   fi
   # A queue round red on its tests is said now (2026-10-27): the round is split or sent back whatever its evals say, and
   # their minutes were the next round's wait. A run on dev still reads every eval, for `blame`.
-  if [ "$rc" != 0 ] && queued_tree "$tree"; then note "$tree" "$tip" "red ${files:-check} ($redlog)" full; export_full "$tree"; return 0; fi
+  if [ "$rc" != 0 ] && queued_tree "$tree"; then note "$tree" "$tip" "red ${files:-check} ($redlog)" full; return 0; fi
   # The flaky set beside the CI evals (`beside`): its ordinary failures are said on the record and never make a run red
   # (`scripts/evals.sh`).
   full_step nice -n 15 bash -c "$(declare -f beside); beside \"\$@\"" beside "$log.flaky" scripts/evals.sh flaky -- scripts/evals.sh ci > "$log.evals" 2>&1
@@ -357,10 +352,9 @@ full_once() {
     evred=$(cat "$log.evals.still")
     killed "$evrc" "$evred" "$tree" "$tip" && return 0
   fi
-  if [ "$rc" = 0 ] && [ -z "${evred:-}" ]; then note "$tree" "$tip" "green${flaky:-}" full; export_full "$tree"; return 0; fi
+  if [ "$rc" = 0 ] && [ -z "${evred:-}" ]; then note "$tree" "$tip" "green${flaky:-}" full; return 0; fi
   note "$tree" "$tip" "red $([ "$rc" != 0 ] && echo "${files:-check}")${evred:-} ($redlog)${flaky:-}" full
   queued_tree "$tree" || (cd "$wt" && blame "$tip" "$files") >> "$state/full-suspects" 2>&1
-  export_full "$tree"
   return 0
 }
 full() {

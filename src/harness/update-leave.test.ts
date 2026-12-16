@@ -11,7 +11,6 @@ import { pausedForUpdate } from './restart.js';
 import { createLeaving, recheckOf } from './update-leave.js';
 import { observe, oneStepWorker } from '../evals/kit.js';
 import { paths } from '../core/paths.js';
-import * as throwProbe from './throw-probe.js';
 import * as verification from './verify.js';
 import { join } from 'node:path';
 import { openDb } from '../memory/db.js';
@@ -213,18 +212,14 @@ describe('a task resumed after an update cut its checks', () => {
     if (!corrected) b.store.updateTask(id, { state: 'failed', summary: 'held: test unresolved — it reached the change, but it is red on the base too' });
     const atChecks: number[] = [];
     b.bus.subscribe((e) => { if (e.type === 'task.verifying' && e.taskId === id) atChecks.push(legs); });
-    const probe = vi.fn<throwProbe.Probe>(() => Promise.resolve([]));
-    const mocked = vi.spyOn(throwProbe, 'probeOn').mockReturnValue(probe);
     const checks = vi.spyOn(verification, 'verifyWorktree').mockResolvedValue({ passed: true, checks: [] });
     try {
       const resumed = await b.runner.resume(id);
       expect([resumed.ok, legs, atChecks, await recheckOf(id)]).toEqual([true, 0, [0], undefined]);
       expect(resumed.ok && resumed.value.summary).toBe(REPORT.summary);
-      expect(probe).not.toHaveBeenCalled();
       const after = b.store.taskRetries(id);
       expect(after.ok && after.value.state).toMatchObject({ retries: Number(corrected), status: 'clear' });
     } finally {
-      mocked.mockRestore();
       checks.mockRestore();
       await b.stop();
     }
