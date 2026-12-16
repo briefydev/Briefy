@@ -465,7 +465,7 @@ describe('createBrowserLink', () => {
       expect(again.coming()).toBe(true);
       await again.stop();
       // Safari's app reads the token from this file (its handler has no socket to ask): only there is it written.
-      const safari = await createBrowserLink({ ...deps, safari: () => true });
+      const safari = await createBrowserLink({ ...deps, safari: () => Promise.resolve(true) });
       expect(JSON.parse(readFileSync(join(home, KEY_FILE), 'utf8'))).toEqual({ port: cfg().browser.port, token: key.value.token });
       await safari.stop();
     } finally {

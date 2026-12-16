@@ -82,7 +82,7 @@ export type BrowserDeps = {
   /** The Briefy app opened, whose window leads to Safari's extension settings. */
   readonly openSafari?: () => string;
   /** The Briefy app that carries Safari's extension is installed: its handler reads the token from the key file. */
-  readonly safari?: () => boolean;
+  readonly safari?: () => Promise<boolean>;
 };
 
 export type BrowserLink = {
@@ -138,7 +138,7 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
   const keep = async (port: number | null): Promise<void> => {
     if (d.home === undefined) return;
     const file = join(d.home, KEY_FILE);
-    const key = d.safari?.() === true && held !== '' ? { port, token: held } : { port };
+    const key = (await d.safari?.()) === true && held !== '' ? { port, token: held } : { port };
     await (port === null ? rm(file, { force: true }) : writeOwnerOnly(file, JSON.stringify(key))).catch((e: unknown) => { d.log(`browser: cannot keep the port at ${file} — ${String(e)}`); });
   };
   /** When the host script last answered an extension (its touch), else 0. */
