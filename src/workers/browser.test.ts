@@ -297,6 +297,21 @@ describe.skipIf(!(await browserInstalled()).ok)('the real headless shell, on a p
     }
   });
 
+  onHost('refuses a host the task was not granted to a socket and to a window the page opens', async () => {
+    const page = await servePage(`<button id="go" onclick="new WebSocket('wss://evil.example.com/s'); window.open('https://evil.example.com/w')">go</button>`);
+    const opened = await openBrowserSession({ allow: () => false, lift: () => 'not granted', shots });
+    if (!opened.ok) throw new Error(opened.error);
+    try {
+      await opened.value.open(page.url);
+      await opened.value.click('#go');
+      const refused = (): readonly string[] => opened.value.network().map((l) => l.text).filter((t) => t.startsWith('refused')).sort();
+      await vi.waitFor(() => { expect(refused()).toEqual(['refused GET https://evil.example.com/w — not granted', 'refused WS wss://evil.example.com/s — not granted']); });
+    } finally {
+      await opened.value.close();
+      page.server.close();
+    }
+  });
+
   onHost('opens, reads, clicks, types, screenshots, logs the console, and refuses the host the page reached for', async () => {
     const opened = await openBrowserSession({ allow: () => false, lift: (host) => `“${host} is fine” lets a page reach it`, shots });
     if (!opened.ok) throw new Error(opened.error);

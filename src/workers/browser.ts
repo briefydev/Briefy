@@ -101,7 +101,7 @@ const said = async (act: () => Promise<string>): Promise<Result<string, string>>
 /** The page's state after an act, in one line: where it is and what it says. */
 const where = async (page: Page): Promise<string> => `${await page.title()} — ${page.url()}`;
 
-const wire = (page: Page, o: SessionOptions, logs: { readonly console: Line[]; readonly network: Line[] }): void => {
+const wire = (page: Page, logs: { readonly console: Line[]; readonly network: Line[] }): void => {
   page.on('console', (m) => {
     keep(logs.console, `${m.type()}: ${m.text()}`);
   });
@@ -114,14 +114,20 @@ const wire = (page: Page, o: SessionOptions, logs: { readonly console: Line[]; r
   page.on('requestfailed', (r) => {
     keep(logs.network, `failed ${r.method()} ${r.url()} — ${r.failure()?.errorText ?? ''}`);
   });
-  // Every request the page makes, not only the ones the worker asked for: a script that fetches a host the task
-  // was not granted is refused at the page, and the network log says so — the allowlist is the page's, not the URL bar's.
-  void page.route('**/*', (route) => {
-    const host = hostOf(route.request().url());
-    if (isLoopback(host) || o.allow(host)) return route.continue();
-    keep(logs.network, `refused ${route.request().method()} ${route.request().url()} — ${o.lift(host)}`);
-    return route.abort('blockedbyclient');
-  });
+};
+
+/** Every request the browser makes, not only the ones the worker asked for: a script, a window it opens or a socket that
+ *  reaches a host the task was not granted is refused, and the network log says so. Service workers are off, whose own
+ *  requests no route sees. */
+const onlyAllowed = async (context: BrowserContext, o: SessionOptions, network: Line[]): Promise<void> => {
+  const open = (what: string, url: string): boolean => {
+    const host = hostOf(url);
+    if (isLoopback(host) || o.allow(host)) return true;
+    keep(network, `refused ${what} ${url} — ${o.lift(host)}`);
+    return false;
+  };
+  await context.route('**/*', (route) => (open(route.request().method(), route.request().url()) ? route.continue() : route.abort('blockedbyclient')));
+  await context.routeWebSocket(/./u, (socket) => { if (open('WS', socket.url())) socket.connectToServer(); else void socket.close(); });
 };
 
 /** One session: one browser, one ephemeral context, one page. Opened on the first act, closed with the task. */
@@ -131,13 +137,14 @@ export const openBrowserSession = async (o: SessionOptions): Promise<Result<Brow
   const { chromium } = await import('playwright-core');
   const launched = await tryCatch(async (): Promise<{ readonly browser: Browser; readonly context: BrowserContext; readonly page: Page }> => {
     const browser = await chromium.launch({ headless: true });
-    const context = await browser.newContext({ viewport: { width: BROWSER.width, height: BROWSER.height } });
+    const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: BROWSER.width, height: BROWSER.height } });
     return { browser, context, page: await context.newPage() };
   });
   if (!launched.ok) return err(`the browser did not start: ${launched.error.message.split('\n')[0] ?? ''}`);
-  const { browser, page } = launched.value;
+  const { browser, context, page } = launched.value;
   const logs: { readonly console: Line[]; readonly network: Line[] } = { console: [], network: [] };
-  wire(page, o, logs);
+  wire(page, logs);
+  await onlyAllowed(context, o, logs.network);
   // The look script on every document, so a nameless control can still be named; a build without it names none.
   const look = await lookScript();
   if (look.ok) await page.addInitScript(look.value);

@@ -299,7 +299,7 @@ const overrideOf = (id: number): string => `/override ${memoryRef(id)} <why>`;
 /** **The dial parks what it would have asked** (the owner, 2026-09-14). `never ask me` is the owner's own consent,
  *  and under it the supervisor allows an outward push (`supervised`); the dial's consent is inferred, and unattended
  *  full-auto pushing outward with nobody watching is what the report must narrate, not what it silently does. So each
- *  of the judge's rows — money, a secret, an outward call, a tainted task, a fetched program, a call the model half
+ *  of the judge's rows — money, a secret, an outward call, a tainted task, a call the model half
  *  reads as sensitive or cannot read — and an owner's rule that says *ask me* is **not done**: the worker is told why
  *  and what lifts it, the digest lists it with the same lift, and the task carries on. */
 const parkedByTheDial = (deps: Deps, o: { readonly taskId: string; readonly now: number; readonly req: PermissionRequest }, park: { readonly why: string; readonly because: string; readonly lift: string }): Decision => {
