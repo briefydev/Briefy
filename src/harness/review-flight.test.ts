@@ -395,13 +395,37 @@ describe('a restart between a review’s answer and its verdict', () => {
     await q.close();
   });
 
+  const twoDaysOn = (): void => { const now = Date.now(); vi.spyOn(Date, 'now').mockReturnValue(now + 172_800_000); };
+  const saidUnread = (q: Awaited<ReturnType<typeof quick>>): number => q.h.seen.filter((e) => e.type === 'task.alert' && e.detail.includes('over a day ago')).length;
   it('asks nothing by itself for work that finished over a day ago, and says once that nobody read it', async () => {
-    const q = await answeredMustFix();
-    const now = Date.now();
-    vi.spyOn(Date, 'now').mockReturnValue(now + 172_800_000);
+    const q = await quick();
+    await q.loop().drain();
+    twoDaysOn();
     expect([await q.restart(), await q.restart(), q.verdicts(), q.started]).toEqual([[], [], [], [q.job]]);
-    expect(taskIn(q.h.store, q.id)?.review?.state).toBe('failed');
-    expect(q.h.seen.filter((e) => e.type === 'task.alert' && e.detail.includes('over a day ago'))).toHaveLength(1);
+    expect([taskIn(q.h.store, q.id)?.review?.state, saidUnread(q)]).toEqual(['failed', 1]);
+    await q.close();
+  });
+
+  it('reads an answer already saved however late, and buys no other', async () => {
+    const q = await answeredMustFix();
+    twoDaysOn();
+    await takenUp(q);
+    expect([q.verdicts().length, q.started, saidUnread(q)]).toEqual([1, [q.job], 0]);
+    expect(JSON.stringify(q.verdicts())).toContain(MUST_FIX.claim);
+    await q.close();
+  });
+
+  it('never calls a review unread that read an earlier finish of the same work', async () => {
+    const q = await quick();
+    await q.loop().drain();
+    said(q, []);
+    await takenUp(q);
+    twoDaysOn();
+    await q.loop().drain();
+    reportDone(q.h, q.id);
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 172_800_000);
+    expect([await q.restart(), saidUnread(q), q.started]).toEqual([[], 0, [q.job]]);
+    expect(taskIn(q.h.store, q.id)?.review?.state).not.toBe('failed');
     await q.close();
   });
 
