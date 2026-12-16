@@ -221,20 +221,15 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   what to change, and it files the changed list.
   If the list of **Improve uploads** (g1) could not be filed before any task existed, `/resume g1` puts its card up
   again from the saved list.
-- **Red branches get priority.** When a slot frees, fixes for a red main or planned work's branch run before reviews and new
-  build work, unless you have put a task ahead with `/first`. Alerts and repair briefs name the branch that is red;
-  a repair for planned work lands on its branch.
+- **Reviews go first.** When a slot frees, a review or a review's fix runs before new build work, unless you have put a
+  task ahead with `/first`.
 - **Done needs a change, and so does a review.** A task whose commits change no file is not done: its worker is told so,
   and where it says there is nothing to do, the task pauses with that reason. Finished work with nothing a review reads —
   a lock file alone, a merge that changed no file — says `review: none · no changes to review`. Automatic reviews,
   `/review` and reviews resumed after a restart all skip it.
-- **Review rounds have a stopping point.** One fix runs unasked. If its re-check still finds a must-fix, Briefy
-  asks you to run one more round, accept with follow-up tasks, or split the work (`/effort high` and above run a
-  second fix before asking). Leaving that card unanswered does not start another round, including after a restart.
-- **A must-fix is shown, and tied to what you asked.** Each one is written as a small test and run. One whose test
-  passes is kept as a note. So is one whose test fails on something nobody asked for: the proof step reads your
-  request, your limits and your later answers, names the line the fault breaks, and says so when there is none. A
-  security hole or data loss always holds work back.
+- **One review, one fix round.** A must-fix that comes with a check Briefy can run goes back to the worker once. Briefy
+  then runs the check, and what is still red is a note on the work. A must-fix with no such check is a note at once, and
+  no second review reads the fix.
 - **Your dials.** `/mode manual|auto-edits|full-auto|plan` sets how much a worker may do before it asks. A folder
   starts on full-auto, already switched on; money, secrets and anything outward still ask. Full-auto can
   also land work: on that default, or once you switch it back on for a repo after moving the dial (↵ on full-auto in the dial, or `/mode full-auto` typed yourself;

@@ -12,7 +12,7 @@ import { DONE_STATES } from './landing.js';
 import { verdictSaid } from './merge-after.js';
 import { completionRevision } from './task-completion.js';
 import { clean } from './verify.js';
-import { rowSaved } from './row-news.js';
+import { rowSaved } from './task-row.js';
 import type { CompletionRef } from '../core/completion.js';
 import { accountingParent } from './accounting-parent.js';
 import { diffBase } from './diff-base.js';

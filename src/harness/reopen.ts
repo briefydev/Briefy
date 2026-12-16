@@ -37,7 +37,7 @@ import { resumableRow, startsFrom } from './goal-waits.js';
 import { takeBackClaim } from '../memory/task-owner.js';
 import { answerStart } from './worker-answer.js';
 import { ownsWork } from './work-owner.js';
-import { rowSaved } from './row-news.js';
+import { moveTask, rowSaved } from './task-row.js';
 import { heldForUpdate, requestIn } from './job-request.js';
 import { AWAITING_FEEDBACK, keptOn, type Kept } from './kept-session.js';
 export type { Kept } from './kept-session.js';
@@ -147,7 +147,7 @@ const claimHeld = (o: Pick<TaskRunnerOptions, 'store' | 'bus'>, row: TaskRow | u
   const { ownerRevision: expectedOwnerRevision = 0, ownerToken: expectedOwnerToken = '' } = row ?? {};
   if (row === undefined || expectedOwnerToken === '' || ownsWork(o.store, 'task', row.id)) return null;
   const { why, lift } = claimPause(row.id), summary = pausedLine(why, lift);
-  if (row.summary !== summary && HELD.has(row.state)) rowSaved(o.bus, row.id, o.store.writeRowEvent({ kind: 'task', id: row.id, patch: { state: 'paused', fromStates: ['queued', 'running', 'verifying', 'paused'], summary, lastAction: '', expectedOwnerRevision, expectedOwnerToken } }, { type: 'task.paused', taskId: row.id, why, lift, repo: row.repo ?? '', at: Date.now() }, o.bus.inject));
+  if (row.summary !== summary && HELD.has(row.state)) rowSaved(o.bus, row.id, moveTask(o, row.id, { state: 'paused', fromStates: ['queued', 'running', 'verifying', 'paused'], summary, lastAction: '', expectedOwnerRevision, expectedOwnerToken }, { type: 'task.paused', why, lift }));
   return `${why} — ${lift}`;
 };
 /** The same at a run asked for by any other door, before it is admitted: the pause it ends on, or null where it may start. */

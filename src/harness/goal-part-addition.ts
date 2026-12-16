@@ -8,6 +8,7 @@ import { taskIn, type Store, type GoalRow } from '../memory/store.js';
 import { partsOrRows, saveGoalParts } from '../memory/goal-parts.js';
 import { liveGoal } from './goal-plan-filing.js';
 import { goalParent } from '../memory/goal-requirements.js';
+import { moveTask } from './task-row.js';
 
 // Joined under an owner's pause, the part waits for the resume like the rest of the goal's work.
 const additionGoal = (o: { readonly store: Store }, goalId: string): GoalRow => liveGoal(o.store, goalId, 'the goal for this added part', { paused: 'held' });
@@ -36,7 +37,7 @@ export const fileGoalAddition = (o: { readonly store: Store; readonly bus: Event
     const linked = o.store.updateTask(taskId, { goalId, repo: row.repo, dependsOn: JSON.stringify(meta.dependsOn) });
     if (!linked.ok) throw linked.error;
     const planReceipt = retainAddition(o.store, row, taskId, brief);
-    const created = o.store.writeRowEvent({ kind: 'task', id: taskId, patch: { goalId, repo: row.repo, dependsOn: JSON.stringify(meta.dependsOn) } }, { type: 'task.created', ...(planReceipt === null ? {} : { acceptedPart: { receipt: planReceipt, index: 1, text: brief } }), taskId, brief, compiled: null, repo: row.repo ?? '', at: Date.now() }, o.bus.inject);
+    const created = moveTask(o, taskId, { goalId, repo: row.repo, dependsOn: JSON.stringify(meta.dependsOn) }, { type: 'task.created', ...(planReceipt === null ? {} : { acceptedPart: { receipt: planReceipt, index: 1, text: brief } }), brief, compiled: null });
     if (!created.ok) throw created.error;
     const kept = planReceipt === null ? ok(undefined) : o.store.writeRowEvent({ kind: 'goal', id: goalId, patch: {} }, { type: 'goal.parts-recorded', goalId, planReceipt, source: 'addition', repo: row.repo ?? '', at: Date.now() }, o.bus.inject);
     if (!kept.ok) throw kept.error;

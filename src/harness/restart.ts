@@ -37,13 +37,13 @@ import { answerAgain, failedAnswer, reviewSource, type AnswerDeps } from './work
 import { endLeftShellLines } from './shell.js';
 import { startFiledReview } from './review-size.js';
 import { claimPause, resumedUpdate } from './reopen.js';
-import { rowSaved } from './row-news.js';
+import { moveTask, rowSaved } from './task-row.js';
 import { reconcileReservations } from './spend.js';
 import { filedReview, ownsWork, rowsAtBoot, taskOwnership } from './work-owner.js';
 
 /** Boot repair is a durable fact, including metadata-only waits. Never resume after a refused repair. */
-const repair = ({ store, bus }: { readonly store: Store; readonly bus: EventBus }, r: TaskRow, patch: TaskPatch, event: Parameters<EventBus['emit']>[0]): boolean =>
-  rowSaved(bus, r.id, store.writeRowEvent({ kind: 'task', id: r.id, expectedState: r.state, patch }, { ...event, at: Date.now(), repo: r.repo ?? '' }, bus.inject));
+const repair = (o: { readonly store: Store; readonly bus: EventBus }, r: TaskRow, patch: TaskPatch, event: Parameters<typeof moveTask>[3]): boolean =>
+  rowSaved(o.bus, r.id, moveTask(o, { id: r.id, expectedState: r.state }, patch, event));
 
 /** A task held for an update keeps that hold; any other task was only interrupted. */
 const interrupted = (r: TaskRow): Pause => heldForUpdate(r) ? { why: FOR_AN_UPDATE, lift: resumeLift(r.id) } : (r.ownerToken ?? '') !== '' ? claimPause(r.id) : { why: BY_A_RESTART, lift: resumeLift(r.id) };
@@ -64,7 +64,7 @@ const reownMissing = (store: Store, bus: EventBus, row: TaskRow, onPerson: Reado
   if (status !== 'ownerless') return;
   const shut = shutFor(store, row.goalId);
   const detail = shut === null ? `ownership repaired — ${WAITING(row.id)}` : `${NOT_STARTED}ownership repaired — ${notResumed(row.id, shut)}`;
-  repair({ store, bus }, row, { lastAction: detail }, { type: 'task.alert', taskId: row.id, kind: 'no-start', detail, why: detail });
+  repair({ store, bus }, row, { lastAction: detail }, { type: 'task.alert', kind: 'no-start', detail, why: detail });
 };
 
 /** The owner's #67: a base it could not read **and** a park before any worker — the base is empty because HEAD
@@ -82,14 +82,14 @@ const roomNeverOpened = (r: TaskRow): string => `the CLI did not open — briefy
 const aged = (store: Store, bus: EventBus, r: TaskRow): void => {
   const over = r.room !== '' ? roomNeverOpened(r) : askedBeforeRepo(r) ? ASKED_BEFORE_REPO : null;
   if (over !== null) {
-    repair({ store, bus }, r, { state: 'failed', fromStates: ['queued'], summary: over }, { type: 'task.failed', taskId: r.id, message: over });
+    repair({ store, bus }, r, { state: 'failed', fromStates: ['queued'], summary: over }, { type: 'task.failed', message: over });
     return;
   }
   // A row whose line already names a way back keeps its own reason: a park on a contract that does not parse is
   // not a restart's to reword (red-team).
   if (namesWayBack(r)) return;
   const why = WAITING(r.id);
-  repair({ store, bus }, r, { lastAction: why }, { type: 'task.alert', taskId: r.id, kind: 'no-start', detail: why, why });
+  repair({ store, bus }, r, { lastAction: why }, { type: 'task.alert', kind: 'no-start', detail: why, why });
 };
 
 /** A row a worker had, and nothing runs now: running when the daemon stopped — or queued again under the worker that
@@ -97,17 +97,13 @@ const aged = (store: Store, bus: EventBus, r: TaskRow): void => {
  *  running nor stranded, and sat for good with nothing said and a `say --wait` on it waiting for ever. */
 const wasRunning = (r: TaskRow): boolean => r.state === 'running' || r.state === 'verifying' || (r.state === 'queued' && r.workerId !== null);
 
-/** **The row and the news, in one act** (R29, and the drive's row 3). The store was written and nothing was said,
- *  so a client that attached after the boot replayed the `task.started` of the worker that died and drew a live
- *  spinner over a row the store had already paused — `working` for ever, on every surface, with `/resume <id>`
- *  said nowhere. A pause is announced like any other ending (`legs.ts announce`), and the row carries the same
- *  sentence the event makes, so the board that seeds the next client and the stream that reaches the open one
- *  cannot disagree. A second restart finds the row `paused` and says nothing again. */
+/** A pause a restart made, said like any other ending: the row carries the sentence the event makes, so the board and the
+ *  stream cannot disagree. A second restart finds the row `paused` and says nothing again. */
 const paused = (store: Store, bus: EventBus, r: TaskRow, left: readonly string[] = []): boolean => {
   const was = interrupted(r);
   // …and the decisions its cards were waiting on, said where the pause is (front-door E4, `cards-left.ts`).
   const p = was.why === BY_A_RESTART ? { ...was, why: leftWhy(was.why, r.id, left) } : was;
-  return repair({ store, bus }, r, { state: 'paused', fromStates: ['queued', 'running', 'verifying'], summary: heldForUpdate(r) ? r.summary : pausedLine(p.why, p.lift) }, { type: 'task.paused', taskId: r.id, why: p.why, lift: p.lift });
+  return repair({ store, bus }, r, { state: 'paused', fromStates: ['queued', 'running', 'verifying'], summary: heldForUpdate(r) ? r.summary : pausedLine(p.why, p.lift) }, { type: 'task.paused', why: p.why, lift: p.lift });
 };
 
 /** **What a checkout the board handed back waits on** (front-door E4, D18): a resume into it starts its worker only once
@@ -335,7 +331,7 @@ export const goOn = (found: Restarted, o: GoOn, now: number = Date.now()): { rea
     const shut = shutFor(o.store, r.goalId);
     const detail = shut === null ? 'carried over the restart — waiting for a worker' : notResumed(r.id, shut);
     const off = resumedUpdate(o.bus, r);
-    if (!repair(o, r, { summary: '', lastAction: detail }, { type: 'task.alert', taskId: r.id, kind: 'declared', detail })) { off(); return; }
+    if (!repair(o, r, { summary: '', lastAction: detail }, { type: 'task.alert', kind: 'declared', detail })) { off(); return; }
     void queue(r.id, rank).finally(off);
   };
   for (const pending of found.queued) {

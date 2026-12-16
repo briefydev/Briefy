@@ -7,6 +7,7 @@ import type { Store, TaskRow } from '../memory/store.js';
 import { bindFiledParent } from './accounting-parent.js';
 import { requestTaskStop } from './task-stop.js';
 import { ownedTaskRun } from './work-owner.js';
+import { board } from './task-row.js';
 
 export type ChatTurn = { readonly turnId: string; readonly line?: string; readonly parentRequest?: RequestIdentity; readonly signal?: AbortSignal };
 type Context = { readonly store: Store; readonly repo: string; readonly bus: EventBus };
@@ -26,7 +27,7 @@ const reserve = (o: Context, id: string, turn: ChatTurn, line: string): Result<T
   if (prior.value !== null) return err(new Error('Browser chat task already exists.'));
   const made = o.store.ensureTask(id, line, 'browse');
   if (!made.ok) return made;
-  const saved = o.store.updateTask(id, { repo: o.repo, state: 'running', fromStates: ['queued'], lastAction: `Browser chat turn ${turn.turnId}` });
+  const saved = board(o, id, { repo: o.repo, state: 'running', fromStates: ['queued'], lastAction: `Browser chat turn ${turn.turnId}` });
   if (!saved.ok) return saved;
   const bound = bindFiledParent(o.store, { kind: 'task', id }, turn.parentRequest);
   if (!bound.ok) return bound;
@@ -44,7 +45,7 @@ const retainRetired = (store: Store, row: TaskRow): Result<void, Error> => store
   if (!read.ok) return read;
   if ((read.value.ownerToken ?? '') !== '') return err(new Error('Browser chat native execution retirement is unresolved.'));
   if ((read.value.stopReason ?? '') === '') return err(new Error('Browser chat stop authority was not saved.'));
-  return store.updateTask(row.id, { state: 'dropped', fromStates: ['running'], expectedOwnerToken: '', lastAction: 'Browser chat turn ended; native execution retired. Request evidence retained.' });
+  return board({ store }, row.id, { state: 'dropped', fromStates: ['running'], expectedOwnerToken: '', lastAction: 'Browser chat turn ended; native execution retired. Request evidence retained.' });
 });
 const stopped = (o: Context, row: TaskRow, reason: string): Result<void, Error> => {
   const read = sameTask(o.store, row);

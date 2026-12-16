@@ -19,7 +19,7 @@ import { pausedOutcome } from './legs.js';
 import { workNamed } from './review-name.js';
 import { answerLine } from './worker-answer.js';
 import { goalHeld, ownerPaused, pausedByOwner } from './park.js';
-import { rowSaved } from './row-news.js';
+import { rowSaved } from './task-row.js';
 
 /** A pause landing: the runner ends the leg on its own event, and the task waits — it has not ended (row 8). */
 export const pauseLanded = (e: Stamped): e is Extract<Stamped, { type: 'task.paused' }> => e.type === 'task.paused';

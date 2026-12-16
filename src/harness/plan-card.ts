@@ -21,7 +21,7 @@ import { discardGoalPlan } from './goal-planning.js';
 import { pausedByOwner } from './park.js';
 import type { pendingPlans } from './goal-pause.js';
 import type { GoalsOptions } from './goals.js';
-import { rowSaved } from './row-news.js';
+import { rowSaved } from './task-row.js';
 import { ownerResumeWords } from './task-stop.js';
 
 /** A goal whose list could not be filed: no task of it exists, and it failed. */

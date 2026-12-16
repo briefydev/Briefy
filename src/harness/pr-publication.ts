@@ -15,6 +15,7 @@ import { publicationEvidence, publicationBody } from './pr-publication-evidence.
 import { originPlace, pushUnresolved } from './pr-publication-remote.js';
 export { publicationUnresolved } from './pr-publication-remote.js';
 import { PR_WAITS } from './pr-offline.js';
+import { moveTask } from './task-row.js';
 
 const hash = (s: string): string => createHash('sha256').update(s).digest('hex');
 const PUBLICATION = 'pr-publication';
@@ -124,7 +125,7 @@ const recordPublication = (d: Deps, intent: PublicationIntent): void => {
   const event = { type: 'task.alert', taskId: intent.workId, kind: 'pr', detail: DETAIL, why: key, repo: intent.repo, at: Date.now() } as const;
   const recorded = intent.workId.startsWith('g')
     ? d.store.writeRowEvent({ kind: 'goal', id: intent.workId, patch: {} }, event, d.bus.inject)
-    : d.store.writeRowEvent({ kind: 'task', id: intent.workId, patch: {} }, event, d.bus.inject);
+    : moveTask(d, intent.workId, {}, event);
   if (!recorded.ok) throw recorded.error;
 };
 export const savePublication = (d: Deps, intent: PublicationIntent, expected: Expected): Result<void, Error> => d.store.transaction(() => attempt(() => {

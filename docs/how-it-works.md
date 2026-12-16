@@ -1039,10 +1039,10 @@ When you open a CLI yourself, more of it is yours:
   2 workers* counts for that repo alone. A line that means a limit but does not read as one is refused out loud, not
   kept as advice.
 - **The queue goes by need.** Of the waiting tasks that can start now, a freed slot goes first to one you put ahead
-  with `/first`, then to a fix for a red main or planned work's branch, then to a review or a review's fix, filed
-  as its own task or sent back into the task's own session, then to build work.
+  with `/first`, then to a review or a review's fix, filed as its own task or sent back into the task's own session,
+  then to build work.
   Waiting moves a task up: for every four slots that went past it to a better rank while it could have started, it
-  climbs one rank, as far as a repair's and never to `/first`. So repairs and reviews, by rank alone, delay build work
+  climbs one rank, as far as a review's and never to `/first`. So reviews, by rank alone, delay build work
   but never hold it back for ever: a task that has climbed goes before newer work of its repo in that rank. Its row
   keeps its own rank's name, and its place counts the climb. The count starts again when the daemon restarts. A queued row names its rank, and its place counts
   every better rank ahead of it: `queued · review · 2nd for a slot · 1 of 1 running`. `/pause g3` holds **Improve checkout** (g3) and its

@@ -14,7 +14,7 @@ import type { OwnerPause } from './goal-pause.js';
 import type { Profile } from './modes.js';
 import { nobodyAskedFor } from './never.js';
 import { workNamed } from './review-name.js';
-import { rowSaved } from './row-news.js';
+import { rowSaved } from './task-row.js';
 
 /** What a goal's question is asked through, or decided by where nobody is asked: the ceiling's, and where its branch is
  *  cut (`goal-base.ts`). */

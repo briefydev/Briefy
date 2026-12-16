@@ -26,6 +26,7 @@ import { pausedBy } from './legs.js';
 import { fileChild } from './accounting-parent.js';
 import { notesOf, type ReviewAnswer } from './review-output.js';
 import { REQUESTED_GUARD_RULE } from './severity.js';
+import { moveTask } from './task-row.js';
 export { reportOf, reviewerOutput, reviewerResult, reviewFindings } from './review-output.js';
 export { independentReviewAssignments } from './worker-answer.js';
 
@@ -194,7 +195,7 @@ export const reviewable = (store: Pick<Store, 'events'>, row: TaskRow): boolean 
 /** **A short job never outlives the daemon that asked it**: one a worker had is ended, never resumed, and its review, plan
  *  or judgement is asked again at boot. A saved job no worker took (`untaken`) keeps its row and queue place, and the caller
  *  asking again (`asked`) waits on it; a quick review the owner paused waits for its `/resume`. */
-export const endLeftShortJobs = (store: Pick<Store, 'tasks' | 'writeRowEvent' | 'close'>, bus: Pick<EventBus, 'inject'>, asked: readonly string[] = []): void => {
+export const endLeftShortJobs = (store: Pick<Store, 'task' | 'tasks' | 'writeRowEvent' | 'close'>, bus: Pick<EventBus, 'inject'>, asked: readonly string[] = []): void => {
   const read = store.tasks();
   if (!read.ok) throw read.error;
   const jobs = read.value.filter((r) => !ownsWork(store, 'task', r.id) && (shortReview(r) || answerJob(r)));
@@ -203,8 +204,7 @@ export const endLeftShortJobs = (store: Pick<Store, 'tasks' | 'writeRowEvent' | 
   const early = (r: TaskRow): boolean => untaken(r) && quickReview(r) && !asked.includes(r.targetId ?? '');
   const left = jobs.filter((r) => interrupted(r) && r.state !== 'dropped' && (!untaken(r) || early(r)) && !['done', 'failed'].includes(columnOf(r.state, { waiting: false, review: true })));
   for (const r of left) {
-    const written = store.writeRowEvent({ kind: 'task', id: r.id, expectedState: r.state, patch: { state: 'failed', fromStates: ['queued', 'running', 'verifying', 'paused', 'blocked'], summary: LEFT_BEHIND } },
-      { type: 'task.failed', taskId: r.id, message: LEFT_BEHIND, at: Date.now(), repo: r.repo ?? '' }, bus.inject);
+    const written = moveTask({ store, bus }, { id: r.id, expectedState: r.state }, { state: 'failed', fromStates: ['queued', 'running', 'verifying', 'paused', 'blocked'], summary: LEFT_BEHIND }, { type: 'task.failed', message: LEFT_BEHIND });
     if (!written.ok) throw written.error;
   }
 };
