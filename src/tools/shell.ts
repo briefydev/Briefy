@@ -46,19 +46,23 @@ export const shell = measuring(defineTool({
     const background = input.background === true;
     // The line you typed is this command: that is the yes, and it runs as you would run it.
     const typed = typedAs(ctx.turnLine ?? '') === spaced(input.command);
-    // A line that names Briefy's own home runs with that home read-only: a look is free, a change is refused.
-    const wall = !typed && namesOwnHome(ctx.cwd, input.command) ? ownHomeWall() : null;
-    const jail = wall?.ok === true ? wall.value : undefined;
+    const jail = typed ? undefined : wallFor(input.command, ctx.cwd);
     const { why, snap } = await weighed({ kind: 'shell', command: input.command, ...(background ? { background } : {}) }, ctx, jail !== undefined);
-    if (why !== null && !typed) {
-      const skip = skipped(why, ctx);
-      if (skip !== null) return err(skip);
-      if (await ctx.ask(askedOf(input.command, why), ['y', 'n']) !== 'y') return err('denied by user: shell');
-    }
+    const no = typed ? null : await refused(input.command, why, ctx);
+    if (no !== null) return err(no);
     if (background) return startedOn(input.command, ctx, jail);
     return kept(await ran(input.command, ctx, jail), snap, input.command, ctx);
   },
 }));
+
+/** A line that names Briefy's own home runs with that home read-only, where this machine can wall it (`jail.ts`). */
+const wallFor = (command: string, cwd: string): Jail | undefined => {
+  const wall = namesOwnHome(cwd, command) ? ownHomeWall() : null;
+  return wall?.ok === true ? wall.value : undefined;
+};
+/** Why a line that asks first does not run, or null: answered at once on full-auto at a look or a secret, else the card's no. */
+const refused = async (command: string, why: string | null, ctx: ToolContext): Promise<string | null> =>
+  why === null ? null : skipped(why, ctx) ?? (await ctx.ask(askedOf(command, why), ['y', 'n']) === 'y' ? null : 'denied by user: shell');
 
 /** **The programs this tool left running, and the folder each was started for** (the walk, 2026-12-08: every start
  *  answered "kill N stops it", but the jail of that day let no kill line signal them; four servers

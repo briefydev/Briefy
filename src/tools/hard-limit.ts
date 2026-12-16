@@ -1,8 +1,7 @@
 // **The one reading of which commands ask first**, on every route and every dial (the owner, 2026-12-15): a line that
 // publishes or sends, spends, reads a secret, deletes past the project, runs as the administrator, or acts on another
 // machine. Read in code, before anything runs; a fetch, an app opened, a screenshot, a setting of the machine and a
-// script are ordinary work, and run. A line that names Briefy's own home asks only where no wall keeps that home
-// read-only for it (`namesOwnHome`).
+// script are ordinary work, and run.
 import { access } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, resolve } from 'node:path';
@@ -33,9 +32,7 @@ const SHELLS: ReadonlySet<string> = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']
 /** A path-like word as the shell will reach it. */
 const placeOf = (cwd: string, w: string): string => resolve(cwd, w.replace(/^~(?=\/|$)/u, homedir()).replace(/^\$\{?HOME\}?(?=\/|$)/u, homedir()));
 const pathish = (w: string): boolean => w.includes('/') || w.startsWith('.') || w.startsWith('~') || w.startsWith('$HOME');
-/** Where the path-like words of a line lead. */
 const placesOf = (cwd: string, command: string): readonly string[] => shellWords(command).filter(pathish).map((w) => placeOf(cwd, w));
-/** A place in Briefy's own home (`jail.ts ownHome`) past its logs. */
 const own = (place: string): boolean => ownHome(place) && !ownLog(place);
 /** Every piece of a text between quotes, spaces, `=` and the shell's joins. */
 const PIECES = /[\s'"=@:,;|&()<>`]+/u;
@@ -43,8 +40,7 @@ const PIECES = /[\s'"=@:,;|&()<>`]+/u;
 const READS_SECRET = 'it reads a secret', KEYS = 'it opens a folder where keys and logins are kept', READS_KEYCHAIN = 'it reads the keychain';
 /** Said of a line that names Briefy's own home where nothing walls it (`jail.ts ownHomeWall`). */
 const OWN_HOME = 'it opens Briefy’s own settings and records';
-/** **A look or a secret is never a card that waits on full-auto** (the owner, 2026-12-16): the call is answered at once
- *  that it was not run, with how the work goes on without it (`weighed.ts skipped`). Every other reason here is a card. */
+/** A look or a secret is never a card that waits on full-auto: answered at once, with how to go on (`weighed.ts skipped`). */
 export const AT_ONCE: Readonly<Record<string, string>> = {
   [READS_SECRET]: 'The user can run it themselves, or keep a rule that names the secret, as “.env may be read” does.',
   [KEYS]: 'The user can run it themselves.',
@@ -61,7 +57,6 @@ const secretOrMoney: Limit = (command, { ctx, there }) => {
   const lifts = liftsIn(ctx.store, ctx.repo);
   const floor = floorOf(req, lifts, there);
   if (floor?.kind === 'money') return 'it spends money';
-  // A rule of the person's that lifts a secret lifts its read too (`floors.ts permits`): the yes that lasts.
   const read = secretReadIn(req, there);
   if (floor !== null || (read !== null && !permits(lifts, read))) return READS_SECRET;
   // A file the line opens in a folder of keys, never one it only names (`floors.ts opened`): `ls ~/.ssh` asks nothing.
@@ -112,17 +107,14 @@ const linesIn = (command: string): readonly string[] => { const text = bodiless(
  *  quotes, spaces, `=` and the shell's joins, as the folder places it. */
 const placesThere = async (cwd: string, command: string): Promise<(path: string) => boolean> => {
   const pieces = [...new Set(command.split(PIECES).filter((p) => p !== ''))];
-  // As the shell will reach each: `~/x/.env` is in the home, never a folder named `~` here (`placeOf`).
   const found = await Promise.all(pieces.map(async (p) => ((await access(placeOf(cwd, p)).then(() => true, () => false)) ? [placeOf(cwd, p)] : [])));
   const there = new Set(found.flat());
   return (path) => there.has(placeOf(cwd, path));
 };
 
-/** Whether a line that runs names a place in Briefy's own home, in itself or in a line it runs inside it. */
 const opensOwnHome = (cwd: string, command: string): boolean => linesIn(command).some((line) => placesOf(cwd, line).some(own));
-/** **Whether a line is to run behind the wall that keeps Briefy's own home read-only** (`jail.ts ownHomeWall`,
- *  `tools/shell.ts`): it names a place there anywhere in its text, a program written on it and a heredoc's too. Behind
- *  the wall a look is free and a change is refused by the system, so a line too many loses nothing. */
+/** Whether a line runs behind the wall that keeps Briefy's own home read-only (`jail.ts ownHomeWall`): it names a place
+ *  there anywhere in its text, a program's own text too. Behind the wall a line too many loses nothing. */
 export const namesOwnHome = (cwd: string, command: string): boolean => opensOwnHome(cwd, command) || command.split(PIECES).some((p) => pathish(p) && own(placeOf(cwd, p)));
 
 /** **Why this line asks first**, or null. `temp`: the turn's own scratch folder, whose files are the line's to delete.

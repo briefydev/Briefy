@@ -1,7 +1,6 @@
 // **How a command of the chat's is decided, on every route** (the owner, 2026-12-15: "end its entire clumsiness"): a CLI's
 // own shell (`own-shell.ts`) and Briefy's, for a model that has none (`shell.ts`). One reading (`hard-limit.ts
-// hardLimit`): a line that publishes, spends, reads a secret or deletes past the project is a card. At a secret on
-// full-auto nobody is asked: the step is skipped and said (`skipped`).
+// hardLimit`): a line that publishes, spends, reads a secret or deletes past the project is a card.
 // A line that may lose a file of the project is kept first, for `^Z`, where it can be.
 import { resolve } from 'node:path';
 import { rulesSay } from '../harness/judge.js';
@@ -50,9 +49,8 @@ export const asksFirst = async (act: { readonly tool: string; readonly input: un
   return call.kind === 'read' && secretRead(resolve(ctx.cwd, call.path));
 };
 
-/** **At a look or a secret on full-auto nobody is asked** (the owner, 2026-12-16: "skip that step, say so once, carry
- *  on. Never sit waiting"): what the call is answered at once, or null where a card is the way — below full-auto, or
- *  any other reason (`hard-limit.ts AT_ONCE`). A line the person types themselves runs. */
+/** **At a look or a secret on full-auto nobody is asked** (the owner, 2026-12-16: "say so once, carry on. Never sit
+ *  waiting"): what the call is answered at once, or null where a card is the way (`hard-limit.ts AT_ONCE`). */
 export const skipped = (why: string | null, ctx: ToolContext): string | null => {
   const how = why === null ? undefined : AT_ONCE[why];
   return how === undefined || nobodyAskedFor(ctx.store, ctx.repo, ctx.tasks.profile()) === null ? null : `not run: ${why ?? ''}, and on full-auto nobody is asked. ${how} Say so once in your answer and carry on with the rest.`;
@@ -61,9 +59,7 @@ export const skipped = (why: string | null, ctx: ToolContext): string | null => 
 export const skippedRead = (path: string, ctx: ToolContext): string | null =>
   secretRead(resolve(ctx.cwd, path)) && nobodyAskedFor(ctx.store, ctx.repo, ctx.tasks.profile()) !== null ? `not read: ${path} holds secrets, and on full-auto nobody is asked. The user can open it themselves. Say so once in your answer and carry on with the rest.` : null;
 
-/** How much of a command its card shows: the whole of it stands on the call's own row. */
 const SHOWN_CHARS = 160;
-/** The card's question: why it asks first, where there is a reason past the dial, then the command, shortened — a long
- *  command filled the card and cut its reason off (the owner, 2026-12-16). */
+/** The card's question: why it asks, then the command, shortened — a long one filled the card and cut its reason off. */
 export const askedOf = (command: string, why: string | null): string =>
   `${why === null || why === '' ? 'run' : `${why.charAt(0).toUpperCase()}${why.slice(1)}. Run`} “${command.length <= SHOWN_CHARS ? command : `${command.slice(0, SHOWN_CHARS)}…`}”?`;
