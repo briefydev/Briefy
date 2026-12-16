@@ -1,11 +1,8 @@
-// One call, the diff, the other model (fix 4 — review scaled, not skipped). A `small` change is not worth a
-// reviewer's own session on the branch — 51 s and $0.78 of a 170 s README line (tasks 2026-09-16, measured) —
-// and not worth nothing either. So the judge's `one-call` is exactly that: the diff and the spec put to one
-// stateless call on a model that did not write the change, findings back as JSON, no worker row on the rail.
-//
-// The call is a bounded job in a reviewer's session (`review-session.ts reviewerAsk`), on a model that did not write
-// the change where one is set up; a review by the same model beats none, so the writer's own model is the last
-// resort and is named as such.
+// The diff and the spec, findings back as JSON (fix 4 — review scaled, not skipped): the judge's `one-call` is a bounded
+// job in a fresh reviewer session (`review-session.ts reviewerAsk`), its own task and worker, not a stateless call. That
+// worker is a whole CLI session, so its request also carries the CLI's tools and system prompt and writes them to the
+// cache, where nothing reads them back. It runs on a model that did not write the change where one is set up; a review
+// by the same model beats none, so the writer's own model is the last resort and is named as such.
 import { z } from 'zod';
 import { REVIEW } from '../core/budgets.js';
 import { collide, sameModel, splitIdentity } from '../workers/adapter.js';
