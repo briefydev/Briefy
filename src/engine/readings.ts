@@ -58,8 +58,12 @@ export const asksOf = (st: State): Question | null => cardAsks(st.screen.questio
 
 /** The goal in flight's estimate against what its tasks' workers have spent (T19 row 6): the estimate is the
  *  screen's — it arrived in the conversation — and the spend is the tree's. Null while no such goal runs. */
-export const estimateOf = (st: State): { readonly tokens: number; readonly spent: number } | null =>
-  st.screen.estimate === null ? null : { tokens: st.screen.estimate.tokens, spent: spentOnGoal(st.tree, st.screen.estimate.goalId) };
+export const estimateOf = (st: Pick<State, 'screen' | 'tree'>): { readonly tokens: number; readonly spent: number } | null => {
+  const of = st.screen.estimate;
+  // A goal that waits is not running: its numbers stood under every answer for days (`est 404k · spent 0k`, 2026-12-16).
+  const runs = of !== null && Object.values(st.tree.tasks).some((t) => t.goal === of.goalId && t.state === 'running');
+  return of === null || !runs ? null : { tokens: of.tokens, spent: spentOnGoal(st.tree, of.goalId) };
+};
 
 /** What `/` and `@` rank and preview by (T19 row 3): the record of use, the selected row and its worker's touched
  *  files, and the state a command's preview names — the model that answers, the dial, the branch, the crew. */

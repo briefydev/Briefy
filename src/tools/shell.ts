@@ -7,12 +7,14 @@ import { z } from 'zod';
 import { attempt, err, type Result } from '../core/result.js';
 import { sleep } from '../core/time.js';
 import { deskProgram, runShell, shellSaid, startShell, type ShellRun } from '../harness/shell.js';
+import { ownHomeWall, type Jail } from '../workers/jail.js';
 import { SEEN } from '../harness/show-file.js';
 import { measuring } from '../harness/made-here.js';
 import { scratchEnv, turnScratch } from '../harness/turn-scratch.js';
 import { settleSnap } from '../harness/snapshot.js';
 import { defineTool, toolOk, type ToolContext } from './types.js';
-import { askedOf, weighed, type Snap } from './weighed.js';
+import { namesOwnHome } from './hard-limit.js';
+import { askedOf, skipped, weighed, type Snap } from './weighed.js';
 
 /** "run …", "please run: …": the words a person puts before the command they mean. */
 const RUN_LEAD = /^(?:please\s+)?run\s*:?\s+/iu;
@@ -24,7 +26,7 @@ const typedAs = (line: string): string => spaced(spaced(line).replace(RUN_LEAD, 
 
 export const shell = measuring(defineTool({
   name: 'shell',
-  description: 'One command on this machine, run by /bin/sh as the user, in this folder: tests, builds, git, files and media (ffmpeg), the network, apps. Run what the work needs. One that publishes, spends, reads a secret, or deletes past the project asks the user first; what another deletes or replaces in the project is kept for ^Z, unless the project is too big to copy or the command runs in the background. A command that keeps running goes with background: true. $TMPDIR is emptied when the turn ends.',
+  description: 'One command on this machine, run by /bin/sh as the user, in this folder: tests, builds, git, files and media (ffmpeg), the network, apps. Run what the work needs. One that publishes, spends, reads a secret, or deletes past the project asks the user first; what another deletes or replaces in the project is kept for ^Z, unless the project is too big to copy; for a command in the background, only what it changes as it starts. A command that names ~/.briefy runs with it read-only: a change to the settings or records there is the user’s to make. A command that keeps running goes with background: true. $TMPDIR is emptied when the turn ends.',
   schema: z.object({
     command: z.string().min(1).describe('one shell line, as typed at a terminal'),
     background: z.boolean().optional().describe('true for a command that keeps running: started, left running, answered with its pid'),
@@ -42,15 +44,26 @@ export const shell = measuring(defineTool({
   handler: async (input, ctx): Promise<Result<string, string>> => {
     if (input.stop !== undefined) return stopLeft(input.stop, ctx.cwd);
     const background = input.background === true;
-    const { why, snap } = await weighed({ kind: 'shell', command: input.command, ...(background ? { background } : {}) }, ctx);
-    // The line you typed is this command: that is the yes.
-    if (why !== null && typedAs(ctx.turnLine ?? '') !== spaced(input.command)) {
-      if (await ctx.ask(askedOf(input.command, why), ['y', 'n']) !== 'y') return err('denied by user: shell');
-    }
-    if (background) return startedOn(input.command, ctx);
-    return kept(await ran(input.command, ctx), snap, input.command, ctx);
+    // The line you typed is this command: that is the yes, and it runs as you would run it.
+    const typed = typedAs(ctx.turnLine ?? '') === spaced(input.command);
+    const jail = typed ? undefined : wallFor(input.command, ctx.cwd);
+    const { why, snap } = await weighed({ kind: 'shell', command: input.command, ...(background ? { background } : {}) }, ctx, jail !== undefined);
+    const no = typed ? null : await refused(input.command, why, ctx);
+    if (no !== null) return err(no);
+    // A line left running is settled a beat after its start: later, the copy would take the person's own edits back too.
+    if (background) return kept(await startedOn(input.command, ctx, jail), snap, input.command, ctx);
+    return kept(await ran(input.command, ctx, jail), snap, input.command, ctx);
   },
 }));
+
+/** A line that names Briefy's own home runs with that home read-only, where this machine can wall it (`jail.ts`). */
+const wallFor = (command: string, cwd: string): Jail | undefined => {
+  const wall = namesOwnHome(cwd, command) ? ownHomeWall() : null;
+  return wall?.ok === true ? wall.value : undefined;
+};
+/** Why a line that asks first does not run, or null: answered at once on full-auto at a look or a secret, else the card's no. */
+const refused = async (command: string, why: string | null, ctx: ToolContext): Promise<string | null> =>
+  why === null ? null : skipped(why, ctx) ?? (await ctx.ask(askedOf(command, why), ['y', 'n']) === 'y' ? null : 'denied by user: shell');
 
 /** **The programs this tool left running, and the folder each was started for** (the walk, 2026-12-08: every start
  *  answered "kill N stops it", but the jail of that day let no kill line signal them; four servers
@@ -75,10 +88,10 @@ const stopLeft = async (pid: number, cwd: string, signal: 'SIGTERM' | 'SIGKILL' 
   if (await endedIn(pid, STOP_WAIT_MS)) return toolOk(signal === 'SIGTERM' ? `stopped pid ${String(pid)} and what it started` : `killed pid ${String(pid)} and what it started: it did not end when told to stop`);
   return signal === 'SIGTERM' ? stopLeft(pid, cwd, 'SIGKILL') : err(`pid ${String(pid)} was told to stop, then killed, and has not ended yet — ask again, or stop it with a kill line`);
 };
-const startedOn = async (command: string, ctx: ToolContext): Promise<Result<string, string>> => {
+const startedOn = async (command: string, ctx: ToolContext, jail?: Jail): Promise<Result<string, string>> => {
   // A program that ended by itself is forgotten at once: its number may be another program's later.
   const run = { over: false };
-  const started = await startShell(ctx.cwd, command, undefined, (pid) => { run.over = true; leftOn.delete(pid); });
+  const started = await startShell(ctx.cwd, command, jail, (pid) => { run.over = true; leftOn.delete(pid); });
   if (!started.ok) return started;
   if (!run.over) leftOn.set(started.value, ctx.cwd);
   const pid = String(started.value);
@@ -93,11 +106,11 @@ const tempOf = (ctx: ToolContext): Promise<string | null> => (ctx.turnKind === '
 /** Programs whose run asks for a window: nothing here sees one open, so the answer says so (`show-file.ts SEEN`). */
 const WINDOWED: ReadonlySet<string> = new Set(['open', 'osascript']);
 
-/** The line, run once as the person, in this folder. The turn's stop reaches it: Esc, the turn over, or the daemon
- *  closing the front stops its whole group. */
-const ran = async (command: string, ctx: ToolContext): Promise<Result<string, string>> => {
+/** The line, run once as the person, in this folder — behind `jail` where it names Briefy's own home. The turn's stop
+ *  reaches it: Esc, the turn over, or the daemon closing the front stops its whole group. */
+const ran = async (command: string, ctx: ToolContext, jail?: Jail): Promise<Result<string, string>> => {
   const temp = await tempOf(ctx);
-  const run = answered(await runShell(ctx.cwd, command, undefined, { ...(ctx.signal === undefined ? {} : { signal: ctx.signal }), env: temp === null ? {} : scratchEnv(temp) }));
+  const run = answered(await runShell(ctx.cwd, command, jail, { ...(ctx.signal === undefined ? {} : { signal: ctx.signal }), env: temp === null ? {} : scratchEnv(temp) }));
   return run.ok && WINDOWED.has(deskProgram(command) ?? '') ? toolOk(`${run.value}\n${SEEN}`) : run;
 };
 

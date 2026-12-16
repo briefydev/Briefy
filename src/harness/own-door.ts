@@ -13,7 +13,7 @@ import { putEach } from '../core/undo.js';
 import type { OwnCall, OwnDoor } from '../providers/types.js';
 import { inFolder, inScratch, ownRefusal, ownTool, ruled } from '../tools/own.js';
 import { nativeCommand } from '../tools/own-shell.js';
-import { asksFirst, type Snap } from '../tools/weighed.js';
+import { asksFirst, skipped, skippedRead, type Snap } from '../tools/weighed.js';
 import type { ToolContext } from '../tools/types.js';
 import { forCall, type Permits } from './dispatch.js';
 import { editMeasured } from './made-here.js';
@@ -79,8 +79,8 @@ export const createOwnDoor = (o: OwnDoorOptions): OwnDoor => {
     return decision === 'allow' ? null : decision.refused;
   };
   const command = async (call: Extract<OwnCall, { readonly kind: 'shell' }>, ctx: ToolContext, callId: string | undefined): Promise<string | null> => {
-    const { tool, input, snap } = await nativeCommand(call, ctx);
-    const refused = await dialled({ tool, input }, ctx);
+    const { tool, input, snap, why } = await nativeCommand(call, ctx);
+    const refused = skipped(why, ctx) ?? await dialled({ tool, input }, ctx);
     if (refused === null && snap !== null && callId !== undefined) snaps.set(callId, { snap, command: call.command });
     return refused;
   };
@@ -100,7 +100,7 @@ export const createOwnDoor = (o: OwnDoorOptions): OwnDoor => {
     permit: async (call, _signal, callId) => {
       const ctx = callId === undefined ? o.context() : forCall(o.context(), callId);
       if (call.kind === 'shell') return ownRefusal(call, { remote: ctx.turnDoor === 'remote' }) ?? command(call, ctx, callId);
-      return call.kind === 'edit' ? edited(call, ctx) : dialled(ruled(ownTool(call, ctx.cwd), call, ctx), ctx);
+      return call.kind === 'edit' ? edited(call, ctx) : (call.kind === 'read' ? skippedRead(call.path, ctx) : null) ?? dialled(ruled(ownTool(call, ctx.cwd), call, ctx), ctx);
     },
     asks: async (tool, input, call) => !tool.startsWith('mcp__briefy__') && asksFirst({ tool, input }, call, o.context()),
     forbid: (tool, input, call) => {

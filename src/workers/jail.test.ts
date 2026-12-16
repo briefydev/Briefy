@@ -8,7 +8,7 @@ import { paths, toolHome } from '../core/paths.js';
 import { declarationOf, scopedWith } from '../harness/checks.js';
 import { commitAll, tempDir } from './fixture.js';
 import { egressBridgeFor } from './forward.js';
-import { bwrapArgs, detectJailBackend, guardedForReview, jailFor, jailRules, keptFromWorkers, netFor, real, seatbeltProfile, unjailed, type Jail, type JailBackend, type JailSpec } from './jail.js';
+import { bwrapArgs, detectJailBackend, guardedForReview, jailFor, jailRules, keptFromWorkers, netFor, ownHome, ownHomeWall, real, seatbeltProfile, secretPlace, unjailed, type Jail, type JailBackend, type JailSpec } from './jail.js';
 import { gitWritableOf } from './worktree.js';
 import { pinFromRepo, pinnedDirs } from './daemon-git.js';
 import { insideJail, onHost } from './jail-fixture.js';
@@ -159,6 +159,18 @@ describe('the jail', () => {
     const picture = join(paths.home, 'drops', 'screen.png'), { rules } = jailFor(spec());
     expect([rules.reads(picture), rules.writes(picture), rules.reads(join(paths.home, 'briefy.sqlite'))]).toEqual([true, false, false]);
     expect([keptFromWorkers(picture), keptFromWorkers(join(paths.home, 'keys.json'))]).toEqual([false, true]);
+  });
+
+  // The two halves of what a worker never reads, told apart for the chat's own commands (the owner, 2026-12-16).
+  it('tells a secret place from Briefy’s own home, and walls that home against writes alone', () => {
+    const places = ['/Users/dev/.ssh/id_rsa', paths.db, join(paths.worktrees, 'app', 'a.ts'), join(paths.home, 'drops', 'x.png')];
+    expect(places.map((p) => [secretPlace(p, '/Users/dev'), ownHome(p), keptFromWorkers(p, '/Users/dev')])).toEqual([[true, false, true], [false, true, true], [false, false, false], [false, false, false]]);
+    const wall = ownHomeWall(), here = detectJailBackend();
+    expect(wall.ok).toBe(here.ok && here.value === 'seatbelt');
+    if (!wall.ok) return;
+    const { file, args } = wall.value.wrap('/bin/sh', ['-c', 'true']);
+    expect([file, args[0], args.slice(-3)]).toEqual(['/usr/bin/sandbox-exec', '-p', ['/bin/sh', '-c', 'true']]);
+    expect(args[1]?.split('\n').slice(0, 3)).toEqual(['(version 1)', '(allow default)', `(deny file-write* (subpath "${real(paths.home)}"))`]);
   });
 
   it('limits worker sockets to private scratch', () => {

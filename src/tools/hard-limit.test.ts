@@ -1,5 +1,5 @@
 // Which commands ask first, on every route and dial (`hard-limit.ts`): what publishes, spends, reads a secret, deletes past
-// the project, records the person or changes the machine. Anything else is ordinary work, and runs.
+// the project or changes the machine. Anything else is ordinary work, and runs.
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -8,7 +8,7 @@ import { keepRule } from '../harness/fixture.js';
 import { rulesSay } from '../harness/judge.js';
 import { fixtureRepo } from '../workers/fixture.js';
 import { toolCtx } from './fixture.js';
-import { hardLimit } from './hard-limit.js';
+import { hardLimit, namesOwnHome } from './hard-limit.js';
 import { takesYours } from './yours.js';
 
 /** Those of `lines` that run unasked in a project with a secret and a film in it. */
@@ -27,11 +27,26 @@ describe('the one reading of which commands ask first', () => {
     ])).toEqual([]);
   });
 
-  it('asks before a line reads a secret, records the person, or changes the machine', async () => {
+  it('asks before a line reads a secret or the keychain, opens a file where keys are kept, or names Briefy’s own home with no wall', async () => {
     expect(await unasked([
-      'cat .env', 'echo $GITHUB_TOKEN', 'cat ~/.ssh/id_rsa', 'security find-generic-password -s x -w', 'bash -c "security find-generic-password -s x -w"', 'pbpaste', `cat ${join(paths.home, 'config.json')}`,
-      'screencapture -x shot.png', 'ffmpeg -f avfoundation -i "1:0" -t 5 me.mov', `osascript -e 'tell application "QuickTime Player" to new screen recording'`, 'defaults write com.apple.dock autohide 1',
+      'cat .env', 'echo $GITHUB_TOKEN', 'cat ~/.ssh/id_rsa', 'cat ~/.zshrc', 'sed -i "" s/a/b/ ~/.zshrc', 'security find-generic-password -s x -w', 'bash -c "security find-generic-password -s x -w"',
+      `cat ${join(paths.home, 'config.json')}`, `bash -c "ls ${paths.home}"`, `sqlite3 ${paths.db} .tables`, `echo x >> ${join(paths.home, 'config.json')}`,
+      // The machine's settings and the clipboard, left as they were: nothing else stands before the three that destroy.
+      'pbpaste', 'defaults write com.apple.dock autohide 1', 'crontab -r', 'diskutil eraseDisk JHFS+ X disk9', 'defaults delete com.apple.dock',
     ])).toEqual([]);
+  });
+
+  // The owner, 2026-12-16: a screenshot is no money, publishing, deletion or secret, and was a card on full-auto. A line
+  // that names a folder of keys and opens nothing in it was one too: `ls ~/.ssh`, a line added to `~/.zshrc`.
+  it('asks nothing for a screenshot, or a folder of keys only named', async () => {
+    // The card of 2026-12-16: a Python program fed on a heredoc whose text held `rm -rf` in quotes and in backticks.
+    const edits = "python3 - <<'E'\ns = '''const lines = ['sudo ls', `rm -rf ${other}`, 'rm -f /etc/hosts'];'''\nopen('a.test.ts', 'w').write(s)\nE";
+    expect(await unasked([edits, `cd src && ${edits}`])).toEqual([edits, `cd src && ${edits}`]);
+    const free = [
+      'screencapture -x shot.png', 'ffmpeg -f avfoundation -i "1:0" -t 5 me.mov', 'defaults read com.apple.dock',
+      'grep -n "a|screencapture|b" report.docx', 'ls ~/.ssh', 'ls -la ~/.zshrc ~/.gnupg', 'test -d ~/.aws', 'echo "alias k=kubectl" >> ~/.zshrc',
+    ];
+    expect(await unasked(free)).toEqual(free);
   });
 
   // 2026-12-16: an edit script that said `.env`, `grep "git push"`, `npm run security`: sixteen of these were each a card.
@@ -55,10 +70,23 @@ describe('the one reading of which commands ask first', () => {
     expect(['git push origin main', 'cat .env', 'bash -c "git push origin main"', 'npm version patch'].map(said)).toEqual(['deny', 'deny', 'deny', 'ask']);
   });
 
-  it('says which of them it is: a secret, or a folder where keys are kept', async () => {
+  it('says which of them it is: a secret, a folder where keys are kept, or Briefy’s own home', async () => {
     const ctx = toolCtx(await fixtureRepo({ '.env': 'API_KEY=x\n' }, 'base'));
-    expect(await hardLimit('cat .env', ctx, null)).toContain('reads a secret');
-    expect(await hardLimit(`echo ok > ${join(paths.home, 'note.txt')}`, ctx, null)).toContain('opens a folder where keys and logins are kept');
+    expect(await hardLimit('cat .env', ctx, null)).toBe('it reads a secret');
+    expect(await hardLimit('cat ~/.zshrc', ctx, null)).toBe('it opens a folder where keys and logins are kept');
+    const own = `echo ok >> ${join(paths.home, 'note.txt')}`;
+    expect(await hardLimit(own, ctx, null)).toBe('it opens Briefy’s own settings and records');
+    // Behind the wall that keeps that home read-only (`jail.ts ownHomeWall`), a line that names it asks nothing.
+    expect(await hardLimit(own, ctx, null, true)).toBeNull();
+    // What runs behind the wall: a line that names that home anywhere in its text, a program's own text too.
+    const inText = [`python3 -c "open('${join(paths.home, 'note.txt')}','w').write('x')"`, `python3 - <<'E'\nopen('${join(paths.home, 'note.txt')}', 'w')\nE`];
+    expect([own, `sh -c "ls ${paths.home}"`, ...inText, `tail -5 ${paths.log}`, `ls ${join(paths.worktrees, 'app')}`, 'ls ~/Documents'].map((line) => namesOwnHome(ctx.cwd, line))).toEqual([true, true, true, true, false, false, false]);
+  });
+
+  it('lets the person’s own rule lift the read of a secret, for good', async () => {
+    const ctx = toolCtx(await fixtureRepo({ '.env': 'API_KEY=x\n', '.env.production': 'API_KEY=y\n' }, 'base'));
+    keepRule(ctx, '.env may be read', ctx.repo);
+    expect([await hardLimit('cat .env', ctx, null), await hardLimit('cat .env.production', ctx, null)]).toEqual([null, 'it reads a secret']);
   });
 
   it('asks before a line deletes or replaces a file of yours past the project', async () => {
