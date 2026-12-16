@@ -1,15 +1,11 @@
 // The eval kit (R7): what every scripted or real-worker eval needs, imported once. Adapters are one script,
 // observation is one call, a judge runs once per case.
 import { readdirSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
 import { emptyWatched } from '../ui/screens/live-worker.js';
 import { emptyCockpit } from '../ui/cockpit-tree.js';
 import type { Stamped } from '../core/events.js';
-import { attempt, err, ok, type Result } from '../core/result.js';
-import type { Handler } from '../harness/handlers.js';
-import type { Client } from '../ui/client.js';
-import { CLOCK_SAID, clockSaid, NO_CLOCK, type Clock } from '../drive/clock.js';
-import type { Outcome } from '../drive/drive.js';
+import { attempt } from '../core/result.js';
+import { type Clock } from '../drive/clock.js';
 import { emptyEditor } from '../ui/editor.js';
 import { NO_KEYS, type KeyContext } from '../ui/keymap.js';
 import { attachRepo, type Booted, type BootOptions, type Shared } from '../harness/boot.js';
@@ -24,20 +20,17 @@ import { createEgress, onList, type Egress } from '../workers/egress.js';
 import { loginMasksReady } from '../workers/index.js';
 import { egressFor, throughEgress } from '../workers/pool-room.js';
 import type { Quota } from '../harness/quota.js';
-import type { TaskRow, UsageRow } from '../memory/store.js';
+import type { TaskRow } from '../memory/store.js';
 import { denialOf, NO_CONTROLS, type Capability, type PermissionRequest, type SpawnOptions, type WorkerAdapter, type WorkerEvent } from '../workers/adapter.js';
 import { allPass, bootScripted, mustBoot, NO_AUTH, reportEvent, reportWith, scriptedWorker, SCRIPTED, SCRIPTED_MACHINE, bootScriptedMany } from './scripted.js';
 import { fakeDone } from '../harness/completion-fixture.js';
 
-export { allPass, atLeast, orNoAdapters, askedOf, bootPlanned, bootScripted, bootScriptedMany, checkpointEvent, mustBoot, NO_AUTH, playGoal, readIn, reportEvent, reportWith, runOne } from './scripted.js';
-export { OK_COLUMN, parseJsonl, ratio, runEval, sampleOf, write, type EvalCase, type Sample } from './runner.js';
-/** The statistic every clock gate is defined in (R1, R7, 1.46): one owner, `core/stats.ts`, reached the way an
- *  eval reaches everything else. Four evals had grown their own inline median before this. */
-export { summarize } from '../core/stats.js';
+export { allPass, askedOf, bootPlanned, bootScripted, bootScriptedMany, checkpointEvent, mustBoot, NO_AUTH, readIn, reportEvent, reportWith, runOne } from './scripted.js';
+export { OK_COLUMN, ratio, runEval, sampleOf, write, type EvalCase, type Sample } from './runner.js';
 /** Every key flag off: the base for a synthetic keypress in the key-map evals. One declaration, in the keymap
  *  that owns the shape (R7). */
 export { NO_KEYS } from '../ui/keymap.js';
-import { sampleOf as sample, write as say, type Sample as OneSample } from './runner.js';
+import { sampleOf as sample } from './runner.js';
 import { ratio, type Group, type Sample } from './runner.js';
 import { write } from './runner.js';
 export type { WorkerAdapter, WorkerEvent } from '../workers/adapter.js';
@@ -133,7 +126,7 @@ export const attachTo = async (shared: Shared, cwd: string, adapters: readonly W
  *  could disarm. E27 read the board while its fix task was still verifying and called the loop broken — which
  *  of three runs it did came down to whether a checkout, a worker and the repo's own checks fitted inside
  *  300 ms. `task.started` counts too: a task the runner was handed directly is still a task in flight. */
-export const untilQuiet = (bus: EventBus, settleMs: number, ready: () => boolean = () => true): Promise<void> =>
+const untilQuiet = (bus: EventBus, settleMs: number, ready: () => boolean = () => true): Promise<void> =>
   new Promise<void>((resolve) => {
     const live = new Set<string>();
     let settling: ReturnType<typeof setTimeout> | null = null;
@@ -144,16 +137,6 @@ export const untilQuiet = (bus: EventBus, settleMs: number, ready: () => boolean
       settling = live.size === 0 && ready() ? setTimeout(resolve, settleMs) : null;
     });
   });
-
-/** **The daemon as a client, one call deep** (R7): the TUI's own `Client`, with the socket taken out, so a gate
- *  can drive `opened-wire`, `attach.ts` or a screen against the real handlers. E136 and E137 were each writing
- *  it out. Nothing is streamed — a case that needs events reads the transcript. */
-export const clientOn = (handlers: ReadonlyMap<string, Handler>): Client => ({
-  call: (method, params) => handlers.get(method)?.(params) ?? Promise.resolve(err(`unknown method: ${method}`)),
-  attach: () => undefined,
-  onEvent: () => () => undefined,
-  close: () => undefined,
-});
 
 /** How many rows this boot still calls `running`: what a restart gate waits for before it abandons a daemon,
  *  and what it counts as lost afterwards (E58, E137). */
@@ -308,12 +291,6 @@ export const bareMadeRepo = async (b: Booted, cwd: string): Promise<void> => {
   if (!grown.ok) throw new Error(`${cwd} was made a repo, but its workers did not start: ${grown.error}`);
 };
 
-/** Every ledger row a task wrote, none when the store could not say (E17, E162). */
-export const ledgerOf = (b: Booted, taskId: string): readonly UsageRow[] => {
-  const ledger = b.store.usage({ taskId });
-  return ledger.ok ? ledger.value : [];
-};
-
 /** A goal's state on the board, '' when there is no such goal. */
 export const goalStateOf = (b: Booted, goalId: string): string => {
   const goals = b.store.goals();
@@ -349,35 +326,10 @@ export const taskState = (b: Booted, taskId: string): string => rowOf(b, taskId)
 /** What a case saw, and what it made of it: the pair every gate below writes out under the case's name. */
 export type Saw = { readonly saw: string; readonly checks: readonly (readonly [string, boolean])[] };
 
-/** **One case's reading**: what it saw, written out under its name, and the checks it made of it. A case whose
- *  subject is what a screen says has to print the screen beside its verdict or the number means nothing, and
- *  three evals were writing the same two lines for it (R7, and jscpd is a gate). */
-export const reading = (label: string, saw: string, list: readonly (readonly [string, boolean])[]): Checks & { readonly ok: boolean } => {
-  write(`  ${label}:\n${saw.split('\n').map((l) => `    ${l}`).join('\n')}`);
-  return held(list);
-};
-
-/** One case on a boot of its own — the boot, what it saw written out under its name, and the boot stopped after
- *  it. E136 and E138 were writing the same five lines around their own `drive`, and jscpd is a gate (R7). */
-export const droveOn = async <D extends { readonly b: Booted }>(label: string, drive: () => Promise<D>, run: (d: D) => Promise<Saw> | Saw): Promise<Checks & { readonly ok: boolean }> => {
-  const d = await drive();
-  const { saw, checks } = await run(d);
-  const read = reading(label, saw, checks);
-  await d.b.stop();
-  return read;
-};
-
 /** One case at a time: scripted workers share module state, and real ones share the machine (`core/series.ts`). */
 export { inSeries as sequential } from '../core/series.js';
 
 export const countOf = (seen: readonly Stamped[], pick: (e: Stamped) => boolean): number => seen.filter(pick).length;
-
-/** The answers written out beside their lines, under `evals/results`, for the part no number can judge — whether
- *  a reply reads as well as a vendor CLI's, whether a card names the right choice (E37, E108; R7). */
-export const keepForReading = async (path: string, lines: readonly string[]): Promise<void> => {
-  await mkdir('evals/results', { recursive: true });
-  await writeFile(path, lines.join('\n'));
-};
 
 /** What the daemon said about the paired browser (T3), as short words in order — `connected:12`, `refused:2` —
  *  which is how the link's test and E96 both read the bus (R7). */
@@ -386,7 +338,7 @@ export const browserSaid = (seen: readonly Stamped[]): readonly string[] => seen
 
 
 /** The sum of every sample's checks and passes, as the ratio a table column prints (E59, E61). */
-export const checksRatio = (samples: readonly Sample<{ readonly checks: number; readonly passed: number }>[]): string =>
+const checksRatio = (samples: readonly Sample<{ readonly checks: number; readonly passed: number }>[]): string =>
   ratio(samples.reduce((n, s) => n + s.metrics.passed, 0), samples.reduce((n, s) => n + s.metrics.checks, 0));
 
 /** What a gate that is a **list of checks** measures: how many it made, and how many held — and, for a case that
@@ -413,37 +365,6 @@ export const caseGroup = async (evalId: string, candidate: string, cases: readon
   }
   return allPass(candidate, samples, { checks: checksRatio(samples) });
 };
-
-/** A claim an eval makes about a pure function: what it asserts, whether it holds, and what it saw. */
-export type Claim = { readonly id: string; readonly what: string; readonly ok: () => boolean; readonly detail: () => string };
-
-/** Some gates are a table of claims rather than a run over fixtures — the mode fork, the role precedence. The
- *  shape is always the same: evaluate, say what was seen, one sample each. Written once (R7). */
-export const claimed = <M>(evalId: string, candidate: string, list: readonly Claim[], metrics: (ok: boolean) => M): readonly OneSample<M>[] =>
-  list.map((c) => {
-    const ok = c.ok();
-    say(`  ${ok ? 'ok ' : 'BAD'} ${c.what} → ${c.detail()}`);
-    return sample({ evalId, candidate, caseId: c.id, ok, metrics: metrics(ok) });
-  });
-
-/** What every goal eval reads a scripted driver with (E98, E99; R7): every check held, a ref read off the tree
- *  the planner's prompt carries, an outcome out of a result — the error as the line and the why — and the
- *  validator's one word. */
-export const all = (xs: readonly boolean[]): boolean => xs.every((x) => x);
-export const refIn = (prompt: string, re: RegExp): string => re.exec(prompt)?.[1] ?? 'e0';
-export const asOutcome = (r: Result<Outcome, string>): Outcome => (r.ok ? r.value : { done: false, line: r.error, findings: [], cost: { usd: 0, turns: 0 }, thoughtMs: 0, ...NO_CLOCK, why: r.error });
-/** The clock a goal's outcome carries (T49), as a sample's metrics: what `evals/results/*.jsonl` keeps of it. */
-export const clockOf = (o: Outcome): Clock => ({ modelMs: o.modelMs, handsMs: o.handsMs, calls: o.calls });
-const STEPS_SAID = / · (\d+) steps? · /u;
-/** The clock on a goal (T49), as one check: a done line carries `6.2 s (model 4.1 · browser 2.1) · 38 calls`, the
- *  wire was crossed when a step ran, and on every outcome the model's and the hands' milliseconds fit inside the
- *  goal's own. */
-export const clockHeld = (outcomes: readonly Outcome[]): readonly [string, boolean] => {
-  const fits = outcomes.every((o) => o.modelMs + o.handsMs <= o.thoughtMs);
-  const said = outcomes.filter((o) => o.done).every((o) => CLOCK_SAID.test(o.line) && (Number(STEPS_SAID.exec(o.line)?.[1] ?? 0) === 0 || o.calls >= 1));
-  return [`the clock on the line (T49): ${outcomes.map((o) => clockSaid(o.thoughtMs, o)).join(' | ')}`, fits && said];
-};
-export const PASS: Result<string, string> = ok('{"pass": true, "reason": "the screen shows it"}');
 
 /** **The files a run made in a folder**, by path from it, that `named` matches: git's own store left out. A case that
  *  may be done here or handed on is judged by what is on disk (the owner, 2026-11-30: a film made in the person's folder

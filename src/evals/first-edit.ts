@@ -15,7 +15,7 @@ const isExploratory = (name: string, input: unknown): boolean => {
 
 /** One session's calls: the exploratory ones before its first edit, all of them, where the first edit fell, and the
  *  session's first and last word (`from`/`to`), the seconds a run reports. */
-export type Count = { exploratory: number; tools: number; firstEditAt: number | null; from: number; to: number };
+type Count = { exploratory: number; tools: number; firstEditAt: number | null; from: number; to: number };
 
 const fresh = (at: number): Count => ({ exploratory: 0, tools: 0, firstEditAt: null, from: at, to: at });
 

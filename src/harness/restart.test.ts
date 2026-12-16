@@ -89,6 +89,12 @@ const filed = (store: Store, brief: string, patch: Partial<Pick<TaskRow, 'state'
   return id.value;
 };
 
+/** A done task with a branch, and the brief of a short review of it. */
+const readmeReview = (store: Store): { readonly reviewed: string; readonly brief: string } => {
+  const reviewed = filed(store, 'add a README', { state: 'done' });
+  store.updateTask(reviewed, { branch: 'feature/readme' });
+  return { reviewed, brief: 'Review it.\n\nThis is a short reviewer job. Read only the supplied evidence.' };
+};
 const rowOf = (store: Store, id: string): TaskRow => {
   const row = taskIn(store, id);
   if (row === undefined) throw new Error(`no row ${id}`);
@@ -1352,9 +1358,7 @@ describe('work a restart interrupted', () => {
   ])('ends short jobs with %s, preserves owner holds, and asks the review again', (summary) => {
     const store = freshStore();
     const { bus, seen } = recording();
-    const reviewed = filed(store, 'add a README', { state: 'done' });
-    store.updateTask(reviewed, { branch: 'feature/readme' });
-    const brief = 'Review it.\n\nThis is a short reviewer job. Read only the supplied evidence.';
+    const { reviewed, brief } = readmeReview(store);
     const job = filed(store, brief, { state: 'paused', reviewOf: reviewed, summary });
     // …and a goal's planner (g188, 10:56 the same day: resumed beside the planner the goal's own boot started).
     const planner = store.addTask('Read the code and plan goal g188', 'investigate');
@@ -1428,9 +1432,7 @@ describe('work a restart interrupted', () => {
     const { bus, seen } = recording(store);
     const line = (place: number): string => queuedLine({ here: { running: 1, limit: 1 }, all: { taken: 1, limit: 1 }, place, holds: 4, rank: 'build' });
     const waiters = [1, 2, 3].map((place) => filed(store, `slot waiter ${String(place)}`, { state: 'queued', lastAction: line(place) }));
-    const reviewed = filed(store, 'add a README', { state: 'done' });
-    store.updateTask(reviewed, { branch: 'feature/readme' });
-    const brief = 'Review it.\n\nThis is a short reviewer job. Read only the supplied evidence.';
+    const { reviewed, brief } = readmeReview(store);
     const job = fileReviewTask({ store, bus, start: () => undefined }, brief, 'review', { of: rowOf(store, reviewed), from: 'feature/readme', against: 'writer:model-a', persist: true, inputState: { head: 'saved-head' } });
     if (!job.ok) throw new Error(job.error);
     store.updateTask(job.value, { state: hold, lastAction: line(4), ...(hold === 'paused' ? { summary: pausedOutcome(FOR_AN_UPDATE) } : {}) });

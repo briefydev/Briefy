@@ -95,7 +95,7 @@ export const checkoutBranch = async (repo: string): Promise<string> => {
 };
 
 /** **Your landing branch**: your rule's, else the repo's default — `origin`'s, else `main` or `master`. '' where it has none. */
-export const homeOf = async (store: Pick<Store, 'byKind'>, repo: string): Promise<string> => {
+const homeOf = async (store: Pick<Store, 'byKind'>, repo: string): Promise<string> => {
   const rule = preferencesFor(store, repo).into;
   if (rule !== null) return rule.value;
   const origin = await git(repo, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);

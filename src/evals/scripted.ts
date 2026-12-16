@@ -14,7 +14,7 @@ import { heldTable, THIS_MACHINE, type Sweeper } from '../workers/owned.js';
 import { RULES_FILES } from '../workers/rules-files.js';
 import { tempRepo } from '../workers/fixture.js';
 import type { Row } from './report.js';
-import { okCount, ratio, write, type Group, type Sample } from './runner.js';
+import { okCount, ratio, type Group, type Sample } from './runner.js';
 import type { DoorLook } from '../harness/gate.js';
 
 export const SCRIPTED: Capability = { id: 'codex', controls: NO_CONTROLS, window: 100_000, toolReliability: 'high', structuredOutput: true, cacheSemantics: 'hidden', rulesFile: 'AGENTS.md', quota: 'plan', bootMs: 0, network: 'daemon', screen: 'stream', attach: false, models: [] };
@@ -146,24 +146,6 @@ export const bootPlanned = async (repo: string, adapters: readonly WorkerAdapter
   return b;
 };
 
-/** Drive one goal of `plan`'s pieces to its report: approve the plan card, note every milestone in order, resolve when
- *  it reports. */
-export const playGoal = async (b: Booted, line: string, plan: Plan): Promise<readonly string[]> => {
-  const seen: string[] = [];
-  const reported = new Promise<void>((resolve) => {
-    b.bus.subscribe((e) => {
-      if (e.type === 'task.started' || e.type === 'task.done' || e.type === 'task.failed') seen.push(`${e.type.replace('task.', '')}:${e.taskId}`);
-      if (e.type === 'goal.landed') seen.push(`landed:${e.taskId}:${e.outcome}`);
-      // A goal whose task stopped waits on it rather than ending (plan step 3): that is where its play rests too.
-      if (e.type === 'goal.waiting') seen.push(`waiting:${e.taskId}`);
-      if (e.type === 'goal.done' || e.type === 'goal.waiting') resolve();
-    });
-  });
-  approvedGoal(b, line, plan);
-  await reported;
-  return seen;
-};
-
 /** **Full-auto, taken** (part E item 3; T69): the owner's real confirm at the daemon — `''`, or why it refused.
  *  It used to have to write twenty `shadow.compared` rows first, because the offer rested on them; the switch is
  *  one answer now, so this is the one call the owner's own card makes. */
@@ -266,27 +248,9 @@ export const approvedGoal = (b: Booted, line: string, plan: Plan): string => {
   return planned.ok ? planned.value.goalId : '';
 };
 
-/** One eval group whose gate is "every case passed". */
-/** A group that passes at a share rather than outright: a judge over a corpus is allowed a residual, and the
- *  share is the eval's own gate. `allPass` is this with the gate at 1, which is what most scripted evals want. */
-export const atLeast = <M>(candidate: string, samples: readonly Sample<M>[], gate: number, row: Row): Group<M> => ({
-  candidate,
-  samples,
-  pass: samples.length > 0 && okCount(samples) / samples.length >= gate,
-  row: { n: ratio(okCount(samples), samples.length), ...row },
-});
-
 export const allPass = <M>(candidate: string, samples: readonly Sample<M>[], row: Row): Group<M> => ({
   candidate,
   samples,
   pass: samples.length > 0 && okCount(samples) === samples.length,
   row: { n: ratio(okCount(samples), samples.length), ...row },
 });
-
-/** A vendor eval's last two lines. A machine with nothing signed in has nothing to measure — that is not a
- *  failure, and every vendor eval says so the same way, so it is said once here rather than copied (R7). */
-export const orNoAdapters = <M>(groups: readonly Group<M>[], blanks: Row): readonly Group<M>[] => {
-  if (groups.length > 0) return groups;
-  write('  no adapter available: log into a worker CLI or set an API key');
-  return [allPass('none', [], blanks)];
-};
