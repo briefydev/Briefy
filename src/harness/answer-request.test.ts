@@ -33,13 +33,13 @@ const carried = (store: Store, bus: ReturnType<typeof recording>['bus'], prompt:
   return { found, run: vi.fn<TaskRunner['run']>(() => new Promise(() => undefined)) };
 };
 
-it.each([[`Review the change.\n\n${SHORT_REVIEW} Read only the supplied evidence.`, true], ['Review the change.', undefined]] as const)('gives a review of supplied evidence alone no tools: %s', async (line, textOnly) => {
+it.each([[`Review the change.\n\n${SHORT_REVIEW} Read only the supplied evidence.`, 'review', true], [`Review the change.\n\n${SHORT_REVIEW} Read only the supplied evidence.`, 'implement', undefined], ['Review the change.', 'review', undefined]] as const)('gives a review of supplied evidence alone no tools: %s as %s', async (line, mode, textOnly) => {
   const h = recordedHarness(), { runner, acquire, compile } = answerRunner(h, answerLease(answerEvents([], () => [])));
   try {
-    const id = h.store.addTask(line, 'review');
+    const id = h.store.addTask(line, mode);
     if (!id.ok) throw id.error;
     acquire.mockResolvedValue(err('no worker here')); compile.mockResolvedValue({ brief: line, refused: '' });
-    await runner.run(id.value, line, 'review');
+    await runner.run(id.value, line, mode);
     expect(acquire.mock.calls[0]?.[0].textOnly).toBe(textOnly);
   } finally { h.store.close(); }
 });

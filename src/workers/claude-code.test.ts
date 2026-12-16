@@ -14,6 +14,7 @@ import { WORKER } from '../core/budgets.js';
 import { paths } from '../core/paths.js';
 import { isObject } from '../core/schema.js';
 import { useKeyRing } from '../providers/keys.js';
+import { textOnlyReach } from './claude-reach.js';
 import { attachArgs, claudeCodeAdapter, claudeCodeKeyAdapter } from './claude-code.js';
 import { claudeKeyReady } from './claude-key.js';
 import { blankScreen, rawSpawn, tempDir } from './fixture.js';
@@ -451,6 +452,8 @@ describe('own-calls plan workers on the shared persistent driver', () => {
     await (await sdkWorker({ textOnly: true })).close();
     expect(opened[0]).toMatchObject({ tools: [], settingSources: [] });
     expect(String(opened[0]?.['systemPrompt'])).toContain('You have no tools');
+    // Your settings are not read, so the model picked there is named, unless the role names one.
+    expect([textOnlyReach(undefined, 'opus').model, textOnlyReach('sonnet', 'opus').model, textOnlyReach(undefined, null).model]).toEqual(['opus', undefined, undefined]);
   });
 
   it('lists project and worktree transcripts only on demand on the plan, while the key keeps the original session call', async () => {
