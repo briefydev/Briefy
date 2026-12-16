@@ -70,7 +70,7 @@ changes the answer, and `briefy doctor` says it. Say `never push` to keep merges
 |---|---|
 | `manual` | every edit, command and outside action asks you first |
 | `auto-edits` | edits and safe commands run in the task's own worktree · the rest asks first |
-| `full-auto` | runs without asking · actions outside the project wait for you · on GitHub, Briefy pushes, opens the PR and merges it |
+| `full-auto` | runs without asking · a website new to the project and actions outside the project wait for you · on GitHub, Briefy pushes, opens the PR and merges it |
 | `plan` | read only · makes a plan for you to approve |
 
 ## Uninstall

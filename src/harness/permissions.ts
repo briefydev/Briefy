@@ -269,9 +269,6 @@ const factsFor = (deps: Deps, taskId: string | null): Facts => {
   return { ...clockOnly(), branch: row?.branch ?? '', checks: checksOf(row?.checks ?? ''), mode: deps.dial?.() ?? deps.profile() };
 };
 
-/** How many of a task's newest announced calls a restart reads for its taint: a bound on one read, not a promise. */
-const TAINT_READ = 5000;
-
 /** **What taints a task** (item 3): the first secret-shaped thing any of its calls names, recorded whatever
  *  becomes of that call. A read of `.env` is usually allowed outright and returns long before any verdict, so
  *  the remembering has to happen on the way in, or the later outward call has nothing to remember. One entry per
@@ -303,7 +300,7 @@ const nobodyHere = (deps: Deps): Standing | null => nobodyAskedFor(deps.store, d
  *  honours (`judge.ts judgeOf`), in the command's own shape — the rule's id, then why. */
 const overrideOf = (id: number): string => `/override ${memoryRef(id)} <why>`;
 
-export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionRequest, signal?: AbortSignal) => Promise<Decision>) & { readonly taintOf: (taskId: string) => string | null } => {
+export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionRequest, signal?: AbortSignal) => Promise<Decision>) => {
   // The request id is now the id that answers the card, so two cards must never share one. A clock is not a
   // unique name: one worker asking twice inside a millisecond lost the first card (E6 caught it, R27 session); nor is a
   // count of this gate's own — a gate booted again counted from 1 (`ask.ts cardId`).
@@ -330,23 +327,8 @@ export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionReq
     // A task that ended lets go of any rule it was let past, so a later run of the same id meets the rule again.
     if (e.type === 'task.failed' || e.type === 'task.merged' || e.type === 'task.dismissed') releaseHolds(deps.store, e.taskId);
   });
-  /** **The secret a task has read, for the network's card too** (the owner's cards step: a task that read a secret asks
-   *  before a new site on every dial). Kept across a restart (the skeptic's cards2-7): a task this gate has not heard of
-   *  is read once from its stored announced calls, the last `TAINT_READ` of them, through the same rule. */
-  const scanned = new Set<string>();
-  const taintOf = (taskId: string): string | null => {
-    if (!tainted.has(taskId) && !scanned.has(taskId)) {
-      // The task's own calls (the review of #543: the newest across every task let an old `.env` read fall out), and a
-      // read that fails reads as tainted, and is tried again next time.
-      const calls = deps.store.events(taskId, TAINT_READ, ['worker.tool']);
-      if (!calls.ok) return 'its earlier calls could not be read';
-      scanned.add(taskId);
-      for (const e of calls.value) if (e.type === 'worker.tool' && e.taskId === taskId) remember(tainted, taskId, { input: e.input, what: e.name }, there);
-    }
-    return tainted.get(taskId) ?? null;
-  };
   // `signal`: the vendor's cancel for the call, where its stream carries one (`workers/adapter.ts onPermission`).
-  return Object.assign(async (ref: WorkerRef, req: PermissionRequest, signal?: AbortSignal): Promise<Decision> => {
+  return async (ref: WorkerRef, req: PermissionRequest, signal?: AbortSignal): Promise<Decision> => {
     remember(tainted, ref.taskId, req, there);
     // **The rules table first, before the profile and before any grant** (P11): a rule outranks the mode. The
     // judge is the same one briefy's own merge, PR and push go through, so a rule holds on both sides of the
@@ -369,7 +351,7 @@ export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionReq
     // An `ask` rule asks **every time, in every mode below full-auto**, and never reaches a grant: an "always" given
     // to some other card must not answer a question the owner asked to be shown each time.
     return standing.kind === 'ask' ? askedByRule(deps, { granted, tainted }, at, standing) : byMode(deps, { granted, tainted }, at);
-  }, { taintOf });
+  };
 };
 
 /** One request as the gate holds it past the rules table: who asked, for which task (`id`, `''` for none), what, when,
