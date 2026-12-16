@@ -140,6 +140,8 @@ describe('own-login chat candidates', () => {
     const legacyIds = new Set(legacy.map((c) => c.id));
     const destinations = candidates(status, { ...ctx, cliBin: installed, acpBin, planBin }).filter((c) => !legacyIds.has(c.id));
     expect(destinations.map((c) => c.id)).toEqual(['codex-native-thread:cli', 'acp:cursor', 'acp:copilot', 'claude-binary:cli']);
+    // 2026-12-16: the card of a signed-out Cursor offered `l · sign in now` and could only say to use its own CLI.
+    expect(destinations.map((c) => [c.signIn?.command, ...(c.signIn?.args ?? [])])).toEqual([['codex', 'login'], ['agent', 'login'], ['copilot', 'login'], expect.arrayContaining(['claude'])]);
     expect(open).not.toHaveBeenCalled();
     expect(connect).not.toHaveBeenCalled();
   });
