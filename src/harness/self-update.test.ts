@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { launcherOf, layoutOf, type Layout } from '../core/versions.js';
 import { tempDir } from '../workers/fixture.js';
+import { onHost } from '../workers/jail-fixture.js';
 import { installed, releaseKey, releaseOf, sayingVersion, sha256Of, type ReleaseKey } from './release-fixture.js';
 import { latestRelease, linked, updateTo } from './self-update.js';
 
@@ -34,7 +35,7 @@ describe('an install updates itself, as agent CLIs do (2026-10-13)', () => {
     expect(await updateTo({ layout, current: '0.2.0', latest: r.latest, base: r.base })).toEqual({ ok: true, value: { current: '0.2.0' } });
   });
 
-  it('fetches the gzipped copy where the release has one, on from what an ended process left, and says how much has come', async () => {
+  onHost('fetches the gzipped copy where the release has one, on from what an ended process left, and says how much has come', async () => {
     const [key, layout] = [await releaseKey(), await installed('0.1.0')];
     const r = await release('0.2.0', key, { gzipped: true });
     const asset = Object.values(r.latest.files)[0];
