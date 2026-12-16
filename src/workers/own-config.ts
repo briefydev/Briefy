@@ -24,7 +24,7 @@ export const SETTINGS = 'settings.json';
 /** Carried whole: what a developer writes for their own agent. */
 const CARRIED: readonly string[] = ['CLAUDE.md', 'skills', 'commands', 'agents', 'output-styles', 'keybindings.json'];
 /** Settings a copy leaves out (see the file comment): how the CLI signs in, and the plugins it cannot load here. */
-export const LEFT_OUT: ReadonlySet<string> = new Set(['apiKeyHelper', 'awsAuthRefresh', 'awsCredentialExport', 'enabledPlugins', 'extraKnownMarketplaces']);
+const LEFT_OUT: ReadonlySet<string> = new Set(['apiKeyHelper', 'awsAuthRefresh', 'awsCredentialExport', 'enabledPlugins', 'extraKnownMarketplaces']);
 
 /** A JSON file as an object, or null where it is missing or is not one. */
 export const objectAt = (path: string): Record<string, unknown> | null => {
@@ -35,9 +35,12 @@ export const objectAt = (path: string): Record<string, unknown> | null => {
 /** One setting of the developer's own, as their settings file has it, or undefined. */
 export const ownSetting = (key: string, from: string = homedir()): unknown => objectAt(join(from, CONFIG_DIR, SETTINGS))?.[key];
 
-/** The developer's own config copied into `home`; the MCP servers they added for themselves, as the one
+/** The settings a terminal of the developer's own reads: all but `LEFT_OUT`. */
+const terminalSettings = (own: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> => Object.fromEntries(Object.entries(own).filter(([key]) => !LEFT_OUT.has(key)));
+
+/** The developer's own config copied into `home`, their settings as `read` gives them; the MCP servers they added for themselves, as the one
  *  `--mcp-config` the terminal is started with, or null when they have none. */
-export const seedOwnConfig = (home: string, from: string = homedir()): string | null => {
+export const seedOwnConfig = (home: string, from: string = homedir(), read = terminalSettings): string | null => {
   const dir = join(from, CONFIG_DIR);
   for (const name of CARRIED) {
     const at = join(dir, name);
@@ -45,7 +48,7 @@ export const seedOwnConfig = (home: string, from: string = homedir()): string | 
   }
   const settings = objectAt(join(dir, SETTINGS));
   // Written for its owner alone: a developer's settings can carry an `env` of their own secrets.
-  if (settings !== null) writeFileSync(join(home, SETTINGS), JSON.stringify(Object.fromEntries(Object.entries(settings).filter(([key]) => !LEFT_OUT.has(key)))), { mode: OWNER_ONLY });
+  if (settings !== null) writeFileSync(join(home, SETTINGS), JSON.stringify(read(settings)), { mode: OWNER_ONLY });
   const servers = objectAt(join(from, SERVERS_FILE))?.['mcpServers'];
   return isObject(servers) && Object.keys(servers).length > 0 ? JSON.stringify({ mcpServers: servers }) : null;
 };

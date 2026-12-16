@@ -1623,8 +1623,10 @@ describe('driveGoal', () => {
   it('a kept login goes on the wire with the origin it was kept for: the runner types it there and nowhere else (T43)', async () => {
     const plans = [{ steps: [{ step: 'type', ref: 'e1', secret: 'password' }, { step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }] }];
     const r = rig({ page: page(), plans, secrets: (origin) => (origin === 'https://app.example' ? { username: 'ada', password: 'hunter2' } : null) });
-    expect((await outcomeOf(r)).done).toBe(true);
+    const outcome = await outcomeOf(r), flows = r.deps.flows.onSite('browser', 'https://app.example');
+    expect([outcome.done, flows.length]).toEqual([true, 1]);
     expect(r.runs[0]?.[0]).toEqual({ step: 'type', ref: 'e1', text: 'hunter2', origin: 'https://app.example' });
+    expect(JSON.stringify([outcome, flows, r.prompts, r.judged, r.cards, r.logged])).not.toContain('hunter2');
   });
 
   it('runs the browser\'s own hands between the runner\'s batches: a file into the picker, said to the validator (2026-09-24)', async () => {

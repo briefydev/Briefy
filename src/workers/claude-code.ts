@@ -34,7 +34,7 @@ import { claudeCodeWindow, CLAUDE_CODE_MODELS } from './roles.js';
 import { discovered, mergeModels, newestOf, type Family } from '../providers/catalog.js';
 import { claudeExecutable, onPath } from '../providers/cli-bins.js';
 import { seedOwnConfig } from './own-config.js';
-import { carrySetup, stillAsks } from './worker-setup.js';
+import { carrySetup, stillAsks, workerSettings } from './worker-setup.js';
 import { claudeRoom } from './claude-room.js';
 import { cacheLife, CLIENT_APP, HEADLESS_SHELL, INSTRUCTIONS_ONLY, NO_MARKETPLACE, NO_MEMORY, QUIET_CLI, seededHome, SESSIONS, WORKER_TOOLS_OFF } from './claude-home.js';
 import { takenUp } from './session-carry.js';
@@ -247,8 +247,9 @@ const attachTerminal = (o: SpawnOptions, w: { readonly facts: string; readonly h
     capability: CAPABILITY,
     file: CLI,
     // The developer at their own CLI (task row 7): their settings, skills and servers come with them (`own-config.ts`),
+    // less what `worker-setup.ts` keeps out, since the headless session may still be reading this home's settings,
     // and the CLI's own prompts are theirs to answer, in this pane — never a card of Briefy's beside it.
-    args: attachArgs(o, w.facts, { session: w.sessionId, mcp: seedOwnConfig(w.home), wall: wall.hooks }),
+    args: attachArgs(o, w.facts, { session: w.sessionId, mcp: seedOwnConfig(w.home, undefined, workerSettings), wall: wall.hooks }),
     present: true,
     // What the CLI draws for on the attach terminal: its own colours at truecolor, its own key protocol.
     env: { ...cliEnv(o, w), ...ROOM_TERMINAL },
@@ -295,8 +296,8 @@ const workerFeatures = (o: SpawnOptions, { binary }: { readonly binary: boolean 
   ...(o.fast === true ? { settings: { fastMode: true } } : {}),
 });
 
-/** The last of these are plugin folders: the repo's packs (`workers/packs.ts`), Briefy's own, shipped with it and never
- *  fetched, then the plugins you enabled for yourself (`worker-setup.ts`). None of the repo's reaches a worker. */
+/** The last of these are the repo's packs (`workers/packs.ts`), each a plugin folder of Briefy's own, shipped with it and
+ *  never fetched: no plugin of yours or the repo's reaches a worker (`worker-setup.ts`). */
 const workerArguments = (options: SdkOptions, mcp: Readonly<Record<string, unknown>>, session: string | null, packs: readonly string[]): readonly string[] => [
   '--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json',
   '--include-partial-messages', '--permission-prompt-tool', 'stdio',
@@ -310,12 +311,12 @@ const workerArguments = (options: SdkOptions, mcp: Readonly<Record<string, unkno
   ...(options.allowedTools === undefined || options.allowedTools.length === 0 ? [] : ['--allowedTools', options.allowedTools.join(',')]), ...packs.flatMap((dir) => ['--plugin-dir', dir]),
 ];
 
-const binaryQuery = (o: SpawnOptions, options: SdkOptions, inbox: Channel<SDKUserMessage>, plugins: readonly string[]): ReturnType<typeof claudeWorkerQuery> => {
+const binaryQuery = (o: SpawnOptions, options: SdkOptions, inbox: Channel<SDKUserMessage>): ReturnType<typeof claudeWorkerQuery> => {
   const bridge = workerMcpBridge(o);
   return claudeWorkerQuery(inbox, (observer) => {
     const controls = { ...claudeControls(options), ...(bridge.mcp === undefined ? {} : { mcp: bridge.mcp }) };
     const driver = claudeBinaryDriver({ cwd: o.cwd, ...(o.resume === undefined ? {} : { resume: o.resume }), controls, observer }, claudeWorkerTransport(options));
-    return { ...driver, ready: driver.open((id) => workerArguments(options, bridge.servers, id, [...(o.packs ?? []), ...plugins])), closed: bridge.close };
+    return { ...driver, ready: driver.open((id) => workerArguments(options, bridge.servers, id, o.packs ?? [])), closed: bridge.close };
   });
 };
 
@@ -385,7 +386,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
         // hook or on the announced-call stream, never here.
         permissionMode: sdkMode(o.profile),
         canUseTool: permissionGate({ ...o, onPermission: held.onPermission, onAsk: held.onAsk }, { reporting: REPORTING_TOOLS, asksDeveloper: ASKS_DEVELOPER, own: home }),
-        hooks: { PreToolUse: [{ hooks: [forbidHook({ ...o, jail }), stillAsks] }] },
+        hooks: { PreToolUse: [{ hooks: [forbidHook({ ...o, jail }), stillAsks(home)] }] },
         spawnClaudeCodeProcess: ownSpawn(o, (started) => { child = started; }, (ending) => { cleanup = Promise.all([cleanup, tryCatch(() => ending)]).then(([, killed]) => { if (!killed.ok) cleanupError ??= killed.error; }); }),
         // The role table is the only thing that names a model for a spawn (16.5b): absent means absent, and the
         // row says the table named nothing rather than a tier silently becoming the strongest one.
@@ -405,8 +406,8 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
         // session nobody paid for. Money is the ledger's to judge, billed turns only (`claude-stream.ts paid`).
     };
     // The CLI starts only once your setup, and a kept session's transcript, are in its home: copied off the loop, awaited.
-    const opened = (plugins: readonly string[]): ClaudeQuery => (binary ? binaryQuery(o, options, inbox, plugins) : sdkClaudeQuery(inbox, (sdk) => ({ ...options, ...workerServers(o, sdk), ...(plugins.length === 0 ? {} : { plugins: plugins.map((path) => ({ type: 'local' as const, path })) }) })));
-    const q = lazyClaudeQuery(async () => { await carried; return opened(await carrySetup(home, pay.capability.bin?.() ?? null)); });
+    const opened = (): ClaudeQuery => (binary ? binaryQuery(o, options, inbox) : sdkClaudeQuery(inbox, (sdk) => ({ ...options, ...workerServers(o, sdk) })));
+    const q = lazyClaudeQuery(async () => { await carried; await carrySetup(home); return opened(); });
     // The session is persisted into the worker's own home on purpose: `--resume` is what opens a real terminal
     // on it, and a session that was never written cannot be resumed at all (the SDK's own note).
     // A resumed one's running total starts from what its transcript saved, which is not this worker's to bill (S161).
