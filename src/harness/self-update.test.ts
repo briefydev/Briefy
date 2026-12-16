@@ -1,18 +1,20 @@
-import { existsSync, mkdirSync, readdirSync, readlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { launcherOf, layoutOf, type Layout } from '../core/versions.js';
 import { tempDir } from '../workers/fixture.js';
+import { onHost } from '../workers/jail-fixture.js';
 import { installed, releaseKey, releaseOf, sayingVersion, sha256Of, type ReleaseKey } from './release-fixture.js';
 import { latestRelease, linked, updateTo } from './self-update.js';
 
 /** A release of `version` signed by `key`, read back as an install reads it. */
-const release = async (version: string, key: ReleaseKey, o: { readonly says?: string; readonly sha256?: string } = {}) => {
-  const r = await releaseOf({ version, binary: await sayingVersion(o.says ?? version), key, ...(o.sha256 === undefined ? {} : { sha256: o.sha256 }) });
+const release = async (version: string, key: ReleaseKey, o: { readonly says?: string; readonly sha256?: string; readonly gzipped?: true; readonly first?: string } = {}) => {
+  const r = await releaseOf({ version, binary: await sayingVersion(o.says ?? version), key, ...(o.sha256 === undefined ? {} : { sha256: o.sha256 }), ...(o.gzipped === undefined ? {} : { gzipped: o.gzipped }), ...(o.first === undefined ? {} : { first: o.first }) });
   const base = `${r.url}/`;
   const latest = await latestRelease({ base, key: key.pub });
   if (!latest.ok) throw new Error(latest.error);
-  return { base, latest: latest.value };
+  return { base, dir: r.dir, latest: latest.value };
 };
 
 /** An install of 0.1.0, and a signed release of 0.2.0 for it. */
@@ -31,6 +33,30 @@ describe('an install updates itself, as agent CLIs do (2026-10-13)', () => {
     // The old copy, still running, starts its successor through the link: the new one.
     expect(launcherOf(join(layout.versions, '0.1.0', 'briefy'), layout)).toBe(layout.link);
     expect(await updateTo({ layout, current: '0.2.0', latest: r.latest, base: r.base })).toEqual({ ok: true, value: { current: '0.2.0' } });
+  });
+
+  onHost('fetches the gzipped copy where the release has one, on from what an ended process left, and says how much has come', async () => {
+    const [key, layout] = [await releaseKey(), await installed('0.1.0')];
+    const r = await release('0.2.0', key, { gzipped: true });
+    const asset = Object.values(r.latest.files)[0];
+    // Only the gzipped copy is there to fetch.
+    rmSync(join(r.dir, asset?.url ?? ''));
+    const gone = spawnSync('true').pid;
+    writeFileSync(join(layout.versions, `.0.2.0.${String(gone)}.download.partial`), readFileSync(join(r.dir, asset?.gz ?? '')).subarray(0, 10));
+    const percents: number[] = [];
+    const done = await updateTo({ layout, current: '0.1.0', latest: r.latest, base: r.base, percent: (p) => percents.push(p) });
+    expect(done).toEqual({ ok: true, value: { from: '0.1.0', to: '0.2.0' } });
+    expect([sha256Of(join(layout.versions, '0.2.0', 'briefy')), percents.at(-1)]).toEqual([asset?.sha256, 100]);
+    expect(readdirSync(layout.versions).sort()).toEqual(['0.1.0', '0.2.0']);
+  });
+
+  it('fetches from the backup where the first place has not got the file, gzipped or not', async () => {
+    const key = await releaseKey();
+    for (const copy of [{}, { gzipped: true }] as const) {
+      const layout = await installed('0.1.0');
+      const r = await release('0.2.0', key, { ...copy, first: 'file:///no-release-here' });
+      expect(await updateTo({ layout, current: '0.1.0', latest: r.latest, base: r.base })).toEqual({ ok: true, value: { from: '0.1.0', to: '0.2.0' } });
+    }
   });
 
   it('keeps the newest three and the one linked', async () => {

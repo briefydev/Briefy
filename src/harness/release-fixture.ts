@@ -9,6 +9,7 @@ import { copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSy
 import { join } from 'node:path';
 import { RELEASE_NAMESPACE } from '../core/release-sig.js';
 import { layoutOf, type Layout } from '../core/versions.js';
+import { gzipSync } from 'node:zlib';
 import { tempDir } from '../workers/fixture.js';
 import { platformName } from './self-update.js';
 
@@ -94,12 +95,17 @@ export const signFile = (key: ReleaseKey, file: string): void => {
 export const sha256Of = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex');
 
 /** A folder holding `latest.json` (signed by `key`) for `version`, and `binary` as this platform's file; `sha256`
- *  is the one the release says, the binary's own unless a test says otherwise. Its `file://` url is the release. */
-export const releaseOf = async (o: { readonly version: string; readonly binary: string; readonly key: ReleaseKey; readonly sha256?: string }): Promise<{ readonly dir: string; readonly url: string }> => {
+ *  is the one the release says, the binary's own unless a test says otherwise. `gzipped`: the same binary gzipped beside
+ *  it, and said so, as a release says it since 2026-12-16. `first`: a folder the files are said to be in, with the release's own as the backup. Its `file://` url is the release. */
+export const releaseOf = async (o: { readonly version: string; readonly binary: string; readonly key: ReleaseKey; readonly sha256?: string; readonly gzipped?: true; readonly first?: string }): Promise<{ readonly dir: string; readonly url: string }> => {
   const dir = await tempDir();
   const name = `briefy-${platformName()}`;
   copyFileSync(o.binary, join(dir, name));
-  const line = `    "${platformName()}": { "url": "${name}", "sha256": "${o.sha256 ?? sha256Of(o.binary)}" }`;
+  if (o.gzipped) writeFileSync(join(dir, `${name}.gz`), gzipSync(readFileSync(o.binary)));
+  const gz = o.gzipped ? `, "gz": "${o.first === undefined ? '' : `${o.first}/`}${name}.gz", "gzSha256": "${sha256Of(join(dir, `${name}.gz`))}"` : '';
+  const at = o.first === undefined ? name : `${o.first}/${name}`;
+  const backup = o.first === undefined ? '' : `, "backup": "file://${dir}/${name}"`;
+  const line = `    "${platformName()}": { "url": "${at}", "sha256": "${o.sha256 ?? sha256Of(o.binary)}"${gz}${backup} }`;
   writeFileSync(join(dir, 'latest.json'), `{\n  "version": "${o.version}",\n  "files": {\n${line}\n  }\n}\n`);
   signFile(o.key, join(dir, 'latest.json'));
   return { dir, url: `file://${dir}` };

@@ -18,14 +18,16 @@ const VERSION = '9.9.9';
 const TAG = `v${VERSION}`;
 /** The four the release workflow builds, and the sum the stand-in gives each: its place in the list, 64 digits. */
 const PLATFORMS = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64'];
-const sumOf = (platform: string): string => String(PLATFORMS.indexOf(platform) + 1).padStart(64, '0');
+/** One whose gzipped copy the release has not got, as every release before 2026-12-16. */
+const UNZIPPED = 'linux-x64';
+const sumOf = (file: string): string => `${file.endsWith('.gz') ? 'a' : '0'}${String(PLATFORMS.indexOf(file.replace('.gz', '')) + 1).padStart(63, '0')}`;
 const script = (name: string): string => readFileSync(join(ROOT, 'scripts', name), 'utf8');
 
 /** A stand-in for the hosting CLI, alone in a folder for the PATH: `release download … -D <dir>` writes each
  *  platform's `.sha256` there as `sha256sum` writes one — the sum, two spaces, the file's name. */
 const hostingCli = async (): Promise<string> => {
   const dir = await tempDir();
-  const sums = PLATFORMS.map((p) => `echo "${sumOf(p)}  briefy-${p}" > "$out/briefy-${p}.sha256"`);
+  const sums = [...PLATFORMS, ...PLATFORMS.filter((p) => p !== UNZIPPED).map((p) => `${p}.gz`)].map((p) => `echo "${sumOf(p)}  briefy-${p}" > "$out/briefy-${p}.sha256"`);
   writeFileSync(join(dir, 'gh'), ['#!/bin/sh', 'while [ $# -gt 1 ]; do [ "$1" = -D ] && out=$2; shift; done', ...sums, ''].join('\n'), { mode: 0o755 });
   return dir;
 };
@@ -43,7 +45,7 @@ type Release = {
 const WHOLE: Release = { carrying: ['binary', 'install'], tagged: TAG, asked: TAG, as: 'release' };
 
 /** The script run on a checkout that is `release`: how it ended, what it said, and the site it was given. */
-const published = async (release: Release) => {
+const published = async (release: Release, more: NodeJS.ProcessEnv = {}) => {
   const key = await releaseKey();
   const pub = committed(key);
   const carried = (by: Carrier): string => (release.carrying.includes(by) ? pub : '');
@@ -58,7 +60,7 @@ const published = async (release: Release) => {
   }, 'a release');
   gitIn(repo, ['tag', release.tagged]);
   const site = await tempRepo();
-  const env = { ...process.env, PATH: `${await hostingCli()}${delimiter}${process.env['PATH'] ?? ''}`, BRIEFY_SIGNING_KEY: key.file };
+  const env = { ...process.env, PATH: `${await hostingCli()}${delimiter}${process.env['PATH'] ?? ''}`, BRIEFY_SIGNING_KEY: key.file, ...more };
   const ran = spawnSync('sh', [join(repo, 'scripts', 'publish-latest.sh'), release.asked, site], { env, encoding: 'utf8' });
   return { code: ran.status, said: ran.stderr, site, key, pub };
 };
@@ -68,7 +70,8 @@ describe('a release made the newest (scripts/publish-latest.sh)', () => {
   onHost('signs what the tag built: an install reads it, one platform to a line, and the site gets the keyed install script', async () => {
     const r = await published(WHOLE);
     expect(r.code, r.said).toBe(0);
-    const files = Object.fromEntries(PLATFORMS.map((p) => [p, { url: `https://github.com/briefydev/Briefy/releases/download/${TAG}/briefy-${p}`, sha256: sumOf(p) }]));
+    const at = `https://github.com/briefydev/Briefy/releases/download/${TAG}/briefy-`;
+    const files = Object.fromEntries(PLATFORMS.map((p) => [p, { url: `${at}${p}`, sha256: sumOf(p), ...(p === UNZIPPED ? {} : { gz: `${at}${p}.gz`, gzSha256: sumOf(`${p}.gz`) }) }]));
     expect(await latestRelease({ base: `file://${r.site}/`, key: r.key.pub })).toEqual({ ok: true, value: { version: VERSION, files } });
     // `scripts/install.sh` reads a platform's url and its sum off the one line that names the platform.
     const lines = readFileSync(join(r.site, 'latest.json'), 'utf8').split('\n');
@@ -76,6 +79,17 @@ describe('a release made the newest (scripts/publish-latest.sh)', () => {
     expect(readFileSync(join(r.site, 'install.sh'), 'utf8')).toContain(`KEY='${r.pub}'`);
     expect(gitIn(r.site, ['log', '-1', '--format=%s'])).toBe(`briefy ${VERSION}`);
     expect(gitIn(r.site, ['status', '--porcelain'])).toBe('');
+  });
+
+  onHost('names the downloads\' own address first where the files are there too, and GitHub as the backup', async () => {
+    const r = await published(WHOLE, { BRIEFY_DOWNLOADS: 'https://dl.example.com' });
+    expect(r.code, r.said).toBe(0);
+    const read = await latestRelease({ base: `file://${r.site}/`, key: r.key.pub });
+    expect(read.ok ? read.value.files['darwin-arm64'] : read.error).toEqual({
+      url: `https://dl.example.com/${TAG}/briefy-darwin-arm64`, sha256: sumOf('darwin-arm64'),
+      gz: `https://dl.example.com/${TAG}/briefy-darwin-arm64.gz`, gzSha256: sumOf('darwin-arm64.gz'),
+      backup: `https://github.com/briefydev/Briefy/releases/download/${TAG}/briefy-darwin-arm64`,
+    });
   });
 
   onHost('signs with the backup key where the tag\'s binaries and the install script carry it as their backup', async () => {
