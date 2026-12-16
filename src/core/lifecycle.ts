@@ -42,7 +42,7 @@ export const LIFECYCLE = {
     unfinished: ['open', 'waiting'],
     moves: {
       open: ['waiting', 'merged', 'closed', 'stopped'],
-      waiting: ['open', 'merged', 'closed', 'stopped'],
+      waiting: ['merged', 'closed', 'stopped'],
       // pr-open.ts refuses merged, but adopts/replaces closed and stopped PRs. A stopped one may be merged or closed by its owner.
       merged: [],
       closed: ['open'],
