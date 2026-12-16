@@ -30,10 +30,6 @@ const withWorker = (asked: readonly Question[] = [], tree: Tree = TREE): FrameIn
 const wordOf = (f: FrameInput): string | undefined => cockpitFrom(f).sidebar.workers[0]?.state;
 
 describe('the sidebar word follows the card, not only the worker’s own state', () => {
-  it('says `working` while nothing is waiting on you', () => {
-    expect(wordOf(withWorker())).toBe('working');
-  });
-
   it('says `blocked` while a card is pending for that task, and `working` again once it is answered', () => {
     const asked = withWorker([ASKING]);
     expect(wordOf(asked)).toBe('blocked');

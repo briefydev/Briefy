@@ -425,8 +425,8 @@ const mark = (canvas: Canvas, p: Pane, rect: Rect, field: Rect): void => {
  *
  *  **Every pane draws its border, alone or not** (the design system P1, and the owner's ask of 2026-09-07).
  *  herdr spends no border on a lone pane; here the composer and the diff pane make every pane one of several in
- *  spirit, so the box is always drawn. This is the one place the cockpit deliberately differs from the capture,
- *  and E44's mask names it rather than hiding it. */
+ *  spirit, so the box is always drawn. This is the one place the cockpit deliberately differs from it.
+ */
 export const drawPane = (canvas: Canvas, p: Pane, rect: Rect): Drawn => {
   if (rect.w <= 0 || rect.h <= 0) return { caret: null };
   border(canvas, p, rect);
