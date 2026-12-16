@@ -208,6 +208,8 @@ export const openExtensions = (): string => openInBrowser(EXTENSIONS_PAGE);
 /** The Briefy app that carries Safari's extension (`npm run build:safari -- --install`), opened — its window has the
  *  one button to Safari's settings; its name, or '' where it is not installed. */
 const SAFARI_APP = join(homedir(), 'Applications', 'Briefy.app');
+/** Safari's app is installed: its extension handler reads the token from the key file. */
+export const safariInstalled = (): boolean => existsSync(SAFARI_APP);
 export const openSafariApp = (): string => {
   if (process.env['BRIEFY_OPEN_PAGES'] === 'never' || !existsSync(SAFARI_APP)) return '';
   return launched('open', [SAFARI_APP], 'Briefy');

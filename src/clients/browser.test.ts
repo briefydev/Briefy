@@ -446,7 +446,7 @@ describe('createBrowserLink', () => {
     await bare.link.stop();
   });
 
-  it('keeps the door\'s port as a file beside the host script, never the token: written when known, at boot as bound, gone where no port is', async () => {
+  it('keeps the door\'s port as a file beside the host script, the token only for Safari\'s app: written when known, at boot as bound, gone where no port is', async () => {
     const home = mkdtempSync(join('/tmp', 'briefy-key-'));
     try {
       const { deps, cfg } = kept(home, DEFAULT_CONFIG);
@@ -464,6 +464,10 @@ describe('createBrowserLink', () => {
       writeFileSync(join(home, ASKED_FILE), '');
       expect(again.coming()).toBe(true);
       await again.stop();
+      // Safari's app reads the token from this file (its handler has no socket to ask): only there is it written.
+      const safari = await createBrowserLink({ ...deps, safari: () => true });
+      expect(JSON.parse(readFileSync(join(home, KEY_FILE), 'utf8'))).toEqual({ port: cfg().browser.port, token: key.value.token });
+      await safari.stop();
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

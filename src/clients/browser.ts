@@ -81,6 +81,8 @@ export type BrowserDeps = {
   readonly openFirefox?: () => string;
   /** The Briefy app opened, whose window leads to Safari's extension settings. */
   readonly openSafari?: () => string;
+  /** The Briefy app that carries Safari's extension is installed: its handler reads the token from the key file. */
+  readonly safari?: () => boolean;
 };
 
 export type BrowserLink = {
@@ -131,11 +133,13 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
   let held = d.doors?.doorOf(BROWSER_TOKEN) ?? d.config().browser.token;
   const token = (): string => held;
   /** The door's port, or gone where the door is not bound: a file naming a dead port is worse than none. The token is
-   *  never in it — an older build's file, which held it, is written over at boot. */
+   *  in it only where Safari's app is installed, whose handler has no socket to ask and reads it from this file
+   *  (`SafariWebExtensionHandler.swift`); an older build's file, which held it, is written over at boot. */
   const keep = async (port: number | null): Promise<void> => {
     if (d.home === undefined) return;
     const file = join(d.home, KEY_FILE);
-    await (port === null ? rm(file, { force: true }) : writeOwnerOnly(file, JSON.stringify({ port }))).catch((e: unknown) => { d.log(`browser: cannot keep the port at ${file} — ${String(e)}`); });
+    const key = d.safari?.() === true && held !== '' ? { port, token: held } : { port };
+    await (port === null ? rm(file, { force: true }) : writeOwnerOnly(file, JSON.stringify(key))).catch((e: unknown) => { d.log(`browser: cannot keep the port at ${file} — ${String(e)}`); });
   };
   /** When the host script last answered an extension (its touch), else 0. */
   const scriptAsked = (): number => {

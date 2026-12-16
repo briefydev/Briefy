@@ -48,7 +48,7 @@ import { laterRunning } from './harness/front-actions.js';
 import { sleep } from './core/time.js';
 import { reconcileRepoKeys } from './harness/repo-reconcile.js';
 import { probeStuck, sameKey } from './core/same-path.js';import { plural } from './core/words.js';
-import { extensionId, openExtensions, openFirefoxDebugging, openInspect, openSafariApp, registerForThisMachine } from './clients/browser-host.js';
+import { extensionId, openExtensions, openFirefoxDebugging, openInspect, openSafariApp, registerForThisMachine, safariInstalled } from './clients/browser-host.js';
 import { defaultBrowser } from './browser/default-browser.js';
 import { buildStamp, runningVersion, upgradeWith } from './harness/install.js'; import { startUpdatePill } from './clients/update-pill.js'; import { followAgents } from './clients/agent-news.js';
 import { updateNotice } from './clients/update-notice.js';
@@ -237,7 +237,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   if (!unpacked.ok) log(unpacked.error);
   // Whether the extension is loaded already, for the step a card spells: reload it, switch it on, or load this folder.
   const extension = await extensionId();
-  const browser = await startBrowserLink({ config: shared.value.config, save: shared.value.save, bus, log, home: paths.home, doors: shared.value.store, installed: () => (extension === null ? null : installedIn(extension)), front: () => connect(paths.socket), own: own.tabs, door: () => door.browser(), doorTabs: door.tabs, waiting: waitingNow, openExtensions, used: defaultBrowser, openFirefox: openFirefoxDebugging, openSafari: openSafariApp, graceMs: RELOAD_GRACE_MS });
+  const browser = await startBrowserLink({ config: shared.value.config, save: shared.value.save, bus, log, home: paths.home, doors: shared.value.store, installed: () => (extension === null ? null : installedIn(extension)), front: () => connect(paths.socket), own: own.tabs, door: () => door.browser(), doorTabs: door.tabs, waiting: waitingNow, openExtensions, used: defaultBrowser, openFirefox: openFirefoxDebugging, openSafari: openSafariApp, safari: safariInstalled, graceMs: RELOAD_GRACE_MS });
   startBackends({ extension: browserLink, own, door: { chrome: door, open: async () => (await openDoor(liveProfiles())) !== null, step: (o) => doorStep(o.open ? openInspect() : (liveProfiles()[0]?.browser ?? '')) }, config: shared.value.config, save: shared.value.save });
   // The extension pairs itself (T33): the host the browser runs to hand it the key, registered on every start.
   await registerForThisMachine(paths.home, log);
