@@ -1,5 +1,5 @@
 // A card holds the call that raised it, and nothing else: the turn goes on, and hears what it came to once answered.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FRONT } from '../core/budgets.js';
 import { createBus } from '../core/events.js';
 import { ok, type Result } from '../core/result.js';
@@ -21,8 +21,7 @@ const onCard = (kind?: 'question') => {
 };
 
 describe('a call waiting on a card', () => {
-  beforeEach(() => { vi.useFakeTimers(); });
-  afterEach(() => { vi.useRealTimers(); });
+  beforeEach(() => { vi.useFakeTimers(); return () => { vi.useRealTimers(); }; });
 
   it('is left after the hold, and what it came to is said once', async () => {
     const { cards, result, answered } = onCard();

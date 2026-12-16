@@ -4,9 +4,8 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { mustBoot } from '../evals/scripted.js';
-import { NOTHING_SIGNED_IN } from '../providers/auth.js';
 import { commitAll, headSha, tempRepo } from '../workers/fixture.js';
+import { chatOn } from './chat-fixture.js';
 import { listeningModel, onlyModel } from './model-fixture.js';
 
 /** Every message the model was sent, one a turn. */
@@ -16,10 +15,8 @@ const MODEL = 'plan-b:model-b';
 const tune = vi.fn(() => Promise.resolve());
 vi.mock(import('../providers/index.js'), async (importOriginal) => ({ ...(await importOriginal()), candidates: () => onlyModel(MODEL, () => ({ ...listeningModel(sent, (content) => { if (content.endsWith('fail')) throw new Error('the line dropped'); return 'noted'; }), tune })) }));
 
-const chatIn = async (repo: string): ReturnType<typeof mustBoot> => {
-  const b = await mustBoot({ cwd: repo, db: ':memory:', auth: NOTHING_SIGNED_IN, workers: 'none', preferred: MODEL });
-  // A chat is chosen at its first turn, never at boot: taken here as `/use` takes it.
-  await b.front.select(MODEL);
+const chatIn = async (repo: string): ReturnType<typeof chatOn> => {
+  const b = await chatOn(repo, MODEL);
   sent.length = 0;
   return b;
 };
