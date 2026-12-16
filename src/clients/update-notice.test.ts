@@ -26,8 +26,9 @@ const rig = (o: { readonly tag: string | (() => Promise<string>); readonly env?:
       const tag = typeof o.tag === 'function' ? await o.tag() : o.tag;
       return tag === '' ? err('no answer') : ok({ version: tag.replace(/^v/u, ''), files: {} });
     },
-    install: (latest, current) => {
+    install: (latest, current, percent) => {
       installed.push(`${current}→${latest.version}`);
+      percent(42);
       return Promise.resolve(o.install ?? ok({ current }));
     },
     restart: () => {
@@ -90,7 +91,13 @@ describe('an install updates itself (2026-10-13)', () => {
     const r = rig({ tag: '2.0.0', install: ok({ from: '0.1.0', to: '2.0.0' }) });
     await r.notice.check();
     expect([r.installed, r.restarts()]).toEqual([['0.1.0→2.0.0'], 1]);
-    expect(r.phases).toEqual([{ kind: 'getting', version: '2.0.0', how: '' }, { kind: 'restart', version: '2.0.0', how: '' }]);
+    expect(r.phases).toEqual([{ kind: 'getting', version: '2.0.0', how: '' }, { kind: 'getting', version: '2.0.0', how: '42%' }, { kind: 'restart', version: '2.0.0', how: '' }]);
+  });
+
+  it('fetches one copy at a time: asked again while one comes, it starts no second', async () => {
+    const r = rig({ tag: '2.0.0', install: ok({ from: '0.1.0', to: '2.0.0' }) });
+    await Promise.all([r.notice.check({ now: true }), r.notice.check({ now: true })]);
+    expect(r.installed).toEqual(['0.1.0→2.0.0']);
   });
 
   it('restarts nothing where nothing was installed: a checkout, an npm install, this version already', async () => {

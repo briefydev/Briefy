@@ -52,12 +52,16 @@ jobs:
         env: { TARGET: "${{ matrix.target }}" }
       - run: dist/${{ matrix.name }} --version && dist/${{ matrix.name }} --help > /dev/null
       - run: cd dist && (sha256sum ${{ matrix.name }} 2>/dev/null || shasum -a 256 ${{ matrix.name }}) > ${{ matrix.name }}.sha256
+      # What an install fetches: the same binary in under half the bytes (`scripts/publish-latest.sh`).
+      - run: cd dist && gzip -9 -n -c ${{ matrix.name }} > ${{ matrix.name }}.gz && (sha256sum ${{ matrix.name }}.gz 2>/dev/null || shasum -a 256 ${{ matrix.name }}.gz) > ${{ matrix.name }}.gz.sha256
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: "${{ matrix.name }}"
           path: |
             dist/${{ matrix.name }}
             dist/${{ matrix.name }}.sha256
+            dist/${{ matrix.name }}.gz
+            dist/${{ matrix.name }}.gz.sha256
           if-no-files-found: error
       # The binary carries other projects' code, and their licences ask that their text goes where a copy goes
       # (`scripts/notices.mts`). The file reads the same on every platform, so one machine writes it, as an upload

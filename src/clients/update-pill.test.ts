@@ -7,7 +7,7 @@ import { startUpdatePill, updatePill, type PillDeps } from './update-pill.js';
 const HOW = 'curl -fsSL https://briefy.sh/install | sh';
 
 /** A pill on a config held here: `set` moves its update block as a check would, `said` is every word it emitted. */
-const pill = (o: { readonly version?: string | null; readonly update?: Partial<Config['update']>; readonly miss?: string; readonly agents?: NonNullable<PillDeps['agents']>; readonly say?: (text: string) => void } = {}) => {
+const pill = (o: { readonly version?: string | null; readonly update?: Partial<Config['update']>; readonly miss?: string; readonly check?: PillDeps['check']; readonly agents?: NonNullable<PillDeps['agents']>; readonly say?: (text: string) => void } = {}) => {
   const held = { config: DEFAULT_CONFIG, checks: 0 };
   const set = (u: Partial<Config['update']>): void => { held.config = { ...held.config, update: { ...held.config.update, ...u } }; };
   set(o.update ?? {});
@@ -20,7 +20,7 @@ const pill = (o: { readonly version?: string | null; readonly update?: Partial<C
     config: () => held.config,
     save: (patch) => Promise.resolve(void (held.config = { ...held.config, ...patch })),
     emit: (shown) => said.push(shown),
-    check: () => Promise.resolve(o.miss ?? '').finally(() => { held.checks += 1; }),
+    check: o.check ?? (() => Promise.resolve(o.miss ?? '').finally(() => { held.checks += 1; })),
   });
   return { p, said, set, checks: () => held.checks, cfg: () => held.config };
 };
@@ -93,6 +93,18 @@ describe('the update pill (2026-12-11)', () => {
     const off = pill({ update: { check: false } });
     expect([await off.p.answer(), off.checks()]).toEqual(['briefy 0.2.0 · update checks are off (update.check in the config)', 0]);
     expect(await pill({ version: null }).p.answer()).toBe(`this copy has no version to compare: it updates with ${HOW}`);
+  });
+
+  it('answers as the download begins, not as it ends, and says in the chat why it failed after', async () => {
+    const say = vi.fn();
+    const r = pill({ say, check: () => { r.p.phase({ kind: 'getting', version: '0.3.0', how: '' }); return new Promise(() => undefined); } });
+    expect(await r.p.answer()).toBe(`Downloading Briefy 0.3.0 · ${UPDATE_SAID}`);
+    r.p.phase({ kind: 'getting', version: '0.3.0', how: '42%' });
+    expect(await r.p.answer()).toBe(`Downloading Briefy 0.3.0 · 42% · ${UPDATE_SAID}`);
+    const failed = { kind: 'failed', version: '0.3.0', how: 'the binary did not download' } as const;
+    r.p.phase(failed);
+    r.p.phase(failed);
+    expect(say.mock.calls).toEqual([['Updating to 0.3.0 failed: the binary did not download · /update tries again']]);
   });
 
   // 2026-12-12: the settings dialog's Updates row — one word for the check and the install, kept in the live config.

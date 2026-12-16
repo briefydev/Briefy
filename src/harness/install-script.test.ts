@@ -7,7 +7,7 @@
 // leave true (2026-11-28): a copy that is not the signed one is replaced, another `briefy` that a typed one still
 // runs is named, and a release that cannot be fetched is said in the script's own words.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, readlinkSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect } from 'vitest';
 import { tempDir } from '../workers/fixture.js';
@@ -86,6 +86,19 @@ describe('the one-line install (scripts/install.sh)', () => {
       '',
     ]);
     expect(readlinkSync(r.link)).toBe(r.kept);
+  });
+
+  onHost('installs from the gzipped copy where the release has one, and refuses one that is not the signed one', async () => {
+    const key = await releaseKey();
+    const made = await releaseOf({ version: VERSION, binary: await sayingVersion(VERSION), key, gzipped: true });
+    const binary = join(made.dir, `briefy-${platformName()}`), signed = readFileSync(binary, 'utf8');
+    rmSync(binary);
+    const r = await installFrom(SCRIPT, made.url, { BRIEFY_RELEASE_KEY: key.pub });
+    expect([r.code, r.err, readFileSync(r.kept, 'utf8')]).toEqual([0, '', signed]);
+    writeFileSync(`${binary}.gz`, 'another file');
+    const other = await installFrom(SCRIPT, made.url, { BRIEFY_RELEASE_KEY: key.pub });
+    expect([other.code, existsSync(other.bin)]).toEqual([1, false]);
+    expect(other.err).toContain('gzipped, does not match the signed one');
   });
 
   onHost('says an ssh-keygen without -Y is too old, before it fetches anything, and never that the release is unsigned', async () => {

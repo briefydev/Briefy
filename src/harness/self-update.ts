@@ -1,19 +1,20 @@
 // **Briefy updates itself, as agent CLIs do** (the owner, 2026-10-13). The release says what is newest in one
 // signed file, `latest.json` beside `install.sh` on briefy.sh: the version, and per platform the binary's url and
 // sha256. Read here: the signature checked against the key this binary carries (`core/release-sig.ts`) before a
-// word of it is believed; the binary fetched into a folder of its own, its sha256 matched, run once to say its
+// word of it is believed; the binary fetched, gzipped where the release has it so (`core/resumed-download.ts`: no clock on the
+// whole, and a broken download goes on where it stopped), its sha256 matched, run once in a folder of its own to say its
 // version, then put in place by a rename — `versions/<v>/briefy` (`core/versions.ts`) — and the link on the PATH
 // moved to it by another. The last three versions are kept, and the one the link names. Only a copy the install
 // laid out updates itself: a checkout pulls, and an npm install is told npm's own line, never this one's — which
 // would lay a second copy beside npm's (`install.ts installedAs`). What restarts the daemon onto it is the
 // caller's (`update-notice.ts`, `briefy update`).
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readlinkSync, statSync } from 'node:fs';
-import { chmod, mkdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, rename, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
+import { downloadSigned, partIn, sha256Of, unpacked, type Download } from '../core/resumed-download.js';
 import { RELEASE_KEYS, signedBy } from '../core/release-sig.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { newer } from '../core/update-check.js';
@@ -26,15 +27,13 @@ const run = promisify(execFile);
 const RELEASE_BASE = 'https://briefy.sh/';
 const KEEP = 3;
 const LIST_MS = 10_000;
-const BINARY_MS = 600_000;
 const SAYS_MS = 30_000;
-const EXECUTABLE = 0o755;
 /** A download's folder this old is one a process left behind, not one still filling. */
 const LEFT_MS = 86_400_000;
 /** A version is a folder name: numbers by dot, and a tag after a dash. Signed or not, nothing else names a path. */
 const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/u;
 
-const latestJson = z.object({ version: z.string().regex(VERSION), files: z.record(z.string(), z.object({ url: z.string(), sha256: z.string(), size: z.number().optional() })) });
+const latestJson = z.object({ version: z.string().regex(VERSION), files: z.record(z.string(), z.object({ url: z.string(), sha256: z.string(), gz: z.string().optional(), gzSha256: z.string().optional() })) });
 export type Latest = z.infer<typeof latestJson>;
 
 /** The release folder, ending in a slash so a name resolves inside it. */
@@ -100,31 +99,32 @@ const prune = async (l: Layout, running: string | null): Promise<void> => {
   }
 };
 
-const sha256Of = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
-
 /** Whether `versions/<v>` already holds the binary the release signed. A copy that is there but is not that one —
  *  a fetch a crash cut short, a file changed since — is never linked on its name alone: the signed one is fetched,
  *  the other moved aside under a `.partial` name for `prune` to sweep (the install script does the same). */
-const signedCopy = async (home: string, sha256: string): Promise<boolean> => {
-  const bytes = await readFile(join(home, BINARY)).catch(() => null);
-  return bytes !== null && sha256Of(bytes) === sha256;
-};
+const signedCopy = async (home: string, sha256: string): Promise<boolean> => (await sha256Of(join(home, BINARY))) === sha256;
+
+type Asset = { readonly url: string; readonly sha256: string; readonly gzipped: boolean };
+/** What is fetched of a platform's files: the gzipped copy where the release has one. */
+const assetOf = (file: Latest['files'][string]): Asset =>
+  file.gz === undefined || file.gzSha256 === undefined ? { url: file.url, sha256: file.sha256, gzipped: false } : { url: file.gz, sha256: file.gzSha256, gzipped: true };
+
+type Getting = { readonly layout: Layout; readonly latest: Latest; readonly base: string } & Pick<Download, 'percent'>;
 
 /** The binary for this machine fetched into `versions/<v>`, its sha256 the signed one, and it says its version. */
-const fetched = async (l: Layout, latest: Latest, base: string): Promise<Result<void, string>> => {
-  const file = latest.files[platformName()];
+const fetched = async (o: Getting): Promise<Result<void, string>> => {
+  const { layout: l, latest } = o, file = latest.files[platformName()];
   if (file === undefined) return err(`release ${latest.version} has no binary for ${platformName()}`);
   const home = join(l.versions, latest.version);
   if (await signedCopy(home, file.sha256)) return ok(undefined);
-  const bytes = await bytesOf(new URL(file.url, base).href, BINARY_MS);
-  if (bytes === null) return err(`the ${latest.version} binary did not download from ${file.url}`);
-  const sum = sha256Of(bytes);
-  if (sum !== file.sha256) return err(`the ${latest.version} binary's sha256 is ${sum}, not the signed ${file.sha256}: nothing installed`);
+  const asset = assetOf(file), part = await partIn(l.versions, latest.version);
+  const got = await downloadSigned({ ...o, url: new URL(asset.url, o.base).href, file: part, sha256: asset.sha256 });
+  if (!got.ok) return err(`the ${latest.version} binary ${got.error}`);
   const staging = join(l.versions, `.${latest.version}.${String(process.pid)}.partial`);
   const placed = await tryCatch(async () => {
     await mkdir(staging, { recursive: true });
-    await writeFile(join(staging, BINARY), bytes);
-    await chmod(join(staging, BINARY), EXECUTABLE);
+    await unpacked(part, join(staging, BINARY), asset);
+    if (!(await signedCopy(staging, file.sha256))) throw new Error('its sha256 is not the signed one');
     const says = (await run(join(staging, BINARY), ['--version'], { timeout: SAYS_MS })).stdout.trim();
     if (says !== latest.version) throw new Error(`it says ${says || 'nothing'} to --version, not ${latest.version}`);
     // Another updater may have put the signed copy there meanwhile: that one stays, and this one is dropped below.
@@ -132,16 +132,16 @@ const fetched = async (l: Layout, latest: Latest, base: string): Promise<Result<
     if (existsSync(home)) await rename(home, join(l.versions, `.${latest.version}.${String(process.pid)}.unsigned.partial`));
     await rename(staging, home);
   });
-  await rm(staging, { recursive: true, force: true });
+  for (const left of [staging, part]) await rm(left, { recursive: true, force: true });
   return placed.ok || (await signedCopy(home, file.sha256)) ? ok(undefined) : err(`the ${latest.version} binary did not install: ${placed.error.message}`);
 };
 
 export type Updated = { readonly from: string; readonly to: string } | { readonly current: string };
 
 /** This install brought to the release's newest: fetched, checked, linked, the old pruned — or already there. */
-export const updateTo = async (o: { readonly layout: Layout; readonly current: string; readonly latest: Latest; readonly base: string }): Promise<Result<Updated, string>> => {
+export const updateTo = async (o: Getting & { readonly current: string }): Promise<Result<Updated, string>> => {
   if (!newer(o.latest.version, o.current)) return ok({ current: o.current });
-  const got = await fetched(o.layout, o.latest, o.base);
+  const got = await fetched(o);
   if (!got.ok) return got;
   const moved = await pointLink(o.layout, o.latest.version);
   if (!moved.ok) return moved;

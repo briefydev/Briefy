@@ -18,14 +18,16 @@ const VERSION = '9.9.9';
 const TAG = `v${VERSION}`;
 /** The four the release workflow builds, and the sum the stand-in gives each: its place in the list, 64 digits. */
 const PLATFORMS = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64'];
-const sumOf = (platform: string): string => String(PLATFORMS.indexOf(platform) + 1).padStart(64, '0');
+/** One whose gzipped copy the release has not got, as every release before 2026-12-16. */
+const UNZIPPED = 'linux-x64';
+const sumOf = (file: string): string => `${file.endsWith('.gz') ? 'a' : '0'}${String(PLATFORMS.indexOf(file.replace('.gz', '')) + 1).padStart(63, '0')}`;
 const script = (name: string): string => readFileSync(join(ROOT, 'scripts', name), 'utf8');
 
 /** A stand-in for the hosting CLI, alone in a folder for the PATH: `release download … -D <dir>` writes each
  *  platform's `.sha256` there as `sha256sum` writes one — the sum, two spaces, the file's name. */
 const hostingCli = async (): Promise<string> => {
   const dir = await tempDir();
-  const sums = PLATFORMS.map((p) => `echo "${sumOf(p)}  briefy-${p}" > "$out/briefy-${p}.sha256"`);
+  const sums = [...PLATFORMS, ...PLATFORMS.filter((p) => p !== UNZIPPED).map((p) => `${p}.gz`)].map((p) => `echo "${sumOf(p)}  briefy-${p}" > "$out/briefy-${p}.sha256"`);
   writeFileSync(join(dir, 'gh'), ['#!/bin/sh', 'while [ $# -gt 1 ]; do [ "$1" = -D ] && out=$2; shift; done', ...sums, ''].join('\n'), { mode: 0o755 });
   return dir;
 };
@@ -68,7 +70,8 @@ describe('a release made the newest (scripts/publish-latest.sh)', () => {
   onHost('signs what the tag built: an install reads it, one platform to a line, and the site gets the keyed install script', async () => {
     const r = await published(WHOLE);
     expect(r.code, r.said).toBe(0);
-    const files = Object.fromEntries(PLATFORMS.map((p) => [p, { url: `https://github.com/briefydev/Briefy/releases/download/${TAG}/briefy-${p}`, sha256: sumOf(p) }]));
+    const at = `https://github.com/briefydev/Briefy/releases/download/${TAG}/briefy-`;
+    const files = Object.fromEntries(PLATFORMS.map((p) => [p, { url: `${at}${p}`, sha256: sumOf(p), ...(p === UNZIPPED ? {} : { gz: `${at}${p}.gz`, gzSha256: sumOf(`${p}.gz`) }) }]));
     expect(await latestRelease({ base: `file://${r.site}/`, key: r.key.pub })).toEqual({ ok: true, value: { version: VERSION, files } });
     // `scripts/install.sh` reads a platform's url and its sum off the one line that names the platform.
     const lines = readFileSync(join(r.site, 'latest.json'), 'utf8').split('\n');

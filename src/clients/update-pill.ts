@@ -19,7 +19,7 @@ export type PillDeps = Pick<NoticeDeps, 'config' | 'save' | 'version'> & {
   readonly check: () => Promise<string>;
   /** The agent CLIs' updates and the new models (`providers/cli-news.ts`), shown where Briefy has no news of its own. */
   readonly agents?: Pick<CliNews, 'words' | 'look' | 'told' | 'updateAll'>;
-  /** Said in the chat, once the agents' updates are done. */
+  /** Said in the chat: how the agents' updates went, and why a download that `/update` had answered for failed. */
   readonly say?: (text: string) => void;
 };
 
@@ -50,7 +50,7 @@ const UPDATED_FOR_MS = 60_000;
 
 const WORDS: Readonly<Record<UpdateShown['kind'], (u: UpdateShown, current: string) => string>> = {
   out: (u, current) => `Briefy ${u.version} is available · you have ${current} · update with ${u.how} · what’s new: ${notesOf(u.version)}`,
-  getting: (u) => `Downloading Briefy ${u.version} · ${UPDATE_SAID}`,
+  getting: (u) => `Downloading Briefy ${u.version}${u.how === '' ? '' : ` · ${u.how}`} · ${UPDATE_SAID}`,
   restart: (u) => `Briefy ${u.version} is installed · ${UPDATE_SAID} · what’s new: ${notesOf(u.version)}`,
   updated: (u) => `Updated to ${u.version} · what’s new: ${notesOf(u.version)}`,
   agents: (u) => u.version,
@@ -80,9 +80,18 @@ export const startUpdatePill = (d: PillDeps): UpdatePill => {
     said = JSON.stringify(now);
     d.emit(now);
   };
+  /** `/update` waits for the release's answer, never for the download: it is answered as one begins. */
+  let begun: (() => void) | null = null;
+  let answeredFor = '';
   const phase = (p: UpdateShown | null): void => {
     live = p;
     settle();
+    if (p?.kind === 'getting') {
+      begun?.();
+      return;
+    }
+    if (p?.kind === 'failed' && answeredFor === p.version) d.say?.(WORDS.failed(p, ''));
+    answeredFor = '';
   };
   const current = d.version();
   const ran = d.config().update.ran;
@@ -93,14 +102,23 @@ export const startUpdatePill = (d: PillDeps): UpdatePill => {
       setTimeout(() => { if (live?.kind === 'updated') phase(null); }, UPDATED_FOR_MS).unref();
     }
   }
+  /** The release asked: why it did not answer, or '' — as soon as a download of it begins. */
+  const asked = (): Promise<string> => {
+    const started = new Promise<string>((done) => { begun = () => { done(''); }; });
+    return Promise.race([d.check(), started]);
+  };
+  const inWords = (u: UpdateShown, version: string): string => {
+    if (u.kind === 'getting') answeredFor = u.version;
+    return WORDS[u.kind](u, version);
+  };
   const ownAnswer = async (): Promise<string> => {
     const version = d.version();
     if (version === null) return `this copy has no version to compare: it updates with ${d.how()}`;
     const busy = live?.kind === 'getting' || live?.kind === 'restart';
-    const miss = busy || !d.config().update.check ? '' : await d.check();
+    const miss = busy || !d.config().update.check ? '' : await asked();
     settle();
     const now = own();
-    if (now !== null) return WORDS[now.kind](now, version);
+    if (now !== null) return inWords(now, version);
     if (!d.config().update.check) return `briefy ${version} · update checks are off (update.check in the config)`;
     return miss === '' ? `briefy ${version} is the latest · what's new: ${notesOf(version)}` : `briefy ${version} · the release did not answer: ${miss}`;
   };

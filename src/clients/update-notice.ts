@@ -18,7 +18,7 @@ export type NoticeDeps = {
   /** The release's newest, its signature checked, or why not: the network, replaced in a test. */
   readonly latest?: () => Promise<Result<Latest, string>>;
   /** This copy brought to `latest`: an install's own update, nothing anywhere else. Replaced in a test. */
-  readonly install?: (latest: Latest, current: string) => Promise<Result<Updated, string>>;
+  readonly install?: (latest: Latest, current: string, percent: (p: number) => void) => Promise<Result<Updated, string>>;
   /** The daemon restarted at its next safe point: onto the version the link names now. */
   readonly restart?: () => void;
   /** Where an install's own update stands: downloading, installed and waiting for the restart, or failed and why. */
@@ -35,7 +35,7 @@ export const mayFetch = (env: NodeJS.ProcessEnv): boolean => env['BRIEFY_EVAL_SE
  *  binary standing alone — whose pill says the release is out. */
 const installHere = (env: NodeJS.ProcessEnv): NonNullable<NoticeDeps['install']> | null => {
   const copy = runningCopy(env);
-  return installedAs(copy) === 'line' ? (latest, current) => updateTo({ layout: copy.layout, current, latest, base: releaseBase(env) }) : null;
+  return installedAs(copy) === 'line' ? (latest, current, percent) => updateTo({ layout: copy.layout, current, latest, base: releaseBase(env), percent }) : null;
 };
 
 /** Where an install's answer leaves the update: failed and why, installed and waiting for the restart, or over. */
@@ -60,12 +60,16 @@ export const updateNotice = (d: NoticeDeps): UpdateNotice => {
   const install = d.install ?? installHere(env);
   /** Whether this copy takes `release` by itself: a version to compare, `update.auto` on, and the release newer. */
   const takes = (release: Latest, current: string | null): current is string => current !== null && d.config().update.auto && newer(release.version, current);
-  /** This copy brought to `release` where it takes it; the daemon restarts onto it. */
+  let bringing = false;
+  /** This copy brought to `release` where it takes it, one download at a time; the daemon restarts onto it. */
   const bring = async (release: Latest): Promise<void> => {
     const current = d.version(), version = release.version;
-    if (install === null || !takes(release, current)) return;
-    d.phase?.({ kind: 'getting', version, how: '' });
-    const done = await install(release, current).catch((e: unknown) => err(String(e)));
+    if (install === null || bringing || !takes(release, current)) return;
+    bringing = true;
+    const getting = (how: string): void => { d.phase?.({ kind: 'getting', version, how }); };
+    getting('');
+    const done = await install(release, current, (p) => { getting(`${String(p)}%`); }).catch((e: unknown) => err(String(e)));
+    bringing = false;
     if (!done.ok) d.log?.(`update to ${version}: ${done.error}`);
     const next = afterInstall(done, version);
     d.phase?.(next);

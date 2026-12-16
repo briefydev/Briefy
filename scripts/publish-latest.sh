@@ -60,7 +60,11 @@ gh release download "$tag" -R "$repo" -p '*.sha256' -D "$tmp"
   # The four the release workflow builds, by the names it gives them.
   for platform in darwin-arm64 darwin-x64 linux-arm64 linux-x64; do
     sum=$(cut -d ' ' -f 1 "$tmp/briefy-$platform.sha256")
-    printf '%s    "%s": { "url": "https://github.com/%s/releases/download/%s/briefy-%s", "sha256": "%s" }' "$sep" "$platform" "$repo" "$tag" "$platform" "$sum"
+    file="https://github.com/$repo/releases/download/$tag/briefy-$platform"
+    # The same binary gzipped, where the release has it: under half the bytes. A copy from before 2026-12-16 reads `url`.
+    gz=''
+    [ ! -f "$tmp/briefy-$platform.gz.sha256" ] || gz=", \"gz\": \"$file.gz\", \"gzSha256\": \"$(cut -d ' ' -f 1 "$tmp/briefy-$platform.gz.sha256")\""
+    printf '%s    "%s": { "url": "%s", "sha256": "%s"%s }' "$sep" "$platform" "$file" "$sum" "$gz"
     sep=',
 '
   done

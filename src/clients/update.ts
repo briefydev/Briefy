@@ -17,6 +17,12 @@ const daemonTold = async (): Promise<string> => {
   return said.ok && typeof said.value === 'string' ? said.value : '';
 };
 
+const WHOLE = 100;
+/** How much has come, on one line of the terminal, where there is one. */
+const drawn = (version: string) => (p: number): void => {
+  if (process.stderr.isTTY) process.stderr.write(`\rDownloading Briefy ${version} · ${String(p)}%${p === WHOLE ? '\n' : ''}`);
+};
+
 export const updateVerb = async (env: NodeJS.ProcessEnv = process.env): Promise<Result<string, string>> => {
   const copy = runningCopy(env);
   const { layout } = copy;
@@ -24,7 +30,7 @@ export const updateVerb = async (env: NodeJS.ProcessEnv = process.env): Promise<
   if (current === null || installedAs(copy) !== 'line') return err(`This copy does not update itself. Update it with: ${upgradeWith(copy)}`);
   const latest = await latestRelease({ base: releaseBase(env) });
   if (!latest.ok) return latest;
-  const done = await updateTo({ layout, current, latest: latest.value, base: releaseBase(env) });
+  const done = await updateTo({ layout, current, latest: latest.value, base: releaseBase(env), percent: drawn(latest.value.version) });
   if (!done.ok) return done;
   if ('current' in done.value) return ok(`Briefy ${current} is the latest version`);
   const said = await daemonTold();

@@ -29,7 +29,8 @@ export const dueForCheck = (s: UpdateState, now: number): boolean => s.check && 
 /** A check's answer folded in: the latest known — never moved back by an older answer — and the clock stamped. */
 export const noticed = (s: UpdateState, latest: string, now: number): UpdateState => (latest !== '' && newer(latest, s.latest) ? { ...s, latest, checkedAt: now } : { ...s, checkedAt: now });
 
-/** The pill: `out` a release this copy does not take by itself (`how` says how it updates), `getting` one downloading,
+/** The pill: `out` a release this copy does not take by itself (`how` says how it updates), `getting` one downloading (`how`: how much
+ *  has come, '42%'),
  *  `restart` one installed and waiting for the daemon's safe point, `updated` the version this daemon came up on, and
  *  `failed` an update that did not install (`how` says why). `agents`: nothing of Briefy's own, but an agent CLI's update
  *  or a new model, counted in `version` (`providers/cli-news.ts`). The daemon's word, on `status` and `update.changed`. */
@@ -45,4 +46,4 @@ export const notesOf = (version: string): string => `https://github.com/briefyde
 
 /** The pill's words, short enough for the status line. */
 export const pillWords = (u: UpdateShown): string =>
-  ({ out: `${u.version} available`, getting: `Updating to ${u.version}`, restart: `${u.version} ready`, updated: `Updated to ${u.version}`, failed: 'Update failed', agents: u.version })[u.kind];
+  ({ out: `${u.version} available`, getting: `Updating to ${u.version}${u.how === '' ? '' : ` · ${u.how}`}`, restart: `${u.version} ready`, updated: `Updated to ${u.version}`, failed: 'Update failed', agents: u.version })[u.kind];
