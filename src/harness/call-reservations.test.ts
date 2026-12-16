@@ -44,7 +44,7 @@ describe('a call that can no longer report all it spent', () => {
     try { await check(store, typedLine(store, 'line-1')); } finally { store.close(); }
   };
   /** The tokens the day a call began in counts for it. */
-  const tokens = (store: OpenStore): number => callsToday(store, Date.now()).tokens;
+  const tokens = (store: OpenStore): number => callsToday(store, Date.now());
   /** A daemon's start over this store, and what it wrote in its log. */
   const boot = (store: OpenStore): readonly string[] => { const said: string[] = []; reconcileReservations(store, (line) => { said.push(line); }); return said; };
   /** The log line for a chat answer cut off with `held` tokens held for it. */
@@ -75,16 +75,17 @@ describe('a call that can no longer report all it spent', () => {
       // A second start books nothing again and says nothing again.
       expect(boot(after)).toEqual([]);
       // Neither bills a key: no day's line holds anything for them.
-      expect([callsToday(after, Date.now()), dayLine(after)]).toEqual([{ tokens: 0, usd: 0 }, ok('')]);
+      expect([callsToday(after, Date.now()), dayLine(after)]).toEqual([0, ok('')]);
     } finally { after.close(); }
   });
 
   it('holds a key’s call the daemon died on once for every try its connection may have made unseen, in its day', async () => {
     const died = await diedOn([ON_KEY], { cost: () => USD }), counted = () => callsToday(died.after, Date.now());
-    const held = { tokens: TRIES * MOST, usd: TRIES * USD };
+    const held = TRIES * MOST;
     try {
       expect([boot(died.after), counted()]).toEqual([[cutWords(TRIES * MOST, FOR_ITS_TRIES)], held]);
-      expect(dayLine(died.after)).toEqual(ok('$90.00 spent today, $90.00 of it held for calls that never said what they spent, of a $50 daily ceiling'));
+      // What it may have cost is a guess, and no guess is a dollar spent: the day's dollars are the booked ones.
+      expect(dayLine(died.after)).toEqual(ok(''));
       expect([boot(died.after), counted()]).toEqual([[], held]);
     } finally { died.after.close(); }
   });
@@ -104,7 +105,7 @@ describe('a call that can no longer report all it spent', () => {
     const older = freshStore(path);
     try {
       expect(boot(older)).toEqual([`a chat answer was cut off when Briefy stopped; up to 195k tokens it reserved and did not report are counted as used${FOR_ITS_TRIES} (call lost)`]);
-      expect(callsToday(older, Date.now()).tokens).toBe(TRIES * 65_000);
+      expect(callsToday(older, Date.now())).toBe(TRIES * 65_000);
     } finally { older.close(); }
   });
 
@@ -115,14 +116,14 @@ describe('a call that can no longer report all it spent', () => {
       db.prepare('UPDATE invocations SET at = at - ?').run(2 * DAY);
       db.close();
       expect(boot(after)).toHaveLength(1);
-      expect(callsToday(after, Date.now())).toEqual({ tokens: 0, usd: 0 });
+      expect(callsToday(after, Date.now())).toBe(0);
     } finally { after.close(); }
   });
 
   it('never closes a call still running here, whose usage then settles it', () => onLine(async (store, request) => {
     const running = chat(store, request, saying([SAID, done(USAGE)]), { path: ON_KEY }).stream(REQUEST);
     expect(await running[Symbol.asyncIterator]().next()).toMatchObject({ value: SAID });
-    expect([boot(store), callsToday(store, Date.now())]).toEqual([[], { tokens: 0, usd: 0 }]);
+    expect([boot(store), callsToday(store, Date.now())]).toEqual([[], 0]);
     await consume(running);
     expect(tokens(store)).toBe(0);
     expect(store.reservedCalls(request)).toMatchObject({ ok: true, value: [{ usageState: 'complete', cut: false }] });
@@ -136,7 +137,7 @@ describe('a call that can no longer report all it spent', () => {
   it.each([{ tries: 1, input: 100 }, { tries: 2, input: 5_000 }])('holds an ended call’s reservation once more for each of $tries counted retries on a key, beside its own usage of $input', ({ tries, input }) => onLine(async (store, request) => {
     await consume(chat(store, request, saying([sentAgain(tries, { ...USAGE, input, output: 0 })]), { path: ON_KEY, cost: () => 1 }).stream(REQUEST));
     // Its day holds what its booked usage left of the reservation, and the reservation again for each try before it.
-    expect(callsToday(store, Date.now())).toEqual({ tokens: Math.max(0, MOST - input) + tries * MOST, usd: tries });
+    expect(callsToday(store, Date.now())).toBe(Math.max(0, MOST - input) + tries * MOST);
   }));
 
   const REDIRECTED: StreamEvent = { ...done(USAGE), usageObservation: { usage: USAGE, completeness: 'complete', terminal: true, incompleteReason: UNCOVERED } };
@@ -161,13 +162,15 @@ describe('a call that can no longer report all it spent', () => {
     expect(tokens(store)).toBe(MOST - REQUEST.maxOutputTokens + 64_000);
   }));
 
-  it('holds its dollars in the day it began, on a key alone', () => onLine(async (store, request) => {
+  it('counts the dollars it booked in its day, and none it may have spent', () => onLine(async (store, request) => {
     const lost = (path: string, events: readonly StreamEvent[]) => consume(chat(store, request, saying(events), { path, cost: () => USD }).stream(REQUEST));
     await lost('stand-in', []);
     await lost(ON_KEY, []);
-    // Its last try is booked; the one before it is held.
+    // Its last try is booked; the one before it is a guess, and no dollar.
     await lost(ON_KEY, [sentAgain(1, USAGE)]);
-    expect(dayLine(store)).toEqual(ok('$90.00 spent today, $60.00 of it held for calls that never said what they spent, of a $50 daily ceiling'));
+    expect(dayLine(store)).toEqual(ok(''));
+    await lost(ON_KEY, [sentAgain(1, USAGE)]);
+    expect(dayLine(store)).toEqual(ok('$60.00 spent today, of a $50 daily ceiling'));
     // A plan's own reading of the day holds none of it, and neither does a day begun after these calls.
     expect([dayLine(store, 0, ['stand-in']), dayLine(store, 2 * DAY)]).toEqual([ok(''), ok('')]);
   }));
@@ -182,12 +185,11 @@ describe('a call that can no longer report all it spent', () => {
     expect([dayLine(store), dayLine(store, 2 * DAY)]).toEqual([ok('8001k tokens on a key today, of a 8000k daily ceiling'), ok('')]);
   }));
 
-  it('prices a row from before its dollars were kept at its model’s dearest, with the room to reason it left out', () => onLine((store, request) => {
+  it('holds a row from before its dollars were kept as tokens, with the room to reason it left out', () => onLine((store, request) => {
     begun(store, request, { model: 'gpt-5-nano', tokens: 199_936_000 });
     expect(store.endInvocation('lost', { outcome: 'error' }).ok).toBe(true);
-    const held = callsToday(store, Date.now());
-    expect([held.tokens, Math.round(held.usd * 100) / 100]).toEqual([200_000_000, 80]);
-    expect(dayLine(store)).toEqual(ok('$80.00 spent today, $80.00 of it held for calls that never said what they spent, of a $50 daily ceiling'));
+    expect(callsToday(store, Date.now())).toBe(200_000_000);
+    expect(dayLine(store)).toEqual(ok('200000k tokens on a key today, of a 8000k daily ceiling'));
   }));
 });
 

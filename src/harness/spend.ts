@@ -272,14 +272,13 @@ export const dayAllowance = (store: Store, dayUsd: number, now: number, plan?: r
   const rows = store.usage({ since: dayStart(now) });
   if (!rows.ok) return rows;
   const mine = plan === undefined ? rows.value : rows.value.filter((r) => r.path === 'worker' && plan.includes(adapterOfRow(r)));
-  // A call on a key that never said all it spent is held in the day it began, tokens and dollars (`callsToday`).
-  const held = attempt(() => (plan === undefined ? callsToday(store, now) : { tokens: 0, usd: 0 }));
+  // A call on a key that never said all it spent is held in the day it began, as tokens (`callsToday`).
+  const held = attempt(() => (plan === undefined ? callsToday(store, now) : 0));
   if (!held.ok) return held;
-  const usd = mine.reduce((sum, row) => sum + row.costUsd, held.value.usd);
-  const lost = held.value.usd === 0 ? '' : `, $${held.value.usd.toFixed(USD_DECIMALS)} of it held for calls that never said what they spent`;
-  if (usd > dayUsd) return ok(`$${usd.toFixed(USD_DECIMALS)} spent today${lost}, of a $${String(dayUsd)} daily ceiling`);
+  const usd = mine.reduce((sum, row) => sum + row.costUsd, 0);
+  if (usd > dayUsd) return ok(`$${usd.toFixed(USD_DECIMALS)} spent today, of a $${String(dayUsd)} daily ceiling`);
   if (plan !== undefined) return ok('');
-  const tokens = rows.value.filter(unpricedOnKey).reduce((sum, row) => sum + spentOf(row, cachedInputRatio(null)).weighted, held.value.tokens), ceiling = dayTokens(dayUsd);
+  const tokens = rows.value.filter(unpricedOnKey).reduce((sum, row) => sum + spentOf(row, cachedInputRatio(null)).weighted, held.value), ceiling = dayTokens(dayUsd);
   return ok(tokens > ceiling ? `${thousands(tokens)} tokens on a key today, of a ${thousands(ceiling)} daily ceiling` : '');
 };
 

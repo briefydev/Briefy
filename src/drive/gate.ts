@@ -128,21 +128,16 @@ export const targetOf = (steps: readonly PlanStep[], at: number, look: Look): st
 /** The presses with no words of their own: what their plan says of them is all there is to read. */
 const WORDLESS: ReadonlySet<string> = new Set(['key', 'keys', 'pointer', 'code']);
 
-/** Whether a step off this machine is one to read (`gated`). */
-const readsOff = (s: PlanStep, at: { readonly steps: readonly PlanStep[]; readonly at: number; readonly look: Look; readonly full: boolean }): boolean => {
-  if (s.step === 'code' && !at.full) return true;
-  return irreversible(s, targetOf(at.steps, at.at, at.look), at.look.where) || (outcomeOf(s) !== '' && WORDLESS.has(s.step)) || unread(at.steps, at.at, at.look);
-};
-
 /** Whether a step is read before it runs: any step its plan says removes something, and — off this machine (`own`:
  *  a page on loopback, the task's own app, #81) — a press on a control that changes the world, a key no words can
  *  be read for, and a wordless press or code in the page its plan says cannot be taken back. Code its plan says nothing of
- *  is read too where a person answers; on full-auto (`full`) it runs, since most of it only reads. */
-export const gated = (steps: readonly PlanStep[], at: number, look: Look, o: { readonly own?: boolean; readonly full?: boolean } = {}): boolean => {
+ *  runs: most of it only reads. */
+export const gated = (steps: readonly PlanStep[], at: number, look: Look, o: { readonly own?: boolean } = {}): boolean => {
   const s = steps[at];
   if (s === undefined) return false;
   if (removes(outcomeOf(s))) return true;
-  return !(o.own ?? isLoopbackUrl(look.where)) && readsOff(s, { steps, at, look, full: o.full === true });
+  if (o.own ?? isLoopbackUrl(look.where)) return false;
+  return irreversible(s, targetOf(steps, at, look), look.where) || (outcomeOf(s) !== '' && WORDLESS.has(s.step)) || unread(steps, at, look);
 };
 
 const HOME = homedir();

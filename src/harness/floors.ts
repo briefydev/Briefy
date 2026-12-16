@@ -9,23 +9,16 @@
 // So the floors are never lifted by a card, only by another rule — `spend up to $100 a goal`, `.env may be
 // read`, `api.stripe.com is fine`. That is the whole shape of the item: Briefy is never asking, it is either
 // deciding or declining, and every decline names its lifting rule.
-//
-// **A fetch that is run is not a third floor** (1.44, decided rather than left out). A floor must name the rule
-// that lifts it, and that act has none: its program is not on the line, so no permit or grant can say which one
-// is fine (`modes.ts` `shellGrantTarget` has the ruling). A floor with no lift is a wall the owner never built,
-// and the owner named two exceptions to `never ask me`, not three. So under every dial it is a card no model may
-// answer, and under `never ask me` it is the supervisor's — the rule that took the person away, as for a push.
 import { BUDGET, WORKER } from '../core/budgets.js';
 import { liftOf, targetsOf, toRegex, type Lift } from '../memory/rules.js';
 import { namedIn } from '../workers/describe.js';
 import type { PermissionRequest } from '../workers/adapter.js';
 import { destinationsIn, hostsIn, isLoopback } from './hosts.js';
 import { movesMoney, programsOfRequest, reachesOutward } from './modes.js';
-import { writtenAt } from './carries.js';
 import { spliced } from './shell-scan.js';
 import { OPENS, optionsOf, piecesOf, type Piece } from '../core/shell-pieces.js';
 import { asRun } from '../core/shell-as-run.js';
-import { ENV_ASSIGN, FETCHES, gitVerbAt, masked, stagesOf } from './shell-line.js';
+import { ENV_ASSIGN, gitVerbAt, masked, stagesOf } from './shell-line.js';
 import { riskOf } from '../core/secrets.js';
 import type { Store } from '../memory/store.js';
 
@@ -270,33 +263,6 @@ const onlyThisMachine = (line: string): boolean => {
   return hosts.length > 0 && hosts.every(isLoopback) && destinationsIn(line).every(isLoopback);
 };
 
-/** **A checkout that is not a payment** (S111, lesson #690, 2026-10-15): a worker was parked as "would have paid at a
- *  site briefy cannot name" for `git checkout`, `--no-checkout` and a `/tmp/briefy-checkout-x` in a shell line. On a
- *  shell line, and nowhere else — a page's Checkout button and a goal's words are read as they always were — three
- *  shapes of the word are blanked before `movesMoney` reads it, and the rest of the line is read as before:
- *  - **git's verb**, where git stands as the program: at the line's start, after `run: ` or a separator — never
- *    `curl … git checkout`, where both are curl's words;
- *  - **a flag**: `--no-checkout` anywhere, a negation naming no payment; `--checkout` only on git's own words;
- *  - **inside a path or a name** (`briefy-checkout-x`, `checkout.ts`, `src/checkout/`): a word of path characters
- *    alone, no host or destination in it, so `shop.example.com/checkout`, `'shop.example.com'/checkout`,
- *    `mode=checkout-session` and `@order.json` still pay. Only the word goes, never what is joined to it:
- *    `/tmp/checkout-payment.txt` still says `payment`. On a line that fetches, only a path no fetch takes for a host
- *    (review of #391): curl and wget read `payhost/checkout` as `http://payhost/checkout`, and `hosts.ts` reads no
- *    dotless name before a path, so there `src/checkout/` and `briefy-checkout-x` are read as they always were —
- *    unless the fetch only writes to it (review of #394): `curl -o src/checkout/out.json …` saves there and never
- *    fetches it, read off the fetch's own words as it reads them (`carries.ts writtenAt`), and nor does a redirect.
- *  The line is cut as the shell cuts it (`shell-scan.ts scan`), never at its blanks. */
-const CHECKOUT = /checkout/giu;
-/** What stands in for a blanked checkout: a word's character, so neither side of it becomes a word of its own. */
-const NOT_PAID = '_';
-/** A program, its quotes gone: `git`, `/usr/bin/git` — never `legit` or `x.com/git`. */
-const GIT = /^(?:(?:\/[\w.-]+)*\/)?git$/u;
-/** curl or wget, wget2 read as wget: its words name the files it writes (`writtenAt`). */
-const FETCH = /^(?:(?:\/[\w.-]+)*\/)?(curl|wget2?)$/u;
-/** A path or a name, whole: path characters alone, never an option. */
-const PATH = /^[\w./~][\w./~-]*$/u;
-/** A path no fetch reads as a host: from the root (never `//`, a host's), from a home, or from `./` or `../`. */
-const LOCAL = /^(?:\/(?!\/)|~|\.\.?\/)/u;
 
 /** The programs that take a pattern before their paths. */
 const SEARCHERS: ReadonlySet<string> = new Set(['grep', 'egrep', 'fgrep', 'rg', 'ag', 'git grep']);
@@ -357,68 +323,10 @@ export const ruledOn = (line: string, rule: { readonly runs: boolean }): string 
   return HANDS_ON.test(line) ? line : blanked(line, (words) => (left.has(calledAs(words)[0]) ? calledAs(words)[1] : []));
 };
 
-/** Which paths are only paths on this call's line. */
-type Local = (path: string) => boolean;
-const inAPath = (word: Piece, local: Local): boolean => {
-  const path = word.said;
-  return !word.joined && path.toLowerCase().includes('checkout') && path.toLowerCase() !== 'checkout' && PATH.test(path) && local(path) && hostsIn(path).length === 0 && destinationsIn(path).length === 0;
-};
-/** One program's words, from its name on: which of them pay nothing, as the program reads them. */
-type Reader = (words: readonly Piece[]) => (at: number) => boolean;
-/** git's verb, then `--checkout` among the rest. */
-const gitReads: Reader = (words) => {
-  const said = words.map((w) => w.said.toLowerCase());
-  const verb = gitVerbAt(said);
-  return (at) => (at === verb && said[at] === 'checkout') || (at > verb && said[at] === '--checkout');
-};
-/** A path in a file the fetch writes, never a URL. */
-const fetchReads: Reader = (words) => {
-  const written = writtenAt(FETCH.exec(words[0]?.said ?? '')?.[1]?.startsWith('wget') === true ? 'wget' : 'curl', words.slice(1).map((w) => w.said));
-  return (at) => {
-    const word = words[at];
-    return word !== undefined && written.has(at - 1) && inAPath(word, () => true);
-  };
-};
-const READERS: readonly (readonly [RegExp, Reader])[] = [[GIT, gitReads], [FETCH, fetchReads]];
-
-/** A here-document's and a here-string's operators: the word after one is no file but data the program reads, and
- *  sends — `curl … --data-binary @- … <<< payhost/checkout` (review of #394's fix) — so it is never blanked. */
-const HERE = new Set(['<<', '<<-', '<<<']);
-
-/** One command's words that pay nothing: those its program reads so, a redirect's file, `--no-checkout` anywhere,
- *  and a path or a name. */
-const unpaidIn = (command: readonly Piece[], local: Local): readonly Piece[] => {
-  const operands = new Map(command.flatMap((p, at) => (p.kind === 'word' && command[at - 1]?.kind === 'redirect' ? [[p, command[at - 1]?.said ?? ''] as const] : [])));
-  const args = command.filter((p) => p.kind === 'word' && !operands.has(p));
-  const program = Math.max(0, args.findIndex((p) => !OPENS.has(p.said)));
-  const reads = READERS.find(([name]) => name.test(args[program]?.said ?? ''))?.[1](args.slice(program)) ?? (() => false);
-  return [
-    ...args.filter((p, at) => (at >= program && reads(at - program)) || p.said.toLowerCase() === '--no-checkout' || inAPath(p, local)),
-    ...[...operands].filter(([p, operator]) => !HERE.has(operator) && inAPath(p, () => true)).map(([p]) => p),
-  ].sort((a, b) => a.from - b.from);
-};
-/** The line with every checkout that pays nothing blanked, and every other character as it was. */
-const shellCheckoutBlanked = (line: string, local: Local): string => {
-  const unpaid: Piece[] = [];
-  let command: Piece[] = [];
-  for (const piece of [...piecesOf(line), null]) {
-    if (piece !== null && piece.kind !== 'end') command.push(piece);
-    else {
-      unpaid.push(...unpaidIn(command, local));
-      command = [];
-    }
-  }
-  return spliced(line, unpaid.map((p) => [p.from, p.to] as const), (from, to) => line.slice(from, to).replace(CHECKOUT, NOT_PAID));
-};
-
-/** The words a payment is read off: `lineOf`, and on a shell line each half of it without the checkouts that pay
- *  nothing — each half, since the card's sentence and the command each start a command of their own. Whether it
- *  fetches is asked of the whole call with its quotes gone, as the shell takes them off: `cu''rl` is curl. */
-const paysOn = (req: PermissionRequest): string => {
-  if (req.tool !== 'Bash' && req.tool !== 'command') return lineOf(req);
-  const local: Local = FETCHES.test(lineOf(req).replace(/['"\\]/gu, '')) ? (path) => LOCAL.test(path) : () => true;
-  return `${shellCheckoutBlanked(asRun(req.what), local)} ${shellCheckoutBlanked(textOf(req), local)}`;
-};
+/** The words a payment is read off. On a shell line `checkout` pays only in a word that names a host: everywhere else it is
+ *  git's, a path's or a name's (S111: a worker was parked as "would have paid" for `git checkout`). */
+const paysOn = (req: PermissionRequest): string =>
+  req.tool !== 'Bash' && req.tool !== 'command' ? lineOf(req) : `${asRun(req.what)} ${textOf(req)}`.replace(/\S+/gu, (word) => (hostsIn(word).length > 0 ? word : word.replace(/checkout/giu, '_')));
 
 /** **The money floor over one tool call.** A goal's overspend is measured (`moneyFloor`); a purchase is not —
  *  and a floor that fired only on a number some vendor happened to report would let the one irreversible case

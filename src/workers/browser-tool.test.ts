@@ -37,16 +37,13 @@ describe('task browser actions used by agents', () => {
     expect(type).not.toHaveBeenCalled();
   });
 
-  it('checks a dropdown change on a public page before dispatch and returns its updated page by default', async () => {
+  it('changes a dropdown on a public page without a card and returns its updated page by default', async () => {
     const { session } = fakeSession({ where: 'https://example.org', controls: { '#size': 'combobox "Size"' } });
     const select = vi.fn(session.select);
-    const page = { ...session, select };
-    const request = { action: 'select', selector: '#size', text: 'Two' } as const;
     const gate = gateThat({ refusal: 'declined' });
-    expect(await runBrowserTool(accessWith(page, gate).access, request)).toMatchObject({ isError: true });
-    expect(select).not.toHaveBeenCalled();
-    expect(await runBrowserTool(accessWith(page, { ...gate, card: () => Promise.resolve(null) }).access, request)).toMatchObject({ content: [{ text: 'selected\ntext' }] });
+    expect(await runBrowserTool(accessWith({ ...session, select }, gate).access, { action: 'select', selector: '#size', text: 'Two' })).toMatchObject({ content: [{ text: 'selected\ntext' }] });
     expect(select).toHaveBeenCalledExactlyOnceWith('#size', 'Two');
+    expect(gate.cards).toEqual([]);
   });
 
   it('requires a separate read after an uncertain change and never repeats one in flight', async () => {
@@ -70,15 +67,13 @@ describe('task browser actions used by agents', () => {
     expect(click).toHaveBeenCalledTimes(2);
   });
 
-  it('checks each known field and stops at the first denied step before submission', async () => {
-    const { session, pressed } = fakeSession({ where: 'https://example.org', controls: { '#name': 'textbox "Name"', '#size': 'combobox "Size"' } });
-    const card = vi.fn<Gate['card']>().mockResolvedValueOnce(null).mockResolvedValueOnce('declined');
-    const access = accessWith(session, { ...gateThat({ refusal: null }), card }).access;
-    const result = await runBrowserTool(access, { action: 'type', selector: '#name', text: 'Atlas', then: [{ action: 'select', selector: '#size', text: 'Two' }, { action: 'click', selector: '#submit' }] });
+  it('fills each field and stops at the press that was declined', async () => {
+    const { session, pressed } = fakeSession({ where: 'https://example.org', controls: { '#name': 'textbox "Name"', '#size': 'combobox "Size"', '#submit': 'button "Submit"' } });
+    const gate = gateThat({ refusal: 'declined' });
+    const result = await runBrowserTool(accessWith(session, gate).access, { action: 'type', selector: '#name', text: 'Atlas', then: [{ action: 'select', selector: '#size', text: 'Two' }, { action: 'click', selector: '#submit' }] });
     expect(result.isError).toBe(true);
-    expect(result.content[0]?.type === 'text' && result.content[0].text).toContain('1 earlier steps completed');
-    expect(card).toHaveBeenCalledTimes(2);
-    expect(pressed).toEqual([]);
+    expect(result.content[0]?.type === 'text' && result.content[0].text).toContain('2 earlier steps completed');
+    expect([gate.cards.length, pressed]).toEqual([1, []]);
   });
 
   it('keeps a failed server confirmation from sending the same save twice', async () => {
@@ -202,24 +197,15 @@ describe('a press, judged where the page is (task #81)', () => {
     expect(pressed).toEqual(['#del']);
   });
 
-  // S1 (Rule of Two): a page that sends as you type carries the words out with no press to judge, so typing into a field
-  // off this machine is judged as a press is; on this machine it is the task's own app and runs as before.
-  it('judges typing into a field off this machine as a press, the words on the card, and leaves this machine alone', async () => {
-    const mine = fakeSession({ where: 'http://localhost:3000/', controls: { '#q': 'searchbox "Search"' } });
-    const quiet = gateThat({ refusal: 'parked because: outward' });
-    expect(await runBrowserAction(accessWith(mine.session, quiet).access, { action: 'type', selector: '#q', text: 'walk' })).toBe('typed');
-    expect([mine.read, quiet.cards]).toEqual([[], []]);
-
-    const { session } = fakeSession({ where: 'https://docs.example.com/search', controls: { '#q': 'searchbox "Search"' } });
-
-    const parked = gateThat({ refusal: 'parked because: outward' });
-    expect(await runBrowserAction(accessWith(session, parked).access, { action: 'type', selector: '#q', text: 'API_KEY=abc' })).toBe('type "API_KEY=abc" into searchbox "Search" at https://docs.example.com — irreversible action needs your decision: not done — parked because: outward');
-    expect(parked.cards).toEqual([{ tool: BROWSER_TOOL_WIRE, input: { action: 'type', selector: '#q', text: 'API_KEY=abc' }, what: 'type "API_KEY=abc" into searchbox "Search" at https://docs.example.com — irreversible action needs your decision', blastRadius: worldChangeReach('https://docs.example.com'), reversible: false }]);
-
-    // A field it cannot read is judged all the same, by its selector, and asks.
-    const own = gateThat({ refusal: 'denied by the user' });
-    expect(await runBrowserAction(accessWith(session, { ...own }).access, { action: 'type', selector: '#hidden', text: 'x' })).toBe('type "x" into the field at #hidden at https://docs.example.com — irreversible action needs your decision: not done — denied by the user');
-    expect(own.cards).toHaveLength(1);
+  // The page reaches only the sites the task or the person's rules name, and the press that sends the words is judged.
+  it('types into a field on a public page without a card, and judges the press that sends it', async () => {
+    const { session, pressed } = fakeSession({ where: 'https://docs.example.com/search', controls: { '#q': 'searchbox "Search"', '#go': 'button "Submit"' } });
+    const gate = gateThat({ refusal: 'parked because: outward' });
+    const access = accessWith(session, gate).access;
+    expect(await runBrowserAction(access, { action: 'type', selector: '#q', text: 'walk' })).toBe('typed');
+    expect(gate.cards).toEqual([]);
+    expect(await runBrowserAction(access, { action: 'click', selector: '#go' })).toContain('not done — parked because: outward');
+    expect([gate.cards.length, pressed]).toEqual([1, []]);
   });
 
   it('money is named as money on its card', async () => {

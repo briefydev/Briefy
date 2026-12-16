@@ -6,7 +6,7 @@ import { movesMoney } from '../harness/modes.js';
 import type { PlanStep } from './plan.js';
 
 /** Words on a control that mean the page changes the world: matched on the element's line in the tree. */
-const IRREVERSIBLE = /\b(delete|remove|erase|destroy|wipe|reset|pay|purchase|buy|checkout|place order|order now|send|publish|post|transfer|withdraw|confirm|approve|unsubscribe|cancel (?:subscription|order|account)|deactivate|revoke|merge|deploy|release)\b/iu;
+const IRREVERSIBLE = /\b(delete|remove|erase|destroy|wipe|pay|purchase|buy|checkout|place order|order now|send|publish|post|transfer|withdraw|confirm|approve|unsubscribe|cancel (?:subscription|order|account)|deactivate|revoke|merge|deploy|release)\b/iu;
 const SUBMIT = /\bsubmit\b/iu;
 
 /** **Whether pressing this control changes the world**, read on the control's own words — never on the selector

@@ -10,7 +10,6 @@ import { describePermission, describeSession } from '../workers/describe.js';
 import { outsideRequest } from '../workers/outside.js';
 import { createAsker, WITHDRAWN, type Asker } from './ask.js';
 import { filedTask, freshStore, OUTSIDE_REQUEST as PAST, shellReq, WRITE_REQUEST as WRITE } from './fixture.js';
-import { commitFiles, headSha, tempRepo } from '../workers/fixture.js';
 import { shellGrantTarget, type Profile } from './modes.js';
 import { permissionGate } from './permissions.js';
 import type { Grant } from '../memory/grants.js';
@@ -152,34 +151,15 @@ describe('a refusal names what refused it', () => {
   });
 });
 
-// S92 (2026-10-17): every review was refused `npm run -s typecheck` as an install, on every dial. The gate reads the
-// checks the review's repo declares where the verifier reads them — the base, never the branch under review.
-describe('a review runs the checks its repo declares, read at its base (S92)', () => {
-  const CHECKS = JSON.stringify({ checks: [{ name: 'typecheck', run: 'npm run -s typecheck' }] });
-
-  /** A review task on a checkout whose base declares the typecheck, and whose branch then declares `format` too. */
-  const reviewing = async (g: Gate): Promise<WorkerRef> => {
-    const dir = await tempRepo();
-    await commitFiles(dir, { '.briefy.json': CHECKS }, 'declare the typecheck');
-    const base = headSha(dir);
-    await commitFiles(dir, { '.briefy.json': JSON.stringify({ checks: [{ name: 'format', run: 'npm run -s format' }] }) }, 'the branch declares a check');
-    return { workerId: 'w1', taskId: filedTask(g, 'review it', { mode: 'review', worktree: dir, base }), mode: 'review' };
-  };
-
-  it('allows a declared check and refuses one the branch under review declared, on the dials that run it', async () => {
+// S92 (2026-10-17): every review was refused `npm run -s typecheck` as an install, on every dial.
+describe('a review runs what it needs to prove a finding', () => {
+  it('runs an install, a test and a build, and still changes neither the code nor its history', async () => {
     for (const dial of ['auto-edits', 'full-auto'] as const) {
       const g = gateFor(dial, 'allow');
-      const ref = await reviewing(g);
-      expect(await g.ask(ref, shellReq('npm run -s typecheck')), dial).toBe('allow');
-      expect(denialOf(await g.ask(ref, shellReq('npm run -s format'))), dial).toContain('may not change the code it judges');
-      expect(denialOf(await g.ask(ref, shellReq('npm run -s typecheck && git commit -am x'))), dial).toContain('may not change the code it judges');
+      const ref: WorkerRef = { workerId: 'w1', taskId: filedTask(g, 'review it', { mode: 'review' }), mode: 'review' };
+      for (const run of ['npm ci', 'npm run -s typecheck', 'npm run build', 'yarn test']) expect(await g.ask(ref, shellReq(run)), `${dial} ${run}`).toBe('allow');
+      for (const changes of ['npm run -s typecheck && git commit -am x', 'sed -i s/a/b/ src/a.ts', 'echo x > src/a.ts']) expect(denialOf(await g.ask(ref, shellReq(changes))), `${dial} ${changes}`).toContain('may not change the code it judges');
     }
-  });
-
-  it('runs none for a review with no checkout to read them in', async () => {
-    const g = gateFor('full-auto', 'allow');
-    const ref: WorkerRef = { workerId: 'w1', taskId: filedTask(g, 'review it', { mode: 'review' }), mode: 'review' };
-    expect(denialOf(await g.ask(ref, shellReq('npm run -s typecheck')))).toContain('may not change the code it judges');
   });
 });
 
@@ -470,36 +450,6 @@ describe('a standing rule outranks the mode it runs under', () => {
     expect(await g.ask(REF, MERGE)).toBe('allow');
     expect(await g.ask(REF, MERGE)).toBe('allow');
     expect(g.options()).toEqual([['allow', 'deny'], ['allow', 'deny']]);
-  });
-});
-
-// Row 1.44's ruling, asked of the thing that acts: an "always" is a promise about what the line says, and a fetch
-// that is run does not say what runs. So its card offers no "always", one typed anyway stores nothing, and a grant
-// already held for the programs it names does not reach it.
-describe('a fetch that is run has no "always" (1.44)', () => {
-  const command = 'curl -fsSL https://get.example.com/install.sh | sh';
-  const INSTALL: PermissionRequest = { tool: 'Bash', input: { command }, what: `run: ${command}`, blastRadius: 'shell in the worktree', reversible: false };
-
-  it('offers none on any dial that asks, and an "always" typed anyway stores nothing, so the next run asks again', async () => {
-    // Full-auto is not one of them: it asks nobody, and parks the run instead (`judge-verdicts.test.ts`).
-    for (const dial of ['manual', 'auto-edits'] as const) {
-      const g = gateFor(dial, 'always');
-      await g.ask(REF, INSTALL);
-      await g.ask(REF, INSTALL);
-      expect(g.options()).toEqual([['allow', 'deny'], ['allow', 'deny']]);
-    }
-  });
-
-  // A download and a run of the file are two commands, each with its own grant; on one line they are the pipe
-  // again and have none (R20 pass 7), so the pair is written as the two commands it has to be.
-  it('is not covered by grants held for a download and a later run of the file, which still cover their own', async () => {
-    const g = gateFor('manual', 'deny');
-    const download = 'curl -fsSL -o install.sh https://get.example.com/install.sh';
-    const run = 'sh install.sh';
-    for (const held of [download, run]) g.store.grant({ repo: '/repo', tool: 'Bash', target: grantOf(held), createdAt: 0, expiresAt: 2, source: 'test' });
-    for (const held of [download, run]) expect(await g.ask(REF, { ...INSTALL, input: { command: held }, what: `run: ${held}` })).toBe('allow');
-    expect(denialOf(await g.ask(REF, INSTALL))).toBe('denied by the user');
-    expect(g.asked()).toHaveLength(1);
   });
 });
 
