@@ -34,6 +34,7 @@ import { claudeCodeWindow, CLAUDE_CODE_MODELS } from './roles.js';
 import { discovered, mergeModels, newestOf, type Family } from '../providers/catalog.js';
 import { claudeExecutable, onPath } from '../providers/cli-bins.js';
 import { seedOwnConfig } from './own-config.js';
+import { carrySetup, stillAsks } from './worker-setup.js';
 import { claudeRoom } from './claude-room.js';
 import { cacheLife, CLIENT_APP, HEADLESS_SHELL, INSTRUCTIONS_ONLY, NO_MARKETPLACE, NO_MEMORY, QUIET_CLI, seededHome, SESSIONS, WORKER_TOOLS_OFF } from './claude-home.js';
 import { takenUp } from './session-carry.js';
@@ -294,13 +295,13 @@ const workerFeatures = (o: SpawnOptions, { binary }: { readonly binary: boolean 
   ...(o.fast === true ? { settings: { fastMode: true } } : {}),
 });
 
-/** The last of these are the repo's packs (`workers/packs.ts`), each a plugin folder of Briefy's own, shipped with it and
- *  never fetched: a worker reads no settings (`--setting-sources ''`), so no plugin of yours or the repo's reaches it. */
+/** The last of these are plugin folders: the repo's packs (`workers/packs.ts`), Briefy's own, shipped with it and never
+ *  fetched, then the plugins you enabled for yourself (`worker-setup.ts`). None of the repo's reaches a worker. */
 const workerArguments = (options: SdkOptions, mcp: Readonly<Record<string, unknown>>, session: string | null, packs: readonly string[]): readonly string[] => [
   '--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json',
   '--include-partial-messages', '--permission-prompt-tool', 'stdio',
   '--tools', 'default', '--exclude-dynamic-system-prompt-sections', '--disallowedTools', WORKER_TOOLS_OFF.join(','),
-  '--permission-mode', options.permissionMode ?? 'default', '--setting-sources', '',
+  '--permission-mode', options.permissionMode ?? 'default', '--setting-sources', 'user',
   '--add-dir', options.cwd ?? '', '--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: mcp }),
   '--json-schema', JSON.stringify(options.outputFormat?.schema), ...(options.maxTurns === undefined ? [] : ['--max-turns', String(options.maxTurns)]),
   ...(options.model === undefined ? [] : ['--model', options.model]),
@@ -309,12 +310,12 @@ const workerArguments = (options: SdkOptions, mcp: Readonly<Record<string, unkno
   ...(options.allowedTools === undefined || options.allowedTools.length === 0 ? [] : ['--allowedTools', options.allowedTools.join(',')]), ...packs.flatMap((dir) => ['--plugin-dir', dir]),
 ];
 
-const binaryQuery = (o: SpawnOptions, options: SdkOptions, inbox: Channel<SDKUserMessage>): ReturnType<typeof claudeWorkerQuery> => {
+const binaryQuery = (o: SpawnOptions, options: SdkOptions, inbox: Channel<SDKUserMessage>, plugins: readonly string[]): ReturnType<typeof claudeWorkerQuery> => {
   const bridge = workerMcpBridge(o);
   return claudeWorkerQuery(inbox, (observer) => {
     const controls = { ...claudeControls(options), ...(bridge.mcp === undefined ? {} : { mcp: bridge.mcp }) };
     const driver = claudeBinaryDriver({ cwd: o.cwd, ...(o.resume === undefined ? {} : { resume: o.resume }), controls, observer }, claudeWorkerTransport(options));
-    return { ...driver, ready: driver.open((id) => workerArguments(options, bridge.servers, id, o.packs ?? [])), closed: bridge.close };
+    return { ...driver, ready: driver.open((id) => workerArguments(options, bridge.servers, id, [...(o.packs ?? []), ...plugins])), closed: bridge.close };
   });
 };
 
@@ -384,7 +385,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
         // hook or on the announced-call stream, never here.
         permissionMode: sdkMode(o.profile),
         canUseTool: permissionGate({ ...o, onPermission: held.onPermission, onAsk: held.onAsk }, { reporting: REPORTING_TOOLS, asksDeveloper: ASKS_DEVELOPER, own: home }),
-        hooks: { PreToolUse: [{ hooks: [forbidHook({ ...o, jail })] }] },
+        hooks: { PreToolUse: [{ hooks: [forbidHook({ ...o, jail }), stillAsks] }] },
         spawnClaudeCodeProcess: ownSpawn(o, (started) => { child = started; }, (ending) => { cleanup = Promise.all([cleanup, tryCatch(() => ending)]).then(([, killed]) => { if (!killed.ok) cleanupError ??= killed.error; }); }),
         // The role table is the only thing that names a model for a spawn (16.5b): absent means absent, and the
         // row says the table named nothing rather than a tier silently becoming the strongest one.
@@ -392,7 +393,8 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
         // Five minutes of cache: a worker's calls come seconds apart (row 79). The attach terminal keeps the CLI's hour.
         // And no memory of the CLI's own (decision 26): nothing a worker saves reaches a later task.
         env: { ...cliEnv(o, { home, facts, commands }, login?.env ?? {}), ...HEADLESS_SHELL, ...NO_MEMORY, ...cacheLife(), ...CLIENT_APP },
-        settingSources: [],
+        // Your own settings, as a worker takes them, never the repo's (`worker-setup.ts`).
+        settingSources: ['user'],
         additionalDirectories: [o.cwd],
         // Fast mode is a launch setting on this path (the vendor's `-p` rule); the account may still refuse it, and
         // the session's init says why (`extra_usage_disabled` on the owner's plan, 2026-09-25).
@@ -402,9 +404,9 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
         // 0.0001` on the owner's Max login ended `error_max_budget_usd` (2.1.291, 2026-10-06) — so its $5 stopped a
         // session nobody paid for. Money is the ledger's to judge, billed turns only (`claude-stream.ts paid`).
     };
-    // The CLI starts only once a kept session's transcript is in its home: the copy is awaited, never made on the loop.
-    const opened = (): ClaudeQuery => (binary ? binaryQuery(o, options, inbox) : sdkClaudeQuery(inbox, (sdk) => ({ ...options, ...workerServers(o, sdk) })));
-    const q = carried === null ? opened() : lazyClaudeQuery(() => carried.then(opened));
+    // The CLI starts only once your setup, and a kept session's transcript, are in its home: copied off the loop, awaited.
+    const opened = (plugins: readonly string[]): ClaudeQuery => (binary ? binaryQuery(o, options, inbox, plugins) : sdkClaudeQuery(inbox, (sdk) => ({ ...options, ...workerServers(o, sdk), ...(plugins.length === 0 ? {} : { plugins: plugins.map((path) => ({ type: 'local' as const, path })) }) })));
+    const q = lazyClaudeQuery(async () => { await carried; return opened(await carrySetup(home, pay.capability.bin?.() ?? null)); });
     // The session is persisted into the worker's own home on purpose: `--resume` is what opens a real terminal
     // on it, and a session that was never written cannot be resumed at all (the SDK's own note).
     // A resumed one's running total starts from what its transcript saved, which is not this worker's to bill (S161).
