@@ -1,12 +1,5 @@
-// Briefy's own state, said (§27 P8, M16 16.0). Two things live here and they belong together: the lines that
-// answer *what Briefy is doing* — which model answers, what the dial is set to, what this repo has spent, what
-// is running, what is on the board — and the filter that decides a typed sentence is asking for one of them.
-//
-// The filter is the expensive half in both directions. A state question sent to a model costs a turn, and
-// before the model was handed the state it came back confidently wrong (one cost the owner 36k and the wrong
-// answer); an ordinary question about the repo answered from the store comes back as a status line that answers
-// nothing. The commands are the long form of these lines; a **question** gets one line, because a question is
-// not a request for a report.
+// Briefy's own state, said: which model answers, what the dial is set to, what this repo has spent, what is running and
+// what is on the board, as `/status`, `/model`, `/budget` and `/fleet` say it.
 import { TERMINAL } from './landing.js';
 import { plural } from '../core/words.js';
 import { fleetLine, limitLines } from '../core/limits.js';
@@ -22,9 +15,9 @@ import { ROLE_LABEL } from '../core/roles.js';
 import { roleRunsSaid, type RoleRow } from './roles.js';
 import { workerFaces } from '../providers/index.js';
 import type { Effort } from './effort.js';
-import { dayStart, dayTokens, measuredSamples, OWNER_BASELINE, spentToday, usageOf } from './spend.js';
+import { dayStart, dayTokens, spentToday, usageOf } from './spend.js';
 import { NOT_A_REPO } from './booted.js';
-import { comparisonLines, usageLines } from './spend-usage.js';
+import { usageLines } from './spend-usage.js';
 import type { Front, FrontOptions } from './front.js';
 import { waitsSaid } from '../core/wait.js';
 import { cardsOf, rowWait } from './row-wait.js';
@@ -190,15 +183,13 @@ const cacheSaid = (rows: readonly Pick<UsageRow, 'cacheRead' | 'cacheWrite' | 'c
   return ` in and out, plus ${humanTokens(cache)} read from or written to the cache${unknown ? ' (some turns did not report theirs)' : ''},`;
 };
 
-/** **The day's usage, and the owner's baseline beside it** (the 2026-10-16 usage accounting): the tokens by kind
- *  and model, the tool calls and cache hits since `dayStart` — the day `costText`'s dollars are counted over, so
- *  the two lines reconcile — then, once a dated baseline is recorded, each comparison (with none, six "unavailable"
- *  lines in inside words ended `/status details`: developer drive, 2026-12-10). A ledger unread is its error, said. */
+/** **The day's usage**: the tokens by kind and model, the tool calls and cache hits since `dayStart` — the day `costText`'s
+ *  dollars are counted over, so the two lines reconcile. A ledger unread is its error, said. */
 export const usageText = (o: Pick<FrontOptions, 'store'>, now: number = Date.now()): string => {
   const since = dayStart(now);
   const day = usageOf(o.store, { since });
   const lines = day.ok ? usageLines(day.value) : [day.error.message];
-  return [`usage today (last 24 h): ${lines[0] ?? ''}`, ...lines.slice(1).map((l) => `  ${l}`), ...(OWNER_BASELINE === null ? [] : comparisonLines(OWNER_BASELINE, measuredSamples(o.store, since), 'last 24 h'))].join('\n');
+  return [`usage today (last 24 h): ${lines[0] ?? ''}`, ...lines.slice(1).map((l) => `  ${l}`)].join('\n');
 };
 
 /** What has been spent here, then the ceilings actually in force (2026-09-24 drive). It opened on a goal ceiling

@@ -27,6 +27,7 @@ const say = (line) => process.stdout.write(`${line}\n`);
 const TEST_ONLY = {
   'src/harness/accepted-goal-fixture.ts': 'approves test goals through the real plan door and settles their accepted parts with fake completion evidence; production approves on the owner\'s plan card',
   'src/harness/retry-fixture.ts': 'constructs isolated harness tasks and temporary ownership scopes for retry and clock regressions; production uses supervised live task ownership',
+  'src/harness/chat-fixture.ts': 'boots one chat on one model with no login and no worker, for the chat tests; the product opens chats from your own login',
   'src/harness/crash-point-fixture.ts': 'stops a flow at each durable store write and reboots it on the same store, for the crash-point tests of PR opening and the merge push; the product never interrupts its own writes',
   'src/harness/pr-publication-fixture.ts': 'scripts remote PR responses and readbacks for publication recovery tests; production calls GitHub directly',
   'src/workers/submodule-fixture.ts': 'builds a repo with one committed submodule for the tests of the git a shell line can reach past the jail; the product reads the person\'s own repos and never makes one',

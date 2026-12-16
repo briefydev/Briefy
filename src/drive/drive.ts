@@ -86,9 +86,6 @@ export type DriveDeps = {
    *  filled. */
   readonly stepping?: (steps: readonly PlanStep[]) => void;
   readonly log: (line: string) => void;
-  /** A goal has started (browser speed, 2026-10-05): the model's sessions open now, while the page loads, not inside
-   *  the goal's clock. Absent where the doors keep nothing ahead. */
-  readonly warm?: () => void;
 };
 
 /** `said`: the line the person typed, when one was (2026-09-24) — the goal is a model's reading of it, and what
@@ -314,8 +311,6 @@ const readByApi = async (d: DriveDeps, ask: Ask, f: Filled, began: number): Prom
 
 /** What answers with no tab: the kept flow replayed, else a routine matched by its words and read from the site's API. */
 const withNoTab = async (d: DriveDeps, ask: Ask, kept: Kept | null, began: number): Promise<Outcome | null> => {
-  // The model's sessions boot now, beside the replay or the page load, never inside the goal's clock.
-  d.warm?.();
   if (kept !== null) return replayed(d, ask, kept, began);
   const worded = routineByWords(ask.goal, d.flows.onSite(d.words.hands, siteOf(ask.start)));
   return worded === null ? null : readByApi(d, ask, worded, began);

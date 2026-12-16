@@ -1,6 +1,5 @@
 // **What the ledger's rows add up to, and the words that say it** (the 2026-10-16 usage accounting): every row once,
-// by kind and by the model that served it; tool calls nobody counted said apart from a counted zero; and the owner's
-// baseline beside what was measured, a sample nobody took said to be unavailable rather than read as nothing.
+// by kind and by the model that served it; tool calls nobody counted said apart from a counted zero.
 import { describe, expect, it } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -9,7 +8,7 @@ import { seedStore } from '../memory/fixture.js';
 import { openStore, type Store } from '../memory/store.js';
 import { cachedInputRatio, pricedIds, shortOf } from '../providers/models.js';
 import type { UsageRow } from '../memory/store.js';
-import { callsUnreported, comparisonLines, SAMPLE_KEYS, usageLines, usageShort, usageTotals, type Sample, type SampleKey, type UsageTotals } from './spend-usage.js';
+import { callsUnreported, usageLines, usageShort, usageTotals, type UsageTotals } from './spend-usage.js';
 import { preparedDone } from './completion-fixture.js';
 import { ok } from '../core/result.js';
 
@@ -22,7 +21,6 @@ const totals = (rows: readonly Booked[]): UsageTotals => {
   return summed.value;
 };
 
-const ALL_UNAVAILABLE: Readonly<Record<SampleKey, Sample>> = { mergedChange: { unavailable: 'no change merged' }, smallFix: { unavailable: 'no small fix finished' }, handover: { unavailable: 'no task used anything' }, codexCache: { unavailable: 'no Codex turn read anything' }, unrelatedRed: { unavailable: 'nothing counts it' } };
 
 describe('read-only task-budget evidence', () => {
   const window = { repo: '/measurement-fixture', until: Date.parse('2030-01-08T00:00:00Z') };
@@ -203,50 +201,5 @@ describe('the usage of some ledger rows', () => {
     const once = usageLines(totals(ROUNDS));
     expect(usageLines(totals(ROUNDS))).toEqual(once);
     expect(usageLines(totals([...ROUNDS].reverse()))).toEqual(once);
-  });
-});
-
-describe('the owner’s baseline beside what was measured', () => {
-  const MEASURED: Readonly<Record<SampleKey, Sample>> = {
-    mergedChange: { total: 3_000_000, of: 2 },
-    smallFix: { total: 400_000, of: 1 },
-    handover: { total: 3, of: 4 },
-    codexCache: { total: 600, of: 1000 },
-    unrelatedRed: { unavailable: 'nothing counts it' },
-  };
-  const BASELINE = { date: '2026-10-01', period: 'the week to 2026-10-01', samples: { mergedChange: { total: 2_000_000, of: 1 }, codexCache: { total: 400, of: 1000 }, handover: { total: 1, of: 2 } } };
-
-  it('says a missing baseline as unavailable on every line, never as zero', () => {
-    const lines = comparisonLines(null, ALL_UNAVAILABLE, 'last 24 h');
-    expect(lines[0]).toBe("baseline: unavailable — the owner's dated baseline is not recorded");
-    expect(lines).toHaveLength(1 + SAMPLE_KEYS.length);
-    for (const l of lines.slice(1)) {
-      expect(l).toContain('baseline: unavailable — no baseline');
-      expect(l).not.toContain('· change');
-    }
-    expect(lines[1]).toBe('merged-change usage (spent tokens per merged change) · last 24 h: unavailable — no change merged · baseline: unavailable — no baseline');
-  });
-
-  it('says the baseline with its date and period, each sample with its unit and denominator, and the change', () => {
-    expect(comparisonLines(BASELINE, MEASURED, 'last 24 h')).toEqual([
-      "baseline: the owner's of 2026-10-01, sampled over the week to 2026-10-01",
-      'merged-change usage (spent tokens per merged change) · last 24 h: 1.5M a merged change, over 2 merged changes · baseline: 2.0M a merged change, over 1 merged change · change -25%',
-      'small fixes (spent tokens per small fix) · last 24 h: 400k a small fix, over 1 small fix · baseline: unavailable — not in the baseline',
-      'handovers (handovers per task) · last 24 h: 0.75 a task, over 4 tasks · baseline: 0.50 a task, over 2 tasks · change +50%',
-      'Codex caching (share read from cache per input-side token) · last 24 h: 60% of 1k input-side tokens · baseline: 40% of 1k input-side tokens · change +20 pts',
-      'unrelated-red rounds (rounds per task) · last 24 h: unavailable — nothing counts it · baseline: unavailable — not in the baseline',
-    ]);
-  });
-
-  it('refuses a baseline it cannot read, rather than reading it as nothing measured', () => {
-    const lines = comparisonLines({ date: 'yesterday', period: 'a week', samples: { smallFix: { total: -1, of: 0 } } }, MEASURED, 'last 24 h');
-    expect(lines[0]?.startsWith('baseline: refused — ')).toBe(true);
-    expect(lines[0]).toContain('date');
-    expect(lines[2]).toContain('baseline: unavailable — no baseline');
-  });
-
-  it('says no change against a baseline of zero, where no ratio of it means anything', () => {
-    const lines = comparisonLines({ ...BASELINE, samples: { handover: { total: 0, of: 3 } } }, MEASURED, 'last 24 h');
-    expect(lines[3]).toBe('handovers (handovers per task) · last 24 h: 0.75 a task, over 4 tasks · baseline: 0.00 a task, over 3 tasks');
   });
 });

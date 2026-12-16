@@ -1,7 +1,7 @@
 import { expect, it, onTestFinished } from 'vitest';
 import { join } from 'node:path';
 import { freshStore } from '../harness/fixture.js';
-import { usageOf, measuredSamples } from '../harness/spend.js';
+import { usageOf } from '../harness/spend.js';
 import { usageLines } from '../harness/spend-usage.js';
 import { tempDir } from '../workers/fixture.js';
 import { openDb } from './db.js';
@@ -82,7 +82,6 @@ it.each(['baseline', 'reset', 'cache', 'unmapped'] as const)('keeps %s uncertain
   expect(used.incomplete).toBeTruthy();
   expect(used.tokens.input).toBe(kind === 'reset' ? 200 : kind === 'cache' ? 100 : 0);
   expect(usageLines(used).join('\n')).toContain('some usage is unknown');
-  expect(measuredSamples(h.store, 0).codexCache).toHaveProperty('unavailable');
   if (kind === 'reset') { value(h.write(snapshot(300))); expect(value(usageOf(h.store, {})).tokens.input).toBe(200); }
 });
 

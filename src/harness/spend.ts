@@ -14,8 +14,7 @@ import { taskRows, type Store, type UsageRow } from '../memory/store.js';
 import { cachedInputRatio } from '../providers/models.js';
 import type { Usage } from '../providers/types.js';
 import { adapterOfRow, unpricedOnKey } from './key-spend.js';
-import { parseSpec } from './spec.js';
-import { callsUnreported, inputSide, usageTotals, type Sample, type SampleKey, type UsageRead, type UsageTotals } from './spend-usage.js';
+import { callsUnreported, inputSide, usageTotals, type UsageRead, type UsageTotals } from './spend-usage.js';
 import { createWatch, type Before, type Spent, type TaskWatch } from './watch.js';
 import { pausedOutcome, type Leg, type Progress, type TaskRunnerOptions } from './legs.js';
 import { callsToday, type SpendDispatch } from './spend-reservations.js';
@@ -90,17 +89,6 @@ const thousands = (n: number): string => `${String(Math.round(n / KILO))}k`;
 export const spentOf = (u: Usage, cacheRatio: number): Spent => {
   const raw = inputSide(u);
   return { raw, weighted: raw - u.cacheRead * (1 - cacheRatio), cacheRatio };
-};
-
-/** What these rows spent, read as the task kill reads a leg (`spentOf`, task row 75): the input side once, whichever
- *  way the vendor counts its cache, a cache read at what it is billed — the table's typical weight, since a ledger
- *  row names no model. Summed whole, the goal and day lines were the bug the task kill had fixed on 2026-09-16: a
- *  healthy goal "spent" 13.8M, Codex's cache was counted twice, and the day's line parked three tasks of a plan's
- *  day nobody paid for (2026-09-25). One reading of what a task, a goal and a day spent, so their lines nest. */
-export const spentTokens = (store: Store, filter: { readonly taskId?: string; readonly since?: number }, counts: (r: UsageRow) => boolean = () => true): number => {
-  const rows = store.usage(filter);
-  const ratio = cachedInputRatio(null);
-  return rows.ok ? rows.value.filter(counts).reduce((n, r) => n + spentOf(r, ratio).weighted, 0) : 0;
 };
 
 /** A share of what a task cost: which leg spent it, and how much. First-seen order, so a split reads in the
@@ -283,55 +271,3 @@ export const dayAllowance = (store: Store, dayUsd: number, now: number, plan?: r
 };
 
 export { reserveDayTokens, settleReservation, reconcileReservations, type SpendDispatch } from './spend-reservations.js';
-
-/** **The owner's dated baseline** for the comparisons `/status` says (g22): `{ date, period, samples }`, checked by
- *  `spend-usage.ts baselineWire` where it is read. None is recorded in this repo yet, so every baseline sample says
- *  it is unavailable; numbers go here only as the owner measured and dated them, never as a guess. */
-export const OWNER_BASELINE: unknown = null;
-
-/** The most rotations one period's reading asks the event log for: far past any day this daemon has run. */
-const ROTATIONS_READ = 10_000;
-const FINISHED: ReadonlySet<string> = new Set(['done', 'merged']);
-const SMALL: ReadonlySet<string> = new Set(['trivial', 'small']);
-
-/** The tokens these tasks spent since `since` — the reading the task budget holds (`spentTokens`), on the period's
- *  rows only: a task's whole ledger put last week's spend in a sample said to be the last 24 h (review of #448). */
-const perTask = (store: Store, ids: readonly string[], since: number, none: string): Sample => (ids.length === 0 ? { unavailable: none } : { total: ids.reduce((n, taskId) => n + spentTokens(store, { taskId, since }), 0), of: ids.length });
-
-const UNRELATED_RED: Sample = { unavailable: 'no record counts an unrelated-red round — the verifier says it, and books none' };
-
-/** Every sample, where the store could not be read: the error said on each, never a zero standing in for it. */
-const unread = (e: Error): Readonly<Record<SampleKey, Sample>> => {
-  const lost: Sample = { unavailable: `the store could not be read — ${e.message}` };
-  return { mergedChange: lost, smallFix: lost, handover: lost, codexCache: lost, unrelatedRed: UNRELATED_RED };
-};
-
-/** **What was measured since `since`, sample by sample** — off the ledger, the board and the event log, and only
- *  what one of them records. A sample nothing records is unavailable, with why: an unrelated red is a ruling the
- *  verifier says (`recourse.ts`), never a row any reader can count, so that sample is never a number here.
- *  **Every sample is the period's**: a task counts where it spent in it, and only what it spent in it — never a task
- *  some update touched in the period, carrying a ledger from before it (review of #448). */
-export const measuredSamples = (store: Store, since: number): Readonly<Record<SampleKey, Sample>> => {
-  const rows = store.usage({ since });
-  const tasks = store.tasks();
-  if (!rows.ok) return unread(rows.error);
-  if (!tasks.ok) return unread(tasks.error);
-  const issues = accountingIssues(store, { since });
-  if (!issues.ok || issues.value.length > 0 || rows.value.some((r) => r.cacheKnown === false)) return unread(new Error('native accounting is incomplete; usage comparisons are unavailable'));
-  const spent = new Set(rows.value.flatMap((r) => (r.taskId === null ? [] : [r.taskId])));
-  const recent = tasks.value.filter((t) => spent.has(t.id));
-  const merged = recent.filter((t) => t.state === 'merged').map((t) => t.id);
-  const small = recent.filter((t) => FINISHED.has(t.state) && t.mode === 'implement' && SMALL.has(parseSpec(t.brief)?.size ?? '')).map((t) => t.id);
-  const busy = spent.size;
-  const rotated = store.recent(['worker.rotated'], ROTATIONS_READ, undefined, { at: since });
-  const handover: Sample = !rotated.ok ? { unavailable: `the event log could not be read — ${rotated.error.message}` } : busy === 0 ? { unavailable: 'no task used anything' } : { total: rotated.value.length, of: busy };
-  const codex = rows.value.filter((r) => r.path === 'worker' && adapterOfRow(r) === 'codex');
-  const side = codex.reduce((n, r) => n + inputSide(r), 0);
-  return {
-    mergedChange: perTask(store, merged, since, 'no merged change spent in the period'),
-    smallFix: perTask(store, small, since, 'no finished small fix spent in the period'),
-    handover,
-    codexCache: side === 0 ? { unavailable: 'no Codex turn read anything' } : { total: codex.reduce((n, r) => n + r.cacheRead, 0), of: side },
-    unrelatedRed: UNRELATED_RED,
-  };
-};

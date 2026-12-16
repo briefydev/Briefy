@@ -15,6 +15,8 @@ import { madeLines } from './made-here.js';
 import * as checks from './checks.js';
 import { tryAgain, type Fault } from '../core/fault.js';
 import { ok } from '../core/result.js';
+import { FRONT, RAW } from '../core/budgets.js';
+import { MASKED } from '../workers/mask.js';
 
 /** Round 1 calls `recall`, round 2 answers with the result — the shape of every tool-using chat turn. */
 const fakeProvider = (): Provider => {
@@ -80,7 +82,7 @@ const stand = (): { readonly bus: EventBus; readonly events: Stamped[]; readonly
 };
 
 /** One `which node?` turn on a tool-using path, and everything it said on the bus. */
-const asked = async (provider: Provider, held?: (u: Usage) => number, calls?: Dispatcher, more: Pick<TurnOptions, 'inbox' | 'cut' | 'signal'> & { readonly history?: readonly ChatMessage[] } = {}): Promise<{ readonly result: Awaited<ReturnType<typeof runTurn>>; readonly events: readonly Stamped[] }> => {
+const asked = async (provider: Provider, held?: (u: Usage) => number, calls?: Dispatcher, more: Pick<TurnOptions, 'inbox' | 'cut' | 'signal' | 'landed' | 'hidden'> & { readonly history?: readonly ChatMessage[] } = {}): Promise<{ readonly result: Awaited<ReturnType<typeof runTurn>>; readonly events: readonly Stamped[] }> => {
   const { bus, events, registry, dispatcher: own } = stand();
   const dispatcher = calls ?? own;
   const result = await runTurn({
@@ -299,7 +301,8 @@ const rounds = (said: readonly (readonly StreamEvent[])[], sent: ChatRequest[]):
   const ended: StreamEvent = { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: null };
   // eslint-disable-next-line @typescript-eslint/require-await
   const stream = async function* (req: ChatRequest): AsyncGenerator<StreamEvent> {
-    yield* [...(said[sent.push(req) - 1] ?? []), ended];
+    const script = said[sent.push(req) - 1] ?? [];
+    yield* script.at(-1)?.type === 'done' ? script : [...script, ended];
   };
   return { id: 'openai', toolMode: 'dispatch', keepsHistory: false, stream, close: () => Promise.resolve() };
 };
@@ -434,6 +437,21 @@ describe('a line said while the answer works, and an answer with no words (2026-
       expect(events.filter((e) => e.type === 'turn.steered')).toMatchObject([{ input: 'also the docs' }]);
       expect(result.ok && result.value.messages.filter((m) => m.role === 'user')).toHaveLength(2);
     }
+  });
+
+  it('hears what landed between two rounds, as news and never as the person’s line', async () => {
+    const sent: ChatRequest[] = [], news = [['event: task #3 done']];
+    const { events } = await asked(rounds([recalling(0), [{ type: 'delta', text: 'and #3 is done.' }]], sent), undefined, undefined, { landed: () => news.shift() ?? [] });
+    expect(sent.at(-1)?.messages.at(-1)).toEqual({ role: 'user', content: 'event: task #3 done' });
+    expect(events.some((e) => e.type === 'turn.steered')).toBe(false);
+  });
+
+  it('lets go of its oldest tool outputs while it runs, once its thread is full', async () => {
+    const sent: ChatRequest[] = [], calls = 21, hidden = { count: 0 };
+    const full: StreamEvent = { type: 'done', usage: EMPTY_USAGE, finish: 'tool', providerTtftMs: null, reading: { context: FRONT.threadMost, window: 1_000_000, model: null } };
+    await asked(rounds([...Array.from({ length: calls }, (_, n) => [...recalling(n), full]), [{ type: 'delta', text: 'done.' }]], sent), undefined, undefined, { hidden });
+    const left = (req: ChatRequest | undefined): number => (req?.messages ?? []).filter((m) => m.role === 'tool' && m.output === MASKED).length;
+    expect([left(sent[RAW.keepOutputs]), left(sent.at(-1)), hidden.count]).toEqual([0, RAW.keepOutputs, RAW.keepOutputs]);
   });
 
   it('is asked once for its words', async () => {

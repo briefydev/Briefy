@@ -23,6 +23,7 @@ import { levelFor, type ModelEffort } from './effort.js';
 import type { FrontOptions } from './front.js';
 import { runTurn, startedOf, type TurnOptions, type TurnResult } from './turn.js';
 import { sinceStart } from './chat-start.js';
+import { shownLess } from '../workers/mask.js';
 import { picturesFull } from '../providers/picture.js';
 
 export const managed = (registry: Registry): ManagedTool[] =>
@@ -72,6 +73,8 @@ export type Session = {
   specs: ManagedTool[];
   readonly dispatcher: Dispatcher;
   history: ChatMessage[];
+  /** How many of its oldest tool outputs this thread no longer sends (`turn.ts lighten`). */
+  hidden: { count: number };
   /** The newest turns, both sides clipped: what a restarted thread is handed (`FRONT.recapTurns`). */
   recent: Carried[];
   /** The recap the next turn opens a thread with, once — a restarted one, or a boot's first; null when there is none. */
@@ -101,6 +104,7 @@ export const open = (s: Session, candidate: Candidate, reason: string): void => 
   readied(s);
   s.specs = s.provider.toolMode === 'dispatch' ? managed(s.o.registry) : [];
   s.history = [];
+  s.hidden = { count: 0 };
   delete s.tunedTo;
 };
 
@@ -174,7 +178,7 @@ const ACCOUNT_MS = 60_000;
 /** The old thread's account of itself, asked on that thread before it closes (`spend` closes it), or nothing where it
  *  gave none in time: the turns are carried either way. */
 const accountOf = async (s: Session, parent: RequestIdentity): Promise<string> => {
-  const request = { model: s.candidate.model, prefix: s.prefix, messages: [...s.history, { role: 'user', content: ACCOUNT_ASK } as const], tools: s.specs, maxOutputTokens: ACCOUNT_TOKENS, effort: s.candidate.effort };
+  const request = { model: s.candidate.model, prefix: s.prefix, ...shownLess(s.provider, [...s.history, { role: 'user', content: ACCOUNT_ASK }], s.hidden.count), tools: s.specs, maxOutputTokens: ACCOUNT_TOKENS, effort: s.candidate.effort };
   const said = await spend(metered(s, parent), request, AbortSignal.timeout(ACCOUNT_MS));
   if (!said.ok) return '';
   return said.value.text.trim();
@@ -231,7 +235,7 @@ export const resumed = (s: Session): void => {
   carryOver(s, 'in a new session');
 };
 
-export type Turn = { readonly parentRequest?: RequestIdentity; readonly turnId: string; readonly kind: TurnKind; readonly input: string; /** Who sent the line, when not the person's own composer (`front-actions.ts lineFrom`). */ readonly from?: string; /** The state in front of the line, for the model only (`front-state.ts`). */ readonly content?: string; /** The pictures the line dropped in (`front-images.ts`). */ readonly images?: readonly Image[]; readonly signal: AbortSignal; };
+export type Turn = { readonly parentRequest?: RequestIdentity; readonly turnId: string; readonly kind: TurnKind; readonly input: string; /** Who sent the line, when not the person's own composer (`front-actions.ts lineFrom`). */ readonly from?: string; /** The state in front of the line, for the model only (`front-state.ts`). */ readonly content?: string; /** The pictures the line dropped in (`front-images.ts`). */ readonly images?: readonly Image[]; readonly signal: AbortSignal; /** What lands while it answers (`turn.ts heardSince`). */ readonly landed?: () => readonly string[] };
 
 /** The ways a provider says the login behind it no longer works — vendor wording, so the net is wide. */
 const LOGIN_FAILED = /authenticat|oauth|unauthori[sz]ed|\b401\b|api key|token expired|not logged in|please run \/login/iu;
@@ -307,7 +311,7 @@ const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>>
   const provider = metered(s, parent.value);
   s.inbox.length = 0;
   const keep = (messages: readonly ChatMessage[]): void => { s.carry = null; s.history = kept(s.provider, opened(messages, s.history.length, s.provider.toolMode === 'dispatch' ? null : carry)); };
-  const result = await runTurn({ ...carriedTurn(base, t, carry, held), provider, history: s.history, inbox: () => s.inbox.splice(0), ...(s.provider.keepsHistory ? {} : { cut: keep }) });
+  const result = await runTurn({ ...carriedTurn(base, t, carry, held), provider, history: s.history, inbox: () => s.inbox.splice(0), hidden: s.hidden, ...(t.landed === undefined ? {} : { landed: t.landed }), ...(s.provider.keepsHistory ? {} : { cut: keep }) });
   // A line it never took is still in the client's queue, and is the next turn.
   s.inbox.length = 0;
   if (!result.ok) return result;

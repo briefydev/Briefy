@@ -23,10 +23,10 @@ export const maskedCount = (n: number, keep: number): number => Math.max(0, Math
 
 const hiddenIn = (history: readonly ChatMessage[], keep: number): number => maskedCount(history.filter((m) => m.role === 'tool').length, keep);
 
-/** The history as the model is shown it: every tool output but the newest few replaced by `MASKED`. The history
- *  itself is left whole — a report or a checkpoint reads what really happened. */
-export const masked = (history: readonly ChatMessage[], keep: number): readonly ChatMessage[] => {
-  let hide = hiddenIn(history, keep);
+/** The history as the model is shown it: its `oldest` tool outputs replaced by `MASKED`. The history itself is left whole
+ *  — a report or a checkpoint reads what really happened. */
+const without = (history: readonly ChatMessage[], oldest: number): readonly ChatMessage[] => {
+  let hide = oldest;
   if (hide === 0) return history;
   return history.map((m) => {
     if (m.role !== 'tool' || hide === 0) return m;
@@ -43,5 +43,12 @@ export const maskingOn = (): boolean => process.env['BRIEFY_MASK_OUTPUTS'] !== '
  *  the outputs masked here, everywhere else. */
 export const shownTo = (provider: Pick<Provider, 'clearsOutputs'>, history: readonly ChatMessage[], keep: number): Pick<ChatRequest, 'messages' | 'clearOutputs'> => {
   if (!maskingOn()) return { messages: history };
-  return provider.clearsOutputs === true ? { messages: history, clearOutputs: hiddenIn(history, keep) } : { messages: masked(history, keep) };
+  return shownLess(provider, history, hiddenIn(history, keep));
 };
+
+/** The same with the count already chosen: a chat hides none until its thread is full, then as many as `fuller` says. */
+export const shownLess = (provider: Pick<Provider, 'clearsOutputs'>, history: readonly ChatMessage[], oldest: number): Pick<ChatRequest, 'messages' | 'clearOutputs'> =>
+  provider.clearsOutputs === true ? { messages: history, clearOutputs: oldest } : { messages: without(history, oldest) };
+
+/** How many of a full thread's outputs go: the steps a worker's go in, and never fewer than already went. */
+export const fuller = (history: readonly ChatMessage[], keep: number, already: number): number => Math.max(already, hiddenIn(history, keep));

@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Store } from '../memory/store.js';
 import { freshStore } from './fixture.js';
 import { costText, usageText } from './front-self.js';
-import { dayStart, legForMode, measuredSamples, dayAllowance, allowanceUnavailable, reserveDayTokens, settleReservation, spentOnTask, spentToday, spentTokens, taskCost, taskWatch, usageOf } from './spend.js';
+import { dayStart, legForMode, dayAllowance, allowanceUnavailable, reserveDayTokens, settleReservation, spentOf, spentOnTask, spentToday, taskCost, taskWatch, usageOf } from './spend.js';
 import { usageLines, type UsageTotals } from './spend-usage.js';
 import { NATIVE_USAGE_BASELINE, NATIVE_USAGE_BOUNDARY, NATIVE_USAGE_UNREPORTED } from '../core/native-usage.js';
 import { BUDGET } from '../core/budgets.js';
@@ -142,15 +142,11 @@ describe('what a goal and a day spent, in tokens', () => {
   };
 
   it('reads a row as a task’s watch reads a leg: the input side once, a cache read at what it is billed', () => {
-    const store = freshStore();
     const ratio = cachedInputRatio(null);
     // One vendor's input is the uncached part, its cache read beside it.
-    used(store, 'apart', { input: 1_000, cacheRead: 100_000, cacheWrite: 2_000, output: 500 });
+    expect(spentOf({ input: 1_000, cacheRead: 100_000, cacheWrite: 2_000, output: 500 }, ratio).weighted).toBeCloseTo(2_000 + 100_000 * ratio);
     // The other's input already holds what it read from cache: counted once, not twice.
-    used(store, 'inside', { input: 100_000, cacheRead: 90_000 });
-    expect(spentTokens(store, { taskId: 'apart' })).toBeCloseTo(2_000 + 100_000 * ratio);
-    expect(spentTokens(store, { taskId: 'inside' })).toBeCloseTo(10_000 + 90_000 * ratio);
-    store.close();
+    expect(spentOf({ input: 100_000, cacheRead: 90_000, cacheWrite: 0, output: 0 }, ratio).weighted).toBeCloseTo(10_000 + 90_000 * ratio);
   });
 
   it('lets a busy day through, and still stops a runaway one', () => {
@@ -325,55 +321,10 @@ describe('what a task and a day used, by kind and model', () => {
     });
   });
 
-  // With no dated baseline recorded, the comparisons are unavailable lines in inside words (developer drive, 2026-12-10):
-  // the day's usage is said alone. `comparisonLines` itself is held in `spend-usage.test.ts`.
-  it('says a day with nothing used in words, and no comparison while no baseline is recorded', () => {
+  it('says a day with nothing used in words', () => {
     const store = freshStore();
     expect(usageText({ store }, Date.now())).toBe('usage today (last 24 h): no usage recorded');
     store.close();
-  });
-
-  it('measures merged changes, small fixes, handovers and Codex caching off what the store records, and nothing else', () => {
-    onClock(START, (store) => {
-      const merged = store.addTask('a change', 'implement');
-      const small = store.addTask('fix a typo\n\nSpec:\nSize: small', 'implement');
-      if (!merged.ok || !small.ok) throw new Error('filed');
-      store.updateTask(merged.value, { state: 'merged' });
-      expect(fakeDone(store, small.value).ok).toBe(true);
-      served(store, { taskId: merged.value, workerId: 'agent-1', model: 'opus', input: 3000 });
-      served(store, { taskId: small.value, workerId: 'codex-2', model: 'gpt', input: 1000, cacheRead: 400 });
-      expect(store.appendEvent({ type: 'worker.rotated', taskId: merged.value, from: 'agent-1', to: 'agent-3', contextTokens: 1, seq: 1, at: START }).ok).toBe(true);
-      const m = measuredSamples(store, dayStart(START + 1));
-      expect(m.mergedChange).toEqual({ total: spentTokens(store, { taskId: merged.value }), of: 1 });
-      expect(m.smallFix).toEqual({ total: spentTokens(store, { taskId: small.value }), of: 1 });
-      expect(m.handover).toEqual({ total: 1, of: 2 });
-      expect(m.codexCache).toEqual({ total: 400, of: 1000 });
-      expect('unavailable' in m.unrelatedRed).toBe(true);
-      // A day before any of it: every sample unavailable, with why — never a zero.
-      const before = measuredSamples(store, START + A_DAY_AND_A_MINUTE);
-      expect(Object.values(before).every((x) => 'unavailable' in x)).toBe(true);
-    });
-  });
-
-  // Review of #448: a task merged last week and touched today was a merged change of today's sample, at its whole
-  // ledger — last week's spend said as the last 24 h.
-  it('counts a task where it spent in the period, and only what it spent in it', () => {
-    onClock(START, (store) => {
-      const old = store.addTask('merged last week', 'implement');
-      const back = store.addTask('merged, then reviewed again', 'implement');
-      if (!old.ok || !back.ok) throw new Error('filed');
-      store.updateTask(old.value, { state: 'merged' });
-      store.updateTask(back.value, { state: 'merged' });
-      served(store, { taskId: old.value, workerId: 'agent-1', model: 'opus', input: 9000 });
-      served(store, { taskId: back.value, workerId: 'agent-2', model: 'opus', input: 9000 });
-      const now = START + A_DAY_AND_A_MINUTE;
-      vi.setSystemTime(now);
-      store.updateTask(old.value, { name: 'touched today' });
-      served(store, { taskId: back.value, workerId: 'agent-3', model: 'opus', input: 500 });
-      const since = dayStart(now);
-      expect(measuredSamples(store, since).mergedChange).toEqual({ total: spentTokens(store, { taskId: back.value, since }), of: 1 });
-      expect(spentTokens(store, { taskId: back.value, since })).toBe(500);
-    });
   });
 });
 

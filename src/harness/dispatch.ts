@@ -20,18 +20,9 @@ type Decision = 'allow' | { readonly refused: string };
 /** read runs silently; write and ask go to the user. Remembered "always" decisions arrive with the permission cards (M4). */
 export type Permits = (tool: Tool, input: unknown, ctx: ToolContext) => Promise<Decision>;
 
-/** **Nobody typed this turn** (2026-09-22 row 1). Every turn kind but `event` began with a line of the developer's;
- *  `event` is the daemon waking the front with what just landed (`front-wake.ts`), and on one of those there is no
- *  line: a read is free, and an act is the person's to say yes to.
- *
- *  **Except where the owner has taken the switch.** The one dial on which Briefy acts unasked is full-auto, and
- *  `inForce` is what says the owner took it rather than merely asked for it: in shadow the dial reads `full-auto`
- *  and `auto-edits` is what runs, which is the same reading the disposition merges on (`disposition.ts`). So the
- *  front can never widen its own reach by moving the dial — `/mode full-auto` enters shadow, and only the card the
- *  owner answers makes it live.
- *
- *  Read here rather than as a fifth permission: it is about the *turn*, not about the tool, and a tool cannot see
- *  the turn it was called on (`permissionOf` gets only the input and folder). */
+/** **Nobody typed this turn**: the chat going on by itself once the work it handed out has ended (`front-follow.ts`), which
+ *  it does on full-auto alone. Where the dial has been moved below that since, an act is a card again; a shadowed
+ *  full-auto runs as auto-edits, so the chat never widens its own reach. */
 const nobodyTyped = (ctx: ToolContext): boolean => ctx.turnKind === 'event' && inForce(ctx.tasks.profile(), ctx.tasks.shadow().state) !== 'full-auto';
 
 /** **Behind the dial** (tasks 2026-09-17 row 1): a `write` is a card — unless the dial as asked for says nobody is
