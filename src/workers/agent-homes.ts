@@ -16,11 +16,13 @@ const SHARED: readonly string[] = ['skills', 'commands', 'agents', 'plugins', 'p
 /** **A file of an agent CLI's skills, commands, agents, plugins or prompts** (the 17-job matrix, 2026-11-30: "read
  *  ~/.claude/skills/…/xlsx? It holds secrets." on three jobs, where a plain agent CLI reads its own skills unasked),
  *  by the path the disk has — a link there to a login is the login — and never one whose own name is a key's or a
- *  credential's (`secrets.ts riskOf`). The chat reads these as any file; its own read of the rest stays a card. */
+ *  credential's (`secrets.ts riskOf`). A note (`.md`) anywhere in that home is no login either (2026-12-16: most
+ *  of 328 cards were a memory note); a transcript, a setting and a login stay closed. The chat reads these as any file; its own read of the rest stays a card. */
 export const agentShared = (path: string, home: string = homedir()): boolean => {
   const at = onDiskSoFar(path);
-  const dir = sharedDirs(home).map(onDiskSoFar).find((d) => at.startsWith(`${d}${sep}`));
-  return dir !== undefined && !kept(dir, at.slice(dir.length + 1));
+  const below = (dirs: readonly string[]): string | undefined => dirs.map(onDiskSoFar).find((d) => at.startsWith(`${d}${sep}`));
+  const dir = below(sharedDirs(home)) ?? (at.endsWith('.md') ? below(under(home, AGENT_HOMES)) : undefined), rel = dir === undefined ? '' : at.slice(dir.length + 1);
+  return dir !== undefined && !kept(dir, rel);
 };
 
 /** **Names a login or a key goes by** (the review of #572): past `secrets.ts riskOf`, any name with token, auth, oauth,

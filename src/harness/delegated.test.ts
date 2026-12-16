@@ -100,7 +100,7 @@ describe('the browser tool at the gate', () => {
       expect(rulingUnder('auto-edits', mode, call('click #purchase')).verdict, mode).toBe('allow');
       expect(rulingUnder('auto-edits', mode, { ...call('click "Buy now" at https://shop.example'), blastRadius: worldChangeReach('https://shop.example') }).verdict, mode).toBe('ask');
     }
-    expect(rulingUnder('auto-edits', 'review', call('open localhost')).scope).toBe(true);
+    expect(rulingUnder('auto-edits', 'review', call('open localhost')).verdict).toBe('ask');
   });
 });
 

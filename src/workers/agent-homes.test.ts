@@ -10,9 +10,9 @@ import { jailFor, keptFromWorkers } from './jail.js';
 import { tempDir } from './fixture.js';
 
 describe('an agent CLI\'s own folders, as the chat reads them', () => {
-  it('reads its skills, commands, agents, plugins and prompts, which every worker is still kept from', () => {
+  it('reads its skills, commands, agents, plugins, prompts and notes, which every worker is still kept from', () => {
     const home = '/Users/dev';
-    for (const file of ['.claude/skills/synced/a/xlsx/SKILL.md', '.claude/commands/ship.md', '.claude/agents/review.md', '.claude/plugins/p/hooks.js', '.codex/prompts/fix.md']) {
+    for (const file of ['.claude/skills/synced/a/xlsx/SKILL.md', '.claude/commands/ship.md', '.claude/agents/review.md', '.claude/plugins/p/hooks.js', '.codex/prompts/fix.md', '.claude/projects/x/memory/note.md', '.codex/AGENTS.md']) {
       expect(agentShared(join(home, file), home), file).toBe(true);
       expect(keptFromWorkers(join(home, file), home), file).toBe(true);
     }

@@ -4,7 +4,7 @@
 // **A message is words, not an act** (task 8 of the 2026-11-15 bench, Briefy with an agent worker). A local `git commit`
 // whose message said "gh pr checkout" was parked twice, about 418k tokens over four turns: first as money ("would have
 // paid at a site briefy cannot name", `checkout` in the message), then, reworded, as outward ("this leaves the machine",
-// `gh PR` in the message). The outward reading (`modes.ts outwardShell`) reads a tool and its verb as two words anywhere
+// `gh PR` in the message). The outward reading (once `modes.ts`) reads a tool and its verb as two words anywhere
 // on the line — on purpose, so `watch "git push"` and `git rebase -x "git push"` are still read — and a message held
 // both words. Nothing a commit stores is ever run or sent by that command, so that text is taken out. **Closed, by
 // program and argument**: git's message on the verbs that store one, and `gh`'s title, body and notes. Only where it is

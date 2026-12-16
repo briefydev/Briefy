@@ -84,8 +84,7 @@ const answerOf = (decision: Decision): HookAnswer => {
 
 /** What ruling on one tool call reads, and nothing else. Named rather than taken as a whole `PtyWorkerOptions`
  *  so that the ruling can be asked a question without a terminal under it: a worker that must open a terminal
- *  before it can be asked what a question is answered with is a worker whose answer nothing proves (R29, and
- *  the same move `secretNamed` made for the taint). */
+ *  before it can be asked what a question is answered with is a worker whose answer nothing proves (R29). */
 export type PreTool = Pick<PtyWorkerOptions, 'reportPath' | 'askTool' | 'forbid' | 'reporting' | 'asksDeveloper' | 'onPermission' | 'onAsk' | 'cwd' | 'factsDir' | 'present' | 'jail'>;
 
 /** The tools whose purpose is to hand the screen to the developer — the vendor's question, its plan gate. With them

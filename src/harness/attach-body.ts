@@ -128,7 +128,7 @@ const bootWorkers = async (o: BootOptions, auth: AuthStatus, deps: WorkerDeps & 
     // and the judge's `ask` alike (R7).
     const judge = arbiterOn();
     const nobodyAsked = (): boolean => nobodyAskedFor(deps.store, deps.repo, deps.profile()) !== null;
-    const gate = permissionGate({ store: deps.store, bus: deps.bus, asker: deps.asker, repo: deps.repo, profile: acting, dial: deps.profile });
+    const gate = permissionGate({ store: deps.store, bus: deps.bus, asker: deps.asker, repo: deps.repo, profile: acting, dial: deps.profile, unfenced: () => process.env['BRIEFY_JAIL'] === 'off' });
     // **The daemon's browser, one per task** (row 2): a page a worker drives from inside its jail, on the hosts its
     // brief names and the owner's permits. Offered only where an adapter can host the tool in this process: the SDK
     // worker can, a CLI on a socket cannot.

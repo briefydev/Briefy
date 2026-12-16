@@ -8,16 +8,18 @@ import type { EventBus } from '../core/events.js';
 import { taskIn, type Store } from '../memory/store.js';
 import { UNANSWERED_CALL, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
 import { GRANT, WORKER } from '../core/budgets.js';
+import { movesMoney } from '../core/money.js';
 import { cardId, EDIT_PREFIX, NO_CLIENT, UNASKED, WITHDRAWN, type Asker } from './ask.js';
-import { onlyLooks, programLift, reachesOutward, rulingUnder, shellGrantTarget, type Profile, type Ruling } from './modes.js';
-import { clockOnly, escalationOf, judgeOf, PARKED_BECAUSE, releaseHolds, verdictFor, type Facts, type Judgment } from './judge.js';
-import { floorOf, liftsIn, unpermittedHost, PARK_MS, secretReadIn, type Floor } from './floors.js';
+import { browserChangesTheWorld, commandOf, paysByGoal, rulingUnder, shellGrantTarget, type Profile } from './modes.js';
+import { clockOnly, judgeOf, releaseHolds, type Facts } from './judge.js';
+import { oneSpaced } from './shell-line.js';
+import { liftsIn, openSite, PARK_MS, secretReadIn } from './floors.js';
 import { nobodyAskedFor, type Standing } from './never.js';
-import { isUnjailed, reachesScratch, sessionReachOf, UNJAILED } from '../workers/describe.js';
+import { AT_ONCE, lineLimit, READS_SECRET, runsLimited, SPENDS } from '../tools/hard-limit.js';
+import { changesTheWorldOn, isUnjailed, sessionReachOf, UNJAILED } from '../workers/describe.js';
 import { EVERY_REPO } from '../memory/grants.js';
-import { memoryRef } from '../memory/rules.js';
+import { liftOf, memoryRef } from '../memory/rules.js';
 import { NO_WORDS, saysOnly, YES_WORDS } from '../core/words.js';
-import { hostLogins, type HostLogins } from './host-login.js';
 
 type Deps = {
   readonly store: Store;
@@ -26,20 +28,12 @@ type Deps = {
   readonly profile: () => Profile;
   readonly repo: string;
   readonly now?: () => number;
-  /** **The seam the answerer will be bolted to** (split 2). It is declared here so the promise that matters can
-   *  be tested before the thing exists: for money, a secret, an outward call and a tainted task this is never
-   *  called, and a test asserts exactly that. With nothing wired, an `answerer` verdict — reached only on the
-   *  full-auto dial — is the supervisor's allow, listed in the digest (`allowedByTheDial`).
-   *
-   *  It takes the request and nothing else **on purpose**: an `answerer` verdict has no `because` — that is what
-   *  distinguishes it from the four rows — so handing it a `Judgment` would be handing it a field that always
-   *  carries nothing, which is a dead wire rather than a head start (R29). Split 2 widens this when it knows
-   *  what it needs. */
-  readonly answerer?: (req: PermissionRequest) => Promise<Decision>;
   /** **The dial as asked for** — `profile` is the dial in force. At full-auto nobody is asked, in shadow as much as
    *  live (the owner, 2026-09-14): the one reading `answers.ts` is handed. Absent reads as `profile`, which is what the
    *  two are wherever the owner has not asked for full-auto. */
   readonly dial?: () => Profile;
+  /** The workers run with no wall (`BRIEFY_JAIL=off`): a command and a file tool are read as a run outside it is. */
+  readonly unfenced?: () => boolean;
 };
 
 const OPTIONS: readonly string[] = ['allow', 'deny', 'always'];
@@ -47,18 +41,16 @@ const OPTIONS: readonly string[] = ['allow', 'deny', 'always'];
  *  asking would be the client contradicting the line the owner wrote (P11). */
 const ASK_OPTIONS: readonly string[] = ['allow', 'deny'];
 
-/** What a grant covers: for a shell tool, `shellGrantTarget` — exact for outward commands, the programs it runs
- *  otherwise, so an "always" actually holds for the next near-identical command (R27); the blast radius for anything
- *  else. */
-const targetOf = (req: PermissionRequest): string | null => {
-  if (req.tool === 'Bash' || req.tool === 'command') {
-    const command = typeof req.input === 'object' && req.input !== null && 'command' in req.input ? String(req.input.command) : req.what.replace(/^run: /u, '');
-    // An "always" given in the sandbox never answers a run outside it, nor one given outside a run inside.
-    const target = shellGrantTarget(command);
-    return target === null || !isUnjailed(req) ? target : `${UNJAILED}: ${target}`;
-  }
-  return req.blastRadius;
+/** What a grant covers: for a shell tool the programs it runs, so an "always" actually holds for the next near-identical
+ *  command (R27) — and the exact command where nothing fences it, or where it publishes or leaves this machine; the blast radius for
+ *  anything else. */
+const targetOf = (deps: Deps, req: PermissionRequest): string => {
+  if (!isShell(req)) return req.blastRadius;
+  const command = commandOf(req);
+  if (isUnjailed(req)) return `${UNJAILED}: ${command}`;
+  return deps.unfenced?.() === true || runsLimited(command) ? oneSpaced(command) : shellGrantTarget(command);
 };
+const isShell = (req: PermissionRequest): boolean => req.tool === 'Bash' || req.tool === 'command';
 
 /** **Where an "always" on this card is written** (T61): a card covering a worker's whole session asks the same
  *  question in every checkout, so the answer is the machine's and not one repo's — the drive answered it three
@@ -117,15 +109,6 @@ const downWhenAbandoned = (deps: Deps, id: string, signal: AbortSignal | undefin
 
 const label = (d: Decision): 'allow' | 'deny' | 'always' | 'edit' => (d === 'ask' ? 'deny' : typeof d === 'string' ? d : 'edit' in d ? 'edit' : 'deny');
 
-/** What a mode was filed for, what the task is doing instead, and what became of it — said once per task on its
- *  row and in the chip, so a mode guessed wrong is a line the developer reads instead of a worker retrying into
- *  a wall they were never shown (the owner, 2026-09-03: "is our supervisor making any mistake?"). */
-const sayMisfiled = (deps: Deps, said: Set<string>, taskId: string | null, o: { readonly ruling: Ruling; readonly outcome: string }): void => {
-  if (!o.ruling.scope || taskId === null || said.has(taskId) || taskIn(deps.store, taskId) === undefined) return;
-  said.add(taskId);
-  deps.bus.emit({ type: 'task.alert', taskId, kind: 'misfiled', detail: `${o.ruling.why} — ${o.outcome}` });
-};
-
 /** **What the dial may take of this gate's cards** (the owner, 2026-09-16, #70: a card up when the dial reached
  *  full-auto "should adapt"): the one full-auto allows outright — inside the worktree, not outward, not a fetch that
  *  is run (`modes.ts rulingUnder`) — and never one a rule of the owner's raised. Everything else full-auto would have
@@ -143,19 +126,16 @@ const sayTaken = (deps: Deps, o: { readonly taskId: string; readonly now: number
  *  leaves behind. A card nobody answers parks the task instead of freezing it overnight (pain 7) — and says so,
  *  rather than reporting a refusal that never happened.
  *
- *  A card is only ever raised below full-auto. Item 3 had the judge's verdict name its row on a full-auto card
- *  (`came to you because: money — …`); full-auto raises none now, and the row is named on the park instead
- *  (`parkedByTheDial`). One already up when the dial gets there comes down as full-auto's, where full-auto would have
+ *  A card is only ever raised below full-auto. One already up when the dial gets there comes down where full-auto would have
  *  allowed the call (`dialTakes`), and is allowed and listed. */
 const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly taskId: string; readonly requestId: string; readonly now: number; readonly rule?: string; readonly takes: ReturnType<typeof dialTakes>; readonly signal: AbortSignal | undefined }, req: PermissionRequest): Promise<Decision> => {
   deps.bus.emit({ type: 'permission.request', requestId: o.requestId, taskId: o.taskId, workerId: o.workerId, tool: req.tool, what: req.what, blastRadius: req.blastRadius, reversible: req.reversible, input: req.input });
   // A rule's own card names the row that sent it, in the owner's words: a question that appears in full-auto
   // with no reason given reads as briefy losing its nerve, not as the rule being obeyed (P11).
   const asks = o.rule === undefined ? `${o.workerId}: ${req.what}` : `${o.workerId}: ${req.what} — your rule: ${o.rule}`;
-  // A card with nothing an "always" could be written against offers none: a button that stores nothing is a lie.
-  const target = targetOf(req);
+  const target = targetOf(deps, req);
   // One card, one id: the request the clients render and the question that answers it are the same thing.
-  const answered = deps.asker.ask(asks, o.rule === undefined && target !== null ? OPTIONS : ASK_OPTIONS, { input: req.input, id: o.requestId, taskId: o.taskId, kind: 'permission', detail: { who: o.workerId, run: req.what, reach: req.blastRadius, reversible: req.reversible }, stopsWithTask: true, ...o.takes });
+  const answered = deps.asker.ask(asks, o.rule === undefined ? OPTIONS : ASK_OPTIONS, { input: req.input, id: o.requestId, taskId: o.taskId, kind: 'permission', detail: { who: o.workerId, run: req.what, reach: req.blastRadius, reversible: req.reversible }, stopsWithTask: true, ...o.takes });
   const abandoned = downWhenAbandoned(deps, o.requestId, o.signal);
   const parked = new Promise<string>((resolve) => {
     setTimeout(() => {
@@ -172,7 +152,7 @@ const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly t
   // still open when it arrives. A card answered any other way is closed already, and this finds nothing.
   deps.asker.answer(o.requestId, NO_CLIENT);
   // A typed `always` still arrives where none was offered — answers are free text — and it stores nothing there.
-  if (decision === 'always' && target !== null) deps.store.grant({ repo: grantRepo(deps, req), tool: req.tool, target, createdAt: o.now, expiresAt: o.now + GRANT.ttlMs, source: `permission:${o.workerId}` });
+  if (decision === 'always' && o.rule === undefined) deps.store.grant({ repo: grantRepo(deps, req), tool: req.tool, target, createdAt: o.now, expiresAt: o.now + GRANT.ttlMs, source: `permission:${o.workerId}` });
   return decision;
 };
 
@@ -192,45 +172,78 @@ const sayGranted = (deps: Deps, said: Set<string>, taskId: string | null, o: { r
  *  reads like it, is what was declined, asked for again. Said before the lift, which still ends the words. */
 const NOT_ANOTHER_WAY = 'do not reword it or split it into parts to get it through: leave it undone and say so in your report';
 
-/** What a parked act tells the worker (P12). Not "denied by the user" — nobody was asked — and not a bare no:
- *  the floor's own words, the rule that put briefy in the chair, and the sentence that would lift it. A refusal
- *  whose way out is not written down is the rule the worker will fight (P11). */
-const parkedBy = (never: Standing, floor: Floor): string =>
-  `not done, and nobody was asked: ${floor.would}. your rule “${never.rule}” means briefy decides, and this is one of the two it declines instead. ${NOT_ANOTHER_WAY} — “${floor.lift}” lets it through`;
+/** **What keeps a call that nothing fences from running with nobody asked**: the row, why, and the rule that lets it
+ *  through. Null for every call the wall holds (`workers/jail.ts`), and for one that reaches nothing of the person's. */
+type Held = { readonly because: 'money' | 'secret' | 'outward' | 'taint' | 'your rule asks'; readonly why: string; readonly lift: string };
 
-/** **The card this gate may not raise** (P12). Everything that would have been a question is answered here and
- *  written into the digest; the two floors park instead, with a default (not done), a deadline, and the rule
- *  that lifts them.
- *
- *  The supervisor's answer is `allow`, and deliberately: the owner wrote "never ask me" over a dial that was
- *  already going to do this without a card in full-auto — the rule's work is to make the *other* dials stop
- *  asking too, not to invent a new refusal. What it must never do is allow one of the two the owner carved out,
- *  which is what the floor above it is. */
-const supervised = (deps: Deps, o: { readonly taskId: string; readonly now: number; readonly also: string }, req: PermissionRequest, never: Standing): Decision => {
-  const routed = escalationOf(never, floorOf(req, liftsIn(deps.store, deps.repo), thereFor(deps.store)(o.taskId)));
-  if (routed.kind === 'park') {
-    deps.bus.emit({ type: 'supervisor.decided', taskId: o.taskId, what: routed.floor.would, outcome: 'parked', rule: routed.rule, lift: routed.floor.lift, until: o.now + PARK_MS, routine: false });
-    return { refused: parkedBy(never, routed.floor) };
-  }
-  // A rule that said *ask me* is named on the line too: two rules of the owner's disagree here, and the digest
-  // is the only place that says so — so it says so rather than quietly letting the blanket one win in silence.
-  const what = o.also === '' ? req.what : `${req.what} (your rule “${o.also}” would have asked)`;
-  // **Routine is decided here, where the request is still in hand** (R20 pass 6, B4): the digest folds only these,
-  // and it used to fold every allowed decision — a `git push --force` and this very disagreement among them.
-  const routine = o.also === '' && req.reversible && !reachesOutward(req);
-  deps.bus.emit({ type: 'supervisor.decided', taskId: o.taskId, what, outcome: 'allowed', rule: never.rule, lift: '', until: o.now, routine });
+/** What lets a held call through where no rule of the owner's grammar can name it: a dial below full-auto, which puts the
+ *  same call on a card. */
+const OFF_THE_DIAL = '/mode auto-edits';
+const siteLift = (site: string): string => (site === '' ? 'name the site in a rule, "checkout.example.com is fine"' : `${site} is fine`);
+
+/** A page's act that changes the world, or a goal that pays, at a site no permit of the owner's names. */
+const heldPage = (deps: Deps, req: PermissionRequest, tainted: string | null): Held | null => {
+  const origin = changesTheWorldOn(req), lifts = liftsIn(deps.store, deps.repo);
+  const site = openSite(`${origin ?? ''} ${req.what} ${JSON.stringify(req.input)}`, tainted === null ? lifts : []);
+  if (site === null) return null;
+  if (paysByGoal(req) || movesMoney(req.what)) return { because: 'money', why: `it would pay at ${site === '' ? 'a site Briefy cannot name' : site}`, lift: siteLift(site) };
+  return origin === null ? null : { because: 'outward', why: `it changes ${origin}, and no rule of yours says ${site === '' ? 'that' : site} is fine`, lift: siteLift(site) };
+};
+
+/** The rule that lets a secret be read, quoted only as the owner's grammar takes it (`memory/rules.ts liftOf`). */
+const readLift = (secret: string | null): string => [`${secret ?? ''} may be read`, `"${secret ?? ''}" may be read`].find((rule) => secret !== null && liftOf(rule) !== null) ?? OFF_THE_DIAL;
+
+/** A command with no wall around it, by the same reading the chat's own commands get (`hard-limit.ts lineLimit`). */
+const heldLine = async (deps: Deps, at: At, tainted: string | null): Promise<Held | null> => {
+  const task = taskIn(deps.store, at.id), cwd = task?.worktree ?? '';
+  const why = await lineLimit(commandOf(at.req), { store: deps.store, repo: deps.repo, cwd: cwd === '' ? deps.repo : cwd }, { temp: null, since: at.now });
+  // The line itself before what the task read earlier: a line that reads a secret is that read, not one after it.
+  if (why === null) return tainted === null ? null : { because: 'taint', why: `${tainted} was read earlier in this task, so what leaves now is not checkable from here`, lift: OFF_THE_DIAL };
+  const secret = why === READS_SECRET ? secretReadIn(at.req, () => true) : null;
+  return { because: why === SPENDS ? 'money' : why in AT_ONCE ? 'secret' : 'outward', why, lift: readLift(secret) };
+};
+
+const unfenced = (deps: Deps, req: PermissionRequest): boolean => isUnjailed(req) || deps.unfenced?.() === true;
+const heldOf = async (deps: Deps, at: At, tainted: Map<string, string>): Promise<Held | null> => {
+  const secret = tainted.get(at.id) ?? null;
+  if (browserChangesTheWorld(at.req)) return heldPage(deps, at.req, secret);
+  if (!unfenced(deps, at.req)) return null;
+  if (isShell(at.req)) return heldLine(deps, at, secret);
+  return at.req.blastRadius.includes('OUTSIDE') ? { because: 'outward', why: 'it reaches past the worktree, and no wall holds it', lift: OFF_THE_DIAL } : null;
+};
+
+/** What a parked act begins with, so the worker and the digest read the row before the request. */
+const PARKED_BECAUSE = 'parked because: ';
+/** **Not done, and nobody asked** (P12; the owner, 2026-09-14): the worker is told why and what lifts it, the digest lists
+ *  it with the same lift, and the task carries on. */
+const park = (deps: Deps, at: At, held: Held, rule = ''): Decision => {
+  deps.bus.emit({ type: 'supervisor.decided', taskId: at.id, what: `${at.req.what} (${held.because}: ${held.why})`, outcome: 'parked', rule, lift: held.lift, until: at.now + PARK_MS, routine: false });
+  const who = rule === '' ? 'full-auto asks nobody' : `your rule “${rule}” means nobody is asked`;
+  return { refused: `${PARKED_BECAUSE}${held.because} — ${held.why}. not done, and nobody was asked: ${who}, so briefy declines this instead. ${NOT_ANOTHER_WAY} — “${held.lift}” lets it through` };
+};
+
+/** **Allowed with nobody asked**, and listed. `routine` is what the digest may fold: never a call nothing fences, nor one
+ *  another rule of the owner's would have asked about. */
+const allowUnasked = (deps: Deps, at: At, o: { readonly rule: string; readonly also: string }): Decision => {
+  const what = o.also === '' ? at.req.what : `${at.req.what} (your rule “${o.also}” would have asked)`;
+  const routine = o.also === '' && at.req.reversible && !unfenced(deps, at.req) && !browserChangesTheWorld(at.req);
+  deps.bus.emit({ type: 'supervisor.decided', taskId: at.id, what, outcome: 'allowed', rule: o.rule, lift: '', until: at.now, routine });
   return 'allow';
 };
 
-/** The last stop before a card: an "always" the developer gave on some earlier day, scoped to one repo and one
- *  exact target (M14.0). Whether it covered this call is also what the misfiled line has to say, so the two are
- *  decided together rather than in two places that can disagree. */
-const byGrant = (deps: Deps, seen: { readonly said: Set<string>; readonly granted: Set<string> }, o: { readonly taskId: string | null; readonly now: number; readonly ruling: Ruling; readonly otherwise: string }, req: PermissionRequest): boolean => {
-  const target = targetOf(req);
-  const held = target === null ? null : deps.store.matchGrant({ repo: deps.repo, tool: req.tool, target, now: o.now });
-  const covered = held !== null && held.ok && held.value !== null;
-  sayMisfiled(deps, seen.said, o.taskId, { ruling: o.ruling, outcome: covered ? 'allowed by an "always" you gave' : o.otherwise });
-  if (covered && target !== null) sayGranted(deps, seen.granted, o.taskId, { what: req.what, target });
+/** `never ask me` is the owner's own word, so under it only money and a secret are still not done. */
+const underNever = async (deps: Deps, at: At, o: { readonly never: Standing; readonly also: string; readonly tainted: Map<string, string> }): Promise<Decision> => {
+  const held = await heldOf(deps, at, o.tainted);
+  return held !== null && (held.because === 'money' || held.because === 'secret') ? park(deps, at, held, o.never.rule) : allowUnasked(deps, at, { rule: o.never.rule, also: o.also });
+};
+
+/** The last stop before a card: an "always" the developer gave on some earlier day, scoped to one repo and one exact target
+ *  (M14.0), and said where it covered the call. */
+const byGrant = (deps: Deps, granted: Set<string>, at: At): boolean => {
+  const target = targetOf(deps, at.req);
+  const held = deps.store.matchGrant({ repo: deps.repo, tool: at.req.tool, target, now: at.now });
+  const covered = held.ok && held.value !== null;
+  if (covered) sayGranted(deps, granted, at.ref.taskId, { what: at.req.what, target });
   return covered;
 };
 
@@ -286,71 +299,19 @@ const thereFor = (store: Store) => (taskId: string) => (path: string): boolean =
  *  owner still had cards to answer; shadow raises none now, so the rule reaches it there as everywhere. */
 const nobodyHere = (deps: Deps): Standing | null => nobodyAskedFor(deps.store, deps.repo, deps.dial?.() ?? deps.profile());
 
-/** What lets a park through when no rule of the owner's grammar can name it — an outward call with no host to
- *  permit: a dial below full-auto, which puts the same call on a card. Every other park names its own lifting rule
- *  (tasks 2026-09-17 row 6): the floor's, the host's, or the program's (`modes.ts programLift`) — a stricter dial
- *  as the way through one call was the owner's complaint. */
-const OFF_THE_DIAL = '/mode auto-edits';
-
 /** What lets an owner's own `ask me` rule through once, with the dial where it is: the override its ratchet already
  *  honours (`judge.ts judgeOf`), in the command's own shape — the rule's id, then why. */
 const overrideOf = (id: number): string => `/override ${memoryRef(id)} <why>`;
-
-/** **The dial parks what it would have asked** (the owner, 2026-09-14). `never ask me` is the owner's own consent,
- *  and under it the supervisor allows an outward push (`supervised`); the dial's consent is inferred, and unattended
- *  full-auto pushing outward with nobody watching is what the report must narrate, not what it silently does. So each
- *  of the judge's rows — money, a secret, an outward call, a tainted task, a call the model half
- *  reads as sensitive or cannot read — and an owner's rule that says *ask me* is **not done**: the worker is told why
- *  and what lifts it, the digest lists it with the same lift, and the task carries on. */
-const parkedByTheDial = (deps: Deps, o: { readonly taskId: string; readonly now: number; readonly req: PermissionRequest }, park: { readonly why: string; readonly because: string; readonly lift: string }): Decision => {
-  // The act first, then why: the digest is read without the card that used to carry the request (R20 review).
-  // The row that fired is on the row (task #81): a report that could say only "blocked by the supervisor" advised
-  // dropping the step; "outward: …" and "money: …" say what to lift instead. `rule` stays the owner's standing rule.
-  deps.bus.emit({ type: 'supervisor.decided', taskId: o.taskId, what: `${o.req.what} (${park.because}: ${park.why})`, outcome: 'parked', rule: '', lift: park.lift, until: o.now + PARK_MS, routine: false });
-  return { refused: `${PARKED_BECAUSE}${park.because} — ${park.why}. not done, and nobody was asked: full-auto asks nobody, so briefy declines this instead. ${NOT_ANOTHER_WAY} — “${park.lift}” lets it through` };
-};
-
-/** **A dial park, unless the call only asks a CLI who it is logged in as** (S135): the jail never shows it a login, so
- *  that is the owner's one card (`host-login.ts`) and no park. Every other park is as it was. */
-const parkedUnlessLogin = (deps: Deps, logins: HostLogins, o: { readonly taskId: string; readonly now: number; readonly req: PermissionRequest }, park: { readonly why: string; readonly because: string; readonly lift: string }): Decision =>
-  logins({ taskId: o.taskId, req: o.req, because: park.because }) ?? parkedByTheDial(deps, o, park);
-
-/** The lift a verdict's row names: the floor's own rule for money and a secret, the host's permit for an outward call
- *  that names one, and otherwise the dial. */
-const liftFor = (deps: Deps, req: PermissionRequest, verdict: Judgment): string => {
-  const lifts = liftsIn(deps.store, deps.repo);
-  const floor = floorOf(req, lifts);
-  if (floor !== null) return floor.lift;
-  const host = verdict.because === 'outward' ? addressedHost(req, unpermittedHost(req, lifts) ?? '') : '';
-  if (verdict.because === 'outward' || verdict.because === 'taint') return host === '' ? OFF_THE_DIAL : `${host} is fine`;
-  return programLift(req);
-};
-
-/** The unpermitted host, **quoted only where the call addresses it** — after `://`, or after a user's name and `@`.
- *  `hostIn` once read a file or a method as a host (`notes.txt`, `t.create`), and quoting "notes.txt is fine" told the
- *  owner to keep a rule that permits the push beside it (R20 review, round 2); the reader is honest now, and this
- *  keeps a lift to the shapes a person writes a permit about. The host is the first no permit covers, so a lift never
- *  quotes a decoy the owner already allows beside the real destination. */
-const addressedHost = (req: PermissionRequest, host: string): string => {
-  const said = `${req.what} ${JSON.stringify(req.input)}`;
-  // Every `@host` in the call, each asked whether a name stands right before it.
-  const byName = said.split(`@${host}`).slice(0, -1).some((before) => /\w$/u.test(before));
-  return host !== '' && (said.includes(`://${host}`) || byName) ? host : '';
-};
 
 export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionRequest, signal?: AbortSignal) => Promise<Decision>) & { readonly taintOf: (taskId: string) => string | null } => {
   // The request id is now the id that answers the card, so two cards must never share one. A clock is not a
   // unique name: one worker asking twice inside a millisecond lost the first card (E6 caught it, R27 session); nor is a
   // count of this gate's own — a gate booted again counted from 1 (`ask.ts cardId`).
-  // The second `misfiled` line for one task teaches nothing the first did not.
-  const said = new Set<string>();
   const granted = new Set<string>();
   /** **Taint** (item 3): the secret each task has already named, by task. Recorded on the way *in*, before any
    *  verdict, because the call that reads `.env` is usually one nothing stops — and it is the later outward call
    *  that has to remember it. One entry per task: the first secret is enough to say why. */
   const tainted = new Map<string, string>();
-  // A login probe the dial would park is one card for the owner instead (S135, `host-login.ts`).
-  const logins = hostLogins(deps);
   const there = thereFor(deps.store);
   // **Where taint actually arms** (§25.66). Split 1 armed it from this gate alone, and this gate is the vendor's
   // **ask** surface: a plain `Read` of `.env` resolves to allow and never raises one, so under full-auto — where
@@ -394,7 +355,6 @@ export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionReq
     // The same framing the pre-tool hook gives the same rule (`workers/pty-worker.ts`): one class, one sentence.
     if (standing.kind === 'deny') return { refused: `forbidden by rule: ${standing.rule}` };
     const now = deps.now?.() ?? Date.now();
-    // Awaited for a review's shell call alone: every other call reaches its card on the tick it always did.
     const card = (rule?: string): Promise<Decision> => {
       // The developer is at the worker's own terminal (task row 7): the vendor asks them there, in the pane they are
       // typing into — a card of ours beside it would be the same question twice. Everything that decides without a
@@ -408,7 +368,7 @@ export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionReq
     const at: At = { ref, id: ref.taskId ?? '', req, now, nobody: nobodyHere(deps), card };
     // An `ask` rule asks **every time, in every mode below full-auto**, and never reaches a grant: an "always" given
     // to some other card must not answer a question the owner asked to be shown each time.
-    return standing.kind === 'ask' ? askedByRule(deps, at, standing) : byMode(deps, { said, granted, tainted, logins }, at);
+    return standing.kind === 'ask' ? askedByRule(deps, { granted, tainted }, at, standing) : byMode(deps, { granted, tainted }, at);
   }, { taintOf });
 };
 
@@ -419,28 +379,12 @@ type At = { readonly ref: WorkerRef; readonly id: string; readonly req: Permissi
 /** The owner's own `never ask me`, where that — not the dial — is why nobody is asked. */
 const neverOf = (at: At): Standing | null => (at.nobody?.rule === '' ? null : at.nobody);
 
-/** A rule of the owner's that says *ask me*: the supervisor's under `never ask me`, a park on the full-auto dial, and
- *  the card it always was below it. */
-const askedByRule = (deps: Deps, at: At, standing: { readonly rule: string; readonly id: number }): Decision | Promise<Decision> => {
+/** A rule of the owner's that says *ask me*: allowed and listed under `never ask me`, a park on the full-auto dial, and the
+ *  card it always was below it. */
+const askedByRule = (deps: Deps, seen: Seen, at: At, standing: { readonly rule: string; readonly id: number }): Decision | Promise<Decision> => {
   const never = neverOf(at);
-  if (never !== null) return supervised(deps, { taskId: at.id, now: at.now, also: standing.rule }, at.req, never);
-  return at.nobody === null ? at.card(standing.rule) : parkedByTheDial(deps, { taskId: at.id, now: at.now, req: at.req }, { why: `your rule: ${standing.rule}`, because: 'your rule asks', lift: overrideOf(standing.id) });
-};
-
-/** **In shadow, what the dial asked for allows** (R20 review): the position in force asks, and full-auto would not.
- *  That ask was a card for the owner; nobody is asked on the dial now, and sent to the judge instead, a Codex worker's
- *  one approval for its whole session read `unknown` on a slow model, parked, and was kept as the session's refusal —
- *  no task on it could start. Live full-auto allows it outright, and shadow allows it **as live does**: the misfiled
- *  line where the task was filed for less, and no digest line, so one run reads the same on both (round 2).
- *  Only the dial: `never ask me` on a lower position was handled above this, and changes no position. */
-const allowedAsAskedFor = (deps: Deps, at: At): boolean => at.nobody?.rule === '' && rulingUnder(deps.dial?.() ?? deps.profile(), at.ref.mode, at.req).verdict === 'allow';
-
-/** The position that allows this call outright, or `null`: the one in force, or — on the dial, in shadow — full-auto.
- *  On the dial it is named for the dial even where the position in force allows it too, as auto-edits now does a
- *  task's reversible work filed for less (S8): the row says in shadow what it says live. */
-const allowedBy = (deps: Deps, at: At, ruling: Ruling): Profile | null => {
-  if (ruling.verdict === 'allow') return at.nobody?.rule === '' ? 'full-auto' : deps.profile();
-  return ruling.verdict === 'ask' && allowedAsAskedFor(deps, at) ? 'full-auto' : null;
+  if (never !== null) return underNever(deps, at, { never, also: standing.rule, tainted: seen.tainted });
+  return at.nobody === null ? at.card(standing.rule) : park(deps, at, { because: 'your rule asks', why: `your rule: ${standing.rule}`, lift: overrideOf(standing.id) });
 };
 
 /** **The one line a whole session's approval leaves** (T61). The dial grants the reach it is named for, so nobody
@@ -455,83 +399,30 @@ const saySession = (deps: Deps, granted: Set<string>, at: At, by: Profile): void
   if (at.id === '' || !granted.has(again)) deps.bus.emit({ type: 'task.alert', taskId: at.id, kind: 'granted', detail, why: at.req.blastRadius }); granted.add(again);
 };
 
-/** What the gate keeps across requests: the tasks told they were misfiled, the grants said, each task's taint, and the
- *  host-login cards up. */
-type Seen = { readonly said: Set<string>; readonly granted: Set<string>; readonly tainted: Map<string, string>; readonly logins: HostLogins };
+/** What the gate keeps across requests: the grants said, and each task's taint. */
+type Seen = { readonly granted: Set<string>; readonly tainted: Map<string, string> };
 
-/** A tainted task's write to scratch goes on as its write outside would: scratch never lifts taint (`codeHalf`). */
-const heldByTaint = (seen: Seen, at: At): boolean => at.ref.taskId !== null && seen.tainted.has(at.ref.taskId) && reachesScratch(at.req) && !onlyLooks(at.req);
-
-/** No rule settled it: the mode in force, then `never ask me`, then an "always", then the judge. */
-const byMode = (deps: Deps, seen: Seen, at: At): Decision | Promise<Decision> => {
-  const { ref, req, now } = at;
-  const ruling = rulingUnder(deps.profile(), ref.mode, req);
+/** No rule settled it: the mode and the dial, then `never ask me`, then an "always", then full-auto's own answer, then the
+ *  card. **In shadow the dial asked for is what answers** (R20 review): the position in force asks, full-auto would not. */
+const byMode = async (deps: Deps, seen: Seen, at: At): Promise<Decision> => {
+  const profile = at.nobody?.rule === '' ? 'full-auto' : deps.profile();
+  const ruling = rulingUnder(profile, at.ref.mode, at.req);
   if (ruling.verdict === 'deny') return { refused: ruling.why };
-  const by = heldByTaint(seen, at) ? null : allowedBy(deps, at, ruling);
-  if (by !== null) {
-    sayMisfiled(deps, seen.said, ref.taskId, { ruling, outcome: `allowed by ${by}` });
-    saySession(deps, seen.granted, at, by);
+  if (ruling.verdict === 'allow' && (!unfenced(deps, at.req) || await heldOf(deps, at, seen.tainted) === null)) {
+    saySession(deps, seen.granted, at, profile);
     return 'allow';
   }
+  return unsettled(deps, seen, at);
+};
+/** …and where the dial asks. */
+const unsettled = async (deps: Deps, seen: Seen, at: At): Promise<Decision> => {
   const never = neverOf(at);
-  if (never !== null) {
-    sayMisfiled(deps, seen.said, ref.taskId, { ruling, outcome: 'the supervisor answered it, and the digest says what it answered' });
-    return supervised(deps, { taskId: at.id, now, also: '' }, req, never);
-  }
-  const otherwise = at.nobody === null ? 'a card is up' : 'nobody was asked, and the digest says what became of it';
-  if (byGrant(deps, seen, { taskId: ref.taskId, now, ruling, otherwise }, req)) return 'allow';
-  return judged(deps, { taskId: ref.taskId, tainted: seen.tainted, logins: seen.logins, card: () => at.card(), dial: at.nobody === null ? null : { taskId: at.id, now } }, req);
+  if (never !== null) return underNever(deps, at, { never, also: '', tainted: seen.tainted });
+  if (byGrant(deps, seen.granted, at)) return 'allow';
+  if (at.nobody === null) return at.card();
+  const held = await heldOf(deps, at, seen.tainted);
+  return held === null ? allowUnasked(deps, at, { rule: '', also: '' }) : park(deps, at, held);
 };
-
-/** **The one place the judge's verdict is read** (item 3, R7). Everything above settled `deny` (a rule) and
- *  `allow` (a rule, the profile, or an "always" the owner gave); what is left is the question of who answers,
- *  and it is asked and acted on here and nowhere else. A verdict computed in one place and acted on in another
- *  is the shape P13's defect had, and the reason this function exists rather than a `verdict` variable read
- *  twice.
- *
- *  **Only the dial at full-auto reaches the verdict**, and there nobody is asked (`dial` is where a park is said):
- *  the model half's `ordinary` goes to the answerer, or with none wired is the supervisor's allow, listed; every row
- *  that would have gone to a person parks instead (`parkedByTheDial`). In manual and auto-edits the person is the
- *  answerer and always was, and the card is the card that was already going to be raised.
- *
- *  **The grant is asked before this, deliberately.** An "always" is the owner's own word about that exact tool
- *  and target, given at a card they had already been shown; overriding it here would make the button a lie. */
-const judged = async (deps: Deps, o: { readonly taskId: string | null; readonly tainted: Map<string, string>; readonly logins: HostLogins; readonly card: () => Promise<Decision>; readonly dial: { readonly taskId: string; readonly now: number } | null }, req: PermissionRequest): Promise<Decision> => {
-  if (o.dial === null) return o.card();
-  const tainted = o.taskId === null ? null : (o.tainted.get(o.taskId) ?? null);
-  const verdict = verdictFor(req, { lifts: liftsIn(deps.store, deps.repo), tainted, ...(o.taskId === null ? {} : { there: thereFor(deps.store)(o.taskId) }) });
-  const said = goesOnSaying(req, verdict);
-  return said === null ? parkedUnlessLogin(deps, o.logins, { ...o.dial, req }, { why: verdict.why, because: verdict.because ?? 'unknown', lift: liftFor(deps, req, verdict) }) : allowedByTheDial(deps, o.dial, req, said);
-};
-/** What the dial goes on with, as said — null where it parks. A path past the worktree is the jail's to bound, and a
- *  judge that cannot tell is no reason to stop: both go on, said so. */
-const goesOnSaying = (req: PermissionRequest, verdict: Awaited<ReturnType<typeof verdictFor>>): string | null => {
-  if (verdict.because === 'outward' && onlyPastTheWorktree(req)) return `${req.what} (it reaches past the worktree, which the jail bounds)`;
-  if (verdict.verdict === 'answerer') return req.what;
-  return verdict.because === 'unknown' ? `${req.what} (${verdict.why}; ${isUnjailed(req) ? 'full-auto ran it outside the sandbox' : 'allowed, the jail bounds it'})` : null;
-};
-
-/** The judge's model half said ordinary on the dial: the answerer's, where one is wired, and otherwise the
- *  supervisor's allow, listed under the dial. */
-const allowedByTheDial = (deps: Deps, at: { readonly taskId: string; readonly now: number }, req: PermissionRequest, what: string): Decision | Promise<Decision> => {
-  if (deps.answerer !== undefined) return deps.answerer(req);
-  deps.bus.emit({ type: 'supervisor.decided', taskId: at.taskId, what, outcome: 'allowed', rule: '', lift: '', until: at.now, routine: false });
-  return 'allow';
-};
-
-/** **Outward only because it names a path past the worktree** (the owner's small app, driven 2026-09-14): the same call
- *  with its reach inside the worktree is not outward at all, so nothing in what it runs leaves the machine — a scratch
- *  file in `/tmp`, a look at its own `index.lock`. `modes.ts` calls every such path outward, on every dial, and on the
- *  full-auto dial that made the judge's `outward` row park local work until the leash paused the task. */
-const onlyPastTheWorktree = (req: PermissionRequest): boolean => req.blastRadius.includes(PAST_THE_WORKTREE) && !reachesOutward({ ...req, blastRadius: '' });
-
-/** The word a request's reach carries when it names a path outside the worktree (`workers/describe.ts`). */
-const PAST_THE_WORKTREE = 'OUTSIDE';
-
-/** The owner's own line for this task, which is the only thing the model half is told besides the call. The
- *  row's `brief` is that line as the board holds it; with no task there is nothing to tell it, and an empty line
- *  makes the half answer `unknown`, which is the person's. */
-
 
 /** Which hosts a jailed worker may reach — a permission too, asked on the same cards (`egress-policy.ts`). */
 export { egressOn, egressRulesOf } from './egress-policy.js';

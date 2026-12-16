@@ -8,12 +8,13 @@ import { basename, resolve } from 'node:path';
 import { bodiesRun, bodiless, gitVerbAt } from '../core/shell-line.js';
 import { piecesOf, runsIn } from '../core/shell-pieces.js';
 import { scan } from '../core/shell-scan.js';
-import { floorOf, liftsIn, opened, permits, secretReadIn } from '../harness/floors.js';
+import { liftsIn, opened, paysAt, permits, secretReadIn } from '../harness/floors.js';
 import { rulesSay } from '../harness/judge.js';
 import { shellWords } from '../harness/shell.js';
 import { turnBegan } from '../harness/turn-scratch.js';
 import { sends } from '../harness/typed-reach.js';
 import { describePermission } from '../workers/describe.js';
+import { agentShared } from '../workers/agent-homes.js';
 import { ownHome, ownLog, secretPlace } from '../workers/jail.js';
 import type { ToolContext } from './types.js';
 import { takesYours } from './yours.js';
@@ -31,6 +32,8 @@ const NETWORK: ReadonlySet<string> = new Set(['ssh', 'scp', 'sftp', 'ftp', 'nc',
 /** A place on another machine, as rsync names one (`host:path`): one between two folders here is a copy. */
 const AWAY = /^[^\s/:'"-][^\s/:'"]*:/u;
 const GH_MAKES: ReadonlySet<string> = new Set(['pr', 'issue', 'gist', 'repo']);
+/** A look at a release already out publishes nothing (2026-12-16: 37 cards over 18,672 real commands). */
+const GH_LOOKS: ReadonlySet<string> = new Set(['view', 'list', 'download', 'verify']);
 const SHELLS: ReadonlySet<string> = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
 
 /** A path-like word as the shell will reach it. */
@@ -41,7 +44,8 @@ const own = (place: string): boolean => ownHome(place) && !ownLog(place);
 /** Every piece of a text between quotes, spaces, `=` and the shell's joins. */
 const PIECES = /[\s'"=@:,;|&()<>`]+/u;
 
-const READS_SECRET = 'it reads a secret', KEYS = 'it opens a folder where keys and logins are kept', READS_KEYCHAIN = 'it reads the keychain';
+export const SPENDS = 'it spends money';
+export const READS_SECRET = 'it reads a secret', KEYS = 'it opens a folder where keys and logins are kept', READS_KEYCHAIN = 'it reads the keychain';
 /** Said of a line that names Briefy's own home where nothing walls it (`jail.ts ownHomeWall`). */
 const OWN_HOME = 'it opens Briefy’s own settings and records';
 /** A look or a secret is never a card that waits on full-auto: answered at once, with how to go on (`weighed.ts skipped`). */
@@ -54,17 +58,17 @@ export const AT_ONCE: Readonly<Record<string, string>> = {
 
 /** One reading of a line in code: why it always takes the card, or nothing. */
 /** `there`: whether a path the line names is on disk, read before (`placesThere`). */
-type At = { readonly ctx: ToolContext; readonly there: (path: string) => boolean };
+export type Place = Pick<ToolContext, 'store' | 'repo' | 'cwd'>;
+type At = { readonly ctx: Place; readonly there: (path: string) => boolean };
 type Limit = (command: string, at: At) => string | undefined;
 const secretOrMoney: Limit = (command, { ctx, there }) => {
   const req = describePermission('Bash', { command }, ctx.cwd);
   const lifts = liftsIn(ctx.store, ctx.repo);
-  const floor = floorOf(req, lifts, there);
-  if (floor?.kind === 'money') return 'it spends money';
+  if (paysAt(command, lifts) !== null) return SPENDS;
   const read = secretReadIn(req, there);
-  if (floor !== null || (read !== null && !permits(lifts, read))) return READS_SECRET;
+  if (read !== null && !permits(lifts, read)) return READS_SECRET;
   // A file the line opens in a folder of keys, never one it only names (`floors.ts opened`): `ls ~/.ssh` asks nothing.
-  return placesOf(ctx.cwd, opened(command)).some((p) => secretPlace(p)) ? KEYS : undefined;
+  return placesOf(ctx.cwd, opened(command)).some((p) => secretPlace(p) && !agentShared(p)) ? KEYS : undefined;
 };
 
 /** **One program the line runs, and why it asks** (2026-12-16): read of what runs, with its words. Read of the line's
@@ -75,7 +79,7 @@ const gitPublishes = (run: readonly string[]): boolean => {
 };
 const PUBLISHES: Readonly<Record<string, (run: readonly string[]) => boolean>> = {
   git: gitPublishes,
-  gh: ([, what, verb]) => verb === 'create' && GH_MAKES.has(what ?? ''),
+  gh: ([, what, verb]) => (what === 'release' ? !GH_LOOKS.has(verb ?? '') : verb === 'create' && GH_MAKES.has(what ?? '')),
   docker: ([, verb]) => verb === 'push',
 };
 /** No copy of the project holds its git store: a stash dropped is gone. */
@@ -108,6 +112,9 @@ const limitOf = (command: string, at: At): string | undefined => {
 };
 /** A line, and every line it runs inside it. */
 const linesIn = (command: string): readonly string[] => { const text = bodiless(command); return [text, ...innerOf(command, runsIn(text)).flatMap(linesIn)]; };
+/** Whether a program the line runs publishes, runs as the administrator or leaves this machine, whatever its files: an
+ *  "always" for one such line covers that line alone (`permissions.ts targetOf`). */
+export const runsLimited = (command: string): boolean => linesIn(command).flatMap((line) => runsIn(line)).some((run) => runLimit(run) !== undefined);
 /** **Which of the places a line could name are on disk**, asked once, without blocking: every piece of its text between
  *  quotes, spaces, `=` and the shell's joins, as the folder places it. */
 const placesThere = async (cwd: string, command: string): Promise<(path: string) => boolean> => {
@@ -122,17 +129,22 @@ const opensOwnHome = (cwd: string, command: string): boolean => linesIn(command)
  *  there anywhere in its text, a program's own text too. Behind the wall a line too many loses nothing. */
 export const namesOwnHome = (cwd: string, command: string): boolean => opensOwnHome(cwd, command) || command.split(PIECES).some((p) => pathish(p) && own(placeOf(cwd, p)));
 
-/** **Why this line asks first**, or null. `temp`: the turn's own scratch folder, whose files are the line's to delete.
- *  `walled`: the line runs with Briefy's own home read-only, so naming it asks nothing. */
-export const hardLimit = async (command: string, ctx: ToolContext, temp: string | null, walled = false): Promise<string | null> => {
-  const rule = rulesSay(ctx.store, { tool: 'Bash', input: { command } });
-  if (rule.kind === 'ask') return `your rule says to ask first: ${rule.rule}`;
+/** **What one line does that is the person's to allow**, or null: read off the line and the disk, with no rule of theirs
+ *  asked. The chat's commands and a worker's run outside the sandbox (`permissions.ts`) are read here alike. `temp`: the
+ *  scratch folder whose files are the line's to delete. `since`: a file born later is the line's own. `walled`: the line
+ *  runs with Briefy's own home read-only, so naming it asks nothing. */
+export const lineLimit = async (command: string, ctx: Place, o: { readonly temp: string | null; readonly since: number; readonly walled?: boolean }): Promise<string | null> => {
   const said = limitOf(command, { ctx, there: await placesThere(ctx.cwd, command) });
   if (said !== undefined) return said;
-  if (!walled && opensOwnHome(ctx.cwd, command)) return OWN_HOME;
-  const since = turnBegan(ctx.cwd, ctx.turnId);
+  if (o.walled !== true && opensOwnHome(ctx.cwd, command)) return OWN_HOME;
   for (const line of linesIn(command)) {
-    if (await takesYours(ctx.cwd, line, { temp, since })) return 'it deletes or replaces a file of yours past the project';
+    if (await takesYours(ctx.cwd, line, o)) return 'it deletes or replaces a file of yours past the project';
   }
   return null;
+};
+
+/** **Why a line of the chat's asks first**, or null: the person's own "ask me first", then `lineLimit`. */
+export const hardLimit = async (command: string, ctx: ToolContext, temp: string | null, walled = false): Promise<string | null> => {
+  const rule = rulesSay(ctx.store, { tool: 'Bash', input: { command } });
+  return rule.kind === 'ask' ? `your rule says to ask first: ${rule.rule}` : lineLimit(command, ctx, { temp, since: turnBegan(ctx.cwd, ctx.turnId), walled });
 };

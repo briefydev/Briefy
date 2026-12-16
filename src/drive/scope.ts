@@ -5,7 +5,7 @@
 // such a step comes from (D8: injection is contained by scope, cards and untrusted page text), and a read the
 // caller wants is `read(url)`, which names its URL itself — and one followed by a write is one card, in every
 // profile (D7: a write on an unnamed external origin is one of full-auto's three cards).
-import { isLoopbackUrl } from '../harness/hosts.js';
+import { isLoopbackUrl } from '../core/hosts.js';
 import type { PlanStep } from './plan.js';
 
 export type Scope = { readonly origins: ReadonlySet<string>; readonly loopback: boolean };

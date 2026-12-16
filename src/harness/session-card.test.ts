@@ -51,12 +51,11 @@ describe('the dial grants a session whose reach is the worktree', () => {
     expect(table).toEqual(['manual: ask ask deny ask ask', 'auto-edits: allow allow deny allow allow', 'full-auto: allow allow deny allow allow', 'plan: deny deny deny deny deny']);
   });
 
-  // The grant is the session's alone. A CLI ruled one call at a time is ruled as it was: what git can take back runs
-  // and keeps its filing mark, what it cannot still asks, a run task's commit too.
-  it('rules a single call of a task filed for less as it did: only what it cannot undo asks', () => {
+  // A CLI ruled one call at a time runs in the same wall as a whole session, so its edit and its commit run too.
+  it('allows a single call of a task filed for less, as it allows the session', () => {
     const commit = shellReq('git commit -am probe');
-    const said = FILED_TO_READ.map((mode) => [rulingUnder('auto-edits', mode, WRITE_REQUEST), rulingUnder('auto-edits', mode, commit)].map((r) => `${r.verdict}${r.scope ? ' filed' : ''}`).join(', '));
-    expect(said).toEqual(['allow filed, ask filed', 'allow filed, ask filed', 'allow filed, ask filed']);
+    const said = FILED_TO_READ.map((mode) => [rulingUnder('auto-edits', mode, WRITE_REQUEST), rulingUnder('auto-edits', mode, commit)].map((r) => r.verdict).join(', '));
+    expect(said).toEqual(['allow, allow', 'allow, allow', 'allow, allow']);
   });
 
   // A card that did go up is refused, so an allow can only be the dial's and a regression is a red line, not a wait.

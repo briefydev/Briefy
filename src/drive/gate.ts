@@ -13,7 +13,7 @@ import { homedir } from 'node:os';
 import { basename, extname } from 'node:path';
 import { isHand, pathOf, type HandStep, type Point } from '../browser/hand-steps.js';
 import { REF_IN_LINE } from '../browser/frames.js';
-import { isLoopbackUrl } from '../harness/hosts.js';
+import { isLoopbackUrl } from '../core/hosts.js';
 import type { Look } from './hands.js';
 import { lineOf } from './heal.js';
 import type { PlanStep } from './plan.js';

@@ -1,48 +1,8 @@
 // Where a call goes, read off the words it is written in, for the permit that would let it go (R20 review of
 // floors-host, rounds 1–4; the owner: the whole class in one pass).
 //
-// **Two readings, and the difference between them is the design.** `hostsIn` is a host briefy **quotes** back — in a
-// lift ("x is fine") and on a card — so it is read only where the line addresses one, and a file, a method or a
-// version is never quoted. `destinationsIn` is every word that **could** be where the call goes: a permit lifts a
-// call only when it covers those too, and one it does not makes the call a card that cannot name where. Wrong in the
-// first costs a sentence; wrong in the second, a lift nobody meant.
-//
-// **The space: a spelling by the place it stands.** Q is quoted, C is carded, and a blank cell says below why it is safe.
-//
-// | spelling                                                            | `scheme://`, `//` | before `/`, `:port/` | after `user@` | a bare word |
-// |---------------------------------------------------------------------|---|---|---|---|
-// | a name — any script and case, `_` and `-` inside, a trailing dot, a last label of letters or `xn--` | Q | Q | Q | C; Q in lower case under a listed TLD |
-// | IPv4 in four parts, each decimal, octal or hex                      | Q | Q | Q | C |
-// | IPv4 in one to three parts (`3405803781`, `0xCB007105`, `203.0.29957`) | Q | Q at a word's start or after `=` | C | C at a word's start, outside 0.0.0.0/8 |
-// | IPv6 in brackets, with a zone or an IPv4 tail                       | Q | Q | Q | C |
-// | IPv6 without brackets (`2001:db8::1`)                               |   |   | C | C |
-// | one label (`payhost`)                                               | Q |   | Q before `:path` |   |
-//
-// Before any of it, the shell's own quoting is taken off a word as the shell takes it off (`"evil".example.in`,
-// `ev\il.example.in`), a brace group is the words the shell makes of it (`{evil,api}.example.in`), and a scheme written
-// with one or three slashes (`http:evil.example.in`) is carded.
-//
-// **The inverse default** (the security follow-on to that round, 2026-09-15). The table reads the spellings it knows,
-// and for four rounds each fix was one more spelling; what a resolver takes is wider than any table. A fullwidth
-// full stop (`evil．example．in`) is a dot to IDNA, a zero-width space or a soft hyphen inside a name is nothing to
-// it, a combining mark makes another name, curl's own `{a,b}` is two requests, wget decodes `%2e` in a host. So
-// where a destination **stands** — after a scheme's slashes, after two at a word's start, after a user's `@` — the
-// word is read **whole**, and one the table cannot spell is a destination briefy cannot name: a card, never a lift,
-// and never a quote of the half it could read (`evil is fine`). A word ends where a URL's authority ends or at the
-// shell's own operators, so `(see https://x.io)` and `https://x.io, https://y.io` are read as before; a scheme whose
-// slashes end a quoted word (`"https:/ /evil.example.in/charge"`) is a URL in two halves that one argument carries,
-// carded, while a quote or a bracket after the slashes is a string or a pattern (`-d base=https://`, `grep 'https://[^"]*'`). After `user@` **outside a URL** the word
-// goes to `getaddrinfo`, which takes no mapping, so a plain-ASCII word the table cannot read there is a version, a
-// range or a variable (`pkg@^1.2`, `x@git+https`, `u@$HOST`) and stays as it was; one with a character beyond ASCII
-// is carded.
-//
-// **The blank cells.** IPv6 cannot follow a scheme or stand before a path without brackets: a URL does not parse
-// without them. A bare number after `=` is a value (`amount=10.50`), and one inside 0.0.0.0/8 (`30`, `0.5`, `12345678`) is
-// an address no packet is sent to. One label before a path is a relative directory in the same spelling (`notes/`),
-// and a name with no dot resolves only through this machine's hosts file and search domains, or a top-level domain's
-// own record: nobody can register one, so a worker cannot aim one at a server it controls. **Out of reach on purpose**:
-// a destination assembled as the line runs (`$HOST`, `$(…)`, a config file, stdin) and one an option redirects
-// (`--resolve`, `--connect-to`, `-x`) — read from flags, not spellings, and their own lane.
+// `hostsIn` is a host Briefy quotes back — in a lift ("x is fine") and on a card — so it is read only where the line
+// addresses one: after a scheme, before a path or a port, after `user@`. A file, a method or a version is never quoted.
 
 const reading = (source: string): RegExp => new RegExp(source, 'giu');
 
@@ -62,9 +22,6 @@ const NOT_INSIDE = String.raw`(?<![\p{L}\p{N}_.@/:%-]|[^\p{ASCII}\s])`;
  *  operators, and `*` (a pattern's, never a host's). Not `(` — a call is not a word's end, and `END` says so — and not
  *  `[`: `evil[1-2].example.in` is one word, a range curl expands, so a name followed by `[` is not whole. */
 const BREAK = String.raw`\s'"/?#:;|&<>(),=\]*` + '`';
-/** The whole of a word standing where a destination stands, `@` ending a user's name; a bracket or brace group — an
- *  IPv6 address, a range, a brace group left whole — is part of the word whatever it holds, its commas too. */
-const WORD = String.raw`(?:\[[^\]\s'"]*\]|\{[^}\s'"]*\}|[^${BREAK}@\[{])+`;
 /** A host is quoted only whole: `https://evil．example．in` quotes nothing, since `evil` is not where it goes. */
 const WHOLE = String.raw`(?=\.?(?:[${BREAK}]|$))`;
 
@@ -116,24 +73,6 @@ const v6 = (word: string): boolean => V6_WORD.test(word) && /[\da-f]/iu.test(wor
 const address = (word: string): boolean => v6(word) || (word.split('.').length === OCTETS && routable(word));
 const destination = (word: string): boolean => address(word) || named(word);
 
-/** A spelling the table reads, whole: a name with its optional trailing dot, an IPv6 address in brackets, or a
- *  number `inet_aton` takes. The rows above decide what each is; this only says the word is one of them. */
-const SPELLED = new RegExp(String.raw`^(?:${NAME}\.?|\[${V6}(?:%[\w.~-]+)?\]|${NUMBER})$`, 'iu');
-const unread = (word: string): boolean => !SPELLED.test(word);
-const ASCII = /^[\x20-\x7e]*$/u;
-/** A bracket group inside a word — a range curl expands (`evil[1-2].example.in` is `evil1…` and `evil2…`) — or a brace
- *  group the shell pre-read left whole (past `WORDS_AT_MOST`): what runs after the shell is done, so never a name.
- *  An innermost group is enough to say there is one: tried from every opener, a word of openers cost its square. */
-const RANGE = /\[[^[\]]*\]|\{[^{}]*\}/u;
-/** Unread past what the shell hands over: after `user@`, an ASCII word the table cannot read is a version or a
- *  variable, and a resolver takes no mapping on it — unless it holds a range, which curl expands after the shell is
- *  done. */
-const unreadBeyondShell = (word: string): boolean => unread(word) && (!ASCII.test(word) || RANGE.test(word));
-/** …and a bare word, or one before a path, is read only when it is dotted like a name (`💩.la`, `evil‐example.in`,
- *  `evil[1-2].example.in/charge`): prose stands bare, a directory stands before a path, and a dotless name resolves
- *  only through this machine's own hosts file — nobody can register one. */
-const unreadName = (word: string): boolean => unreadBeyondShell(word) && named(word);
-
 type Shape = readonly [RegExp, (word: string) => boolean];
 
 /** The places a line **addresses** a host, and what a word in each must be to be quoted. */
@@ -152,24 +91,6 @@ const ADDRESSED: readonly Shape[] = [
   [reading(String.raw`(?<=^|[\s'"=])${NUMBER}(?=(?::\d{2,5})?\/)`), routable],
   // A bare lower-case name under a listed top-level domain: `dig api.stripe.com`.
   [reading(String.raw`${NOT_INSIDE}${NAME}${END}`), listed],
-];
-
-/** The places a word **could** be the destination, addressed or not. */
-const COULD_BE: readonly Shape[] = [
-  [reading(String.raw`(?<=^|[^\p{L}\p{N}_.@/:-]|${CHAR}@|[a-z]:\/{0,3})${HOST}${END}`), destination],
-  [reading(String.raw`(?<=^|[\s'"]|${CHAR}@)${NUMBER}${END}`), routable],
-  [reading(String.raw`(?<=^|[\s'"=]|${CHAR}@)${V6}(?![\p{L}\p{N}_:.-])`), v6],
-  // The inverse default: the whole word where a destination stands, when the table cannot read it. After a scheme's
-  // one to three slashes or two at a word's start, past a user's name: `https://evil．example．in`, `https://{a,b}.x`.
-  [reading(String.raw`(?<=(?:[a-z][a-z\d+.-]*:\/{1,3}|(?:^|[\s'"=])\/\/)(?:[^\s/?#@'"]*@)?)${WORD}(?![^\s/?#'"]*@)`), unread],
-  // A URL in two halves inside one quoted word (`"https:/ /evil.example.in/charge"`): what a lenient client would join, the
-  // shell hands over as one argument. Unquoted, the shell has made it two words that each go nowhere, and `echo https://`
-  // is a string.
-  [reading(String.raw`(?<=['"])[a-z][a-z\d+.-]*:\/{1,3}(?=\s)`), () => true],
-  // After a user's name, up to the `:` of a path (`USER@EVIL‐EXAMPLE.IN`), and at a word's start — bare, or before a
-  // path or a port with no scheme, as curl takes one — dotted like a name (`💩.la`, `evil‐example.in/charge`).
-  [reading(String.raw`(?<=${CHAR}@)${WORD}`), unreadBeyondShell],
-  [reading(String.raw`(?<=^|[\s'"=])${WORD}${WHOLE}`), unreadName],
 ];
 
 /** The line as a resolver reads a name in it (UTS #46): compatibility-normalised, so a fullwidth letter is its letter
@@ -240,9 +161,6 @@ const read = (shapes: readonly Shape[], text: string): readonly string[] => {
 
 /** Every host the line addresses, in order: what a lift and a card may quote. */
 export const hostsIn = (text: string): readonly string[] => read(ADDRESSED, text);
-
-/** Every word the line names that could be where it goes: what a permit must cover before it lifts. */
-export const destinationsIn = (text: string): readonly string[] => read(COULD_BE, text);
 
 /** **This machine, by its name**: the hosts a page on loopback is served from. One set for the page fence
  *  (`workers/browser.ts`), a goal's scope (`drive/scope.ts`) and the reading of what a click can change: a page on
