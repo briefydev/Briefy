@@ -25,7 +25,7 @@ const PRIVATE = 0o700;
 const LINK_DEPTH = 2;
 const SKIPPED: ReadonlySet<string> = new Set(['.git', 'node_modules']);
 
-type Turn = { readonly turnId: string; readonly dir: string; readonly made: Set<string> };
+type Turn = { readonly turnId: string; readonly dir: string; readonly began: number };
 /** The turn now in each folder the chat serves: one at a time (`front-lane.ts`). */
 const turns = new Map<string, Turn>();
 
@@ -97,7 +97,7 @@ export const turnFolder = (cwd: string, turnId: string): string => {
   if (was !== undefined) void leave(cwd, was);
   void sweep();
   const dir = join(onDiskSoFar(tmpdir()), `${TURN_PREFIX}${randomUUID().slice(0, NAME_CHARS)}`);
-  turns.set(cwd, { turnId, dir, made: new Set([dir]) });
+  turns.set(cwd, { turnId, dir, began: Date.now() });
   return dir;
 };
 
@@ -110,11 +110,10 @@ export const turnScratch = async (cwd: string, turnId: string): Promise<string |
   return there.ok && there.value.isDirectory() && there.value.uid === process.getuid?.() ? dir : null;
 };
 
-/** **The places the turn made**: its folder, and what its lines and edits made (`lost-places.ts linePlaces`). A later
- *  line or edit of the same turn may change or delete them, as its own. */
-export const turnMade = (cwd: string, turnId: string): Set<string> => {
+/** **When the turn began**: a file born since is one it made, and may change or delete as its own. */
+export const turnBegan = (cwd: string, turnId: string): number => {
   turnFolder(cwd, turnId);
-  return turns.get(cwd)?.made ?? new Set();
+  return turns.get(cwd)?.began ?? Date.now();
 };
 
 /** **The turn is over** (`front.ts`): its folder goes. */

@@ -59,8 +59,21 @@ describe('the one reading of which commands ask first', () => {
     expect(await hardLimit(`echo ok > ${join(paths.home, 'note.txt')}`, ctx, null)).toContain('opens a folder where keys and logins are kept');
   });
 
-  it('asks before a line deletes or replaces a file past the project', async () => {
-    expect(await unasked(['rm -f /etc/briefy-none.txt', 'rm -rf ~/Documents/briefy-none', `python3 -c "import shutil; shutil.rmtree('$HOME/x')"`, 'cp report.docx /etc/hosts', 'rm -rf .git', 'rm -f .git/HEAD', 'rm -rf "$PWD"', 'rm -rf ./'])).toEqual([]);
+  it('asks before a line deletes or replaces a file of yours past the project', async () => {
+    expect(await unasked([
+      'rm -f /etc/hosts', 'cp report.docx /etc/hosts', 'echo x > /etc/hosts', 'sed -i "" s/a/b/ /etc/hosts', 'cd /etc && rm -f hosts', 'D=/etc; rm -f "$D/hosts"', 'bash -c "rm -f /etc/hosts"', 'find /etc -name hosts -delete',
+      'rm -rf ~', 'rm -rf ~/*', 'rm -rf "$HOME"', 'rm -rf /tmp/*', 'rm -rf .git', 'rm -f .git/HEAD', 'rm -rf "$PWD"', 'rm -rf ./', 'git stash drop',
+    ])).toEqual([]);
+  });
+
+  // 2026-12-16, the owner's till exam: two cards in one job, each for a copy of the project tried in a temp folder.
+  it('asks nothing for work in temp, for what is only read, or for a place it cannot know', async () => {
+    const free = [
+      'cd $(mktemp -d) && cp -R src . && sed -i "" s/a/b/ a.js', 'd=$(mktemp -d) && cp -R src $d/ && cd $d && echo x > a.js && rm -f a.js', 'rm -rf /tmp/briefy-none/x', 'rm -rf "$TMPDIR/out"', 'for f in a b; do rm -f $f.wav; done',
+      'cp /etc/hosts report.docx', 'ffmpeg -y -i /etc/hosts talk.mp4', 'find /etc -name hosts -exec grep x {} +', 'sed -i "" "/etc/d" report.docx', 'rm -f a.txt >/dev/null 2>&1', 'tee /dev/null < report.docx', 'unzip -o ~/Downloads/a.zip -d out',
+      'cp -R src ~/', 'rm -f ~/briefy-none.txt', 'git commit -m "git stash drop asks"',
+    ];
+    expect(await unasked(free)).toEqual(free);
   });
 
   // The owner's own cards, 2026-12-13 ("still asks for everything"): none of these is money, publishing, deleting or a secret.

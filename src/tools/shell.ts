@@ -9,8 +9,7 @@ import { sleep } from '../core/time.js';
 import { deskProgram, runShell, shellSaid, startShell, type ShellRun } from '../harness/shell.js';
 import { SEEN } from '../harness/show-file.js';
 import { measuring } from '../harness/made-here.js';
-import { linePlaces } from '../harness/lost-places.js';
-import { scratchEnv, turnMade, turnScratch } from '../harness/turn-scratch.js';
+import { scratchEnv, turnScratch } from '../harness/turn-scratch.js';
 import { settleSnap } from '../harness/snapshot.js';
 import { defineTool, toolOk, type ToolContext } from './types.js';
 import { askedOf, weighed, type Snap } from './weighed.js';
@@ -49,7 +48,6 @@ export const shell = measuring(defineTool({
       if (await ctx.ask(askedOf(input.command, why), ['y', 'n']) !== 'y') return err('denied by user: shell');
     }
     if (background) return startedOn(input.command, ctx);
-    await remember(input.command, ctx);
     return kept(await ran(input.command, ctx), snap, input.command, ctx);
   },
 }));
@@ -92,13 +90,6 @@ const startedOn = async (command: string, ctx: ToolContext): Promise<Result<stri
 
 /** **The turn's own temp folder** (`harness/turn-scratch.ts`), on a turn somebody typed: null on the daemon's news. */
 const tempOf = (ctx: ToolContext): Promise<string | null> => (ctx.turnKind === 'event' ? Promise.resolve(null) : turnScratch(ctx.cwd, ctx.turnId));
-/** What a line makes is the turn's own, for a later line to delete. */
-const remember = async (command: string, ctx: ToolContext): Promise<void> => {
-  if (ctx.turnKind === 'event') return;
-  const made = turnMade(ctx.cwd, ctx.turnId);
-  for (const place of (await linePlaces(ctx.cwd, command, (await tempOf(ctx)) ?? undefined)).made) made.add(place);
-};
-
 /** Programs whose run asks for a window: nothing here sees one open, so the answer says so (`show-file.ts SEEN`). */
 const WINDOWED: ReadonlySet<string> = new Set(['open', 'osascript']);
 

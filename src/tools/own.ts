@@ -4,7 +4,7 @@
 // kind of call is a tool here that nobody invokes: the permission it needs, what its card says, the program it runs.
 import { homedir, tmpdir } from 'node:os';
 import { lstat } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { err, tryCatch, type Result } from '../core/result.js';
 import { paths } from '../core/paths.js';
@@ -105,39 +105,15 @@ export const freeEdit = (cwd: string, path: string): boolean => {
 
 /** The temp folders the chat may make its scratch in, as the disk spells them: the system's own and `/tmp`. */
 const temps = (): readonly string[] => [...new Set([tmpdir(), '/tmp'].map(onDiskSoFar))];
-/** The folder (or file) right under a temp folder that `path` lies in, or null: none, Briefy's home, or a secret. */
-const scratchTop = (path: string): string | null => {
+/** **The chat's own scratch**: a place in a temp folder, where a plain agent CLI writes its helpers unasked. Its edits are
+ *  decided as edits `^Z` undoes. Never Briefy's home or a secret. */
+export const inScratch = (path: string): boolean => {
   const at = onDiskSoFar(path), own = onDiskSoFar(paths.home);
-  if (within(own, at) || within(at, own) || keptFromWorkers(at)) return null;
-  const temp = temps().find((t) => at !== t && within(t, at));
-  return temp === undefined ? null : join(temp, relative(temp, at).split(sep)[0] ?? '');
+  if (within(own, at) || within(at, own) || keptFromWorkers(at)) return false;
+  return temps().some((t) => at !== t && within(t, at));
 };
-/** **The chat's own scratch** (the owner, 2026-11-30: a helper script written to `/private/tmp/…/md2pdf.py` asked
- *  "change …, outside this folder?", where a plain agent CLI writes helpers to its scratch space unasked): a folder in
- *  the temp folder that this edit makes, or that an edit of this session or a line of this turn made (`made`), is the
- *  chat's own, and its edits are decided as edits `^Z` undoes. Never another temp folder's files, Briefy's home or a secret. The folder this
- *  edit's scratch is in, or null where it is not the chat's. */
-export const scratchFor = async (path: string, made: ReadonlySet<string>): Promise<string | null> => {
-  const top = scratchTop(path);
-  if (top === null) return null;
-  // In a place the turn's lines or edits made (`mkdir -p /tmp/x/y`), or its own folder (`harness/turn-scratch.ts`).
-  const at = onDiskSoFar(path);
-  return [...made].some((d) => within(d, at)) || !(await tryCatch(() => lstat(top))).ok ? top : null;
-};
-
-/** **What an edit makes**: the outermost folder of its path not there yet, or the file itself — what the turn may later
- *  delete as its own. Never a folder that was there (the review of #574: an edit in `/tmp/x/new`, made over a `/tmp/x`
- *  that was there, made `/tmp/x` the turn's to remove); null where the file is there. */
-export const editMakes = async (path: string): Promise<string | null> => {
-  const there = async (p: string): Promise<boolean> => (await tryCatch(() => lstat(p))).ok;
-  let at = resolve(path);
-  if (await there(at)) return null;
-  while (dirname(at) !== at && !(await there(dirname(at)))) at = dirname(at);
-  return onDiskSoFar(at);
-};
-
 /** An edit as the dial decides it: in the folder, a write or an edit `^Z` undoes; outside it, a card — but in the
- *  chat's own scratch (`scratchFor`), an edit `^Z` undoes. */
+ *  chat's own scratch (`inScratch`), an edit `^Z` undoes. */
 const editTool = ({ path, change }: Extract<OwnCall, { readonly kind: 'edit' }>, cwd: string, o: { readonly scratch: boolean }): { readonly tool: Tool; readonly input: unknown } => {
   const shown = change === undefined ? {} : { change };
   if (!inFolder(cwd, path)) return { tool: o.scratch ? edit : editOutside, input: { path: resolve(cwd, path), ...shown } };
