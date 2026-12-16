@@ -1,38 +1,32 @@
 // **What the front knows at this turn** (tasks 2026-09-17 row 1, **know**). The prefix is compiled once a session
 // and never changes — that is what keeps it cached — so it could never say what is running *now*, and the model
 // guessed: which model it was, what the dial said, whether #76 had reported back. This is the state, rebuilt at
-// every turn and put in front of the line the user typed: the front, the dial, the fleet, the board, the cards
-// waiting on a person, and what landed since the last turn. It rides the **message**, not the prefix, so the
+// every turn and put in front of the line the user typed: what is in play, the cards waiting on a person, what changed
+// since the conversation began, and the news since the last turn. It rides the **message**, not the prefix, so the
 // prefix bytes stay identical across turns and every provider — a stateful vendor session included — sees it.
 import type { TabContext } from '../browser/protocol.js';
 import { FRONT } from '../core/budgets.js';
-import { ceilingsLine } from '../core/limits.js';
 import { taskWord } from '../core/words.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';
-import { boardText } from '../tools/board.js';
-import type { Front, FrontOptions } from './front.js';
-import { costText, fleetText, modelText, modeText } from './front-self.js';
+import { liveText } from '../tools/board.js';
+import type { FrontOptions } from './front.js';
 import { clip } from './landing.js';
 import { notesChanged, rulesChanged } from './prefix-segments.js';
 import { foldersText } from './front-folders.js';
 import { checkoutLine } from './checkout-now.js';
-import { listFiles } from '../core/files.js';
-import { tryCatch } from '../core/result.js';
 
 const CARD_CHARS = 120;
-/** **A label, and no instruction** (2026-11-29): this rides in front of the line the user typed, on every message. It
- *  held 47 words on how to read the state; a model answers what its message asks, so what the state is and how to
- *  answer from it is said once, in the standing instructions (`prefix-segments.ts RUNNING`). */
-const HEAD = 'Your state at this turn, true now:';
+/** A label, and no instruction: this rides in front of the line the user typed, on every message. */
+const HEAD = 'From Briefy, true now:';
 /** What a wake line looks like when the daemon speaks: the model reads it as news, never as an instruction. */
 export const EVENT_PREFIX = 'event: ';
 
-/** Every card up right now, one line each: what nobody is answering is a fact the front must be able to say. And that
- *  none is (S62): `/tell 194` said "waiting on your answer to its card" just after it was answered, off an older line. */
-const cards = (o: Pick<FrontOptions, 'asker'>): readonly string[] => {
+/** Every card up right now, one line each: what nobody is answering is a fact the front must be able to say. That none
+ *  is, only while a task is in play (S62: an older line of its thread said one still waited). */
+const cards = (o: Pick<FrontOptions, 'asker' | 'store'>): readonly string[] => {
   const pending = o.asker.pending();
-  if (pending.length === 0) return ['cards waiting on you: none'];
-  return [`cards waiting on you: ${String(pending.length)}`, ...pending.map((q) => `  ${q.taskId === undefined ? '' : `#${q.taskId}: `}${clip(q.text.split('\n')[0] ?? '', CARD_CHARS)}`)];
+  if (pending.length === 0) return liveText(o.store) === '' ? [] : ['cards waiting on the user: none'];
+  return [`cards waiting on the user: ${String(pending.length)}`, ...pending.map((q) => `  ${q.taskId === undefined ? '' : `#${q.taskId}: `}${clip(q.text.split('\n')[0] ?? '', CARD_CHARS)}`)];
 };
 
 /** How much of a selection the state carries: a paragraph, not a page — the page itself is the browser tool's to read. */
@@ -73,9 +67,9 @@ const rowNow = (line: string, rows: ReadonlyMap<string, TaskRow>): string => {
   return ` · row now: ${ids.length === 1 ? known.map((k) => k.word).join('') : known.map((k) => `#${k.id} ${k.word}`).join(', ')}`;
 };
 
-/** What the state reads of the front, and nothing more: the rows, the task controls, the fleet, the cards, and the
+/** What the state reads of the front, and nothing more: the rows, the cards, and the
  *  prefix with the folder it was built for. */
-type Facts = Pick<FrontOptions, 'store' | 'tasks' | 'fleet' | 'asker'> & Partial<Pick<FrontOptions, 'segments' | 'cwd' | 'repo' | 'elsewhere'>> & { readonly checkout?: string };
+type Facts = Pick<FrontOptions, 'store' | 'asker'> & Partial<Pick<FrontOptions, 'segments' | 'cwd' | 'repo' | 'elsewhere'>> & { readonly checkout?: string };
 
 /** **Where the checkout stands, read at this turn** (S6): the chat said "main stays at 62e74508 … origin doesn't have it
  *  yet" while both were at 1072f8d3, off a git line from earlier in its thread. Nothing where no repo was read. */
@@ -102,12 +96,17 @@ const rulesText = (o: Facts): readonly string[] => {
   return [...(kept.length === 0 ? [] : [`rules kept since this conversation began — they are in force now, as the ones above are:\n${kept.join('\n')}`]), ...(gone.length === 0 ? [] : [`rules let go since this conversation began — they no longer hold:\n${gone.join('\n')}`])];
 };
 
-/** The spend and the ceilings ride with the rest (2026-10-01): the prefix tells the model to answer about cost from
- *  the state, and a question about money the filter leaves to the model — "what has this cost", "what's my budget"
- *  — had nothing here to read. What changes every turn — the spend, the clock, the news — goes last, so two turns
- *  share every byte up to it and a cache keeps them (task #445's probe). */
-export const stateText = (o: Facts, front: Front, context?: TabContext | null, news: readonly string[] = []): string =>
-  [HEAD, modelText(o, front), modeText(o), fleetText(o).split('\n')[0] ?? '', ceilingsLine(o.fleet().view), ...tabText(context), 'board:', boardText(o.store, { all: false }), ...cards(o), ...rulesText(o), ...notesText(o), ...foldersText(o), ...checkoutText(o), `spent so far: ${costText(o)}`, nowText(), ...newsText(news, o.store)].join('\n');
+/** The tasks and goals in play. Nothing where none is: the newest finished ones, the spend, the limits, the model and the
+ *  dial are the board tool's to say when they are asked about. */
+const boardNow = (store: Store): readonly string[] => {
+  const live = liveText(store);
+  return live === '' ? [] : ['in play:', live];
+};
+
+/** **What changed, and what waits: no more** (2026-12-16). Some 2,200 characters rode on every line the user typed, "hi"
+ *  included, and stayed in the agent's thread: the fleet, the limits, the spend, finished tasks, a file listing. */
+export const stateText = (o: Facts, context?: TabContext | null, news: readonly string[] = []): string =>
+  [HEAD, ...tabText(context), ...boardNow(o.store), ...cards(o), ...rulesText(o), ...notesText(o), ...(o.repo === undefined || o.repo === '' ? foldersText(o) : []), ...checkoutText(o), nowText(), ...newsText(news, o.store)].join('\n');
 
 /** The state with the checkout read just now (S6): what a model turn is sent, never a git line from earlier turns. */
 /** **The news the next typed turn reads** (front-door E3): the newest `FRONT.newsLines`, each with whether it was routine.
@@ -124,24 +123,8 @@ export const digested = (was: Digest, said: { readonly lines: readonly string[];
   return kept;
 };
 
-/** `o.scratch`: the line naming the turn's own temp folder (`turn-scratch.ts scratchSaid`), last, as it changes every turn. */
-export const stateNow = async (o: Facts & { readonly scratch?: string }, front: Front, context?: TabContext | null, news: readonly string[] = []): Promise<string> => {
-  const state = [stateText({ ...o, checkout: await checkoutLine(o.repo ?? '') }, front, context, news), ...(await holdsText(o.cwd))].join('\n');
-  return o.scratch === undefined ? state : `${state}\n${o.scratch}`;
-};
-
-/** Files named at a turn: the shallow ones first, as the lister walks (`core/files.ts listFiles`). */
-const HOLDS = 60;
-/** **What the folder holds, at the turn** (2026-12-03): in run 8 of the 17-job matrix the chat opened 13 of 15 jobs with
- *  a listing in a request of its own; a harness that hands the agent its surroundings up front saves those turns
- *  (`reports/Harness techniques that beat the CLI.md`). Names only, generated trees skipped, read at every turn. */
-const holdsText = async (cwd: string | undefined): Promise<readonly string[]> => {
-  if (cwd === undefined || cwd === '') return [];
-  const files = await tryCatch(() => listFiles(cwd, cwd, HOLDS + 1));
-  if (!files.ok || files.value.length === 0) return [];
-  const more = files.value.length > HOLDS ? ' … and more (list_files for the rest)' : '';
-  return [`this folder holds, read at this turn: ${files.value.slice(0, HOLDS).join(', ')}${more}`];
-};
+export const stateNow = async (o: Facts, context?: TabContext | null, news: readonly string[] = []): Promise<string> =>
+  stateText({ ...o, checkout: await checkoutLine(o.repo ?? '') }, context, news);
 
 /** The message the model is sent: the state, a blank line, then the line as typed. Only the model ever sees the
  *  first half — the transcript keeps the line, and the history the next turn is built on keeps the line. */

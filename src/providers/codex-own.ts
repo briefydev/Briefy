@@ -20,7 +20,7 @@ import { shownPath, type OwnCall, type OwnDoor } from './types.js';
 export const KEPT_ON: ReadonlySet<string> = new Set(['code_mode_host', 'shell_tool', 'unified_exec', 'unified_exec_tty', 'shell_snapshot', 'skill_search', 'view_image']);
 
 /** What the thread is told of the harness it runs in, beside Briefy's own tools. */
-export const HARNESS_SAID = 'You are Briefy, running inside Codex and using its tools: its shell for reads, searches and every command, git too, its file edits, and the web. Where the words above name a shell, git, read_file, search or list_files, use that shell. Work that should land as a change of its own, checked and reviewed, is a worker’s: delegate it.';
+export const HARNESS_SAID = 'You run inside Codex and use its tools.';
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 

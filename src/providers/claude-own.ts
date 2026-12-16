@@ -36,17 +36,13 @@ const OWN_TOOLS: readonly string[] = ['Bash', 'Read', 'Grep', 'Glob', 'Edit', 'W
 const LOOKS: ReadonlySet<string> = new Set(['WebFetch', 'WebSearch', 'Skill', 'ToolSearch', 'TaskStop', 'LSP', 'Agent', 'ListMcpResourcesTool', 'ReadMcpResourceTool']);
 
 /** What the chat is told of the harness it runs in, ahead of Briefy's own prompt. **It is Briefy here, not a chat of
- *  Briefy's** (`harness/prefix-segments.ts IDENTITY`): told "You are Briefy’s chat" and that the git, shell and board
+ *  Briefy's** (`harness/prefix-segments.ts PROFILE`): told "You are Briefy’s chat" and that the git, shell and board
  *  tools were "Briefy’s", it spoke of Briefy as the other party whenever one of them said no. */
 const HARNESS = [
-  'You are Briefy, running inside Claude Code and using its tools. Your own tools (named mcp__briefy__…) reach your',
-  'board, your workers, your memory, the user’s browser, GitHub and phone. Where the words below name a shell or git tool,',
-  'use Bash; where they name read_file, search or list_files, use Read, Grep and Glob.',
-  'Your own Agent helpers are for looking things up and for side work inside this answer. Work that should land as a',
-  'change of its own, checked and reviewed, is a worker’s: delegate it.',
+  'You run inside Claude Code and use its tools. Your own tools (named mcp__briefy__…) reach your board, your workers, your',
+  'memory, the user’s browser, GitHub and phone.',
   // The CLI's own memory beside Briefy's (step 4): said, or a rule for the workers is kept where no worker reads it.
-  'Your memory folder is the one the user’s own Claude Code keeps for this folder, so what it holds is yours. Your',
-  'workers never read it: anything a worker must follow goes through your remember tool too.',
+  'Your workers never read your memory folder: anything a worker must follow goes through your remember tool too.',
 ].join(' ');
 
 /** Only the host can register an SDK server; names and missing provenance grant no ownership. */

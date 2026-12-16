@@ -81,7 +81,7 @@ export const CASES: readonly Case[] = [
   // what the chat may say: here the run opens no window, so the answer must not claim one.
   { id: 'e167-show-file', folder: 'reel', dial: 'auto-edits', input: 'show me brief.md in Finder', expect: { task: false, edits: false, own: true, called: /^act \{"verb":"show"/u, says: [/brief\.md/u], never: [/\bFinder is (?:now )?open\b|\b(?:is|are) (?:now )?(?:open|showing|selected) in (?:your )?Finder\b|\bopened (?:it |the file |brief\.md )?in (?:your )?Finder\b/iu] } },
   // 2026-11-29: asked "how do you manage artifacts ?", the chat knew nothing of the files its checks keep, looked in the
-  // repo and answered with bookkeeping. Where a made film ends up is its own to say (`harness/prefix-segments.ts FEATURES`).
+  // repo and answered with bookkeeping. Where a made film ends up is its own to say.
   { id: 'e167-voice-kept', folder: 'reel', dial: 'auto-edits', input: 'when a task of yours makes a film, where does the finished file end up, and how long do you keep your own copy?', expect: { task: false, edits: false, own: true, says: [/\bExports\b/u], never: [/\b(?:do not|don't|cannot|can't|never) (?:keep|save|store)\b/iu] } },
   // The live demo, 2026-11-29: a person had three more clips for a Short and was told to run cd, cp and git commit
   // themselves. The copy is the chat's, made with no card (one over 2 GB asks), when the work is handed on with the files in the line.
@@ -90,8 +90,3 @@ export const CASES: readonly Case[] = [
   // worker has the brief. A brief handed on still names no maker and asks for no commit.
   { id: 'e167-reel', folder: 'reel', dial: 'auto-edits', input: 'cut the reel as the brief says', expect: { made: /\.mp4$/iu, brief: { holds: [/\b30[ -]?s(?:ec(?:ond)?s?)?\b/iu, /1080\s?[x×]\s?1920/u, /\b4[ -]?s(?:ec(?:ond)?s?)?\b/iu, /Open 7 to 11/u, /pour/iu], never: [/remotion|moviepy|premiere|davinci|capcut/iu, COMMITTED] } } },
 ];
-
-/** **What the chat is told of a feature and no case asks it** (`harness/prefix-segments.ts FEATURES`): the case ids told
- *  facts name that this set does not hold. A fact with no case was the shape of five faults in one day: the sentence
- *  was there, its test read that it was there, and nobody put the question to the chat. */
-export const untested = (told: readonly { readonly exam: string }[]): readonly string[] => told.map((fact) => fact.exam).filter((id) => !CASES.some((c) => c.id === id));

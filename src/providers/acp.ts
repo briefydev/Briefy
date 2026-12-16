@@ -147,7 +147,7 @@ const refusal = (o: Options, req: ChatRequest, owner: string | undefined): strin
 };
 const OWNER_CHARS = 32;
 // The front supplies its effort dial even for an unknown CLI model. Carry it as guidance; the CLI owns model settings.
-const prompt = (req: ChatRequest, messages: readonly unknown[] = req.messages): string => `${req.prefix}\n\nUse your own tools for files, searches and commands, and the briefy MCP tools for Briefy tasks, board and browser. Where the words above name a shell or git tool, run the command with your own.${req.effort === 'none' ? '' : ` Effort preference: ${req.effort}.`} Conversation (role and content, in order):\n${JSON.stringify(messages)}`;
+const prompt = (req: ChatRequest, messages: readonly unknown[] = req.messages): string => `${req.prefix}\n\nYour own tools are yours to use. The briefy MCP tools reach the board, the workers and the browser.${req.effort === 'none' ? '' : ` Effort preference: ${req.effort}.`} Conversation (role and content, in order):\n${JSON.stringify(messages)}`;
 
 /** The pictures of every user message, in conversation order, each named in the replayed text by its place
  *  (`image 1`, …) and sent once as the agent's own image block: never base64 inside the JSON text. */

@@ -259,7 +259,9 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       stop.abort(); toolStop = null; inFlight = null;
       return local(o, turnId, { kind: 'command', input, answer: () => err(chosen.ok ? 'Chat choice cancelled' : chosen.error) });
     }
-    const t = await frontInput({ options: o, front, news: news.map((line) => line.line) }, { turnId, kind, input, ...turnFrom, signal: inFlight.signal }, context);
+    const t = await frontInput({ options: o, news: news.map((line) => line.line) }, { turnId, kind, input, ...turnFrom, signal: inFlight.signal }, context);
+    // Told once: every later line carried the same news again, about work long landed. The board tool holds what it was.
+    if (kind !== 'event') news = [];
     turnParent = t.parentRequest;
     const ended = turnId;
     // The turn's scratch folder goes with it (`turn-scratch.ts`).
