@@ -16,7 +16,7 @@ import { recordedRepair } from './landing.js';
 import { shutFor } from './goal-waits.js';
 import { announceFiled, nameFiled } from './review-name.js';
 import { LEFT_BEHIND, pendingJob, SHORT_REVIEW, type JobInput, type ShortJobRequest } from '../memory/short-jobs.js';
-import { quickReview, unfinishedWork, requestIn, reviewRequest, runReturned, untaken } from './job-request.js';
+import { quickReview, requestIn, reviewRequest, runReturned, untaken } from './job-request.js';
 import { awaitReviewer, originalReviewer, reviewerRefusal } from './reviewer-answer.js';
 import { ASIDE, spentOnTask } from './spend.js';
 import { LAND_MARKER } from './land-fix.js';
@@ -192,19 +192,16 @@ export const refusedReview = (store: Store, event: Stamped): { readonly of: stri
  *  a verdict of these alone (`dispose-goal.ts`); the rest are vouched for by the goal's own checks. */
 export const reviewable = (store: Pick<Store, 'events'>, row: TaskRow): boolean => row.reviewOf === null && asMode(row.mode) === 'implement' && row.branch !== null && !recordedRepair(store, row);
 
-/** **A short reviewer job never outlives the daemon that asked it**: its caller waited in that daemon, so a job a worker
- *  had — paused for an update or cut by a restart — is ended, never resumed, and its task's review is asked again
- *  (`review-left.ts`). So is a worker's answer to a goal's planner or judge (`answerJob`): the goal plans or judges again at
- *  boot by itself. A saved job no worker took is kept as it is (`untaken`) — its row, id and queue place — and the restart
- *  starts it where it waited (`restart.ts startKept`); a quick review the owner paused waits for its `/resume`. The caller
- *  asking again waits on that same row (`reviewer-answer.ts originalReviewer`). */
-export const endLeftShortJobs = (store: Pick<Store, 'tasks' | 'writeRowEvent' | 'close'>, bus: Pick<EventBus, 'inject'>): void => {
+/** **A short job never outlives the daemon that asked it**: one a worker had is ended, never resumed, and its review, plan
+ *  or judgement is asked again at boot. A saved job no worker took (`untaken`) keeps its row and queue place, and the caller
+ *  asking again (`asked`) waits on it; a quick review the owner paused waits for its `/resume`. */
+export const endLeftShortJobs = (store: Pick<Store, 'tasks' | 'writeRowEvent' | 'close'>, bus: Pick<EventBus, 'inject'>, asked: readonly string[] = []): void => {
   const read = store.tasks();
   if (!read.ok) throw read.error;
   const jobs = read.value.filter((r) => !ownsWork(store, 'task', r.id) && (shortReview(r) || answerJob(r)));
   const interrupted = (r: TaskRow): boolean => r.state !== 'paused' || pausedBy(r.summary) !== BY_YOU;
-  // A quick review no worker took, of work reopened since, is ended too: the task's own next end asks its review.
-  const byId = new Map(read.value.map((r) => [r.id, r])), early = (r: TaskRow): boolean => untaken(r) && quickReview(r) && unfinishedWork(byId.get(r.targetId ?? ''));
+  // A quick review no worker took, of a task whose review nobody asks again (`review-left.ts`), would be paid for and unread.
+  const early = (r: TaskRow): boolean => untaken(r) && quickReview(r) && !asked.includes(r.targetId ?? '');
   const left = jobs.filter((r) => interrupted(r) && r.state !== 'dropped' && (!untaken(r) || early(r)) && !['done', 'failed'].includes(columnOf(r.state, { waiting: false, review: true })));
   for (const r of left) {
     const written = store.writeRowEvent({ kind: 'task', id: r.id, expectedState: r.state, patch: { state: 'failed', fromStates: ['queued', 'running', 'verifying', 'paused', 'blocked'], summary: LEFT_BEHIND } },
@@ -222,18 +219,12 @@ const filedOptions = (job: ReviewerJob, onFiled: (id: string) => void): Filed =>
 const inSession = (d: SessionDeps, job: ReviewerJob, brief: string): Promise<Answer> => new Promise((resolve, reject) => {
   let id = '';
   const finish = (result: Answer): void => { release(); if (id !== '') runReturned(d.store, id); resolve(result); };
-  // **Its loop stopped** (main's full CI, 2026-11-17): the job's run stays as it stands for the next boot, which asks again
-  // (`endLeftShortJobs`), so the wait ends with no answer and no run returned — thrown, as a road still out ends with the
-  // stop (`review-flight.ts`), never read as a failed call. Waited on, a daemon stopped while a reviewer job read the
-  // change never finished stopping: the review loop's drain held on to this wait for good.
+  // **Its loop stopped**: the job stays as it stands for the next boot, which asks again (`endLeftShortJobs`), so the wait
+  // ends thrown, never read as a failed call. Waited on, the review loop's drain would never finish.
   const left = (): void => { release(); reject(new Error('the review loop is stopped')); };
   const release = (): void => { off(); job.stopped?.removeEventListener('abort', left); };
-  // Paused for an update, its caller goes with this daemon: no answer, and no review filed in its place while it leaves
-  // (#2346 was, after the hand-on, and no daemon started it) — the next daemon asks again (`endLeftShortJobs`).
-  // **Paused for its route is a wait, not an answer** (2026-11-16): a re-check whose reviewer route was shut or at capacity
-  // ended here, and the fix's blockers stood for good while the job only waited. Spend refusals, unlike route capacity,
-  // cannot clear by waiting; return the reason so the caller ends this review without another session.
-  // So is the owner's own pause of a quick review: ended there, its resumed answer had no reader.
+  // Paused for an update: no answer, and the next daemon asks again. Paused for its route, or a quick review by the owner: a
+  // wait, not an answer. A spend refusal cannot clear by waiting: the caller ends this review, with no other session.
   const paused = (e: { readonly why: string; readonly lift: string }): void => {
     const refusal = reviewerRefusal(id, e.why);
     if (refusal !== null) finish(err(refusal));

@@ -1,12 +1,15 @@
-// A finished task whose review a restart cut off: its last word is its own finish, and no verdict, waiver or note came
-// after it. The next daemon asks that review again from the work as it stands (`review.ts recover`); nothing of the old
-// ask is replayed, and until it is answered the task never reads as reviewed.
+// A finished task whose review a restart cut off: no verdict, waiver or note came after its finish. The next daemon asks
+// that review again from the work as it stands (`review.ts recover`), and until then the task never reads as reviewed.
+import type { EventBus } from '../core/events.js';
 import { asMode } from '../core/intent.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { findingsOf, runningReview } from './findings.js';
+import { fixedIn } from './fix-line.js';
 import { pausedByOwner } from './park.js';
+import { reviewMissing } from './reviewed.js';
 import { shortReview } from './review-session.js';
 import { sentTo } from './round-check.js';
+import { reviewFailed } from './severity.js';
 
 /** How long after a finish a restart still asks its review by itself: a day. Older work waits for `/review`. */
 const LEFT_MS = 86_400_000;
@@ -14,7 +17,7 @@ const READ = 2000;
 
 /** When each task last finished, where nothing settled it since. */
 const unsettled = (store: Pick<Store, 'recent'>): ReadonlyMap<string, number> => {
-  const read = store.recent(['task.done', 'task.reviewed', 'task.unreviewed', 'task.review-accepted'], READ, undefined, { at: Date.now() - LEFT_MS });
+  const read = store.recent(['task.done', 'task.reviewed', 'task.unreviewed', 'task.review-accepted'], READ);
   const last = new Map<string, { readonly seq: number; readonly at: number; readonly done: boolean }>();
   for (const e of read.ok ? read.value : []) {
     if ('taskId' in e && typeof e.taskId === 'string' && e.seq > (last.get(e.taskId)?.seq ?? -1)) last.set(e.taskId, { seq: e.seq, at: e.at, done: e.type === 'task.done' });
@@ -24,8 +27,12 @@ const unsettled = (store: Pick<Store, 'recent'>): ReadonlyMap<string, number> =>
 
 /** A reviewer's own session is still on the task: it goes on by its row, and files its verdict at its end. */
 export const sessionOut = (rows: readonly TaskRow[], id: string): boolean => runningReview(rows.filter((r) => !shortReview(r)), id) !== undefined;
-/** A fix task is owed its round's end only while the task it fixes still has a must-fix it took (`round-check.ts`). */
-const owesRound = (store: Store, row: TaskRow): boolean => row.reviewOf === null || sentTo(findingsOf(store, row.reviewOf), row.id).length > 0;
+/** A fix task is owed its round's end only while the task it fixes still has a must-fix it took (`round-check.ts`); a
+ *  fix filed after a reviewer's session points at that session's row, and its findings are the task's. */
+const owesRound = (store: Store, row: TaskRow): boolean => {
+  const of = fixedIn(store, row);
+  return of === null || sentTo(findingsOf(store, of.id), row.id).length > 0;
+};
 /** A goal the owner paused is asked nothing, no token spent on it, until a daemon finds it running again. */
 const heldByOwner = (store: Store, row: TaskRow): boolean => {
   const goal = row.goalId === null ? null : store.goal(row.goalId);
@@ -35,10 +42,19 @@ const heldByOwner = (store: Store, row: TaskRow): boolean => {
 /** Work finished on a branch of its own, and still the owner's to take. */
 const builtWork = (r: TaskRow): boolean => r.state === 'done' && r.dismissedAt === 0 && (r.branch ?? '') !== '' && asMode(r.mode) === 'implement';
 
-/** The finished work the last daemon left with its review unsaid, one whose review already said it read nothing left out. */
-export const leftReviews = (store: Store): readonly string[] => {
-  const ended = unsettled(store), rows = taskRows(store);
-  return rows.filter((r) => ended.has(r.id) && builtWork(r) && r.review?.state !== 'failed' && !sessionOut(rows, r.id) && owesRound(store, r) && !heldByOwner(store, r)).map((r) => r.id);
+/** The finished work the last daemon left with its review unsaid, but one whose review already said it read nothing. Past
+ *  `LEFT_MS` nothing is asked again unasked: a review that was out is said unread, once, with the way to ask another. */
+export const leftReviews = (store: Store, bus: Pick<EventBus, 'emit'>): readonly string[] => {
+  const ended = unsettled(store), rows = taskRows(store), late = (r: TaskRow): boolean => Date.now() - (ended.get(r.id) ?? 0) > LEFT_MS;
+  const left = rows.filter((r) => ended.has(r.id) && builtWork(r) && r.review?.state !== 'failed' && !sessionOut(rows, r.id) && owesRound(store, r) && !heldByOwner(store, r));
+  for (const r of left.filter(late)) {
+    const asked = rows.findLast((x) => x.reviewOf === r.id && asMode(x.mode) === 'review');
+    if (asked === undefined) continue;
+    const detail = reviewMissing({ taskId: r.id, reviewTaskId: asked.id, why: 'Briefy stopped before it ended, over a day ago' });
+    store.updateTask(r.id, { review: reviewFailed(r.review), lastAction: detail });
+    bus.emit({ type: 'task.alert', taskId: r.id, kind: 'declared', detail });
+  }
+  return left.filter((r) => !late(r)).map((r) => r.id);
 };
 
 /** The finished review session of this task's last finish: its answer is saved, and only its verdict is missing. */

@@ -1379,7 +1379,7 @@ describe('work a restart interrupted', () => {
   // #2592, the review on record from before the fix, as the answer: nothing asked it again.
   // Wave 7: no model reads a fix again. The re-check a restart cut ends the fix's round at the next boot: the task takes the
   // fix, and what stood is a note — once, across another restart too.
-  it('ends a fix’s re-check a restart cut at the next boot, taking the fix, and once across another restart', async () => {
+  it.each(['one call', 'session'] as const)('ends a fix’s re-check a restart cut at the next boot, taking the fix, and once across another restart (reviewed by: %s)', async (by) => {
     vi.spyOn(THIS_FENCE, 'table').mockResolvedValue(ok([]));
     keepChoices();
     const cwd = await tempRepo();
@@ -1398,7 +1398,8 @@ describe('work a restart interrupted', () => {
     try {
       const blocker = { path: 'src/a.ts', line: 1, severity: 'must-fix', claim: 'standing blocker' };
       target = seedTask(first, 'change a', { state: 'done', branch: 'task', base: originalBase, reviewFindings: JSON.stringify([blocker]), review: { state: 'reviewed', blocking: 1, other: 0, confidence: null, upTo: older } });
-      fix = seedTask(first, 'fix what the review found', { state: 'done', branch: 'fix', reviewOf: target });
+      const read = by === 'session' ? seedTask(first, 'Review the change', { mode: 'review', reviewOf: target, state: 'done' }) : target;
+      fix = seedTask(first, 'fix what the review found', { state: 'done', branch: 'fix', reviewOf: read });
       const ended = fakeDone(first.store, fix);
       if (!ended.ok) throw ended.error;
       job = seedTask(first, `Review prefix\n\nRe-check fix #${fix} of task #${target}: what it changed\n\nThis is a short reviewer job. Read only the supplied evidence.`, { mode: 'review', reviewOf: target, base: fixCommit, state: 'running', workerId: 'lost-worker' });

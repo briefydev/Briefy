@@ -5,22 +5,15 @@ import { err, ok, type Result } from '../core/result.js';
 import { FOR_AN_UPDATE } from '../core/words.js';
 import { pausedOutcome } from './legs.js';
 import { LIFECYCLE } from '../core/lifecycle.js';
-import { asMode } from '../core/intent.js';
 
 /** The update's own pause, whether its worker checkpointed or its slot wait was restamped during shutdown.
  *  A user's pause has different words; a stopped or finished task stays stopped even with an old update summary. */
 export const heldForUpdate = (r: Pick<TaskRow, 'state' | 'summary'>): boolean => (r.state === 'paused' || r.state === 'queued') && r.summary === pausedOutcome(FOR_AN_UPDATE);
 
-/** **A saved short job no worker ever took** (the owner, 2026-10-28 22:24: queued reviews #2707 and #2713 and planners
- *  #2723 and #2728 were cut by a restart before they started): still queued, or held for an update before a worker had
- *  it. A worker's lease is what writes `workerId` (`tasks.ts`), and nothing clears it. A restart keeps such a job's row,
- *  id and queue place; only a job that started is ended and asked again (`review-session.ts endLeftShortJobs`).
- *  The stored request is read last: on a board snapshot it is a whole-row read (`task-state.ts keep`). */
+/** **A saved short job no worker ever took**: still queued, or held for an update before a worker's lease wrote `workerId`
+ *  (`tasks.ts`), which nothing clears. A restart keeps such a job's row, id and queue place (`review-session.ts
+ *  endLeftShortJobs`). The stored request is read last: on a board snapshot it is a whole-row read (`task-state.ts keep`). */
 export const untaken = (r: TaskRow): boolean => r.workerId === null && (r.state === 'queued' || heldForUpdate(r)) && r.shortRequest !== undefined;
-
-/** Finished work that new work has since reopened: a quick review of it is never a verdict for work still going on, and the
- *  task's own next end asks its review. */
-export const unfinishedWork = (target: Pick<TaskRow, 'mode' | 'state'> | undefined): boolean => target !== undefined && asMode(target.mode) === 'implement' && LIFECYCLE.task.unfinished.some((state) => state === target.state);
 
 /** The findings job of a task's own quick review: the one whose answer is that task's verdict. */
 export const quickReview = (r: TaskRow | undefined): boolean => r?.operation === 'review' && typeof r.targetId === 'string' && r.inputState?.answer === 'findings';

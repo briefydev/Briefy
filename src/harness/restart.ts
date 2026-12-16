@@ -279,8 +279,8 @@ const reportUnknownStates = (store: Store, bus: EventBus, repo: string, rows: re
 /** What the boot found, and the tasks a restart only interrupted, which are what may go on
  *  by themselves (`boot.ts`, on the one dial on which Briefy acts unasked). */
 export const afterRestart = (store: Store, bus: EventBus, repo: string, pool: Pool | undefined): Restarted => {
-  endLeftShortJobs(store, bus);
-  const reread = leftReviews(store);
+  const reread = leftReviews(store, bus);
+  endLeftShortJobs(store, bus, reread);
   endLeftShellLines(store, bus);
   const rows = rowsAtBoot(store, bus);
   reportUnknownStates(store, bus, repo, rows);

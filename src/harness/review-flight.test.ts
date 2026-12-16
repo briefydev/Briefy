@@ -294,6 +294,13 @@ describe('a quick review the owner pauses keeps its one reader', () => {
 
 });
 
+it('a waiting quick review whose task nobody asks again is ended by a restart, never started', async () => {
+  const q = await quick();
+  q.set(q.id, { dismissedAt: 1 });
+  expect([await q.restart(), q.reads().map((r) => r.state), q.started]).toEqual([[], ['failed'], [q.job]]);
+  await q.close();
+});
+
 describe('a quick review asked again that cannot answer goes to a session', () => {
   const left = async () => {
     const q = await quick();
@@ -388,11 +395,13 @@ describe('a restart between a review’s answer and its verdict', () => {
     await q.close();
   });
 
-  it('asks nothing by itself for work that finished over a day ago, and never shows it as reviewed', async () => {
+  it('asks nothing by itself for work that finished over a day ago, and says once that nobody read it', async () => {
     const q = await answeredMustFix();
     const now = Date.now();
     vi.spyOn(Date, 'now').mockReturnValue(now + 172_800_000);
-    expect([await q.restart(), q.verdicts(), q.started, taskIn(q.h.store, q.id)?.review?.state]).toEqual([[], [], [q.job], 'none']);
+    expect([await q.restart(), await q.restart(), q.verdicts(), q.started]).toEqual([[], [], [], [q.job]]);
+    expect(taskIn(q.h.store, q.id)?.review?.state).toBe('failed');
+    expect(q.h.seen.filter((e) => e.type === 'task.alert' && e.detail.includes('over a day ago'))).toHaveLength(1);
     await q.close();
   });
 
