@@ -11,7 +11,7 @@ import { bentCheckout, branchedRepo, commitAll, commitFiles, fixtureRepo, gitSyn
 import { bootHarness, freshStore } from './fixture.js';
 import { greenGateAt, greenGateHeads, useReceipts } from './receipts.js';
 import { createWorktree, uncommittedWork } from '../workers/worktree.js';
-import type { Report } from '../workers/report.js';
+import { emptyReport, type Report } from '../workers/report.js';
 import { failureKey } from './arbiter.js';
 import { KILL } from '../core/budgets.js';
 import { heardBy, verifiedCheck, verifiedRows } from './verified-check.js';
@@ -31,7 +31,7 @@ import { durationLogs, JAIL_LOG, testDurations } from '../test-near.js';
 import { afterRefusal } from './recourse.js';
 import type { Probe } from './throw-probe.js';
 
-const report = (paths: readonly string[]): Report => ({ kind: 'report', summary: 's', changes: paths.map((path) => ({ path, kind: 'modified', note: '' })), decisions: [], open_questions: [], lessons: [], confidence: 1, done_when: [], findings: [] });
+const report = (paths: readonly string[]): Report => emptyReport({ summary: 's', changes: paths.map((path) => ({ path, kind: 'modified', note: '' })) });
 
 describe('a report has to answer the brief it was sent', () => {
   it('says where one names another brief, judging the work all the same, and takes silence for what it is', async () => {

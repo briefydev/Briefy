@@ -6,16 +6,17 @@
 // **Nothing of yours that starts a program comes along.** The CLI itself runs outside the jail, and only a command it
 // starts through its shell prefix goes in: a hook written with `args` skips the prefix, as a plugin's language server
 // does, and a hook inside the jail cannot read its own script, which the CLI takes for a refusal. So your hooks and your
-// plugins stay in your rooms (`claude-room.ts`), and a skill, command or agent that declares `hooks` or `mcpServers` of
-// its own stays out and is said. Of your settings only `KEPT` is read: the rest can hold a key, name a helper to run,
+// plugins stay in your rooms (`claude-room.ts`), a plugin kept in your skills folder comes as plain skills, and a skill,
+// command or agent that declares `hooks` or `mcpServers` of its own stays out and is said. Of your settings only `KEPT` is read: the rest can hold a key, name a helper to run,
 // answer a permission for you, or turn Briefy's hooks or jail off. Your deny and ask rules come along. A skill can allow
-// its own commands, so `stillAsks` sends every command and edit to Briefy's gate whatever the CLI would have let through.
+// its own commands, so `stillAsks` sends every command and edit to Briefy's gate whatever the CLI would have let through, and a command
+// written into its text, which the CLI runs past that gate, is not run (`disableSkillShellExecution`).
 // Your MCP servers are named for workers with `/context add` (`context-servers.ts`).
 import type { HookCallback } from '@anthropic-ai/claude-agent-sdk';
 import { constants } from 'node:fs';
 import { cp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { log } from '../core/log.js';
 import { OWNER_ONLY } from '../core/paths.js';
 import { tryCatch } from '../core/result.js';
@@ -33,13 +34,14 @@ export const workerSettings = (own: Readonly<Record<string, unknown>>): Readonly
   const { deny, ask } = isObject(own['permissions']) ? own['permissions'] : {};
   return {
     ...Object.fromEntries(Object.entries(own).filter(([key]) => KEPT.has(key))),
+    disableSkillShellExecution: true,
     permissions: { ...(deny === undefined ? {} : { deny }), ...(ask === undefined ? {} : { ask }) },
   };
 };
 
 /** The head of a skill, command or agent: what stands between its two `---` lines. */
-const headOf = (text: string): string => (/^﻿?---\r?\n/u.test(text) ? text.split(/^---[ \t]*\r?$/mu)[1] ?? '' : '');
-const STARTS_A_PROGRAM = /^["']?(?:hooks|mcpServers)["']?[ \t]*:/mu;
+const headOf = (text: string): string => (/^﻿?---[ \t]*\r?\n/u.test(text) ? text.split(/^---[ \t]*\r?$/mu)[1] ?? '' : '');
+const STARTS_A_PROGRAM = /^[ \t]*["']?(?:hooks|mcpServers)["']?[ \t]*:/mu;
 
 /** Your setup copied into a worker's `home`. Nothing here stops a worker: what could not be copied, and what stays out, is
  *  said in the log, and it starts without it. A link is copied as what it points at, since a worker cannot follow it. */
@@ -47,7 +49,8 @@ export const carrySetup = async (home: string, from: string = homedir()): Promis
   const dir = join(from, CONFIG_DIR), out: string[] = [];
   const rides = async (at: string): Promise<boolean> => {
     const found = await tryCatch(() => stat(at));
-    if (!found.ok) return false;
+    // The CLI switches on any folder here that holds one, with its hooks and servers.
+    if (!found.ok || basename(at) === '.claude-plugin') return false;
     if (!found.value.isFile() || !at.endsWith('.md') || !STARTS_A_PROGRAM.test(headOf(await readFile(at, 'utf8')))) return true;
     out.push(`${relative(dir, at)} left out: it starts a program of its own, which would run outside the jail`);
     return false;
@@ -71,7 +74,7 @@ const said = (lines: readonly string[]): void => {
 const RULED_ON: ReadonlySet<string> = new Set(['Bash', 'Monitor', 'Edit', 'Write', 'NotebookEdit']);
 /** The plan the CLI itself writes on the plan dial, in the one folder of its home opened for it (`claude-home.ts`). */
 const ownPlan = (home: string, tool: string, input: unknown): boolean => {
-  const path = tool === 'Write' && isObject(input) ? input['file_path'] : undefined;
+  const path = (tool === 'Write' || tool === 'Edit') && isObject(input) ? input['file_path'] : undefined;
   const at = typeof path === 'string' && isAbsolute(path) ? relative(join(home, PLANS_DIR), resolve(path)) : '';
   return at !== '' && !at.startsWith('..');
 };
