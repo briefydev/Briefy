@@ -55,6 +55,8 @@ const OURS = /^briefy(?:-|: )[a-z_]+$/u;
 const isOurs = (call: NativeCall): boolean => OURS.test(nameOf(call));
 /** The tool's own name, as the person's rules read it: `delegate`, never `briefy: delegate`. */
 const bareName = (call: NativeCall): string => isOurs(call) ? nameOf(call).replace(/^briefy(?:-|: )/u, '') : nameOf(call);
+/** A command its CLI has not said yet: its row waits for the words. */
+const unsaid = (call: NativeCall): boolean => call.kind === 'execute' && call.status === 'pending' && isObject(call.rawInput) && Object.keys(call.rawInput).length === 0;
 /** What a call answered: its words where the CLI wraps them (Copilot's `{content, detailedContent, contents}`). */
 const outputOf = (call: NativeCall): unknown => isObject(call.rawOutput) && typeof call.rawOutput['content'] === 'string' ? call.rawOutput['content'] : call.rawOutput ?? call.content ?? '';
 type Tracked = { ours: boolean; call: NativeCall; readonly rows: Map<string, string>; finished: boolean };
@@ -140,7 +142,8 @@ export const acpOwn = (own: OwnDoor | undefined, cwd: string): AcpOwn => {
       const p = nativeCall.safeParse(update);
       if (!p.success) return;
       const state = remember(p.data);
-      start(state);
+      // Cursor's first word of a command is `Terminal` with an empty input, and the command comes in its next one.
+      if (!unsaid(state.call)) start(state);
       if (ended(state.call)) finish(state, outputOf(state.call), { failed: state.call.status === 'failed' });
     },
     close: () => {
