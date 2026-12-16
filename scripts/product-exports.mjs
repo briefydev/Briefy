@@ -132,12 +132,10 @@ const KNOWN = [
   // The pure matcher over rule *texts*, which `harness/judge.test.ts` builds its `Forbid` from. Deleting it
   // rewrites the setup of a live test over the permission gate, which is not a deletion pass's business.
   'src/harness/never.ts#compileNever',
-  // `harness/modes.ts` belongs to the 1.45 lane this hour (a bare GET that carries a secret).
-  'src/harness/modes.ts#policy',
   // Each of these had an eval as its one caller beside tests, until the evals were cut to seventeen (2026-12-16). Live
   // tests still drive the product through them: the terminal interpreter, the voice's filler and path words, the trace
-  // reader, the plan document read back, the relay's answer and its shape, the endpoints a test puts in place, a dial's
-  // bare verdict and the live tail painted.
+  // reader, the plan document read back, the relay's answer and its shape, the endpoints a test puts in place
+  // and the live tail painted.
   'src/core/vt.ts#interpret',
   'src/core/voice.ts#fillerIn',
   'src/core/voice.ts#PATH',
@@ -146,7 +144,6 @@ const KNOWN = [
   'src/harness/relay-dial.ts#answerOf',
   'src/core/relay.ts#relayAnswerSchema',
   'src/providers/auth.ts#setEndpoints',
-  'src/harness/modes.ts#policyUnder',
   'src/ui/conversation.ts#tailLines',
 ];
 const knip = () => {

@@ -100,10 +100,10 @@ const keyOf = (ref: Ref): string => `${ref.taskId}\n${ref.question}`;
  *  does a card whose asking worker stopped waiting on it — a pause or a switch cut its turn under the card (row 41) —
  *  unless another ask of its task still waits on it: a checkpoint carrying its words reads it there.
  *
- *  `waited`: the task's run waits on the card — a stop takes it down, a tell goes to it, the dial reaching full-auto
+ *  The task's run waits on the card — a stop takes it down, a tell goes to it, the dial reaching full-auto
  *  answers it. A card the worker carries on past (`ref.waited` false) holds nothing, and is still the dial's to take:
- *  full-auto would not have raised it. A host-login card (`waited` false) is neither, and stays the owner's to read. */
-const createCards = (asker: Asker, { waited }: { readonly waited: boolean }): Cards => {
+ *  full-auto would not have raised it. */
+const createCards = (asker: Asker): Cards => {
   const up = new Map<string, Card>();
   // The tasks that have ended and not started again. `end` alone was not enough: an ask whose card goes up after its
   // task ended — shadow once made every ask wait on the supervisor's call first — had its cards taken down while this
@@ -117,7 +117,7 @@ const createCards = (asker: Asker, { waited }: { readonly waited: boolean }): Ca
     const id = cardId('a', ref.taskId);
     // The dial's to take: full-auto raises no such card, so one already up when the dial gets there is answered as
     // full-auto would have answered it — by the supervisor, below (the owner, 2026-09-16, #70).
-    const said = asker.ask(ref.text ?? ref.question, ref.options, { id, taskId: ref.taskId, kind: 'question', ...(waited ? { dialTakes: true, ...(ref.waited === false ? {} : { stopsWithTask: true }) } : {}) });
+    const said = asker.ask(ref.text ?? ref.question, ref.options, { id, taskId: ref.taskId, kind: 'question', dialTakes: true, ...(ref.waited === false ? {} : { stopsWithTask: true }) });
     const card = { said, id, ref, waiting: 0 };
     up.set(key, card);
     void said.then(() => up.delete(key));
@@ -336,9 +336,9 @@ export const ownersWord = (store: Pick<Store, 'events' | 'task' | 'goal'>, taskI
 export const settledScope = (taskId: string, owner: string | undefined): readonly string[] => (owner === undefined || owner === '' ? [] : [`The owner's decisions on scope for task #${taskId}, from its goal, cards and messages, are settled. They win over the spec's literal words: a change that follows them is not a finding, and none of them is to be asked again. They never lift repository rules, the sandbox, a card or a secret's protection.\n${owner}`]);
 
 /** A task's cards, by the task and the words, taken down when it ends and raised again once it starts: one reading of
- *  when a task ended (R7), for the answerer's questions and the gate's host-login cards alike. */
-export const taskCards = (deps: { readonly asker: Asker; readonly bus: EventBus }, o: { readonly waited: boolean }): Cards => {
-  const cards = createCards(deps.asker, o);
+ *  when a task ended (R7), for the answerer's questions. */
+const taskCards = (deps: { readonly asker: Asker; readonly bus: EventBus }): Cards => {
+  const cards = createCards(deps.asker);
   deps.bus.subscribe((e) => {
     if (e.type === 'task.done' || e.type === 'task.failed') cards.end(e.taskId);
     else if (e.type === 'task.started') cards.start(e.taskId);
@@ -347,7 +347,7 @@ export const taskCards = (deps: { readonly asker: Asker; readonly bus: EventBus 
 };
 
 export const createAnswerer = (deps: Deps): Answerer => {
-  const held: Held = { late: new Map<string, string>(), cards: taskCards(deps, { waited: true }) };
+  const held: Held = { late: new Map<string, string>(), cards: taskCards(deps) };
   const delivery = tellAnswers(deps);
   // Only a task has a runner tell channel. Room and spare workers still need the card's answer returned directly.
   const ownerFirst = new Map<string, string>();

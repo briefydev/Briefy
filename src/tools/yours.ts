@@ -31,6 +31,8 @@ const TAKES: Readonly<Record<string, (rest: Words) => Words>> = {
   git: (rest) => [after(rest, '-C')[0] ?? '.'],
   // A folder copied by its contents (`src/`), or kept in step, is written over the one it lands in.
   rsync: (rest) => (rest.some((w) => w.startsWith('--del')) || named(rest).slice(0, -1).some((w) => w.endsWith('/')) ? named(rest).slice(-1) : lands(rest)),
+  // A sed's script is no file: the first word that is no flag, where no `-e` or `-f` gave one. BSD's `-i ''` names nothing.
+  sed: (rest) => named(rest).filter((w, i) => w !== '' && !['-e', '-f'].includes(rest[rest.indexOf(w) - 1] ?? '') && (rest.some((f) => /^-[a-zE]*[ef]$/u.test(f)) || i > named(rest).findIndex((n) => n !== ''))),
   sips: (rest) => (rest.includes('-o') || rest.includes('--out') ? after(rest, '-o', '--out') : named(rest)),
   unzip: (rest) => [after(rest, '-d')[0] ?? '.'],
 };

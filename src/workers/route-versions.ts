@@ -32,8 +32,8 @@ const untestedSaid = async (route: AdapterId, version: string | null): Promise<s
 };
 
 /** What a task's start makes of the CLI its worker was spawned on. `said`: ` · ` and the sentence for its start line, or
- *  ''. `unasked`: nobody is asked here (`never.ts nobodyAskedFor`, the runner's `nobodyAsked`), so the check is owed. */
-export type Untested = { readonly said: string; readonly unasked?: true; /** Why it does not start: its sandbox let a command out, and nobody is here to answer. */ readonly held?: string };
+ *  ''. `unasked`: its commands run with no card (the runner's `commandsUnasked`), so the sandbox alone holds them and the check is owed. */
+export type Untested = { readonly said: string; readonly unasked?: true; /** Why it does not start: its sandbox let a command out, and no card would ask. */ readonly held?: string };
 const TESTED: Untested = { said: '' };
 
 type Lease = { readonly adapter: AdapterId; readonly bin?: string | undefined; readonly passedOver?: string | undefined };
@@ -49,11 +49,11 @@ const ranInside = async (t: TestedOn, lease: Lease & { readonly bin: string }, v
 
 /** `lease.bin` is the binary its worker was spawned on (`Leased.bin`); '' or absent for a worker that runs no CLI of its
  *  own. `--version` is asked once per binary update (`cli-bins.ts`, kept per file stamp). */
-export const untestedOn = async (lease: Lease, nobodyAsked?: () => boolean): Promise<Untested> => {
+export const untestedOn = async (lease: Lease, commandsUnasked?: () => boolean): Promise<Untested> => {
   const tested = TESTED_ON[lease.adapter], { bin } = lease;
   if (tested === undefined || bin === undefined || bin === '') return TESTED;
   const said = await cliVersion(bin);
   const sentence = await untestedSaid(lease.adapter, said.ok ? said.value : null);
   if (sentence === '') return said.ok ? ranInside(tested, { ...lease, bin }, said.value) : TESTED;
-  return nobodyAsked?.() === true ? { said: ` · ${sentence}`, unasked: true } : { said: ` · ${sentence}` };
+  return commandsUnasked?.() === true ? { said: ` · ${sentence}`, unasked: true } : { said: ` · ${sentence}` };
 };

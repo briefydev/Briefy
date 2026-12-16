@@ -10,7 +10,7 @@
 import { GOAL } from '../core/budgets.js';
 import { ok, type Result } from '../core/result.js';
 import { describeGoalRetry, describeGoalWrite, worldChangeReach } from '../workers/describe.js';
-import { isLoopbackUrl } from '../harness/hosts.js';
+import { isLoopbackUrl } from '../core/hosts.js';
 import { keptStep, type Kept, type Print } from './flows.js';
 import type { Hands, Look, Ran } from './hands.js';
 import { chooseRef } from './choose.js';

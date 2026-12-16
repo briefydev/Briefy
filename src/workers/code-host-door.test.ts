@@ -21,6 +21,7 @@ describe('what a worker may do on a code host', () => {
     ['api.github.com', 'POST', '/gists', 'a POST to /gists'],
     ['gitlab.com', 'PUT', '/api/v4/projects/1', 'a PUT to /api/v4/projects/1'],
     ['registry.npmjs.org', 'PUT', '/my-package', 'a PUT to /my-package'],
+    ['registry.yarnpkg.com', 'POST', '/-/npm/v1/security/audits/quick', null],
   ])('%s %s %s → %s', (host, method, url, said) => {
     expect(writeOf(host, method, url)).toBe(said);
   });

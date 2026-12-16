@@ -167,7 +167,7 @@ export const createProving = (d: Deps): { readonly start: (taskId: string, lease
   };
   const noted = (untested: Untested, why: string, found = NOT_PROVED): Untested => {
     const said = `${untested.said} · ${found}: ${why}`;
-    return why === ESCAPED ? { said, held: `${said.replace(/^ · /u, '')}. Update the CLI, or /mode auto-edits and then /resume it, to run it where you can answer` } : { said };
+    return why === ESCAPED ? { said, held: `${said.replace(/^ · /u, '')}. Update the CLI, or /mode manual and then /resume it, to be asked before each command` } : { said };
   };
   /** An attended task that held on an unproved version counts toward its proof by work. */
   const worked = async (taskId: string): Promise<void> => {

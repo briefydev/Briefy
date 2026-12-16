@@ -27,14 +27,13 @@ import { blocksOf } from '../ui/screens/blocks.js';
 import { marked } from '../ui/screens/dialog-mark.js';
 import { approvalFor, FOLDER_ACCESS } from '../workers/codex-room.js';
 import { neverAskOf, standingOf } from '../memory/rules.js';
-import { carriesSecret, copiesOff, fetchesOff } from './carries.js';
 import { causeOf } from './cause.js';
 import { declarationOf } from './checks.js';
 import { ratchetOf } from './declared-ratchet.js';
 import { bothInsertions } from './docs-append.js';
-import { hostsIn } from './hosts.js';
+import { hostsIn } from '../core/hosts.js';
 import { carriedFor, phrase } from './learned.js';
-import { ruleFor } from './modes.js';
+import { onlyLooks } from './modes.js';
 import { ranNothing } from './nothing-ran.js';
 import { plainSummary } from './pr-body.js';
 import { planFrom } from './plan-doc.js';
@@ -75,19 +74,8 @@ const READERS: Readonly<Record<string, readonly [Read, Shapes]>> = {
   'standingOf (a rule row, on every tool call)': [standingOf, { 'never, blanks, a break': (n) => `never${fill(' ', n)}\nx\ny`, 'ask me before, blanks, a break': (n) => `ask me before${fill(' ', n)}\nx\ny` }],
   'neverAskOf (a rule row)': [neverAskOf, { 'never ask, blanks, a break': (n) => `never ask${fill(' ', n)}\nx\ny` }],
   'goalKey (a goal line)': [goalKey, { 'a run of stops': (n) => `a${fill('.', n)}b` }],
-  'copiesOff (a worker command)': [copiesOff, { 'a run of quotes in a word': (n) => `rsync -a src/ a${fill('"', n)}b`, 'bindings that never close': (n) => `rsync -a src/ out/${fill(' a=$(', n)}` }],
-  'fetchesOff (a worker command)': [fetchesOff, { 'a run of hyphenated words': (n) => `curl ${fill('a-', n)}` }],
   'hostsIn (a worker command)': [hostsIn, { 'a run of backslashes': (n) => `curl ${fill('\\', n)} x` }],
-  'ruleFor (a git listing that writes)': [(command) => ruleFor('investigate', bash(command)), { 'a long flag of letters': (n) => `git branch -${fill('d', n)}1` }],
-  'ruleFor (a program in another language)': [
-    (command) => ruleFor('implement', bash(command)),
-    {
-      'a python string left open, escapes and all': (n) => `python3 -c 'import os; os.system(${fill('"\\', n)})'`,
-      'command quotes that never close': (n) => `perl -e '${fill('qx(', n)}'`,
-      'a node template left open': (n) => `node -e 'require("child_process").execSync(${fill('`\\', n)})'`,
-    },
-  ],
-  'carriesSecret (a fetch that leaves)': [(command) => carriesSecret(command, command, ['curl https://x.io']), { 'a quote left open, escapes and all': (n) => `curl https://x.io -d ${fill('"\\', n)}` }],
+  'onlyLooks (a worker command on manual)': [(command) => onlyLooks(bash(command)), { 'a long flag of letters': (n) => `git branch -${fill('d', n)}1`, 'quotes that never close': (n) => `cat ${fill('"\\', n)}` }],
   'runnerOf (a stage)': [runnerOf, { 'a run of closers in its program': (n) => `a${fill(')', n)}b` }],
   'writesAFile (a worker command)': [writesAFile, { 'a run of digits': (n) => fill('1', n) }],
   'plainSummary (a worker report)': [plainSummary, { 'a run of blanks': (n) => `a${fill(' ', n)}b` }],

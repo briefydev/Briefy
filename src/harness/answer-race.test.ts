@@ -91,7 +91,7 @@ describe('one permission card answered by two doors at once', () => {
     if (here === undefined || there === undefined) throw new Error('no doors');
     const raised = new Promise<string>((resolve) => { bus.subscribe((e) => { if (e.type === 'question.asked') resolve(e.questionId); }); });
     try {
-      const decided = permissionGate({ store: kept, bus, asker: here, profile: () => 'auto-edits', repo: '/repos/a', now: () => 1 })(ref, push);
+      const decided = permissionGate({ store: kept, bus, asker: here, profile: () => 'manual', repo: '/repos/a', now: () => 1 })(ref, push);
       const id = await raised;
       const doors = await Promise.all([{ door: here, word: first }, { door: there, word: second }].map(async ({ door, word }) => { await Promise.resolve(); return door.answer(id, word, 'owner'); }));
       expect(await decided).toBe(first);

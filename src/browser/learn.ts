@@ -14,7 +14,7 @@ import type { Config } from '../core/config.js';
 import { paths } from '../core/paths.js';
 import { flowsOn } from '../drive/flows.js';
 import type { PlanStep } from '../drive/plan.js';
-import { isLoopbackUrl } from '../harness/hosts.js';
+import { isLoopbackUrl } from '../core/hosts.js';
 import type { FlowStore } from '../memory/store-flows.js';
 import { discoverSearch, inThrowaway, PROBE } from './discover.js';
 import { idleNow } from './read.js';

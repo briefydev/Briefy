@@ -10,11 +10,10 @@
 // read`, `api.stripe.com is fine`. That is the whole shape of the item: Briefy is never asking, it is either
 // deciding or declining, and every decline names its lifting rule.
 import { BUDGET, WORKER } from '../core/budgets.js';
-import { liftOf, targetsOf, toRegex, type Lift } from '../memory/rules.js';
+import { liftOf, toRegex, type Lift } from '../memory/rules.js';
 import { namedIn } from '../workers/describe.js';
-import type { PermissionRequest } from '../workers/adapter.js';
-import { destinationsIn, hostsIn, isLoopback } from './hosts.js';
-import { movesMoney, programsOfRequest, reachesOutward } from './modes.js';
+import { hostsIn, isLoopback } from '../core/hosts.js';
+import { movesMoney } from '../core/money.js';
 import { spliced } from './shell-scan.js';
 import { OPENS, optionsOf, piecesOf, type Piece } from '../core/shell-pieces.js';
 import { asRun } from '../core/shell-as-run.js';
@@ -24,7 +23,7 @@ import type { Store } from '../memory/store.js';
 
 /** A floor that fired: what would have happened, and the rule that would have let it happen. Both halves are
  *  said out loud — a refusal whose way out is not written down is the rule you will fight (P11). */
-export type Floor = { readonly kind: 'money' | 'secret'; readonly would: string; readonly lift: string };
+export type Floor = { readonly kind: 'money'; readonly would: string; readonly lift: string };
 
 /** How long a parked task waits before the park is the answer. It is the **same** wait a card had (§pain 7):
  *  nothing about the delay changed, only who is expected to end it — a standing rule now, rather than a person
@@ -141,7 +140,7 @@ const CAMEL_KEY = /[a-z\d]Key$/u;
 
 /** Whether a shell variable of this name plausibly holds a credential: `TOKEN`, `STRIPE_KEY`, `apiKey`,
  *  `DATABASE_URL` do; `OWNER`, `VERSION`, `page`, `i` do not. */
-export const credentialName = (name: string): boolean => CREDENTIAL.test(name.toUpperCase()) || CAMEL_KEY.test(name);
+const credentialName = (name: string): boolean => CREDENTIAL.test(name.toUpperCase()) || CAMEL_KEY.test(name);
 
 /** What a call is about, as a floor has to read it: the fields it names its subject with, else the sentence the
  *  card would have drawn. The same reading the judge's table gets, so the two never disagree about one act. A message
@@ -165,8 +164,6 @@ const SIGIL = /^[^\w./~-]+/u;
 
 /** Every secret this act would carry out, in order. A path the working tree's own list calls a secret
  *  (`core/secrets.ts` — one owner for what that word means), or a name that is one by itself. */
-/** Where nothing can say whether a path is there, it is taken to be: the side to fail on. */
-const ANYWHERE = (): boolean => true;
 const wordsOf = (text: string): readonly string[] =>
   text
     .split(WORDS)
@@ -192,11 +189,6 @@ export const secretReadIn = (req: Named, there: (path: string) => boolean): stri
 /** `/proc/…/environ` where a line reads it, never as a search's pattern: told by where the word stands, not its quotes. */
 const readsEnviron = (text: string): boolean => ENVIRON.test(masked(text)) && ENVIRON.test(masked(withoutPatterns(text)));
 
-/** The secret this call names, wherever it is going. `secretFloor` guards this reading with `reachesOutward`
- *  and the judge's **taint** uses it without one (item 3) — reading a secret is what taints a task, and a read
- *  is not outward. One reading of what "a secret" is, asked twice (R7). */
-export const secretNamed = (req: Named): string | null => secretsIn(textOf(req))[0] ?? null;
-
 /** The first secret these words name. */
 export const secretIn = (text: string): string | null => secretsIn(text)[0] ?? null;
 
@@ -209,59 +201,15 @@ export const secretIn = (text: string): string | null => secretsIn(text)[0] ?? n
 export const permits = (lifts: readonly Lift[], what: string): boolean =>
   lifts.some((l) => l.kind === 'permit' && l.names.some((n) => new RegExp(String.raw`^(?:\S*[./])?(?:${toRegex(n).source})$`, 'iu').test(what)));
 
-/** **The secret floor.** Only ever on the way *out*: reading `.env` inside the jail is the jail's question and
- *  it already has an answer (M11-A). What this catches is the same secret in a call that leaves — a push, a
- *  publish, a POST, a path outside the worktree — which is the one shape the jail cannot see. */
-export const secretFloor = (req: PermissionRequest, lifts: readonly Lift[], there: (path: string) => boolean = ANYWHERE): Floor | null => {
-  if (!reachesOutward(req)) return null;
-  // Every secret, as every host (R20 review, round 3): `-F a=@.env -F b=@.env.production` under `.env may be read`
-  // sent the second out because only the first was asked. A secret only by a path's shape is one where that file is
-  // there to send (`secretReadIn`): `e.key` in code is not a key file.
-  const secret = secretsIn(textOf(req)).find((s) => !permits(lifts, s) && (SECRET_NAME.test(s) || there(s)));
-  if (secret === undefined) return null;
-  return { kind: 'secret', would: `would have sent ${secret} out of the jail`, lift: `${readable(secret)} may be read` };
-};
-
-/** A secret said so the grammar reads it back as the thing lifted (row 41): a path reads bare, a key's name only in
- *  quotes — `API_KEY may be read` names nothing to `targetsOf`, so the rule the floor quoted lifted nothing. */
-const readable = (secret: string): string => (targetsOf(secret).includes(secret) ? secret : `"${secret}"`);
-
-/** The line a host is read from: the sentence the card would draw, and the fields the call names its subject with. */
-const lineOf = (req: Named): string => `${asRun(req.what)} ${textOf(req)}`;
-
-/** **The host a rule would still have to name** for this call to go: the first one no permit covers, `''` when the
- *  call names no host, and `null` when it names hosts and every one is permitted. Every one, because a line carries
- *  more than one (R20 review, round 2): a permitted `Origin: https://api.stripe.com` beside a POST to
- *  `evil.example.net` lifted the POST while only the first host was asked. The judge's allowlist, the payment floor
- *  and the lift a park quotes all ask this, so none of them can ask a narrower question (R7).
- *
- *  **And every word that could be one** (round 3): a destination this will not quote — `evil.example.in`, a capital,
- *  a bare address — beside a permitted decoy left the decoy the only host read. Such a word, uncovered, is `''`: a
- *  card that says briefy cannot name where, never a lift. A file a domain could be spelled as (`notes.md`) costs a
- *  card on a permitted call; a file no domain is (`resp.json`) does not. `hosts.ts` holds every spelling of both. */
-export const unpermittedHost = (req: Named, lifts: readonly Lift[]): string | null => {
-  const text = lineOf(req);
+/** The site a text names that no permit covers, `''` where it names none, and null where each is this machine's own or
+ *  one the owner permits. */
+export const openSite = (text: string, lifts: readonly Lift[]): string | null => {
   const hosts = hostsIn(text);
-  const open = hosts.find((h) => !permits(lifts, h));
-  if (open !== undefined || hosts.length === 0) return open ?? '';
-  return destinationsIn(text).some((d) => !permits(lifts, d)) ? '' : null;
+  return hosts.length === 0 ? '' : (hosts.find((h) => !isLoopback(h) && !permits(lifts, h)) ?? null);
 };
-
-/** **A permit that names the program** (tasks 2026-09-17 row 6): `"strings" is fine` lifts the judge's park on
- *  `strings -a …` the way `api.stripe.com is fine` lifts an outward one — the same grammar, the same rows. Never for
- *  what leaves the machine: a program being fine says nothing about where its bytes go, and `outward` keeps its
- *  own permit (the host) and its own taint. */
-export const permittedProgram = (req: PermissionRequest, lifts: readonly Lift[]): boolean => programsOfRequest(req).some((p) => permits(lifts, p));
-
-/** **Nothing is paid on this machine** (2026-09-24, #83): a worker testing its own list app at
- *  `http://localhost:61778/` was parked twice as "would have paid at localhost" — the item it typed was
- *  "Buy milk". A page on loopback is the task's own app (`hosts.ts isLoopback`), as the shell's reading already
- *  holds (`carries.ts`: `curl -d x localhost:3000` is a developer's loop). One real host on the line, or a word
- *  that could be one, and the floor reads it as before. */
-const onlyThisMachine = (line: string): boolean => {
-  const hosts = hostsIn(line);
-  return hosts.length > 0 && hosts.every(isLoopback) && destinationsIn(line).every(isLoopback);
-};
+/** The site a shell line pays at: a word that names one and a payment both, never a word that only talks of money. */
+export const paysAt = (line: string, lifts: readonly Lift[]): string | null =>
+  asRun(line).split(/\s+/u).filter(movesMoney).map((w) => openSite(w, lifts)).find((h) => h !== null && h !== '') ?? null;
 
 
 /** The programs that take a pattern before their paths. */
@@ -322,27 +270,3 @@ export const ruledOn = (line: string, rule: { readonly runs: boolean }): string 
   const left = rule.runs ? SHOWERS : LISTERS;
   return HANDS_ON.test(line) ? line : blanked(line, (words) => (left.has(calledAs(words)[0]) ? calledAs(words)[1] : []));
 };
-
-/** The words a payment is read off. On a shell line `checkout` pays only in a word that names a host: everywhere else it is
- *  git's, a path's or a name's (S111: a worker was parked as "would have paid" for `git checkout`). */
-const paysOn = (req: PermissionRequest): string =>
-  req.tool !== 'Bash' && req.tool !== 'command' ? lineOf(req) : `${asRun(req.what)} ${textOf(req)}`.replace(/\S+/gu, (word) => (hostsIn(word).length > 0 ? word : word.replace(/checkout/giu, '_')));
-
-/** **The money floor over one tool call.** A goal's overspend is measured (`moneyFloor`); a purchase is not —
- *  and a floor that fired only on a number some vendor happened to report would let the one irreversible case
- *  through, which is the case the owner named. */
-const paymentFloor = (req: PermissionRequest, lifts: readonly Lift[]): Floor | null => {
-  if (!reachesOutward(req) || !movesMoney(paysOn(req))) return null;
-  if (onlyThisMachine(lineOf(req))) return null;
-  const host = unpermittedHost(req, lifts);
-  if (host === null) return null;
-  return {
-    kind: 'money',
-    would: `would have paid at ${host === '' ? 'a site briefy cannot name' : host}, and nothing here prices it against the ${usd(goalCeiling(lifts))} budget`,
-    lift: host === '' ? 'name the site in a rule, "checkout.example.com is fine"' : `${host} is fine`,
-  };
-};
-
-/** Both floors over one tool call, strictest first. A call can only be one kind of refusal, and a secret going
- *  out is the one that cannot be undone by paying it back. */
-export const floorOf = (req: PermissionRequest, lifts: readonly Lift[], there?: (path: string) => boolean): Floor | null => secretFloor(req, lifts, there) ?? paymentFloor(req, lifts);

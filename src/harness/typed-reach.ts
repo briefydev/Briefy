@@ -10,7 +10,7 @@ import { headOf } from './shell-line.js';
  *  release made: what is sent there cannot be taken back. */
 const PUBLISH: Readonly<Record<string, RegExp>> = {
   npm: /^publish$/u, pnpm: /^publish$/u, yarn: /^(?:publish|npm)$/u, bun: /^publish$/u,
-  cargo: /^(?:publish|yank)$/u, gem: /^(?:push|yank)$/u, twine: /^upload$/u, poetry: /^publish$/u, uv: /^publish$/u, gh: /^release$/u,
+  cargo: /^(?:publish|yank)$/u, gem: /^(?:push|yank)$/u, twine: /^upload$/u, poetry: /^publish$/u, uv: /^publish$/u,
 };
 const PYTHON = /^python(?:\d+(?:\.\d+)?)?$/u;
 const firstArg = (rest: readonly string[]): string => rest.find((w) => !w.startsWith('-')) ?? '';

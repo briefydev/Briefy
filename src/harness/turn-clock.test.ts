@@ -16,7 +16,7 @@ import type { Stamped } from '../core/events.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
 import { err, ok } from '../core/result.js';
 import { createSemaphore } from '../core/semaphore.js';
-import { mustBoot, NO_AUTH, rowOf } from '../evals/kit.js';
+import { mustBoot, NO_AUTH, rowOf, toolEvent } from '../evals/kit.js';
 import { SCRIPTED } from '../evals/scripted.js';
 import type { AdapterId, Worker, WorkerAdapter, WorkerEvent } from '../workers/adapter.js';
 import { fixtureRepo, headSha, until } from '../workers/fixture.js';
@@ -75,7 +75,9 @@ const dropsOnce = (sent: string[]): WorkerAdapter =>
   adapterOf(async function* send(input) {
     sent.push(input);
     await Promise.resolve();
-    yield sent.length === 1 ? { type: 'error', message: DROPPED } : { type: 'output', output: emptyReport({ summary: 'done after the drop' }) };
+    if (sent.length === 1) { yield { type: 'error', message: DROPPED }; return; }
+    yield toolEvent('Read');
+    yield { type: 'output', output: emptyReport({ summary: 'done after the drop' }) };
   });
 
 /** A network down for `downFor` asks, then up. */
@@ -281,6 +283,7 @@ it('keeps progress readings and asks for the report contract', async () => {
       reporting = report;
       sent = input;
       await Promise.resolve();
+      yield toolEvent('Read');
       watched?.onRow('proof red', 'failure details');
       watched?.onBackwards('proof went backwards', 1, 'failure details');
       watched?.onBackwards('proof went backwards', 2, 'failure details');
@@ -379,6 +382,7 @@ describe('a turn past its clock', () => {
         await new Promise<void>((resolve) => { signal?.addEventListener('abort', () => { resolve(); }, { once: true }); });
         return;
       }
+      yield toolEvent('Read');
       yield { type: 'output', output: emptyReport({ summary: 'finished from the checkout' }) };
     });
     const s = await started(adapter, { turnMs: TURN_MS }, 'investigate');

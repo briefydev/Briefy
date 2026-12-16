@@ -490,9 +490,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   from its own summary and the newest turns.
 - **A task's one command outside the sandbox.** A tool that refuses to run inside any sandbox (SwiftPM, Bazel,
   `xcodebuild`) can be run by a task's worker with `briefy outside "<command>"`: one command, in the task's own folder,
-  as you, with no sandbox, for up to 10 minutes. Below full-auto it is your card, even for a command that only reads.
-  On full-auto Briefy's judge decides: a push or other send, a secret, money, or a task that has read a secret still
-  waits for you. An "always" you gave for a command in the sandbox never covers it outside.
+  as you, with no sandbox, for up to 10 minutes. It is your card on every dial, full-auto too, even for a command that only
+  reads; "never ask me" lets one through, but never one that pays or reads a secret. An "always" you gave for a command in the sandbox never covers it outside.
 - **The gate's commands can't be edited by the work.** A worker that edits `.briefy.json` changes nothing it is checked
   by (see [How one line becomes a branch](#how-one-line-becomes-a-branch)); the scripts a command calls are its own
   copy. Git hooks or config a worker wrote are ignored.

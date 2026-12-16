@@ -10,7 +10,7 @@ import { err } from '../core/result.js';
 import type { EgressPolicy } from '../workers/egress.js';
 import { closedLine, createAsker } from './ask.js';
 import { fakeDone } from './completion-fixture.js';
-import { ALWAYS, egressOn, egressPolicy, ONCE, type EgressDeps } from './egress-policy.js';
+import { ALWAYS, egressOn, egressPolicy, ONCE } from './egress-policy.js';
 import { filedTask } from './fixture.js';
 import { announce, pausedOutcome } from './legs.js';
 import { requestTaskStop } from './task-stop.js';
@@ -23,7 +23,7 @@ vi.mock('../workers/egress-link.js', async (real) => ({ ...(await real<object>()
 
 /** A store of its own, and an asker that answers every card `answer` at once — or, with none, whose cards wait for the
  *  test's answers, in the order they were raised. */
-const heldCards = (answer?: string, dial: Pick<EgressDeps, 'fullAuto' | 'tainted'> = {}) => {
+const heldCards = (answer?: string) => {
   const opened = openStore(':memory:');
   if (!opened.ok) throw new Error('no store');
   const cards: string[] = [];
@@ -37,7 +37,7 @@ const heldCards = (answer?: string, dial: Pick<EgressDeps, 'fullAuto' | 'tainted
   bus.subscribe((e) => { if (e.type === 'task.alert') said.push(e); });
   const decided: Extract<Stamped, { type: 'supervisor.decided' }>[] = [];
   bus.subscribe((e) => { if (e.type === 'supervisor.decided') decided.push(e); });
-  return { store: opened.value, bus, said, cards, answers, withdrawn, decided, up, allowed: egressPolicy({ store: opened.value, asker, bus, repo: REPO, ...dial }) };
+  return { store: opened.value, bus, said, cards, answers, withdrawn, decided, up, allowed: egressPolicy({ store: opened.value, asker, bus, repo: REPO }) };
 };
 
 describe('the egress policy', () => {
@@ -416,17 +416,11 @@ const running = (p: ReturnType<typeof heldCards>, workerId: string): string => {
 };
 
 type Held = ReturnType<typeof heldCards>;
-/** Full-auto taken under a card: the dial up, then said live — and what `waiting` asked let through. */
-const takenFullAuto = async (dial: { full: boolean }, p: Held, waiting: Promise<boolean>): Promise<void> => {
-  dial.full = true;
-  p.bus.emit({ type: 'shadow.changed', state: 'live', line: '', mayConfirm: false });
-  expect(await waiting).toBe(true);
-};
-/** `work` on cards answered `answer` below full-auto, nothing tainted, under fake timers. */
+/** `work` on cards answered `answer` under fake timers. */
 const onTimers = async (work: (p: Held) => Promise<void>, answer?: string): Promise<void> => {
   vi.useFakeTimers();
   try {
-    await work(heldCards(answer, { fullAuto: () => false, tainted: () => null }));
+    await work(heldCards(answer));
   } finally {
     vi.useRealTimers();
   }
@@ -438,46 +432,6 @@ const askedOnResume = async (p: Held, taskId: string, workerId: string): Promise
   await vi.advanceTimersByTimeAsync(0);
   expect(p.cards).toHaveLength(2);
 };
-
-// The owner, 2026-11-29: host cards follow the dial. Under full-auto really taken a new site goes through and is said;
-// shadow, a task that read a secret, and every dial below full-auto still ask.
-describe('a site under the dial in force', () => {
-  /** A running task on worker w-1, under the dial `on` says, its taint `secret`. */
-  const onDial = (on: { full: boolean }, secret: string | null = null, answer?: string) => {
-    const p = heldCards(answer, { fullAuto: () => on.full, tainted: () => secret });
-    return { ...p, taskId: running(p, 'w-1') };
-  };
-
-  it('lets a new site through under full-auto, says it once on the row and in the decisions, and writes no grant', async () => {
-    const p = onDial({ full: true });
-    expect([await p.allowed({ host: 'fonts.bunny.net', workerId: 'w-1' }), await p.allowed({ host: 'fonts.bunny.net', workerId: 'w-1' })]).toEqual([true, true]);
-    expect(p.cards).toEqual([]);
-    expect(p.said.map((e) => [e.taskId, e.kind, e.detail])).toEqual([[p.taskId, 'granted', 'reached bunny.net:443 without asking — full-auto is on']]);
-    expect(p.decided.map((e) => [e.taskId, e.outcome, e.what])).toEqual([[p.taskId, 'allowed', 'reach bunny.net:443 (full-auto is on)']]);
-    const g = p.store.matchGrant({ repo: REPO, tool: 'egress', target: 'bunny.net:443', now: Date.now() });
-    expect(g.ok && g.value).toBe(null);
-  });
-
-  it('asks in shadow or below full-auto, and for a task that read a secret even under full-auto', async () => {
-    for (const p of [onDial({ full: false }, null, 'no'), onDial({ full: true }, '.env', 'no')]) {
-      expect(await p.allowed({ host: 'fonts.bunny.net', workerId: 'w-1' })).toBe(false);
-      expect(p.cards).toHaveLength(1);
-      expect(p.decided).toEqual([]);
-    }
-  });
-
-  it('takes a card down as allowed when full-auto is taken under it, and never on a move into shadow', async () => {
-    const dial = { full: false };
-    const p = onDial(dial);
-    const waiting = p.allowed({ host: 'fonts.bunny.net', workerId: 'w-1' });
-    await vi.waitFor(() => { expect(p.cards).toHaveLength(1); });
-    p.bus.emit({ type: 'shadow.changed', state: 'shadow', line: '', mayConfirm: true });
-    await takenFullAuto(dial, p, waiting);
-    expect(p.withdrawn).toEqual([expect.stringMatching(new RegExp(`^egress:${p.taskId}:`, 'u'))]);
-    expect(p.said.map((e) => e.detail)).toEqual(['reached bunny.net:443 without asking — full-auto is on']);
-    expect(p.cards).toHaveLength(1);
-  });
-});
 
 // The owner's cards step, 2026-11-30: a new site's card waits 3 minutes while it is shown; past them the worker goes on
 // without the site, nothing pauses, and the task's next resume asks again.
@@ -508,34 +462,28 @@ describe('a site card nobody answers', () => {
   }, ONCE));
 });
 
-// The review of #543: what the dial let through is never kept for the worker, a lapse holds for the task and not for the
-// worker that raised it, and a task waiting behind another's card is let through when full-auto is taken.
-describe('a site the dial decided', () => {
-
-  it('asks the same worker again once the dial moves down after a lift', async () => {
-    const dial = { full: false };
-    const p = heldCards(undefined, { fullAuto: () => dial.full, tainted: () => null });
+// The review of #543: a lapse holds for the task and not for the worker that raised it. The owner, 2026-12-16: no dial
+// lets a new site through, so moving to full-auto leaves the card up.
+describe('a site card across workers and dials', () => {
+  it('stays up when the dial moves to full-auto, and the site is refused until it is answered', async () => {
+    const p = heldCards();
     running(p, 'w-1');
-    const first = p.allowed({ host: 'fonts.bunny.net', workerId: 'w-1' });
+    const waiting = p.allowed({ host: 'fonts.bunny.net', workerId: 'w-1' });
     await vi.waitFor(() => { expect(p.cards).toHaveLength(1); });
-    dial.full = true;
     p.bus.emit({ type: 'profile.changed', profile: 'full-auto' });
-    expect(await first).toBe(true);
-    dial.full = false;
-    void p.allowed({ host: 'fonts.bunny.net', workerId: 'w-1' });
-    await vi.waitFor(() => { expect(p.cards).toHaveLength(2); });
+    p.bus.emit({ type: 'shadow.changed', state: 'live', line: '', mayConfirm: false });
+    expect([p.withdrawn, p.said, p.decided]).toEqual([[], [], []]);
+    p.answers[0]?.('no');
+    expect(await waiting).toBe(false);
   });
 
-  it('lets a clean task behind a tainted task\u2019s card through when full-auto is taken', async () => {
-    const dial = { full: false };
-    const p = heldCards(undefined, { fullAuto: () => dial.full, tainted: (taskId) => (taskId === tainted ? '.env' : null) });
-    const tainted = running(p, 'w-1');
-    running(p, 'w-2');
-    void p.allowed({ host: 'fonts.bunny.net', workerId: 'w-1' });
-    await vi.waitFor(() => { expect(p.cards).toHaveLength(1); });
-    await takenFullAuto(dial, p, p.allowed({ host: 'fonts.bunny.net', workerId: 'w-2' }));
-    expect(p.cards).toHaveLength(1);
-  });
+  it('spends one wait for every task behind the card, and says the skip on each', () => onTimers(async (p) => {
+    const ids = [running(p, 'w-1'), running(p, 'w-2')];
+    const both = ['w-1', 'w-2'].map((workerId) => p.allowed({ host: 'fonts.bunny.net', workerId }));
+    await vi.advanceTimersByTimeAsync(3 * 60_000 + 5_000);
+    expect(await Promise.all(both)).toEqual([false, false]);
+    expect([p.cards.length, p.withdrawn.length, p.said.filter((e) => e.kind === 'skipped').map((e) => e.taskId)]).toEqual([1, 1, ids]);
+  }));
 
   it('holds a lapse for every worker of the task until its resume', () => onTimers(async (p) => {
     const taskId = running(p, 'w-1');

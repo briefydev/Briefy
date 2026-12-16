@@ -1,8 +1,8 @@
 // Before a step that cannot be taken back (T5, D17) — a press on Delete, Pay, Send, Publish, Confirm — a card is raised
 // with what the step does on it. The worker's own prediction is never permission to press, so no model is asked to
 // look ahead first: every such press asks, or parks under full-auto. Money is named as money (§13).
-import { isLoopbackUrl } from '../harness/hosts.js';
-import { movesMoney } from '../harness/modes.js';
+import { isLoopbackUrl } from '../core/hosts.js';
+import { movesMoney } from '../core/money.js';
 import type { PlanStep } from './plan.js';
 
 /** Words on a control that mean the page changes the world: matched on the element's line in the tree. */

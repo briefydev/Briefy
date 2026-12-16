@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { saysOnly } from '../workers/describe.js';
 import { tools } from '../tools/index.js';
 import { toolCtx } from '../tools/fixture.js';
-import { captureOwnPermission, checkOwnPermission, judgeOf, mayBriefy, ownAct, rulingOn, verdictFor } from './judge.js';
+import { captureOwnPermission, checkOwnPermission, judgeOf, mayBriefy, ownAct, rulingOn } from './judge.js';
 import { err } from '../core/result.js';
 import { bootHarness, standingTable } from './fixture.js';
 import { compileNever } from './never.js';
@@ -27,13 +27,6 @@ import { forRepo } from '../memory/store-repo.js';
 const OWNER = ["don't merge to main without my permission", "don't deploy to cloudflare"] as const;
 
 const table = standingTable;
-
-describe('permission classification by code alone', () => {
-  it('asks no model, and never guesses an allow', () => {
-    const verdict = verdictFor({ tool: 'Bash', input: { command: 'npm test' }, what: 'run tests', blastRadius: 'worktree', reversible: true }, { lifts: [], tainted: null });
-    expect(verdict).toEqual({ verdict: 'human', because: 'unknown', why: 'the judge could not tell what this is from the line and the call alone' });
-  });
-});
 
 describe('one table, two kinds of caller (P11)', () => {
   const rules = table(...OWNER);

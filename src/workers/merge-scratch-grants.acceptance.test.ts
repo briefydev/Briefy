@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
 import { paths } from '../core/paths.js';
 import { machineGate } from '../harness/gate-fixture.js';
-import { policyUnder } from '../harness/modes.js';
+import { rulingUnder } from '../harness/modes.js';
 import type { PermissionRequest, SpawnOptions, WorkerRef } from './adapter.js';
 import { rawSpawn } from './fixture.js';
 import { unjailed } from './jail.js';
@@ -71,7 +71,7 @@ describe("a worker's own scratch, however Briefy named it to the card", () => {
     const mapped = scratchOf(WORKER).dir;
     const { o, cards } = spawnedWith(granted, goalFiles);
     for (const path of [join(granted, 'vitest.log'), join(goalFiles, 'red-lines.txt'), join(mapped, 'probe.txt')]) await wrote(o, path);
-    expect(cards.map((c) => [c.blastRadius, c.reversible, policyUnder('full-auto', 'implement', c)])).toEqual([
+    expect(cards.map((c) => [c.blastRadius, c.reversible, rulingUnder('full-auto', 'implement', c).verdict])).toEqual([
       [SCRATCH_FILE, true, 'allow'],
       [SCRATCH_FILE, true, 'allow'],
       [SCRATCH_FILE, true, 'allow'],

@@ -1,48 +1,13 @@
 // How a shell line is read: its words, its stages, the program a stage runs and the heredoc bodies it carries.
-// No policy lives here — `modes.ts` judges what a line does, `carries.ts` what a fetch in it carries off the
-// machine, and both read the line through these (R6: split out of `modes.ts` at its line limit; R7: one reading).
+// No policy lives here (R7: one reading).
 // What is quoted, a comment, a heredoc body or inside a group is decided once, by `shell-scan.ts`.
 import { CONTINUED, PIPELINES, pipelineOfOpening, STAGES, type Pipeline } from './shell-opener.js';
-import { scan, spliced, stagesWithBodies, type Scanned } from './shell-scan.js';
-import { SHELL_LINE } from './budgets.js';
-import { argvOf, commandQuotes } from './literals.js';
+import { scan, spliced, stagesWithBodies } from './shell-scan.js';
 import { wordText } from './shell-word.js';
-
-/** Commands that fetch over the network. A GET is **not** outward by itself, on purpose: `curl -O
- *  https://example.com/file.tgz` is an ordinary download, and a gate that cards on every one of those is a gate
- *  the owner switches off inside a week — the same reason row 1.39 was not fixed bluntly. The name as a whole word,
- *  or as what a `$`-expansion begins with — `$CURL_BIN -d …` names curl as surely as `$CURL` does, and `\bcurl\b`
- *  read neither the fetch nor the pipe it fed a shell; not as what any word begins with, since `CURL_CA_BUNDLE=…`
- *  and `curl_easy_setopt` name none, and read as one they parked a benign export on the secret floor (R20 review of
- *  sends-body, twice). One group, so a pattern built on this one reads the alternation whole. */
-export const FETCHES = /(?:\b(?:curl|wget2?)\b|\$\{?(?:curl|wget)(?![a-z\d]))/iu;
 
 /** The command as every reader here is written against: trimmed, with runs of whitespace collapsed to one space.
  *
- *  **`OUTWARD` names its commands in two words** — `git push`, `npm publish`, `terraform apply` — and a pattern
- *  written with one space matches only one space. `git  push origin main` and `git\tpush origin main` are the
- *  same act and were not the same string, so the outward card was skipped in **every** mode, full-auto included,
- *  while `shellGrantTarget` — which normalised at its own call site — called that very command outward and
- *  granted it as one (R20 review, §25.73 row 3). The answer is not a second normalisation beside the first: it is that
- *  the normalisation lives **inside the one reading**, where no reader can hold it differently by holding it at
- *  all (R7).
- *
- *  A backslash before a newline is not a character either: the shell deletes the two, so `curl … | \⏎ bash` is
- *  `curl … | bash` — and `echo a\⏎#` is the word `a#`, not a comment, which a space in its place made one (R20 review
- *  of `be2e813`).
- *
- *  **Any other newline ends a command, as `;` does** (R20 pass 7, filed): collapsed to a space, `curl … | bash⏎
- *  ./configure` read `./configure` as the script bash was handed — allow on full-auto — and a line after a pipeline
- *  was read as one more word of its last stage. Not after what carries a command on to the next line — a pipe,
- *  `&&`/`||`, an opening `(`, a `;` already there — even with a comment between. **A comment is kept and read as
- *  code**: deleted, every `#` wrongly taken for one deleted a command (the R20 review of `c0f4999`); the newline that
- *  ends it stays a newline, as the one after a heredoc's delimiter does, and both still cut as `;` does.
- *
- *  **Inside a quote or a heredoc body, a newline is kept**, and with it the indentation after it; only the blanks
- *  between two words on a line close up. A `-c` program is a quoted line, and joined into one it lost where its
- *  comments end — `sh -c "⏎# fetch⏎curl … | sh⏎"` read as a comment to the end — and a body joined into the line was
- *  no longer a body to the next reader. So this is idempotent: read again, it reads the same (R20 review of
- *  `be2e813`, blockers 2 and 3), and `git  push` inside a quote is still `git push`. */
+ *  A newline that ends a command becomes `; `, as `sh` reads it. */
 export const oneSpaced = (command: string): string => {
   const joined = carriedPast(command.replace(CONTINUED, '$1'));
   const scanned = scan(joined);
@@ -102,59 +67,15 @@ const spacing = (lines: Lines, { at, run }: { readonly at: number; readonly run:
   return lines.kept.has(at) ? '\n' : '; ';
 };
 
-// ── A tool's own options, between its name and its verb (1.47) ───────────────────────────────────────────────
-//
-// `git push`, `npm publish`, `terraform apply`: the patterns name commands in two words, and every tool they name
-// takes options of its own between the two. `gh -R o/r pr create`, `npm --prefix ./app publish`, `docker --context
-// prod push`, `terraform -chdir=infra apply` were each **allow on full-auto** — the two-space `git  push` again,
-// spelled with a flag. `3960d41` lifted git's options out with a pattern; this reads every tool's.
-//
-// **One reading, with one fact that differs by tool: which of its options take the next word** (ruled 1.47).
-//  - **git's set is closed.** git refuses an option it does not know and only the few in `GIT_VALUES` take a
-//    separate value, so git is read exactly: `--no-pager` never swallows the verb, `-C`'s directory is never one.
-//  - **Every other tool's set is open.** cobra's flags (`gh`, `docker`, `supabase`) and npm's config run to
-//    hundreds, per version and per plugin; a list of them would be a guess that fails toward **silence**, since a
-//    value-taking option it missed would leave its value read as the verb and the verb unseen. So no list: an option
-//    not glued to its value may take the next word or not, **and both are read** — `docker --context push` and
-//    `docker --context prod push` both answer push. The only cost is a card where a value could itself be the verb.
-//  - **sed's verb is an option**, and GNU sed reads options anywhere on its stage: `sed -E -i`, `sed 's/a/b/' -i f`.
-//
-// It is a walk over the words, **right to left, once per verb**, and not a pattern: a pattern that let options stand
-// between a tool and its verb re-read the same run of options from every place a tool's name appeared in it, and a
-// crafted line (`git -C git -C …`) took seconds. Here every word is looked at a fixed number of times.
-
 /** git's own options that take the next word as their value (`--exec-path` alone prints, and takes none). */
 export const GIT_VALUES: ReadonlySet<string> = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env', '--attr-source']);
-/** The closed option sets. A tool not here has an open one. */
-const CLOSED: ReadonlyMap<string, ReadonlySet<string>> = new Map([['git', GIT_VALUES]]);
 
-/** A command named by a tool and the words of its verb: `git push`, `supabase functions deploy`. */
-export type Head = { readonly tool: string; readonly verb: readonly string[] };
-
-const WORD_CHAR = /\w/u;
 const BALANCED = /"[^"]*"|'[^']*'/gu;
 const SEPARATES = /[;&|]/u;
 
 /** A word that ends a run of options: a separator outside quotes. */
 const breaks = (word: string): boolean => SEPARATES.test(word.replace(BALANCED, ''));
 const isOption = (word: string): boolean => word.length > 1 && word.startsWith('-') && !breaks(word);
-/** The word names this tool, as `\btool` before a space did: `git`, `/usr/bin/git`, `$(git`, `"git` — and
- *  `<code>git` and `.git` too, which the plain two words have always matched and still do. */
-export const isTool = (word: string, tool: string): boolean => {
-  const lower = word.toLowerCase();
-  return lower.endsWith(tool) && !WORD_CHAR.test(lower.slice(-tool.length - 1, -tool.length));
-};
-/** Where a program can start: the whole word, or after a path, a subshell or a separator. Options are read only
- *  past a tool standing there, as `3960d41`'s pattern read git's: `>git` is a redirect's target, `.git` a directory,
- *  and `<code>git -C /x push</code>`, `` `gh -R o/r pr create` `` in a note and `'npm --prefix x publish'` in a
- *  script are prose — measured, five real heredocs and scripts carded on a first cut that took a quote or a backtick
- *  for a program's start. A shell's own inline program is read as a line of its own instead (`readsAHead`). A newline is
- *  a start: `oneSpaced` keeps the one after a delimiter, and `EOF⏎git -C /repo push` read `EOF⏎git` as no program (R20
- *  review of `6e291ce`). */
-const PROGRAM_START = /(?:^|[/(;&|\n])$/u;
-const standsAsProgram = (word: string, tool: string): boolean => isTool(word, tool) && PROGRAM_START.test(word.slice(0, -tool.length));
-/** The word starts with this verb, as `verb\b` did: `push`, `push;`, `run-script`. */
-const isVerb = (word: string, verb: string): boolean => word.toLowerCase().startsWith(verb) && !WORD_CHAR.test(word.slice(verb.length, verb.length + 1));
 
 /** How many words a value starting at each word covers: one, or up to the word that closes a quote it opens —
  *  `-c "user.name=A B"`. Paired left to right in one pass. */
@@ -170,64 +91,6 @@ const spansOf = (words: readonly string[]): readonly number[] => {
   });
   return spans;
 };
-
-/** The words after the option at `i`, as the tool's grammar reads them: is the verb reachable past it? A closed set
- *  says whether the option takes the next word; an open one tries it both ways, unless the option carries its
- *  value glued (`-chdir=infra`) or the next word is itself an option or a separator. */
-type Walk = { readonly words: readonly string[]; readonly spans: readonly number[]; readonly reach: readonly boolean[]; readonly takes: ReadonlySet<string> | undefined };
-
-/** Could the word after the option at `i` be that option's value? Never after `-chdir=infra`, and never an option or
- *  a separator itself. */
-const mayTakeNext = (words: readonly string[], i: number): boolean => {
-  const next = words[i + 1] ?? '';
-  return !(words[i] ?? '').includes('=') && next !== '' && !isOption(next) && !breaks(next);
-};
-
-const pastOption = ({ words, spans, reach, takes }: Walk, i: number): boolean => {
-  const pastValue = reach[i + 1 + (spans[i + 1] ?? 1)] === true;
-  if (takes !== undefined) return takes.has(words[i] ?? '') ? pastValue : reach[i + 1] === true;
-  return reach[i + 1] === true || (mayTakeNext(words, i) && pastValue);
-};
-
-/** For every word, whether the verb (a head's verb from its `at`th word on) is reachable from it past the tool's
- *  own options. */
-const reachOf = (words: readonly string[], spans: readonly number[], head: Head, at = 0): readonly boolean[] => {
-  const verb = head.verb[at] ?? '';
-  const rest = at + 1 < head.verb.length ? reachOf(words, spans, head, at + 1) : null;
-  const reach = words.map(() => false).concat(false);
-  const walk: Walk = { words, spans, reach, takes: CLOSED.get(head.tool) };
-  for (let i = words.length - 1; i >= 0; i -= 1) {
-    const word = words[i] ?? '';
-    reach[i] = (isVerb(word, verb) && (rest === null || rest[i + 1] === true)) || (isOption(word) && pastOption(walk, i));
-  }
-  return reach;
-};
-
-/** **Does the line run one of these heads**, whatever the tool's own options between its name and its verb? */
-const namesAHead = (one: string, heads: readonly Head[]): boolean => {
-  const lower = one.toLowerCase();
-  const named = heads.filter((head) => lower.includes(head.tool));
-  if (named.length === 0) return false;
-  const words = one.split(' ');
-  const spans = spansOf(words);
-  return named.some((head) => {
-    const reach = reachOf(words, spans, head);
-    const [first = ''] = head.verb;
-    const adjacent = (i: number): boolean => isVerb(words[i + 1] ?? '', first) && (head.verb.length === 1 || reach[i + 1] === true);
-    return words.some((word, i) => (isTool(word, head.tool) && adjacent(i)) || (standsAsProgram(word, head.tool) && reach[i + 1] === true));
-  });
-};
-
-/** **The heads a line runs, and those its shells run**: `bash -c "git -C . push"` hands a shell a line of its own, and
- *  that line is read as one — however deep the quotes go, once per level (R20 pass 7's reading, 1.47's heads). */
-export const readsAHead = (one: string, heads: readonly Head[], nested = 0): boolean =>
-  nested > SHELL_LINE.nesting ||
-  namesAHead(one, heads) ||
-  bodiesRun(one).some((body) => readsAHead(oneSpaced(body), heads, nested + 1)) ||
-  stagesOf(one).some((stage) => {
-    const program = inlineProgramOf(stage);
-    return program !== null && readsAHead(oneSpaced(program), heads, nested + 1);
-  });
 
 /** Where git's verb is among a segment's words, past git's own options; `words.length` when it has none. */
 export const gitVerbAt = (words: readonly string[]): number => {
@@ -257,15 +120,6 @@ export const gitReadActs = (verb: string, word: string): boolean => unquoted(wor
 
 /** sed writing in place: `-i`, BSD's `-I`, `--in-place`, or an `i` in a run of short flags (`-Ei`). */
 export const inPlace = (word: string): boolean => /^-(?:[a-z]*i|-in-place)/iu.test(word);
-
-/** **A sed that writes in place, wherever on its stage it was told to.** `\bsed -i\b` read the flag only beside the
- *  name, so `sed -E -i s/a/b/ f` in a review task was allow. One pass from the right, as the heads are read. */
-export const sedWritesInPlace = (one: string): boolean => {
-  const words = one.split(' ');
-  const ahead = words.map(() => false).concat(false);
-  for (let i = words.length - 1; i >= 0; i -= 1) ahead[i] = inPlace(words[i] ?? '') || (!breaks(words[i] ?? '') && ahead[i + 1] === true);
-  return words.some((word, i) => isTool(word, 'sed') && ahead[i + 1] === true);
-};
 
 export const ENV_ASSIGN = /^[A-Za-z_]\w*=\S*$/u;
 
@@ -363,80 +217,12 @@ const howOf = (words: readonly string[]): readonly string[] => {
 };
 const TAKES_A_VALUE = /^(?:[-+][oO]|--rcfile|--init-file)$/u;
 
-/** Which heredoc bodies to drop. `data`: every body its opening line does not run — `cat > README.md <<'EOF'`
- *  writing an install line into a README is a worker documenting, not installing; two of the seven real commands
- *  the first cut of 1.44 carded were exactly that (§25.83). `literal`: only the bodies behind a quoted delimiter,
- *  which the shell never expands, so a `$(…)` in one is text (1.48). `bash <<'EOF'` keeps its body either way,
- *  because there the body runs. */
-type Bodies = 'data' | 'literal';
-
-type Heredoc = Scanned['heredocs'][number];
-
-const runsItsBody = (command: string, h: Heredoc): boolean => pipelineOfOpening(command, h).stages.some((stage) => runnerOf(stage) !== undefined);
-
-/** The line with those bodies gone — and their openers with them, all but the `<<`: an opener left whole opened a body
- *  again on the next reading, over the lines under it, as far as the next line that happened to hold its tag. */
-export const withoutBodies = (command: string, which: Bodies): string => {
-  const dropped = scan(command).heredocs.filter((h) => !((which === 'literal' && h.quote === '') || runsItsBody(command, h)));
-  return spliced(command, dropped.flatMap((h) => [[h.at + OPENS.length, h.rest], [h.body, h.end]] as const), () => '');
-};
 const OPENS = '<<';
 
 const isShell = (runner: Runner | undefined): boolean => runner === SHELL || runner === SOURCES;
-/** **A body is another language's in two shapes, and a shell's line in every other**: that language's runner opens it
- *  (`python3 - <<'PY'`), or bare `cat`s hand it straight on to one (`cat <<'EOF' | node`) — a runner that reads it as its
- *  program, not one handed `-c` or a script, to which the body is data. The readings before this named what makes a body
- *  a shell's instead, and each missed one bash then ran: a shell elsewhere on the line (R20 review of `4fcaf2f`), a `tee`
- *  copying it (of `4c307bc`), then `cat > s.sh <<'EOF' | node`, `command tee`, `env tee` and `dd of=` (of `7bb0666`).
- *  Named this way round, a shape it misses costs a card. */
-const shellsBody = ({ stages, opener, sure }: Pipeline): boolean => {
-  const at = stages.findIndex((stage, i) => i >= opener && !BARE_CAT.test(stage));
-  return !sure || at < 0 || !takesItsProgram(stages[at] ?? '');
-};
-const BARE_CAT = /^\s*cat\s*$/u;
-/** Another language's runner reading its program from stdin: no inline flag, and no script named after its options. */
-const takesItsProgram = (stage: string): boolean => {
-  const runner = runnerOf(stage);
-  if (runner === undefined || isShell(runner)) return false;
-  const words = unwrapped(wordsOf(stage));
-  const how = howOf(words);
-  const operand = words[how.length + 1] ?? '';
-  return !how.some((w) => runner.inline?.test(w) === true) && (operand === '' || operand.startsWith('<') || how.includes('-'));
-};
 
-/** **The programs in another language on the line** — a body handed to one, and the text after `python3 -c`, `node -e`,
- *  `perl -e` — as the shell lines they may hand a shell: `execSync('curl … | sh')` and `os.system("…")` run their string
- *  as one (R20 review of `4fcaf2f`). Only a program that names a way to run a shell is read, and only its quoted text,
- *  never its code: a Python comment quoting an installer is Python, and on the corpus seven scripts that wrote docs and
- *  tests quoting one named no such way. Read two ways, each a line of its own: every line's quoted pieces, paired
- *  afresh on each line so no apostrophe in a comment pairs the rest wrongly, and its string literals as words, those
- *  only a comma apart as one command's — `subprocess.run(["sh", "i.sh"])` runs `sh i.sh`. What such a program does in
- *  its own language — a fetch it `exec`s itself — is its own, and no shell line's. */
-export const foreignShellLines = (command: string, stages: readonly string[]): readonly string[] =>
-  [...foreignBodies(command), ...stages.flatMap((stage) => foreignInline(stage))].filter(runsAShell).flatMap(({ program }) => [quotedPieces(program), argvOf(program), commandQuotes(program).join('\n')]);
-
-/** A program in another language, and whether a backtick in it runs a shell — Perl's, Ruby's and PHP's does. */
-type Foreign = { readonly program: string; readonly backticks: boolean };
-const BACKTICKS_RUN: ReadonlySet<Runner> = new Set([EVALS, PHP]);
-const foreignBodies = (command: string): readonly Foreign[] =>
-  scan(command).heredocs.flatMap((h) => {
-    const pipeline = pipelineOfOpening(command, h);
-    return shellsBody(pipeline) ? [] : [{ program: command.slice(h.body + 1, h.close), backticks: pipeline.stages.some((stage) => BACKTICKS_RUN.has(runnerOf(stage) ?? SHELL)) }];
-  });
-const FOREIGN_RUNNER = /python|node|perl|ruby|php/iu;
-const foreignInline = (stage: string): readonly Foreign[] => {
-  const program = FOREIGN_RUNNER.test(stage) ? inlineOf(stage, anotherLanguage) : null;
-  return program === null ? [] : [{ program, backticks: /\b(?:perl|ruby|php)\b/u.test(stage) }];
-};
 /** The calls a program in another language runs a shell through: `system`, `popen`, `exec…`, `spawn…`, `subprocess`,
  *  `child_process`, `shell_exec`, `passthru`, `proc_open`, `Open3`, `getoutput`, `Command`, `execa`, `shelljs`. */
-/** Bounded by letters and digits, not `\b`: `_` is a word character, and `create_subprocess_shell` and `posix_spawn` named
- *  no call (R20 review of `6e291ce`). */
-const SHELL_CALLS = /(?<![A-Za-z\d])(?:system|popen|exec\w*|spawn\w*|subprocess|child_process|shell_exec|passthru|proc_open|Open3|getoutput|Command|execa|shelljs)(?![A-Za-z\d])/u;
-const runsAShell = ({ program, backticks }: Foreign): boolean => SHELL_CALLS.test(program) || (backticks && (program.includes('`') || commandQuotes(program).length > 0));
-/** Each line's pieces inside a quote: every second piece, counted from the line's own start. */
-const quotedPieces = (program: string): string => program.split('\n').flatMap((line) => line.split(/["'`]/u).filter((_, i) => i % QUOTES_PAIR === 1)).join('\n');
-const QUOTES_PAIR = 2;
 
 const bodiesWhere = (command: string, keep: (pipeline: Pipeline) => boolean): readonly string[] =>
   scan(command).heredocs.filter((h) => keep(pipelineOfOpening(command, h))).map((h) => command.slice(h.body + 1, h.close));
@@ -485,10 +271,6 @@ export const inlineProgramOf = (stage: string): string | null => inlineOf(stage,
 /** Which runner's inline program a reading takes: a shell's `-c` and `eval`, or another language's `-c`/`-e`/`-r`. */
 type Takes = (name: string, how: readonly string[]) => boolean;
 const aShell: Takes = (name, how) => (name === 'eval' ? how.length === 0 : RUNNERS.get(name) === SHELL && how.some((w) => SHELL.inline?.test(w) === true));
-const anotherLanguage: Takes = (name, how) => {
-  const runner = RUNNERS.get(name);
-  return runner !== undefined && !isShell(runner) && how.some((w) => runner.inline?.test(w) === true);
-};
 
 /** The inline program a stage's runner is handed, where `takes` says that runner's is one to read. */
 const inlineOf = (stage: string, takes: Takes): string | null => {

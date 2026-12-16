@@ -17,7 +17,7 @@
 // **Nothing here accepts a line on the owner's behalf.** That is the item's one explicit out-of-scope, and it is
 // a rule rather than an omission: a loop that taught itself what the owner meant would be a loop that learns its
 // own mistakes. The card is raised as a plain question with `y` and `n`, and it is deliberately **not** put
-// through `escalationOf` — `never ask me` silences acts, and this is not an act (`proposeOne` says so in one
+// through the gate (`permissions.ts`) — `never ask me` silences acts, and this is not an act (`proposeOne` says so in one
 // line, and a test holds it).
 //
 // The reading goes the other way too: P13's lesson was that the owner's words never reached the thing that
@@ -286,7 +286,7 @@ export type Loop = { readonly stop: () => void };
  *  reversal has to know this exists (R16). A candidate is announced as `feedback.proposed` **before** the card
  *  goes up, so the digest carries it whether or not anybody was there to answer (R29 — the event is the fact).
  *
- *  **The card is a question, not a permission.** It never reaches `escalationOf`, so `never ask me` does not
+ *  **The card is a question, not a permission.** It never reaches the gate, so `never ask me` does not
  *  answer it: the owner says `y` or the line is not kept, which is the item's one out-of-scope turned into the
  *  only path there is. */
 export const createLoop = (d: LoopDeps): Loop => {

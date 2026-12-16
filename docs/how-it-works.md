@@ -705,9 +705,9 @@ The controls above were tried only on the CLI versions each route was tested on,
 says them, and not every control on every version. A new CLI can change how it stops, reports usage or asks permission. When a task's worker runs a
 version outside its route's range, or one that does not say its version:
 
-- **Someone can answer** (the dial below full-auto, no "never ask me" kept): the task runs, and its worker line
-  says once that the version is untested.
-- **Nobody is asked** (the dial at full-auto, or "never ask me" kept): Briefy first checks the route's controls on
+- **On manual**, where you are asked before each command: the task runs, and its worker line says once that the
+  version is untested.
+- **On every dial but manual**, where a worker's commands run with no card: Briefy first checks the route's controls on
   that version itself, once. One worker of the route, in a checkout of its own, is given two small turns: a write the
   check forbids must be refused, a command must stay inside its sandbox, usage must be reported, and a stop must end
   the turn and the command it started. What happened is read off the disk and the turn's events, never off what the
@@ -715,7 +715,7 @@ version outside its route's range, or one that does not say its version:
   its own. Proved, the version is kept in `proven-cli.json` in Briefy's home and the task starts. Three tasks that
   verified on the version with you there to answer prove it too. Where the check does not pass, or a step could not
   be checked, the task is paused before its first turn, with its work kept, and the row says why and how to go on:
-  `/mode auto-edits` puts the dial where you can be asked, and the paused task carries on by itself. A control that
+  `/mode manual` asks you before each command, and `/resume` carries the paused task on. A control that
   did not hold is not checked again for a day; a check that proved nothing either way (the model skipped a step, a turn
   did not end) is made again after a quarter of an hour; one cut short because Briefy stopped, or that could not
   start, is kept against nothing. A Codex worker first looks for an installed codex inside
@@ -747,7 +747,7 @@ measured.
 | Web fetch | untrusted input and a way out (the URL carries data) | Codex worker: the proxy's card. The other vendor's CLI worker, headless: the same egress policy is asked in its hook (the list, a grant for this repo, or a card). Its attach terminal: you are at it, and the CLI's own prompts are yours |
 | Context servers (`/context add`) | untrusted input and a way out (its queries reach its server) | Allowed without a card. A server started by command runs in the jail on every route (on the other vendor's CLI through its command prefix, `jail-prefix.ts`), so a new site is the proxy's card. A server named by URL is reached at that URL alone, which you chose when you added it; on the other vendor's CLI routes that call leaves outside the proxy |
 | Hosts on the egress list, and hosts allowed always for this repo | a way out | The list is never asked: model APIs, package registries and code hosts are on it. An "always for this repo" answer lasts 7 days, then the host is asked again |
-| Any other host, under full-auto really switched on | a way out | No card: the task's row and `/decisions` say the site once per worker. No "always" is written. In shadow, below full-auto, or for a task that has read a secret, the host's card comes as before. A card up when full-auto is switched on comes down as allowed. "never ask me" does not let a new host through. A host's card nobody answers for 3 minutes while it heads the queue closes as not answered: the worker goes on without that host, nothing pauses, the row says so, and the task's next resume asks again |
+| Any other host, on every dial, full-auto too | a way out | A card: allow once, always for this repo, or no. Moving the dial to full-auto leaves a card up, and "never ask me" does not let a new host through. A host's card nobody answers for 3 minutes while it heads the queue closes as not answered: the worker goes on without that host, nothing pauses, the row says so, and the task's next resume asks again |
 
 ## What each route keeps of the CLI you know
 

@@ -13,10 +13,10 @@ const READ_PROGRAMS: ReadonlySet<string> = new Set([
   'which', 'whereis', 'type', 'readlink', 'realpath', 'dirname', 'basename', 'echo', 'printf', 'pwd', 'date',
   'true', 'false', 'diff', 'comm', 'join', 'paste', 'nl', 'column', 'strings', 'od', 'hexdump', 'xxd', 'shasum', 'jq',
 ]);
-export const GIT_READ: ReadonlySet<string> = new Set(['log', 'show', 'diff', 'status', 'rev-parse', 'ls-files', 'ls-tree', 'blame', 'grep', 'shortlog', 'describe', 'cat-file']);
+const GIT_READ: ReadonlySet<string> = new Set(['log', 'show', 'diff', 'status', 'rev-parse', 'ls-files', 'ls-tree', 'blame', 'grep', 'shortlog', 'describe', 'cat-file']);
 export const REDIRECT = /[<>]/u;
 const FIND_ACTS = /\s-(exec|execdir|ok|okdir|delete)\b/u;
-export const FILE_FLAGS = /\s(-o\b|--output)/u;
+const FILE_FLAGS = /\s(-o\b|--output)/u;
 /** **`ffprobe` only looks**, but for these (the walk of 2026-11-30): `-o`/`-output` and `-report` write a file, and a
  *  `lavfi` input's filters can (`ametadata=…:file=`); a `://` address reaches the network, and `-f` can open a device
  *  (`avfoundation`: the camera, the microphone, the screen). The gate's look only (`readOnlyShell`): a plain look
@@ -25,7 +25,7 @@ export const FILE_FLAGS = /\s(-o\b|--output)/u;
 const FFPROBE_WRITES = /\s-(o|output|report|f)\b|lavfi|file=|:\/\//u;
 /** A git read that runs a program or writes (`gitReadActs`: `grep -O<cmd>`, `--output=<file>`), read on the line as
  *  written — quotes and all, since `'-O<cmd>'` is the flag to git and `masked` would blank it. */
-export const gitReadThatActs = (segment: string): boolean => {
+const gitReadThatActs = (segment: string): boolean => {
   const words = wordsOf(segment);
   const at = gitVerbAt(words);
   const verb = words[at] ?? '';
@@ -60,7 +60,7 @@ const programsUnread = (command: string): boolean =>
 /** **A git stage whose words hold an expansion is no proven read** (the read of 2026-11-30): its flags are not on the line.
  *  `git grep -e x $(cat f)` with `-Osh` in f, or `O=-Osh; git grep -e x $O`, ran each matching file as a shell script,
  *  and was allowed on every dial, manual included. */
-export const gitExpands = (command: string): boolean => stagesOf(oneSpaced(command)).some((stage) => headOf(wordsOf(stage)) === 'git' && /[$`]/u.test(stage));
+const gitExpands = (command: string): boolean => stagesOf(oneSpaced(command)).some((stage) => headOf(wordsOf(stage)) === 'git' && /[$`]/u.test(stage));
 
 /** Provably read-only: no redirection, every program named, and every segment's program only looks. Anything
  *  unproven is not. */

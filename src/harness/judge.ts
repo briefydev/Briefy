@@ -12,24 +12,18 @@
 //
 // **A rule outranks the profile.** The judge runs before the mode's own ruling and before any grant: full-auto
 // does not dissolve a rule the owner wrote, and `always allow npm test` does not survive a `never run npm`.
-//
-// P12 adds the **verdict routing**, which is the same principle one turn further: `never ask me` is a rule too,
-// so it outranks the card itself. Anything that would have needed a person is answered here instead — except
-// the two floors, which are neither asked about nor done.
 import { gitCallCommands } from '../core/git-calls.js';
 import { compileRule } from '../memory/ratchet.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Asker } from './ask.js';
-import { floorOf, ruledOn, permittedProgram, unpermittedHost, type Floor } from './floors.js';
-import { plainlyLooks, reachesOutward } from './modes.js';
-import type { Lift } from '../memory/rules.js';
-import type { PermissionRequest } from '../workers/adapter.js';
+import { ruledOn } from './floors.js';
+import { plainlyLooks } from './modes.js';
 import { detectJailBackend } from '../workers/jail-backend.js';
 import { matchersOf, standingOf, toRegex, type Matchers } from '../memory/rules.js';
 import { DAYS, splitCondition, type Condition } from '../memory/conditions.js';
 import type { Memory, Store } from '../memory/store.js';
 import { withDefaults } from '../memory/preferences.js';
-import { isReport, isUnjailed, namedIn, reachesScratch, saysOnly } from '../workers/describe.js';
+import { isReport, namedIn, saysOnly } from '../workers/describe.js';
 import { asRun, keptBy } from '../core/shell-as-run.js';
 
 /** Something about to happen: a worker's tool call, or one of briefy's own acts. `tool` is the tool's name or
@@ -371,93 +365,4 @@ export const refusedCall = (store: Store, tool: string, input: unknown, call: st
 export const rulesSay = (store: Store, act: Act): Ruling => {
   const rules = store.byKind('rule');
   return rules.ok ? ruleRuling(rules.value, act) : ALLOW;
-};
-
-/** What becomes of an act that would otherwise have needed a person (P12).
- *
- *  - `card` — nobody wrote `never ask me`, so the question is still the owner's and the gate raises it.
- *  - `answer` — the rule is kept: the supervisor answers this row of the escalation contract itself, and the
- *    decision goes in the digest under the owner's own words.
- *  - `park` — the rule is kept **and** this is one of the two floors. It is not asked about and it is not done:
- *    the task parks with a default and a deadline, and the digest names the standing rule that lifts it. */
-export type Escalation =
-  | { readonly kind: 'card' }
-  | { readonly kind: 'answer'; readonly rule: string }
-  | { readonly kind: 'park'; readonly rule: string; readonly floor: Floor };
-
-/** The routing itself: pure, three inputs' worth of state reduced to one word, so the gates that use it read as
- *  one decision rather than three copies of it (R7). `never` is the rule in force here (`harness/never.ts`),
- *  `floor` is what `harness/floors.ts` made of the act.
- *
- *  **The floor only matters under the rule.** Without `never ask me` a payment past the budget and a secret
- *  going out were always cards and still are: this item takes the card away, so it owes a floor in its place —
- *  it does not put a new wall in front of someone who never asked for one. */
-export const escalationOf = (never: { readonly rule: string } | null, floor: Floor | null): Escalation => {
-  if (never === null) return { kind: 'card' };
-  return floor === null ? { kind: 'answer', rule: never.rule } : { kind: 'park', rule: never.rule, floor };
-};
-
-// ── The four verdicts (part E item 3) ────────────────────────────────────────────────────────────────────────
-//
-// Everything above decides what the owner's **rules** say. This decides, for an act no rule settled and no
-// policy allowed outright, **who answers it** — and that is one question with four possible words, read in one
-// place (R7). P13's lesson a day ago was exactly this: the strength a rule reported and the table the judge
-// built were two readings of one grammar, and they drifted. There is no second reading here.
-//
-// **Code alone decides; no model is asked.** Money, a secret, an outward call and a tainted task go to the person,
-// because those are the four the owner carved out by name. The owner's own permit for a program sends it to the answerer; anything
-// else is `unknown`, which on the dial is allowed with that said, the jail bounding it.
-
-/** The judge's four words. `deny` is a rule of the owner's; `allow` is the profile's own ruling; `human` and
- *  `answerer` are this module's, and are the whole of the question "who answers a card". Carried by `Judgment`
- *  rather than exported on its own: one name for the verdict, and one thing to import (R7). */
-type Verdict = 'allow' | 'answerer' | 'human' | 'deny';
-
-/** Which row sent this to a person, in the word the card's first line names. `unknown` is what no rule settled —
- *  **and an unknown is never an allow**. */
-type Because = 'money' | 'secret' | 'outward' | 'taint' | 'sensitive' | 'unknown';
-
-/** What a park on the full-auto dial begins with, so the worker and the digest read the row before the request. It
- *  was the first line of a card (`came to you because: `) until full-auto stopped raising cards (2026-09-14). */
-export const PARKED_BECAUSE = 'parked because: ';
-
-export type Judgment = { readonly verdict: Verdict; readonly because: Because | null; readonly why: string };
-
-/** What the code half found, if anything. */
-type Row = { readonly because: Because; readonly why: string };
-
-/** **The code half**: the owner's four named rows, in the order they outrank each other.
- *
- *  Money and secret are `floors.ts`'s own readings, unchanged — P12 built them and they are not built twice
- *  (R7); what differs is only what becomes of them, which is this item's question and not theirs. Outward is
- *  `modes.ts`'s reading, and the **allowlist is the owner's permit grammar** — `api.stripe.com is fine` — with
- *  no built-in list of hosts behind it, because a host briefy allowed on its own would be a policy nobody wrote.
- *
- *  **Taint outranks the allowlist, and that is the whole point of it.** A task that has read a secret sends
- *  every later outward call to the person, permitted host or not: the host being fine says where the bytes are
- *  going and says nothing about what is in them. */
-export const codeHalf = (req: PermissionRequest, o: { readonly lifts: readonly Lift[]; readonly tainted: string | null; /** Whether a path is there to read, from the task's checkout (`floors.ts secretReadIn`). */ readonly there?: (path: string) => boolean }): Row | null => {
-  const floor = floorOf(req, o.lifts, o.there);
-  if (floor !== null) return { because: floor.kind, why: floor.would };
-  const leaves = reachesOutward(req);
-  // Scratch never lifts taint: `/tmp` is readable by other processes (the owner, 2026-10-15).
-  if (o.tainted !== null && (leaves || reachesScratch(req) || isUnjailed(req))) return { because: 'taint', why: `${o.tainted} was read earlier in this task, so what leaves now is not checkable from here` };
-  if (!leaves) return null;
-  const host = unpermittedHost(req, o.lifts);
-  if (host === null) return null;
-  return { because: 'outward', why: host === '' ? 'this leaves the machine and briefy cannot name where to' : `this leaves the machine, and no rule of yours says ${host} is fine` };
-};
-
-/** **The judge's verdict for one act**, and the only place the four words are decided.
- *
- *  `allow` and `deny` do not arise here: a rule's `deny` and the profile's `allow` are settled before this is
- *  asked, and inventing either here would be the second reading P13 was about. What is left is who answers,
- *  and the answer is `human` unless the owner's own permit names the program. */
-export const verdictFor = (req: PermissionRequest, o: { readonly lifts: readonly Lift[]; readonly tainted: string | null; readonly there?: (path: string) => boolean }): Judgment => {
-  const row = codeHalf(req, o);
-  if (row !== null) return { verdict: 'human', because: row.because, why: row.why };
-  // The owner's own permit for the program (row 6): a rule they wrote is not a guess.
-  if (permittedProgram(req, o.lifts)) return { verdict: 'answerer', because: null, why: '' };
-  // On the dial it is allowed with that said (`permissions.ts judged`), the jail bounding it — never a stop of Briefy's own.
-  return { verdict: 'human', because: 'unknown', why: 'the judge could not tell what this is from the line and the call alone' };
 };

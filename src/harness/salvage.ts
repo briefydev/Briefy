@@ -209,12 +209,10 @@ const toldItsFiling = (store: Pick<Store, 'events'>, taskId: string): boolean =>
 };
 
 /** **A task filed to read that changed tracked files says so** (the owner, 2026-11-25: "Briefy says so if it changed
- *  files"). Where one approval covers a worker's whole session, the dial grants it to a task filed investigate, browse
- *  or run as to a build task (`modes.ts sessionAsked`), and no call after it is ruled, so nothing said the filing when
- *  such a task wrote. Said where its work is looked at as it ends, once a task, on its row as a call past the filing is
- *  (`permissions.ts sayMisfiled`): how many files, and where they stand as it is said. A task that changed nothing says nothing. */
+ *  files"). Said where its work is looked at as it ends, once a task: how many files, and where they stand as it is said. A
+ *  task that changed nothing says nothing. */
 const sayChanged = async (o: { readonly store: Pick<Store, 'events' | 'task'>; readonly bus: EventBus }, p: Pick<Progress, 'lease' | 'mode' | 'taskId'>): Promise<void> => {
-  const filed = p.lease.answer === true || p.lease.worker.capability.controls.permissions !== 'at-spawn' ? null : filedNotToChange(p.mode);
+  const filed = p.lease.answer === true ? null : filedNotToChange(p.mode);
   if (filed === null) return;
   const base = await taskDiffBase(p.lease, taskIn(o.store, p.taskId));
   const left = await leftChangedIn(p.lease.worktree.path, base.ok ? base.value : '');
