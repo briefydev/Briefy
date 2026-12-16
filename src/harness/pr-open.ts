@@ -6,13 +6,13 @@
 //
 // Both acts run as the developer, outside the jail (13.8): the push is to the owner's own remote and `gh` reads
 // the owner's own login. Each is put to the judge in its own words first (P11), so "never push" still stops it.
-import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { err, ok, type Result } from '../core/result.js';
 import type { EventBus } from '../core/events.js';
-import { taskRows, type PrRow } from '../memory/store.js';
+import { taskIn, taskRows, type PrRow } from '../memory/store.js';
 import { mayBriefy, type OwnDeps } from './judge.js';
 import { gh as realGh, type Gh } from './gh.js';
 import { git, withBranch } from './results.js';
-import { prTitle, proofBody, type BodyInput } from './pr-body.js';
+import { prTitle, proofBody, videoIn } from './pr-body.js';
 import { remoteBase } from './base-sync.js';
 import { ruleInto } from './lands-on.js';
 import type { Net } from './offline.js';
@@ -21,10 +21,9 @@ import { oneAtATime } from '../core/serialize.js';
 import { repoKey } from '../core/same-path.js';
 import { titledText, titleOf } from '../ui/work-title.js';
 import { lifecycleState } from '../core/lifecycle.js';
-import { checkPublication, findPublication, notOnGithub, observeCreated, planPublication, publicationMarker, publicationUnresolved, checkedPushPublication, readPublication, savePublication, type PublicationIntent, type PublishedPr } from './pr-publication.js';
-import { updatePublication } from './pr-update.js';
+import { notOnGithub, publicationOf, pushPublication, type Publication } from './pr-publication.js';
 import { publicationBody } from './pr-publication-evidence.js';
-import { droppedPublication, publicationRemote, pushedOnly } from './pr-publication-remote.js';
+import { findOpen, publicationRemote, publicationTarget, pushedOnly, type PublishedPr } from './pr-publication-remote.js';
 import type { PrPatch } from '../memory/store-prs.js';
 
 export type PrDeps = OwnDeps & { readonly bus: EventBus; readonly gh?: Gh; /** Asked while a PR waits for GitHub (`pr-offline.ts`); a test's own. */ readonly net?: Net };
@@ -78,78 +77,38 @@ export const prSnapshot = (store: PrDeps['store'], workId: string): PrRow => {
 
 type Branched = Parameters<Parameters<typeof withBranch>[2]>[0];
 
-type Creation = { readonly repo: string; readonly body: string; readonly intent: PublicationIntent };
-const adoptInitial = async (d: PrDeps, at: Creation, found: PublishedPr): Promise<Result<PublishedPr, string>> => {
-  const { repo, intent } = at, gh = d.gh ?? realGh;
-  if (intent.state === 'creating') return ok(found);
-  const checked = await checkInitial(d, repo, intent);
-  if (!checked.ok) return checked;
-  const remote = await publicationRemote(gh, repo, intent, found.number);
-  if (!remote.ok) return remote;
-  const current = await checkInitial(d, repo, intent);
-  if (!current.ok) return current;
-  const marked = `${at.body}\n\n${publicationMarker(intent)}`;
-  const saved = savePublication(d, { ...intent, state: 'creating', body: marked }, 'pushed');
-  if (!saved.ok) return err(saved.error.message);
-  // A refusal is not read: what GitHub holds now is, and only the marked body counts.
-  await gh(repo, ['pr', 'edit', String(found.number), '--repo', intent.target, '--body', marked]);
-  const observed = await observeCreated(gh, repo, intent, found.url);
-  return observed.ok ? ok({ ...observed.value, adopted: true }) : observed;
-};
-const attemptCreate = async (gh: Gh, repo: string, next: PublicationIntent): Promise<Result<PublishedPr, string>> => {
-  const attempted = await tryCatch(() => gh(repo, ['pr', 'create', '--repo', next.target, '--base', next.base, '--head', next.head, '--title', next.title ?? '', '--body', next.body ?? '']));
-  const made = attempted.ok ? attempted.value : err(publicationUnresolved);
-  if (!made.ok) {
-    const observed = await findPublication(gh, repo, next, { uncertain: true });
-    return observed.ok && observed.value !== null ? ok({ ...observed.value, adopted: false }) : err(publicationUnresolved);
-  }
-  const url = made.value.trim().split('\n').at(-1) ?? '';
-  return observeCreated(gh, repo, next, url);
-};
-const createInitial = async (d: PrDeps, at: Creation): Promise<Result<PublishedPr, string>> => {
-  const { repo, intent } = at;
-  const localBase = await git(repo, ['rev-parse', '--verify', '--quiet', intent.base]);
-  const titleBase = localBase.ok ? intent.base : await remoteBase(repo, intent.base);
-  const subjects = await git(repo, ['log', '--no-merges', '-1', '--format=%s', `${titleBase}..${intent.sha}`, '--']);
+const ghOf = (d: PrDeps): Gh => d.gh ?? realGh;
+const bodyOf = (d: PrDeps, p: Publication, video?: string): string => publicationBody(d.store, proofBody(d.store, { id: p.workId, brief: p.brief, summary: p.summary, ...(video === undefined ? {} : { video }) }), p);
+const create = async (d: PrDeps, repo: string, p: Publication): Promise<Result<PublishedPr, string>> => {
+  const localBase = await git(repo, ['rev-parse', '--verify', '--quiet', p.base]);
+  const from = localBase.ok ? p.base : await remoteBase(repo, p.base);
+  const subjects = await git(repo, ['log', '--no-merges', '-1', '--format=%s', `${from}..${p.sha}`, '--']);
   if (!subjects.ok) return err(`could not read PR title commits: ${subjects.error}`);
-  const next: PublicationIntent = { ...intent, state: 'creating', body: `${at.body}\n\n${publicationMarker(intent)}`, title: prTitle(intent.brief, intent.summary, subjects.value) };
-  const checked = await checkInitial(d, repo, intent);
-  if (!checked.ok) return checked;
-  const saved = savePublication(d, next, 'pushed');
-  return saved.ok ? attemptCreate(d.gh ?? realGh, repo, next) : err(saved.error.message);
+  const made = await ghOf(d)(repo, ['pr', 'create', '--repo', p.target, '--base', p.base, '--head', p.head, '--title', prTitle(p.brief, p.summary, subjects.value), '--body', bodyOf(d, p)]);
+  const url = made.ok ? made.value.trim().split('\n').at(-1) ?? '' : '', number = Number(url.split('/').at(-1));
+  if (Number.isSafeInteger(number) && number > 0) return ok({ number, url, base: p.base, adopted: false });
+  // Its answer was lost, or another hand was first: GitHub says what stands, and its own words say why where nothing does.
+  const found = await findOpen(ghOf(d), repo, p);
+  if (found.ok && found.value !== null) return ok(found.value);
+  return err(made.ok ? `GitHub did not name the pull request it made — /pr ${p.workId} looks for it again` : `the pull request was not opened: ${made.error}`);
 };
-/** A dispatched create is never replayed. Readback is tied to the saved target, artifact and marker. */
-const createOrAdopt = async (d: PrDeps, at: Creation): Promise<Result<PublishedPr, string>> => {
-  const found = await findPublication(d.gh ?? realGh, at.repo, at.intent, { uncertain: at.intent.state === 'creating' });
-  return !found.ok ? found : found.value === null ? createInitial(d, at) : adoptInitial(d, at, found.value);
+/** An open PR of the branch is taken up, never a second one made; its body becomes this work's. */
+const createOrAdopt = async (d: PrDeps, repo: string, p: Publication): Promise<Result<PublishedPr, string>> => {
+  const found = await findOpen(ghOf(d), repo, p);
+  if (!found.ok) return found;
+  if (found.value === null) return create(d, repo, p);
+  const edited = await ghOf(d)(repo, ['pr', 'edit', String(found.value.number), '--repo', p.target, '--body', bodyOf(d, p)]);
+  return ok(edited.ok ? found.value : { ...found.value, unedited: edited.error });
 };
 
-const publicationSaid = (d: PrDeps, id: string, made: PublishedPr): string => `${made.adopted ? 'adopted' : 'opened'} PR #${String(made.number)} → ${made.base} for ${titleOf(id, d.store) || 'this work'} · ${made.url}`;
+const publicationSaid = (d: PrDeps, id: string, made: PublishedPr): string => `${made.adopted ? 'adopted' : 'opened'} PR #${String(made.number)} → ${made.base} for ${titleOf(id, d.store) || 'this work'} · ${made.url}${made.unedited === undefined ? '' : ` — its text was not updated: ${made.unedited}`}`;
 
 /** The first `/pr`: the right base, an open PR adopted rather than refused as "already exists", and the row kept. */
-const open = async (d: PrDeps, repo: string, row: Branched, o: { readonly input: BodyInput; readonly intent: PublicationIntent }): Promise<Result<string, string>> => {
-  const { intent } = o;
-  const checked = await checkInitial(d, repo, intent);
-  if (!checked.ok) return checked;
-  const made = await createOrAdopt(d, { repo, intent, body: publicationBody(d.store, proofBody(d.store, o.input), intent) });
+const open = async (d: PrDeps, repo: string, row: Branched, p: Publication): Promise<Result<string, string>> => {
+  const made = await createOrAdopt(d, repo, p);
   if (!made.ok) return made;
-  const { number, url } = made.value;
-  const unchanged = await checkInitial(d, repo, intent);
-  if (!unchanged.ok) return err(publicationUnresolved);
-  const final = await observeCreated(d.gh ?? realGh, repo, intent, url);
-  if (!final.ok) return final;
-  const current = await checkInitial(d, repo, intent);
-  if (!current.ok) return err(publicationUnresolved);
-  const saved = d.store.transaction(() => {
-    const pending = readPublication(d.store, repo, row.id);
-    if (!pending.ok) return pending;
-    if (pending.value?.id !== intent.id || pending.value.state !== 'creating') return err(new Error('PR publication intent changed before confirmation'));
-    const existing = d.store.prOf(row.id);
-    if (!existing.ok) return existing;
-    if (existing.value !== null) return err(new Error('this publication already has a PR row; its progress was preserved'));
-    const kept = d.store.keepPr(row.id, { repo: row.repo ?? repo, number, url, base: made.value.base, branch: intent.head, pushed: intent.sha, state: 'open', fromStates: ['open', 'closed', 'stopped'], seen: [], tries: {}, fixing: '', answering: [] });
-    return kept.ok ? savePublication(d, { ...pending.value, state: 'confirmed', published: { number, url } }, 'creating') : kept;
-  });
+  const { number, url, base } = made.value;
+  const saved = d.store.keepPr(row.id, { repo: row.repo ?? repo, number, url, base, branch: p.head, pushed: p.sha, state: 'open', fromStates: ['open', 'closed', 'stopped'], seen: [], tries: {}, fixing: '', answering: [] });
   if (!saved.ok) return err(`PR #${String(number)} exists at ${url}, but could not be saved: ${saved.error.message}`);
   const said = publicationSaid(d, row.id, made.value);
   sayPr(d, row.id, said);
@@ -179,17 +138,8 @@ const mayPublish = async (d: PrDeps, branch: string, o: { readonly opening: bool
   return mayBriefy(d, 'pr', `a pull request for ${branch}`);
 };
 
-/** Read the current durable row after every await; a captured row cannot certify its successor. */
-const checkInitial = (d: PrDeps, repo: string, intent: PublicationIntent): Promise<Result<string, string>> => withBranch(d.store, intent.workId, async (now) => {
-  if ((now.named ?? now.branch) !== intent.head) return err('the publication head ref changed');
-  const base = await baseFor(d.store, repo, now);
-  return base.ok ? checkPublication(d.store, repo, intent, { base: base.value, branch: now.branch }) : base;
-});
-const initialPermission = async (d: PrDeps, repo: string, row: Branched): Promise<Result<void, string>> => {
-  const prior = readPublication(d.store, repo, row.id);
-  if (!prior.ok) return err(prior.error.message);
-  return prior.value?.state === 'creating' ? ok(undefined) : mayPublish(d, row.named ?? row.branch, { opening: true });
-};
+const ready = async (d: PrDeps, repo: string, row: Branched, base: string): Promise<Result<Publication, string>> =>
+  publicationOf(d, ghOf(d), repo, { workId: row.id, branch: row.branch, head: row.named ?? row.branch, base });
 /** A branch pushed where no PR can be opened, once the push is allowed: the push alone, and why there is no pull
  *  request, said plainly. */
 const pushOnly = async (d: PrDeps, repo: string, row: Branched, at: { readonly origin: string; readonly why: string }): Promise<Result<string, string>> => {
@@ -200,31 +150,51 @@ const pushOnly = async (d: PrDeps, repo: string, row: Branched, at: { readonly o
   sayPr(d, row.id, said);
   return ok(said);
 };
+/** The row says so first, so a restart in the middle finds it (`rearmWaitingPrs`); what it said comes back on a refusal. */
+const sayingSo = async (d: PrDeps, row: Branched, opening: () => Promise<Result<string, string>>): Promise<Result<string, string>> => {
+  const was = row.kind === 'task' ? taskIn(d.store, row.id) : undefined;
+  if (was === undefined) return opening();
+  d.store.updateTask(row.id, { lastAction: PR_OPENING });
+  const made = await opening();
+  if (!made.ok) d.store.updateTask(row.id, { lastAction: was.lastAction });
+  return made;
+};
 const initial = async (d: PrDeps, repo: string, row: Branched): Promise<Result<string, string>> => {
-  const may = await initialPermission(d, repo, row);
+  const may = await mayPublish(d, row.named ?? row.branch, { opening: true });
   if (!may.ok) return may;
-  const plain = await notOnGithub(d.gh ?? realGh, repo);
+  const plain = await notOnGithub(ghOf(d), repo);
   if (plain !== null) return pushOnly(d, repo, row, plain);
   const base = await baseFor(d.store, repo, row);
   if (!base.ok) return base;
-  const planned = await planPublication(d, d.gh ?? realGh, repo, { workId: row.id, branch: row.branch, head: row.named ?? row.branch, base: base.value });
-  if (!planned.ok) return planned;
-  const pushed = await checkedPushPublication(d, repo, planned.value, (intent) => checkInitial(d, repo, intent));
-  if (!pushed.ok) return pushed;
-  return open(d, repo, row, { intent: pushed.value, input: { id: row.id, brief: pushed.value.brief, summary: pushed.value.summary } });
+  const p = await ready(d, repo, row, base.value);
+  if (!p.ok) return p;
+  return sayingSo(d, row, async () => {
+    const pushed = await pushPublication(repo, p.value);
+    return pushed.ok ? open(d, repo, row, p.value) : pushed;
+  });
 };
 
-/** A second `/pr`: the commit this PR already holds was delivered; any other needs completion evidence of its own
- *  (`publicationEvidence`) before it is pushed. */
+const rewritten = async (d: PrDeps, repo: string, p: Publication, at: { readonly number: number; readonly body: string }): Promise<Result<string, string>> => {
+  const body = bodyOf(d, p, videoIn(at.body));
+  return body === at.body ? ok('') : ghOf(d)(repo, ['pr', 'edit', String(at.number), '--repo', p.target, '--body', body]);
+};
+/** A second `/pr`: its branch pushed as it is now and the PR's text made this work's, its videos kept. */
 const again = async (d: PrDeps, repo: string, row: Branched, pr: PrRow): Promise<Result<string, string>> => {
-  const pending = readPublication(d.store, repo, row.id);
-  if (!pending.ok) return err(pending.error.message);
-  const may = pending.value?.state === 'creating' && pending.value.update !== undefined ? ok(undefined) : await mayPublish(d, row.branch, { opening: false });
+  const may = await mayPublish(d, row.branch, { opening: false });
   if (!may.ok) return may;
-  const updated = await updatePublication(d, repo, { workId: row.id, branch: row.branch, head: row.named ?? row.branch, pr, check: (intent) => checkInitial(d, repo, intent) });
-  if (!updated.ok) return updated;
-  const said = `updated PR #${String(pr.number)} for ${titleOf(pr.workId, d.store) || 'this work'} — pushed ${updated.value.slice(0, SHORT)} · ${pr.url}`;
-  return handedBack(d, pr, said);
+  const target = publicationTarget(pr.url, pr.number);
+  if (!target.ok) return target;
+  const remote = await publicationRemote(ghOf(d), repo, { target: target.value, head: pr.branch, base: pr.base }, pr.number);
+  if (!remote.ok) return remote;
+  const p = await ready(d, repo, row, pr.base);
+  if (!p.ok) return p;
+  const pushed = await pushPublication(repo, p.value);
+  if (!pushed.ok) return pushed;
+  const kept = pr.pushed === p.value.sha ? ok(undefined) : d.store.keepPr(row.id, { pushed: p.value.sha });
+  if (!kept.ok) return err(`pushed to PR #${String(pr.number)}, but could not be saved: ${kept.error.message}`);
+  const edited = await rewritten(d, repo, p.value, { number: pr.number, body: remote.value.body });
+  if (!edited.ok) return err(`pushed ${p.value.sha.slice(0, SHORT)} to PR #${String(pr.number)}, but its text was not updated: ${edited.error}`);
+  return handedBack(d, pr, `updated PR #${String(pr.number)} for ${titleOf(pr.workId, d.store) || 'this work'} — pushed ${p.value.sha.slice(0, SHORT)} · ${pr.url}`);
 };
 /** The PR updated, and a stopped one is watched again; what it was stopped at is kept, so nothing is tried anew. */
 const handedBack = (d: PrDeps, pr: PrRow, said: string): Result<string, string> => {
@@ -261,27 +231,19 @@ export const prTask = async (d: PrDeps, repo: string, id: string): Promise<Resul
  *  off meanwhile, or a `/pr` of yours whose wait the restart dropped — the row says the one command that opens it, and
  *  nothing is pushed on silence. The ids found. */
 export const rearmWaitingPrs = (d: PrDeps, repo: string, o: { readonly dial: string }): readonly string[] => {
-  const intents = new Map<string, { readonly intent: PublicationIntent | null; readonly waited: boolean }>();
-  const ids = taskRows(d.store).filter((r) => {
-    if (r.goalId !== null) return false;
-    const intent = readPublication(d.store, repo, r.id);
-    if (!intent.ok) { sayPr(d, r.id, 'PR publication intent cannot be read; no publication was replayed'); return false; }
-    if (r.lastAction !== PR_WAITS && (intent.value === null || intent.value.state === 'confirmed')) return false;
+  const rows = taskRows(d.store).filter((r) => {
     const kept = d.store.prOf(r.id);
-    intents.set(r.id, { intent: intent.value, waited: r.lastAction === PR_WAITS });
-    return kept.ok && (kept.value === null || (intent.value?.update !== undefined && intent.value.state !== 'confirmed'));
-  }).map((r) => r.id);
-  for (const id of ids) {
+    return r.goalId === null && (r.lastAction === PR_WAITS || r.lastAction === PR_OPENING) && kept.ok && kept.value === null;
+  });
+  for (const { id, lastAction } of rows) {
     // Taken up unasked, so a refusal — the jail off among them (`judge.ts mayBriefy`) — or a throw is said where the wait was.
     if (o.dial === 'full-auto') void prTask({ ...d, unattended: true }, repo, id).then((r) => { if (!r.ok) sayPr(d, id, `not published — ${r.error}`); }, (error: unknown) => { sayPr(d, id, `not published — ${String(error)}`); });
-    else {
-      const kept = d.store.prOf(id);
-      const at = intents.get(id);
-      sayPr(d, id, droppedPublication(id, at?.intent ?? null, { kept: kept.ok && kept.value !== null, waited: at?.waited === true ? PR_DROPPED : null }));
-    }
+    else sayPr(d, id, `${lastAction === PR_WAITS ? PR_DROPPED : PR_CUT} — /pr ${id} opens it`);
   }
-  return ids;
+  return rows.map((r) => r.id);
 };
 
 /** What a waiting PR's row says when a restart dropped its wait and nothing may open it unasked. */
 export const PR_DROPPED = 'its PR waited for the network when Briefy restarted';
+const PR_OPENING = 'opening its pull request';
+const PR_CUT = 'its PR was being opened when Briefy restarted';

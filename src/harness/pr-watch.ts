@@ -17,8 +17,8 @@ import { fileFix } from './pr-fix.js';
 import { sayPr, sayPrState as savePrState } from './pr-open.js';
 import { OWN_MARK, readFailures, readPr, type InfrastructureRun, type PrView } from './pr-read.js';
 import { err, mapErr, toError, type Result } from '../core/result.js';
-import { checkPublication, publicationBinding, type PublicationIntent } from './pr-publication.js';
-import { dispatchMerge, reconcileMerge, type MergeRefusal, type MergeStop } from './pr-merge.js';
+import { publicationEvidence } from './pr-publication-evidence.js';
+import { dispatchMerge, reconcileMerge, type Merged, type MergeRefusal, type MergeStop } from './pr-merge.js';
 import { recordMergedPr } from './pr-merge-landed.js';
 import { closedOutside, mergedOutside, readStopped, readsDue, readUnderCard, WATCHED } from './pr-outside.js';
 import { gateMerge } from './pr-gate.js';
@@ -145,24 +145,25 @@ const wayOf = (d: PrWatchDeps, pr: PrRow): 'merge' | 'squash' => {
 const unsent = (said: string): Result<never, MergeRefusal> => err({ said, sent: false });
 
 /** GitHub's merge commit says what the PR changed and keeps the trailers of the exact head we merge. */
-const mergePr = async (d: PrWatchDeps, pr: PrRow, intent: PublicationIntent, permission: OwnPermission): Promise<Result<string, MergeRefusal>> => {
+const mergePr = async (d: PrWatchDeps, pr: PrRow, target: string, permission: OwnPermission): Promise<Result<string, MergeRefusal>> => {
   const way = (await declaredIdentity(d.cwd)).merge ?? wayOf(d, pr);
-  const args = ['pr', 'merge', String(pr.number), `--${way}`, '--match-head-commit', intent.sha, '--repo', intent.target];
-  if (way !== 'merge') return checkedMerge(d, pr, { intent, permission }, args);
+  const args = ['pr', 'merge', String(pr.number), `--${way}`, '--match-head-commit', pr.pushed, '--repo', target];
+  if (way !== 'merge') return checkedMerge(d, pr, permission, args);
   const [title, carried] = await Promise.all([
-    d.gh(d.cwd, ['pr', 'view', String(pr.number), '--repo', intent.target, '--json', 'title', '--jq', '.title']),
+    d.gh(d.cwd, ['pr', 'view', String(pr.number), '--repo', target, '--json', 'title', '--jq', '.title']),
     carriedTrailers(git, d.cwd, `origin/${pr.base}..${pr.pushed}`),
   ]);
   if (!title.ok) return unsent(title.error);
   if (!carried.ok) return unsent(carried.error);
   const suffix = ` (#${String(pr.number)})`;
-  return checkedMerge(d, pr, { intent, permission }, [...args, '--subject', `${wholeSubject(title.value, MERGE_SUBJECT_CHARS - suffix.length)}${suffix}`, '--body', carried.value.join('\n')]);
+  return checkedMerge(d, pr, permission, [...args, '--subject', `${wholeSubject(title.value, MERGE_SUBJECT_CHARS - suffix.length)}${suffix}`, '--body', carried.value.join('\n')]);
 };
 
-const checkedMerge = async (d: PrWatchDeps, pr: PrRow, at: { readonly intent: PublicationIntent; readonly permission: OwnPermission }, args: readonly string[]): Promise<Result<string, MergeRefusal>> => {
-  const checked = await checkPublication(d.store, d.cwd, at.intent, pr);
-  if (!checked.ok) return unsent(checked.error);
-  const allowed = at.permission.current();
+/** The work asked again, right before the merge is sent: steered, stopped or reopened while its card stood, it is not merged. */
+const checkedMerge = async (d: PrWatchDeps, pr: PrRow, permission: OwnPermission, args: readonly string[]): Promise<Result<string, MergeRefusal>> => {
+  const stands = publicationEvidence(d.store, pr.workId, pr.pushed);
+  if (!stands.ok) return unsent(stands.error.message);
+  const allowed = permission.current();
   return allowed.ok ? mapErr(await d.gh(d.cwd, args), (said) => ({ said, sent: true })) : unsent(allowed.error);
 };
 
@@ -208,8 +209,8 @@ const refusedMerge = (d: PrWatchDeps, pr: PrRow, at: { readonly view: PrView; re
  *  refuses, because full-auto raises no cards. True once there is an outcome; until then a restart must retry
  *  through this same path. A red gate keeps its own fix/stop marks, and a network outage stays retryable. */
 const ready = async (d: Watching, pr: PrRow, view: PrView): Promise<boolean> => {
-  const binding = publicationBinding(d.store, d.cwd, pr);
-  if (!binding.ok) { sayPr(d, pr.workId, `${n(pr)}: ${binding.error.message}`); return false; }
+  const stands = publicationEvidence(d.store, pr.workId, pr.pushed);
+  if (!stands.ok) { sayPr(d, pr.workId, `${n(pr)}: ${stands.error.message}`); return false; }
   const automatic = d.auto();
   // With the merge queue on, its branch moves only through the queue: a PR into it is never merged on GitHub, nor asked.
   if (await viaQueue(git, d.cwd, pr.base)) {
@@ -223,18 +224,19 @@ const ready = async (d: Watching, pr: PrRow, view: PrView): Promise<boolean> => 
   }
   const permission: OwnPermission = { current: () => d.auto() === automatic ? allowed.value.current() : err('delivery authorization changed: the automation dial moved') };
   if (!(await greenTogether(d, pr))) return false;
-  return sendMerge(d, pr, { binding: binding.value, permission });
+  return sendMerge(d, pr, permission);
 };
 
+const landed = (d: PrWatchDeps, pr: PrRow, merged: Merged): Promise<boolean> => recordMergedPr(d, rowNow(d, pr) ?? pr, { briefy: true, ...merged });
 /** Read once more, then sent: GitHub's own no is kept, and anything else is said and read again. */
-const sendMerge = async (d: Watching, pr: PrRow, o: { readonly binding: string; readonly permission: OwnPermission }): Promise<boolean> => {
+const sendMerge = async (d: Watching, pr: PrRow, permission: OwnPermission): Promise<boolean> => {
   const again = await stillReady(d, pr);
   const captured = rowNow(d, pr);
   if (again === null || captured === null) {
     stopped(d, pr, { said: 'no merge was sent — it is not as it was read, so it is read again' });
     return false;
   }
-  const merged = await dispatchMerge(d, captured, { binding: o.binding, dispatch: (intent) => mergePr(d, captured, intent, o.permission), finish: (intent) => recordMergedPr(d, captured, { briefy: true, intent }), permission: o.permission.current });
+  const merged = await dispatchMerge(d, captured, { dispatch: (target) => mergePr(d, captured, target, permission), finish: (merged) => landed(d, captured, merged), permission: permission.current });
   if (merged.ok) return true;
   if (merged.error.refused === true) refusedMerge(d, captured, { view: again, why: merged.error });
   else stopped(d, captured, merged.error);
@@ -308,7 +310,7 @@ export const createPrWatch = (given: PrWatchDeps): PrWatch => {
   };
   const recovery = createPrRecovery({ ...d, rows });
   const one = async (w: Watching, pr: PrRow): Promise<void> => {
-    const pending = await reconcileMerge(w, pr, (intent) => recordMergedPr(w, pr, { briefy: true, intent }));
+    const pending = await reconcileMerge(w, pr, (merged) => landed(w, pr, merged));
     if (pending !== null) {
       if (!pending.ok) stopped(w, pr, pending.error);
       return;

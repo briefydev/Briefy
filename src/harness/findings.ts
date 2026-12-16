@@ -18,14 +18,11 @@ import { ok, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import { parseWorkerOutput } from '../workers/report.js';
 import { WORK_OVER, taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
-import { latestCompletion } from '../memory/task-completion.js';
-import { goalWork } from '../memory/short-jobs.js';
-import { outOfCrew } from './crew.js';
 import { REVIEW_UNREAD, reviewRan } from './reviewed.js';
 import { blockingIn, mustFixLine } from './severity.js';
 import { shortReview } from './review-session.js';
 import { recordStands } from './review-state.js';
-import { chainOf, fixesIn } from './fix-line.js';
+import { chainOf } from './fix-line.js';
 
 /** A findings list out of JSON, in either shape the store holds one: the bare array the verdict files on a
  *  task, and the `{ findings: [...] }` a worker's report is. One malformed item is dropped, never the list. */
@@ -172,25 +169,3 @@ export const reviewOnRecord = (store: Store, id: string): string | null => {
     `this is the review on record, read not re-run — /review ${id} again spends on another`,
   ].join('\n');
 };
-
-/** A task's review as it stands — its fact, its findings and its newest verdict — in the publication fingerprint. */
-export const reviewRecordBasis = (store: Store, row: TaskRow): string => {
-  const read = store.events(row.id, 1, ['task.reviewed']);
-  if (!read.ok) throw read.error;
-  return JSON.stringify([row.review, row.reviewFindings, read.value[0] ?? null]);
-};
-type PublicationReview = { readonly workId: string; readonly head: string; readonly evidence: string | undefined };
-const publicationReviewRows = (store: Store, at: PublicationReview): readonly TaskRow[] => {
-  const rows = store.tasks();
-  if (!rows.ok) throw rows.error;
-  if (at.workId.startsWith('g')) return rows.value.filter((row) => goalWork(row, at.workId) && row.reviewOf === null && !outOfCrew(row));
-  const own = rows.value.find((row) => row.id === at.workId);
-  if (own === undefined) throw new Error('publication work is missing');
-  const selected = fixesIn(rows.value, at.workId).filter((row) => {
-    const proof = latestCompletion(store, row.id);
-    return proof?.head === at.head && proof.receipt === at.evidence;
-  });
-  return [own, ...selected];
-};
-export const publicationReviewBasis = (store: Store, at: PublicationReview): string =>
-  JSON.stringify(publicationReviewRows(store, at).map((row) => [row.id, row.at, reviewRecordBasis(store, row)]));

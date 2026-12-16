@@ -27,7 +27,7 @@ Planned work's tasks collect on its branch and wait for its checks before publis
 with the merge queue on or off. For **Improve uploads** (g1), `/pr 3` is refused if **Add rate limiting** (#3)
 belongs to that work; the reply names `/pr g1` for **Improve uploads** instead.
 Repeated or overlapping requests for the same work update its existing pull request.
-PR creation and updates save the request, repository, refs, exact commit and completion evidence before effects.
+PR creation and updates read git and GitHub afresh each time; nothing is saved before the push to be settled later.
 The task proof is read through its full hash/schema/revision/request/report/worker validation; planned work uses
 its checked goal-completion proof and current crew/request. The newest goal outcome is read by goal ID; releasing
 a completed checkout preserves its recorded delivery request and still requires its exact checked commit. Missing legacy evidence is unknown, not permission to
@@ -35,23 +35,14 @@ publish: verify the work again first (`/resume <task>`, then `/pr <task>` for a 
 red or ungated task work can still be published, with that disposition stated in the PR body;
 neither is described as passing verification. The body says the owner accepted a red check only where their own
 answer on its card is recorded, and otherwise that Briefy did and by which rule, or that who accepted is not recorded. Goals require their recorded checked branch outcome.
-A push names the captured SHA, not a mutable local branch. An update also retains its exact PR number, URL and
-body before editing. Update readback checks both repositories, refs, commit, lifecycle and expected body; creation rechecks its bound
-marker and remote identity.
-Only then do the local pushed value and confirmed intent commit together. A lost reply is reconciled by reads;
-a dispatched ambiguous push, create or body edit is not automatically repeated. Closed/merged or mismatched
-results remain unresolved rather than becoming open/successful local state. Pending update reconciliation uses
-the same `/pr` path, including after restart, and preserves newer watcher/review progress instead of overwriting it.
-Recovery tests use separate runtime processes sharing one store, a local bare Git remote and a simulated PR
-service. They cover competing initial push/create claims and update push/body-edit claims. A lost update reply
-leaves the receipt unconfirmed; reopening reads back the one existing result without another push or edit.
-A concurrent claimant may be refused by the saved-intent comparison or a database write lock. These checks do
-not establish live hosting-service availability or remove the dispatch-before-send limitation below.
-Recovery limitation: a crash after recording `pushing` or `creating` but before sending the push or body edit
-can leave the update held indefinitely. An old remote SHA or body cannot prove that the original dispatch will
-never arrive. `/pr` reads the outcome again; it does not grant another dispatch. There is currently no supported
-command to abandon or retry that unresolved intent. This case needs owner-assisted reconciliation and is not
-automatic recovery to completion.
+A push names the verified SHA, not a mutable local branch, and runs the repository's own pre-push hook. It is safe to
+repeat: the same commit changes nothing. Then GitHub is asked for an open PR of that branch: one into the same base is
+adopted, one into another base is named and left, and with none a PR is made. A lost reply is settled the same way, by
+asking GitHub what stands. So a refused push, a lost reply or a restart in the middle leaves nothing to clear: the next
+`/pr` goes through the same steps. A restart that cut a first `/pr` short says so on the task's row; on full-auto it is
+taken up by itself. An update first checks that the PR on GitHub is open and has the kept repository, number and refs;
+a push git calls not a fast-forward is refused in git's words, so another person's commits are never overwritten. Where
+only the PR's text could not be written, the push stands and the reply says so.
 Accepted goal parts are retained independently of the current working plan. Actual plan approval commits
 its complete accepted text, task creation identities, original request reference and approval notice with all
 of the filed tasks. A later working-plan edit does not replace that history. Automatic near-cap continuations
@@ -65,27 +56,20 @@ completion and every join onto them hold, and the goal raises one card on every 
 goal's current work tasks beside your words for it, and "record these parts" keeps them as its required parts.
 An answer to a card whose goal or tasks changed since it was shown records nothing; `/recheck` asks again.
 
-Unresolved intent survives receipt-cache pruning. A changed work creation timestamp detects a reused ID and holds
-its older intent; timestamps are not a universal proof of process or work incarnation.
-Credential-bearing or ambiguous targets are refused. The installed CLI and [documented GitHub update endpoint](https://docs.github.com/en/rest/pulls/pulls#update-a-pull-request)
-do not describe an atomic conditional-body edit; this implementation does not assume one. Consequently, checking before editing and reading back cannot prevent every
-concurrent external body overwrite. Confirmation records an observed result, not a promise that external state
-will never change. This is not a remote duplicate-prevention contract or general stop/owner fencing.
-GitHub merges retain the request, full completion proof, owner/stop controls, exact PR progress and head before
-approval and merged-tree checks can wait. A protected merge intent commits before `gh pr merge`, whose
-`--match-head-commit` names that captured head. A successful command may only enqueue a merge; the board says
+Credential-bearing or ambiguous targets are refused. The [documented GitHub update endpoint](https://docs.github.com/en/rest/pulls/pulls#update-a-pull-request)
+has no conditional body edit, so a body edited by someone else at the same moment can be overwritten.
+A GitHub merge is sent only while the work's completion proof still matches its request and head, read again right
+before it is sent. A mark on the PR's row commits before `gh pr merge`, whose `--match-head-commit` names that head. A successful command may only enqueue a merge; the board says
 merged only after authoritative REST readback identifies the exact repository, PR, refs and head as merged with
-a valid merge SHA. Readback and local confirmation also commit the intent, PR, work and carried goal tasks together.
-A timeout, lost reply or queue admission stays unconfirmed, is said once and is reconciled by reads after restart;
-Briefy does not send that merge again. A merge GitHub itself refuses — a conflict, a base that moved, a policy — with
+a valid merge SHA. The PR, its work and the goal's carried tasks commit together.
+A timeout, lost reply or queue admission is said once and read back, after a restart too, for ten minutes before the PR
+is handled as any other open one. A merge GitHub itself refuses — a conflict, a base that moved, a policy — with
 the PR read back open at the same head did not happen: the row says GitHub's own words, the PR is read and repaired as
 before, and another merge is planned, with its checks, only once the base has moved. A PR closed meanwhile is recorded
 closed. While the repo has a CI (workflow files on the base, or a check on any PR watched here), a head no check ran on
 is waited for up to five minutes and then said to wait; it is never merged on, or called green on, silence. The PR is
-read once more right before a merge is sent. Changed requests, controls or PR progress hold local
-confirmation. An externally merged PR can be recorded as a GitHub fact while changed or unverified current work
-remains unmerged. Legacy confirmed publication receipts without a captured PR number/URL cannot certify local
-work from an external merge; they record only the remote PR fact. A composed repair commit needs its own complete
+read once more right before a merge is sent. A merged PR, by Briefy or by anyone, is always recorded; its work is marked
+merged only where GitHub merged the head Briefy pushed and the work has not changed since. A composed repair commit needs its own complete
 matching evidence before unattended merge;
 CI green or an earlier fix's completion alone cannot certify another commit. Reverify that artifact first.
 An allowed GitHub merge also captures the current rule table, effective ruling, jail state and automation dial.

@@ -1,5 +1,4 @@
 import { completedOwner } from './retry-fixture.js';
-import { planPublication, savePublication } from './pr-publication.js';
 import type { Gh } from './gh.js';
 // What a restart says of the rows it found: the owner's #64 sat `queued` for a day on a plan card that died with
 // the daemon that raised it, and #67 was filed before its folder had a repo (2026-09-15).
@@ -287,9 +286,6 @@ const crashMergeRun = async ({ path, cut, kind }: { readonly path: string; reado
   raw.close();
   const pause = crashInterruption({ store, path, cut, repo, kind });
   const { bus, seen } = recording(store);
-  const captured = await planPublication({ store, bus }, mergedGh, repo, { workId: id, branch: 'fake-work', head: 'fake-work', base: 'main' });
-  if (!captured.ok) throw new Error(captured.error);
-  expect(savePublication({ store, bus }, { ...captured.value, state: 'confirmed', published: { number: 7, url: MERGE_URL } }, 'planned').ok).toBe(true);
   const write = store.writeRowEvent.bind(store);
   const interrupted = vi.spyOn(store, 'writeRowEvent').mockImplementation((row, event, publish) => {
     if (row.patch.state !== 'merged') return write(row, event, publish);

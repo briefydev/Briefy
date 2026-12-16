@@ -50,11 +50,11 @@ export const publicationGh = (next: Gh, o: Options = {}): Gh => {
     created = recordCreate(call, o) ?? recordEdit(call, created);
     adopted = recordEdit(call, adopted);
     if (!call.result.ok) return call.result;
-    if (args[1] === 'list' && option(args, '--json').includes('headRefOid')) {
-      const full = listReply(call);
+    if (args[1] === 'list' && option(args, '--json').includes('isCrossRepository')) {
+      const full = created === undefined ? listReply(call) : [created];
       if (full === null) return call.result;
-      adopted = full[0];
-      return ok(JSON.stringify(full));
+      if (created === undefined) adopted = full[0];
+      return ok(JSON.stringify(full.map((row) => ({ ...row, isCrossRepository: false }))));
     }
     const state = { call, created, adopted };
     return REPLIES.find((reply) => reply.when(state))?.say(state) ?? call.result;

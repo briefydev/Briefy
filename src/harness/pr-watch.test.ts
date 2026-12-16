@@ -15,7 +15,6 @@ import { observeExternalMerge } from './pr-merge.js';
 import { recordMergedPr } from './pr-merge-landed.js';
 import { createPrWatch, type PrWatch, type PrWatchDeps } from './pr-watch.js';
 import * as prGate from './pr-gate.js';
-import { planPublication, readPublication, savePublication } from './pr-publication.js';
 import { prTask } from './pr-open.js';
 import type { Gh } from './gh.js';
 import { OWN_MARK, readFailure, readFailures, type PrCheck, type PrSaid } from './pr-read.js';
@@ -374,7 +373,6 @@ const goalPr = async (s: Stand): Promise<string> => {
   expect(fakeGoalDone(s.store, goal.value, '').ok).toBe(true);
   s.store.keepPr(s.id, { state: 'closed', fromStates: ['open'] });
   s.store.keepPr(goal.value, { ...pr, state: 'open' });
-  await captureGoalPublication(s, goal.value);
   return goal.value;
 };
 
@@ -570,10 +568,12 @@ const expectMergePending = (s: Stand): void => {
   expect(prState(s)).toBe('open');
   expectTaskDone(s);
 };
+/** A merge of this head was sent, and nothing is known of it yet. */
+const mergeSent = (s: Stand): boolean => requiredPr(s).seen.some((mark) => mark.startsWith(`${requiredPr(s).pushed}:merge-sent:`));
 const tickPendingMerge = async (s: Stand) => {
   await watchTicks(s.watch, 2);
   expectMergePending(s);
-  return readPublication(s.store, s.repo, s.id);
+  expect(mergeSent(s)).toBe(true);
 };
 const expectQueuedMerge = (s: Stand, seen: string[]): void => {
   expectMergePending(s);
@@ -660,7 +660,6 @@ describe('the PR watch, on full-auto', () => {
     // The part's branch moved, so its completion evidence is taken again before the goal settles.
     expect(fakeDone(s.store, s.id).ok).toBe(true);
     expect(fakeGoalDone(s.store, id, '').ok).toBe(true);
-    await captureGoalPublication(s, id);
     if (deleted === 'goal') git(s.path, ['checkout', '--detach', '-q']);
     git(s.repo, ['branch', '-D', deleted === 'goal' ? pr.branch : childBranch]);
     const news = mergeNews(s);
@@ -1622,7 +1621,7 @@ describe('the PR watch, on full-auto', () => {
       // GitHub asks for it again: once more as it stands, then only once something has changed.
       expect([mergeCommands(s).length, prState(s)]).toEqual([2, 'waiting']);
       expect(s.said.at(-1)).toContain('GitHub would not merge it: GraphQL: Base branch was modified.');
-      expect(readPublication(s.store, s.repo, s.id)).toMatchObject({ value: { state: 'confirmed', sha: requiredPr(s).pushed } });
+      expect(mergeSent(s)).toBe(false);
       expectTaskDone(s);
       s.h.merge = ok('');
       git(s.repo, ['commit', '-q', '--allow-empty', '-m', 'another landed']);
@@ -1651,7 +1650,7 @@ describe('the PR watch, on full-auto', () => {
       asPlanned(s);
       await s.watch.tick();
       expect([mergeCommands(s), prState(s)]).toEqual([[], 'open']);
-      expect(readPublication(s.store, s.repo, s.id)).toMatchObject({ value: { state: 'confirmed' } });
+      expect(mergeSent(s)).toBe(false);
       s.h.logs = {};
       await watchTicks(s.watch, 2);
       expect([mergeCommands(s).length, prState(s)]).toEqual([1, 'merged']);
@@ -1663,7 +1662,7 @@ describe('the PR watch, on full-auto', () => {
     s.h.merge = err('error connecting to api.github.com');
     try {
       await watchTicks(s.watch, 3);
-      expect(s.said.filter((l) => l.includes('merge is unconfirmed'))).toHaveLength(1);
+      expect(s.said.filter((l) => l.includes('has not said yet whether it merged this'))).toHaveLength(1);
       expect([mergeCommands(s).length, prState(s)]).toEqual([1, 'open']);
       s.h.state = 'CLOSED';
       await watchTicks(s.watch, 2);
@@ -1677,13 +1676,13 @@ describe('the PR watch, on full-auto', () => {
     s.h.merge = err('error connecting to api.github.com');
     let next: PrWatch | undefined;
     try {
-      expect(await tickPendingMerge(s)).toMatchObject({ value: { state: 'creating', merge: { number: 12 } } });
+      await tickPendingMerge(s);
       s.h.state = 'MERGED';
       next = await restartWatch(s.watch, s.deps);
       expect(prState(s)).toBe('merged');
       expect(mergeCommands(s)).toHaveLength(1);
       expect(s.store.task(s.id)).toMatchObject({ value: { state: 'merged' } });
-      expect(readPublication(s.store, s.repo, s.id)).toMatchObject({ value: { state: 'confirmed', merge: { mergedSha: requiredPr(s).pushed } } });
+      expect(requiredPr(s).seen).toContain(`merged-as:${requiredPr(s).pushed}`);
     } finally { await next?.stop(); await s.watch.stop(); s.store.close(); }
   });
 
@@ -1692,10 +1691,7 @@ describe('the PR watch, on full-auto', () => {
     try {
       await watchTicks(s.watch, 3);
       expectQueuedMerge(s, news.seen);
-      const pending = readPublication(s.store, s.repo, s.id);
-      expect(pending).toMatchObject({ value: { state: 'creating', merge: { number: 12, baseSha: git(s.repo, ['rev-parse', 'main']).trim() } } });
-      if (!pending.ok || pending.value?.merge === undefined) throw new Error('missing merge intent');
-      expect(JSON.parse(pending.value.merge.publication)).toMatchObject({ state: 'confirmed', sha: requiredPr(s).pushed });
+      expect(mergeSent(s)).toBe(true);
       s.h.state = 'MERGED';
       await watchTicks(s.watch, 2);
       expect(prState(s)).toBe('merged');
@@ -1704,7 +1700,7 @@ describe('the PR watch, on full-auto', () => {
     } finally { await news.close(); }
   });
 
-  it.each(['request', 'owner', 'stop', 'progress'])('holds queued merge confirmation when %s changed', async (change) => {
+  it.each(['request', 'owner', 'stop', 'progress'])('records the queued merge, and the work only where it is still what was merged (%s changed)', async (change) => {
     const { s, news } = await queuedMerge();
     try {
       await s.watch.tick();
@@ -1714,8 +1710,8 @@ describe('the PR watch, on full-auto', () => {
       if (change === 'progress') expect(s.store.keepPr(s.id, { answering: [{ key: 'new-thread', thread: 'new-thread' }] }).ok).toBe(true);
       s.h.state = 'MERGED';
       await watchTicks(s.watch, 2);
-      expectQueuedMerge(s, news.seen);
-      expect(readPublication(s.store, s.repo, s.id)).toMatchObject({ value: { state: 'creating' } });
+      expect([prState(s), mergeCommands(s).length, news.seen]).toEqual(['merged', 1, change === 'progress' ? ['task.merged'] : []]);
+      if (change !== 'progress') expectTaskDone(s);
       if (change === 'progress') expect(requiredPr(s).answering).toEqual([{ key: 'new-thread', thread: 'new-thread' }]);
     } finally { await news.close(); }
   });
@@ -1771,7 +1767,8 @@ describe('the PR watch, on full-auto', () => {
       expect((state === 'done' ? fakeDone(s.store, s.id) : s.store.updateTask(s.id, { state })).ok).toBe(true);
       expect(await mergedOnGitHub(s)).toBe('merged');
       expect(requiredPr(s).seen).toContain(`merged-as:${requiredPr(s).pushed}`);
-      expect(s.store.task(s.id)).toMatchObject({ ok: true, value: { state } });
+      // Finished again on the very commit GitHub merged, it is the work that landed.
+      expect(s.store.task(s.id)).toMatchObject({ ok: true, value: { state: state === 'done' ? 'merged' : state } });
     } finally { closeStand(s); }
   });
 });
@@ -1987,16 +1984,6 @@ describe('a stopped PR', () => {
   });
 });
 
-/** A published goal retains its own proof/intent, rather than borrowing its child's receipt. */
-const captureGoalPublication = async (s: Stand, id: string): Promise<void> => {
-  const read = s.store.prOf(id);
-  if (!read.ok || read.value === null) throw new Error('missing goal PR');
-  const pr = read.value;
-  const intent = await planPublication(s.deps, s.deps.gh, s.repo, { workId: id, branch: pr.branch, head: pr.branch, base: pr.base, update: { pr, remoteBody: '', body: () => '' } });
-  if (!intent.ok) throw new Error(intent.error);
-  expect(savePublication(s.deps, { ...intent.value, state: 'confirmed' }, 'planned').ok).toBe(true);
-};
-
 /** Drain real evidence-backed landings, including the asynchronous child scan and the base follow-up. */
 const drainMergedSource = async (source: 'goal tasks' | 'base notice'): Promise<void> => {
   const s = await stand();
@@ -2045,49 +2032,41 @@ describe('the captured GitHub merge boundary', () => {
       await s.watch.tick();
       expect(mergeCommands(s)).toHaveLength(0);
       expectTaskDone(s);
-      const intent = readPublication(s.store, s.repo, s.id);
-      expect(intent).toMatchObject({ value: { state: 'confirmed' } });
-      expect(intent.ok && intent.value?.merge).toBeUndefined();
+      expect(mergeSent(s)).toBe(false);
     } finally { answer.mockRestore(); await closeWatch(s.watch, s); }
   });
 
-  it.each(['stop', 'progress'])('refuses changed %s while the merged-tree checks are pending', async (change) => {
+  it('sends nothing where the work was stopped while the merged-tree checks ran', async () => {
     const s = await stand();
     const gate = vi.spyOn(prGate, 'gateMerge').mockImplementationOnce(() => {
-      if (change === 'stop') expect(s.store.updateTask(s.id, { stopRevision: 1, stopReason: 'stop now' }).ok).toBe(true);
-      else expect(s.store.keepPr(s.id, { answering: [{ key: 'new review', thread: 'new review' }] }).ok).toBe(true);
+      expect(s.store.updateTask(s.id, { stopRevision: 1, stopReason: 'stop now' }).ok).toBe(true);
       return Promise.resolve([]);
     });
-    try {
-      await expectNoMergeDispatch(s);
-      if (change === 'progress') expect(requiredPr(s).answering).toEqual([{ key: 'new review', thread: 'new review' }]);
-    } finally { gate.mockRestore(); await closeWatch(s.watch, s); }
+    try { await expectNoMergeDispatch(s); } finally { gate.mockRestore(); await closeWatch(s.watch, s); }
   });
 
-  it('dispatches nothing when the merge intent cannot commit', async () => {
+  it('sends nothing where its mark could not be kept', async () => {
     const s = await stand();
-    const keep = s.store.keepReceipt.bind(s.store);
-    const refuse = vi.spyOn(s.store, 'keepReceipt').mockImplementation((receipt) =>
-      receipt.name === 'pr-publication' ? err(new Error('receipt write failed')) : keep(receipt));
+    const keep = s.store.keepPr.bind(s.store);
+    const refuse = vi.spyOn(s.store, 'keepPr').mockImplementation((id, patch) => patch.seen?.some((mark) => mark.includes(':merge-sent:')) === true ? err(new Error('write failed')) : keep(id, patch));
     try {
       await expectNoMergeDispatch(s);
       expectTaskDone(s);
     } finally { refuse.mockRestore(); await closeWatch(s.watch, s); }
   });
 
-  it('rolls a merged readback and its receipt back when local work confirmation fails', async () => {
+  it('keeps a merged readback unrecorded when local work confirmation fails', async () => {
     const s = await stand();
     const write = s.store.writeRowEvent.bind(s.store);
     const refuse = vi.spyOn(s.store, 'writeRowEvent').mockImplementation((row, event, publish) =>
       event.type === 'task.merged' ? err(new Error('local confirmation failed')) : write(row, event, publish));
     try {
-      expect(await tickPendingMerge(s)).toMatchObject({ value: { state: 'creating' } });
+      await tickPendingMerge(s);
       expect(s.store.events(s.id, 20, ['task.merged'])).toEqual({ ok: true, value: [] });
       expect(mergeCommands(s)).toHaveLength(1);
       refuse.mockRestore();
       await s.watch.tick();
       expect(prState(s)).toBe('merged');
-      expect(readPublication(s.store, s.repo, s.id)).toMatchObject({ value: { state: 'confirmed' } });
       expect(mergeCommands(s)).toHaveLength(1);
     } finally { refuse.mockRestore(); await closeWatch(s.watch, s); }
   });
@@ -2127,20 +2106,16 @@ const externalPrReply = (pr: PrRow): string => {
   return JSON.stringify({ number: pr.number, html_url: pr.url, body: '', state: 'closed', merged_at: '2026-11-10T10:00:00Z', merge_commit_sha: pr.pushed, head: { ref: pr.branch, sha: pr.pushed, repo: { full_name: repo } }, base: { ref: pr.base, sha: 'b'.repeat(40), repo: { full_name: repo } } });
 };
 
-describe('external merge publication identity', () => {
-  it.each(['valid', 'base', 'number', 'target', 'head ref', 'repo', 'legacy'] as const)('requires the retained publication PR identity (%s)', async (change) => {
+describe('a merge made outside Briefy', () => {
+  it.each([true, false])('is the work’s only where GitHub merged the head Briefy pushed (%s)', async (same) => {
     const s = await stand();
     try {
       await s.watch.stop();
-      const pr = changedExternalPr(s, change);
-      const gh: Gh = () => Promise.resolve(ok(externalPrReply(pr)));
-      const certifications: boolean[] = [];
-      const finish = vi.fn<Parameters<typeof observeExternalMerge>[3]>((_pr, intent) => { certifications.push(intent !== null); return Promise.resolve(true); });
+      const pr = requiredPr(s), head = same ? pr.pushed : 'd'.repeat(40);
+      const gh: Gh = () => Promise.resolve(ok(externalPrReply({ ...pr, pushed: head })));
+      const finish = vi.fn<Parameters<typeof observeExternalMerge>[3]>(() => Promise.resolve(true));
       await observeExternalMerge({ ...s.deps, gh }, pr, vi.fn(), finish);
-      expect(finish).toHaveBeenCalledTimes(1);
-      expect(certifications).toEqual([change === 'valid']);
-      expect(finish.mock.lastCall?.[2]).toBe(pr.pushed);
-      expectTaskDone(s);
+      expect(finish.mock.calls).toEqual([[pr, { work: same, mergedSha: head }]]);
     } finally { await closeWatch(s.watch, s); }
   });
 
@@ -2148,37 +2123,14 @@ describe('external merge publication identity', () => {
     const s = await stand();
     try {
       await s.watch.stop();
-      const pr = requiredPr(s), intent = readPublication(s.store, s.repo, s.id);
-      if (!intent.ok || intent.value === null) throw new Error('missing merge intent');
+      const pr = requiredPr(s);
       expect(s.store.keepPr(s.id, { state: 'merged' }).ok).toBe(true);
-      expect(await recordMergedPr(s.deps, pr, { briefy: false, external: intent.value })).toBe(false);
-      expect(readPublication(s.store, s.repo, s.id)).toMatchObject({ value: { state: 'confirmed' } });
+      expect(await recordMergedPr(s.deps, pr, { briefy: false })).toBe(false);
       expectTaskDone(s);
       expect(s.store.events(s.id, 10, ['task.merged'])).toEqual({ ok: true, value: [] });
     } finally { await closeWatch(s.watch, s); }
   });
 });
-
-const changedExternalPr = (s: Stand, change: string): PrRow => {
-  if (change === 'base') expect(s.store.keepPr(s.id, { base: 'other-base' }).ok).toBe(true);
-  if (change === 'number') expect(s.store.keepPr(s.id, { number: 13, url: 'https://github.com/o/r/pull/13' }).ok).toBe(true);
-  if (change === 'target') expect(s.store.keepPr(s.id, { url: 'https://github.com/other/r/pull/12' }).ok).toBe(true);
-  if (change === 'head ref') expect(s.store.keepPr(s.id, { branch: 'another-head-ref' }).ok).toBe(true);
-  if (change === 'repo') expect(s.store.keepPr(s.id, { repo: '/a-different-repository' }).ok).toBe(true);
-  if (change === 'legacy') dropInitialPublicationIdentity(s);
-  return requiredPr(s);
-};
-
-const dropInitialPublicationIdentity = (s: Stand): void => {
-  const found = s.store.findReceipt(`pr-publication:${s.id}`);
-  if (!found.ok || found.value === null) throw new Error('missing publication');
-  const intent = readPublication(s.store, s.repo, s.id);
-  if (!intent.ok || intent.value === null) throw new Error('invalid publication');
-  const { published, ...legacy } = intent.value;
-  expect(published).toEqual({ number: 12, url: 'https://github.com/o/r/pull/12' });
-  expect(s.store.keepReceipt({ ...found.value, body: JSON.stringify(legacy) }).ok).toBe(true);
-};
-
 
 describe('delivery authority after awaited checks', () => {
   it.each(['new deny', 'jail off', 'dial changed'] as const)('starts no GitHub merge when %s arrives during the merged-tree gate', async (change) => {
@@ -2234,16 +2186,15 @@ it('spends a captured one-shot merge approval once across dispatch checks and th
   } finally { consume.mockRestore(); await closeWatch(s.watch, s); }
 });
 
-it('starts no merge if authorization changes during the last read after its creating record committed', async () => {
-  const s = await stand(), run = results.git;
+it('starts no merge if authorization changes as its mark is kept, right before it is sent', async () => {
+  const s = await stand(), keep = s.store.keepPr.bind(s.store);
   let changed = false;
-  const read = vi.spyOn(results, 'git').mockImplementation(async (cwd, args) => {
-    const result = await run(cwd, args), intent = readPublication(s.store, s.repo, s.id);
-    if (!changed && args[0] === 'ls-remote' && intent.ok && intent.value?.merge !== undefined && intent.value.state === 'creating') {
+  const read = vi.spyOn(s.store, 'keepPr').mockImplementation((id, patch) => {
+    if (!changed && patch.seen?.some((mark) => mark.includes(':merge-sent:')) === true) {
       changed = true;
       expect(s.store.insertMemory({ kind: 'rule', text: 'never merge to main', source: 'the owner' }).ok).toBe(true);
     }
-    return result;
+    return keep(id, patch);
   });
   try {
     await watchTicks(s.watch, 2);
@@ -2251,7 +2202,7 @@ it('starts no merge if authorization changes during the last read after its crea
     expect(s.h.calls.filter((call) => call[1] === 'merge')).toHaveLength(0);
     expect(prState(s)).toBe('open');
     // Nothing was sent, so no attempt is left to settle: the PR is read again, and the rule still stops it.
-    expect(readPublication(s.store, s.repo, s.id)).toMatchObject({ value: { state: 'confirmed' } });
+    expect(mergeSent(s)).toBe(false);
     await s.watch.tick();
     expect(s.h.calls.filter((call) => call[1] === 'merge')).toHaveLength(0);
   } finally { read.mockRestore(); await closeWatch(s.watch, s); }
