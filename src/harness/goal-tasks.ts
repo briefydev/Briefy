@@ -12,7 +12,7 @@ import { board } from './task-row.js';
 
 type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 
-type Reconciliation = { readonly prepare?: () => Result<void, Error>; readonly finish?: () => Result<void, Error> };
+type Reconciliation = { readonly finish?: () => Result<void, Error> };
 type Goal = { readonly id: string; readonly branch: string } & Reconciliation;
 type TaskStore = Pick<Store, 'tasks' | 'task' | 'transaction' | 'updateTask'>;
 
@@ -52,8 +52,6 @@ export const goalTasksMerged = async (store: TaskStore, git: Git, repo: string, 
     if (eligible(row, goal) && await carriedIn(git, repo, goal, row)) went.push(row);
   }
   const saved = store.transaction(() => {
-    const prepared = goal.prepare?.();
-    if (prepared !== undefined && !prepared.ok) return prepared;
     for (const row of went) {
       const kept = markCarried(store, row, goal);
       if (!kept.ok) return kept;

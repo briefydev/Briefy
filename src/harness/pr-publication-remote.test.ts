@@ -2,8 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ok } from '../core/result.js';
 import type { Gh } from './gh.js';
-import { droppedPublication, publicationObservation, publicationRemote } from './pr-publication-remote.js';
-import type { PublicationIntent } from './pr-publication.js';
+import { findOpen, publicationObservation, publicationRemote } from './pr-publication-remote.js';
 
 const head = 'a'.repeat(40), base = 'b'.repeat(40), merged = 'c'.repeat(40);
 const target = { target: 'github.com/o/r', head: 'change', base: 'main', sha: head };
@@ -37,17 +36,15 @@ describe('authoritative PR lifecycle readback', () => {
   });
 });
 
-// A restart said "waited for the network" of every interrupted publication; it says what was recorded, and its way on.
-describe('what a restart left a publication waiting on', () => {
-  const intent = (state: PublicationIntent['state'], update?: PublicationIntent['update']) => ({ state, head: 'change', sha: head, workId: '4', ...(update === undefined ? {} : { update }) });
-  const waited = 'its PR waited for the network when Briefy restarted';
-  it('names the interrupted step, keeps the network line for a network wait, and never offers a second push', () => {
-    expect(droppedPublication('4', null, { kept: false, waited })).toBe(`${waited} — /pr 4 opens it`);
-    expect(droppedPublication('4', intent('planned'), { kept: false, waited })).toBe(`${waited} — /pr 4 opens it`);
-    expect(droppedPublication('4', intent('planned'), { kept: false, waited: null })).toBe('its PR publication was interrupted when Briefy restarted, before anything was sent — /pr 4 opens it');
-    expect(droppedPublication('4', intent('pushed'), { kept: true, waited: null })).toBe('its PR publication was interrupted when Briefy restarted, after its branch was pushed, before the PR was made — /pr 4 reconciles it');
-    expect(droppedPublication('4', intent('pushing'), { kept: false, waited })).toBe(`its PR branch push was interrupted when Briefy restarted, and Briefy never sends a recorded push again — push ${head.slice(0, 12)} to change yourself, then /pr 4 finds it`);
-    expect(droppedPublication('4', intent('creating'), { kept: false, waited: null })).toBe('its PR creation was interrupted when Briefy restarted — /pr 4 looks for the PR it may have made, never makes another');
-    expect(droppedPublication('4', intent('creating', { number: 7, url: 'u', prior: 'p', remoteBody: 'b' }), { kept: true, waited: null })).toBe('its PR update was interrupted when Briefy restarted — /pr 4 reconciles it by reading the PR back, never editing it twice');
+describe('the open pull request of a branch, as GitHub lists it', () => {
+  const row = (patch: object = {}) => ({ number: 12, url: 'https://github.com/o/r/pull/12', baseRefName: 'main', isCrossRepository: false, ...patch });
+  it('takes this branch into this base, leaves a fork’s branch of the same name, and names one into another base', async () => {
+    const found = (rows: unknown) => findOpen(reader(rows), '/r', target);
+    expect(await found([])).toEqual(ok(null));
+    expect(await found([row()])).toEqual(ok({ number: 12, url: 'https://github.com/o/r/pull/12', base: 'main', adopted: true }));
+    expect(await found([row({ isCrossRepository: true })])).toEqual(ok(null));
+    const other = await found([row({ baseRefName: 'dev' })]);
+    expect(other.ok ? '' : other.error).toBe('PR #12 is already open for change, into dev and not main · https://github.com/o/r/pull/12');
+    expect((await found({ message: 'not a list' })).ok).toBe(false);
   });
 });

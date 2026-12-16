@@ -3,7 +3,6 @@ import { recordExistingGoalParts } from './accepted-goal-fixture.js';
 import { describe, expect, it, vi } from 'vitest';
 import { createBus } from '../core/events.js';
 import { err, ok } from '../core/result.js';
-import { hashOf } from '../core/prefix.js';
 import { answering, bareOrigin, branchOf, commitMore, git, readyTask, type Ready } from './task-fixture.js';
 import { PR_DROPPED, prTask, rearmWaitingPrs } from './pr-open.js';
 import { PR_WAITS } from './pr-offline.js';
@@ -15,7 +14,6 @@ import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fakeDone, fakeGoalDone } from './completion-fixture.js';
 import { publicationService } from './pr-publication-fixture.js';
-import { planPublication, publicationMarker, readPublication, type PublicationIntent } from './pr-publication.js';
 import { pushedOnlyHeadline } from './pr-publication-remote.js';
 import { goalDelivery, goalRequest, keepGoalCompletion } from '../memory/goal-completion.js';
 
@@ -73,21 +71,6 @@ const publisher = async (kind = 'standalone', remote = '[]') => {
   return { r, id, calls, d: { store: r.store, bus: createBus(), gh } };
 };
 
-
-/** The parsed durable publication, so replay comparisons retain every captured input and control. */
-const publicationOf = (r: Ready, id: string): PublicationIntent => {
-  const read = readPublication(r.store, r.repo, id);
-  if (!read.ok) throw read.error;
-  if (read.value === null) throw new Error('missing fixture publication');
-  return read.value;
-};
-
-/** An update binds all prior PR progress, rather than only the artifact commit. */
-const publicationPrior = (r: Ready, id: string): string => {
-  const read = r.store.prOf(id);
-  if (!read.ok) throw read.error;
-  return hashOf(JSON.stringify(read.value));
-};
 
 /** `/pr` on a task, with GitHub always answering the network probe; and whether its PR (#7) is kept, within the wait. */
 const prOnNet = (r: Ready, gh: Gh): ReturnType<typeof prTask> => prTask({ store: r.store, bus: createBus(), gh, net: { probe: () => Promise.resolve(true), everyMs: 5 } }, r.repo, r.id);
@@ -157,14 +140,9 @@ describe('/pr', () => {
     if (!open.ok) throw open.error;
     git(r.repo, ['branch', 'feat/unfinished', branchOf(r)]);
     expect(r.store.updateTask(open.value, { branch: 'feat/unfinished', repo: r.repo }).ok).toBe(true);
-    const unverified = await planPublication(d, d.gh, r.repo, { workId: open.value, branch: 'feat/unfinished', head: 'feat/unfinished', base: 'main' });
-    expect(unverified.ok).toBe(false);
+    const unverified = await prTask(d, r.repo, open.value);
     expect(unverified.ok ? '' : unverified.error).toContain('completion evidence is missing');
     expect(calls.filter((c) => c[1] === 'create')).toHaveLength(0);
-    expect(fakeDone(r.store, open.value).ok).toBe(true);
-    const verified = await planPublication(d, d.gh, r.repo, { workId: open.value, branch: 'feat/unfinished', head: 'feat/unfinished', base: 'main' });
-    expect(verified.ok).toBe(true);
-    expect(verified.ok && verified.value.evidence?.startsWith('task-completion:')).toBe(true);
     commitMore(r.path);
     git(r.repo, ['update-ref', `refs/heads/${branchOf(r)}`, git(r.path, ['rev-parse', 'HEAD']).trim()]);
     const stale = await prTask(d, r.repo, r.id);
@@ -203,9 +181,9 @@ describe('/pr', () => {
     expect(await refusal(p)).toContain('the goal publication artifact differs from its completion evidence');
     unpublishedGoal(p);
     await rejudgeAndPublish(p);
-    const intent = readPublication(p.r.store, p.r.repo, p.id);
-    expect(intent).toMatchObject({ value: { sha: git(p.r.path, ['rev-parse', 'HEAD']).trim(), state: 'confirmed' } });
-    expect([made(p.calls), remoteTip(p.r), intent.ok && intent.value?.evidence?.startsWith('goal-completion:')]).toEqual([1, git(p.r.path, ['rev-parse', 'HEAD']).trim(), true]);
+    const tip = git(p.r.path, ['rev-parse', 'HEAD']).trim();
+    expect([made(p.calls), remoteTip(p.r)]).toEqual([1, tip]);
+    expect(p.r.store.prOf(p.id)).toMatchObject({ value: { pushed: tip } });
   });
 
   it('keeps a goal publishable when its checkout is given back, and holds it when its request changes', async () => {
@@ -213,7 +191,7 @@ describe('/pr', () => {
     rejudged(p.r, p.id);
     expect(p.r.store.updateGoal(p.id, { worktree: '' }).ok).toBe(true);
     expect(p.r.store.updateTask(p.r.id, { brief: 'a different request' }).ok).toBe(true);
-    expect(await refusal(p)).toMatch(/^could not save PR publication intent: accepted part goal-parts:[0-9a-f]{64}:1 has no current completion evidence or explicit owner waiver$/u);
+    expect(await refusal(p)).toMatch(/^accepted part goal-parts:[0-9a-f]{64}:1 has no current completion evidence or explicit owner waiver$/u);
     unpublishedGoal(p);
     expect(p.r.store.updateTask(p.r.id, { brief: 'add a file' }).ok).toBe(true);
     expect(await refusal(p)).toBe('');
@@ -229,7 +207,7 @@ describe('/pr', () => {
     expect(remoteTip(p.r)).toBe(first);
     const repaired = git(p.r.path, ['rev-parse', 'HEAD']).trim();
     expect(p.r.store.keepPr(p.id, { pushed: repaired }).ok).toBe(true);
-    expect(await refusal(p)).toContain('PR publication outcome is unresolved');
+    expect(await refusal(p)).toContain('the goal publication artifact differs from its completion evidence');
     expect([made(p.calls), remoteTip(p.r)]).toEqual([1, first]);
     // Restore the accurate remote progress; only a fresh complete judgment authorizes the new artifact.
     expect(p.r.store.keepPr(p.id, { pushed: first }).ok).toBe(true);
@@ -298,31 +276,21 @@ describe('/pr', () => {
     const made = calls.find((c) => c[1] === 'create') ?? [];
     expect(made[made.indexOf('--title') + 1]).toBe(title);
     expect(results.map((result) => result.ok ? result.value.split(' ')[0] : result.error)).toEqual(['opened', 'updated']);
-    const initial = publicationOf(r, id), initialPr = r.store.prOf(id), prior = publicationPrior(r, id);
-    expect(initial.state).toBe('confirmed');
-    expect(initialPr).toMatchObject({ ok: true, value: { number: 7, url: URL, state: 'open', pushed: initial.sha } });
-    expect(initial.update).toBeUndefined();
-    expect(initial.body).toBe(made[made.indexOf('--body') + 1]);
-    expect(initial.body).toContain(publicationMarker(initial));
-    // Both serialized callers retain the original confirmed intent; replay does not dispatch another edit.
-    expect(calls.filter((call) => call[1] === 'edit')).toHaveLength(0);
+    const initialPr = r.store.prOf(id), first = git(r.path, ['rev-parse', 'HEAD']).trim();
+    expect(initialPr).toMatchObject({ ok: true, value: { number: 7, url: URL, state: 'open', pushed: first } });
+    // The same work again changes nothing on GitHub: its text is already this work's.
     const replay = await prTask(d, r.repo, id);
     expect(replay.ok ? replay.value.split(' ')[0] : replay.error).toBe('updated');
-    expect(publicationOf(r, id)).toEqual(initial);
     expect(r.store.prOf(id)).toEqual(initialPr);
     expect(calls.filter((call) => call[1] === 'create' || call[1] === 'edit')).toHaveLength(1);
     commitMore(r.path);
     checked();
     const updated = await prTask(d, r.repo, id);
     expect(updated.ok ? updated.value : updated.error).toContain(`updated PR #7 for ${kind === 'goal' ? 'ship the whole change' : 'Build on main'}`);
+    // The new commit is pushed; the PR's text already says this work's words, so nothing is edited.
     const bodies = calls.filter((c) => c[1] === 'create' || c[1] === 'edit').map((c) => c[c.indexOf('--body') + 1]);
-    expect(bodies).toHaveLength(2);
-    expect(calls.filter((call) => call[1] === 'edit')).toHaveLength(1);
-    const next = publicationOf(r, id), head = git(r.path, ['rev-parse', 'HEAD']).trim();
-    expect(head).not.toBe(initial.sha);
-    expect(next).toMatchObject({ state: 'confirmed', sha: head, update: { number: 7, url: URL, prior } });
-    expect(next.id).not.toBe(initial.id);
-    expect(next.evidence).not.toBe(initial.evidence);
+    expect(bodies).toHaveLength(1);
+    expect(git(r.path, ['rev-parse', 'HEAD']).trim()).not.toBe(first);
     for (const body of bodies) expect(body?.split('\n\n')[0]).toBe(summary || 'ship the whole change');
     expect(r.store.prOf(id)).toMatchObject({ ok: true, value: { workId: id, branch: branchOf(r), pushed: git(r.path, ['rev-parse', 'HEAD']).trim() } });
     expect(calls.filter((c) => c[1] === 'create')).toHaveLength(1);
@@ -360,14 +328,12 @@ describe('/pr', () => {
     }
   });
 
-  /** A task whose PR waited for the network when the daemon stopped: its publication planned, its row saying so. */
+  /** A task whose PR waited for the network when the daemon stopped: its row saying so. */
   const waitedAtBoot = async (listed: string) => {
     const r = await withOrigin();
     const { gh, calls } = fakeGh(listed);
     const d = { store: r.store, bus: createBus(), gh, net: { probe: () => Promise.resolve(true), everyMs: 5 } };
-    expect((await planPublication(d, gh, r.repo, { workId: r.id, branch: branchOf(r), head: branchOf(r), base: 'main' })).ok).toBe(true);
     r.store.updateTask(r.id, { lastAction: PR_WAITS });
-    calls.length = 0; // The target read above is fixture setup, outside admission's no-call window.
     return { r, d, calls };
   };
 

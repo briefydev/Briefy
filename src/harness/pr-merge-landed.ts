@@ -1,26 +1,20 @@
-// Commit the observed merge, its exact publication proof and carried tasks as one local transaction.
+// Commit the observed merge and its carried tasks as one local transaction.
 import { err, ok, toError, type Result } from '../core/result.js';
 import type { PrRow } from '../memory/store.js';
 import type { PrWatchDeps } from './pr-watch.js';
-import { publicationWorkCurrent, savePublication, type PublicationIntent } from './pr-publication.js';
 import { sayPr, sayPrState as savePrState } from './pr-open.js';
 import { goalTasksMerged, taskFixesMerged } from './goal-tasks.js';
 import { git } from './results.js';
 import { syncBase } from './base-sync.js';
 import { checkOwnPermission } from './judge.js';
+import { publicationEvidence } from './pr-publication-evidence.js';
 import { moveTask, rowSaved } from './task-row.js'; import { heldNames } from '../workers/branch-names.js';
 
-type Landing = { readonly briefy: boolean; readonly intent?: PublicationIntent; readonly external?: PublicationIntent; readonly work?: boolean; /** The commit GitHub merged it as, where its owner did. */ readonly mergedSha?: string | null };
+type Landing = { readonly briefy: boolean; /** Absent or true: the work itself landed, not only the PR. */ readonly work?: boolean; /** The commit GitHub merged it as. */ readonly mergedSha?: string | null; /** Briefy's own merge: the repo its branch is taken off. */ readonly target?: string };
 const MERGED_AS = 'merged-as:';
 const mergedMarks = (by: Landing): readonly string[] => {
-  const sha = by.intent?.merge?.mergedSha ?? by.mergedSha;
-  return typeof sha === 'string' ? [`${MERGED_AS}${sha}`] : [];
+  return typeof by.mergedSha === 'string' ? [`${MERGED_AS}${by.mergedSha}`] : [];
 };
-const prepareLanding = (d: PrWatchDeps, by: Landing): Result<void, Error> => {
-  if (by.intent !== undefined) return savePublication(d, { ...by.intent, state: 'confirmed' }, 'creating');
-  return by.external === undefined ? ok(undefined) : publicationWorkCurrent(d.store, by.external);
-};
-
 /** A local landing may have recorded the work before this PR's next GitHub read. */
 const markLandedWork = (d: PrWatchDeps, pr: PrRow, { auto }: { readonly auto: boolean }): Result<void, Error> => {
   const read = pr.workId.startsWith('g') ? d.store.goal(pr.workId) : d.store.task(pr.workId);
@@ -47,11 +41,13 @@ const dropHead = async (d: PrWatchDeps, pr: PrRow, [host = '', ...name]: readonl
   else if ((await git(d.cwd, ['update-ref', '-d', `refs/remotes/origin/${pr.branch}`])).ok) await heldNames(d.repo, d.store);
 };
 
+const landedLine = (pr: PrRow, o: { readonly auto: boolean; readonly work: boolean }): string =>
+  `PR #${String(pr.number)} merged into ${pr.base} on GitHub${o.auto ? ' by Briefy' : ''}${o.work ? '' : ' — its work is not what was merged, so it is not marked merged'} · ${pr.url}`;
 /** Only current captured work is certified; an external PR fact may be recorded on its own. */
 export const recordMergedPr = async (d: PrWatchDeps, pr: PrRow, by: Landing): Promise<boolean> => {
-  const auto = by.briefy;
-  const line = `PR #${String(pr.number)} merged into ${pr.base} on GitHub${auto ? ' — Briefy requested the merge of its captured head' : ''} · ${pr.url}`;
-  const prepare = (): Result<void, Error> => prepareLanding(d, by);
+  // Work steered, stopped or begun again since is not what GitHub merged: its PR is recorded, and it stays as it is.
+  const auto = by.briefy, work = by.work !== false && publicationEvidence(d.store, pr.workId, pr.pushed).ok;
+  const line = landedLine(pr, { auto, work });
   const finish = (): Result<void, Error> => d.store.transaction(() => {
     const current = d.store.prOf(pr.workId);
     if (!current.ok) return current;
@@ -59,21 +55,21 @@ export const recordMergedPr = async (d: PrWatchDeps, pr: PrRow, by: Landing): Pr
     if (current.value.state === 'merged') return ok(undefined);
     const kept = savePrState(d, current.value, { state: 'merged', fromStates: ['open', 'waiting', 'stopped'], seen: [...current.value.seen, ...mergedMarks(by)] }, line);
     if (!kept.ok) return kept;
-    return by.work === false ? ok(undefined) : markLandedWork(d, pr, { auto });
+    return !work ? ok(undefined) : markLandedWork(d, pr, { auto });
   });
-  if (pr.workId.startsWith('g') && by.work !== false) {
+  if (pr.workId.startsWith('g') && work) {
     try {
-      await goalTasksMerged(d.store, git, d.cwd, { id: pr.workId, branch: pr.branch, prepare, finish });
+      await goalTasksMerged(d.store, git, d.cwd, { id: pr.workId, branch: pr.branch, finish });
     } catch (error) {
       rowSaved(d.bus, pr.workId, err(toError(error)));
       return false;
     }
-  } else if (!rowSaved(d.bus, pr.workId, d.store.transaction(() => { const prepared = prepare(); return prepared.ok ? finish() : prepared; }))) return false;
+  } else if (!rowSaved(d.bus, pr.workId, finish())) return false;
   // A task's finished fixes went with its PR; marked after the merge is saved, and never in its way (`goal-tasks.ts`).
   // Read against the head the PR was merged at, which `finish` has just proved unchanged — never the branch by name.
-  // Not where only the PR's own fact was recorded (`work: false`): no work of Briefy's is certified landed there.
-  else if (!pr.workId.startsWith('g') && by.work !== false) await taskFixesMerged(d.store, git, d.cwd, { id: pr.workId, head: pr.pushed });
-  if (by.intent !== undefined) await dropHead(d, pr, by.intent.target.split('/'));
+  // Not where only the PR's own fact was recorded: no work of Briefy's is certified landed there.
+  else if (work) await taskFixesMerged(d.store, git, d.cwd, { id: pr.workId, head: pr.pushed });
+  if (by.target !== undefined) await dropHead(d, pr, by.target.split('/'));
   // The owner's `main` follows (2026-09-25): the next PR's "before" and the owner's own checkout both read it.
   const why = await syncBase(d.cwd, pr.base, { mayMerge: d.auto(), guard: () => checkOwnPermission({ store: d.store, unattended: true }, 'merge', `origin/${pr.base} into ${pr.base}`) });
   if (why !== '') sayPr(d, pr.workId, why);

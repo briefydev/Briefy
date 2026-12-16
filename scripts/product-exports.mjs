@@ -26,7 +26,6 @@ const say = (line) => process.stdout.write(`${line}\n`);
  *  in whatever module is written at that path next. */
 const TEST_ONLY = {
   'src/harness/accepted-goal-fixture.ts': 'approves test goals through the real plan door and settles their accepted parts with fake completion evidence; production approves on the owner\'s plan card',
-  'src/harness/publication-process-fixture.ts': 'launches competing test runtimes against a shared isolated store and a simulated PR service; production uses its real daemon and hosting service',
   'src/harness/retry-fixture.ts': 'constructs isolated harness tasks and temporary ownership scopes for retry and clock regressions; production uses supervised live task ownership',
   'src/harness/crash-point-fixture.ts': 'stops a flow at each durable store write and reboots it on the same store, for the crash-point tests of PR opening and the merge push; the product never interrupts its own writes',
   'src/harness/pr-publication-fixture.ts': 'scripts remote PR responses and readbacks for publication recovery tests; production calls GitHub directly',

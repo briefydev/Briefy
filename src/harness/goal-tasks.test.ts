@@ -148,16 +148,12 @@ describe('a task whose PR merged', () => {
   });
 });
 
-describe('goal merge preparation', () => {
-  it('checks captured evidence before mutating any carried child', async () => {
+describe('goal merge confirmation', () => {
+  it('keeps every carried child as it was where the goal itself could not be recorded', async () => {
     const r = await inGoal((x) => `feat/task-${x.id}`);
-    const update = vi.spyOn(r.store, 'updateTask');
-    const finish = vi.fn(() => err(new Error('must not finish')));
     try {
-      await expect(goalTasksMerged(r.store, gitAsync, r.repo, { ...r.goal, prepare: () => err(new Error('captured request changed')), finish })).rejects.toThrow('captured request changed');
-      expect(update).not.toHaveBeenCalled();
-      expect(finish).not.toHaveBeenCalled();
+      await expect(goalTasksMerged(r.store, gitAsync, r.repo, { ...r.goal, finish: () => err(new Error('the goal changed')) })).rejects.toThrow('the goal changed');
       expect(stateOf(r)).toBe('done');
-    } finally { update.mockRestore(); r.store.close(); }
+    } finally { r.store.close(); }
   });
 });
