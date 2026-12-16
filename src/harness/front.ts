@@ -247,11 +247,11 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   /** A turn on the model, with the state in front of the line (`front-state.ts`); a throw still closes the turn. */
   // The news lately landed, for the state: an event turn is not in the thread (T67 row 2).
   let news: Digest = [];
-  // …and what each thread was told of it: a line is told once, and again to a thread that never took it.
+  // …and what each thread was told of it: once, and again to a new thread or after a turn that failed.
   const heard = new WeakMap<Provider, Digest>();
   const unheard = (thread: Provider): Digest => news.filter((line) => heard.get(thread)?.includes(line) !== true);
   const hears = (thread: Provider, told: Digest): void => {
-    if (thread.keepsHistory) heard.set(thread, [...(heard.get(thread) ?? []), ...told].filter((line) => news.includes(line)));
+    heard.set(thread, [...(heard.get(thread) ?? []), ...told].filter((line) => news.includes(line)));
   };
   const onModel = async (kind: Turn['kind'], input: string, context: ModelInput = {}): Promise<Result<TurnResult, string>> => {
     inFlight = new AbortController();
@@ -265,8 +265,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       stop.abort(); toolStop = null; inFlight = null;
       return local(o, turnId, { kind: 'command', input, answer: () => err(chosen.ok ? 'Chat choice cancelled' : chosen.error) });
     }
-    const thread = session.provider;
-    const told = unheard(thread);
+    const told = unheard(session.provider);
     const t = await frontInput({ options: o, news: told.map((line) => line.line) }, { turnId, kind, input, ...turnFrom, signal: inFlight.signal }, context);
     turnParent = t.parentRequest;
     const ended = turnId;
@@ -280,9 +279,10 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     try {
       const attempted = await tryCatch(() => modelTurn(session, t));
       const cancelled = t.signal.aborted;
-      if (attempted.ok && attempted.value.ok) hears(thread, told);
       if (!keeps) finish();
-      return await settled(session, available(), keeps ? t : { ...t, signal: new AbortController().signal }, { attempted, cancelled, held: held() });
+      const after = await settled(session, available(), keeps ? t : { ...t, signal: new AbortController().signal }, { attempted, cancelled, held: held() });
+      if (after.ok) hears(session.provider, told); // the thread that answered: a recovered turn's is new
+      return after;
     } finally { if (toolStop === stop) finish(); }
   };
   /** A new turn: its id, whose it is, the line it answers and where it was typed — set together (row 1). */

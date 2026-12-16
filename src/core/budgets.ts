@@ -26,7 +26,6 @@ export const FRONT = {
   // `threadTokens`: six R24 answers and their lines are ~4k, a ledger of 50 open items ~3k.
   carryTokens: 8_000,
   newsLines: 6, // of the daemon's news the state carries, newest: an event turn is not in the thread (T67 row 2)
-  bareWords: 3, // an event answer this short is a command, not a sentence (T67 row 1)
   reviewHoldMs: 600_000, // a task's done news waits this long for its review to land with it (`front-wake.ts reviewing`)
   // A line sent while another turn answers waits its turn, first come first served (row 41: ten `briefy say` at
   // once came back nine refusals). A person queues a few, the phone, the panel and an agent's `say` add theirs; past

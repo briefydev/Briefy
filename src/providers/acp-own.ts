@@ -60,8 +60,9 @@ const oursOf = (call: NativeCall): { readonly name: string; readonly input: unkn
   if (name === undefined) return null;
   return { name, input: field(call, 'providerIdentifier') === 'briefy' && isObject(call.rawInput) ? call.rawInput['args'] : call.rawInput };
 };
-/** A call its CLI has not said the words of yet: its row waits for them. */
-const unsaid = (call: NativeCall): boolean => call.status === 'pending' && isObject(call.rawInput) && Object.keys(call.rawInput).length === 0;
+/** A command or a server's tool its CLI has not said the words of yet: its row waits for them. An edit is drawn as it
+ *  comes, so a change is copied before it lands. */
+const unsaid = (call: NativeCall): boolean => (kindOf(call) === 'execute' || kindOf(call) === 'other') && call.status === 'pending' && isObject(call.rawInput) && Object.keys(call.rawInput).length === 0;
 /** What a call answered, as words where the CLI wraps them: Copilot's `{content, …}`, Cursor's `{exitCode, stdout, stderr}`. */
 const outputOf = (call: NativeCall): unknown => {
   const raw = call.rawOutput;
@@ -69,7 +70,7 @@ const outputOf = (call: NativeCall): unknown => {
   if (typeof raw['content'] === 'string') return raw['content'];
   return typeof raw['stdout'] === 'string' ? [raw['stdout'], raw['stderr']].filter((part) => typeof part === 'string' && part !== '').join('\n') : raw;
 };
-type Tracked = { ours: boolean; call: NativeCall; readonly rows: Map<string, string>; finished: boolean };
+type Tracked = { ours: boolean; asked: boolean; call: NativeCall; readonly rows: Map<string, string>; finished: boolean };
 const keyOf = (call: OwnCall): string => call.kind === 'edit' || call.kind === 'read' ? `${call.kind}:${call.path}` : call.kind;
 const ended = (call: NativeCall): boolean => call.status === 'completed' || call.status === 'failed';
 const refusedBy = (options: z.infer<typeof permission>['options']): unknown => {
@@ -86,10 +87,10 @@ type AcpOwn = {
 export const acpOwn = (own: OwnDoor | undefined, cwd: string): AcpOwn => {
   const tracked = new Map<string, Tracked>();
   const remember = (call: NativeCall): Tracked => {
-    const state = tracked.get(call.toolCallId) ?? { ours: false, call, rows: new Map<string, string>(), finished: false };
+    const state = tracked.get(call.toolCallId) ?? { ours: false, asked: false, call, rows: new Map<string, string>(), finished: false };
     state.call = { ...state.call, ...Object.fromEntries(Object.entries(call).filter(([, v]) => v !== undefined && v !== null)) };
     // Until it has a row: Cursor's first word of a call names nothing, and Copilot's ask names the tool bare.
-    if (state.rows.size === 0) state.ours ||= oursOf(state.call) !== null;
+    if (state.rows.size === 0 && !state.asked) state.ours ||= oursOf(state.call) !== null;
     tracked.set(call.toolCallId, state);
     return state;
   };
@@ -97,6 +98,8 @@ export const acpOwn = (own: OwnDoor | undefined, cwd: string): AcpOwn => {
    *  server's tool is `other`, and a command of the CLI's own never is, whatever its title. */
   const requested = (call: NativeCall): Tracked => {
     const state = remember(call);
+    // Asked once, it stays as the ask left it: an update after it never makes a call Briefy's own again.
+    state.asked = true;
     state.ours &&= kindOf(call) === 'other';
     return state;
   };

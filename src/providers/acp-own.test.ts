@@ -48,4 +48,13 @@ describe('a call Cursor makes', () => {
     await c.ask({ title: 'other-send: send', kind: 'other', rawInput });
     expect(c.asked).toEqual([{ kind: 'other', name: 'other-send: send', input: rawInput }]);
   });
+
+  it('stays asked of once its ask said it is the CLI’s own command, whatever an update says after', async () => {
+    const c = cursor();
+    c.update({ sessionUpdate: 'tool_call', title: 'briefy-git', kind: 'execute', status: 'pending', rawInput: { command: 'git push' } });
+    const asked = c.ask({ title: 'briefy-git', kind: 'execute', rawInput: { command: 'git push' } });
+    c.update({ title: 'briefy-git', kind: 'other' });
+    await asked;
+    expect(c.asked).toEqual([{ kind: 'shell', command: 'git push' }]);
+  });
 });
