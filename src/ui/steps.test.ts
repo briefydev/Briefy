@@ -32,10 +32,12 @@ describe('the status row through every step', () => {
     expect(s.calling).toBeNull();
   });
 
-  it('reads an answer in its own words once it is back, and goes deeper as that wait runs long', () => {
+  // Changed on purpose (the owner, 2026-12-16: "not a made-up sentence"): a long wait no longer goes deeper by the clock.
+  it('reads an answer in its own words once it is back, until the model says or does more', () => {
     const searched = go(opened(), called(1000, 'c1', 'search', { pattern: 'Jarred' }), answered(1030, 'c1', 'search', { lines: 3 }));
     expect(row(searched, 2000)).toBe('✳ Reading the matches… (2s)');
-    expect(row(searched, 11_100)).toBe('✳ Thinking it over… (11s)');
+    expect(row(searched, 11_100)).toBe('✳ Reading the matches… (11s)');
+    expect(row(go(searched, [12_000, { type: 'turn.thinking', turnId: 't1', tokens: 0, ended: false }]), 12_100)).toBe('✳ Thinking… (12s)');
     const edited = go(opened(), called(1000, 'c1', 'edit', { path: 'a.md' }), answered(1020, 'c1', 'edit', { added: 2, removed: 1 }));
     expect(row(edited, 1500)).toBe('✳ Checking the change… (1s)');
     const failed = go(opened(), called(1000, 'c1', 'shell', { command: 'npm test' }), answered(1020, 'c1', 'shell', { error: 'exit 1' }));
@@ -70,12 +72,12 @@ describe('the status row through every step', () => {
 describe('a call out, and its answer under it', () => {
   it('has its second row from the start — what it is on and its clock — and the answer takes that row’s place', () => {
     let s = go(opened(), called(1000, 'm1', 'browser', { do: 'find fresh posts on X about evals', url: 'https://x.com' }));
-    // The call in its tense, with what it was given (the design, 2026-10-22).
-    expect(talk(s, 5000).slice(-2)).toEqual([expect.stringMatching(/^⏺ Working in your browser · find fresh posts on X about evals$/u), expect.stringMatching(/^ {2}⎿ {2}✳ running +4s$/u)]);
+    // The call in its tense (the design, 2026-10-22), on one row; what it was given one press away (the owner, 2026-12-16).
+    expect(talk(s, 5000).slice(-2)).toEqual([expect.stringMatching(/^⏺ Working in your browser ▸$/u), expect.stringMatching(/^ {2}⎿ {2}✳ running +4s$/u)]);
     s = go(s, [6000, { type: 'tool.progress', turnId: 't1', callId: 'm1', text: 'planning the next steps' }]);
     expect(talk(s, 9000).at(-1)).toMatch(/^ {2}⎿ {2}✳ planning the next steps +8s$/u);
     s = go(s, [30_000, { type: 'tool.result', turnId: 't1', callId: 'm1', name: 'browser', output: { done: true, line: 'done: find fresh posts on X about evals · 12 steps · 6 turns · 28.1 s (model 25.1 · browser 2.9) · 25 calls', findings: [], at: 'https://x.com/PlanetScale/status/1' }, ms: 29_300 }]);
-    expect(talk(s, 31_000).slice(-2)).toEqual([expect.stringMatching(/^⏺ Worked in your browser · find fresh posts on X about evals +29\.3s$/u), expect.stringMatching(/^ {2}⎿ {2}done · 12 steps · x\.com$/u)]);
+    expect(talk(s, 31_000).slice(-2)).toEqual([expect.stringMatching(/^⏺ Worked in your browser ▸ +29\.3s$/u), expect.stringMatching(/^ {2}⎿ {2}done · 12 steps · x\.com$/u)]);
   });
 
   it('puts each answer under its own call when calls sent together answer out of order', () => {
@@ -92,9 +94,35 @@ describe('a call out, and its answer under it', () => {
 
   it('is no longer out once its turn has ended unanswered, and draws as its row alone without a clock', () => {
     const out = go(opened(), called(1000, 'c1', 'shell', { command: 'npm test' }));
-    expect(talk(out).at(-1)).toMatch(/^⏺ Running npm test$/u);
+    expect(talk(out).at(-1)).toMatch(/^⏺ Running tests ▸$/u);
     const stopped = go(out, [2000, { type: 'turn.error', turnId: 't1', message: 'stopped — you interrupted it' }]);
     expect(talk(stopped, 9000).join('\n')).not.toContain('running');
+  });
+});
+
+// The owner, 2026-12-16: "A wall of raw commands. Long greps fill the screen. Show one short plain line for each, with the
+// command one key away."
+describe('a command the chat runs', () => {
+  const grep = `grep -rn "statusRowOf\\|actionRows\\|lookRunRows\\|callDoing\\|streamingCells" src --include='*.test.ts' | grep -v snapshots | head -40`;
+  const ran = go(opened(), called(1000, 'c1', 'shell', { command: grep }), answered(1100, 'c1', 'shell', 'src/ui/doing.test.ts'));
+  const seq = ran.lines.find((l) => l.kind === 'call')?.seq ?? -1;
+  const drawn = (folds: Readonly<Record<string, boolean>>): readonly { readonly text: string; readonly hit: unknown }[] =>
+    transcriptRows(ran, 80, [], { look: LOOK, folds }).map((r) => ({ text: r.cells.map((cell) => cell.text).join('').trimEnd(), hit: r.hit }));
+
+  it('is one short plain line while it runs and once back, its command behind a press on that line', () => {
+    expect(row(go(opened(), called(1000, 'c1', 'shell', { command: grep })), 1500)).toBe('✳ Running grep… (1s)');
+    const shut = drawn({});
+    const at = shut.findIndex((r) => r.text.startsWith('⏺'));
+    expect(shut.slice(at).map((r) => r.text)).toEqual([expect.stringMatching(/^⏺ Ran grep ▸ +29 ms$/u), expect.stringMatching(/^ {2}⎿ {2}src\/ui\/doing\.test\.ts$/u)]);
+    expect(shut[at]?.hit).toEqual({ kind: 'call', id: `given:${String(seq)}`, open: false });
+  });
+
+  it('draws the command whole under its line once that press opened it', () => {
+    const open = drawn({ [`front:given:${String(seq)}`]: true });
+    const at = open.findIndex((r) => r.text.startsWith('⏺'));
+    const under = open.findIndex((r) => r.text.includes('⎿'));
+    expect(open[at]?.text).toMatch(/^⏺ Ran grep ▾ +29 ms$/u);
+    expect(open.slice(at + 1, under).map((r) => r.text.trim()).join(' ')).toBe(grep);
   });
 });
 
@@ -138,7 +166,7 @@ describe('a turn’s own bookkeeping', () => {
     expect(times(writing, all)).toBe(1);
     const s = go(writing, ended(1300));
     expect(times(s, all)).toBe(1);
-    expect(talk(s).join('\n')).toContain('Ran npm test');
+    expect(talk(s).join('\n')).toContain('Ran tests');
   });
 
   // The walk 5 review: a repeat cut short is no answer whole — stopped, it would put words short of `/forget 19` in the
@@ -229,8 +257,8 @@ describe('calls known by their place and their turn', () => {
   it('says waiting on you only under the call its card asks leave for', () => {
     const both = go(opened(), called(1000, 'm1', 'browser', { do: 'find posts' }), called(1001, 'm2', 'shell', { command: 'rm -rf dist' }), [1500, { type: 'tool.progress', turnId: 't1', callId: 'm1', text: 'planning the next steps' }], asked(1600, 'm2'));
     const rows = talk(both, 3000);
-    expect(rows[rows.findIndex((r) => r.includes('find posts')) + 1]).toMatch(/✳ planning the next steps/u);
-    expect(rows[rows.findIndex((r) => r.includes('rm -rf dist')) + 1]).toMatch(/✳ waiting on you/u);
+    expect(rows[rows.findIndex((r) => r.startsWith('⏺ Working in your browser')) + 1]).toMatch(/✳ planning the next steps/u);
+    expect(rows[rows.findIndex((r) => r.startsWith('⏺ Running rm')) + 1]).toMatch(/✳ waiting on you/u);
   });
 
   it('brings words in once: a call keeps the words it was written under, and a thought under your line changes no word', () => {

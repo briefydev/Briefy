@@ -65,19 +65,24 @@ export const outKeyOf = (screen: Plain, now: number): string => (screen.busy && 
 
 /** The two columns before a call's words: its dot and a space. */
 const DOT = 2;
-/** A call's sentence: the words its tool says it in (`doing-words.ts callDoing`) with what it was given where those words
- *  leave it out — `running npm` on `npm test` is `running npm test`, `working in your browser` keeps its goal after a dot
- *  — or, with no words, its name and argument. */
+/** **A call's row is its own words** (the owner, 2026-12-16: "A wall of raw commands. Long greps fill the screen. Show one
+ *  short plain line for each, with the command one key away"): the words its tool says it in (`doing-words.ts
+ *  callDoing`) — `running tests`, `merging g10` — or, with none, its name and what it was given. What it was given no
+ *  longer runs on after them: a grep's every flag wrapped down the screen. */
 const sentenceOf = (l: Call): string => {
   const doing = (l.doing ?? '').trim();
-  const arg = l.arg.trim();
-  if (doing === '') return `${l.name} ${arg}`.trim();
-  if (arg === '' || doing.includes(arg)) return doing;
-  const [verb = '', ...rest] = doing.split(' ');
-  const object = rest.join(' ');
-  if (object === '' || arg.startsWith(object) || arg.endsWith(object)) return `${verb} ${arg}`;
-  return `${doing} · ${arg}`;
+  return doing === '' ? `${l.name} ${l.arg}`.trim() : doing;
 };
+
+/** What the call was given where its words leave it out — a command's own bytes, a page's goal — one press away under
+ *  its row, the way a worker's pane keeps a command behind its row (`tool-rows.ts`); '' where its words say it. */
+const givenOf = (l: Call): string => {
+  const arg = l.arg.trim();
+  return (l.doing ?? '').trim() === '' || sentenceOf(l).includes(arg) ? '' : arg;
+};
+
+/** The fold of what a call was given, keyed by the call's line: ids repeat, every `!` line's call is `shell`. */
+export const givenId = (l: Call): string => `given:${String(l.seq)}`;
 
 /** `Merged g125 → main` — the sentence in the call's tense, its verb bold and bright, the rest in the text step. */
 const phrased = (sentence: string): readonly Cell[] => {
@@ -85,36 +90,48 @@ const phrased = (sentence: string): readonly Cell[] => {
   return [bold(c('t1', capital(verb))), ...(rest.length === 0 ? [] : [c('t2', ` ${rest.join(' ')}`)])];
 };
 
-/** Wrap the sentence under its verb, keeping the dot's motion and the completed call's duration. */
-const headingRows = (glyph: Cell, words: readonly Cell[], width: number, right = ''): readonly Row[] =>
-  wrapRuns(words, Math.max(1, width - DOT - (right === '' ? 0 : widthOf(right) + 1))).map((cells, i) => {
-    const b = build('base').cell(i === 0 ? glyph : p(' ')).put('plain', ' ').putAll(cells);
-    return i === 0 && right !== '' ? b.endAt(width, 't3', right).row() : b.row();
-  });
+/** The call's one row: the dot, the sentence cut at a word to leave its fold's mark and the completed call's duration. */
+const headingRow = (glyph: Cell, sentence: string, o: { readonly width: number; readonly mark: string; readonly right?: string }): Row => {
+  const right = o.right ?? '';
+  const b = build('base').cell(glyph).put('plain', ' ').putAll(phrased(clipWords(sentence, Math.max(1, o.width - DOT - widthOf(o.mark) - (right === '' ? 0 : widthOf(right) + 1))))).put('t4', o.mark);
+  return right === '' ? b.row() : b.endAt(o.width, 't3', right).row();
+};
 
 /** **An action of the front, as a worker's call reads** (the design, 2026-10-22; the reference CLIs' tense and dot):
  *  `⏺ Merging g125` in the working hue while it is out, its clock at the right; `⏺ Merged g125  31s` once back, the dot
- *  green or red; and its answer under it on the `⎿`. */
-export const actionRows = (l: Call, o: { readonly answer: Answer | undefined; readonly out: boolean; readonly asking: boolean; readonly now: number | null; readonly width: number; readonly alive?: boolean }): readonly Row[] => {
-  if (o.answer !== undefined) return answeredRows(l, o.answer, o.width);
-  const alive = o.alive === true && o.now !== null;
-  // Its dot blinks while it is out, as a worker's call does (the reference CLI's 600 ms), until it settles green or red.
-  const top = headingRows(movingBlink('busy', GLYPHS.tool, { now: o.now ?? 0, alive: alive && o.out }), phrased(sentenceOf(l)), o.width);
-  return o.out && o.now !== null ? [...top, outRow(l, { now: o.now, width: o.width, ink: 't3', asking: o.asking, alive })] : top;
+ *  green or red; and its answer under it on the `⎿`. What it was given, where its words leave it out, waits behind `▸`
+ *  on the row — a press opens it under the row (`open`). */
+export const actionRows = (l: Call, o: { readonly answer: Answer | undefined; readonly out: boolean; readonly asking: boolean; readonly now: number | null; readonly width: number; readonly alive?: boolean; readonly open?: boolean }): readonly Row[] => {
+  const given = givenOf(l);
+  const open = given !== '' && o.open === true;
+  const mark = given === '' ? '' : ` ${open ? GLYPHS.open : GLYPHS.fold}`;
+  const top = o.answer === undefined ? outTop(l, { ...o, mark }) : answeredTop(l, o.answer, { width: o.width, mark });
+  const head = given === '' ? top : owned(top, { kind: 'call', id: givenId(l), open });
+  return [head, ...(open ? wrapRuns([c('t3', given)], Math.max(1, o.width - DOT)).map((cells) => build('base').pad(DOT).putAll(cells).row()) : []), ...underOf(l, o)];
 };
 
-/** A call back: its sentence past, the dot green or red, its time at the right, and its answer under it. */
-const answeredRows = (l: Call, answer: Answer, width: number): readonly Row[] => {
+/** Under a call's row: its answer once back, else — while it is out — what it is on and its clock. */
+const underOf = (l: Call, o: { readonly answer: Answer | undefined; readonly out: boolean; readonly asking: boolean; readonly now: number | null; readonly width: number; readonly alive?: boolean }): readonly Row[] => {
+  if (o.answer !== undefined) return resultRows(counted(o.answer.fact, o.answer.failed === true ? 'fail' : 't3'), [], o.width);
+  return o.out && o.now !== null ? [outRow(l, { now: o.now, width: o.width, ink: 't3', asking: o.asking, alive: o.alive === true })] : [];
+};
+
+/** A call not back: its dot blinks while it is out, as a worker's call does (the reference CLI's 600 ms), until it
+ *  settles green or red. */
+const outTop = (l: Call, o: { readonly out: boolean; readonly now: number | null; readonly width: number; readonly alive?: boolean; readonly mark: string }): Row =>
+  headingRow(movingBlink('busy', GLYPHS.tool, { now: o.now ?? 0, alive: o.alive === true && o.now !== null && o.out }), sentenceOf(l), o);
+
+/** A call back: its sentence past, the dot green or red, its time at the right. What the call did where that differs
+ *  from what it was asked (`state.ts`): a push where a pull request was asked for. */
+const answeredTop = (l: Call, answer: Answer, o: { readonly width: number; readonly mark: string }): Row => {
   const failed = answer.failed === true;
-  // What the call did where that differs from what it was asked (`state.ts`): a push where a pull request was asked for.
-  const top = headingRows(c(failed ? 'fail' : 'ok', GLYPHS.tool), phrased(answer.did ?? (failed ? notDoneOf : pastOf)(sentenceOf(l))), width, took(answer.ms));
-  return [...top, ...resultRows(counted(answer.fact, failed ? 'fail' : 't3'), [], width)];
+  return headingRow(c(failed ? 'fail' : 'ok', GLYPHS.tool), answer.did ?? (failed ? notDoneOf : pastOf)(sentenceOf(l)), { ...o, right: took(answer.ms) });
 };
 
 /** **A run of the front's look-ups is one line** (the design, 2026-10-22: `Read the board and g125's checks · 2 lookups
  *  1.2s ▸`, dim and past once back, as a worker's run of reading is): while one is out, `⏺ Reading g125.md…` in the
  *  working hue; a press opens it to its calls, under the same line with `▾`. */
-export const lookRunRows = (run: readonly Call[], o: { readonly plan: CallPlan; readonly now: number | null; readonly width: number; readonly open: boolean; readonly id: string; readonly alive?: boolean }): readonly Row[] => {
+export const lookRunRows = (run: readonly Call[], o: { readonly plan: CallPlan; readonly now: number | null; readonly width: number; readonly open: boolean; readonly id: string; readonly alive?: boolean; /** Whether a call's own fold is open, once the run is. */ readonly given?: (l: Call) => boolean }): readonly Row[] => {
   const out = run.find((l) => o.plan.out.has(l.seq));
   const count = run.length > 1 ? ` · ${String(run.length)} lookups` : '';
   const hit = { kind: 'call' as const, id: o.id, open: o.open, next: !o.open };
@@ -123,7 +140,7 @@ export const lookRunRows = (run: readonly Call[], o: { readonly plan: CallPlan; 
 };
 
 /** A run of look-ups back: its dim past line, the errors a failed look gave under it, and opened, its calls. */
-const doneLookRows = (run: readonly Call[], o: { readonly plan: CallPlan; readonly now: number | null; readonly width: number; readonly open: boolean; readonly count: string; readonly hit: Extract<RowHit, { kind: 'call' }>; readonly alive?: boolean }): readonly Row[] => {
+const doneLookRows = (run: readonly Call[], o: { readonly plan: CallPlan; readonly now: number | null; readonly width: number; readonly open: boolean; readonly count: string; readonly hit: Extract<RowHit, { kind: 'call' }>; readonly alive?: boolean; readonly given?: (l: Call) => boolean }): readonly Row[] => {
   const { count, hit } = o;
   const ms = run.reduce((n, l) => n + (o.plan.answers.get(l.seq)?.ms ?? 0), 0);
   // Its time and fold mark run on after the words: nothing in the transcript is set against its right edge (B8).
@@ -132,7 +149,7 @@ const doneLookRows = (run: readonly Call[], o: { readonly plan: CallPlan; readon
   // A look that failed says why under the line even folded (the reference CLI's group keeps its errors).
   const errors = run.flatMap((l) => { const a = o.plan.answers.get(l.seq); return a?.failed === true ? resultRows(counted(a.fact, 'fail'), [], o.width) : []; });
   if (!o.open) return [owned(line, hit), ...errors];
-  return [owned(line, hit), ...run.flatMap((l) => actionRows(l, { answer: o.plan.answers.get(l.seq), out: o.plan.out.has(l.seq), asking: o.plan.asking.has(l.callId), now: o.now, width: o.width, ...(o.alive === undefined ? {} : { alive: o.alive }) }))];
+  return [owned(line, hit), ...run.flatMap((l) => actionRows(l, { answer: o.plan.answers.get(l.seq), out: o.plan.out.has(l.seq), asking: o.plan.asking.has(l.callId), now: o.now, width: o.width, ...(o.alive === undefined ? {} : { alive: o.alive }), open: o.given?.(l) === true }))];
 };
 /** Sentences said once each, those with one verb said as one — `read the board and g125.md`, `read a, b and c` — and
  *  the rest after a comma. */

@@ -36,7 +36,7 @@ import { statusRowOf } from './front-row.js';
 import type { LiveFact } from './screens/live-fact.js';
 import { counted, GLYPHS, joined, resultRows, toolRows } from './screens/parts.js';
 import { liveRows, RESULT_LEAD, runsFor } from './live-line.js';
-import { actionRows, callPlan, lookRuns, lookRunRows, type CallPlan } from './screens/call-rows.js';
+import { actionRows, callPlan, givenId, lookRuns, lookRunRows, type CallPlan } from './screens/call-rows.js';
 import { replyRows, spoken, streamingReplyRows, withCursor, type Block, type ReplyWidth } from './screens/reply.js';
 import { retryRows } from './screens/retry-row.js';
 import { receiptRow } from './screens/receipt-row.js';
@@ -132,12 +132,15 @@ const resultRow = (l: { readonly fact: string; readonly ms: number; readonly fai
 /** A call and its second row (task row 100): its answer, wherever that landed, else — while it is out — what it is on
  *  and its clock; an answer drawn under its call draws nothing where it stands. */
 const callRows = (l: Extract<Keyed, { kind: 'call' }>, d: Draw): Row[] =>
-  [...actionRows(l, { answer: d.calls.answers.get(l.seq), out: d.calls.out.has(l.seq), asking: d.calls.asking.has(l.callId), now: d.now, width: d.width, alive: d.alive })];
+  [...actionRows(l, { answer: d.calls.answers.get(l.seq), out: d.calls.out.has(l.seq), asking: d.calls.asking.has(l.callId), now: d.now, width: d.width, alive: d.alive, open: givenOpen(l, d) })];
+
+/** What a call was given, open under its row as a press set it — keyed `front:given:<line>` — or in a linear reading. */
+const givenOpen = (l: Extract<Keyed, { kind: 'call' }>, d: Draw): boolean => d.open || d.folds[`${FRONT}:${givenId(l)}`] === true;
 
 /** A run of look-ups as its one line, folded or opened as a press set it — keyed `front:look:<first call>`. */
 const lookedRows = (run: readonly Extract<Keyed, { kind: 'call' }>[], d: Draw): Row[] => {
   const id = `look:${run[0]?.callId ?? ''}`;
-  return [...lookRunRows(run, { plan: d.calls, now: d.now, width: d.width, open: d.open || d.folds[`${FRONT}:${id}`] === true, id, alive: d.alive })];
+  return [...lookRunRows(run, { plan: d.calls, now: d.now, width: d.width, open: d.open || d.folds[`${FRONT}:${id}`] === true, id, alive: d.alive, given: (l) => givenOpen(l, d) })];
 };
 
 const turnBefore = (lines: readonly Keyed[], n: number): Keyed | undefined => lines.slice(0, n).findLast((l) => l.kind === 'you');

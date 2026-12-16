@@ -32,8 +32,8 @@ export const TYPED = 'typed';
 /** Whether the board has the keys: on the Briefy tab, with its region focused. */
 export const boardHasKeys = (c: { readonly ui: Pick<Ui, 'cockpit'> }): boolean => tabOf(c.ui.cockpit).focused === (c.ui.cockpit.front ? BOARD_PANE : DIFF_PANE);
 
-/** The keys back in the chat: Esc from the board, and a letter the board has no use for. */
-export const toChat = (c: Pick<KeyContext, 'ui'>): Command => ({ type: 'patch', patch: { cockpit: focusPane(c.ui.cockpit, DOCK_ID) } });
+/** The keys back in the chat: Esc from the board, a letter the board has no use for, and a paste (`pty-input.ts`). */
+export const toChat = (c: Pick<KeyContext, 'ui'>): Extract<Command, { type: 'patch' }> => ({ type: 'patch', patch: { cockpit: focusPane(c.ui.cockpit, DOCK_ID) } });
 
 /** ⏎ on a row: its task opens as a click on it in the crew opens it (`room-open.ts openTask`) — one of your own agents
  *  on its own tab with your keys (task row 65), a task of Briefy's own on the worker tab you were last on: the

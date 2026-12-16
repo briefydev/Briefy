@@ -8,11 +8,11 @@ import { observeFetch, SDK_RETRIES, withCoverage, type FetchTransport } from './
 import { EMPTY_USAGE, parseToolInput, type ChatMessage, type ChatRequest, type Finish, type Image, type Provider, type ReplayBlock, type StreamEvent, type ToolSpec, type Usage } from './types.js';
 
 /** The block the stream is assembling, as far as it has come: a call's JSON arrives in pieces, a thinking block's
- *  seal in one `signature_delta` just before it closes. */
+ *  seal in one `signature_delta` just before it closes, and its running estimate (`THOUGHT_COUNT`) in each delta. */
 type Open =
   | { readonly type: 'text'; readonly text: string }
   | { readonly type: 'tool_use'; readonly id: string; readonly name: string; readonly json: string }
-  | { readonly type: 'thinking'; readonly thinking: string; readonly signature: string }
+  | { readonly type: 'thinking'; readonly thinking: string; readonly signature: string; readonly tokens: number }
   | { readonly type: 'redacted_thinking'; readonly data: string };
 /** `model`: the one the vendor says served the request (`message_start`); `blocks`: the answer so far, in order. */
 type State = { readonly usageEnded: boolean; readonly usage: Usage; readonly open: Open | null; readonly blocks: readonly ReplayBlock[]; readonly finish: Finish; readonly model: string | null; /** The call being written, as it was last said (task row 100). */ readonly writing: Writing | null };
@@ -35,26 +35,37 @@ const fromStart = (u: Anthropic.Beta.BetaUsage): Usage => ({
 /** The open block with a delta added: the words, the call's next piece of JSON, the reasoning, its seal. */
 const grown = (open: Open | null, d: Anthropic.Beta.BetaRawContentBlockDelta): Open | null => {
   if (open === null) return null;
+  if (open.type === 'thinking') return grownThought(open, d);
   if (d.type === 'text_delta' && open.type === 'text') return { ...open, text: open.text + d.text };
   if (d.type === 'input_json_delta' && open.type === 'tool_use') return { ...open, json: open.json + d.partial_json };
-  if (d.type === 'thinking_delta' && open.type === 'thinking') return { ...open, thinking: open.thinking + d.thinking };
-  if (d.type === 'signature_delta' && open.type === 'thinking') return { ...open, signature: open.signature + d.signature };
   return open;
 };
 
-const onDelta = (ev: Anthropic.Beta.BetaRawContentBlockDeltaEvent, s: State): Step<State> => ({ state: { ...s, open: grown(s.open, ev.delta) }, out: ev.delta.type === 'text_delta' ? { type: 'delta', text: ev.delta.text } : null });
+/** A thought with a delta added: its reasoning and the estimate's increment, or its seal. */
+const grownThought = (open: Extract<Open, { type: 'thinking' }>, d: Anthropic.Beta.BetaRawContentBlockDelta): Open => {
+  if (d.type === 'thinking_delta') return { ...open, thinking: open.thinking + d.thinking, tokens: open.tokens + (d.estimated_tokens ?? 0) };
+  return d.type === 'signature_delta' ? { ...open, signature: open.signature + d.signature } : open;
+};
+
+/** A piece of the answer said as it comes, and a thought's estimate (`THOUGHT_COUNT`) each time it grows. */
+const onDelta = (ev: Anthropic.Beta.BetaRawContentBlockDeltaEvent, s: State): Step<State> => {
+  const open = grown(s.open, ev.delta);
+  if (ev.delta.type === 'text_delta') return { state: { ...s, open }, out: { type: 'delta', text: ev.delta.text } };
+  const counted = open?.type === 'thinking' && s.open?.type === 'thinking' && open.tokens > s.open.tokens;
+  return { state: { ...s, open }, out: counted ? { type: 'thinking', tokens: open.tokens, ended: false } : null };
+};
 
 /** A block the stream opens, of the kinds an answer here holds; any other kind is not kept. */
 const opened = (b: Anthropic.Beta.BetaRawContentBlockStartEvent['content_block']): Open | null => {
   if (b.type === 'text') return { type: 'text', text: b.text };
   if (b.type === 'tool_use') return { type: 'tool_use', id: b.id, name: b.name, json: '' };
-  if (b.type === 'thinking') return { type: 'thinking', thinking: b.thinking, signature: b.signature };
+  if (b.type === 'thinking') return { type: 'thinking', thinking: b.thinking, signature: b.signature, tokens: 0 };
   if (b.type === 'redacted_thinking') return { type: 'redacted_thinking', data: b.data };
   return null;
 };
 
-/** A thinking block, sealed or redacted: the model thinking, said as such (task row 98). Its estimate needs a beta this
- *  path does not ask for, so only its start and its end are said. */
+/** A thinking block, sealed or redacted: the model thinking, said as such (task row 98) — its start, the vendor's running
+ *  estimate as it grows, and its end. */
 const thinks = (open: Open | null): boolean => open?.type === 'thinking' || open?.type === 'redacted_thinking';
 
 const onStart = (ev: Anthropic.Beta.BetaRawContentBlockStartEvent, s: State): Step<State> => {
@@ -72,7 +83,8 @@ const closed = (open: Open): ReplayBlock | null => {
     case 'tool_use':
       return { type: 'tool_use', id: open.id, name: open.name, input: parseToolInput(open.json) };
     case 'thinking':
-      return open.signature === '' ? null : open;
+      // The estimate was the screen's; the block goes back as the API sent it.
+      return open.signature === '' ? null : { type: 'thinking', thinking: open.thinking, signature: open.signature };
     case 'redacted_thinking':
       return open;
   }
@@ -83,7 +95,7 @@ const onStop = (s: State): Step<State> => {
   const block = s.open === null ? null : closed(s.open);
   const state = { ...s, open: null, blocks: block === null ? s.blocks : [...s.blocks, block] };
   if (block?.type === 'tool_use') return { state, out: { type: 'tool_call', call: { id: block.id, name: block.name, input: block.input } } };
-  return { state, out: thinks(s.open) ? { type: 'thinking', tokens: 0, ended: true } : null };
+  return { state, out: thinks(s.open) ? { type: 'thinking', tokens: s.open?.type === 'thinking' ? s.open.tokens : 0, ended: true } : null };
 };
 
 const finishOf = (reason: string | null): Finish => (reason === 'max_tokens' ? 'length' : reason === 'tool_use' ? 'tool' : reason === null ? 'unknown' : 'stop');
@@ -191,11 +203,24 @@ const CONTEXT_EDITING = 'context-management-2025-06-27';
  *  nothing, as an output edited on our side voids every thinking block after it. The API is stateless here: each
  *  request it clears the oldest results down to `keep`, once more than the trigger stand — met by construction.
  *  Its reference bounds `keep` at 0 and a tool-use trigger at 1, and ties neither to the other (read 2026-10-03). */
-const clearing = (req: ChatRequest): Pick<Params, 'betas' | 'context_management'> => {
+const clearing = (req: ChatRequest): Pick<Params, 'context_management'> => {
   const clear = req.clearOutputs ?? 0;
   if (clear === 0) return {};
   const keep = req.messages.filter((m) => m.role === 'tool').length - clear;
-  return { betas: [CONTEXT_EDITING], context_management: { edits: [{ type: 'clear_tool_uses_20250919', trigger: { type: 'tool_uses', value: keep }, keep: { type: 'tool_uses', value: keep } }] } };
+  return { context_management: { edits: [{ type: 'clear_tool_uses_20250919', trigger: { type: 'tool_uses', value: keep }, keep: { type: 'tool_uses', value: keep } }] } };
+};
+
+/** **The model's thought, counted as it goes** (the owner, 2026-12-16: the chat's row said `Deep in thought` for 7 min 41
+ *  s, "a person cannot tell thinking from stuck"): with this beta each `thinking_delta` of a thought whose words are not
+ *  shown carries the increment of a running estimate — "a deliberately lossy display hint" (@anthropic-ai/sdk 1.8.0
+ *  `BetaThinkingDelta.estimated_tokens`), the one the CLI sums into its own `thinking_tokens` "for spinners/pills"
+ *  (Agent SDK 0.3.325). Without it the stream sends only pings while the model thinks. */
+const THOUGHT_COUNT = 'thinking-token-count-2026-05-13';
+
+/** The betas a request needs: the clearing's, and the thought's count where it thinks. */
+const betas = (req: ChatRequest): Pick<Params, 'betas'> => {
+  const asked = [...(clearing(req).context_management === undefined ? [] : [CONTEXT_EDITING]), ...(reasoning(req).thinking === undefined ? [] : [THOUGHT_COUNT])];
+  return asked.length === 0 ? {} : { betas: asked };
 };
 
 /** Each call through a client of its own whose one fetch is observed (`fetch-observation.ts`), as the Responses path's
@@ -218,6 +243,7 @@ async function* streamAnthropic(client: () => Promise<Client>, req: ChatRequest,
           ...tail(req),
           ...clearing(req),
           ...reasoning(req),
+          ...betas(req),
           stream: true,
         },
         signal ? { signal } : {},
