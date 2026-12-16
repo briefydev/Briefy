@@ -34,7 +34,7 @@ const IDENTITY = [
 // what the agent cannot know by itself: what Briefy has, what the state in front of a line is, and what its own doors
 // refuse. What a tool takes and reaches is that tool's to say (`tools/*.ts`).
 const WORK = [
-  'Do the work here yourself, as you would alone. Your edits go straight into their folder, and keep a ^Z copy.',
+  'Do the work here yourself, as you would alone. Your edits go straight into their folder.',
   'You can also hand work to a coding worker with the delegate tool. Delegating gives an isolated checkout, the project\'s',
   'checks, a fresh review and a merge or PR, and several run at once while you go on talking; it takes minutes and many tokens.',
   'It suits a big change, pieces that can run side by side, or the user asking for it. Work you',

@@ -96,7 +96,7 @@ describe('the front prefix', () => {
     for (const gone of ['a typo', 'a command to run here', 'Never use a yes to change', 'Full-auto never bypasses']) expect(told).not.toContain(gone);
     const sentences = told.split(/(?<=[.:])\s+/u);
     expect(sentences.filter((x) => x.includes('isolated checkout'))).toEqual(['Delegating gives an isolated checkout, the project\'s checks, a fresh review and a merge or PR, and several run at once while you go on talking; it takes minutes and many tokens.']);
-    expect(profile).toContain('Do the work here yourself, as you would alone. Your edits go straight into their folder, and keep a ^Z copy.');
+    expect(profile).toContain('Do the work here yourself, as you would alone. Your edits go straight into their folder.');
     expect(profile.split('asks for review or a PR').length - 1).toBe(0);
     for (const text of [profile, delegate.description]) expect(text).not.toContain('you make yourself');
     expect(profile).toContain('only the tests that cover its change, never the whole suite');
