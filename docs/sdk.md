@@ -196,7 +196,7 @@ Params are JSON objects; `?` marks one you may leave out. A method that names a 
 | `undo` | — | takes back the last act that can be taken back |
 | `front.list` | — | every front model on offer, which is chosen, each role's model, and your own API keys — each by name, on or off, and where it comes from, never the key |
 | `front.select` | `id`, `fresh?` | picks the front model |
-| `role.set` | `role`, `id` | picks the model a role (worker, tester, reviewer, supervisor) runs on |
+| `role.set` | `role`, `id` | picks the model a role (worker, reviewer, supervisor) runs on |
 | `profile.get` | — | the dial: `manual`, `auto-edits`, `full-auto` or `plan` |
 | `profile.set` | `profile` | moves the dial |
 | `profile.confirm` | — | switches full-auto on for the repo: the person's own act (↵ on full-auto in the dial), with no card |
@@ -224,7 +224,7 @@ Params are JSON objects; `?` marks one you may leave out. A method that names a 
 | `task.pin` | `target`, `adapter?` | always this worker model for a task or the repo; no `adapter` clears the pin |
 | `task.remove` | `taskId` | takes a finished row off the crew |
 | `task.drop` | `taskId` | removes a task's checkout; its branch stays |
-| `task.diff` · `task.report` · `task.tests` · `task.findings` · `task.cost` | `taskId` | what it changed · its report · its tests · what the review found · what it cost, by leg |
+| `task.diff` · `task.report` · `task.findings` · `task.cost` | `taskId` | what it changed · its report · what the review found · what it cost, by leg |
 | `task.image` | `taskId`, `path` | one picture of a task's for a client with no disk here (a phone): `{path, mediaType, width, height, bytes, base64}`, a JPEG or PNG of at most 200,000 base64 characters, made smaller on macOS when it is larger (`bytes` is the file's own size). `path` is inside the task's checkout, links followed, or a picture a phone sent with a line; only png, jpg, jpeg, gif, webp and heic files that really are pictures |
 | `task.events` · `task.timeline` | `taskId` | its last events · its calls, turn by turn |
 | `task.merge` · `task.pr` · `task.revert` | `taskId` | merges it into the branch kept with it (see `task.into`) · opens or updates its pull request · takes a merge back; `task.pr` refuses a task that belongs to planned work and names `/pr <goalId>` to publish that work's branch instead |

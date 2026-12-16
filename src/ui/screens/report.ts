@@ -54,9 +54,6 @@ export type Report = {
   readonly branch: string;
   /** Where the checkout is — `/open`'s whole answer, on the row that names the task (the audit). */
   readonly worktree: string;
-  /** What the tester's tests proved — the done line's and `/decisions`' sentence — or '' where no tester wrote any.
-   *  Not on the face: the done line and `/decisions` say it. */
-  readonly tests: string;
   readonly changes: readonly Change[];
   /** The lock files the change holds, in the one line every surface says them in (`core/changes.ts lockSaid`): left out
    *  of Changed as git's list leaves them out; '' or absent where none changed. */
@@ -233,7 +230,7 @@ export const reportScreen = (v: Report, width?: number, o: { readonly full?: boo
       ...head('worktree', v.worktree, 't4', room),
       ...head('branch', v.branch, 't2', room),
       ...head('cost', v.cost.total, 't2', room),
-      // The split is a line, not a table: `tester $0.78 · builder $0.24` answers "where did it go" in one glance,
+      // The split is a line, not a table: `builder $0.78 · fix $0.24` answers "where did it go" in one glance,
       // and a review of the task is its own line because it is its own task with its own row and its own money.
       ...head('', v.cost.split, 't4', room),
       ...v.cost.reviews.flatMap((line) => head('', line, 't4', room)),

@@ -231,9 +231,6 @@ export type Rooms = {
   /** `/done`: the room's work checked and read by another model, then the ready card (`room-done.ts`). No id is the
    *  one room open. */
   readonly done: (taskId: string) => Promise<Result<string, string>>;
-  /** `/room spec <cli> <prompt>`: another model writes the tests first, shown as the spec, then the room opens on
-   *  them (`room-spec.ts`). */
-  readonly spec: (cli: AdapterId, prompt: string) => Promise<Result<string, string>>;
   /** `/room race <cli> <cli> <prompt>`: two rooms on one prompt, the evidence picks the winner (`room-race.ts`). */
   readonly race: (clis: readonly AdapterId[], prompt: string) => Promise<Result<string, string>>;
   /** `/room login <cli>`: a long-lived login for that CLI's rooms, kept sealed. */

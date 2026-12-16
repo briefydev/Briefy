@@ -43,7 +43,6 @@ import { createWhenPreview } from './when-preview.js';
 import { createPrRoad, type PrRoad } from './pr-auto.js';
 import { prTask } from './pr-open.js';
 import { effortSetter, fastOn, fastSetter } from './effort-dial.js';
-import type { TestsMode } from './tests-mode.js';
 import type { SuggestMode } from './suggest-mode.js';
 import { heldRuns, landings, namedCheckouts } from './reclaim.js'; import { heldNames } from '../workers/branch-names.js';
 import { createCompiler } from './spec-expand.js';
@@ -139,7 +138,7 @@ const bootWorkers = async (o: BootOptions, auth: AuthStatus, deps: WorkerDeps & 
     const pool = createPool({ usageSeen: deps.store.workerUsageSeen, onExecutorExit: (ref, exit) => { recordExecutorExit({ store: deps.store, bus: deps.bus }, ref, exit); }, browsers, repo: deps.repo, nobodyAsked, adapters: () => roomAdapters(adapters()), rules: () => compileMemory(deps.store, deps.repo), size: () => deps.limits.of(deps.repo).spares, fanOut: () => deps.limits.of(deps.repo).fanOut, bus: deps.bus, onPermission: gate, onAsk: (ref, question, options, signal) => answerer.ask(ref.taskId ?? '', question, options, signal), forbid: neverRules(deps.store), forbidFor: (taskOf) => neverRules(deps.store, taskOf), constraints: (brief, base) => constraintGate(brief, deps.repo, base), nativeOwner: (ref, start) => claimNativeAssignment({ store: deps.store, bus: deps.bus }, ref.taskId, start), sessionAuthority: (ref) => nativeSessionRevision(deps.store, deps.repo, ref.taskId), ephemeral: o.db === ':memory:', ...(deps.keepRooms === undefined ? {} : { keepRooms: deps.keepRooms }), jail: jail.value, denied: (worktree) => neverHides(ruleTextsFor(deps.store, deps.repo), worktree), guards: (worktree) => [...neverGuards(ruleTextsFor(deps.store, deps.repo), worktree), ...folderGuards(deps.store, deps.repo, worktree)], forbidAt: (root, taskOf) => folderRules(deps.store, deps.repo, root, taskOf), goalFiles: (taskId) => goalFilesOfTask(deps.store, taskId), spareModel: assign.modelOn, profile: acting, fast: deps.fast, context: deps.context, packs, shown: keptFoldersFor(deps.store), ground: deps.ground, warmth: deps.warmth, weigh: { afterMs: WORKER.weighAfterMs, into: deps.limits.weigh }, fleet: deps.slots, parkAfterMs: o.parkAfterMs ?? WORKER.parkAfterMs, egress: egressOn({ store: deps.store, asker: deps.asker, bus: deps.bus, repo: deps.repo, fullAuto: () => acting() === 'full-auto', tainted: gate.taintOf, ...(deps.egress === undefined ? {} : { rules: deps.egress }) }), named: () => namedCheckouts(deps.store), fence: (checkout) => writerFence(checkout, o.fence), sweeper: o.sweeper });
     // The socket must answer before the CLIs have booted (R1): warming runs behind the first turn, never before it.
     if ((o.workers ?? 'none') === 'warm') void pool.warm();
-    const runner = createTaskRunner({ ...workerLoginCheck(o, auth, deps), config: deps.config, save: deps.keep, slots: deps.slots, store: deps.store, bus: deps.bus, pool, asker: deps.asker, answerer, curator: deps.curator, assign, quota, repo: deps.repo, limits: () => deps.limits.of(deps.repo), holds: deps.limits.holds, slowed: deps.limits.slowed, judge, nobodyAsked, effort: deps.effort, turnMs: o.turnMs, net: o.net, doors: o.doors, compile: createCompiler({ store: deps.store, bus: deps.bus, repo: deps.repo, tests: deps.tests }), browse: browseChecksOn(browsers, (ref) => ({ onPermission: (req) => gate(ref, req), onAsk: (question, options) => answerer.ask(ref.taskId ?? '', question, options) }), deps.repo, deps.profile) });
+    const runner = createTaskRunner({ ...workerLoginCheck(o, auth, deps), config: deps.config, save: deps.keep, slots: deps.slots, store: deps.store, bus: deps.bus, pool, asker: deps.asker, answerer, curator: deps.curator, assign, quota, repo: deps.repo, limits: () => deps.limits.of(deps.repo), holds: deps.limits.holds, slowed: deps.limits.slowed, judge, nobodyAsked, effort: deps.effort, turnMs: o.turnMs, net: o.net, doors: o.doors, compile: createCompiler({ store: deps.store, bus: deps.bus, repo: deps.repo }), browse: browseChecksOn(browsers, (ref) => ({ onPermission: (req) => gate(ref, req), onAsk: (question, options) => answerer.ask(ref.taskId ?? '', question, options) }), deps.repo, deps.profile) });
     return ok({ noPool: '', browse: { pool, browsers, slots: deps.slots, assign, adapters, bus: deps.bus, channels: (ref) => ({ onPermission: (req, signal) => gate(ref, req, signal), onAsk: (question, options, signal) => answerer.ask(ref.taskId ?? '', question, options, signal) }) }, workers: { pool, ...withRooms({ store: deps.store, bus: deps.bus, asker: deps.asker, pool, adapters: roomAdapters(adapters()), repo: deps.repo, quota }, runner), quota, assign, judge, ids: () => adapters().map((a) => a.capability.id), offers: () => offersOf(adapters()), terminals: adapters().filter((a) => a.capability.screen === 'pty' || a.capability.attach).map((a) => a.capability.id), jail: jail.value, browser: async () => adapters().some((a) => a.capability.hostsTools === true) && (await browsers.offered()) } });
   } catch (cause) {
     // A boot that fails after the quota was made lets it go: a growth retried would leave one more listener each time.
@@ -156,7 +155,7 @@ const reviewFor = (o: Omit<ReviewOptions, 'judge'>, workers: Workers): Review =>
 export type Shell = {
   readonly shared: Shared; readonly o: BootOptions; readonly auth: AuthStatus; readonly folder: string; readonly bus: EventBus;
   readonly dial: Dial; readonly frontRef: { current: Front | null }; readonly roles: RoleDeps; readonly shadow: () => ShadowState;
-  readonly tests: () => TestsMode; readonly setTests: (m: TestsMode) => Promise<void>; readonly suggest: () => SuggestMode; readonly keys: KeyDoor;
+  readonly suggest: () => SuggestMode; readonly keys: KeyDoor;
 };
 
 /** A folder as git has just answered for it, and the news its checkout's recovery left (`merge-stash.ts`). */
@@ -180,7 +179,7 @@ type Parts = { readonly store: Store; readonly asker: Asker; readonly curator: C
  *  which they reach a front that is built after them. */
 const workerDeps = (sh: Shell, { store, asker, curator, repo }: Parts): Parameters<typeof bootWorkers>[2] => {
   const { shared, bus, dial } = sh;
-  return { store, bus, loginEvents: shared.bus, asker, curator, config: shared.config, profile: () => dial.profile, ground: () => groundOf(themeOf(shared.config().theme)), effort: () => dial.effort, tests: sh.tests, fast: () => fastOn(shared.config(), dial.effort), context: () => shared.config().context, egress: egressRulesOf(shared.config().scale), keepRooms: () => shared.config().scale.releaseRooms, repo, slots: shared.slots, limits: shared.limits, warmth: shared.warmth, saved: { ...shared.saved, pin: pinFor(shared.config(), repo) }, save: (patch) => shared.save(patch.pin === undefined ? patch : { pins: { ...shared.config().pins, [repo]: patch.pin } }), keep: shared.save, roles: sh.roles, shadow: sh.shadow };
+  return { store, bus, loginEvents: shared.bus, asker, curator, config: shared.config, profile: () => dial.profile, ground: () => groundOf(themeOf(shared.config().theme)), effort: () => dial.effort, fast: () => fastOn(shared.config(), dial.effort), context: () => shared.config().context, egress: egressRulesOf(shared.config().scale), keepRooms: () => shared.config().scale.releaseRooms, repo, slots: shared.slots, limits: shared.limits, warmth: shared.warmth, saved: { ...shared.saved, pin: pinFor(shared.config(), repo) }, save: (patch) => shared.save(patch.pin === undefined ? patch : { pins: { ...shared.config().pins, [repo]: patch.pin } }), keep: shared.save, roles: sh.roles, shadow: sh.shadow };
 };
 
 /** Which repo this folder holds now, settled before the card is compiled from its rows (`renew.ts`), then its workers.
@@ -241,7 +240,7 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<
     // The effort dial (2026-09-25): kept by folder like the dial, and the first `low` asks the fast-mode question once.
     store, bus, dial, setEffort: effortSetter({ folder, asker, config: shared.config, save: shared.save, set: (e) => { dial.effort = e; } }), setFast: fastSetter({ save: shared.save }),
     // …and Briefy's own calls in workers (handoff step 1): kept by folder like the effort, read only through the one reader.
-    testsMode: sh.tests, setTestsMode: sh.setTests, suggestMode: sh.suggest, setSuggestMode: (m) => shared.save({ suggest: m }),
+    suggestMode: sh.suggest, setSuggestMode: (m) => shared.save({ suggest: m }),
     noPool: booted.noPool,
     roles: sh.roles,
     installed: () => o.adapters ?? adaptersFor(sh.auth, { planInstalled: planInstallation.binary() !== null }),

@@ -287,12 +287,10 @@ describe('/models and /model add (D18)', () => {
   it('lists each role’s row and every candidate with its cost, and the offline front says as much', async () => {
     const b = await offlineFront();
     const lines = text(await b.front.run('/models')).split('\n');
-    // Four roles, then the rows, then the one line that says what to type: nothing here is a vendor's word. The tester,
-    // off by default, says how to turn it on. Each role in one plain sentence (walk 2, 2026-11-28): its label, then
+    // Three roles, then the rows, then the one line that says what to type: nothing here is a vendor's word. Each role in one plain sentence (walk 2, 2026-11-28): its label, then
     // what it runs and why — no rule's inner name.
-    expect(lines.slice(0, 4).map((l) => l.split(':')[0])).toEqual(['briefy', 'tester', 'worker', 'reviewer']);
-    expect(lines[1]).toBe('tester: off · /tests on or /tests auto turns it on');
-    expect(lines.slice(0, 4).every((l) => /^\w+: \S/u.test(l) && !/detected default|follows the model you chose|headroom/u.test(l))).toBe(true);
+    expect(lines.slice(0, 3).map((l) => l.split(':')[0])).toEqual(['briefy', 'worker', 'reviewer']);
+    expect(lines.slice(0, 3).every((l) => /^\w+: \S/u.test(l) && !/detected default|follows the model you chose|headroom/u.test(l))).toBe(true);
     expect(lines[0]).toContain('plans each task too');
     expect(lines.at(-1)).toContain('/model add <name> <url> [KEY_ENV]');
     // The offline front is never a row — nothing is signed in, and the list says so rather than listing it.

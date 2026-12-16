@@ -20,7 +20,7 @@ import { commandDialog } from './command-dialog.js';
 import { searchedPicker } from '../picker-search.js';
 import { MENU_COMMANDS } from '../../core/commands.js';
 import { c, widthOf, type Cell } from '../paint/model.js';
-import { ROLE_LABEL, shownRoles, type Role } from '../../core/roles.js';
+import { ROLE_LABEL, SHOWN_ROLES, type Role } from '../../core/roles.js';
 import { keyOffers, LOCAL_OFFER, localOffered, pickerBar, pickTarget } from '../derive.js';
 import { addressedCard, barAt, choicesFor, walkable } from '../card-model.js';
 import { secretCard } from './secret-card.js';
@@ -54,7 +54,7 @@ const CLOSE: Key = { key: 'esc', word: 'close' };
 /** What `menuRows` measures its name column off: the widest line the menu could ever list, so the column never
  *  jumps as typing narrows the list (§12 decision 5, and the reference's own fixed column). */
 const MENU_WIDEST = Math.max(...MENU_COMMANDS.map((cmd) => widthOf(`${cmd.name} ${cmd.args}`.trim())));
-const MODEL_LABELS = new Map(shownRoles().map((role) => [`Model · ${ROLE_LABEL[role]}`, ROLE_LABEL[role]]));
+const MODEL_LABELS = new Map(SHOWN_ROLES.map((role) => [`Model · ${ROLE_LABEL[role]}`, ROLE_LABEL[role]]));
 
 /** Keep role names whole in the existing name column; search labels and actions remain the Deck's. */
 const deckRow = (item: MenuItem): MenuRow => {
@@ -86,19 +86,18 @@ const menuModal = (f: FrameInput, o: Widths): Modal | null => {
 const pickerModal = (f: FrameInput, o: Widths): Modal | null => {
   const original = pickerShown(f);
   if (original === null) return null;
-  const shown = shownRoles(f.extra.settings?.tests);
   const nested = taskModelPicker(f.ui);
-  const role = nested ? 'worker' : pickTarget(original, f.ui.pickFor, shown);
-  const one = pickerFor(f, o, { original, shown, nested, role });
+  const role = nested ? 'worker' : pickTarget(original, f.ui.pickFor);
+  const one = pickerFor(f, o, { original, nested, role });
   // **One width from tab to tab**: the same picker on its other role tabs goes with it, and the box is as wide as the
   // widest (`cockpit-dialog.ts modalBox`). Measured on one tab, the worker's came out wider than the reviewer's and Tab
   // left the chat showing at its sides (the third walk).
-  return nested || !original.chosen ? one : { ...one, alike: shown.filter((r) => r !== role).map((r) => pickerFor(f, o, { original, shown, nested, role: r })) };
+  return nested || !original.chosen ? one : { ...one, alike: SHOWN_ROLES.filter((r) => r !== role).map((r) => pickerFor(f, o, { original, nested, role: r })) };
 };
 
 /** The picker on one role's tab. */
-const pickerFor = (f: FrameInput, o: Widths, at: { readonly original: FrontListResult; readonly shown: readonly Role[]; readonly nested: boolean; readonly role: Role }): Modal => {
-  const { original, shown, nested, role } = at;
+const pickerFor = (f: FrameInput, o: Widths, at: { readonly original: FrontListResult; readonly nested: boolean; readonly role: Role }): Modal => {
+  const { original, nested, role } = at;
   const narrowed = searchedPicker(original, f.ui.pickQuery, role);
   const fronts = narrowed.list;
   const bar = pickerBar(fronts, narrowed.indexes.indexOf(f.ui.pick), role);
@@ -121,7 +120,7 @@ const pickerFor = (f: FrameInput, o: Widths, at: { readonly original: FrontListR
   return {
     id: 'picker',
     kind: 'opened',
-    ...pickerChrome(fronts, role, shown, { nested }),
+    ...pickerChrome(fronts, role, { nested }),
     cells: [...notice, ...drawn.cells, ...(narrowed.indexes.length === 0 ? quiet('No matching models. Change the search or press Esc to clear it.', { room: o.wide, kind: 'opened' }) : [])],
     picks: [...notice.map(() => null), ...drawn.picks.map((pick) => pick === null ? null : narrowed.indexes[pick] ?? null)],
     at: notice.length + Math.max(0, drawn.picks.indexOf(bar)),
@@ -129,11 +128,11 @@ const pickerFor = (f: FrameInput, o: Widths, at: { readonly original: FrontListR
   };
 };
 
-const pickerChrome = (fronts: FrontListResult, role: Role, shown: readonly Role[], o: { readonly nested: boolean }): Pick<Modal, 'title' | 'description' | 'sections' | 'section' | 'keys'> => {
+const pickerChrome = (fronts: FrontListResult, role: Role, o: { readonly nested: boolean }): Pick<Modal, 'title' | 'description' | 'sections' | 'section' | 'keys'> => {
   const keys: readonly Key[] = [{ key: '↵', word: 'choose' }, { key: '/', word: 'search' }, { key: 'pgup/pgdn', word: 'page' }];
   if (o.nested) return { title: 'worker for new tasks', description: 'Choose a model on your plan or API key. This sets the worker for new tasks.', keys: [...keys, { key: 'esc', word: 'back' }] };
   if (!fronts.chosen) return { title: 'welcome to briefy', description: WELCOME, keys: [...keys, keepOf(fronts)] };
-  return { title: `model for ${ROLE_LABEL[role]}`, sections: shown.map((r) => ROLE_LABEL[r]), section: shown.indexOf(role), keys: [...keys, { key: 'tab', word: 'role' }, CLOSE] };
+  return { title: `model for ${ROLE_LABEL[role]}`, sections: SHOWN_ROLES.map((r) => ROLE_LABEL[r]), section: SHOWN_ROLES.indexOf(role), keys: [...keys, { key: 'tab', word: 'role' }, CLOSE] };
 };
 
 /** Esc on the first start keeps the model already ticked (`keymap-screens.ts pickerEscape`): the legend names it. */

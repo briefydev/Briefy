@@ -32,7 +32,7 @@ import { unjailed } from './jail.js';
 import { formOf } from '../ui/forms.js';
 import { restoreTree, reduceTree } from '../ui/tree.js';
 import { boardRow } from '../evals/board-fixture.js';
-import { readied } from '../harness/dispute.js';
+import { readied } from '../harness/readied.js';
 import { answerRunner } from '../harness/model-fixture.js';
 import { createBeside } from '../harness/spec-beside.js';
 import { NATIVE_REFUSED } from '../core/words.js';
@@ -691,7 +691,6 @@ it.each(['committed', 'empty', 'base failed', 'checks failed', 'answer', 'checkp
       const { options } = answerRunner(harness, lease);
       const ready = await readied(options, p, {
         said: settled(result), cwd: '/task', base: ok('base'), checks: ok({ ref: 'base', checks: [] }),
-        tested: '', hold: () => undefined, queued: () => [],
       }, { retries: 0, refused: '' });
       expect(ready).toMatchObject({ report: { confidence: 0, changes: [{ path: 'a.txt' }] } });
       if (!('report' in ready)) throw new Error('git salvage asked the worker for another report');

@@ -34,7 +34,6 @@ import { createFlight } from './review-flight.js';
 import { findingsOf as storedFindings, reviewOnRecord, reviewStands, runningReview, supersededKept } from './findings.js';
 import { clip, fixedIn, fixesIn, fixInSession, fixLineOf, owedBy, reviewAt, reviewTarget, fixOwnerRefusal, noFix, backInSession, reviewedTip, reviewBefore, continueReviewFeedback, type FixAttempt, type ReviewFeedback } from './fix-line.js';
 import { feedbackOwed } from './kept-session.js';
-import { untestedOf } from './mutants.js';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 import type { Asker } from './ask.js';
 import { reviewWarnings } from './review-warnings.js';
@@ -106,7 +105,7 @@ export const createReview = (o: ReviewOptions): Review => {
   // One row by its key: the loop hears every task's end, and a listing of the board per event held the loop (scale step 1).
   const rowOf = (taskId: string): TaskRow | null => taskIn(o.store, taskId) ?? null;
   /** The ask's settings for this row, read now: one place, so the three ways a review is bought ask the same thing (R7). */
-  const at = (row: TaskRow, previous = reviewBefore(o.store, row)): ReviewAt => ({ untested: untestedOf(o.store, row.id), owner: ownerSaid(o.store, row.id), suite: verifiedTests(o.store, row), kept: keptForReview(o.store, row.id), ...(previous.review?.state === 'reviewed' && previous.review.upTo !== '' ? { previous: { tip: previous.review.upTo, findings: storedFindings(o.store, previous.id) } } : {}) });
+  const at = (row: TaskRow, previous = reviewBefore(o.store, row)): ReviewAt => ({ owner: ownerSaid(o.store, row.id), suite: verifiedTests(o.store, row), kept: keptForReview(o.store, row.id), ...(previous.review?.state === 'reviewed' && previous.review.upTo !== '' ? { previous: { tip: previous.review.upTo, findings: storedFindings(o.store, previous.id) } } : {}) });
 
   /** A review filed, said on the task it reads: what it is expected to cost, where that is known. */
   const priced = (taskId: string, reviewTaskId: string, price = { ms: 0, costUsd: 0, tokens: 0 }): void => {

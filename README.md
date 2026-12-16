@@ -153,8 +153,7 @@ local model on Ollama, or any OpenAI-compatible server (`/model add <name> <url>
 
 ## Limits
 
-- **Briefy adds no tests by default.** It runs the checks your repository has. `/tests on` has another model write
-  failing tests before a worker builds; it is off by default.
+- **Briefy adds no tests by default.** It runs the checks your repository has.
 - **One machine.** One daemon and one SQLite file per machine. There is no shared team memory.
 - **One worker CLI's own process runs outside the sandbox.** It must read your login. Every command it starts is in
   the sandbox, and a hook holds its file tools to the same lines.

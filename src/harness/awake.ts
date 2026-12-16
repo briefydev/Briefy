@@ -144,7 +144,7 @@ const chatOf = (e: Stamped): { readonly taskId: string; readonly working: boolea
 };
 
 const workerOf = (e: Stamped): { readonly taskId: string; readonly working: boolean } | null => {
-  // Every way a task's work ends: done, failed, paused, or dropped (a room spec that was not taken, R20 review).
+  // Every way a task's work ends: done, failed, paused, or dropped.
   if (e.type === 'task.done' || e.type === 'task.failed' || e.type === 'task.paused' || e.type === 'task.dismissed') return { taskId: e.taskId, working: false };
   const chat = chatOf(e);
   if (chat !== undefined) return chat;

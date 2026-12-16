@@ -172,12 +172,6 @@ it('retains a saved session before work and completion are published', async () 
   } finally { await b.stop(); }
 });
 
-/** The arithmetic task run with tests off: what the runner said. */
-const arithmeticUntested = async (b: Awaited<ReturnType<typeof feedbackHarness>>['b'], runner: Awaited<ReturnType<typeof feedbackHarness>>['runner']) => {
-  await b.tasks.setTestsMode('off');
-  return runner.run('1', 'implement arithmetic', 'implement');
-};
-
 it('delivers an approved verifier retry once on the same task and session', async () => {
   const { inputs, b, seen, runner } = await feedbackHarness('verifier-feedback', {});
   const evidence = 'src/sum.ts:7 expected number, got string';
@@ -185,7 +179,7 @@ it('delivers an approved verifier retry once on the same task and session', asyn
     .mockResolvedValueOnce({ passed: false, checks: [{ name: 'typecheck', ok: false, evidence }] })
     .mockResolvedValue({ passed: true, checks: [] });
   try {
-    const result = await arithmeticUntested(b, runner);
+    const result = await runner.run('1', 'implement arithmetic', 'implement');
     expect(result.ok ? result.value.summary : result.error).toBe('finished the work');
     expect(inputs.map(({ session }) => session)).toEqual(['original-session', 'original-session']);
     expect(times(inputs[1]?.text ?? '', evidence)).toBe(1);
@@ -212,7 +206,7 @@ it('stops the watch a send-back started after a swap when the move it then asked
     return { passed: false, checks: [{ name: 'typecheck', ok: false, evidence: 'src/sum.ts:7 expected number, got string' }] };
   });
   try {
-    const result = await arithmeticUntested(b, runner);
+    const result = await runner.run('1', 'implement arithmetic', 'implement');
     expect(result.ok).toBe(false);
     // The first watch: stopped at the swap, then by the finish; the send-back's own, once, when the move failed.
     expect(stops).toEqual([2, 1]);

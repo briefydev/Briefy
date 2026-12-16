@@ -20,8 +20,6 @@ export type Parking = {
   /** The worker on this task was parked: wait for its answers, then its next leg on the same session. null when it
    *  was not parked, which is every leg but the one a long wait ended — unless the task was stopped, parked or not. */
   readonly afterLeg: (p: Progress) => Promise<Step | null>;
-  /** The same, for a leg that is not the runner's own loop — the tester's (`tester.ts write`). */
-  readonly resumed: (p: Progress) => Promise<Result<Next, string> | null>;
   /** The answers a checkpoint's open questions wait on between legs (`tasks.ts proceed`) — or the kill that landed
    *  while they were awaited. A kill takes their cards down (`wake`), so they come back at once, and whatever came next,
    *  the session continued or a rotation, ran a leg on a task already stopped (R20 review of loose-ends, B1). */
@@ -89,7 +87,7 @@ export const createParking = (o: TaskRunnerOptions, stopped: (taskId: string) =>
     return byYou === undefined ? null : stopWords(byYou, `killed by you: ${byYou}`);
   };
   /** **A park whose card nobody answered is never resumed into the refusal** (S57): every caller — the runner's loop,
-   *  a wait between legs, the checkpoint ask, the tester — gets it back shelved, as `SHELVED`, and the task pauses on
+   *  a wait between legs, the checkpoint ask — gets it back shelved, as `SHELVED`, and the task pauses on
    *  it, to raise that card again on `/resume`. */
   const resumed = async (p: Progress): Promise<Result<Next, string> | null> => {
     const parked = o.pool.parked(p.lease);
@@ -114,7 +112,6 @@ export const createParking = (o: TaskRunnerOptions, stopped: (taskId: string) =>
     return back.ok ? ok({ p: { ...p, lease: back.value.lease }, input: back.value.said === '' ? CONTINUE : back.value.said }) : back;
   };
   return {
-    resumed,
     afterLeg: async (p) => {
       const back = await resumed(p);
       if (back === null) return null;
@@ -134,7 +131,7 @@ export const createParking = (o: TaskRunnerOptions, stopped: (taskId: string) =>
     // **A park inside the checkpoint the runner asked for** (R20 pass 8, B5). A `/tell`, a pause, a switch or a
     // ceiling rotation interrupts a leg and asks for a checkpoint, and that leg can itself wait on a card long enough
     // to park — which ends it in an error. Read as "no checkpoint", the task fell through to the verifier, failed on
-    // that error, and the answer went nowhere. It is the tester's loop again (`tester.ts write`): wait for the
+    // that error, and the answer went nowhere. So wait for the
     // answer with no process, come back on the same session, and let that leg's outcome stand.
     checkpoint: async (p, hold) => {
       let on = p;

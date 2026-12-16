@@ -100,14 +100,6 @@ describe('the report', () => {
     expect(unavailable).toMatchObject({ report: { summary: "#1's report could not be read: unknown method: board.report" } });
   });
 
-  it('carries the tests line the daemon says of that task — and none from a daemon too old to say', async () => {
-    const said = 'tested first by codex:m-test, failing before the build · 1 test file, none edited: a.test.ts';
-    const tested = await openedView(answering({ 'board.report': JSON.stringify(REPORT), 'board.list': [{ ...ROW, report: JSON.stringify(REPORT) }], 'task.tests': said }), { kind: 'report', arg: '1', at: 0 }, at);
-    expect(tested?.kind === 'report' && tested.report.tests).toBe(said);
-    const old = await openedView(answering({ 'board.report': JSON.stringify(REPORT), 'board.list': [{ ...ROW, report: JSON.stringify(REPORT) }] }), { kind: 'report', arg: '1', at: 0 }, at);
-    expect(old?.kind === 'report' && old.report.tests).toBe('');
-  });
-
   it('reads the row the board already carries', async () => {
     const view = await openedView(answering({ 'board.report': JSON.stringify(REPORT), 'board.list': [{ ...ROW, report: JSON.stringify(REPORT) }] }), { kind: 'report', arg: '1', at: 0 }, at);
     expect(view?.kind).toBe('report');

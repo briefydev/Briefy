@@ -382,11 +382,8 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('task.unkept'), taskId: z.string(), fingerprints: z.array(z.string()) }),
   // `warning`: the check held the report and said something — paperwork, never a failed round (`harness/verify.ts`).
   z.object({ type: z.literal('task.verified'), taskId: z.string(), passed: z.boolean(), /** No check ran for real (`verify.ts`): the finish says `ungated`, never `verified`. */ ungated: z.boolean().optional(), checks: z.array(verifiedRow), /** What the checks the task's own `.briefy.json` added beside the project's said (`verify.ts Verification.own`), apart from `checks`: each ran as a project check does, and none ever vouches for the work. Absent where it added none. */ own: z.array(verifiedRow).optional() }),
-  /** **What the tester proved before the build** (P10, §25.79): the test files it committed, the model that wrote
-   *  them, and whether the acceptance commands failed with them in place and no build — `red`, the one thing that
-   *  makes them evidence. A fact rides its own event (R29): the digest reads it beside the verifier's own verdict on
-   *  the same files, and nothing re-reads a sentence to find out. */
-  z.object({ type: z.literal('task.tested'), taskId: z.string(), by: z.string(), files: z.array(z.string()), red: z.boolean(), evidence: z.string(), /** False when the tester ran on the model that builds the task — a one-model family, or a `/role tester` naming the builder's own: tests, guarded all the same, that no second mind wrote. Every surface that names the tester reads it here rather than calling the tests a second opinion (R20 pass 8). */ independent: z.boolean().default(true) }),
+  /** Written by the tests-first mode, which went on 2026-12-16: nothing emits it now, and an old log still reads. */
+  z.object({ type: z.literal('task.tested'), taskId: z.string(), by: z.string(), files: z.array(z.string()), red: z.boolean(), evidence: z.string(), independent: z.boolean().default(true) }),
   /** A merge briefy made, undone (`^Z`, `/revert`). It had no event at all: the row's summary changed and nothing
    *  said so, so no client learnt of it and the loop that learns from a reversed decision had nothing to read
    *  (R29, part E item 2). */

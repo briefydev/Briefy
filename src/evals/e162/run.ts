@@ -12,13 +12,12 @@
 // (`history.ts`): this repo's own past commits, hidden tests as the oracle — the toy bank is at its ceiling. Real
 // tools, real minutes, real quota: on demand, never in CI. BENCH_BANK=ladder runs the levels easy to hard against the
 // plain CLI (`ladder-run.ts`; the owner, 2026-10-14), its oracles proven before any model runs.
-// BENCH_TESTS=off|on uses /tests before hand-over (unset: both doors boot at the product's default, off);
 // BENCH_EFFORT=low|medium|high|xhigh|max uses /effort.
 // BENCH_LOOP is refused: the lean loop was removed, and every arm runs the default path.
 // Every sample's metrics and summary line name that selection; plain CLIs may ignore the declaration.
 // Effort never prompts here: low preserves the saved fast-mode answer, including an undecided one.
-// Unset calls neither control and preserves boot defaults; unknown words fail before hand-over.
-// The roles line reports both live settings; /tests can replace an eval's boot default through its existing control.
+// Unset calls no control and preserves boot defaults; unknown words fail before hand-over.
+// The roles line reports the live setting.
 // BENCH_STORE=home uses BRIEFY_HOME/briefy.sqlite for both Briefy doors, including its existing ChatGPT sign-in;
 // unset keeps memory (L4 keeps its temporary shared store); other values fail before boot. Stop that home's daemon.
 // Home-store runner samples allocate fresh task IDs; sample names in results stay the same across invocations.
@@ -29,10 +28,10 @@
 // L3, with BRIEFY_HOME already set to that race home and its daemon stopped (paid; run on the host):
 // BENCH_BANK=ladder BENCH_LEVELS=L3 BENCH_TOOL=briefy BENCH_DOOR=runner BENCH_STORE=home \
 //   BENCH_CODEX_LOGIN=native \
-//   BENCH_ROLES=worker=codex-native:gpt-6.1-sol,tester=codex-native:gpt-6-luna,reviewer=codex-native:gpt-6-luna \
+//   BENCH_ROLES=worker=codex-native:gpt-6.1-sol,reviewer=codex-native:gpt-6-luna \
 //   bun src/evals/e162/run.ts
-// BENCH_ROLES=worker=codex-native:gpt-6.1-sol,tester=codex-native:gpt-6-luna,… pins /role identities.
-// The runner uses worker/tester/reviewer; the chat also needs its installed CLI front and supervisor choices.
+// BENCH_ROLES=worker=codex-native:gpt-6.1-sol,… pins /role identities.
+// The runner uses worker/reviewer; the chat also needs its installed CLI front and supervisor choices.
 // Front/supervisor identities use their candidate namespace; unavailable /role choices stop before hand-over.
 // BENCH_TOOL=codex runs the plain writing CLI, on BENCH_MODEL or its own default and its own default effort;
 // BENCH_TOOL=cli remains the original rival. BENCH_TOOL=direct, the one-request arm, was removed (2026-11-16): it stops

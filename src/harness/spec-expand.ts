@@ -11,7 +11,6 @@ import { taskIn, taskMemoryContext, type Store } from '../memory/store.js';
 import { declaredChecks } from './checks.js';
 import { workerCarried, workerFloor } from './spec-answered.js';
 import type { Acceptance, Spec } from './spec.js';
-import type { TestsMode } from './tests-mode.js';
 import { carriedFor } from './learned.js';
 import { dismissed } from '../memory/kinds.js';
 import { createAhead } from './spec-ahead.js';
@@ -53,8 +52,6 @@ export type CompilerDeps = {
   /** Where the compile says it is done: the row seeds the next client, the bus reaches the one that is open. */
   readonly bus: EventBus;
   readonly repo: string;
-  /** The owner's `/tests` word, read as each task compiles (task row 60). Absent — a test, an eval — reads as `on`. */
-  readonly tests?: () => TestsMode;
 };
 
 /** What the owner already said, ranked against *this* line — never the whole of memory poured into every task. A
@@ -102,7 +99,7 @@ type DraftInput = { readonly line: string; readonly mode: Mode; readonly cwd: st
 const draftSpec = async (d: CompilerDeps, o: DraftInput): Promise<Draft> => {
   const declared = await declaredChecks(o.cwd, o.base);
   const { feedback } = recalled(d, o);
-  const input = { line: o.line, mode: o.mode, doneWhen: parseBriefLine(o.line).doneWhen, checks: declared.checks, feedback, tests: d.tests?.() };
+  const input = { line: o.line, mode: o.mode, doneWhen: parseBriefLine(o.line).doneWhen, checks: declared.checks, feedback };
   return { spec: await workerFloor(input, o.phase) };
 };
 

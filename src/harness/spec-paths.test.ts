@@ -12,7 +12,7 @@ import { stageExternalGoalReferences } from './goal-external-files.js';
 
 const SPEC: Spec = {
   size: 'small', files: ['src/slug.js', 'src/reverse.js', 'src/made-up.js'], follow: 'src/nowhere.js', outOfScope: ['src/slugify.js', 'test/slug.test.js', 'the router'],
-  acceptance: [], omissions: [], interfaces: [], assumptions: [], answers: [], notes: [], dropped: [], testsFirst: false,
+  acceptance: [], omissions: [], interfaces: [], assumptions: [], answers: [], notes: [], dropped: [],
 };
 
 it('excludes local two-dot filenames from goal inputs while retaining parent-relative external files', async () => {

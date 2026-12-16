@@ -19,7 +19,6 @@ describe('the dial, per seat', () => {
   it('xhigh and max think past high on real work, and at high on a trivial one', () => {
     expect(SIZES.map((s) => workerEffort('xhigh', 'builder', s))).toEqual(['high', 'xhigh', 'xhigh']);
     expect(SIZES.map((s) => workerEffort('max', 'builder', s))).toEqual(['high', 'max', 'max']);
-    expect(workerEffort('max', 'tester', 'large')).toBe('xhigh');
   });
 
   it('the reviewer reads at high on xhigh and max', () => {
@@ -31,9 +30,8 @@ describe('the dial, per seat', () => {
     expect(DEFAULT_EFFORT).toBe('medium');
   });
 
-  it('a task with no compiled spec reads as small; the tester is one step lighter; a reviewer never reads shallow', () => {
+  it('a task with no compiled spec reads as small; a reviewer never reads shallow', () => {
     expect(workerEffort('medium', 'builder', null)).toBe('medium');
-    expect(workerEffort('high', 'tester', 'large')).toBe('medium');
     expect(workerEffort('low', 'reviewer', 'trivial')).toBe('medium');
     expect(workerEffort('high', 'reviewer', 'small')).toBe('high');
   });
@@ -100,10 +98,9 @@ describe('one leg, as the runner tunes it (`legs.ts legEffort`)', () => {
     setCatalog(EMPTY_CATALOG);
   });
 
-  it('the builder by its spec’s size, the tester one lighter, a review never shallow', () => {
+  it('the builder by its spec’s size, a review never shallow', () => {
     expect(legEffort('medium', { role: 'builder', mode: 'implement', line: spec('large'), model: null })).toBe('medium');
     expect(legEffort('high', { role: 'builder', mode: 'implement', line: spec('large'), model: null })).toBe('high');
-    expect(legEffort('high', { role: 'tester', mode: 'implement', line: spec('large'), model: null })).toBe('medium');
     expect(legEffort('low', { role: 'review', mode: 'review', line: 'Review #3', model: null })).toBe('medium');
   });
 

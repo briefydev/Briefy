@@ -99,7 +99,7 @@ export type TaskNode = Readonly<Partial<Pick<BoardRow, 'report' | 'change' | 're
   readonly stage: Stage;
   readonly checks: readonly string[];
   /** **What the whole task has cost** (the 2026-09-22 drive, row 6) — every worker of it, not the last one.
-   *  It belongs to the task because that is what it is: a task with a tester has two workers and one bill, and
+   *  It belongs to the task because that is what it is: a task handed to another worker has two workers and one bill, and
    *  every surface that wanted the bill read `lastWorkerOf(...).costUsd`, which is the builder's share alone —
    *  `$0.24` of a task that cost `$1.03`. Seeded from the board row the daemon already sums off the ledger
    *  (`spend.ts spentOnTask`) and carried forward by each `worker.usage`, so a client that watched the task and

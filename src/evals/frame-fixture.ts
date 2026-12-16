@@ -226,7 +226,6 @@ export const frontList = (o: { readonly worker: string; readonly by: string; rea
   roles: [
     { role: 'front', model: 'v:small', by: 'chosen for this role', why: '', front: 'v:small' },
     { role: 'supervisor', model: 'v:small', by: 'follows the model you chose', why: '', front: 'v:small' },
-    { role: 'tester', model: 'w:big', by: 'follows the model you chose', why: '', front: 'v:big' },
     { role: 'worker', model: 'w', by: o.by, why: '', front: o.worker },
     { role: 'reviewer', model: 'w:big', by: 'fell back', why: '', front: 'v:big' },
   ],

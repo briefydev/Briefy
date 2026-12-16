@@ -84,7 +84,7 @@ const aged = (at: string, now: number, staleMs: number): boolean => {
 /** **Why the kept lists do not fit this machine, whatever their age** (2026-11-16), one line each and none where they
  *  fit: a CLI's binary that has changed, or been passed by a newer one, since its list was asked (`cli-bins.ts
  *  movedBins`); and a pick that names a model its sign-in's list does not carry. A bench pin came back "is not
- *  installed any more" twice — a tester's on 2026-11-15, a worker's on 2026-11-16 — on a home whose file carried no
+ *  installed any more" twice — a role's on 2026-11-15, a worker's on 2026-11-16 — on a home whose file carried no
  *  list of that sign-in. A pick of a bare adapter, a local model or an endpoint of your own names no sign-in's model,
  *  and is no line here. */
 const unfit = (picks: readonly string[], c: Catalog = catalog()): string[] => [

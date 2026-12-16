@@ -613,7 +613,7 @@ describe('a gate that ran nothing is ungated, never a plain pass', () => {
   });
 });
 
-const spec = (over: Partial<Spec> = {}): Spec => ({ size: 'large', files: [], follow: '', outOfScope: [], acceptance: [], omissions: [], interfaces: [], assumptions: [], answers: [], notes: [], dropped: [], testsFirst: false, ...over });
+const spec = (over: Partial<Spec> = {}): Spec => ({ size: 'large', files: [], follow: '', outOfScope: [], acceptance: [], omissions: [], interfaces: [], assumptions: [], answers: [], notes: [], dropped: [], ...over });
 
 const briefed = (s: Spec): string => withSpec('add the thing\nDone when: the change is committed on the task branch', s);
 
@@ -1264,31 +1264,6 @@ describe('a task runs the checks that cover what it changed, and each test file 
       expect((await lines()).length).toBe(5);
       expect(['test', 'typecheck', 'dup', 'lint'].map((name) => named(again, name)?.reused)).toEqual([true, true, true, true]);
     });
-  });
-
-  /** A tester who rewrites a.test.ts, then a builder who changes a.ts and writes `built`, verified from the tester's tip. */
-  const testedThenBuilt = async (check: DeclaredCheck, built: Record<string, string> = {}): Promise<Verification> => {
-    const dir = await fixtureRepo({ [DECLARATION]: declarationText([check]), ...tests }, 'declared');
-    const base = headSha(dir);
-    await commitFiles(dir, { 'src/a.test.ts': 't2' }, 'the tester');
-    const tester = headSha(dir);
-    await commitFiles(dir, { 'src/a.ts': 'export const ok = true;\n', ...built }, 'the builder');
-    return verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report([]), tested: `${base}..${tester}` });
-  };
-
-  it('breaks the work a tester’s tests guard and runs only the test files the task wrote, not the near set', async () => {
-    const { log, lines } = await logged();
-    const v = await testedThenBuilt(near(log));
-    expect(named(v, 'mutants')).toMatchObject({ ok: true });
-    expect(await lines()).toEqual(['scoped src/a.test.ts src/b.test.ts', 'scoped src/a.test.ts']);
-  });
-
-  // A check is a test check by its scoped form taking `{tests}`, never by its name or command (the owner, 2026-12-12).
-  it('breaks nothing where the check has no scoped form taking the tests, whatever its name', async () => {
-    const { log, lines } = await logged();
-    const v = await testedThenBuilt({ name: 'test', run: `echo full >> ${log}` }, { 'src/b.test.ts': 't2' });
-    expect(named(v, 'mutants')).toBeUndefined();
-    expect(await lines()).toEqual(['full']);
   });
 });
 

@@ -10,8 +10,7 @@ import type { Leased } from '../workers/pool.js';
 import { freshStore, recording } from './fixture.js';
 import { leg } from './legs.js';
 import { relayUsage } from './legs-usage.js';
-import { legProgress } from './task-fixture.js';
-import { createSwitcher } from './task-switch.js';
+import { legProgress, switcherOn } from './task-fixture.js';
 import type { Alert } from './watch.js';
 
 const BEFORE = 'gpt-6.1-sol', AFTER = 'gpt-6-astra';
@@ -46,11 +45,7 @@ it.each(['usage', 'context'] as const)('legs-usage.ts:33,37 / watch.ts:108: lear
       },
     },
   };
-  const switcher = createSwitcher({
-    bus, store, active: new Map([['7', lease]]), told: new Map(), switches: new Map(),
-    interrupt: () => ok('interrupted'), blocked: () => null,
-    board: (id, patch) => { store.updateTask(id, patch); },
-  });
+  const switcher = switcherOn({ store, bus }, lease);
   try {
     store.ensureTask('7', 'learn the builder model before switching', 'investigate');
     store.updateTask('7', { workerId: 'builder-7', adapter: lease.adapter, state: 'running', model: '' });

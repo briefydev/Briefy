@@ -56,12 +56,11 @@ export const TAKE = 'take it';
 const PUBLISH = 'open a PR';
 export const BACK = 'back to the agent';
 
+/** git in a room's checkout, by the daemon's own hand, its failure in words. */
 const git = async (cwd: string, args: readonly string[]): Promise<Result<string, string>> => {
   const r = await daemonGit(cwd, args);
   return r.ok ? ok(r.value) : err(r.error.message);
 };
-/** git in a room's checkout, by the daemon's own hand, its failure in words. */
-export { git as roomGit };
 
 /** A row on the board for work a room does or waits on, said to the bus as any task's is: its id. */
 export const fileRoomTask = (d: { readonly store: Pick<Store, 'addTask' | 'updateTask' | 'transaction'>; readonly bus: Pick<EventBus, 'forRepo'>; readonly repo: string }, brief: string): Result<string, string> => {
@@ -88,7 +87,7 @@ const leftMessage = (brief: string): string => {
  *  room committed them, and its review blocked on it), while an edit the agent made to the repo's text there lands
  *  (row 52) — it used to land as Briefy's whole compiled file in place of the repo's. What it gives back is why Briefy's
  *  co-author line was left out of that commit, for the caller to say once; '' where it was not. */
-export const commitLeft = async (l: Leased, row: Pick<TaskRow, 'id' | 'brief'>, store: Pick<Store, 'byKind'>): Promise<Result<string, string>> => {
+const commitLeft = async (l: Leased, row: Pick<TaskRow, 'id' | 'brief'>, store: Pick<Store, 'byKind'>): Promise<Result<string, string>> => {
   const at = l.worktree.path;
   const work = await uncommittedWork(at);
   if (!work.ok) return err(work.error.message);
@@ -163,7 +162,7 @@ const verifyRoom = async (store: Store, l: Leased, row: TaskRow, work: { readonl
   if (!before.ok) return before;
   if (before.value.row.workerId !== l.worker.id) return err('the room no longer owns this task');
   const rules = store.byKind('rule');
-  const v = await verifyWorktree({ cwd: l.worktree.path, repo: l.worktree.repo, base, mode: 'implement', report, sentBack: () => true, jail: l.jail, brief: row.brief, tested: row.tested ?? '', ruleChecks: ruleChecks(rules.ok ? rules.value.map((m) => m.text) : []) });
+  const v = await verifyWorktree({ cwd: l.worktree.path, repo: l.worktree.repo, base, mode: 'implement', report, sentBack: () => true, jail: l.jail, brief: row.brief, ruleChecks: ruleChecks(rules.ok ? rules.value.map((m) => m.text) : []) });
   if (!v.passed) return ok({ passed: false, checks: v.checks, ...(v.own === undefined ? {} : { own: v.own }), report, changed });
   const completion = await recordCompletion({ store, cwd: l.worktree.path, at: before.value }, report, v);
   return completion.ok ? ok({ passed: true, checks: v.checks, ...(v.own === undefined ? {} : { own: v.own }), report, changed, completion: completion.value }) : completion;

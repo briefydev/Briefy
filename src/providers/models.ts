@@ -155,11 +155,6 @@ const PER_MILLION = 1_000_000;
  *  not cheap, and the ladder puts it last rather than first. */
 export const outputPrice = (model: string): number | null => capabilityOf(model)?.usdPerMTok.output ?? null;
 
-/** The same off the dated table alone (task row 63 review): where a plan's choice is measured against a price — the small
- *  task's tester, `harness/roles.ts cheaper` — the table's rows are what the rule was built on, and a fetched list prices
- *  every older version as well, so "the dearest no higher than the writer" would take Sonnet 4.6 over Sonnet 5. */
-export const datedOutputPrice = (model: string): number | null => (isModelId(model) ? MODELS[model].usdPerMTok.output : null);
-
 const ratioOf = (m: Pick<Known, 'usdPerMTok'>): number => m.usdPerMTok.cachedInput / m.usdPerMTok.input;
 
 /** The table's own middle discount, for a model it does not price. Read off the rows, never typed: a table that

@@ -9,7 +9,7 @@ import { secretTakes, typedHint, walkable } from '../card-model.js';
 import { OPTION_DIGITS } from '../keys.js';
 import { taskModelPicker } from '../task-setup.js';
 import { keyOffers, LOCAL_OFFER, localOffered, pickerBar, pickTarget } from '../derive.js'; import { spawns } from '../../harness/roles.js';
-import { ROLE_LABEL, shownRoles } from '../../core/roles.js';
+import { ROLE_LABEL } from '../../core/roles.js';
 import type { FrontListResult } from '../../core/rpc.js';
 import type { Question } from '../state.js';
 import { liveTasks, type LiveInput } from './live.js';
@@ -99,7 +99,7 @@ const settingsLines = (f: FrameInput, at: NonNullable<FrameInput['ui']['settings
 
 /** The picker read aloud: who it is for — of the tabs shown, as the cockpit draws them — and every model. */
 const pickerLines = (f: FrameInput, fronts: FrontListResult): readonly string[] => {
-  const role = taskModelPicker(f.ui) ? 'worker' : pickTarget(fronts, f.ui.pickFor, shownRoles(f.extra.settings?.tests));
+  const role = taskModelPicker(f.ui) ? 'worker' : pickTarget(fronts, f.ui.pickFor);
   const keys = keyOffers(fronts).map((k) => (k.refused === true ? { label: `${k.name}, refused by its vendor`, help: 'paste a new one' } : { label: k.state === 'off' ? `${k.name}, off` : `add ${k.name}`, help: k.state === 'off' ? 'turn it on' : 'paste yours' }));
   return listLines(`models for ${ROLE_LABEL[role]} (Tab moves who it is for)`, [...fronts.fronts.map((x) => ({ label: x.short === '' ? x.model : x.short, help: x.quota === 'plan' ? 'your plan sign-in' : x.quota === 'local' ? 'on this machine, $0' : 'api key, per token' })), ...keys, ...(localOffered(fronts) && !spawns(role) ? [{ label: LOCAL_OFFER.label, help: 'how to get one' }] : [])], pickerBar(fronts, f.ui.pick, role));
 };

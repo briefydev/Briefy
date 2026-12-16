@@ -16,7 +16,7 @@ import { openStore, type Store, type TaskRow } from '../memory/store.js';
 import { createAsker, type Asker } from './ask.js';
 import { createWorktree, uncommittedWork, type Worktree } from '../workers/worktree.js';
 import { fixtureRepo, NO_RULES, tempRepo } from '../workers/fixture.js';
-import type { Result } from '../core/result.js';
+import { ok, type Result } from '../core/result.js';
 import { SCRIPTED } from '../evals/scripted.js';
 import { capabilityNamed } from '../evals/kit.js';
 import type { AdapterId, WorkerEvent } from '../workers/adapter.js';
@@ -27,7 +27,14 @@ import { placeOf } from './kept.js';
 import { roomDone, type Checked } from './room-done.js';
 import type { Verification } from './verify.js';
 import { leg, type Progress } from './legs.js';
+import { createSwitcher } from './task-switch.js';
 import { createWatch } from './watch.js';
+
+/** The switcher of one running task '7', its board the store's row. */
+export const switcherOn = (on: { readonly store: Store; readonly bus: EventBus }, lease: Leased): ReturnType<typeof createSwitcher> => createSwitcher({
+  ...on, active: new Map([['7', lease]]), switches: new Map(), told: new Map(), interrupt: () => ok('interrupted'),
+  board: (id, patch) => { on.store.updateTask(id, patch); },
+});
 
 /** A leg over an in-process worker: the real watcher, with no check or head process to stop. */
 export const legProgress = (taskId: string, lease: Leased): Progress => ({

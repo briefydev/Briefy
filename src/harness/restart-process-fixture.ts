@@ -136,7 +136,7 @@ const optionsFor = async (repo: string, path: string): Promise<BootOptions> => {
   const { quietWorker } = await import('../evals/kit.js');
   const { NO_DOORS } = await import('../evals/scripted.js');
   return { cwd: repo, db: path, auth: { ...NOTHING_SIGNED_IN, scripted: true }, workers: 'cold', adapters: [quietWorker()],
-    preferred: null, doors: NO_DOORS, gh: fakeGh, tests: 'off', suggest: 'off',
+    preferred: null, doors: NO_DOORS, gh: fakeGh, suggest: 'off',
     fence: { ...THIS_FENCE, table: () => Promise.resolve(ok([])) }, machine: { cores: FAKE_CORES, totalBytes: FAKE_BYTES } };
 };
 const runDaemon = async (proof: Proof, path: string): Promise<void> => {

@@ -4,7 +4,6 @@ import { paths } from '../../core/paths.js';
 import type { Booted, BootOptions } from '../../harness/boot.js';
 import { catalogPath, healDiscovered, loadDiscovered } from '../../harness/discovery.js';
 import { asEffort, EFFORTS, type Effort } from '../../harness/effort.js';
-import { asTestsMode, type TestsMode } from '../../harness/tests-mode.js';
 import type { Store, UsageRow } from '../../memory/store.js';
 import { asAdapterId, isRawAdapter, sameModel, splitIdentity } from '../../workers/adapter.js';
 import { adapterOfRow } from '../../harness/key-spend.js';
@@ -41,35 +40,36 @@ const oneOf = <W extends string>(env: NodeJS.ProcessEnv, name: string, words: re
  *  refused before hand-over rather than run on the default path under a name that says otherwise. */
 export const BENCH_LOOP_REMOVED = 'BENCH_LOOP was removed with the lean loop; unset it to run the default path';
 
+/** Refused the same way: the tester went with the tests-first mode. */
+const BENCH_TESTS_REMOVED = 'BENCH_TESTS was removed with the tests-first mode; unset it to run the default path';
+
 /** `review` (BENCH_REVIEW=on|off): the review dial both Briefy doors run with. **Unset is the product's default, on**
  *  (`core/config.ts:34`, `review: z.string().default('on')`: every task you asked for is reviewed when it finishes): the
  *  plan judges arms matched on their acceptance checks, and the review is one. Until 2026-11-16 the runner door set it
  *  off, so no row could say what the reviewer catches or costs; `off` keeps that for a run that asks for it. */
-export const benchModes = (env: NodeJS.ProcessEnv = process.env): { readonly tests: 'off' | 'on' | undefined; readonly effort: Effort | undefined; readonly review: 'on' | 'off' } => {
-  const tests = env['BENCH_TESTS'] === undefined ? undefined : asTestsMode(env['BENCH_TESTS']);
-  if (tests === null || tests === 'auto') throw new Error('BENCH_TESTS must be off|on or unset');
+export const benchModes = (env: NodeJS.ProcessEnv = process.env): { readonly effort: Effort | undefined; readonly review: 'on' | 'off' } => {
+  if (env['BENCH_TESTS'] !== undefined) throw new Error(BENCH_TESTS_REMOVED);
   if (env['BENCH_LOOP'] !== undefined) throw new Error(BENCH_LOOP_REMOVED);
   const effort = env['BENCH_EFFORT'] === undefined ? undefined : asEffort(env['BENCH_EFFORT']);
   if (effort === null) throw new Error(`BENCH_EFFORT must be ${EFFORTS.join('|')} or unset`);
   const review = oneOf(env, 'BENCH_REVIEW', ['on', 'off']) ?? 'on';
-  return { tests, effort, review };
+  return { effort, review };
 };
 
 type Controls = Pick<Booted, 'auth' | 'bus'> & {
-  readonly tasks: Pick<Booted['tasks'], 'roles' | 'effort' | 'setEffort' | 'testsMode' | 'setTestsMode' | 'reviewMode'>;
+  readonly tasks: Pick<Booted['tasks'], 'roles' | 'effort' | 'setEffort' | 'reviewMode'>;
   readonly front: { readonly settings: Pick<Booted['front']['settings'], 'line'>; readonly candidate: string };
 };
 
 /** **The mechanism switches that exist today**, as a sample records them (removal tests: two Briefy arms that differ in
- *  one of these and nothing else). Each is read where the product reads it: the review and tester modes off the boot,
+ *  one of these and nothing else). Each is read where the product reads it: the review mode off the boot,
  *  the bench arms' variables as `repo-map.ts`, `planner.ts`, `brief.ts` and `page-look.ts` test them, and old tool
  *  output masked on Briefy's own loop (`mask.ts maskingOn`) — these read off this process's own environment, as the
  *  product reads them. A worker's lessons were a switch until 2026-12-13, when they went. */
-export const MECHANISMS = ['review', 'tests', 'repoMap', 'planMap', 'oneTurn', 'pageLook', 'masking'] as const;
+export const MECHANISMS = ['review', 'repoMap', 'planMap', 'oneTurn', 'pageLook', 'masking'] as const;
 export type Mechanisms = Readonly<Record<(typeof MECHANISMS)[number], string>>;
-export const mechanismsOf = (tasks: Pick<Controls['tasks'], 'reviewMode' | 'testsMode'>, env: NodeJS.ProcessEnv = process.env): Mechanisms => ({
+export const mechanismsOf = (tasks: Pick<Controls['tasks'], 'reviewMode'>, env: NodeJS.ProcessEnv = process.env): Mechanisms => ({
   review: tasks.reviewMode(),
-  tests: tasks.testsMode(),
   repoMap: env['BRIEFY_REPO_MAP'] === '1' ? 'on' : 'off',
   planMap: env['BRIEFY_PLAN_MAP'] === '1' ? 'on' : 'off',
   oneTurn: env['BRIEFY_ONE_TURN'] === '1' ? 'on' : 'off',
@@ -99,19 +99,17 @@ const applyPin = async (b: Controls, pin: Pin): Promise<void> => {
  *  list is an hour old, came from another CLI binary, or lacks a pinned model (`discovery.ts healDiscovered`,
  *  2026-11-16: two runs stopped on a pin "not installed any more", and the home's file was written by hand).
  *  No setter runs for an unset knob: in particular, never write 'off' over the arm's existing switch. */
-export const prepareBriefy = async (b: Controls, env: NodeJS.ProcessEnv = process.env): Promise<{ readonly pins: readonly Pin[]; readonly tests: TestsMode; readonly effort: string; readonly mechanisms: Mechanisms; readonly line: string }> => {
+export const prepareBriefy = async (b: Controls, env: NodeJS.ProcessEnv = process.env): Promise<{ readonly pins: readonly Pin[]; readonly effort: string; readonly mechanisms: Mechanisms; readonly line: string }> => {
   const pins = rolePins(env['BENCH_ROLES']);
   const wanted = benchModes(env);
   const kept = { auth: b.auth, bus: b.bus, log: write };
   await loadDiscovered(catalogPath(paths.home), kept);
   await healDiscovered({ ...kept, file: catalogPath(paths.home), wanted: pins.map((pin) => pin.identity) });
-  if (wanted.tests !== undefined) await b.tasks.setTestsMode(wanted.tests);
   if (wanted.effort !== undefined) await b.tasks.setEffort(wanted.effort, { askFast: false });
   for (const pin of pins) await applyPin(b, pin);
-  const tests = b.tasks.testsMode();
   const effort = b.tasks.effort();
   const roles = b.tasks.roles().map((x) => `${x.role}=${x.model === '' ? '-' : x.model} (${x.by})`).join(' · ');
-  return { pins, tests, effort, mechanisms: mechanismsOf(b.tasks, env), line: `    roles: ${roles} · pinned=${pins.map((p) => `${p.role}=${p.identity}`).join(',') || 'none'} · tests=${tests} · effort=${effort}` };
+  return { pins, effort, mechanisms: mechanismsOf(b.tasks, env), line: `    roles: ${roles} · pinned=${pins.map((p) => `${p.role}=${p.identity}`).join(',') || 'none'} · effort=${effort}` };
 };
 
 /** Capture the durable ledger, including direct invocation/native writes and final shutdown observations. */

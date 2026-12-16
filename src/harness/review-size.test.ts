@@ -7,7 +7,7 @@ import { bootHarness, filedTask, judgeSaying, recording } from './fixture.js';
 import { codeLines, depthOf, notReviewed, SMALL_CHANGE_LINES, standsUnchanged, unreadOn, waivedTrivial } from './review-size.js';
 import { withSpec, type Spec } from './spec.js';
 
-const SPEC: Spec = { size: 'small', files: [], follow: '', outOfScope: [], acceptance: [], omissions: [], interfaces: [], assumptions: [], answers: [], notes: [], dropped: [], testsFirst: false };
+const SPEC: Spec = { size: 'small', files: [], follow: '', outOfScope: [], acceptance: [], omissions: [], interfaces: [], assumptions: [], answers: [], notes: [], dropped: [] };
 const lines = (n: number): string => `${Array.from({ length: n }, (_, i) => `export const v${String(i)} = ${String(i)};`).join('\n')}\n`;
 
 const rowOf = (h: ReturnType<typeof bootHarness>, id: string): TaskRow => {

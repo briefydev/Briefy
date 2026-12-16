@@ -8,7 +8,7 @@
 // when nothing is chosen — everything follows the model you chose. A second vendor is crossed only by choice.
 import { ROLE_LABEL, ROLES, type Role } from '../core/roles.js';
 import { collide, identityOf, sameModel, splitIdentity, workerOfFront, type Identity } from '../workers/adapter.js';
-import { bareModel, datedOutputPrice, shortOfIdentity } from '../providers/models.js';
+import { shortOfIdentity } from '../providers/models.js';
 import type { Size } from './arbiter.js';
 import { DEFAULT_WORKER_MODEL, lineWanted, newestOfLine, type ModelLine, type WorkerModel } from './worker-model.js';
 
@@ -19,24 +19,20 @@ export const roleOfMode = (mode: string): Role => (mode === 'review' ? 'reviewer
 
 /** The two namespaces a role's model lives in: a front candidate (`<family>:<model>`) for the roles
  *  that make one call from the daemon, a worker identity (`<adapter>:<model>`) for the ones that spawn. */
-export const spawns = (role: Role): boolean => role === 'worker' || role === 'reviewer' || role === 'tester';
+export const spawns = (role: Role): boolean => role === 'worker' || role === 'reviewer';
 
 /** What each role is actually for, and therefore what a good default for it optimises. The property is the
  *  reason a detected default is defensible rather than arbitrary. */
 const WANTS: Readonly<Record<Role, string>> = {
   front: 'latency — it answers you while you type',
   supervisor: 'cheap and structured — it frames and plans, it does not build',
-  tester: 'difference — it writes the acceptance tests, and it must not be the mind that then makes them pass',
   worker: 'capability — it writes the code',
   reviewer: 'difference — it must not be the model it reviews',
 };
 
-/** The two roles that must not be the mind whose work they bound, and what each of them is doing when it
- *  differs. One rule, asked twice (R7, P10): the reviewer reads the diff the writer produced, and the tester
- *  writes the tests the writer must then pass — in both the grader is a different mind that has not seen the
- *  doer's reasoning, and "different" means the same thing in both. */
+/** The role that must not be the mind whose work it bounds, and what it is doing when it does not differ: the reviewer
+ *  reads the diff the writer produced, and the grader is a different mind that has not seen the doer's reasoning. */
 const INDEPENDENT: Readonly<Partial<Record<Role, string>>> = {
-  tester: 'writes its own tests',
   reviewer: 'reviews itself',
 };
 
@@ -225,15 +221,12 @@ const worker = (i: RoleInput): RoleRow => {
 const othersIn = (fam: Installed, wrote: Identity): readonly string[] =>
   wrote.adapter !== fam.id ? fam.models : fam.models.filter((m) => (wrote.model === '' ? fam.models.length > 1 : !sameModel(m, wrote.model)));
 
-/** The model an independent role takes in this family, kept apart from `besides` where another is left, and the
- *  half of its row's why that says how — or null when the family has nothing that is not the writer's. */
-const apartIn = (fam: Installed, wrote: Identity, besides: string): { readonly model: string; readonly how: string } | null => {
-  const others = othersIn(fam, wrote);
-  const apart = others.filter((m) => besides === '' || !collide(identityOf(fam.id, m), besides));
-  const model = apart[0] ?? others[0];
+/** The model an independent role takes in this family, and the half of its row's why that says how — or null when the
+ *  family has nothing that is not the writer's. */
+const apartIn = (fam: Installed, wrote: Identity): { readonly model: string; readonly how: string } | null => {
+  const model = othersIn(fam, wrote)[0];
   if (model === undefined) return null;
-  const how = wrote.model === '' && wrote.adapter === fam.id ? `the family's ${model === others[0] ? 'first' : 'next'} model; the writer's model was not reported, so independence is judged per task` : "the same family's other model";
-  return { model, how: apart.length === 0 ? `${how}; it shares the tester’s model — the family has no third, so it reads tests its own model wrote` : how };
+  return { model, how: wrote.model === '' && wrote.adapter === fam.id ? "the family's first model; the writer's model was not reported, so independence is judged per task" : "the same family's other model" };
 };
 
 /** A role that must be independent differs from **the mind whose work it bounds** — the identity that wrote it,
@@ -241,38 +234,18 @@ const apartIn = (fam: Installed, wrote: Identity, besides: string): { readonly m
  *  writer's. A family with one model grades itself, and the row says so instead of quietly crossing to another
  *  vendor.
  *
- *  **One rule, two callers** (R7, P10). It was the reviewer's alone; the tester needs exactly the same thing for
- *  exactly the same reason — the mind that writes the tests must not be the mind that then makes them pass, or
- *  the tests are written to the code that is about to be written. Nothing here is per-role but the words, so the
- *  two can never drift into disagreeing about what "a different mind" is.
- *
- *  `against` is what it is set against: the writer's identity for a reviewer, and for a tester the identity the
- *  builder will run on. `besides` is a second mind to keep apart from where the family has a model to spare —
- *  the tester's, for the reviewer (`decided`) — and never a reason to cross to another vendor. */
-const independent = (i: RoleInput, role: Role, against: string, besides = ''): RoleRow => {
+ *  `against` is the writer's identity. */
+const independent = (i: RoleInput, role: Role, against: string): RoleRow => {
   const doing = INDEPENDENT[role] ?? '';
   const wrote = splitIdentity(against);
   const fam = adapterOf(i, wrote.adapter) ?? family(i) ?? i.adapters[0];
   if (fam === undefined) return { role, model: '', by: 'detected default', why: WANTS[role] };
-  const pick = apartIn(fam, wrote, besides);
+  const pick = apartIn(fam, wrote);
   if (pick !== null) return { role, model: identityOf(fam.id, pick.model), by: 'follows the model you chose', why: `${WANTS[role]} — ${pick.how}` };
   // One model in the family: it grades itself. Name that model rather than the bare adapter, or `collide` cannot
   // see the overlap it exists to report and `/models` withholds the warning on the machine that needs it most.
   return { role, model: identityOf(fam.id, fam.models[0] ?? (wrote.adapter === fam.id ? wrote.model : null)), by: 'follows the model you chose', why: `this family has one model, so it ${doing} — not independent; /role ${role} <adapter:model> crosses` };
 };
-
-/** **The reviewer keeps apart from the tester too, where the family has a third model** (§25.79 row 4, ruled
- *  2026-09-13). Both already differ from the builder; the question was whether they may be one another. They may
- *  not, when there is a choice: the reviewer reads the whole branch from its base, and the tester's tests are in
- *  that diff. What the tests are checked by mechanically — red at the tester's tip, untouched by the builder, green
- *  at the end — proves they *bind*; it cannot prove they test what the spec meant, and that judgement is the
- *  reviewer's alone. On the tester's model it is that model reading its own reading of the spec, which is the
- *  shape P10 removed one step earlier. Seen live: both on the same model on a family of four.
- *
- *  What it costs is said rather than hidden: on a family listed strongest first, the reviewer moves down one
- *  model. A family of two has no third, so the two share and the reviewer's row says so; a second vendor is still
- *  crossed only by choice. */
-const testerOf = (i: RoleInput, against: string): string => rowFor(i, 'tester', against).model;
 
 const decided = (i: RoleInput, role: Role, against: string): RoleRow => {
   switch (role) {
@@ -282,10 +255,8 @@ const decided = (i: RoleInput, role: Role, against: string): RoleRow => {
       return { role, model: i.front, by: 'follows the model you chose', why: WANTS.supervisor };
     case 'worker':
       return worker(i);
-    case 'tester':
-      return independent(i, role, against);
     case 'reviewer':
-      return independent(i, role, against, testerOf(i, against));
+      return independent(i, role, against);
   }
 };
 
@@ -305,19 +276,16 @@ const ruled = (i: RoleInput, role: Role, against: string): RoleRow => {
 
 /** Every role, decided. `against` is the identity a review reads — the task's actual writer, model and all —
  *  and defaults to the worker row, which is what the table shows before any task has run. */
-export const roleRows = (i: RoleInput, against?: string, o: { readonly cheapTester?: boolean } = {}): readonly RoleRow[] => {
+export const roleRows = (i: RoleInput, against?: string): readonly RoleRow[] => {
   const own = rowFor(i, 'worker', '').model;
   const wrote = against ?? (own === '' ? unnamedWriter(i) : own);
-  const rows = ROLES.map((role) => {
-    const row = rowFor(i, role, wrote);
-    return role === 'tester' && o.cheapTester === true && row.by === 'follows the model you chose' ? cheaper(i, wrote, row) : row;
-  });
+  const rows = ROLES.map((role) => rowFor(i, role, wrote));
   return against === undefined && (i.size ?? null) === null ? withSizes(i, rows) : rows;
 };
 
 /** **Who writes where the worker row names nothing**: the first adapter that bills no key, on its line — where
- *  assignment sends such a task (`assign.ts normalRank`) — so the tester and the reviewer are kept apart from that
- *  writer, as a task's own review is. Asked against no writer, they read the family's first models and named models no
+ *  assignment sends such a task (`assign.ts normalRank`) — so the reviewer is kept apart from that
+ *  writer, as a task's own review is. Asked against no writer, it read the family's first model and named one no
  *  review of a first task ran on (first-time walk, 2026-11-28). '' where every adapter bills a key. */
 export const unnamedWriter = (i: RoleInput): string => {
   const a = i.adapters.find((x) => x.billed !== true);
@@ -345,8 +313,8 @@ const unnamedWorker = (i: RoleInput, row: RoleRow): RoleRow => {
  *  headroom decides among what is installed" on `/model`, lit no row on the picker's worker tab — so that tab listed no
  *  model at all — and the doctor alone named the model a task then ran on. Assignment reads `roleRows` itself: a row that
  *  names nothing still lets headroom choose between that writer's route and a local model (`assign.ts normalRank`). */
-export const tableRows = (i: RoleInput, against?: string, o: { readonly cheapTester?: boolean } = {}): readonly RoleRow[] =>
-  roleRows(i, against, o).map((r) => (r.role === 'worker' && r.model === '' ? unnamedWorker(i, r) : r));
+export const tableRows = (i: RoleInput, against?: string): readonly RoleRow[] =>
+  roleRows(i, against).map((r) => (r.role === 'worker' && r.model === '' ? unnamedWorker(i, r) : r));
 
 /** A row's models in everyday words — `opus-5-5 big · sonnet-5-5 small · haiku-5-5 tiny` (walk 3, 2026-11-28: "on big
  *  tasks · … on small ones" ran one role past a row) — or the one model every size runs, each by the short name the
@@ -363,7 +331,7 @@ const nameOf = (model: string): string => (model.startsWith('none:') ? 'none cho
  *  <adapter>:<vendor>-sonnet-5-5 · difference — it must not be the model it reviews — the same family's other model · auto:
  *  a review reads, so it runs on sonnet"). A fallback's own words already say what was lost and how to get it back. */
 const PLAIN_BY: Readonly<Record<string, string>> = { 'pinned to this task': 'you pinned this task to it', 'chosen for this role': 'you chose it', 'pinned for this repo': 'this repo is pinned to it', 'follows the model you chose': 'the same as your chat', 'measured in this repo': 'it has finished the most work here' };
-const APART: Readonly<Partial<Record<Role, string>>> = { tester: "never the writer's model", reviewer: "never the writer's model" };
+const APART: Readonly<Partial<Record<Role, string>>> = { reviewer: "never the writer's model" };
 /** The one reason, or '' where nothing was chosen and the row is simply what runs (walk 3: "— none chosen, so tasks go to
  *  the first worker signed in here" on every `/model`): a reason is said where it is yours, or where something was lost. */
 const reasonOf = (row: RoleRow, rows: readonly RoleRow[]): string => {
@@ -410,31 +378,9 @@ const spawnedOn = (i: RoleInput, rows: readonly RoleRow[], role: Role): string =
   return identityOf(id.adapter, modelForRole(i, { role, adapter: id.adapter, against: rows.find((s) => s.role === 'worker')?.model ?? '' }));
 };
 
-/** **A small task's tester is the cheaper mind** (the owner, 2026-09-24: "use a cheaper"). The strongest model
- *  that is not the writer's cost 2–3× the builder on every task; on a small one the owner takes the cheaper one:
- *  the dearest model the dated table prices no higher than the writer's (R23 — a family's list is a try order,
- *  not a price order). A writer the table does not price, or a family with nothing cheaper, keeps the row. The
- *  drive's own warning stands: a weaker tester wrote an impossible test once, and the supervisor accepted over it. */
-const cheaper = (i: RoleInput, wrote: string, row: RoleRow): RoleRow => {
-  const id = splitIdentity(wrote);
-  const cap = datedOutputPrice(bareModel(id.model));
-  const fam = adapterOf(i, id.adapter);
-  if (cap === null || fam === undefined) return row;
-  const priced = othersIn(fam, id).flatMap((m) => {
-    const p = datedOutputPrice(bareModel(m));
-    return p === null || p > cap ? [] : [{ m, p }];
-  });
-  const pick = priced.sort((a, b) => b.p - a.p)[0];
-  return pick === undefined ? row : { ...row, model: identityOf(fam.id, pick.m), why: `${WANTS.tester} — a small task: the family's model priced no higher than the writer's` };
-};
-
 /** The roles that must differ from the model that writes here and do not: a machine with one model, or a choice
- *  that made it so. Judged on the identities the table names; what a task *actually* ran is judged per task — by
- *  disposition for a review (16.4), and by the tester's leg for a tester (`tester.ts`).
- *
- *  **Every independent role, not the reviewer alone** (§25.79 row 2). This asked about the reviewer only, so a
- *  one-model family collapsed the tester onto the builder and the table said nothing — the very mind P10 keeps
- *  apart. The roles come off `INDEPENDENT`, the table that already says which roles must differ (R7). */
+ *  that made it so. Judged on the identities the table names; what a task *actually* ran is judged
+ *  per task, by disposition (16.4). The roles come off `INDEPENDENT`, which says which must differ (R7). */
 export const collapses = (rows: readonly RoleRow[]): readonly Role[] => {
   const wrote = rows.find((r) => r.role === 'worker')?.model ?? '';
   // `collide`, not string equality — the same question the review loop and the take policy already ask, so the
@@ -445,7 +391,7 @@ export const collapses = (rows: readonly RoleRow[]): readonly Role[] => {
 };
 
 /** What a pick says when it leaves the table collapsed — '' when it does not. Said after the choice rather than
- *  drawn beside it, because a pick that quietly left the tests or the review on the writer's own model is how
+ *  drawn beside it, because a pick that quietly left the review on the writer's own model is how
  *  "independent" turns into a word on a row nobody opened. */
 export const collapseWarning = (rows: readonly RoleRow[]): string => {
   const roles = collapses(rows);

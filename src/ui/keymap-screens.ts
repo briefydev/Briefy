@@ -1,7 +1,7 @@
 // The keys of the 13.8 screens (§0e): the files screen, the graph, every repo, and a task replayed from the
 // store. Pure, like the keymap that routes here: a keypress and the screen in, the commands out.
 import type { FrontListResult } from '../core/rpc.js';
-import { shownRoles } from '../core/roles.js';
+import { SHOWN_ROLES } from '../core/roles.js';
 import { keyOffers, LOCAL_OFFER, localOffered, pickerBar, pickerRows, pickTarget, type PickerList } from './derive.js';
 import { backToTask, taskModelPicker } from './task-setup.js';
 import type { Command, Focus, KeyContext, Ui } from './keymap.js';
@@ -67,12 +67,12 @@ const pickerPage = (c: KeyContext, count: number): Command[] | null => {
   return c.key.pageUp || c.key.pageDown ? [{ type: 'scroll-modal', by: c.key.pageUp ? -1 : 1, unit: 'pages' }] : null;
 };
 
-/** Tab and ←→ move who the pick is for (16.5) across the `tabs` shown — briefy · tester · worker · reviewer, the tester
- *  only while it runs (`shownRoles`) — and the bar follows to the row that role has now; ↑↓ move the bar. Null for
+/** Tab and ←→ move who the pick is for (16.5) across the `SHOWN_ROLES` tabs — briefy ·
+ *  worker · reviewer — and the bar follows to the row that role has now; ↑↓ move the bar. Null for
  *  a key that takes rather than moves. */
-const pickerMove = (c: KeyContext, list: FrontListResult, bar: number, tabs: number): Command[] | null => {
+const pickerMove = (c: KeyContext, list: FrontListResult, bar: number): Command[] | null => {
   // Until a front is chosen the picker is for you alone: the keys that move the target do nothing.
-  if (c.key.tab || c.key.leftArrow || c.key.rightArrow) return list.chosen && !taskModelPicker(c.ui) ? [patch({ pickFor: (c.ui.pickFor + (c.key.leftArrow ? -1 : 1) + tabs) % tabs, pick: -1 })] : [];
+  if (c.key.tab || c.key.leftArrow || c.key.rightArrow) return list.chosen && !taskModelPicker(c.ui) ? [patch({ pickFor: (c.ui.pickFor + (c.key.leftArrow ? -1 : 1) + SHOWN_ROLES.length) % SHOWN_ROLES.length, pick: -1 })] : [];
   const n = pickerRows(list);
   return c.key.upArrow || c.key.downArrow ? [patch({ pick: (bar + (c.key.upArrow ? -1 : 1) + n) % n })] : null;
 };
@@ -107,14 +107,13 @@ export const pickerKey = (c: KeyContext): Command[] => {
   if (c.fronts === null) return [];
   const search = pickerSearch(c);
   if (search !== null) return search;
-  const shown = shownRoles(c.settings?.view?.tests);
-  const role = taskModelPicker(c.ui) ? 'worker' : pickTarget(c.fronts, c.ui.pickFor, shown);
+  const role = taskModelPicker(c.ui) ? 'worker' : pickTarget(c.fronts, c.ui.pickFor);
   const narrowed = searchedPicker(c.fronts, c.ui.pickQuery, role);
   const list = narrowed.list;
   if (narrowed.indexes.length === 0) return [];
   const mapped = { ...c, ui: { ...c.ui, pick: narrowed.indexes.indexOf(c.ui.pick) } };
   const bar = pickerBar(list, mapped.ui.pick, role);
-  const moved = pickerPage(mapped, pickerRows(list)) ?? pickerMove(mapped, list, bar, shown.length);
+  const moved = pickerPage(mapped, pickerRows(list)) ?? pickerMove(mapped, list, bar);
   if (moved !== null) return moved.map((command) => remap(command, narrowed.indexes));
   return pickerTake(c, list, { bar, indexes: narrowed.indexes, role });
 };

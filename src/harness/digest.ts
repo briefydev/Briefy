@@ -10,11 +10,11 @@
 // here is `digestLines` and a count — one more `· n decided, m parked` clause on the line it already draws.
 import type { Stamped } from '../core/events.js';
 import type { Store } from '../memory/store.js';
-import { plural, TESTS_KEPT } from '../core/words.js';
+import { plural } from '../core/words.js';
 import { dayHeld, dayParkAsOf, dayParkStands, isDayPark } from './park.js';
 import { byCost, costOf, markUndo, type Cost } from './reversal.js';
 import { loopNumbers, numberLines, proposalKey, withdrawnIn } from './learned.js';
-import { BUDGET, KILL } from '../core/budgets.js';
+import { BUDGET } from '../core/budgets.js';
 
 /** How many decisions a digest prints before it says how many more there were. A digest you scroll is the
  *  transcript again, which is the thing one line per decision exists to avoid. */
@@ -116,68 +116,6 @@ const proposalLine = (e: Stamped, withdrawn: ReadonlySet<string>): string | null
   return `#${e.taskId} would keep, on your y: ${e.shall} — for ${where}`;
 };
 
-/** How many tested tasks the digest names, newest last: the evidence for what is about to be merged, not a history. */
-const TESTED_SHOWN = 8;
-/** Enough verdicts to hold a task's newest: every verification a task can take (its first and its retries), for the
- *  task and for its review. Read per task (2026-09-25): the repo's newest verdicts were read for all eight, and a busy
- *  crew's other verdicts pushed theirs out, so a tested task read as not judged yet. */
-const JUDGED = ['the task', 'its review'] as const;
-const VERIFIED_PER_TASK = JUDGED.length * (KILL.verifyRetries + 1);
-
-/** **What the tester's tests proved, where the owner reads** (P10, §25.79 row 1). Two facts, each read from the one
- *  place that established it and neither restated: `task.tested` — the model that wrote them, and whether they
- *  failed at its tip with no build — and the verifier's own `the tester's tests` sentence on the newest verdict,
- *  which names the files and says what the builder did to them. A task whose build is not judged yet says so,
- *  rather than borrowing a verdict it has not had. A pass at the tip is said as what it is: tests that bound
- *  nothing new are not evidence, whatever the build did after. */
-const testedLines = (tested: readonly Stamped[], verdicts: readonly Stamped[]): readonly string[] => {
-  const kept = keptBy(verdicts);
-  return tested.flatMap((e) => (e.type === 'task.tested' ? [`#${e.taskId} ${testedLine(e, kept.get(e.taskId))}`] : []));
-};
-
-/** The verifier's newest sentence on the tester's files, by task. */
-const keptBy = (verdicts: readonly Stamped[]): ReadonlyMap<string, string> => {
-  const kept = new Map<string, string>();
-  for (const e of verdicts) {
-    if (e.type !== 'task.verified') continue;
-    const check = e.checks.find((c) => c.name === TESTS_KEPT);
-    if (check !== undefined) kept.set(e.taskId, check.evidence);
-  }
-  return kept;
-};
-
-/** One task's tests, as every surface that names them says it: `kept` is the verifier's sentence, when a verdict has
- *  read them. */
-const testedLine = (e: Extract<Stamped, { type: 'task.tested' }>, kept: string | undefined): string => {
-  const tip = e.red ? 'failing before the build' : 'already passing before the build — they bound nothing new';
-  const by = e.independent ? `${e.by},` : `${e.by}, the model that builds it — not independent —`;
-  return `tested first by ${by} ${tip} · ${kept ?? `${e.files.join(', ')} — the build is not verified yet`}`;
-};
-
-const testedText = (store: Pick<Store, 'recent' | 'events'>, repo: string): readonly string[] => {
-  const tested = store.recent(['task.tested'], TESTED_SHOWN, repo);
-  if (!tested.ok) return [];
-  const verdicts = tested.value.flatMap((e) => {
-    const own = e.type === 'task.tested' ? store.events(e.taskId, VERIFIED_PER_TASK, ['task.verified']) : null;
-    return own?.ok === true ? own.value : [];
-  });
-  return testedLines(tested.value, verdicts);
-};
-
-/** A task's own tests and verdicts, for `/report`: its one `task.tested` and every verification it can take. Read by
- *  the task — the repo's newest 2000 were read before, and a busy crew's pushed an older task's out (2026-09-25). */
-const TESTS_READ = 1 + VERIFIED_PER_TASK;
-
-/** **One task's tests, for `/report`** (P10, filed by p10-follow): the line the digest says of it — who wrote them,
- *  what they did at the tester's tip, and the verifier's sentence — or '' for a task no tester wrote any for. The
- *  done line and `/decisions` said it, and the report, which is where a reader goes for the whole of a task, did not. */
-export const testsOf = (store: Pick<Store, 'events'>, taskId: string): string => {
-  const rows = store.events(taskId, TESTS_READ, ['task.tested', 'task.verified']);
-  const mine = rows.ok ? rows.value : [];
-  const tested = mine.findLast((e) => e.type === 'task.tested');
-  return tested?.type === 'task.tested' ? testedLine(tested, keptBy(mine).get(taskId)) : '';
-};
-
 /** How much of a held task's own log is read for the park that holds it. The hold is the last thing that happened to
  *  the task — the gate's park, then the runner failing the row — so the park is among its newest few events. */
 const HELD_TRACE = 8;
@@ -219,8 +157,7 @@ const withStillHeld = (store: Pick<Store, 'tasks' | 'events'>, repo: string, win
 const heldMore = (more: number): readonly string[] => (more === 0 ? [] : [`${plural(more, 'more task')} still held by a day’s ceiling · /resume each`]);
 
 /** The digest as `/decisions` prints it: this repo's, newest last, with the parks counted separately because
- *  they are the ones that are still waiting for a rule to be written — then what is waiting on a `y`, what the
- *  testers' tests proved, and the three numbers the loop is measured by.
+ *  they are the ones that are still waiting for a rule to be written — then what is waiting on a `y`, and the three numbers the loop is measured by.
  *
  *  **The three numbers are the point of the digest opening at all** (part E item 2): "it is getting better" is an
  *  adjective until the one-go rate is on the screen beside it. They are shown even when nothing was decided,
@@ -240,6 +177,5 @@ export const digestText = (store: Pick<Store, 'recent' | 'tasks' | 'events' | 'u
   const decided = shown.length === 0
     ? ['briefy has decided nothing for you yet: nothing was answered, allowed or parked without asking you']
     : [...shown, '', parked === 0 ? `${String(lines.length)} decided` : `${String(lines.length - parked)} decided · ${String(parked)} parked, each waiting on the rule beside it`];
-  const tests = testedText(store, repo);
-  return [...(shadow === '' ? [] : [shadow, '']), ...decided, ...(waiting.length === 0 ? [] : ['', ...waiting]), ...(tests.length === 0 ? [] : ['', ...tests]), '', ...numberLines(loopNumbers(store, repo, now))].join('\n');
+  return [...(shadow === '' ? [] : [shadow, '']), ...decided, ...(waiting.length === 0 ? [] : ['', ...waiting]), '', ...numberLines(loopNumbers(store, repo, now))].join('\n');
 };

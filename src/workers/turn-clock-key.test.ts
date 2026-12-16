@@ -95,7 +95,7 @@ const started = async (adapter: typeof claudeCodeKeyAdapter, checkpoint = true, 
   // 2026-12-04), where the first task on a CLI version Briefy was not shipped tested on waits for Briefy's own check
   // of its controls (`route-proof.ts`). This SDK stand-in ends a turn only on an interrupt, so that check ran its whole
   // two minutes before task 7's first turn — past every case's time here.
-  const b = await mustBoot({ adapters: [adapter], turnMs: TURN_MS, cwd, db: ':memory:', auth: { ...NO_AUTH, messagesKey: 'sk-ant-test' }, preferred: null, workers: 'cold', tests: 'off', dial: 'auto-edits' });
+  const b = await mustBoot({ adapters: [adapter], turnMs: TURN_MS, cwd, db: ':memory:', auth: { ...NO_AUTH, messagesKey: 'sk-ant-test' }, preferred: null, workers: 'cold', dial: 'auto-edits' });
   await b.front.chooseRole('worker', `${adapter.capability.id}:${MODEL}`);
   const failed: string[] = [];
   b.bus.subscribe((e: Stamped) => {

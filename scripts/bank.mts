@@ -151,7 +151,7 @@ const sideEnv = async (side: Side, home: string, o: { readonly model: string; re
   const [own = ''] = ADAPTER_IDS;
   const prefixes = ['AI_AGENT', ...ADAPTER_IDS.filter((id) => id === own || id.startsWith('raw-')).map((id) => (id.replace(/^raw-/u, '').split('-')[0] ?? '').toUpperCase())].filter((p) => p !== '');
   const env: NodeJS.ProcessEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !prefixes.some((p) => k.startsWith(p))));
-  const roles = ['worker', 'reviewer', 'tester'].map((r) => `${r}=${own}:${o.model}`).join(',');
+  const roles = ['worker', 'reviewer'].map((r) => `${r}=${own}:${o.model}`).join(',');
   return {
     ...env, BRIEFY_HOME: home, BENCH_EFFORT: o.effort, BENCH_TIMEOUT_MIN: String(o.minutes), BENCH_TOOL: side, BENCH_ARM: `bank-${side}`,
     ...(side === 'briefy' ? { BENCH_DOOR: 'runner', BENCH_STORE: 'home', BENCH_ROLES: roles } : { BENCH_MODEL: o.model }),

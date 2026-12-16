@@ -226,10 +226,6 @@ export const taskWord = (task: { readonly state: string; readonly summary: strin
   return task.room === true || (typeof task.room === 'string' && task.room !== '') ? 'closed' : 'stopped';
 };
 
-/** The verifier's check on the tester's files (P10): the verifier names it, and `/decisions` and a finished task's
- *  line find its verdict by it — one spelling, here, where the client can read it without the verifier's git (R7). */
-export const TESTS_KEPT = 'the tester’s tests';
-
 /** **A finish no check ran** (row 41, 2026-10-01): the verifier's contract says it, and the task's row says it in
  *  place of `verified` — the word a gate earns. One spelling for both (R7). */
 /** What a session silent past its limit says, as the leg's error: the limit it met and where its work is. The runner then

@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { deniedForm, formOf, riskOf } from './forms.js';
 import { initial, reduce, type Keyed, type Line, type Screen } from './state.js';
 import { stampedSchema, type Stamped } from '../core/events.js';
-import { TESTS_KEPT } from '../core/words.js';
 import { taskFailed } from '../harness/fault.js';
 import { USAGE_LIMIT } from '../providers/plan-limits.js';
 import { transcriptRows } from './conversation.js';
@@ -111,34 +110,6 @@ describe('what a task costs the conversation', () => {
       doneRow(taskId, [ev({ type: 'task.verified', taskId, passed: true, ...ungated, checks: [{ name: 'checks', ok: true, evidence: 'ungated — no checks ran · .briefy.json declares no checks' }] })]);
     expect(finish('31', { ungated: true })).toMatchObject({ result: '', why: 'ungated — no checks ran · kept 1 fact' });
     expect(finish('32', {})).toMatchObject({ result: '', why: 'verified · kept 1 fact' });
-  });
-
-  // §25.79 row 1, the card half: a finished task's trace names the tester's files, the model that wrote them and
-  // that the build left them alone — off `task.tested` and the verifier's own check on them, never off a sentence.
-  describe('when a tester wrote the tests first', () => {
-    const kept = '1 test file the tester committed before the build, none edited: sub.test.mjs';
-    const doneAfter = (taskId: string, tested: Record<string, unknown>, checks: readonly Record<string, unknown>[]): Pair =>
-      doneRow(taskId, [
-        ev({ type: 'task.tested', taskId, by: 'codex:m-small', files: ['sub.test.mjs'], red: true, evidence: 'npm test: 1 failing', ...tested }),
-        ev({ type: 'task.verified', taskId, passed: false, checks: [{ name: TESTS_KEPT, ok: false, evidence: 'the builder edited sub.test.mjs' }] }),
-        ev({ type: 'task.verified', taskId, passed: true, checks }),
-      ]);
-    const held = [{ name: 'committed', ok: true, evidence: 'abc' }, { name: TESTS_KEPT, ok: true, evidence: kept }];
-
-    it('names them, the model that wrote them, and that the build left them untouched — the verifier’s sentence kept for the trace', () => {
-      const done = doneAfter('21', {}, held);
-      expect(done.result).toBe('');
-      expect(done.why).toBe(`verified · tests by codex:m-small untouched: sub.test.mjs · kept 1 fact — ${kept}`);
-    });
-
-    it('says a tester on the builder’s own model is not a second mind, and tests that passed before the build bound nothing', () => {
-      expect(doneAfter('22', { independent: false }, held).why).toContain('tests by codex:m-small, the builder’s own model, untouched: sub.test.mjs');
-      expect(doneAfter('23', { red: false }, held).why).toContain('tests by codex:m-small passed before the build — they bound nothing');
-    });
-
-    it('claims nothing about tests the verifier did not hold', () => {
-      expect(doneAfter('24', {}, [{ name: 'committed', ok: true, evidence: 'abc' }]).why).toBe('verified · kept 1 fact');
-    });
   });
 
   it('says the three decisions Briefy makes for you, one line each, the detail in the trace', () => {

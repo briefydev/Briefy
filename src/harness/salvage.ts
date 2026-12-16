@@ -43,15 +43,12 @@ export const changesOf = (nameStatus: string): readonly Change[] =>
 
 /** The leg's report, or — when the worker sent none but its work is committed, by it or by `salvageLeg` — one written
  *  from the branch for the verifier. */
-/** Counted from the tester's tip when a tester wrote first (`tested` is `<base>..<tip>`, P10): its commits are not
- *  the builder's work, and a leg that added nothing after them has nothing to judge. */
-export const salvaged = async (report: Result<Report, string>, at: { readonly cwd: string; readonly base: string; readonly tested: string }): Promise<Result<Report, string>> => {
-  const from = at.tested.split('..')[1] ?? at.base;
-  if (report.ok || report.error !== NO_REPORT || from === '') return report;
-  const count = await daemonGit(at.cwd, ['rev-list', '--count', `${from}..HEAD`]);
+export const salvaged = async (report: Result<Report, string>, { cwd, base }: { readonly cwd: string; readonly base: string }): Promise<Result<Report, string>> => {
+  if (report.ok || report.error !== NO_REPORT || base === '') return report;
+  const count = await daemonGit(cwd, ['rev-list', '--count', `${base}..HEAD`]);
   const commits = count.ok ? Number(count.value) : 0;
   if (commits === 0) return report;
-  const names = await daemonGit(at.cwd, ['diff', '--name-status', `${from}..HEAD`]);
+  const names = await daemonGit(cwd, ['diff', '--name-status', `${base}..HEAD`]);
   const changes = changesOf(names.ok ? names.value : '');
   return ok(emptyReport({ summary: `salvaged: the work is in ${String(commits)} commit${commits === 1 ? '' : 's'} touching ${String(changes.length)} path${changes.length === 1 ? '' : 's'}, but the worker sent no report — judged by the repo's checks alone`, changes: [...changes], confidence: 0 }));
 };
@@ -66,7 +63,7 @@ const salvageTask = async (store: Store, p: Progress): Promise<Result<Report, st
   if (!base.ok) return base;
   const checks = await taskChecks(p.lease, row);
   if (!checks.ok) return checks;
-  return salvaged(err(NO_REPORT), { cwd: p.lease.worktree.path, base: base.value, tested: row?.tested ?? '' });
+  return salvaged(err(NO_REPORT), { cwd: p.lease.worktree.path, base: base.value });
 };
 
 const UNREPORTED = 'Keep the work left without a report';

@@ -31,7 +31,7 @@ const rulesSaid = (v: SettingsView): string =>
 type Now = { readonly folder: string; readonly mode: string; readonly theme: string };
 const LINES: readonly ((v: SettingsView, now: Now) => string)[] = [
   (_v, now) => `settings for ${named(now.folder)}`,
-  (v, now) => `work · mode ${now.mode} · effort ${v.effort} · review finished work ${v.review} · write tests first ${v.tests} · next-line guess ${v.suggest} · review PRs here ${onOff(v, (x) => x.prReviews)} · fast mode ${fastWordOf(v.fast)}`,
+  (v, now) => `work · mode ${now.mode} · effort ${v.effort} · review finished work ${v.review} · next-line guess ${v.suggest} · review PRs here ${onOff(v, (x) => x.prReviews)} · fast mode ${fastWordOf(v.fast)}`,
   rulesSaid,
   (v) => `models · ${PLAN_CHAT_NAME} ${onOff(v, (x) => x.planChat)} · /settings plan-chat on|off`,
   (v) => `limits · ${usd(v.limits.goalUsd)} per planned work · ${usd(v.limits.dayUsd)} a day · ${String(v.limits.workers)} tasks at once`,

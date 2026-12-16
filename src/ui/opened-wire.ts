@@ -134,12 +134,6 @@ const noReport = (row: Board[number], text: Result<string | null, string>): stri
   return row.summary === '' ? `#${row.id} is ${row.state} — nothing reported yet` : row.summary;
 };
 
-/** The tests line, or '' — for a task no tester wrote any for, and from a daemon too old to say. */
-const testsFor = (answered: Awaited<ReturnType<Asking['call']>>): string => {
-  const said = answered.ok ? z.string().safeParse(answered.value) : null;
-  return said?.success === true ? said.data : '';
-};
-
 /** **What the review found is not on the board row.** The row's `report` column is the *worker's own* report, so
  *  a modal built from it alone drew 13 green ticks and no findings section at all while three `must-fix` stood
  *  against the branch (2026-09-22 drive, row 2). `task.findings` is the review's list, off the daemon's one
@@ -180,11 +174,11 @@ const reportOf = async (client: Asking, arg: string): Promise<Opened> => {
   const rows = parsed(answered, boardResult) ?? [];
   const named = rowFor(rows, arg);
   const id = named?.id ?? arg.replace('#', '');
-  if (named === undefined) return { kind: 'report', report: { id, summary: id === '' ? 'nothing has finished in this repo yet' : `no task #${id} on this board`, branch: '', worktree: '', tests: '', ...EMPTY, keys: BACK } };
+  if (named === undefined) return { kind: 'report', report: { id, summary: id === '' ? 'nothing has finished in this repo yet' : `no task #${id} on this board`, branch: '', worktree: '', ...EMPTY, keys: BACK } };
   const text = await reportText(client, id);
   const body = text.ok ? bodyOf(text.value) : null;
   const checks = await checksFor(client, id);
-  const head = { id, branch: named.branch ?? '', worktree: named.worktree ?? '', checks, made: await madeFor(client, id), review: await reviewFor(client, id), tests: testsFor(await client.call('task.tests', { taskId: id })), cost: await costFor(client, id) };
+  const head = { id, branch: named.branch ?? '', worktree: named.worktree ?? '', checks, made: await madeFor(client, id), review: await reviewFor(client, id), cost: await costFor(client, id) };
   // Asked for even where the report cannot be read: a review's findings are the reviewer's, and they stand
   // whether or not the worker wrote a report a schema recognises.
   const findings = await findingsFor(client, id, body);

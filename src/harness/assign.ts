@@ -69,7 +69,7 @@ export type Assign = {
   /** Why this adapter is on this task, in one line for the row. */
   readonly reason: (id: AdapterId, task: AssignTask) => string;
   /** The role table as it stands — for `/models`, and for a review to name its reviewer (16.5). */
-  readonly roles: (against?: string, o?: { readonly cheapTester?: boolean }) => readonly RoleRow[];
+  readonly roles: (against?: string) => readonly RoleRow[];
   /** The model a worker would run on this adapter now: what the pool warms a spare on (R1). */
   readonly modelOn: (adapter: AdapterId) => string | null;
   readonly policy: () => Policy;
@@ -277,7 +277,7 @@ export const createAssign = (o: AssignOptions): Assign => {
       const parts = [lit, savedClause(id, task) || roleClause(id, want), policy === 'balanced' ? '' : `policy ${policy}`, o.quota.reason(id), measuredClause(o.outcomes(), id)];
       return parts.filter((p) => p !== '').join(' · ');
     },
-    roles: (against, o) => tableRows(input(), against, o),
+    roles: (against) => tableRows(input(), against),
     modelOn: (adapter) => workerModelOn(input(), adapter),
     policy: () => policy,
     setPolicy: async (next) => {

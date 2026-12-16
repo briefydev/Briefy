@@ -188,7 +188,7 @@ const UNSEEN = 3;
 const LONG_AT = new Date('2026-09-16T14:06:00').getTime();
 /** `/models` answers a table of every role — which is what the drive asked and could not read: twelve lines
  *  into six, with no key that moved them. */
-const ROLES = [['front', 'small', 'plan'], ['supervisor', 'small', 'plan'], ['tester', 'big', 'plan'], ['worker', 'big', 'plan'], ['reviewer', 'big', 'plan'], ['browser', 'fast', 'priced'], ['curator', 'fast', 'plan'], ['judge', 'big', 'priced']];
+const ROLES = [['front', 'small', 'plan'], ['supervisor', 'small', 'plan'], ['worker', 'big', 'plan'], ['reviewer', 'big', 'plan'], ['browser', 'fast', 'priced'], ['curator', 'fast', 'plan'], ['judge', 'big', 'priced']];
 const MODELS = ['| role | model | quota |', '| --- | --- | --- |', ...ROLES.map((r) => `| ${r.join(' | ')} |`)].join('\n');
 const LONG_TALK: readonly (readonly Cell[])[] = talkOf([
   { type: 'turn.started', turnId: 'd2', kind: 'chat', input: '/models', seq: 1, at: LONG_AT, repo: '' },
