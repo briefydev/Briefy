@@ -106,8 +106,8 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
   const stop = (why: string): Stop => ({ why: whyLine(why, s.tried, elapsed()) });
   /** The files of step `i` the person never named and this goal never downloaded (`gate.ts`). */
   const unasked = (i: number): readonly string[] => { const st = s.steps[i]; return st === undefined ? [] : filesUnasked(ask, st, hands.downloaded?.() ?? []); };
-  /** The screen is this machine's: a page on loopback, the task's own app (#81), or hands that say their screen is. */
-  const own = (): boolean => hands.own === true || isLoopbackUrl(hands.where());
+  /** The screen is this machine's: a page on loopback, the task's own app (#81). */
+  const own = (): boolean => isLoopbackUrl(hands.where());
   /** Whether step `i` is read before it runs: the gate's press (`gate.ts`), or files nobody named. */
   const stops = (i: number): boolean => gated(s.steps, i, s.look, { own: own(), full: d.profile() === 'full-auto' }) || unasked(i).length > 0;
   const relook = async (): Promise<Result<Look, string>> => {
@@ -212,9 +212,7 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
       s.at += 1;
       return Promise.resolve(null);
     }
-    // A goal held to its kept steps climbs no ladder (`DriveDeps.keptOnly`): the step it could not take is its end,
-    // said once — the runner's own `step 1 click: ` before its error left off.
-    return d.keptOnly === true ? Promise.resolve(stop(`${stepSaid(step)}: ${error.replace(/^step \d+ \S+: /u, '')}`)) : stalled(step, error, before, recovery);
+    return stalled(step, error, before, recovery);
   };
   /** An address in the goal's sites that nobody gave, planned (`addresses.ts`); a kept flow's went somewhere real. */
   const guessed = (url: string): boolean => inScope(scope, url) && !s.known && !given(url, { goal: ask.goal, ...(ask.said === undefined ? {} : { said: ask.said }), been: s.been, text: s.look.text });

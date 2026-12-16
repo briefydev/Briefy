@@ -302,7 +302,7 @@ const started = (t: Tree, e: Extract<TaskEvent, { type: 'task.started' }>): Tree
  *  nothing said on it yet — a client already open drew it paused, `resume` on it, until a worker took it. */
 /** **An alert is said on a row the tree holds; it never makes one.** Its id is not always a task's: the daemon-wide
  *  alert names none, the merge queue says `queued` of a goal by its goal id (`merge-queue.ts markQueued`), and a side
- *  job — the chat's browser check — is alerted under an id of its own (`pr-video-worker.ts runChat`). A row guessed
+ *  job — the chat's browser check — is alerted under an id of its own (`chat-browse.ts runChat`). A row guessed
  *  from one drew a blank `queued 0m` in Working that no task ever closed (the owner, 2026-10-28; walk 8, 2026-12-08).
  *  What is a task is the daemon's to say. An alert can still reach a client before its task's creation does
  *  (`goal-plan-filing.ts filePlanTasks` pins before it publishes), so the last one said of an id with no row is kept

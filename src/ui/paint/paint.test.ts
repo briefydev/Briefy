@@ -7,7 +7,7 @@ import { c, row, textOf, type Surface } from './model.js';
 import { THEMES } from '../../core/theme.js';
 import { rampSpacing } from '../../evals/e63/snapshot.js';
 import { composeRow } from '../../engine/grid.js';
-import { hexOf256, sgrOf, to256 } from '../../engine/emit.js';
+import { sgrOf, to256 } from '../../engine/emit.js';
 
 const BOARD_SURFACES = [
   { surface: 'pick', clay: '#1f1f2b', paper: '#e8e3da', clay256: 235, paper256: 253 },
@@ -18,6 +18,13 @@ const BOARD_SURFACES = [
   { surface: 'diff-add', clay: '#1b1f22', paper: '#e6e8dc', clay256: 22, paper256: 194 },
   { surface: 'diff-del', clay: '#221722', paper: '#f1e3da', clay256: 52, paper256: 224 },
 ] as const satisfies readonly { surface: Surface; clay: string; paper: string; clay256: number; paper256: number }[];
+
+/** The colour an xterm-256 index from 16 up stands for, the cube or the grey ramp: `to256` the other way. */
+const hexOf256 = (n: number): string => {
+  const i = n - 16, side = (k: number): number => [0, 95, 135, 175, 215, 255][Math.floor(i / k) % 6] ?? 0;
+  const channels = n >= 232 ? Array<number>(3).fill(8 + (n - 232) * 10) : [side(36), side(6), side(1)];
+  return `#${channels.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+};
 
 // Independent sRGB relative luminance, not the palette's own Lab/snapshot measurements.
 const luminance = (hex: string): number => [0.2126, 0.7152, 0.0722].reduce((sum, weight, i) => {

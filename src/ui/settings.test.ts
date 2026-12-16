@@ -471,7 +471,7 @@ describe('/settings, typed', () => {
     expect(['/settings chat keep', '/settings chat move'].map((line) => routeLine(line, ctx))).toEqual(Array(2).fill({ go: 'turn', id: '' }));
     expect(routeLine('/settings chat', ctx).opens).toEqual({ settings: { ...SETTINGS_OPEN, search: 'chat' } });
     // A feature turned on or off is the daemon's to keep as well (`core/features.ts`); its bare word is still a search.
-    expect(['/settings films off', '/settings phone on', '/settings files off'].map((line) => routeLine(line, ctx))).toEqual(Array(3).fill({ go: 'turn', id: '' }));
+    expect(['/settings phone on', '/settings files off'].map((line) => routeLine(line, ctx))).toEqual(Array(2).fill({ go: 'turn', id: '' }));
     expect(routeLine('/settings phone', ctx).opens).toEqual({ settings: { ...SETTINGS_OPEN, search: 'phone' } });
   });
 });

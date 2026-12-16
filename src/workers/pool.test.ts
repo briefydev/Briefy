@@ -212,7 +212,7 @@ const expectWriteBoundary = ({ worktree, jail, port }: Leased, { readOnly }: { r
     for (const path of [worktree.path, pin.gitdir, pin.common]) expect(profile.slice(profile.lastIndexOf('(deny file-write* (subpath'))).toContain(`(subpath "${real(path)}")`);
   }
   const scratch = spawnEnv({ jail, port })['TMPDIR'] ?? '';
-  expect(jailSpecOf(jail)?.sockets).toEqual([scratch]);
+  expect(jailSpecOf(jail)?.scratch).toBe(scratch);
   expect(jail.rules.writes(join(scratch, 'review-scratch'))).toBe(true);
   expect(jail.rules.writes(scratch)).toBe(false);
   expect(jail.rules.writes(join(paths.home, 'tmp', 'another-task', 'file'))).toBe(false);

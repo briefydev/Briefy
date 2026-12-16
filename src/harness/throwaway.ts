@@ -1,8 +1,8 @@
 // A throwaway checkout: one commit cut detached beside the developer's own, with the repo's installed packages
-// linked in rather than installed again (an install per use would cost more than the use), and removed after. A
-// film's side is served from one (`pr-video.ts`), and the gate runs a merge's checks in one (`merge-after.ts`):
-// both run code nobody has read, in a jail, and neither may write the developer's checkout or their packages. A merge
-// into your checkout is made in one too, its trial (`merge-into.ts landHere`), so a red gate never touches your branch.
+// linked in rather than installed again (an install per use would cost more than the use), and removed after. The
+// gate runs a merge's checks in one (`merge-after.ts`): code nobody has read, in a jail, that may not write the
+// developer's checkout or their packages. A merge into your checkout is made in one too, its trial (`merge-into.ts
+// landHere`), so a red gate never touches your branch.
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { removeTree } from '../core/files.js';
@@ -26,12 +26,12 @@ const run = promisify(execFile);
 const INSTALLED: readonly string[] = ['node_modules', '.venv'];
 
 /** **Packages from a task's checkout are cloned, never linked** (run 4, 2026-09-26): that checkout lives under
- *  Briefy's home, which the film's jail may list and never read — `vite.js` opened `EPERM` and the app exited 1 on
+ *  Briefy's home, which the app's jail may list and never read — `vite.js` opened `EPERM` and the app exited 1 on
  *  every PR. A clone is the checkout's own: copy-on-write on APFS (`cp -c`), hard links on Linux, no second copy. */
 const CLONE: readonly string[] = process.platform === 'darwin' ? ['-Rc'] : ['-al'];
 /** **A copy of an install that held still** (proof run 19, 2026-09-30): a fix's worker ran `npm ci` in the checkout a
- *  film copied from, and npm empties the folder before it installs again — the mark of the last install was still
- *  there while vite went, and the film died "Cannot find package …/vite/index.js". The mark before and after the copy
+ *  copy was taken from, and npm empties the folder before it installs again — the mark of the last install was still
+ *  there while vite went, and the app died "Cannot find package …/vite/index.js". The mark before and after the copy
  *  must be the same one; false where it is not, and the copy is not to be used. */
 const cloneIn = async (from: string, dir: string, name: string): Promise<boolean> => {
   const before = markOf(from, name);
@@ -113,7 +113,7 @@ export const reinstallIn = async (git: Git, repo: string, dir: string): Promise<
  *  whose packages the jail can read. */
 export const checkoutAt = async (git: Git, of: string, ref: string, o: { readonly packages?: boolean } = {}): Promise<Result<Throwaway, string>> => {
   const repo = mainCheckoutOf(of);
-  // The folder it is cut in goes with it — only the checkout went, and a day of films and gates left 164 empty ones.
+  // The folder it is cut in goes with it — only the checkout went, and a day of gates left 164 empty ones.
   const home = await mkdtemp(join(tmpdir(), 'briefy-checkout-'));
   const dir = join(home, 'app');
   // Cut with every hook off (`CLOSED`): `git worktree add` runs post-checkout, and where `core.hooksPath` is a folder
@@ -128,7 +128,7 @@ export const checkoutAt = async (git: Git, of: string, ref: string, o: { readonl
     dir,
     drop: async () => {
       await git(repo, ['worktree', 'remove', '--force', dir]);
-      // The app a film or a gate ran here may still be writing its cache as it goes.
+      // What a gate ran here may still be writing its cache as it goes.
       await removeTree(home);
     },
   });

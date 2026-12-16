@@ -65,10 +65,10 @@ export const publicationRemote = async (gh: Gh, repo: string, at: Target, number
 
 export const publicationMarker = (intent: PublicationIntent): string => `<!-- briefy:pr-publication:${intent.id} -->`;
 const listedSha = z.string().regex(/^[0-9a-f]{40,64}$/u);
-export type PublishedPr = { readonly number: number; readonly url: string; readonly base: string; readonly adopted: boolean; readonly uploaded: string };
+export type PublishedPr = { readonly number: number; readonly url: string; readonly base: string; readonly adopted: boolean };
 const pr = z.object({ number: z.number().int().positive(), url: z.string(), baseRefName: z.string(), headRefName: z.string(), headRefOid: listedSha, body: z.string(), headRepository: z.object({ nameWithOwner: z.string() }), state: z.enum(['OPEN', 'CLOSED', 'MERGED']) });
 const matched = (intent: PublicationIntent, value: z.infer<typeof pr>, o: { readonly marked: boolean }): boolean => value.baseRefName === intent.base && value.headRefName === intent.head && value.headRefOid === intent.sha && value.headRepository.nameWithOwner.toLowerCase() === intent.target.split('/').slice(1).join('/').toLowerCase() && value.url === `https://${intent.target}/pull/${String(value.number)}` && (!o.marked || value.body.includes(publicationMarker(intent)));
-const madeOf = (value: z.infer<typeof pr>, o: { readonly adopted: boolean }): Result<PublishedPr, string> => value.state === 'OPEN' ? ok({ number: value.number, url: value.url, base: value.baseRefName, adopted: o.adopted, uploaded: '' }) : err(`the recorded publication exists but is ${value.state.toLowerCase()}; reconcile that PR, no new PR was created`);
+const madeOf = (value: z.infer<typeof pr>, o: { readonly adopted: boolean }): Result<PublishedPr, string> => value.state === 'OPEN' ? ok({ number: value.number, url: value.url, base: value.baseRefName, adopted: o.adopted }) : err(`the recorded publication exists but is ${value.state.toLowerCase()}; reconcile that PR, no new PR was created`);
 const findRecorded = async (gh: Gh, repo: string, intent: PublicationIntent): Promise<Result<PublishedPr, string>> => {
     const owner = intent.target.split('/')[1] ?? '';
     const read = await gh(repo, ['api', '--paginate', '--slurp', '--hostname', intent.target.split('/')[0] ?? '', `repos/${intent.target.split('/').slice(1).join('/')}/pulls?state=all&head=${encodeURIComponent(`${owner}:${intent.head}`)}&per_page=100`]);

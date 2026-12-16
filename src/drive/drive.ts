@@ -81,12 +81,8 @@ export type DriveDeps = {
   readonly login?: (origin: string) => boolean;
   /** What the model calls have cost so far, in dollars: the delta is the goal's. */
   readonly spent: () => number;
-  /** The kept steps and nothing else: a step the screen cannot take is where the goal stops, with no planner, no
-   *  ladder and no validator — a film's base side, walking the branch side's steps on the code before the change
-   *  (`harness/pr-video.ts`). A goal nothing was kept for opens its page and runs nothing. */
-  readonly keptOnly?: true;
-  /** Told each batch of the plan's steps — an address gone to, or the steps run together — as it starts: a film says
-   *  them under the page (`harness/pr-captions.ts`). The plan's steps, never the wire's: a kept secret is named, not
+  /** Told each batch of the plan's steps — an address gone to, or the steps run together — as it starts: a
+   *  chat's row says them (`plan.ts captionOf`). The plan's steps, never the wire's: a kept secret is named, not
    *  filled. */
   readonly stepping?: (steps: readonly PlanStep[]) => void;
   readonly log: (line: string) => void;
@@ -134,8 +130,7 @@ const planKey = (r: Driver): string => repeatKey(r.s.written.where, r.s.written.
 /** A routine filled with new values (`routines.ts`) is proven steps on unproven values: judged every time. */
 const ownChecksHeld = (r: Driver, o: { readonly filled: boolean }): boolean => !o.filled && r.s.known && r.s.findings.length > 0 && r.s.findings.every((f) => f.ok) && closingChecksHeld(r);
 
-/** …and a goal held to its kept steps is judged by nothing but its own checks (`DriveDeps.keptOnly`). */
-const unjudged = (d: DriveDeps, r: Driver, o: { readonly filled: boolean; readonly refused: boolean }): boolean => d.keptOnly === true || (!o.refused && ownChecksHeld(r, o));
+const unjudged = (r: Driver, o: { readonly filled: boolean; readonly refused: boolean }): boolean => !o.refused && ownChecksHeld(r, o);
 
 /** **The plan's closing checks held** (browser speed, 2026-10-05; jev-ra checks a goal deterministically, never with a
  *  model): the plan ran to its end, and every check after its last act ran and held — on the screen
@@ -224,7 +219,7 @@ const onward = async ({ d, r, ask, hands, filled }: Run): Promise<{ readonly sto
     d.log(`${d.words.hands}: the plan's own closing checks held on the screen it ended on — no validator turn`);
     return null;
   };
-  let judged = stopped === null && !unjudged(d, r, { filled, refused: refused() }) ? await judge() : null;
+  let judged = stopped === null && !unjudged(r, { filled, refused: refused() }) ? await judge() : null;
   const human = verificationHandoff(r, d.question);
   const continueFrom = async (j: Judged | null, n: number): Promise<{ stopped: Stop | null; judged: Finding | null } | null> => {
     const why = j?.why ?? '';
@@ -328,11 +323,7 @@ const withNoTab = async (d: DriveDeps, ask: Ask, kept: Kept | null, began: numbe
 
 /** Rung C or D: the kept steps — the module's when it has them and its test passed — or the planner's turn. */
 const planned = async (d: DriveDeps, r: Driver, ask: Ask, kept: Kept | null): Promise<Result<null, string>> => {
-  if (kept === null && d.keptOnly !== true) return r.plan();
-  if (kept === null) {
-    r.known([]);
-    return ok(null);
-  }
+  if (kept === null) return r.plan();
   const from = d.sites === null ? { steps: null, note: '' } : await d.sites.steps(kept, { origin: siteOf(ask.start), goal: ask.goal, tree: r.s.look.kept.lines.join('\n') });
   if (from.note !== '') d.log(`${d.words.hands}: ${from.note}`);
   r.s.note = from.note;
@@ -348,9 +339,8 @@ const ran = (d: DriveDeps, r: Driver, f: Filled): Result<null, string> => {
   return ok(null);
 };
 
-/** Whether a site's routine may stand in for a goal nothing was kept for: never on `plan`, which runs nothing, nor for
- *  a goal held to its kept steps. */
-const routinesMay = (d: DriveDeps, kept: Kept | null): boolean => kept === null && d.profile() !== 'plan' && d.keptOnly !== true;
+/** Whether a site's routine may stand in for a goal nothing was kept for: never on `plan`, which runs nothing. */
+const routinesMay = (d: DriveDeps, kept: Kept | null): boolean => kept === null && d.profile() !== 'plan';
 
 /** The hands, telling `stepping` each batch before it runs. */
 const told = (h: Hands, tell: DriveDeps['stepping']): Hands =>

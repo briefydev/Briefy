@@ -402,7 +402,6 @@ Each of these is on until you turn it off, and `on` brings it back. Nothing is d
 
 | Line | What stops |
 |---|---|
-| `/settings films off` | No card offers a before/after video for a pull request. With it on, one is made only where you say yes. |
 | `/settings phone off` | This machine stops dialing the relay; `briefy pair` says it is off. Your pairing keys stay. |
 | `/settings files off` | A check keeps none of the files it declares (it says so), and a chat line's files are not measured. |
 
