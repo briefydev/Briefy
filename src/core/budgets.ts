@@ -147,19 +147,6 @@ export const PTY = {
   loginSweepMs: 1000, // your login's store looked at this often behind fs.watch while a room runs on its copy: a renewal a lost event hid reaches the rooms within this (task row 4)
 } as const;
 
-/** A room's keystroke (rooms P1a, task row 1; E155): what Briefy may add to a key's echo over the same program on
- *  a bare terminal — tmux-class, under one 60 Hz frame at p95 — and what the pane may cost the wire per key. People
- *  notice 55–96 ms of added delay and still tell a 33 ms improvement apart (Deber et al., CHI 2015). */
-export const ROOM_LATENCY = {
-  addedP50Ms: 8,
-  addedP95Ms: 16,
-  keyBytes: 2048, // one echoed key's frames, where the whole screen and its scrollback were 165 KB
-  floodKeyP95Ms: 16, // the call that types a key, while the program floods its terminal (task row 3: the interpreter off the loop)
-  resizeP95Ms: 33, // a resize to the program's drawing at its new size on the pane, by the client's next frame (FRAME_MS): 18 ms on bun, 24 on node on 2026-09-27, where it took ~0.3 s (task row 15)
-  returnP95Ms: 16, // `^A a` back to a room left running: the whole screen as it stands, within one frame — the terminal lived on, where the old attach started its program cold every time (task row 4)
-  keptP95Ms: 100, // a prompt waits for the turn ledger to keep the room's checkout: its tree alone, the commit and the ref after — 34 ms on 1,716 files on 2026-09-27, 250 ms when it waited for all three (task row 6)
-} as const;
-
 /** What the machine, not a rule, limits. */
 export const HOST = {
   socketPathBytes: 100, // `sun_path` is 104 on macOS, 108 on Linux: past it a bind fails, on macOS as EADDRINUSE
@@ -447,21 +434,6 @@ export const EYE = {
   nameTokens: 40, // what a look answers: two or three words, never a sentence
   lookMs: 20_000, // one look's own deadline; the goal's budget still stands over it
   nameChars: 40, // the longest name a look may give an element
-} as const;
-
-/** Briefy's weight (plan 2026-09-26 step 0; the owner: "keep it extremely light weight"). A gate fails past each line —
- *  E154 the memory and the clock, `weight.test.ts` the dependencies — and a raise is an edit here, made on purpose. */
-export const WEIGHT = {
-  idleDaemonMb: 150, // the daemon's private footprint, idle in a repo: 92 MB on 2026-09-26
-  versionMs: 500, // `briefy --version`, warm, through the launcher: 202 ms on 2026-09-26
-  // Owner approved keeping immutable 5.1.9 on 2026-10-24: no dependencies of its own, the persistent map behind
-  // the client's task table. Owner-supplied in-process measurements at 20,000 rows: board key p50 79 ms on main
-  // to 2.1 ms; task.row p50 88 ms to 1.5 ms and p95 394 ms to 1.8 ms. These were not measured by this task.
-  // Wave 6 of the harness plan (2026-12-12) took string-width for cell widths and xterm's headless terminal with its
-  // Unicode 11 widths in place of Briefy's own width table and terminal: three more.
-  prodDeps: 12, // twelve dependencies, no headroom left: the next one is a raise made on purpose
-  roomMb: 3, // one more open room, a full 160×50 screen and 400 rows of scrollback: 1.3 MB on bun on 2026-09-27 (20.6 with a thread each)
-  firstRoomMb: 30, // the first open room with the terminals' thread it starts, paid once: 16 MB on bun on 2026-09-27
 } as const;
 
 /** What Briefy keeps of what it writes for itself (task row 86): its logs grew for good — `client.log` 2 MB in three weeks

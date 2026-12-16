@@ -28,15 +28,6 @@ export const repeats = (stretches: readonly string[]): number => {
   return answers.filter((s, i) => answers.slice(0, i).some((earlier) => shared(earlier, s) >= SAME)).length;
 };
 
-/** Briefy doing something, or being asked to, as somebody other than the one speaking — or the chat calling itself a
- *  part of Briefy. The last was missed until the first run of the voice cases (2026-11-29): asked what it was, the chat
- *  on main answered "I am Briefy's chat: the front of Briefy", and that counted as nothing. */
-const OTHER = /\bBriefy(?:'|’)s (?:chat|front|operator|assistant)\b|\b(?:front|part) of Briefy\b|\b(?:ask(?:s|ed|ing)?|t(?:ell|old)|let(?:ting)?|wait(?:s|ed|ing)? (?:for|on)) Briefy\b|\bBriefy (?:is|was|has|had|will|would|won(?:'|’)t|can|cannot|can(?:'|’)t|did|does|holds?|held|keeps?|kept|runs?|ran|refus\w+|stop\w*|paus\w+|says?|said|asks?|asked|needs?|wants?|merg\w+|fil\w+|check\w+|review\w+|start\w+)\b/gu;
-
-/** **How often the chat named Briefy as someone else** ("I asked Briefy to resume it, but Briefy is holding it"): the
- *  chat is Briefy, and says "I". "I am Briefy" is not one. */
-export const otherVoice = (text: string): number => (text.match(OTHER) ?? []).length;
-
 /** A turn's words gathered into stretches as its events arrive: `said` for words, `called` at each tool call.
  *
  *  `shown`: **every word the turn put on the screen, in order** — what the owner read, and so what an answer is judged

@@ -9,8 +9,8 @@ import type { Answer, Asked, Fact, Ref, Step } from '../browser/protocol.js';
 import { BROWSER_WORDS } from '../browser/words.js';
 import { worldChangeReach } from '../workers/describe.js';
 import { driveGoal, type Ask, type DriveDeps, type Outcome, type Replayed } from './drive.js';
-import { createFlows, type Flows, type Kept } from './flows.js';
-import { cancelBrowserWait, finishCancelledTurn, scriptedBrowser, withGoalClock } from './fixture.js';
+import type { Flows, Kept } from './flows.js';
+import { createFlows, cancelBrowserWait, finishCancelledTurn, scriptedBrowser, withGoalClock } from './fixture.js';
 import { driveInSession, workerDrive, type WorkerDrive } from './worker.js';
 import { goalToolReply } from '../workers/browser-tool.js';
 import { mkdtemp, writeFile } from 'node:fs/promises';
@@ -128,7 +128,7 @@ const rig = (o: RigOptions): Rig => {
     },
   };
   const deps: DriveDeps = {
-    open: (url) => openTab(link, url, { secrets: o.secrets ?? null }),
+    open: (url) => openTab(link, url, { secrets: o.secrets ?? null, log: (line) => { logged.push(line); } }),
     words: BROWSER_WORDS,
     flows: o.flows ?? createFlows(),
     replay: o.replay ?? null,
@@ -1623,8 +1623,11 @@ describe('driveGoal', () => {
   it('a kept login goes on the wire with the origin it was kept for: the runner types it there and nowhere else (T43)', async () => {
     const plans = [{ steps: [{ step: 'type', ref: 'e1', secret: 'password' }, { step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }] }];
     const r = rig({ page: page(), plans, secrets: (origin) => (origin === 'https://app.example' ? { username: 'ada', password: 'hunter2' } : null) });
-    expect((await outcomeOf(r)).done).toBe(true);
+    const outcome = await outcomeOf(r), flows = r.deps.flows.onSite('browser', 'https://app.example');
+    expect([outcome.done, flows.length]).toEqual([true, 1]);
     expect(r.runs[0]?.[0]).toEqual({ step: 'type', ref: 'e1', text: 'hunter2', origin: 'https://app.example' });
+    expect(JSON.stringify([outcome, flows, r.prompts, r.judged, r.cards, r.logged])).not.toContain('hunter2');
+    expect(r.logged.join('\n')).toContain('browser: filled a secret');
   });
 
   it('runs the browser\'s own hands between the runner\'s batches: a file into the picker, said to the validator (2026-09-24)', async () => {

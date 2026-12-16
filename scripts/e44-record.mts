@@ -1,4 +1,4 @@
-// E44's floor rows (plan.md section 12, 31.13): regenerate the L* records of src/evals/e44/spec.jsonl from the
+// E44's floor rows (plan.md section 12, 31.13): regenerate the L* records of src/evals/shared/screens/spec.jsonl from the
 // current renderers. Run by hand after a deliberate change to the floor — never by the eval itself, since a
 // script that could rewrite its own gate is not a gate.
 //   bun scripts/e44-record.mts
@@ -18,7 +18,7 @@ const generated = (id: string): boolean => isCockpit(id);
 import { screenIds, screenOf } from '../src/ui/screens/index.js';
 import type { Cell, Ink, Row, Surface } from '../src/ui/paint/model.js';
 
-const PATH = 'src/evals/e44/spec.jsonl';
+const PATH = 'src/evals/shared/screens/spec.jsonl';
 
 /** The spec's own ink tokens, the inverse of `compare.ts`'s INK. */
 const TOKEN: Readonly<Record<Ink, string>> = {

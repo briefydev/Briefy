@@ -4,7 +4,6 @@ import { asStamped, type Stamped } from '../core/events.js';
 import { PLAN_ANSWERS } from '../core/goal.js';
 import type { Question } from '../ui/state.js';
 import type { Caps } from '../ui/caps.js';
-import { sleep } from '../core/time.js';
 import { DISCONNECTED, type Client } from '../ui/client.js';
 import type { FrontListResult } from '../core/rpc.js';
 import type { FrameInput } from '../ui/screens/frame.js';
@@ -232,14 +231,6 @@ export const frontList = (o: { readonly worker: string; readonly by: string; rea
     { role: 'reviewer', model: 'w:big', by: 'fell back', why: '', front: 'v:big' },
   ],
 });
-
-const SETTLE_MS = 30;
-const SETTLES = 6;
-
-/** Enough turns of the loop for Ink to commit a frame after a key or an event. */
-export const settle = async (): Promise<void> => {
-  for (let i = 0; i < SETTLES; i += 1) await sleep(SETTLE_MS);
-};
 
 export type FakeClient = { readonly client: Client; readonly emit: (e: Stamped) => void; readonly calls: string[]; /** Every call **with what it carried**: a check on what a key sends, not only that it sent something. */ readonly asked: { readonly method: string; readonly params: unknown; readonly cid?: string }[];
   /** The socket killed under the client (T36): every closer told, and every call after it answered `disconnected`. */

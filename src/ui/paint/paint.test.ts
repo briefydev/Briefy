@@ -5,7 +5,7 @@ import { paintRow, surfaceBackground } from './paint.js';
 import { highlight } from './code.js';
 import { c, row, textOf, type Surface } from './model.js';
 import { THEMES } from '../../core/theme.js';
-import { rampSpacing } from '../../evals/e63/snapshot.js';
+import { rampSpacing } from '../../evals/shared/paint/snapshot.js';
 import { composeRow } from '../../engine/grid.js';
 import { sgrOf, to256 } from '../../engine/emit.js';
 

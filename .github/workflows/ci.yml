@@ -191,7 +191,7 @@ jobs:
         with: { ref: "${{ inputs.ref }}" }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version-file: .nvmrc, cache: npm }
-      # Every eval runs on bun, the one runtime Briefy runs on (task row 16); E106 builds the compiled binary with it.
+      # Every eval runs on bun, the one runtime Briefy runs on (task row 16).
       - run: |
           npm install --global --prefix "$RUNNER_TEMP/bun" bun@1.4.2
           echo "$RUNNER_TEMP/bun/bin" >> "$GITHUB_PATH"
@@ -200,17 +200,10 @@ jobs:
           sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
           sudo apt-get install -y bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-      # What the runners lack and two evals use: ffmpeg, which films a PR's before/after (E149), and the headless shell
-      # a worker's browser runs in (E113) — `briefy setup browser`, the person's own one line for it.
-      - if: runner.os == 'Linux'
-        run: sudo apt-get install -y ffmpeg
-      - if: runner.os == 'macOS'
-        run: brew install ffmpeg
       - run: npm ci
-      - run: bun src/cli.ts setup browser
       - run: git config --global user.email eval@briefy.local && git config --global user.name briefy-eval
       # The CI set alone, four at a time: every eval set run here counts toward the 20 (`npm run tests:policy`). The
-      # stopwatch set (`eval:timing`) runs on demand, like `eval:more`: speed is proven in the scale eval (AGENTS.md).
+      # stopwatch set (`eval:timing`) runs on demand, like `eval:more`: no clock runs four wide.
       - run: npm run eval:ci
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

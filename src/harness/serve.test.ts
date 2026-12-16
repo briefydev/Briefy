@@ -316,7 +316,7 @@ describe('the daemon loop watch', () => {
   });
 
   // A repo host's lines share the daemon's log, beside lines that are no hold at all. Each hold keeps its span and its
-  // line's stamp: the scale histogram (`evals/e171/hold-histogram.ts`) tells working from waiting and one day from the next by them.
+  // line's stamp: the scale histogram (`evals/shared/hold-histogram.ts`) tells working from waiting and one day from the next by them.
   it('reads every hold a log says with its process, the daemon’s and a repo host’s, and passes over the rest', () => {
     const log = [
       '2026-10-19T10:00:00.000Z slow loop in the daemon (pid 101): held 8400ms, over the 100ms ceiling — 8300ms of CPU in the 8410ms since the tick before; running: rpc task.hunks, look main-watch',

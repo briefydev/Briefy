@@ -4,9 +4,8 @@
 # `scripts/evals.sh vendor` is the set that needs a real login and stays on demand (R22: never require a key).
 #
 # The CI and more sets run four evals at a time (T31): `BRIEFY_EVAL_JOBS` is the width, 4 unset. The evals whose asserts
-# are seconds or milliseconds — a keystroke's frame, a boot, a goal's clock — are the `timing` set, on demand, and run
-# one after another, alone: under four neighbours they go red on a machine that is fine, and get re-run by hand.
-# `vendor` and `phone` run alone too: a login's quota and one simulator are not four wide.
+# are seconds or milliseconds are the `timing` set, on demand, and run one after another, alone: under four neighbours
+# they go red on a machine that is fine, and get re-run by hand. `vendor` runs alone too: a login's quota is not four wide.
 set -uo pipefail
 # The client the evals mount is the one users get: production, as CI runs it (E36).
 export NODE_ENV="${NODE_ENV:-production}"
@@ -64,68 +63,32 @@ EVALS_RUN="bun"
 export EVALS_RUN
 
 # The CI set (AGENTS.md "Tests and evals", 2026-10-20): 20 evals at most, each with its one-line reason here, and each
-# names its user flow in a `// User flow:` header — `npm run tests:policy` refuses the list otherwise. It was 115
-# evals, 392 s serial in the full run at d142f97e; these 19 were 92 s of it. The rest run on demand: `more`. Every set
-# .github/workflows/ci.yml runs counts toward the 20, so CI runs this set and no other: `timing` is on demand too.
-# Whole user flows no unit test can hold:
-# e90: first run — a folder git never saw, through the git card, the first task and a plan approved
+# names its user flow in a `// User flow:` header — `npm run tests:policy` refuses the list otherwise. Every set
+# .github/workflows/ci.yml runs counts toward the 20, so CI runs this set and no other. None needs a vendor login.
 # e163: first run — the welcome card's dry run merges in a repo of its own and spends nothing
-# e126: sign-in — a site's login is filled on the wire and never reaches the planner
 # e6: permissions — asks once, keeps "always" across tasks, lists/revokes it, asks again; "deny" stops it
-# e29: merging — three task branches land in dependency order and a conflict becomes one fix task
 # e21: merging — a done task's work through /diff, /open, /merge, /kill and /drop
-# e64: merging — a clean task reaches the working tree unasked, one that cannot be vouched for waits
 # e58: whole flow — a daemon crash with six tasks in flight loses none of them
 # e132: whole flow — walk-away mode takes every permission and every merge itself
-# Recorded catches, each a bug that reached a user:
 # e9: false done — a "done" over a failing test never reaches the developer as done
-# e26: telling a running session — your words reach the worker at its next leg, as your words
-# e47: goal exits — every state a goal can be in reaches an exit
 # e50: /kill honesty — what /kill says is what the board then shows
-# e66: the live conversation, byte for byte, as a developer reads it
-# e129: a must-fix finding reaches the developer on every surface
-# e137: a task a restart paused says so on every screen, and how it carries on
-# e143: a worker's prose draws as prose, never as tool-call rows
-CI_EVALS="e90 e163 e126 e6 e29 e21 e64 e58 e132 e9 e26 e47 e50 e66 e129 e137 e143"
-# Remaining on-demand evals after unit transfers: four at a time (`scripts/evals.sh more`); E144 stays in card-close.test.ts.
-# E85/E86/E128/E139/E164 retired after their unit coverage landed (F-e85/F-e86/F-e128/F-e139/F-e164).
-MORE_EVALS="e2 e5b e8 e10 e11 e13 e15 e16 e18 e23 e25 e27 e28 e38 e41 e42 e45 e46 e48 e52 e55 e56 e57 e62 e67 e70 e71 e75 e80 e81 e82 e83 e88 e95 e102 e104 e107 e110 e113 e115 e116 e117 e119 e120 e121 e122 e127 e133 e134 e135 e136 e138 e140 e141 e142 e145 e146 e148 e150 e152 e168 e172"
-# The evals whose asserts are a clock (T31): a measured duration against a ceiling in ms — a boot within 3 s
-# (E22), a keystroke's frame (E36, E77, E91, E93, E94), an answer from the phone in time (E7r), the interrupt
-# ending a leg (E72), the extension on the socket within 5 s (E96), a page idle in time (E97, E114), a goal's or a
-# replay's clock (E98, E100, E101, E103), a port answering (E105), `--help` warm (E106), Briefy's weight (E154), a room's key (E155), a room come back to (E157), a prompt's checkout kept (E158), the bar saying gone
-# (E112), a run's own clock under a native dialog (E123), E97's and E98's cases on the debug door (E124: under load 40,
-# 'no idle within 5000 ms'), a background tab's acts within 1.5× + 250 ms of a front tab's (E147: under load 40,
-# 2602 ms against 624; both green alone, 2026-10-09), an idle that must run out on a page redrawn every frame
-# (E151: four evals' Chrome windows cover each other, a covered page is hidden and its frames stop, so the page goes
-# quiet and the idle comes — its one miss in the set, 2 of 3 runs on 2026-09-27; alone, never). Found by grep for
-# the stopwatch assert — `took < X_MS`, `p95 <= X_MS`, `median <= UI.keyEchoMs`, `ms < QUICK_MS` — and not for a
-# wait with a timeout, which is a budget.
-# Alone, in the order they had in the CI set; on demand since 2026-10-20 (`scripts/evals.sh timing`), as the 20-eval
-# cap counts every set CI runs and speed is proven in the scale eval.
-TIMING_EVALS="e7r e22 e36 e72 e77 e91 e93 e94 e96 e97 e98 e100 e101 e103 e105 e106 e112 e114 e123 e124 e125 e147 e151 e154 e155 e157 e158"
-VENDOR_EVALS="e0 e4 e5 e12 e17 e19 e20 e37 e57 e74 e92 e108 e118 e153 e156 e159 e160 e161 e162 e165 e167"
-# The flaky set (2026-10-14): evals red now and then on a tree that did not change — E149 red in the gate on 13 Oct
-# 17:05 and 23:40 and 14 Oct 10:47, green on the next run each time, its terminal film (case 09) red alone twice and
-# then green four times on one commit. A red set that is not the change sends every agent into reruns, and an agent
-# who stops looking at reds misses the real one (Fowler, "Eradicating Non-Determinism in Tests"). The full run after
-# a merge runs these, one at a time, and says a red one without turning the run red (`scripts/gate.sh`). An eval goes
-# back to the CI set when its cause is fixed, as E121 did (`late-frames`, 14 Oct); none stays here for good.
-FLAKY_EVALS="e149"
-# The phone's gate (T22) needs what a CI runner has not got: a booted iPhone simulator with `idb`, the
-# first AVD's emulator (or `BRIEFY_E99_AVD`'s), and a fixture app built once with Xcode and Gradle. It stays
-# on demand, like the vendor set: `scripts/evals.sh phone` on this Mac.
-PHONE_EVALS="e99"
-# The scale set (2026-10-18): E171 stands five repos × 2,000 tasks, eight scripted workers and two rooms in one
-# daemon for 30 minutes (`BRIEFY_E171_MINUTES` for fewer) and gates the daemon's loop, click→paint, memory and
-# leftovers. Half an hour is no place in the CI or timing sets: on demand, `scripts/evals.sh scale`.
-SCALE_EVALS="e171"
+CI_EVALS="e163 e6 e21 e58 e132 e9 e50"
+# The rest that need no login, four at a time (`scripts/evals.sh more`).
+MORE_EVALS="e8 e11 e55 e56 e57 e134 e172"
+# An assert that is a clock (T31): the interrupt ending a leg (E72). Alone, on demand.
+TIMING_EVALS="e72"
+# A real login, and for E162 and E165 real money. E57 is in `more` too, where it runs the scripted adapter alone.
+VENDOR_EVALS="e57 e162 e165"
+# Evals red now and then on a tree that did not change: the full run says a red one without turning red
+# (`scripts/gate.sh`). None now. One put here goes back to the CI set when its cause is fixed.
+FLAKY_EVALS=""
 
 set="${1:-ci}"
 single=""
+evals=""
 jobs=1
 # Several evals by name form a set of their own, one after another, each with its own home and a `failed:` foot.
-# One name and its args (`e99 --only home`) stays single.
+# One name and its args (`e165 --only hard`) stays single.
 named=""
 if [ $# -gt 1 ]; then
   named="$*"
@@ -142,17 +105,16 @@ case "$set" in
   more) evals="$MORE_EVALS"; jobs="${BRIEFY_EVAL_JOBS:-4}" ;;
   timing) evals="$TIMING_EVALS" ;;
   vendor) evals="$VENDOR_EVALS" ;;
-  phone) evals="$PHONE_EVALS" ;;
   flaky) evals="$FLAKY_EVALS" ;;
-  scale) evals="$SCALE_EVALS" ;;
   e*)
-    # One eval by name (`npm run eval:e36` comes here): its output on the terminal, the same home as the set's.
+    # One eval by name (`npm run eval:e6` comes here): its output on the terminal, the same home as the set's.
     [ -d "src/evals/$set" ] || { echo "no such eval: $set" >&2; exit 2; }
     single="$set"
-    case " $VENDOR_EVALS " in *" $set "*) set=vendor ;; *) case " $PHONE_EVALS " in *" $set "*) set=phone ;; *) case " $SCALE_EVALS " in *" $set "*) set=scale ;; *) set=ci ;; esac ;; esac ;; esac ;;
-  *) echo "usage: scripts/evals.sh [ci|more|timing|vendor|phone|flaky|scale|e<n> [e<m>…]]" >&2; exit 2 ;;
+    case " $VENDOR_EVALS " in *" $set "*) set=vendor ;; *) set=ci ;; esac ;;
+  *) echo "usage: scripts/evals.sh [ci|more|timing|vendor|flaky|e<n> [e<m>…]]" >&2; exit 2 ;;
 esac
 export BRIEFY_EVAL_SET="$set"
+[ -n "$single$evals" ] || { echo "all $set evals green (none in the set)"; exit 0; }
 
 # No login of the developer's (task row 83): every set but the vendor one runs as a CI runner does, signed in nowhere —
 # each CLI's home an empty folder of the run's (`scripts/no-login.mts`). Before, the CI set's daemons read the
@@ -163,20 +125,9 @@ if [ "$set" != vendor ]; then
   eval "$walls"
 fi
 
-# The extension built once, before any eval runs: every browser stand builds it, and the build empties
-# `extension/dist` first — two stands starting together would hand a Chrome a half-copied folder. Built here, the
-# stands find it fresh and leave it alone (`scripts/extension.mjs`); fresh already, this is a stat, not a build.
+# The extension built once, before any eval runs: Briefy's own browser reads its page scripts from `extension/dist`
+# (`src/browser/page-scripts.ts`), and the build empties that folder first. Fresh already, this is a stat, not a build.
 node scripts/extension.mjs > /dev/null || { echo "the extension did not build" >&2; exit 1; }
-
-# The browser evals run on the Chrome build this Playwright pins, when it is installed. With only an older build
-# they ran on that one, and said so only in each eval's own log: Chrome for Testing 1223 (152) under Playwright 1.63,
-# which pins 1243 (153). Said once here, and not a failure: the older build still runs them. Only where an older full
-# build sits beside the missing one: CI and a fresh machine have only the headless shell (`setup browser`), and the
-# browser fixture installs the pinned build there (row 105's review). Not "install it" either: on 153 the extension's
-# socket to 127.0.0.1 never opened, so every browser eval failed to pair (task row 105).
-wanted=$(node -e "process.stdout.write(require('playwright-core').chromium.executablePath())" 2>/dev/null)
-older=$(ls -d "${wanted%%/chromium-*}"/chromium-[0-9]* 2>/dev/null | sort | tail -1)
-[ -n "$wanted" ] && [ ! -e "$wanted" ] && [ -n "$older" ] && echo "evals: the Chrome this Playwright pins is not installed ($wanted); the browser evals run on ${older##*/}" >&2
 
 # One eval: its own home and temp dir, its log at <run's log folder>/<e>.log, one line when it ends — and a marker
 # under `$EVALS_MARKS` when it failed, which is how a run four wide reports its `failed:` foot. A failing eval's
@@ -189,9 +140,8 @@ EVALS_LOGS="$(mktemp -d "/tmp/briefy-evals-$set.XXXXXX")"
 export EVALS_LOGS
 eval_budget() {
   local e="$1" budget
-  # 300 s where the runs are measured: the CI set's longest eval took 95 s in this Mac's kept logs (E90, 69 runs),
-  # E149 (flaky) 155 s (60 runs), and the `more` evals were in the CI set at d142f97e, 392 s serial for all 115.
-  # E50 normally takes about a minute. A wedged eval must not hold the machine's gate (`ci`, `flaky`, alone reruns).
+  # 300 s where the runs are measured: E50, the CI set's longest, normally takes about a minute. A wedged eval must not
+  # hold the machine's gate (`ci`, `flaky`, alone reruns).
   budget=300
   # 10800 s (3 h) in the vendor set: real models and real minutes, unmeasured on this Mac. Its longest bounded eval
   # is E165, 19 questions × a 300 s arm (95 min) plus its boots; three hours is about twice that.
@@ -199,18 +149,11 @@ eval_budget() {
   # Keyed on the set, as the evals' own real-model switch is: E57, in both the `more` and vendor lists, runs its real
   # adapters (240 s a turn each) only where BRIEFY_EVAL_SET is vendor (e57/run.ts:72). Elsewhere it runs the scripted
   # one alone: one row and 0-1 s in all 30 of its kept `ci`/`more` logs (2026-10-18..20), its one turn cut at 240 s.
-  # A longer eval declares its seconds in budget-seconds, digits only, so its why is here. E96 900: the spec's 600 s
-  # idle (e96/run.ts:26) plus the 300 above. E99 5400: three build steps of up to 20 min each (e99/build.ts:18), the
-  # emulator's 3 min boot and nine cases. E162 1814400 (21 days): the history bank, 64 tasks × 3 runs × up to 123 min
+  # A longer eval declares its seconds in budget-seconds, digits only, so its why is here. E162 1814400
+  # (21 days): the history bank, 64 tasks × 3 runs × up to 123 min
   # (a rival's 120, e162/arms.ts:52, and the 3 min oracle, e162/history.ts:29).
   if [ -f "src/evals/$e/budget-seconds" ]; then
     budget=$(cat "src/evals/$e/budget-seconds")
-  elif [ "$e" = e171 ]; then
-    # Workload minutes, a three-hour board drive and final sample slot, plus 10 min boot and 5 min cleanup.
-    budget=$(awk -v minutes="${BRIEFY_E171_MINUTES:-30}" 'BEGIN {
-      if (minutes !~ /^[0-9]+([.][0-9]+)?$/ || minutes <= 0) exit 1
-      printf "%.0f\n", minutes * 60 + 10800 + 30 + 900
-    }') || budget=""
   fi
   case "$budget" in
     ''|*[!0-9]*|0*|??????????*) echo "$e: invalid time budget '$budget' (expected positive integer seconds, at most 9 digits)" >&2; return 1 ;;

@@ -1,12 +1,12 @@
-// E63's golden file (plan.md 25.12): regenerate src/evals/e63/snapshots.jsonl from the current renderers.
+// E63's golden file (plan.md 25.12): regenerate src/evals/shared/paint/snapshots.jsonl from the current renderers.
 // Run by hand after a deliberate change to a screen or the palette — never by the eval itself, since a script
 // that could rewrite its own gate is not a gate.
 //   bun scripts/e63-record.mts
 // Pass screen ids to refresh only those records: bun scripts/e63-record.mts S1
 import { readFile, writeFile } from 'node:fs/promises';
-import { allResolved, forDisk } from '../src/evals/e63/snapshot.js';
+import { allResolved, forDisk } from '../src/evals/shared/paint/snapshot.js';
 
-const PATH = 'src/evals/e63/snapshots.jsonl';
+const PATH = 'src/evals/shared/paint/snapshots.jsonl';
 // `forDisk` swaps live adapter ids for placeholders in a *line* (R18: no vendor id in a tracked file), so the
 // row is serialised first and masked second. The other order hands a string function an object, which bun does
 // not typecheck and only fails when the script is actually run — as it did the first time the palette moved.

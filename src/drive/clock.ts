@@ -73,6 +73,3 @@ const s = (ms: number): string => (ms / MS_PER_S).toFixed(DIGITS);
 /** The clock as the line says it: `6.2 s (model 4.1 · browser 2.1) · 38 calls` — the hands' share under their own
  *  name; a terminal's time was called the browser's (2026-09-24). */
 export const clockSaid = (ms: number, c: Clock, hands = 'browser'): string => `${s(ms)} s (model ${s(c.modelMs)} · ${hands} ${s(c.handsMs)}) · ${plural(c.calls, 'call')}`;
-
-/** What a line that carries the clock ends with — what a gate reads it by, whichever hands. */
-export const CLOCK_SAID = /(?<!\d)\d+\.\d s \(model \d+\.\d · (?:browser|device) \d+\.\d\) · \d+ calls?/u;

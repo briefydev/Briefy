@@ -68,7 +68,7 @@ const removedSaid = (where: string, l: Landing, b: Pick<Booted, 'repo' | 'folder
 type Joined = Omit<z.infer<typeof attachedResult>, 'note'>;
 
 /** One handler table per attachment, built once and kept: a client's calls land in its own repo (A8). */
-export type RouterOptions = {
+type RouterOptions = {
   /** The daemon's queue of starts, held while an update waits (S107). */ readonly starts?: Starts;
   /** How an update waits (`safe-update.ts UpdateRules`). */ readonly update?: UpdateRules;
 };
@@ -403,7 +403,7 @@ type Watched ='the daemon' | 'a repo host';
 
 /** One hold the loop watch saw: how long, the process's CPU time over its span, the marked work that ran in it, and
  *  the process it held. */
-export type Hold = { readonly ms: number; readonly cpuMs: number; readonly running: readonly string[]; readonly process: Watched; readonly pid: number; /** The code that held it (`core/held-by.ts`): its commonest stacks with their shares; none where no script ran, or where an older line does not say. */ readonly by?: readonly string[] };
+type Hold = { readonly ms: number; readonly cpuMs: number; readonly running: readonly string[]; readonly process: Watched; readonly pid: number; /** The code that held it (`core/held-by.ts`): its commonest stacks with their shares; none where no script ran, or where an older line does not say. */ readonly by?: readonly string[] };
 
 /** A hold read back off a log, with the two things its line says beside it: the span its CPU time was counted over
  *  (from the tick before, the hold in it), and when the line was written (`core/log.ts` stamps each one; null for a
@@ -432,7 +432,7 @@ export const stampOf = (line: string): number | null => {
 const listed = (words: string, none: string): readonly string[] => (words === none ? [] : words.split(', '));
 
 /** Every hold a log says, the daemon's and its hosts' alike, read back off the lines `watchLoop` writes (E171 reads its
- *  daemon's stderr with it; `evals/e171/hold-histogram.ts` the daemon's log); every other line passed over. */
+ *  daemon's stderr with it; `evals/shared/hold-histogram.ts` the daemon's log); every other line passed over. */
 export const holdsIn = (log: string): readonly LoggedHold[] =>
   log.split('\n').flatMap((line) => {
     const m = HOLD_LINE.exec(line);

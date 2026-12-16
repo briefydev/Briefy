@@ -62,7 +62,7 @@ const NEWS = [
  *  one day had one shape: a feature shipped, and the chat was told nothing of it, or told it loosely — kept files, where
  *  a film is saved, showing one, dropped files, a task's packages. Each was mended with a sentence, and the sentence's
  *  test read only that the sentence was there. So a fact here names the case that asks the chat the question a person
- *  would (`evals/e167/cases.ts`), and the exam will not start while a fact has none (`run.ts`, `untested`): what the
+ *  would (`evals/shared/chat-cases.ts`), and its test fails while a fact has none (`untested`): what the
  *  chat is told of a feature is put to it, or it is not told. A number a feature keeps is read from the feature. */
 type Told = { readonly exam: string; readonly text: readonly string[] };
 export const FEATURES: readonly Told[] = [

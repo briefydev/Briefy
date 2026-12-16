@@ -13,7 +13,7 @@ import { DIFF_PANE, emptyCockpit, tabOf } from './cockpit-tree.js';
 import type { LineContext } from './derive.js';
 import { canvasOf } from './screens/canvas.js';
 import { c, textOf, widthOf } from './paint/model.js';
-import { gridOfScreen } from '../evals/e44/capture.js';
+import { gridOfScreen } from '../evals/shared/screens/capture.js';
 import type { Look } from './caps.js';
 import type { Rect } from './screens/layout.js';
 
