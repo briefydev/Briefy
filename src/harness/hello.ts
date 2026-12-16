@@ -7,8 +7,8 @@ import { buildStamp } from './install.js';
 import type { Handler } from './taking.js';
 
 /** A connection's hello: absent until the client says one, as for every client older than the hello. `offers` is
- *  what this daemon can do now (`scale.subscriptions`); none given, nothing past wire 1. */
-export type Greeted = { hello?: Hello; readonly offers?: () => readonly string[] };
+ *  what this daemon can do now (`scale.subscriptions`); none given, nothing past wire 1. `opened`: a window said hello. */
+export type Greeted = { hello?: Hello; readonly offers?: () => readonly string[]; readonly opened?: () => void };
 
 /** The `hello` call of one connection. A second hello on it replaces the first: a client that learned more says so. */
 export const helloOn = (conn: Greeted): Handler => (params) => {
@@ -17,8 +17,8 @@ export const helloOn = (conn: Greeted): Handler => (params) => {
   const offered = conn.offers?.() ?? [];
   // Topics a daemon does not hear are not kept: the connection hears everything, as it did before topics.
   conn.hello = offered.includes(CAN.topics) ? said.data : { ...said.data, topics: undefined };
-  const answer: HelloResult = { wire: WIRE, build: buildStamp(), capabilities: [...offered] };
-  return Promise.resolve(ok(answer));
+  if (said.data.client === TERMINAL_CLIENT) conn.opened?.();
+  return Promise.resolve(ok({ wire: WIRE, build: buildStamp(), capabilities: [...offered] } satisfies HelloResult));
 };
 
 /** What this daemon can do now: everything past wire 1 with `scale.subscriptions` on, nothing with it off. */

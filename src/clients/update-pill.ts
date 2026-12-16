@@ -33,7 +33,7 @@ export type UpdatePill = {
   /** `/update`: the release asked now — unless an update is already on its way — and where it stands, in words. */
   readonly answer: () => Promise<string>;
   /** `/update automatic|notify|off` (the settings dialog's Updates row, 2026-12-12): what a new version does, kept
-   *  through the daemon's live config, so the daily check's own write of `update` cannot put it back. */
+   *  through the daemon's live config, so the check's own write of `update` cannot put it back. */
   readonly choose: (word: string) => Promise<Result<string, string>>;
 };
 

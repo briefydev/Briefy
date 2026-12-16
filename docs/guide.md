@@ -12,7 +12,7 @@ curl -fsSL https://briefy.sh/install.sh | sh
 
 The script (`scripts/install.sh`) checks the release's signature and the binary's checksum, puts `briefy` in
 `~/.local/bin` and runs `briefy doctor --brief`. Nothing else is installed: the binary carries its own runtime. A
-copy installed that way updates itself once a day: it restarts between agent turns, or after two minutes if they are still going
+copy installed that way updates itself, looking each time you open a window and every hour: it restarts between agent turns, or after two minutes if they are still going
 (`"update": { "auto": false }` in `~/.briefy/config.json` makes that a notice instead). A pill at the right end of the
 status line says where an update stands — a release out, downloading, ready and waiting for the restart, updated, or
 failed — and a press on it runs `/update`, which checks now and links the release notes.
@@ -458,7 +458,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 - **Your logins, never Briefy's.** See [Your agents](#your-agents). Your own CLIs' login
   files are hidden inside the sandbox. A sign-in you make inside an agent's tab can stay in that agent's own home.
 - **What Briefy itself calls out to, and how to stop it.** No telemetry. Beside the models and CLIs you chose (a key
-  you gave is asked for its vendor's model list): once a day it asks `briefy.sh` whether a newer release is out, and an
+  you gave is asked for its vendor's model list): each time you open a window, and every hour, it asks `briefy.sh` whether a newer release is out, and an
   install made with the one-line installer then updates itself between agent turns; and once a day it fetches a public
   price list (models.dev, else LiteLLM's file on GitHub, about 5 MB) so a key's models can show a price. In
   `~/.briefy/config.json`, `"update": { "check": false }` stops the first, `"auto": false` makes it a notice instead of

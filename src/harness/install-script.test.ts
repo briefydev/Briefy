@@ -79,7 +79,7 @@ describe('the one-line install (scripts/install.sh)', () => {
       `${r.bin} is not on your PATH yet: add  export PATH="${r.bin}:$PATH"  to your shell's rc file`,
       // The test names both folders, as `installFrom` does for every run.
       'BRIEFY_BIN_DIR and BRIEFY_DATA_DIR placed this install: keep them set where briefy runs, or it only tells you of a newer release instead of installing it.',
-      'briefy checks for a newer release once a day and installs it by itself: it restarts between agent turns, or after two minutes if they are still going.',
+      'briefy checks for a newer release each time you open it and every hour, and installs it by itself: it restarts between agent turns, or after two minutes if they are still going.',
       'To get only a notice instead, put "update": { "auto": false } in ~/.briefy/config.json; "update": { "check": false } turns the check off.',
       // The doctor's turn: the stand-in's one word.
       VERSION,
