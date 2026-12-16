@@ -1,10 +1,10 @@
 // A headless worker is the developer's own agent: their settings, skills and hooks come along, and nothing in them can hand
 // the worker's commands a key, answer a permission for Briefy, or switch its hooks or jail off.
+import { describe, expect, it } from 'vitest';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { tempDir } from './fixture.js';
 import { carrySetup, stillAsks, workerSettings } from './worker-setup.js';
+import { tempDir } from './fixture.js';
 
 const hook = [{ hooks: [{ type: 'command', command: 'true' }] }];
 
@@ -31,9 +31,9 @@ describe('the developer’s setup, carried into a worker’s home', () => {
     writeFileSync(join(own, 'CLAUDE.md'), 'answer in plain words');
     writeFileSync(join(own, 'settings.json'), JSON.stringify({ model: 'opus', env: { MY_TOKEN: 't' } }));
     expect(await carrySetup(home, null, from)).toEqual([]);
-    expect(readFileSync(join(home, 'skills', 'deploy', 'SKILL.md'), 'utf8')).toBe('# deploy');
-    expect(readFileSync(join(home, 'CLAUDE.md'), 'utf8')).toBe('answer in plain words');
-    expect(readFileSync(join(home, 'settings.json'), 'utf8')).not.toContain('MY_TOKEN');
+    const carried = (...path: readonly string[]): string => readFileSync(join(home, ...path), 'utf8');
+    expect([carried('skills', 'deploy', 'SKILL.md'), carried('CLAUDE.md')]).toEqual(['# deploy', 'answer in plain words']);
+    expect(carried('settings.json')).not.toContain('MY_TOKEN');
     expect(statSync(join(home, 'settings.json')).mode & 0o777).toBe(0o600);
     rmSync(join(own, 'skills', 'deploy'), { recursive: true });
     await carrySetup(home, null, from);
