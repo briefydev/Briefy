@@ -24,7 +24,7 @@ import { notLink } from '../workers/jail-paths.js';
 import { EDITS } from './snapshot.js';
 
 const DAY_MS = 86_400_000;
-/** The daemon's own temp folders, by the prefix each maker gives them: a film's or a re-gate's throwaway checkout
+/** The daemon's own temp folders, by the prefix each maker gives them: a re-gate's throwaway checkout
  *  (`throwaway.ts`), a folder probe's own git (`inspect.ts`). A day untouched is an earlier life's. */
 const LEFT: readonly string[] = ['briefy-checkout-', 'briefy-inspect-'];
 /** What a run keeps under the home while it lives, each made again by the next: a terminal's FIFO and tty name

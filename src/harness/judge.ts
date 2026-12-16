@@ -188,7 +188,7 @@ export const rulingOn = (table: readonly Compiled[], act: Act, facts: Facts = cl
 export const ownAct = (verb: OwnVerb, what: string): Act => ({ tool: verb, input: `${verb} ${what}` });
 
 /** The acts briefy performs itself. A `pr` pushes as well, so it is judged as both. */
-export type OwnVerb = 'merge' | 'pr' | 'push' | 'deploy' | 'attach';
+export type OwnVerb = 'merge' | 'pr' | 'push' | 'deploy';
 
 /** What briefy needs to put one of its own acts in front of the table. The asker is optional and its absence
  *  is **not** a way past a rule: with no client to raise the card on, an `ask` refuses. `unattended`: briefy took
@@ -198,16 +198,13 @@ export type OwnDeps = { readonly store: Store; readonly asker?: Asker; readonly 
 /** These deps, marked `unattended` where the act is `auto` — taken up on full-auto, nobody typing it. */
 export const unattendedIf = <D extends OwnDeps>(deps: D, by: { readonly auto?: boolean }): D => (by.auto === true ? { ...deps, unattended: true } : deps);
 
-const PAST: Readonly<Record<OwnVerb, string>> = { merge: 'merged', pr: 'opened', push: 'pushed', deploy: 'deployed', attach: 'attached' };
-
-/** The acts that take a worker's code somewhere: into your checkout, to origin, to a PR, to a host. */
-const DELIVERS: ReadonlySet<OwnVerb> = new Set(['merge', 'pr', 'push', 'deploy']);
+const PAST: Readonly<Record<OwnVerb, string>> = { merge: 'merged', pr: 'opened', push: 'pushed', deploy: 'deployed' };
 
 /** **With the jail off, nothing a worker wrote is delivered unasked** (`BRIEFY_JAIL=off`, `jail-backend.ts`): the
  *  workers ran unconfined, so an unattended merge, PR, push or deploy is refused in these words — before any rule is
  *  read or override spent — and its caller holds the work as it holds any refusal. Typed, the same act is judged as ever. */
 const unconfinedHold = (deps: OwnDeps, verb: OwnVerb): string | null => {
-  if (deps.unattended !== true || !DELIVERS.has(verb)) return null;
+  if (deps.unattended !== true) return null;
   const jail = detectJailBackend();
   if (!jail.ok) return `nothing was ${PAST[verb]} on its own: the jail backend cannot be established`;
   return jail.value === 'off' ? `nothing was ${PAST[verb]} on its own: the jail is off (BRIEFY_JAIL=off), so this daemon's workers run unconfined — the same command typed yourself still runs` : null;

@@ -25,7 +25,7 @@ export type Browsers = {
   /** A worker's reach, read at the call: the task it is on now, or none for a spare not yet leased. The goals
    *  (T5) raise their cards on the worker's own channels. */
   readonly accessFor: (taskOf: () => string | null, channels: Channels) => BrowserAccess;
-  /** Bind an existing PR card while its film borrows a worker; close revokes the binding and its tools. */
+  /** Bind a chat's drive while it borrows a worker; close revokes the binding and its tools. */
   readonly bind?: (taskId: string, brief: string) => Result<void, string>;
   /** The app a task's worker put on a phone (T22), read off its output; null when none was. */
   readonly appOf: (taskId: string) => string | null;
@@ -154,8 +154,8 @@ export const createBrowsers = (o: BrowsersOptions): Browsers => {
     offered: installed,
     forTask,
     bind: (taskId, brief) => {
-      if (o.seed === undefined) return err('cannot bind a PR film: this daemon holds no browser seed');
-      if (heldTask(taskId) !== null) return err('this card already holds browser work; no second film ran');
+      if (o.seed === undefined) return err('cannot bind this drive: this daemon holds no browser seed');
+      if (heldTask(taskId) !== null) return err('this card already holds browser work');
       jobs.set(taskId, { brief, mode: 'browse' });
       return ok(undefined);
     },

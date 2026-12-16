@@ -1,9 +1,8 @@
 // **The base, as GitHub has it** (the owner's speed drive, 2026-09-25). Briefy merged PR #1 and PR #2 on GitHub and
-// never brought the owner's `main` back: the checkout sat on its first commit, "ahead 1, behind 5", and the filmer —
-// which looked for the app in that checkout and cut its "before" from that `main` — found nothing to film and said
-// nothing either, twice. Two moves, both here:
+// never brought the owner's `main` back: the checkout sat on its first commit, "ahead 1, behind 5", and
+// what was read against that `main` was read against a base GitHub had left behind. Two moves, both here:
 //
-//   1. `remoteBase`: what a PR's diff and its "before" are read against is `origin/<base>` once it is fetched — the
+//   1. `remoteBase`: what a PR's diff is read against is `origin/<base>` once it is fetched — the
 //      base the PR is actually opened on, whatever the local branch of that name holds.
 //   2. `syncBase`: after a merge on GitHub the local branch follows, the way `git pull` would: fast-forward where it
 //      can, and a merge where the checkout carries commits of its own (Briefy's `.briefy.json` declaration is one).

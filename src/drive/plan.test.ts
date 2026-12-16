@@ -3,7 +3,7 @@ import { err, ok } from '../core/result.js';
 import { saying } from './fixture.js';
 import { BROWSER_WORDS } from '../browser/words.js';
 import { DEVICE_WORDS } from '../device/words.js';
-import { planSteps, stepSaid, type PlanInput } from './plan.js';
+import { captionOf, planSteps, stepSaid, type PlanInput } from './plan.js';
 
 const input = (over: Partial<PlanInput> = {}): PlanInput => ({ goal: 'add a todo', kind: 'do', memory: [], workflows: [], where: 'https://app.example/', tree: 'textbox "New" [e1]\nbutton "Add" [e2]', text: 'Todos', ...over });
 
@@ -136,5 +136,15 @@ describe('stepSaid', () => {
     expect(stepSaid({ step: 'expect', fact: 'count', value: 'li', n: 3 })).toBe('expect count li ×3');
     expect(stepSaid({ step: 'navigate', url: 'https://x.example/' })).toBe('navigate https://x.example/');
     expect(stepSaid({ step: 'ask', what: 'the password' })).toBe('ask the password');
+  });
+});
+
+describe('captionOf', () => {
+  it('says a batch without its waits, an address by its path, a kept secret by its key — and a batch of waits as nothing', () => {
+    expect(captionOf([{ step: 'navigate', url: 'http://127.0.0.1:5173/orders?tab=2' }])).toBe('open /orders?tab=2');
+    expect(captionOf([{ step: 'navigate', url: 'http://127.0.0.1:5173' }])).toBe('open /');
+    expect(captionOf([{ step: 'click', role: 'tab', name: 'Pending' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'Ada' }])).toBe('click "Pending" · expect text Ada');
+    expect(captionOf([{ step: 'type', ref: 'e4', text: '', secret: 'password' }])).toBe('type e4 (filled a secret: the kept password)');
+    expect(captionOf([{ step: 'wait', signal: 'quiet' }])).toBe('');
   });
 });
