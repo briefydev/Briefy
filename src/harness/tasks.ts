@@ -19,7 +19,7 @@ import { handBack, requeueLight } from './relight.js';
 import { STARTUP_HOLD, startupFailure } from './silence.js'; import { loadedRefusals, clearRefusal, creationRefusal, owedCorrection, prepareRetryAdmission, startupCorrection, finishRetryAttempt, endedStartup } from './retry-limits.js';
 import { createGate } from './gate.js'; import { quotaWaiting, retryQuota } from './quota.js';
 import { createParking, SHELVED, type Checkpointed } from './parking.js';
-import { afterRefusal, goalRedCarry, onto, type Next as Judged, type Refusals } from './recourse.js';
+import { afterRefusal, onto, type Next as Judged, type Refusals } from './recourse.js';
 import { verifyWorktree } from './verify.js'; import { heardBy, verifiedRows, rulesOf } from './verified-check.js'; import { withCheckWaiting } from './check-lane.js'; import { watchGate } from './gate-run.js';
 import { readied } from './dispute.js'; import { inputBasis, rebriefed, preparedProgress, projectionAfterMetadata, projectionLine, needsFreshInput, type RequestBasis } from './task-completion.js'; import { createCompletions } from './completion-run.js';
 import { testedFirst, type Tested } from './tester.js';
@@ -205,7 +205,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     leaving.checked(p.taskId); o.bus.emit({ type: 'task.verified', taskId: p.taskId, passed: v.passed, ungated: v.ungated === true, ...verifiedRows(v) });
     if (v.passed) { clearRefusal(o, p, l.refused); return watchedAgain(await completions.checked(p, { at: at.value, v }, { outcome: ok(ready.report) })); }
     const retrying = board(o, p.taskId, { state: 'running', fromStates: ['verifying'] }); if (!retrying.ok) return { outcome: err(retrying.error.message) };
-    const next = await afterRefusal({ ...o, start: (id, line, mode, opts) => void run(id, line, mode, opts ?? {}) }, p, { v, report: ready.report }, l.refused); return watchedAgain(await completions.checked(p, { at: at.value, v }, next));
+    const next = await afterRefusal(o, p, { v, report: ready.report }, l.refused); return watchedAgain(await completions.checked(p, { at: at.value, v }, next));
   };
 
   /** The runner asked this leg to stop, its session went silent past the limit, or it reached the worker CLI's turn
@@ -335,7 +335,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   // An answer run a pause ended is paused, as any task's is, never the vendor's words for being cut (g165's judge and
   // g166's planner, 2026-10-28: each read as failed when an update paused it, and each goal then waited on a person).
   const answerFirst = (on: Progress): Next => { const p = preparedAnswer(o.store, on); const owed = taken(kept, p.taskId); return { p, input: `${answerInput(o.store, p, [...owed, ...(told.get(p.taskId) ?? [])])}${fromTheUser([...owed, ...taken(told, p.taskId)])}` }; };
-  const firstOf = async (s: Start, tested: Tested, l: Loop): Promise<Attempt | Next> => { if (s.options.answer === true) return answerFirst(tested.p); const report = await recheckTask(o.store, s.taskId); if (report === undefined) { const carry = s.options.recovery === undefined ? undefined : await goalRedCarry(o, s.options.recovery); const p = carry === undefined ? tested.p : { ...tested.p, handoffText: `${carry}\n${tested.p.handoffText}` }; return opening({ ...tested, p }, l, reopened(s.options, p.lease) ? s.options.reopen : undefined); } const p = { ...tested.p, request: report.request }; const step = await onward({ p, paused: null, leg: reportLeg(report.report) }, l); return 'outcome' in step ? finish(p, { outcome: step.outcome, touched: true }, l) : step.next; };
+  const firstOf = async (s: Start, tested: Tested, l: Loop): Promise<Attempt | Next> => { if (s.options.answer === true) return answerFirst(tested.p); const report = await recheckTask(o.store, s.taskId); if (report === undefined) return opening(tested, l, reopened(s.options, tested.p.lease) ? s.options.reopen : undefined); const p = { ...tested.p, request: report.request }; const step = await onward({ p, paused: null, leg: reportLeg(report.report) }, l); return 'outcome' in step ? finish(p, { outcome: step.outcome, touched: true }, l) : step.next; };
 
   const rejectedStart = (s: Start, error: string): Attempt => { const cleanup = cleanupHeld(error); if (cleanup) announce(o, s.taskId, err(error), ''); return { outcome: err(error), touched: cleanup }; };
   const admittedAttempt = async (s: Start): Promise<Attempt> => {

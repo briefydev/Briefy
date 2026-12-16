@@ -188,7 +188,7 @@ export const stoppedBy = (message: string): string | null => {
 export const stoppedByYou = (message: string): boolean => stoppedBy(message) !== null;
 /** **What the native Codex door says when new work is refused**: current action authority, the account's included usage, or
  *  a stop you set, or its login switched off — never a fault in the work. g185 (2026-10-28) was filed to find "the root
- *  cause" of two tasks that ended on the first; a failure that begins with one of these is never one (`root-cause.ts`). */
+ *  cause" of two tasks that ended on the first. */
 export const NATIVE_REFUSED = {
   authority: 'Native action authority does not permit further work.',
   usage: 'Codex says included usage is unavailable. Check ChatGPT Settings → Usage and wait for its reset, then retry. Briefy has not switched to a key or another login.',
@@ -201,7 +201,7 @@ export const NATIVE_REFUSED = {
 export const nativeUnread = (reason: string | null): string => reason === null ? NATIVE_REFUSED.unread : `${NATIVE_REFUSED.unread} Codex said: ${reason}`;
 export const nativeRefused = (message: string): boolean => Object.values(NATIVE_REFUSED).some((said) => message.startsWith(said));
 /** **How a failure opens when the fault is Briefy's own**: a brief its own code could not build, no worker's fault and
- *  no check's. Said so nobody looks for it in their project, and never read as a failure of the work (`root-cause.ts`):
+ *  no check's. Said so nobody looks for it in their project, and never read as a failure of the work:
  *  g3 (the third walk, 2026-11-28) was filed in a user's repo to "find and fix the root cause" of four reviews that
  *  failed on a size check of Briefy's, spent four investigations to say so, and ended red with nothing to commit.
  *  **Never put on an error just because it was thrown**: a pause is thrown too, and is read by how it opens (`pausedBy`).
@@ -250,7 +250,7 @@ export const UNGATED_OWN = 'ungated — none of the project’s checks ran';
  *  and the row, the chat and the board said only `done`. Said beside the state wherever `UNGATED` is. */
 export const acceptedOverRed = (failing: readonly string[]): string => `accepted over red checks: ${failing.join(', ')}`;
 /** **A finish whose only red is a test already failing on the branch it lands on** (the third 17-job matrix, 2026-11-30):
- *  the throw-probe found every case the change fails failing the same way on the base (`throw-probe.ts based`), and the
+ *  every case the change fails fails the same way on the base (`base-red.ts`), and the
  *  screen still said "not done" and "accepted over red checks". It is said as what it is, the base's failures apart. */
 export const passedApartFromBase = (on: { readonly tests: number; readonly branch: string }): string => `passed apart from ${plural(on.tests, 'test')} already failing on ${on.branch}`;
 /** How the events of a taken refusal are worded (`recourse.ts`), one spelling with the pull request that reads them back

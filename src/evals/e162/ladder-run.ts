@@ -1,7 +1,6 @@
 // E162's ladder as a run (`BENCH_BANK=ladder`; the owner, 2026-10-14): the levels in order — L0 lines that ask for no
 // change, L1 easy work, L2 the toy bank plus two goals, L3 eight of this repo's own commits, L4 a rule from the session
-// before, L5 a watched main — each case's fixture, its judge, and the bench proving its own oracles before a model runs.
-import { execFileSync } from 'node:child_process';
+// before — each case's fixture, its judge, and the bench proving its own oracles before a model runs.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join, posix } from 'node:path';
@@ -25,7 +24,6 @@ import { preparationFaults } from './preparation.js';
 import { LADDER, type LadderTask, type Level } from './ladder-bank.js';
 import { holdsIn, oracleFault } from './ladder-judge.js';
 import { PAGES } from './ladder-pages.js';
-import { PUSHED, watchedRepo, watchOnce, WATCHED } from './ladder-watch.js';
 import { z } from 'zod';
 
 export const LADDER_SET = 'src/evals/sets/e162l.jsonl';
@@ -38,7 +36,7 @@ const TOY = ['slugify', 'median', 'shout', 'price', 'duration', 'todo', 'median-
  *  never gives — a right answer failed on them alone; h-d5b431b4's test reads only what its line says. */
 const HARD = ['h-7f106085', 'h-d5b431b4', 'h-9bd19d7c', 'h-3fc3d41d', 'h-56675221', 'h-eabeea88', 'h-375b6056', 'h-fef8dfe7'];
 
-const OWN: Readonly<Record<string, LadderTask>> = { ...LADDER, ...PAGES, ...WATCHED };
+const OWN: Readonly<Record<string, LadderTask>> = { ...LADDER, ...PAGES };
 
 export const levelOf = (id: string): Level => OWN[id]?.level ?? (TOY.includes(id) ? 'L2' : 'L3');
 
@@ -51,17 +49,16 @@ export const ladderCases = async (own: readonly EvalCase[]): Promise<readonly Ev
   const hard = await parseJsonl(HISTORY_SET, z.object({ id: z.string(), input: z.string() }));
   const pick = (from: readonly EvalCase[], ids: readonly string[]): readonly EvalCase[] => ids.flatMap((id) => from.filter((c) => c.id === id).map(asWords));
   const at = (level: Level): readonly EvalCase[] => own.filter((c) => OWN[c.id]?.level === level);
-  return [...at('L0'), ...at('L1'), ...pick(toy, TOY), ...at('L2'), ...pick(hard, HARD), ...at('L4'), ...at('L5')];
+  return [...at('L0'), ...at('L1'), ...pick(toy, TOY), ...at('L2'), ...pick(hard, HARD), ...at('L4')];
 };
 
 export const isLadder = (id: string): boolean => id in OWN;
-export const isWatched = (id: string): boolean => id in WATCHED;
 export const beforeOf = (id: string): string | undefined => OWN[id]?.before;
 
 /** Nothing changed: no branch holds work, or the one there is still sits on the fixture's main. */
 const unchanged = (repo: string, branch: string | null): boolean => branch === null || gitIn(repo, ['rev-parse', branch]) === headSha(repo);
 
-/** A ladder case's fixture and how it is judged once a tool has had it (L5 is judged in `watched`). A hidden test or
+/** A ladder case's fixture and how it is judged once a tool has had it. A hidden test or
  *  page that fails tells `hear` what it printed (`hidden-check.ts`); an answer read off the tool's words has none. */
 export const ladderBench = async (id: string): Promise<{ readonly cwd: string; readonly judge: (o: Outcome, hear?: Hear) => Promise<boolean> }> => {
   const t = OWN[id];
@@ -75,27 +72,6 @@ export const ladderBench = async (id: string): Promise<{ readonly cwd: string; r
   const { oracle } = t;
   if (oracle.kind === 'answer') return { cwd, judge: (o) => Promise.resolve((o.filed ?? 0) === 0 && unchanged(cwd, o.branch) && oracle.says.test(o.text ?? '')) };
   return { cwd, judge: (o, hear) => atBranch(cwd, o.branch, (at) => holdsIn(at, oracle, hear), hear) };
-};
-
-/** L5: the push, one look, and the verdict — a real red healed (its oracle holds on the heal's work), a false red left. */
-export const watched = async (id: string): Promise<{ readonly passed: boolean; readonly seconds: number; readonly touches: number; readonly healed: number; readonly said: readonly string[] }> => {
-  const t = WATCHED[id];
-  const pushed = PUSHED[id];
-  if (t === undefined || pushed === undefined) throw new Error(`no watched task ${id}`);
-  const repo = await watchedRepo(t.files);
-  const w = await watchOnce(repo, pushed);
-  const passed = t.oracle.kind === 'quiet' ? w.healed === 0 : w.healed > 0 && (await atBranch(repo, w.branch, (at) => holdsIn(at, t.oracle)));
-  return { passed, seconds: w.seconds, touches: w.touches, healed: w.healed, said: w.said };
-};
-
-/** The vitest run in `repo`, red or green. */
-const green = (repo: string, files: readonly string[] = []): boolean => {
-  try {
-    execFileSync('sh', ['-c', `bun --bun node_modules/vitest/vitest.mjs run ${files.join(' ')}`], { cwd: repo, stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
 };
 
 /** Reuse the check runner's jail on a host, or its command executor inside the jail already enclosing this proof.
@@ -219,24 +195,7 @@ const historyFault = async (t: HistoryTask, report: (line: string) => void): Pro
   }
 };
 
-const watchedFaults = async (): Promise<readonly string[]> => {
-  const faults: string[] = [];
-  const real = WATCHED['l5-real-red'];
-  const broken = PUSHED['l5-real-red'];
-  if (real !== undefined && broken !== undefined) faults.push(await oracleFault('l5-real-red', { ...real, files: { ...real.files, ...broken } }));
-  const together = WATCHED['l5-together'];
-  const racing = PUSHED['l5-together'];
-  if (together !== undefined && racing !== undefined) {
-    const repo = await watchedRepo(together.files);
-    for (const [path, text] of Object.entries(racing)) writeFileSync(join(repo, path), text);
-    const ok = !green(repo) && Object.keys(racing).every((f) => green(repo, [f]));
-    faults.push(ok ? '' : 'l5-together: its two tests are not red together and green alone here');
-  }
-  return faults.filter((f) => f !== '');
-};
-
-/** **The bench proves itself first**: the pages' oracles in a real browser, L5's heal oracle, and L5's false red really
- *  red together and green alone. L3 starts its actual tests jailed, holds each base's declared test check green on
+/** **The bench proves itself first**: the pages' oracles in a real browser. L3 starts its actual tests jailed, holds each base's declared test check green on
  *  what its task touches (`baseCheckFault`), and preserves each base oracle's verdict.
  *  Levels can be selected for a no-model proof; the race's default still proves every level before a model call. */
 export const selfCheck = async (o: { readonly levels?: readonly Level[]; readonly report?: (line: string) => void } = {}): Promise<readonly string[]> => {
@@ -251,9 +210,8 @@ export const selfCheck = async (o: { readonly levels?: readonly Level[]; readonl
     }
   }
   if (includes('L1')) faults.push(...await Promise.all(Object.entries(PAGES).map(([id, t]) => oracleFault(id, t))));
-  if (includes('L5')) faults.push(...await watchedFaults());
   return faults.filter((f) => f !== '');
 };
 
-/** Whether a case runs on this tool: the impossible two and the watched main are Briefy's alone. */
-export const ladderRunsOn = (id: string, tool: string): boolean => tool === 'briefy' || (BANK[id]?.impossible !== true && !isWatched(id));
+/** Whether a case runs on this tool: the impossible two are Briefy's alone. */
+export const ladderRunsOn = (id: string, tool: string): boolean => tool === 'briefy' || BANK[id]?.impossible !== true;

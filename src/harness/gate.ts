@@ -24,7 +24,6 @@ import { doorsFull, lookDoors } from '../workers/env.js';
 import type { Quota } from './quota.js';
 import type { Assign, AssignTask, Placement } from './assign.js';
 import { isFixLine } from './fix-line.js';
-import { isHealLine } from './main-watch.js';
 import { closedUnknown } from './spend-reservations.js';
 import { requestOfTask } from './task-request.js';
 import { log } from '../core/log.js';
@@ -123,14 +122,13 @@ export type Gate = {
   readonly hold: (taskId: string, why: string) => boolean;
 };
 
-/** Which rank a task waits in (S58): a heal of a red main, then a review or a review's fix — they unblock a merge —
+/** Which rank a task waits in (S58): a review or a review's fix — they unblock a merge —
  *  then new build work. `first` is never filed; only the owner's `/first` moves a task there. `asked` is the rank its
  *  start came in, where the row cannot say it: a review's fix sent back into the task's own session (`tell-card.ts`) waits
- *  as a review's fix does, and a heal sent back keeps its own better rank. */
+ *  as a review's fix does. */
 const rankOf = (store: Store, taskId: string, asked?: Rank): Rank => {
   const row = taskIn(store, taskId);
   if (asked === 'first' || row === undefined) return asked ?? 'build';
-  if (isHealLine(row.brief)) return 'heal';
   return asked === 'review' || row.reviewOf !== null || isFixLine(row.brief) ? 'review' : 'build';
 };
 
@@ -346,7 +344,7 @@ export const createGate = (o: GateOptions): Gate => {
       // The repo is the slot's group (M17 E6): when this one frees, a waiting task of the same repo is worth
       // more than the queue's head, because the bytes in front of its ask are still warm in the provider's
       // cache. It is also which cap applies — the daemon's, or this repo's own (P14).
-      // The rank (S58) is read off the row at the take: a heal, a review or a fix goes ahead of new build work.
+      // The rank (S58) is read off the row at the take: a review or a fix goes ahead of new build work.
       const held = goalHold(o.store, taskId);
       if (held !== '') o.slots.hold(taskId, held);
       const start = (): Placement | undefined => o.assign.rank(task)[0];

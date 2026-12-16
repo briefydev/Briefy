@@ -58,7 +58,7 @@ export const happenedSchema = z.object({
 });
 export type Happened = z.infer<typeof happenedSchema>;
 type Runner = NonNullable<Happened['runner']>;
-/** A run nothing was read of (the ladder's watched main, L5): every part unknown. */
+/** A run nothing was read of (nothing came back): every part unknown. */
 export const NOTHING_READ: Happened = { effortFrom: null, checksIn: null, reviewDial: null, hiddenCheck: null, hiddenResult: null, routeUnavailable: null, unwired: null, runner: null, stopped: null };
 
 /** What the runner arm hands over of one task: its store rows as they are, read nowhere else. */

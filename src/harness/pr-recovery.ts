@@ -5,8 +5,7 @@ import { ok, type Result } from '../core/result.js';
 import type { PrRow, Store } from '../memory/store.js';
 import type { Asker } from './ask.js';
 import { fixedIn } from './fix-line.js';
-import { failedFix, landFix, ownsFix, type PrFixDeps, type PrRepair } from './pr-fix.js';
-import { repairLanded, rootRepairs } from './pr-escalate.js';
+import { failedFix, landFix, ownsFix, repairLanded, type PrFixDeps, type PrRepair } from './pr-fix.js';
 import { prSnapshot, sayPr, sayPrState } from './pr-open.js';
 import { DONE_STATES, FAILED_STATES } from './landing.js';
 import { repairOffline } from './pr-offline.js';
@@ -93,14 +92,14 @@ export const createPrRecovery = (d: Deps): { readonly stop: () => void; readonly
     const fix = read.value;
     if (e.type === 'task.done' ? !DONE_STATES.has(fix.state) : !FAILED.has(fix.state)) return;
     const owner = fixedIn(d.store, fix);
-    for (const pr of d.rows().filter((r) => active(r) && (ownsFix(r, fix.id) || rootRepairs(r).includes(fix.id) || (WATCHED.has(r.state) && r.workId === owner?.id)))) {
+    for (const pr of d.rows().filter((r) => active(r) && (ownsFix(r, fix.id) || (WATCHED.has(r.state) && r.workId === owner?.id)))) {
       schedule(pr, fix, e.type === 'task.done' ? 'done' : 'failed');
     }
   });
   const resume = async (): Promise<void> => {
     for (const pr of d.rows().filter(active)) {
       const pending = pr.seen.flatMap((mark) => /^publishing:(g?\d+):/u.exec(mark)?.[1] ?? []);
-      const ids = new Set([pr.fixing.replace(/^landing:/u, ''), ...pending, ...rootRepairs(pr)]);
+      const ids = new Set([pr.fixing.replace(/^landing:/u, ''), ...pending]);
       for (const id of ids) {
         if (id === '' || settledRepair(pr, id)) continue;
         const read = repairOf(d.store, id);

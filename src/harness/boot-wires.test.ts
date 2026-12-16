@@ -26,8 +26,8 @@ import * as prConstructors from './pr-auto.js';
 import { join } from 'node:path';
 
 type Dial = (() => Profile) | null;
-type Handed = { disposition: Dial; main: Dial; auto: (() => boolean) | null; gate: Dial; gateDial: Dial; answererDial: Dial; pool: Dial };
-const handed: Handed = { disposition: null, main: null, auto: null, gate: null, gateDial: null, answererDial: null, pool: null };
+type Handed = { disposition: Dial; auto: (() => boolean) | null; gate: Dial; gateDial: Dial; answererDial: Dial; pool: Dial };
+const handed: Handed = { disposition: null, auto: null, gate: null, gateDial: null, answererDial: null, pool: null };
 const frontOptions: FrontOptions[] = [];
 
 vi.mock('./front.js', async (importOriginal) => {
@@ -49,14 +49,6 @@ vi.mock('./disposition.js', async (importOriginal) => {
       return actual.createDisposition(o);
     },
   };
-});
-
-vi.mock('./main-watch.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./main-watch.js')>();
-  return { ...actual, watchMain: (o: Parameters<typeof actual.watchMain>[0]) => {
-    handed.main = o.dial;
-    return actual.watchMain(o);
-  } };
 });
 
 vi.mock('./pr-watch.js', async (importOriginal) => {
@@ -407,11 +399,11 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
     expect(acting()).toEqual(['auto-edits', 'auto-edits', 'auto-edits']);
     await movedToFullAuto(b);
     expect(acting()).toEqual(['auto-edits', 'auto-edits', 'auto-edits']);
-    expect([handed.main?.(), handed.auto?.()]).toEqual(['full-auto', false]);
+    expect(handed.auto?.()).toBe(false);
     expect(await switchFullAutoOn(b)).toBe('');
     expect(b.tasks.shadow().state).toBe('live');
     expect(acting()).toEqual(['full-auto', 'full-auto', 'full-auto']);
-    expect([handed.main?.(), handed.auto?.()]).toEqual(['full-auto', true]);
+    expect(handed.auto?.()).toBe(true);
     await b.stop();
   });
 

@@ -45,8 +45,7 @@ import { probeIn } from './kept-probe.js';
  *  (row 41, 2026-10-01) — so it holds nothing back and vouches for nothing. `timedOut`: killed at its cap — it proved
  *  nothing either way (`verify-scope.ts statusOf`). `scoped`: it ran its scoped form, on what the task changed (`checks.ts scopedRun`).
  *  `failing`: the test files a red check named (`check-words.ts failingFiles`) — what a red main is re-run with alone.
- *  `tests`: its declared check takes the tests of what changed (`checks.ts takesTests`) and it ran them — a red one is the throw-probe's,
- *  whatever it printed. `unrun`: red with no test run, from a selection error or empty budget: no test to probe.
+ *  `tests`: its declared check takes the tests of what changed (`checks.ts takesTests`) and it ran them — whatever it printed. `unrun`: red with no test run, from a selection error or empty budget: no test to ask the base of.
  *  `notChecked`: a selection error with no checked result (`verify-scope.ts statusOf`), as stored `task.verified` rows carry it.
  *  `exit` and `firstError`: a selector's exit and first diagnostic, where a stored check recorded them.
  *  `reused`: not run, because the same request passed on this exact committed tree before (`receipts.ts`).
@@ -116,7 +115,7 @@ const ruleOf = (rule: string | undefined): { readonly rule?: string } => (rule =
 // cargo's own word at exit 0): said `ungated`, and never held against the work.
 //
 // `whole`: the evidence is every line the run printed, both streams, never its tail — for a reader that looks for its
-// own words anywhere in the output (`throw-probe.ts`).
+// own words anywhere in the output (`base-red.ts`).
 //
 // Each run waits for a lane of the machine's one check queue first, never counted against `ms`, and is killed as a
 // whole group at it (`check-lane.ts runCheck`). A run never rejects, so a rejection is a lane that could not be had —

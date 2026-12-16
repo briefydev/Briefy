@@ -13,7 +13,6 @@ import { ok, type Result } from '../core/result.js';
 import { CONFLICT_WORD, FOR_AN_UPDATE } from '../core/words.js';
 import type { GoalRow, Store, TaskRow } from '../memory/store.js';
 import { DEPENDABILITY_EVENTS, dependabilityLine, dependabilityOf, dependabilityTarget, type Dependability } from './dependability.js';
-import { isHealLine } from './main-watch.js';
 import { blockingOf } from './severity.js';
 import { PLAN_LIMIT } from '../workers/room-refusal.js';
 
@@ -112,8 +111,6 @@ export type Day = {
   readonly stops: Readonly<Record<Stop, number>>;
   /** Fix tasks a review filed that day — after a review task, or a one-call review with no row — and how they ended. */
   readonly fixes: { readonly filed: number; readonly merged: number; readonly failed: number };
-  /** "Fix main: it is red at …" tasks filed that day (`main-watch.ts`). */
-  readonly heals: number;
   /** Tasks and goals merged that day. */
   readonly landed: number;
 };
@@ -162,7 +159,6 @@ export const yieldByDay = (rows: readonly TaskRow[], events: readonly Stamped[],
       unfinished: work.filter((r) => !FINISHED.has(r.state)).length,
       stops: perStop((s) => work.filter((r) => stopsOf(r).has(s)).length),
       fixes: { filed: fixes.length, merged: fixes.filter((r) => r.state === 'merged').length, failed: fixes.filter((r) => r.state === 'failed').length },
-      heals: work.filter((r) => isHealLine(r.brief)).length,
       landed: landed.get(dayOf(start)) ?? 0,
     };
   });
@@ -177,7 +173,6 @@ const dayLine = (label: string, d: Omit<Day, 'day'>): string => {
     ...(stops.length === 0 ? [] : [`stopped: ${stops.join(' · ')}`]),
     ...(d.unfinished === 0 ? [] : [`${String(d.unfinished)} not finished`]),
     ...(d.fixes.filed === 0 ? [] : [`review fixes ${String(d.fixes.merged)} merged, ${String(d.fixes.failed)} failed of ${String(d.fixes.filed)}`]),
-    ...(d.heals === 0 ? [] : [`fix-main ${String(d.heals)}`]),
     `landed ${String(d.landed)}`,
     dependabilityLine(d.dependability),
   ].join(' · ');
@@ -191,7 +186,6 @@ const summed = (days: readonly Day[]): Omit<Day, 'day'> => {
     unfinished: sum((d) => d.unfinished),
     stops: perStop((s) => sum((d) => d.stops[s])),
     fixes: { filed: sum((d) => d.fixes.filed), merged: sum((d) => d.fixes.merged), failed: sum((d) => d.fixes.failed) },
-    heals: sum((d) => d.heals),
     landed: sum((d) => d.landed),
     dependability: {
       person: sum((d) => d.dependability.person), lost: sum((d) => d.dependability.lost),

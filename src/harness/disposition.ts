@@ -31,8 +31,6 @@ import { heldWorkId, label, tipOf, workOf, type Work } from './landed.js';
 import { LAND_MARKER } from './land-fix.js';
 import { queueOf } from './merge-queue.js';
 import { timedOutOnly } from './verify-scope.js';
-import { claimsOf, createRootCause } from './root-cause.js';
-import { watchPhases } from './phase-watch.js';
 import { REVIEW_UNREAD } from './reviewed.js';
 import { dialStill, roundOver, retryOver, type AutoMerge } from './merge-wait.js';
 import { watchClean } from './merge-card.js';
@@ -152,12 +150,6 @@ export type DispositionOptions = {
   /** The reviewer the owner's roles give a writer, as the review loop asks it (`boot.ts`). Absent — a test — and a
    *  review by a writer's own model always holds. */
   readonly reviewerFor?: (against: string) => string;
-  /** The front's filing door: a failure the second task fails on files one task for its cause (`root-cause.ts`).
-   *  Absent — a test — and nothing is filed. */
-  readonly file?: (line: string) => Promise<string>;
-  /** The shared boot this repo is attached to: a root-cause mark filed in any of its repos is filed once (`root-cause.ts
-   *  claimsOf`). Absent — a test — and this repo's filer holds its own. */
-  readonly daemon?: object;
   /** Merge host failures carry their exact evidence through the normal task resume door. */
   readonly resume?: (taskId: string, evidence: string, by: 'briefy') => Promise<Result<string, string>>;
   /** One more task on a goal (`goal-stack.ts joinGoal`): what a goal the queue sent back goes back to work with. */
@@ -408,9 +400,6 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
   const goals = goalDisposition({ ...o, merge, taskVerdict: goalTaskVerdict });
   // The roads nobody has found yet (`stuck.ts`): finished work this loop neither took nor spoke of is said anyway.
   const stuck = watchStuck({ store: o.store, bus: o.bus, profile: o.profile });
-  // A failure that repeats files one task for its cause (`root-cause.ts`, front-door E5).
-  // …and a phase over its budget on three landings files one task for its cause too (`phase-watch.ts`, speed principle 5).
-  const roots = o.file === undefined || o.repo === undefined ? null : [createRootCause({ store: o.store, bus: o.bus, repo: o.repo, file: o.file, ...(o.daemon === undefined ? {} : { claimed: claimsOf(o.daemon) }) }), watchPhases({ store: o.store, bus: o.bus, repo: o.repo, file: o.file })];
   // Best of N (`race.ts`): each race decided once its attempts have settled, the winner taken as a lone task is.
   const races = createRaces({ store: o.store, bus: o.bus, merge: wonRace, cross: (done) => crossPassed(o.cwd, done), profile: o.profile, ...(o.start === undefined ? {} : { start: o.start }), ...(o.pick === undefined ? {} : { pick: o.pick }) });
   /** A fix that could not finish ends Briefy's one fix round: its task is decided again on its newest review — on
@@ -464,5 +453,5 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     if (review !== undefined) void decide(review).catch(heldOnThrow(review));
   });
   resumeFinished();
-  return { stop: () => { unsubscribe(); clean.stop(); goals.stop(); stuck.stop(); for (const watch of roots ?? []) watch.stop(); races.stop(); } };
+  return { stop: () => { unsubscribe(); clean.stop(); goals.stop(); stuck.stop(); races.stop(); } };
 };

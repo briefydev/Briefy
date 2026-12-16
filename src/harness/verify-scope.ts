@@ -6,10 +6,9 @@ import { existsSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { attempt } from '../core/result.js';
 import { covered, fitOf, scopedRun, scopedWith, takesTests, widerRun, type DeclaredCheck, type Form } from './checks.js';
-import { withCase, withFiles } from './red-alone.js';
+import { startupError, withCase, withFiles } from './red-alone.js';
 import { cutClean, noted, steadied, TEST_FILE, timeoutsAlone, type Alone } from './steady.js';
 import type { Check, Verification } from './verify.js';
-import { startupError } from './throw-probe.js';
 import type { CheckExecution } from '../core/events.js';
 
 /** **A check killed at its cap timed out; it did not fail** — unless it named a failure first: that is a red, and the

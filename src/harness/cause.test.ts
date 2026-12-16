@@ -288,7 +288,7 @@ describe('/failures days', () => {
     kept({ type: 'task.alert', taskId: sent, kind: 'queue-out', detail: 'the merge queue sent it back', ...on() });
     filedTask(h, 'another repo', { state: 'merged', repo: '/other' });
     expect(failuresByDay(store, '/r', Date.now()).split('\n').at(-2)).toMatch(
-      / {2}\d\d-\d\d {2}14% clean \(1\/7\) · stopped: review 1 · failed 1 · paused 1 · told 1 · queue 1 · 2 not finished · review fixes 1 merged, 0 failed of 1 · fix-main 1 · landed 1 · person steps 0 · work lost 0\b/u,
+      / {2}\d\d-\d\d {2}14% clean \(1\/7\) · stopped: review 1 · failed 1 · paused 1 · told 1 · queue 1 · 2 not finished · review fixes 1 merged, 0 failed of 1 · landed 1 · person steps 0 · work lost 0\b/u,
     );
     // Filed the day before, it is that day's.
     const rows = taskRows(store).map((r) => (r.id === clean ? { ...r, at: r.at - DAY } : r));

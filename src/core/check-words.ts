@@ -249,7 +249,7 @@ export const ranOwnTest = (text: string, file: string): boolean => {
 /** **A test file node:test could not load** (walk 5, 2026-11-29). node counts a file that died before any test of it ran
  *  — a module it imports removed or renamed, a SyntaxError, an export it names missing — as one failed test named after
  *  the file, so a TypeScript conversion whose imports still named the renamed `.js` files read as a loaded red ("tests: 2
- *  failed, 0 passed"), and the throw-probe never asked whether the base loads the file (`throw-probe.ts loadBroke`).
+ *  failed, 0 passed").
  *  The error the file died on, as node said it (`crashedIn`'s shape), with the place node showed above it where that is
  *  one of the run's own files; null for any other run — one that passed a test, or failed one that is not `file`. */
 export const unloadedFile = (text: string, file: string): string | null => {

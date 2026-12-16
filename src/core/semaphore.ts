@@ -24,7 +24,7 @@
 // Inside that rank the bounded run and the switch decide as they always have. It is still the one queue.
 //
 // A rank is a priority, not a starvation (D33): a waiter that better-ranked work keeps passing climbs a rank for every
-// `AGING_PASSES` grants that went past it, as far up as a heal, so a stream of heals and reviews holds a build back for
+// `AGING_PASSES` grants that went past it, as far up as a review, so a stream of reviews holds a build back for
 // a bounded count of grants and never for ever. The owner's `/first` stays above everything.
 //
 // **Memory is held in bytes, not in workers** (goal brief 4). Every start books what its worker weighs
@@ -40,7 +40,7 @@
 // that free go to it.
 //
 // **The queue is bounded; what unblocks work is not.** Past `SlotCaps.queued` waiting, every repo's together, a new
-// build start is refused out loud, where the person set that bound: Briefy's own is past any queue worth meeting. Only new build work meets it: the owner's `/first`, a heal and a review (each unblocks work already
+// build start is refused out loud, where the person set that bound: Briefy's own is past any queue worth meeting. Only new build work meets it: the owner's `/first` and a review (each unblocks work already
 // done) and a start that already had its place (`rejoin`: a resume from a checkpoint, a wait carried over a restart, a
 // goal's own answer, a slot taken back) always queue, and nothing waiting is ever turned out by it. Stop, steer and
 // status take no slot. A carried short review that names no task carries no mark of its place and waits as new build
@@ -50,16 +50,16 @@ import type { Start } from './pressure.js';
 import { plural } from './words.js';
 
 /** The ranks, best first: whatever waits in an earlier one goes before anything in a later one. */
-const RANKS = ['first', 'heal', 'review', 'build'] as const;
+const RANKS = ['first', 'review', 'build'] as const;
 export type Rank = (typeof RANKS)[number];
 const rankAt = (rank: Rank): number => RANKS.indexOf(rank);
 /** **Aging** (D33): a waiter climbs one rank for every this many slots that went past it to a better rank while it
- *  could have taken them, as far up as a heal — so a stream of heals and reviews holds a build back for a bounded
+ *  could have taken them, as far up as a review — so a stream of reviews holds a build back for a bounded
  *  count of grants, never for ever. Counted in grants passed, not on the clock, so a clock jump ages nobody (D42);
  *  a held waiter and one whose repo is at its own cap are not passed over by rank, so they do not age. The owner's
  *  `/first` is the owner's: nothing ages into it. */
 const AGING_PASSES = 4;
-const AGED_TOP = rankAt('heal');
+const AGED_TOP = rankAt('review');
 /** **Reservation** (front-door E4): a waiter only its bytes hold back reserves them once this many starts went past it. */
 const RESERVE_PASSES = AGING_PASSES;
 
@@ -271,7 +271,7 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
   };
   /** The best rank any waiter whose repo has room waits in: only that rank is in turn for a freed slot. A repo at its
    *  own cap holds its waiters out of the count, so its first-ranked task never holds another repo's build back — and
-   *  so does a hold (S197), so a paused goal's heal never holds an unrelated build back either. And so does the cap its
+   *  so does a hold (S197), so a paused goal's work never holds an unrelated build back either. And so does the cap its
    *  own start meets (S213): a plan-slowed task waiting first never holds back one placed on a key — nor do the bytes it
    *  books, so a heavy start the budget cannot cover yet never holds back a lighter one it can. */
   const ready = (q: Waiter): boolean => !held.has(q.id) && roomFor(q.group, q.start, q.id);

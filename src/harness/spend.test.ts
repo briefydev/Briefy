@@ -19,9 +19,6 @@ import { openedView } from '../ui/opened-wire.js';
 import { reportOf } from './results.js';
 import { reservationIdentity, closedProducer } from './spend-reservation-fixture.js';
 import { fakeDone } from './completion-fixture.js';
-import { chargeToFinder } from './heal-charge.js';
-import { requestLines } from './request-spend.js';
-import { humanTokens } from './front-format.js';
 
 const overDay = (store: Store, dayUsd: number, now: number, plan?: readonly string[]): string => {
   const allowance = dayAllowance(store, dayUsd, now, plan);
@@ -402,28 +399,6 @@ describe('worker allowance evidence', () => {
         expect(shown.ok ? shown.value.incomplete : '').toContain(issue);
       }
     } finally { issues.mockRestore(); store.close(); }
-  });
-});
-
-// The plan, "Budget and context" (2026-11-16 audit): a new child task does not create a fresh allowance. A heal the probe
-// files is counted under the request that found it.
-describe('a heal’s spend', () => {
-  const HEAL_LINE = 'Fix main: it is red at bbbbbbbb (after "a push"). Make it green again with the smallest change that does it:';
-  /** A task, and a heal it found, charged to its request. */
-  const found = (store: Store): { readonly finder: string; readonly heal: string } => {
-    const finder = store.addTask('a task', 'implement'), heal = store.addTask(HEAL_LINE, 'implement');
-    if (!finder.ok || !heal.ok) throw new Error('not filed');
-    expect(chargeToFinder(store, heal.value, { taskId: finder.value, repo: '/r' })).toEqual(ok(undefined));
-    return { finder: finder.value, heal: heal.value };
-  };
-
-  it('counts a heal’s spend in its finder’s request', () => {
-    const store = freshStore();
-    try {
-      const { finder, heal } = found(store);
-      billed(store, { taskId: heal, workerId: 'builder', role: 'builder', costUsd: 0, input: 3_000_000 });
-      expect(requestLines(store, { kind: 'task', id: finder })).toEqual([`its request so far: ${humanTokens(3_000_000)} weighted tokens over 2 tasks and the calls made for it`]);
-    } finally { store.close(); }
   });
 });
 

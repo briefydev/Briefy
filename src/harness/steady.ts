@@ -75,7 +75,7 @@ const alone = async (o: Runs, p: RedRuns): Promise<Check> => {
     blocked ||= !cases.timeout;
     for (const name of cases.names) {
       const ran = await o.alone(file, name);
-      // Red alone rules out the load and nothing more: whose the red is, the base's run says (`throw-probe.ts`). These words
+      // Red alone rules out the load and nothing more: whose the red is, the base's run says (`base-red.ts`). These words
       // called it "the change's" of cases red before the change began (2026-11-15/16: three send-backs, one failed task).
       if (!ran.ok || ranNoTest(ran)) failed.push(`${ALONE_RUN}${file}:\n${ran.evidence}`);
     }

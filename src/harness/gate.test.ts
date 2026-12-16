@@ -204,36 +204,8 @@ describe('a freed slot, by rank', () => {
     } finally { store.close(); }
   });
 
-  it.each([
-    'Fix main: it is red at abc12345 (after "x"). Make it green again',
-    'Task: Fix main: it is red at abc12345\nConstraint: fix only the failure',
-    '## Task\n- Fix feat/goal: it is red at abc12345\n## Done when\n- the branch is green',
-  ])('starts the later-filed repair before reviews and ordinary work: %s', async (brief) => {
-    const { gate, store, said } = await held();
-    // Filed worst first, so the queue's own order alone would start the build first.
-    const build = filedTask({ store }, 'add a settings screen');
-    const fix = filedTask({ store }, 'Fix what the review of task #3 found. Blockers:\n- a.ts:1 wrong');
-    const review = filedTask({ store }, 'review task #3', { reviewOf: '3' });
-    const heal = filedTask({ store }, brief);
-    const waits = [build, fix, review, heal].map((id) => [id, gate.slotFor(asked(id))] as const);
-    expect(said(heal).at(-1)).toBe('queued · fixes a red branch · next for a slot · 1 of 1 running');
-    expect(said(fix).at(-1)).toBe('queued · review · 2nd for a slot · 1 of 1 running');
-    expect(said(review).at(-1)).toBe('queued · review · 3rd for a slot · 1 of 1 running');
-    expect(said(build).at(-1)).toBe('queued · build · 4th for a slot · 1 of 1 running');
-    expect(await released(gate, waits)).toEqual([heal, fix, review, build]);
-  });
-
   /** A review's findings sent back into a task's own session, as the runner asks for its slot (`tell-card.ts`). */
   const repairing = (gate: Gate, id: string): Promise<void> => gate.slotFor(asked(id), 'review', undefined, { kept: true });
-
-  it('keeps a heal’s own rank when a review sends it back to its session', async () => {
-    const { gate, store, said } = await held();
-    const review = filedTask({ store }, 'review task #3', { reviewOf: '3' });
-    const heal = filedTask({ store }, 'Fix main: it is red at abc12345 (after "x"). Make it green again');
-    const waits = [[review, gate.slotFor(asked(review))], [heal, repairing(gate, heal)]] as const;
-    expect(said(heal).at(-1)).toBe('queued · fixes a red branch · next for a slot · 1 of 1 running');
-    expect(await released(gate, waits)).toEqual([heal, review]);
-  });
 
   it('lets a stream of review repairs hold a first build back for a bounded count of slots', async () => {
     const { gate, store, build, wait } = await buildWaiting();
@@ -245,18 +217,18 @@ describe('a freed slot, by rank', () => {
     expect((await released(gate, waits)).indexOf(build)).toBe(4);
   });
 
-  it('puts a task the owner names first ahead of a heal, and refuses one that is not waiting', async () => {
+  it('puts a task the owner names first ahead of a review, and refuses one that is not waiting', async () => {
     const { gate, store, said } = await held();
-    const heal = filedTask({ store }, 'Fix main: it is red at abc12345 (after "x"). Make it green again');
+    const review = filedTask({ store }, 'review task #3', { reviewOf: '3' });
     const build = filedTask({ store }, 'add a settings screen');
-    const waits = [heal, build].map((id) => [id, gate.slotFor(asked(id))] as const);
+    const waits = [review, build].map((id) => [id, gate.slotFor(asked(id))] as const);
     expect(said(build).at(-1)).toBe('queued · build · 2nd for a slot · 1 of 1 running');
     expect(gate.first(build)).toEqual({ ok: true, value: `task #${build} goes ahead of every waiter and starts when the next slot frees; nothing running is stopped for it` });
-    // The row moves as the queue did, and the heal it passed says so too.
+    // The row moves as the queue did, and the review it passed says so too.
     expect(said(build).at(-1)).toBe('queued · put first by you · next for a slot · 1 of 1 running');
-    expect(said(heal).at(-1)).toBe('queued · fixes a red branch · 2nd for a slot · 1 of 1 running');
+    expect(said(review).at(-1)).toBe('queued · review · 2nd for a slot · 1 of 1 running');
     expect(gate.first('running').ok).toBe(false);
-    expect(await released(gate, waits)).toEqual([build, heal]);
+    expect(await released(gate, waits)).toEqual([build, review]);
     // Started, it is no longer waiting: /first has nothing to move.
     expect(gate.first(build).ok).toBe(false);
   });

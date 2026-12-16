@@ -29,16 +29,13 @@ import { frameInput } from '../evals/frame-fixture.js';
 import { BRIEFY_COAUTHOR, coauthorLine, taskTrace } from '../workers/coauthor.js';
 import { parseBriefLine } from '../core/intent.js';
 import { REVIEW } from '../core/budgets.js';
-import { incidentsOf, markOf } from './root-cause.js';
-import { fileHeal } from './main-watch.js';
-import { fileFix } from './pr-fix.js';
 import * as prFix from './pr-fix.js';
 import * as goalTasks from './goal-tasks.js';
 import * as baseSync from './base-sync.js';
 import { settled } from './fixture.js';
 import * as logging from '../core/log.js';
 import * as results from './results.js';
-import { approvedGoalDone, recordExistingGoalParts } from './accepted-goal-fixture.js';
+import { recordExistingGoalParts } from './accepted-goal-fixture.js';
 import { fakeDone, fakeGoalDone } from './completion-fixture.js';
 
 const LANDED_MS = 10_000;
@@ -144,66 +141,6 @@ describe('PR facts refresh', () => {
       await watch.drain();
       if (close.mock.calls.length === 0) store.close();
       for (const spy of [...writes, close, repair, tasks, sync, logged]) spy.mockRestore();
-    }
-  });
-
-  it.each([
-    { sharedIncident: true, independent: false, starts: 0, mainNotices: 1, after: ['is done with no pull request — still waiting for main to be repaired'] },
-    { sharedIncident: true, independent: true, starts: 1, mainNotices: 1, after: [] },
-    { sharedIncident: false, independent: false, starts: 1, mainNotices: 0, after: [] },
-  ])('respects main’s incident boundary on the PR ($sharedIncident, extra cause: $independent)', async ({ sharedIncident, independent, starts, mainNotices, after }) => {
-    const store = seedStore([]);
-    const card = answering('fix');
-    const started = vi.fn();
-    const repo = '/r';
-    const head = 'a'.repeat(40);
-    const shared = 'Error: shared setup crashed\n ❯ setup src/setup.ts:8:1';
-    const headers = 'FAIL src/a.test.ts\nFAIL src/b.test.ts';
-    const main = `${sharedIncident ? headers : 'FAIL src/a.test.ts'}\n${shared}`;
-    const own = 'FAIL src/c.test.ts\nAssertionError: independent change lost the notice\n ❯ src/c.test.ts:12:1';
-    const repairs = fileHeal({ store, bus: card.bus, cwd: repo, start: () => undefined }, {
-      branch: 'main', sha: 'b'.repeat(40), subject: 'setup', red: [{ name: 'test', evidence: main, alone: { files: ['src/a.test.ts'], run: 'bun test' } }],
-    });
-    const heal = repairs?.get('src/a.test.ts');
-    if (heal === undefined) throw new Error('main repair missing');
-    store.ensureTask('84', 'Ship the change', 'implement');
-    store.keepPr('84', { repo, number: 12, url: 'https://example.test/pull/12', branch: 'change', base: 'main', pushed: head });
-    const checks = [{ name: 'test', conclusion: 'FAILURE', detailsUrl: 'https://github.com/o/r/actions/runs/7/job/1', __typename: 'CheckRun' }];
-    const gh = vi.fn<Gh>((_cwd, args) => Promise.resolve(ok(args[0] === 'api' && args.includes('graphql')
-      ? JSON.stringify({ data: { repository: { pullRequest: {
-        state: 'OPEN', headRefOid: head, mergeStateStatus: 'CLEAN',
-        commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: checks } } } }] },
-      } } } })
-      : `${sharedIncident ? headers : 'FAIL src/b.test.ts'}\n${shared}${independent ? `\n${own}` : ''}`)));
-    const lines = prLines(card.bus);
-    const notices = (): readonly string[] => lines.filter((line) => line.includes(`main repair #${heal}`));
-    const deps: PrWatchDeps = { store, bus: card.bus, asker: card.asker, curator: createCurator(store, card.bus, repo), cwd: repo, repo, gh, start: started, auto: () => true, everyMs: 3_600_000 };
-    let watch = createPrWatch(deps);
-    try {
-      await watch.tick();
-      expect(started).toHaveBeenCalledTimes(starts);
-      expect(notices()).toHaveLength(mainNotices);
-      expect(store.task(heal)).toMatchObject({ ok: true, value: { reviewOf: null } });
-      expect(store.prOf('84')).toMatchObject({ ok: true, value: { state: 'open', facts: { checks: [{ state: 'fail' }] } } });
-      if (independent) {
-        const id: unknown = started.mock.calls[0]?.[0];
-        if (typeof id !== 'string') throw new Error('missing independent repair');
-        const task = store.task(id);
-        if (!task.ok || task.value === null) throw new Error('missing independent task');
-        expect(task.value.brief).toContain('independent change lost the notice');
-        expect(task.value.brief).not.toContain('shared setup crashed');
-      } else if (sharedIncident) {
-        // The old PR run stays a base failure after its main repair finishes and the daemon restarts.
-        expect(fakeDone(store, heal).ok).toBe(true);
-      }
-      void watch.stop();
-      watch = createPrWatch(deps);
-      await watch.tick();
-      // …and a repair done with no pull request is said once, the wait unmoved.
-      expect([started.mock.calls.length, notices().slice(mainNotices)]).toEqual([starts, after.map((off) => `PR #12: test: main repair #${heal} ${off} · https://example.test/pull/12`)]);
-    } finally {
-      void watch.stop();
-      store.close();
     }
   });
 
@@ -426,10 +363,6 @@ const requiredPr = (s: Ready): PrRow => {
   return pr;
 };
 
-const sharedRepair = (s: Ready, id: string, state: PrRow['state']): void => {
-  s.store.keepPr(s.id, { state, seen: [...requiredPr(s).seen, `root:${id}`] });
-};
-
 const goalPr = async (s: Stand): Promise<string> => {
   const pr = requiredPr(s);
   const goal = s.store.addGoal('ship the carried work');
@@ -445,8 +378,7 @@ const goalPr = async (s: Stand): Promise<string> => {
   return goal.value;
 };
 
-const pendingRepair = (s: Stand, id: string, kind = 'ordinary'): void => {
-  if (kind === 'shared') sharedRepair(s, id, 'open');
+const pendingRepair = (s: Stand, id: string): void => {
   fixReady(s, id, []);
   s.h.checks = [{ name: 'test', state: 'pending', url: '' }];
 };
@@ -692,111 +624,6 @@ const repairTask = (s: Stand, index: number): TaskRow => {
   return found.value;
 };
 
-const JOB_LOG = 'api --allow-escape-sequences repos/{owner}/{repo}/actions/jobs/1/logs';
-const redCase = (file: string): string => `FAIL src/${file}.test.ts\nAssertionError: ${file} lost its notice\n ❯ src/${file}.test.ts:12:1`;
-
-/** Main is red on that case and a repair of it is open; the PR's own run is red on it too. */
-const redOnMain = (s: Stand, file: string): string => {
-  const evidence = redCase(file);
-  const sha = git(s.repo, ['rev-parse', 'origin/main']).trim();
-  const heal = fileHeal({ store: s.store, bus: s.bus, cwd: s.repo, start: () => undefined }, {
-    branch: 'main', sha, subject: 'setup', red: [{ name: 'test', evidence, alone: { files: [`src/${file}.test.ts`], run: 'bun test' } }],
-  })?.get(`src/${file}.test.ts`);
-  if (heal === undefined) throw new Error('main repair missing');
-  s.h.checks = [{ name: 'test', state: 'fail', url: 'https://github.com/o/r/actions/runs/7/job/1' }];
-  s.h.logs[JOB_LOG] = ok(evidence);
-  return heal;
-};
-
-/** A PR told to wait for main's repair of the one case its run is red on. */
-const waitingOnMain = async (o: Parameters<typeof stand>[0] = {}): Promise<{ readonly s: Stood; readonly heal: string }> => {
-  const s = await stand(o);
-  const heal = redOnMain(s, 'a');
-  await s.watch.tick();
-  expect([s.started, s.said.filter((line) => line.includes(`waiting on main repair #${heal}`)).length]).toEqual([[], 1]);
-  return { s, heal };
-};
-
-/** Somebody's commit on GitHub's main. */
-const mainMoves = (s: Stand): void => {
-  git(s.repo, ['commit', '-q', '--allow-empty', '-m', 'main moves']);
-  git(s.repo, ['push', '-q', 'origin', 'main']);
-};
-
-/** Another PR of the same head, told to wait as the first was. */
-const secondPr = async (s: Stand): Promise<void> => {
-  s.store.ensureTask('90', 'Another change', 'implement');
-  s.store.keepPr('90', { ...requiredPr(s), number: 13 });
-  await s.watch.tick();
-  expect(s.started).toEqual([]);
-};
-
-/** Main's repair's own PR merged on GitHub: into `base`, as `sha` or as the newest commit of main. */
-const healMerges = async (s: Stand, heal: string, o: { readonly base?: string; readonly sha?: string } = {}): Promise<void> => {
-  mainMoves(s);
-  expect(fakeDone(s.store, heal).ok).toBe(true);
-  s.store.keepPr(heal, { repo: s.repo, branch: 'heal', base: o.base ?? 'main' });
-  const pr = s.store.prOf(heal);
-  if (!pr.ok || pr.value === null) throw new Error('missing repair PR');
-  expect(await recordMergedPr(s.deps, pr.value, { briefy: false, work: false, mergedSha: o.sha ?? git(s.repo, ['rev-parse', 'main']).trim() })).toBe(true);
-};
-
-/** Two completed repair rounds, with readable commit evidence, without running another worker. */
-const exhaustedPr = (s: Stand, pr: PrRow, workId = pr.workId): PrRow => {
-  const seen = Array.from({ length: REVIEW.fixRounds }, () => {
-    const repair = s.store.addTask('Completed CI repair', 'implement');
-    if (!repair.ok) throw repair.error;
-    expect(fakeDone(s.store, repair.value, { reviewOf: workId, repo: s.repo }).ok).toBe(true);
-    return `fix:${repair.value}:${pr.pushed}:${pr.pushed}`;
-  });
-  s.store.keepPr(workId, { ...pr, state: 'open', fixing: '', seen, tries: Object.fromEntries(s.h.checks.map((c) => [`ci:${c.name}`, REVIEW.fixRounds])) });
-  const found = s.store.prOf(workId);
-  if (!found.ok || found.value === null) throw new Error('missing exhausted PR');
-  return found.value;
-};
-
-/** The same setup failure can be printed under different red test files. */
-const sharedCase = (s: Stand): { readonly pr: PrRow; readonly evidence: string; readonly signature: string } => {
-  const pr = kept(s);
-  if (pr === null) throw new Error('missing PR');
-  const evidence = 'FAIL src/a.test.ts\nError: shared setup crashed\n ❯ setup src/setup.ts:8:1';
-  const incident = incidentsOf(evidence)[0];
-  if (incident === undefined) throw new Error('missing incident');
-  return { pr, evidence, signature: incident.signature };
-};
-
-const failedChecks = (s: Stand, evidence: string): readonly PrCheck[] => {
-  const checks: readonly PrCheck[] = [{ name: 'test', state: 'fail', url: 'job-url', tail: evidence }];
-  s.h.checks = [...checks];
-  return checks;
-};
-
-/** A repair on a different owner's branch: its base includes code neither target PR asked for. */
-const sharedHome = (s: Stand, pr: PrRow, kind: string, signature: string): { readonly id: string; readonly owner: string; readonly base: string; readonly finish: () => void } => {
-  const owner = s.store.addTask('Original repair owner', 'implement');
-  if (!owner.ok) throw owner.error;
-  const source = mkdtempSync(join(tmpdir(), 'briefy-shared-repair-'));
-  git(s.repo, ['worktree', 'add', '-q', '-b', 'shared-source', source, pr.pushed]);
-  writeFileSync(join(source, 'SOURCE.md'), 'another change\n');
-  git(source, ['add', 'SOURCE.md']);
-  git(source, ['commit', '-q', '-m', 'An unrelated source change']);
-  const base = git(source, ['rev-parse', 'HEAD']).trim();
-  writeFileSync(join(source, 'ROOT.md'), 'setup repaired\n');
-  git(source, ['add', 'ROOT.md']);
-  git(source, ['commit', '-q', '-m', 'Repair the shared setup']);
-  const brief = `Repair (${markOf(signature)}) the shared setup`;
-  const task = kind !== 'goal';
-  const home = task ? s.store.addTask(brief, 'implement') : s.store.addGoal(brief);
-  if (!home.ok) throw home.error;
-  if (task) s.store.updateTask(home.value, { state: 'running', branch: 'shared-source', base: kind === 'legacy task' ? null : base, reviewOf: kind.startsWith('unowned task') ? null : owner.value, repo: kind === 'unowned task without repo' ? null : s.repo });
-  else s.store.updateGoal(home.value, { state: 'running', branch: 'shared-source', base, repo: s.repo });
-  return { id: home.value, owner: owner.value, base, finish: () => {
-    if (task) { expect(fakeDone(s.store, home.value).ok).toBe(true); return; }
-    // A goal filed with no work of its own has no accepted parts: it is approved through the real door, then finished.
-    approvedGoalDone({ store: s.store, bus: createBus() }, home.value, '');
-  } };
-};
-
 const repairContinues = async (s: Stand, round: number, commits: readonly string[]): Promise<void> => {
   expect(prState(s)).toBe('open');
   expect(s.started).toHaveLength(round + 1);
@@ -811,174 +638,6 @@ const repairContinues = async (s: Stand, round: number, commits: readonly string
   await s.watch.tick();
   expect(s.started).toHaveLength(round + 1);
 };
-
-const reopenWatch = (s: Stand): PrWatch => {
-  void s.watch.stop();
-  s.store.keepPr(s.id, { state: 'open', fixing: '' });
-  return createPrWatch(s.deps);
-};
-
-const rootTakesOver = async (s: Stand, green: () => void): Promise<void> => {
-  expect(prState(s)).toBe('stopped');
-  const roots = s.started.map((_, index) => repairTask(s, index)).filter((t) => t.brief.includes('root-cause:'));
-  expect(roots).toHaveLength(1);
-  const root = roots[0];
-  if (root === undefined) throw new Error('no root-cause task');
-  expect(root.brief).toContain('of a failure that repeated on 2 tasks');
-  expect(root.brief).toContain(`AssertionError: repair ${String(REVIEW.fixRounds)} still loses the queued notice`);
-  expect(s.said.at(-1)).toContain(`root-cause task #${root.id}`);
-  expect(s.h.calls.some((c) => c[1] === 'comment' && c.some((arg) => arg.includes(`root-cause task #${root.id}`)))).toBe(true);
-  expect(s.said.some((line) => line.includes('it is yours'))).toBe(false);
-  // Even a restart and an externally reopened row must reuse the persisted root-cause mark.
-  const restarted = reopenWatch(s);
-  try {
-    await restarted.tick();
-    await restarted.tick();
-    expect(s.started).toHaveLength(REVIEW.fixRounds + 1);
-    expect(prState(s)).toBe('stopped');
-    expect(kept(s)?.fixing).toBe(root.id);
-    await fixLands(s, root.id, []);
-    expect(prState(s)).toBe('open');
-    green();
-    await restarted.tick();
-    expect(prState(s)).toBe('open');
-    expect(s.h.calls.filter((call) => call[1] === 'merge')).toHaveLength(0);
-    expect(fakeDone(s.store, s.id).ok).toBe(true);
-    await restarted.tick();
-    expect(prState(s)).toBe('merged');
-    expect(requiredPr(s).seen).toContain(`merged-as:${requiredPr(s).pushed}`);
-  } finally {
-    void restarted.stop();
-  }
-};
-
-describe('a PR told to wait for main’s repair', () => {
-  it('brings the repaired main in with one fix, over ticks and a restart, for each PR that waited', async () => {
-    const { s, heal } = await waitingOnMain();
-    await secondPr(s);
-    await healMerges(s, heal);
-    let watch = s.watch;
-    try {
-      await watchTicks(watch, 2);
-      expect(s.started).toHaveLength(2);
-      expect([0, 1].map((i) => repairTask(s, i).reviewOf).sort()).toEqual([s.id, '90'].sort());
-      const brief = parseBriefLine(repairTask(s, 0).brief).task;
-      expect(brief).toContain(`main repair #${heal} merged`);
-      expect(brief).toContain('Merge origin/main into your checkout');
-      expect(s.said).toContainEqual(expect.stringContaining(`test failed (main repair #${heal} merged) — fixing it in #`));
-      watch = await restartWatch(watch, s.deps);
-      expect(s.started).toHaveLength(2);
-    } finally {
-      await closeWatch(watch, s);
-    }
-  });
-
-  it('keeps waiting, said once, on a repair done with no pull request, with one open, and with one closed', async () => {
-    const { s, heal } = await waitingOnMain();
-    try {
-      expect(fakeDone(s.store, heal).ok).toBe(true);
-      mainMoves(s);
-      await watchTicks(s.watch, 2);
-      s.store.keepPr(heal, { repo: s.repo, branch: 'heal', base: 'main', state: 'open' });
-      await s.watch.tick();
-      s.store.keepPr(heal, { state: 'closed', fromStates: ['open'] });
-      await watchTicks(s.watch, 2);
-      expect(s.started).toEqual([]);
-      const told = s.said.filter((line) => line.includes('still waiting for main'));
-      expect(told).toHaveLength(2);
-      expect(told[0]).toContain(`main repair #${heal} is done with no pull request`);
-      expect(told[1]).toContain(`main repair #${heal} had its pull request closed`);
-    } finally {
-      closeStand(s);
-    }
-  });
-
-  it.each(['failed', 'dropped'] as const)('starts nothing for two waiting PRs when the repair is %s and main moves for another reason', async (state) => {
-    const { s, heal } = await waitingOnMain();
-    await secondPr(s);
-    let watch = s.watch;
-    try {
-      s.store.updateTask(heal, { state, fromStates: ['queued'] });
-      mainMoves(s);
-      git(s.repo, ['fetch', '-q', 'origin']);
-      await watchTicks(watch, 2);
-      watch = await restartWatch(watch, s.deps);
-      expect(s.started).toEqual([]);
-      expect(s.said.filter((line) => line.includes(`main repair #${heal} ${state} — still waiting`))).toHaveLength(2);
-    } finally {
-      await closeWatch(watch, s);
-    }
-  });
-
-  it.each(['a goal branch', 'a merge the base does not hold'] as const)('starts nothing for a repair merged as %s', async (what) => {
-    const { s, heal } = await waitingOnMain();
-    try {
-      await healMerges(s, heal, what === 'a goal branch' ? { base: 'briefy/g5' } : { sha: requiredPr(s).pushed });
-      await watchTicks(s.watch, 2);
-      expect(prState(s)).toBe('open');
-      expect(s.started).toEqual([]);
-    } finally {
-      closeStand(s);
-    }
-  });
-
-  it('starts no fix on a base it could not fetch, and tries again on the next look', async () => {
-    const { s, heal } = await waitingOnMain();
-    await healMerges(s, heal);
-    const fetching = failingGit('fetch', BAD_GATEWAY);
-    try {
-      await watchTicks(s.watch, 2);
-      expect([s.started, fetching.ran()]).toEqual([[], 2]);
-      expect(s.said.filter((line) => line.includes('could not fetch main'))).toHaveLength(1);
-      fetching.spy.mockRestore();
-      await watchTicks(s.watch, 2);
-      expect(s.started).toHaveLength(1);
-    } finally {
-      fetching.spy.mockRestore();
-      closeStand(s);
-    }
-  });
-
-  it('waits again for main’s next cause on the head the fix pushed', async () => {
-    const { s, heal } = await waitingOnMain();
-    try {
-      await healMerges(s, heal);
-      await s.watch.tick();
-      const next = redOnMain(s, 'b');
-      await fixLands(s, s.started[0] ?? '', []);
-      await watchTicks(s.watch, 2);
-      expect(s.started).toHaveLength(1);
-      expect(s.said.filter((line) => line.includes(`waiting on main repair #${next}`))).toHaveLength(1);
-      expect(prState(s)).toBe('open');
-    } finally {
-      closeStand(s);
-    }
-  });
-
-  it('asks first off full-auto, and takes a no for that head', async () => {
-    const { s, heal } = await waitingOnMain({ auto: false, answer: 'leave it' });
-    try {
-      await healMerges(s, heal);
-      await watchTicks(s.watch, 2);
-      expect(s.cards.map((card) => card.text)).toEqual([`PR #12: test failed (main repair #${heal} merged) — fix it?`]);
-      expect(s.started).toEqual([]);
-    } finally {
-      closeStand(s);
-    }
-  });
-
-  it.each(['closed', 'stopped'] as const)('leaves a %s PR alone once main is repaired', async (state) => {
-    const { s, heal } = await waitingOnMain();
-    try {
-      s.store.keepPr(s.id, { state, fromStates: ['open'] });
-      await healMerges(s, heal);
-      await watchTicks(s.watch, 2);
-      expect([s.started, prState(s)]).toEqual([[], state]);
-    } finally {
-      closeStand(s);
-    }
-  });
-});
 
 describe('the PR watch, on full-auto', () => {
   it.each(['child', 'goal'])('records an already merged goal PR once when the %s branch was deleted', async (deleted) => {
@@ -1069,12 +728,11 @@ describe('the PR watch, on full-auto', () => {
     }
   });
 
-  it.each(['ordinary', 'shared', 'sibling', 'owner-advanced'])('resumes a pushed %s repair after its receipt fails while retaining its pushed commit', async (kind) => {
+  it.each(['ordinary', 'sibling', 'owner-advanced'])('resumes a pushed %s repair after its receipt fails while retaining its pushed commit', async (kind) => {
     const s = await redOnce();
     let watch = s.watch;
     const repair = repairTask(s, 0);
     const original = requiredPr(s);
-    if (kind === 'shared') sharedRepair(s, repair.id, 'stopped');
     let tracked = '';
     if (kind === 'sibling') {
       const task = s.store.addTask('Repair the other finding', 'implement');
@@ -1175,10 +833,10 @@ describe('the PR watch, on full-auto', () => {
     } finally { await closeWatch(watch, s); }
   });
 
-  it.each([{ kind: 'ordinary' }, { kind: 'shared' }])('hands a terminal $kind publication failure back once across ticks and recovery', async ({ kind }) => {
+  it('hands a terminal publication failure back once across ticks and recovery', async () => {
     const s = await redOnce();
     const id = s.started[0] ?? '';
-    pendingRepair(s, id, kind);
+    pendingRepair(s, id);
     const gitRun = results.git;
     let pushes = 0;
     const refused = vi.spyOn(results, 'git').mockImplementation((cwd, args) => {
@@ -1209,7 +867,6 @@ describe('the PR watch, on full-auto', () => {
       if (!other.ok) throw other.error;
       tracked = other.value;
       s.store.updateTask(tracked, { state: 'running', reviewOf: s.id });
-      sharedRepair(s, id, 'stopped');
       s.store.keepPr(s.id, { fixing: tracked });
     }
     const answering = requiredPr(s).answering;
@@ -1245,13 +902,16 @@ describe('the PR watch, on full-auto', () => {
         expect(requiredPr(s).seen).not.toContain(`fix-failed:${id}`);
       }
     };
+    const finished = (): void => { s.bus.emit({ type: 'task.done', taskId: id, summary: 'repaired', confidence: 1, workerId: 'fake', kept: { facts: 0, decisions: 0 }, branch: '', firstDone: false, reviewOf: s.id }); };
     try {
+      // A sibling's repair is taken up at its own ending: the PR follows the other one.
+      if (kind === 'sibling') finished();
       await watch.tick();
       settledPr();
       await watch.tick();
       await watch.stop();
       watch = createPrWatch(deps);
-      s.bus.emit({ type: 'task.done', taskId: id, summary: 'repaired', confidence: 1, workerId: 'fake', kept: { facts: 0, decisions: 0 }, branch: '', firstDone: false, reviewOf: s.id });
+      finished();
       await watch.tick();
       await watch.tick();
       expect(replies).toBe(expected.replies);
@@ -1322,12 +982,11 @@ describe('the PR watch, on full-auto', () => {
     } finally { spy.mockRestore(); await closeWatch(watch, s); }
   });
 
-  it.each(['ordinary', 'shared'])('re-plans an unpushed %s reservation after the owner advances the remote', async (kind) => {
+  it('re-plans an unpushed reservation after the owner advances the remote', async () => {
     const s = await redOnce();
     const id = s.started[0] ?? '';
     const original = requiredPr(s);
-    if (kind === 'shared') sharedRepair(s, id, 'open');
-    pendingRepair(s, id);
+      pendingRepair(s, id);
     const gitRun = results.git;
     const interrupt = vi.spyOn(results, 'git').mockImplementation((cwd, args) => args[0] === 'push'
       ? Promise.reject(new Error('Could not resolve host: github.com (interrupted before pushing the reservation)')) : gitRun(cwd, args));
@@ -1837,7 +1496,7 @@ describe('the PR watch, on full-auto', () => {
     }
   });
 
-  it.each(['GitHub', 'merge gate'])('repairs repeated red %s checks with prior commits and fresh logs, then files one root cause', async (source) => {
+  it.each(['GitHub', 'merge gate'])('repairs repeated red %s checks with prior commits and fresh logs, then stops and says it is the person’s', async (source) => {
     const s = await stand();
     const gate = source === 'merge gate' ? vi.spyOn(prGate, 'gateMerge') : undefined;
     const check = (round: number): void => {
@@ -1876,256 +1535,17 @@ describe('the PR watch, on full-auto', () => {
         await s.watch.tick();
         if (round < REVIEW.fixRounds) await repairContinues(s, round, commits);
       }
-      await rootTakesOver(s, () => {
-        gate?.mockResolvedValue([]);
-        s.h.checks = [{ name: 'test', state: 'pass', url: '' }];
-      });
+      expect(prState(s)).toBe('stopped');
+      expect(s.started).toHaveLength(REVIEW.fixRounds);
+      const told = `still fails after ${String(REVIEW.fixRounds)} repairs, so Briefy stopped here: it is yours.`;
+      expect(s.said.at(-1)).toContain(told);
+      const comments = (): number => s.h.calls.filter((c) => c[1] === 'comment' && c.some((arg) => arg.includes(told))).length;
+      expect(comments()).toBe(1);
+      // It is said once: the next reads of a stopped PR repeat nothing and file nothing.
+      await watchTicks(s.watch, 2);
+      expect([comments(), s.started.length, prState(s)]).toEqual([1, REVIEW.fixRounds, 'stopped']);
     } finally {
       gate?.mockRestore();
-      closeStand(s);
-    }
-  });
-
-  it.each(['unreadable commit', 'missing second repair'])('stops and reports a bound escalation with %s', async (failure) => {
-    await withRedPr(async (s, pr) => {
-      const repair = repairTask(s, 0);
-      expect(fakeDone(s.store, repair.id).ok).toBe(true);
-      s.store.keepPr(s.id, {
-        fixing: '', tries: { 'ci:test': REVIEW.fixRounds },
-        seen: [`fix:${repair.id}:${pr.pushed}:${failure === 'unreadable commit' ? '0'.repeat(40) : pr.pushed}`],
-      });
-      await s.watch.tick();
-      expect(prState(s)).toBe('stopped');
-      expect(s.said.at(-1)).toContain('stopped at the repair bound — root-cause filing failed');
-      expect(s.said.at(-1)).toContain(failure === 'unreadable commit' ? `could not read fix #${repair.id}` : 'root-cause filing needs two distinct repair tasks');
-      expect(s.started).toHaveLength(1);
-      const notices = s.said.length;
-      await s.watch.tick();
-      void s.watch.stop();
-      const restarted = createPrWatch(s.deps);
-      try {
-        await restarted.tick();
-        expect(s.said).toHaveLength(notices);
-        expect(s.started).toHaveLength(1);
-        expect(s.said.some((line) => line.includes('it is yours'))).toBe(false);
-      } finally {
-        void restarted.stop();
-      }
-    });
-  });
-
-  it.each(['marked task', 'quoted task', 'quoted goal'])('attaches existing root-cause work from a %s to the exhausted PR', async (home) => {
-    await withRedPr(async (s, pr) => {
-      const message = `PR #${String(pr.number)} CI check \`test\` remains red after repair`;
-      const brief = home === 'marked task' ? `Find the cause (${markOf(`failed: ${message}`)})` : message;
-      const existing = home === 'quoted goal' ? s.store.addGoal(brief) : s.store.addTask(brief, 'implement');
-      const second = s.store.addTask('Another completed CI repair', 'implement');
-      if (!existing.ok) throw existing.error;
-      if (!second.ok) throw second.error;
-      const ids = [repairTask(s, 0).id, second.value];
-      const seen = ids.map((id) => {
-        expect(fakeDone(s.store, id, { reviewOf: s.id }).ok).toBe(true);
-        return `fix:${id}:${pr.pushed}:${pr.pushed}`;
-      });
-      s.store.keepPr(s.id, {
-        fixing: '', tries: { 'ci:test': REVIEW.fixRounds }, seen,
-      });
-      const checkHome = (): void => {
-        expect(kept(s)).toMatchObject({ state: 'stopped', fixing: existing.value });
-        expect(kept(s)?.seen).toContain(`root:${existing.value}`);
-        if (home !== 'quoted goal') expect(s.store.task(existing.value)).toMatchObject({ ok: true, value: { reviewOf: null, repo: null } });
-        expect(s.started).toHaveLength(1);
-        expect(s.said.at(-1)).toContain(`root-cause work ${home === 'quoted goal' ? '' : '#'}${existing.value} already carries it`);
-        // A stopped PR is still read for its owner's merge; nothing else follows the comment.
-        expect(s.h.calls.filter((call) => call.at(-1) !== 'repos/o/r/pulls/12').at(-1)).toEqual(['pr', 'comment', String(pr.number), '--body', expect.stringContaining('already carries it')]);
-        expect(s.said.some((line) => line.includes('it is yours'))).toBe(false);
-      };
-      await s.watch.tick();
-      checkHome();
-      const restarted = reopenWatch(s);
-      try {
-        await restarted.tick();
-        await restarted.tick();
-        checkHome();
-      } finally {
-        void restarted.stop();
-      }
-    });
-  });
-
-  it('groups six failed jobs by incident and recovers independent root repairs after restart', async () => {
-    const s = await stand();
-    let watch = s.watch;
-    try {
-      const pr = kept(s);
-      if (pr === null) throw new Error('missing PR');
-      const files = ['a', 'b', 'c', 'd', 'e', 'f'];
-      const shared = `${files.map((file) => `FAIL src/${file}.test.ts`).join('\n')}\nError: shared setup crashed\n ❯ setup src/setup.ts:8:1`;
-      const independent = 'FAIL src/own.test.ts\nAssertionError: independent notice lost\n ❯ src/own.test.ts:12:1';
-      s.h.checks = files.map((file, i) => {
-        const job = String(i + 1);
-        s.h.logs[`api --allow-escape-sequences repos/{owner}/{repo}/actions/jobs/${job}/logs`] = ok(`${shared}${i === 0 ? `\n${independent}` : ''}`);
-        return { name: `test-${file}`, state: 'fail', url: `https://github.com/o/r/actions/runs/7/job/${job}` };
-      });
-      exhaustedPr(s, pr);
-      await watch.tick();
-      expect(s.started).toHaveLength(2);
-      const roots = s.started.map((_, i) => repairTask(s, i));
-      const sharedRoot = roots.find((r) => r.brief.includes('shared setup crashed'));
-      const ownRoot = roots.find((r) => r.brief.includes('independent notice lost'));
-      if (sharedRoot === undefined || ownRoot === undefined) throw new Error('missing independent root repairs');
-      expect(sharedRoot.id).not.toBe(ownRoot.id);
-      for (const file of ['a', 'b', 'c', 'd', 'e', 'f']) {
-        expect(sharedRoot.brief).toContain(`test-${file}`);
-        expect(sharedRoot.brief).toContain(`src/${file}.test.ts`);
-      }
-      expect(sharedRoot.brief).not.toContain('independent notice lost');
-      expect(ownRoot.brief).not.toContain('shared setup crashed');
-      s.h.checks = [{ name: 'test', state: 'pending', url: '' }];
-      // No completion event: the existing watch tick must recover each finished branch after a restart.
-      for (const [index, root] of roots.entries()) {
-        void watch.stop();
-        fixReady(s, root.id, [], { from: pr.pushed, file: `FIX-${root.id}.md` });
-        watch = createPrWatch(s.deps);
-        await watch.tick();
-        expect(s.said).toContainEqual(expect.stringContaining(`pushed fix #${root.id}`));
-        expect(prState(s)).toBe(index === 0 ? 'stopped' : 'open');
-      }
-      expect(s.started).toHaveLength(2);
-      expect(kept(s)?.fixing).toBe('');
-    } finally {
-      void watch.stop();
-      s.store.close();
-    }
-  });
-
-  it('keeps an attached incident when filing an independent repair fails', async () => {
-    const s = await stand();
-    try {
-      const { pr, evidence } = sharedCase(s);
-      const checks = failedChecks(s, `${evidence}\nFAIL src/other.test.ts\nError: other setup failed\n ❯ src/other.ts:9:1`);
-      const exhausted = exhaustedPr(s, pr);
-      const original = s.store.addTask.bind(s.store);
-      const add = vi.spyOn(s.store, 'addTask');
-      add.mockImplementationOnce(original).mockReturnValueOnce(err(new Error('repair queue unavailable')));
-      await fileFix(s.deps, exhausted, { kind: 'fix', checks, said: [], conflict: false, keys: [`${pr.pushed}:ci:test`] });
-      expect(s.started).toHaveLength(1);
-      const root = repairTask(s, 0);
-      expect(kept(s)).toMatchObject({ state: 'stopped', fixing: root.id });
-      expect(kept(s)?.seen).toContain(`root:${root.id}`);
-      expect(s.said.at(-1)).toContain('repair queue unavailable');
-      add.mockRestore();
-    } finally {
-      closeStand(s);
-    }
-  });
-
-  it.each(['task', 'goal', 'unowned task', 'unowned task without repo'])('reuses a shared %s for two PRs without taking its ownership or unrelated code', async (kind) => {
-    const s = await stand();
-    try {
-      const { pr, evidence, signature } = sharedCase(s);
-      const second = s.store.addTask('Another PR', 'implement');
-      if (!second.ok) throw second.error;
-      const home = sharedHome(s, pr, kind, signature);
-      git(s.repo, ['push', '-q', 'origin', `${pr.pushed}:refs/heads/second-pr`]);
-      const checks = failedChecks(s, evidence);
-      for (const [i, workId] of [s.id, second.value].entries()) {
-        const exhausted = exhaustedPr(s, { ...pr, number: 12 + i, branch: i === 0 ? pr.branch : 'second-pr' }, workId);
-        await fileFix(s.deps, exhausted, { kind: 'fix', checks, said: [], conflict: false, keys: [`${pr.pushed}:ci:test`] });
-        expect(s.store.prOf(workId)).toMatchObject({ ok: true, value: { state: 'stopped', fixing: home.id } });
-        const linked = s.store.prOf(workId);
-        expect(linked.ok ? linked.value?.seen : []).toContain(`root:${home.id}`);
-        if (kind !== 'goal') {
-          expect(s.store.task(home.id)).toMatchObject({ ok: true, value: {
-            reviewOf: kind.startsWith('unowned task') ? null : home.owner,
-            repo: kind === 'unowned task without repo' ? null : s.repo, base: home.base,
-          } });
-        }
-      }
-      expect(s.started).toEqual([]);
-      home.finish();
-      s.h.checks = [{ name: 'test', state: 'pending', url: '' }];
-      await s.watch.tick();
-      const origin = git(s.repo, ['remote', 'get-url', 'origin']).trim();
-      const targets: readonly (readonly [string, string])[] = [[s.id, pr.branch], [second.value, 'second-pr']];
-      for (const [workId, branch] of targets) {
-        expect(s.store.prOf(workId)).toMatchObject({ ok: true, value: { state: 'open', fixing: '' } });
-        expect(git(origin, ['show', `${branch}:ROOT.md`]).trim()).toBe('setup repaired');
-        expect(git(origin, ['ls-tree', '--name-only', branch])).not.toContain('SOURCE.md');
-      }
-    } finally {
-      closeStand(s);
-    }
-  });
-
-  it('reports a shared repair with no recorded base without pushing unrelated code or retrying forever', async () => {
-    const s = await stand();
-    try {
-      const { pr, evidence, signature } = sharedCase(s);
-      const home = sharedHome(s, pr, 'legacy task', signature);
-      home.finish();
-      const checks = failedChecks(s, evidence);
-      const exhausted = exhaustedPr(s, pr);
-      await fileFix(s.deps, exhausted, { kind: 'fix', checks, said: [], conflict: false, keys: [`${pr.pushed}:ci:test`] });
-      await s.watch.tick();
-      expect(kept(s)).toMatchObject({ state: 'stopped', fixing: '', pushed: pr.pushed });
-      expect(s.said.at(-1)).toContain('shared repair has no recorded base');
-      expect(s.started).toEqual([]);
-      const origin = git(s.repo, ['remote', 'get-url', 'origin']).trim();
-      expect(git(origin, ['rev-parse', pr.branch]).trim()).toBe(pr.pushed);
-      const notices = s.said.length;
-      await s.watch.tick();
-      expect(s.said).toHaveLength(notices);
-    } finally {
-      closeStand(s);
-    }
-  });
-
-  it.each(['completed mark', 'open quote'])('gives each PR its own root-cause repair despite another PR’s %s', async (prior) => {
-    const s = await stand();
-    try {
-      const base = kept(s);
-      if (base === null) throw new Error('no PR');
-      s.h.checks = [{ name: 'test', state: 'fail', url: 'https://github.com/o/r/actions/runs/7/job/1' }];
-      s.h.logs['api --allow-escape-sequences repos/{owner}/{repo}/actions/jobs/1/logs'] = ok('AssertionError: queued notice lost');
-      for (const [index, number] of [63, 73].entries()) {
-        const work = index === 0 ? ok(s.id) : s.store.addTask('Ship the next PR', 'implement');
-        if (!work.ok) throw work.error;
-        const seen = Array.from({ length: REVIEW.fixRounds }, () => {
-          const repair = s.store.addTask(`Repair PR #${String(number)}`, 'implement');
-          if (!repair.ok) throw repair.error;
-          expect(fakeDone(s.store, repair.value, { reviewOf: work.value, repo: s.repo }).ok).toBe(true);
-          return `fix:${repair.value}:${base.pushed}:${base.pushed}`;
-        });
-        expect(s.store.keepPr(work.value, { ...base, number, state: 'open', fixing: '', seen, tries: { 'ci:test': REVIEW.fixRounds } }).ok).toBe(true);
-        await s.watch.tick();
-        expect(s.started).toHaveLength(index + 1);
-        const root = repairTask(s, index);
-        expect(root).toMatchObject({ reviewOf: work.value, repo: s.repo });
-        expect(root.brief).toContain(`PR #${String(number)} CI check \`test\` remains red after repair`);
-        expect(root.brief).toContain('of a failure that repeated on 2 tasks');
-        expect(root.brief).toContain('AssertionError: queued notice lost');
-        expect(s.store.prOf(work.value)).toMatchObject({ ok: true, value: { state: 'stopped', fixing: root.id } });
-        expect(s.said.at(-1)).toContain(`PR #${String(number)}: test is still red`);
-        expect(s.h.calls).toContainEqual(['pr', 'comment', String(number), '--body', expect.stringContaining(`root-cause task #${root.id}`)]);
-        // Repeat the observation after reopening: the same PR still gets only one root task.
-        expect(s.store.keepPr(work.value, { state: 'open', fixing: '' }).ok).toBe(true);
-        await s.watch.tick();
-        await s.watch.tick();
-        expect(s.started).toHaveLength(index + 1);
-        expect(s.store.prOf(work.value)).toMatchObject({ ok: true, value: { state: 'stopped', fixing: root.id } });
-        if (prior === 'completed mark') {
-          // Resume watching before observing closure; only its completed receipt should reach the next PR.
-          expect(s.store.keepPr(work.value, { state: 'open', fixing: '' }).ok).toBe(true);
-          expect(s.store.keepPr(work.value, { state: 'closed' }).ok).toBe(true);
-          expect(fakeDone(s.store, root.id).ok).toBe(true);
-        } else {
-          // Also exercise quotedOpen independently of the persisted hash mark.
-          expect(s.store.updateTask(root.id, { brief: root.brief.replace(/root-cause:[0-9a-f]{8}/u, '') }).ok).toBe(true);
-        }
-      }
-      expect(s.said.some((line) => line.includes('it is yours'))).toBe(false);
-    } finally {
       closeStand(s);
     }
   });

@@ -10,7 +10,6 @@ import { fixtureRepo } from '../workers/fixture.js';
 import { asAdapterId } from '../workers/adapter.js';
 import { announce } from './legs.js';
 import { NO_QUOTA, recordedHarness, settled } from './fixture.js';
-import { createRootCause } from './root-cause.js';
 import type { Assign, Placement } from './assign.js';
 import { answerLease, answerRunner } from './model-fixture.js';
 import { createTaskRunner } from './tasks.js';
@@ -364,8 +363,6 @@ describe('worker admission uses the sign-in doctor', () => {
     const options = { ...f.options, assign: { ...f.options.assign, rank }, login };
     let runner = createTaskRunner(options);
     let asker = h.asker;
-    const file = vi.fn(() => Promise.resolve('unexpected code repair'));
-    const roots = createRootCause({ ...h, file });
     try {
       await runner.run('1', brief, 'investigate');
       await runner.run('2', brief, 'review');
@@ -375,7 +372,6 @@ describe('worker admission uses the sign-in doctor', () => {
       expect(login.mock.calls.map(([pick]) => pick.adapter)).toEqual(['raw-openai', 'raw-openai']);
       expect(h.asker.pending()).toHaveLength(1);
       expect(h.seen.filter((e) => e.type === 'task.paused').map((e) => e.taskId)).toEqual(['1', '2']);
-      expect(file).not.toHaveBeenCalled();
       if (restart) {
         const card = asker.pending()[0]?.questionId;
         runner.stop();
@@ -396,10 +392,9 @@ describe('worker admission uses the sign-in doctor', () => {
       expect(rank.mock.calls[0]?.[0]).toMatchObject({ taskId: '1', spec: brief });
       expect(f.compile).toHaveBeenCalledTimes(2);
       expect(f.acquire).not.toHaveBeenCalled();
-      expect(file).not.toHaveBeenCalled();
       expect(asker.pending()).toEqual([]);
       expect(h.seen.filter((e) => e.type === 'task.resumed').map((e) => e.taskId)).toEqual(['1', '2']);
-    } finally { roots.stop(); runner.stop(); f.runner.stop(); asker.denyAll(); h.asker.denyAll(); h.store.close(); }
+    } finally { runner.stop(); f.runner.stop(); asker.denyAll(); h.asker.denyAll(); h.store.close(); }
   });
 
   it('shares a key incident across models and resumes its holds when the doctor clears it', async () => {

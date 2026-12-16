@@ -155,8 +155,8 @@ export const ranIn = (git: Git, repo: string, o: { readonly sha: string; readonl
   const red = new Set(first.filter((c) => !c.ok).map((c) => c.name));
   if (red.size === 0) return first;
   // **Red twice, or it is not red** (proof run 10, 2026-09-26): a checkout whose install broke under load failed
-  // test, lint and typecheck on a main that was green, and main-watch filed a heal for nothing. What is red here heals
-  // main, fixes a PR or holds a merge back, so a failure is run once more, in a checkout of its own, before it counts.
+  // test, lint and typecheck on a main that was green, and a repair was filed for nothing. What is red here
+  // fixes a PR or holds a merge back, so a failure is run once more, in a checkout of its own, before it counts.
   // Green the second time, it says it was flaky (task row 105): before, the line read a plain `test ✓`. A flaky green
   // vouches for no tree, so this run keeps no receipt (`receipts.ts`); a red never had one to find.
   const { ran: again } = await ranOnce(git, repo, { ...o, checks: o.checks.filter((c) => red.has(c.name)) }, { scope });

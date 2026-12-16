@@ -10,8 +10,7 @@
 import { loadedRunOf, ranNoTest, testRunOf, UNLOADED } from './check-words.js';
 import { importsOf } from './cases.js';
 import { failuresOf } from './own-cases.js';
-import { failedCasesOf, redLinesOf } from './red-alone.js';
-import { startupError } from './throw-probe.js';
+import { failedCasesOf, redLinesOf, startupError } from './red-alone.js';
 import type { Check } from './verify.js';
 import { withoutAnsi } from '../workers/filter.js';
 import { posix } from 'node:path';
@@ -54,7 +53,7 @@ export const fileRunOf = (c: Check): FileRun => {
   if (c.ok) return ranNoTest(c) ? { kind: 'unloaded', why: 'it ran no test' } : { kind: 'green', ran: counted(said) };
   const why = neverRan(said);
   if (why !== null) return { kind: 'unloaded', why };
-  // Each failed case by its full name with the first error under it, as the throw-probe reads them (`own-cases.ts`).
+  // Each failed case by its full name with the first error under it (`own-cases.ts`).
   const cases = failuresOf(said);
   // A runner that names no case is read whole: a load error in its words is no failure of the code.
   const unloaded = cases.size === 0 ? said.split('\n').find((l) => UNLOADED.test(l)) : undefined;

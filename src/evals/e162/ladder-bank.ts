@@ -2,7 +2,7 @@
 // underneath, the same tasks, the same model). The toy bank (`bank.ts`) is L2 and the history bank (`history.ts`) is L3;
 // this file holds the rest of the levels: L0 lines that ask for no change, L1 easy work as a person types it, two L2
 // goals of three numbered parts (the chat files those as goals, `delegate.ts`), and L4, a rule said in one session that
-// a task in the next must keep. Pages (L1) are in `ladder-pages.ts`, the watched main (L5) in `ladder-watch.ts`.
+// a task in the next must keep. Pages (L1) are in `ladder-pages.ts`.
 //
 // Every task carries its **reference**: the files a right answer would leave. `ladder-bank.test.ts` proves each hidden
 // oracle passes on the reference and fails on the untouched fixture before any model spends a token on it — an oracle
@@ -10,22 +10,21 @@
 import { head, repo } from './bank.js';
 import type { PageCheck } from './ui-oracle.js';
 
-export type Level = 'L0' | 'L1' | 'L2' | 'L3' | 'L4' | 'L5';
+export type Level = 'L0' | 'L1' | 'L2' | 'L3' | 'L4';
 
 /** How a task is judged once the tool is done with it. `node`: a hidden `node --test` file at the work's tip. `page`: the
  *  work served and driven in a headless browser (`ui-oracle.ts`). `answer`: nothing changed, nothing filed, and the
- *  reply says what `says` matches. `quiet`: a watched main that only looked red — no code changed, no task filed. */
+ *  reply says what `says` matches. */
 export type Oracle =
   | { readonly kind: 'node'; readonly test: string }
   | { readonly kind: 'page'; readonly check: PageCheck }
-  | { readonly kind: 'answer'; readonly says: RegExp }
-  | { readonly kind: 'quiet' };
+  | { readonly kind: 'answer'; readonly says: RegExp };
 
 export type LadderTask = {
   readonly level: Level;
   readonly files: Readonly<Record<string, string>>;
   readonly oracle: Oracle;
-  /** The files a right answer leaves, written over the fixture; none where nothing should change (L0, L5 quiet). */
+  /** The files a right answer leaves, written over the fixture; none where nothing should change (L0). */
   readonly reference: Readonly<Record<string, string>>;
   /** L4: what the owner said in the session before this one — the rule the task must keep. */
   readonly before?: string;

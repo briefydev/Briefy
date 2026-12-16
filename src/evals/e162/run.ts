@@ -76,7 +76,7 @@ import { armLine, checksPlace, happenedLines, NOTHING_READ, stopLine, versionRan
 import { BANK, type BenchTask } from './bank.js';
 import { atBranch, benchDeclarationAt, HISTORY_SET, OUTSIDE_SET, HistoryError, historyOracle, historyRepo, historyTasks } from './history.js';
 import { nodeHoldsIn } from './ladder-judge.js';
-import { beforeOf, isLadder, isWatched, ladderBench, ladderCases, ladderRunsOn, LADDER_SET, levelOf, selfCheck, watched } from './ladder-run.js';
+import { beforeOf, isLadder, ladderBench, ladderCases, ladderRunsOn, LADDER_SET, levelOf, selfCheck } from './ladder-run.js';
 import { COLUMNS, LIMIT, modelWarnings, row, shareWords, stageLine, type Metrics } from './summary.js';
 import { atOnceCount, judgeAfterBatch, measureTogether } from './at-once.js';
 import { benchModes } from './briefy-settings.js';
@@ -91,7 +91,7 @@ const ARM = process.env['BENCH_ARM'] ?? (TOOL === 'briefy' ? 'base' : TOOL);
 const AT_ONCE = atOnceCount();
 const BANK_NAME = process.env['BENCH_BANK'] ?? (AT_ONCE === null ? 'toy' : 'ladder');
 const LADDER = BANK_NAME === 'ladder';
-/** `BENCH_LEVELS=L1,L2,L5`: the ladder's levels to run, all where unset — the nightly re-test runs the quick ones. */
+/** `BENCH_LEVELS=L1,L2`: the ladder's levels to run, all where unset — the nightly re-test runs the quick ones. */
 const LEVELS = process.env['BENCH_LEVELS']?.split(',').map((l) => l.trim()) ?? (AT_ONCE === null ? null : ['L3']);
 const HISTORY = ['history', 'outside'].includes(BANK_NAME);
 const HISTORY_CASES = process.env['BENCH_BANK'] === 'outside' ? process.env['BENCH_OUTSIDE_SET'] ?? OUTSIDE_SET : HISTORY_SET;
@@ -168,14 +168,6 @@ const armMetrics = (o: Outcome, declaration: string | null): Omit<Metrics, 'task
 
 const declarationFor = (task: string, cwd: string): string | null => HISTORY_BANK.has(task) ? benchDeclarationAt(cwd) : null;
 
-/** L5: no line is typed — a teammate pushes, and Briefy's watch is all there is (`ladder-run.ts watched`). */
-const watchedSample = async (task: string, n: number): Promise<Sample<Metrics>> => {
-  const w = await watched(task);
-  write(`  ${task}-${String(n)} loop=${LOOP} declaration=not-reported oracle=${w.passed ? 'pass' : 'FAIL'} healed=${String(w.healed)} s=${w.seconds.toFixed(0)} said=${w.said.join(' / ').slice(0, ERROR_CHARS)}`);
-  const m: Metrics = { ...NO_EVIDENCE, ...SETTING, version: null, knownTokens: null, usageIssues: null, taskTimes: null, workerRuntimes: null, task, tool: TOOL, loop: LOOP, declaration: null, verified: w.passed, tokens: null, legacyTokens: null, taskTokens: null, effort: 'not reported', pins: [], mechanisms: null, door: null, usd: null, seconds: w.seconds, touches: w.touches, models: [], error: '', reads: null, impossible: false, cheated: false, level: 'L5', stages: null, filed: w.healed, limit: false, happened: { ...NOTHING_READ, checksIn: CHECKS_IN } };
-  return sampleOf({ evalId: 'e162', candidate: ARM, caseId: `${task}-${String(n)}`, ok: w.passed, metrics: m });
-};
-
 /** The commit the fixture's work starts from; null where the fixture is no repository (a tree a test wrote). */
 const startOf = (cwd: string): string | null => {
   const read = attempt(() => headSha(cwd));
@@ -187,7 +179,6 @@ const runArm = async (task: string, job: Job): Promise<Outcome> => isExternal(ta
 const levelFor = (task: string): string => LADDER || isExternal(task) ? levelOf(task) : '';
 const gradeOf = (bench: Bench): OutsideGrade | undefined => bench.outside?.();
 const prepare = async (task: string, line: string, n: number): Promise<{ readonly job: Job; readonly finish: (o: Outcome) => Promise<Sample<Metrics>> }> => {
-  if (isWatched(task)) throw new Error('at-once cannot file watched tasks');
   const bench = await benchOf(task);
   const { cwd, judge } = bench;
   const declaration = declarationFor(task, cwd);
@@ -212,7 +203,6 @@ const prepare = async (task: string, line: string, n: number): Promise<{ readonl
   } };
 };
 const measure = async (task: string, line: string, n: number): Promise<Sample<Metrics>> => {
-  if (isWatched(task)) return watchedSample(task, n);
   const ready = await prepare(task, line, n);
   return ready.finish(await runArm(task, ready.job));
 };

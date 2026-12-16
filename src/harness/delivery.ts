@@ -97,7 +97,7 @@ const land = (e: Stamped, unitOf: (id: string) => readonly [string, Open] | unde
 };
 
 /** The piece a task or goal belongs to, and its id: a goal's task is its goal's. */
-/** The id of the piece a task belongs to: its goal's, else the task its reviews and fixes grew from (`phase-watch.ts` too). */
+/** The id of the piece a task belongs to: its goal's, else the task its reviews and fixes grew from. */
 export const pieceIdOf = (byId: ReadonlyMap<string, DeliveryRow>, id: string): string => {
   const root = rootOf(byId, id);
   const goal = byId.get(root)?.goalId ?? '';

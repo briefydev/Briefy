@@ -215,11 +215,10 @@ describe('what the rows and the bar say', () => {
     expect(queuedLine({ here: { running: 4, limit: 4 }, all: { taken: 4, limit: 4 }, place: 1, holds: 9, blocked: 'count', slowed: 'memory 5% free' })).toBe('queued · next for a slot · 4 of 4 running');
   });
 
-  // S58: a row behind a heal read `2nd for a slot` and nothing said why the heal went first.
+  // S58: a row behind better-ranked work read `2nd for a slot` and nothing said why that went first.
   it('says the rank it waits in first, on the slot line and on the repo’s own', () => {
     expect(queuedLine({ here: { running: 2, limit: EIGHT }, all: { taken: EIGHT, limit: EIGHT }, place: 2, ...ROOM, rank: 'build' })).toBe('queued · build · 2nd for a slot · 8 of 8 running');
     expect(queuedLine({ here: { running: 2, limit: EIGHT }, all: { taken: EIGHT, limit: EIGHT }, place: 1, ...ROOM, rank: 'first' })).toBe('queued · put first by you · next for a slot · 8 of 8 running');
-    expect(queuedLine({ here: { running: THREE, limit: THREE }, all: { taken: 4, limit: EIGHT }, place: 1, ...ROOM, rank: 'heal' })).toBe('queued · fixes a red branch · 3 of 3 running here');
     expect(queuedLine({ here: { running: THREE, limit: THREE }, all: { taken: 4, limit: EIGHT }, place: 1, ...ROOM, rank: 'review' })).toBe('queued · review · 3 of 3 running here');
   });
 
