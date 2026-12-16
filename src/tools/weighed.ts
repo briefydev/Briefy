@@ -36,9 +36,7 @@ export const weighed = async (call: Command, ctx: ToolContext, walled = false): 
   if (onlyLooks(describePermission('Bash', { command }, ctx.cwd))) return { why: null, snap: null };
   if (dial === null) return { why: '', snap: null };
   if (!(await losesOrReplaces(ctx.cwd, command)) && !inlineProgram(command)) return { why: null, snap: null };
-  // What a line left running does later, no copy made now can hold.
-  const snap = call.background === true ? null : await takeSnap(ctx.cwd);
-  return { why: null, snap };
+  return { why: null, snap: await takeSnap(ctx.cwd) };
 };
 
 /** **Whether a call is the person's to answer, whatever the CLI's own settings allow** (2026-12-16): a folder's allow list

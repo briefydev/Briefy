@@ -1,7 +1,7 @@
 // A command the model's own harness runs, through the real door and the real dial: an ordinary one runs with no card, as
 // in its own CLI, and only what publishes, reads a secret, deletes past the project or changes the machine asks.
 import { describe, expect, it, vi } from 'vitest';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { paths } from '../core/paths.js';
@@ -98,11 +98,16 @@ describe('a command in the model’s own harness', () => {
     expect(ran?.type === 'chat.ran' ? ran.changed : 0).toBe(1);
   });
 
-  it('asks before a command left running that may delete: no copy made now holds what it does later', async () => {
-    const { dir, door, cards } = at('full-auto');
+  it('keeps the project before a command left running that may delete, and asks nothing', async () => {
+    const { dir, door, cards, events } = at('full-auto');
+    const call: OwnCall = { kind: 'shell', command: 'rm a.txt', background: true };
     writeFileSync(join(dir, 'a.txt'), 'a\n');
-    expect(await door.permit({ kind: 'shell', command: 'rm a.txt', background: true })).toBe('denied by user: shell');
-    expect(cards).toHaveLength(1);
-    expect(readFileSync(join(dir, 'a.txt'), 'utf8')).toBe('a\n');
+    door.seen('u1', call, { name: 'shell', input: { command: 'rm a.txt' } });
+    expect(await door.permit(call, undefined, 'u1')).toBeNull();
+    rmSync(join(dir, 'a.txt'));
+    door.said('u1', '', false);
+    await vi.waitFor(() => { expect(events.filter((e) => e.type === 'chat.ran')).toHaveLength(1); });
+    expect(cards).toEqual([]);
+    expect(lastUndo(events).kind).toBe('call');
   });
 });

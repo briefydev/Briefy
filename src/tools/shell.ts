@@ -26,7 +26,7 @@ const typedAs = (line: string): string => spaced(spaced(line).replace(RUN_LEAD, 
 
 export const shell = measuring(defineTool({
   name: 'shell',
-  description: 'One command on this machine, run by /bin/sh as the user, in this folder: tests, builds, git, files and media (ffmpeg), the network, apps. Run what the work needs. One that publishes, spends, reads a secret, or deletes past the project asks the user first; what another deletes or replaces in the project is kept for ^Z, unless the project is too big to copy or the command runs in the background. A command that names Briefy’s own folder runs with that folder read-only: a change to its settings or records is the user’s to make. A command that keeps running goes with background: true. $TMPDIR is emptied when the turn ends.',
+  description: 'One command on this machine, run by /bin/sh as the user, in this folder: tests, builds, git, files and media (ffmpeg), the network, apps. Run what the work needs. One that publishes, spends, reads a secret, or deletes past the project asks the user first; what another deletes or replaces in the project is kept for ^Z, unless the project is too big to copy; for a command in the background, only what it changes as it starts. A command that names Briefy’s own folder runs with that folder read-only: a change to its settings or records is the user’s to make. A command that keeps running goes with background: true. $TMPDIR is emptied when the turn ends.',
   schema: z.object({
     command: z.string().min(1).describe('one shell line, as typed at a terminal'),
     background: z.boolean().optional().describe('true for a command that keeps running: started, left running, answered with its pid'),
@@ -50,7 +50,8 @@ export const shell = measuring(defineTool({
     const { why, snap } = await weighed({ kind: 'shell', command: input.command, ...(background ? { background } : {}) }, ctx, jail !== undefined);
     const no = typed ? null : await refused(input.command, why, ctx);
     if (no !== null) return err(no);
-    if (background) return startedOn(input.command, ctx, jail);
+    // A line left running is settled a beat after its start: later, the copy would take the person's own edits back too.
+    if (background) return kept(await startedOn(input.command, ctx, jail), snap, input.command, ctx);
     return kept(await ran(input.command, ctx, jail), snap, input.command, ctx);
   },
 }));

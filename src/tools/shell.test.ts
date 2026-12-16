@@ -470,6 +470,15 @@ describe('an undo snapshot instead of a card', () => {
     }
   });
 
+  it('keeps what a command left running deletes as it starts, with no card', async () => {
+    const dir = await fixtureRepo(FILES, 'base'), before = contents(dir), at = watched(dir, 'auto-edits');
+    vi.spyOn(runner, 'startShell').mockImplementation((cwd) => { rmSync(join(cwd, 'a.jpg')); return Promise.resolve(ok(456)); });
+    const r = await at.gate.call('b', 'shell', { command: 'rm a.jpg && sleep 30', background: true }).finally(() => { vi.restoreAllMocks(); });
+    expect([at.asked.length, r.ok && String(r.value).includes('^Z takes it back')]).toEqual([0, true]);
+    await tookBack(at);
+    expect(contents(dir)).toEqual(before);
+  });
+
   // The review of #568: a project with its packages was always past the cap, so it kept the card.
   onHost('leaves what git ignores, or a package folder with no git, out of the snapshot: 3,000 packages, no card', async () => {
     for (const dir of [await fixtureRepo({ '.gitignore': 'node_modules/\n', 'data.csv': FILES['data.csv'] }, 'base'), await folder()]) {
