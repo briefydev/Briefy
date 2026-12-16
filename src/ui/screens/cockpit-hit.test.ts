@@ -19,7 +19,10 @@ const at = (x: number, y: number) => targetAt(COCKPIT_DEMO, x, y, SIZE);
 describe('what the pointer is over in the cockpit', () => {
   it('a repo row, by its place in its own half', () => {
     const [repos] = headerRowsAt(SIZE.rows);
+    // Two rows a repo and none between (the owner, 2026-12-13): the branch is its own entry's, the next row the next's.
     expect(at(3, (repos ?? 0) + 2)).toEqual({ kind: 'repo', index: 0 });
+    expect(at(3, (repos ?? 0) + 3)).toEqual({ kind: 'repo', index: 0 });
+    expect(at(3, (repos ?? 0) + 4)).toEqual({ kind: 'repo', index: 1 });
     expect(at(3, (repos ?? 0) + 5)).toEqual({ kind: 'repo', index: 1 });
   });
 
@@ -32,19 +35,30 @@ describe('what the pointer is over in the cockpit', () => {
   // A half that has been wheeled down draws entry *n* at its top row, so a click there is entry *n* — not the
   // first. Without this a scrolled repos half moved the session to the wrong project (R20 review, blocker).
   it('a scrolled half answers with the entry that was drawn, and nothing past its last visible one', () => {
-    const [repos] = headerRowsAt(SIZE.rows);
-    // A half scrolls by rows: two entries down is six rows down.
-    const many = { ...COCKPIT_DEMO, sidebar: { ...COCKPIT_DEMO.sidebar, repos: Array.from({ length: 9 }, (_, i) => ({ name: `r${String(i)}`, branch: 'main', state: 'idle' as const })), reposFrom: 6 } };
-    expect(targetAt(many, 3, (repos ?? 0) + 2, SIZE)).toEqual({ kind: 'repo', index: 2 });
-    expect(targetAt(many, 3, (repos ?? 0) + 5, SIZE)).toEqual({ kind: 'repo', index: 3 });
-    // Wheeled past the end, the half clamps exactly the way it draws — seven entries (20 rows) in 18 stop two
+    const top = headerRowsAt(SIZE.rows)[0] ?? 0;
+    // The repos half scrolls in whole entries: two entries down is four rows down, and a row more than that is
+    // drawn — and so answers — as four.
+    const repoList = Array.from({ length: 12 }, (_, i) => ({ name: `r${String(i)}`, branch: 'main', state: 'idle' as const }));
+    for (const reposFrom of [4, 5]) {
+      const many = { ...COCKPIT_DEMO, sidebar: { ...COCKPIT_DEMO.sidebar, repos: repoList, reposFrom } };
+      expect(targetAt(many, 3, top + 2, SIZE)).toEqual({ kind: 'repo', index: 2 });
+      expect(targetAt(many, 3, top + 4, SIZE)).toEqual({ kind: 'repo', index: 3 });
+    }
+    // Wheeled past the end, the half clamps exactly the way it draws — twelve entries (24 rows) in 18 stop six
     // rows down — and nothing under the half answers, nor the header's blank row, which never scrolls.
-    const end = { ...many, sidebar: { ...many.sidebar, repos: many.sidebar.repos.slice(0, 7), reposFrom: 99 } };
-    expect(targetAt(end, 3, (repos ?? 0) + 1, SIZE)).toBeNull();
-    expect(targetAt(end, 3, (repos ?? 0) + 2, SIZE)).toBeNull();
-    expect(targetAt(end, 3, (repos ?? 0) + 18, SIZE)).toEqual({ kind: 'repo', index: 6 });
-    expect(targetAt(end, 3, (repos ?? 0) + 19, SIZE)).toEqual({ kind: 'repo', index: 6 });
-    expect(targetAt(end, 3, (repos ?? 0) + 20, SIZE)).toEqual({ kind: 'divider' });
+    const end = { ...COCKPIT_DEMO, sidebar: { ...COCKPIT_DEMO.sidebar, repos: repoList, reposFrom: 99 } };
+    expect(targetAt(end, 3, top + 1, SIZE)).toBeNull();
+    expect(targetAt(end, 3, top + 2, SIZE)).toEqual({ kind: 'repo', index: 3 });
+    expect(targetAt(end, 3, top + 18, SIZE)).toEqual({ kind: 'repo', index: 11 });
+    expect(targetAt(end, 3, top + 19, SIZE)).toEqual({ kind: 'repo', index: 11 });
+    expect(targetAt(end, 3, top + 20, SIZE)).toEqual({ kind: 'divider' });
+    // A half of 17 rows holds eight whole entries: the row under the eighth is blank, and answers nothing.
+    const odd = { cols: 120, rows: 39 };
+    const oddTop = headerRowsAt(odd.rows)[0] ?? 0;
+    const short = { ...end, sidebar: { ...end.sidebar, reposFrom: 0 } };
+    expect(targetAt(short, 3, oddTop + 17, odd)).toEqual({ kind: 'repo', index: 7 });
+    expect(targetAt(short, 3, oddTop + 18, odd)).toBeNull();
+    expect(targetAt(short, 3, oddTop + 19, odd)).toEqual({ kind: 'divider' });
   });
 
   // The text control and the fold are hit exactly where they are drawn.
@@ -133,9 +147,9 @@ describe('what the pointer is over in the cockpit', () => {
     expect(targetAt(COCKPIT_PANES_DEMO, SIZE.cols - 1, SIZE.rows - 1, SIZE)?.kind).toBe('pane');
   });
 
-  it('the blank row between two entries answers nothing: it belongs to neither', () => {
-    const [repos] = headerRowsAt(SIZE.rows);
-    expect(at(3, (repos ?? 0) + 4)).toBeNull();
+  it('the blank row between two crew entries answers nothing: it belongs to neither', () => {
+    const [, workers] = headerRowsAt(SIZE.rows);
+    expect(at(3, (workers ?? 0) + 4)).toBeNull();
   });
 
   it('the divider between the halves, which is what a drag moves', () => {
