@@ -189,14 +189,21 @@ const privateDirectory = async (cwd: string): Promise<string> => {
 type Turn = { readonly feed: Channel<StreamEvent>; readonly own: ReturnType<typeof acpOwn>; readonly abort: AbortSignal };
 /** **One CLI process and its session, kept from turn to turn** (the owner, 2026-12-15: each line started a new process
  *  and sent the whole chat again, and Copilot took twice its own time). `heard`: the messages it has been sent. */
-type Live = { readonly wire: Wire; readonly directory: string; readonly session: string; readonly initialized: Record<string, unknown>; heard: readonly string[]; turn: Turn | null };
+type Live = { readonly wire: Wire; readonly directory: string; readonly session: string; readonly initialized: Record<string, unknown>; heard: readonly ChatMessage[]; turn: Turn | null };
 type Active = { readonly stop: AbortController; readonly finished: Promise<void> };
 
 const ownerFile = (directory: string): string => join(directory, 'owner');
+/** The message as it was sent, or as the chat keeps it: a typed line went with Briefy's state in front of it and is kept
+ *  bare (`turn.ts asKept`). Read as another message, it ended the session, and every line started a new process. */
+const sameAs = (sent: ChatMessage, kept: ChatMessage | undefined): boolean => {
+  if (kept === undefined || sent.role !== kept.role) return false;
+  if (sent.role === 'tool' || kept.role === 'tool') return JSON.stringify(sent) === JSON.stringify(kept);
+  return sent.content === kept.content || (sent.role === 'user' && kept.content !== '' && sent.content.endsWith(`\n\n${kept.content}`));
+};
 /** What `live` has not heard of this chat yet, or null where its session is not this chat: the messages it was sent must
  *  be there unchanged, then its own one answer at most, then the person's new lines. */
 const unheard = (live: Live, messages: readonly ChatMessage[]): readonly ChatMessage[] | null => {
-  if (!live.wire.alive() || live.heard.some((said, i) => said !== JSON.stringify(messages[i]))) return null;
+  if (!live.wire.alive() || live.heard.some((said, i) => !sameAs(said, messages[i]))) return null;
   const rest = messages.slice(live.heard.length), lines = rest.filter((m) => m.role === 'user');
   return lines.length > 0 && rest.length - lines.length <= 1 && rest.every((m) => m.role !== 'tool') ? lines : null;
 };
@@ -283,7 +290,7 @@ export const acpProvider = (o: Options): Provider => {
       abort.throwIfAborted();
       void at.wire.call('session/prompt', { sessionId: at.session, prompt: said }).then((result) => {
         ran.whole = true;
-        at.heard = req.messages.map((m) => JSON.stringify(m));
+        at.heard = req.messages;
         feed.push({ type: 'done', usageKnown: false, usage: { ...EMPTY_USAGE, cacheKnown: false }, finish: result['stopReason'] === 'end_turn' ? 'stop' : 'unknown', providerTtftMs: null });
       }).catch((error: unknown) => { feed.push({ type: 'error', message: String(error) }); }).finally(() => { feed.close(); });
       yield* feed;
