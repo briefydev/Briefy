@@ -2,8 +2,8 @@
 // the worktree after a report, before the task reaches the developer; the evidence travels with the verdict.
 //
 // **The gate is the repo's, never the spec's** (the owner's #74, 2026-09-16). What refuses a report: something
-// committed and nothing left uncommitted, the checks contract and every check it names green, the tester's files
-// unedited, the suite not hollowed. The `accept:` lines — shell commands a model wrote into the spec — are gone:
+// committed and nothing left uncommitted, the checks contract and every check it names green, the
+// suite not hollowed. The `accept:` lines — shell commands a model wrote into the spec — are gone:
 // `npx serve -l 5000 … | grep root` failed three rounds on a port macOS holds while the build was green. What the
 // report says about itself — every changed path named, every assumption restated — is a **warning**: said on the
 // verdict and to the next leg, never a failed round. Paperwork is not the work.
@@ -12,10 +12,9 @@ import type { Mode } from '../core/intent.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { numbersMasked } from './arbiter.js';
 import { ranNothing } from './nothing-ran.js';
-import { addedAt, broughtAt, checkLimitMs, contractHolds, DECLARATION, declaredChecks, nameSaid, takesTests, type DeclaredCheck } from './checks.js';
+import { addedAt, broughtAt, checkLimitMs, contractHolds, DECLARATION, declaredChecks, nameSaid, type DeclaredCheck } from './checks.js';
 import { isFlaky } from './steady.js';
-import { lateAlone, ownForm, saidTimedOut, timedOutBeside } from './verify-scope.js';
-import { mutantsFor } from './mutants.js';
+import { lateAlone, saidTimedOut, timedOutBeside } from './verify-scope.js';
 import { answersBrief, namesABrief } from './identity.js';
 import type { Jail } from '../workers/jail.js';
 import { confidenceOf, type Report } from '../workers/report.js';
@@ -28,10 +27,10 @@ import { daemonGit } from '../workers/daemon-git.js';
 import { countedOutput, executionOf, failedBy, failingOf, vitestStartupError } from './check-words.js';
 import { lookedAt } from './page-look.js';
 import { contentWords } from '../core/tokens.js';
-import { CHECKS_REFUSED, RAN_NOTHING, TESTS_KEPT, UNGATED, UNGATED_OWN } from '../core/words.js';
+import { CHECKS_REFUSED, RAN_NOTHING, UNGATED, UNGATED_OWN } from '../core/words.js';
 import { parseSpec, splitSpec, type Spec } from './spec.js';
 import { notRead, reviewRan } from './reviewed.js';
-import { ASSERTIONS, assertionsDropped, caseTextsAt, isRunnerConfig, saidNo, sameBlob, scriptsMoved, suiteDelta, SUITE_HELD, suiteHeld, testerWrote, testsAddedInSource, without, type ScriptMove, type SuiteChange, type Verdict } from './hollow.js';
+import { ASSERTIONS, assertionsDropped, saidNo, suiteDelta, SUITE_HELD, suiteHeld, type Verdict } from './hollow.js';
 import { inSeries } from '../core/series.js';
 import { ranOf, runCheck, runFacts, type CheckRun, type Jailed, type RunLoad } from './check-lane.js';
 import { recordedGate, receiptsFor, type GateProof } from './receipts.js'; import { gateChecks } from './gate-run.js';
@@ -45,8 +44,7 @@ import { probeIn } from './kept-probe.js';
  *  (row 41, 2026-10-01) — so it holds nothing back and vouches for nothing. `timedOut`: killed at its cap — it proved
  *  nothing either way (`verify-scope.ts statusOf`). `scoped`: it ran its scoped form, on what the task changed (`checks.ts scopedRun`).
  *  `failing`: the test files a red check named (`check-words.ts failingFiles`) — what a red main is re-run with alone.
- *  `tests`: its declared check takes the tests of what changed (`checks.ts takesTests`) and it ran them — a red one is the throw-probe's,
- *  whatever it printed. `unrun`: red with no test run, from a selection error or empty budget: no test to probe.
+ *  `tests`: its declared check takes the tests of what changed (`checks.ts takesTests`) and it ran them — whatever it printed. `unrun`: red with no test run, from a selection error or empty budget: no test to ask the base of.
  *  `notChecked`: a selection error with no checked result (`verify-scope.ts statusOf`), as stored `task.verified` rows carry it.
  *  `exit` and `firstError`: a selector's exit and first diagnostic, where a stored check recorded them.
  *  `reused`: not run, because the same request passed on this exact committed tree before (`receipts.ts`).
@@ -75,7 +73,7 @@ const WARNING = 'warning: ';
 const warned = (name: string, fault: string | null, fine: string): Check => (fault === null ? { name, ok: true, evidence: fine } : { name, ok: true, warning: true, evidence: `${WARNING}${fault}` });
 
 /** **Briefy's own checks send work back once, and never end it** (owner, 2026-12-15): a test file that lost cases, a
- *  file left uncommitted beside the commits, an edited tester's file, a finding with no line. Each ended a task whose
+ *  file left uncommitted beside the commits, a finding with no line. Each ended a task whose
  *  project checks were all green. The worker hears the reason once; after that what they find is said on the verdict. */
 const onceOnly = (c: Check, { sentBack }: Pick<VerifyInput, 'sentBack'>): Check => (c.ok || sentBack?.(c.name) !== true ? c : warned(c.name, c.evidence, ''));
 
@@ -110,13 +108,12 @@ const ruleOf = (rule: string | undefined): { readonly rule?: string } => (rule =
 
 // The scripts a check runs are the worker's own commits: they run where the worker ran, with what the worker
 // had — never with the daemon's environment (M11.1: the gate meant to catch a bad task was the thing that ran it).
-// Exported for the tester's leg, which runs the acceptance commands once at its own tip the same way (P10, R7).
 //
 // **A run with no test in it is neither the worker's failure nor a pass** (`nothing-ran.ts`: pytest's exit 5, go's and
 // cargo's own word at exit 0): said `ungated`, and never held against the work.
 //
 // `whole`: the evidence is every line the run printed, both streams, never its tail — for a reader that looks for its
-// own words anywhere in the output (`throw-probe.ts`).
+// own words anywhere in the output (`base-red.ts`).
 //
 // Each run waits for a lane of the machine's one check queue first, never counted against `ms`, and is killed as a
 // whole group at it (`check-lane.ts runCheck`). A run never rejects, so a rejection is a lane that could not be had —
@@ -145,18 +142,12 @@ export const command = async (cwd: string, name: string, jailed: Jailed, o: { re
   return { name, ok: false, evidence, ...failingOf(said), redCases: redCasesOf(said), ...of, ...(ran.killed ? { timedOut: true } : {}) };
 };
 
-/** The blob a commit holds at exactly this path, or '' where it holds none. Git's tree lookup is case-sensitive,
- *  so a case-only rename reads as a missing file here even on a disk that is not. */
-const blobAt = (cwd: string, ref: string, path: string): Promise<string> => daemonGit(cwd, ['rev-parse', '--verify', '--quiet', `${ref}:${path}`]).then((r) => (r.ok ? r.value : ''));
-
 /** The file on disk, as the blob it would be — '' when there is no file. The disk and not the index: the checks run
  *  on the disk, and an index bit can hide an edit from `git status` and from every diff (R20 pass 8, B3). */
 const blobOnDisk = (cwd: string, path: string): Promise<string> => daemonGit(cwd, ['hash-object', '--', path]).then((r) => (r.ok ? r.value : ''));
 
-/** **What the disk holds at a path git holds `blob` at** — the one reading both guards below take of it (R20 pass 9).
- *  They used to differ on a missing file: the tester's guard called it an edit, the hidden-edit check did not. **Missing
- *  is an edit**: the checks ran on a disk without a file the branch has. What may be left out on purpose is decided by
- *  each guard, and only one of them has a case (`hiddenEdits`). */
+/** **What the disk holds at a path git holds `blob` at.** Missing is an edit: the checks ran on a disk without a file the
+ *  branch has (`hiddenEdits` says which may be left out on purpose). */
 type OnDisk = 'same' | 'edited' | 'missing';
 const onDisk = (disk: string, blob: string): OnDisk => (disk === blob ? 'same' : disk === '' ? 'missing' : 'edited');
 
@@ -170,8 +161,7 @@ const LISTING_BUFFER = 1_073_741_824;
 
 /** **Edits git status does not show** (R20 pass 8, B3). A worker can set either bit — the worktree's index is its
  *  own — then edit or delete the file, and "working tree clean" was true while the checks ran on a tree no commit
- *  holds: the verdict certified a tree the branch does not have. A deletion is one of them (R20 pass 9: it passed
- *  here while the tester's guard refused it). The one missing file that is not: a path a sparse checkout leaves out,
+ *  holds: the verdict certified a tree the branch does not have. A deletion is one of them. The one missing file that is not: a path a sparse checkout leaves out,
  *  which git marks skip-worktree itself — a new checkout inherits the developer's sparse checkout (measured,
  *  2026-09-13), and refusing those would refuse every task on such a repo. Nor is a rules file git leaves alone on
  *  Briefy's word (row 52): its index holds the repo's own text, an edit the task made to it staged by the reading of
@@ -208,10 +198,14 @@ export const clean = async (cwd: string, repo: string | undefined): Promise<Chec
   return { name: 'committed', ok: dirty === '', evidence: dirty === '' ? 'working tree clean' : `${await unfaithfulSaid(cwd, dirty)}uncommitted:\n${tail(dirty)}` };
 };
 
+/** The two ends of a `<from>..<to>` range. */
+const endsOf = (range: string): { readonly from: string; readonly to: string } => {
+  const [from = '', to = ''] = range.split('..');
+  return { from, to };
+};
+
 /** Every path a range of this branch changed (`<from>..<to>`, git's own spelling), minus the checks contract the
- *  harness itself commits. Read once and handed to the checks that need it (R7) — and exported, because the
- *  tester's leg asks the same question of the same worktree to name what it committed, and two readings of
- *  "what changed here" would be two answers the day one of them learnt about a new harness file (P10). */
+ *  harness itself commits. Read once and handed to the checks that need it (R7). */
 export const changedIn = async (cwd: string, range: string, flags: readonly string[] = []): Promise<readonly string[] | null> => {
   const git = (args: readonly string[]) => daemonGit(cwd, args, { raw: true });
   const [r, common] = await Promise.all([
@@ -257,110 +251,14 @@ const summarised = (changed: readonly string[], report: Report): Check => {
  *  The `done-when` row that used to sit beside it — "unverified — the worker graded these itself and no check
  *  ran" — is gone (M17 E1), and so is the `accept:` row that replaced it: a spec's line is prose the reviewer reads
  *  the diff against, and what runs here is the repo's own. */
-const hollow = async (o: { readonly cwd: string; readonly base: string; readonly changed: readonly string[]; readonly report: Report; readonly tested: string; readonly brief: string }): Promise<readonly Check[]> => {
-  const [fromBase, fromTip] = await Promise.all([suiteDelta(o.cwd, o.base, o.changed), testersInSource(o.cwd, o.tested)]);
+const hollow = async (o: { readonly cwd: string; readonly base: string; readonly changed: readonly string[]; readonly report: Report; readonly brief: string }): Promise<readonly Check[]> => {
   // Assertions rewritten where every case stands: said, never refused (`hollow.ts assertionsDropped`).
-  const deltas = worseOf(fromBase, fromTip), suite = suiteHeld(deltas, o.report), loosened = await assertionsDropped(o.cwd, o.base, o.changed, { deltas, request: splitSpec(o.brief).line });
+  const deltas = await suiteDelta(o.cwd, o.base, o.changed), suite = suiteHeld(deltas, o.report), loosened = await assertionsDropped(o.cwd, o.base, o.changed, { deltas, request: splitSpec(o.brief).line });
   return [{ name: SUITE_HELD, ok: suite.ok, evidence: suite.evidence }, ...(loosened === null ? [] : [warned(ASSERTIONS, `${loosened} — every case still stands, so no count can tell whether each checks what it did; read them before you merge`, '')])];
-};
-
-/** **The cases the tester added inside source files, as the build left them** (strays row 4): read from the tester's
- *  tip. From the base alone a case the tester added and the builder deleted nets to zero — the base never had it —
- *  and a `mod tests` no guard can hold (`testerWrote`) was deleted in silence. Its test files are the guard's. */
-const testersInSource = async (cwd: string, tested: string): Promise<readonly SuiteChange[]> => {
-  const ends = endsOf(tested);
-  const committed = ends.to === '' ? null : await changedIn(cwd, tested);
-  if (committed === null) return [];
-  const inSource = await testsAddedInSource(cwd, ends.from, ends.to, committed);
-  const [counted, written] = await Promise.all([suiteDelta(cwd, ends.to, inSource), Promise.all(inSource.map((path) => asWritten(cwd, ends, path)))]);
-  return worseOf(counted, written);
-};
-
-/** **Each case the tester added inside a source file is held as written** (strays row 4 C). A count cannot see a case
- *  weakened in place — `assert_eq!(parse(), 2)` made `assert!(true)` keeps every `#[test]` — so each case the tester's
- *  range added is read as its text (`hollow.ts` `caseTextsAt`), and one HEAD no longer holds anywhere in the file is a
- *  case changed. The rest of the file stays the builder's, moving the case and formatting it included, and a report
- *  that says on the file that it removed or replaced one is heard as for any case (`hollow.ts` `accountedFor`).
- *
- *  **A side it could not read is not counted, and held** (R20 hl-verify review): it left the file to the count, which
- *  cannot see a case weakened in place, and a builder that took the file just past the cap weakened one and passed.
- *  Only a file the build left as the tester's tip held it has nothing to read: the same blob holds the same cases. */
-const asWritten = async (cwd: string, ends: Ends, path: string): Promise<SuiteChange> => {
-  const [was, wrote, now] = await Promise.all([caseTextsAt(cwd, ends.from, path), caseTextsAt(cwd, ends.to, path), caseTextsAt(cwd, 'HEAD', path)]);
-  if (typeof was === 'string' || typeof wrote === 'string' || typeof now === 'string') {
-    const unread = (await sameBlob(cwd, ends.to, path)) ? '' : [was, wrote, now].filter((s): s is string => typeof s === 'string').join('; ');
-    return { path, cases: 0, neutralised: 0, changed: 0, unread };
-  }
-  return { path, cases: 0, neutralised: 0, changed: without(without(wrote, was), now).length, unread: '' };
-};
-
-/** One change per file from the readings, the worse of each: a file read from the base, from the tester's tip and by
- *  its cases' text is one file, and a case lost in it is said once. */
-const worseOf = (fromBase: readonly SuiteChange[], fromTip: readonly SuiteChange[]): readonly SuiteChange[] => {
-  const byPath = new Map(fromBase.map((d) => [d.path, d]));
-  for (const d of fromTip) {
-    const was = byPath.get(d.path);
-    byPath.set(d.path, was === undefined ? d : { path: d.path, cases: Math.min(was.cases, d.cases), neutralised: Math.max(was.neutralised, d.neutralised), changed: Math.max(was.changed, d.changed), unread: was.unread === '' ? d.unread : was.unread });
-  }
-  return [...byPath.values()];
 };
 
 const NAME_CHARS = 90;
 const clip = (text: string): string => (text.length <= NAME_CHARS ? text : `${text.slice(0, NAME_CHARS)}…`);
-
-/** The tester's commits as the row holds them: git's range, so what they hold and where they end are both read
- *  from git. One spelling, written by the tester's leg and read here (R7). */
-const RANGE = '..';
-export const testedRange = (from: string, to: string): string => `${from}${RANGE}${to}`;
-type Ends = { readonly from: string; readonly to: string };
-export const endsOf = (tested: string): Ends => { const [from = '', to = ''] = tested.split(RANGE); return { from, to }; };
-export const tipOf = (tested: string): string => endsOf(tested).to;
-
-/** **The builder may not edit the tester's files** (P10). The tests were written before it started, by a mind
- *  that never saw its code, and a builder that edits them is not passing them — it is moving the bar. That is a
- *  **rejection**, not a warning: the whole value of writing the tests first is that they are not negotiable
- *  afterwards. Adding tests in files of its own is not this; changing or deleting a file the tester committed for the tests
- *  is — a test, or what one reads beside it (`hollow.ts` `testerWrote`). Only those: a stub the tester left so its import
- *  resolves is the builder's to fill in, and guarding that would refuse every honest builder for doing the task.
- *
- *  **A file is held whole**, a case the tester added to an existing test file included. Holding only the tester's
- *  lines was measured and refused: every way round them — an early `return`, a `vi.mock` of the module under test —
- *  is an addition that keeps each of those lines byte for byte.
- *
- *  **One reading of what the builder did to the tests, and it is their content** (R20 pass 8, B2–B3). The first
- *  guard compared the paths a diff listed, and a diff is the wrong instrument three ways: it lists a rename only by
- *  its new name, so `git mv`, a plain `mv` and a case-only rename all passed as "none edited"; and it cannot see an
- *  edit an index bit hides. So each file the tester committed is read as bytes, three times — at the tester's tip,
- *  at HEAD, and on the disk the checks run on — and the three must be one blob. A rewritten history is the same
- *  reading: the blob at HEAD differs whatever the log says. A range that cannot be read refuses: a guard that passes
- *  when it cannot look is not one. */
-const editedSince = async (cwd: string, tip: string, wrote: readonly string[]): Promise<readonly string[]> => {
-  // Missing from the disk is edited here without exception: a tester's file was on this disk when it was committed, so a
-  // sparse checkout that leaves it out now was narrowed past it — and the checks cannot run a test that is not there.
-  const read = await Promise.all(wrote.map(async (path) => { const [was, now, disk] = await Promise.all([blobAt(cwd, tip, path), blobAt(cwd, 'HEAD', path), blobOnDisk(cwd, path)]); return now === was && onDisk(disk, was) === 'same' ? [] : [path]; }));
-  return read.flat();
-};
-
-type Kept = { readonly cwd: string; readonly changed: readonly string[]; readonly tested: string; /** Every command the checks run, so the scripts behind them are guarded too. */ readonly commands: readonly string[] };
-
-/** What the builder did to the tester's files and to the runner that runs them, as the one verdict (§25.79 row 5,
- *  `hollow.ts` `scriptsMoved`): an edited test file is a refusal; a change to the scripts behind the checks, and a
- *  runner's configuration, is named on the pass. The passing sentence names the files — it is what the tester's tests
- *  proved. */
-const keptVerdict = (o: Kept, wrote: readonly string[], touched: readonly string[], moved: readonly ScriptMove[]): Check => {
-  if (touched.length > 0) return { name: TESTS_KEPT, ok: false, evidence: `the builder edited ${touched.join(', ')} — the tester committed those before the build began, and making them pass is the task; change the code, not the tests` };
-  const changed = [...moved.map((m) => `package.json’s \`${m.name}\` script`), ...o.changed.filter(isRunnerConfig)];
-  const named = changed.length === 0 ? '' : ` · the builder changed ${changed.join(', ')}, which decides what the runner runs — read it before you merge`;
-  return { name: TESTS_KEPT, ok: true, evidence: `${String(wrote.length)} test file${wrote.length === 1 ? '' : 's'} the tester committed before the build, none edited: ${wrote.join(', ')}${named}` };
-};
-
-const testsKept = async (o: Kept): Promise<readonly Check[]> => {
-  if (o.tested === '') return [];
-  const committed = await changedIn(o.cwd, o.tested);
-  if (committed === null) return [{ name: TESTS_KEPT, ok: false, evidence: `could not read the tester’s commits ${o.tested}` }];
-  const wrote = testerWrote(committed); if (wrote.length === 0) return [];
-  return [keptVerdict(o, wrote, await editedSince(o.cwd, tipOf(o.tested), wrote), await scriptsMoved(o.cwd, tipOf(o.tested), o.commands))];
-};
 
 /** Half the assumption's own words, and never fewer than two: a report that restates it in its own words passes,
  *  one that never mentions it does not. */
@@ -390,23 +288,16 @@ const assumptions = (spec: Spec | null, report: Report): readonly Check[] => {
 };
 
 /** What the branch changed, judged: the summary check first — it is the one the caller places among the others —
- *  then the tester's files and the hollow pass. Both are deterministic.
- *  A diff that could not be read is one check and no deeper pass.
- *
- *  `from` is where the builder's own work starts (the tester's tip, or the base). **The hollow pass reads from the
- *  base** (R20 pass 8, B4): started at the tester's tip, a tester that dropped one of the repo's existing cases was
- *  caught by nothing, where the same commit without a tester is refused. What the report must account for is still
- *  the builder's, so the summary reads from `from`. */
-const whatChanged = async (o: { readonly cwd: string; readonly base: string; readonly from: string; readonly report: Report; readonly tested: string; readonly commands: readonly string[]; readonly brief: string }): Promise<readonly Check[]> => {
-  const changed = o.from === '' ? null : await changedIn(o.cwd, `${o.from}..HEAD`);
-  if (changed === null) return [{ name: 'summary', ok: o.from === '', evidence: o.from === '' ? 'no base recorded' : 'could not read the diff' }];
-  const whole = o.from === o.base ? changed : await changedIn(o.cwd, `${o.base}..HEAD`);
-  // The owner's file rules against the builder's own commits, a renamed file under both names (`constraints-kept.ts`).
-  const kept = await constraintsKept({ cwd: o.cwd, base: o.base, brief: o.brief, touched: () => touchedIn(o.cwd, `${o.from}..HEAD`) });
-  return [summarised(changed, o.report), ...kept, ...(await testsKept({ ...o, changed })), ...(await hollow({ cwd: o.cwd, base: o.base, report: o.report, changed: whole ?? changed, tested: o.tested, brief: o.brief }))];
+ *  then the hollow pass. A diff that could not be read is one check and no deeper pass. */
+const whatChanged = async (o: { readonly cwd: string; readonly base: string; readonly report: Report; readonly brief: string }): Promise<readonly Check[]> => {
+  const changed = o.base === '' ? null : await changedIn(o.cwd, `${o.base}..HEAD`);
+  if (changed === null) return [{ name: 'summary', ok: o.base === '', evidence: o.base === '' ? 'no base recorded' : 'could not read the diff' }];
+  // The owner's file rules against the work's own commits, a renamed file under both names (`constraints-kept.ts`).
+  const kept = await constraintsKept({ cwd: o.cwd, base: o.base, brief: o.brief, touched: () => touchedIn(o.cwd, `${o.base}..HEAD`) });
+  return [summarised(changed, o.report), ...kept, ...(await hollow({ ...o, changed }))];
 };
 
-export type VerifyInput = { readonly cwd: string; /** Whether the worker has heard this check of Briefy's own already: what it finds now is a note (`onceOnly`). */ readonly sentBack?: ((check: string) => boolean) | undefined; readonly base: string; readonly mode: Mode; readonly report: Report; readonly jail: Jail; /** The task's own brief: its constraints and its request's lines. */ readonly brief?: string; /** What the rules compile to (M12): run beside the repo's own. */ readonly ruleChecks?: readonly { readonly name: string; readonly run: string; readonly rule: string }[]; /** This task's signed identity (§5): a report may answer this brief or say nothing, never another one. */ readonly briefId?: string; /** The tester's commits (P10, `testedRange`): the builder is judged from their tip, and editing a file they hold is a rejection. */ readonly tested?: string; /** The repository the checkout was cut from (`Worktree.repo`, Briefy's own record): the one place a sparse checkout is read from. Absent — an eval, a daemon with no goals — and a run task verifies as it always did. */ readonly repo?: string; /** A run task's checks in the paired Chrome (T5, `browse-run.ts`): the app on the task's port, driven on the brief. Absent — an eval, a daemon with no goals — and a run task verifies as it always did. */ readonly browse?: () => Promise<readonly Check[]>; /** Every check's full form, its scoped form never — what `/merge` runs on the merged tree (`merge-after.ts`). */ readonly full?: true; /** Goal-only files still needing the declared test check; an empty scope means task runs covered them all. */ readonly goalTests?: readonly string[]; /** The commit the checks are read at — the tip of the branch the task lands on (`checks.ts taskChecks`); absent, the base. */ readonly checksRef?: string; /** A task's own checkout: its packages brought to its lockfile before its checks run (`worktree.ts freshenInstalls`), said on the contract's line; `before` is called just before what it holds is swapped. A goal's is reinstalled by its caller (`goal-check.ts`); a room's is left as it is, for nothing tells Briefy what the person runs there. */ readonly ownInstall?: { readonly before: () => void } };
+export type VerifyInput = { readonly cwd: string; /** Whether the worker has heard this check of Briefy's own already: what it finds now is a note (`onceOnly`). */ readonly sentBack?: ((check: string) => boolean) | undefined; readonly base: string; readonly mode: Mode; readonly report: Report; readonly jail: Jail; /** The task's own brief: its constraints and its request's lines. */ readonly brief?: string; /** What the rules compile to (M12): run beside the repo's own. */ readonly ruleChecks?: readonly { readonly name: string; readonly run: string; readonly rule: string }[]; /** This task's signed identity (§5): a report may answer this brief or say nothing, never another one. */ readonly briefId?: string; /** The repository the checkout was cut from (`Worktree.repo`, Briefy's own record): the one place a sparse checkout is read from. Absent — an eval, a daemon with no goals — and a run task verifies as it always did. */ readonly repo?: string; /** A run task's checks in the paired Chrome (T5, `browse-run.ts`): the app on the task's port, driven on the brief. Absent — an eval, a daemon with no goals — and a run task verifies as it always did. */ readonly browse?: () => Promise<readonly Check[]>; /** Every check's full form, its scoped form never — what `/merge` runs on the merged tree (`merge-after.ts`). */ readonly full?: true; /** Goal-only files still needing the declared test check; an empty scope means task runs covered them all. */ readonly goalTests?: readonly string[]; /** The commit the checks are read at — the tip of the branch the task lands on (`checks.ts taskChecks`); absent, the base. */ readonly checksRef?: string; /** A task's own checkout: its packages brought to its lockfile before its checks run (`worktree.ts freshenInstalls`), said on the contract's line; `before` is called just before what it holds is swapped. A goal's is reinstalled by its caller (`goal-check.ts`); a room's is left as it is, for nothing tells Briefy what the person runs there. */ readonly ownInstall?: { readonly before: () => void } };
 
 /** Is this report an answer to the brief that was sent? The signature is HMAC'd with a key that never leaves the
  *  install, so a worker cannot mint one for a brief it was not given — it can only copy the string it was handed,
@@ -590,7 +481,7 @@ const installedFor = (cwd: string, repo: string | undefined, own: VerifyInput['o
 /** The contract's line, with what was installed for the checks where anything was. */
 const saidInstalled = (contract: Check, installed: string): Check => (installed === '' ? contract : { ...contract, evidence: `${contract.evidence} · ${installed}` });
 
-export const verifyWorktree = async ({ cwd, base, mode, report, jail, brief = '', ruleChecks = [], briefId = '', tested = '', repo, browse, full, goalTests, checksRef, ownInstall, sentBack }: VerifyInput): Promise<Verification> => {
+export const verifyWorktree = async ({ cwd, base, mode, report, jail, brief = '', ruleChecks = [], briefId = '', repo, browse, full, goalTests, checksRef, ownInstall, sentBack }: VerifyInput): Promise<Verification> => {
   const answers = answersIts(briefId, report);
   if (mode === 'review') return reviewed({ cwd, base, report, repo, sentBack });
   if (mode !== 'implement') return reported(mode, browse);
@@ -599,16 +490,11 @@ export const verifyWorktree = async ({ cwd, base, mode, report, jail, brief = ''
   const installed = await installedFor(cwd, repo, ownInstall);
   // The tree is read before any check runs, so what a check leaves behind (`.build/`, `__pycache__`) is never the work's.
   // The checks read the checkout and never the report (`gate-run.ts`), each pass on this tree taken from its receipt.
-  const tidy = await clean(cwd, repo), { from, contract, gate, touched, exists, run, ran, own, keep } = await gateChecks({ cwd, base, jail, ruleChecks, tested, repo, full, goalTests, checksRef });
-  // The tester's tests against deliberate breaks of the work, once all is green (`mutants.ts`): a warning, never a refusal.
-  // Only the test files the task wrote — the tester's among them — never the near set (`ownForm`).
-  // The project's test checks alone: one of the task's own that fails on any edit would "catch" every deliberate break.
-  const mutated = await mutantsFor({ cwd, from, tested, green: [...ran, ...own].every((c) => c.ok), tests: gate.filter((c) => takesTests(c) && !own.some((o) => o.name === c.name)).flatMap((c) => { const form = ownForm(c, touched, exists); return form === null ? [] : [async () => (await run(c, form.run)).ok]; }) });
-  // Every command this verification runs — the contract's — so the scripts behind them are guarded.
-  const [summary, ...deeper] = await whatChanged({ cwd, base, from, report, tested, brief, commands: [...[...gate, ...ruleChecks].map((c) => c.run), ...gate.flatMap((c) => [c.scoped, c.wider, c.select].filter((line) => line !== undefined))] });
+  const tidy = await clean(cwd, repo), { contract, ran, own, keep } = await gateChecks({ cwd, base, jail, ruleChecks, repo, full, goalTests, checksRef });
+  const [summary, ...deeper] = await whatChanged({ cwd, base, report, brief });
   // Nothing on the branch is no work, whatever is said of it; a file left beside the commits is a note once it was sent back.
-  const log = await committedSince({ cwd, base: from, wants: 'a commit', claimed: claimedBy(report) }), committed = onceOnly(treeAndLog('committed', tidy, log), { sentBack: log.ok ? sentBack : undefined }); const said = gatedBy(saidInstalled(contract, installed), ran, own);
-  const checks = [...answers, committed, ...(summary === undefined ? [] : [summary]), said, ...ran, ...ownRefused(own), ...assumptions(parseSpec(brief), report), ...deeper.map((c) => onceOnly(c, { sentBack })), ...mutated, ...(await lookedAt(said, browse))];
+  const log = await committedSince({ cwd, base, wants: 'a commit', claimed: claimedBy(report) }), committed = onceOnly(treeAndLog('committed', tidy, log), { sentBack: log.ok ? sentBack : undefined }); const said = gatedBy(saidInstalled(contract, installed), ran, own);
+  const checks = [...answers, committed, ...(summary === undefined ? [] : [summary]), said, ...ran, ...ownRefused(own), ...assumptions(parseSpec(brief), report), ...deeper.map((c) => onceOnly(c, { sentBack })), ...(await lookedAt(said, browse))];
   await keep(ran, checks); return { passed: [...checks, ...own].every((c) => c.ok), checks, ...(own.length === 0 ? {} : { own }), ...ungatedIf(said), ...timedOutBeside(checks, own) };
 };
 

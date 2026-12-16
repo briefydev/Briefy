@@ -1,9 +1,8 @@
 // What a reviewer is actually handed (M17 E1): the diff and the spec, and the one ask the field measured —
 // gaps against a written contract, never an opinion about how the code reads. A reviewer given only the task's
 // headline has to guess what the task was for, and then argues about naming.
-import type { Effort } from './effort.js';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok } from '../core/result.js';
 import { branchedRepo, BRANCHED, commitFiles, fixtureRepo, gitSync, headSha, until } from '../workers/fixture.js';
 import type { Arbiter } from './arbiter.js';
 import { bootHarness, filedTask, judgeSaying, recordedHarness, reportJson, settled } from './fixture.js';
@@ -17,14 +16,12 @@ import { boardResult } from '../core/rpc.js';
 import { taskIn, taskRows, type TaskPatch } from '../memory/store.js';
 import { reportOf } from './results.js';
 import * as results from './results.js';
-import { createBus, type KeptFile, type Stamped } from '../core/events.js';
+import { type KeptFile, type Stamped } from '../core/events.js';
 import { localMinute } from '../core/time.js';
-import { createCurator } from '../memory/curator.js';
 import { emptyReport, type Report } from '../workers/report.js';
 import { createReview, fixesOf, type Review } from './review.js';
 import { reviewLineOf } from './review-session.js';
-import { captureReviewInput, referenceReviewInput } from './clean-review.js';
-import { clip, fixLineOf, fixesIn } from './fix-line.js';
+import { fixLineOf, fixesIn } from './fix-line.js';
 import { withSpec, type Spec } from './spec.js';
 import { EVIDENCE_RULE } from '../core/worker-instructions.js';
 import { REVIEW } from '../core/budgets.js';
@@ -43,7 +40,6 @@ import type { StartTask } from '../tools/types.js';
 import { proofBody } from './pr-body.js';
 import { diffRead } from './branch-diff.js';
 import * as branchDiff from './branch-diff.js';
-import { reviewInBatches } from './review-batches.js';
 import { LAND_MARKER } from './land-fix.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { createDisposition } from './disposition.js';
@@ -69,7 +65,6 @@ const SPEC: Spec = {
   assumptions: ['which store? — assumed: localStorage'],
   answers: [],
   dropped: [],
-  testsFirst: true,
 };
 
 const BRIEF = withSpec('add a todo app\nConstraint: do not touch the fixtures\nDone when: the change is committed on the task branch', SPEC);
@@ -81,22 +76,21 @@ const CHECK = { file: 'proof/check.test.cjs', content: "require('node:assert').e
 /** Briefy running each check at a round's end (`prove.ts runChecks`), every one answering `verdict`. */
 const ranChecks = (verdict: 'passed' | 'shown') => vi.spyOn(prove, 'runChecks').mockImplementation((_cwd, _head, claims) => Promise.resolve(claims.map(({ path, line, claim }) => ({ claim: { path, line, claim, suggestion: '' }, verdict, test: null, evidence: verdict === 'passed' ? 'Tests 1 passed' : 'AssertionError: still broken' }))));
 
-const workerReview = async (size: 'trivial' | 'small' | 'batched' | 'large', independent = true, early?: { readonly runner: SessionTeller }) => {
+const workerReview = async (size: 'trivial' | 'small' | 'large', independent = true) => {
   const finding = { path: 'src/a.ts', line: 1, severity: 'nit', claim: 'the change needs a comment' };
   const reviewer = independent ? 'review-cli:model-b' : 'review-cli:model-a';
   const r = reviewerHarness({ answer: JSON.stringify({ findings: [finding] }), reviewer, model: independent ? 'model-b' : 'model-a' });
   const repo = await fixtureRepo({ 'src/a.ts': 'export const a = 0;\n' }, 'base');
   const base = headSha(repo);
-  // Wide valid source stays below the line-based session threshold but requires two complete byte-sized batches.
-  await commitFiles(repo, size === 'batched' ? { 'src/a.ts': `export const a0 = 0; export const padding = '${'a'.repeat(27_000)}';\n`, 'src/b.ts': `export const b0 = 0; export const padding = '${'b'.repeat(27_000)}';\n` } : { 'src/a.ts': Array.from({ length: size === 'large' ? 300 : 1 }, (_, i) => `export const a${String(i)} = ${String(i)};`).join('\n') }, 'change');
+  await commitFiles(repo, { 'src/a.ts': Array.from({ length: size === 'large' ? 300 : 1 }, (_, i) => `export const a${String(i)} = ${String(i)};`).join('\n') }, 'change');
   const pending: Parameters<StartTask>[] = [];
-  const loop = createReview({ ...r.job.session, start: (...args) => { pending.push(args); }, repo, effort: () => size === 'batched' ? 'low' : 'medium', saved: 'on', save: () => Promise.resolve(), reviewerFor: () => reviewer, ...(early === undefined ? {} : { runner: early.runner }) });
-  const id = filedTask(r.h, withSpec('change a', { ...SPEC, size: size === 'batched' ? 'small' : size }), { branch: 'HEAD', base, adapter: 'writer-cli', model: 'model-a', report: JSON.stringify({ kind: 'report', summary: 'changed', findings: [] }), ...(early === undefined ? {} : { state: 'running' as const }) });
-  if (early === undefined) reportDone(r.h, id);
+  const loop = createReview({ ...r.job.session, start: (...args) => { pending.push(args); }, repo, saved: 'on', save: () => Promise.resolve(), reviewerFor: () => reviewer });
+  const id = filedTask(r.h, withSpec('change a', { ...SPEC, size }), { branch: 'HEAD', base, adapter: 'writer-cli', model: 'model-a', report: JSON.stringify({ kind: 'report', summary: 'changed', findings: [] }) });
+  reportDone(r.h, id);
   return { r, pending, loop, id, finding, reviewer, head: headSha(repo) };
 };
 
-const finishReviewJobs = (w: Awaited<ReturnType<typeof workerReview>>, o: { readonly size: 'trivial' | 'small' | 'batched' | 'large' }): number => {
+const finishReviewJobs = (w: Awaited<ReturnType<typeof workerReview>>, o: { readonly size: 'trivial' | 'small' | 'large' }): number => {
   const { r, pending, id, head } = w;
   for (const args of pending.slice()) {
     expect(taskIn(r.h.store, args[0])?.reviewOf).toBe(id);
@@ -114,9 +108,9 @@ const finishedAt = async (w: Awaited<ReturnType<typeof workerReview>>, size: Par
 };
 
 type Loop = Parameters<typeof createReview>[0];
-/** The review loop on `h` in `/repo` at high effort, its verdicts saved: the rest is the case's own. */
+/** The review loop on `h` in `/repo`, its verdicts saved: the rest is the case's own. */
 const highLoop = (h: Pick<Loop, 'store' | 'bus'> & Partial<Loop>, more: Pick<Loop, 'start' | 'reviewerFor'> & Partial<Loop>): Review =>
-  createReview({ ...h, repo: '/repo', effort: () => 'high', saved: 'on', save: () => Promise.resolve(), ...more });
+  createReview({ ...h, repo: '/repo', saved: 'on', save: () => Promise.resolve(), ...more });
 /** The verdicts filed on `h`'s bus. */
 const verdictsOf = (h: { readonly seen: readonly Stamped[] }): readonly Stamped[] => h.seen.filter((e) => e.type === 'task.reviewed');
 
@@ -259,7 +253,7 @@ describe('review decisions', () => {
       h.store.updateTask(reviewId, { base: tip, adapter: 'review-cli', model: 'model-b', report: JSON.stringify(emptyReport({ findings: [finding] })) });
       reportDone(h, reviewId);
     });
-    const options = { ...h, repo: '/repo', runner, start, effort: () => 'high' as const, saved: 'on' as const, save: () => Promise.resolve(), reviewerFor: () => 'review-cli:model-b' };
+    const options = { ...h, repo: '/repo', runner, start, saved: 'on' as const, save: () => Promise.resolve(), reviewerFor: () => 'review-cli:model-b' };
     const loop = createReview(options);
     /** What the round's end said (`review.ts noted`). */
     const notes = () => h.seen.flatMap((e) => (e.type === 'task.review-accepted' && e.noted !== undefined ? [e.noted] : []));
@@ -407,7 +401,7 @@ describe('a correction on the default loop goes back into the writer’s session
   const reviewed = (runner: ReturnType<typeof sessionRunner>) => {
     const h = recordedHarness();
     const { id, start } = reviewedWriter(h, tip, findings);
-    const options = { ...h, repo: '/repo', start, effort: () => 'high' as const, saved: 'on' as const, save: () => Promise.resolve(), reviewerFor: () => 'reviewer:model-b' };
+    const options = { ...h, repo: '/repo', start, saved: 'on' as const, save: () => Promise.resolve(), reviewerFor: () => 'reviewer:model-b' };
     const loop = createReview({ ...options, runner });
     reportDone(h, id);
     return { h, id, start, options, loop };
@@ -421,7 +415,7 @@ describe('a correction on the default loop goes back into the writer’s session
     const { judge, asked } = judgeSaying({ depth: 'none' });
     // With no check, each must-fix is a note at once: nothing goes to a round, and new work is what the next review reads.
     const { id, start } = reviewedWriter(h, tip, findings.map((f) => ({ path: f.path, line: f.line, severity: f.severity, claim: f.claim })), withSpec('persist pending updates', { ...SPEC, size: 'trivial' }));
-    const loop = createReview({ ...h, repo: '/repo', judge, runner, start, effort: () => 'medium', saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'reviewer:model-b' });
+    const loop = createReview({ ...h, repo: '/repo', judge, runner, start, saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'reviewer:model-b' });
     const waived = (): number => h.seen.filter((e) => e.type === 'task.unreviewed').length;
     try {
       reportDone(h, id);
@@ -492,7 +486,6 @@ describe('worker reviews keep depth by size', () => {
   it.each([
     { size: 'trivial', sessions: 0 },
     { size: 'small', sessions: 1 },
-    { size: 'batched', sessions: 2 },
     { size: 'large', sessions: 1 },
   ] as const)('$size: preserves depth, links live sessions and accounts for each review once', async ({ size, sessions }) => {
     const w = await workerReview(size);
@@ -515,68 +508,12 @@ describe('worker reviews keep depth by size', () => {
           expect(s.line.includes('do not edit files, run checks')).toBe(size !== 'large');
         }
       }
-      if (size === 'small' || size === 'batched') {
+      if (size === 'small') {
         const verdicts = r.h.seen.filter((e) => e.type === 'task.reviewed');
         expect(verdicts.map((e) => e.findings)).toEqual([Array.from({ length: sessions }, () => finding)]);
         expect(findingsOf(r.h.store, id)).toEqual(Array.from({ length: sessions }, () => finding));
       }
     } finally { loop.stop(); }
-  });
-
-  // The owner, 2026-12-04, "Dont leave any loophole": on the worker road the early review is a reviewer job of its own.
-  describe('the early review as a reviewer job', () => {
-    const begun = async () => {
-      const kill = vi.fn<NonNullable<SessionTeller['kill']>>((): Result<string, string> => ok('stopped'));
-      const runner: SessionTeller = { tell: () => err('none'), whenIdle: () => Promise.resolve(), resume: () => Promise.resolve(err('none')), kill };
-      const w = await workerReview('small', false, { runner });
-      w.r.h.store.updateTask(w.id, { state: 'verifying' });
-      w.r.h.bus.emit({ type: 'task.verifying', taskId: w.id, checks: ['test'] });
-      expect(await until(() => w.pending.length === 1, 10_000)).toBe(true);
-      const early = w.pending[0]?.[0] ?? '';
-      // Filed while the checks run, priced on its task as any reviewer job is.
-      expect(w.r.h.seen.some((e) => e.type === 'review.priced' && e.taskId === w.id && e.reviewTaskId === early)).toBe(true);
-      return { w, kill, early };
-    };
-    /** The job filed early is the only one, and nothing was stopped. */
-    const oneJobKept = ({ w, kill }: Pick<Awaited<ReturnType<typeof begun>>, 'w' | 'kill'>): void => {
-      expect(w.pending).toHaveLength(1);
-      expect(kill).not.toHaveBeenCalled();
-    };
-    it('is stopped through the runner when the end reviews nothing', async () => {
-      const { w, kill, early } = await begun();
-      try {
-        await w.loop.setReviewMode('off');
-        reportDone(w.r.h, w.id);
-        expect(await until(() => kill.mock.calls.length > 0, 10_000)).toBe(true);
-        expect(kill.mock.calls.map((c) => c[0])).toEqual([early]);
-        // Briefy stopped it, so it says so: never "by you" (g305).
-        expect(kill.mock.calls.map((c) => c[1])).toEqual(['stopped by Briefy: its early review no longer wanted']);
-      } finally { w.loop.stop(); }
-    });
-    // g305 (2026-12-04): the task ended while its early job still ran; that job read as a review already on record, so
-    // the end took nothing, stopped the job, and the goal's merge found "no finished review of it is on record".
-    it('answers the end when the task ends while its job still runs: the job is waited on, not stopped', async () => {
-      const { w, kill } = await begun();
-      try {
-        reportDone(w.r.h, w.id);
-        const done = w.r.h.seen.findIndex((e) => e.type === 'task.done' && e.taskId === w.id);
-        expect(await until(() => w.r.h.seen.some((e, i) => i > done && e.type === 'review.priced' && e.taskId === w.id), 10_000)).toBe(true);
-        finishReviewJobs(w, { size: 'small' });
-        expect(await until(() => w.r.h.seen.some((e) => e.type === 'task.reviewed' && e.taskId === w.id), 10_000)).toBe(true);
-        oneJobKept({ w, kill });
-      } finally { w.loop.stop(); }
-    });
-    it('answers the end when nothing moved: no second job, nothing stopped, and the end says it is reviewing', async () => {
-      const { w, kill } = await begun();
-      try {
-        finishReviewJobs(w, { size: 'small' });
-        reportDone(w.r.h, w.id);
-        expect(await until(() => w.r.h.seen.some((e) => e.type === 'task.reviewed'), 10_000)).toBe(true);
-        oneJobKept({ w, kill });
-        const done = w.r.h.seen.findIndex((e) => e.type === 'task.done' && e.taskId === w.id);
-        expect(w.r.h.seen.findIndex((e, i) => i > done && e.type === 'review.priced' && e.taskId === w.id && e.reviewTaskId === '')).toBeGreaterThan(done);
-      } finally { w.loop.stop(); }
-    });
   });
 
   // #2344 (2026-10-28): paused for an update, the short job's caller read it as failed and filed a session review as the
@@ -596,8 +533,8 @@ describe('worker reviews keep depth by size', () => {
   // 2026-11-16 decision (the plan: "a fresh session can use the same subscription"): with no other model a fresh session
   // of the writer's own model reads it, so the review lands instead of standing failed.
   // 2026-12-03 (the owner's go on the final race: one model, a full session for each of 8 changes, 7 of them small):
-  // only a big change takes the full session; a small one is a short job in a fresh session, at `low` one a batch.
-  it.each([{ size: 'small', sessions: 1 }, { size: 'batched', sessions: 2 }, { size: 'large', sessions: 1 }] as const)('$size: one vendor reads it in a fresh session of the writer’s model, discloses independence and lands its verdict', async ({ size, sessions }) => {
+  // only a big change takes the full session; a small one is a short job in a fresh session.
+  it.each([{ size: 'small', sessions: 1 }, { size: 'large', sessions: 1 }] as const)('$size: one vendor reads it in a fresh session of the writer’s model, discloses independence and lands its verdict', async ({ size, sessions }) => {
     const w = await workerReview(size, false);
     const { r, pending, loop, id, reviewer, finding } = w;
     const each = <T,>(value: T): readonly T[] => Array.from({ length: sessions }, () => value);
@@ -627,9 +564,9 @@ describe('worker reviews keep depth by size', () => {
 const replying = (answer: string, asked: string[] = []) => (line: string): string => { asked.push(line); return answer; };
 /** The loop over this harness, recording the briefs it starts; `judge`, `saved`, the repo and the reviewer's `answer` to
  *  each short reviewer job (`review-fixture.ts answeringReviews`) as the case needs them. */
-const reviewing = (h: ReturnType<typeof bootHarness>, started: string[], o: { readonly judge?: Arbiter; readonly saved?: 'on' | 'off'; readonly repo?: string; readonly answer?: (line: string) => string; readonly effort?: Effort; readonly froms?: string[]; readonly unattended?: true } = {}): Review => {
+const reviewing = (h: ReturnType<typeof bootHarness>, started: string[], o: { readonly judge?: Arbiter; readonly saved?: 'on' | 'off'; readonly repo?: string; readonly answer?: (line: string) => string; readonly froms?: string[]; readonly unattended?: true } = {}): Review => {
   const rest: StartTask = (_id, brief, _mode, opts) => { started.push(brief); o.froms?.push(opts?.from ?? ''); };
-  return createReview({ store: h.store, bus: h.bus, asker: h.asker, repo: o.repo ?? '', ...(o.unattended === undefined ? {} : { unattended: () => true }), start: o.answer === undefined ? rest : answeringReviews(h, o.answer, rest), reviewerFor: () => '', saved: o.saved ?? 'on', save: () => Promise.resolve(), ...(o.judge === undefined ? {} : { judge: o.judge }), ...(o.effort === undefined ? {} : { effort: () => o.effort ?? 'medium' }) });
+  return createReview({ store: h.store, bus: h.bus, asker: h.asker, repo: o.repo ?? '', ...(o.unattended === undefined ? {} : { unattended: () => true }), start: o.answer === undefined ? rest : answeringReviews(h, o.answer, rest), reviewerFor: () => '', saved: o.saved ?? 'on', save: () => Promise.resolve(), ...(o.judge === undefined ? {} : { judge: o.judge }) });
 };
 
 const closeGitReview = (review: Review, git: { readonly mockRestore: () => void }, h: ReturnType<typeof bootHarness>): void => {
@@ -671,9 +608,6 @@ describe('the reviewer’s request', () => {
     const id = filedTask(h, 'supply the value', { base, branch: 'HEAD', state: 'done', room });
     for (let round = 0; round < rounds; round += 1) filedTask(h, 'fix the value', { reviewOf: id, base, branch: 'HEAD', state: 'done' });
     const reviewId = filedTask(h, 'review the value', { mode: 'review', reviewOf: id, branch: 'HEAD', base, state: 'done', report: JSON.stringify(emptyReport({ summary: 'read the change', findings: [found] })) });
-    const row = taskIn(h.store, id);
-    if (row === undefined) throw new Error('missing reviewed task');
-    referenceReviewInput({ store: h.store, bus: h.bus, repo }, id, reviewId, { key: captureReviewInput({ store: h.store, bus: h.bus, repo }, row), price: { ms: 0, costUsd: 0, tokens: 0 } });
     const started: string[] = [];
     const review = reviewing(h, started, { repo, saved: 'off' });
     if (name === 'filing') vi.spyOn(h.store, 'addTask').mockReturnValue(err(new Error('disk full')));
@@ -861,7 +795,7 @@ describe('how much review a finished task is worth: the judge’s call for a tri
     const base = headSha(repo);
     gitSync(repo, ['commit', '--allow-empty', '-qm', 'Record a committed handoff for the blocked implementation']);
     const h = bootHarness(), started: string[] = [];
-    const review = reviewing(h, started, { repo, effort: 'high' });
+    const review = reviewing(h, started, { repo });
     const id = filedTask(h, 'Blocked by the missing store; record the handoff', { branch: 'HEAD', base, state: 'done', report: reportJson(['src/store-prs.ts']) });
     try {
       reportDone(h, id);
@@ -875,11 +809,6 @@ describe('how much review a finished task is worth: the judge’s call for a tri
     } finally { review.stop(); h.store.close(); }
   });
 
-  const preflight = (effort: Effort) => {
-    const h = bootHarness();
-    const started: string[] = [];
-    return { h, started, review: reviewing(h, started, { effort }) };
-  };
   /** These cases have no repo to measure, so the judge's word is the depth: a session, the review they are about. The
    *  loop reads the diff before it asks, so the case waits for it to finish (`idle`). */
   const toSession = (h: ReturnType<typeof bootHarness>, started: string[]): { readonly review: Review; readonly idle: (id: string) => boolean } => {
@@ -902,11 +831,9 @@ describe('how much review a finished task is worth: the judge’s call for a tri
   };
 
   it.each([
-    { effort: 'low', readable: true, explicit: false }, { effort: 'medium', readable: true, explicit: false },
-    { effort: 'high', readable: true, explicit: false }, { effort: 'high', readable: false, explicit: false },
-    { effort: 'high', readable: true, explicit: true }, { effort: 'high', readable: false, explicit: true },
-  ] as const)('suppresses empty handoff review using actual changes ($effort, readable: $readable, explicit: $explicit)', async ({ effort, readable, explicit }) => {
-    const { h, started, review } = preflight(effort);
+    { readable: true, explicit: false }, { readable: false, explicit: false }, { readable: true, explicit: true }, { readable: false, explicit: true },
+  ] as const)('suppresses empty handoff review using actual changes (readable: $readable, explicit: $explicit)', async ({ readable, explicit }) => {
+    const h = bootHarness(), started: string[] = [], review = reviewing(h, started);
     // Distinct commit IDs represent an empty handoff commit. The misleading report lists a file:
     // the branch's actual numstat, not ancestry or the report, must decide whether to buy a review.
     const git = vi.spyOn(results, 'git').mockImplementation((_repo, args) => Promise.resolve(readable ? ok(args[0] === 'rev-parse' ? 'base\nempty-handoff' : '') : err('diff unavailable')));
@@ -1105,12 +1032,6 @@ describe('one call with the diff on the other model (fix 4)', () => {
       expect(asked).toHaveLength(1);
       expect(asked[0]).toContain('+export const choice = "both";');
       expect(asked[0]).not.toContain('incoming.js');
-      const row = taskIn(h.store, id);
-      if (row === undefined) throw new Error('missing merge task');
-      const batched = await reviewInBatches({ store: h.store, repo, row, line: reviewLineOf(row, 'attached'), decided: '', wrote: 'vendor-cli:model-a', job: { session: { store: h.store, bus: h.bus, start: answeringReviews(h, answer), reviewerFor: () => '' } } });
-      expect(batched).toEqual(ok({ findings: [], by: 'review-cli:model-b', head: headSha(repo) }));
-      expect(asked[1]).toContain('+export const choice = "both";');
-      expect(asked[1]).not.toContain('incoming.js');
       await review.review(id);
       expect(started[0]).toContain('git log --first-parent --remerge-diff --sparse');
       expect(started[0]).toContain('Review only the conflict resolutions');
@@ -1159,44 +1080,6 @@ describe('one call with the diff on the other model (fix 4)', () => {
     const jobs = (rows.ok ? rows.value : []).filter((r) => r.id !== id);
     expect(jobs.map((r) => r.mode)).toEqual(['review']);
     expect(pricedIds(h)).toEqual(jobs.map((r) => r.id));
-  });
-
-  // The owner's go, 2026-12-04: the quick review is asked while the checks run, and the task's end takes that answer
-  // only where its question is word for word the one it would ask now.
-  describe('asked while the checks run', () => {
-    const early = async ({ moved }: { readonly moved: boolean }): Promise<{ readonly asked: readonly string[]; readonly started: readonly string[]; readonly reviewed: boolean }> => {
-      const asked: string[] = [];
-      const h = bootHarness();
-      const { repo, id } = await finished(h);
-      h.store.updateTask(id, { state: 'verifying' });
-      const started: string[] = [];
-      const review = reviewing(h, started, { judge: judgeSaying({ depth: 'one-call' }).judge, repo, answer: replying('{"findings":[]}', asked) });
-      try {
-        h.bus.emit({ type: 'task.verifying', taskId: id, checks: ['test'] });
-        expect(await until(() => asked.length === 1, WAIT_MS)).toBe(true);
-        if (moved) {
-          gitSync(repo, ['checkout', '-q', 'briefy/task-1']);
-          await commitFiles(repo, { 'README.md': 'hello\nBuilt with briefy, again.\n' }, 'a red check sent back');
-          gitSync(repo, ['checkout', '-q', '-']);
-        }
-        h.store.updateTask(id, { state: 'done' });
-        await doneOn(h, id, started);
-        expect(await until(() => h.seen.some((e) => e.type === 'task.reviewed'), WAIT_MS)).toBe(true);
-        return { asked, started, reviewed: h.seen.some((e) => e.type === 'task.reviewed') };
-      } finally { review.stop(); }
-    };
-    it('one ask, made as the checks began, answers the finished task', async () => {
-      const r = await early({ moved: false });
-      expect(r).toMatchObject({ started: [], reviewed: true });
-      expect(r.asked).toHaveLength(1);
-      expect(r.asked[0]).toContain('+Built with briefy.');
-    });
-    it('a change that moved after the early ask is asked again on its new diff, and the early answer is dropped', async () => {
-      const r = await early({ moved: true });
-      expect(r).toMatchObject({ started: [], reviewed: true });
-      expect(r.asked).toHaveLength(2);
-      expect(r.asked[1]).toContain('+Built with briefy, again.');
-    });
   });
 
   // S41: #199's first blocker reached its fix worker as "`{tests}`, `wider`, `of`, `testsOf`, `widerRun` and `ver…`",
@@ -1354,22 +1237,6 @@ describe('one call with the diff on the other model (fix 4)', () => {
 
   // Task #83 (2026-09-24): the call was shown a diff cut inside a lock file and said clean about a `src/` it never
   // saw. A change one call cannot hold whole goes to a reviewer session, and the task is told why.
-  // Proof run 5, 2026-09-26: at `low` a 14-file change went to a reviewer session — minutes of a worker where the owner
-  // asked for speed. It is read whole in parallel calls now, and a single file too big for one is still the session's.
-  it('at low, reads a change too big for one call whole, in batches — no session', async () => {
-    const asked: string[] = [];
-    const chunk = 'x'.repeat(30_000);
-    const h = bootHarness();
-    const { repo, id } = await finished(h, { ...BRANCHED.then, 'a.txt': `${chunk}\n`, 'b.txt': `${chunk}\n` });
-    const started: string[] = [];
-    const review = reviewing(h, started, { repo, effort: 'low', answer: replying('{"findings":[]}', asked) });
-    await doneOn(h, id, started);
-    review.stop();
-    expect(started).toEqual([]);
-    expect(asked.length).toBeGreaterThanOrEqual(2);
-    expect(h.seen.some((e) => e.type === 'task.reviewed' && e.taskId === id)).toBe(true);
-  });
-
   it('hands a change too big for one call to a reviewer session, and never calls it clean', async () => {
     const asked: string[] = [];
     // Big in its tests, small in its code (task row 60): the measure buys the quick read, and the call cannot hold it.
@@ -1414,131 +1281,6 @@ describe('one call with the diff on the other model (fix 4)', () => {
       expect(taskIn(h.store, id)?.review).toEqual({ state: 'failed', blocking: 1, other: 0, confidence: null, upTo: '' });
       expect(h.seen.some((e) => e.type === 'task.alert' && e.taskId === id && e.detail.includes('did not read the change — the reviewer left no valid findings answer'))).toBe(true);
     } finally { closeGitReview(review, git, h); }
-  });
-});
-
-const bindSessionInput = (h: ReturnType<typeof bootHarness>, repo: string, id: string, reviewId: string): void => {
-  const row = taskIn(h.store, id);
-  if (row === undefined) throw new Error('missing reviewed task');
-  const d = { store: h.store, bus: h.bus, repo };
-  referenceReviewInput(d, id, reviewId, { key: captureReviewInput(d, row), price: { ms: 0, costUsd: 0, tokens: 0 } });
-};
-
-// T27 row 3: a diff that undoes a decided default gets a finding naming the decision — on both review paths, before
-// any model reads it — and a one-call ask carries the ledger so the model can cite it too.
-describe('a decision the diff undoes (T27)', () => {
-  const WHY = 'pitch 2 fails 22 of 27 captures on E44, 27 captures (E44, 2026-09-17)';
-  const DECIDED = `PITCH = 3 over PITCH = 2 because ${WHY}`;
-  const WAIT_MS = 10_000;
-  const BRANCH = 'briefy/task-1';
-  /** A repo whose branch flips the decided default, the decision kept for that repo, the task filed as finished. */
-  const flipped = async (h: ReturnType<typeof bootHarness>, extra: Readonly<Record<string, string>> = {}): Promise<{ readonly repo: string; readonly id: string; readonly memoryId: number }> => {
-    const { repo, base } = await branchedRepo({ files: { 'src/config.ts': 'export const PITCH = 3;\n' }, branch: BRANCH, then: { 'src/config.ts': 'export const PITCH = 2;\n', ...extra } });
-    const kept = createCurator(h.store, createBus(), repo).propose({ text: DECIDED, kind: 'decision', source: 'test' });
-    const id = filedTask(h, withSpec('tighten the sidebar pitch', { ...SPEC, size: 'small' }), { branch: BRANCH, base, state: 'done', adapter: 'vendor-cli', model: 'model-a', summary: 'done: tightened' });
-    return { repo, id, memoryId: kept.ok ? kept.value.id : 0 };
-  };
-  type Verdict = Extract<Stamped, { type: 'task.reviewed' }>;
-  /** The finish, then the verdict, waited for. */
-  const finish = async (h: ReturnType<typeof bootHarness>, taskId: string, reviewOf: string | null): Promise<Verdict | undefined> => {
-    h.bus.emit({ type: 'task.done', taskId, summary: 'done', confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch: BRANCH, firstDone: false, reviewOf });
-    expect(await until(() => h.seen.some((e) => e.type === 'task.reviewed'), WAIT_MS)).toBe(true);
-    const said = h.seen.find((e) => e.type === 'task.reviewed');
-    return said?.type === 'task.reviewed' ? said : undefined;
-  };
-  /** A review session of `id` with nothing found, cut at `base` and finished under a loop on `repo`: the row it ran
-   *  as, and the verdict it reached. A session verdict publishes only for the branch head it read (`review.ts conclude`). */
-  const sessionOf = async (h: ReturnType<typeof bootHarness>, id: string, repo: string, base: string): Promise<{ readonly reviewId: string; readonly verdict: { readonly reviewTaskId: string; readonly findings: Verdict['findings'] } | undefined }> => {
-    const review = reviewing(h, [], { judge: judgeSaying({ depth: 'session' }).judge, repo });
-    const reviewId = filedTask(h, 'review it', { mode: 'review', reviewOf: id, branch: BRANCH, base, state: 'done', adapter: 'vendor-cli', model: 'model-b', report: JSON.stringify(emptyReport({ summary: 'read it' })) });
-    bindSessionInput(h, repo, id, reviewId);
-    const said = await finish(h, reviewId, id);
-    review.stop();
-    return { reviewId, verdict: said && { reviewTaskId: said.reviewTaskId, findings: said.findings } };
-  };
-  const finding = (memoryId: number, why = WHY) => ({ path: 'src/config.ts', line: 1, severity: 'must-fix', claim: `undoes decision m${String(memoryId)} "PITCH = 3 over PITCH = 2" — this was measured: ${why} · new numbers?` });
-  /** A cited decision as its verdict says it: it asks for new numbers, never a diff, so it has no check and is a note. */
-  const asNote = (f: ReturnType<typeof finding>): ReturnType<typeof finding> => { const down = setDown(f, NO_CHECK); return { ...down, claim: clip(down.claim) }; };
-
-  const decisionScopeChanges = (way: string): Readonly<Record<string, string>> => way === 'batch' ? { 'a.txt': `${'a'.repeat(30_000)}\n`, 'b.txt': `${'b'.repeat(30_000)}\n` } : {};
-
-  describe.each(['g269', null])('reviewed task goal %s', (goalId) => {
-    it.each(['one-call', 'batch', 'session'] as const)('%s: applies the reviewed task’s goal scope to decisions', async (way) => {
-      const h = bootHarness();
-      const { repo, id, memoryId } = await flipped(h, decisionScopeChanges(way));
-      const goals = ['g269', 'g255'].map((label) => {
-        const made = h.store.addGoal(`Review scope ${label}`);
-        if (!made.ok) throw made.error;
-        expect(h.store.updateGoal(made.value, { repo }).ok).toBe(true);
-        return made.value;
-      });
-      h.store.updateTask(id, { repo, goalId: goalId === null ? null : goals[0] ?? null });
-      const scoped = ['g269', 'g255'].map((goal, index) => {
-        const kept = createCurator(h.store, createBus(), repo).propose({ text: `${DECIDED} (${goal})`, kind: 'decision', source: 'test', tags: [`goal:${goals[index] ?? ''}`] });
-        if (!kept.ok) throw new Error(kept.error);
-        return { id: kept.value.id, why: `${WHY} (${goal})` };
-      });
-      const expected = [finding(memoryId), ...(goalId === null ? [] : scoped.slice(0, 1).map((m) => finding(m.id, m.why)))];
-      if (way === 'session') {
-        const { reviewId, verdict } = await sessionOf(h, id, repo, gitSync(repo, ['rev-parse', BRANCH]));
-        expect(verdict).toEqual({ reviewTaskId: reviewId, findings: expected.map(asNote) });
-        expect(JSON.parse(taskIn(h.store, reviewId)?.report ?? '{}')).toMatchObject({ findings: expected });
-        return;
-      }
-      const asked: string[] = [];
-      const started: string[] = [];
-      const review = reviewing(h, started, { repo, effort: way === 'batch' ? 'low' : 'medium', answer: replying('{"findings":[]}', asked) });
-      try {
-        const said = await finish(h, id, null);
-        expect(started).toEqual([]);
-        expect(asked).toHaveLength(way === 'batch' ? 2 : 1);
-        for (const prompt of asked) {
-          expect(prompt.split('\n')).toContain(`- decided: PITCH = 3 over PITCH = 2 — why: ${WHY}`);
-          expect(prompt.includes(`${WHY} (g269)`)).toBe(goalId !== null);
-          expect(prompt.includes(`${WHY} (g255)`)).toBe(false);
-        }
-        expect(said).toMatchObject({ findings: expected.map(asNote) });
-      } finally { review.stop(); }
-    });
-  });
-
-  it('one call: the ask carries the ledger, and the verdict carries the finding beside the model’s', async () => {
-    const h = bootHarness();
-    const { repo, id, memoryId } = await flipped(h);
-    const asked: string[] = [];
-    const review = reviewing(h, [], { judge: judgeSaying({ depth: 'one-call' }).judge, repo, answer: replying('{"findings":[{"path":"src/config.ts","line":1,"severity":"nit","claim":"a comment would help"}]}', asked) });
-    const said = await finish(h, id, null);
-    review.stop();
-    expect(asked[0]).toContain('- decided: PITCH = 3 over PITCH = 2 — why: pitch 2 fails 22 of 27 captures');
-    expect(said && { blockers: said.blockers, findings: said.findings }).toEqual({ blockers: 0, findings: [{ path: 'src/config.ts', line: 1, severity: 'nit', claim: 'a comment would help' }, asNote(finding(memoryId))] });
-  });
-
-  it('a session: the finding joins the reviewer’s on the review row’s report, and the verdict says it', async () => {
-    const h = bootHarness();
-    const { repo, id, memoryId } = await flipped(h);
-    const { reviewId, verdict } = await sessionOf(h, id, repo, gitSync(repo, ['rev-parse', BRANCH]));
-    expect(verdict).toEqual({ reviewTaskId: reviewId, findings: [asNote(finding(memoryId))] });
-    const rows = h.store.tasks();
-    const stored = rows.ok ? rows.value.find((r) => r.id === reviewId)?.report ?? '' : '';
-    expect(JSON.parse(stored)).toMatchObject({ findings: [finding(memoryId)] });
-  });
-
-  it('a failed diff read holds a verdict even when the decision ledger is empty', async () => {
-    const h = bootHarness(), repo = '/nowhere', head = '1'.repeat(40);
-    const id = filedTask(h, 'the task', { repo, branch: BRANCH, base: '0'.repeat(40), state: 'done' });
-    const read = vi.spyOn(results, 'git').mockResolvedValue(err('no repo'));
-    const finished = Promise.withResolvers<undefined>();
-    const review = createReview({ store: h.store, bus: h.bus, repo, start: () => undefined, saved: 'on', save: () => Promise.resolve(), reviewerFor: () => '', settled: () => { finished.resolve(undefined); } });
-    try {
-      const reviewId = filedTask(h, 'review it', { mode: 'review', reviewOf: id, base: head, state: 'done', adapter: 'vendor-cli', model: 'model-b', report: JSON.stringify(emptyReport({ summary: 'read it' })) });
-      bindSessionInput(h, repo, id, reviewId);
-      h.bus.emit({ type: 'task.done', taskId: reviewId, reviewOf: id, summary: 'read it', confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch: BRANCH, firstDone: false });
-      await finished.promise;
-      await review.drain();
-      expect(h.seen.filter((e) => e.type === 'task.reviewed')).toEqual([]);
-      expect(taskIn(h.store, id)?.review?.state).toBe('failed');
-      expect(read).toHaveBeenCalledWith(repo, ['diff', '--no-ext-diff', '--no-textconv', `${'0'.repeat(40)}..${head}`, '--']);
-    } finally { review.stop(); read.mockRestore(); }
   });
 });
 
@@ -1616,11 +1358,7 @@ describe('a review that could not read the change (row 4)', () => {
     const started: string[] = [];
     const review = reviewing(h, started, { repo, judge: judgeSaying({ depth: 'session' }).judge, answer: () => '{"tests":[]}', ...(unattended === undefined ? {} : { unattended }) });
     const id = filedTask(h, 'preserve the cart total', { repo, branch: BRANCH, base, state: 'done', adapter: 'vendor-cli', model: 'model-a', report: JSON.stringify(emptyReport({ summary: 'the change' })), ...hadOn(had) });
-    const row = taskIn(h.store, id);
-    if (row === undefined) throw new Error('missing reviewed task');
-    const input = captureReviewInput({ store: h.store, bus: h.bus, repo }, row);
     const reviewId = filedTask(h, 'review it', { mode: 'review', reviewOf: id, branch: BRANCH, base: readHead, state: 'done', adapter: 'other-cli', model: 'model-b', report: report ?? '' });
-    referenceReviewInput({ store: h.store, bus: h.bus, repo }, id, reviewId, { key: input, price: { ms: 0, costUsd: 0, tokens: 0 } });
     if (head !== READ_HEAD) await commitFiles(repo, { 'src/later.cjs': 'exports.later = true;\n' }, 'later work');
     const off = rowNews(h.store, h.bus, () => true);
     h.bus.emit(ending({ id, reviewId }));
@@ -1719,7 +1457,7 @@ it('reads review on or off live from the shared config, as another project chang
   const h = recordedHarness();
   let held: Config = DEFAULT_CONFIG;
   const { judge } = judgeSaying({ depth: 'none' });
-  const loop = createReview({ ...h, repo: '/repo', config: () => held, judge, start: () => undefined, effort: () => 'medium', saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'reviewer:model-b' });
+  const loop = createReview({ ...h, repo: '/repo', config: () => held, judge, start: () => undefined, saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'reviewer:model-b' });
   try {
     expect(loop.reviewMode()).toBe('on');
     held = { ...held, review: 'off' };

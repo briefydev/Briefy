@@ -36,7 +36,7 @@ export type ViewDeps = {
   /** The folder the attachment stands for: what the per-folder fields are keyed by, as their writers key them. */
   readonly cwd: string;
   readonly store: Pick<SecretStore, 'hasDoor' | 'loginOrigins'> & Pick<Store, 'byKind'>;
-  readonly tasks: Pick<TaskControls, 'effort' | 'reviewMode' | 'testsMode' | 'suggestMode' | 'roomClis'>;
+  readonly tasks: Pick<TaskControls, 'effort' | 'reviewMode' | 'suggestMode' | 'roomClis'>;
   readonly fleet: () => FleetStatus;
   /** The repo the attachment serves, '' for a folder git has never seen: where a rule can be kept for this folder alone. */
   readonly repo?: string;
@@ -69,7 +69,6 @@ export const readSettings = async (d: ViewDeps): Promise<SettingsView> => {
   return {
     effort: d.tasks.effort(),
     review: d.tasks.reviewMode(),
-    tests: d.tasks.testsMode(),
     suggest: d.tasks.suggestMode(),
     prReviews: config.prReviews.includes(folder), publishing: publishingIn(config, folderKey(d.cwd, d.repo ?? '')) ?? 'ask',
     planChat: config.planChat,

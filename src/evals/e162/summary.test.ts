@@ -47,7 +47,6 @@ import * as loginHomes from '../../providers/login-homes.js';
 import * as sessionStatusCache from '../../providers/session-status-cache.js';
 import * as keys from '../../providers/keys.js';
 import { EFFORTS, type Effort } from '../../harness/effort.js';
-import { DEFAULT_TESTS, type TestsMode } from '../../harness/tests-mode.js';
 import * as repo from '../../core/repo.js';
 
 const launch = vi.hoisted(() => vi.fn());
@@ -256,7 +255,7 @@ describe('what a sample records beside its totals', () => {
 
 describe('two files compared as one workload', () => {
   const pins = [{ role: 'worker', identity: 'codex-native:gpt-6.1-sol' }] as const;
-  const mechanisms = { review: 'on', tests: 'on', repoMap: 'off', planMap: 'off', oneTurn: 'on', pageLook: 'off', masking: 'unknown' };
+  const mechanisms = { review: 'on', repoMap: 'off', planMap: 'off', oneTurn: 'on', pageLook: 'off', masking: 'unknown' };
   const arm = (name: string, over: Record<string, unknown>, task = 'h-1') =>
     ({ arm: name, samples: [readSchema.parse({ candidate: name, ok: true, metrics: { ...sample({ ok: true }).metrics, task, effort: 'high', loop: 'default', models: ['worker:gpt-6.1-sol'], pins, bank: 'history', declaration: 'd1', revision: 'r1', version: 'v1', tool: 'briefy', door: 'runner · fresh store', mechanisms, workerRuntimes: [{ session: 'current', taskId: '1', workerId: 'w', route: 'codex-native', runtimes: [NATIVE_RUNTIME_IDENTITY], windows: [{ window: 1000000, checkpoint: 200000 }], issues: [] }], ...over } })] });
 
@@ -347,7 +346,7 @@ describe('two files compared as one workload', () => {
   it('flags a mechanism either arm did not record as unknown, never as matched or removed', () => {
     const unrecorded = Object.fromEntries(Object.entries(mechanisms).filter(([name]) => name !== 'review'));
     expect(mismatches(arm('a', {}), arm('b', { mechanisms: unrecorded }))).toEqual(['NOT CONFIRMED: mechanism state not recorded — review (a: on · b: not reported) — task h-1']);
-    expect(removals(arm('a', {}), arm('b', { mechanisms: { ...unrecorded, tests: 'off' } }))).toEqual([]);
+    expect(removals(arm('a', {}), arm('b', { mechanisms: { ...unrecorded, repoMap: 'on' } }))).toEqual([]);
     expect(mismatches(arm('a', { mechanisms: null }), arm('b', { mechanisms: null }))).toEqual([`NOT CONFIRMED: mechanism state not recorded — ${MECHANISMS.map((n) => `${n} (a: not reported · b: not reported)`).join(', ')} — task h-1`]);
     // A rival has none of Briefy's switches: its comparison is matched on the other settings alone.
     expect(mismatches(arm('a', {}), arm('b', { tool: 'cli', mechanisms: null }))).toEqual([]);
@@ -617,15 +616,11 @@ describe("E162's controls before hand-over", () => {
       await beforeWorkers(booted(process.cwd(), ':memory:'));
       const dbs = boot.mock.calls.map(([options]) => options.db);
       expect(dbs).toEqual(mode === 'home' ? [join(home, 'briefy.sqlite'), join(home, 'briefy.sqlite')] : [':memory:', ':memory:']);
-      // The runner door boots at the product's default as the chat door does (decision 24): an unset BENCH_TESTS measures it.
-      expect(boot.mock.calls.map(([options]) => options.tests)).toEqual([DEFAULT_TESTS, DEFAULT_TESTS]);
       for (const [index, db] of dbs.entries()) workerWindow(db, String(index + 1), mode);
       boot.mockClear();
       await beforeWorkers(booted(process.cwd(), join(home, 'l4.sqlite')));
       await beforeWorkers(bootReal(process.cwd()));
       expect(boot.mock.calls.map(([options]) => options.db)).toEqual([mode === 'home' ? paths.db : join(home, 'l4.sqlite'), ':memory:']);
-      // Every other eval's real boot keeps the evals' own word (`scripted.ts mustBoot`): no `tests` passed.
-      expect(boot.mock.calls.map(([options]) => options.tests)).toEqual([DEFAULT_TESTS, undefined]);
     } finally { boot.mockRestore(); }
   }));
 
@@ -675,7 +670,7 @@ describe("E162's controls before hand-over", () => {
         if (failAllocation) vi.spyOn(store, 'addTask').mockReturnValue(err(new Error('fixture allocation failed')));
         return Promise.resolve({
           store, bus, auth: NOTHING_SIGNED_IN,
-          tasks: { setReviewMode: () => Promise.resolve(), reviewMode: () => 'off', roles: () => [], effort: () => 'medium', testsMode: () => 'on' },
+          tasks: { setReviewMode: () => Promise.resolve(), reviewMode: () => 'off', roles: () => [], effort: () => 'medium' },
           front: { candidate: '' },
           runner: {
             run: (id: string, line: string, kind: string) => {
@@ -718,16 +713,12 @@ describe("E162's controls before hand-over", () => {
   }));
 
   const controls = () => {
-    // Where both doors boot (`arm-briefy.ts byRunner`, `door-chat.ts booted`): the product's default, off.
-    let tests: TestsMode = DEFAULT_TESTS;
     let effort: Effort = 'medium';
     const roles: RoleRow[] = [];
     const order: string[] = [];
     const tasks = {
       reviewMode: () => 'on' as const,
       roles: () => roles,
-      testsMode: () => tests,
-      setTestsMode: vi.fn((word: TestsMode) => { tests = word; order.push(`tests:${word}`); return Promise.resolve(); }),
       effort: () => effort,
       setEffort: vi.fn((word: Effort) => { effort = word; order.push(`effort:${word}`); return Promise.resolve(`effort ${word}`); }),
     };
@@ -821,41 +812,30 @@ describe("E162's controls before hand-over", () => {
     }
   }));
 
-  it.each([
-    ...EFFORTS.map((effort) => ({ effort, tests: undefined })),
-    { effort: undefined, tests: 'off' },
-    { effort: undefined, tests: 'on' },
-    { effort: 'xhigh', tests: 'off' },
-  ])('leaves unset knobs alone, and applies tests=$tests and effort=$effort once before roles and hand-over', async ({ tests, effort }) => {
+  it.each([undefined, ...EFFORTS])('leaves an unset knob alone, and applies effort=%s once before roles and hand-over', async (effort) => {
     const b = controls();
     const defaults = await prepareBriefy(b, {});
-    expect(b.tasks.setTestsMode).not.toHaveBeenCalled();
     expect(b.tasks.setEffort).not.toHaveBeenCalled();
     expect(b.front.settings.line).not.toHaveBeenCalled();
-    expect(defaults.line).toContain('pinned=none · tests=off · effort=medium');
-    const settings = await prepareBriefy(b, { BENCH_TESTS: tests, BENCH_EFFORT: effort, BENCH_ROLES: 'front=codex-native-thread:gpt-6.1-sol,worker=codex-native:gpt-6.1-sol' });
+    expect(defaults.line).toContain('pinned=none · effort=medium');
+    const settings = await prepareBriefy(b, { BENCH_EFFORT: effort, BENCH_ROLES: 'front=codex-native-thread:gpt-6.1-sol,worker=codex-native:gpt-6.1-sol' });
     b.order.push('task line');
-    if (tests === undefined) expect(b.tasks.setTestsMode).not.toHaveBeenCalled();
-    else expect(b.tasks.setTestsMode).toHaveBeenCalledExactlyOnceWith(tests);
     if (effort === undefined) expect(b.tasks.setEffort).not.toHaveBeenCalled();
     else expect(b.tasks.setEffort).toHaveBeenCalledExactlyOnceWith(effort, { askFast: false });
-    expect(b.order).toEqual([...(tests === undefined ? [] : [`tests:${tests}`]), ...(effort === undefined ? [] : [`effort:${effort}`]), '/role front codex-native-thread:gpt-6.1-sol', '/role worker codex-native:gpt-6.1-sol', 'task line']);
-    expect(settings.line).toContain(`pinned=front=codex-native-thread:gpt-6.1-sol,worker=codex-native:gpt-6.1-sol · tests=${tests ?? 'off'} · effort=${effort ?? 'medium'}`);
-    expect(settings.tests).toBe(tests ?? 'off');
+    expect(b.order).toEqual([...(effort === undefined ? [] : [`effort:${effort}`]), '/role front codex-native-thread:gpt-6.1-sol', '/role worker codex-native:gpt-6.1-sol', 'task line']);
+    expect(settings.line).toContain(`pinned=front=codex-native-thread:gpt-6.1-sol,worker=codex-native:gpt-6.1-sol · effort=${effort ?? 'medium'}`);
   });
 
   it('records the mechanism switches as the product reads them, and hands them on before hand-over', async () => {
-    const tasks = { reviewMode: () => 'off' as const, testsMode: () => 'on' as const };
+    const tasks = { reviewMode: () => 'off' as const };
     try {
-      expect(mechanismsOf(tasks, {})).toEqual({ review: 'off', tests: 'on', repoMap: 'off', planMap: 'off', oneTurn: 'off', pageLook: 'off', masking: 'unknown' });
+      expect(mechanismsOf(tasks, {})).toEqual({ review: 'off', repoMap: 'off', planMap: 'off', oneTurn: 'off', pageLook: 'off', masking: 'unknown' });
       const arms = { BRIEFY_REPO_MAP: '1', BRIEFY_PLAN_MAP: '1', BRIEFY_ONE_TURN: '1', BRIEFY_BEHAVIOUR: '1' };
-      expect(mechanismsOf(tasks, arms)).toEqual({ review: 'off', tests: 'on', repoMap: 'on', planMap: 'on', oneTurn: 'on', pageLook: 'on', masking: 'unknown' });
+      expect(mechanismsOf(tasks, arms)).toEqual({ review: 'off', repoMap: 'on', planMap: 'on', oneTurn: 'on', pageLook: 'on', masking: 'unknown' });
       vi.stubEnv('BRIEFY_MASK_OUTPUTS', '0');
       expect(mechanismsOf(tasks, {})).toMatchObject({ masking: 'off' });
     } finally { vi.unstubAllEnvs(); }
-    // Unset BENCH_TESTS records the product's default the doors boot at; BENCH_TESTS=on records the tester on.
-    expect((await prepareBriefy(controls(), {})).mechanisms).toMatchObject({ review: 'on', tests: 'off' });
-    expect((await prepareBriefy(controls(), { BENCH_TESTS: 'on' })).mechanisms).toMatchObject({ review: 'on', tests: 'on' });
+    expect((await prepareBriefy(controls(), {})).mechanisms).toMatchObject({ review: 'on' });
   });
 
   it('reports masking from the worker routes that actually ran, for both doors', async () => {
@@ -901,7 +881,7 @@ describe("E162's controls before hand-over", () => {
       expect(testCheck(text).scoped).toBe('bun --bun node_modules/vitest/vitest.mjs run --configLoader runner {tests}');
       const declarationHash = benchDeclarationAt(dir);
       expect(declarationHash).toBe(hashOf(JSON.stringify({ checks: written?.checks })).slice(0, 12));
-      expect(benchModes({})).toEqual({ tests: undefined, effort: undefined, review: 'on' });
+      expect(benchModes({})).toEqual({ effort: undefined, review: 'on' });
       const recorded = readSchema.parse({ ...sample({ ok: true }), metrics: { ...sample({ ok: true }).metrics, loop: 'default', declaration: declarationHash } });
       expect(recorded.metrics.loop).toBe('default');
       expect(row([recorded], 1)).toMatchObject({ loop: 'default', declaration: declarationHash });
@@ -928,21 +908,15 @@ describe("E162's controls before hand-over", () => {
       const masks = vi.spyOn(workers, 'loginMasksReady').mockResolvedValue();
       const root = vi.spyOn(repo, 'repoRoot').mockResolvedValue(ok(''));
       try {
-        // Booted as both bench doors boot, at the product's `/tests` default; BENCH_TESTS=on still gives the tester.
-        const b = await scripted.mustBoot({ cwd: home, db: ':memory:', workers: 'none', adapters: [], auth: NOTHING_SIGNED_IN, preferred: null, tests: DEFAULT_TESTS });
+        const b = await scripted.mustBoot({ cwd: home, db: ':memory:', workers: 'none', adapters: [], auth: NOTHING_SIGNED_IN, preferred: null });
         const questions = vi.spyOn(b.asker, 'ask').mockResolvedValue('no');
         try {
           const before = await prepareBriefy(b, {});
-          expect(before.line).toContain('tests=off · effort=medium');
-          expect(before.mechanisms.tests).toBe('off');
-          const after = await prepareBriefy(b, { BENCH_TESTS: 'on', BENCH_EFFORT: effort });
-          expect(b.tasks.testsMode()).toBe('on');
+          expect(before.line).toContain('effort=medium');
+          const after = await prepareBriefy(b, { BENCH_EFFORT: effort });
           expect(b.tasks.effort()).toBe(effort);
-          expect(after.line).toContain(`tests=on · effort=${effort}`);
-          expect(after.mechanisms.tests).toBe('on');
+          expect(after.line).toContain(`effort=${effort}`);
           expect(questions).not.toHaveBeenCalled();
-          await b.front.run('/tests off');
-          expect(b.tasks.testsMode()).toBe('off');
           await b.tasks.setEffort('low');
           expect(questions).toHaveBeenCalledTimes(1);
         } finally { questions.mockRestore(); await b.stop(); }
@@ -952,11 +926,11 @@ describe("E162's controls before hand-over", () => {
 
   it.each([
     { BENCH_ROLES: 'worker=codex-native:gpt-other', error: 'resolved to codex-native:gpt-6.1-sol' },
-    ...['', 'auto', 'sometimes'].map((word) => ({ BENCH_TESTS: word, BENCH_EFFORT: 'xhigh', error: 'BENCH_TESTS must be off|on or unset' })),
-    ...['', 'ultra', 'fast'].map((word) => ({ BENCH_TESTS: 'off', BENCH_EFFORT: word, error: 'BENCH_EFFORT must be low|medium|high|xhigh|max or unset' })),
+    { BENCH_TESTS: 'on', error: 'BENCH_TESTS was removed' },
+    ...['', 'ultra', 'fast'].map((word) => ({ BENCH_EFFORT: word, error: 'BENCH_EFFORT must be low|medium|high|xhigh|max or unset' })),
   ])('refuses invalid roles or knobs before hand-over: $error', async ({ error, ...env }) => {
     const b = controls();
     await expect(prepareBriefy(b, env)).rejects.toThrow(error);
-    for (const setter of [b.tasks.setTestsMode, b.tasks.setEffort]) expect(setter).not.toHaveBeenCalled();
+    expect(b.tasks.setEffort).not.toHaveBeenCalled();
   });
 });

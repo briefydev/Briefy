@@ -12,8 +12,8 @@
 // nothing (2026-10-14, a task's scoped test form): either is nothing ran, and only where every line is vitest's own.
 // A check its jail never started ran nothing either (S168, 2026-10-16): macOS refuses a seatbelt inside a seatbelt
 // (`jail-fixture.ts`), so Briefy's own suite run in a Briefy jail — a goal's check, a worker's test — wraps each check
-// the verifier runs in a jail that cannot start, and since the throw-probe took every red test check (task #467) that
-// refusal was an inconclusive red test: an owner's card a scripted eval waited on for ten minutes.
+// the verifier runs in a jail that cannot start, and that
+// refusal was once an unresolved red test: an owner's card a scripted eval waited on for ten minutes.
 import type { Stamped } from '../core/events.js';
 import { acceptedOverRed, passedApartFromBase, saidLines, UNGATED, UNGATED_OWN } from '../core/words.js';
 import type { Store } from '../memory/store.js';

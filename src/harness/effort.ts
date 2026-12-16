@@ -1,13 +1,11 @@
 // **The effort dial** (the owner, 2026-09-25): "give effort so that user can select how fast he wants his task to be
 // done and then Briefy's algorithm should follow all fast mechanics … effort for both front chat and workers". One
 // word per repo — `low`, `medium`, `high`, `xhigh`, `max` — and this table is the only place that says what the word buys (R7): how
-// hard each worker thinks, how deep a review runs, whether Opus types in fast mode. Whether a tester goes first is
-// the owner's own word since task row 60 (`tests-mode.ts`, `/tests`), not the dial's.
+// hard each worker thinks, how deep a review runs, whether Opus types in fast mode.
 //
 // **Why a dial and not a better default.** The live drive of 2026-09-25 (an admin dashboard, goal g4) took 90 minutes
 // for two PRs. Measured over every sealed tape: 90% of a worker's time is the model's, not the tools'; no worker was
-// ever given an effort, so every one — builder, tester, reviewer — ran at the vendor's `high`; a tester wrote for
-// fifteen minutes before a line of the feature existed. Those are the right calls for work you want read twice and
+// ever given an effort, so every one ran at the vendor's `high`. Those are the right calls for work you want read twice and
 // the wrong ones for a dashboard you want in twenty minutes, and only the owner knows which one a repo is doing.
 //
 // `medium` is the default (the owner's pick): careful where a task is big, quick where it is not. `high` keeps the
@@ -18,7 +16,6 @@ import type { Size } from './arbiter.js';
 import type { Mode } from '../core/intent.js';
 import { factsOf } from '../providers/catalog.js';
 import { parseSpec } from './spec.js';
-import { TESTER_LEG } from './spend.js';
 
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type Effort = (typeof EFFORTS)[number];
@@ -34,9 +31,8 @@ const atLeast = (dial: Effort, floor: Effort): boolean => EFFORTS.indexOf(dial) 
  *  sent only to a model whose provider lists them (`levelFor`). */
 export type ModelEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
-/** The mind being set: the builder writes the code; the tester writes the acceptance tests before it (P10); the
- *  reviewer reads the diff. A task in another mode — a question, a browse — is its own builder here. */
-export type Seat = 'builder' | 'tester' | 'reviewer';
+/** The mind being set: the builder writes the code; the reviewer reads the diff. A task in another mode — a question, a browse — is its own builder here. */
+export type Seat = 'builder' | 'reviewer';
 
 /** How the builder thinks, by the dial and the task's size (the size judge's three words, `arbiter.ts`). A task with
  *  no compiled spec — a question, a browse — reads as small: the judge sizes code only. */
@@ -48,16 +44,12 @@ const BUILDER: Readonly<Record<Effort, Readonly<Record<Size, ModelEffort>>>> = {
   max: { trivial: 'high', small: 'max', large: 'max' },
 };
 
-const ONE_DOWN: Readonly<Record<ModelEffort, ModelEffort>> = { low: 'low', medium: 'low', high: 'medium', xhigh: 'high', max: 'xhigh' };
-
 /** **Effort where it counts** (the owner's plan, 2026-10-14, step 5 S3; `BRIEFY_AUTO_EFFORT=1`, a bench arm until the
  *  ladder measures it): by the size alone, whatever the dial — quick on what is small, the most thought on what is large. */
 const BY_SIZE: Readonly<Record<Size, ModelEffort>> = { trivial: 'low', small: 'low', large: 'high' };
 
 export const workerEffort = (dial: Effort, seat: Seat, size: Size | null): ModelEffort => {
   const builder = process.env['BRIEFY_AUTO_EFFORT'] === '1' ? BY_SIZE[size ?? 'small'] : BUILDER[dial][size ?? 'small'];
-  // A tester writes tests from the spec, never the feature: one step lighter than the builder it bounds.
-  if (seat === 'tester') return ONE_DOWN[builder];
   // A reviewer only reads, and a shallow read is the review that misses: never under medium, and high from `high` up.
   if (seat === 'reviewer') return atLeast(dial, 'high') ? 'high' : 'medium';
   return builder;
@@ -82,7 +74,7 @@ export const levelFor = (wanted: ModelEffort, offered: readonly string[] | null)
 
 /** The effort dial on one leg: its seat, task size and the model's offered levels, set before each turn. */
 export const legEffort = (dial: Effort, p: { readonly role: string; readonly mode: Mode; readonly line: string; readonly model: string | null }): ModelEffort | null => {
-  const seat: Seat = p.role === TESTER_LEG ? 'tester' : p.mode === 'review' ? 'reviewer' : 'builder';
+  const seat: Seat = p.mode === 'review' ? 'reviewer' : 'builder';
   const facts = factsOf(p.model ?? '');
   return levelFor(workerEffort(dial, seat, parseSpec(p.line)?.size ?? null), facts === null ? null : facts.efforts);
 };

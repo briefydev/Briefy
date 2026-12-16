@@ -31,7 +31,7 @@ export const EVENTS_V32: readonly string[] = [
  *  recent`), on the stamp's own expression, so no column and no version: made where missing at every writer's open, and
  *  an older Briefy opens the store as it always did and leaves the index alone. The type is its second key: a read asks
  *  for a few types, and one keyed by stamp and seq alone walked the whole repo for a rare one — the owner's 60,069 rows
- *  of Briefy for 1,561 `task.edited`, a 274-542 ms hold every ten minutes (`edited-after.ts`, live). Its first shape
+ *  of Briefy for 1,561 `task.edited`, a 274-542 ms hold every ten minutes (live). Its first shape
  *  (`events_repo`) is dropped where an earlier build made it. */
 export const EVENTS_BY_REPO = "DROP INDEX IF EXISTS events_repo; CREATE INDEX IF NOT EXISTS events_repo_type ON events (json_extract(body, '$.repo'), type, seq)";
 

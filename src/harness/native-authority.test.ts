@@ -1,7 +1,6 @@
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { err, type Result } from '../core/result.js';
 import { freshStore, recording } from './fixture.js';
-import { nativeRefused } from '../core/words.js';
 import { nativeRequestAuthority, nativeSessionAuthority } from './native-authority.js';
 
 const refused = (result: Result<void, string>, text: string): void => {
@@ -90,7 +89,6 @@ it('marks initial production authority refusal as policy, not a repairable work 
   p.rule('ask me before git push');
   const result = p.read();
   if (result.ok) throw new Error('expected refusal before initial admission');
-  expect(nativeRefused(result.error)).toBe(true);
 });
 
 it('keeps the captured request fixed while reading committed steering', () => {

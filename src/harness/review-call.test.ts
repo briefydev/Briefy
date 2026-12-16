@@ -11,10 +11,8 @@ import { buildBrief } from './brief.js';
 import { floorSpec, withSpec } from './spec.js';
 import { reviewNameOf, workNamed } from './review-name.js';
 import { createAssign, type Assign, type Placement } from './assign.js';
-import { reviewInBatches } from './review-batches.js';
 import { filedTask, reportDone } from './fixture.js';
 import { taskIn } from '../memory/store.js';
-import { commitFiles, fixtureRepo, headSha } from '../workers/fixture.js';
 import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
 import { createCapacity } from './capacity.js';
 import { createSwitcher } from './task-switch.js';
@@ -128,13 +126,12 @@ describe('which model reviews', () => {
       ...(fallback ? [{ adapter: 'raw-ollama' as const, model: 'gpt-6-astra' }] : []),
     ];
     const roles: readonly RoleRow[] = [
-      { role: 'worker', model: 'codex-native:gpt-6.1-sol', by: 'chosen for this role', why: '' },
       { role: 'reviewer', model: `codex-native:${reviewer}`, by: 'chosen for this role', why: '' },
       // A detected default is not permission to use another tier.
-      { role: 'tester', model: `codex-native:${ownerNamed || 'gpt-6-astra'}`, by: ownerNamed === '' ? 'detected default' : 'chosen for this role', why: '' },
+      { role: 'worker', model: `codex-native:${ownerNamed || 'gpt-6-astra'}`, by: ownerNamed === '' ? 'detected default' : 'chosen for this role', why: '' },
       // The chat's own model is no permission for a reviewer tier, and a choice naming no model permits none.
       { role: 'front', model: 'codex-native-thread:gpt-6-luna', by: 'chosen for this role', why: '' },
-      { role: 'tester', model: 'codex-native', by: 'chosen for this role', why: '' },
+      { role: 'supervisor', model: 'codex-native', by: 'chosen for this role', why: '' },
     ];
     const assign = independentReviewAssignments({ ...assignment(order), pin, roles: () => roles }, r.h.store);
     const { run } = workerReplies(r.h, [answer]);
@@ -331,34 +328,6 @@ describe('review jobs on the existing worker path', () => {
     expect(buildBrief(r.h.store, { line: reviewLineOf({ id: '7', brief, base: 'abc' }), mode: 'review' }).text).toContain('Done when: findings listed by severity with file:line, each blocker and must-fix with its check');
   });
 
-  it('batched review returns every part without a direct call', async () => {
-    const r = reviewerHarness({ answer: ANSWER });
-    const repo = await fixtureRepo({ 'src/a.ts': 'a\n', 'src/b.ts': 'b\n' }, 'base');
-    const base = headSha(repo);
-    await commitFiles(repo, { 'src/a.ts': `${'a'.repeat(30_000)}\n`, 'src/b.ts': `${'b'.repeat(30_000)}\n` }, 'change');
-    const id = filedTask(r.h, 'review both files', { state: 'done', branch: 'HEAD', base });
-    const row = taskIn(r.h.store, id);
-    if (row === undefined) throw new Error('missing task');
-    // A restart between two parts must find the whole batch on record: every part is saved before the first starts.
-    const start = r.job.session.start;
-    const saved: string[][] = [];
-    const job = { ...r.job, session: { ...r.job.session, start: (...a: Parameters<typeof start>) => {
-      if (saved.length === 0) {
-        const batch = taskIn(r.h.store, a[0])?.shortRequest?.inputState.batchId;
-        const rows = r.h.store.tasks();
-        saved.push(rows.ok ? rows.value.filter((t) => batch !== undefined && t.shortRequest?.inputState.batchId === batch && t.shortRequest.inputState.batchSize === 2).map((t) => t.id) : []);
-      }
-      start(...a);
-    } } };
-    const result = await reviewInBatches({ store: r.h.store, repo, row, line: 'Review', decided: '', wrote: 'writer-cli:model-a', job });
-    expect(result).toEqual(ok({ findings: [FOUND, FOUND], by: 'review-cli:model-b', head: headSha(repo) }));
-    assertReviewRoute(r, 2);
-    expect(saved).toEqual([r.starts.map((s) => s.id)]);
-    expect(new Set(r.starts.map((s) => s.id)).size).toBe(2);
-    expect(r.starts[0]?.line).toContain('part 1 of 2');
-    expect(r.starts[1]?.line).toContain('part 2 of 2');
-  });
-
   it.each([
     { name: 'empty structured findings with omitted confidence', report: { findings: [], notes: '' }, cleared: true },
     { name: 'empty structured findings with null confidence', report: { findings: [], notes: '', confidence: null }, cleared: true },
@@ -542,7 +511,7 @@ describe('the reviewer’s existing assignment order', () => {
     const switcher = createSwitcher({
       store: r.h.store, bus: r.h.bus, allowsModel: guard.allowsModel,
       active: new Map([[id, lease]]), switches: new Map(), told: new Map(),
-      blocked: () => null, interrupt: () => ok('interrupted'), board: () => undefined,
+      interrupt: () => ok('interrupted'), board: () => undefined,
     });
     const to = { adapter: 'raw-openai' as const, model: 'gpt-5.4' };
     expect((await switcher.retarget(id, to)).ok).toBe(false);

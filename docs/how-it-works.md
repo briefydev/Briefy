@@ -106,16 +106,10 @@ can reconcile it; it does not push automatically. This boot scan covers standalo
 Sibling review fixes publish in order, merging each with the current PR head so every follow-up's commits reach the branch; conflicts and push failures are reported on the task. Landing a sibling keeps the running fix and its unanswered threads until that fix lands.
 This repo's pre-push hook checks commit messages and changed paths only for commits absent from the target branch and its remote refs, so merging remote main does not recheck its commits.
 The PR watch records a ready head as handled after its outcome; a daemon restart during the pre-merge check retries that head through the same ready path.
-Before starting a PR code repair, Briefy sets aside failures matched to an open main repair and names the repair
-it is waiting for. Independent failures in the same run still get repaired; the checks remain red on GitHub.
 Repeated red PR checks get up to the review loop's three repair rounds, carrying prior commits, diff summaries and
-fresh job logs. At the bound, each incident gets one root-cause repair, named on the PR. A shared incident across
-files or checks reuses one repair; independent causes stay separate, even when their error text matches.
-Matching root-cause tasks or goals are reused, keeping their original owner, repository and landing branch.
-When a shared repair finishes, Briefy applies only its changes since its recorded base to each linked PR.
-Repair links survive daemon restarts, including repairs that finished while Briefy was stopped.
-If Briefy cannot apply or publish the repair, the PR stops with the reason visible.
-An escalation that cannot read the prior fixes or file their root cause stops the PR with a visible error; background root-cause filing failures are logged and can retry when another ending arrives.
+fresh job logs. Still red after the last one, the PR stops and is yours: its row says which checks fail and after how
+many repairs, and so does a comment on the PR. A repair that cannot be filed, or whose earlier fixes cannot be read,
+says why on the PR's row.
 Setup-action and download-service failures wait one minute and retry failed CI jobs at most three times per head and run, with PR comments; the watch persists retry counts in `tries` and wait deadlines in `seen`, separately from code fixes.
 CI failure evidence stays separate from local-check `tail` evidence so fixes still teach missing gate commands; `seen` caches successful reads per head, check name and job URL until the job's state or URL changes. Unreadable logs retry on later polls, with one-minute waits charged to the same three-attempt per-head/run budget as outside-service reruns; exhaustion files a fix explaining that the job log could not be read. GitHub facts stay red.
 With the queue off, planned work that asks for a new GitHub repository offers to create it on a card when its first
@@ -236,7 +230,7 @@ with `"packs": []`:
 
 Briefy lays each pack out under its home (`~/.briefy/packs/<name>`) as that CLI reads a plugin, and every
 worker it starts in that repo on the other vendor's CLI, on its plan login, is started with that folder
-(`--plugin-dir`). Its skills are listed to the worker as the CLI lists any skill: the builder, the tester and the
+(`--plugin-dir`). Its skills are listed to the worker as the CLI lists any skill: the builder and the
 reviewer alike. The worker's sandbox may read that folder and never write it. The declaration is read before the repo's first worker starts and again
 at every start, so a change to it reaches the start after next.
 
@@ -904,7 +898,7 @@ When you open a CLI yourself, more of it is yours:
   Default-loop task briefs use stored membership and inherit that work's instructions
   without keyword overlap, including implementation, fix and review tasks. Unrelated tasks receive only broad rules.
   The existing memory store provides the shared applicability decoder and stored task context for these readers.
-- **Capacity recovery covers every task turn.** The task runner handles it for builders, testers, disputes and
+- **Capacity recovery covers every task turn.** The task runner handles it for builders and
   checkpoint asks, keeping completed work, token accounting and task limits across retries and live model changes.
   A full or unreachable model gets a two-minute cooldown; once you have said a task may move off a model that is
   down, new tasks start on its listed next model during that time, still limited to the same two models.
@@ -1057,9 +1051,7 @@ When you open a CLI yourself, more of it is yours:
   Waiting moves a task up: for every four slots that went past it to a better rank while it could have started, it
   climbs one rank, as far as a repair's and never to `/first`. So repairs and reviews, by rank alone, delay build work
   but never hold it back for ever: a task that has climbed goes before newer work of its repo in that rank. Its row
-  keeps its own rank's name, and its place counts the climb. The count starts again when the daemon restarts. A
-  repair's queued row says
-  `fixes a red branch`. A queued row names its rank, and its place counts
+  keeps its own rank's name, and its place counts the climb. The count starts again when the daemon restarts. A queued row names its rank, and its place counts
   every better rank ahead of it: `queued · review · 2nd for a slot · 1 of 1 running`. `/pause g3` holds **Improve checkout** (g3) and its
   queued tasks where they stand, with a notice naming **Improve checkout** as paused, while other work takes the slots, until `/resume g3`.
   You can pause planned work before it has tasks. A plan that arrives during the pause stays saved until you resume;
@@ -1082,66 +1074,26 @@ When you open a CLI yourself, more of it is yours:
   pass alone recover as a `load, not the change` warning, retaining the red-run counts and last red evidence in
   scoped and related passes. Other named failures get a confirmation run and isolation; an assertion keeps the check
   red even if every isolated run passes, including a file with both an assertion and a timeout. For a worker's task
-  that red is not the last word: the trace below starts by running each failing file alone once more, in a fresh
-  checkout of the task's own commit, and a file whose tests pass there counts as load, an assertion too. When the
-  trace clears every failing file and no other check is red, the task finishes and says, for example,
-  `accepted over red checks: test — the throw-probe: accepted as load: src/cart.test.ts green alone, 7 passed`.
-  Full-auto does not merge work on such a finish; it waits for your `/merge` or `/drop`. In a session you `/drive`
-  there is no such second look: `/done` is refused while the check is red. A failure alone, a run
+  one more question is asked of that red, below: was it there before the task began. A failure alone, a run
   with no tests, or missing isolation evidence cannot establish timeout recovery. A whole-check execution timeout
-  is not retried through this recovery path; existing base-red attribution still applies.
-- **A test already red on the base is traced.** A failing test file that runs the task's
-  changed code also runs alone on the task's base commit. Red there too, with every case that fails with the change failing there as
-  well (by file and full case name), it is a red that was already there: unrelated, both case lists kept. A new
-  failing case is attributed to the change; failing cases the run does not name leave it unresolved.
-  A test file the task itself changed is the task's own only by the cases it wrote. A failing case that reads the
-  same on the base as with the change runs on the base too, once, and counts as already red only when it fails there
-  under the same full name with the same first error line. A case the task added or edited stays the task's,
-  whatever the base says of that name, and so does every case of a file the base does not have.
-  With the dial at full-auto, in a repo that publishes (its `origin` is on GitHub, `gh` is signed in, and no rule of
-  yours refuses a push), files proven already red on the base get their own fix, started from that base, even when
-  other files introduce regressions. On any other dial, or in a repo that does not publish, no new fix is filed and
-  the task only says the red, for example
-  `feat/cart is red at 1a2b3c4d before this change: src/cart.test.ts — /pr of a fix, or full-auto heals it`; on
-  full-auto in a repo that does not publish, that line ends
-  `/pr of a fix: this repo does not publish, so nothing heals it on its own`. When Briefy checks a new tip of main, a
-  check that ran out of time twice and printed no failure is neither red nor green: Briefy says so, files nothing for
-  it and leaves it to the next tip. No dial files a fix for a red whose
-  output says the sandbox refused it, or a tool or service it needs is not there; the task calls that an environment
-  limit to check on the host. Nor is a new one filed for a red whose latest fix on that branch failed, while its
-  failing cases, first error and file have not changed since. A repo files at most four fixes of red branches in any
-  24 hours; past them, Briefy files none and says of each red, once, that it needs you. The worker retry carries only the regressions and their
-  original diagnostics;
-  the task keeps the evidence and repair links for the old failures separately. Naming a file in the task's
-  brief does not by itself make its failure the worker's to fix. The alert and repair
-  brief name the branch that is red — `Fix feat/cart: it is red at 1a2b3c4d …` for **Improve checkout** on `feat/cart`. The repair
-  gets priority for a red branch and lands where the task lands, using its planned work's branch if no destination is saved
-  on the task. If Briefy cannot determine a repair's destination, the task says `cannot file heal: <reason>`
-  and no repair is filed. The task's row names a filed repair first, for example: `accepted over red checks: test — the throw-probe: Repair cart tests (#12) heals
-  src/cart.test.ts: red on the base 1a2b3c4d too, no new failing case — …`. A matching unfinished fix is reused
-  across affected files, whichever task or watch found it. Verification, branch watches, PR repair and automatic
-  root-cause filing share that decision, so repeated observations and restarts do not file another repair for the
-  same incident. Independent failures in the same run still get their own fixes.
-  A failure proven to have begun on the work's own branch
-  follows its tasks' ownership instead, as below.
+  is not retried through this recovery path.
+- **A check that was already red is not the task's.** When a check refuses a report, Briefy runs that check once more on
+  the commit the task started from, on the failing files alone where the check names them. Every failing case failing
+  there too, by its full name, or the same words from a run that names no case or never started, means the failure was
+  there before the task began. The report is taken and the row says `passed apart from 2 tests already failing on main`;
+  where the run counts no cases, or was stopped at its time limit, it says
+  `accepted over red checks: test — the verifier: test failed the same way before this task began`.
+- **Any other red goes back to the agent that did the work**, with the check's own output, for at most two more tries:
+  a new failing case, a failing test the task itself changed, or a run on the starting commit that could not be read.
+  The same check failing with the same output twice ends the tries. Then a card comes up where you can be asked:
+  **retry** sends the work back again and **accept** takes it as done; with nobody to ask the task ends with what the
+  check said, its branch kept. Briefy files no other task to find whose fault a failure is, and repairs no branch on its own.
 - **A refused worker route holds its tasks together.** A sign-in or usage refusal pauses the affected tasks on
   their selected login and billing route, with one shared card for the incident. **Check again** rechecks the
   diagnostic; settings changes and recovered usage also trigger a recheck. Tasks resume when their route is ready.
   The holds and shared card survive daemon restarts. **Keep paused**, an explicit task pause and a paused goal
   remain under your control; recovery does not override them. Failed diagnostics and failed resumes show their
   reason on the task.
-- **A recheck that cannot run says so.** If packages, permissions or setup prevent Briefy
-  from rechecking a failing test, the task keeps `could not check` and the reason, and the work goes back to the
-  worker with it: it runs the check itself, fixes what is its own, and says in its report what is not. If the same
-  test is still red after that, a card comes up where you can be asked: **retry** sends the work back again, and
-  **accept** takes it as done. With no answer it ends `held: test unresolved — …`, its branch kept.
-- **Tests that cannot start are compared with the base.** A test check
-  that fails while starting — a setup error, a missing package or module, a runner refused permission — runs again
-  on the task's branch and base, even when no failing file is named. The same startup error on both is not the change's: the check
-  stays red but does not hold the task by itself, the remaining checks decide it, and the done card says `tests could
-  not start here: <error>`. If tests start on the base but not with the change, the worker gets one startup retry
-  within its normal budget, with `tests started on the base 1a2b3c4d, but could not start with the change: <error>`;
-  still failing after that, it is held as `held: test unresolved — …`.
 - **Progress checks confirm a red.** The check a task's row runs as the worker writes reruns named failing files
   alone before a red counts toward a streak. A streak (green once, then red for three runs) is a note on the task's
   row and nothing more: it never interrupts the worker or stops the task, since a change half made across files is
@@ -1221,7 +1173,7 @@ When you open a CLI yourself, more of it is yours:
   counted. For a CLI turn this is advisory admission, not a finite per-action cap, and none of it is a statement of all
   remote billing. Chat replies and Briefy's own side calls on a key reserve their most tokens, which the day counts until
   their usage is in; they are never refused for it. A key worker's call the day cannot hold is not sent.
-- **Correction limits belong to one start of a task.** Verifier retries, report/headline rewrites, tester disputes,
+- **Correction limits belong to one start of a task.** Verifier retries, report/headline rewrites,
   proven startup repairs and silent-start recovery keep durable counters across a restart and a model rotation, and are
   charged before dispatch. `/resume` always starts a stopped task again, whatever ended it. A correction charged but
   never made is taken up as it stands, charging nothing again, and its worker is told again what it said; any other
@@ -1231,7 +1183,7 @@ When you open a CLI yourself, more of it is yours:
   checks, not code defects, while an owner-requested recheck still spends retry allowance. A failed pre-dispatch marker
   starts no worker turn. The one review follow-up a request has stays spent.
 - **Briefy's own checks send work back once.** A test file that lost cases nobody accounted for, a file left uncommitted
-  beside the commits, an edit to the tester's files and a finding with no line each go back to the worker with the
+  beside the commits and a finding with no line each go back to the worker with the
   reason. Found again, each is a note on the verdict, for you and the reviewer. Only the project's checks, or a branch
   with no work on it, can end a task at its verdict.
 - **Only money stops a task's work.** How many tokens or legs a task uses, a failure it repeats, the words its worker
@@ -1290,7 +1242,7 @@ When you open a CLI yourself, more of it is yours:
   reviews kept asking for: rerun a red under load in isolation rather than rerun the suite; default-loop verification
   recovers timeouts only when they pass alone, while assertions still block; look at the code, the log and the card
   before asking; run a command you add, once, and quote it; no assertion that could not fail; and save each finished part
-  to disk before a slow step. Briefy makes the commit when the worker reports. The tester's and a dispute's briefs carry them too.
+  to disk before a slow step. Briefy makes the commit when the worker reports.
 - **Owner words have a finite budget.** The words you gave planned work, its settled decisions included, travel
   whole in a worker's brief; where they do not fit its budget, the brief is refused and that turn does not start. What
   you said to one task (card answers, `/tell` and `/resume` words) is repeated in later briefs as its newest six lines,
@@ -1301,7 +1253,9 @@ When you open a CLI yourself, more of it is yours:
 
 </details>
 
-A new clean code-review verdict requires one positive behavioural check supplied in the verdict’s own reviewer session, in the report’s `review_check` field beside `findings`. Briefy saves and runs that source in the existing isolated scratch checkout; it opens no separate check-writer session. The reviewer aims at an input the worker did not test, in the form callers really send it, and never writes into the reviewed checkout. Older check JSON in notes, summary or earlier messages from that same reviewer is also read. A clearing code verdict with no check and no stated reason gets one follow-up in that same reviewer session. A second omission holds the verdict on the row; neither a restart nor a replacement task for that same saved review request replenishes the follow-up. Stopping review releases both fresh reviewer waits and waits rejoined after recovery. The reviewer can return `review_check: {"reason":"why no check can run"}` instead of source, which holds the code verdict with that reason and buys no follow-up. A malformed check holds the verdict with the invalid or missing key named. Must-fix findings do not buy a missing-check follow-up. An unloaded check also holds the verdict without a crash. A check that runs and fails becomes one must-fix, with its source and output sent back into the same worker session. The receipt binds the captured task request, creation, reviewed head and reviewer identity; steering or a changed head requires another review. Admission requires recorded test-case execution for the exact new check file and a nonempty runner test count. Unsupported runners or plain scripts without that evidence stay unknown and hold; syntax checks, echoed file names and an empty suite do not certify execution. This establishes observed runner execution, not semantic completeness: a passing generated check can still miss a defect. Prose-only changes do not buy this extra execution. Historical clean verdicts remain history. Default-loop code review reuse and automatic delivery hold until a current executed-check receipt exists; no historical proof is reconstructed. Prose bypass uses the actual full changed-path list, and an unsettled recheck cannot publish a new zero-blocking clearance. Captured review inputs also bind the active goal-scoped decision ledger and the original base commit. Every new verdict, including batches, fix rechecks and recovery, recomputes deterministic decision citations over that base and the exact reviewed head; a missing ledger, failed diff read or changed decision basis holds publication. Older input receipts without this basis need a fresh review.
+A finished change gets one review, started once its checks have passed. A small change is read in one call; a bigger one, or one that made a file, by a reviewer's own session. Each must-fix that comes with a check Briefy can run gets one fix round; then Briefy runs the check, and what is still red is a note on the work. A must-fix with no such check is a note at once. No second review reads the fix.
+
+A review that could not finish says so on its task: `review: task #26 did not read the change — …`, with the command that asks for another. It is never shown as a review that found nothing, and it never holds the work. Where a restart cut a review off, the next start asks it again from the work as it stands, for work that finished within the last day; a review you paused waits for its `/resume`. The reviewer is shown what the repo decided, with its numbers.
 
 Request diagnostics accompany `/failures days`. The denominator is unique retained original front requests currently bound to work in this repository, using the existing request reference and creation time. It excludes chat-only requests, deleted work with no remaining binding, and legacy/unbound work; it is not a lifetime request success rate. Failure, correction and owner-needed observations overlap. Owner-needed counts only observed waiting review holds, not all owner interventions. Failed goal settlement or planning events count alongside task failures; a completed crew alone does not establish goal success. A waiting review decision establishes a review hold; a retry grant records a correction only after its durable charge. Labels use a fixed MAST-derived vocabulary. Verification labels identify an observed failed-check correction, not a human-validated root cause; other runtime failures remain unknown. Sampled independent human agreement is still required before treating these labels as validated.
 

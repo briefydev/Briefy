@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Store } from '../memory/store.js';
 import { freshStore } from './fixture.js';
 import { costText, usageText } from './front-self.js';
-import { dayStart, legForMode, measuredSamples, dayAllowance, allowanceUnavailable, reserveDayTokens, settleReservation, spentOnTask, spentToday, spentTokens, taskCost, taskWatch, TESTER_LEG, usageOf } from './spend.js';
+import { dayStart, legForMode, measuredSamples, dayAllowance, allowanceUnavailable, reserveDayTokens, settleReservation, spentOnTask, spentToday, spentTokens, taskCost, taskWatch, usageOf } from './spend.js';
 import { usageLines, type UsageTotals } from './spend-usage.js';
 import { NATIVE_USAGE_BASELINE, NATIVE_USAGE_BOUNDARY, NATIVE_USAGE_UNREPORTED } from '../core/native-usage.js';
 import { BUDGET } from '../core/budgets.js';
@@ -19,9 +19,6 @@ import { openedView } from '../ui/opened-wire.js';
 import { reportOf } from './results.js';
 import { reservationIdentity, closedProducer } from './spend-reservation-fixture.js';
 import { fakeDone } from './completion-fixture.js';
-import { chargeToFinder } from './heal-charge.js';
-import { requestLines } from './request-spend.js';
-import { humanTokens } from './front-format.js';
 
 const overDay = (store: Store, dayUsd: number, now: number, plan?: readonly string[]): string => {
   const allowance = dayAllowance(store, dayUsd, now, plan);
@@ -61,13 +58,13 @@ const onClock = (start: number, body: (store: Store) => void): void => {
 };
 
 describe('what a task cost', () => {
-  it('sums every leg of the task — the drive’s #1, tester then builder', () => {
+  it('sums every leg of the task — the drive’s #1, an older leg then the builder', () => {
     const store = freshStore();
-    billed(store, { taskId: '1', workerId: 'w-3', role: TESTER_LEG, costUsd: 0.7841 });
+    billed(store, { taskId: '1', workerId: 'w-3', role: 'tester', costUsd: 0.7841 });
     billed(store, { taskId: '1', workerId: 'w-5', role: legForMode('implement'), costUsd: 0.2442 });
     const spent = spentOnTask(store, '1');
     expect(spent.costUsd).toBeCloseTo(1.0283);
-    // The split, in the order the work happened: the tester wrote the bar before the builder cleared it.
+    // The split, in the order the work happened. A ledger from before the tests-first mode went still holds its leg.
     expect(spent.shares).toEqual([
       { role: 'tester', costUsd: 0.7841 },
       { role: 'builder', costUsd: 0.2442 },
@@ -402,28 +399,6 @@ describe('worker allowance evidence', () => {
         expect(shown.ok ? shown.value.incomplete : '').toContain(issue);
       }
     } finally { issues.mockRestore(); store.close(); }
-  });
-});
-
-// The plan, "Budget and context" (2026-11-16 audit): a new child task does not create a fresh allowance. A heal the probe
-// files is counted under the request that found it.
-describe('a heal’s spend', () => {
-  const HEAL_LINE = 'Fix main: it is red at bbbbbbbb (after "a push"). Make it green again with the smallest change that does it:';
-  /** A task, and a heal it found, charged to its request. */
-  const found = (store: Store): { readonly finder: string; readonly heal: string } => {
-    const finder = store.addTask('a task', 'implement'), heal = store.addTask(HEAL_LINE, 'implement');
-    if (!finder.ok || !heal.ok) throw new Error('not filed');
-    expect(chargeToFinder(store, heal.value, { taskId: finder.value, repo: '/r' })).toEqual(ok(undefined));
-    return { finder: finder.value, heal: heal.value };
-  };
-
-  it('counts a heal’s spend in its finder’s request', () => {
-    const store = freshStore();
-    try {
-      const { finder, heal } = found(store);
-      billed(store, { taskId: heal, workerId: 'builder', role: 'builder', costUsd: 0, input: 3_000_000 });
-      expect(requestLines(store, { kind: 'task', id: finder })).toEqual([`its request so far: ${humanTokens(3_000_000)} weighted tokens over 2 tasks and the calls made for it`]);
-    } finally { store.close(); }
   });
 });
 

@@ -163,7 +163,7 @@ export const CHECKS = { heapMb: 2048, threads: 2 } as const;
 export const checkLanes = (cores: number): number => Math.max(1, Math.floor((cores - CORES_KEPT) / CHECKS.threads));
 
 /** **The speed plan's phase budgets** (principle 5, 2026-10-27): one task check run, `task.verifying` to its
- *  `task.verified`, and one review. `harness/phase-watch.ts` files a cause for a phase over its budget; a task check's
+ *  `task.verified`, and one review. A task check's
  *  nearby tests are picked to fit inside its run (`scripts/near.mts`). */
 export const SPEED = { checksMinutes: 3, reviewMinutes: 2 } as const;
 
@@ -360,7 +360,7 @@ const placeSaid = (place: number): string => {
 };
 
 /** Each rank as a queued row names it, in the order a freed slot goes (S58). */
-const RANK_SAID: Readonly<Record<Rank, string>> = { first: 'put first by you', heal: 'fixes a red branch', review: 'review', build: 'build' };
+const RANK_SAID: Readonly<Record<Rank, string>> = { first: 'put first by you', review: 'review', build: 'build' };
 
 /** Why this task is not running, on its own row, **naming what holds it**. A limit that holds work back and says
  *  nothing is the row the owner reads as stuck (§25.26 row 11), and one that names the wrong limit sends them to
@@ -395,7 +395,7 @@ export const queuedLine = (o: {
   /** Why starts are slowed (`core/pressure.ts`), or '': a fourth holder, raised by nothing the owner sets — it eases
    *  as the plan's pace or the machine's load does. */
   readonly slowed?: string;
-  /** The rank it waits in (S58, `core/semaphore.ts RANKS`): said first, so a row behind a heal reads why it is. */
+  /** The rank it waits in (S58, `core/semaphore.ts RANKS`): said first, so a row behind a review reads why it is. */
   readonly rank?: Rank;
   /** The semaphore's actual admission hold for this waiter, rather than a guess from the displayed count. */
   readonly blocked?: 'memory' | 'cpu' | 'count' | 'here' | 'login' | '';

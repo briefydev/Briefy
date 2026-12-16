@@ -248,8 +248,8 @@ describe('the report surface', () => {
     expect(said).not.toContain('ℹ pass 318');
   });
 
-  it('keeps the trace\'s things off the face: evidence, decisions, lessons and the tests sentence', () => {
-    for (const trace of ['ℹ tests 318', 'Backoff is fixed', 'had no test at all', 'tested first by codex']) expect(said).not.toContain(trace);
+  it('keeps the trace\'s things off the face: evidence, decisions and lessons', () => {
+    for (const trace of ['ℹ tests 318', 'Backoff is fixed', 'had no test at all']) expect(said).not.toContain(trace);
   });
 
   it('draws a story summary as its one headline row, with no second sentence and no hash', () => {

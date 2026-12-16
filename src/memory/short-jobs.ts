@@ -5,7 +5,7 @@ import { attempt } from '../core/result.js';
 
 export const SHORT_REVIEW = 'This is a short reviewer job.';
 export const LEFT_BEHIND = 'ended: the daemon that asked for it is gone — what it was for is asked again';
-/** A job filed before v50 saved its request, once what it was for has been asked again: never asked a second time. */
+/** The word older versions left on such a row once its review had been asked again. */
 export const ASKED_AGAIN = 'ended: the daemon that asked for it is gone — what it was for was asked again';
 
 const inputState = z.object({

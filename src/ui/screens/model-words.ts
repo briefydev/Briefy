@@ -14,11 +14,11 @@ type RoleRow = FrontListResult['roles'][number];
  *  2026-11-28): `follows you` sat on a reviewer that is kept off the worker's model, and `measured in this repo` on a
  *  worker said nothing a newcomer could use. */
 const WHY: Readonly<Record<string, string>> = { 'chosen for this role': 'chosen', 'follows the model you chose': 'same as your chat', 'measured in this repo': 'did the most work here', 'fell back': 'fell back — not installed', 'key off': 'your API key is off' };
-/** The tester and the reviewer follow your chat's family on a model the worker is not on (`roles.ts independent`). */
+/** The reviewer follows your chat's family on a model the worker is not on (`roles.ts independent`). */
 const APART = 'never the worker’s model';
 const whyOf = (row: RoleRow): string => {
   if (row.sizes !== undefined && row.sizes.length > 0) return `big tasks · ${sizesSaid(row.sizes)}`;
-  return (row.role === 'tester' || row.role === 'reviewer') && row.by === 'follows the model you chose' ? APART : WHY[row.by] ?? row.by;
+  return row.role === 'reviewer' && row.by === 'follows the model you chose' ? APART : WHY[row.by] ?? row.by;
 };
 
 /** Whether a picker row is the **current** one, and why. For **you** it is the front's own selection; for every

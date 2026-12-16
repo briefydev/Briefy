@@ -33,7 +33,6 @@ export type DeckInput = {
   readonly limit: number;
   readonly repos?: readonly Pick<RepoSummaryWire, 'repo' | 'name' | 'branch'>[];
   readonly fronts?: FrontListResult | null;
-  readonly tests?: string | undefined;
 };
 
 /** A letter right after the last one is worth more than one further along, and one at the very start more
@@ -99,7 +98,7 @@ const actionItem = (label: string, hint: string, commands: readonly UiCommand[])
 const actions = (i: DeckInput): readonly DeckItem[] => [
   actionItem('New task', 'open + · n on board · F2 anywhere', [{ type: 'open-new-task' }]),
   actionItem('Settings', 'preferences for this project and machine', [{ type: 'patch', patch: { settings: SETTINGS_OPEN } }]),
-  ...SHOWN_ROLES.map((role) => actionItem(`Model · ${ROLE_LABEL[role]}`, 'choose the model for this role', rolePicker(role, i.fronts ?? null, i.tests))),
+  ...SHOWN_ROLES.map((role) => actionItem(`Model · ${ROLE_LABEL[role]}`, 'choose the model for this role', rolePicker(role, i.fronts ?? null))),
   actionItem('Repositories', 'browse every repo · Enter switches', [{ type: 'patch', patch: { focus: 'repos', repoIndex: 0 } }]),
   ...(i.repos ?? []).map((r): DeckItem => ({ kind: 'repo', label: r.name, hint: `${r.repo} · ${r.branch}`, insert: '', commands: [{ type: 'line', text: `/repo ${r.repo}` }] })),
 ];

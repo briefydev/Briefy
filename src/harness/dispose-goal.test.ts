@@ -1,3 +1,5 @@
+// First: it and `merge-into.js` import each other, and the stand-in below holds only where this one loads before it.
+import { mergeTask } from './results.js';
 import { fakeDone, fakeGoalDone } from './completion-fixture.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { apart, disposeGoal, goalDisposition, type GoalInput } from './dispose-goal.js';
@@ -8,7 +10,6 @@ import { goalIn, type Store } from '../memory/store.js';
 import { reviewRef } from './review-fixture.js';
 import { freshStore, settled } from './fixture.js';
 import { createDisposition, type Verdict } from './disposition.js';
-import { mergeTask } from './results.js';
 import { ownerPaused } from './park.js';
 import { sweptOnto } from './landed.js';
 import { DECLARATION } from '../core/prefer.js';

@@ -263,7 +263,7 @@ describe('the stage on the row (fix 5)', () => {
     expect(stage([priced, verdict].reduce(reduceTree, filed()))).toEqual(['', []]);
   });
 
-  // 2026-12-04: the quick review is asked while the checks run (`harness/review-early.ts`); its pricing keeps the checks.
+  // A `/review` asked while the checks run never hides them: its pricing keeps the checks.
   it('a review priced while the checks run leaves the row on its checks', () => {
     const verifying: Stamped = { type: 'task.verifying', taskId: '5', checks: ['test', 'lint'], seq: 2, at, repo: '' };
     const priced: Stamped = { type: 'review.priced', taskId: '5', reviewTaskId: '6', ms: 0, costUsd: 0, tokens: 0, seq: 3, at, repo: '' };

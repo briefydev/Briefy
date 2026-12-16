@@ -155,7 +155,7 @@ const menuPopup = (editor: Editor, menuIndex: number, complete: Complete): Popup
 
 /** Who the pick is for: the walked target — or you, until a front has been chosen at all (the first-run picker
  *  exists to choose the front; a role pick there closed it with none, R20 review). */
-export const pickTarget = (fronts: FrontListResult, pickFor: number, shown?: readonly Role[]): Role => (fronts.chosen ? roleAt(pickFor, shown) : 'front');
+export const pickTarget = (fronts: FrontListResult, pickFor: number): Role => (fronts.chosen ? roleAt(pickFor) : 'front');
 
 /** **Your own API keys the picker offers** (task row 109): a vendor with no key, or one switched off, is a row under the models —
  *  Enter on it pastes one, or turns it on — so the place you pick a model is the place you get one. A key that is on is

@@ -22,7 +22,6 @@ import type { RoomWay } from '../harness/room-login.js';
 import type { RoomPick, SwitchTo } from '../core/rpc.js';
 import type { Effort } from '../harness/effort.js';
 import type { effortSetter } from '../harness/effort-dial.js';
-import type { TestsMode } from '../harness/tests-mode.js';
 import type { SuggestMode } from '../harness/suggest-mode.js';
 import type { Profile } from '../harness/modes.js';
 import type { ShadowStatus } from '../harness/shadow.js';
@@ -154,9 +153,6 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   /** `/room race <cli> <cli> <prompt>` (rooms P4): two rooms on one prompt; the evidence picks the winner, whose card
    *  alone is shown. */
   readonly roomRace: (clis: readonly string[], prompt: string) => Promise<Result<string, string>>;
-  /** `/room spec <cli> <prompt>` (rooms P4): another model writes the tests first, shown to you as the spec; on your
-   *  word the room opens on them. */
-  readonly roomSpec: (cli: string, prompt: string) => Promise<Result<string, string>>;
   /** **A room's turn ledger** (rooms P2, task row 6): `/turns [task] [n]` — every prompt you sent it and what each turn
    *  changed, or turn `n`'s own diff. '' is the one room open, and a turn is its number. */
   readonly turns: (taskId: string, turn: string) => Promise<Result<string, string>>;
@@ -174,10 +170,6 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   readonly setEffort: ReturnType<typeof effortSetter>;
   /** The fast-mode answer changed after its card: `ask` · `yes` · `no` (`effort-dial.ts fastSetter`). */
   readonly setFast: (word: string) => Promise<string>;
-  /** The `/tests` word in force (task row 60): whether a tester writes failing tests before a worker builds. */
-  readonly testsMode: () => TestsMode;
-  /** `/tests off|auto|on`, kept in the config for every repo. */
-  readonly setTestsMode: (m: TestsMode) => Promise<void>;
   /** The `/suggest` word (task row 96): read live, kept in the config. */
   readonly suggestMode: () => SuggestMode;
   readonly setSuggestMode: (m: SuggestMode) => Promise<void>;

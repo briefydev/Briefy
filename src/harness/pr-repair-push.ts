@@ -5,7 +5,6 @@ import type { PrFixDeps, PrRepair } from './pr-fix.js';
 import { mayBriefy, unattendedIf } from './judge.js';
 import { prSnapshot, sayPrState } from './pr-open.js';
 import { WATCHED } from './pr-outside.js';
-import { rootRepairs } from './pr-escalate.js';
 import { git } from './results.js';
 import { ensureCommitIdentity } from '../workers/worktree.js';
 import { landingMessage, worded } from './merge-way.js';
@@ -19,22 +18,16 @@ const linkedHead = async (d: PrFixDeps, base: string, sha: string): Promise<stri
   return (await git(d.cwd, ['merge-base', '--is-ancestor', sha, base])).ok ? base : null;
 };
 
-type RepairMerge = { readonly base: string; readonly sha: string; readonly shared: boolean; readonly fix: PrRepair };
+type RepairMerge = { readonly base: string; readonly sha: string; readonly fix: PrRepair };
 const commitRepair = async (d: PrFixDeps, tree: string, merge: RepairMerge): Promise<Result<string, string>> => {
-  const { base, sha, shared, fix } = merge;
+  const { base, sha, fix } = merge;
   const identity = await ensureCommitIdentity(d.cwd);
   if (!identity.ok) return err(identity.error.message);
   const message = withCredit(landingMessage(fix.id, fix.brief, fix.summary), await creditOf(d.store, d.cwd));
   const words = await worded(git, d.cwd, { message, from: base, branch: sha });
   if (!words.ok) return err(words.error.said);
-  const made = await git(d.cwd, ['commit-tree', tree.trim().split('\n')[0] ?? '', '-p', base, ...(shared ? [] : ['-p', sha]), '-m', words.value.message]);
+  const made = await git(d.cwd, ['commit-tree', tree.trim().split('\n')[0] ?? '', '-p', base, '-p', sha, '-m', words.value.message]);
   return made.ok ? ok(made.value.trim()) : made;
-};
-
-const repairTree = async (d: PrFixDeps, merge: RepairMerge): Promise<Result<string, string>> => {
-  const { base, sha, shared, fix } = merge;
-  if (shared && fix.base === null) return err('the shared repair has no recorded base; cannot isolate its changes');
-  return git(d.cwd, ['merge-tree', '--write-tree', ...(shared ? [`--merge-base=${fix.base ?? ''}`] : []), base, sha]);
 };
 
 const remoteHead = async (d: PrFixDeps, pr: PrRow): Promise<Result<string, string>> => {
@@ -45,22 +38,21 @@ const remoteHead = async (d: PrFixDeps, pr: PrRow): Promise<Result<string, strin
   return head.ok ? ok(head.value.trim()) : head;
 };
 
-/** Ordinary follow-ups retain their commits; incident repairs copy only the changes since their recorded base. */
+/** The fix merged onto the PR's head where the two have parted, keeping its commits. */
 const withPrHead = async (d: PrFixDeps, pr: PrRow, fix: PrRepair, sha: string): Promise<Result<{ readonly sha: string; readonly base: string }, string>> => {
   const head = await remoteHead(d, pr);
   if (!head.ok) return head;
   const base = head.value;
-  const shared = rootRepairs(pr).includes(fix.id);
-  const linked = shared ? null : await linkedHead(d, base, sha);
+  const linked = await linkedHead(d, base, sha);
   if (linked !== null) return ok({ sha: linked, base });
-  const merge = { base, sha, shared, fix };
-  const tree = await repairTree(d, merge);
+  const merge = { base, sha, fix };
+  const tree = await git(d.cwd, ['merge-tree', '--write-tree', base, sha]);
   if (!tree.ok) return err(`the fix conflicts with ${pr.branch}: ${tree.error}`);
   const made = await commitRepair(d, tree.value, merge);
   return made.ok ? ok({ sha: made.value, base }) : made;
 };
 
-/** Reserve the exact commit before any push: shared repairs must not be copied again after a crash. */
+/** Reserve the exact commit before any push: a fix must not be merged again after a crash. */
 const planFix = async (d: PrFixDeps, pr: PrRow, fix: PrRepair): Promise<Result<string, string>> => {
   const tip = fix.branch === null || fix.branch === '' ? err('the fix has no branch') : await git(d.cwd, ['rev-parse', '--verify', `${fix.branch}^{commit}`]);
   if (!tip.ok) return tip;

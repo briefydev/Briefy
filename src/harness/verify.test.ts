@@ -19,7 +19,7 @@ import { changedIn, clean, command, gateOf, verifierPrompt, verifyWorktree, type
 import { verdictGate } from './nothing-ran.js';
 import { UNGATED_OWN } from '../core/words.js';
 import * as budgets from '../core/budgets.js';
-import { cutAtCap, formOf, pickedBy, planned, saidTimedOut, scopedCheck, statusOf, timedOutOnly } from './verify-scope.js';
+import { formOf, pickedBy, planned, saidTimedOut, scopedCheck, statusOf, timedOutOnly } from './verify-scope.js';
 import { briefId, taskHashOf } from './identity.js';
 import { withSpec, type Spec } from './spec.js';
 import { DECLARATION, declarationText, declaredChecks, newerSaid, type DeclaredCheck } from './checks.js';
@@ -29,7 +29,7 @@ import { verifiedGoal } from './goal-check.js';
 import { createBus, stampedSchema } from '../core/events.js';
 import { durationLogs, JAIL_LOG, testDurations } from '../test-near.js';
 import { afterRefusal } from './recourse.js';
-import type { Probe } from './throw-probe.js';
+import type { ReadBase } from './base-red.js';
 
 const report = (paths: readonly string[]): Report => emptyReport({ summary: 's', changes: paths.map((path) => ({ path, kind: 'modified', note: '' })) });
 
@@ -590,7 +590,7 @@ describe('a gate that ran nothing is ungated, never a plain pass', () => {
     ['its own word, behind nice', JAIL_REFUSED, true],
     ['its word beside a line that is not the jail’s own', `${JAIL_REFUSED.replace('; exit 71', '')}; echo '1 failing' >&2; exit 71`, false],
     ['its word on an exit seatbelt does not give it', JAIL_REFUSED.replace('exit 71', 'exit 1'), false],
-  ])('takes a check its jail refused to start — %s — as nothing ran, never a red test for the probe or the owner', async (_what, run, nothing) => {
+  ])('takes a check its jail refused to start — %s — as nothing ran, never a red test for the owner', async (_what, run, nothing) => {
     const v = await gatedBy([{ name: 'test', run }]);
     expect([v.passed, v.ungated]).toEqual(nothing ? [true, true] : [false, undefined]);
   });
@@ -613,7 +613,7 @@ describe('a gate that ran nothing is ungated, never a plain pass', () => {
   });
 });
 
-const spec = (over: Partial<Spec> = {}): Spec => ({ size: 'large', files: [], follow: '', outOfScope: [], acceptance: [], omissions: [], interfaces: [], assumptions: [], answers: [], notes: [], dropped: [], testsFirst: false, ...over });
+const spec = (over: Partial<Spec> = {}): Spec => ({ size: 'large', files: [], follow: '', outOfScope: [], acceptance: [], omissions: [], interfaces: [], assumptions: [], answers: [], notes: [], dropped: [], ...over });
 
 const briefed = (s: Spec): string => withSpec('add the thing\nDone when: the change is committed on the task branch', s);
 
@@ -987,10 +987,10 @@ describe('a check’s scoped form, and a check killed at its cap', () => {
       const lint = { name: 'lint', run: 'true', scoped: 'echo ok {files}' };
       const full = await verified({ 'src/a.ts': 'x' }, undefined, [lint, { name: 'test', run: cutRed }], capped.verifyWorktree);
       const cut = testOf(full);
-      expect([full.passed, full.timedOut, timedOutOnly(full.checks), cut && statusOf(cut), cut && cutAtCap(cut)]).toEqual([false, true, false, 'failed', true]);
+      expect([full.passed, full.timedOut, timedOutOnly(full.checks), cut && statusOf(cut)]).toEqual([false, true, false, 'failed']);
       expect(cut).toMatchObject({ ok: false, timedOut: true, failing: ['src/a.test.ts'] });
       const wide = testOf(await verified({ 'src/a.ts': 'x' }, undefined, [lint, { ...both, wider: `${cutRed} # {files}` }], capped.verifyWorktree));
-      expect([wide?.ok, wide?.warning, wide && cutAtCap(wide)]).toEqual([true, true, true]);
+      expect([wide?.ok, wide?.warning]).toEqual([true, true]);
       expect(wide?.evidence).toContain('it named src/a.test.ts as failing, and not all of it ran');
     } finally {
       uncapped();
@@ -1143,7 +1143,7 @@ describe('a task runs the checks that cover what it changed, and each test file 
     if (left > 0) expect(named(v, 'test')?.evidence).toContain('near budget omitted 1 reachable test file; the merge queue runs the whole test suite');
   });
 
-  // #2749, #2756: the red one ran no test, yet was said as a test run, so the throw-probe held it as "named no failing
+  // #2749, #2756: the red one ran no test, yet was said as a test run, so it was held as "named no failing
   // test file". It stays red with its words, said as unrun.
   it.each([
     { left: 1, ok: false, evidence: 'no test files fit the near budget', unrun: true, ranTests: undefined },
@@ -1169,8 +1169,8 @@ describe('a task runs the checks that cover what it changed, and each test file 
     expect(check).toMatchObject({ ok: false, unrun: true, execution: { ran: [], setupFailed: [], leftOut: [] } });
     expect(check.evidence).toContain('no test files fit the near budget');
     expect(statusOf(check)).toBe('failed');
-    const h = bootHarness(), probe = vi.fn<Probe>(), refusals = { retries: 0, refused: '' };
-    const deps = { ...h, probe, nobodyAsked: () => true };
+    const h = bootHarness(), refusals = { retries: 0, refused: '' };
+    const deps = { ...h, nobodyAsked: () => true };
     const task = { taskId: '1', line: 'fix a' }, refused = { v: { passed: false, checks: [check] }, report: report([]) };
     const next = await afterRefusal(deps, task, refused, refusals);
     expect('retry' in next ? next.retry : '').toContain(`Fix these and report again:\n- test: ${check.evidence}`);
@@ -1178,7 +1178,6 @@ describe('a task runs the checks that cover what it changed, and each test file 
     expect(refusals.retries).toBe(1);
     const repeated = await afterRefusal(deps, task, refused, refusals);
     expect('outcome' in repeated && !repeated.outcome.ok ? repeated.outcome.error : '').toBe(`verifier: test failed — the same check refused it twice with the same output — it said last: ${check.evidence.split('\n')[0] ?? ''}`);
-    expect(probe).not.toHaveBeenCalled();
   });
 
   // S261, review of #1430: the per-file times a selecting test check's run printed are kept where the next selection
@@ -1266,31 +1265,6 @@ describe('a task runs the checks that cover what it changed, and each test file 
       expect(['test', 'typecheck', 'dup', 'lint'].map((name) => named(again, name)?.reused)).toEqual([true, true, true, true]);
     });
   });
-
-  /** A tester who rewrites a.test.ts, then a builder who changes a.ts and writes `built`, verified from the tester's tip. */
-  const testedThenBuilt = async (check: DeclaredCheck, built: Record<string, string> = {}): Promise<Verification> => {
-    const dir = await fixtureRepo({ [DECLARATION]: declarationText([check]), ...tests }, 'declared');
-    const base = headSha(dir);
-    await commitFiles(dir, { 'src/a.test.ts': 't2' }, 'the tester');
-    const tester = headSha(dir);
-    await commitFiles(dir, { 'src/a.ts': 'export const ok = true;\n', ...built }, 'the builder');
-    return verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report([]), tested: `${base}..${tester}` });
-  };
-
-  it('breaks the work a tester’s tests guard and runs only the test files the task wrote, not the near set', async () => {
-    const { log, lines } = await logged();
-    const v = await testedThenBuilt(near(log));
-    expect(named(v, 'mutants')).toMatchObject({ ok: true });
-    expect(await lines()).toEqual(['scoped src/a.test.ts src/b.test.ts', 'scoped src/a.test.ts']);
-  });
-
-  // A check is a test check by its scoped form taking `{tests}`, never by its name or command (the owner, 2026-12-12).
-  it('breaks nothing where the check has no scoped form taking the tests, whatever its name', async () => {
-    const { log, lines } = await logged();
-    const v = await testedThenBuilt({ name: 'test', run: `echo full >> ${log}` }, { 'src/b.test.ts': 't2' });
-    expect(named(v, 'mutants')).toBeUndefined();
-    expect(await lines()).toEqual(['full']);
-  });
 });
 
 describe('the test files a `select` command may name', () => {
@@ -1316,10 +1290,10 @@ describe('check execution evidence', () => {
     const result = await scopedCheck(check, { run: 'selected', files: ['src/cli.test.ts'] }, passes(() =>
       command(process.cwd(), 'test', unjailed().wrap('/bin/sh', ['-c', `printf '%s\\n' '${error}'; exit 1`]))));
     const h = bootHarness();
-    const probe = vi.fn<Probe>().mockResolvedValue([{ kind: 'startup', file: 'src/cli.test.ts', base: 'b'.repeat(40), error }]);
-    const next = await afterRefusal({ ...h, probe, nobodyAsked: () => true }, { taskId: '1', line: 'fix the cli' },
+    const onBase = vi.fn<ReadBase>().mockResolvedValue({ branch: 'main', red: [{ name: 'test', tests: 0 }] });
+    const next = await afterRefusal({ ...h, onBase, nobodyAsked: () => true }, { taskId: '1', line: 'fix the cli' },
       { v: { passed: false, checks: [result] }, report: report([]) }, { retries: 0, refused: '' });
-    expect(probe.mock.calls).toEqual([['1', [{ name: 'test', failing: ['src/cli.test.ts'] }]]]);
+    expect(onBase.mock.calls).toEqual([['1', [result]]]);
     expect('outcome' in next && next.outcome.ok).toBe(true);
     expect(result.execution).toEqual({ ran: [], setupFailed: ['src/cli.test.ts'], leftOut: [] });
   });

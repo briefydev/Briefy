@@ -18,7 +18,6 @@ import { reviewOnRecord } from './findings.js';
 import { executedReviewCheck } from './review-fixture.js';
 import { taskRows, type TaskRow } from '../memory/store.js';
 import * as verification from './verify.js';
-import * as throwProbe from './throw-probe.js';
 import * as progress from './progress.js';
 
 const LEG_MS = 250;
@@ -173,22 +172,14 @@ it('retains a saved session before work and completion are published', async () 
   } finally { await b.stop(); }
 });
 
-/** The arithmetic task run with tests off: what the runner said. */
-const arithmeticUntested = async (b: Awaited<ReturnType<typeof feedbackHarness>>['b'], runner: Awaited<ReturnType<typeof feedbackHarness>>['runner']) => {
-  await b.tasks.setTestsMode('off');
-  return runner.run('1', 'implement arithmetic', 'implement');
-};
-
 it('delivers an approved verifier retry once on the same task and session', async () => {
   const { inputs, b, seen, runner } = await feedbackHarness('verifier-feedback', {});
   const evidence = 'src/sum.ts:7 expected number, got string';
-  const probe = vi.fn<throwProbe.Probe>(() => Promise.resolve([{ kind: 'reachable', file: 'src/sum.test.ts', hits: ['src/sum.ts:7'], why: 'the failing test reached the changed implementation' }]));
-  const attribution = vi.spyOn(throwProbe, 'probeOn').mockReturnValue(probe);
   const checks = vi.spyOn(verification, 'verifyWorktree')
     .mockResolvedValueOnce({ passed: false, checks: [{ name: 'typecheck', ok: false, evidence }] })
     .mockResolvedValue({ passed: true, checks: [] });
   try {
-    const result = await arithmeticUntested(b, runner);
+    const result = await runner.run('1', 'implement arithmetic', 'implement');
     expect(result.ok ? result.value.summary : result.error).toBe('finished the work');
     expect(inputs.map(({ session }) => session)).toEqual(['original-session', 'original-session']);
     expect(times(inputs[1]?.text ?? '', evidence)).toBe(1);
@@ -198,8 +189,7 @@ it('delivers an approved verifier retry once on the same task and session', asyn
     expect(seen.filter((e) => e.type === 'worker.rotated')).toEqual([]);
     expect(b.store.tasks()).toMatchObject({ ok: true, value: [{ id: '1', state: 'done' }] });
     expect(checks).toHaveBeenCalledTimes(2);
-    expect(probe).not.toHaveBeenCalled();
-  } finally { checks.mockRestore(); attribution.mockRestore(); await b.stop(); }
+  } finally { checks.mockRestore(); await b.stop(); }
 });
 
 it('stops the watch a send-back started after a swap when the move it then asked for finds no worker', async () => {
@@ -216,7 +206,7 @@ it('stops the watch a send-back started after a swap when the move it then asked
     return { passed: false, checks: [{ name: 'typecheck', ok: false, evidence: 'src/sum.ts:7 expected number, got string' }] };
   });
   try {
-    const result = await arithmeticUntested(b, runner);
+    const result = await runner.run('1', 'implement arithmetic', 'implement');
     expect(result.ok).toBe(false);
     // The first watch: stopped at the swap, then by the finish; the send-back's own, once, when the move failed.
     expect(stops).toEqual([2, 1]);

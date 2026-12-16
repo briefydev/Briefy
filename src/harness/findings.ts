@@ -144,6 +144,9 @@ export const reviewRead = async (store: Store, repo: string, id: string, again: 
   if (!(await reviewCovers(repo, all, row))) return null;
   return ok(onRecord);
 };
+/** Whether a verdict is on record for the commit now on the task's branch: what a finish asks before it buys a review. */
+export const reviewStands = async (store: Store, repo: string, row: TaskRow): Promise<boolean> =>
+  (row.reviewFindings ?? '') !== '' && reviewCovers(repo, taskRows(store), row);
 
 /** The review this task already has, in the words a developer reads — or `null` where it has none and one has
  *  to be run. A review still in flight is on record too: naming the row it is on is what stops a second one

@@ -156,10 +156,9 @@ const filesOf = (checkpoint: string): string => {
 };
 
 /** **The standing rules every worker brief carries**, whoever writes the rest of it: the secrets rule, the machine and
- *  the jail, and the habits — here in `houseRules`, and in the tester's and the dispute's own briefs (`tester.ts`,
- *  `dispute.ts`), which are not built here. A reviewer commits nothing, so it goes without the check-once and green-work
+ *  the jail, and the habits. A reviewer commits nothing, so it goes without the check-once and green-work
  *  rules: its own line says the checks already ran. */
-export const standingRules = (mode: Mode | undefined, host: HostEvidence | undefined): readonly string[] => [SECRETS_RULE, ...hostRules(host), ...HABIT_RULES, ...(mode === 'review' ? [] : [ONCE_RULE, GREEN_RULE])];
+const standingRules = (mode: Mode | undefined, host: HostEvidence | undefined): readonly string[] => [SECRETS_RULE, ...hostRules(host), ...HABIT_RULES, ...(mode === 'review' ? [] : [ONCE_RULE, GREEN_RULE])];
 const RECALL_LIMIT = 8;
 const TASK_PRIORITY = 1_000;
 

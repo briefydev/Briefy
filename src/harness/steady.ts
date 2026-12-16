@@ -42,7 +42,7 @@ export type Alone = (file: string, name?: string) => Promise<Check>;
 type Runs = { readonly first: Check; readonly again: () => Promise<Check>; readonly alone?: Alone };
 
 /** A run stopped at its time limit (`failedBy`): killed before it could say pass or fail, it proved nothing either way. */
-export const stopped = (c: Check): boolean => c.timedOut === true || ranPastTime(c.evidence);
+const stopped = (c: Check): boolean => c.timedOut === true || ranPastTime(c.evidence);
 
 /** Stopped and reporting no failure: a run killed at its cap still names the files that failed before the kill
  *  (`verify.ts` failingOf, redCasesOf), and those are a red, run alone as any other. */
@@ -75,7 +75,7 @@ const alone = async (o: Runs, p: RedRuns): Promise<Check> => {
     blocked ||= !cases.timeout;
     for (const name of cases.names) {
       const ran = await o.alone(file, name);
-      // Red alone rules out the load and nothing more: whose the red is, the base's run says (`throw-probe.ts`). These words
+      // Red alone rules out the load and nothing more: whose the red is, the base's run says (`base-red.ts`). These words
       // called it "the change's" of cases red before the change began (2026-11-15/16: three send-backs, one failed task).
       if (!ran.ok || ranNoTest(ran)) failed.push(`${ALONE_RUN}${file}:\n${ran.evidence}`);
     }

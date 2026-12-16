@@ -14,7 +14,6 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { EventBus, Stamped } from '../core/events.js';
 import { attempt } from '../core/result.js';
-import { TESTS_KEPT } from '../core/words.js';
 import { ownSource } from './curator.js';
 import { sameSetting } from './rules.js';
 import type { Memory, Store } from './store.js';
@@ -24,7 +23,7 @@ const MARK = 'old-lines-set-right';
 /** How far back a repeat is read: a cap, not a window. */
 const READ = 20_000;
 /** The names Briefy's own checks have had, as the loop's old lines spelt them (`pass <name> before reporting done`). */
-const BRIEFYS_CHECKS: ReadonlySet<string> = new Set(['brief', 'brief is work', 'committed', 'summary', 'checks', 'suite held', TESTS_KEPT, 'read the change', 'changed nothing', 'findings placed', 'assumptions']);
+const BRIEFYS_CHECKS: ReadonlySet<string> = new Set(['brief', 'brief is work', 'committed', 'summary', 'checks', 'suite held', 'the tester’s tests', 'read the change', 'changed nothing', 'findings placed', 'assumptions']);
 /** …and the two kinds named by what they ran: a spec's acceptance line, a check in the paired browser. */
 const NAMED_BY_WHAT_RAN = /^(?:accept|browser):/u;
 const OLD_LESSON = /^pass (.+) before reporting done$/u;

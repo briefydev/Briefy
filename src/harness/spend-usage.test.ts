@@ -54,7 +54,6 @@ describe('read-only task-budget evidence', () => {
         if (model === undefined) throw new Error('fixture needs both dated cache price weights');
         used(store, '4', 1_000_000, { model, cacheRead: 1_000_000 });
       }
-      used(store, '1', 10_000_000, { role: 'tester' });
       used(store, '1', 10_000_000, { path: 'front' });
       completed(store, 'old', {}, window.until - 7 * 24 * 60 * 60 * 1000 - 1);
       completed(store, 'end', {}, window.until);

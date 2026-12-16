@@ -199,7 +199,6 @@ export const candidateOf = (store: Pick<Store, 'tasks' | 'task'>, e: Stamped): C
   if (e.type === 'task.reverted') {
     return { shall: `not land ${e.summary} the way #${e.taskId} did — its merge was undone`, source: 'reversal', taskId: e.taskId, ...workOf(store, e.taskId) };
   }
-  // Not the owner's later commit to its files (`edited-after.ts`): same files in a week is not a correction (2026-12-10).
   return null;
 };
 
@@ -340,8 +339,6 @@ export type LoopNumbers = {
   readonly tokensPerTask: string;
   /** Reviewed tasks whose **first** review found something blocking, this week (the learning plan's yardstick, 2026-10-06). */
   readonly reviewBlocked: string;
-  /** The week's merges the owner never had to edit afterwards (`edited-after.ts`): the plan's one number (2026-10-14). */
-  readonly untouched: string;
   /** This week's merges the owner undid since (`task.reverted`): the real outcome a passing verdict can hide. */
   readonly reverted: string;
 };
@@ -383,7 +380,7 @@ const weekTokens = (store: Pick<Store, 'usage' | 'tasks'>, repo: string, since: 
 /** **A week read as a week** (2026-09-25): the newest 2000 of these kinds, usage rows among them, was about twenty
  *  minutes of twenty workers — "this week" was the last twenty minutes. */
 export const loopNumbers = (store: Pick<Store, 'recent' | 'usage' | 'tasks'>, repo: string, now: number): LoopNumbers => {
-  const rows = store.recent(['task.verified', 'task.done', 'feedback.proposed', 'task.reviewed', 'task.merged', 'task.reverted', 'task.edited'], WEEK_READ, repo, { at: now - WEEK_MS });
+  const rows = store.recent(['task.verified', 'task.done', 'feedback.proposed', 'task.reviewed', 'task.merged', 'task.reverted'], WEEK_READ, repo, { at: now - WEEK_MS });
   const tail = rows.ok ? rows.value : [];
   const verdicts = firstVerdicts(tail);
   const accepted = tail.filter((e) => e.type === 'task.done').length;
@@ -391,15 +388,12 @@ export const loopNumbers = (store: Pick<Store, 'recent' | 'usage' | 'tasks'>, re
   const tokens = weekTokens(store, repo, now - WEEK_MS);
   const reviews = firstReviews(tail);
   const { merged, undone } = undoneMerges(tail);
-  const edited = new Set(tail.flatMap((e) => (e.type === 'task.edited' ? [e.taskId] : [])));
-  const landed = new Set(tail.flatMap((e) => (e.type === 'task.merged' ? [e.taskId] : [])));
   return {
     oneGo: rate(verdicts.filter(Boolean).length, verdicts.length),
     reExplains: per(said, accepted),
     tokensPerTask: per(tokens, accepted),
     reviewBlocked: rate(reviews.filter(Boolean).length, reviews.length),
     reverted: rate(undone, merged),
-    untouched: rate([...landed].filter((id) => !edited.has(id)).length, landed.size),
   };
 };
 
@@ -408,5 +402,5 @@ export const loopNumbers = (store: Pick<Store, 'recent' | 'usage' | 'tasks'>, re
 export const numberLines = (n: LoopNumbers): readonly string[] => [
   `one go: ${n.oneGo} · re-explains per task: ${n.reExplains} · tokens per accepted task: ${n.tokensPerTask}`,
   // The outcomes the learning plan is judged by (2026-10-06): a change to what Briefy learns stays only if these move.
-  `review blocked first time: ${n.reviewBlocked} · merges undone: ${n.reverted} · merged untouched: ${n.untouched}`,
+  `review blocked first time: ${n.reviewBlocked} · merges undone: ${n.reverted}`,
 ];

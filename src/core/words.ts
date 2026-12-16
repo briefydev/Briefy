@@ -188,7 +188,7 @@ export const stoppedBy = (message: string): string | null => {
 export const stoppedByYou = (message: string): boolean => stoppedBy(message) !== null;
 /** **What the native Codex door says when new work is refused**: current action authority, the account's included usage, or
  *  a stop you set, or its login switched off — never a fault in the work. g185 (2026-10-28) was filed to find "the root
- *  cause" of two tasks that ended on the first; a failure that begins with one of these is never one (`root-cause.ts`). */
+ *  cause" of two tasks that ended on the first. */
 export const NATIVE_REFUSED = {
   authority: 'Native action authority does not permit further work.',
   usage: 'Codex says included usage is unavailable. Check ChatGPT Settings → Usage and wait for its reset, then retry. Briefy has not switched to a key or another login.',
@@ -199,16 +199,14 @@ export const NATIVE_REFUSED = {
 } as const;
 /** An opted-in stop that has no weekly reading, with the vendor's reason when its read failed. Kept a refusal by its start. */
 export const nativeUnread = (reason: string | null): string => reason === null ? NATIVE_REFUSED.unread : `${NATIVE_REFUSED.unread} Codex said: ${reason}`;
-export const nativeRefused = (message: string): boolean => Object.values(NATIVE_REFUSED).some((said) => message.startsWith(said));
 /** **How a failure opens when the fault is Briefy's own**: a brief its own code could not build, no worker's fault and
- *  no check's. Said so nobody looks for it in their project, and never read as a failure of the work (`root-cause.ts`):
+ *  no check's. Said so nobody looks for it in their project, and never read as a failure of the work:
  *  g3 (the third walk, 2026-11-28) was filed in a user's repo to "find and fix the root cause" of four reviews that
  *  failed on a size check of Briefy's, spent four investigations to say so, and ended red with nothing to commit.
  *  **Never put on an error just because it was thrown**: a pause is thrown too, and is read by how it opens (`pausedBy`).
  *  A hold on a correction, thrown at a resume, was said as "a fault in Briefy…" and drawn as a failure (the fourth walk,
  *  2026-11-29). */
 export const OWN_FAULT = 'a fault in Briefy, not in your work: ';
-export const ownFault = (message: string): boolean => message.startsWith(OWN_FAULT);
 const MINUTE_MS = 60_000;
 /** The usage refusal with the reset the account's own reading names, rounded up to the minute: `harness/quota.ts
  *  resetIn` reads it back, so the hold lasts to the reset, never a 5-minute retry (2026-10-30). */
@@ -228,10 +226,6 @@ export const taskWord = (task: { readonly state: string; readonly summary: strin
   return task.room === true || (typeof task.room === 'string' && task.room !== '') ? 'closed' : 'stopped';
 };
 
-/** The verifier's check on the tester's files (P10): the verifier names it, and `/decisions` and a finished task's
- *  line find its verdict by it — one spelling, here, where the client can read it without the verifier's git (R7). */
-export const TESTS_KEPT = 'the tester’s tests';
-
 /** **A finish no check ran** (row 41, 2026-10-01): the verifier's contract says it, and the task's row says it in
  *  place of `verified` — the word a gate earns. One spelling for both (R7). */
 /** What a session silent past its limit says, as the leg's error: the limit it met and where its work is. The runner then
@@ -250,7 +244,7 @@ export const UNGATED_OWN = 'ungated — none of the project’s checks ran';
  *  and the row, the chat and the board said only `done`. Said beside the state wherever `UNGATED` is. */
 export const acceptedOverRed = (failing: readonly string[]): string => `accepted over red checks: ${failing.join(', ')}`;
 /** **A finish whose only red is a test already failing on the branch it lands on** (the third 17-job matrix, 2026-11-30):
- *  the throw-probe found every case the change fails failing the same way on the base (`throw-probe.ts based`), and the
+ *  every case the change fails fails the same way on the base (`base-red.ts`), and the
  *  screen still said "not done" and "accepted over red checks". It is said as what it is, the base's failures apart. */
 export const passedApartFromBase = (on: { readonly tests: number; readonly branch: string }): string => `passed apart from ${plural(on.tests, 'test')} already failing on ${on.branch}`;
 /** How the events of a taken refusal are worded (`recourse.ts`), one spelling with the pull request that reads them back

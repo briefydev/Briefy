@@ -7,7 +7,7 @@ import { bootHarness, filedTask, judgeSaying, recording } from './fixture.js';
 import { codeLines, depthOf, notReviewed, SMALL_CHANGE_LINES, standsUnchanged, unreadOn, waivedTrivial } from './review-size.js';
 import { withSpec, type Spec } from './spec.js';
 
-const SPEC: Spec = { size: 'small', files: [], follow: '', outOfScope: [], acceptance: [], omissions: [], interfaces: [], assumptions: [], answers: [], notes: [], dropped: [], testsFirst: false };
+const SPEC: Spec = { size: 'small', files: [], follow: '', outOfScope: [], acceptance: [], omissions: [], interfaces: [], assumptions: [], answers: [], notes: [], dropped: [] };
 const lines = (n: number): string => `${Array.from({ length: n }, (_, i) => `export const v${String(i)} = ${String(i)};`).join('\n')}\n`;
 
 const rowOf = (h: ReturnType<typeof bootHarness>, id: string): TaskRow => {
@@ -136,7 +136,7 @@ describe('a task that made a file is read by a reviewer session, whatever its li
     expect(await measured(SHORT, 'trivial', '/nonexistent-repo-for-a-film', { kept: [FILM] })).toEqual({ depth: 'session', said: [madeSaid('film')], asked: 0 });
   });
 
-  // With own calls on, a trivial task is waived before any depth is read (`review.ts byEffort`): only while it made nothing.
+  // With own calls on, a trivial task is waived before any depth is read (`review.ts bySize`): only while it made nothing.
   it('a trivial task is waived only while it made nothing — a verdict that did not pass kept nothing', () => {
     const h = bootHarness();
     const id = filedTask(h, withSpec('trim the film', { ...SPEC, size: 'trivial' }), { branch: 'briefy/task-1', state: 'done' });

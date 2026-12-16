@@ -178,7 +178,7 @@ const weighs = (make: Make, line: string): number => {
 
 /** What went wrong for one reader on one shape, or null: past the ceiling — `PER_CHAR` reads a character of the
  *  ladder's top line — at some size, or growing faster than the line does over the last step. Only the last: a reader
- *  bounded by a cap of its own may grow faster below it (`casesIn`'s `CASE_TEXT_CHARS`, row 41). Below its line's own
+ *  bounded by a cap of its own may grow faster below it. Below its line's own
  *  length a reading says nothing of its growth. */
 const slowness = (make: Make, shape: (chars: number) => string, sizes: readonly number[]): string | null => {
   const top = sizes.at(-1) ?? FIRST;

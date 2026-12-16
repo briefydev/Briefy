@@ -21,15 +21,13 @@ describe('the deck', () => {
     expect(items.find((i) => i.label === 'Settings')?.commands).toEqual([{ type: 'patch', patch: { settings: { tab: 0, row: 0, search: null, input: null } } }]);
     expect(items.filter((i) => i.label.startsWith('Model ·')).map((i) => [i.label, i.commands])).toEqual([
       ['Model · briefy', [{ type: 'patch', patch: { picking: true, pick: -1, pickFor: 0 } }]],
-      ['Model · tester', [{ type: 'patch', patch: { picking: true, pick: -1, pickFor: 1 } }]],
-      ['Model · worker', [{ type: 'patch', patch: { picking: true, pick: -1, pickFor: 2 } }]],
-      ['Model · reviewer', [{ type: 'patch', patch: { picking: true, pick: -1, pickFor: 3 } }]],
+      ['Model · worker', [{ type: 'patch', patch: { picking: true, pick: -1, pickFor: 1 } }]],
+      ['Model · reviewer', [{ type: 'patch', patch: { picking: true, pick: -1, pickFor: 2 } }]],
     ]);
     expect(items.filter((i) => i.kind === 'repo').map((i) => i.commands)).toEqual([
       [{ type: 'line', text: '/repo /one/same' }], [{ type: 'line', text: '/repo /two/same' }],
     ]);
-    expect(deckItems('Model worker', { ...input, tests: 'off', fronts: frontList() })[0]?.commands).toEqual([{ type: 'patch', patch: { picking: true, pick: -1, pickFor: 1 } }]);
-    expect(deckItems('Model tester', { ...input, tests: 'off', fronts: frontList() })[0]?.commands).toEqual([{ type: 'say', text: 'no tester runs while tests first is off · /tests auto or /tests on brings it back' }]);
+    expect(deckItems('Model worker', { ...input, fronts: frontList() })[0]?.commands).toEqual([{ type: 'patch', patch: { picking: true, pick: -1, pickFor: 1 } }]);
     expect(deckItems('Model worker', input)[0]?.commands).toEqual([{ type: 'say', text: 'the models are still being listed — ask again in a moment' }]);
   });
 
@@ -42,7 +40,7 @@ describe('the deck', () => {
     expect(routed.map((command) => command.type)).toEqual(['patch', 'edit', 'patch']);
     expect(routed[0]).toEqual({ type: 'patch', patch: { deck: false, menuIndex: 0 } });
     expect(routed[1]).toEqual({ type: 'edit', action: { type: 'clear' } });
-    expect(routed[2]).toEqual({ type: 'patch', patch: { picking: true, pick: -1, pickFor: 2 } });
+    expect(routed[2]).toEqual({ type: 'patch', patch: { picking: true, pick: -1, pickFor: 1 } });
     expect(routeKey({ ...context, popup: { kind: 'deck', items: [], index: 0 } })).toEqual([]);
   });
 

@@ -16,7 +16,6 @@ export const REPORT_DEMO: Report = {
   summary: 'Retry an upload three times, then give up',
   branch: 'briefy/task-7',
   worktree: '/tmp/wt/task-7',
-  tests: 'tested first by codex:m-test, failing before the build · 1 test file the tester committed before the build, none edited: src/upload.test.ts',
   changes: [
     { path: 'src/upload.ts', kind: 'modified', note: 'three tries, then it gives up', added: ADDED, removed: REMOVED },
     { path: 'src/upload.test.ts', kind: 'added', note: '', added: TESTED, removed: 0 },
@@ -30,7 +29,7 @@ export const REPORT_DEMO: Report = {
   openQuestions: ['Should a cancelled upload be retried at all?'],
   risks: ['The abort signal is not passed through to the retry'],
   findings: [{ path: 'src/upload.ts', line: LINE, severity: 'blocker', claim: 'the retry swallows the abort signal' }],
-  cost: { total: '$1.03', split: 'tester $0.78 · builder $0.24', reviews: ['reviewed by #9 $0.94'], usage: [], short: '' },
+  cost: { total: '$1.03', split: 'builder $0.78 · fix $0.24', reviews: ['reviewed by #9 $0.94'], usage: [], short: '' },
   keys: [{ key: KEY.diff, label: 'its diff', strong: true }, { key: 'esc', label: 'back' }],
 };
 

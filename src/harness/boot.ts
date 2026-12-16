@@ -38,7 +38,6 @@ import { carriedFrom, chatChoice, choices, roleChooser, sizeKeeper, type ConfigP
 import { catalogPath, keepEndpoint } from './discovery.js';
 import { keyDoor, ownRing } from './key-door.js';
 import { effortOf } from './effort-dial.js';
-import { testsModeOf, type TestsMode } from './tests-mode.js';
 import { suggestModeOf, type SuggestMode } from './suggest-mode.js';
 import type { Role } from './roles.js';
 import { workerModelOf } from './worker-model.js';
@@ -195,9 +194,6 @@ export const attachRepo = async (shared: Shared, o: BootOptions): Promise<Result
   // `/role worker …` came back as the chat's own model on every task while the table had named the pick (T55's
   // open point). A repo's folder is its root, so every choice a repo already holds reads as before.
   const roles = (): Readonly<Partial<Record<Role, string>>> => rolesIn(shared.config(), folder);
-  // The boot's `/tests` default (evals, the dry run) holds until the existing control chooses a live config word.
-  let testsOverride = o.tests;
-  const testsNow = (): TestsMode => testsOverride ?? testsModeOf(shared.config().tests);
   // The `/suggest` word (task row 96): the boot's own where it fixes one; an eval's or a test's store guesses nothing.
   const suggestNow = (): SuggestMode => o.suggest ?? (o.db === ':memory:' ? 'off' : suggestModeOf(shared.config().suggest));
   const roleDeps: RoleDeps = { chosen: roles, front: () => frontRef.current?.candidate ?? '', fronts: () => frontRef.current?.candidates() ?? [], workerModel: () => workerModelOf(shared.config(), folder) };
@@ -209,7 +205,7 @@ export const attachRepo = async (shared: Shared, o: BootOptions): Promise<Result
   // a bare folder, where no card could be raised, and every finished task then waited in silence for a `/merge`.
   const shadow = (): ShadowState => shadowState({ profile: dial.profile, confirmed: switchedOn(shared.config(), folder, o.dial === undefined) });
   const keys = keyDoor({ store: shared.store, config: shared.config, save: shared.save, bus: shared.bus, file: catalogPath(), log: () => undefined, preferred: () => (o.preferred === undefined ? shared.config().front : o.preferred) });
-  const sh: Shell = { shared, o, auth, folder, bus, dial, frontRef, roles: roleDeps, shadow, tests: testsNow, setTests: (m) => { testsOverride = undefined; return shared.save({ tests: m }); }, suggest: suggestNow, keys };
+  const sh: Shell = { shared, o, auth, folder, bus, dial, frontRef, roles: roleDeps, shadow, suggest: suggestNow, keys };
   const first = await bootBody(sh, asked.value);
   if (!first.ok) return first;
   /** The body the folder has now: what the front reads through, and what a growth swaps (`grow`). */

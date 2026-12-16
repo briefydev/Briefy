@@ -1,15 +1,14 @@
 // Every row of the settings dialog, tab by tab (2026-10-01): what each says, what it reads and what changing it does,
 // in the kinds `settings-model.ts` defines and under the three rules it states. The words are Briefy's own wherever
 // they already exist — the dial's (`harness/modes.ts DIAL_SAID`), the effort's (`harness/effort.ts EFFORT_SAID`),
-// the roles' (`core/roles.ts`: you say it, Briefy plans it, the tester writes the tests, the worker builds, the
+// the roles' (`core/roles.ts`: you say it, Briefy plans it, the worker builds, the
 // reviewer reads the diff) — so the dialog and the rest of Briefy never explain one thing two ways.
 import { asProfile, DIAL_SAID, PROFILES } from '../harness/modes.js';
 import { DEFAULT_PROFILE } from '../harness/shadow.js';
 import { asEffort, DEFAULT_EFFORT, EFFORT_SAID, EFFORTS, FAST_WORDS, fastWordOf } from '../harness/effort.js';
-import { asTestsMode, DEFAULT_TESTS, TESTS_MODES, TESTS_SAID } from '../harness/tests-mode.js';
 import { asSuggestMode, DEFAULT_SUGGEST, SUGGEST_MODES, SUGGEST_SAID, suggestModeOf } from '../harness/suggest-mode.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
-import { SHOWN_ROLES, shownRoles, type Role } from '../core/roles.js';
+import { SHOWN_ROLES, type Role } from '../core/roles.js';
 import { endpointOf } from '../core/commands.js';
 import { dialTo } from './keymap-cmd.js';
 import { rideOf, modelName, standingFor } from './screens/model-words.js';
@@ -57,21 +56,6 @@ const effort: ChoiceRow = {
   current: (s) => s.view?.effort ?? '',
   choose: (word) => kept(`/effort ${word}`),
   means: (word) => `${EFFORT_LABEL[word] ?? word}: ${EFFORT_SAID[asEffort(word) ?? DEFAULT_EFFORT]}`,
-};
-
-/** The tester's word (task row 60), every repo: the choice runs `/tests`, and says what each word buys in its own words. */
-const tests: ChoiceRow = {
-  kind: 'choice',
-  id: 'tests',
-  name: 'Write tests first',
-  standard: DEFAULT_TESTS,
-  help: 'A tester writes failing tests before the worker builds.',
-  applies: 'applies to the next task',
-  details: 'A tester runs only where the project’s checks name a test command.',
-  choices: TESTS_MODES.map((m) => ({ word: m, label: m })),
-  current: (s) => s.view?.tests ?? '',
-  choose: (word) => kept(`/tests ${word}`),
-  means: (word) => `${word}: ${TESTS_SAID[asTestsMode(word) ?? DEFAULT_TESTS]}`,
 };
 
 /** The guess at your next line (task row 96), every repo: the chat model's own, on or off. A word an older daemon says
@@ -210,7 +194,7 @@ const work: Tab = {
   name: 'Work',
   groups: [
     { head: here, rows: [mode, publish, effort, prs, tasksHere] },
-    { head: everyProject, rows: [tasksAll, review, tests, suggest, fast, goal, day] },
+    { head: everyProject, rows: [tasksAll, review, suggest, fast, goal, day] },
   ],
 };
 
@@ -219,17 +203,14 @@ const work: Tab = {
 const ROLE_SAID: Readonly<Record<Role, { readonly name: string; readonly help: string; readonly applies: string }>> = {
   front: { name: 'Chat model', help: 'The model you talk to. It answers, plans and starts each task.', applies: 'applies to your next message' },
   supervisor: { name: 'Supervisor model', help: 'Frames each piece of work before a worker starts it.', applies: 'applies to the next task' },
-  tester: { name: 'Tester model', help: 'Writes failing tests before the worker builds.', applies: 'applies to the next task' },
   worker: { name: 'Worker model', help: 'Builds each task until its checks pass.', applies: 'applies to the next task' },
   reviewer: { name: 'Reviewer model', help: 'Reviews each finished task. Best on a different model than the worker.', applies: 'applies to the next review' },
 };
 
-/** Why a role does nothing now (Codex: an unavailable row says why), or '' while it works: the tester under
- *  `/tests off` (task row 61), the reviewer under `/review off`. */
-const unavailable = (s: SettingsInput, role: Role): string => {
-  if (role === 'tester' && !shownRoles(s.view?.tests).includes(role)) return 'Unavailable: Write tests first is off (Work tab)';
-  return role === 'reviewer' && s.view?.review === 'off' ? 'Unavailable: Review finished tasks is off (Work tab)' : '';
-};
+/** Why a role does nothing now (Codex: an unavailable row says why), or '' while it works: the reviewer
+ *  under `/review off`. */
+const unavailable = (s: SettingsInput, role: Role): string =>
+  role === 'reviewer' && s.view?.review === 'off' ? 'Unavailable: Review finished tasks is off (Work tab)' : '';
 
 const roleRow = (role: Role): GoRow => ({
   kind: 'go',
@@ -244,7 +225,7 @@ const roleRow = (role: Role): GoRow => ({
   },
   verb: (s) => (unavailable(s, role) === '' ? 'choose' : ''),
   // The picker itself, on this role's chip: the one list of models there is (R7). Esc there comes back here.
-  go: (s) => (unavailable(s, role) === '' ? rolePicker(role, s.fronts, s.view?.tests) : []),
+  go: (s) => (unavailable(s, role) === '' ? rolePicker(role, s.fronts) : []),
   more: (s) => unavailable(s, role) || '↵ lists every model this machine can use',
 });
 

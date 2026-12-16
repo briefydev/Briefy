@@ -1,5 +1,5 @@
 import { screenOfView } from '../ui/screens/opened.js';
-import { asRole, shownRoles } from '../core/roles.js';
+import { asRole, SHOWN_ROLES } from '../core/roles.js';
 import { selectOperation, commandForm, lineOf, operationOf, type CommandAction, type CommandChoice, type CommandField, type CommandForm, type CommandSpec } from '../ui/command-form.js';
 import { workerOfTab } from '../ui/cockpit-tree.js';
 import { taskChoices } from './command-choices.js';
@@ -86,9 +86,9 @@ const openModel = (s: Session, name: string): boolean => {
   const word = /^\/role\s+(\w+)$/u.exec(name)?.[1];
   const role = word === undefined ? null : asRole(word);
   if (role === null) return false;
-  const index = shownRoles(s.state().extra.settings?.tests).indexOf(role);
+  const index = SHOWN_ROLES.indexOf(role);
   if (index >= 0) return picked(s, { commandForm: null, picking: true, pick: -1, pickFor: index });
-  readText(s, 'Role unavailable', role === 'supervisor' ? NO_SUPERVISOR : 'The tester is off. Enable tests in /tests before choosing its model.');
+  readText(s, 'Role unavailable', NO_SUPERVISOR);
   return true;
 };
 const partialTask = (s: Session, name: string, changed: () => void): boolean => {

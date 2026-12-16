@@ -70,7 +70,7 @@ const until = async (done: () => boolean, ms = 30_000): Promise<void> => {
 const startedToReady = async (s: Awaited<ReturnType<typeof stand>>): Promise<{ readonly folder: string; readonly taskId: string }> => {
   const started = await s.dry.start();
   if (!started.ok) throw new Error(started.error);
-  await until(() => s.steps.some((x) => x.n === 6) || taskRows(s.shared.store).some((row) => row.state === 'failed'));
+  await until(() => s.steps.some((x) => x.n === 5) || taskRows(s.shared.store).some((row) => row.state === 'failed'));
   return started.value;
 };
 
@@ -78,30 +78,28 @@ describe('the dry run', () => {
   onHost('runs the real loop and says each stage once, in order', async () => {
     const s = await stand();
     const { folder, taskId } = await startedToReady(s);
-    // The work waits for the `m` the sixth caption asks for: on the default dial, full-auto, it merged itself a second
+    // The work waits for the `m` the fifth caption asks for: on the default dial, full-auto, it merged itself a second
     // after the review, under the diff `d` had opened (E163, 2026-12-09).
     expect(s.dry.bootFor(folder)).toMatchObject({ dial: 'auto-edits' });
-    expect(s.steps.map((x) => x.n), JSON.stringify({ trace: s.trace, tasks: taskRows(s.shared.store).map((row) => ({ id: row.id, state: row.state, adapter: row.adapter, model: row.model, action: row.lastAction, report: row.report, failures: s.shared.store.events(row.id, 10, ['task.failed']) })) })).toEqual([0, 1, 2, 3, 4, 5, 6]);
-    expect(s.steps.every((x) => x.of === 7)).toBe(true);
-    // Tests first is shown here and is off for a real task: the caption says both, never that every task gets it.
-    expect(s.steps.find((x) => x.n === 2)?.text).toContain('off by default, `/tests on` turns it on');
+    expect(s.steps.map((x) => x.n), JSON.stringify({ trace: s.trace, tasks: taskRows(s.shared.store).map((row) => ({ id: row.id, state: row.state, adapter: row.adapter, model: row.model, action: row.lastAction, report: row.report, failures: s.shared.store.events(row.id, 10, ['task.failed']) })) })).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(s.steps.every((x) => x.of === 6)).toBe(true);
     // The sandbox really refused, and nothing reached the home.
-    expect(s.steps.find((x) => x.n === 3)?.fail).toBe(false);
+    expect(s.steps.find((x) => x.n === 2)?.fail).toBe(false);
     expect(existsSync(PROBE)).toBe(false);
     // The sixth walk, 2026-11-29: "(a nit files no fix)" stood beside a `Fix it` chip, which a nit still offers.
-    expect(s.steps.filter((x) => x.n === 5).map((x) => x.text)).toEqual([expect.stringContaining('(a nit: it does not stop the merge)')]);
+    expect(s.steps.filter((x) => x.n === 4).map((x) => x.text)).toEqual([expect.stringContaining('(a nit: it does not stop the merge)')]);
     const b = s.attached.get(folder);
     if (b === undefined) throw new Error('not attached');
     const merged = await mergeTask({ store: b.store, bus: b.bus, asker: b.asker }, b.repo, taskId);
     expect(merged.ok).toBe(true);
-    await until(() => s.steps.some((x) => x.n === 7));
-    expect(s.steps.at(-1)?.n).toBe(7);
+    await until(() => s.steps.some((x) => x.n === 6));
+    expect(s.steps.at(-1)?.n).toBe(6);
     // The last caption is the last line: every turn the daemon started before it — `/merge`'s, the news after it —
     // has ended before it, so it is never written above a reply.
-    const before = s.kinds.slice(0, s.kinds.indexOf('step:7'));
+    const before = s.kinds.slice(0, s.kinds.indexOf('step:6'));
     expect(before.filter((k) => k === 'turn.started')).toHaveLength(before.filter((k) => k === 'turn.done').length);
     expect(s.watched()).toBe(true);
-    // The fix and the tester's case are on main now, and the repo's own check passes there.
+    // The fix and its case are on main now, and the repo's own check passes there.
     expect(() => execFileSync('sh', ['test.sh'], { cwd: folder })).not.toThrow();
     expect(taskRows(s.shared.store).map((r) => r.id)).toEqual(['1', '2']);
     const reviewed = s.shared.store.events(taskId, 1, ['task.reviewed']);
@@ -122,8 +120,8 @@ describe('the dry run', () => {
     if (!own.ok) throw new Error(own.error);
     await own.value.tasks.setReviewMode('off');
     await startedToReady(s);
-    expect(s.steps.map((x) => x.n)).toEqual([0, 1, 2, 3, 4, 5, 6]);
-    expect(s.steps.find((x) => x.n === 5)?.text).toContain('review is off');
+    expect(s.steps.map((x) => x.n)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(s.steps.find((x) => x.n === 4)?.text).toContain('review is off');
     await s.dry.end();
     await own.value.stop();
     await s.shared.close();

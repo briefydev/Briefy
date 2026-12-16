@@ -25,7 +25,7 @@ type Step = (typeof STEPS)[number];
 /** The stages the captions number (`harness/dry-run.ts`): the sandbox's, the cue to take it, and the merge. */
 const SANDBOX = 3;
 const READY = 6;
-const MERGED = 7;
+const MERGED = 6;
 /** A dry run's whole length, and some: its worker paces itself to be watched (`workers/dry-run.ts`). */
 const RUN_MS = 45_000;
 
@@ -87,11 +87,11 @@ const sandbox = (st: Run, note: Note): Promise<boolean> => {
 
 /** **`d` on the finished dry run opens its review** (`ui/offer.ts diffOf`, 2026-12-10: the narrow diff pane cut lines):
  *  the full-screen review, both files of the change listed — slug.sh open with its hunk and what the reviewer said, the
- *  tester's tests/trim.sh under it — and `m` merging from there. At 80x24 as at 120x40, both are on the one screen. */
+ *  new tests/trim.sh under it — and `m` merging from there. At 80x24 as at 120x40, both are on the one screen. */
 const diff = async (st: Run, note: Note): Promise<boolean> => {
   await type(st, 'd');
   const shown = await until(st, () => has(st, 'review #') && has(st, 'slug.sh') && has(st, 'tests/trim.sh'));
-  note('diff', '`d` opens the review: slug.sh and the tester\'s tests/trim.sh', shown);
+  note('diff', '`d` opens the review: slug.sh and the new tests/trim.sh', shown);
   return shown;
 };
 

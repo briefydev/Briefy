@@ -12,9 +12,9 @@ export const REVIEW_REFUSAL = 'review refused: ';
 export const reviewerRefusal = (id: string, why: string): string | null =>
   why.startsWith('spend allowance unavailable:') || why.startsWith('— held') ? `${REVIEW_REFUSAL}reviewer #${id} could not run — ${why}` : null;
 
-export const reviewerLeaf = (store: Store, original: TaskRow): Result<TaskRow, string> => followRequest(store, original, 'reviewer');
+const reviewerLeaf = (store: Store, original: TaskRow): Result<TaskRow, string> => followRequest(store, original, 'reviewer');
 
-export const sameInput = (a: ShortJobRequest, b: ShortJobRequest): boolean =>
+const sameInput = (a: ShortJobRequest, b: ShortJobRequest): boolean =>
   a.originalRequest === b.originalRequest && a.operation === b.operation &&
   a.targetId === b.targetId && a.fixId === b.fixId && a.goalId === b.goalId &&
   a.inputState.head === b.inputState.head && a.inputState.from === b.inputState.from &&

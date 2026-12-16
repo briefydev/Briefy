@@ -104,7 +104,7 @@ export const spentTokens = (store: Store, filter: { readonly taskId?: string; re
 };
 
 /** A share of what a task cost: which leg spent it, and how much. First-seen order, so a split reads in the
- *  order the work happened — the tester before the builder before the fix. */
+ *  order the work happened — the builder before the fix. */
 export type Share = { readonly role: string; readonly costUsd: number };
 
 /** The word a share wears when the ledger has none: a row written before the column existed, or a call nobody
@@ -135,9 +135,6 @@ export const usageOf = (store: Store, filter: { readonly taskId?: string; readon
   return ok(why.length === 0 ? total.value : { ...total.value, incomplete: why.join('; ') });
 };
 
-/** The tests-first leg (`tester.ts`). Named here beside `Share` because the writer and the reader must spell it the
- *  same: a vocabulary written twice is how a word comes back that no reader counted (`severity.ts`, T57 row 1). */
-export const TESTER_LEG = 'tester';
 /** The worker id every call made **outside a session** is booked under — the front's asides and the one-call
  *  review among them. One spelling, because two files write this row and one reads it back. */
 export const ASIDE = 'aside';
@@ -147,13 +144,12 @@ export const ASIDE = 'aside';
 export const legForMode = (mode: string): string => (mode === 'implement' ? 'builder' : mode);
 
 /** **What a task spent before this run** (Dependable, part 15): the `legs` its row holds, and its ledger's rows read as
- *  its watch read them live — each turn at the cache weight of the model that served it (`legs.ts`), the tester's
- *  leg left out as it is from the budget (`tester.ts write`). A ledger that cannot be read is the error, never a
+ *  its watch read them live — each turn at the cache weight of the model that served it (`legs.ts`). A ledger that cannot be read is the error, never a
  *  task that starts again from nothing. */
 const spentBefore = (store: Store, taskId: string, legs: number): Result<Omit<Before, 'kept'>, Error> => {
   const rows = store.usage({ taskId });
   if (!rows.ok) return err(rows.error);
-  const spent = rows.value.filter((r) => r.path === 'worker' && r.role !== TESTER_LEG).map((r) => spentOf(r, cachedInputRatio(r.model === '' ? null : r.model)));
+  const spent = rows.value.filter((r) => r.path === 'worker').map((r) => spentOf(r, cachedInputRatio(r.model === '' ? null : r.model)));
   return ok({ legs, weighted: spent.reduce((n, s) => n + s.weighted, 0) });
 };
 
@@ -172,7 +168,7 @@ export const taskWatch = (o: { readonly store: Store }, taskId: string): Result<
 /** **What a task cost, and whose the money was** (the 2026-09-22 drive, row 6).
  *
  *  Every screen that answered "what did this task cost" read it off the task's **last worker**: `$0.24` for a task
- *  whose tester had spent `$0.78` before the builder started — about 4× under, and under by exactly the amount a
+ *  whose first leg had spent `$0.78` before its last worker started — about 4× under, and under by exactly the amount a
  *  developer is deciding on. The store row was right all along (`tasks.cost_usd` held `1.0283`), so nothing here is
  *  a new number; it is the one number the ledger has always been able to give, with one owner (R7) instead of six
  *  readings of a worker node.
@@ -303,7 +299,7 @@ const SMALL: ReadonlySet<string> = new Set(['trivial', 'small']);
  *  rows only: a task's whole ledger put last week's spend in a sample said to be the last 24 h (review of #448). */
 const perTask = (store: Store, ids: readonly string[], since: number, none: string): Sample => (ids.length === 0 ? { unavailable: none } : { total: ids.reduce((n, taskId) => n + spentTokens(store, { taskId, since }), 0), of: ids.length });
 
-const UNRELATED_RED: Sample = { unavailable: 'no record counts an unrelated-red round — the throw-probe says its ruling, and books none' };
+const UNRELATED_RED: Sample = { unavailable: 'no record counts an unrelated-red round — the verifier says it, and books none' };
 
 /** Every sample, where the store could not be read: the error said on each, never a zero standing in for it. */
 const unread = (e: Error): Readonly<Record<SampleKey, Sample>> => {
@@ -313,7 +309,7 @@ const unread = (e: Error): Readonly<Record<SampleKey, Sample>> => {
 
 /** **What was measured since `since`, sample by sample** — off the ledger, the board and the event log, and only
  *  what one of them records. A sample nothing records is unavailable, with why: an unrelated red is a ruling the
- *  throw-probe says (`recourse.ts`), never a row any reader can count, so that sample is never a number here.
+ *  verifier says (`recourse.ts`), never a row any reader can count, so that sample is never a number here.
  *  **Every sample is the period's**: a task counts where it spent in it, and only what it spent in it — never a task
  *  some update touched in the period, carrying a ledger from before it (review of #448). */
 export const measuredSamples = (store: Store, since: number): Readonly<Record<SampleKey, Sample>> => {

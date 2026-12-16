@@ -11,7 +11,6 @@ import { fakeSession, rawSpawn, tempDir, tempRepo } from './fixture.js';
 import * as owned from './owned.js';
 import { freshStore } from '../harness/fixture.js';
 import { announce, leg, settled } from '../harness/legs.js';
-import { markOf, signaturesOf } from '../harness/root-cause.js';
 import { createCurator } from '../memory/curator.js';
 import { codexNativeAdapterFor } from './codex-native.js';
 import { nativeTurn as openTurn } from './native-turn.js';
@@ -33,7 +32,7 @@ import { unjailed } from './jail.js';
 import { formOf } from '../ui/forms.js';
 import { restoreTree, reduceTree } from '../ui/tree.js';
 import { boardRow } from '../evals/board-fixture.js';
-import { readied } from '../harness/dispute.js';
+import { readied } from '../harness/readied.js';
 import { answerRunner } from '../harness/model-fixture.js';
 import { createBeside } from '../harness/spec-beside.js';
 import { NATIVE_REFUSED } from '../core/words.js';
@@ -692,7 +691,6 @@ it.each(['committed', 'empty', 'base failed', 'checks failed', 'answer', 'checkp
       const { options } = answerRunner(harness, lease);
       const ready = await readied(options, p, {
         said: settled(result), cwd: '/task', base: ok('base'), checks: ok({ ref: 'base', checks: [] }),
-        tested: '', hold: () => undefined, queued: () => [],
       }, { retries: 0, refused: '' });
       expect(ready).toMatchObject({ report: { confidence: 0, changes: [{ path: 'a.txt' }] } });
       if (!('report' in ready)) throw new Error('git salvage asked the worker for another report');
@@ -914,19 +912,15 @@ it.each(['before turn', 'during turn'] as const)('persists executor termination 
   const [failure] = errors;
   if (failure === undefined) throw new Error('executor ended without a task error');
   const database = join(await tempDir(), 'executor-exit.sqlite');
-  const store = freshStore(database), bus = createBus(), failed = vi.fn(), root = vi.fn();
+  const store = freshStore(database), bus = createBus(), failed = vi.fn();
   bus.subscribe((event) => {
-    if (event.type === 'task.failed') {
-      failed(event.message);
-      root(signaturesOf(event).map(markOf));
-    }
+    if (event.type === 'task.failed') failed(event.message);
   });
   try {
     const filed = store.addTask('retain executor evidence', 'implement');
     if (!filed.ok) throw filed.error;
     announce({ store, bus, curator: createCurator(store, bus), repo: '/task' }, filed.value, err(failure.message), 'native-1');
     expect(failed).toHaveBeenCalledExactlyOnceWith(expected);
-    expect(root).toHaveBeenCalledExactlyOnceWith(['root-cause:d7f83958']);
   } finally { store.close(); }
   const reopened = freshStore(database);
   try {

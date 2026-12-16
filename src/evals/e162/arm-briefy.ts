@@ -1,5 +1,4 @@
-// E162's subject arm: the line through Briefy's real runner — builder, verifier, retries; the tester only where
-// BENCH_TESTS=on, as the product's `/tests` default is off — on real adapters
+// E162's subject arm: the line through Briefy's real runner — builder, verifier, retries — on real adapters
 // (whatever is signed in), unattended, in the eval's private BRIEFY_HOME. The review after a done runs as the product
 // runs it, on, unless BENCH_REVIEW=off (`briefy-settings.ts benchModes`): the run is over when the review and every fix it
 // asked for have settled, and the work is judged where the last fix landed. The ladder goes in by the chat instead
@@ -23,7 +22,6 @@ import { correctionCount, storyDuring } from './what-happened.js';
 import type { Booted } from '../../harness/boot.js';
 import type { Stamped } from '../../core/events.js';
 import { fixesIn, landedOf, workOf } from '../../harness/fix-line.js';
-import { DEFAULT_TESTS } from '../../harness/tests-mode.js';
 import { taskRows } from '../../memory/store.js';
 import { findingsOf } from '../../harness/findings.js';
 import { reviewOfChain } from './outcomes.js';
@@ -94,10 +92,7 @@ const waitedFor = async (b: Booted, seen: Parameters<typeof lastMove>[0], at: { 
 };
 
 const byRunner: Arm['run'] = async ({ repo, id, line }) => {
-  // **At the product's `/tests` default, as the chat door boots** (`door-chat.ts booted`; decision 24, 2026-11-16): the
-  // evals' own `on` gave the 16 November arm a tester leg before every build (0.92M of its first 3.87M tokens) that the
-  // owner's default never runs. BENCH_TESTS=on still turns it on, through `/tests` (`briefy-settings.ts prepareBriefy`).
-  const { b, seen } = observed(await bootReal(repo, benchStore(), { ...benchLogin(), tests: DEFAULT_TESTS }));
+  const { b, seen } = observed(await bootReal(repo, benchStore(), benchLogin()));
   await unattended(b);
   const { review } = benchModes();
   // Set either way, never left as found: the dial is saved in the eval home (`harness/review.ts setReviewMode`), so the
@@ -111,7 +106,7 @@ const byRunner: Arm['run'] = async ({ repo, id, line }) => {
   const usage = usageDuring(b.store);
   const story = storyDuring(b.store);
   const started = performance.now();
-  // **The task is announced as the real doors announce one** (`harness/main-watch.ts`, `room-branch.ts`): with no
+  // **The task is announced as the real doors announce one** (`room-branch.ts`): with no
   // `task.created` its time had no filing to count from, and `harness/task-time.ts timeSplit` gave `other` and `total`
   // as unknown (2026-11-16: 55.0 s in parts of a 57.35 s task, and no total to check them against).
   b.bus.emit({ type: 'task.created', taskId, brief: line, compiled: null });

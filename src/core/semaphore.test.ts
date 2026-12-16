@@ -222,19 +222,19 @@ const drain = async (w: World, from: string): Promise<void> => {
 
 // S58: the load fix every other task waited on read `2nd for a slot` while two new builds took the slots it wanted.
 describe('ranks, best first', () => {
-  it('gives a freed slot to the owner’s pick, then a red-main fix, then a review, then new build work', async () => {
+  it('gives a freed slot to the owner’s pick, then a review, then new build work', async () => {
     // Filed worst first, and every one in the repo that holds the slot, so the cache run alone would take them in this order.
-    const w = await queued([['a-build', 'repo-a', 'build'], ['a-review', 'repo-a', 'review'], ['a-heal', 'repo-a', 'heal'], ['a-mine', 'repo-a', 'build']]);
+    const w = await queued([['a-build', 'repo-a', 'build'], ['a-review', 'repo-a', 'review'], ['a-mine', 'repo-a', 'build']]);
     expect(w.s.first('a-mine')).toBe(true);
     await drain(w, 'repo-a');
-    expect(w.order).toEqual(['a-mine', 'a-heal', 'a-review', 'a-build']);
+    expect(w.order).toEqual(['a-mine', 'a-review', 'a-build']);
   });
 
-  it('puts a heal of another repo ahead of a warm build of the repo that freed the slot', async () => {
-    const w = await queued([['a2', 'repo-a', 'build'], ['b-heal', 'repo-b', 'heal']]);
+  it('puts a review of another repo ahead of a warm build of the repo that freed the slot', async () => {
+    const w = await queued([['a2', 'repo-a', 'build'], ['b-review', 'repo-b', 'review']]);
     w.s.release('repo-a');
     await Promise.resolve();
-    expect(w.order).toEqual(['b-heal']);
+    expect(w.order).toEqual(['b-review']);
   });
 
   it('keeps the cache run and the switch inside one rank', async () => {
@@ -249,17 +249,17 @@ describe('ranks, best first', () => {
     await s.take('a1', 'repo-a');
     await s.take('b1', 'repo-b');
     const order: string[] = [];
-    void s.take('a-heal', 'repo-a', 'heal').then(() => order.push('a-heal'));
+    void s.take('a-review', 'repo-a', 'review').then(() => order.push('a-review'));
     void s.take('b-build', 'repo-b', 'build').then(() => order.push('b-build'));
     await Promise.resolve();
     s.release('repo-b');
     await Promise.resolve();
     expect(order).toEqual(['b-build']);
-    expect(s.positionOf('a-heal')).toBe(1);
+    expect(s.positionOf('a-review')).toBe(1);
   });
 
-  /** One slot, held, a build waiting behind it, and `heals` heals filed after it — D33's stream of better-ranked work. */
-  const behindHeals = async (heals: number): Promise<{ readonly s: Semaphore; readonly order: string[]; readonly file: (id: string, rank: Rank) => void }> => {
+  /** One slot, held, a build waiting behind it, and `reviews` reviews filed after it — D33's stream of better-ranked work. */
+  const behindReviews = async (reviews: number): Promise<{ readonly s: Semaphore; readonly order: string[]; readonly file: (id: string, rank: Rank) => void }> => {
     const s = createSemaphore(capsOf(1));
     const order: string[] = [];
     const file = (id: string, rank: Rank): void => {
@@ -267,16 +267,16 @@ describe('ranks, best first', () => {
     };
     await s.take('held');
     file('build', 'build');
-    for (let i = 0; i < heals; i += 1) file(`heal${String(i)}`, 'heal');
+    for (let i = 0; i < reviews; i += 1) file(`review${String(i)}`, 'review');
     await Promise.resolve();
     return { s, order, file };
   };
   const ROUNDS = 40;
 
-  it('lets a stream of heals hold a build back for a bounded count of grants, never for ever, its place said truly', async () => {
-    // D33: strict ranks gave every one of the forty slots to a heal, and the build waited for ever.
-    const w = await behindHeals(ROUNDS);
-    const waiting = ['build', ...Array.from({ length: ROUNDS }, (_, i) => `heal${String(i)}`)];
+  it('lets a stream of reviews hold a build back for a bounded count of grants, never for ever, its place said truly', async () => {
+    // D33: strict ranks gave every one of the forty slots to a review, and the build waited for ever.
+    const w = await behindReviews(ROUNDS);
+    const waiting = ['build', ...Array.from({ length: ROUNDS }, (_, i) => `review${String(i)}`)];
     for (let round = 0; round < ROUNDS && !w.order.includes('build'); round += 1) {
       const next = waiting.find((id) => w.s.positionOf(id) === 1);
       w.s.release();
@@ -284,21 +284,21 @@ describe('ranks, best first', () => {
       // The place a row says is the order a freed slot goes in, aged or not.
       expect(w.order.at(-1)).toBe(next);
     }
-    expect(w.order[0]).toBe('heal0');
+    expect(w.order[0]).toBe('review0');
     expect(w.order).toContain('build');
     expect(w.order.length).toBeLessThan(ROUNDS);
-    expect(w.s.rankOf('heal39')).toBe('heal');
+    expect(w.s.rankOf('review39')).toBe('review');
   });
 
   it('never ages a build past the owner’s /first', async () => {
-    const w = await behindHeals(ROUNDS);
+    const w = await behindReviews(ROUNDS);
     for (let round = 0; round < ROUNDS && w.s.positionOf('build') !== 1; round += 1) {
       w.s.release();
       await Promise.resolve();
     }
     expect(w.s.positionOf('build')).toBe(1);
-    // It climbed while heals still wait behind it.
-    expect(w.s.positionOf('heal39')).toBeGreaterThan(1);
+    // It climbed while reviews still wait behind it.
+    expect(w.s.positionOf('review39')).toBeGreaterThan(1);
     w.file('mine', 'build');
     await Promise.resolve();
     expect(w.s.first('mine')).toBe(true);
@@ -347,9 +347,9 @@ describe('a waiter held where it stands (S197)', () => {
     expect(w.s.state()).toEqual({ taken: 1, waiting: 1, limit: 1 });
   });
 
-  it('keeps a held heal from holding an unrelated build back', async () => {
-    const w = await queued([['g1-heal', 'repo-a', 'heal'], ['b-build', 'repo-b']]);
-    await heldThenFreed(w, 'g1-heal');
+  it('keeps a held review from holding an unrelated build back', async () => {
+    const w = await queued([['g1-review', 'repo-a', 'review'], ['b-build', 'repo-b']]);
+    await heldThenFreed(w, 'g1-review');
     expect(w.order).toEqual(['b-build']);
   });
 
@@ -632,9 +632,9 @@ describe('a bound on how many starts wait', () => {
     void wait('b1');
     void wait('b2');
     await expect(wait('b3')).rejects.toThrow(fullFor('b3', '2 starts'));
-    // The owner's pick, a heal, a review and a start that had its place each join past the bound.
+    // The owner's pick, two reviews and a start that had its place each join past the bound.
     void wait('f1', 'repo-a', 'first');
-    void wait('h1', 'repo-a', 'heal');
+    void wait('h1', 'repo-a', 'review');
     void wait('r1', 'repo-a', 'review');
     void wait('k1', 'repo-a', 'build', 'rejoin');
     await Promise.resolve();

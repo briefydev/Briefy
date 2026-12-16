@@ -14,7 +14,7 @@ const recording = (sent: string[], heard: () => void): WorkerAdapter =>
     sent.push(input);
     heard();
     yield await Promise.resolve<WorkerEvent>({ type: 'output', output: emptyReport({ summary: 'nothing to do here: the line is a greeting and asks for no repo change' }) });
-  }, undefined, 'skips', false);
+  }, undefined, false);
 
 /** `goal`: task 1 filed as the one part of a running goal. */
 type Held = { readonly goal?: true };

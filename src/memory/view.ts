@@ -80,7 +80,7 @@ export const strengthsIn = (store: Pick<Store, 'ratchetOf'>): Strengths => (m) =
 const dayOf = (at: number): string => new Date(at).toISOString().slice(0, 'YYYY-MM-DD'.length);
 
 /** **The repo's ledger** (T27): every decision with its numbers, newest first — `m12 pitch 3 over pitch 2 —
- *  because pitch 2 fails 22 of 27 captures… · 2026-09-17`. The reviewer cites the same rows (`harness/decided.ts`),
+ *  because pitch 2 fails 22 of 27 captures… · 2026-09-17`. The reviewer is shown the same rows (`harness/review-state.ts`),
  *  so what `/decisions` prints and what a revert is refused on are one list (R7). */
 export const ledgerLines = (rows: readonly Memory[]): readonly string[] =>
   [...rows].sort((a, b) => b.id - a.id).map((m) => `${memoryRef(m.id)} ${m.text} — because ${m.why} · ${dayOf(m.at)}`);

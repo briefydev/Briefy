@@ -9,7 +9,7 @@ export type WorkRequestStore = {
   readonly workRequest: (work: WorkIdentity) => Result<RequestIdentity | null, Error>;
   readonly ensureWorkRequest: (work: WorkIdentity, input: { readonly repo: string; readonly input: string }) => Result<RequestIdentity, Error>;
   readonly bindWorkRequest: (work: WorkIdentity, parent: RequestIdentity) => Result<void, Error>;
-  /** The ids of every task bound to this request: what a heal's allowance is shared with (`harness/heal-charge.ts`). */
+  /** The ids of every task bound to this request: what its spend is read over (`harness/request-spend.ts`). */
   readonly requestTasks: (parent: RequestIdentity) => Result<readonly string[], Error>;
 };
 const parentOf = (row: Record<string, unknown>): RequestIdentity => {

@@ -382,23 +382,20 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('task.unkept'), taskId: z.string(), fingerprints: z.array(z.string()) }),
   // `warning`: the check held the report and said something — paperwork, never a failed round (`harness/verify.ts`).
   z.object({ type: z.literal('task.verified'), taskId: z.string(), passed: z.boolean(), /** No check ran for real (`verify.ts`): the finish says `ungated`, never `verified`. */ ungated: z.boolean().optional(), checks: z.array(verifiedRow), /** What the checks the task's own `.briefy.json` added beside the project's said (`verify.ts Verification.own`), apart from `checks`: each ran as a project check does, and none ever vouches for the work. Absent where it added none. */ own: z.array(verifiedRow).optional() }),
-  /** **What the tester proved before the build** (P10, §25.79): the test files it committed, the model that wrote
-   *  them, and whether the acceptance commands failed with them in place and no build — `red`, the one thing that
-   *  makes them evidence. A fact rides its own event (R29): the digest reads it beside the verifier's own verdict on
-   *  the same files, and nothing re-reads a sentence to find out. */
-  z.object({ type: z.literal('task.tested'), taskId: z.string(), by: z.string(), files: z.array(z.string()), red: z.boolean(), evidence: z.string(), /** False when the tester ran on the model that builds the task — a one-model family, or a `/role tester` naming the builder's own: tests, guarded all the same, that no second mind wrote. Every surface that names the tester reads it here rather than calling the tests a second opinion (R20 pass 8). */ independent: z.boolean().default(true) }),
+  /** Written by the tests-first mode, which went on 2026-12-16: nothing emits it now, and an old log still reads. */
+  z.object({ type: z.literal('task.tested'), taskId: z.string(), by: z.string(), files: z.array(z.string()), red: z.boolean(), evidence: z.string(), independent: z.boolean().default(true) }),
   /** A merge briefy made, undone (`^Z`, `/revert`). It had no event at all: the row's summary changed and nothing
    *  said so, so no client learnt of it and the loop that learns from a reversed decision had nothing to read
    *  (R29, part E item 2). */
   z.object({ type: z.literal('task.reverted'), taskId: z.string(), branch: z.string(), summary: z.string(), completion: completionRef.optional() }),
-  /** The owner's own commit on a landed task's files within a week of its merge (`harness/edited-after.ts`, S5). */
+  /** The owner's own commit on a landed task's files within a week of its merge. Older versions wrote it; nothing does now. */
   z.object({ type: z.literal('task.edited'), taskId: z.string(), sha: z.string(), files: z.array(z.string()), subject: z.string() }),
   /** One acceptance line the owner should not have to say twice, put to them (part E item 2). It is emitted
    *  **before** the card, so the digest carries the proposal whether or not anybody was there to answer it —
    *  and it is the record "proposed once" is read back from. */
   z.object({ type: z.literal('feedback.proposed'), taskId: z.string(), shall: z.string(), source: z.enum(['rejection', 'review', 'tell', 'reversal', 'edited']), mode: z.string(), paths: z.array(z.string()).default([]) }),
   /** A proposal taken back before anybody answered it: made from a commit that was Briefy's own, not the owner's
-   *  correction (`harness/edited-after.ts`, S204). The digest no longer shows it waiting on a `y`. */
+   *  correction. The digest no longer shows it waiting on a `y`. */
   z.object({ type: z.literal('feedback.withdrawn'), taskId: z.string(), shall: z.string(), why: z.string() }),
   z.object({ type: z.literal('memory.why'), id: z.number(), kind: z.string(), text: z.string(), bornAt: z.number(), source: z.string(), provenance: z.string(), why: z.string(), corrections: z.array(z.object({ at: z.number(), from: z.string() })), target: z.string(), targetDetail: z.string(), fired: z.number(), lastFiredAt: z.number().nullable(), overrides: z.number(), /** The last override given, kept when a later refusal breaks the run. */ lastOverride: z.object({ at: z.number(), why: z.string() }).nullable().optional(), /** The repo the fact belongs to — `scope`, because `repo` is the envelope's stamp. */ scope: z.string().nullable() }),
   z.object({ type: z.literal('task.progress'), taskId: z.string(), check: z.string(), ok: z.boolean(), /** The run had no test in it (`harness/nothing-ran.ts`): no failure, and said as itself, never a pass. */ ungated: z.boolean().optional(), /** The run was killed at its time cap: neither a pass nor the work's failure. */ timedOut: z.boolean().optional(), ms: z.number(), runs: z.number(), /** What a red run said, bounded (`progress.ts` `excerpt`): the failing tests, else its first lines. Absent on a green one. */ excerpt: z.string().optional() }),

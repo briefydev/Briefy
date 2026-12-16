@@ -104,16 +104,6 @@ export const turnRequest = (store: Store, p: Progress, input: string, checkpoint
 /** A saved same-session basis, else the task's own input basis. */
 const preparedBasis = (store: Store, id: string, kept?: { readonly basis?: RequestBasis | undefined }): RequestBasis => trustedBasis(kept?.basis) ?? inputBasis(store, id);
 export const needsFreshInput = (kept?: { readonly basis?: RequestBasis | undefined }): boolean => trustedBasis(kept?.basis) === undefined;
-/** Trusted derived context starts from the captured durable brief, before any enrichment runs. */
-export const projectedProgress = (store: Store, p: Progress, project: (brief: string) => string): Progress => {
-  const prepared = inputBasis(store, p.taskId);
-  // **A spec its worker writes is in the row only once kept** (`spec-beside.ts compiledSpec`), so until then the progress
-  // runs on the row's brief with that spec after it, and the projection keeps it. Read off the row alone, the first
-  // builder after a tester was handed the bare request: no spec, so no tests-first line to tell it the tests are held
-  // (tester.test.ts red on main's full CI, 2026-11-17, once own calls were the default).
-  const base = splitSpec(p.line).line === prepared.brief ? p.line : prepared.brief;
-  return { ...p, line: project(base), prepared, preparedLease: p.lease };
-};
 /** Carry a projection only across this caller's intentional, synchronous identity metadata update. */
 export const projectionAfterMetadata = <T>(store: Store, id: string, at: { readonly source?: RequestBasis | undefined; readonly update: () => T }): Result<{ readonly value: T; readonly current: RequestBasis; readonly basis: RequestBasis | undefined }, Error> => store.transaction(() => attempt(() => {
   const matches = at.source?.request === inputBasis(store, id).request;
@@ -145,7 +135,7 @@ const sameRequest = (store: Store, at: At): boolean => {
   return row.value !== null && completionRequest(store, row.value) === at.request && row.value.workerId === at.row.workerId;
 };
 const dispositionOf = (v: Verification): CompletionRef['disposition'] => !v.passed ? 'accepted' : v.ungated === true ? 'ungated' : 'passing';
-/** The primary worker's report stays whole. A tester, browser or judge supplies evidence, never a replacement claim. */
+/** The primary worker's report stays whole. A browser or judge supplies evidence, never a replacement claim. */
 export const recordCompletion = async (o: { readonly store: Store; readonly cwd: string; readonly at: At }, report: Report, verification: Verification): Promise<Result<CompletionRef, string>> => {
   const now = await completionRevision(o.cwd);
   if (!now.ok) return now;

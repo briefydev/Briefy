@@ -90,10 +90,8 @@ export type TaskRunnerOptions = Pick<GateOptions, 'holds' | 'slowed' | 'doors'> 
    *  the loop answered: back until the retries are spent, and never a third round on the same failure. */
   readonly judge?: Arbiter;
   /** Whether nobody is asked here — the dial at full-auto, or `never ask me` kept (`never.ts nobodyAskedFor`) — so
-   *  the judge's `ask` is not on offer and no card goes up that nobody would answer. Absent reads as somebody is.
-   *  `dial` and `publishes`: the main watch's own gate for a heal, the repo's dial and whether the repo publishes
-   *  (`pr-auto.ts publishes`); a task's probe files one only where both say so (`main-watch.ts healHeld`). */
-  readonly nobodyAsked?: () => boolean; readonly dial?: () => import('./modes.js').Profile; readonly publishes?: () => Promise<boolean>;
+   *  the judge's `ask` is not on offer and no card goes up that nobody would answer. Absent reads as somebody is. */
+  readonly nobodyAsked?: () => boolean;
   /** A run task's checks in the paired Chrome at its report (T5, `browse-run.ts`), on the task's port and brief.
    *  Absent — an eval, a test — and a run task verifies as it always did. */
   readonly browse?: (p: { readonly taskId: string; readonly port: number; readonly brief: string; readonly cwd: string; readonly mode: Mode; readonly drive?: Result<DriveTurn, string> }) => Promise<readonly Check[]>;
@@ -108,7 +106,7 @@ export type TaskRunnerOptions = Pick<GateOptions, 'holds' | 'slowed' | 'doors'> 
   readonly spendSettled?: ((p: Progress, dispatch: SpendDispatch) => void) | undefined;
   /** How the network is asked after a leg ended offline (`offline.ts`); a test seam — absent, the vendor's API is. */
   readonly net?: Net | undefined;
-  /** Every harness turn, including tester and checkpoint asks, shares the task's model recovery policy. */
+  /** Every harness turn, including checkpoint asks, shares the task's model recovery policy. */
   readonly recover?: ReturnType<typeof createCapacity<Progress>>['run'];
   /** A turn's vendor is retrying or waiting: its model is down, for the fallback card and the next session (`capacity.ts down`). */
   readonly unreachable?: ReturnType<typeof createCapacity<Progress>>['down'];
@@ -187,9 +185,8 @@ export type Progress = {
   /** This task's signed identity (§5): what the worker names back in its report, and what the verifier checks
    *  the claim against. '' for a task that reaches the runner without one, which carries no claim to make. */
   readonly briefId: string;
-  /** **Which leg this is**, on every ledger row it writes (the drive's row 6): `builder`, `tester`, or the task's
-   *  own mode where that is the work. It rides the Progress because that is what a rotation carries — the tester's
-   *  session is a Progress of its own (`tester.ts handTo`), and the hand-back is another. */
+  /** **Which leg this is**, on every ledger row it writes (the drive's row 6): `builder`, or the task's own
+   *  mode where that is the work. It rides the Progress because that is what a rotation carries. */
   readonly role: string;
 };
 

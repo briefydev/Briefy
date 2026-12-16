@@ -29,7 +29,7 @@ import { approvalFor, FOLDER_ACCESS } from '../workers/codex-room.js';
 import { neverAskOf, standingOf } from '../memory/rules.js';
 import { carriesSecret, copiesOff, fetchesOff } from './carries.js';
 import { causeOf } from './cause.js';
-import { caseNames, casesIn, importsOf, inSource, JS, testAliases } from './cases.js';
+import { caseNames, importsOf, JS, testAliases } from './cases.js';
 import { declarationOf } from './checks.js';
 import { ratchetOf } from './declared-ratchet.js';
 import { bothInsertions } from './docs-append.js';
@@ -64,14 +64,6 @@ const wordTakenBack = (text: string): unknown => reduceEditor({ ...emptyEditor()
 /** A test the prover wrote, as the PR's comment shows it. */
 const proved = (content: string) => [{ claim: { path: 'a.ts', line: 1, claim: 'x', suggestion: '' }, verdict: 'shown' as const, test: { n: 1, file: 'a.test.ts', content, run: 'npm test' }, evidence: '' }];
 
-/** One side of a source file a worker wrote, read for its cases as the hollow pass reads it (`hollow.ts`). */
-const casesOf =
-  (path: string): Read =>
-  (text) => {
-    const lang = inSource(path);
-    return lang === undefined ? null : casesIn(text, lang);
-  };
-const SUITE = 'if (import.meta.vitest) {\n';
 /** A `.briefy.json` a worker wrote, held against itself with its lists turned round, as a merge reads which way it moved. */
 const moved = (text: string): unknown => {
   const d = declarationOf(text);
@@ -124,18 +116,6 @@ const READERS: Readonly<Record<string, readonly [Read, Shapes]>> = {
   'marked (a plan step or a card command)': [(text) => marked(text, 'subtext0'), { 'one long word': (n) => fill('a', n) }],
   'routeLine (a line sent from the composer)': [sent, { '/settings, blanks, a break': (n) => `/settings${fill(' ', n)}\nx\ny` }],
   'reduceEditor (^W at the end of a paste)': [wordTakenBack, { 'a long word and one more': (n) => `${fill('a', n)} b` }],
-  'casesIn (a Rust file a worker wrote)': [
-    casesOf('a.rs'),
-    {
-      'attributes that never close': (n) => fill('#[test', n),
-      'bodies that never close': (n) => fill('#[test]{', n),
-      'bodies nested to the middle': (n) => `${fill('#[test]{', n / 2)}${fill('}', n / 2)}`,
-      'a string left open, escapes and all': (n) => `#[test]{${fill('"\\', n)}`,
-      'a raw string left open': (n) => `#[test]{${fill('r#"', n)}`,
-    },
-  ],
-  'casesIn (a Zig file a worker wrote)': [casesOf('a.zig'), { 'blocks that never close': (n) => fill('test {\n', n), 'a string left open': (n) => `test {${fill('"\\', n)}` }],
-  'casesIn (a vitest suite in a source file)': [casesOf('a.ts'), { 'calls that never close': (n) => SUITE + fill('test(', n), 'a template left open': (n) => `${SUITE}test(${fill('`\\', n)}` }],
   'JS.cases (a test file a worker wrote)': [(text) => JS.cases(text), { 'tables that never close': (n) => fill('it .each(', n), 'conditions that never close': (n) => fill('it.skipIf(', n), 'conditions closed with no call': (n) => `${fill('it.runIf((', n / 2)}${fill(')', n / 2)}` }],
   'caseNames (a test file a worker wrote)': [(text) => caseNames(text, JS), { 'titles left open': (n) => fill("it('", n), 'calls with nothing on their line': (n) => fill('it(\n', n), 'a long title': (n) => `it('${fill('a', n)}` }],
   'testAliases and importsOf (a test file a worker wrote)': [(text) => [testAliases(text), importsOf(text)], { 'bindings with no test': (n) => fill('const a = ', n), 'imports that never close': (n) => fill('import {', n), 'blanks after an import': (n) => `import ${fill(' ', n)}x` }],

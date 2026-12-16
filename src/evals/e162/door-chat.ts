@@ -15,7 +15,6 @@ import { sleep } from '../../core/time.js';
 import type { Booted } from '../../harness/boot.js';
 import { filedKind } from '../../memory/kinds.js';
 import { taskRows, type GoalRow, type TaskRow } from '../../memory/store.js';
-import { DEFAULT_TESTS } from '../../harness/tests-mode.js';
 import { gitIn, headSha } from '../../workers/fixture.js';
 import { readsBefore } from '../first-edit.js';
 import { observed, write } from '../kit.js';
@@ -56,11 +55,9 @@ export const benchStore = (fallback = ':memory:'): string => {
   return paths.db;
 };
 
-/** A boot on the fixture, on the store a session keeps (a file for L4's two sessions), at the run's dial. The tester
- *  as the owner has it, off (the default, `tests-mode.ts`): the evals' `on` gave the baseline a tester the owner never
- *  runs, on four medium tasks and every hard one (2026-10-14). */
+/** A boot on the fixture, on the store a session keeps (a file for L4's two sessions), at the run's dial. */
 export const booted = async (repo: string, db: string): Promise<Booted> => {
-  const b = await mustBoot({ cwd: repo, db: benchStore(db), workers: 'cold', preferred: null, tests: DEFAULT_TESTS, ...benchLogin() });
+  const b = await mustBoot({ cwd: repo, db: benchStore(db), workers: 'cold', preferred: null, ...benchLogin() });
   if (!b.runner) throw new Error('no worker available: log into a worker CLI first');
   if (DIAL === 'full-auto') await unattended(b);
   // The dial is saved in the eval home: one an earlier run left would stand in for BENCH_REVIEW (`benchModes`).

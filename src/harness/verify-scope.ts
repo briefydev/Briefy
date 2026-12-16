@@ -6,10 +6,9 @@ import { existsSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { attempt } from '../core/result.js';
 import { covered, fitOf, scopedRun, scopedWith, takesTests, widerRun, type DeclaredCheck, type Form } from './checks.js';
-import { withCase, withFiles } from './red-alone.js';
+import { startupError, withCase, withFiles } from './red-alone.js';
 import { cutClean, noted, steadied, TEST_FILE, timeoutsAlone, type Alone } from './steady.js';
 import type { Check, Verification } from './verify.js';
-import { startupError } from './throw-probe.js';
 import type { CheckExecution } from '../core/events.js';
 
 /** **A check killed at its cap timed out; it did not fail** — unless it named a failure first: that is a red, and the
@@ -191,10 +190,6 @@ const WARNING = 'warning: ';
  *  evidence begins `warning: `, as every warning's does (`verifierPrompt` cuts it). */
 const heldWith = (first: Check, note: string): Check => ({ ...first, evidence: `${first.evidence}\n· related: ${note}` });
 const heldWarned = (first: Check, why: string): Check => ({ ...first, ok: true, warning: true, evidence: `${WARNING}${why}; the first pass held:\n${first.evidence}` });
-/** **A check, or its wider pass, killed at its cap**, as the verdict said it (`ranPastItsTime`, `heldWarned`) — never a
- *  case's own `Test timed out in 20000ms` that a steady re-run quotes in a passing check's warning (#2406, #2412, #2500
- *  on 2026-10-28: each landed green, and each was counted as a test check timed out). */
-export const cutAtCap = (c: { readonly ok: boolean; readonly evidence: string; readonly timedOut?: boolean | undefined }): boolean => (!c.ok && c.timedOut === true) || ranPastItsTime(c) || c.evidence.startsWith(`${WARNING}${TIMED_OUT}`);
 
 /** `touched`: every path the task touched (`touchedOf`). `run`'s `keep`: the per-file times the run prints are
  *  kept for the check's `select` to cost files by (`test-near.ts keepDurations`). */

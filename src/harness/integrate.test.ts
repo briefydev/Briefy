@@ -57,7 +57,7 @@ describe('integration by git', () => {
     const main = vi.spyOn(daemon, 'defaultBranch').mockResolvedValue('main');
     try {
       const deltas = await suiteDelta(goal.path, goal.base, [path]);
-      expect(deltas).toEqual([{ path, cases: -1, neutralised: 0, changed: 0, unread: '' }]);
+      expect(deltas).toEqual([{ path, cases: -1, neutralised: 0, unread: '' }]);
       const silent = [
         { report: null },
         { report: 'not a report' },

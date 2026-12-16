@@ -23,7 +23,7 @@ const findingSchema = z.object({ path: z.string().default(''), line: z.number().
 export const findingsResult = z.array(findingSchema);
 
 /** What `task.cost` answers (the drive's row 6): what the whole task cost off the ledger, and whose the money
- *  was — `tester $0.78 · builder $0.24`. Numbers, not a sentence (R25): the screen writes dollars its own one
+ *  was — `builder $0.78 · fix $0.24`. Numbers, not a sentence (R25): the screen writes dollars its own one
  *  way (`units.ts usd`), and a client that was handed prose could not right-align it. */
 export const costResult = z.object({
   costUsd: z.number().default(0),

@@ -22,7 +22,6 @@ import { ROLE_LABEL } from '../core/roles.js';
 import { roleRunsSaid, type RoleRow } from './roles.js';
 import { workerFaces } from '../providers/index.js';
 import type { Effort } from './effort.js';
-import { TESTS_SAID } from './tests-mode.js';
 import { dayStart, dayTokens, measuredSamples, OWNER_BASELINE, spentToday, usageOf } from './spend.js';
 import { NOT_A_REPO } from './booted.js';
 import { comparisonLines, usageLines } from './spend-usage.js';
@@ -93,14 +92,12 @@ const roleLine = (front: Front, r: RoleRow, rows: readonly RoleRow[]): string =>
 const FULL = 'a full review of every change';
 const REVIEW_WHEN: Readonly<Record<Effort, string>> = { low: 'one quick read of every change', medium: 'quick on small changes, full on big ones', high: FULL, xhigh: FULL, max: FULL };
 
-/** One role's row with when it runs (task row 60): the tester by `/tests`, the reviewer by `/review` and the dial —
+/** One role's row with when it runs (task row 60): the reviewer by `/review` and the dial —
  *  and Briefy's own row says it plans: workers and code rules do the supervisor's work, so it has no row. */
 const rowOf = (o: FrontOptions, front: Front, r: RoleRow, at: { readonly rows: readonly RoleRow[] }): string => {
   const label = ROLE_LABEL[r.role];
-  const tests = o.tasks.testsMode();
-  if (r.role === 'tester' && tests === 'off') return `${label}: off · /tests on or /tests auto turns it on`;
   if (r.role === 'reviewer' && o.tasks.reviewMode() === 'off') return `${label}: off · /review on turns it on`;
-  const when = r.role === 'tester' ? TESTS_SAID[tests] : r.role === 'reviewer' ? REVIEW_WHEN[o.tasks.effort()] : r.role === 'front' ? 'plans each task too' : '';
+  const when = r.role === 'reviewer' ? REVIEW_WHEN[o.tasks.effort()] : r.role === 'front' ? 'plans each task too' : '';
   return when === '' ? roleLine(front, r, at.rows) : `${roleLine(front, r, at.rows)} · ${when}`;
 };
 
@@ -133,8 +130,7 @@ export const modelRowsText = (o: FrontOptions, front: Front, asked = ''): string
  *
  *  **What you asked, never a row Briefy stepped aside** (the fifth walk, 2026-11-29: `/status` opened "1 dropped · Check
  *  that Briefy’s controls work on this version of the CLI", Briefy's own check of a CLI version, its title said twice).
- *  Every `dropped` row is Briefy's own and over, neither running nor finished: its CLI check (`route-proof.ts`), a
- *  spec's tester stepped aside (`room-spec.ts`), a line with nothing to change (`spec-expand.ts`), a browser chat's
+ *  Every `dropped` row is Briefy's own and over, neither running nor finished: its CLI check (`route-proof.ts`), a line with nothing to change (`spec-expand.ts`), a browser chat's
  *  turn (`chat-browse-owner.ts`). The head is said as `#7 <its title>`: a phone or a chat app draws no titles and
  *  needs the id to `/tell` or `/kill` it by, and the chat says an id its title follows once (`work-title.ts echoed`). */
 const runningLine = (o: FrontOptions): string => {

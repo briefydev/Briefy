@@ -7,7 +7,7 @@ export const LIFECYCLE = {
     moves: {
       // Admission can finish without a worker (legs.ts announce), or dismiss a no-work spec (spec-expand.ts).
       queued: ['running', 'done', 'failed', 'paused', 'blocked', 'dropped', 'merged'],
-      // Quota admission requeues; room-spec.ts steps its running tester aside as dropped.
+      // Quota admission requeues.
       running: ['queued', 'verifying', 'done', 'failed', 'paused', 'dropped', 'merged'],
       verifying: ['queued', 'running', 'done', 'failed', 'paused', 'merged'],
       paused: ['queued', 'failed', 'merged'],
@@ -42,7 +42,7 @@ export const LIFECYCLE = {
     unfinished: ['open', 'waiting'],
     moves: {
       open: ['waiting', 'merged', 'closed', 'stopped'],
-      waiting: ['open', 'merged', 'closed', 'stopped'],
+      waiting: ['merged', 'closed', 'stopped'],
       // pr-open.ts refuses merged, but adopts/replaces closed and stopped PRs. A stopped one may be merged or closed by its owner.
       merged: [],
       closed: ['open'],

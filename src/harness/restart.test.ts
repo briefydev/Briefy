@@ -48,7 +48,7 @@ import { filePlanTasks } from './goal-planning.js';
 import * as choices from './choices.js';
 import { createReview } from './review.js';
 import { backToGoal, resumeOn } from './goal-waits.js';
-import { ASKED_AGAIN } from '../memory/short-jobs.js';
+import { LEFT_BEHIND } from '../memory/short-jobs.js';
 import type { StartTask } from '../tools/types.js';
 import { EMPTY_USAGE } from '../providers/types.js';
 import * as workerEnv from '../workers/env.js';
@@ -89,6 +89,12 @@ const filed = (store: Store, brief: string, patch: Partial<Pick<TaskRow, 'state'
   return id.value;
 };
 
+/** A done task with a branch, and the brief of a short review of it. */
+const readmeReview = (store: Store): { readonly reviewed: string; readonly brief: string } => {
+  const reviewed = filed(store, 'add a README', { state: 'done' });
+  store.updateTask(reviewed, { branch: 'feature/readme' });
+  return { reviewed, brief: 'Review it.\n\nThis is a short reviewer job. Read only the supplied evidence.' };
+};
 const rowOf = (store: Store, id: string): TaskRow => {
   const row = taskIn(store, id);
   if (row === undefined) throw new Error(`no row ${id}`);
@@ -549,7 +555,7 @@ describe('task assignments across daemon boots (S243)', () => {
     vi.spyOn(workerEnv, 'lookDoors').mockImplementation(() => { throw new Error('the host’s door block is unavailable'); });
     const look = vi.fn(() => null);
     const adapter = adapterOf(() => async function* () { yield await Promise.resolve(reportEvent('scripted work finished')); });
-    const b = await mustBoot({ cwd: await tempRepo(), db: ':memory:', adapters: [adapter], auth: NO_AUTH, preferred: null, workers: 'cold', tests: 'off', ...(block === 'supplied' ? { doors: { look, full: () => null } } : {}) });
+    const b = await mustBoot({ cwd: await tempRepo(), db: ':memory:', adapters: [adapter], auth: NO_AUTH, preferred: null, workers: 'cold', ...(block === 'supplied' ? { doors: { look, full: () => null } } : {}) });
     try {
       if (b.runner === null) throw new Error('this boot has no runner');
       const result = await b.runner.run('1', 'inspect the code', 'investigate');
@@ -588,7 +594,7 @@ describe('task assignments across daemon boots (S243)', () => {
       });
       return { ...scripted.spawn(o), retarget: (model: string) => { retargeted.push(model); return Promise.resolve(ok(model)); } };
     } };
-    const boot = () => mustBoot({ cwd, db, auth: NO_AUTH, preferred: null, adapters: [adapter], workers: 'cold', tests: 'off' });
+    const boot = () => mustBoot({ cwd, db, auth: NO_AUTH, preferred: null, adapters: [adapter], workers: 'cold' });
     const first = await boot();
     try {
       await first.front.chooseRole('worker', `codex-native:${original}`);
@@ -644,7 +650,7 @@ describe('task assignments across daemon boots (S243)', () => {
     // so the resume paused and #2 never started there (g185's check): the fence is the next describe's subject, not this one's.
     const fence = { ...THIS_FENCE, table: () => Promise.resolve(ok([])) };
     const boot = async (): Promise<Booted> => {
-      const b = await mustBoot({ cwd, db, adapters, auth: NO_AUTH, preferred: null, workers: 'cold', tests: 'off', fence, dial: 'auto-edits' });
+      const b = await mustBoot({ cwd, db, adapters, auth: NO_AUTH, preferred: null, workers: 'cold', fence, dial: 'auto-edits' });
       if (b.runner === null) throw new Error('the restart boot has no runner');
       await b.tasks.setReviewMode('off');
       b.bus.subscribe((e) => {
@@ -682,7 +688,7 @@ describe('task assignments across daemon boots (S243)', () => {
       const liveLease = { adapter: 'codex' as const, model: standard, worker: { id: 'old-5', retarget: (model: string) => { moved.push(model); return Promise.resolve(ok(model)); } } };
       const switcher = createSwitcher({
         store: first.store, bus: first.bus, active: new Map<string, { readonly adapter: AdapterId; readonly model: string; readonly worker: Pick<Worker, 'id' | 'retarget'> }>([['2', lease], ['5', liveLease], ['6', lease]]), switches, told: new Map(),
-        blocked: () => null, interrupt: () => ok('moves at its checkpoint'), board: (id, patch) => { first.store.updateTask(id, patch); },
+        interrupt: () => ok('moves at its checkpoint'), board: (id, patch) => { first.store.updateTask(id, patch); },
       });
       expect((await switcher.switch('2', { adapter: 'codex', model: premium, effort: 'xhigh' })).ok).toBe(true);
       expect((await switcher.switch('6', { adapter: 'codex', model: standard })).ok).toBe(true);
@@ -846,7 +852,7 @@ const acrossAnUpdate = async (adapters: () => readonly WorkerAdapter[], ids: rea
   quietBoots();
   const [cwd, db] = [await tempRepo(), join(await tempDir(), 'reopen.db')];
   const boot = async (): Promise<Booted> => {
-    const b = await mustBoot({ cwd, db, adapters: [...adapters()], auth: NO_AUTH, preferred: null, workers: 'cold', tests: 'off' });
+    const b = await mustBoot({ cwd, db, adapters: [...adapters()], auth: NO_AUTH, preferred: null, workers: 'cold' });
     await b.tasks.setReviewMode('off');
     return b;
   };
@@ -932,7 +938,7 @@ describe('a daemon stopped under a running task (stop means pause)', () => {
   it('leaves the task as a crash would, its session kept: never said failed, then paused by the restart', async () => {
     quietBoots();
     const cwd = await tempRepo();
-    const options = { cwd, db: join(await tempDir(), 'stop.db'), adapters: [closedUnder], auth: NO_AUTH, preferred: null, workers: 'cold', tests: 'off' } as const;
+    const options = { cwd, db: join(await tempDir(), 'stop.db'), adapters: [closedUnder], auth: NO_AUTH, preferred: null, workers: 'cold' } as const;
     const shared = await sharedOn(options);
     const seen: Stamped[] = [];
     shared.bus.subscribe((e) => { seen.push(e); });
@@ -1076,7 +1082,7 @@ describe('rows a restart finds queued', () => {
     const adapter = adapterOf(() => async function* () {
       yield await Promise.resolve(checkpointEvent('investigated', [], ['continue investigating']));
     }, capabilityNamed('codex', 'plan'));
-    const options = { cwd, db, adapters: [adapter], auth: NO_AUTH, preferred: null, workers: 'cold', tests: 'off', dial: 'auto-edits' } as const;
+    const options = { cwd, db, adapters: [adapter], auth: NO_AUTH, preferred: null, workers: 'cold', dial: 'auto-edits' } as const;
     const shared = await sharedOn(options);
     await shared.slots.take('busy', cwd);
     const seen: Stamped[] = [];
@@ -1352,8 +1358,7 @@ describe('work a restart interrupted', () => {
   ])('ends short jobs with %s, preserves owner holds, and asks the review again', (summary) => {
     const store = freshStore();
     const { bus, seen } = recording();
-    const reviewed = filed(store, 'add a README', { state: 'done' });
-    const brief = 'Review it.\n\nThis is a short reviewer job. Read only the supplied evidence.';
+    const { reviewed, brief } = readmeReview(store);
     const job = filed(store, brief, { state: 'paused', reviewOf: reviewed, summary });
     // …and a goal's planner (g188, 10:56 the same day: resumed beside the planner the goal's own boot started).
     const planner = store.addTask('Read the code and plan goal g188', 'investigate');
@@ -1378,7 +1383,7 @@ describe('work a restart interrupted', () => {
   // #2592, the review on record from before the fix, as the answer: nothing asked it again.
   // Wave 7: no model reads a fix again. The re-check a restart cut ends the fix's round at the next boot: the task takes the
   // fix, and what stood is a note — once, across another restart too.
-  it('ends a fix’s re-check a restart cut at the next boot, taking the fix, and once across another restart', async () => {
+  it.each(['one call', 'session'] as const)('ends a fix’s re-check a restart cut at the next boot, taking the fix, and once across another restart (reviewed by: %s)', async (by) => {
     vi.spyOn(THIS_FENCE, 'table').mockResolvedValue(ok([]));
     keepChoices();
     const cwd = await tempRepo();
@@ -1391,13 +1396,16 @@ describe('work a restart interrupted', () => {
     };
     const [older, fixCommit] = [commit('task'), commit('fix')];
     gitIn(cwd, ['checkout', '-q', 'main']);
-    const boot = (): Promise<Booted> => mustBoot({ cwd, db, adapters: [], auth: NO_AUTH, preferred: null, workers: 'cold', tests: 'off' });
+    const boot = (): Promise<Booted> => mustBoot({ cwd, db, adapters: [], auth: NO_AUTH, preferred: null, workers: 'cold' });
     const first = await boot();
     let target = '', fix = '', job = '';
     try {
       const blocker = { path: 'src/a.ts', line: 1, severity: 'must-fix', claim: 'standing blocker' };
       target = seedTask(first, 'change a', { state: 'done', branch: 'task', base: originalBase, reviewFindings: JSON.stringify([blocker]), review: { state: 'reviewed', blocking: 1, other: 0, confidence: null, upTo: older } });
-      fix = seedTask(first, 'fix what the review found', { state: 'done', branch: 'fix', reviewOf: target });
+      const read = by === 'session' ? seedTask(first, 'Review the change', { mode: 'review', reviewOf: target, state: 'done' }) : target;
+      fix = seedTask(first, 'fix what the review found', { state: 'done', branch: 'fix', reviewOf: read });
+      const ended = fakeDone(first.store, fix);
+      if (!ended.ok) throw ended.error;
       job = seedTask(first, `Review prefix\n\nRe-check fix #${fix} of task #${target}: what it changed\n\nThis is a short reviewer job. Read only the supplied evidence.`, { mode: 'review', reviewOf: target, base: fixCommit, state: 'running', workerId: 'lost-worker' });
     } finally { await first.stop(); }
 
@@ -1406,13 +1414,13 @@ describe('work a restart interrupted', () => {
     try {
       expect(await until(() => rowOf(second.store, target).review?.upTo === fixCommit, 10_000)).toBe(true);
       expect([gitIn(cwd, ['rev-parse', 'task']), rowOf(second.store, target).review?.blocking]).toEqual([fixCommit, 0]);
-      expect(await until(() => rowOf(second.store, job).summary === ASKED_AGAIN, 10_000)).toBe(true);
+      expect(await until(() => rowOf(second.store, job).summary === LEFT_BEHIND, 10_000)).toBe(true);
       noted = rowOf(second.store, target).reviewFindings;
     } finally { await second.stop(); }
 
     const third = await boot();
     try {
-      expect([rowOf(third.store, target).reviewFindings, rowOf(third.store, job).summary]).toEqual([noted, ASKED_AGAIN]);
+      expect([rowOf(third.store, target).reviewFindings, rowOf(third.store, job).summary]).toEqual([noted, LEFT_BEHIND]);
     } finally { await third.stop(); }
   });
 
@@ -1424,8 +1432,7 @@ describe('work a restart interrupted', () => {
     const { bus, seen } = recording(store);
     const line = (place: number): string => queuedLine({ here: { running: 1, limit: 1 }, all: { taken: 1, limit: 1 }, place, holds: 4, rank: 'build' });
     const waiters = [1, 2, 3].map((place) => filed(store, `slot waiter ${String(place)}`, { state: 'queued', lastAction: line(place) }));
-    const reviewed = filed(store, 'add a README', { state: 'done' });
-    const brief = 'Review it.\n\nThis is a short reviewer job. Read only the supplied evidence.';
+    const { reviewed, brief } = readmeReview(store);
     const job = fileReviewTask({ store, bus, start: () => undefined }, brief, 'review', { of: rowOf(store, reviewed), from: 'feature/readme', against: 'writer:model-a', persist: true, inputState: { head: 'saved-head' } });
     if (!job.ok) throw new Error(job.error);
     store.updateTask(job.value, { state: hold, lastAction: line(4), ...(hold === 'paused' ? { summary: pausedOutcome(FOR_AN_UPDATE) } : {}) });
@@ -1444,7 +1451,7 @@ describe('work a restart interrupted', () => {
     const reviews: unknown[] = [];
     goOn(found, { store, bus, resume: () => Promise.resolve(), review: (request) => { reviews.push(request); }, updated: pausedForUpdate(store), ...queueAfterRestart({ runner: { run, resume }, assign: { rank: () => [], pin: () => ok('') }, offers: () => [] }, { store, bus }) });
     await vi.waitFor(() => { expect(started).toEqual([...waiters, job.value]); });
-    expect(run).toHaveBeenCalledWith(job.value, brief, 'review', { from: 'feature/readme', against: 'writer:model-a' });
+    expect(run).toHaveBeenCalledWith(job.value, brief, 'review', { from: 'saved-head', against: 'writer:model-a' });
     expect([rowOf(store, job.value).state, seen.some((e) => e.type === 'task.failed' && e.taskId === job.value), reviews]).toEqual(['queued', false, [reviewed]]);
     expect(seen.flatMap((e) => e.type === 'task.alert' && e.detail.startsWith('resumed after an update') ? [e.detail] : []))
       .toEqual(hold === 'paused' ? ['resumed after an update · started a fresh session'] : []);
@@ -1652,7 +1659,7 @@ describe('a task the last daemon left claimed by its native run', () => {
     quietBoots();
     const sent: string[] = [];
     const adapter = adapterOf(() => async function* (input: string) { sent.push(input); yield await Promise.resolve(reportEvent('inspected it')); });
-    const options = { cwd: await tempRepo(), db: join(await tempDir(), 'claimed.db'), adapters: [adapter], auth: NO_AUTH, preferred: null, workers: 'cold', tests: 'off', dial: 'auto-edits' } as const;
+    const options = { cwd: await tempRepo(), db: join(await tempDir(), 'claimed.db'), adapters: [adapter], auth: NO_AUTH, preferred: null, workers: 'cold', dial: 'auto-edits' } as const;
     const first = await mustBoot(options);
     first.store.ensureTask('1', 'inspect the code', 'investigate');
     first.store.updateTask('1', { state: 'running', workerId: START.workerId });

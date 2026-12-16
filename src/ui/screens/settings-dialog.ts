@@ -146,8 +146,8 @@ const typing = (unit: string, input: string, room: number): readonly Cell[] => {
   return [c(inkOf('text'), typed), caret, c('plain', ' '.repeat(Math.max(GAP, room - VALUE_AT - widthOf(typed) - 1 - widthOf(hint)))), c(inkOf('accent'), hint)];
 };
 
-/** A row that opens something, and what ↵ does there — nothing, on a row that can do nothing now (Tester model while
- *  Write tests first is off). */
+/** A row that opens something, and what ↵ does there — nothing, on a row that can do nothing now (Reviewer model
+ *  while Review finished tasks is off). */
 const goCells = (row: GoRow, s: SettingsInput, o: { readonly on: boolean; readonly room: number }): Lines =>
   row.verb(s) === '' ? shownLines(row.shown(s), o.room - VALUE_AT) : withHint(row.shown(s), o.on ? `↵ ${row.verb(s)}` : OPENS, o);
 
@@ -354,7 +354,6 @@ const DEMO_VIEW: SettingsView = {
   drives: [],
   effort: 'medium',
   review: 'on',
-  tests: 'off',
   suggest: 'on',
   prReviews: false,
   publishing: 'ask',

@@ -138,7 +138,7 @@ const runAnswer = async (runner: Pick<TaskRunner, 'run'>, f: FiledAnswer, assign
 };
 
 /** The owner's choices for the roles that do code work: the front's chat model and the supervisor are not permission
- *  for a reviewer tier, and a choice that names no model (`/role tester codex-native`) permits none. */
+ *  for a reviewer tier, and a choice that names no model (`/role reviewer codex-native`) permits none. */
 const ownerPermitted = (roles: readonly RoleRow[]): readonly string[] =>
   roles.filter((r) => r.role !== 'front' && r.role !== 'supervisor' && r.by === 'chosen for this role' && splitIdentity(r.model).model !== '').map((r) => r.model);
 

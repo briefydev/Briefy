@@ -22,7 +22,7 @@ import { egressFor, throughEgress } from '../workers/pool-room.js';
 import type { Quota } from '../harness/quota.js';
 import type { TaskRow } from '../memory/store.js';
 import { denialOf, NO_CONTROLS, type Capability, type PermissionRequest, type SpawnOptions, type WorkerAdapter, type WorkerEvent } from '../workers/adapter.js';
-import { allPass, bootScripted, mustBoot, NO_AUTH, reportEvent, reportWith, scriptedWorker, SCRIPTED, SCRIPTED_MACHINE, bootScriptedMany, type AsTester } from './scripted.js';
+import { allPass, bootScripted, mustBoot, NO_AUTH, reportEvent, reportWith, scriptedWorker, SCRIPTED, SCRIPTED_MACHINE, bootScriptedMany } from './scripted.js';
 import { fakeDone } from '../harness/completion-fixture.js';
 
 export { allPass, askedOf, bootPlanned, bootScripted, bootScriptedMany, checkpointEvent, mustBoot, NO_AUTH, readIn, reportEvent, reportWith, runOne } from './scripted.js';
@@ -35,12 +35,11 @@ import { ratio, type Group, type Sample } from './runner.js';
 import { write } from './runner.js';
 export type { WorkerAdapter, WorkerEvent } from '../workers/adapter.js';
 
-import { TESTER_OPENING } from '../harness/tester.js';
 
 type Script = (o: SpawnOptions) => (input: string) => AsyncGenerator<WorkerEvent>;
 
 /** A scripted adapter from one script; the script sees the spawn options (cwd, permission gate) and each input. */
-export const adapterOf = (script: Script, capability: Capability = SCRIPTED, asTester: AsTester = 'skips', commitReports = true): WorkerAdapter => ({ capability, spawn: (o) => ({ ...scriptedWorker(o, script(o), asTester, commitReports), capability }) });
+export const adapterOf = (script: Script, capability: Capability = SCRIPTED, commitReports = true): WorkerAdapter => ({ capability, spawn: (o) => ({ ...scriptedWorker(o, script(o), commitReports), capability }) });
 
 /** A served model that changes under the task mid-leg (`watch.ts` `model-mismatch`): the watch says so and the leg goes on.
  *  Spread into a leg's events; its usage readings spend nothing. */
@@ -48,22 +47,14 @@ export const MODEL_MOVED: readonly WorkerEvent[] = ['m-1', 'm-2'].map((model): W
 
 export const toolEvent = (name: string, input: unknown = {}): WorkerEvent => ({ type: 'tool', id: '', name, input, parent: null });
 
-/** A scripted worker whose **tester leg answers differently from its builder's** — the shape an eval about the
- *  tests-first leg needs, and the one two of them were writing out identically (R7: E88's models-and-files run,
- *  E140's two bills). `asTester` is `writes` by definition here: a worker that skipped a tester's brief would
- *  leave the eval measuring a task with one leg. */
-export const legAdapter = (leg: (o: SpawnOptions, on: { readonly tester: boolean; readonly input: string }) => AsyncGenerator<WorkerEvent>, capability: Capability = SCRIPTED): WorkerAdapter =>
-  adapterOf((o) => (input: string) => leg(o, { tester: input.startsWith(TESTER_OPENING), input }), capability, 'writes');
-
 /** A scripted adapter that does one thing with each brief and reports it (E27, E29, E100; R7). */
-export const oneActAdapter = (act: (o: SpawnOptions, input: string) => WorkerEvent, capability: Capability = SCRIPTED, asTester: AsTester = 'skips'): WorkerAdapter =>
+export const oneActAdapter = (act: (o: SpawnOptions, input: string) => WorkerEvent, capability: Capability = SCRIPTED): WorkerAdapter =>
   adapterOf(
     (o) =>
       async function* send(input: string): AsyncGenerator<WorkerEvent> {
         yield await Promise.resolve(act(o, input));
       },
     capability,
-    asTester,
   );
 
 /** The eval's one egress proxy, made at its first ask. */
@@ -280,9 +271,8 @@ export const ranOne = async (adapter: WorkerAdapter, repo: string, line: string,
 /** The same, with the one adapter a scripted eval usually needs. */
 export const observe = (adapter: WorkerAdapter, cwd?: string): Promise<Observed> => observeMany([adapter], cwd);
 
-/** Real adapters (whatever is logged in), cold pool, on the given repo; the store defaults to memory. `more.tests`: the
- *  boot's `/tests` word where the eval's own `on` (`scripted.ts mustBoot`) is not the one it measures. */
-export const bootReal = async (cwd: string, db = ':memory:', more: Pick<BootOptions, 'nativeCodex' | 'tests'> = {}): Promise<Booted> => {
+/** Real adapters (whatever is logged in), cold pool, on the given repo; the store defaults to memory. */
+export const bootReal = async (cwd: string, db = ':memory:', more: Pick<BootOptions, 'nativeCodex'> = {}): Promise<Booted> => {
   const b = await mustBoot({ cwd, db, workers: 'cold', preferred: null, ...more });
   await bareMadeRepo(b, cwd);
   if (!b.runner) throw new Error('no worker available: log into a worker CLI first');

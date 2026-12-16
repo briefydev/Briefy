@@ -27,7 +27,6 @@ import { viaQueue } from './merge-queue.js';
 import { taskIn } from '../memory/store.js';
 import { carriedTrailers } from './merge-into.js';
 import { wholeSubject } from '../core/phrase.js';
-import { attributePrFailures, repairChecks } from './pr-attribution.js';
 import { createPrRecovery } from './pr-recovery.js';
 import { createPrActs } from './pr-cards.js';
 import { log } from '../core/log.js';
@@ -111,8 +110,7 @@ const waitingFailures = async (d: PrWatchDeps, pr: PrRow, view: PrView): Promise
   for (const id of new Set(failures.unreadable.map((c) => c.run))) current = await waitForService(d, current, { id, pending: false }, true);
   const checks = failures.checks.map((check) => failures.unreadable.find((c) =>
     c.check.name === check.name && (current.tries[`${pr.pushed}:infra:${c.run}`] ?? 0) >= INFRA_ATTEMPTS)?.check ?? check);
-  const attributed = await attributePrFailures(d, current, checks);
-  return { pr: attributed.pr, view: { ...view, checks: attributed.checks } };
+  return { pr: current, view: { ...view, checks } };
 };
 
 /** Persist before announcing: clients re-read `prs.list` on this existing PR alert. An outage keeps the last
@@ -168,11 +166,17 @@ const checkedMerge = async (d: PrWatchDeps, pr: PrRow, at: { readonly intent: Pu
   return allowed.ok ? mapErr(await d.gh(d.cwd, args), (said) => ({ said, sent: true })) : unsent(allowed.error);
 };
 
-/** Green with its base: use the same bounded repair and escalation as GitHub's red checks. */
+/** The red checks of this head not handed to a repair yet, filed as one. */
+const repairRed = async (d: PrWatchDeps, pr: PrRow, checks: PrView['checks']): Promise<void> => {
+  const fresh = checks.filter((c) => c.state === 'fail' && !pr.seen.includes(`${pr.pushed}:ci:${c.name}`));
+  if (fresh.length > 0) await fileFix(d, pr, { kind: 'fix', checks: fresh, said: [], conflict: false, keys: fresh.map((c) => `${pr.pushed}:ci:${c.name}`) });
+};
+
+/** Green with its base: use the same bounded repair as GitHub's red checks. */
 const greenTogether = async (d: PrWatchDeps, pr: PrRow): Promise<boolean> => {
   const red = await gateMerge(git, d.cwd, pr);
   if (red.length === 0) return true;
-  await repairChecks(d, pr, red);
+  await repairRed(d, pr, red);
   return false;
 };
 
@@ -266,7 +270,7 @@ const actOn = async (d: Watching, pr: PrRow, act: PrAct, view: PrView): Promise<
       return;
     case 'loop':
       if (view.checks.some((c) => c.state === 'fail' && act.what === `${c.name} failed`)) {
-        await repairChecks(d, pr, view.checks);
+        await repairRed(d, pr, view.checks);
         return;
       }
       sayPrState(d, pr, { state: 'stopped', fromStates: ['open', 'waiting', 'stopped'] }, `${n(pr)}: ${act.what} again after Briefy's fix — stopped here, it is yours · ${pr.url}`);

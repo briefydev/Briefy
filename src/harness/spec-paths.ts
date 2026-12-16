@@ -2,7 +2,7 @@
 // developer drive (2026-09-21) #3's spec said `Out of scope: src/slugify.js · test/slug.test.js` in a repo with no
 // `src/slugify.js` — a worker told to keep out of a file nobody has, and a reviewer reading scope against it.
 // Every path in `files`, `follow` and `out_of_scope` is checked against the repo at the task's base: one that is
-// not there is dropped, and the spec's own `Dropped:` line says so, so the worker, the tester and the reviewer
+// not there is dropped, and the spec's own `Dropped:` line says so, so the worker and the reviewer
 // read the same account of it. A `files` path named by the brief is kept, without guessing
 // from a create verb. Quoted logs count as names too; explicit Constraints still forbid edits.
 import { execFile } from 'node:child_process';
@@ -84,7 +84,7 @@ const namesIn = (text: string, known: ReadonlySet<string>): readonly string[] =>
     })
     .map(([s]) => bare(s));
 };
-export const inside = (file: string, path: string): boolean => file === path || file.startsWith(`${path}/`) || matchesGlob(file, path);
+const inside = (file: string, path: string): boolean => file === path || file.startsWith(`${path}/`) || matchesGlob(file, path);
 
 const ONLY = /\b(?:only|limited to|restricted to|allowed files)\b/iu;
 const NEVER = /\b(?:do not|don't|never|must not|avoid|read.only|leave\b.*\b(?:alone|unchanged))\b/iu;
