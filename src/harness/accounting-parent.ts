@@ -8,7 +8,7 @@ import type { Store } from '../memory/store.js';
 
 /** **Whose money a call is** (the 2026-09-22 drive, row 6). An aside is the front's own by default and belongs to no
  *  task; a call made on a task's or a goal's behalf is that one's, so `/report` can name it. */
-export type Bill = { readonly taskId?: string; readonly taskAt?: number; readonly goalId?: string; readonly goalAt?: number; readonly role?: string; readonly request?: RequestIdentity };
+type Bill = { readonly taskId?: string; readonly taskAt?: number; readonly goalId?: string; readonly goalAt?: number; readonly role?: string; readonly request?: RequestIdentity };
 
 const explicitParent = (store: Store, parent: RequestIdentity): Result<RequestIdentity, Error> => {
   const found = store.findRequest(parent.repo, parent.ref);

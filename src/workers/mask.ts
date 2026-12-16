@@ -23,9 +23,8 @@ export const maskedCount = (n: number, keep: number): number => Math.max(0, Math
 
 const hiddenIn = (history: readonly ChatMessage[], keep: number): number => maskedCount(history.filter((m) => m.role === 'tool').length, keep);
 
-/** The history as the model is shown it: every tool output but the newest few replaced by `MASKED`. The history
- *  itself is left whole — a report or a checkpoint reads what really happened. */
-export const masked = (history: readonly ChatMessage[], keep: number): readonly ChatMessage[] => without(history, hiddenIn(history, keep));
+/** The history as the model is shown it: its `oldest` tool outputs replaced by `MASKED`. The history itself is left whole
+ *  — a report or a checkpoint reads what really happened. */
 const without = (history: readonly ChatMessage[], oldest: number): readonly ChatMessage[] => {
   let hide = oldest;
   if (hide === 0) return history;

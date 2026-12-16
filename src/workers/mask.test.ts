@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ChatMessage } from '../providers/types.js';
-import { fuller, MASKED, masked, maskedCount, shownLess, shownTo } from './mask.js';
+import { fuller, MASKED, maskedCount, shownLess, shownTo } from './mask.js';
 
 const tool = (i: number): ChatMessage => ({ role: 'tool', callId: String(i), name: 'run', output: `out ${String(i)}`, isError: false });
 const trail = (n: number): ChatMessage[] => [{ role: 'user', content: 'go' }, ...Array.from({ length: n }, (_, i) => [{ role: 'assistant' as const, content: '', toolCalls: [] }, tool(i)]).flat()];
+/** What a path that clears nothing itself is shown. */
+const masked = (h: readonly ChatMessage[], keep: number): readonly ChatMessage[] => shownTo({}, h, keep).messages;
 const outputs = (h: readonly ChatMessage[]): readonly string[] => h.flatMap((m) => (m.role === 'tool' ? [m.output] : []));
 
 describe('masked', () => {
