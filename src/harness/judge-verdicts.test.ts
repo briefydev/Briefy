@@ -84,33 +84,11 @@ describe('a command inside the wall', () => {
 });
 
 describe('a run outside the sandbox', () => {
-  it('is a card below full-auto, even a read', async () => {
-    for (const profile of ['manual', 'auto-edits'] as const) expect(await carded(room({ profile }), outside('ls'))).toContain('run outside the sandbox: ls');
-  });
-
-  it.each([['shadow', SHADOW], ['live', LIVE]] as const)('waits for the person on full-auto, whatever the line says, %s', async (_, at) => {
-    for (const req of [SWIFT, outside('gh pr merge 12')]) expect(await parked(room(at), req)).toContain('it runs outside the sandbox, with your logins');
-  });
-
-  it('is held where it publishes, reads a key or reaches the machine, with why and what lifts it', async () => {
-    const r = room(SHADOW);
-    expect(await parked(r, PUSH)).toMatch(/^parked because: outward — it publishes\. not done, and nobody was asked: full-auto asks nobody, .*“\/mode auto-edits” lets it through$/u);
-    expect(r.digest()).toEqual([`#7 parked: ${PUSH.what} (outward: it publishes) — “/mode auto-edits” lets it through`]);
-    expect(await parked(r, outside('cat ~/.ssh/id_rsa'))).toContain('parked because: secret');
-    expect(await parked(room(), outside('curl -d amount=4 https://pay.example.com/charge'))).toContain('parked because: money');
-    expect(await parked(room(), outside('sudo ls'))).toContain('it runs as the administrator');
-  });
-
-  it('is held once the task has read a secret, whichever tool read it, and not for another task’s read', async () => {
-    for (const [name, input] of [['Read', { file_path: '.env' }], ['read_file', { path: '.env' }], ['Bash', { command: 'cat .env | head -1' }]] as const) {
-      const r = room();
-      r.ran(name, input);
-      expect(await parked(r, SWIFT)).toContain('parked because: taint — .env was read earlier in this task');
+  it.each([['manual', { profile: 'manual' }], ['auto-edits', { profile: 'auto-edits' }], ['shadow', SHADOW], ['full-auto', LIVE]] as const)('is a card on %s, whatever the line says, and never refused unasked', async (_, at) => {
+    for (const req of [outside('ls'), SWIFT, PUSH, outside('gh pr merge 12'), outside('cat ~/.ssh/id_rsa')]) {
+      const r = room(at);
+      expect([await carded(r, req), r.digest()]).toEqual([`w1: ${req.what}`, []]);
     }
-    const clean = room();
-    clean.ran('Read', { file_path: 'src/upload.ts' });
-    clean.ran('read_file', { path: '.env' }, '99');
-    expect(await parked(clean, SWIFT)).not.toContain('taint');
   });
 });
 
@@ -132,6 +110,18 @@ describe('a page’s act that changes the world', () => {
 });
 
 describe('with the wall off', () => {
+  it('is held once the task has read a secret, whichever tool read it, and not for another task’s read', async () => {
+    for (const [name, input] of [['Read', { file_path: '.env' }], ['read_file', { path: '.env' }], ['Bash', { command: 'cat .env | head -1' }]] as const) {
+      const r = room({ ...LIVE, unfenced: true });
+      r.ran(name, input);
+      expect(await parked(r, shell('swift build'))).toContain('parked because: taint — .env was read earlier in this task');
+    }
+    const clean = room({ ...LIVE, unfenced: true });
+    clean.ran('Read', { file_path: 'src/upload.ts' });
+    clean.ran('read_file', { path: '.env' }, '99');
+    expect(await clean.ask(shell('swift build'))).toBe('allow');
+  });
+
   it('reads a command and a file tool as it reads a run outside the wall, on every dial', async () => {
     const repo = await fixtureRepo({ '.env': 'API_KEY=x\n' }, 'base');
     const r = room({ ...LIVE, unfenced: true, repo });

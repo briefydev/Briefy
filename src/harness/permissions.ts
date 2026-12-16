@@ -126,7 +126,7 @@ const sayTaken = (deps: Deps, o: { readonly taskId: string; readonly now: number
  *  leaves behind. A card nobody answers parks the task instead of freezing it overnight (pain 7) — and says so,
  *  rather than reporting a refusal that never happened.
  *
- *  A card is only ever raised below full-auto. One already up when the dial gets there comes down where full-auto would have
+ *  On full-auto only a run outside the sandbox raises one. One already up when the dial gets there comes down where full-auto would have
  *  allowed the call (`dialTakes`), and is allowed and listed. */
 const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly taskId: string; readonly requestId: string; readonly now: number; readonly rule?: string; readonly takes: ReturnType<typeof dialTakes>; readonly signal: AbortSignal | undefined }, req: PermissionRequest): Promise<Decision> => {
   deps.bus.emit({ type: 'permission.request', requestId: o.requestId, taskId: o.taskId, workerId: o.workerId, tool: req.tool, what: req.what, blastRadius: req.blastRadius, reversible: req.reversible, input: req.input });
@@ -401,8 +401,8 @@ const unsettled = async (deps: Deps, seen: Seen, at: At): Promise<Decision> => {
   const never = neverOf(at);
   if (never !== null) return underNever(deps, at, { never, also: '', tainted: seen.tainted });
   if (byGrant(deps, seen.granted, at)) return 'allow';
-  if (at.nobody === null) return at.card();
-  const held = (await heldOf(deps, at, seen.tainted)) ?? (isUnjailed(at.req) ? { because: 'outward', why: 'it runs outside the sandbox, with your logins', lift: OFF_THE_DIAL } : null);
+  if (at.nobody === null || isUnjailed(at.req)) return at.card();
+  const held = await heldOf(deps, at, seen.tainted);
   return held === null ? allowUnasked(deps, at, { rule: '', also: '' }) : park(deps, at, held);
 };
 

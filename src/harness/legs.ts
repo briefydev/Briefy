@@ -92,7 +92,7 @@ export type TaskRunnerOptions = Pick<GateOptions, 'holds' | 'slowed' | 'doors'> 
   /** Whether nobody is asked here — the dial at full-auto, or `never ask me` kept (`never.ts nobodyAskedFor`) — so
    *  the judge's `ask` is not on offer and no card goes up that nobody would answer. Absent reads as somebody is. */
   readonly nobodyAsked?: () => boolean;
-  /** Whether a worker's commands run with no card, held by its sandbox alone: every dial but manual. */ readonly commandsUnasked?: () => boolean;
+  /** Whether a worker's commands run with no card, held by its sandbox alone: every dial but manual, and manual too under `never ask me`. */ readonly commandsUnasked?: () => boolean;
   /** A run task's checks in the paired Chrome at its report (T5, `browse-run.ts`), on the task's port and brief.
    *  Absent — an eval, a test — and a run task verifies as it always did. */
   readonly browse?: (p: { readonly taskId: string; readonly port: number; readonly brief: string; readonly cwd: string; readonly mode: Mode; readonly drive?: Result<DriveTurn, string> }) => Promise<readonly Check[]>;
