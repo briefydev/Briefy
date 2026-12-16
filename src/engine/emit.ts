@@ -38,7 +38,6 @@ const GREY_STEPS = 24;
 const GREY_FIRST = 8;
 const GREY_STEP = 10;
 const MAX_CHANNEL = 255;
-const WIDE = 2;
 
 const rgbOf = (hex: string): readonly [number, number, number] => {
   const [r = 0, g = 0, b = 0] = (hex.slice(1).match(HEX_PAIRS) ?? []).map((pair) => parseInt(pair, HEX));
@@ -56,18 +55,6 @@ export const to256 = (hex: string): number => {
     return GREY_BASE + Math.min(GREY_STEPS - 1, Math.round((r - GREY_FIRST) / GREY_STEP));
   }
   return CUBE_BASE + CUBE_SIDE * CUBE_SIDE * nearestStep(r) + CUBE_SIDE * nearestStep(g) + nearestStep(b);
-};
-
-/** The colour an xterm-256 index from 16 up stands for — the cube, or the grey ramp: `to256` the other way. */
-export const hexOf256 = (n: number): string => {
-  const pair = (v: number): string => v.toString(HEX).padStart(WIDE, '0');
-  if (n >= GREY_BASE) {
-    const v = pair(GREY_FIRST + (n - GREY_BASE) * GREY_STEP);
-    return `#${v}${v}${v}`;
-  }
-  const i = Math.max(0, n - CUBE_BASE);
-  const side = (k: number): string => pair(CUBE_STEPS[Math.floor(i / k) % CUBE_SIDE] ?? 0);
-  return `#${side(CUBE_SIDE * CUBE_SIDE)}${side(CUBE_SIDE)}${side(1)}`;
 };
 
 const colourParams = (colour: string, o: { readonly bg: boolean; readonly depth: Depth }): string => {

@@ -28,9 +28,6 @@ export type Hands = {
   /** Every file the screen saved since the hands were opened, by its path: what the goal may put elsewhere
    *  (`gate.ts`). Hands that save none leave it out. */
   readonly downloaded?: () => readonly string[];
-  /** The screen is the task's own app, jailed — a terminal in its throwaway checkout: nothing a step does there
-   *  changes the world, as on a page on loopback (#81). Hands on the person's own screens leave it out. */
-  readonly own?: true;
   /** The same screen with what the eye has since found (T6): the looks started when it was read, awaited now
    *  because a step names an element the page left unnamed. Hands with no eye leave it out. */
   readonly named?: (look: Look) => Promise<Look>;

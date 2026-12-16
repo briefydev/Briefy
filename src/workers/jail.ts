@@ -73,10 +73,8 @@ export type JailSpec = {
    *  before (`scale.pinLocal` off). Seatbelt's alone: under bubblewrap the jail's loopback is its own. A check's jail
    *  names none, whatever its worker's does (`forChecks`). */
   readonly doors?: readonly number[];
-  /** Folders a filmed terminal's local IPC may live in (row 5). A worker with private scratch uses only that
-   *  directory, regardless of this list. Bubblewrap isolates filesystem sockets by mounts, not its network namespace. */
-  readonly sockets?: readonly string[];
-  /** This lease's private temporary directory, also carried to the keeper and every wrapped command. */
+  /** This lease's private temporary directory, also carried to the keeper and every wrapped command: the one place its
+   *  local sockets may live. Bubblewrap isolates filesystem sockets by mounts, not its network namespace. */
   readonly scratch?: string;
   /** **The only temp places it writes**, in place of the system's temp folders whole (`scratchDirs`): a typed chat line's
    *  turn folder and what the turn made (`harness/turn-scratch.ts`), so a program written on the line cannot empty
@@ -277,7 +275,7 @@ const pinnedIn = (s: JailSpec): readonly string[] => [...reals(s.pinned ?? []), 
 
 export const seatbeltProfile = (s: JailSpec): string => {
   const { hidden, secrets, own, kept, scratch } = linesOf(s);
-  const sockets = s.scratch === undefined ? reals(s.sockets ?? []) : [s.scratch].filter(notLink).map(realBeside);
+  const sockets = s.scratch === undefined ? [] : [s.scratch].filter(notLink).map(realBeside);
   return [
     '(version 1)',
     '(deny default)',

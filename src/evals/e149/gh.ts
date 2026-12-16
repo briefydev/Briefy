@@ -17,7 +17,7 @@ export type Hub = {
   calls: string[][];
 };
 
-const EMPTY: Hub & Asked = { state: 'OPEN', review: '', checks: [], said: [], refuse: '', branch: '', calls: [], attached: [], body: '', posted: [] };
+const EMPTY: Hub & { readonly body: string } = { state: 'OPEN', review: '', checks: [], said: [], refuse: '', branch: '', calls: [], body: '' };
 
 /** The script itself: plain Node, reading and writing the hub file named by `E149_HUB`. */
 const SCRIPT = `#!/usr/bin/env node
@@ -28,28 +28,7 @@ const hub = JSON.parse(readFileSync(file, 'utf8'));
 const args = process.argv.slice(2);
 hub.calls.push(args);
 const flag = (name) => args[args.indexOf(name) + 1];
-// What each attached file is, read when GitHub would upload it: its size, whether it is an MP4, its hash.
-const uploaded = {};
-args.forEach((a, i) => {
-  if (args[i - 1] !== '--attach') return;
-  const path = a.split('#')[0];
-  const bytes = readFileSync(path);
-  const sha = require('node:crypto').createHash('sha1').update(bytes).digest('hex');
-  hub.attached.push({ path, size: bytes.length, mp4: bytes.subarray(4, 8).toString() === 'ftyp', sha });
-  uploaded[path] = 'https://github.com/user-attachments/assets/' + sha;
-});
-// gh's own rewrite: a reference to an attached file points at its upload — a video’s whole ![](path) becomes
-// the bare URL, GitHub's player — and a file no reference names is appended.
-const posted = () => {
-  let body = args.includes('--body') ? flag('--body') : hub.body;
-  for (const [path, url] of Object.entries(uploaded)) {
-    if (!body.includes('](' + path + ')')) body += '\\n\\n' + url;
-    else body = path.endsWith('.mp4') ? body.split('![](' + path + ')').join(url) : body.split('](' + path + ')').join('](' + url + ')');
-  }
-  return body;
-};
-if (args[0] === 'pr' && (args[1] === 'create' || args[1] === 'edit')) hub.body = posted();
-if (args[0] === 'pr' && args[1] === 'comment') hub.posted.push(posted());
+if (args[0] === 'pr' && (args[1] === 'create' || args[1] === 'edit') && args.includes('--body')) hub.body = flag('--body');
 const save = () => writeFileSync(file, JSON.stringify(hub));
 const out = (text) => { save(); process.stdout.write(text); process.exit(0); };
 const fail = (text) => { save(); process.stderr.write(text); process.exit(1); };
@@ -78,15 +57,8 @@ out('');
 /** Owner, group and others may run it; only the owner writes it. */
 const RUNNABLE = 0o755;
 
-/** A file `--attach` handed GitHub, as it was when it was handed. */
-type Attached = { readonly path: string; readonly size: number; readonly mp4: boolean; readonly sha: string };
-
-/** What the eval reads back: every call GitHub was asked, in order, every file attached, the PR's body as GitHub
- *  holds it, and every comment posted — the uploads' URLs in both where gh put them. */
-type Asked = { readonly calls: readonly (readonly string[])[]; readonly attached: readonly Attached[]; readonly body: string; readonly posted: readonly string[] };
-
-const attachedOf = (v: unknown): readonly Attached[] =>
-  Array.isArray(v) ? v.filter(isObject).map((a) => ({ path: String(a['path']), size: Number(a['size']), mp4: a['mp4'] === true, sha: String(a['sha']) })) : [];
+/** What the eval reads back: every call GitHub was asked, in order. */
+type Asked = { readonly calls: readonly (readonly string[])[] };
 
 /** A `gh` on PATH for this process, and the file its GitHub lives in. */
 export const standGh = (dir: string): { readonly read: () => Asked; readonly set: (patch: Partial<Hub>) => void } => {
@@ -105,8 +77,7 @@ export const standGh = (dir: string): { readonly read: () => Asked; readonly set
   const read = (): Asked => {
     const hub = now();
     const calls = hub['calls'];
-    const posted = hub['posted'];
-    return { calls: Array.isArray(calls) ? calls.filter((c): c is unknown[] => Array.isArray(c)).map((c) => c.map(String)) : [], attached: attachedOf(hub['attached']), body: typeof hub['body'] === 'string' ? hub['body'] : '', posted: Array.isArray(posted) ? posted.map(String) : [] };
+    return { calls: Array.isArray(calls) ? calls.filter((c): c is unknown[] => Array.isArray(c)).map((c) => c.map(String)) : [] };
   };
   return {
     read,

@@ -41,11 +41,6 @@
   "src/harness/own-door.ts": {"fs": 8},
   "src/harness/page-look.ts": {"fs": 1},
   "src/harness/permissions.ts": {"fs": 3},
-  "src/harness/pr-app.ts": {"fs": 2},
-  "src/harness/pr-captions.ts": {"fs": 1},
-  "src/harness/pr-film.ts": {"fs": 5},
-  "src/harness/pr-program.ts": {"fs": 10},
-  "src/harness/pr-video.ts": {"fs": 1},
   "src/harness/pressure.ts": {"subprocess": 1, "fs": 1},
   "src/harness/prove.ts": {"fs": 2},
   "src/harness/renew.ts": {"fs": 1},
@@ -99,7 +94,6 @@
   "src/providers/login-homes.ts": {"fs": 8},
   "src/providers/mcp-http.ts": {"fs": 4},
   "src/providers/session-status-cache.ts": {"fs": 2},
-  "src/terminal/busy.ts": {"subprocess": 1, "fs": 2},
   "src/test-near.ts": {"fs": 4},
   "src/tools/edit_file.ts": {"fs": 4}
 }

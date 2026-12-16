@@ -12,7 +12,7 @@ import { closeInOrder } from '../../harness/booted.js';
 import { roleChooser } from '../../harness/choices.js';
 import { catalogPath, refreshDiscovered } from '../../harness/discovery.js';
 import { asEffort, type Effort } from '../../harness/effort.js';
-import { filmRefusal } from '../../harness/pr-video.js';
+import { browseRefusal } from '../../harness/chat-browse.js';
 import { createRepos, type Repos } from '../../harness/repos.js';
 import { detectAuth } from '../../providers/auth.js';
 import { planInstallation } from '../../providers/cli-bins.js';
@@ -71,7 +71,7 @@ const selectedRoute = async (b: Booted, selected: Settings): Promise<void> => {
   await b.front.chooseRole('worker', selected.worker);
   await assignedWorker(b.assign, selected.worker);
   const adapter = adaptersFor(b.auth, { planInstalled: planInstallation.binary() !== null }).find((candidate) => candidate.capability.id === splitIdentity(selected.worker).adapter);
-  const refused = adapter === undefined ? 'the selected adapter is unavailable' : filmRefusal(adapter.capability);
+  const refused = adapter === undefined ? 'the selected adapter is unavailable' : browseRefusal(adapter.capability);
   if (refused !== null) throw new Error(`E118 cannot use ${selected.worker}: ${refused}`);
 };
 

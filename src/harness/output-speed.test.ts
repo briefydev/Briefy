@@ -39,9 +39,6 @@ import { ruleFor, runsFetched } from './modes.js';
 import { ranNothing } from './nothing-ran.js';
 import { plainSummary } from './pr-body.js';
 import { planFrom } from './plan-doc.js';
-import { shownWords } from './pr-demo.js';
-import { otherProgram } from './pr-program.js';
-import { routesOf } from './pr-video.js';
 import { proofBody } from './prove.js';
 import { scanSource } from './repo-map-scan.js';
 import { runnerOf, writesAFile } from './shell-line.js';
@@ -51,12 +48,7 @@ import { without } from './hollow.js';
 type Shapes = Readonly<Record<string, (chars: number) => string>>;
 
 const bash = (command: string) => ({ tool: 'Bash', input: { command }, what: command, blastRadius: 'one file in the worktree', reversible: true });
-/** A checkout whose only file is the pyproject a worker wrote. */
 const checkout = mkdtempSync(join(tmpdir(), 'output-speed-'));
-const pyproject = (text: string): unknown => {
-  writeFileSync(join(checkout, 'pyproject.toml'), text);
-  return otherProgram(checkout);
-};
 /** A worktree's `.git` pointer and a room's config, as the file on disk says them. */
 const gitFile = (text: string): unknown => {
   writeFileSync(join(checkout, '.git'), text);
@@ -111,10 +103,7 @@ const READERS: Readonly<Record<string, readonly [Read, Shapes]>> = {
   'runnerOf (a stage)': [runnerOf, { 'a run of closers in its program': (n) => `a${fill(')', n)}b` }],
   'writesAFile (a worker command)': [writesAFile, { 'a run of digits': (n) => fill('1', n) }],
   'plainSummary (a worker report)': [plainSummary, { 'a run of blanks': (n) => `a${fill(' ', n)}b` }],
-  'shownWords (a diff)': [(diff) => shownWords(diff, () => true), { 'a long tag text': (n) => `+++ b/a.tsx\n+>${fill('a', n)}`, 'a line of blanks': (n) => `+++ b/a.tsx\n+${fill(' ', n)}` }],
-  'routesOf (a diff)': [routesOf, { 'blanks after a route key': (n) => `+to:${fill(' ', n)}x` }],
   'proofBody (a test a model wrote)': [(content) => proofBody('abc', proved(content)), { 'a run of line breaks': (n) => `${fill('\n', n)}x` }],
-  'otherProgram (a pyproject a worker wrote)': [pyproject, { 'blank lines and no entry': (n) => `[project.scripts]\n${fill('\n', n)}!`, 'comments and no entry': (n) => `[project.scripts]\n${fill('# c\n', n)}!` }],
   'phrase (what the owner said, kept)': [phrase, { 'a run of stops': (n) => `a${fill('.', n)}b` }],
   'carriedFor (a task line)': [(line) => carriedFor([], { mode: 'implement', line }), { 'a path with a run of stops': (n) => `a/${fill('.', n)}b` }],
   'planFrom (a plan the owner edited)': [planFrom, { 'blanks and a lone return': (n) => `1. implement · a${fill(' ', n)}\rb` }],

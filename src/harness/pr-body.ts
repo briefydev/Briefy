@@ -3,7 +3,7 @@
 // and whether it passed, and what the review found and what the fix did with it. Every line comes off a row or an event Briefy already wrote.
 //
 // **As a senior engineer writes one** (the owner, 2026-09-26: the body "is looking like giant"): the summary, the
-// changes that matter, how it was tested, the video. The brief a worker was handed — its Accept, Omission and
+// changes that matter, how it was tested. The brief a worker was handed — its Accept, Omission and
 // Evidence lines — is Briefy's contract with the worker, not the reviewer's reading, and `/report` keeps the rest.
 import type { Store, TaskRow } from '../memory/store.js';
 import { taskRows } from '../memory/store.js';
@@ -94,14 +94,10 @@ const reviewNotes = (store: Store, row: TaskRow): readonly string[] => {
   return found.length === 0 ? [] : ['', '<details><summary>Review notes</summary>', '', ...foundLines(found).map((l) => `- ${l}`), '', '</details>'];
 };
 
-/** The before/after's own lines in a body (step 10), fenced so a later body can carry them: once GitHub has the
- *  files, the lines hold its players, and a body written again without them would drop the video. */
+/** The before/after video block an earlier Briefy fenced into a PR's body: GitHub holds its players there, and a body
+ *  written again without them would take them off the person's PR. Nothing writes one now. */
 const VIDEO_OPEN = '<!-- briefy:video -->';
 const VIDEO_CLOSE = '<!-- /briefy:video -->';
-export const videoBlock = (lines: readonly string[]): string => [VIDEO_OPEN, ...lines, VIDEO_CLOSE].join('\n\n');
-/** Why the PR has no video, in the PR itself: the reviewer reads the PR, not Briefy's notice. */
-export const noVideo = (why: string): string => videoBlock([`_No before/after video: ${why}._`]);
-/** The before/after a body already carries, or ''. */
 export const videoIn = (body: string): string => {
   const from = body.indexOf(VIDEO_OPEN);
   const to = from < 0 ? -1 : body.indexOf(VIDEO_CLOSE, from);
@@ -253,7 +249,7 @@ const closing = (brief: string): readonly string[] => {
   return [...(issue === undefined ? [] : [`Closes #${issue}`, '']), ...(linear === undefined ? [] : [`Fixes ${linear}`, ''])];
 };
 
-/** The whole body: the summary, the changes, the testing, the video, and one line at the foot. */
+/** The whole body: the summary, the changes, the testing, a video it already carried, and one line at the foot. */
 export const proofBody = (store: Store, work: BodyInput): string => {
   const row = taskRows(store).find((r) => r.id === work.id);
   const body = [

@@ -89,24 +89,10 @@ const neverPush = (d: Drove): Saw => ({
   ],
 });
 
-// ── 6. a change with nothing to see gets no video ────────────────────────────────────────────────────────────
-
-const nothingToSee = (d: Drove): Saw => {
-  const create = d.hub.read().calls.find((c) => c[1] === 'create') ?? [];
-  return {
-    saw: d.said.join('\n'),
-    checks: [
-      ['the PR opened', create.length > 0],
-      ['with no video: nothing here runs an app to film', !create.includes('--attach') && d.hub.read().attached.length === 0],
-      ['and says nothing about one', !d.said.some((l) => l.includes('video'))],
-    ],
-  };
-};
-
 await runEval<Checks>({
   id: 'e149',
   casesPath: 'src/evals/sets/e149.jsonl',
-  defaultLimit: 6,
+  defaultLimit: 5,
   columns: [OK_COLUMN, { key: 'checks', label: 'checks held', align: 'right' }],
   footer: 'gate: full-auto publishes to GitHub; red CI and a comment are fixed, pushed, answered and learnt from; green on the pushed head merges; protection waits, once; "never push" stays local',
   run: async () => [
@@ -116,7 +102,6 @@ await runEval<Checks>({
       ['e149-03 green merges on GitHub', () => droveOn('green', () => drove(), merged)],
       ['e149-04 protection waits, once', () => droveOn('protected', () => drove(), protectedBranch)],
       ['e149-05 never push stays local', () => droveOn('never push', () => drove({ rule: 'never push' }), neverPush)],
-      ['e149-06 nothing to see, no video', () => droveOn('nothing to see', () => drove(), nothingToSee)],
     ]),
   ],
 });
