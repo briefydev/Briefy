@@ -257,7 +257,7 @@ const namedLines = (rows: readonly string[]): readonly string[] => {
 
 /** **The lines that say what failed, wherever in a check's output they are** (task row 102): a node:test failure ends
  *  on a stack and a dumped error, so its last 600 characters held no word of the assertion, and a verdict kept
- *  `test ✗ (diff: 'simple')`. Every complete clone pair stays together, without the short failure-line caps. */
+ *  `test ✗ (diff: 'simple')`. Every complete clone pair is one line, without the short failure-line caps. */
 export const failureLines = (all: string): readonly string[] => {
   const text = firstRun(all);
   const tally = tallyOf(text);
@@ -265,7 +265,7 @@ export const failureLines = (all: string): readonly string[] => {
   const clones = rows.flatMap((line, i) => {
     if (!line.startsWith('Clone found (')) return [];
     const block = rows.slice(i, i + CLONE_LINES);
-    return block.length === CLONE_LINES && block.slice(1).every((place) => CLONE_LOCATION.test(place)) ? block : [];
+    return block.length === CLONE_LINES && block.slice(1).every((place) => CLONE_LOCATION.test(place)) ? [block.join(' ')] : [];
   });
   const named = namedLines(rows);
   // Without a named failure, timestamped errors may be the only diagnostic.
@@ -273,7 +273,7 @@ export const failureLines = (all: string): readonly string[] => {
   const red = (named.length === 0 ? RED : [ASSERT]).flatMap((way) => lines.filter((l) => way.test(l))).filter((l, i, all) => all.indexOf(l) === i).slice(0, RED_LINES);
   if (named.length > 0) return [...rows.filter((l) => l.startsWith(STOPPED)), ...named, ...(tally === null ? [] : [tally]), ...red.filter((l) => !l.startsWith(STOPPED)), ...clones];
   // The count comes after a time limit's line and before what failed (task row 105).
-  return tally === null ? [...red, ...clones] : [...red.filter((l) => l.startsWith(STOPPED)), tally, ...red.filter((l) => !l.startsWith(STOPPED)), ...clones];
+  return tally === null ? [...clones, ...red] : [...red.filter((l) => l.startsWith(STOPPED)), tally, ...red.filter((l) => !l.startsWith(STOPPED)), ...clones];
 };
 
 /** Its last words, after the lines that say what failed where those are earlier than the last words reach. */

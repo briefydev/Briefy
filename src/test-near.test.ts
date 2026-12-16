@@ -120,7 +120,7 @@ describe('the tests nearest a change', () => {
     const files = ['src', 'scripts', 'extension'].flatMap((dir) => readdirSync(join(root, dir), { recursive: true, encoding: 'utf8' }).map((f) => `${dir}/${f}`));
     const known = new Set(files);
     const g = importersOf(files, (f) => readFileSync(join(root, f), 'utf8'));
-    // The task pick's two minutes (`near.mts` TASK_TESTS_MS), changed on purpose from four on 2026-10-28.
+    // Two minutes, far under the pick's own budget (`near.mts` NEAR_TESTS_MS): the test nearest the change comes first.
     const { picked } = nearTests(changed, g, (f) => known.has(f),
       { max: Infinity, ms: 120_000, durations: new Map(), estimate: 16_666, floor: 16_666 });
     expect(picked).toContain('src/ui/screens/turn-fold.test.ts');
@@ -221,8 +221,8 @@ describe('a wider pass’s related tests', () => {
   };
   /** `near.mts related` (or `test`) on `changed` in a checkout of REPO, with a `bun` that writes down what it was handed
    *  to run; `then` adds history to the checkout first. */
-  const related = async (changed: readonly string[], options: { logs?: Readonly<Record<string, string>>; max?: string; minutes?: number; verb?: string; then?: (cwd: string) => Promise<void> } = {}): Promise<{ cwd: string; out: string; code: number | null; ran: readonly string[]; runs: readonly (readonly string[])[] }> => {
-    const [cwd, bin] = [await fixtureRepo({ ...REPO, '.briefy.json': JSON.stringify({ checks: [{ name: 'test', run: 'bun scripts/near.mts test', minutes: options.minutes ?? 5 }] }) }, 'hub'), await tempDir()];
+  const related = async (changed: readonly string[], options: { logs?: Readonly<Record<string, string>>; max?: string; verb?: string; then?: (cwd: string) => Promise<void> } = {}): Promise<{ cwd: string; out: string; code: number | null; ran: readonly string[]; runs: readonly (readonly string[])[] }> => {
+    const [cwd, bin] = [await fixtureRepo({ ...REPO, '.briefy.json': JSON.stringify({ checks: [{ name: 'test', run: 'bun scripts/near.mts test', minutes: 10 }] }) }, 'hub'), await tempDir()];
     await options.then?.(cwd);
     // Each run's arguments, a run a block ended by `@@`: the suite runs vitest twice (`near.mts suite`).
     writeFileSync(join(bin, 'bun'), `#!/bin/sh\nprintf '%s\\n' "$@" @@ >> '${join(bin, 'ran')}'\n`, { mode: 0o755 });
@@ -232,34 +232,33 @@ describe('a wider pass’s related tests', () => {
       writeFileSync(path, log);
       utimesSync(path, i + 1, i + 1);
     }
-    const r = spawnSync(process.execPath, [join(import.meta.dirname, '../scripts/near.mts'), options.verb ?? 'related', ...changed], { cwd, encoding: 'utf8', env: { ...process.env, BRIEFY_GATE_STATE: bin, BRIEFY_NEAR_MS: '', BRIEFY_NEAR_MAX: options.max ?? 'Infinity', PATH: `${bin}:${process.env['PATH'] ?? ''}` } });
+    const r = spawnSync(process.execPath, [join(import.meta.dirname, '../scripts/near.mts'), options.verb ?? 'related', ...changed], { cwd, encoding: 'utf8', env: { ...process.env, BRIEFY_GATE_STATE: bin, BRIEFY_NEAR_MAX: options.max ?? 'Infinity', PATH: `${bin}:${process.env['PATH'] ?? ''}` } });
     const said = readFileSync(join(bin, 'ran'), 'utf8');
     const ran = said.split('\n').filter((a) => a.endsWith('.ts'));
     const runs = said.split('@@\n').filter((b) => b !== '').map((b) => b.split('\n').filter((a) => a !== '' && !a.endsWith('.mjs') && !['--bun', 'run', '--configLoader', 'runner'].includes(a)));
     return { cwd, out: r.stdout + r.stderr, code: r.status, ran, runs };
   };
 
-  // 2026-10-28: four fifths of a 5-minute check picked 14 files, more than the speed plan's whole 3-minute task check
-  // (#2465 ran 7.3 min, e171's click test 162 s of it). The pick fits two minutes of it, or four fifths of a lower cap.
-  it('fits the speed plan’s task check and the declared check minutes with or without host or jail timings, without the verifier adding files past the budget (S242)', async () => {
+  // 2026-12-16: a task had two minutes of tests and a pull request fifteen, so #58's check left out tests its own change
+  // had edited, and GitHub found them red. One budget now (`near.mts` NEAR_TESTS_MS), whatever the declared cap.
+  it('gives a task’s check the pull request’s budget with or without host or jail timings, without the verifier adding files past it (S242)', async () => {
     const tests = Object.keys(REPO).filter((f) => f.endsWith('.test.ts'));
     const changed = ['src/core/hub.ts', ...tests];
     const host = (ms: number): string => tests.map((f) => ` ✓ ${f} (1 test) ${String(ms)}ms\n`).join('');
     // S261: a task's jail took 49 s over a file the host ran in 1 ms, so each file costs its host time at that ratio.
     const jailed = { 'full-aa.log': host(1), 'jail-1-aa.log': ' ✓ src/core/hub.test.ts (1 test) 49000ms\n' };
-    const cases = [[undefined, [[5, 7], [2, 5]]], [{ 'full-aa.log': host(1) }, [[5, 7], [2, 5]]], [{ 'full-aa.log': host(90_000) }, [[5, 1], [2, 1]]], [jailed, [[5, 2], [2, 1]]]] as const;
-    for (const [logs, counts] of cases) {
-      for (const [minutes, count] of counts) {
-        const { cwd, out, code, ran } = await related(changed, { minutes, ...(logs === undefined ? {} : { logs }) });
-        expect(code).toBe(0);
-        expect(ran).toEqual(tests.slice(0, count));
-        expect(out).toContain(`near: ${String(count)} test files for 36 changed files (${String(35 - count)} more reach it: the full run has them)`);
-        const form = await planned({ name: 'test', run: 'full', scoped: 'vitest {tests}', select: 'near select {files}', of: ['.ts'] },
-          { cwd, scope: changed, select: () => Promise.resolve({ name: 'test', ok: true, evidence: JSON.stringify({ picked: ran, left: tests.length - ran.length }) }) });
-        expect(form?.files).toEqual(ran);
-        expect(form?.reason).toContain('the merge queue runs the whole test suite');
-      }
+    const cases = [[undefined, 35], [{ 'full-aa.log': host(1) }, 35], [{ 'full-aa.log': host(90_000) }, 10], [jailed, 18]] as const;
+    for (const [logs, count] of cases) {
+      const { out, code, ran } = await related(changed, logs === undefined ? {} : { logs });
+      expect(code).toBe(0);
+      expect(ran).toEqual(tests.slice(0, count));
+      expect(out).toContain(`near: ${String(count)} test files for 36 changed files${count === 35 ? '\n' : ` (${String(35 - count)} more reach it: the full run has them)`}`);
     }
+    const { cwd, ran } = await related(changed, { logs: jailed });
+    const form = await planned({ name: 'test', run: 'full', scoped: 'vitest {tests}', select: 'near select {files}', of: ['.ts'] },
+      { cwd, scope: changed, select: () => Promise.resolve({ name: 'test', ok: true, evidence: JSON.stringify({ picked: ran, left: tests.length - ran.length }) }) });
+    expect(form?.files).toEqual(ran);
+    expect(form?.reason).toContain('the merge queue runs the whole test suite');
   });
 
   it('combines primary full-run logs using each file’s newest timing, retaining an explicit file ceiling', async () => {
@@ -268,9 +267,9 @@ describe('a wider pass’s related tests', () => {
     const logs = { 'full-ff.log': timings, 'full-aa.log': slow, 'full-00.log': ' ✓ src/core/hub.test.ts (1 test) 1ms\n', 'full-00.log.alone': slow, 'full-00.log.evals': slow };
     const { out, code, ran } = await related(['src/core/hub.ts'], { logs });
     expect(code).toBe(0);
-    // Changed on purpose (2026-10-28): seven files at the floor fill the task check's two minutes, where 14 filled four.
-    expect(ran).toEqual(['src/core/hub.test.ts', 'src/core/a1.test.ts', 'src/core/a2.test.ts', 'src/core/a3.test.ts', ...far.slice(0, 3)]);
-    expect(out).toContain('near: 7 test files for 1 changed files (28 more reach it: the full run has them)');
+    // Every file at the floor fits the fifteen minutes; the hub's older 500 s would have pushed the last ones out.
+    expect(ran).toEqual(['src/core/hub.test.ts', 'src/core/a1.test.ts', 'src/core/a2.test.ts', 'src/core/a3.test.ts', ...far, 'src/ui/mid.test.ts']);
+    expect(out).toContain('near: 35 test files for 1 changed files\n');
     const capped = await related(['src/core/hub.ts'], { logs, max: '2' });
     expect(capped.ran).toEqual(['src/core/hub.test.ts', 'src/core/a1.test.ts']);
     expect(capped.out).toContain('near: 2 test files for 1 changed files (33 more reach it: the full run has them)');

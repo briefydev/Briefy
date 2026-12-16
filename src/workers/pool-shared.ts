@@ -1,8 +1,11 @@
 // What a worker's jail is handed to read though it lies in a hidden folder (`jail.ts shared`), kept beside the pool that
 // asks for it (`pool.ts spawn`).
+import type { SpawnOptions } from './adapter.js';
 
 /** The repo's packs at this spawn, as folders (`workers/packs.ts`): none where the pool was given no reader of them. */
-export const packsAt = (packs: (() => readonly string[]) | undefined): readonly string[] => packs?.() ?? [];
+export const packsAt = (packs: (() => readonly string[]) | undefined, { textOnly }: Pick<SpawnOptions, 'textOnly'> = {}): readonly string[] => (textOnly === true ? [] : (packs?.() ?? []));
+/** The browser and the tool door a worker is handed, or — its job answered from its own text — neither, nor a server. */
+export const reachFor = ({ textOnly }: Pick<SpawnOptions, 'textOnly'>, reach: Pick<SpawnOptions, 'browser' | 'toolBridge'>): Pick<SpawnOptions, 'browser' | 'toolBridge' | 'context'> => (textOnly === true ? { context: [] } : reach);
 
 /** What a worker's jail reads and never writes: a room's own CLI memory for the repo (task rows 52 and 53), the
  *  packs the repo declares, laid out under Briefy's home, and — a reviewer's — the store folders of what the reviewed

@@ -11,7 +11,6 @@ import { loadedRunOf, ranNoTest, testRunOf, UNLOADED } from './check-words.js';
 import { failuresOf } from './own-cases.js';
 import { failedCasesOf, redLinesOf, startupError } from './red-alone.js';
 import type { Check } from './verify.js';
-import { withoutAnsi } from '../workers/filter.js';
 import { posix } from 'node:path';
 
 /** One name a JS text imports by `import { a, b as c } from './x.js'`: as the module exports it, and as the file calls it. */
@@ -60,7 +59,7 @@ const neverRan = (said: string): string | null => {
 /** **One file's run, as the cross reads it** — the check that ran it with `whole` output (`merge-after.ts runnerIn`). */
 export const fileRunOf = (c: Check): FileRun => {
   if (c.timedOut === true) return { kind: 'unknown', why: 'it ran past its time' };
-  const said = withoutAnsi(c.evidence);
+  const said = c.evidence;
   if (c.ok) return ranNoTest(c) ? { kind: 'unloaded', why: 'it ran no test' } : { kind: 'green', ran: counted(said) };
   const why = neverRan(said);
   if (why !== null) return { kind: 'unloaded', why };

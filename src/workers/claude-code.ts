@@ -7,6 +7,7 @@
 // jail (`attach`), and Esc closes it again. That path is the terminal worker of 17.2 kept whole — its hooks,
 // its facts directory, its status line — because a developer typing in it is still inside Briefy's boundary.
 import { contextForClaude, OWN_SERVER, workerMcpBridge } from './context-servers.js';
+import { reachFlags, textOnlyReach } from './claude-reach.js';
 import type { PermissionMode, Query, SDKUserMessage, SpawnedProcess, Options as SdkOptions, SpawnOptions as SdkSpawn } from '@anthropic-ai/claude-agent-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -301,8 +302,7 @@ const workerFeatures = (o: SpawnOptions, { binary }: { readonly binary: boolean 
 const workerArguments = (options: SdkOptions, mcp: Readonly<Record<string, unknown>>, session: string | null, packs: readonly string[]): readonly string[] => [
   '--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json',
   '--include-partial-messages', '--permission-prompt-tool', 'stdio',
-  '--tools', 'default', '--exclude-dynamic-system-prompt-sections', '--disallowedTools', WORKER_TOOLS_OFF.join(','),
-  '--permission-mode', options.permissionMode ?? 'default', '--setting-sources', 'user',
+  ...reachFlags(options), '--permission-mode', options.permissionMode ?? 'default',
   '--add-dir', options.cwd ?? '', '--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: mcp }),
   '--json-schema', JSON.stringify(options.outputFormat?.schema), ...(options.maxTurns === undefined ? [] : ['--max-turns', String(options.maxTurns)]),
   ...(options.model === undefined ? [] : ['--model', options.model]),
@@ -396,6 +396,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
         env: { ...cliEnv(o, { home, facts, commands }, login?.env ?? {}), ...HEADLESS_SHELL, ...NO_MEMORY, ...cacheLife(), ...CLIENT_APP },
         // Your own settings, as a worker takes them, never the repo's (`worker-setup.ts`).
         settingSources: ['user'],
+        ...(o.textOnly === true ? textOnlyReach(o.model) : {}),
         additionalDirectories: [o.cwd],
         // Fast mode is a launch setting on this path (the vendor's `-p` rule); the account may still refuse it, and
         // the session's init says why (`extra_usage_disabled` on the owner's plan, 2026-09-25).

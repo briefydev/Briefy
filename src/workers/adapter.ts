@@ -288,6 +288,9 @@ export type SpawnOptions = {
   /** The binary the pool chose for this spawn, the one its lease records (`pool-room.ts binsOf`), so the start line's
    *  version check reads the binary that really runs. Absent or '', the adapter picks as it always has. */
   readonly bin?: string;
+  /** The job is answered from its own text alone: the pool hands it no browser, servers or packs, and a CLI that can starts
+   *  with no tools, no manual and none of your settings, so it is one model call. */
+  readonly textOnly?: true;
   /** Register on the existing MCP door; the pool binds and revokes this worker's task lease. */
   readonly toolBridge?: Pick<ToolBridge, 'register'>;
   readonly cwd: string;

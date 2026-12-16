@@ -6,7 +6,6 @@
 import { inSeries } from '../core/series.js';
 import { tryCatch, type Result } from '../core/result.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';
-import { withoutAnsi } from '../workers/filter.js';
 import { loadedRunOf } from './check-words.js';
 import { taskChecks, taskDiffBase, type DeclaredCheck } from './checks.js';
 import { runnerIn } from './merge-after.js';
@@ -29,14 +28,14 @@ const NONE: BaseRed = { branch: '', red: [] };
 /** The test files a red check named it failed in. */
 const filesOf = (c: Check): readonly string[] => [...new Set([...(c.failing ?? []), ...(c.execution?.setupFailed ?? [])])];
 
-/** What a run printed, with what differs between two runs of the same thing taken out: colour, its folder, its clock. */
+/** What a run printed, with what differs between two runs of the same thing taken out: its folder, its clock. */
 const plain = (said: string, dir: string): string =>
-  withoutAnsi(said).replaceAll(dir, '.').replace(/(?<!\d)(?:\d{1,2}:\d{2}:\d{2}|\d+(?:\.\d+)?\s?m?s\b)/gu, '#').trim();
+  said.replaceAll(dir, '.').replace(/(?<!\d)(?:\d{1,2}:\d{2}:\d{2}|\d+(?:\.\d+)?\s?m?s\b)/gu, '#').trim();
 
 type Ran = { readonly check: Check; readonly dir: string };
 /** The cases a run failed, by full name; null where it did not count them or names fewer than it counted. */
 const casesOf = (c: Check): readonly string[] | null => {
-  const failed = loadedRunOf(c.evidence)?.failed ?? 0, cases = failedCasesOf(withoutAnsi(c.evidence));
+  const failed = loadedRunOf(c.evidence)?.failed ?? 0, cases = failedCasesOf(c.evidence);
   return failed > 0 && cases !== null && cases.length >= failed ? cases : null;
 };
 /** How many cases fail with the change, where the base fails the same way: every one of them by its full name, or, where

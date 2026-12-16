@@ -18,6 +18,7 @@ import { psLines } from '../workers/owned.js';
 import { treeBytes } from '../workers/weigh.js';
 import { groupGone, killGroup } from './kill-group.js';
 import { useReceipts } from './receipts.js';
+import { withoutAnsi } from '../workers/filter.js';
 import type { Ran } from './nothing-ran.js';
 import { cancellationIO } from '../core/abort.js';
 
@@ -309,7 +310,7 @@ export const runCheck = (cwd: string, jailed: Jailed, asked: CheckOptions): Prom
   }, o.signal);
 });
 
-/** A run as the words that read it see it (`check-words.ts failedBy`): killed at its cap, or cut by its `until`. */
-export const ranOf = (r: CheckRun): Ran & { readonly killed: boolean; readonly cut?: true } => ({ exit: r.exit, stdout: r.stdout, stderr: r.stderr, killed: r.timedOut, ...(r.cut === true ? { cut: true as const } : {}) });
+/** A run as the words that read it see it, without its colours (`check-words.ts failedBy`): killed at its cap, or cut by its `until`. */
+export const ranOf = (r: CheckRun): Ran & { readonly killed: boolean; readonly cut?: true } => ({ exit: r.exit, stdout: withoutAnsi(r.stdout), stderr: withoutAnsi(r.stderr), killed: r.timedOut, ...(r.cut === true ? { cut: true as const } : {}) });
 /** What a run tells a cap kill apart from a slow file, load or a hang by: how long it ran, and the load around it. */
 export const runFacts = (run: CheckRun): { readonly ranMs: number; readonly load?: RunLoad } => ({ ranMs: run.ranMs, ...(run.load === undefined ? {} : { load: run.load }) });

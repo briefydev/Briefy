@@ -24,8 +24,6 @@ import ts from 'typescript';
 import { browserLane, culpritsOf, durationLogs, evalsReached, importersOf, JAIL_LOG, nearTests, reaching, suspects, testDurations } from '../src/test-near.js';
 import { evalHeads, policyBreaks } from '../src/test-policy.js';
 import { insideJail } from '../src/workers/jail-fixture.js';
-import { checkLimitMs, declarationOf } from '../src/harness/checks.js';
-import { SPEED } from '../src/core/limits.js';
 
 // git's stderr kept: a base that is not here (`origin/dev` in a clone without it) is `tried`'s to shrug off, and its
 // `fatal:` line was the last thing a check's evidence said.
@@ -179,12 +177,12 @@ const measured = (): { readonly host: ReadonlyMap<string, number>; readonly jail
 
 // Full-run host timings omit collection and imports, and a worker's jail costs more (S261: 49 s in the jail for a file the
 // host ran in seconds): a file's jail timing comes first, else its host one at the jail's ratio (`nearTests`). Keep the
-// existing per-file estimate as a floor even for measured files; reserve a fifth of the declared limit for startup.
+// existing per-file estimate as a floor even for measured files.
 const ESTIMATE_MS = 16_666;
-// The tests are one part of a task check, which the speed plan gives 3 min in all (`SPEED`): they get two thirds, the
-// rest is their steady re-runs and the other checks. Four fifths of the 5-minute cap alone let them outrun the whole run:
-// 14 files, e171's click test 162 s of them, in a 7.3-minute check (#2465, 2026-10-28).
-const TASK_TESTS_MS = (SPEED.checksMinutes * 60_000 * 2) / 3;
+// One budget for a task's check and a pull request's (`ci.yml near`), so a worker runs what GitHub will run: fifteen minutes
+// of estimated test time, ~54 files (a file takes about 3 s, so two to three minutes). A task had two minutes, and worker #58's check
+// (2026-12-16) ran 7 files in 6.6 s and left out 905, tests its own change had edited among them: GitHub found the red.
+const NEAR_TESTS_MS = 900_000;
 
 /** Task checks put the scanning tests first: the synchronous-call ratchet when a changed product .ts file reaches the
  *  daemon, and the test rule (onHost, onSocket) when a test file changed. Their file scans have no import edge to the
@@ -201,13 +199,9 @@ export const taskTests = (...[changed, graph, known, budget]: Parameters<typeof 
 const nearest = (changed: readonly string[], daemonLoop = true): { readonly picked: readonly string[]; readonly left: number; readonly leftOut: readonly string[]; readonly said: string } => {
   const { graph, known } = graphHere();
   const max = Number(process.env['BRIEFY_NEAR_MAX'] ?? 'Infinity');
-  const declaration = existsSync('.briefy.json') ? declarationOf(readFileSync('.briefy.json', 'utf8')) : null;
-  const check = declaration?.checks.find((c) => c.name === 'test');
-  // BRIEFY_NEAR_MS: a pull request's quick check on CI (`ci.yml near`) has a budget of its own, wider than a task's.
-  const ms = Number(process.env['BRIEFY_NEAR_MS'] ?? '') || Math.min(checkLimitMs(check ?? {}) * 0.8, TASK_TESTS_MS);
   const { host, jail } = measured();
   const choose = daemonLoop ? taskTests : nearTests;
-  const { picked, left, leftOut } = choose(changed, graph, known, { max, ms, durations: host, jail, estimate: ESTIMATE_MS, floor: ESTIMATE_MS });
+  const { picked, left, leftOut } = choose(changed, graph, known, { max, ms: NEAR_TESTS_MS, durations: host, jail, estimate: ESTIMATE_MS, floor: ESTIMATE_MS });
   const rest = left > 0 ? ` (${String(left)} more reach it: the full run has them)` : '';
   return { picked, left, leftOut, said: `near: ${String(picked.length)} test files for ${String(changed.length)} changed files${rest}` };
 };

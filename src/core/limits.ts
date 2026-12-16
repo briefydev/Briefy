@@ -162,11 +162,6 @@ export const CHECKS = { heapMb: 2048, threads: 2 } as const;
 /** How many heavy checks this machine runs at once: the cores the daemon leaves, at `CHECKS.threads` each, never none. */
 export const checkLanes = (cores: number): number => Math.max(1, Math.floor((cores - CORES_KEPT) / CHECKS.threads));
 
-/** **The speed plan's phase budgets** (principle 5, 2026-10-27): one task check run, `task.verifying` to its
- *  `task.verified`, and one review. A task check's
- *  nearby tests are picked to fit inside its run (`scripts/near.mts`). */
-export const SPEED = { checksMinutes: 3, reviewMinutes: 2 } as const;
-
 /** The owner asked for more than the machine holds: keep ours, and say both numbers (the addendum, 17:03).
  *  '' when what was asked for fits, because there is nothing to report then. */
 export const holdsNote = (asked: number, holds: number): string =>
