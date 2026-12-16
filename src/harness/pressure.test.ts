@@ -119,7 +119,7 @@ describe('pressure on a running daemon', () => {
     // and three waited 66 to 108 s where two would have.
     const p = createPressure({ bus: createBus(), load: () => ({ avg: 12, cores: 10 }), now: () => NOW });
     expect(p.admission(CAP)).toEqual({ cap: CAP, why: '' });
-    expect(p.admission(CAP, { adapter: 'claude-code' })).toEqual({ cap: CAP, why: '' });
+    expect(p.admission(CAP, { adapter: 'some-adapter' })).toEqual({ cap: CAP, why: '' });
     expect(p.cpuBudget(9)).toBeCloseTo(7.5);
   });
 
