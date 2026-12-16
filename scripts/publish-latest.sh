@@ -12,7 +12,8 @@
 #     scripts/publish-latest.sh v0.2.0 ../briefydev.github.io
 #
 # `BRIEFY_SIGNING_KEY` names the key (default ~/.ssh/briefy-release) — the release key, or its backup where that one
-# is the key at hand (`scripts/release-key.sh --backup`); `BRIEFY_REPO` the repository the release is on.
+# is the key at hand (`scripts/release-key.sh --backup`); `BRIEFY_REPO` the repository the release is on. `BRIEFY_DOWNLOADS` the other
+# address its files are at (https://dl.briefy.sh), unset where they are on GitHub alone.
 set -eu
 [ $# -eq 2 ] || { echo "usage: scripts/publish-latest.sh <tag> <site checkout>" >&2; exit 2; }
 tag=$1
@@ -60,11 +61,16 @@ gh release download "$tag" -R "$repo" -p '*.sha256' -D "$tmp"
   # The four the release workflow builds, by the names it gives them.
   for platform in darwin-arm64 darwin-x64 linux-arm64 linux-x64; do
     sum=$(cut -d ' ' -f 1 "$tmp/briefy-$platform.sha256")
-    file="https://github.com/$repo/releases/download/$tag/briefy-$platform"
+    hub="https://github.com/$repo/releases/download/$tag/briefy-$platform"
+    # `BRIEFY_DOWNLOADS`: the folder the release's files were also put in, which serves them faster. GitHub is then the
+    # backup, for a copy that cannot fetch from it.
+    file=$hub
+    backup=''
+    [ -z "${BRIEFY_DOWNLOADS:-}" ] || { file="$BRIEFY_DOWNLOADS/$tag/briefy-$platform"; backup=", \"backup\": \"$hub\""; }
     # The same binary gzipped, where the release has it: under half the bytes. A copy from before 2026-12-16 reads `url`.
     gz=''
     [ ! -f "$tmp/briefy-$platform.gz.sha256" ] || gz=", \"gz\": \"$file.gz\", \"gzSha256\": \"$(cut -d ' ' -f 1 "$tmp/briefy-$platform.gz.sha256")\""
-    printf '%s    "%s": { "url": "%s", "sha256": "%s"%s }' "$sep" "$platform" "$file" "$sum" "$gz"
+    printf '%s    "%s": { "url": "%s", "sha256": "%s"%s%s }' "$sep" "$platform" "$file" "$sum" "$gz" "$backup"
     sep=',
 '
   done

@@ -107,6 +107,14 @@ jobs:
           printf 'github.com %s\n' "$GITHUB_HOST_KEY" > "$RUNNER_TEMP/known_hosts"
           export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/site-key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts"
           git clone -q --depth 1 git@github.com:briefydev/briefydev.github.io.git "$RUNNER_TEMP/site"
+          # The release's files at dl.briefy.sh too (Cloudflare R2, the owner 2026-12-16: GitHub gave 60 KB a second), before
+          # anything names them there. `aws` is the runner image's own, so nothing is installed here.
+          if [ -n "$AWS_ACCESS_KEY_ID" ]; then
+            gh release download "$GITHUB_REF_NAME" -p 'briefy-*' -D "$RUNNER_TEMP/files"
+            aws s3 cp --recursive --only-show-errors --content-type application/octet-stream --endpoint-url "$R2_ENDPOINT" "$RUNNER_TEMP/files" "s3://briefy-releases/$GITHUB_REF_NAME/"
+            export BRIEFY_DOWNLOADS=https://dl.briefy.sh
+            curl -fsSIL -o /dev/null "$BRIEFY_DOWNLOADS/$GITHUB_REF_NAME/briefy-darwin-arm64.gz"
+          fi
           BRIEFY_SIGNING_KEY="$key" scripts/publish-latest.sh "$GITHUB_REF_NAME" "$RUNNER_TEMP/site"
           git -C "$RUNNER_TEMP/site" push -q origin HEAD
         env:
@@ -114,6 +122,14 @@ jobs:
           PASSPHRASE: "${{ secrets.RELEASE_SIGNING_PASSPHRASE }}"
           SITE_KEY: "${{ secrets.SITE_DEPLOY_KEY }}"
           GH_TOKEN: "${{ github.token }}"
+          # A key that may read and write the one bucket. Unset, the release stays on GitHub alone.
+          AWS_ACCESS_KEY_ID: "${{ secrets.R2_ACCESS_KEY_ID }}"
+          AWS_SECRET_ACCESS_KEY: "${{ secrets.R2_SECRET_ACCESS_KEY }}"
+          AWS_DEFAULT_REGION: auto
+          # R2 takes no checksum trailer the tool would add by itself.
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          R2_ENDPOINT: "${{ vars.R2_ENDPOINT }}"
           # `gh api meta` .ssh_keys, 2026-12-11.
           GITHUB_HOST_KEY: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
           GIT_AUTHOR_NAME: github-actions[bot]

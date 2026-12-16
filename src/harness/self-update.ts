@@ -33,7 +33,7 @@ const LEFT_MS = 86_400_000;
 /** A version is a folder name: numbers by dot, and a tag after a dash. Signed or not, nothing else names a path. */
 const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/u;
 
-const latestJson = z.object({ version: z.string().regex(VERSION), files: z.record(z.string(), z.object({ url: z.string(), sha256: z.string(), gz: z.string().optional(), gzSha256: z.string().optional() })) });
+const latestJson = z.object({ version: z.string().regex(VERSION), files: z.record(z.string(), z.object({ url: z.string(), sha256: z.string(), gz: z.string().optional(), gzSha256: z.string().optional(), backup: z.string().optional() })) });
 export type Latest = z.infer<typeof latestJson>;
 
 /** The release folder, ending in a slash so a name resolves inside it. */
@@ -104,10 +104,10 @@ const prune = async (l: Layout, running: string | null): Promise<void> => {
  *  the other moved aside under a `.partial` name for `prune` to sweep (the install script does the same). */
 const signedCopy = async (home: string, sha256: string): Promise<boolean> => (await sha256Of(join(home, BINARY))) === sha256;
 
-type Asset = { readonly url: string; readonly sha256: string; readonly gzipped: boolean };
-/** What is fetched of a platform's files: the gzipped copy where the release has one. */
+type Asset = { readonly urls: readonly string[]; readonly sha256: string; readonly gzipped: boolean };
+/** What is fetched of a platform's files, and from where: the gzipped copy where the release has one. */
 const assetOf = (file: Latest['files'][string]): Asset =>
-  file.gz === undefined || file.gzSha256 === undefined ? { url: file.url, sha256: file.sha256, gzipped: false } : { url: file.gz, sha256: file.gzSha256, gzipped: true };
+  file.gz === undefined || file.gzSha256 === undefined ? { urls: [file.url, ...(file.backup === undefined ? [] : [file.backup])], sha256: file.sha256, gzipped: false } : { urls: [file.gz, ...(file.backup === undefined ? [] : [`${file.backup}.gz`])], sha256: file.gzSha256, gzipped: true };
 
 type Getting = { readonly layout: Layout; readonly latest: Latest; readonly base: string } & Pick<Download, 'percent'>;
 
@@ -118,7 +118,7 @@ const fetched = async (o: Getting): Promise<Result<void, string>> => {
   const home = join(l.versions, latest.version);
   if (await signedCopy(home, file.sha256)) return ok(undefined);
   const asset = assetOf(file), part = await partIn(l.versions, latest.version);
-  const got = await downloadSigned({ ...o, url: new URL(asset.url, o.base).href, file: part, sha256: asset.sha256 });
+  const got = await downloadSigned({ ...o, urls: asset.urls.map((url) => new URL(url, o.base).href), file: part, sha256: asset.sha256 });
   if (!got.ok) return err(`the ${latest.version} binary ${got.error}`);
   const staging = join(l.versions, `.${latest.version}.${String(process.pid)}.partial`);
   const placed = await tryCatch(async () => {

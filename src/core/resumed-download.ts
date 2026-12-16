@@ -100,9 +100,12 @@ export const sha256Of = async (file: string): Promise<string | null> => {
   return read.ok ? hash.digest('hex') : null;
 };
 
-/** `url` brought into `file` and matched to the sha256 that was signed. A file that is not that one is not kept. */
-export const downloadSigned = async (o: Download & { readonly sha256: string }): Promise<Result<void, string>> => {
-  if (!(await downloadOnto(o))) return err(`did not download from ${o.url}`);
+/** One file, kept at each of `urls`, brought into `file` from the first that gives it — the next goes on where the one
+ *  before stopped — and matched to the sha256 that was signed. A file that is not that one is not kept. */
+export const downloadSigned = async ({ urls, ...o }: Omit<Download, 'url'> & { readonly urls: readonly string[]; readonly sha256: string }): Promise<Result<void, string>> => {
+  let came = false;
+  for (const url of urls) came ||= await downloadOnto({ ...o, url });
+  if (!came) return err(`did not download from ${urls.join(' or ')}`);
   const sum = String(await sha256Of(o.file));
   if (sum === o.sha256) return ok(undefined);
   await rm(o.file, { force: true });

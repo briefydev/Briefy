@@ -101,6 +101,15 @@ describe('the one-line install (scripts/install.sh)', () => {
     expect(other.err).toContain('gzipped, does not match the signed one');
   });
 
+  onHost('installs from the backup where the first place has not got the file, and says so', async () => {
+    const key = await releaseKey();
+    const made = await releaseOf({ version: VERSION, binary: await sayingVersion(VERSION), key, gzipped: true, first: 'file:///no-release-here' });
+    const r = await installFrom(SCRIPT, made.url, { BRIEFY_RELEASE_KEY: key.pub });
+    expect([r.code, existsSync(r.link)]).toEqual([0, true]);
+    const name = `briefy-${platformName()}.gz`;
+    expect(r.out).toContain(`file:///no-release-here/${name} did not answer: fetching from ${made.url}/${name}\n`);
+  });
+
   onHost('says an ssh-keygen without -Y is too old, before it fetches anything, and never that the release is unsigned', async () => {
     const key = await releaseKey();
     const r = await installFrom(SCRIPT, await signedWith(key), { BRIEFY_RELEASE_KEY: key.pub, PATH: `${await oldSshKeygen()}:${process.env['PATH'] ?? ''}` });

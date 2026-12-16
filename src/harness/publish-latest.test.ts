@@ -45,7 +45,7 @@ type Release = {
 const WHOLE: Release = { carrying: ['binary', 'install'], tagged: TAG, asked: TAG, as: 'release' };
 
 /** The script run on a checkout that is `release`: how it ended, what it said, and the site it was given. */
-const published = async (release: Release) => {
+const published = async (release: Release, more: NodeJS.ProcessEnv = {}) => {
   const key = await releaseKey();
   const pub = committed(key);
   const carried = (by: Carrier): string => (release.carrying.includes(by) ? pub : '');
@@ -60,7 +60,7 @@ const published = async (release: Release) => {
   }, 'a release');
   gitIn(repo, ['tag', release.tagged]);
   const site = await tempRepo();
-  const env = { ...process.env, PATH: `${await hostingCli()}${delimiter}${process.env['PATH'] ?? ''}`, BRIEFY_SIGNING_KEY: key.file };
+  const env = { ...process.env, PATH: `${await hostingCli()}${delimiter}${process.env['PATH'] ?? ''}`, BRIEFY_SIGNING_KEY: key.file, ...more };
   const ran = spawnSync('sh', [join(repo, 'scripts', 'publish-latest.sh'), release.asked, site], { env, encoding: 'utf8' });
   return { code: ran.status, said: ran.stderr, site, key, pub };
 };
@@ -79,6 +79,17 @@ describe('a release made the newest (scripts/publish-latest.sh)', () => {
     expect(readFileSync(join(r.site, 'install.sh'), 'utf8')).toContain(`KEY='${r.pub}'`);
     expect(gitIn(r.site, ['log', '-1', '--format=%s'])).toBe(`briefy ${VERSION}`);
     expect(gitIn(r.site, ['status', '--porcelain'])).toBe('');
+  });
+
+  onHost('names the downloads\' own address first where the files are there too, and GitHub as the backup', async () => {
+    const r = await published(WHOLE, { BRIEFY_DOWNLOADS: 'https://dl.example.com' });
+    expect(r.code, r.said).toBe(0);
+    const read = await latestRelease({ base: `file://${r.site}/`, key: r.key.pub });
+    expect(read.ok ? read.value.files['darwin-arm64'] : read.error).toEqual({
+      url: `https://dl.example.com/${TAG}/briefy-darwin-arm64`, sha256: sumOf('darwin-arm64'),
+      gz: `https://dl.example.com/${TAG}/briefy-darwin-arm64.gz`, gzSha256: sumOf('darwin-arm64.gz'),
+      backup: `https://github.com/briefydev/Briefy/releases/download/${TAG}/briefy-darwin-arm64`,
+    });
   });
 
   onHost('signs with the backup key where the tag\'s binaries and the install script carry it as their backup', async () => {

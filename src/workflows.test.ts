@@ -318,7 +318,7 @@ jobs:
   // site's deploy key reach only that job, which waits in the `release` environment and runs no package or compiler.
   it('sign the newest release only in the job the release environment holds, after publish, building nothing', () => {
     const { jobs } = jobsOf(text('release.yml'));
-    const holders = [...jobs].filter(([, body]) => /secrets\.(RELEASE_SIGNING|SITE_DEPLOY)/u.test(body)).map(([name]) => name);
+    const holders = [...jobs].filter(([, body]) => /secrets\.(RELEASE_SIGNING|SITE_DEPLOY|R2_)/u.test(body)).map(([name]) => name);
     expect(holders).toEqual(['latest']);
     const latest = (jobs.get('latest') ?? '').replace(/^\s*#.*$/gmu, '');
     expect(latest).toMatch(/^ {4}environment: release$/mu);

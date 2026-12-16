@@ -8,8 +8,8 @@ import { installed, releaseKey, releaseOf, sayingVersion, sha256Of, type Release
 import { latestRelease, linked, updateTo } from './self-update.js';
 
 /** A release of `version` signed by `key`, read back as an install reads it. */
-const release = async (version: string, key: ReleaseKey, o: { readonly says?: string; readonly sha256?: string; readonly gzipped?: true } = {}) => {
-  const r = await releaseOf({ version, binary: await sayingVersion(o.says ?? version), key, ...(o.sha256 === undefined ? {} : { sha256: o.sha256 }), ...(o.gzipped === undefined ? {} : { gzipped: o.gzipped }) });
+const release = async (version: string, key: ReleaseKey, o: { readonly says?: string; readonly sha256?: string; readonly gzipped?: true; readonly first?: string } = {}) => {
+  const r = await releaseOf({ version, binary: await sayingVersion(o.says ?? version), key, ...(o.sha256 === undefined ? {} : { sha256: o.sha256 }), ...(o.gzipped === undefined ? {} : { gzipped: o.gzipped }), ...(o.first === undefined ? {} : { first: o.first }) });
   const base = `${r.url}/`;
   const latest = await latestRelease({ base, key: key.pub });
   if (!latest.ok) throw new Error(latest.error);
@@ -47,6 +47,15 @@ describe('an install updates itself, as agent CLIs do (2026-10-13)', () => {
     expect(done).toEqual({ ok: true, value: { from: '0.1.0', to: '0.2.0' } });
     expect([sha256Of(join(layout.versions, '0.2.0', 'briefy')), percents.at(-1)]).toEqual([asset?.sha256, 100]);
     expect(readdirSync(layout.versions).sort()).toEqual(['0.1.0', '0.2.0']);
+  });
+
+  it('fetches from the backup where the first place has not got the file, gzipped or not', async () => {
+    const key = await releaseKey();
+    for (const copy of [{}, { gzipped: true }] as const) {
+      const layout = await installed('0.1.0');
+      const r = await release('0.2.0', key, { ...copy, first: 'file:///no-release-here' });
+      expect(await updateTo({ layout, current: '0.1.0', latest: r.latest, base: r.base })).toEqual({ ok: true, value: { from: '0.1.0', to: '0.2.0' } });
+    }
   });
 
   it('keeps the newest three and the one linked', async () => {

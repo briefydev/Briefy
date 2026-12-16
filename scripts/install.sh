@@ -118,20 +118,31 @@ want=$(field "$line" sha256)
 # The gzipped copy where the release has one: under half the bytes.
 packed=$(field "$line" gz)
 packed_sum=$(field "$line" gzSha256)
-if [ -n "$packed" ] && [ -n "$packed_sum" ] && command -v gunzip >/dev/null; then url=$packed; else packed=''; fi
+# Where the same files are too, for when the first place does not answer.
+second=$(field "$line" backup)
+if [ -n "$packed" ] && [ -n "$packed_sum" ] && command -v gunzip >/dev/null; then
+  url=$packed
+  [ -z "$second" ] || second=$second.gz
+else packed=''; fi
 case "$url" in
   *://*) ;;
   *) url="$base/$url" ;;
 esac
 
+binary_into() {
+  fetch_on "$url" "$1" && return 0
+  [ -n "$second" ] || return 1
+  echo "$url did not answer: fetching from $second"
+  fetch_on "$second" "$1"
+}
 echo "fetching briefy $version for $platform"
 if [ -n "$packed" ]; then
-  fetch_on "$url" "$tmp/briefy.gz" || refuse "briefy $version for $platform did not download from $url"
+  binary_into "$tmp/briefy.gz" || refuse "briefy $version for $platform did not download from $url"
   got=$(sum "$tmp/briefy.gz" | cut -d ' ' -f 1)
   [ "$packed_sum" = "$got" ] || refuse "the checksum of briefy $version for $platform, gzipped, does not match the signed one (got $got, signed $packed_sum)"
   gunzip -c "$tmp/briefy.gz" > "$tmp/briefy" || refuse "briefy $version for $platform did not unpack"
 else
-  fetch_on "$url" "$tmp/briefy" || refuse "briefy $version for $platform did not download from $url"
+  binary_into "$tmp/briefy" || refuse "briefy $version for $platform did not download from $url"
 fi
 got=$(sum "$tmp/briefy" | cut -d ' ' -f 1)
 [ "$want" = "$got" ] || refuse "the checksum of briefy $version for $platform does not match the signed one (got $got, signed $want)"
