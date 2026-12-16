@@ -242,7 +242,7 @@ export const actionBar = (s: StatusLine, room: number): ActionBar => {
   const gone = new Set<Shed>();
   // The way out of a terminal you hold is given up after the state, so a short bar never loses the key that matters
   // there (it lost `ctrl+q to detach` first: the owner's 2026-10-01 screenshot; `ctrl+q briefy` since task row 64). Out of it, a standing offer is still
-  // the first thing given up (P2): moved later, it cost the spend on every golden (E44 K3, 2026-10-01).
+  // the first thing given up (P2): moved later, it cost the spend on every recorded screen.
   for (const step of ladderOf(s)) {
     const tried = laid(s, gone, width);
     if (tried.wants <= width) return cut(tried.bar, room);

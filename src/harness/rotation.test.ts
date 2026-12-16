@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Stamped } from '../core/events.js';
 import { err } from '../core/result.js';
 import * as time from '../core/time.js';
-import { adapterOf, capabilityNamed, MODEL_MOVED, observe, reportEvent, rowOf, untilEvent, type WorkerEvent } from '../evals/kit.js';
+import { adapterOf, capabilityNamed, MODEL_MOVED, observe, reportEvent, reportWith, rowOf, untilEvent, type WorkerEvent } from '../evals/kit.js';
 import { unjailed } from '../workers/jail.js';
 import { emptyCheckpoint, type Checkpoint } from '../workers/report.js';
 import type { Booted } from './boot.js';
@@ -149,13 +149,13 @@ describe('a hand-over to the next worker, at a person’s switch', () => {
   });
 
   it('takes a report sent back while the hand-over was pending to the next worker, never the same session', async () => {
-    const r = await run([[...MODEL_MOVED, { type: 'text', text: PROSE }], [reportEvent('I added auth')]]);
+    const r = await run([[...MODEL_MOVED, { type: 'text', text: PROSE }], [reportWith('added auth', ['src/never-written.ts'])]]);
     await over(r, 1, 2, 'task.done');
     const [first] = rotations(r.seen);
     expect(first?.type === 'worker.rotated' && first.to !== first.from).toBe(true);
     expect(r.given()[0]).toHaveLength(2);
     const next = r.given()[1]?.[0] ?? '';
-    expect(next).toContain('I added auth');
+    expect(next).toContain('added auth');
     expect(next).toContain('the verifier sent the last report back');
     expect(next).not.toContain(PROSE);
   });

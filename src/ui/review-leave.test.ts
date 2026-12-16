@@ -137,7 +137,7 @@ const pane = (width = 65, over: { readonly fact?: RowReview; readonly review?: R
   liveReview({ review: over.review ?? REVIEW, row: { review: over.fact ?? FACT }, reviewedAt: 1_000, now: 361_000, selected: over.selected ?? 0 }, { x: 9, y: 4, w: width, h: over.height ?? 24 }, over.look ?? { theme: 'clay', depth: 'truecolor' });
 const lines = (screen: ReturnType<typeof pane>): readonly string[] => screen.rows.map((r) => textOf(r).trimEnd());
 
-/** The real painter/compositor used by E44, placed beside the chat's region in a terminal-sized canvas. */
+/** The real painter and compositor, placed beside the chat's region in a terminal-sized canvas. */
 const drawnFrame = (screen: ReturnType<typeof pane>, look: Look, size: { readonly cols: number; readonly rows: number; readonly dimmed?: boolean }) => {
   const { cols, rows, dimmed = false } = size;
   const width = cellsWide(screen.rows[0]?.cells ?? []);

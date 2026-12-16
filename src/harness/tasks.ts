@@ -12,7 +12,7 @@ import { taskChecks, taskDiffBase } from './checks.js'; import { keptBase } from
 import { leasedCredit } from './credit.js'; import { createProving } from './route-proof.js';
 import { identify, type Identity } from './identity.js'; import { keepStart } from './goal-waits.js';
 import { watchProgress, type ProgressWatch } from './progress.js';
-import { announce, board, briefFor, charged, cutShort, fromCheckout, leg, oneRun, pausedOf, pausedOutcome, pauseIdle, reportLeg, requestLine, settled, waiting, type Leg, type Paused, type Progress, type TaskRunnerOptions } from './legs.js'; import { rowSaved } from './row-news.js'; import { sayLanding } from './lands-on.js';
+import { announce, board, briefFor, charged, cutShort, fromCheckout, leg, oneRun, pausedOf, pausedOutcome, pauseIdle, reportLeg, requestLine, settled, waiting, type Leg, type Paused, type Progress, type TaskRunnerOptions } from './legs.js'; import { rowSaved } from './task-row.js'; import { sayLanding } from './lands-on.js';
 import { browseOnTask } from './browsers.js';
 import { allowanceUnavailable, legForMode, refusedWorkerAdmission, taskWatch } from './spend.js';
 import { handBack, requeueLight } from './relight.js';
@@ -228,7 +228,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   };
 
   const begin = (s: Start, lease: Leased, id: Identity, { base, handed, projection, untested, why }: Beginning): Result<Progress, string> => {
-    const stopped = taskStopReason(options.store, s.taskId, s.options.stopRevision); if (stopped !== '') return err(stopped); if (untested.held !== undefined) return err(heldStart(o, s.taskId, untested.held)); const watch = taskWatch(o, s.taskId); if (!watch.ok) return err(heldStart(o, s.taskId, allowanceUnavailable(watch.error))); const saved = projectionAfterMetadata(o.store, s.taskId, { source: projection, update: () => { const stopped = taskStopReason(o.store, s.taskId, s.options.stopRevision); if (stopped !== '') throw new Error(stopped); const written = o.store.updateTask(s.taskId, runningPatch(s, lease, id, base)); if (!written.ok) throw written.error; } }); if (!rowSaved(o.bus, s.taskId, saved)) return err(saved.error.message); const prepared = saved.value.current; void sayLanding(o, s.taskId, { path: lease.worktree.path, branch: lease.worktree.branch });
+    const stopped = taskStopReason(options.store, s.taskId, s.options.stopRevision); if (stopped !== '') return err(stopped); if (untested.held !== undefined) return err(heldStart(o, s.taskId, untested.held)); const watch = taskWatch(o, s.taskId); if (!watch.ok) return err(heldStart(o, s.taskId, allowanceUnavailable(watch.error))); const saved = projectionAfterMetadata(o.store, s.taskId, { source: projection, update: () => { const stopped = taskStopReason(o.store, s.taskId, s.options.stopRevision); if (stopped !== '') throw new Error(stopped); const written = board({ store: o.store }, s.taskId, runningPatch(s, lease, id, base)); if (!written.ok) throw written.error; } }); if (!rowSaved(o.bus, s.taskId, saved)) return err(saved.error.message); const prepared = saved.value.current; void sayLanding(o, s.taskId, { path: lease.worktree.path, branch: lease.worktree.branch });
     const cp = s.options.checkpoint ?? null;
     // The checkpoint's handoff, and whatever a re-placement carries over (P16), in the one segment the brief has
     // for "what the worker before you left" — never a second grammar for the same thing. The carry goes first: the

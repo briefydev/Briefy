@@ -17,6 +17,7 @@ import { daemonGit } from '../workers/daemon-git.js';
 import { goalTasksMerged } from './goal-tasks.js';
 import { elsewhereOf } from './merge-into.js';
 import type { Gated } from './merge-after.js';
+import { moveTask } from './task-row.js';
 
 /** Enough of a task or a goal to land it, as `results.ts` reads one. */
 export type Landable = { readonly id: string; readonly kind: 'task' | 'goal'; readonly branch: string };
@@ -63,9 +64,8 @@ const saveMerged = (deps: { readonly store: Store; readonly bus: EventBus }, row
     ? deps.store.writeRowEvent(
       { kind: 'goal', id: row.id, expectedState: read.value.state, patch: { state: 'merged', fromStates: ['planning', 'awaiting', 'running', 'done', 'failed', 'dropped'], landed: o.sha, gated } },
       { type: 'goal.merged', goalId: row.id, branch: row.branch, sha: o.sha, ...intoOf(o.into), ...stamp }, deps.bus.inject)
-    : deps.store.writeRowEvent(
-      { kind: 'task', id: row.id, expectedState: read.value.state, patch: { state: 'merged', fromStates: [...AT_REST], landed: o.sha, gated } },
-      { type: 'task.merged', taskId: row.id, branch: row.branch, files: [...o.files], auto: o.auto, sha: o.sha, ...intoOf(o.into), ...stamp }, deps.bus.inject);
+    : moveTask(deps, { id: row.id, expectedState: read.value.state }, { state: 'merged', fromStates: [...AT_REST], landed: o.sha, gated },
+      { type: 'task.merged', branch: row.branch, files: [...o.files], auto: o.auto, sha: o.sha, ...intoOf(o.into), ...stamp });
   return saved.ok ? ok(undefined) : saved;
 };
 

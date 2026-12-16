@@ -26,7 +26,7 @@ import { DECLARATION, vouchingFor } from './checks.js';
 import type { DispositionOptions, Verdict } from './disposition.js';
 import type { Profile } from './modes.js';
 import { FIX_MARKER } from './integrate.js';
-import { markMerged } from './landed.js'; import { rowSaved } from './row-news.js';
+import { markMerged } from './landed.js'; import { rowSaved } from './task-row.js';
 import { dialStill } from './merge-wait.js';
 import { onPublished, REPO_WAIT, withoutRepoWait } from './goal-publish.js';
 import { heldInShadow } from './shadow.js';

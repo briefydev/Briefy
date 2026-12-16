@@ -1,7 +1,7 @@
 // The full screens the client draws from the daemon's own events (§4a S2, S3, S6; R25 — no second opinion in
 // the client): `/why` puts its record on the bus and the S3 screen draws it; a verification that fails on a
 // rule's check is the S2 gate; a plan card is the S6 plan with its estimate. Each is a pure map from an event
-// to the view model the screens layer already draws — the same functions E44 proves.
+// to the view model the screens layer already draws — the same functions the recorded screens prove.
 import { goalDropState, type Stamped } from '../../core/events.js';
 import { localDate } from '../../core/time.js';
 import { memoryRef } from '../../memory/rules.js';

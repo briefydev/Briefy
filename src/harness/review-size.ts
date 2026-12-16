@@ -25,7 +25,7 @@ import { diffBase } from './diff-base.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { JobInput } from '../memory/short-jobs.js';
 import { changedIn, type Changed } from './changes.js';
-import { isTestFile } from './hollow.js';
+import { isTestFile } from './test-files.js';
 import { parseSpec } from './spec.js';
 import { failedAnswer } from './worker-answer.js';
 import { goalStarts, neverRan, queuedAgain, shutFor } from './goal-waits.js';

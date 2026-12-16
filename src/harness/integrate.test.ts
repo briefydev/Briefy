@@ -12,7 +12,6 @@ import { editNotes, git, keptNotes, notedCheckout, NOTES } from './task-fixture.
 import { onHost } from '../workers/jail-fixture.js';
 import * as daemon from '../workers/daemon-git.js';
 import { emptyReport } from '../workers/report.js';
-import { suiteDelta, suiteHeld } from './hollow.js';
 import { carryTo } from './carry.js';
 
 const tag = (name: string): string => `${name}-${String(process.pid)}`;
@@ -40,24 +39,18 @@ const openedOn = async (name: string): Promise<{ readonly repo: string; readonly
   return { repo, opened: await openGoal(repo, `${name} ${tag('g')}`, NO_RULES) };
 };
 describe('integration by git', () => {
-  it('hears task, review and fix notes for a lost case, and refuses its unexplained removal', async () => {
+  it('says for each file what the task, its review and its fix said of it', async () => {
     const path = 'src/footer.test.ts';
     const goal = { path: '/goal', repo: '/repo', base: 'base', branch: 'goal/footer' };
-    const before = "it('old footer', () => expect(footer()).toBe('quiet'));\nit('visible footer', () => expect(footer()).toBe('visible'));\n";
-    const after = "it('visible footer', () => expect(footer()).toBe('visible'));\n";
     const read = vi.spyOn(daemon, 'daemonGit').mockImplementation((_cwd, args) => {
       switch (args[0] ?? '') {
         case 'diff': return Promise.resolve(ok(`${path}\nsrc/footer.ts\n`));
-        case 'ls-tree': return Promise.resolve(ok(`100644 blob ${args[3] === 'base' ? 'b' : 'a'} 100\t${path}\0`));
-        case 'cat-file': return Promise.resolve(ok(args[2] === 'b' ? before : after));
         case 'for-each-ref': return Promise.resolve(ok(''));
         default: throw new Error(`unexpected git read: ${args.join(' ')}`);
       }
     });
     const main = vi.spyOn(daemon, 'defaultBranch').mockResolvedValue('main');
     try {
-      const deltas = await suiteDelta(goal.path, goal.base, [path]);
-      expect(deltas).toEqual([{ path, cases: -1, neutralised: 0, unread: '' }]);
       const silent = [
         { report: null },
         { report: 'not a report' },
@@ -70,7 +63,6 @@ describe('integration by git', () => {
         { path, kind: 'modified', note: 'integrated from a task branch' },
         { path: 'src/footer.ts', kind: 'modified', note: 'integrated from a task branch' },
       ]);
-      expect(suiteHeld(deltas, unexplained).ok).toBe(false);
 
       const rows = [
         ...silent,
@@ -79,7 +71,6 @@ describe('integration by git', () => {
         { reviewOf: '2', report: JSON.stringify(emptyReport({ changes: [{ path, kind: 'modified', note: 'keeps measured context visible during silence' }] })) },
       ];
       const explained = await goalReport(goal, 'footer integrated', rows);
-      expect(suiteHeld(deltas, explained).ok).toBe(true);
       expect(explained.summary).toBe('footer integrated');
       expect(explained.changes).toEqual([
         { path, kind: 'modified', note: 'updates the quiet footer · replaced the old case on purpose · keeps measured context visible during silence' },

@@ -237,7 +237,7 @@ export type DockAsk = { readonly columns: number; readonly rows: number; readonl
  *  for the keys and the pointer as for the drawing (R7). */
 export const dockRowsIn = (f: FrameInput): number => dockRowsOf({ columns: f.size.columns, rows: f.size.rows, ui: f.ui, alone: alone(f), talking: talking(f) });
 
-/** The cockpit for this frame. Its id is the one the goldens use, so what you drive by hand and what E44 gates
+/** The cockpit for this frame. Its id is the one the goldens use, so what you drive by hand and what they gate
  *  are the same screen drawn from different state. */
 /** The box a right click opened, where the pointer was (§3): nothing else on screen changes while it is up. Its words
  *  are a room's on a room's row, and a merge's say it overrules a hold on full-auto (task row 74). */

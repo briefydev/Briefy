@@ -13,7 +13,7 @@ import { taskRows, type Store, type TaskRow } from '../memory/store.js';
 import type { TaskControls } from '../tools/types.js';
 import type { Asker } from './ask.js';
 import { pausedOutcome } from './legs.js';
-import { rowSaved } from './row-news.js';
+import { moveTask, rowSaved } from './task-row.js';
 import { log } from '../core/log.js';
 import { toError } from '../core/result.js';
 
@@ -65,8 +65,8 @@ export const exitCodeAtStop = (o: { readonly leaving: boolean; readonly env: Nod
  *  turns — and its store and bus, to hand a start it held to the next daemon. */
 type Attached = {
   readonly folder: string;
-  readonly store: Pick<Store, 'tasks' | 'updateTask'>;
-  readonly bus: Pick<EventBus, 'emit'>;
+  readonly store: Pick<Store, 'task' | 'tasks' | 'writeRowEvent'>;
+  readonly bus: Pick<EventBus, 'emit' | 'inject'>;
   readonly asker: Pick<Asker, 'waitedOn' | 'pending'>;
   readonly tasks: Pick<TaskControls, 'pause' | 'roomsAtWork' | 'leaveForUpdate'>;
 };
@@ -101,8 +101,8 @@ const lostIn = (b: Attached) => (q: ReturnType<Attached['asker']['pending']>[num
  *  (`restart.ts pausedForUpdate`) as it does the tasks paused at their checkpoints. */
 const handOn = (b: Attached, starts: Starts): void => {
   for (const r of taskRows(b.store).filter((t) => starts.waiting(t.id))) {
-    if (!rowSaved(b.bus, r.id, b.store.updateTask(r.id, { state: 'paused', fromStates: ['queued', 'running', 'verifying', 'paused'], summary: pausedOutcome(FOR_AN_UPDATE) }))) return;
-    b.bus.emit({ type: 'task.paused', taskId: r.id, why: FOR_AN_UPDATE, lift: resumeLift(r.id) });
+    const saved = moveTask(b, r.id, { state: 'paused', fromStates: ['queued', 'running', 'verifying', 'paused'], summary: pausedOutcome(FOR_AN_UPDATE) }, { type: 'task.paused', why: FOR_AN_UPDATE, lift: resumeLift(r.id) });
+    if (!rowSaved(b.bus, r.id, saved)) return;
   }
 };
 

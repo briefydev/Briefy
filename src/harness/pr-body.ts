@@ -16,8 +16,7 @@ import { ISSUE_REF } from './issues.js';
 import { LINEAR_REF } from './linear.js';
 import { namesWork } from '../ui/links.js';
 import { REVIEW_UNREAD } from './reviewed.js';
-import { ASSERTIONS, SUITE_HELD } from './hollow.js';
-import { CONSTRAINTS } from './constraints-kept.js';
+import { TESTS_CUT } from './test-files.js';
 import { titledText, wholeTitleOf } from '../ui/work-title.js';
 
 const EVENTS = 400;
@@ -28,9 +27,9 @@ const BODY_MAX = 60_000;
 /** Splitting on a captured Markdown span alternates prose and a protected span. */
 const MARKDOWN_PAIR = 2;
 
-/** The verifier's own checks (`verify.ts`): Briefy's contract with its worker, not the repo's — a reviewer reads
+/** The verifier's own checks (`verify.ts`), with the names an older verdict gave them: Briefy's contract with its worker, not the repo's — a reviewer reads
  *  `test ✓ · lint ✓`, never `brief ✓ · committed ✓`. */
-const OWN_CHECKS: ReadonlySet<string> = new Set(['brief', 'committed', 'summary', 'checks', SUITE_HELD, ASSERTIONS, CONSTRAINTS]);
+const OWN_CHECKS: ReadonlySet<string> = new Set(['brief', 'committed', 'summary', 'checks', TESTS_CUT, 'suite held', 'assertions', 'constraints']);
 
 /** What ran on this machine, from the last verdict the verifier gave: `test ✓ · lint ✓`. */
 const checksRan = (store: Store, id: string): string => {

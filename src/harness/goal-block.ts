@@ -26,7 +26,7 @@ import { checksLine } from './merge-after.js';
 import { dayHeld } from './park.js';
 import { windowUntil } from './quota.js';
 import { localMinute } from '../core/time.js';
-import { rowSaved } from './row-news.js';
+import { board, moveTask, rowSaved, type TaskMoves } from './task-row.js';
 
 /** **Held by the day's ceiling, as the goal reads its rows** (S115): `paused`, not `failed`, since #320 — and at rest all
  *  the same until a `/resume`, as the `held:` failure it was. A goal that read only `failed` ran on with no exit (E47). */
@@ -60,10 +60,10 @@ export const heldBy = (deps: readonly TaskRow[], stateOf: (row: TaskRow) => stri
 
 /** A dependent that cannot start because what it waits on is held: blocked on its row, and said paused behind it — and
  *  out of the crew at once where what it waits on is gone from the board, removed or stopped by you (`crew.ts`). */
-export const blockBehind = (o: { readonly store: Pick<Store, 'updateTask'>; readonly bus: EventBus }, row: TaskRow, on: readonly TaskRow[], why: string): void => {
+export const blockBehind = (o: TaskMoves & { readonly bus: EventBus }, row: TaskRow, on: readonly TaskRow[], why: string): void => {
   const which = on.map((d) => `#${d.id}`).join(', ');
-  if (!rowSaved(o.bus, row.id, o.store.updateTask(row.id, { state: 'blocked', fromStates: ['queued', 'blocked'], summary: `blocked: ${which} ${why}` }))) return;
-  o.bus.emit({ type: 'task.paused', taskId: row.id, why: `behind ${which}, which ${why}`, lift: on.map((d) => `/resume ${d.id}`).join(' · ') });
+  const saved = moveTask(o, row.id, { state: 'blocked', fromStates: ['queued', 'blocked'], summary: `blocked: ${which} ${why}` }, { type: 'task.paused', why: `behind ${which}, which ${why}`, lift: on.map((d) => `/resume ${d.id}`).join(' · ') });
+  if (!rowSaved(o.bus, row.id, saved)) return;
   blockedOut(o, row, on);
 };
 
@@ -376,7 +376,7 @@ export const unblock = (u: Unblock, taskId: string): void => {
   const freed = unblockable(u.rows, taskId, u.stateOf);
   const unblocked: string[] = [];
   for (const r of freed) {
-    if (!rowSaved(u.bus, r.id, u.store.updateTask(r.id, { state: 'queued', fromStates: ['blocked'], summary: `unblocked: #${taskId} finished` }))) continue;
+    if (!board(u, r.id, { state: 'queued', fromStates: ['blocked'], summary: `unblocked: #${taskId} finished` }).ok) continue;
     unblocked.push(r.id);
     for (const memory of u.forget) memory.delete(r.id);
   }

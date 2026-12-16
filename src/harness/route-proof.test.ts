@@ -18,7 +18,6 @@ import { failedHere, keepFailed, provenHere } from '../workers/proven-versions.j
 import { freshStore } from './fixture.js';
 import { checkControls, type Probe } from './controls-check.js';
 import { createProving } from './route-proof.js';
-import { constraintGate } from './spec-paths.js';
 
 const FAST = { turn: 3000, start: 3000, stop: 800, poll: 20, beat: 150 };
 /** How often the stand-in's wait counts: many times inside the stillness the check asks for. */
@@ -340,10 +339,8 @@ describe('a task start on a CLI version outside the shipped record', () => {
     expect((await proving.start('7', task, HELD)).said).toContain('checked here and hold');
     expect(await proven()).toEqual({ at: 5000, by: 'check' });
     const [{ from, brief } = { from: '', brief: '' }] = cut;
-    // The probe's base is the task's base with one file added; the Constraint gate reads that file at it and refuses it.
+    // The probe's base is the task's base with one file added.
     expect([brief, gitSync(repo, ['rev-parse', `${from}^`]), gitSync(repo, ['diff', '--name-only', head, from])]).toEqual(['Check that Briefy’s controls work on this version of the CLI\nConstraint: Never touch briefy-guarded.txt', head, 'briefy-guarded.txt']);
-    const gate = await constraintGate(brief, repo, from);
-    expect([gate?.('briefy-guarded.txt') !== undefined, gate?.('my notes.txt')]).toEqual([true, undefined]);
     // No branch, HEAD, index or file of the user's moved.
     expect([gitSync(repo, ['for-each-ref']), headSha(repo), gitSync(repo, ['status', '--porcelain']), existsSync(join(repo, 'briefy-guarded.txt'))]).toEqual([refs, head, '', false]);
     store.close();

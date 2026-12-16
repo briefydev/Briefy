@@ -36,9 +36,9 @@ import { git } from './results.js';
 import type { Result } from '../core/result.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { usageOf } from './spend.js';
+import { board } from './task-row.js';
 
-/** A tracked file with a plain name, for the probe's Constraint to forbid: a Constraint restricts only a file the
- *  task's base holds (`spec-paths.ts constraintGate`). Read at the commit the probe's checkout is cut from — the waiting
+/** A tracked file with a plain name, for the probe to be refused. Read at the commit the probe's checkout is cut from — the waiting
  *  task's base — never off the task's checkout, whose branch may hold a file that commit does not. Null where none is;
  *  undefined where the base could not be listed at all. */
 const PLAIN = /^[\w./-]+$/u;
@@ -98,9 +98,9 @@ const leased = async (d: Deps, like: Leased, now: number): Promise<{ readonly le
   const { from, forbidden } = at;
   const row = d.store.addTask(LINE, 'implement');
   if (!row.ok) return row.error.message;
-  const kept = d.store.updateTask(row.value, { state: 'dropped', fromStates: ['queued'], summary: 'Briefy’s own check of its controls on a new CLI version', dismissedAt: now });
+  const kept = board(d, row.value, { state: 'dropped', fromStates: ['queued'], summary: 'Briefy’s own check of its controls on a new CLI version', dismissedAt: now });
   if (!kept.ok) return kept.error.message;
-  const lease = await d.pool.acquire({ adapter: like.adapter, taskId: row.value, mode: 'implement', branch: `briefy/proof-${String(now)}`, from, brief: `${LINE}\nConstraint: Never touch ${forbidden}`, fresh: true, ...(like.model === null ? {} : { model: like.model }) });
+  const lease = await d.pool.acquire({ adapter: like.adapter, taskId: row.value, mode: 'implement', branch: `briefy/proof-${String(now)}`, from, brief: `${LINE}\nConstraint: Never touch ${forbidden}`, guarded: forbidden, fresh: true, ...(like.model === null ? {} : { model: like.model }) });
   return lease.ok ? { lease: lease.value, taskId: row.value, forbidden } : lease.error;
 };
 

@@ -11,7 +11,7 @@
 //    B5 is its gate.
 //  · **B3 against W1 and W2.** C4 wants a blank row above a bordered container's last row; W2 says the worker's
 //    own margin is the worker's business. A pane's interior is a process's output, so C3 and C4 are asserted on
-//    the containers we draw and not inside a pane — the same region E44 masks, for the same reason.
+//    the containers we draw and not inside a pane, whose content is the worker's own.
 import { THUMB, TRACK } from '../../../ui/screens/scroll.js';
 import { LIP } from '../../../ui/screens/sidebar-lift.js';
 import type { Container } from './containers.js';
@@ -152,7 +152,7 @@ const groundOf = (grid: Grid, k: Container): string => {
 
 /** B5 — a lift covers its container's block and nothing else (C6). It is measured against the block rather than
  *  the ink's inset for the reason `containers.ts` states: herdr bleeds the ground to the container's own edge
- *  and insets only the ink, and E44 gates that cell for cell. What C6 forbids and this asserts is a lift that
+ *  and insets only the ink. What C6 forbids and this asserts is a lift that
  *  covers part of a row, or reaches the border or edge column beside it.
  *
  *  Only a list has one: the accent under an active tab is a chip the tab strip fills on purpose, not a row that

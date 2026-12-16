@@ -4,6 +4,7 @@ import type { EventBus, Stamped } from '../core/events.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import { TERMINAL } from './landing.js';
+import { moveTask } from './task-row.js';
 
 type Read = Pick<Store, 'task' | 'close'>;
 type Writes = { readonly store: Read & Pick<Store, 'writeRowEvent'>; readonly bus: Pick<EventBus, 'inject'> };
@@ -38,7 +39,7 @@ export const taskStopReason = (store: Read, id: string, expectedRevision?: numbe
 /** Commit intent and its existing kill event before interrupting a worker or removing queued work. */
 export const requestTaskStop = (o: Writes, row: TaskRow, reason: string): Result<void, Error> => {
   const revision = row.stopRevision ?? 0;
-  const saved = o.store.writeRowEvent({ kind: 'task', id: row.id, expectedStopRevision: revision, patch: { stopRevision: revision + 1, stopReason: reason } }, { type: 'task.alert', taskId: row.id, kind: 'kill', detail: reason, repo: row.repo ?? '', at: Date.now() }, o.bus.inject);
+  const saved = moveTask(o, { id: row.id, expectedStopRevision: revision }, { stopRevision: revision + 1, stopReason: reason }, { type: 'task.alert', kind: 'kill', detail: reason });
   if (!saved.ok) { failedFor(o.store).set(row.id, reason); return saved; }
   failed.get(o.store.close)?.delete(row.id);
   return ok(undefined);
@@ -59,7 +60,7 @@ export const resumeTaskRow = (o: Writes, id: string, permittedRevision?: number,
   const read = resumableStop(o.store, id, permittedRevision);
   if (!read.ok) return read;
   const row = read.value, revision = row.stopRevision ?? 0;
-  const saved = o.store.writeRowEvent({ kind: 'task', id, expectedStopRevision: permittedRevision ?? expectedRevision ?? revision, patch: { state: 'queued', fromStates: ['queued', 'running', 'verifying', 'paused', 'blocked', 'done', 'failed', 'dropped', 'merged'], lastAction: '', ...(permittedRevision === undefined ? {} : { stopReason: '', stopRevision: revision + 1 }) } }, { type: 'task.resumed', taskId: id, repo: row.repo ?? '', at: Date.now() }, o.bus.inject);
+  const saved = moveTask(o, { id, expectedStopRevision: permittedRevision ?? expectedRevision ?? revision }, { state: 'queued', fromStates: ['queued', 'running', 'verifying', 'paused', 'blocked', 'done', 'failed', 'dropped', 'merged'], lastAction: '', ...(permittedRevision === undefined ? {} : { stopReason: '', stopRevision: revision + 1 }) }, { type: 'task.resumed' });
   if (!saved.ok) return saved;
   if (permittedRevision !== undefined) failed.get(o.store.close)?.delete(id);
   return ok(undefined);
@@ -101,7 +102,7 @@ export const resumeWithWords = (o: Writes & { readonly store: Store }, allowed: 
     const cleared = resumeAuthority(o, allowed, words.ownerResume);
     if (!cleared.ok) return err(new Error(cleared.error));
     if (words.text.trim() === '') return ok(cleared.value);
-    const written = o.store.writeRowEvent({ kind: 'task', id: allowed.value.id, patch: {} }, { type: 'task.told', taskId: allowed.value.id, text: words.text.trim(), atResume: true, ...(words.by === undefined ? {} : { by: words.by }), repo: allowed.value.repo ?? '', at: Date.now() }, o.bus.inject);
+    const written = moveTask(o, allowed.value.id, {}, { type: 'task.told', text: words.text.trim(), atResume: true, ...(words.by === undefined ? {} : { by: words.by }) });
     return written.ok ? ok(cleared.value) : written;
   });
   return saved.ok ? saved : err(saved.error.message);

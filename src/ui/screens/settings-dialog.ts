@@ -348,7 +348,7 @@ export const settingsIn = (f: FrameInput): SettingsInput => ({
   still: motionHeldBy(process.env, f.glyphs),
 });
 
-/** The dialog as E44's state 11 and the K3 demo draw it — a folder on its defaults, nothing connected — typed once
+/** The dialog as the K3 demo draws it — a folder on its defaults, nothing connected — typed once
  *  here beside the builder, so a golden and the frame it gates cannot come from two constructions (R7). */
 const DEMO_VIEW: SettingsView = {
   drives: [],

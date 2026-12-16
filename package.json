@@ -32,7 +32,7 @@
     "test": "bun scripts/near.mts suite",
     "test:near": "bun scripts/near.mts test",
     "lint:near": "bun scripts/near.mts lint",
-    "screens:near": "echo 'near: screens — E44, E63 and E76 are retired into unit tests; no screen eval is left to run'",
+    "screens:near": "echo 'near: screens — the screen evals are unit tests now; no screen eval is left to run'",
     "skills:check": "node scripts/skills-check.mjs",
     "tests:policy": "bun scripts/near.mts policy",
     "rules:size": "bun scripts/rules-size.mts",

@@ -22,7 +22,7 @@ import { z } from 'zod';
 import { taskRequest } from '../memory/task-completion.js';
 import { reportSchema, type Report } from '../workers/report.js';
 import { pausedOutcome } from './legs.js';
-import { rowSaved } from './row-news.js';
+import { moveTask, rowSaved } from './task-row.js';
 
 const savedReport = z.object({ report: reportSchema, request: z.string().min(1) });
 export type SavedReport = z.infer<typeof savedReport>;
@@ -63,8 +63,7 @@ const leaveTask = async (o: { readonly store: Store; readonly bus: EventBus; rea
     });
     if (!rowSaved(o.bus, taskId, kept)) throw kept.error;
   }
-  const saved = o.store.writeRowEvent({ kind: 'task', id: taskId, expectedState: current.state, patch: { state: 'paused', fromStates: ['queued', 'running', 'verifying', 'paused'], summary: pausedOutcome(why) } },
-    { type: 'task.paused', taskId, why, lift: resumeLift(taskId), repo: current.repo ?? '', at: Date.now() }, o.bus.inject);
+  const saved = moveTask(o, { id: taskId, expectedState: current.state }, { state: 'paused', fromStates: ['queued', 'running', 'verifying', 'paused'], summary: pausedOutcome(why) }, { type: 'task.paused', why, lift: resumeLift(taskId) });
   if (!rowSaved(o.bus, taskId, saved)) throw saved.error;
 };
 

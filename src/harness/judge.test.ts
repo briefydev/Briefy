@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { saysOnly } from '../workers/describe.js';
 import { tools } from '../tools/index.js';
 import { toolCtx } from '../tools/fixture.js';
-import { captureOwnPermission, checkOwnPermission, judgeOf, letThrough, mayBriefy, ownAct, releaseHolds, rulingOn, verdictFor } from './judge.js';
+import { captureOwnPermission, checkOwnPermission, judgeOf, mayBriefy, ownAct, rulingOn, verdictFor } from './judge.js';
 import { err } from '../core/result.js';
 import { bootHarness, standingTable } from './fixture.js';
 import { compileNever } from './never.js';
@@ -412,33 +412,16 @@ describe('an override is for one piece of work, not one check', () => {
     } finally { store.close(); }
   });
 
-  /** `work` on a store whose one rule keeps package.json, let through on its card for task `taskId`. */
-  const letFor = async (taskId: string, work: (store: ReturnType<typeof seeded>, id: number) => void | Promise<void>): Promise<void> => {
+  it('lets every file of the one patch that spent it through, and nothing after it', async () => {
     const store = seeded('never touch package.json');
-    const id = ruleId(store);
     try {
-      expect(letThrough(store, id, taskId).ok).toBe(true);
-      await work(store, id);
-    } finally { store.close(); }
-  };
-
-  it('lets a rule through for the whole task on its card, for no other task, until the task ends, without counting', () => letFor('22', (store, id) => {
-    const task = judgeOf(store, undefined, '22');
-    expect([task(readPkg).kind, task(editPkg).kind, judgeOf(store, undefined, '23')(editPkg).kind]).toEqual(['allow', 'allow', 'deny']);
-    const run = store.ratchetOf(id);
-    expect(run.ok && run.value !== null ? [run.value.overrides, run.value.pending] : null).toEqual([0, false]);
-    releaseHolds(store, '22');
-    expect(task(editPkg).kind).toBe('deny');
-  }));
-
-  it('lets every file of the one patch that spent it through, and keeps another task’s card-given pass', () => letFor('21', async (store, id) => {
-    store.overridden(id, 1, 'one patch');
+    store.overridden(ruleId(store), 1, 'one patch');
     // A Codex patch is checked file by file in one go: one call.
     const task = judgeOf(store, undefined, '22');
     const lock = { tool: 'Edit', input: { file_path: '/repo/sub/package.json' } };
     expect([task(editPkg).kind, task(lock).kind]).toEqual(['allow', 'allow']);
     await Promise.resolve();
     expect([task(lock).kind, task({ tool: 'Edit', input: { file_path: '/repo/x/package.json' } }).kind]).toEqual(['allow', 'deny']);
-    expect(judgeOf(store, undefined, '21')(editPkg).kind).toBe('allow');
-  }));
+    } finally { store.close(); }
+  });
 });

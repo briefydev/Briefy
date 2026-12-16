@@ -15,7 +15,7 @@ import { bold, c, type Cell, type Ink, type Row, type Surface } from '../paint/m
 import type { Rect } from './layout.js';
 import { footCells, footRows } from './sidebar-foot.js';
 import { lifted, liftRows, lipRow } from './sidebar-lift.js';
-import { BAR_COLUMN, countSpans, countsOf, crewEntries, crewHeader, emptyRows, fitLabel, fitParts, foldCells, foldRows, INDENT, INSET, line, type CrewCounts, type CrewEntry, type CrewFilter, type Fold } from './sidebar-crew.js';
+import { BAR_COLUMN, crewEntries, crewHeader, emptyRows, fitLabel, fitParts, foldCells, foldRows, INDENT, INSET, line, type CrewCounts, type CrewFilter, type Fold } from './sidebar-crew.js';
 
 /** herdr's `AgentStatus`, and three words of our own. `unknown` is a pane with nothing recognised in it, not an
  *  error. **`stopping` is the sixth**: a worker you told to stop and that has not stopped yet (P5). The reference
@@ -145,7 +145,7 @@ const ENTRY_ROWS = 2;
 /** herdr's `row_gap`, which its config defaults to 0 and the cockpit sets to **1** in the workers half (§1): one
  *  blank row after every entry, so the two rows of one entry read as one thing. The gap is the sidebar's own
  *  ground, always: a lift covers the entry's two rows and never the blank beside them (`sidebar.rs:299-305`
- *  paints the ground over `rect`, which is the entry's rows and no more — the E44 captures show the same). The
+ *  paints the ground over `rect`, which is the entry's rows and no more). The
  *  four-row box of 2026-09-17 (`airRow`) is gone on the owner's word the same day: "looks dead… it should be
  *  exactly as herdr's left pane row". */
 const ROW_GAP = 1;
@@ -216,8 +216,7 @@ const reposHeader = (width: number): Row => {
  *  It was `surfaceDim` for one round, because herdr's own `sidebar.rs:104` draws `surface_dim` there and the
  *  capture is normally the territory. `surfaceDim` **is** the terminal background, so the divider was there and
  *  invisible — and with it went the only thing separating two lists of names that read alike. The owner's call
- *  (§A5) reverses that reading for this one glyph: the *edge* stays invisible, the *rule* is a rule. It is the
- *  one row of the sidebar E44 masks, and it is masked as itself. */
+ *  (§A5) reverses that reading for this one glyph: the *edge* stays invisible, the *rule* is a rule. */
 const rule = (width: number): Row => build(groundOf('sidebarBg')).put(inkOf('surface1'), RULE.repeat(Math.max(0, width))).row();
 
 /** `↑2 ↓1` — ahead is green and behind is red, because they are not the same news (`ui/sidebar.rs:248-267`). */
@@ -294,96 +293,11 @@ const STATE_WORD_INK: Readonly<Record<State, ChromeInk>> = { working: 'yellow', 
 const WORD_GAP = 2;
 /** The columns **one row's own** word takes, with the gap in front of it, or null on a half too narrow to hold
  *  a name beside it — where §B9 drops the word entirely. One owner of the arithmetic (R7): `workerRows` places
- *  the word from this answer and E44 masks it from the same one, so the mask and the glyphs under it can never
- *  come to disagree.
- *
- *  It is **per row** rather than as wide as the widest word (the R20 review of pass 3). A span reserved for
- *  `stopping` and applied to every row of the half excused 190 cells of a 120x40 frame to cover one `idle`
- *  worker's six, which is also why `stopping` widening the word table read as a cost to the capture gate at
- *  all: the gate lost 19 cells for a word that is one column longer. A row is drawn in the columns its own word
- *  takes, and now so is the mask. */
+ *  the word from this answer. It is **per row** rather than as wide as the widest word. */
 const wordSpanOf = (word: string, contentWidth: number): { readonly from: number; readonly w: number } | null => {
   const from = contentWidth - word.length - WORD_GAP - BAR_COLUMN;
   return word === '' || from <= INSET + WORD_GAP ? null : { from, w: WORD_GAP + word.length };
 };
-
-/** The entries whose `row` (0 the name, 1 the detail) a half is **actually drawing**, and the row each one's
- *  name is on — the window `section` draws with, so a half that is scrolled answers for the rows it shows. */
-const drawnIn = <T>(list: Windowed<T>, o: { readonly at: number; readonly shown: number; readonly from: number; readonly half: Half }, row: number): readonly { readonly e: T; readonly y: number }[] => {
-  const from = firstRowOf({ count: list.length, shown: o.shown, from: o.from, half: o.half });
-  const top = o.at + HEADER_ROWS, pitch = pitchOf(o.half);
-  const start = Math.max(0, Math.ceil((from - row) / pitch));
-  const end = Math.min(list.length, Math.ceil((from + windowRowsOf(o.half, o.shown) - row) / pitch));
-  return list.slice(start, end).map((e, i) => ({ e, y: top + HEADER_GAP + (start + i) * pitch - from }));
-};
-
-/** Both halves of an expanded sidebar as drawn, repos over workers — empty for a collapsed or an absent one.
- *  One owner of the windowing (R7): the two E44 masks below are read off this and never re-derive which rows
- *  a half is showing. */
-type Drawn<T> = readonly { readonly e: T; readonly y: number }[];
-const drawnHalves = (v: Sidebar, rect: Rect, row: number): { readonly repos: Drawn<Repo>; readonly workers: Drawn<Worker>; readonly crew: Drawn<CrewEntry> } => {
-  if (rect.w <= 0 || rect.h <= 0 || v.collapsed === true) return { repos: [], workers: [], crew: [] };
-  const [reposAt, workersAt] = headerRowsAt(rect.h);
-  const [reposShown, workersShown] = halfRowsAt(rect.h, v.foot);
-  // The crew is windowed by its entries — the fold and a filter's empty line are entries too — and the masks
-  // below read the workers among them, so a word or a lip is never looked for on the fold.
-  const crew = drawnIn(crewEntries(v), { at: workersAt ?? 0, shown: workersShown, from: v.workersFrom ?? 0, half: WORKERS_HALF }, row);
-  return {
-    repos: drawnIn(shownRepos(v), { at: reposAt ?? 0, shown: reposShown, from: v.reposFrom ?? 0, half: REPOS_HALF }, row),
-    workers: crew.flatMap(({ e, y }) => (e.kind === 'worker' ? [{ e: e.worker, y }] : [])),
-    crew,
-  };
-};
-
-/** Where every state word the sidebar is **actually drawing** lands, one rectangle each: what E44 excuses,
- *  since §B9 puts a word on every worker entry where herdr's own default agent rows carry none. */
-const stateWordRows = (v: Sidebar, rect: Rect): readonly Rect[] =>
-  drawnHalves(v, rect, 0).workers.flatMap(({ e, y }) => {
-    const span = wordSpanOf(STATE_WORD[e.state], rect.w - EDGE);
-    return span === null ? [] : [{ x: rect.x + span.from, y, w: span.w, h: 1 }];
-  });
-
-/** A focused or selected repo's branch, on its second row and in its own columns: what E44 excuses, since herdr inks it in
- *  mauve and ours is the step under the name (`branchCells`). The ahead count beside it, and the mark and the
- *  name above it, stay under the gate. Nothing where the row says `no git` — that word is the quiet step on
- *  both sides. */
-const focusedBranchRows = (v: Sidebar, rect: Rect): readonly Rect[] =>
-  drawnHalves(v, rect, 1).repos.flatMap(({ e, y }) => ((e.focused === true || e.selected === true) && e.git === undefined && e.branch !== '' ? [{ x: rect.x + INDENT, y: y + 1, w: e.branch.length, h: 1 }] : []));
-
-/** `+ new` on the repos header, and the `menu` herdr keeps on the row above the divider, which we dropped (the
- *  owner, 2026-09-23: it did nothing). */
-const footerMoveRows = (v: Sidebar, rect: Rect): readonly Rect[] => {
-  if (rect.w <= 0 || rect.h <= 0 || v.collapsed === true) return [];
-  const end = rect.x + rect.w - EDGE;
-  const divider = (headerRowsAt(rect.h)[1] ?? 0) - DIVIDER_ROWS;
-  return [{ x: end - NEW_WORD.length, y: rect.y, w: NEW_WORD.length, h: 1 }, { x: end - HERDR_MENU.length, y: rect.y + divider - 1, w: HERDR_MENU.length, h: 1 }];
-};
-const HERDR_MENU = 'menu';
-
-/** The counts on the workers header, and the columns herdr's `grouped` held there, which they replace (the owner,
- *  2026-10-16); and the crew's own entries — the fold and a filter's empty line — that herdr has no row for. Each
- *  read off the arithmetic that drew it (R7). */
-const crewRows = (v: Sidebar, rect: Rect): readonly Rect[] => {
-  if (rect.w <= 0 || rect.h <= 0 || v.collapsed === true) return [];
-  const w = rect.w - EDGE;
-  const from = Math.max(0, Math.min(countSpans(w, countsOf(v), v.filter ?? null)[0]?.from ?? w, w - HERDR_MODE.length));
-  const own = [0, 1].flatMap((row) => drawnHalves(v, rect, row).crew.flatMap(({ e, y }) => (e.kind === 'worker' ? [] : [{ x: rect.x, y: y + row, w, h: 1 }])));
-  return [{ x: rect.x + from, y: rect.y + (headerRowsAt(rect.h)[1] ?? 0), w: w - from, h: 1 }, ...own];
-};
-const HERDR_MODE = 'grouped';
-
-/** Every cell of the sidebar that is ours by the owner's word and not herdr's, one rectangle each: what E44
- *  excuses, and the one thing it reads off this module — read off the arithmetic that drew them rather than
- *  re-derived beside the comparison (R7). */
-/** The lift around a focused worker (a repo has none since 2026-12-13), where the half is drawing it: the lips — the blank row above its name and the one
- *  under its detail, which herdr leaves blank — and the first column of its two rows, where the lift starts half a
- *  cell in and herdr's ground runs from column 0 (`sidebar-lift.ts`). */
-const lipRows = (v: Sidebar, rect: Rect): readonly Rect[] => {
-  const w = rect.w - EDGE;
-  return drawnHalves(v, rect, 0).workers.filter(({ e }) => e.focused === true).flatMap(({ y }) => [...[y - 1, y + ENTRY_ROWS].map((row) => ({ x: rect.x, y: row, w, h: 1 })), { x: rect.x, y, w: 1, h: ENTRY_ROWS }]);
-};
-
-export const excusedRows = (v: Sidebar, rect: Rect): readonly Rect[] => [...stateWordRows(v, rect), ...focusedBranchRows(v, rect), ...lipRows(v, rect), ...footerMoveRows(v, rect), ...crewRows(v, rect)];
 
 const workerRows = (w: Worker, width: number, style: 'dots' | 'symbols'): readonly Row[] => {
   const ground = groundFor(w);

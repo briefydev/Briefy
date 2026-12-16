@@ -122,7 +122,7 @@ const landHere = async (gits: Gits, repo: string, row: Landable & { readonly id:
     const made = await gits.repo(trial.value.dir, ['rev-parse', 'HEAD']);
     if (!made.ok) return made;
     const sha = made.value.trim();
-    const move = (): Promise<Result<string, string>> => (how.queue === null ? moveHere(gits.repo, repo, { label: row.label, id: row.id, into, tip, sha }) : toQueue(gits.repo, repo, { label: row.label, ref: how.queue, sha, base: tip, brief: row.brief ?? null }));
+    const move = (): Promise<Result<string, string>> => (how.queue === null ? moveHere(gits.repo, repo, { label: row.label, id: row.id, into, tip, sha }) : toQueue(gits.repo, repo, { label: row.label, ref: how.queue, sha }));
     const line = await gated(gits.repo, repo, { label: row.label, into, tip, sha, still: how.still, queued: how.queue !== null, move });
     return line.ok ? ok({ ...merged.value, sha, line: line.value.line, gated: line.value.gated }) : line;
   } finally {
@@ -163,7 +163,7 @@ export const landElsewhere = async (git: Git, repo: string, l: Landing): Promise
   if (!sha.ok) return sha;
   // The developer's own contract, as dev holds it; dev moves by compare-and-swap.
   const move = async (): Promise<Result<string, string>> => {
-    if (typeof l.queue === 'string') return toQueue(git, repo, { label: l.label, ref: l.queue, sha: sha.value, base: tip.value, brief: l.brief ?? null });
+    if (typeof l.queue === 'string') return toQueue(git, repo, { label: l.label, ref: l.queue, sha: sha.value });
     const moved = await git(repo, ['update-ref', `refs/heads/${l.into}`, sha.value, tip.value]);
     return moved.ok ? ok('') : err(`${l.label} did not merge: ${l.into} moved while the merge was checked — /merge ${l.id} again`);
   };
