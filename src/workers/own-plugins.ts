@@ -162,15 +162,12 @@ export const vetPlugins = async (cli: string, o: { readonly dir?: string; readon
 export const leftOutNote = (v: Vetted): string => v.out.map((o) => `${o.id} left out: ${o.why}`).join(' · ');
 
 /** The plugins last vetted, copied into a room's home — cloned, where the disk can — and the flags that name them. */
-export const pluginFlags = (home: string, carried: readonly OwnPlugin[] = last.carried): readonly string[] => pluginFolders(home, carried).flatMap((to) => ['--plugin-dir', to]);
-
-/** The same copies, as the folders they are in. */
-export const pluginFolders = (home: string, carried: readonly OwnPlugin[]): readonly string[] => {
+export const pluginFlags = (home: string, carried: readonly OwnPlugin[] = last.carried): readonly string[] => {
   const copies = join(home, COPIES);
   rmSync(copies, { recursive: true, force: true });
   return carried.flatMap((p) => {
     const to = join(copies, folderOf(p.id));
     const copied = attempt(() => { cpSync(p.dir, to, { recursive: true, mode: constants.COPYFILE_FICLONE }); });
-    return copied.ok ? [to] : [];
+    return copied.ok ? ['--plugin-dir', to] : [];
   });
 };
