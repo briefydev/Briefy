@@ -2,7 +2,7 @@
 // path of `//` threw in `new URL`, a bad escape (`%E0`) in `decodeURIComponent`, and neither was caught.
 import { request } from 'node:http';
 import { describe, expect, it } from 'vitest';
-import { parseRelayPath, phoneLine } from '../core/relay.js';
+import { parseRelayPath } from '../core/relay.js';
 import { localRelay } from './relay-fixture.js';
 import { reachableHosts, startLanRelay } from './relay-stub.js';
 
@@ -48,9 +48,5 @@ describe('the relay on this machine', () => {
     const interfaces = { lo0: [loopback], en0: [v6, lan('192.168.1.4')], utun3: [lan('100.101.7.9')] };
     expect(reachableHosts('0.0.0.0', interfaces)).toEqual(['192.168.1.4', '100.101.7.9', '127.0.0.1']);
     expect(reachableHosts('127.0.0.1', interfaces)).toEqual(['127.0.0.1']);
-  });
-
-  it('`/relay` names the whole link, both keys in it', () => {
-    expect(phoneLine({ url: 'https://relay.example.workers.dev', phoneToken: 'p', sealKey: 's' }, 'my mac')).toBe('phone: https://relay.example.workers.dev/p/my%20mac?k=p#s=s');
   });
 });

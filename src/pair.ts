@@ -1,9 +1,11 @@
 // `briefy pair` and `briefy relay` (hosted relay, 2026-10-01): a phone paired with this Mac, through the relay Briefy
-// hosts or one on this machine. The keys are made once (`harness/relay-keys.ts`); the link holds them, so it is a
-// secret, shown in this terminal alone.
+// hosts or one on this machine. The keys are made once and sealed in the store (`harness/relay-keys.ts`); the link
+// holds them, so it is a secret, shown in this terminal alone.
 import { paths } from './core/paths.js';
 import { phoneLink } from './core/relay.js';
-import { HOSTED_RELAY, relayKeys } from './harness/relay-keys.js';
+import { err, type Result } from './core/result.js';
+import { openStore } from './memory/store.js';
+import { HOSTED_RELAY, relayKeys, type RelayConfig } from './harness/relay-keys.js';
 import { scanText, startLanRelay } from './harness/relay-stub.js';
 
 const RELAY_PORT = 4712;
@@ -11,6 +13,15 @@ const RELAY_PORT = 4712;
 const failed = (why: string): void => {
   process.stdout.write(`${why}\n`);
   process.exitCode = 1;
+};
+
+/** The relay's keys made, or read, in the store this home keeps them in — opened for that alone, and closed. */
+const keysAt = async (url: string): Promise<Result<RelayConfig, string>> => {
+  const store = openStore(paths.db);
+  if (!store.ok) return err(`the store at ${paths.db} cannot be opened — ${store.error.message}`);
+  const relay = await relayKeys(paths.config, store.value, url);
+  store.value.close();
+  return relay;
 };
 
 /** The pairing text: the QR of the link where a terminal shows it, then the link for a paste (owner 2026-10-01: "QR
@@ -21,7 +32,7 @@ const pairingText = (links: readonly string[]): string => `${process.stdout.isTT
  *  A running daemon watches its config and dials within seconds; nothing is paused for it. */
 export const pairCommand = async (): Promise<void> => {
   const [, , , url] = process.argv;
-  const relay = await relayKeys(paths.config, url ?? HOSTED_RELAY);
+  const relay = await keysAt(url ?? HOSTED_RELAY);
   if (!relay.ok) {
     failed(relay.error);
     return;
@@ -34,7 +45,7 @@ export const pairCommand = async (): Promise<void> => {
 export const relayCommand = async (): Promise<void> => {
   const [, , , port] = process.argv;
   const listen = port === undefined ? RELAY_PORT : Number(port);
-  const relay = await relayKeys(paths.config, `http://127.0.0.1:${String(listen)}`);
+  const relay = await keysAt(`http://127.0.0.1:${String(listen)}`);
   if (!relay.ok) {
     failed(relay.error);
     return;

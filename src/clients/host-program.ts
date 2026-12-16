@@ -2,7 +2,7 @@
 // the host script and run by the runtime's own binary — node or bun, never the checkout. A browser's child that
 // reads a checkout in ~/Documents hangs on macOS's privacy prompt (the owner's Brave did, for an hour, and Chrome
 // for Testing did in every browser eval run from a worktree there): `briefy browser host` on the source is a runtime
-// loading the checkout, so the script's fallback — no key file yet — runs this instead. It does what `hostVerb` does
+// loading the checkout, so the script runs this instead. It does what `hostVerb` does
 // (`browser-host.ts`): one framed ask in, `browser.key` asked on the home's socket (one JSON object a line, R25),
 // one framed answer out. The compiled binary lives outside such folders and keeps its own verb.
 

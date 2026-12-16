@@ -3,8 +3,8 @@
 // connected · 12 tabs`. Since Chrome 136 the debugging port is ignored on the default profile, so an extension
 // in the user's Chrome is the only way to their logins and tabs; this is what it talks to.
 //
-// **Pairing** (T33) is the extension's own doing: the daemon binds a free loopback port once and keeps it with a
-// token in `config.json`; the browser hands both to the extension through the native messaging host the daemon
+// **Pairing** (T33) is the extension's own doing: the daemon binds a free loopback port once and keeps it in
+// `config.json`, its token sealed in the store (`core/sealed-tokens.ts`); the browser hands both to the extension through the native messaging host the daemon
 // registered (`clients/browser-host.ts`, `browser.key`), and the socket's handshake proves the token both ways
 // without sending it (`browser/handshake.ts`). Nothing is typed or pasted; `/browser pair` is the human line — the
 // state, and the one load step. **The beat** is a `ping` every twenty seconds, answered with the tab list: Chrome ≥
@@ -15,7 +15,6 @@
 // numbers are said once per session. **The front door** (T10) is the side panel's: the same port and token at
 // `DOORS.front`, and behind it a seat among the daemon's clients (`clients/panel.ts`).
 import { statSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createCalls, type Calls } from '../browser/calls.js';
 import { CLOSE, listenChannel, type Channel, type Peer } from '../browser/channel.js';
@@ -24,12 +23,12 @@ import { fromExtensionPage, newToken, onRequest, parsed, seconds } from './brows
 import type { Config } from '../core/config.js';
 import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
-import { writeOwnerOnly } from '../core/paths.js';
 import { ownPort } from '../workers/env.js';
 import { browserBackends } from '../browser/backend.js';
 import { browserLine } from './browser-line.js';
 import type { Client } from '../ui/client.js';
-import { ASKED_FILE, KEY_FILE } from './browser-host.js';
+import { ASKED_FILE } from './browser-host.js';
+import { BROWSER_DOOR, oldOr, sealedToken, type Doors } from '../core/sealed-tokens.js';
 import { stepFor } from './browser-steps.js';
 import type { Installed } from '../browser/chrome-find.js';
 import type { PersonBrowser } from '../browser/default-browser.js';
@@ -40,6 +39,8 @@ import { newLink } from '../browser/link-version.js';
 export type BrowserDeps = {
   readonly config: () => Config;
   readonly save: (patch: Partial<Config>) => Promise<void>;
+  /** Where the token that admits the extension is kept sealed: the daemon's store. */
+  readonly doors: Doors;
   readonly bus: EventBus;
   readonly log: (line: string) => void;
   /** A test's beat; the daemon's is `HEARTBEAT_MS`. */
@@ -63,8 +64,8 @@ export type BrowserDeps = {
   /** The extensions page opened in a browser of the user's, for the one load step (T33): the browser's name, or ''
    *  where this machine has none to open. A process with no browsers — a test's stand — opens nothing. */
   readonly openExtensions?: () => string;
-  /** The home the host script answers from (`browser-host.ts`): the key is kept there as a file whenever the link
-   *  knows it, and the script's touch there says an extension asked. A process with none keeps no file. */
+  /** The home the host script runs from (`browser-host.ts`): the script's touch there says an extension asked. A
+   *  process with none reads no touch. */
   readonly home?: string;
   /** Where the extension is already loaded in a browser of the person's (`chrome-find.ts installedIn`), read when a
    *  step is spelled; null where it is not — a process with none (a test's stand) never looks. */
@@ -121,14 +122,7 @@ type Live = { channel: Channel | null; peer: Peer | null; tabs: number; ours: nu
 export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> => {
   const live: Live = { channel: null, peer: null, tabs: 0, ours: 0, asked: 0, missed: 0, beat: null, said: '', recording: '' };
   const calls = createCalls();
-  const token = (): string => d.config().browser.token;
-  /** The key as the host script hands it over, or gone where the door is not bound: a file naming a dead port is
-   *  worse than none, which sends the script to ask the daemon. The owner's alone: the token opens the /front door. */
-  const keep = async (key: Key | null): Promise<void> => {
-    if (d.home === undefined) return;
-    const file = join(d.home, KEY_FILE);
-    await (key === null ? rm(file, { force: true }) : writeOwnerOnly(file, JSON.stringify(key))).catch((e: unknown) => { d.log(`browser: cannot keep the key at ${file} — ${String(e)}`); });
-  };
+  const token = (): string => d.doors.doorOf(BROWSER_DOOR) ?? '';
   /** When the host script last answered an extension (its touch), else 0. */
   const scriptAsked = (): number => {
     if (d.home === undefined) return 0;
@@ -305,18 +299,18 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
     return bound;
   };
   /** The key, to the host that asked for the extension: the door bound on a free port if the kept one could not
-   *  be, the token minted once; both kept so a restarted daemon is found where the extension last saw it. */
+   *  be, the token minted once and sealed; both kept so a restarted daemon is found where the extension last saw it. */
   const key = async (): Promise<Result<Key, string>> => {
     const channel = live.channel === null ? await listenOn(0) : ok(live.channel);
     if (!channel.ok) return channel;
     const port = channel.value.port;
-    const kept = token() === '' ? newToken() : token();
-    if (port !== d.config().browser.port || kept !== token()) await d.save({ browser: { ...d.config().browser, port, token: kept } });
+    const kept = sealedToken(d.doors, BROWSER_DOOR, oldOr(d.config().browser.token, newToken));
+    if (!kept.ok) return err(`browser: ${kept.error}`);
+    if (port !== d.config().browser.port) await d.save({ browser: { ...d.config().browser, port } });
     if (live.asked === 0) d.log('browser: the extension asked for the key');
     live.asked = Date.now();
-    await keep({ port, token: kept });
     say();
-    return ok({ port, token: kept });
+    return ok({ port, token: kept.value });
   };
   /** The human line: what is on, or what to do — and the extensions page opened where there is a step to take. */
   /** The step spelled — with the extensions page opened for the person where `open` — for an extension loaded or not. */
@@ -328,15 +322,14 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
     if (coming()) return `browser: the extension asked for the key ${String(Math.round((Date.now() - Math.max(live.asked, scriptAsked())) / MS_PER_S))} s ago and is not on the socket yet — it connects on its own; if it never does, its options page says why`;
     return step({ open: o.open === true });
   };
-  // A paired machine listens from boot: the extension reconnects on its own, and nobody touches Chrome. The key
-  // file says the door as it is — bound, or gone so the script asks the daemon, which binds one again.
+  // A paired machine listens from boot: the extension reconnects on its own, and nobody touches Chrome. The host
+  // script asks the daemon for the door as it is, and the daemon binds one again where it is gone.
   // A port kept from before task row 103 sits where a test server's `listen(0)` can land: it is traded for one of
-  // Briefy's own, and the key file says the new one, which is where the extension asks first (`background.ts paired`).
+  // Briefy's own, and the host says the new one, which is where the extension asks first (`background.ts paired`).
   if (token() !== '') {
     const kept = d.config().browser.port;
     const bound = await listenOn(ownPort(kept) ? kept : 0);
     if (bound.ok && bound.value.port !== kept) await d.save({ browser: { ...d.config().browser, port: bound.value.port } });
-    await keep(bound.ok ? { port: bound.value.port, token: token() } : null);
   }
   live.said = JSON.stringify(status());
   return {
