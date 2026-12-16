@@ -13,7 +13,6 @@ import { resumeTaskRow } from './task-stop.js';
 import type { RowPlan } from '../core/board-row.js';
 import type { EventBus, Stamped } from '../core/events.js';
 import { tryCatch, type Result } from '../core/result.js';
-import { log } from '../core/log.js';
 import { oneAtATime } from '../core/serialize.js';
 import { handedPlan, planned, type PlanItem, type Plans } from '../core/worker-plan.js';
 import { taskIn, type Store } from '../memory/store.js';
@@ -23,21 +22,6 @@ import { changeOf } from './branch-diff.js';
 import { parseCheckpoint, type TaskRunnerOptions } from './legs.js';
 import type { WorkerRef } from '../workers/adapter.js';
 import type { ExecutorExit } from '../workers/native-executor.js';
-
-/** A refused row write is news, never a successful lifecycle event. Callers stop before publishing or continuing. */
-export const rowSaved = <T>(bus: Pick<EventBus, 'emit'> | undefined, id: string, saved: Result<T, Error>): saved is { readonly ok: true; readonly value: T } => {
-  if (saved.ok) return true;
-  const detail = `could not save work state: ${saved.error.message}`;
-  log(`${id}: ${detail}`);
-  bus?.emit({ type: 'task.alert', taskId: id, kind: 'declared', detail }, { onPersistError: 'deliver' });
-  return false;
-};
-
-export const board = (o: Pick<TaskRunnerOptions, 'store'> & { readonly bus?: EventBus }, taskId: string, patch: TaskPatch): Result<void, Error> => {
-  const saved = o.store.updateTask(taskId, patch);
-  rowSaved(o.bus, taskId, saved);
-  return saved;
-};
 
 /** What a row says while it is still waiting, said to both readers: the board seeds the next client to attach,
  *  the bus reaches the one already open (R16, R29). The gate learnt this about its own two waits — `queued`,

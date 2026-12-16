@@ -7,7 +7,7 @@ import type { Store, TaskPatch } from '../memory/store.js';
 import type { Progress, TaskRunnerOptions } from './legs.js';
 import { spentOnTask } from './spend.js';
 import { routingRow } from './task-routing.js';
-import { rowSaved } from './row-news.js';
+import { rowSaved } from './task-row.js';
 
 /** **The tool calls a worker session made since its last ledger row.** A vendor bills a turn once, at its end and
  *  after every tool it ran, so each call is booked on the row of the turn that made it — one row, once. Keyed by

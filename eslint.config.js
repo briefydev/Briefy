@@ -38,6 +38,12 @@ const sqliteNamed = {
   message: "1.35: the runtime's SQLite is named once, in src/memory/db.ts - import Db/openDb from there.",
 };
 
+// A task moves through one door, `src/harness/task-row.ts`, so its state and the news of it are always one write.
+const movesTask = {
+  selector: "CallExpression[callee.property.name=/^updateTask/] > ObjectExpression > Property[key.name='state'], CallExpression[callee.property.name='writeRowEvent'] > ObjectExpression > Property[key.name='kind'][value.value='task']",
+  message: 'a task moves through src/harness/task-row.ts - call moveTask, or board where there is nothing to say.',
+};
+
 // AGENTS.md "Tests and evals", rule 3: no millisecond assertion in a unit test. A stopwatch is a read of the clock that
 // an earlier read, a variable, is subtracted from, or that is subtracted from a deadline; a `Date.now()` handed on as a
 // message's time, or a duration back from it (`Date.now() - 60_000`, `Date.now() - MIN`), is a time, no stopwatch.
@@ -115,6 +121,11 @@ export default tseslint.config(
     // Task row 128: the one file allowed to reach for Bun's own pseudo-terminal, and the declaration it reads.
     files: ['src/workers/pty.ts', 'src/workers/bun-terminal.d.ts'],
     rules: { 'no-restricted-syntax': ['error', ...restrictedSyntax.filter((r) => r !== bunApi), sqliteNamed] },
+  },
+  {
+    files: ['src/harness/**/*.ts'],
+    ignores: ['src/harness/task-row.ts', '**/*.test.ts', 'src/harness/*fixture*.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...restrictedSyntax, sqliteNamed, movesTask] },
   },
   {
     // The scripts are drivers a person runs by hand, so they print and wait on literal timeouts — `no-console` and the

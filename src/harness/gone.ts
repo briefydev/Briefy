@@ -18,7 +18,7 @@ import { awayWork, openGoals, openTasks, setAsideKey, type Away } from './gone-a
 import { deleted, sweepCheckouts } from './gone-checkouts.js';
 import { askLeft, leftBehind, type LeftBy } from './gone-left.js';
 import { heldCheckouts } from './repo-holdings.js';
-import { rowSaved } from './row-news.js';
+import { moveTask, rowSaved } from './task-row.js';
 
 export { saySwept } from './gone-away.js';
 
@@ -27,8 +27,8 @@ const GONE = 'its repo folder is gone from this machine';
 export type Swept = { readonly repos: readonly string[]; readonly goals: readonly string[]; readonly tasks: readonly string[]; /** Worktree roots removed: every checkout in them named a repo that is gone, and no row points into them (row 14). */ readonly checkouts: readonly string[]; /** Tasks out of the crew: they waited on a task you removed (`crew.ts`). */ readonly waiters: readonly string[]; /** Folders not here right now, and the open work kept for them (`gone-away.ts`). */ readonly away: readonly Away[]; /** What folders that look deleted left under Briefy's home (`gone-left.ts`): asked about on a card where the folder went by your word, said once and kept otherwise. */ readonly left: readonly LeftBy[] };
 
 export type GoneDeps = {
-  readonly store: Pick<Store, 'goals' | 'updateGoal' | 'tasks' | 'updateTask' | 'markOf' | 'recent'>;
-  readonly bus: Pick<EventBus, 'emit'>;
+  readonly store: Pick<Store, 'goals' | 'updateGoal' | 'tasks' | 'task' | 'writeRowEvent' | 'updateTask' | 'markOf' | 'recent'>;
+  readonly bus: Pick<EventBus, 'emit' | 'inject'>;
   readonly config: () => Pick<Config, 'repos' | 'archived'>;
   readonly save: (patch: Pick<Config, 'repos'>) => Promise<void>;
   /** The disk, as a seam: a test names the folders that are gone. */
@@ -78,9 +78,8 @@ const sweepTasks = (d: GoneDeps, why: Why): readonly string[] => {
     const reason = why(t.repo);
     if (reason === null) continue;
     const message = `failed at boot — ${reason} (${t.repo ?? ''})`;
-    if (!rowSaved(d.bus, t.id, d.store.updateTask(t.id, { state: 'failed', fromStates: ['queued', 'running', 'verifying', 'paused'], summary: message, lastAction: '' }))) continue;
-    d.bus.emit({ type: 'task.failed', taskId: t.id, message });
-    failed.push(t.id);
+    const saved = moveTask(d, t.id, { state: 'failed', fromStates: ['queued', 'running', 'verifying', 'paused'], summary: message, lastAction: '' }, { type: 'task.failed', message });
+    if (rowSaved(d.bus, t.id, saved)) failed.push(t.id);
   }
   return failed;
 };

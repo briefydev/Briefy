@@ -5,7 +5,7 @@ import type { EventBus } from '../core/events.js';
 import type { Mode } from '../core/intent.js';
 import type { Result } from '../core/result.js';
 import type { GoalRow, Store, TaskRow } from '../memory/store.js';
-import { rowSaved } from './row-news.js';
+import { rowSaved } from './task-row.js';
 
 /** What a goal with a gap reads and does: its tasks, one more on it, and the news it is said in. */
 export type GoalGapOptions = {

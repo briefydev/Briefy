@@ -16,6 +16,7 @@ import { KILL } from '../core/budgets.js';
 import { taskRetryRun } from '../memory/task-owner.js';
 import { grantRefusal, loadedRefusals } from './retry-limits.js';
 import { wasRefused } from './verify.js';
+import { board } from './task-row.js';
 
 export type HandBack = {
   readonly bus: EventBus;
@@ -51,8 +52,7 @@ export const requeueLight = (store: Store, taskId: string, stopRevision: number 
   const saved = store.transaction(() => attempt(() => {
     const stopped = taskStopReason(store, taskId, stopRevision);
     if (stopped !== '') throw new Error(stopped);
-    // updateTask retains the run's existing owner-generation CAS through taskOwnerPatch.
-    const queued = store.updateTask(taskId, { state: 'queued', fromStates: ['failed'] });
+    const queued = board({ store }, taskId, { state: 'queued', fromStates: ['failed'] });
     if (!queued.ok) throw queued.error;
   }));
   return saved.ok ? saved : err(saved.error.message);

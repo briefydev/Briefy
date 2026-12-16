@@ -37,7 +37,7 @@ import { checkoutBranch, label, landedOutside, markMerged, reconcileMerged, stil
 import { refusedLanding } from './land-fix.js';
 import { putBack, readThrough, setAsideMerged } from './set-aside.js';
 import type { RowReview } from '../core/board-row.js';
-import { rowSaved } from './row-news.js';
+import { rowSaved } from './task-row.js';
 import { saveFinal } from './kept-saved.js';
 import { exportsWritten } from './exports-guard.js';
 import { reportText } from './report-text.js';

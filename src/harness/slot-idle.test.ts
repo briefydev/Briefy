@@ -7,7 +7,7 @@ import { waitFor, type Wait } from '../core/wait.js';
 import { idleLine, idleOf } from './slot-idle.js';
 import { BOOT_AT, keepUpMarks, UP } from './up-marks.js';
 import { err } from '../core/result.js';
-import { rowSaved } from './row-news.js';
+import { rowSaved } from './task-row.js';
 import { moveOf } from './slot-waits.js';
 import { recording } from './fixture.js';
 

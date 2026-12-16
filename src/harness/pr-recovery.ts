@@ -11,7 +11,7 @@ import { DONE_STATES, FAILED_STATES } from './landing.js';
 import { repairOffline } from './pr-offline.js';
 import { WATCHED } from './pr-outside.js';
 import { CardDown, heldCard, type HeldCard } from './pr-cards.js';
-import { rowSaved } from './row-news.js';
+import { rowSaved } from './task-row.js';
 
 type Deps = PrFixDeps & { readonly rows: () => readonly PrRow[] };
 const FAILED: ReadonlySet<string> = new Set([...FAILED_STATES, 'dropped', 'cancelled']);

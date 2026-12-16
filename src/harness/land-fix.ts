@@ -24,7 +24,7 @@ import { idsOf, TERMINAL } from './landing.js';
 import { finishedForMerge, label, markMerged, sweptOnto, tipOf, whileMerging, workOf, type Landable, type Work } from './landed.js';
 import { ABORTED } from './merge-into.js';
 import { wayFor } from './merge-way.js';
-import { rowSaved } from './row-news.js';
+import { rowSaved } from './task-row.js';
 import { fileChild } from './accounting-parent.js';
 import { saveFinal } from './kept-saved.js';
 

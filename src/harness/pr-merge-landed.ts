@@ -8,7 +8,7 @@ import { goalTasksMerged, taskFixesMerged } from './goal-tasks.js';
 import { git } from './results.js';
 import { syncBase } from './base-sync.js';
 import { checkOwnPermission } from './judge.js';
-import { rowSaved } from './row-news.js'; import { heldNames } from '../workers/branch-names.js';
+import { moveTask, rowSaved } from './task-row.js'; import { heldNames } from '../workers/branch-names.js';
 
 type Landing = { readonly briefy: boolean; readonly intent?: PublicationIntent; readonly external?: PublicationIntent; readonly work?: boolean; /** The commit GitHub merged it as, where its owner did. */ readonly mergedSha?: string | null };
 const MERGED_AS = 'merged-as:';
@@ -32,9 +32,8 @@ const markLandedWork = (d: PrWatchDeps, pr: PrRow, { auto }: { readonly auto: bo
     ? d.store.writeRowEvent(
       { kind: 'goal', id: pr.workId, expectedState, patch: { state: 'merged', fromStates: ['planning', 'awaiting', 'running', 'done', 'failed', 'dropped'] } },
       { type: 'goal.merged', goalId: pr.workId, branch: pr.branch, into: pr.base, repo: pr.repo, at: Date.now() }, d.bus.inject)
-    : d.store.writeRowEvent(
-      { kind: 'task', id: pr.workId, expectedState, patch: { state: 'merged', fromStates: ['queued', 'running', 'verifying', 'paused', 'blocked', 'done', 'failed', 'dropped'] } },
-      { type: 'task.merged', taskId: pr.workId, branch: pr.branch, files: [], auto, into: pr.base, repo: pr.repo, at: Date.now() }, d.bus.inject);
+    : moveTask(d, { id: pr.workId, expectedState }, { state: 'merged', fromStates: ['queued', 'running', 'verifying', 'paused', 'blocked', 'done', 'failed', 'dropped'] },
+      { type: 'task.merged', branch: pr.branch, files: [], auto, into: pr.base, repo: pr.repo });
   return saved.ok ? ok(undefined) : saved;
 };
 

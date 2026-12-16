@@ -557,7 +557,7 @@ const PICTURE_EVENTS: ReadonlySet<string> = new Set(['worker.screen', 'worker.im
 export const LIVE_EVENTS: ReadonlySet<string> = new Set([...PICTURE_EVENTS, 'turn.doing', 'turn.thinking', 'turn.calling', 'tool.progress', 'worker.meter', 'worker.delta', 'worker.thinking', 'worker.calling', 'worker.progress', 'task.row', 'task.worktree', 'front.waiting']);
 
 export type TurnKind = z.infer<typeof turnKind>;
-type Event = z.infer<typeof eventSchema>;
+export type Event = z.infer<typeof eventSchema>;
 export type Stamped = z.infer<typeof stampedSchema>;
 /** Pauses and failures carried by the interruption event are resumable, never an actual drop. */
 /** The task an event is about; '' for one about none. */

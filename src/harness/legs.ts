@@ -11,8 +11,8 @@ import type { CompletionRef } from '../core/completion.js';
 import { parseBriefLine, type Mode } from '../core/intent.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { faulted, faultIn, tryAgain, withFault, type Fault } from '../core/fault.js';
-import { board, rowSaved, waiting } from './row-news.js';
-export { board, waiting, requeue } from './row-news.js';
+import { board, moveTask, rowSaved } from './task-row.js'; import { waiting } from './row-news.js';
+export { board } from './task-row.js'; export { waiting, requeue } from './row-news.js';
 import type { Semaphore } from '../core/semaphore.js';
 import type { Curator } from '../memory/curator.js';
 import type { Store, TaskPatch, TaskRow } from '../memory/store.js';
@@ -210,11 +210,8 @@ export const pauseIdle = (o: TaskRunnerOptions, row: TaskRow | undefined, why: s
   return ok(queuedPaused(row.id));
 };
 
-/** **One run of a task at a time** (row 41). A task is under way in `going` from the moment a run of it is asked for
- *  until that run ends — through its slot, its compile and its worker's boot, where no lease says so yet — and a run
- *  asked for in that while is refused in `busy`'s words. The runner knew a task was running only once a worker held
- *  it, so a second `/resume`, a board drag or a plan card answered `start` in that while started a second run on the
- *  same task and its checkout. Beside `requeue`, its first step, for the cap `tasks.ts` is at. */
+/** **One run of a task at a time** (row 41): a task is under way in `going` from the moment a run of it is asked for until
+ *  that run ends, its wait for a slot included, and another asked for in that while is refused in `busy`'s words. */
 export const oneRun = <T>(going: Map<string, Promise<Result<T, string>>>, taskId: string, busy: string, run: () => Promise<Result<T, string>>): Promise<Result<T, string>> => {
   if (going.has(taskId)) return Promise.resolve(err(busy));
   const { promise, resolve, reject } = Promise.withResolvers<Result<T, string>>(); const pending = promise.finally(() => going.delete(taskId)); going.set(taskId, pending);
@@ -227,24 +224,20 @@ const announceFailure = (o: Pick<TaskRunnerOptions, 'store' | 'bus'> & { readonl
     // The end of a task replaces whatever the row was saying: a parked reason left standing under `failed` read as
     // "still parked" and drew two more kills on a row already killed (the owner's screenshot, 2026-09-02).
     const pause = pausedBy(message);
-    const row = o.store.task(taskId);
-    const repo = row.ok ? row.value?.repo ?? '' : '';
     // A pause is not a failure, and it is said as itself (row 8): the row, the room and the notice all read the
     // event's name, and a pause that rode `task.failed` drew "failed" on every one of them.
     const saved = pause === null
-      ? o.store.writeRowEvent({ kind: 'task', id: taskId, patch: { state: 'failed', fromStates: o.ownerStop === true ? ['queued', 'running', 'verifying', 'paused', 'blocked'] : ['queued', 'running', 'verifying'], summary: message, lastAction: '' } }, { type: 'task.failed', taskId, message, ...withFault(fault), repo, at: Date.now() }, o.bus.inject)
-      : o.store.writeRowEvent({ kind: 'task', id: taskId, patch: { state: 'paused', fromStates: ['queued', 'running', 'verifying'], summary: message, lastAction: '' } }, { type: 'task.paused', taskId, why: pause, lift: resumeLift(taskId), repo, at: Date.now() }, o.bus.inject);
+      ? moveTask(o, taskId, { state: 'failed', fromStates: o.ownerStop === true ? ['queued', 'running', 'verifying', 'paused', 'blocked'] : ['queued', 'running', 'verifying'], summary: message, lastAction: '' }, { type: 'task.failed', message, ...withFault(fault) })
+      : moveTask(o, taskId, { state: 'paused', fromStates: ['queued', 'running', 'verifying'], summary: message, lastAction: '' }, { type: 'task.paused', why: pause, lift: resumeLift(taskId) });
     if (!rowSaved(o.bus, taskId, saved)) {
+      const row = o.store.task(taskId);
       if (row.ok && row.value !== null && ['queued', 'running', 'verifying'].includes(row.value.state)) board(o, taskId, { lastAction: `completion blocked: ${message}` });
       return saved;
     }
     return ok(undefined);
 };
 
-/** The task really is over: the row first, then the news — whoever reacts to it (a goal, the review loop) reads
- *  the report from the board, and a row that lags its event is a bug nobody can see (E27 caught that). Beside
- *  `board` and `waiting` because it is the third of the same act — one fact, said to the board and to the bus
- *  (R29) — and moved here from the runner on the trade this file's helpers above were (2026-09-16). */
+/** The task really is over: its row and the news in one write (`task-row.ts`), its report or its reason on the row. */
 export const announce = (o: Pick<TaskRunnerOptions, 'store' | 'bus' | 'curator' | 'repo'> & { readonly session?: Pick<TaskPatch, 'reopen'> | null; readonly completion?: CompletionRef; readonly ownerStop?: true }, taskId: string, outcome: Result<Report, string>, workerId: string): Result<void, Error> => {
   if (!outcome.ok) return announceFailure(o, taskId, outcome.error, faultIn(outcome));
   return announceDone(o, taskId, outcome.value, workerId);

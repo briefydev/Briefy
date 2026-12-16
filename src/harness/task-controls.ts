@@ -9,7 +9,7 @@ import type { TaskControls } from '../tools/types.js';
 import type { WorkerAdapter } from '../workers/adapter.js';
 import { NOT_A_PROJECT } from '../workers/worktree.js';
 import { screenControls } from './screen.js';
-import { rowSaved } from './row-news.js';
+import { moveTask, rowSaved } from './task-row.js';
 import { tellGoal } from './tell-anywhere.js';
 import { greyedClis, roomControls } from './room-controls.js';
 import { roomAdapters } from '../workers/index.js';
@@ -83,7 +83,7 @@ export const taskControls = (workers: Workers, d: TaskDeps): TaskControls => {
     }
     // The row is written before the event, or the task sits at its schema default — `queued`, no adapter —
     // and reads as waiting forever instead of failed (§13: task #5 in the owner's own store).
-    const saved = store.writeRowEvent({ kind: 'task', id: taskId, patch: { state: 'failed', fromStates: ['queued'], summary: noPool } }, { type: 'task.failed', taskId, message: noPool, repo: d.folder, at: Date.now() }, bus.inject);
+    const saved = moveTask({ store, bus }, taskId, { state: 'failed', fromStates: ['queued'], summary: noPool }, { type: 'task.failed', message: noPool, repo: d.folder });
     if (!rowSaved(bus, taskId, saved)) return;
     // The row still fails, exactly as before — but asking for work in a folder that is not a repo is the moment
     // the offer is *about*, so it is raised here rather than leaving a dead end with a sentence on it.

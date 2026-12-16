@@ -9,7 +9,7 @@ import { readPr, type PrView } from './pr-read.js';
 import type { PrWatchDeps } from './pr-watch.js';
 import type { Result } from '../core/result.js';
 import type { PrRow } from '../memory/store.js';
-import { rowSaved } from './row-news.js';
+import { rowSaved } from './task-row.js';
 
 /** A stopped PR is read this seldom: an old one nobody merges or closes stays stopped for good. */
 const STOPPED_EVERY_MS = 600_000;

@@ -8,6 +8,7 @@ import { ok, type Result } from '../core/result.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import { latestCompletion } from '../memory/task-completion.js';
 import { fixesIn } from './fix-line.js';
+import { board } from './task-row.js';
 
 type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 
@@ -40,7 +41,7 @@ const markCarried = (store: TaskStore, row: TaskRow, goal: Goal): Result<void, E
   if (current === null) throw new Error(`task #${row.id} disappeared during merge reconciliation`);
   if (current.branch !== row.branch || current.goalId !== goal.id) throw new Error(`task #${row.id} changed during merge reconciliation`);
   if (current.state === 'merged') return ok(undefined);
-  return store.updateTask(row.id, { state: 'merged', fromStates: ['done'] });
+  return board({ store }, row.id, { state: 'merged', fromStates: ['done'] });
 };
 
 export const goalTasksMerged = async (store: TaskStore, git: Git, repo: string, goal: Goal): Promise<readonly string[]> => {
@@ -48,8 +49,7 @@ export const goalTasksMerged = async (store: TaskStore, git: Git, repo: string, 
   if (!rows.ok) throw rows.error;
   const went: TaskRow[] = [];
   for (const row of rows.value) {
-    if (!eligible(row, goal)) continue;
-    if (await carriedIn(git, repo, goal, row)) went.push(row);
+    if (eligible(row, goal) && await carriedIn(git, repo, goal, row)) went.push(row);
   }
   const saved = store.transaction(() => {
     const prepared = goal.prepare?.();
@@ -124,7 +124,7 @@ const markFix = (store: FixStore, fix: Seen): boolean => {
   const read = store.task(fix.id);
   const now = read.ok ? read.value : null;
   if (now?.state !== 'done' || now.reviewOf !== fix.reviewOf || ownOf(store, fix.id) !== fix.own) return false;
-  return store.updateTask(fix.id, { state: 'merged', fromStates: ['done'] }).ok;
+  return board({ store }, fix.id, { state: 'merged', fromStates: ['done'] }).ok;
 };
 
 /** The ids of the fixes marked merged with `task`, whose own merge the caller has already saved. Never throws. */

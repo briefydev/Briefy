@@ -29,7 +29,7 @@ import { ownersWord } from './answers.js';
 import { OWNERS_PRECEDENCE } from './brief.js';
 import { handoff } from '../workers/handoff.js';
 import { filedFrom } from './fix-line.js';
-import { rowSaved } from './row-news.js';
+import { moveTask, rowSaved } from './task-row.js';
 
 type Sources = Pick<Store, 'events' | 'task' | 'tasks'>;
 const legacySource = (store: Sources, taskId: string): ReturnType<NonNullable<Assign['filed']>> => {
@@ -95,9 +95,8 @@ export const headForAnswer = (lease: Leased, answer: true | undefined): Progress
 
 /** A short job that cannot run says why on its row and to its caller. */
 export const failedAnswer = (o: Pick<AnswerDeps, 'store' | 'bus'>, taskId: string, message: string): Result<never, string> => {
-  if (!rowSaved(o.bus, taskId, o.store.updateTask(taskId, { state: 'failed', fromStates: ['queued', 'running', 'verifying'], summary: message }))) return err('could not save answer failure');
-  o.bus.emit({ type: 'task.failed', taskId, message });
-  return err(message);
+  const saved = moveTask(o, taskId, { state: 'failed', fromStates: ['queued', 'running', 'verifying'], summary: message }, { type: 'task.failed', message });
+  return err(rowSaved(o.bus, taskId, saved) ? message : 'could not save answer failure');
 };
 
 /** First run, queued replay and explicit resume all read the same immutable request and restrictions. */
