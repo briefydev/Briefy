@@ -209,7 +209,7 @@ const LOSES_BY: Readonly<Record<string, Loses>> = {
 };
 /** Words that open a segment before its program: a loop's, a condition's, a wrapper that hands on a command — so
  *  `for f in *; do ffmpeg -y …` is read as the ffmpeg it runs. */
-export const OPENING: ReadonlySet<string> = new Set(['do', 'then', 'else', 'elif', 'if', 'while', 'until', '!', 'time', '{', '(', 'xargs', 'nohup', 'env']);
+const OPENING: ReadonlySet<string> = new Set(['do', 'then', 'else', 'elif', 'if', 'while', 'until', '!', 'time', '{', '(', 'xargs', 'nohup', 'env']);
 export const segmentLoses = async (cwd: string, all: readonly string[]): Promise<boolean> => {
   if (all.some((w) => DELETES.has(programOf(w)))) return true;
   const words = all.slice(Math.max(0, all.findIndex((w) => !/^\w+=/u.test(w) && !OPENING.has(w))));
