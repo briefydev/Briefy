@@ -3,16 +3,15 @@ import { err, ok } from '../core/result.js';
 import { taskIn } from '../memory/store.js';
 import { bootHarness, filedTask, reportDone } from './fixture.js';
 import { reviewRead } from './findings.js';
-import { reviewerHarness, reviewRef, startedJob } from './review-fixture.js';
+import { reviewRef } from './review-fixture.js';
 import { createReview } from './review.js';
-import { fileReviewTask } from './review-session.js';
-import { afterRestart } from './restart.js';
 import * as results from './results.js';
 import * as branchDiff from './branch-diff.js';
 import { until } from '../workers/fixture.js';
-import { ASKED_AGAIN, SHORT_REVIEW } from '../memory/short-jobs.js';
-import { captureReviewInput } from './clean-review.js';
-import { atReviewedHead } from './review-state.js';
+import { SHORT_REVIEW } from '../memory/short-jobs.js';
+import { atReviewedHead, decidedBlock } from './review-state.js';
+import { createBus } from '../core/events.js';
+import { createCurator } from '../memory/curator.js';
 import { emptyReport } from '../workers/report.js';
 import { SMALL_CHANGE_LINES } from './review-size.js';
 
@@ -49,7 +48,7 @@ describe('immutable review verdicts', () => {
     });
     const started: string[] = [];
     const makeLoop = () => loopOn(h, {
-      effort: () => 'high', reviewerFor: () => 'review-cli:model-b',
+      reviewerFor: () => 'review-cli:model-b',
       start: (id) => { started.push(id); },
     });
     let loop = makeLoop();
@@ -223,33 +222,6 @@ describe('immutable review verdicts', () => {
     expect([stale.mock.calls, publish.mock.calls]).toEqual([[['the review has no immutable input head; ask again for the current work']], []]);
   });
 
-  it('replays original evidence but refuses to clear a branch that has moved on', async () => {
-    const r = reviewerHarness({ answer: '{"findings":[]}' });
-    const target = filedTask(r.h, 'change a', { branch: 'task-ref', base: reviewRef('base'), state: 'done', reviewFindings: JSON.stringify([FOUND]) });
-    const of = taskIn(r.h.store, target);
-    if (of === undefined) throw new Error('missing task');
-    const filed = fileReviewTask({ ...r.job.session, start: () => undefined }, 'Review old work\n\nThe diff:\n+old evidence\n\nThis is a short reviewer job. Read only the supplied evidence.', 'review', {
-      of, inputState: { reviewInput: captureReviewInput({ store: r.h.store, bus: r.h.bus, repo: '/r' }, of), base: reviewRef('old-base'), head: reviewRef('old-head'), answer: 'findings' }, against: 'writer-cli:model-a', persist: true,
-    });
-    if (!filed.ok) throw new Error(filed.error);
-    startedJob(r.h.store, filed.value);
-    afterRestart(r.h.store, r.h.bus, '', undefined);
-    const git = vi.spyOn(results, 'git').mockImplementation((_repo, args) => Promise.resolve(documentationRead(args) ?? ok(`${reviewRef('new-head')}\n`)));
-    const ended = Promise.withResolvers<undefined>();
-    const loop = createReview({ ...r.job.session, repo: '/r', saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'review-cli:model-b', settled: () => { ended.resolve(undefined); } });
-    try {
-      expect(loop.recover(target).ok).toBe(true);
-      await ended.promise;
-      expect(branchDiff.reviewChanges).toHaveBeenCalledWith(r.h.store, '/r', target, { base: reviewRef('old-base'), head: reviewRef('old-head') });
-      expect(r.starts[0]?.line).toContain('+old evidence');
-      expect(r.starts[0]?.from).toBe(reviewRef('old-head'));
-      expect(git.mock.calls.map((c) => c[1])).toEqual([['diff', '--no-ext-diff', '--no-textconv', `${reviewRef('base')}..${reviewRef('old-head')}`, '--'], ['rev-parse', 'task-ref']]);
-      expect(taskIn(r.h.store, target)?.reviewFindings).toBe(JSON.stringify([FOUND]));
-      expect(r.h.seen.filter((e) => e.type === 'task.reviewed')).toEqual([]);
-      expect(r.h.seen.filter((e) => e.type === 'task.alert').map((e) => e.detail).join('\n')).toContain('cannot clear the newer work');
-    } finally { loop.stop(); }
-  });
-
   it('never answers /review with a review on record that predates the branch’s latest commit', async () => {
     const h = bootHarness();
     const reviewed = { state: 'reviewed', blocking: 1, other: 0, confidence: null, upTo: reviewRef('old-head') } as const;
@@ -274,32 +246,21 @@ describe('immutable review verdicts', () => {
     filedTask(h, 'fix it again', { branch: 'next-ref', state: 'failed', reviewOf: id });
     await expectChain();
   });
+});
 
-  /** #2600 as the 17:41 restart left it: the re-check of fix F against task T's review, filed before v50 saved its
-   *  request, its reviewer cut at the fix commit it read. `newer` is a later fix of the chain that never finished. */
-  const legacyRecheck = (o: { readonly newer?: string } = {}) => {
+describe('what a quick review is told the repo decided', () => {
+  it('each decision in the reviewed task’s own goal, with its numbers, and nothing where none was made', () => {
     const h = bootHarness();
-    const target = filedTask(h, 'change a', { branch: 'task-ref', base: reviewRef('base'), state: 'done', reviewFindings: JSON.stringify([FOUND]), review: { state: 'reviewed', blocking: 1, other: 0, confidence: null, upTo: reviewRef('task-head') } });
-    const fix = filedTask(h, 'fix what the review found', { branch: 'fix-ref', state: 'done', reviewOf: target });
-    if (o.newer !== undefined) filedTask(h, 'fix it again', { branch: 'next-ref', state: o.newer, reviewOf: target });
-    const job = filedTask(h, `Review prefix\n\nRe-check fix #${fix} of task #${target}: what it changed\n\nThis is a short reviewer job. Read only the supplied evidence.`, { mode: 'review', reviewOf: target, base: reviewRef('fix-read') });
-    startedJob(h.store, job);
-    chain(reviewRef('fix-read'));
-    const started: string[] = [];
-    const loop = loopOn(h, { start: (_id, line) => { started.push(line); }, reviewerFor: () => '' });
-    return { h, target, job, started, loop };
-  };
-
-  // Wave 7: no model reads a fix again. The re-check a restart cut is asked of nobody: its round ends as a round does
-  // now (`round-check.ts`), and no review is filed in its place.
-  it.each([{ newer: undefined }, { newer: 'failed' }, { newer: 'merged' }])('ends the re-check a restart cut, asking no model, once (newer fix: $newer)', async ({ newer }) => {
-    const { h, target, job, started, loop } = legacyRecheck(newer === undefined ? {} : { newer });
-    try {
-      expect(afterRestart(h.store, h.bus, '', undefined).reread).toEqual([target]);
-      expect(loop.recover(target).ok).toBe(true);
-      expect(await until(() => taskIn(h.store, job)?.summary === ASKED_AGAIN, 10_000)).toBe(true);
-      expect(started).toEqual([]);
-      expect(afterRestart(h.store, h.bus, '', undefined).reread).toEqual([]);
-    } finally { loop.stop(); }
+    const [own, other] = ['own', 'other'].map((label) => { const made = h.store.addGoal(label); if (!made.ok) throw made.error; return made.value; });
+    const id = filedTask(h, 'tighten the pitch', { repo: '/r', goalId: own ?? null });
+    const row = taskIn(h.store, id);
+    if (row === undefined) throw new Error('missing task');
+    expect(decidedBlock({ store: h.store, repo: '/r' }, row)).toBe('');
+    const keep = (text: string, tags?: string[]): void => { expect(createCurator(h.store, createBus(), '/r').propose({ text, kind: 'decision', source: 'test', ...(tags === undefined ? {} : { tags }) }).ok).toBe(true); };
+    keep('PITCH = 3 over PITCH = 2 because pitch 2 fails 22 of 27 captures (E44, 2026-09-17)');
+    keep('PITCH = 5 over PITCH = 4 because pitch 4 fails 9 of 27 captures (E44, 2026-09-17)', [`goal:${other ?? ''}`]);
+    const said = decidedBlock({ store: h.store, repo: '/r' }, row);
+    expect(said).toContain('- decided: PITCH = 3 over PITCH = 2 — why: pitch 2 fails 22 of 27 captures');
+    expect(said).not.toContain('PITCH = 5');
   });
 });

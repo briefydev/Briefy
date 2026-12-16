@@ -136,7 +136,7 @@ describe('a task that made a file is read by a reviewer session, whatever its li
     expect(await measured(SHORT, 'trivial', '/nonexistent-repo-for-a-film', { kept: [FILM] })).toEqual({ depth: 'session', said: [madeSaid('film')], asked: 0 });
   });
 
-  // With own calls on, a trivial task is waived before any depth is read (`review.ts byEffort`): only while it made nothing.
+  // With own calls on, a trivial task is waived before any depth is read (`review.ts bySize`): only while it made nothing.
   it('a trivial task is waived only while it made nothing — a verdict that did not pass kept nothing', () => {
     const h = bootHarness();
     const id = filedTask(h, withSpec('trim the film', { ...SPEC, size: 'trivial' }), { branch: 'briefy/task-1', state: 'done' });

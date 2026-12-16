@@ -48,7 +48,7 @@ const MERGING = 'Merge: ';
  *  holds it to (`hookWidth`, `core/phrase.ts wholeSubject`), the whole line leading the body when it was cut (drive
  *  2026-09-22 row 17). A goal's body is what it landed (`landedList`). Which work it was is the trace on its last line
  *  (`Briefy-Task: <id>`), as a worker's own commits carry it: the goal check, the goal's base and the edits reader find a
- *  landing's task by it (`goal-check.ts`, `goal-base.ts`, `edits-read.ts`). */
+ *  landing's task by it (`goal-check.ts`, `goal-base.ts`). */
 export const landingMessage = (id: string, brief: string, summary: string, merging = false): string => {
   const asked = (brief.split('\n')[0] ?? '').trim();
   const [first = '', ...rest] = isGoalId(id) ? [] : unhinted(summary).trim().split('\n');

@@ -152,10 +152,6 @@ describe('the four things that mean the owner had to say something again', () =>
   });
 
   // Developer drive, 2026-12-10: a new feature in the same files came back as "#16: you changed its work after it landed".
-  it('learns nothing from a later commit to the same files: that is a number, never a correction', () => {
-    expect(candidateOf(store(), { type: 'task.edited', taskId: '1', sha: 'abc', files: ['src/ui/editor.ts'], subject: 'Colour the list command', seq: 4, at: 4 })).toBe(null);
-  });
-
   it('reads a merge the owner undid', () => {
     const c = candidateOf(store(), { type: 'task.reverted', taskId: '1', branch: 'briefy/task-1', summary: 'the composer', seq: 4, at: 4 });
     expect(c).toMatchObject({ source: 'reversal', shall: 'not land the composer the way #1 did — its merge was undone' });
@@ -371,7 +367,7 @@ const seeded = (): TestHarness => {
 // ── the three numbers ────────────────────────────────────────────────────────────────────────────────────────
 
 /** The seeded week's three numbers: #1 in one go of two, one re-explain over two tasks, 30,000 tokens over two. */
-const SEEDED_WEEK = { oneGo: '50% (1/2)', reExplains: '0.5', tokensPerTask: '15000.0', reviewBlocked: 'nothing yet', reverted: 'nothing yet', untouched: 'nothing yet' };
+const SEEDED_WEEK = { oneGo: '50% (1/2)', reExplains: '0.5', tokensPerTask: '15000.0', reviewBlocked: 'nothing yet', reverted: 'nothing yet' };
 
 describe('the three numbers the digest opens with', () => {
   it('counts the one-go rate off the first verdict, the re-explains per task and the tokens per accepted task', () => {
@@ -382,7 +378,7 @@ describe('the three numbers the digest opens with', () => {
   // would report the retry as the success, which is the number reading better the worse the week went.
   it('says so plainly when there is nothing to count yet', () => {
     const h = bootHarness();
-    expect(loopNumbers(h.store, '', Date.now())).toEqual({ oneGo: 'nothing yet', reExplains: 'nothing yet', tokensPerTask: 'nothing yet', reviewBlocked: 'nothing yet', reverted: 'nothing yet', untouched: 'nothing yet' });
+    expect(loopNumbers(h.store, '', Date.now())).toEqual({ oneGo: 'nothing yet', reExplains: 'nothing yet', tokensPerTask: 'nothing yet', reviewBlocked: 'nothing yet', reverted: 'nothing yet' });
   });
 
   it('counts only this week', () => {
@@ -416,15 +412,8 @@ describe('the two outcomes the learning plan is judged by', () => {
   });
 
   // The plan's one number (2026-10-14, S5): of the week's merges, those the owner never had to edit afterwards.
-  it('counts the week’s merges left untouched — one the owner edited after it landed is not', () => {
-    const h = bootHarness();
-    const edited: Stamped = { type: 'task.edited', taskId: '1', sha: 'abc', files: ['src/a.ts'], subject: 'name the button Save', seq: 3, at, repo: '' };
-    for (const e of [merged('1', 1), merged('2', 2), edited]) h.store.appendEvent(e);
-    expect(loopNumbers(h.store, '', at)).toMatchObject({ untouched: '50% (1/2)' });
-  });
-
   it('prints them on their own row under the three', () => {
-    expect(digestText(bootHarness().store, '', at)).toContain('review blocked first time: nothing yet · merges undone: nothing yet · merged untouched: nothing yet');
+    expect(digestText(bootHarness().store, '', at)).toContain('review blocked first time: nothing yet · merges undone: nothing yet');
   });
 });
 

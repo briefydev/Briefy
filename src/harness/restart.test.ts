@@ -48,7 +48,7 @@ import { filePlanTasks } from './goal-planning.js';
 import * as choices from './choices.js';
 import { createReview } from './review.js';
 import { backToGoal, resumeOn } from './goal-waits.js';
-import { ASKED_AGAIN } from '../memory/short-jobs.js';
+import { LEFT_BEHIND } from '../memory/short-jobs.js';
 import type { StartTask } from '../tools/types.js';
 import { EMPTY_USAGE } from '../providers/types.js';
 import * as workerEnv from '../workers/env.js';
@@ -89,6 +89,12 @@ const filed = (store: Store, brief: string, patch: Partial<Pick<TaskRow, 'state'
   return id.value;
 };
 
+/** A done task with a branch, and the brief of a short review of it. */
+const readmeReview = (store: Store): { readonly reviewed: string; readonly brief: string } => {
+  const reviewed = filed(store, 'add a README', { state: 'done' });
+  store.updateTask(reviewed, { branch: 'feature/readme' });
+  return { reviewed, brief: 'Review it.\n\nThis is a short reviewer job. Read only the supplied evidence.' };
+};
 const rowOf = (store: Store, id: string): TaskRow => {
   const row = taskIn(store, id);
   if (row === undefined) throw new Error(`no row ${id}`);
@@ -1352,8 +1358,7 @@ describe('work a restart interrupted', () => {
   ])('ends short jobs with %s, preserves owner holds, and asks the review again', (summary) => {
     const store = freshStore();
     const { bus, seen } = recording();
-    const reviewed = filed(store, 'add a README', { state: 'done' });
-    const brief = 'Review it.\n\nThis is a short reviewer job. Read only the supplied evidence.';
+    const { reviewed, brief } = readmeReview(store);
     const job = filed(store, brief, { state: 'paused', reviewOf: reviewed, summary });
     // …and a goal's planner (g188, 10:56 the same day: resumed beside the planner the goal's own boot started).
     const planner = store.addTask('Read the code and plan goal g188', 'investigate');
@@ -1378,7 +1383,7 @@ describe('work a restart interrupted', () => {
   // #2592, the review on record from before the fix, as the answer: nothing asked it again.
   // Wave 7: no model reads a fix again. The re-check a restart cut ends the fix's round at the next boot: the task takes the
   // fix, and what stood is a note — once, across another restart too.
-  it('ends a fix’s re-check a restart cut at the next boot, taking the fix, and once across another restart', async () => {
+  it.each(['one call', 'session'] as const)('ends a fix’s re-check a restart cut at the next boot, taking the fix, and once across another restart (reviewed by: %s)', async (by) => {
     vi.spyOn(THIS_FENCE, 'table').mockResolvedValue(ok([]));
     keepChoices();
     const cwd = await tempRepo();
@@ -1397,7 +1402,10 @@ describe('work a restart interrupted', () => {
     try {
       const blocker = { path: 'src/a.ts', line: 1, severity: 'must-fix', claim: 'standing blocker' };
       target = seedTask(first, 'change a', { state: 'done', branch: 'task', base: originalBase, reviewFindings: JSON.stringify([blocker]), review: { state: 'reviewed', blocking: 1, other: 0, confidence: null, upTo: older } });
-      fix = seedTask(first, 'fix what the review found', { state: 'done', branch: 'fix', reviewOf: target });
+      const read = by === 'session' ? seedTask(first, 'Review the change', { mode: 'review', reviewOf: target, state: 'done' }) : target;
+      fix = seedTask(first, 'fix what the review found', { state: 'done', branch: 'fix', reviewOf: read });
+      const ended = fakeDone(first.store, fix);
+      if (!ended.ok) throw ended.error;
       job = seedTask(first, `Review prefix\n\nRe-check fix #${fix} of task #${target}: what it changed\n\nThis is a short reviewer job. Read only the supplied evidence.`, { mode: 'review', reviewOf: target, base: fixCommit, state: 'running', workerId: 'lost-worker' });
     } finally { await first.stop(); }
 
@@ -1406,13 +1414,13 @@ describe('work a restart interrupted', () => {
     try {
       expect(await until(() => rowOf(second.store, target).review?.upTo === fixCommit, 10_000)).toBe(true);
       expect([gitIn(cwd, ['rev-parse', 'task']), rowOf(second.store, target).review?.blocking]).toEqual([fixCommit, 0]);
-      expect(await until(() => rowOf(second.store, job).summary === ASKED_AGAIN, 10_000)).toBe(true);
+      expect(await until(() => rowOf(second.store, job).summary === LEFT_BEHIND, 10_000)).toBe(true);
       noted = rowOf(second.store, target).reviewFindings;
     } finally { await second.stop(); }
 
     const third = await boot();
     try {
-      expect([rowOf(third.store, target).reviewFindings, rowOf(third.store, job).summary]).toEqual([noted, ASKED_AGAIN]);
+      expect([rowOf(third.store, target).reviewFindings, rowOf(third.store, job).summary]).toEqual([noted, LEFT_BEHIND]);
     } finally { await third.stop(); }
   });
 
@@ -1424,8 +1432,7 @@ describe('work a restart interrupted', () => {
     const { bus, seen } = recording(store);
     const line = (place: number): string => queuedLine({ here: { running: 1, limit: 1 }, all: { taken: 1, limit: 1 }, place, holds: 4, rank: 'build' });
     const waiters = [1, 2, 3].map((place) => filed(store, `slot waiter ${String(place)}`, { state: 'queued', lastAction: line(place) }));
-    const reviewed = filed(store, 'add a README', { state: 'done' });
-    const brief = 'Review it.\n\nThis is a short reviewer job. Read only the supplied evidence.';
+    const { reviewed, brief } = readmeReview(store);
     const job = fileReviewTask({ store, bus, start: () => undefined }, brief, 'review', { of: rowOf(store, reviewed), from: 'feature/readme', against: 'writer:model-a', persist: true, inputState: { head: 'saved-head' } });
     if (!job.ok) throw new Error(job.error);
     store.updateTask(job.value, { state: hold, lastAction: line(4), ...(hold === 'paused' ? { summary: pausedOutcome(FOR_AN_UPDATE) } : {}) });
@@ -1444,7 +1451,7 @@ describe('work a restart interrupted', () => {
     const reviews: unknown[] = [];
     goOn(found, { store, bus, resume: () => Promise.resolve(), review: (request) => { reviews.push(request); }, updated: pausedForUpdate(store), ...queueAfterRestart({ runner: { run, resume }, assign: { rank: () => [], pin: () => ok('') }, offers: () => [] }, { store, bus }) });
     await vi.waitFor(() => { expect(started).toEqual([...waiters, job.value]); });
-    expect(run).toHaveBeenCalledWith(job.value, brief, 'review', { from: 'feature/readme', against: 'writer:model-a' });
+    expect(run).toHaveBeenCalledWith(job.value, brief, 'review', { from: 'saved-head', against: 'writer:model-a' });
     expect([rowOf(store, job.value).state, seen.some((e) => e.type === 'task.failed' && e.taskId === job.value), reviews]).toEqual(['queued', false, [reviewed]]);
     expect(seen.flatMap((e) => e.type === 'task.alert' && e.detail.startsWith('resumed after an update') ? [e.detail] : []))
       .toEqual(hold === 'paused' ? ['resumed after an update · started a fresh session'] : []);
