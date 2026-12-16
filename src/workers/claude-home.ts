@@ -113,7 +113,7 @@ const homeFor = (o: SpawnOptions): string => {
 };
 
 /** Where plan mode writes its plan, with the Write tool: `<config dir>/plans/<name>.md` (read from 2.1.295's bundle). */
-const PLANS_DIR = 'plans';
+export const PLANS_DIR = 'plans';
 
 /** Where the CLI files its sessions (`session-carry.ts`): `<config dir>/projects/<the checkout's key>/<id>.jsonl`. Read in
  *  2.1.312's bundle: `--resume <id>` looks for `<id>.jsonl` in the folder its cwd keys to (`iuo`, `_b`), and keeps the

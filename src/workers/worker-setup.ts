@@ -1,58 +1,64 @@
-// **A worker is your own agent** (the owner, 2026-12-16): a headless worker starts with the settings, instructions,
-// skills, commands, agents, hooks and plugins you gave your own CLI, as a room does (`own-config.ts`, `own-plugins.ts`).
-// It read none of them, so the same request met a lesser agent here than in your own terminal. Never the repo's: those
-// sources stay closed (`claude-home.ts INSTRUCTIONS_ONLY`).
+// **A worker is your own agent** (the owner, 2026-12-16): a headless worker starts with the instructions, skills,
+// commands, agents and output styles you gave your own CLI, and with the settings that say how it works. It read none of
+// them, so the same request met a lesser agent here than in your own terminal. Never the repo's: those sources stay
+// closed (`claude-home.ts INSTRUCTIONS_ONLY`).
 //
-// Nobody is at this terminal, and what the worker runs can read its home. So three things of your settings stay out:
-// - `env`: it can hold your keys, and can name another shell prefix or proxy, which is a way out of the jail;
-// - what answers a permission for you: your allow rules, and a PreToolUse or PermissionRequest hook — as a plugin with one
-//   stays out of a room. Your deny and ask rules come along. A skill can allow its own commands, so `stillAsks` sends every
-//   command and edit to Briefy's gate whatever the CLI would have let through;
-// - what would turn Briefy's own hooks or jail off: `disableAllHooks`, and the CLI's own sandbox, which cannot nest in it.
-// Your MCP servers are named for workers with `/context add` (`context-servers.ts`): a server can hold a key as well.
+// **Nothing of yours that starts a program comes along.** The CLI itself runs outside the jail, and only a command it
+// starts through its shell prefix goes in: a hook written with `args` skips the prefix, as a plugin's language server
+// does, and a hook inside the jail cannot read its own script, which the CLI takes for a refusal. So your hooks and your
+// plugins stay in your rooms (`claude-room.ts`), and a skill, command or agent that declares `hooks` or `mcpServers` of
+// its own stays out and is said. Of your settings only `KEPT` is read: the rest can hold a key, name a helper to run,
+// answer a permission for you, or turn Briefy's hooks or jail off. Your deny and ask rules come along. A skill can allow
+// its own commands, so `stillAsks` sends every command and edit to Briefy's gate whatever the CLI would have let through.
+// Your MCP servers are named for workers with `/context add` (`context-servers.ts`).
 import type { HookCallback } from '@anthropic-ai/claude-agent-sdk';
 import { constants } from 'node:fs';
-import { cp, rm, writeFile } from 'node:fs/promises';
+import { cp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { log } from '../core/log.js';
 import { OWNER_ONLY } from '../core/paths.js';
 import { tryCatch } from '../core/result.js';
 import { isObject } from '../core/schema.js';
-import { CONFIG_DIR, LEFT_OUT, objectAt, SETTINGS } from './own-config.js';
-import { enabledPlugins, leftOutNote, pluginFolders, vetPlugins } from './own-plugins.js';
+import { PLANS_DIR } from './claude-home.js';
+import { CONFIG_DIR, objectAt, SETTINGS } from './own-config.js';
 
 /** What you wrote for your own agent, each replaced whole: one you removed goes with the next worker. */
 const CARRIED: readonly string[] = ['CLAUDE.md', 'skills', 'commands', 'agents', 'output-styles'];
-const NOT_A_WORKERS: ReadonlySet<string> = new Set([...LEFT_OUT, 'env', 'disableAllHooks', 'sandbox', 'statusLine']);
-const ANSWERING: ReadonlySet<string> = new Set(['PreToolUse', 'PermissionRequest']);
+/** The settings a worker reads, none of which runs a program, holds a key or answers a permission. */
+const KEPT: ReadonlySet<string> = new Set(['model', 'outputStyle', 'language', 'attribution', 'includeCoAuthoredBy', 'respectGitignore', 'theme', 'editorMode']);
 
-const without = (value: unknown, left: ReadonlySet<string>): Readonly<Record<string, unknown>> => (isObject(value) ? Object.fromEntries(Object.entries(value).filter(([key]) => !left.has(key))) : {});
-
-/** Your settings as a headless worker reads them (see the file comment). */
+/** Your settings as a worker reads them (see the file comment). */
 export const workerSettings = (own: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> => {
   const { deny, ask } = isObject(own['permissions']) ? own['permissions'] : {};
   return {
-    ...without(own, new Set([...NOT_A_WORKERS, 'permissions', 'hooks'])),
+    ...Object.fromEntries(Object.entries(own).filter(([key]) => KEPT.has(key))),
     permissions: { ...(deny === undefined ? {} : { deny }), ...(ask === undefined ? {} : { ask }) },
-    hooks: without(own['hooks'], ANSWERING),
   };
 };
 
-/** Your setup copied into a worker's `home`, and the folders of the plugins it takes. Nothing here stops a worker: what
- *  could not be copied is said in the log, and it starts without it. `cli` vets the plugins (`own-plugins.ts`). */
-export const carrySetup = async (home: string, cli: string | null, from: string = homedir()): Promise<readonly string[]> => {
-  const dir = join(from, CONFIG_DIR);
+/** The head of a skill, command or agent: what stands between its two `---` lines. */
+const headOf = (text: string): string => (/^﻿?---\r?\n/u.test(text) ? text.split(/^---[ \t]*\r?$/mu)[1] ?? '' : '');
+const STARTS_A_PROGRAM = /^["']?(?:hooks|mcpServers)["']?[ \t]*:/mu;
+
+/** Your setup copied into a worker's `home`. Nothing here stops a worker: what could not be copied, and what stays out, is
+ *  said in the log, and it starts without it. A link is copied as what it points at, since a worker cannot follow it. */
+export const carrySetup = async (home: string, from: string = homedir()): Promise<void> => {
+  const dir = join(from, CONFIG_DIR), out: string[] = [];
+  const rides = async (at: string): Promise<boolean> => {
+    const found = await tryCatch(() => stat(at));
+    if (!found.ok) return false;
+    if (!found.value.isFile() || !at.endsWith('.md') || !STARTS_A_PROGRAM.test(headOf(await readFile(at, 'utf8')))) return true;
+    out.push(`${relative(dir, at)} left out: it starts a program of its own, which would run outside the jail`);
+    return false;
+  };
   const carried = await Promise.all(CARRIED.map(async (name) => {
     await rm(join(home, name), { recursive: true, force: true });
-    const copied = await tryCatch(() => cp(join(dir, name), join(home, name), { recursive: true, mode: constants.COPYFILE_FICLONE }));
+    const copied = await tryCatch(() => cp(join(dir, name), join(home, name), { recursive: true, dereference: true, mode: constants.COPYFILE_FICLONE, filter: rides }));
     return copied.ok || ('code' in copied.error && copied.error.code === 'ENOENT') ? '' : `${name}: ${copied.error.message}`;
   }));
   const settings = await tryCatch(() => writeFile(join(home, SETTINGS), JSON.stringify(workerSettings(objectAt(join(dir, SETTINGS)) ?? {})), { mode: OWNER_ONLY }));
-  if (cli === null || enabledPlugins(dir).length === 0) { said([...carried, settings.ok ? '' : settings.error.message]); return []; }
-  const vetted = await tryCatch(() => vetPlugins(cli, { dir }));
-  said([...carried, settings.ok ? '' : settings.error.message, vetted.ok ? leftOutNote(vetted.value) : vetted.error.message]);
-  return vetted.ok ? pluginFolders(home, vetted.value.carried) : [];
+  said([...carried, ...out, settings.ok ? '' : settings.error.message]);
 };
 
 /** Each line once while the daemon runs: every worker would say the same one again. */
@@ -63,7 +69,13 @@ const said = (lines: readonly string[]): void => {
 
 /** The tools that change something from inside the CLI: Briefy's gate rules on each, whatever a skill of yours allows. */
 const RULED_ON: ReadonlySet<string> = new Set(['Bash', 'Monitor', 'Edit', 'Write', 'NotebookEdit']);
+/** The plan the CLI itself writes on the plan dial, in the one folder of its home opened for it (`claude-home.ts`). */
+const ownPlan = (home: string, tool: string, input: unknown): boolean => {
+  const path = tool === 'Write' && isObject(input) ? input['file_path'] : undefined;
+  const at = typeof path === 'string' && isAbsolute(path) ? relative(join(home, PLANS_DIR), resolve(path)) : '';
+  return at !== '' && !at.startsWith('..');
+};
 /** **Every command and edit still reaches Briefy's gate** (`claude-stream.ts permissionGate`): the CLI takes `ask` over any
  *  allow, as the chat's session does (`claude-own.ts asksHook`). */
-export const stillAsks: HookCallback = (input) =>
-  Promise.resolve(input.hook_event_name === 'PreToolUse' && RULED_ON.has(input.tool_name) ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } } : {});
+export const stillAsks = (home: string): HookCallback => (input) =>
+  Promise.resolve(input.hook_event_name === 'PreToolUse' && RULED_ON.has(input.tool_name) && !ownPlan(home, input.tool_name, input.tool_input) ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } } : {});
