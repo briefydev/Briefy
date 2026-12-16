@@ -21,7 +21,7 @@ const heldMarks = async (path: string): Promise<readonly [string, number]> => [(
 describe('config', () => {
   it('reads an absent or broken file as "not chosen" and round-trips a choice', async () => {
     const path = join(await mkdtemp(join(tmpdir(), 'briefy-cfg-')), 'config.json');
-    const defaults = { nativeCodex: { enabled: false, stopAt: null, noticeReset: 0, noticeChoice: '', ordinaryAllowed: null, spendStopped: false }, front: null, policy: 'balanced', pin: '', pins: {}, roles: {}, review: 'on', suggest: 'on', theme: 'clay', repos: [], archived: [], fullAuto: [], dials: {}, efforts: {}, workerModels: {}, publishing: {}, fastMode: '', modelFallback: '', keepChat: '', prReviews: [], linearTeams: {}, marks: 'dots', slack: { folder: '', user: '', channel: '' }, schedules: [], sizes: {}, limits: {}, relay: { url: '', id: '', pushTickets: [], activityTickets: [], activityEndedAt: 0, summaryAt: '', summarySent: 0 }, endpoints: [], keys: {}, keyLimits: {}, context: [], browser: { port: 0, always: '' }, eye: { local: false }, onboarding: { toured: '', tips: [] }, learn: { idle: false, decisions: false }, update: { check: true, auto: true, prices: true, latest: '', checkedAt: 0, snoozedUntil: 0, snoozes: 0, ran: '' }, whenOut: {}, scale: { egressThread: true, egressTokens: true, tunnels: null, pinLocal: true, releaseRooms: true, holderBundle: true, holderTolerant: true, rollingUpdate: true, weighFootprint: true, countFollowsMemory: false, subscriptions: true, keptCards: true }, off: [] };
+    const defaults = { nativeCodex: { enabled: false, stopAt: null, noticeReset: 0, noticeChoice: '', ordinaryAllowed: null, spendStopped: false }, front: null, policy: 'balanced', pin: '', pins: {}, roles: {}, review: 'on', suggest: 'on', theme: 'clay', repos: [], archived: [], fullAuto: [], dials: {}, efforts: {}, workerModels: {}, publishing: {}, fastMode: '', modelFallback: '', keepChat: '', prReviews: [], linearTeams: {}, marks: 'dots', slack: { folder: '', user: '', channel: '' }, schedules: [], sizes: {}, limits: {}, relay: { url: '', id: '', pushTickets: [], activityTickets: [], activityEndedAt: 0, summaryAt: '', summarySent: 0 }, endpoints: [], keys: {}, keyLimits: {}, context: [], browser: { port: 0, token: '', always: '' }, eye: { local: false }, onboarding: { toured: '', tips: [] }, learn: { idle: false, decisions: false }, update: { check: true, auto: true, prices: true, latest: '', checkedAt: 0, snoozedUntil: 0, snoozes: 0, ran: '' }, whenOut: {}, scale: { egressThread: true, egressTokens: true, tunnels: null, pinLocal: true, releaseRooms: true, holderBundle: true, holderTolerant: true, rollingUpdate: true, weighFootprint: true, countFollowsMemory: false, subscriptions: true, keptCards: true }, off: [] };
     expect(await readConfig(path)).toEqual({ ...defaults, planChat: false });
     expect((await writeConfig(path, { front: 'x:y' })).ok).toBe(true);
     expect(await readConfig(path)).toEqual({ ...defaults, planChat: false, front: 'x:y' });
@@ -174,7 +174,7 @@ describe('config', () => {
     // The second is a file Briefy could not read: it is set aside and a new one written, closed too.
     for (const before of ['{}', 'not json']) {
       await writeFile(path, before, { mode: 0o644 });
-      expect((await writeConfig(path, { browser: { port: 4, always: '' } })).ok).toBe(true);
+      expect((await writeConfig(path, { browser: { port: 4, token: 't', always: '' } })).ok).toBe(true);
       expect((await stat(path)).mode & 0o777).toBe(0o600);
     }
   });

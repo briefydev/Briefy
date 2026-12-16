@@ -19,7 +19,6 @@ import type { Chrome } from './browser-fixture.js';
 import type { Cases, Eyes } from './browser-stand.js';
 import { caseGroup, write, type Checks } from './kit.js';
 import type { Group } from './runner.js';
-import { doorsMap } from '../providers/openai-fixture.js';
 
 /** Where the own Chrome keeps its profile here: under the eval's home, as under the daemon's. */
 const PROFILE = 'chrome';
@@ -60,7 +59,7 @@ const ownChromeUp = async (o: OwnOptions): Promise<{ readonly chrome: Chrome; re
   const { logged, log } = standLog();
   const profile = join(paths.home, PROFILE);
   const own = createOwnChrome({ binary: () => Promise.resolve(binary), profile, log, changed: () => { browserLink()?.refresh(); } });
-  await startBrowserLink({ config: () => cfg, save, doors: doorsMap(), bus: createBus(), log, own: own.tabs, waiting: waitingNow });
+  await startBrowserLink({ config: () => cfg, save, bus: createBus(), log, own: own.tabs, waiting: waitingNow });
   const backends = startBackends({ extension: browserLink, own, door: null, config: () => cfg, save });
   const eyes = backends.for({ choose: null, profile: () => 'full-auto' });
   const up = await own.up({ headless: true, ...(o.args === undefined ? {} : { args: o.args }) });

@@ -123,15 +123,15 @@ const schema = z.object({
    *  worker is given, by a command it starts in its jail or a url — `[{ "name": "code", "command": ["index-server",
    *  "--stdio"] }]`, written by `/context add`. Briefy runs no index of its own; whichever server is named is the index. */
   context: z.array(z.object({ name: z.string(), command: z.array(z.string()).default([]), url: z.string().default('') })).default([]),
-  /** The paired Chrome's door (T3): the loopback port the daemon listens on for the extension, written the first time
-   *  an extension asks for the key (T33), 0 until then. The token that admits it is sealed in the store where the
-   *  relay's are (`core/sealed-tokens.ts`); `token` here is a build before's, read once and taken out. */
+  /** The paired Chrome's door (T3): the loopback port the daemon listens on for the extension, and the token that
+   *  admits it — both written the first time an extension asks for the key (T33), 0 and '' until then. The token is this machine's own
+   *  secret, kept where the relay's are. */
   /** `always` (T44; T11, T33 before it): the one door kept, by `/browser always extension|door|own` — the
    *  extension in the person's browser, the person's browser through its debug door, or Briefy's own window —
    *  and '' while none is: the extension or the door where one is there, else Briefy's own window, nobody asked.
    *  Nothing else sets it: `/browser open` is not kept. The old `ownAlways: true` is read once as `always: 'own'`
    *  and never written again. */
-  browser: z.object({ port: z.number().int().default(0), token: z.string().optional(), always: z.enum(['', 'extension', 'door', 'own']).default('') }).prefault({}),
+  browser: z.object({ port: z.number().int().default(0), token: z.string().default(''), always: z.enum(['', 'extension', 'door', 'own']).default('') }).prefault({}),
   /** The local eye (T6 row 5, D18): false until `/eye on` was asked for and its card answered. Nothing is
    *  downloaded, started or asked while this is false, and `/eye off` writes it back. */
   eye: z.object({ local: z.boolean().default(false) }).prefault({}),
@@ -334,8 +334,8 @@ const stampHolding = async (path: string, text: string): Promise<string | undefi
  *  where nothing is to change, and nothing is written. */
 type FilePatch = Partial<Config> | ((now: Config) => Partial<Config> | null);
 
-/** A patch is merged over what the file already holds, so choosing a front never forgets the policy. The file is
- *  the owner's alone (`writeOwnerOnly`): it held the browser's token and the relay's two before. This process's writes
+/** A patch is merged over what the file already holds, so choosing a front never forgets the policy. The file
+ *  holds the browser's token, so it is the owner's alone (`writeOwnerOnly`). This process's writes
  *  take turns: two at once each read the file before the other wrote it, and the later put the earlier's field back. */
 export const writeConfig = (path: string, patch: FilePatch): Promise<Result<void, string>> => inTurn(path, () => written(path, patch));
 

@@ -22,7 +22,6 @@ import { createBus, type EventBus, type Stamped } from '../core/events.js';
 import { sleep } from '../core/time.js';
 import { initial, reduce, type Screen } from '../ui/state.js';
 import { launchChrome, type Chrome, type Page } from './browser-fixture.js';
-import { doorsMap } from '../providers/openai-fixture.js';
 import { caseGroup, write, type Checks } from './kit.js';
 import type { Group } from './runner.js';
 const POLL_MS = 50;
@@ -77,9 +76,9 @@ const standUp = async (evalId: string, o: StandOptions = {}): Promise<Stand> => 
     seen.push(e);
     screen = reduce(screen, e);
   });
-  // The stand's home before its link: the host script runs from there and asks the stand's socket for the key (T33).
+  // The stand's home before its link: the link keeps the key file the host script answers from there (T33).
   const home = await mkdtemp(join(tmpdir(), 'briefy-stand-'));
-  const deps: BrowserDeps = { config: () => cfg, save: (patch: Partial<Config>) => { cfg = { ...cfg, ...patch }; return Promise.resolve(); }, doors: doorsMap(), bus, log: (l: string) => { logged.push(l); }, waiting: waitingNow, home, ...(o.front === undefined ? {} : { front: o.front }) };
+  const deps: BrowserDeps = { config: () => cfg, save: (patch: Partial<Config>) => { cfg = { ...cfg, ...patch }; return Promise.resolve(); }, bus, log: (l: string) => { logged.push(l); }, waiting: waitingNow, home, ...(o.front === undefined ? {} : { front: o.front }) };
   let link = await startBrowserLink(deps);
   // The process's one picker (T11), as the daemon starts it: the tools reach the link through it. No own
   // Chrome on this stand — the extension is what is gated here.
