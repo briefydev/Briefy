@@ -50,6 +50,14 @@ const untouched = (h: Rig): void => {
   noRemoteBranch(h);
   expect(h.store.prOf(h.id)).toEqual(ok(null));
 };
+/** `/pr` goes through, and GitHub was asked for one PR in all. */
+const opensOne = async (h: Rig): Promise<void> => {
+  expect(await refusal(h)).toBe('');
+  expect(creations(h.service.calls)).toHaveLength(1);
+};
+/** GitHub's own answer to each call, handed back as `say` has it. */
+const answeredBy = (h: Rig, say: (args: readonly string[], result: Awaited<ReturnType<Gh>>) => Awaited<ReturnType<Gh>>): Gh =>
+  async (cwd, args, options) => say(args, await h.service.gh(cwd, args, options));
 const publishedRig = async (): Promise<Rig> => {
   const h = await rig();
   await expectPublication(h, { succeeded: true });
@@ -125,8 +133,7 @@ describe('the first publication', () => {
     untouched(h);
     expect(before.ok && before.value?.lastAction).toBe((() => { const now = h.store.task(h.id); return now.ok && now.value?.lastAction; })());
     rmSync(hook);
-    expect(await refusal(h)).toBe('');
-    expect(creations(h.service.calls)).toHaveLength(1);
+    await opensOne(h);
   });
 
   it('says GitHub’s own words where it refused the PR, and the next /pr opens it', async () => {
@@ -141,11 +148,10 @@ describe('the first publication', () => {
     for (const listLost of [false, true]) {
       const h = await rig();
       let made = false;
-      const gh: Gh = async (cwd, args, options) => {
-        const result = await h.service.gh(cwd, args, options);
+      const gh = answeredBy(h, (args, result) => {
         if (args[1] === 'create') { made = true; return err('response unavailable'); }
         return listLost && made && args[1] === 'list' ? err('response unavailable') : result;
-      };
+      });
       expect((await refusal(h, gh)) === '').toBe(!listLost);
       if (listLost) expect(await refusal(h)).toBe('');
       expect(creations(h.service.calls)).toHaveLength(1);
@@ -156,8 +162,7 @@ describe('the first publication', () => {
   it('takes the same PR up where its row could not be saved the first time', async () => {
     const h = await rig(), keep = vi.spyOn(h.store, 'keepPr').mockReturnValueOnce(err(new Error('PR row unavailable')));
     try { expect(await refusal(h)).toContain('could not be saved: PR row unavailable'); } finally { keep.mockRestore(); }
-    expect(await refusal(h)).toBe('');
-    expect(creations(h.service.calls)).toHaveLength(1);
+    await opensOne(h);
   });
 
   it('never pushes to an address that holds a password, nor says it', async () => {
@@ -200,13 +205,12 @@ describe('a second publication of the same work', () => {
 
   it.each(['closed', 'merged', 'another repository', 'another base'] as const)('pushes nothing where the PR on GitHub is %s', async (change) => {
     const h = await updating(), tip = remoteTip(h);
-    const gh: Gh = async (cwd, args, options) => {
-      const result = await h.service.gh(cwd, args, options);
+    const gh = answeredBy(h, (args, result) => {
       if (!result.ok || args[0] !== 'api') return result;
       const swap = { closed: ['"state":"open"', '"state":"closed"'], merged: ['"state":"open","merged_at":null', `"state":"closed","merged_at":"2026-01-01T00:00:00Z","merge_commit_sha":"${'f'.repeat(40)}"`], 'another repository': ['"full_name":"o/r"', '"full_name":"other/r"'], 'another base': ['"ref":"main"', '"ref":"other"'] }[change];
       expect(result.value).toContain(swap[0]);
       return ok(result.value.replace(swap[0] ?? '', swap[1] ?? ''));
-    };
+    });
     expect(await refusal(h, gh)).toMatch(change === 'closed' || change === 'merged' ? new RegExp(`^PR #7 is ${change} on GitHub`, 'u') : /is not the one Briefy kept/u);
     expect([remoteTip(h), edits(h.service.calls).length, h.store.prOf(h.id)]).toEqual([tip, 0, h.prior]);
   });
