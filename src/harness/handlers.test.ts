@@ -647,14 +647,14 @@ describe('^Z on a line you sent', () => {
     expect([await act.invoke({ verb: 'undo' }, ctx('y')), kills]).toEqual([ok('undone: take back your line “add a README”: #1 stops'), ['1']]);
     // A stop with no line is restarted by ^Z with no card; asked by the chat, it is confirmed first, and a no takes nothing back.
     b.bus.emit({ type: 'task.failed', taskId: '2', message: 'killed by you' });
-    expect(await act.invoke({ verb: 'undo' }, ctx('n'))).toEqual(ok('left as it is: restart #2 from its last checkpoint'));
+    expect(await act.invoke({ verb: 'undo' }, ctx('n'))).toEqual(ok('nothing was undone, the answer was no: restart #2 from its last checkpoint'));
     expect([asked, cards]).toEqual([['Take back your line “add a README”? #1 stops.', 'Restart #2 from its last checkpoint?'], []]);
     await b.stop();
   });
 
   it('takes its confirm down when your next line arrives, and takes nothing back', async () => {
     const { b, undo, kills } = await lineFiled((_id, at) => { at.bus.emit({ type: 'turn.started', turnId: 't2', kind: 'chat', input: 'never mind' }); });
-    expect([await undo(), kills]).toEqual(['left as it is: take back your line “add a README”: #1 stops', []]);
+    expect([await undo(), kills]).toEqual(['nothing was undone, the answer was no: take back your line “add a README”: #1 stops', []]);
     await b.stop();
   });
 
