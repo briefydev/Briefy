@@ -79,12 +79,6 @@ export const legEffort = (dial: Effort, p: { readonly role: string; readonly mod
   return levelFor(workerEffort(dial, seat, parseSpec(p.line)?.size ?? null), facts === null ? null : facts.efforts);
 };
 
-/** The chat's level. Thinking stays off where the model allows it — the fastest the chat has ever run, and what it
- *  ran before the dial (measured 2026-09-25: effort moves a short answer by less than the noise with thinking off) —
- *  so the dial reaches the chat as the effort level alone: terser and fewer tool calls at `low`, today's at `high`. */
-export const frontEffort = (dial: Effort): ModelEffort => dial;
-
-
 /** Fast mode — Opus served at up to 2.5× the output speed, billed to usage credits and never to the plan — is a
  *  `low` thing only, and only after the owner has said yes to its card, which is asked once and remembered. */
 export const FAST_YES = 'yes';

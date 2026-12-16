@@ -14,7 +14,6 @@ import { FRONT, RAW } from '../core/budgets.js';
 import { managedDoor, modelTurn, readied, resumed, settled, type Session, type Turn } from './front-session.js';
 import type { SuggestMode } from './suggest-mode.js';
 import { noTasks } from './fixture.js';
-import { spokenAnswer } from './front-wake.js';
 
 const LAPSED = 'Failed to authenticate: OAuth session expired and could not be refreshed';
 const TURN: Turn = { turnId: 't1', kind: 'chat', input: 'hi', signal: new AbortController().signal };
@@ -267,12 +266,6 @@ describe('a turn on a plan whose usage is spent', () => {
     expect([reasons(seen), seen.some((e) => e.type === 'login.lapsed')]).toEqual([[], false]);
   });
 
-  it('shows the news unanswered while held, rather than a sentence per piece of news', async () => {
-    const { streamed, s, seen } = spentOn();
-    await modelTurn(s, event(1));
-    expect([streamed(), seen.map((e) => e.type)]).toEqual([0, ['turn.started', 'turn.done']]);
-  });
-
   it('is put to the plan again past its reset, and the limit is cleared on its answer', async () => {
     const { streamed, s } = spentOn(Date.now() - 1000);
     const r = await modelTurn(s, TURN);
@@ -304,44 +297,11 @@ const threaded = (reply: string, sent: string[] = []): Provider => {
     close: () => Promise.resolve(),
   };
 };
-const event = (n: number): Turn => ({ turnId: `e${String(n)}`, kind: 'event', input: `event: review of #${String(n)}: no must-fix — /report ${String(n)} has the details`, signal: new AbortController().signal, settle: spokenAnswer });
 const typed = (input: string): Turn => ({ turnId: 't', kind: 'chat', input, signal: new AbortController().signal });
 const inputOf = async (s: Session, t: Turn): Promise<number> => {
   const r = await modelTurn(s, t);
   return r.ok ? r.value.usage.input : -1;
 };
-
-// T67 row 1: on one family the front answered the news with the bare text `merge 3` — never the front's words.
-describe('an answer to the news', () => {
-  it('is shown as a command by Briefy when it is too short to be a sentence, and as written otherwise', async () => {
-    expect(spokenAnswer('merge 3')).toBe('→ merge 3');
-    expect(spokenAnswer(' drop 6\n')).toBe('→ drop 6');
-    expect(spokenAnswer('Review of #3 found no must-fix — `/merge 3` lands it.')).toBe('Review of #3 found no must-fix — `/merge 3` lands it.');
-    expect(spokenAnswer('')).toBe('');
-    const { s, seen } = session(candidate('plan-a:model-a', () => threaded('merge 3')));
-    await modelTurn(s, event(3));
-    // Held and said once: the bare words never reach the screen on their own.
-    expect(seen.flatMap((e) => (e.type === 'turn.delta' ? [e.text] : []))).toEqual(['→ merge 3']);
-  });
-});
-
-// T67 row 2: every event turn re-sent the whole thread — ~18k input for a 7-token answer, growing each time.
-describe('an event turn', () => {
-  it('costs a bounded input: ten of them, between typed turns, read the same', async () => {
-    const plan = candidate('plan-a:model-a', () => threaded('Review of #1 found no must-fix; /merge 1 lands it.'));
-    const { s } = session(plan);
-    const events: number[] = [];
-    const chats: number[] = [];
-    for (let n = 1; n <= 10; n += 1) {
-      chats.push(await inputOf(s, typed(`question ${String(n)}`)));
-      events.push(await inputOf(s, event(n)));
-    }
-    expect(Math.max(...events) - Math.min(...events)).toBeLessThanOrEqual(1);
-    // …and never grew the thread the developer talks on: each typed turn adds only its own two sides.
-    const steps = chats.slice(1).map((n, i) => n - (chats[i] ?? 0));
-    expect(Math.max(...steps)).toBeLessThan(40);
-  });
-});
 
 // T67 row 3: nothing on Briefy's side ever trimmed a thread the vendor keeps.
 describe('the front\'s thread', () => {

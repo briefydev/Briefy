@@ -61,6 +61,8 @@ const taskLine = (r: TaskRow, o: { readonly gate: string | null; readonly made: 
 
 const goalLine = (g: GoalRow): string => `${g.id} · ${lifecycleState('goal', g.state) ? g.state : `unknown (${g.state})`} · ${g.branch === null || g.branch === '' ? 'no branch' : `branch ${g.branch}`} · ${headline(g.line)}${g.summary === '' ? '' : ` · ${headline(g.summary)}`}`;
 
+const inPlay = (g: GoalRow): boolean => !lifecycleState('goal', g.state) || g.state === 'running' || g.state === 'awaiting' || g.state === 'planning';
+
 /** The rows a repo's board holds, newest last: every task still in play, and the newest finished ones. `all`
  *  lists every row there is. Read as the sidebar reads it — the same store, the same scope (A8). */
 export const boardText = (store: Pick<Store, 'tasks' | 'goals' | 'events'>, o: { readonly all: boolean }): string => {
@@ -71,7 +73,7 @@ export const boardText = (store: Pick<Store, 'tasks' | 'goals' | 'events'>, o: {
   const finished = rows.value.filter((r) => TERMINAL.has(r.state));
   const shown = o.all ? rows.value : [...finished.slice(-FINISHED_ROWS), ...live];
   const hidden = rows.value.length - shown.length;
-  const goalLines = (goals.ok ? goals.value : []).filter((g) => o.all || !lifecycleState('goal', g.state) || g.state === 'running' || g.state === 'awaiting' || g.state === 'planning').map(goalLine);
+  const goalLines = (goals.ok ? goals.value : []).filter((g) => o.all || inPlay(g)).map(goalLine);
   return [
     ...(shown.length === 0 ? ['no tasks on this board yet'] : shown.map((r) => taskLine(r, { gate: DONE_STATES.has(r.state) ? verdictGate(newestVerdict(store, r.id), onBaseOf(store, r.id)) : null, made: DONE_STATES.has(r.state) ? madeLine(madeOf(store, r.id)) : '' }))),
     ...(hidden > 0 ? [`… ${String(hidden)} older finished task${hidden === 1 ? '' : 's'} not listed (all: true lists them)`] : []),
@@ -79,12 +81,25 @@ export const boardText = (store: Pick<Store, 'tasks' | 'goals' | 'events'>, o: {
   ].join('\n');
 };
 
+/** The tasks and goals in play alone, '' where none is: what rides on a typed line. */
+export const liveText = (store: Pick<Store, 'tasks' | 'goals' | 'events'>): string => {
+  const rows = store.tasks(), goals = store.goals();
+  return [
+    ...(rows.ok ? rows.value : []).filter((r) => !TERMINAL.has(r.state) && r.state !== 'dropped').map((r) => taskLine(r, { gate: null, made: '' })),
+    ...(goals.ok ? goals.value : []).filter(inPlay).map(goalLine),
+  ].join('\n');
+};
+
 export const board = defineTool({
   name: 'board',
   description:
-    'The board of this repo, as data: every task still queued, running, verifying or paused, and the newest finished ones — id, state, mode, worker, cost, branch, goal, the line it was filed with, its last action, and its summary once it is over — plus every goal in play. Read this before saying anything about what is running, what finished, what a task cost or which branch holds it; never guess any of it. all: true lists every finished task too.',
+    'The board of this repo, as data: every task still queued, running, verifying or paused, and the newest finished ones — id, state, mode, worker, cost, branch, goal, the line it was filed with, its last action, and its summary once it is over — plus every goal in play, and which model answers, the dial, the limits and what has been spent. Read this before saying anything about what is running, what finished, what a task cost or which branch holds it; never guess any of it. all: true lists every finished task too.',
   schema: z.object({ all: z.boolean().default(false) }),
   permission: 'read',
   cost: 'free',
-  handler: (input, ctx) => Promise.resolve(toolOk(boardText(ctx.store, { all: input.all }))),
+  // The model, the dial, the limits and the spend are `/status details`' own words: said here when asked, not on every line.
+  handler: async (input, ctx) => {
+    const now = await ctx.command('/status details');
+    return toolOk([boardText(ctx.store, { all: input.all }), now.ok ? now.value : now.error].join('\n\n'));
+  },
 });

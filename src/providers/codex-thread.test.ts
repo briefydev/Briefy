@@ -660,7 +660,7 @@ describe('a codex chat in its own harness (task row 99)', () => {
     expect(config.features['in_app_local_automation']).toBe(false);
     // Briefy's own reads are not given twice: the thread reads with its shell.
     expect(String(start['developerInstructions'])).toContain('Briefy\'s tools are yours on this thread: board.');
-    expect(String(start['developerInstructions'])).toContain('You are Briefy, running inside Codex and using its tools');
+    expect(String(start['developerInstructions'])).toContain('You run inside Codex and use its tools.');
     expect(await answerers.get('th1')?.('item/commandExecution/requestApproval', { threadId: 'th1', itemId: 'c1', kind: 'command', command: 'touch made.txt' })).toEqual({ decision: 'accept' });
     expect(permitted).toEqual(['shell']);
     // A thread that closes stops answering: nothing of it is left behind on the shared process.

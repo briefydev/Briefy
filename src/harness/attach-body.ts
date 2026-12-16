@@ -238,7 +238,7 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<
     shadow: dialled.status,
     confirmFullAuto: dialled.confirm,
     // The effort dial (2026-09-25): kept by folder like the dial, and the first `low` asks the fast-mode question once.
-    store, bus, dial, setEffort: effortSetter({ folder, asker, config: shared.config, save: shared.save, set: (e) => { dial.effort = e; } }), setFast: fastSetter({ save: shared.save }),
+    store, bus, dial, effortChosen: () => Object.hasOwn(shared.config().efforts, folder), setEffort: effortSetter({ folder, asker, config: shared.config, save: shared.save, set: (e) => { dial.effort = e; } }), setFast: fastSetter({ save: shared.save }),
     // …and Briefy's own calls in workers (handoff step 1): kept by folder like the effort, read only through the one reader.
     suggestMode: sh.suggest, setSuggestMode: (m) => shared.save({ suggest: m }),
     noPool: booted.noPool,

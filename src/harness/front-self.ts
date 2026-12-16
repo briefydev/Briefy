@@ -43,7 +43,7 @@ const tasksOf = (o: FrontOptions): { readonly rows: readonly TaskRow[]; readonly
 /** Which model is answering, and which models a task could run on: asked constantly, and the prefix never said
  *  it, so the question went to the model and it guessed (§13, complaint 9). One line, because the question was
  *  one question (§27 P8) — it used to answer in two, with half of the second one spent saying "in this repo". */
-export const modelText = (o: Pick<FrontOptions, 'tasks'>, front: Front): string => `chat: ${chatName(front)} · tasks run on: ${workersSaid(o.tasks)}`;
+const modelText = (o: Pick<FrontOptions, 'tasks'>, front: Front): string => `chat: ${chatName(front)} · tasks run on: ${workersSaid(o.tasks)}`;
 
 /** The workers a task here runs on — or, where none can start here yet, the ones that will and the pool's own reason
  *  (walk 2, 2026-11-28: "nothing ready here" in a folder not yet a repo, though its first task then ran). */

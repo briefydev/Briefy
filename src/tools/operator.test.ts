@@ -45,7 +45,11 @@ describe('the board tool (know)', () => {
     // Who pays, and no `$0.00` for a turn not billed yet: on that, the chat told the owner a key worker ran on his
     // plan (step 4, 2026-10-12 t15).
     expect(text).toContain('#2 · running · investigate · raw-openai · paid by your API key · no cost billed yet — a turn is billed when it ends · no branch · why does the build fail · last: Read src/x.ts');
-    expect(await board.invoke({}, c)).toEqual({ ok: true, value: text });
+    // The model, the limits and the spend, in `/status details`' own words: no typed line carries them.
+    const commands: string[] = [];
+    const said = await board.invoke({}, { ...c, command: (line) => { commands.push(line); return Promise.resolve(ok('ceilings · $20 a goal')); } });
+    expect(said).toEqual({ ok: true, value: `${text}\n\nceilings · $20 a goal` });
+    expect(commands).toEqual(['/status details']);
   });
 
   // Step 4 (#160 #162 #164): a room you closed read `failed` to the chat; a task you stopped reads `stopped`.

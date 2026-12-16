@@ -31,7 +31,7 @@ import { commandNamed } from '../../core/commands.js';
 export type NewsPlan = { readonly hidden: ReadonlySet<number>; readonly into: ReadonlyMap<number, string>; readonly brief: ReadonlySet<number> };
 
 const TASK_ID = /#(\d+)\b/gu;
-/** How the front's answer of a few words is marked as Briefy's command, not its sentence (`spokenAnswer`). */
+/** How the front's answer of a few words is marked as Briefy's command, not its sentence. */
 const BARE = '→ ';
 
 /** The one task a line is about, or null where it names none or several (a goal's tally names each) — the news's, and
@@ -73,7 +73,7 @@ const turnsOf = (lines: readonly Keyed[]): { readonly answered: ReadonlySet<numb
 };
 
 /** An answer under its turn's note, where it has one: it answers the note unless it is a bare command (no answer to
- *  read the news from, `harness/front-wake.ts spokenAnswer`: `→ merge 3` — its news stays), and it is free news where
+ *  read the news from, `→ merge 3` — its news stays), and it is free news where
  *  its words are the note's. */
 const replied = (turn: Open | undefined, l: Extract<Keyed, { kind: 'reply' }>, o: { readonly n: number; readonly answered: Set<number>; readonly free: Set<number> }): void => {
   if (turn === undefined) return;

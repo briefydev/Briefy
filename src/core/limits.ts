@@ -451,7 +451,7 @@ export const blockedOf = (line: string): 'memory' | 'here' | 'door' | '' => {
  *  today — the ack that says `kept for F_0: …` is the rules grammar's, and `limitSaid` is the line it needs. */
 /** What a goal and a day may spend here. Its own line because the front's state carries it too (2026-10-01): a
  *  question about the budget reaches the model, which had nothing to read it from. */
-export const ceilingsLine = (v: { readonly limits: Limits; readonly note: string }): string =>
+const ceilingsLine = (v: { readonly limits: Limits; readonly note: string }): string =>
   `ceilings · ${usd(v.limits.goalUsd)} a goal · ${usd(v.limits.dayUsd)} a day${v.note === '' ? '' : ` · ${v.note}`}`;
 
 export const limitLines = (v: { readonly limits: Limits; readonly note: string; readonly rules: LimitPatch }): readonly string[] => {

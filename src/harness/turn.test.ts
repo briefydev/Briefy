@@ -529,24 +529,23 @@ describe('a turn runs every round its model calls tools in, and never ends in si
     expect(text).not.toContain(KEY);
   });
 
-  it('says it once, settled, on a turn whose answer is held — and never counts another turn’s calls', async () => {
+  it('says it once — and never counts another turn’s calls', async () => {
     const { bus, events, dispatcher, registry } = stand();
     bus.emit({ type: 'tool.called', turnId: 't0', callId: 'x', name: 'board', input: {} });
     const provider = rounds([...PAST_FIVE.map(recalling), []], []);
-    const r = await runTurn({ turnId: 't1', kind: 'chat', input: 'which node?', provider, request: { model: 'm', prefix: '', tools: registry.list(), maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus, settle: (text) => `[${text}]` });
-    expect(r.ok && r.value.text).toBe(`[${SAID_NOTHING}]`);
+    const r = await runTurn({ turnId: 't1', kind: 'chat', input: 'which node?', provider, request: { model: 'm', prefix: '', tools: registry.list(), maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus });
+    expect(r.ok && r.value.text).toBe(SAID_NOTHING);
     expect(events.filter((e) => e.type === 'turn.delta')).toHaveLength(1);
   });
 
   // The review of task #248 and its fix #251: an event's or a task's empty answer is its caller's to say — the news stays
-  // drawn (`spokenAnswer`, `news-said.ts`), "the task was not filed" — after calls or with none.
+  // drawn (`news-said.ts`), "the task was not filed" — after calls or with none.
   it('leaves an event’s or a task’s empty answer empty, after calls or with none, and says nothing on the bus', async () => {
     for (const kind of ['event', 'task'] as const) {
       for (const called of [false, true]) {
         const { bus, events, dispatcher, registry } = stand();
-        const settle = kind === 'event' ? { settle: (text: string): string => text } : {};
         const provider = called ? rounds([...PAST_FIVE.map(recalling), []], []) : toolless('');
-        const r = await runTurn({ turnId: 't1', kind, input: 'news', provider, request: { model: 'm', prefix: '', tools: called ? registry.list() : [], maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus, ...settle });
+        const r = await runTurn({ turnId: 't1', kind, input: 'news', provider, request: { model: 'm', prefix: '', tools: called ? registry.list() : [], maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus });
         const which = `${kind}, ${called ? 'after calls' : 'with none'}`;
         expect(r.ok && r.value.text, which).toBe('');
         expect(saidOn(events), which).toBe('');

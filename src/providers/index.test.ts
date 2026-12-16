@@ -282,7 +282,8 @@ describe('installed ACP chat', () => {
     const provider = acpProvider(acpOptions());
     const line = (content: string) => ({ role: 'user' as const, content }), answer = { role: 'assistant' as const, content: 'done', toolCalls: [] };
     const say = (messages: ChatRequest['messages']) => collectAcp(provider.stream(acpRequest({ messages })));
-    expect((await say([line('one')])).at(-1)?.type).toBe('done');
+    // As the chat sends it: the state in front of the line, which its history then keeps bare.
+    expect((await say([line('True now:\nnow: Wed\n\none')])).at(-1)?.type).toBe('done');
     expect((await say([line('one'), answer, line('two')])).at(-1)?.type).toBe('done');
     expect(cli.calls.map((c) => c.method)).toEqual(['initialize', 'session/new', 'session/prompt', 'session/prompt']);
     expect(prompts[0]).toContain('front instructions');

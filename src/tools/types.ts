@@ -166,6 +166,8 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   /** **The effort dial** (the owner, 2026-09-25): how fast this repo's work goes — `low` · `medium` · `high` — read by
    *  every worker's leg as it starts, so a change holds from the next leg of every running task. */
   readonly effort: () => Effort;
+  /** Whether the person chose it in this folder: unchosen, a chat on an installed CLI keeps that CLI's own level. */
+  readonly effortChosen?: () => boolean;
   /** Set it, kept by folder; asks at the first `low` unless an unattended caller passes `askFast: false`. */
   readonly setEffort: ReturnType<typeof effortSetter>;
   /** The fast-mode answer changed after its card: `ask` · `yes` · `no` (`effort-dial.ts fastSetter`). */

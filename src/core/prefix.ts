@@ -10,7 +10,7 @@ const SEPARATOR = '\n\n';
 export const hashOf = (text: string): string => createHash('sha256').update(text).digest('hex');
 
 export const assemblePrefix = (segments: readonly Segment[]): Prefix => {
-  const text = segments.map((s) => s.text).join(SEPARATOR);
+  const text = segments.flatMap((s) => (s.text === '' ? [] : [s.text])).join(SEPARATOR);
   return { text, hash: hashOf(text), segments };
 };
 

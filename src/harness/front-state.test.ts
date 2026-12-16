@@ -1,12 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { ceilingsLine } from '../core/limits.js';
 import { offlineFront } from './fixture.js';
 import { typedRule } from '../memory/fixture.js';
 import { FRONT } from '../core/budgets.js';
-import { digested, nowText, stateNow, stateText, tabText, withState } from './front-state.js';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { tempDir } from '../workers/fixture.js';
+import { digested, nowText, stateText, tabText, withState } from './front-state.js';
 import { segments } from './prefix-segments.js';
 
 describe('tabText', () => {
@@ -32,29 +28,28 @@ describe('tabText', () => {
   });
 });
 
-// The prefix tells the model to answer about cost from the state, and the state never carried it (2026-10-01): a
-// question about money the filter leaves to the model — "what has this cost", "how much have I spent" — had
-// nothing to be answered from but a guess (§13).
+// 2026-12-16: some 2,200 characters rode on every typed line, "hi" included, with finished tasks, the spend, the limits
+// and a file listing in them, and stayed in the agent's thread for good.
 describe('the state at a turn', () => {
-  it('carries what has been spent and what may be, in the words /status says them in', async () => {
+  it('says the clock alone where nothing runs, waits or changed: a finished task, the spend and the limits are not said', async () => {
     const b = await offlineFront();
+    const done = b.store.addTask('add a --count flag', 'implement');
+    if (!done.ok) throw new Error('no task');
+    b.store.updateTask(done.value, { state: 'merged' });
+    // Briefy's own check of a CLI's new version leaves a `dropped` row: over, and no task the person asked for.
+    const aside = b.store.addTask('Check that Briefy’s controls work', 'implement');
+    if (aside.ok) b.store.updateTask(aside.value, { state: 'dropped' });
     b.store.addUsage({ taskId: null, workerId: 'front', role: '', path: 'front', input: 900, output: 300, cacheRead: 0, cacheWrite: 0, costUsd: 0.25 });
-    const state = stateText({ store: b.store, tasks: b.tasks, fleet: b.front.settings.fleet, asker: b.asker }, b.front);
-    expect(state.split('\n')).toContain('spent so far: today (last 24 h): $0.25 priced · all time: $0.25 priced · 1k tokens over 1 turn');
-    expect(state.split('\n')).toContain(ceilingsLine(b.front.settings.fleet().view));
-    // The chat is Briefy (`prefix-segments.ts`): the state is its own, and names Briefy as no one else.
-    // Its head is a label: it rides in front of the user's line, so how to read the state is in the standing instructions.
-    expect(state.split('\n')[0]).toBe('Your state at this turn, true now:');
-    expect(state).not.toMatch(/Briefy/u);
+    const state = stateText({ store: b.store, asker: b.asker });
+    expect(state.split('\n').map((l) => l.replace(/^now: .*$/u, 'now'))).toEqual(['True now:', 'now']);
     await b.stop();
   });
 
-  // Task #445's probe: a cache keeps the leading bytes only, so what changes every turn comes after what does not.
   // The first-run walk, 2026-11-28: a rule typed in the conversation bound every worker at once, and the chat answered
   // "that rule is not among the rules I am shown this turn": its prefix holds the rules as the session began.
   it('names the rules kept and let go since the conversation began, which the prefix cannot hold', async () => {
     const b = await offlineFront();
-    const at = (prefix: ReturnType<typeof segments>): string => stateText({ store: b.store, tasks: b.tasks, fleet: b.front.settings.fleet, asker: b.asker, segments: prefix, cwd: '/nowhere', repo: '' }, b.front);
+    const at = (prefix: ReturnType<typeof segments>): string => stateText({ store: b.store, asker: b.asker, segments: prefix, cwd: '/nowhere', repo: '' });
     const began = segments('/nowhere', b.store, '');
     expect(at(began)).not.toContain('since this conversation began');
     const kept = typedRule(b.store, 'never change package.json');
@@ -75,21 +70,21 @@ describe('the state at a turn', () => {
     const review = b.store.addTask('You are reviewing a change, not fixing it.', 'review');
     if (!work.ok || !review.ok) throw new Error('no task');
     b.store.updateTask(review.value, { reviewOf: work.value });
-    const board = stateText({ store: b.store, tasks: b.tasks, fleet: b.front.settings.fleet, asker: b.asker }, b.front);
+    const board = stateText({ store: b.store, asker: b.asker });
     expect(board).toContain(`the review of #${work.value}`);
     expect(board).not.toContain('You are reviewing a change');
     await b.stop();
   });
 
-  it('puts the spend, the clock and the news after the board, so two turns share the bytes up to them', async () => {
+  // Task #445's probe: a cache keeps the leading bytes only, so what changes every turn comes after what does not.
+  it('puts the clock and the news after the tasks in play, so two turns share the bytes up to them', async () => {
     const b = await offlineFront();
-    const lines = stateText({ store: b.store, tasks: b.tasks, fleet: b.front.settings.fleet, asker: b.asker }, b.front, null, ['task #1 running']);
-    const at = (pick: (line: string) => boolean): number => lines.split('\n').findIndex(pick);
-    const board = at((l) => l === 'board:');
-    expect(board).toBeGreaterThan(0);
-    expect(at((l) => l.startsWith('spent so far: '))).toBeGreaterThan(board);
-    expect(at((l) => l.startsWith('now: '))).toBeGreaterThan(at((l) => l.startsWith('spent so far: ')));
-    expect(at((l) => l === 'news, newest last:')).toBeGreaterThan(at((l) => l.startsWith('now: ')));
+    b.store.addTask('add a --count flag', 'implement');
+    const lines = stateText({ store: b.store, asker: b.asker }, null, ['task #1 running']).split('\n');
+    const at = (start: string): number => lines.findIndex((l) => l.startsWith(start));
+    const order = ['in play:', '#1 · ', 'cards waiting on the user: none', 'now: ', 'news, newest last:'].map(at);
+    expect(order).toEqual([...order].sort((x, y) => x - y));
+    expect(order[0]).toBe(1);
     await b.stop();
   });
 
@@ -124,7 +119,7 @@ describe('the news at a turn', () => {
       b.store.ensureTask(id, `task ${id}`, 'implement');
       b.store.updateTask(id, { state });
     }
-    const lines = stateText({ store: b.store, tasks: b.tasks, fleet: b.front.settings.fleet, asker: b.asker }, b.front, null, news).split('\n');
+    const lines = stateText({ store: b.store, asker: b.asker }, null, news).split('\n');
     await b.stop();
     return lines.slice(lines.indexOf('news, newest last:') + 1);
   };
@@ -148,32 +143,12 @@ describe('the news at a turn', () => {
   // nothing of cards once none was up — so the thread's older line about one was all the model had to go on.
   it('says no card waits once the last one is answered, and names the one that still does', async () => {
     const b = await offlineFront();
-    const cardsOf = (): readonly string[] => stateText({ store: b.store, tasks: b.tasks, fleet: b.front.settings.fleet, asker: b.asker }, b.front).split('\n').filter((l) => l.startsWith('cards waiting on you') || l.startsWith('  #194'));
+    const cardsOf = (): readonly string[] => stateText({ store: b.store, asker: b.asker }).split('\n').filter((l) => l.startsWith('cards waiting on the user') || l.startsWith('  #194'));
+    b.store.ensureTask('194', 'set it up', 'implement');
     void b.asker.ask('run ./setup.sh?', ['y', 'n'], { taskId: '194', stopsWithTask: true, id: 'c194' });
-    expect(cardsOf()).toEqual(['cards waiting on you: 1', '  #194: run ./setup.sh?']);
+    expect(cardsOf()).toEqual(['cards waiting on the user: 1', '  #194: run ./setup.sh?']);
     b.asker.answer('c194', 'y');
-    expect(cardsOf()).toEqual(['cards waiting on you: none']);
+    expect(cardsOf()).toEqual(['cards waiting on the user: none']);
     await b.stop();
-  });
-  it('tells the model the board wins when the news disagrees', async () => {
-    const b = await offlineFront();
-    // Said once, in the standing instructions; the state's own head, in front of the user's line, is a label.
-    expect(segments('/nowhere', b.store, '').find((s) => s.name === 'profile')?.text).toContain('When the news and the board disagree, the board is right.');
-    expect(stateText({ store: b.store, tasks: b.tasks, fleet: b.front.settings.fleet, asker: b.asker }, b.front).split('\n')[0]).toBe('Your state at this turn, true now:');
-    await b.stop();
-  });
-});
-
-// Run 8 of the 17-job matrix (2026-12-03): the chat opened 13 of 15 jobs listing its folder in a request of its own.
-describe('the folder, named at the turn', () => {
-  it('names what the folder holds, shallow files first and generated trees skipped; an empty folder names nothing', async () => {
-    const b = await offlineFront();
-    const cwd = await tempDir();
-    const at = async (): Promise<readonly string[]> => (await stateNow({ store: b.store, tasks: b.tasks, fleet: b.front.settings.fleet, asker: b.asker, cwd, repo: '' }, b.front)).split('\n').filter((l) => l.startsWith('this folder holds'));
-    expect(await at()).toEqual([]);
-    await mkdir(join(cwd, 'drops', 'reel'), { recursive: true });
-    await mkdir(join(cwd, 'node_modules', 'x'), { recursive: true });
-    await Promise.all([writeFile(join(cwd, 'chapter2.md'), 'x'), writeFile(join(cwd, 'drops', 'reel', 'clip1.mp4'), 'x'), writeFile(join(cwd, 'node_modules', 'x', 'i.js'), 'x')]);
-    expect(await at()).toEqual(['this folder holds, read at this turn: chapter2.md, drops/reel/clip1.mp4']);
   });
 });

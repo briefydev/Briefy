@@ -20,7 +20,7 @@ import { basename } from 'node:path';
 import type { Asker } from './ask.js';
 import type { MadeAt, Offer } from './offer-init.js';
 import { takenInto, type Copy } from './project-files.js';
-import { briefyMade, lineUndone, madeNamed } from './made-project.js';
+import { briefyMade, lineUndone, madeNamed, madeNames } from './made-project.js';
 import { finderWords, newProjectName } from '../core/project-place.js';
 import { repoKey } from '../core/same-path.js';
 import { inForce } from './shadow.js';
@@ -290,7 +290,7 @@ const namedProject = async (o: Filing, input: string, said: Said): Promise<strin
   const typedIn = o.repo === '' ? o.cwd : o.repo;
   if (newProjectName(project) !== null) return newProject(o, { input, said, here, typedIn });
   const folder = await madeNamed(o.store, project);
-  if (folder === null) return project.trim().toLowerCase() === basename(typedIn).toLowerCase() ? null : `not filed: Briefy made no project called “${project}” — name one the state lists, or delegate again without project`;
+  if (folder === null) return project.trim().toLowerCase() === basename(typedIn).toLowerCase() ? null : `not filed: Briefy made no project called “${project}” — made so far: ${madeNames(o.store).join(', ') || 'none'}`;
   if (repoKey(folder) === repoKey(typedIn)) return null;
   const place = finderWords(folder, homedir());
   return filedThere(o, { folder, place, takeBack: () => Promise.resolve(`${place} stays: it was made before`) }, { input, said: here }, `filed in ${place}, a project made before`);

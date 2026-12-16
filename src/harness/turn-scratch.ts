@@ -2,7 +2,7 @@
 // CLI asked none). The chat picked fixed names in /tmp — `/tmp/dzpptx-build`, `/tmp/vcap_work` — so a later run reused
 // an earlier run's build script, a folder one line made was "outside this folder" to the next edit, and about twelve
 // folders were left loose in /tmp. Now a turn the person typed has one folder of its own under the system's temp folder,
-// named once per turn, told to the chat in the turn's state and handed to each shell line of the turn as TMPDIR (TMP,
+// named once per turn and handed to each shell line of the turn as TMPDIR (TMP,
 // TEMP, and LibreOffice's profile in it). What a line or an edit of the turn makes there, or anywhere in temp, is the
 // turn's own (`tools/shell.ts`, `own-door.ts`). The folder goes when the turn ends — kept only where the project holds a
 // link into it — and one left behind (a daemon that stopped mid-turn) is swept a day on, as the undo snapshots are.
@@ -129,6 +129,3 @@ export const endTurn = async (cwd: string, turnId: string): Promise<void> => {
  *  `soffice --convert-to` writes nothing under ~/Library. */
 export const scratchEnv = (dir: string): Readonly<Record<string, string>> =>
   ({ TMPDIR: dir, TMP: dir, TEMP: dir, UserInstallation: `file://${dir}/lo` });
-
-/** The line the turn's state carries. */
-export const scratchSaid = (dir: string): string => `this turn's scratch folder, TMPDIR in your shell lines: ${dir} — removed when the turn ends`;
