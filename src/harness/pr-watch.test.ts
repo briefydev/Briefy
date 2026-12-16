@@ -616,6 +616,15 @@ const withRedPr = async (run: (s: Stood, pr: PrRow) => Promise<void>): Promise<v
   }
 };
 
+/** Another fix of the same PR, at work: its id. */
+const otherRepair = (s: { readonly store: Store; readonly id: string }, brief: string): string => {
+  const task = s.store.addTask(brief, 'implement');
+  if (!task.ok) throw task.error;
+  s.store.updateTask(task.value, { state: 'running', reviewOf: s.id });
+  s.store.keepPr(s.id, { fixing: task.value });
+  return task.value;
+};
+
 const repairTask = (s: Stand, index: number): TaskRow => {
   const id = s.started[index];
   if (id === undefined) throw new Error(`no repair at ${String(index)}`);
@@ -735,11 +744,7 @@ describe('the PR watch, on full-auto', () => {
     const original = requiredPr(s);
     let tracked = '';
     if (kind === 'sibling') {
-      const task = s.store.addTask('Repair the other finding', 'implement');
-      if (!task.ok) throw task.error;
-      tracked = task.value;
-      s.store.updateTask(tracked, { state: 'running', reviewOf: s.id });
-      s.store.keepPr(s.id, { fixing: tracked });
+      tracked = otherRepair(s, 'Repair the other finding');
     } else s.store.keepPr(s.id, { answering: [{ key: 'comment:55', thread: '' }, { key: 'thread:review', thread: 'T-review' }] });
     pendingRepair(s, repair.id);
     const write = s.store.writeRowEvent.bind(s.store);
@@ -863,11 +868,7 @@ describe('the PR watch, on full-auto', () => {
     const original = requiredPr(s);
     let tracked = '';
     if (kind === 'sibling') {
-      const other = s.store.addTask('Repair another finding', 'implement');
-      if (!other.ok) throw other.error;
-      tracked = other.value;
-      s.store.updateTask(tracked, { state: 'running', reviewOf: s.id });
-      s.store.keepPr(s.id, { fixing: tracked });
+      tracked = otherRepair(s, 'Repair another finding');
     }
     const answering = requiredPr(s).answering;
     let replies = 0;
