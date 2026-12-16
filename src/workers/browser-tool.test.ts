@@ -73,7 +73,8 @@ describe('task browser actions used by agents', () => {
     const result = await runBrowserTool(accessWith(session, gate).access, { action: 'type', selector: '#name', text: 'Atlas', then: [{ action: 'select', selector: '#size', text: 'Two' }, { action: 'click', selector: '#submit' }] });
     expect(result.isError).toBe(true);
     expect(result.content[0]?.type === 'text' && result.content[0].text).toContain('2 earlier steps completed');
-    expect([gate.cards.length, pressed]).toEqual([1, []]);
+    expect(gate.cards).toHaveLength(1);
+    expect(pressed).toEqual([]);
   });
 
   it('keeps a failed server confirmation from sending the same save twice', async () => {
