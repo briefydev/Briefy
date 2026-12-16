@@ -82,7 +82,7 @@ export type SlotCaps = {
    *  memory is read, and bytes then hold nothing back — and what a start placed as `start`
    *  books for its worker. Running checks reserve bytes in this same semaphore without taking worker slots. */
   readonly memory?: { readonly budget: () => number | null; readonly cost: (start?: Start) => number };
-  /** Measured worker CPU shares the load-adjusted core budget. Unknown kinds keep their existing count rule. */
+  /** Measured worker CPU shares the load-adjusted core budget. Unmeasured kinds meet the count alone. */
   readonly cpu?: { readonly budget: () => number | null; readonly cost: (start?: Start) => number | undefined };
 };
 
@@ -110,7 +110,7 @@ export type Semaphore = {
   /** `group` is the repo the freed slot was working for, so the next pick can prefer its own. `id` is the task whose
    *  slot it was, so `state` stops reading the cap its start met. */
   readonly release: (group?: string, id?: string) => void;
-  /** Ask the queue again with no slot freed: a cap that rose — the plan's pace or the machine's load easing
+  /** Ask the queue again with no slot freed: a cap that rose — the plan's pace or the machine's memory easing
    *  (`core/pressure.ts`) — starts the waiters it now has room for, fairest first. A cap that fell stops nothing that
    *  holds a slot; it only holds the next start. */
   readonly admit: () => void;

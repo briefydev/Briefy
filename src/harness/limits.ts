@@ -59,10 +59,10 @@ export type Fleet = {
   readonly view: (repo: string) => LimitView;
   /** A repo attached: its declaration and its rules join the fold from now on. */
   readonly attach: (repo: string, src: RepoLimits) => void;
-  /** What the WIP semaphore asks at every decision (`core/semaphore.ts`): the daemon's cap under the plan's pace and
-   *  the machine's load, when either presses (`core/pressure.ts`) — a plan's pace only for a start placed on that plan. */
+  /** What the WIP semaphore asks at every decision (`core/semaphore.ts`): the daemon's cap under the plan's pace when it
+   *  presses (`core/pressure.ts`) — only for a start placed on that plan; the machine's load cuts no count. */
   readonly caps: SlotCaps;
-  /** Why a start placed as `start` is slowed right now — `plan 82% used, load 1.6 a core` — or '' when nothing presses it. */
+  /** Why a start placed as `start` is slowed right now — `plan 82% used, memory 12% free` — or '' when nothing presses it. */
   readonly slowed: (start?: Start) => string;
   /** How many workers this machine holds at once, with no repo's rules read: what a queued row names (P14). */
   readonly holds: () => number;
@@ -98,7 +98,7 @@ const NO_RULES = (): readonly FleetRule[] => [];
 /** How many of the latest checks weighed a check lane's booking reads the heaviest of. */
 const RECENT_CHECKS = 10;
 
-/** `pressure` slows starts by the plan's pace and the machine's load (`harness/pressure.ts`); it only ever lowers the
+/** `pressure` slows starts by the plan's pace (`harness/pressure.ts`); it only ever lowers the
  *  daemon's cap, so `of`, `view` and `/status` still read the owner's own numbers. `rules`: every repo's rules, read live,
  *  for the count a rule sets across all of them (S198) — the daemon's cap read no rule at all before, so "workers 2"
  *  held no slot and the default six ran after a restart. `budget`: the bytes free memory leaves of the machine's share
@@ -112,10 +112,6 @@ export const createFleet = (o: { readonly global: () => LimitPatch; readonly mac
   const weights = new Map<string, number>();
   const cpu = new Map<string, number>();
   const cpuOf = (start?: Start): number | undefined => start === undefined ? undefined : cpu.get(start.adapter);
-  const measured = (start?: Start): Start | undefined => {
-    const cores = cpuOf(start);
-    return start === undefined || cores === undefined ? start : { ...start, cores };
-  };
   // The heaviest adapter weighed, because a ceiling that is optimistic about memory is not a ceiling (P14).
   const heaviest = (): number | undefined => (weights.size === 0 ? undefined : Math.max(...weights.values()));
   const checks: number[] = [];
@@ -157,7 +153,7 @@ export const createFleet = (o: { readonly global: () => LimitPatch; readonly mac
       repos.set(repo, src);
     },
     caps: {
-      all: (start) => pressed(of('').workers, measured(start)).cap,
+      all: (start) => pressed(of('').workers, start).cap,
       here: (group) => of(group).here,
       login: (start) => o.login?.(start)?.cap ?? Number.POSITIVE_INFINITY,
       queued: () => of('').queued,
@@ -165,7 +161,7 @@ export const createFleet = (o: { readonly global: () => LimitPatch; readonly mac
       cpu: { budget: () => o.cpuBudget?.(machineCores(host)) ?? null, cost: cpuOf },
     },
     slowed: (start) => {
-      const why = pressed(of('').workers, measured(start)).why;
+      const why = pressed(of('').workers, start).why;
       const cores = cpuOf(start);
       return [why, o.login?.(start)?.why ?? '', ...(cores === undefined ? [] : [`CPU ${cores.toFixed(1)} cores a worker`])].filter((s) => s !== '').join(', ');
     },

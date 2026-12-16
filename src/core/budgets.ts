@@ -174,7 +174,7 @@ export const HOST = {
 export const QUOTA = { windowMs: 18_000_000, unnamedMs: 300_000 } as const; // 5 h, 5 min
 
 /** How hard the plan's pace, the machine's load and its free memory slow new worker starts, never a running one
- *  (`core/pressure.ts`): the load a core carries before starts slow, the cap's share a bare plan warning keeps, the
+ *  (`core/pressure.ts`): the load a core carries before measured workers' cores shrink, a bare plan warning's share, the
  *  share of memory the OS calls free below which starts slow (S196: the owner's Mac read 45% calm), how often the
  *  queue is re-asked. `drops`, the streams a vendor closed on one login: `burst` sessions closed inside `sameMs` of each
  *  other are a burst, and each burst inside `holdMs` halves (`share`) the cap a start on that login meets. `holdMs` spans
