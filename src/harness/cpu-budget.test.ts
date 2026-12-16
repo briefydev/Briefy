@@ -99,11 +99,12 @@ describe('one worker never takes the machine', () => {
     const gate = createGate({ store, bus: seen.bus, slots, quota: NO_QUOTA, repo: '/r', limits: () => fleet.of('/r'), holds: fleet.holds, slowed: fleet.slowed, assign: { rank: () => [{ adapter: 'raw-ollama', model: null }] }, doors: NO_DOORS });
     const started: number[] = [];
     try {
+      // The load cuts no count, measured or not: only the cores a measured worker books shrink with it.
       await watch.tick();
-      expect(fleet.caps.all({ adapter: 'codex' })).toBe(3);
+      expect(fleet.caps.all({ adapter: 'codex' })).toBe(9);
       await looks(watch, next, 1);
       expect(fleet.caps.all({ adapter: 'codex' })).toBe(9);
-      expect(fleet.caps.all({ adapter: 'unknown' })).toBe(3);
+      expect(fleet.caps.all({ adapter: 'unknown' })).toBe(9);
       for (let i = 0; i < 9; i += 1) void slots.take(`light-${String(i)}`, '/r', 'build', () => ({ adapter: 'codex' })).then(() => { started.push(i); });
       await Promise.resolve();
       expect(started).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
