@@ -717,6 +717,8 @@ describe('a sealed codex thread is the aside the planner is put to (2026-09-24)'
     const start = await onTheOwner({ sealed: true });
     expect(start).toMatchObject({ ephemeral: true, environments: [], dynamicTools: [], developerInstructions: 'p' });
     expect(start.config).toMatchObject({ features: OWNER_OFF, tools: NO_ASK, include_permissions_instructions: false });
+    // The login's own default, not known here: 'none' is refused by some models, so none is named.
+    expect(start.config).not.toHaveProperty('model_reasoning_effort');
   });
 });
 
