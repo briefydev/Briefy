@@ -42,32 +42,32 @@ export const sentTo = (findings: readonly Finding[], fixId: string | undefined):
   blockingIn(findings).filter((f) => (fixId === undefined ? f.fix === undefined && hasCheck(f) : f.fix === fixId || f.fix === undefined));
 
 const TAIL = 600;
+/** What a must-fix's check did after its round: passed, failed, or could not be run — no check, no head, not loaded, its
+ *  case never seen to run. Hono's task 49 (2026-12-16) said the last as "0 of 1 must-fix now pass their check". */
+type Outcome = 'passed' | 'failed' | 'unrun';
+const outcomeOf = (p: Proof | undefined): Outcome => (p?.verdict === 'passed' ? 'passed' : p !== undefined && failing(p.verdict) ? 'failed' : 'unrun');
 /** What the round's end says of one must-fix, by what its check did. */
 const noted = (f: Finding, p: Proof | undefined): Finding => {
   if (!hasCheck(f)) return setDown(f, NO_CHECK);
-  if (p?.verdict === 'passed') return setDown(f, 'its check passes after the one fix round');
-  const red = p !== undefined && failing(p.verdict);
-  const said = setDown(f, `${ROUND_SPENT} and its check ${red ? 'is still red' : 'did not run'}`);
-  const printed = (p?.evidence ?? '').trim().slice(-TAIL);
+  const did = outcomeOf(p);
+  if (did === 'passed') return setDown(f, 'its check passes after the one fix round');
+  const said = setDown(f, `${ROUND_SPENT} and its check ${did === 'failed' ? 'is still red' : 'could not be run'}`), printed = (p?.evidence ?? '').trim().slice(-TAIL);
   return printed === '' ? said : { ...said, claim: `${said.claim}\nIts check printed:\n${printed}` };
 };
 
-/** Each must-fix of `findings` the round was sent, checked on `head` and set down as a note; the rest as they were.
- *  `fixed`: how many of them their check now passes. A head that could not be read runs nothing. */
-export const roundNotes = async (repo: string, head: Result<string, string>, findings: readonly Finding[], fixId: string | undefined): Promise<{ readonly findings: readonly Finding[]; readonly sent: number; readonly fixed: number }> => {
+/** Each must-fix of `findings` the round was sent, checked on `head` and set down as a note, the rest as they were, and
+ *  how many sent passed, failed or could not be run. A head that could not be read runs nothing. */
+export const roundNotes = async (repo: string, head: Result<string, string>, findings: readonly Finding[], fixId: string | undefined): Promise<{ readonly findings: readonly Finding[] } & Readonly<Record<Outcome, number>>> => {
   const sent = sentTo(findings, fixId), checked = sent.filter(hasCheck);
   const proofs = !head.ok || checked.length === 0 ? [] : await runChecks(repo, head.value, checked.map((f) => ({ path: f.path, line: f.line, claim: f.claim, check: f.check })));
   const proofOf = (f: Finding): Proof | undefined => proofs[checked.findIndex((c) => c === f)];
-  return {
-    findings: findings.map((f) => (sent.includes(f) ? noted(f, proofOf(f)) : f)),
-    sent: sent.length,
-    fixed: proofs.filter((p) => p.verdict === 'passed').length,
-  };
+  const did = sent.map((f) => outcomeOf(proofOf(f))), count = (o: Outcome): number => did.filter((d) => d === o).length;
+  return { findings: findings.map((f) => (sent.includes(f) ? noted(f, proofOf(f)) : f)), passed: count('passed'), failed: count('failed'), unrun: count('unrun') };
 };
 
-/** What a round's end says on its row: how many of what it took now pass, what went wrong on the way, and that it is a note. */
-export const roundLine = (taskId: string, n: { readonly sent: number; readonly fixed: number }, [taken, head]: readonly [Result<string, string>, Result<string, string>]): string =>
-  [`one fix round done: ${String(n.fixed)} of ${mustFixLine(n.sent)} now pass their check`, ...(taken.ok ? [] : [`the fix was not taken in: ${taken.error}`]), ...(head.ok ? [] : [`its head could not be read: ${head.error}`]), `what stands is a note, and the work goes on — /review ${taskId} reads them`].join(' · ');
+/** What a round's end says on its row: how many of what it took now pass, failed or could not be run, what went wrong on the way, and that it is a note. */
+export const roundLine = (taskId: string, n: Readonly<Record<Outcome, number>>, [taken, head]: readonly [Result<string, string>, Result<string, string>]): string =>
+  [`one fix round done: ${String(n.passed)} of ${mustFixLine(n.passed + n.failed + n.unrun)} now pass their check`, ...(n.failed === 0 ? [] : [`check failed for ${String(n.failed)}`]), ...(n.unrun === 0 ? [] : [`check could not be run for ${String(n.unrun)}`]), ...(taken.ok ? [] : [`the fix was not taken in: ${taken.error}`]), ...(head.ok ? [] : [`its head could not be read: ${head.error}`]), `what stands is a note, and the work goes on — /review ${taskId} reads them`].join(' · ');
 
 /** What a round that could not start was to take — every must-fix no fix task holds — set down: why, or its missing check. */
 export const unstartedNotes = (findings: readonly Finding[], why: string): readonly Finding[] =>
