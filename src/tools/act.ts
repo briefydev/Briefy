@@ -66,7 +66,7 @@ const HELP = [
   // The owner, 2026-11-29: the chat ran `open -R` in its jailed shell, read exit 0 and said Finder was open. Nothing was.
   // That nothing sees the window is said by the act's own answer, when it runs (`show-file.ts SEEN`).
   '· show (text: a path inside this project folder, or "" for the folder itself) shows it in the user’s file manager — with no card, the way to put a file on their screen.',
-  '· undo (no id or text) takes back the newest step, as ^Z does, not /undo; say what its answer says.',
+  '· undo (no id or text) takes back the newest step, as ^Z does, not /undo — only when the user asks to take something back; say what its answer says.',
 ].join(' ');
 
 /** Read as `/publish` reads it (`publishArgs`): the name, and its visibility beside it — the card said "admin-dashboard-7
