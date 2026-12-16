@@ -1,38 +1,56 @@
 // **The one reading of which commands ask first**, on every route and every dial (the owner, 2026-12-15): a line that
-// publishes or sends, spends, reads a secret, deletes past the project, records the person, runs as the administrator,
-// changes the machine's settings, or acts on another machine. Read in code, before anything runs; a fetch, an app opened
-// and a script are ordinary work, and run.
+// publishes or sends, spends, reads a secret, deletes past the project, runs as the administrator, changes the
+// machine's settings, or acts on another machine. Read in code, before anything runs; a fetch, an app opened, a
+// screenshot and a script are ordinary work, and run.
 import { access } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, resolve } from 'node:path';
 import { bodiesRun, bodiless, gitVerbAt } from '../core/shell-line.js';
 import { piecesOf, runsIn } from '../core/shell-pieces.js';
 import { scan } from '../core/shell-scan.js';
-import { floorOf, liftsIn, secretReadIn } from '../harness/floors.js';
+import { floorOf, liftsIn, opened, permits, secretReadIn } from '../harness/floors.js';
 import { rulesSay } from '../harness/judge.js';
-import { recorder, shellWords } from '../harness/shell.js';
+import { shellWords } from '../harness/shell.js';
 import { turnBegan } from '../harness/turn-scratch.js';
 import { sends } from '../harness/typed-reach.js';
 import { describePermission } from '../workers/describe.js';
-import { keptFromWorkers, ownLog } from '../workers/jail.js';
+import { ownHome, ownLog, secretPlace } from '../workers/jail.js';
 import type { ToolContext } from './types.js';
 import { takesYours } from './yours.js';
 
 const word = (w: string): string => basename(w.replace(/^\\/u, ''));
 const ADMIN: ReadonlySet<string> = new Set(['sudo', 'doas', 'su']);
-/** Settings of the machine, the keychain and the clipboard: past the project whatever the line's words say. */
-const MACHINE: ReadonlySet<string> = new Set(['launchctl', 'crontab', 'systemsetup', 'networksetup', 'pmset', 'diskutil', 'csrutil', 'spctl', 'security', 'pbpaste', 'nvram', 'scutil', 'dscl', 'kextload', 'tccutil']);
+/** The keychain's own program: what it prints is a login or a key. */
+const KEYCHAIN = 'security';
+/** Settings of the machine and the clipboard: past the project whatever the line's words say. Left as it was: it is all
+ *  that stands before `diskutil eraseDisk`, `crontab -r` and `defaults delete` (the independent read, 2026-12-16). */
+const MACHINE: ReadonlySet<string> = new Set(['launchctl', 'crontab', 'systemsetup', 'networksetup', 'pmset', 'diskutil', 'csrutil', 'spctl', 'pbpaste', 'nvram', 'scutil', 'dscl', 'kextload', 'tccutil']);
+const DEFAULTS_WRITE: ReadonlySet<string> = new Set(['write', 'delete', 'import']);
 /** Programs that act on another machine, or hand it files. */
 const NETWORK: ReadonlySet<string> = new Set(['ssh', 'scp', 'sftp', 'ftp', 'nc', 'ncat', 'netcat', 'telnet', 'socat', 'mosh']);
 /** A place on another machine, as rsync names one (`host:path`): one between two folders here is a copy. */
 const AWAY = /^[^\s/:'"-][^\s/:'"]*:/u;
 const GH_MAKES: ReadonlySet<string> = new Set(['pr', 'issue', 'gist', 'repo']);
-const DEFAULTS_WRITE: ReadonlySet<string> = new Set(['write', 'delete', 'import']);
 const SHELLS: ReadonlySet<string> = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
 
 /** A path-like word as the shell will reach it. */
 const placeOf = (cwd: string, w: string): string => resolve(cwd, w.replace(/^~(?=\/|$)/u, homedir()).replace(/^\$\{?HOME\}?(?=\/|$)/u, homedir()));
 const pathish = (w: string): boolean => w.includes('/') || w.startsWith('.') || w.startsWith('~') || w.startsWith('$HOME');
+const placesOf = (cwd: string, command: string): readonly string[] => shellWords(command).filter(pathish).map((w) => placeOf(cwd, w));
+const own = (place: string): boolean => ownHome(place) && !ownLog(place);
+/** Every piece of a text between quotes, spaces, `=` and the shell's joins. */
+const PIECES = /[\s'"=@:,;|&()<>`]+/u;
+
+const READS_SECRET = 'it reads a secret', KEYS = 'it opens a folder where keys and logins are kept', READS_KEYCHAIN = 'it reads the keychain';
+/** Said of a line that names Briefy's own home where nothing walls it (`jail.ts ownHomeWall`). */
+const OWN_HOME = 'it opens Briefy’s own settings and records';
+/** A look or a secret is never a card that waits on full-auto: answered at once, with how to go on (`weighed.ts skipped`). */
+export const AT_ONCE: Readonly<Record<string, string>> = {
+  [READS_SECRET]: 'The user can run it themselves, or keep a rule that names the secret, as “.env may be read” does.',
+  [KEYS]: 'The user can run it themselves.',
+  [READS_KEYCHAIN]: 'The user can run it themselves.',
+  [OWN_HOME]: 'Look there with read_file or Briefy’s own tools instead; a change there is the user’s to make.',
+};
 
 /** One reading of a line in code: why it always takes the card, or nothing. */
 /** `there`: whether a path the line names is on disk, read before (`placesThere`). */
@@ -40,10 +58,13 @@ type At = { readonly ctx: ToolContext; readonly there: (path: string) => boolean
 type Limit = (command: string, at: At) => string | undefined;
 const secretOrMoney: Limit = (command, { ctx, there }) => {
   const req = describePermission('Bash', { command }, ctx.cwd);
-  const floor = floorOf(req, liftsIn(ctx.store, ctx.repo), there);
+  const lifts = liftsIn(ctx.store, ctx.repo);
+  const floor = floorOf(req, lifts, there);
   if (floor?.kind === 'money') return 'it spends money';
-  if (floor !== null || secretReadIn(req, there) !== null) return 'it reads a secret';
-  return shellWords(command).some((w) => pathish(w) && keptFromWorkers(placeOf(ctx.cwd, w)) && !ownLog(placeOf(ctx.cwd, w))) ? 'it opens a folder where keys and logins are kept' : undefined;
+  const read = secretReadIn(req, there);
+  if (floor !== null || (read !== null && !permits(lifts, read))) return READS_SECRET;
+  // A file the line opens in a folder of keys, never one it only names (`floors.ts opened`): `ls ~/.ssh` asks nothing.
+  return placesOf(ctx.cwd, opened(command)).some((p) => secretPlace(p)) ? KEYS : undefined;
 };
 
 /** **One program the line runs, and why it asks** (2026-12-16): read of what runs, with its words. Read of the line's
@@ -62,7 +83,8 @@ const stashLost = (run: readonly string[]): boolean => { const at = gitVerbAt(ru
 const RUN_LIMITS: readonly (readonly [(name: string, run: readonly string[]) => boolean, string])[] = [
   [(name) => ADMIN.has(name), 'it runs as the administrator'],
   [(name, run) => sends([name, ...run.slice(1)]) !== undefined || PUBLISHES[name]?.(run) === true, 'it publishes'],
-  [(name, run) => MACHINE.has(name) || (name === 'defaults' && DEFAULTS_WRITE.has(run[1] ?? '')), 'it reaches the machine’s settings, keychain or clipboard'],
+  [(name) => name === KEYCHAIN, READS_KEYCHAIN],
+  [(name, run) => MACHINE.has(name) || (name === 'defaults' && DEFAULTS_WRITE.has(run[1] ?? '')), 'it reaches the machine’s settings or clipboard'],
   [(name, run) => NETWORK.has(name) || (name === 'rsync' && run.some((w) => AWAY.test(w))), 'it reaches another machine'],
   [(name, run) => name === 'git' && stashLost(run), 'it throws away stashed work, which ^Z cannot bring back'],
 ];
@@ -81,7 +103,6 @@ const innerOf = (command: string, runs: readonly (readonly string[])[]): readonl
 const limitOf = (command: string, at: At): string | undefined => {
   const text = bodiless(command), runs = runsIn(text);
   return runs.map(runLimit).find((why) => why !== undefined)
-    ?? (recorder(text) === undefined ? undefined : 'it records your screen, camera or microphone')
     ?? secretOrMoney(text, at)
     ?? innerOf(command, runs).map((inner) => limitOf(inner, at)).find((why) => why !== undefined);
 };
@@ -90,18 +111,25 @@ const linesIn = (command: string): readonly string[] => { const text = bodiless(
 /** **Which of the places a line could name are on disk**, asked once, without blocking: every piece of its text between
  *  quotes, spaces, `=` and the shell's joins, as the folder places it. */
 const placesThere = async (cwd: string, command: string): Promise<(path: string) => boolean> => {
-  const pieces = [...new Set(command.split(/[\s'"=@:,;|&()<>`]+/u).filter((p) => p !== ''))];
-  const found = await Promise.all(pieces.map(async (p) => ((await access(resolve(cwd, p)).then(() => true, () => false)) ? [resolve(cwd, p)] : [])));
+  const pieces = [...new Set(command.split(PIECES).filter((p) => p !== ''))];
+  const found = await Promise.all(pieces.map(async (p) => ((await access(placeOf(cwd, p)).then(() => true, () => false)) ? [placeOf(cwd, p)] : [])));
   const there = new Set(found.flat());
-  return (path) => there.has(resolve(cwd, path));
+  return (path) => there.has(placeOf(cwd, path));
 };
 
-/** **Why this line asks first**, or null. `temp`: the turn's own scratch folder, whose files are the line's to delete. */
-export const hardLimit = async (command: string, ctx: ToolContext, temp: string | null): Promise<string | null> => {
+const opensOwnHome = (cwd: string, command: string): boolean => linesIn(command).some((line) => placesOf(cwd, line).some(own));
+/** Whether a line runs behind the wall that keeps Briefy's own home read-only (`jail.ts ownHomeWall`): it names a place
+ *  there anywhere in its text, a program's own text too. Behind the wall a line too many loses nothing. */
+export const namesOwnHome = (cwd: string, command: string): boolean => opensOwnHome(cwd, command) || command.split(PIECES).some((p) => pathish(p) && own(placeOf(cwd, p)));
+
+/** **Why this line asks first**, or null. `temp`: the turn's own scratch folder, whose files are the line's to delete.
+ *  `walled`: the line runs with Briefy's own home read-only, so naming it asks nothing. */
+export const hardLimit = async (command: string, ctx: ToolContext, temp: string | null, walled = false): Promise<string | null> => {
   const rule = rulesSay(ctx.store, { tool: 'Bash', input: { command } });
   if (rule.kind === 'ask') return `your rule says to ask first: ${rule.rule}`;
   const said = limitOf(command, { ctx, there: await placesThere(ctx.cwd, command) });
   if (said !== undefined) return said;
+  if (!walled && opensOwnHome(ctx.cwd, command)) return OWN_HOME;
   const since = turnBegan(ctx.cwd, ctx.turnId);
   for (const line of linesIn(command)) {
     if (await takesYours(ctx.cwd, line, { temp, since })) return 'it deletes or replaces a file of yours past the project';

@@ -44,14 +44,19 @@ const settled = (d: Deps, pr: PrRow, why: MergeStop): Result<never, MergeStop> =
   return off.ok ? err(why) : stop(off.error);
 };
 const refusing = (no: MergeRefusal): MergeStop => no.sent ? { said: no.said, refused: true } : { said: no.said };
+/** Where the PR lives, and what GitHub says of it now. */
+const readNow = async (d: Deps, pr: PrRow) => {
+  const target = targetOf(pr);
+  return target.ok ? ok({ target: target.value.target, remote: await publicationObservation(d.gh, d.cwd, target.value, pr.number) }) : stop(target.error);
+};
 /** What a sent merge came to. `no`: the dispatch's own definite no, which needs no reading to be one. */
 const observeMerge = async (d: Deps, pr: PrRow, finish: Finish, no?: MergeRefusal): Promise<Result<void, MergeStop>> => {
-  const target = targetOf(pr);
-  if (!target.ok) return stop(target.error);
-  const remote = await publicationObservation(d.gh, d.cwd, target.value, pr.number);
+  const now = await readNow(d, pr);
+  if (!now.ok) return now;
+  const { target, remote } = now.value;
   if (remote.ok && remote.value.state === 'closed') return settled(d, pr, { said: 'the PR was closed without merging', closed: true });
   if (remote.ok && remote.value.state === 'merged' && remote.value.mergedSha !== null) {
-    return await finish({ mergedSha: remote.value.mergedSha, target: target.value.target }) ? ok(undefined) : stop('GitHub merged it, but Briefy could not record that; it is read again');
+    return await finish({ mergedSha: remote.value.mergedSha, target }) ? ok(undefined) : stop('GitHub merged it, but Briefy could not record that; it is read again');
   }
   if (no === undefined) return stop(remote.ok ? unresolved : remote.error);
   return settled(d, pr, refusing(no));
@@ -68,16 +73,16 @@ const refusalOf = (sent: Result<Result<string, MergeRefusal>, Error>): MergeRefu
   sent.ok && !sent.value.ok && (!sent.value.error.sent || definite(sent.value.error.said)) ? sent.value.error : undefined;
 type MergeEffect = { readonly dispatch: (target: string) => Promise<Result<string, MergeRefusal>>; readonly finish: Finish; readonly permission: () => Result<void, string> };
 export const dispatchMerge = async (d: Deps, pr: PrRow, { dispatch, finish, permission }: MergeEffect): Promise<Result<void, MergeStop>> => {
-  const target = targetOf(pr);
-  if (!target.ok) return stop(target.error);
-  const remote = await publicationObservation(d.gh, d.cwd, target.value, pr.number);
+  const before = await readNow(d, pr);
+  if (!before.ok) return before;
+  const { target, remote } = before.value;
   if (!remote.ok) return stop(remote.error);
   if (remote.value.state !== 'open') return stop(`PR #${String(pr.number)} is ${remote.value.state} on GitHub; no merge was sent`);
   const allowed = permission();
   if (!allowed.ok) return stop(allowed.error);
   const kept = marked(d, pr, [`${pr.pushed}${SENT}${String(Date.now())}`]);
   if (!kept.ok) return stop(`no merge was sent — ${kept.error}`);
-  return observeMerge(d, pr, finish, refusalOf(await tryCatch(() => dispatch(target.value.target))));
+  return observeMerge(d, pr, finish, refusalOf(await tryCatch(() => dispatch(target))));
 };
 
 /** What its owner made of a recorded PR on GitHub, whatever head they left it at; null where that cannot be read of this PR. */

@@ -1,10 +1,11 @@
 // One command on this machine, as the user (task row 84), for a model with no shell of its own: run once, as the person,
 // a card first only for what the one reading names (`hard-limit.ts`) or the dial keeps — and never from a phone.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { describe, expect, it, vi } from 'vitest';
+import { paths } from '../core/paths.js';
 import { askingPermits, createDispatcher, type Dispatcher } from '../harness/dispatch.js';
 import { fixtureRepo, tempDir } from '../workers/fixture.js';
 import { toolCtx, watchedCtx } from './fixture.js';
@@ -21,7 +22,7 @@ import * as worktree from '../workers/worktree.js';
 import * as boundary from '../workers/jail.js';
 import { SEEN } from '../harness/show-file.js';
 import { keepRule, recording } from '../harness/fixture.js';
-import { asksFirst } from './weighed.js';
+import { askedOf, asksFirst } from './weighed.js';
 import * as snapshots from '../harness/snapshot.js';
 import type { Stamped } from '../core/events.js';
 import { lastUndo } from '../core/undo.js';
@@ -269,15 +270,37 @@ describe('the shell on the dial', () => {
     expect(existsSync(join(dir, '.git', 'HEAD'))).toBe(true);
   });
 
-  onHost('asks before recording the screen, camera or microphone on every dial', async () => {
+  // The owner, 2026-12-16: a screenshot is no money, publishing, deletion or secret, and was a card on full-auto.
+  it('asks nothing on full-auto for a screenshot, or for a search whose pattern names its program', async () => {
+    const lines = ['screencapture -x Exports/shot.png', 'grep -n "a|screencapture|b" tracked.txt'];
+    const run = vi.spyOn(runner, 'runShell').mockImplementation((_cwd, command) => Promise.resolve({ command, ok: true, output: 'done' }));
     const dir = await project();
-    const recorders = ['screencapture -x Exports/shot.png', 'ffmpeg -f avfoundation -i "1:0" -t 5 Exports/me.mov', `osascript -e 'tell application "QuickTime Player" to new screen recording'`, 'imagesnap Exports/me.jpg'];
-    for (const profile of ALL) {
-      const at = behindTheGate(dir, 'n', dialAt(profile));
-      for (const command of recorders) expect((await at.gate.call('r', 'shell', { command })).ok, `${profile}: ${command}`).toBe(false);
-      expect(at.asked.filter((a) => a.includes('ecords your screen, camera or microphone')), profile).toHaveLength(recorders.length);
-    }
-    expect(['shot.png', 'me.mov', 'me.jpg'].filter((name) => made(dir, name))).toEqual([]);
+    try {
+      const at = behindTheGate(dir, 'n', dialAt('full-auto'));
+      for (const command of lines) expect((await at.gate.call('r', 'shell', { command })).ok, command).toBe(true);
+      expect([at.asked, run.mock.calls.length]).toEqual([[], lines.length]);
+    } finally { vi.restoreAllMocks(); await endTurn(dir, 't1'); }
+  });
+
+  // The owner, 2026-12-16: "On full-auto at a real secret: skip that step, say so once, carry on. Never sit waiting."
+  it('skips a secret on full-auto with no card, asks for it below, and runs it once the person’s rule lifts it', async () => {
+    const dir = await folder();
+    writeFileSync(join(dir, '.env'), 'KEY=1\n');
+    const run = vi.spyOn(runner, 'runShell').mockImplementation((_cwd, command) => Promise.resolve({ command, ok: true, output: 'done' }));
+    try {
+      const full = behindTheGate(dir, 'y', dialAt('full-auto'));
+      const skipped = await full.gate.call('s', 'shell', { command: 'cat .env' });
+      expect(skipped.ok ? '' : skipped.error).toContain('not run: it reads a secret, and on full-auto nobody is asked');
+      const auto = behindTheGate(dir, 'n', dialAt('auto-edits'));
+      expect(await auto.gate.call('s', 'shell', { command: 'cat .env' })).toEqual({ ok: false, error: 'denied by user: shell' });
+      expect([full.asked.length, auto.asked.length, run.mock.calls.length]).toEqual([0, 1, 0]);
+      keepRule(full.ctx, '.env may be read', full.ctx.repo);
+      expect(await full.gate.call('s2', 'shell', { command: 'cat .env' })).toEqual({ ok: true, value: 'done' });
+      // The line typed is the command: it runs as the person's own.
+      const typed = behindTheGate(dir, 'n', { ...dialAt('full-auto'), turnLine: 'cat .env' });
+      expect(await typed.gate.call('t', 'shell', { command: 'cat .env' })).toEqual({ ok: true, value: 'done' });
+      expect([full.asked.length, typed.asked.length]).toEqual([0, 0]);
+    } finally { vi.restoreAllMocks(); await endTurn(dir, 't1'); }
   });
 
   onHost('asks before what deletes or replaces a file by any spelling, and before a program written on the line below full-auto', async () => {
@@ -322,6 +345,77 @@ describe('the shell on the dial', () => {
       expect(sent.asked, turnFrom).toHaveLength(1);
     }
     expect(made(dir, 'sent.txt')).toBe(false);
+  });
+});
+
+// The owner, 2026-12-16: on full-auto every `ls` and `sqlite3 -readonly` of Briefy's own records was a card, six in a
+// row. A line that names that home runs with it read-only instead: the system lets a look pass and refuses a change.
+describe('Briefy’s own home, read-only to a line that names it', () => {
+  const mark = `wall-${String(process.pid)}`;
+  const note = join(paths.home, `${mark}.json`), db = join(paths.home, `${mark}.sqlite`);
+
+  it.skipIf(insideJail() || process.platform !== 'darwin')('lets a look pass with no card and has the system refuse a change, on a live WAL database too', async () => {
+    mkdirSync(paths.home, { recursive: true });
+    writeFileSync(note, '{"limit":200}\n');
+    // A writer that keeps the database open in WAL mode, as the daemon keeps its store.
+    const writer = spawn('sqlite3', [db], { stdio: ['pipe', 'ignore', 'ignore'] });
+    writer.stdin.write('pragma journal_mode=wal;\ncreate table t (n integer);\ninsert into t values (1);\n');
+    const dir = await folder();
+    const at = behindTheGate(dir, 'n', dialAt('full-auto'));
+    const run = (command: string): ReturnType<Dispatcher['call']> => at.gate.call('w', 'shell', { command });
+    try {
+      await vi.waitFor(() => { expect(existsSync(`${db}-wal`)).toBe(true); });
+      expect(await run(`ls ${paths.home} | grep -c ${mark}.json`)).toEqual({ ok: true, value: '1' });
+      expect(await run(`cat ${note}`)).toEqual({ ok: true, value: '{"limit":200}' });
+      expect(await run(`sqlite3 -readonly ${db} 'select count(*) from t'`)).toEqual({ ok: true, value: '1' });
+      for (const change of [`echo x >> ${note}`, `sqlite3 ${db} 'update t set n = 9'`, `python3 -c "open('${note}','w').write('gone')"`]) expect((await run(change)).ok, change).toBe(false);
+      expect(at.asked).toEqual([]);
+      // A file written over is a card as any file of yours past the project is (`yours.ts`), and refused behind it too.
+      expect((await behindTheGate(dir, 'y', dialAt('full-auto')).gate.call('o', 'shell', { command: `sed -i '' s/200/900/ ${note}` })).ok).toBe(false);
+      expect([readFileSync(note, 'utf8'), spawnSync('sqlite3', ['-readonly', db, 'select n from t']).stdout.toString().trim()]).toEqual(['{"limit":200}\n', '1']);
+      // The line typed is the command: it is the person's own change, and runs as theirs.
+      const typed = behindTheGate(dir, 'n', { ...dialAt('full-auto'), turnLine: `echo x >> ${note}` });
+      expect((await typed.gate.call('t', 'shell', { command: `echo x >> ${note}` })).ok).toBe(true);
+      expect(readFileSync(note, 'utf8')).toBe('{"limit":200}\nx\n');
+    } finally {
+      writer.stdin.end('.quit\n');
+      for (const file of [note, db, `${db}-wal`, `${db}-shm`]) rmSync(file, { force: true });
+      await endTurn(dir, 't1');
+    }
+  });
+
+  it('runs nothing unwalled where no wall can be made: answered at once on full-auto, a card below it', async () => {
+    vi.spyOn(boundary, 'ownHomeWall').mockReturnValue(err('no wall here'));
+    const run = vi.spyOn(runner, 'runShell').mockImplementation((_cwd, command) => Promise.resolve({ command, ok: true, output: 'done' }));
+    const dir = await folder(), command = `ls ${paths.home}`;
+    try {
+      const full = behindTheGate(dir, 'y', dialAt('full-auto'));
+      const said = await full.gate.call('l', 'shell', { command });
+      expect(said.ok ? '' : said.error).toBe('not run: it opens Briefy’s own settings and records, and on full-auto nobody is asked. Look there with read_file or Briefy’s own tools instead; a change there is the user’s to make. Say so once in your answer and carry on with the rest.');
+      const no = behindTheGate(dir, 'n', dialAt('auto-edits'));
+      expect(await no.gate.call('l', 'shell', { command })).toEqual({ ok: false, error: 'denied by user: shell' });
+      expect([full.asked, no.asked, run.mock.calls.length]).toEqual([[], [`It opens Briefy’s own settings and records. Run “${command}”?`], 0]);
+      expect((await behindTheGate(dir, 'y', dialAt('auto-edits')).gate.call('l', 'shell', { command })).ok).toBe(true);
+      expect(run.mock.calls.map(([, line, jail]) => [line, jail])).toEqual([[command, undefined]]);
+    } finally { vi.restoreAllMocks(); await endTurn(dir, 't1'); }
+  });
+
+  // The owner, 2026-12-16: a long command filled the card and the sentence saying why was cut off.
+  it('says why first on its card, then the command, shortened', () => {
+    const long = `python3 - <<'E'\n${'x = 1\n'.repeat(200)}E`;
+    const card = askedOf(long, 'it publishes');
+    expect([card.startsWith('It publishes. Run “python3 - <<'), card.endsWith('…”?'), card.length < 200]).toEqual([true, true, true]);
+    expect([askedOf('ls', 'it publishes'), askedOf('ls', null), askedOf('ls', '')]).toEqual(['It publishes. Run “ls”?', 'run “ls”?', 'run “ls”?']);
+  });
+
+  it.skipIf(insideJail() || process.platform !== 'darwin')('hands the wall to the line it runs, and none to a line that names no place of that home', async () => {
+    const run = vi.spyOn(runner, 'runShell').mockImplementation((_cwd, command) => Promise.resolve({ command, ok: true, output: 'done' }));
+    const dir = await folder();
+    try {
+      const at = behindTheGate(dir, 'n', dialAt('full-auto'));
+      for (const command of [`ls ${paths.home}`, `tail -2 ${paths.log}`, 'ls']) await at.gate.call('h', 'shell', { command });
+      expect([at.asked, run.mock.calls.map(([, , jail]) => jail?.wrap('/bin/sh', []).file)]).toEqual([[], ['/usr/bin/sandbox-exec', undefined, undefined]]);
+    } finally { vi.restoreAllMocks(); await endTurn(dir, 't1'); }
   });
 });
 
@@ -373,6 +467,15 @@ describe('an undo snapshot instead of a card', () => {
       await tookBack(at);
       expect([contents(dir), at.events.filter((e) => e.type === 'chat.unran').length, lastUndo(at.events).kind], command).toEqual([before, 1, 'none']);
     }
+  });
+
+  it('keeps what a command left running deletes as it starts, with no card', async () => {
+    const dir = await fixtureRepo(FILES, 'base'), before = contents(dir), at = watched(dir, 'auto-edits');
+    vi.spyOn(runner, 'startShell').mockImplementation((cwd) => { rmSync(join(cwd, 'a.jpg')); return Promise.resolve(ok(456)); });
+    const r = await at.gate.call('b', 'shell', { command: 'rm a.jpg && sleep 30', background: true }).finally(() => { vi.restoreAllMocks(); });
+    expect([at.asked.length, r.ok && String(r.value).includes('^Z takes it back')]).toEqual([0, true]);
+    await tookBack(at);
+    expect(contents(dir)).toEqual(before);
   });
 
   // The review of #568: a project with its packages was always past the cap, so it kept the card.

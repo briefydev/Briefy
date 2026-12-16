@@ -33,6 +33,7 @@ import { setRightOnce } from './memory/old-lines.js';
 import { dueWithin, schedulesKept } from './harness/every.js';
 import { startRelayDial } from './harness/relay-dial.js';
 import { watchRelay } from './harness/relay-keys.js';
+import type { Doors } from './core/sealed-tokens.js';
 import { phoneReads, phoneRoute, startPhones, type PhoneReads } from './harness/relay-phones.js';
 import { readConfig } from './core/config.js';
 import { exitCodeAtStop } from './harness/safe-update.js';
@@ -47,7 +48,7 @@ import { laterRunning } from './harness/front-actions.js';
 import { sleep } from './core/time.js';
 import { reconcileRepoKeys } from './harness/repo-reconcile.js';
 import { probeStuck, sameKey } from './core/same-path.js';import { plural } from './core/words.js';
-import { extensionId, openExtensions, openFirefoxDebugging, openInspect, openSafariApp, registerForThisMachine } from './clients/browser-host.js';
+import { extensionId, openExtensions, openFirefoxDebugging, openInspect, openSafariApp, registerForThisMachine, safariInstalled } from './clients/browser-host.js';
 import { defaultBrowser } from './browser/default-browser.js';
 import { buildStamp, runningVersion, upgradeWith } from './harness/install.js'; import { startUpdatePill } from './clients/update-pill.js'; import { followAgents } from './clients/agent-news.js';
 import { updateNotice } from './clients/update-notice.js';
@@ -221,7 +222,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
     const answer = spanning.get(method);
     return answer === undefined ? (welcome.routes.get(method) ?? route(method, params)) : (p) => Promise.resolve(answer(p));
   };
-  const commands = onceIn(shared.value.store); const dial = dialRelay(bus, phoneAttaches(withRepos, { rows: repos.rows, attach: repos.attach }), commands, phoneReads({ store: shared.value.store, archived: () => shared.value.config().archived, cards: () => [asker, ...shared.value.askers].flatMap((a) => a.pending()) }));
+  const commands = onceIn(shared.value.store); const dial = dialRelay(bus, phoneAttaches(withRepos, { rows: repos.rows, attach: repos.attach }), commands, { ...phoneReads({ store: shared.value.store, archived: () => shared.value.config().archived, cards: () => [asker, ...shared.value.askers].flatMap((a) => a.pending()) }), doors: shared.value.store });
   // The paired Chrome's door (T3): listening from boot where a token is kept, so the extension is back on its own.
   // The side panel's seat (T10): a client of this daemon's own socket, opened when a panel says hello.
   // A Chrome of the daemon's own (T11): the fallback when no extension is on the socket, launched on the first
@@ -236,7 +237,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   if (!unpacked.ok) log(unpacked.error);
   // Whether the extension is loaded already, for the step a card spells: reload it, switch it on, or load this folder.
   const extension = await extensionId();
-  const browser = await startBrowserLink({ config: shared.value.config, save: shared.value.save, bus, log, home: paths.home, installed: () => (extension === null ? null : installedIn(extension)), front: () => connect(paths.socket), own: own.tabs, door: () => door.browser(), doorTabs: door.tabs, waiting: waitingNow, openExtensions, used: defaultBrowser, openFirefox: openFirefoxDebugging, openSafari: openSafariApp, graceMs: RELOAD_GRACE_MS });
+  const browser = await startBrowserLink({ config: shared.value.config, save: shared.value.save, bus, log, home: paths.home, doors: shared.value.store, installed: () => (extension === null ? null : installedIn(extension)), front: () => connect(paths.socket), own: own.tabs, door: () => door.browser(), doorTabs: door.tabs, waiting: waitingNow, openExtensions, used: defaultBrowser, openFirefox: openFirefoxDebugging, openSafari: openSafariApp, safari: safariInstalled, graceMs: RELOAD_GRACE_MS });
   startBackends({ extension: browserLink, own, door: { chrome: door, open: async () => (await openDoor(liveProfiles())) !== null, step: (o) => doorStep(o.open ? openInspect() : (liveProfiles()[0]?.browser ?? '')) }, config: shared.value.config, save: shared.value.save });
   // The extension pairs itself (T33): the host the browser runs to hand it the key, registered on every start.
   await registerForThisMachine(paths.home, log);
@@ -294,9 +295,11 @@ const reapLeft = async (holders: Holders): Promise<void> => {
 
 /** The daemon dials its relay when the config names one (M14): out, never in — nothing here listens for a phone.
  *  The config is watched, so `briefy pair` connects a running daemon within seconds. */
-const dialRelay = (bus: EventBus, route: Route, once: Once, reads: PhoneReads): ReturnType<typeof watchRelay> =>
+const dialRelay = (bus: EventBus, route: Route, once: Once, reads: PhoneReads & { readonly doors: Doors }): ReturnType<typeof watchRelay> =>
   watchRelay({
     path: paths.config,
+    doors: reads.doors,
+    log,
     everyMs: RELAY_WATCH_MS,
     start: (relay) => {
       const phones = startPhones({ ...reads, bus, relay, path: paths.config, log });

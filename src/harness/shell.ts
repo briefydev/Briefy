@@ -154,19 +154,6 @@ const LOOK_ENV: Readonly<Record<string, string>> = { npm_config_offline: 'true' 
 const DESK: ReadonlySet<string> = new Set(['open', 'osascript', 'pgrep', 'say', 'afplay', 'pbpaste']);
 export const deskProgram = (command: string): string | undefined => segmentsOf(command).map((one) => headOf(wordsOf(one))).find((head) => DESK.has(head));
 
-/** **What records the person — their screen, camera or microphone — asks on every dial** (the owner, 2026-11-30, D3):
- *  desk programs run free at auto-edits and above, and these never do. A capture device given to ffmpeg, a
- *  QuickTime recording started by osascript, and the programs that do nothing else. */
-const RECORDERS: ReadonlySet<string> = new Set(['screencapture', 'imagesnap']);
-const CAPTURE_INPUT = /^(?:avfoundation|x11grab|kmsgrab|v4l2|video4linux2|alsa|pulse|dshow|gdigrab)$/iu;
-const QUICKTIME_RECORDING = /\bnew\s+(?:screen|audio|movie)\s+recording\b/iu;
-const capturing = (words: readonly string[]): boolean => ['ffmpeg', 'ffprobe', 'ffplay'].includes(headOf(words)) && words.some((w, i) => words[i - 1] === '-f' && CAPTURE_INPUT.test(unquoted(w)));
-export const recorder = (command: string): string | undefined => {
-  if (QUICKTIME_RECORDING.test(command)) return 'osascript';
-  const recording = segmentsOf(command).map((one) => wordsOf(one)).find((words) => RECORDERS.has(headOf(words)) || capturing(words));
-  return recording === undefined ? undefined : headOf(recording);
-};
-
 /** **What deletes or replaces a file, past what the dial's reading finds** (the review of #564): a deleting program by
  *  any spelling (`/bin/rm`, `\rm`, `"rm"`, `xargs rm`), `find -delete`/`-exec`, `truncate`, `mogrify`, `rsync`, an
  *  in-place `perl -i` or `sed -i`, `sips` without a new output, `tee` or `ffmpeg` onto a file that is there, `ffmpeg -y`, and a `cp`

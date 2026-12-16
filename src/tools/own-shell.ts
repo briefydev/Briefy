@@ -5,10 +5,11 @@ import { shell } from './shell.js';
 import type { Tool, ToolContext } from './types.js';
 import { askedOf, weighed, type Command, type Snap } from './weighed.js';
 
-/** How a command is decided: the tool the dial reads, and the project kept before it where it may lose a file. */
-export type Native = { readonly tool: Tool; readonly input: unknown; readonly snap: Snap | null };
+/** How a command is decided: the tool the dial reads, why it asks where it does, and the project kept before it where
+ *  it may lose a file. */
+export type Native = { readonly tool: Tool; readonly input: unknown; readonly snap: Snap | null; readonly why: string | null };
 
 export const nativeCommand = async (call: Command, ctx: ToolContext): Promise<Native> => {
   const { why, snap } = await weighed(call, ctx);
-  return { tool: { ...shell, permission: why === null ? 'read' : 'outward', permissionOf: () => (why === null ? 'read' : 'outward'), askedOf: () => askedOf(call.command, why) }, input: { command: call.command }, snap };
+  return { tool: { ...shell, permission: why === null ? 'read' : 'outward', permissionOf: () => (why === null ? 'read' : 'outward'), askedOf: () => askedOf(call.command, why) }, input: { command: call.command }, snap, why };
 };
