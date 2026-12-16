@@ -80,10 +80,9 @@ const portableRules = {
 };
 
 export default tseslint.config(
-  // `src/evals/e99/app` is the fixture phone app E99 builds — JSX in `.js`, the app's own rules, not the product's.
   // `.*/**`: the dot-folders, as `.gitignore` has them; none holds code. The lane worktrees live in one under the main
   // checkout, and linted from there the program walked all 94 of them and ran out of memory (2026-10-13).
-  { ignores: ['dist/**', 'node_modules/**', 'docs/**', 'coverage/**', 'vendor-ref/**', 'src/evals/e99/app/**', '.*/**'] },
+  { ignores: ['dist/**', 'node_modules/**', 'docs/**', 'coverage/**', 'vendor-ref/**', '.*/**'] },
   {
     files: ['**/*.ts', '**/*.tsx'],
     extends: [...tseslint.configs.strictTypeChecked, ...tseslint.configs.stylisticTypeChecked],

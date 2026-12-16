@@ -10,11 +10,11 @@ import { transcriptBlocks, transcriptRows } from '../conversation.js';
 import { initial, reduce } from '../state.js';
 import { paintRow } from '../paint/paint.js';
 import { CHAT_TURN, frameInput } from '../../evals/frame-fixture.js';
-import { STATES } from '../../evals/e44/states.js';
-import { gridOfScreen } from '../../evals/e44/capture.js';
-import { containersOf } from '../../evals/e76/containers.js';
-import { RULES, type Failure } from '../../evals/e76/rules.js';
-import { b7, b8 } from '../../evals/e76/prose.js';
+import { STATES } from '../../evals/shared/screens/states.js';
+import { gridOfScreen } from '../../evals/shared/screens/capture.js';
+import { containersOf } from '../../evals/shared/layout/containers.js';
+import { RULES, type Failure } from '../../evals/shared/layout/rules.js';
+import { b7, b8 } from '../../evals/shared/layout/prose.js';
 import { write } from '../../evals/runner.js';
 
 describe('the cockpit layout', () => {

@@ -132,33 +132,39 @@ describe('config', () => {
   it('runs every feature until its word is turned off, and keeps each word alone', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'briefy-cfg-off-')), path = join(dir, 'config.json');
     // No file, and a file written before the list existed: every feature is on.
-    expect(await Promise.all(FEATURES.map((f) => featureOff(f, join(dir, 'never-written.json'))))).toEqual([false, false, false]);
+    expect(await Promise.all(FEATURES.map((f) => featureOff(f, join(dir, 'never-written.json'))))).toEqual([false, false]);
     await writeFile(path, JSON.stringify({ review: 'off', relay: { url: 'https://relay.example.com', id: 'mac' } }));
-    expect(FEATURES.map((f) => featureOn({ off: [] }, f))).toEqual([true, true, true]);
-    expect(await featuresSaid(path)).toBe('features · PR films on · the phone link on · made files on · /settings films|phone|files on|off');
+    expect(FEATURES.map((f) => featureOn({ off: [] }, f))).toEqual([true, true]);
+    expect(await featuresSaid(path)).toBe('features · the phone link on · made files on · /settings phone|files on|off');
     // Off is one word kept in the list, said with what it stops; the other features and settings stay as they were.
-    expect(await featureSaid(['films', 'off'], path)).toEqual({ ok: true, value: 'PR films off: pull requests open with no before/after video, and none is offered · /settings films on brings it back' });
+    expect(await featureSaid(['files', 'off'], path)).toEqual({ ok: true, value: 'made files off: a check keeps no files, and a chat line’s files are not measured · /settings files on brings it back' });
     expect((await featureSaid(['phone', 'off'], path))?.ok).toBe(true);
     const off = await readConfig(path);
-    expect([off.off, off.review, off.relay.url]).toEqual([['films', 'phone'], 'off', 'https://relay.example.com']);
-    expect([await featureOff('films', path), await featureOff('phone', path), await featureOff('files', path)]).toEqual([true, true, false]);
+    expect([off.off, off.review, off.relay.url]).toEqual([['files', 'phone'], 'off', 'https://relay.example.com']);
+    expect([await featureOff('files', path), await featureOff('phone', path)]).toEqual([true, true]);
     // The phone's relay is not dialed while off, and what the file keeps of it is untouched.
     expect([relayOf(off).url, relayOf(off).id, relayOf({ ...off, off: [] }).url]).toEqual(['', 'mac', 'https://relay.example.com']);
     // Said twice it is kept once; bare, it says where it stands; on takes the word out again.
-    expect((await featureSaid(['films', 'off'], path))?.ok).toBe(true);
-    expect((await readConfig(path)).off).toEqual(['films', 'phone']);
-    expect(await featureSaid(['films'], path)).toEqual({ ok: true, value: 'PR films off · /settings films on|off' });
-    expect(await featureSaid(['films', 'on'], path)).toEqual({ ok: true, value: 'PR films on' });
+    expect((await featureSaid(['files', 'off'], path))?.ok).toBe(true);
+    expect((await readConfig(path)).off).toEqual(['files', 'phone']);
+    expect(await featureSaid(['files'], path)).toEqual({ ok: true, value: 'made files off · /settings files on|off' });
+    expect(await featureSaid(['files', 'on'], path)).toEqual({ ok: true, value: 'made files on' });
     expect((await readConfig(path)).off).toEqual(['phone']);
-    expect(await featuresSaid(path)).toContain('PR films on · the phone link off · made files on');
+    expect(await featuresSaid(path)).toContain('the phone link off · made files on');
     // A word that is no feature is some other setting's line; a feature with any other word after it is refused.
     expect(await featureSaid(['plan-chat', 'on'], path)).toBeNull();
     expect(await featureSaid([], path)).toBeNull();
-    expect(await featureSaid(['films', 'maybe'], path)).toEqual({ ok: false, error: 'usage: /settings films|phone|files on|off' });
-    expect(await featureSaid(['films', 'off', 'now'], path)).toEqual({ ok: false, error: 'usage: /settings films|phone|files on|off' });
+    expect(await featureSaid(['files', 'maybe'], path)).toEqual({ ok: false, error: 'usage: /settings phone|files on|off' });
+    expect(await featureSaid(['files', 'off', 'now'], path)).toEqual({ ok: false, error: 'usage: /settings phone|files on|off' });
+    // A word an older build kept, `films`, is no feature now: its file still reads whole, and the word stays in it.
+    await writeFile(path, JSON.stringify({ review: 'off', off: ['films', 'phone'] }));
+    expect(await featuresSaid(path)).toBe('features · the phone link off · made files on · /settings phone|files on|off');
+    expect((await featureSaid(['phone', 'on'], path))?.ok).toBe(true);
+    expect([(await readConfig(path)).off, (await readConfig(path)).review]).toEqual([['films'], 'off']);
+    expect(await featureSaid(['films', 'off'], path)).toBeNull();
     expect(PHONE_OFF).toContain('/settings phone on');
     // The cockpit hands the daemon only a feature turned on or off: a bare word is still a search of the dialog.
-    expect(['films off', 'phone on', 'files  off', 'films', 'phone maybe', 'theme off', 'films off now'].map(featureWord)).toEqual([true, true, true, false, false, false, false]);
+    expect(['phone on', 'files  off', 'files', 'phone maybe', 'theme off', 'films off', 'files off now'].map(featureWord)).toEqual([true, true, false, false, false, false, false]);
   });
 
   // Security pass 2026-09-25: the file holds the browser's token and the relay's two, and was written 0644.

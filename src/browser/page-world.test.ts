@@ -7,8 +7,8 @@ import { evaluate } from '../evals/browser-fixture.js';
 import { serveApp } from '../evals/app-fixture.js';
 import { fixturePage } from '../evals/list-app.js';
 import { held } from '../evals/kit.js';
-import { e97Cases } from '../evals/e97/cases.js';
-import { serveFixture } from '../evals/e97/pages.js';
+import { e97Cases } from '../evals/shared/page-read/cases.js';
+import { serveFixture } from '../evals/shared/page-read/pages.js';
 import { onHost } from '../workers/jail-fixture.js';
 
 const dist = process.env['BRIEFY_TEST_EXTENSION_DIST'];

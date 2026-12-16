@@ -539,5 +539,3 @@ export const tailRows = (i: ConversationInput): readonly Row[] => [...(i.screen.
 
 /** The same, painted: what the floor's live pane and the evals read. */
 export const tailLines = (i: ConversationInput): readonly Line[] => tailRows(i).map((r) => paintRow(r, i.look));
-
-export const conversationLines = (i: ConversationInput): readonly Line[] => [...transcriptLines(i.screen, i.width, i.welcome, { look: i.look }), ...tailLines(i)];

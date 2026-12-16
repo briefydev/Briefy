@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { fieldLine } from './field.js';
-import { isAscii } from './twins.js';
 import type { Caps } from '../caps.js';
 
 const caps = (over: Partial<Caps> = {}): Caps => ({
@@ -39,7 +38,7 @@ describe('fieldLine', () => {
 
   it('degrades to an ASCII twin under a non-UTF-8 locale, columns intact', () => {
     const line = fieldLine(2, 8, caps({ ascii: true }));
-    expect(isAscii(line)).toBe(true);
+    expect(Array.from(line).filter((ch) => ch > '~')).toEqual([]);
   });
 
   it('never runs past the requested width', () => {

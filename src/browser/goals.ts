@@ -67,7 +67,7 @@ const dollars = (rows: readonly { readonly costUsd: number }[]): number => rows.
 
 /** The logins kept sealed (T43): the hand reads one at the fill, and nothing above sees it; the planner is told a
  *  login is kept — a line among what is known of the site — and an ask for one is the daemon's. */
-export const loginSeed = (store: Pick<Store, 'loginOf' | 'loginOrigins'>): Required<Pick<GoalDeps, 'secrets' | 'login'>> => ({
+const loginSeed = (store: Pick<Store, 'loginOf' | 'loginOrigins'>): Required<Pick<GoalDeps, 'secrets' | 'login'>> => ({
   secrets: (origin) => store.loginOf(origin),
   login: (origin) => store.loginOrigins().includes(origin),
 });

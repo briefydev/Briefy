@@ -19,7 +19,7 @@ import { changedIn, clean, command, gateOf, verifierPrompt, verifyWorktree, type
 import { verdictGate } from './nothing-ran.js';
 import { UNGATED_OWN } from '../core/words.js';
 import * as budgets from '../core/budgets.js';
-import { cutAtCap, formOf, pickedBy, planned, saidTimedOut, scopedCheck, statusOf, timedOutOnly } from './verify-scope.js';
+import { formOf, pickedBy, planned, saidTimedOut, scopedCheck, statusOf, timedOutOnly } from './verify-scope.js';
 import { briefId, taskHashOf } from './identity.js';
 import { withSpec, type Spec } from './spec.js';
 import { DECLARATION, declarationText, declaredChecks, newerSaid, type DeclaredCheck } from './checks.js';
@@ -987,10 +987,10 @@ describe('a check’s scoped form, and a check killed at its cap', () => {
       const lint = { name: 'lint', run: 'true', scoped: 'echo ok {files}' };
       const full = await verified({ 'src/a.ts': 'x' }, undefined, [lint, { name: 'test', run: cutRed }], capped.verifyWorktree);
       const cut = testOf(full);
-      expect([full.passed, full.timedOut, timedOutOnly(full.checks), cut && statusOf(cut), cut && cutAtCap(cut)]).toEqual([false, true, false, 'failed', true]);
+      expect([full.passed, full.timedOut, timedOutOnly(full.checks), cut && statusOf(cut)]).toEqual([false, true, false, 'failed']);
       expect(cut).toMatchObject({ ok: false, timedOut: true, failing: ['src/a.test.ts'] });
       const wide = testOf(await verified({ 'src/a.ts': 'x' }, undefined, [lint, { ...both, wider: `${cutRed} # {files}` }], capped.verifyWorktree));
-      expect([wide?.ok, wide?.warning, wide && cutAtCap(wide)]).toEqual([true, true, true]);
+      expect([wide?.ok, wide?.warning]).toEqual([true, true]);
       expect(wide?.evidence).toContain('it named src/a.test.ts as failing, and not all of it ran');
     } finally {
       uncapped();

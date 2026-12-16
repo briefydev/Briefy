@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import { installerOf } from '../workers/browser.js';
 import { extensionId } from '../clients/browser-host.js';
 import { promisify } from 'node:util';
-import { exited, isRecord, launchCdp, text, type Cdp } from '../browser/cdp.js';
+import { exited, isRecord, launchCdp, type Cdp } from '../browser/cdp.js';
 import { ownChrome, playwrightBuilds, systemChromes } from '../browser/chrome-find.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { sleep } from '../core/time.js';
@@ -100,12 +100,6 @@ const live = new Set<ChildProcess>();
 process.once('exit', () => {
   for (const c of live) c.kill('SIGKILL');
 });
-/** A browser this eval started, killed with the process if nothing closed it first (Firefox's stand too: five of its
- *  headless Firefoxes outlived failed runs and joined the person's daemon, 2026-09-24); `closed` when it was. */
-export const killOnExit = (child: ChildProcess): { readonly closed: () => void } => {
-  live.add(child);
-  return { closed: () => { live.delete(child); } };
-};
 
 /** One launch of one binary: the browser up, the DevTools socket on, the extension's worker seen. */
 const launchOne = async (binary: string, extension: string, o: LaunchOptions): Promise<Result<Chrome, string>> => {
@@ -158,33 +152,8 @@ export const launchChrome = async (extension: string, say: (line: string) => voi
 /** A page opened in its own tab, attached flat, ready to evaluate in. */
 export type Page = { readonly targetId: string; readonly sessionId: string };
 
-export const openPage = async (chrome: Chrome, url: string): Promise<Page> => {
-  const created = await chrome.cdp.call('Target.createTarget', { url });
-  const targetId = text(created['targetId']);
-  const attached = await chrome.cdp.call('Target.attachToTarget', { targetId, flatten: true });
-  const sessionId = text(attached['sessionId']);
-  await chrome.cdp.call('Runtime.enable', {}, sessionId);
-  return { targetId, sessionId };
-};
-
-export const closePage = async (chrome: Chrome, page: Page): Promise<void> => {
-  await chrome.cdp.call('Target.closeTarget', { targetId: page.targetId });
-};
-
 /** An expression's value in the page, awaited when it is a promise. */
 export const evaluate = async (chrome: Chrome, page: Page, expression: string): Promise<unknown> => {
   const r = await chrome.cdp.call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, page.sessionId);
   return isRecord(r['result']) ? r['result']['value'] : undefined;
-};
-
-/** How many tabs the browser has, as the browser counts them: every page target. */
-export const pageCount = async (chrome: Chrome): Promise<number> => {
-  const targets = await chrome.cdp.call('Target.getTargets');
-  return Array.isArray(targets['targetInfos']) ? targets['targetInfos'].filter((t) => isRecord(t) && t['type'] === 'page').length : 0;
-};
-
-/** Whether the extension's worker is alive right now: the target is there, or it has been idled out. */
-export const workerAlive = async (chrome: Chrome): Promise<boolean> => {
-  const targets = await chrome.cdp.call('Target.getTargets');
-  return Array.isArray(targets['targetInfos']) && targets['targetInfos'].some((t) => isRecord(t) && t['type'] === 'service_worker' && typeof t['url'] === 'string' && t['url'].startsWith(`chrome-extension://${chrome.extensionId}/`));
 };

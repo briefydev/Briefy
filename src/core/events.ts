@@ -452,7 +452,7 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('worker.parked'), taskId: z.string(), workerId: z.string() }),
   /** The answers are in: the parked session is being opened again, on the same worker id. */
   z.object({ type: z.literal('worker.resuming'), taskId: z.string(), workerId: z.string() }),
-  /** A side worker — a film's, a chat browse's — gave its process back for good, however it ended, and leaves the
+  /** A side worker — a chat browse's — gave its process back for good, however it ended, and leaves the
    *  crew. It never had a task start, so no task's end retires it (the owner, 2026-10-28: `●19 working` while 2 ran). */
   z.object({ type: z.literal('worker.ended'), taskId: z.string(), workerId: z.string() }),
   /** Sub-agents this worker has running right now, each one a unit of the fleet's ceiling (P15). */

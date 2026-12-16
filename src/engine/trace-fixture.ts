@@ -1,6 +1,6 @@
 // Keys through the input trace's own writer and reader (T62, `trace.ts`): a test that drives the client with
 // PgUp should drive it with the bytes a terminal really sent, and the trace is where this project keeps those
-// bytes — the owner's own gestures live under `evals/e77/traces` as permanent cases. Writing the chunks and
+// bytes. Writing the chunks and
 // reading them back is the round trip, so a case cannot quietly assert a string that merely looks like a key.
 //
 // The file is written into a scratch directory and taken away inside the call: nothing to clean up afterwards,

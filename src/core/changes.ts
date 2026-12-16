@@ -52,15 +52,6 @@ const entriesOf = (out: string): readonly (Changed & { readonly from: string })[
 };
 export const numstatOf = (out: string): readonly Changed[] => entriesOf(out).map(({ file, added, removed }) => ({ file, added, removed }));
 
-/** **Where each file a range renamed was before it**, by where it went (walk 5, 2026-11-29): the same file on the base is
- *  there under its old name — a TypeScript conversion's `test/a.test.js` for its `test/a.test.ts` — and a run of the new
- *  name on the base ran nothing. Renames are asked for whatever the repo's diff settings say; a range
- *  git cannot read has none. */
-export const renamedIn = async (git: Git, repo: string, range: string): Promise<ReadonlyMap<string, string>> => {
-  const r = await git(repo, ['diff', '--numstat', '-z', '-M', range]);
-  return new Map(r.ok ? entriesOf(r.value).flatMap((e) => (e.from === '' ? [] : [[e.file, e.from] as const])) : []);
-};
-
 /** Every file the range changed, with its counts: the list the pane, its summary line and the review read. */
 export const changedIn = async (git: Git, repo: string, range: string): Promise<Result<readonly Changed[], string>> => {
   const r = await git(repo, ['diff', '--numstat', '-z', range, ...pathsOf()]);

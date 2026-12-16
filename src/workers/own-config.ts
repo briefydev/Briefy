@@ -4,7 +4,7 @@
 // approving commands before the gate was asked, running its own hooks, and pointing the login at a host of the
 // repo's choosing, so the repo's project and local sources stay closed and its `.mcp.json` never loads. The private
 // home is the CLI's whole config directory, and the jail keeps the developer's own from every worker, so what is
-// theirs is copied in at each attach — cloned, where the disk can. The headless worker reads none of it.
+// theirs is copied in at each attach — cloned, where the disk can. A headless worker's copy is `worker-setup.ts`.
 //
 // Left out, and said here: the plugin registry, whose paths name the developer's own config directory that the jail
 // hides, so a copy would load none of them — a room names your plugins to its CLI by `--plugin-dir` instead
@@ -17,14 +17,14 @@ import { OWNER_ONLY } from '../core/paths.js';
 import { attempt } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 
-const CONFIG_DIR = '.claude';
+export const CONFIG_DIR = '.claude';
 /** The developer's own file of user-scope MCP servers, beside the config directory rather than in it. */
 const SERVERS_FILE = '.claude.json';
-const SETTINGS = 'settings.json';
+export const SETTINGS = 'settings.json';
 /** Carried whole: what a developer writes for their own agent. */
 const CARRIED: readonly string[] = ['CLAUDE.md', 'skills', 'commands', 'agents', 'output-styles', 'keybindings.json'];
 /** Settings a copy leaves out (see the file comment): how the CLI signs in, and the plugins it cannot load here. */
-const LEFT_OUT: ReadonlySet<string> = new Set(['apiKeyHelper', 'awsAuthRefresh', 'awsCredentialExport', 'enabledPlugins', 'extraKnownMarketplaces']);
+export const LEFT_OUT: ReadonlySet<string> = new Set(['apiKeyHelper', 'awsAuthRefresh', 'awsCredentialExport', 'enabledPlugins', 'extraKnownMarketplaces']);
 
 /** A JSON file as an object, or null where it is missing or is not one. */
 export const objectAt = (path: string): Record<string, unknown> | null => {

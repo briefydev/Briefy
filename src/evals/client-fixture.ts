@@ -21,7 +21,7 @@ export const wireTo = async (socket: string): Promise<Client> => {
   return connected.value;
 };
 
-export type Opened = {
+type Opened = {
   readonly app: ReturnType<typeof runClient>;
   /** The folder the client stands in, as the daemon spells it. */
   readonly folder: string;

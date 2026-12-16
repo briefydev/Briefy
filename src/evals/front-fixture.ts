@@ -1,8 +1,7 @@
 // A front for evals: in-memory store, no workers, every question answered with its first option.
 import type { Booted } from '../harness/boot.js';
 import { mustBoot } from './scripted.js';
-import { fixtureRepo, tempRepo } from '../workers/fixture.js';
-import { refreshCard } from '../memory/scan.js';
+import { tempRepo } from '../workers/fixture.js';
 import type { AuthStatus } from '../providers/auth.js';
 import type { EvalCase } from './runner.js';
 
@@ -59,22 +58,4 @@ export const askedCases = <C extends { readonly id: string }>(cases: readonly Ev
 export const said = async (b: Booted, line: string): Promise<string> => {
   const r = await b.front.run(line);
   return r.ok ? r.value.text : r.error;
-};
-
-/** A front with something to answer *from*: a tiny package, scanned into the project card. Two evals ask this
- *  front twenty questions each (E20, E37) and neither is about the repo — it is a backdrop, so it is one. */
-export const askingFront = async (): Promise<{ readonly b: Booted; readonly cwd: string }> => {
-  const cwd = await fixtureRepo(
-    {
-      'package.json': JSON.stringify({ name: 'front-fixture', type: 'module', scripts: { test: 'node --test src/', lint: 'eslint .' } }, null, 1),
-      'README.md': '# front fixture\n\nA tiny ESM package; tests run with node --test.\n',
-      'src/index.ts': 'export const identity = (n: number): number => n;\n',
-      'src/index.test.ts': "import { test } from 'node:test';\nimport { identity } from './index.ts';\ntest('identity', () => identity(1));\n",
-    },
-    'fixture',
-  );
-  const b = await openEvalFront(cwd);
-  // Without the card there is nothing to answer from, and the front would be right to go looking (E19).
-  await refreshCard({ store: b.store, curator: b.curator }, cwd, cwd);
-  return { b, cwd };
 };

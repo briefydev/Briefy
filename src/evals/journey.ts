@@ -20,7 +20,7 @@ const SIZES: readonly Size[] = [
 /** The last rows of the frame with anything on them — what a red check quotes so a failure reads without a
  *  terminal. */
 const QUOTED_ROWS = 12;
-export const lastRows = (st: { readonly app: App }): string =>
+const lastRows = (st: { readonly app: App }): string =>
   st.app
     .frame()
     .map((row) => row.trimEnd())
@@ -83,7 +83,7 @@ const at = async <S extends string, St>(j: Journey<S, St>, size: Size): Promise<
  *  and its checks at every size scored as one candidate over those cases. */
 type Held = { readonly ids: ReadonlySet<string>; readonly scored: (cases: readonly EvalCase[]) => Promise<readonly Group<Metrics>[]> };
 
-export const journey = <S extends string, St>(j: Journey<S, St>): Held => {
+const journey = <S extends string, St>(j: Journey<S, St>): Held => {
   const ids = new Set(SIZES.flatMap((size) => j.kinds.map((kind) => caseId(j, size, kind))));
   return {
     ids,
@@ -98,7 +98,7 @@ export const journey = <S extends string, St>(j: Journey<S, St>): Held => {
 /** The eval: every journey it holds at every size, one candidate each (E90: the dial a new folder starts on, and a
  *  dial that asks). The set is one file, and a case is the journey's whose id it carries — one that is nobody's
  *  stops the eval, as a case no step noted always failed it. */
-export const runJourneys = (o: { readonly id: string; readonly footer: string; readonly journeys: readonly Held[] }): Promise<void> =>
+const runJourneys = (o: { readonly id: string; readonly footer: string; readonly journeys: readonly Held[] }): Promise<void> =>
   runEval<Metrics>({
     id: o.id,
     casesPath: `src/evals/sets/${o.id}.jsonl`,

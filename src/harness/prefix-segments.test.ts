@@ -7,7 +7,7 @@ import { fixtureRepo, tempDir } from '../workers/fixture.js';
 import { FEATURES, notesChanged, segments } from './prefix-segments.js';
 import { KILL } from '../core/budgets.js';
 import { KEPT_DAYS } from '../core/made.js';
-import { untested } from '../evals/e167/cases.js';
+import { untested } from '../evals/shared/chat-cases.js';
 import { delegate } from '../tools/delegate.js';
 import { act } from '../tools/act.js';
 import { tools } from '../tools/index.js';

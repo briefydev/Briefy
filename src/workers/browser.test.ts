@@ -85,7 +85,7 @@ describe('the hosts a task may reach from its page', () => {
 });
 
 describe('one browser per task, held by the pool', () => {
-  it('binds a PR card, keeps its scope and revokes its tools and pending decisions on release', async () => {
+  it('binds a chat’s drive, keeps its scope and revokes its tools and pending decisions on release', async () => {
     const { session, closed } = fakeSession();
     const open = vi.fn((options: Parameters<typeof openBrowserSession>[0]) => {
       expect(options.allow('review.example')).toBe(true);
@@ -98,27 +98,27 @@ describe('one browser per task, held by the pool', () => {
       taskOf: (id) => id === '7' ? { brief: 'a real task', mode: 'implement' } : null,
       seed: seedOn(),
     });
-    const access = browsers.accessFor(() => 'pr-7', { onPermission: () => Promise.resolve('allow'), onAsk: () => Promise.resolve('') });
+    const access = browsers.accessFor(() => 'browse-7', { onPermission: () => Promise.resolve('allow'), onAsk: () => Promise.resolve('') });
     try {
-      expect(browsers.bind?.('7', 'replace the task')).toEqual(err('this card already holds browser work; no second film ran'));
-      expect(browsers.bind?.('pr-7', 'inspect https://review.example')).toEqual(ok(undefined));
-      expect(browsers.bind?.('pr-7', 'replace the PR')).toEqual(err('this card already holds browser work; no second film ran'));
+      expect(browsers.bind?.('7', 'replace the task')).toEqual(err('this card already holds browser work'));
+      expect(browsers.bind?.('browse-7', 'inspect https://review.example')).toEqual(ok(undefined));
+      expect(browsers.bind?.('browse-7', 'replace the drive')).toEqual(err('this card already holds browser work'));
       expect(await runBrowserAction(access, { action: 'open', url: 'https://review.example' })).toBe('opened');
       const worker = access.worker?.();
-      if (worker === undefined || worker === null) throw new Error('PR tools have no worker');
+      if (worker === undefined || worker === null) throw new Error('the drive has no worker');
       expect(await worker.run(async () => {
-        const answer = await worker.once('read this PR page', 1);
+        const answer = await worker.once('read this page', 1);
         return answer.ok ? answer.value : answer.error;
-      })).toContain('read this PR page');
-      await browsers.close('pr-7');
+      })).toContain('read this page');
+      await browsers.close('browse-7');
       expect((await worker.answer('1', 'late answer')).isError).toBe(true);
       expect(access.goals()).toBeNull();
       expect(await access.session()).toBeNull();
       expect(closed).toEqual(['x']);
       expect(open).toHaveBeenCalledTimes(1);
-      expect(browsers.bind?.('pr-8', 'another PR')).toEqual(ok(undefined));
+      expect(browsers.bind?.('browse-8', 'another drive')).toEqual(ok(undefined));
       await browsers.closeAll();
-      expect(browsers.accessFor(() => 'pr-8', { onPermission: () => Promise.resolve('allow'), onAsk: () => Promise.resolve('') }).worker?.()).toBeNull();
+      expect(browsers.accessFor(() => 'browse-8', { onPermission: () => Promise.resolve('allow'), onAsk: () => Promise.resolve('') }).worker?.()).toBeNull();
     } finally { await browsers.closeAll(); }
   });
 

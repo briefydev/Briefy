@@ -2,7 +2,7 @@
 // not open ends "Reply `@briefy fix`". A comment saying so, from someone with a say in the repo, files one fix task on
 // that PR's own head, told the review's line comments and the words of the ask; when it lands, its commits are pushed
 // to the PR's branch — the teammate's own PR moves, Briefy opens nothing of its own — and the ask is answered with
-// what changed, and filmed where the change can be seen. A PR from a fork is not Briefy's to push to, and it says so.
+// what changed. A PR from a fork is not Briefy's to push to, and it says so.
 //
 // The task answers to the PR (`reviewOf: pr:<n>`), not to a task of the board, so Briefy's own review, disposition,
 // re-check and stall watch all leave it alone: its ending is this module's.

@@ -15,7 +15,7 @@ import { tourOffered } from '../../core/rpc.js';
 import { PROBE } from '../../workers/dry-run.js';
 import { commitAll } from '../../workers/fixture.js';
 import { standListening } from '../daemon-fixture.js';
-import { KEY, screen, type, until } from '../e90/stand.js';
+import { KEY, screen, type, until } from '../shared/first-run-stand.js';
 import { clientOn, runJourney, type Note as JourneyNote, type Steps, type Wired } from '../journey.js';
 import { NO_AUTH } from '../kit.js';
 

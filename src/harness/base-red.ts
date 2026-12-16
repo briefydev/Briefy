@@ -17,7 +17,7 @@ import type { Check } from './verify.js';
 
 /** The checks already red before the change, by name, with how many cases each fails — 0 where
  *  its run counts none — and the branch they were red on. */
-export type BaseRed = { readonly branch: string; readonly red: readonly { readonly name: string; readonly tests: number }[] };
+type BaseRed = { readonly branch: string; readonly red: readonly { readonly name: string; readonly tests: number }[] };
 /** What reads it: a test seam, the real one below. */
 export type ReadBase = (taskId: string, red: readonly Check[]) => Promise<BaseRed>;
 /** What runs a check in a checkout: jailed, every line it printed kept. */
@@ -41,7 +41,7 @@ const casesOf = (c: Check): readonly string[] | null => {
 };
 /** How many cases fail with the change, where the base fails the same way: every one of them by its full name, or, where
  *  a run names no cases or never started, the same words whole. Null where that is not shown. */
-export const sameRed = (head: Ran, base: Ran): number | null => {
+const sameRed = (head: Ran, base: Ran): number | null => {
   if (head.check.ok || base.check.ok) return null;
   const failed = loadedRunOf(head.check.evidence)?.failed ?? 0;
   const [now, before] = [casesOf(head.check), casesOf(base.check)];

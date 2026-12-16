@@ -16,7 +16,7 @@ import { DEPENDABILITY_EVENTS, dependabilityLine, dependabilityOf, dependability
 import { blockingOf } from './severity.js';
 import { PLAN_LIMIT } from '../workers/room-refusal.js';
 
-export type Cause = 'conflict' | 'stopped' | 'blocked' | 'setup' | 'quota' | 'vendor' | 'protocol' | 'budget' | 'flake' | 'checks' | 'other';
+type Cause = 'conflict' | 'stopped' | 'blocked' | 'setup' | 'quota' | 'vendor' | 'protocol' | 'budget' | 'flake' | 'checks' | 'other';
 
 /** A `report ` that a reason follows on its line. The line's first is the one read on from (row 41): as `report
  *  .*(?:unreadable|did not parse)`, a message of `no report …` was read on from each and cost the square of it. */

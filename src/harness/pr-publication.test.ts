@@ -18,7 +18,6 @@ import { existingGoalDone } from './accepted-goal-fixture.js';
 import { completionRequest, keepCompletion } from '../memory/task-completion.js';
 import * as results from './results.js';
 import { prTask, rearmWaitingPrs } from './pr-open.js';
-import { keepFilmer } from './pr-video.js';
 import { planPublication, publicationMarker, publicationRequest, pushPublication, readPublication, savePublication } from './pr-publication.js';
 import { publicationService } from './pr-publication-fixture.js';
 import { PR_WAITS } from './pr-offline.js';
@@ -389,20 +388,27 @@ describe('initial PR publication intent', () => {
     await refusedPr(h, gh, 1);
   });
 
-  it('observes remote lifecycle after the final upload-repair edit', async () => {
+  it('observes remote lifecycle once more before the PR is kept', async () => {
     const h = await rig();
-    keepFilmer(h.repo, { why: () => Promise.resolve(''), take: () => Promise.resolve(ok({ attach: ['--attach', '/fixture/clip.mp4'], section: 'video proof', line: 'video', drop: () => Promise.resolve() })) });
-    let repaired = false;
-    const gh = afterService(h.service.gh, (args, result) => {
-      if (args[1] === 'create') return err('upload response lost');
-      if (args[1] === 'edit') repaired = true;
-      if (!repaired) return result;
-      return editView(args, result, z.object({ state: z.string() }).loose(), (value) => { value.state = 'CLOSED'; });
-    });
-    const result = await prTask({ ...h.d, gh }, h.repo, h.id, { video: 'auto' });
-    expect(repaired).toBe(true);
+    let views = 0;
+    const gh = afterService(h.service.gh, (args, result) => editView(args, result, z.object({ state: z.string() }).loose(), (value) => {
+      views += 1;
+      if (views > 1) value.state = 'CLOSED';
+    }));
+    const result = await prTask({ ...h.d, gh }, h.repo, h.id);
+    expect(views).toBe(2);
     expect(result.ok ? '' : result.error).toContain('is closed');
     absentPr(h, 1);
+  });
+
+  it('an update keeps the video players an earlier Briefy put in the body', async () => {
+    const h = await publishedRig();
+    const players = '<!-- briefy:video -->\n\nplayers\n\n<!-- /briefy:video -->';
+    expect((await h.service.gh(h.repo, ['pr', 'edit', '7', '--body', `x ${players} y`])).ok).toBe(true);
+    const before = h.service.calls.length;
+    await expectPublication(h, { succeeded: true });
+    const edit = h.service.calls.slice(before).find((c) => c[1] === 'edit') ?? [];
+    expect(edit[edit.indexOf('--body') + 1]).toContain(players);
   });
 
   it.each(['caller', 'durable repo'] as const)('cannot hide an uncertain intent by changing its %s', async (change) => {

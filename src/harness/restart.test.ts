@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CONFIG } from '../core/config.js';
 import { createBus, type Stamped } from '../core/events.js';
 import { approveGoal, finishAcceptedParts } from './accepted-goal-fixture.js';
-import type { Store, TaskRow } from '../memory/store.js';
+import { taskIn, type Store, type TaskRow } from '../memory/store.js';
 import { bootHarness, freshStore, filedTask as seedTask, NO_DOORS, recording } from './fixture.js';
 import { err, ok, type Result } from '../core/result.js';
 import { afterRestart, goOn, goOnEverywhere, pausedForUpdate, queueAfterRestart, writerFence } from './restart.js';
@@ -90,8 +90,7 @@ const filed = (store: Store, brief: string, patch: Partial<Pick<TaskRow, 'state'
 };
 
 const rowOf = (store: Store, id: string): TaskRow => {
-  const rows = store.tasks();
-  const row = rows.ok ? rows.value.find((r) => r.id === id) : undefined;
+  const row = taskIn(store, id);
   if (row === undefined) throw new Error(`no row ${id}`);
   return row;
 };

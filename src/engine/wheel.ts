@@ -60,9 +60,8 @@ const notchOf = (pace: Pace, run: number): number => pace.rows * (pace.boost ? b
 
 /** What one frame pays of a debt: a notch or less whole; more by halves, and never less than a notch. Halves
  *  are what keep the lag bounded — a steady stream is paid at the rate it comes, one frame behind — and the
- *  floor is what keeps a tail from dragging: nine owed pays five, three, one, and stops. */
-export const stepOf = (owed: number): number => stepAt(owed, UI.wheelLines);
-/** …at the notch this window is set to (`paceOf`). Apart from `stepOf`, which a caller may hand to `map`. */
+ *  floor is what keeps a tail from dragging: nine owed pays five, three, one, and stops. `notch` is what this
+ *  window is set to (`paceOf`). */
 export const stepAt = (owed: number, notch: number): number => {
   const n = Math.abs(owed);
   return Math.sign(owed) * (n <= notch ? n : Math.max(notch, Math.ceil(n / HALF)));

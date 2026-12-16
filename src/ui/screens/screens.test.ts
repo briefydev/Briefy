@@ -4,7 +4,7 @@ import { c, row, textOf, widthOf, type Row } from '../paint/model.js';
 import { wrapRuns } from './wrap.js';
 import { DEFAULT_THEME, THEMES } from '../../core/theme.js';
 import type { Stamped } from '../../core/events.js';
-import { conversationLines, transcriptLines } from '../conversation.js';
+import { tailLines, transcriptLines } from '../conversation.js';
 import { paintRow } from '../paint/paint.js';
 import { foldGroups, liveTasks } from './live.js';
 import { tasksScreen } from './tasks.js';
@@ -12,7 +12,7 @@ import { initial, reduce } from '../state.js';
 import { GLYPH } from '../../core/glyphs.js';
 import { emptyTree, reduceTree } from '../tree.js';
 import { ADAPTER } from './adapter.js';
-import { diff, loadSpec, movedLine, spacing, SPEC, where } from '../../evals/e44/compare.js';
+import { diff, loadSpec, movedLine, spacing, SPEC, where } from '../../evals/shared/screens/compare.js';
 import { COCKPIT_COLUMNS, isCockpit } from './cockpit.js';
 import { MOBILE_MAX } from './layout.js';
 import type { Line } from '../markdown.js';
@@ -51,8 +51,9 @@ const DEGRADATION_CHAT: readonly Stamped[] = [
 describe('e40-01 — degradation matrix (§12 complaint 6)', () => {
   test.each(THEMES.flatMap((theme) => (['truecolor', '256', '16', 'mono'] as const).map((depth) => ({ theme, depth }))))('$theme/$depth: state words, glyphs, width and colour depth', (look) => {
     const tasks = liveTasks({ tree: degradationTree(), waiting: new Set(['1']), stopping: new Set(), now: 6, selected: '1', windowTokens: 200_000, repo: 'p-map', adapters: ADAPTERS });
+    const chat = DEGRADATION_CHAT.reduce(reduce, initial('front'));
     const lines = [...tasksScreen(foldGroups({ ...tasks, width: 100 }, 3)).rows.map((r) => paintRow(r, look)),
-      ...conversationLines({ screen: DEGRADATION_CHAT.reduce(reduce, initial('front')), width: 100, now: 0, turnStartedAt: null, queue: [], welcome: [], look })];
+      ...transcriptLines(chat, 100, [], { look }), ...tailLines({ screen: chat, width: 100, now: 0, turnStartedAt: null, queue: [], welcome: [], look })];
     const texts = lines.map((line) => line.map((span) => span.text).join(''));
     const all = texts.join('\n');
     for (const word of ['needs you', 'working', 'queued', 'ready', 'failed', 'done']) expect(all, `every state names itself: ${word}`).toContain(word);
@@ -73,11 +74,11 @@ describe('e40-01 — degradation matrix (§12 complaint 6)', () => {
 
 // F-e44 ledger: E44 "the screens, exactly" (§4a), src/evals/e44/run.ts over its own set src/evals/sets/e44.jsonl.
 // Every row of that set is below with its id and input unchanged, and is the case `<id> — <spec title>`. The fixture
-// is that id's row of src/evals/e44/spec.jsonl with {a0} filled from ADAPTER, as run.ts filled it. The predicate is
+// is that id's row of src/evals/shared/screens/spec.jsonl with {a0} filled from ADAPTER, as run.ts filled it. The predicate is
 // run.ts's own: drawn by a renderer, and diff() empty — every row's content and ink, the gate, with movedLine's
 // re-record advice when it fails. spacing(), the columns, stays reported and never gated, as run.ts's header has it:
 // an annotation on the case. run.ts:44's "drawn, but not in the spec" is the equality in the test after it. The 27
-// reference captures and their masked design exceptions stay in src/evals/e44/states.test.ts, untouched. Only the
+// reference captures and their masked design exceptions stay in src/evals/shared/screens/states.test.ts, untouched. Only the
 // duplicate execution retires: run.ts, sets/e44.jsonl and their registrations.
 const E44_SET = [
   { id: 'e44-c1', input: 'C1' }, { id: 'e44-c2', input: 'C2' }, { id: 'e44-c3', input: 'C3' },
