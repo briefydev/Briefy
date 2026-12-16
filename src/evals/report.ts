@@ -15,5 +15,3 @@ export const renderTable = (columns: readonly Column[], rows: readonly Row[]): s
   const body = rows.map((r) => line(columns.map((c) => r[c.key] ?? '')));
   return [header, rule, ...body].join('\n');
 };
-
-export const ms = (value: number): string => (Number.isNaN(value) ? '—' : value.toFixed(0));

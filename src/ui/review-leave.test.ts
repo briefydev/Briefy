@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { keyContext, NO_KEYS } from '../evals/kit.js';
 import { fakeClient } from '../evals/frame-fixture.js';
-import { gridOfScreen } from '../evals/e44/capture.js';
+import { gridOfScreen } from '../evals/shared/screens/capture.js';
 import { ok } from '../core/result.js';
 import { runsOfRow } from '../core/cell.js';
 import type { RowReview } from '../core/board-row.js';

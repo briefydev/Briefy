@@ -112,7 +112,7 @@ diagnostic, not the cause of the OSC 133 scroll corruption. The connecting frame
 Readers inventoried before finalizing the changes:
 
 - `notify`: production `engine/loop.ts`; painter fixture `engine/loop-fixture.ts`; no-op notifiers in
-  `engine/{dock,effects,refresh,paint}.test.ts`; reader-specific `evals/e62/run.ts` now opts in explicitly.
+  `engine/{dock,effects,refresh,paint}.test.ts`.
   `Notifier.turn` readers are `ui/live.ts`, client start in `engine/loop.ts`, and hand-over in `engine/paint.ts`.
 - `imagesReply`: only `engine/paint.ts` and `ui/images.test.ts`. It now returns a protocol, validated
   cell metrics, or null. The input decoder classifies the metric reply as a reply rather than a key.

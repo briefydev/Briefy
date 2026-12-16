@@ -13,7 +13,7 @@ import { emptyCockpit, tabOf, withTab, type Cockpit } from '../ui/cockpit-tree.j
 import { asStamped } from '../core/events.js';
 import { sleep } from '../core/time.js';
 import { FRAME_MS } from '../ui/coalesce.js';
-import { attached, IN_PANE_COLUMN, screenOf, sgr, TOP_CONTENT_ROW, topOf, WHEEL_UP, withCrew, WORK_PANE } from '../evals/e77/stand.js';
+import { attached, IN_PANE_COLUMN, screenOf, sgr, TOP_CONTENT_ROW, topOf, WHEEL_UP, withCrew, WORK_PANE } from '../evals/shared/cockpit-stand.js';
 
 /** The stand's own repo, so the event is this folder's and not a foreign one. */
 const REPO = '/tmp/r0';

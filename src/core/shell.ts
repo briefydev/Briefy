@@ -32,9 +32,3 @@ export const killGroup = async (child: ChildProcess, signal: NodeJS.Signals): Pr
   const refused = signalGroup(child, signal);
   if (refused !== null && !(denied(refused.error) && await endedGroup(refused.pid))) throw refused.error;
 };
-
-/** Exit handlers supply their synchronous table reader; ordinary callers keep that work off the daemon loop. */
-export const killGroupSync = (child: ChildProcess, signal: NodeJS.Signals, groupEnded: (pid: number) => boolean): void => {
-  const refused = signalGroup(child, signal);
-  if (refused !== null && !(denied(refused.error) && groupEnded(refused.pid))) throw refused.error;
-};

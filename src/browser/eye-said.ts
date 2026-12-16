@@ -61,7 +61,7 @@ export const eyeSaidFor = (rest: readonly string[], ask: EyeSaidDeps['ask']): Pr
 /** The row `/models` shows for it (D18): nothing at all unless it is on and on this machine. */
 export const eyeModelRow = (): string => (door?.config().eye.local === true && eyeInstalled() ? `eye · local · ${MODEL_NAME} · ${COST}` : '');
 
-export const eyeSaid = async (rest: readonly string[], d: EyeSaidDeps): Promise<string> => {
+const eyeSaid = async (rest: readonly string[], d: EyeSaidDeps): Promise<string> => {
   const verb = rest[0] ?? '';
   if (verb === 'on') {
     const on = await turnOn(d);

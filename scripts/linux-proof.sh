@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The Linux proof (rooms task row 6, P4; 2026-09-30): this checkout's committed tree on Debian 12 in Docker, as a user
 # who is not root, with bubblewrap as the jail — the checks, then the jail eval (E55: every escape refused, the egress
-# proxy the one way out) and the rooms' evals that need no login. CI's own Linux run is held up by the account's
+# proxy the one way out). CI's own Linux run is held up by the account's
 # billing, so this is the run that says Linux works. Needs Docker (`docker info` answering); `--privileged` is what
 # lets bubblewrap make its namespaces inside a container. `BRIEFY_LINUX_KEEP=1` leaves the container up to look into.
 set -euo pipefail
@@ -31,6 +31,5 @@ run() { echo "== $1"; docker exec "$name" bash -c "set -o pipefail; cd briefy &&
 run 'install' 'npm ci --no-audit --no-fund >/dev/null && npm run build:extension >/dev/null'
 run 'the checks' 'npm run check 2>&1 | tail -6'
 run 'E55, the jail on bubblewrap' 'scripts/evals.sh e55 2>&1 | tail -3'
-for e in e155 e157 e158; do run "$e, a room with no login" "scripts/evals.sh $e 2>&1 | tail -2"; done
 echo "== linux proof: $([ "$status" = 0 ] && echo green || echo RED)"
 exit "$status"

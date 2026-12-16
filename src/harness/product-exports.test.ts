@@ -38,7 +38,7 @@ afterEach(() => { vi.restoreAllMocks(); });
 
 describe('staged product implementations', () => {
   it('allows named fixtures and the staged renderer while rejecting unrelated unused exports', async () => {
-    const accepted = await judged([...historical, 'src/ui/screens/row-menu.ts#drawRowMenu', 'src/evals/e91/retention-journey.ts']);
+    const accepted = await judged([...historical, 'src/ui/screens/row-menu.ts#drawRowMenu', 'src/evals/shared/card-close.ts']);
     expect(accepted.code, accepted.output).toBe(0);
     expect(accepted.output).not.toContain(staged);
 

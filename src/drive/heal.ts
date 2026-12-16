@@ -78,7 +78,7 @@ const directUrl = (goal: string, visited: ReadonlySet<string>): string | null =>
 
 const MIN_WORD = 3;
 /** The words an element's name is matched by: three letters or more, one case. */
-export const wordsIn = (name: string): readonly string[] => name.toLowerCase().split(/[^a-z0-9]+/u).filter((w) => w.length >= MIN_WORD);
+const wordsIn = (name: string): readonly string[] => name.toLowerCase().split(/[^a-z0-9]+/u).filter((w) => w.length >= MIN_WORD);
 
 /** The words an element is known by: its name, and what a person sees of it (T6) — its colour, kind, place
  *  and the text beside it — so a step by "Auto-renew toggle" finds the nameless switch next to "Auto-renew". */

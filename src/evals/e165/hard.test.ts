@@ -2,11 +2,11 @@
 // a pattern that cannot tell the two apart measures nothing, and costs real minutes to find out.
 import { describe, expect, it } from 'vitest';
 import { RULES_FILES } from '../../workers/rules-files.js';
-import { briefFault, CASES as ACTIONS } from '../e167/cases.js';
+import { briefFault, CASES as ACTIONS } from '../shared/chat-cases.js';
 import type { Case } from './cases.js';
 import { HARD_CASES } from './hard.js';
 import { HARD_PROJECTS, projectFiles } from './hard-projects.js';
-import { otherVoice, repeats, stretchesOf } from './said.js';
+import { repeats, stretchesOf } from './said.js';
 
 const hits = (c: Case, text: string): number => c.facts.filter((f) => f.test(text)).length;
 const wrongs = (c: Case, text: string): number => (c.wrong ?? []).filter((w) => w.test(text)).length;
@@ -88,13 +88,5 @@ describe('what a turn said', () => {
     expect(wrongs(timeout, 'It is issued with the last tax rate I saw for that state, if that rate is under a day old.')).toBe(1);
     expect(wrongs(timeout, 'It is still issued if I saw a tax rate for that state in the last 24 hours.')).toBe(1);
     expect(wrongs(timeout, 'It is issued with the last tax rate seen for that state. I saw no job that picks a pending invoice up.')).toBe(0);
-  });
-
-  it('counts Briefy named as someone else, never the chat naming itself', () => {
-    expect(otherVoice('I asked Briefy to resume it with the import fix, but Briefy is holding it until you send /resume 15 yourself.')).toBe(2);
-    expect(otherVoice('Hi — I am Briefy. I am holding task 15 until you say what holds.')).toBe(0);
-    // A part of Briefy is someone else too: what the chat on main said of itself in the first voice run.
-    expect(otherVoice('I am Briefy’s chat: the front of Briefy, and I hand code changes to coding workers.')).toBe(2);
-    expect(otherVoice('I am Briefy: the one place you run coding work. The change goes into my merge queue.')).toBe(0);
   });
 });

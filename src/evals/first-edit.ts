@@ -26,13 +26,13 @@ const counted = (c: Count, name: string, input: unknown): void => {
 };
 
 /** Every session's count by worker, and each task's workers in the order it had them. */
-export type Calls = { readonly counts: Map<string, Count>; readonly workers: Map<string, string[]> };
+type Calls = { readonly counts: Map<string, Count>; readonly workers: Map<string, string[]> };
 
-export const noCalls = (): Calls => ({ counts: new Map(), workers: new Map() });
+const noCalls = (): Calls => ({ counts: new Map(), workers: new Map() });
 
 /** One event in: a task's start or a rotation opens a session's count, and any other event of that worker is its
  *  last word so far — a tool call counted. */
-export const tally = (c: Calls, e: Stamped): void => {
+const tally = (c: Calls, e: Stamped): void => {
   if (e.type === 'task.started') {
     c.workers.set(e.taskId, [e.workerId]);
     c.counts.set(e.workerId, fresh(e.at));
@@ -50,13 +50,13 @@ export const tally = (c: Calls, e: Stamped): void => {
 /** **The brief under test is the builder's**: the tester's leg (P10) runs first on the same task id with a brief of
  *  its own, then hands back — so the builder is the worker after the second rotation, or the one the task started on
  *  when no tester ran. */
-export const builderOf = (c: Calls, taskId: string): string => {
+const builderOf = (c: Calls, taskId: string): string => {
   const w = c.workers.get(taskId) ?? [];
   return w[2] ?? w[0] ?? '';
 };
 
 /** A worker's count; nothing counted for one the bus never named. */
-export const countOf = (c: Calls, workerId: string): Count => c.counts.get(workerId) ?? fresh(0);
+const countOf = (c: Calls, workerId: string): Count => c.counts.get(workerId) ?? fresh(0);
 
 /** The builder's exploratory calls before its first edit, over a run's events (`kit.ts observed`); null for a task
  *  that never started. */

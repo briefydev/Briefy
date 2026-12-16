@@ -8,7 +8,7 @@ import { claudeCodeAdapter } from './claude-code.js';
 import { roomAdapters, roomDoors, roomOnlyAdapters } from './index.js';
 import { privateHome, tempDir } from './fixture.js';
 import { insideJail } from './jail-fixture.js';
-import { asked, CASES, declaredIn, extensionChecks, flagCheck, flagsFor, flagsIn, helpFor, pluginChecks } from '../evals/e160/contracts.js';
+import { asked, CASES, declaredIn, extensionChecks, flagCheck, flagsFor, flagsIn, helpFor, pluginChecks } from '../evals/shared/room-contracts.js';
 import { ADAPTER_IDS, asAdapterId, roomAdapterOf, routeCan } from './adapter.js';
 import { DEFAULT_CONFIG, readConfig, writeConfig, type Config } from '../core/config.js';
 import { announceSavedAdapter, savedAdapterNotice, roleWord } from '../harness/choices.js';
@@ -174,7 +174,7 @@ describe('the installed-adapter contract predicates', () => {
 
 describe('the installed CLI version/help/config contracts (F-e160)', () => {
   // Each corpus id runs the original version/help/config process seam. No installed binary or account is faked.
-  // On demand, as E160 was: a CLI this machine does not have skips here, and `scripts/evals.sh e160` asks for every one.
+  // On demand, as E160 was: a CLI this machine does not have skips here.
   const installed = new Set(roomOnlyAdapters().filter((a) => a.room?.onPath?.() === true).map((a) => `e160-${a.capability.id}`));
   for (const [id, run] of CASES) it.skipIf(insideJail() || !installed.has(id))(id, { timeout: 180_000 }, async () => {
     for (const [key, value] of Object.entries(await privateHome())) vi.stubEnv(key, value);

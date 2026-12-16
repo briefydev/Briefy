@@ -13,7 +13,7 @@ import { permissionGate } from './permissions.js';
 /** A card as a client would draw it: what it says, how far it reaches, whether git takes it back. */
 export type Card = { readonly tool: string; readonly what: string; readonly reach: string; readonly reversible: boolean };
 
-export type Machine = {
+type Machine = {
   readonly ask: (repo: string, ref: WorkerRef, req: PermissionRequest) => Promise<Decision>;
   /** Every card raised, in order — which for most of these cases is none. */
   readonly cards: () => readonly Card[];

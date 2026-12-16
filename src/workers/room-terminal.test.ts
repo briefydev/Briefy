@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { PTY } from '../core/budgets.js';
-import { differences } from '../evals/e159/oracle.js';
+import { differences } from '../evals/shared/capture-oracle.js';
 import type { RoomNews, WorkerScreen } from './adapter.js';
 import { captures } from './captures.js';
 import { claudeCodeAdapter } from './claude-code.js';

@@ -58,7 +58,7 @@ export const toneOf = (look: Look, tone: Tone): string => paintOf(look, TONE_INK
 // both an ink and a ground here. `surface0` and `surface1` are hairlines and collapse onto `edge`; `surface_dim`
 // does not — in herdr's own theme it equals the terminal background, and §0 turns on that: the sidebar's edge is
 // *there and invisible*. `panel_bg` as a *foreground* is the contrast colour herdr writes on its accent,
-// which is our `onaccent`. All three are recorded rather than fudged, and `evals/e44/remap.ts` reads this table.
+// which is our `onaccent`. All three are recorded rather than fudged, and `evals/shared/screens/remap.ts` reads this table.
 
 /** The sixteen that ink a glyph. */
 const CHROME_INK = {
