@@ -1,10 +1,10 @@
 // The relay's tokens moved out of the file an older build kept them in (PR 4): into the sealed store, once, and out of
 // `config.json` only after the store gives each back. The values here are stand-ins.
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { seedStore } from '../memory/fixture.js';
+import { tempDir } from '../workers/fixture.js';
 import { err, ok } from './result.js';
 import { relayTokens, sealedConfig, sealOldTokens, type Doors } from './sealed-tokens.js';
 
@@ -12,15 +12,19 @@ const OLD = { daemonToken: 'old-daemon', phoneToken: 'old-phone', sealKey: 'old-
 const RELAY = { url: 'https://relay.example.com', id: 'mac', pushTickets: ['t'], activityTickets: [], activityEndedAt: 0, summaryAt: '', summarySent: 0 };
 const BROWSER = { port: 5, token: '', always: '' };
 
-/** A config of the test's own as an older build wrote it, the relay's keys in clear. */
-const olderConfig = async (): Promise<string> => {
-  const path = join(await mkdtemp(join(tmpdir(), 'sealed-')), 'config.json');
-  await writeFile(path, JSON.stringify({ relay: { ...RELAY, ...OLD }, browser: BROWSER }));
+/** A config of the test's own holding `text`. */
+const configWith = async (text: string): Promise<string> => {
+  const path = join(await tempDir(), 'config.json');
+  await writeFile(path, text);
   return path;
 };
+/** One as an older build wrote it, the relay's keys in clear. */
+const olderConfig = (): Promise<string> => configWith(JSON.stringify({ relay: { ...RELAY, ...OLD }, browser: BROWSER }));
 
 /** A store of the test's own, sealing as the daemon's does. */
 const sealed = (): Doors => seedStore([]);
+/** A store that holds nothing and keeps nothing, for `why`. */
+const refusing = (why: string): Doors => ({ doorOf: () => null, hasDoor: () => false, keepDoor: () => err(new Error(why)) });
 
 describe('a relay an older build kept in clear', () => {
   it('is moved into the store and taken out of the file, the rest of the config as it was', async () => {
@@ -45,17 +49,15 @@ describe('a relay an older build kept in clear', () => {
   it('stays where it was when the store cannot keep it, and the error names the door, never the token', async () => {
     const path = await olderConfig();
     const before = await readFile(path, 'utf8');
-    const full: Doors = { doorOf: () => null, keepDoor: () => err(new Error('disk full')) };
-    const moved = await sealOldTokens(path, full);
+    const moved = await sealOldTokens(path, refusing('disk full'));
     expect(moved.ok ? '' : moved.error).toBe('relay.daemon could not be kept sealed — disk full · relay.phone could not be kept sealed — disk full · relay.seal could not be kept sealed — disk full');
     expect(await readFile(path, 'utf8')).toBe(before);
   });
 
   it('is not looked for again once moved: a config with nothing in clear is read, and never written', async () => {
-    const path = join(await mkdtemp(join(tmpdir(), 'sealed-')), 'config.json');
     const text = JSON.stringify({ relay: RELAY, browser: BROWSER });
-    await writeFile(path, text);
-    const config = await sealedConfig(path, { doorOf: () => null, keepDoor: () => err(new Error('nothing is to be kept')) });
+    const path = await configWith(text);
+    const config = await sealedConfig(path, refusing('nothing is to be kept'));
     expect([config.relay.url, await readFile(path, 'utf8')]).toEqual([RELAY.url, text]);
   });
 });
@@ -67,5 +69,12 @@ describe('the relay\'s keys', () => {
     if (!first.ok) throw new Error(first.error);
     expect(new Set(Object.values(first.value)).size).toBe(3);
     expect(relayTokens(doors)).toEqual(first);
+  });
+
+  it('kept but not opened are said, with none made over them: the phone paired with them is not cut off', () => {
+    const written: string[] = [];
+    const unopened: Doors = { doorOf: () => null, hasDoor: () => true, keepDoor: (name) => (written.push(name), ok(undefined)) };
+    expect(relayTokens(unopened)).toEqual(err('relay.daemon was kept sealed but does not read back'));
+    expect(written).toEqual([]);
   });
 });

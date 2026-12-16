@@ -7,7 +7,7 @@ import { err, ok, type Result } from './result.js';
 import { newSealKey } from './seal.js';
 import type { SecretStore } from '../memory/store-secrets.js';
 
-export type Doors = Pick<SecretStore, 'doorOf' | 'keepDoor'>;
+export type Doors = Pick<SecretStore, 'doorOf' | 'hasDoor' | 'keepDoor'>;
 export type RelayKeys = { readonly daemonToken: string; readonly phoneToken: string; readonly sealKey: string };
 
 const RELAY_DAEMON = 'relay.daemon';
@@ -15,14 +15,17 @@ const RELAY_PHONE = 'relay.phone';
 const RELAY_SEAL = 'relay.seal';
 
 /** The token kept under `name`; where none is, `make`'s, kept and read back. Where the store cannot keep it, an error
- *  that names the door alone. */
+ *  that names the door alone. One kept that does not open is that error too, with nothing made over it: a new token
+ *  written there would cut off the phone paired with the old one. */
 const sealedToken = (doors: Doors, name: string, make: () => string): Result<string, string> => {
   const held = doors.doorOf(name);
   if (held !== null) return ok(held);
+  const unread = err(`${name} was kept sealed but does not read back`);
+  if (doors.hasDoor(name)) return unread;
   const made = make();
   const kept = doors.keepDoor(name, made, Date.now());
   if (!kept.ok) return err(`${name} could not be kept sealed — ${kept.error.message}`);
-  return doors.doorOf(name) === made ? ok(made) : err(`${name} was kept sealed but does not read back`);
+  return doors.doorOf(name) === made ? ok(made) : unread;
 };
 
 /** `old` where an older build kept one in clear, else a new one. */
