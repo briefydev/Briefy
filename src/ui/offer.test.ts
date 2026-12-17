@@ -234,7 +234,7 @@ describe('a correction that also reads as a rule', () => {
   const reply = 'Put the lockfile back as it was.';
   it('asks once whether to keep what follows it, and keeps nothing until asked', () => {
     const said = 'Not that edit: never touch the lockfile';
-    expect(offersOf({ reply, said, tasks: [], selected: null, before: [said] })).toEqual([{ key: 'k', label: 'Keep “never touch the lockfile” as a rule too?', line: '# never touch the lockfile' }]);
+    expect(offersOf({ reply, said, tasks: [], selected: null, before: [said] })).toEqual([{ key: 'k', label: 'Keep “never touch the lockfile” as a rule too?', line: 'rule: never touch the lockfile' }]);
     // The front keeps a line only when the router reads it as memory (`front-actions.ts forcedKind`): this one is the model's.
     expect(route(said).kind).toBe('chat');
   });

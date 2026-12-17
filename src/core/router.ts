@@ -1,5 +1,5 @@
 // Deterministic first (R1 §3.1) — but only for what the shape of a line settles on its own: a slash command, the
-// `delegate:` prefix, the `#` sigil, a control line about Briefy's own tasks, and a memory opener. **Everything else is
+// `delegate:` prefix, a control line about Briefy's own tasks, and a memory opener. **Everything else is
 // chat, and the front's model decides whether it is a question, a greeting or a piece of work** (2026-09-16, fix 2) —
 // a mashed keyboard and a "hey" too: no list of greetings, filler words or unpronounceable letters reads them first.
 //
@@ -79,10 +79,8 @@ export const unsureKindRest = (text: string): string | null => {
 const beforeModel = (raw: string): Route | null => {
   if (COMMAND.test(raw)) return { kind: 'command', rule: 'slash' };
   if (DELEGATE.test(raw)) return { kind: 'task', rule: 'delegate-prefix' };
-  // `# never push to main`: a correction filed as a constraint, in one keystroke (M12.3, the screens' sigil). A `#`
-  // right against a digit is a task's number, never the sigil: "#188 is done. Once its review is clean, merge it"
-  // was kept as standing rule #618, and its echo dropped the `#` (S19, 2026-10-14). `# 188 …`, spaced, is still one.
-  if (/^#(?!\d)\s*\S/u.test(raw)) return { kind: 'memory', rule: 'hash-sigil' };
+  // A leading `#` makes nothing memory (2026-12-17): a pasted issue opening "#: 1 Problem: … can you do this for me"
+  // was kept whole as a rule, and the task it asked for was never filed. `#` lines are the model's, like any other.
   // Before the memory openers: a correction of the last edit is the model's to carry out, never a rule (S47/S67/S108).
   if (correctionRest(raw) !== null) return { kind: 'chat', rule: 'correction' };
   if (unsureKindRest(raw) !== null) return { kind: 'memory', rule: 'unsure-kind' };

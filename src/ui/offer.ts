@@ -159,7 +159,7 @@ const blocks = (row: OfferInput['tasks'][number] | undefined): boolean => (row?.
 
 /** **A correction you have made before** (task row 93; the owner: "offer a rule when you repeat yourself"): a line that
  *  reads as a standing correction — "don't …", "stop …", "always …" — that went to the model rather than into memory,
- *  said the same way earlier in this conversation. One key keeps it as a rule, with the sigil the router reads as memory.
+ *  said the same way earlier in this conversation. One key keeps it as a rule, with the `rule:` the router reads as memory.
  *  A chip waits for nobody, so the offer holds nothing up, in full-auto as in manual. */
 const CORRECTS = /^(?:please\s+)?(?:don['’]?t|dont|do\s+not|never|stop|quit|avoid|no\s+more|always)\b/iu;
 /** How much two lines share, word for word, to be one thing said twice — a word added or dropped, not a new thought. */
@@ -174,7 +174,7 @@ const sameWay = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => {
 const forRepeat = (i: OfferInput): readonly Chip[] => {
   if (!CORRECTS.test(whereSaid(i.said).line) || typingRule(i.said)) return [];
   const said = wordsOf(i.said);
-  return (i.before ?? []).slice(-LOOKED_BACK).some((b) => sameWay(wordsOf(b), said)) ? [{ key: 'k', label: 'You said this before. Keep it as a rule?', line: `# ${i.said}` }] : [];
+  return (i.before ?? []).slice(-LOOKED_BACK).some((b) => sameWay(wordsOf(b), said)) ? [{ key: 'k', label: 'You said this before. Keep it as a rule?', line: `rule: ${i.said}` }] : [];
 };
 
 /** **A correction that also reads as a rule is asked about, once** (S47/S67/S108): "Not that edit: never touch the
@@ -182,7 +182,7 @@ const forRepeat = (i: OfferInput): readonly Chip[] => {
  *  too is the owner's to say, not the router's to guess. One key keeps it; until it is pressed nothing is kept. */
 const forCorrection = (i: OfferInput): readonly Chip[] => {
   const rest = correctionRest(i.said) ?? '';
-  return rest !== '' && standingLine(rest) ? [{ key: 'k', label: `Keep “${rest}” as a rule too?`, line: `# ${rest}` }] : [];
+  return rest !== '' && standingLine(rest) ? [{ key: 'k', label: `Keep “${rest}” as a rule too?`, line: `rule: ${rest}` }] : [];
 };
 
 /** **A memory line unsure of its kind, answered** (S47/S67/S108, "when unsure, ask once"): the keeper kept nothing and
