@@ -344,7 +344,7 @@ rule: never touch the legacy folder
 rule: when codex finishes a turn, say run the tests and fix what fails
 ```
 
-A line that starts with `rule:`, `remember` or `#` is kept at once, with no model call. A rule in other words goes to the
+A line that starts with `rule:` or `remember` is kept at once, with no model call. A rule in other words goes to the
 chat's model, which keeps it when it reads as one. A rule Briefy can match is compiled into something that holds, a check the gate runs or a hook that refuses the call or
 asks you. Any other is kept as advice, and the reply says so. Both are pinned into every applicable brief after. `in every project` or `for the team:` widens one; a team rule is committed to `.briefy.json`.
 

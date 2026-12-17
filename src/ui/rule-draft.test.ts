@@ -13,24 +13,22 @@ import { TABS, tabNamed } from './settings-rows.js';
 
 describe('a line that will be kept as a rule (row 93)', () => {
   it('is read as the daemon reads it — the router, then the kind it is kept as', () => {
-    for (const line of ['# never merge into master', 'rule: in this project, never merge into master', 'no co-author lines', 'always squash merges']) {
+    for (const line of ['rule: never merge into master', 'rule: in this project, never merge into master', 'no co-author lines', 'always squash merges']) {
       expect(typingRule(line), line).toBe(true);
     }
     // The chat's model keeps these or not (developer drive, 2026-12-10): no bar says "rule" before it has read them.
-    for (const line of ['never merge into master', "don't merge to master", 'remember the api lives in src/api', 'what are my rules?', '!ls', '', `never ${'x'.repeat(600)}`]) {
+    for (const line of ['never merge into master', '# never merge into master', "don't merge to master", 'remember the api lives in src/api', 'what are my rules?', '!ls', '', `never ${'x'.repeat(600)}`]) {
       expect(typingRule(line), line).toBe(false);
     }
   });
 
-  // S19: the bar said `# rule` over "#188 is done…", because the router kept it; a task's number is no sigil here either.
+  // S19: the bar said `# rule` over "#188 is done…", because the router kept it. A leading `#` makes no line a rule.
   it.each([
-    ['#188 is done. Once its review is clean, merge it', false],
-    ['#12', false],
-    ['# never push to main', true],
-    ['#never push', true],
-    ['# 188 is the task to watch', true],
-  ])('marks %j as a rule only where the router keeps it', (line, rule) => {
-    expect(typingRule(line)).toBe(rule);
+    ['#188 is done. Once its review is clean, merge it'],
+    ['# never push to main'],
+    ['#: 1 Problem: typed rules are matched by words. can you do this for me'],
+  ])('marks %j as no rule', (line) => {
+    expect(typingRule(line)).toBe(false);
   });
 
   it('walks where it holds with ⇥ — your other place, then the team, then back — writing the words at its end', () => {
@@ -52,7 +50,7 @@ describe('a line that will be kept as a rule (row 93)', () => {
   it('takes ⇥ for its place on a rule line, and leaves ⇥ its own job on any other', () => {
     const tab = (text: string): ReturnType<typeof routeKey> => routeKey(keyContext({ key: { ...NO_KEYS, tab: true }, editor: { ...emptyEditor(), text, cursor: text.length } }));
     // With no rule on it, a rule stays in its project (task row 97): ⇥ offers the other place first.
-    expect(tab('# never push to main')).toEqual([{ type: 'edit', action: { type: 'set', text: '# never push to main in every project' } }]);
+    expect(tab('rule: never push to main')).toEqual([{ type: 'edit', action: { type: 'set', text: 'rule: never push to main in every project' } }]);
     expect(tab('what changed today').some((c) => c.type === 'edit')).toBe(false);
   });
 });
@@ -60,12 +58,12 @@ describe('a line that will be kept as a rule (row 93)', () => {
 describe('a correction said twice (row 93)', () => {
   const offer = (said: string, before: readonly string[]): readonly string[] => offersOf({ reply: 'Got it.', said, tasks: [], selected: null, before }).map((c) => `${c.key} ${c.line}`);
   it('earns one chip that keeps it as a rule — only said the same way before, only where it was not kept already', () => {
-    expect(offer('stop adding so many comments', ['Stop adding so many comments!'])).toEqual(['k # stop adding so many comments']);
+    expect(offer('stop adding so many comments', ['Stop adding so many comments!'])).toEqual(['k rule: stop adding so many comments']);
     expect(offer('stop adding so many comments', [])).toEqual([]);
     expect(offer('stop adding so many comments', ['stop running the whole suite'])).toEqual([]);
-    // Kept the first time with `#`, so there is nothing to offer; said bare twice, it is the owner's to keep (2026-12-10).
-    expect(offer("# don't merge to master", ["# don't merge to master"])).toEqual([]);
-    expect(offer("don't merge to master", ["don't merge to master"])).toEqual(["k # don't merge to master"]);
+    // Kept the first time with `rule:`, so there is nothing to offer; said bare twice, it is the owner's to keep (2026-12-10).
+    expect(offer("rule: don't merge to master", ["rule: don't merge to master"])).toEqual([]);
+    expect(offer("don't merge to master", ["don't merge to master"])).toEqual(["k rule: don't merge to master"]);
     expect(offer('how is it going', ['how is it going'])).toEqual([]);
   });
 });

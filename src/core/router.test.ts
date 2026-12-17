@@ -145,18 +145,16 @@ describe('the task-control rule', () => {
     }
   });
 
-  // S19 (2026-10-14): "#188 is done. Once its review is clean, merge it" was kept as standing rule #618, and two more
-  // status lines like it as #621 and #626. A `#` right against a digit names a task; the sigil is any other `#`.
+  // S19 (2026-10-14): "#188 is done. Once its review is clean, merge it" was kept as standing rule #618. 2026-12-17: a
+  // pasted issue opening "#: 1" was kept whole as a rule and its task never filed. A leading `#` makes nothing memory.
   it.each([
-    ['#188 is done. Once its review is clean, merge it', { kind: 'chat', rule: 'default' }],
-    ['#191 is done', { kind: 'chat', rule: 'default' }],
-    ['#12', { kind: 'chat', rule: 'default' }],
-    ['#12 looks stuck, can you check it', { kind: 'chat', rule: 'default' }],
-    ['# never push to main', { kind: 'memory', rule: 'hash-sigil' }],
-    ['#never push', { kind: 'memory', rule: 'hash-sigil' }],
-    ['# 188 is the task to watch', { kind: 'memory', rule: 'hash-sigil' }],
-  ])('reads %j by whether its `#` opens on a task number', (line, read) => {
-    expect(route(line)).toEqual(read);
+    ['#188 is done. Once its review is clean, merge it'],
+    ['#12 looks stuck, can you check it'],
+    ['# never push to main'],
+    ['#never push'],
+    ['#: 1\n  Problem: Typed rules are matched by words. Some block harmless work, others never hold.\n  Fix: Enforce only exact paths and commands.\n\ncan you do this for me'],
+  ])('leaves %j to the model, whatever its `#` opens on', (line) => {
+    expect(route(line)).toEqual({ kind: 'chat', rule: 'default' });
   });
 
   it('keeps a line that leads with where it holds, then asks to be kept (task row 91)', () => {
