@@ -90,7 +90,7 @@ export const HELP = [
   'briefy daemon     run the daemon here, in the foreground — what the client and the supervisors start',
   'briefy socket     start the daemon here if none answers, and print its socket and version as JSON — what briefy --host runs over ssh',
   'briefy memory export [file] · memory import <file>   carry what Briefy keeps for you to another machine',
-  'briefy update     the newest release now, checked and signed; the daemon moves onto it once every agent is between turns (an install does this by itself once a day; "update": { "auto": false } in ~/.briefy/config.json leaves only the notice)',
+  'briefy update     the newest release now, checked and signed; the daemon moves onto it once every agent is between turns (an install looks by itself as you open it and every hour; "update": { "auto": false } in ~/.briefy/config.json leaves only the notice)',
   'briefy --version  the version of this copy; nothing starts',
   'briefy --help',
 ].join('\n');

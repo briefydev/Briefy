@@ -93,7 +93,7 @@ const OWN_CHROME_DIR = 'chrome';
 const NOTEBOOK = 'Briefy writes its own site modules now; the sites repo is its notebook, not a repo of yours';
 
 const CLIENT_GRACE_MS = 30_000;
-type Started = { readonly route: Route; readonly onEvent: (l: (e: Stamped) => void) => () => void; readonly onClientGone: () => void; readonly offers: () => readonly string[]; readonly once: Once; readonly grace: (ms: number) => number; readonly awake: Awake; readonly holds: () => Promise<Omit<Holds, 'clients'>>; readonly touch: (folder: string) => void; readonly stop: () => Promise<void> };
+type Started = { readonly route: Route; readonly onEvent: (l: (e: Stamped) => void) => () => void; readonly onClientGone: () => void; readonly offers: () => readonly string[]; readonly opened: () => void; readonly once: Once; readonly grace: (ms: number) => number; readonly awake: Awake; readonly holds: () => Promise<Omit<Holds, 'clients'>>; readonly touch: (folder: string) => void; readonly stop: () => Promise<void> };
 
 /** `standing`: how many clients stand in a folder now — what keeps its attachment from going idle; `windows`: how many
  *  people's terminals are connected, what a stop says of them (`daemon-stop.ts`). */
@@ -193,10 +193,10 @@ const start = async (standing: (folder: string) => number, windows: () => number
   welcome.start();
   // Each repo an update paused work in boots and resumes its own rows.
   goOnEverywhere(shared.value.store, { of: repos.of, attach: repos.attach }, log);
-  // A newer Briefy (T30 row 3): the release looked at every hour and asked once a day; an install updates itself and the
+  // A newer Briefy (T30 row 3): the release asked as a window opens and every hour; an install updates itself and the
   // daemon restarts onto it at its next safe point (2026-10-13); the status line's pill says where it stands (2026-12-11).
   const news = followAgents({ bus, on: () => shared.value.config().update.check, changed: () => { pill.settle(); } });
-  const pill = startUpdatePill({ agents: news, say: (detail) => { bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail }); }, config: shared.value.config, save: shared.value.save, version: runningVersion, how: () => upgradeWith(), emit: (shown) => bus.emit({ type: 'update.changed', shown }), check: () => notice.check({ now: true }) }), notice = updateNotice({ config: shared.value.config, save: async (patch) => { await shared.value.save(patch); pill.settle(); }, version: runningVersion, restart: () => { void update.request(); }, phase: pill.phase, log });
+  const pill = startUpdatePill({ agents: news, say: (detail) => { bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail }); }, config: shared.value.config, save: shared.value.save, version: runningVersion, how: () => upgradeWith(), emit: (shown) => bus.emit({ type: 'update.changed', shown }), check: () => notice.check() }), notice = updateNotice({ config: shared.value.config, save: async (patch) => { await shared.value.save(patch); pill.settle(); }, version: runningVersion, restart: () => { void update.request(); }, phase: pill.phase, log });
   const { route, update } = router(repos, { starts: { hold: shared.value.hold, waiting: (taskId) => shared.value.slots.positionOf(taskId) > 0 }, update: { rolling: () => shared.value.config().scale.rollingUpdate, roomsHold: () => !shared.value.config().scale.releaseRooms } });
   notice.watch();
   // Every repo at once (§0e 13.8), and the folders beside them (31.2a): the two calls that span attachments,
@@ -264,7 +264,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   return ok({
     route: withRepos,
     onEvent: (l) => bus.subscribe(l),
-    onClientGone: () => asker.denyAll(), offers: () => offersOf(shared.value.config().scale), once: commands, grace: (ms) => cardsGrace({ ...shared.value.config(), relay: dial.relay() ?? shared.value.config().relay }, ms),
+    onClientGone: () => asker.denyAll(), offers: () => offersOf(shared.value.config().scale), opened: () => { void notice.check(); }, once: commands, grace: (ms) => cardsGrace({ ...shared.value.config(), relay: dial.relay() ?? shared.value.config().relay }, ms),
     awake,
     // The file is read first: what holds the daemon is then asked at the moment it decides.
     holds: async () => ({ schedules: dueWithin((await schedulesKept())?.running ?? [], IDLE_MS, Date.now()), working: awake.holding() || laterRunning().length > 0, waiting: shared.value.slots.state().waiting, phone: dial.phone(), browser: browserLink()?.status().state === 'connected', learning: learning() }),
@@ -395,7 +395,7 @@ const main = async (): Promise<void> => {
   let orphaned: NodeJS.Timeout | null = null;
   const server = createServer((socket) => {
     // A client leaving a folder — moving on, or hanging up — starts that folder's idle clock over.
-    const wire: Wire = { repo: '', moved: touch, offers: started.value.offers, once: started.value.once };
+    const wire: Wire = { repo: '', moved: touch, offers: started.value.offers, opened: started.value.opened, once: started.value.once };
     clients.set(socket, wire);
     if (orphaned) clearTimeout(orphaned);
     orphaned = null;

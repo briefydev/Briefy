@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CONFIG } from './config.js';
-import { CHECK_EVERY_MS, dueForCheck, newer, notesOf, noticed, outOf, pillWords, updateShown } from './update-check.js';
+import { newer, notesOf, noticed, outOf, pillWords, updateShown } from './update-check.js';
 
 const s0 = DEFAULT_CONFIG.update;
 /** How this copy upgrades (`harness/install.ts upgradeWith`), as the caller says it. */
@@ -12,13 +12,6 @@ describe('a newer Briefy (T30)', () => {
     expect(newer('0.10.0', '0.9.0')).toBe(true);
     expect(newer('1.0.0', '1.0.0')).toBe(false);
     expect(newer('v0.1.1', '0.1.0')).toBe(true);
-  });
-
-  it('asks once a day, and not at all when the check is off', () => {
-    expect(dueForCheck(s0, 1000)).toBe(true);
-    expect(dueForCheck({ ...s0, checkedAt: 1000 }, 1000 + CHECK_EVERY_MS - 1)).toBe(false);
-    expect(dueForCheck({ ...s0, checkedAt: 1000 }, 1000 + CHECK_EVERY_MS)).toBe(true);
-    expect(dueForCheck({ ...s0, check: false }, 1000)).toBe(false);
   });
 
   it('keeps the newest release seen, and an older or empty answer moves only the clock', () => {

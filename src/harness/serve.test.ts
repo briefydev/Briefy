@@ -7,7 +7,7 @@ import { rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { fanOut, forThisClient, holdsIn, router, serve, watchLoop, type Route, type Wire } from './serve.js';
 import { attachedResult } from '../core/rpc.js';
-import { CAN, helloResult } from '../core/hello.js';
+import { CAN, helloResult, TERMINAL_CLIENT } from '../core/hello.js';
 import { commandMemory } from './relay-fixture.js';
 import { z } from 'zod';
 import { execFileSync } from 'node:child_process';
@@ -484,9 +484,9 @@ describe('a client moving off a folder that then goes idle', () => {
 // Scale step 6a (design §4.6): a client says its wire and what it can do on its own connection, and the daemon the same.
 describe("a connection's hello", () => {
   const said = (line: string | undefined): Readonly<Record<string, unknown>> => z.record(z.string(), z.unknown()).parse(JSON.parse(line ?? '{}'));
-  const talk = async (lines: readonly object[]): Promise<{ readonly wire: Wire; readonly answers: readonly string[] }> => {
+  const talk = async (lines: readonly object[], opened?: () => void): Promise<{ readonly wire: Wire; readonly answers: readonly string[] }> => {
     const conn = inMemory({ reads: true });
-    const wire: Wire = { repo: '' };
+    const wire: Wire = { repo: '', ...(opened === undefined ? {} : { opened }) };
     serve(conn.socket, (method) => (method === 'status' ? () => Promise.resolve(ok('up')) : null), wire, BOUNDS);
     conn.socket.push(lines.map((l) => `${JSON.stringify(l)}\n`).join(''));
     await until(() => conn.answers().length === lines.length, LIFETIME_MS);
@@ -499,6 +499,15 @@ describe("a connection's hello", () => {
     // Not `answer`: the file's `answer` helper starts a server, and the test policy reads a name as a call of it.
     const back = helloResult.parse(said(answers[0])['result']);
     expect([back.wire, back.capabilities, back.build.length > 0]).toEqual([1, [], true]);
+  });
+
+  it('says a window opened for a terminal alone, not for a script', async () => {
+    let windows = 0;
+    const opened = (): void => { windows += 1; };
+    await talk([{ id: 1, method: 'hello', params: { wire: 1, client: 'say', capabilities: [] } }], opened);
+    expect(windows).toBe(0);
+    await talk([{ id: 1, method: 'hello', params: { wire: 1, client: TERMINAL_CLIENT, capabilities: [] } }], opened);
+    expect(windows).toBe(1);
   });
 
   it('refuses a hello that is not one and keeps none; a client that never says one is served as before', async () => {

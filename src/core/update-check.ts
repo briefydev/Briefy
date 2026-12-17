@@ -1,5 +1,5 @@
 // A newer Briefy, the way an app shows it (the owner, 2026-12-11: "like Ghostty, in the bottom right"). The daemon asks
-// the release page for the latest tag once a day (`dueForCheck`); an install brings itself to it in the background and
+// the release page for the latest tag as a window opens and every hour; an install brings itself to it in the background and
 // restarts at its next safe point, as agent CLIs do. What the person sees is **one pill** at the
 // status line's right end (`ui/screens/cockpit-bar.ts`): a release out, one downloading, one installed and waiting for
 // the restart, the version it updated to, or an update that failed. A press on it runs `/update`, which checks now and
@@ -9,7 +9,7 @@ import type { Config } from './config.js';
 
 export type UpdateState = Config['update'];
 
-/** How long a check's answer is kept before the release page is asked again. */
+/** How long the agent CLIs' releases are kept before npm is asked again (`providers/cli-news.ts`). */
 export const CHECK_EVERY_MS = 86_400_000;
 
 const parts = (v: string): readonly number[] => v.replace(/^v/u, '').split('.').map((p) => Number.parseInt(p, 10) || 0);
@@ -22,9 +22,6 @@ export const newer = (a: string, b: string): boolean => {
   }
   return false;
 };
-
-/** Whether the release page is due a look: the check on, and never looked or a day since the last. */
-export const dueForCheck = (s: UpdateState, now: number): boolean => s.check && (s.checkedAt === 0 || now - s.checkedAt >= CHECK_EVERY_MS);
 
 /** A check's answer folded in: the latest known — never moved back by an older answer — and the clock stamped. */
 export const noticed = (s: UpdateState, latest: string, now: number): UpdateState => (latest !== '' && newer(latest, s.latest) ? { ...s, latest, checkedAt: now } : { ...s, checkedAt: now });

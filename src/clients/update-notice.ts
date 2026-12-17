@@ -1,12 +1,12 @@
-// The daemon's half of "a newer Briefy" (T30 row 3): the release's signed `latest.json` read once a day — over `fetch`,
-// a miss ignored — and folded into the config's `update` block. **An install updates itself** (the owner, 2026-10-13, as
+// The daemon's half of "a newer Briefy" (T30 row 3): the release's signed `latest.json` read as a window opens and
+// every hour — over `fetch`, a miss ignored — and folded into the config's `update` block. **An install updates itself** (the owner, 2026-10-13, as
 // agent CLIs do): a copy the install laid out (`core/versions.ts`) fetches the newer binary and moves its link
 // (`self-update.ts`), and the daemon restarts onto it at its next safe point (`safe-update.ts`). Each step is said to
 // `phase`, which the status line's pill draws (`clients/update-pill.ts`). `update.auto` false, a checkout or an npm
 // install: the pill says the release is out. Never a fetch in tests or under an eval set; none with `update.check` false.
 import type { Config } from '../core/config.js';
 import { err, type Result } from '../core/result.js';
-import { dueForCheck, newer, noticed, type UpdateShown } from '../core/update-check.js';
+import { newer, noticed, type UpdateShown } from '../core/update-check.js';
 import { installedAs, runningCopy } from '../harness/install.js';
 import { latestRelease, releaseBase, updateTo, type Latest, type Updated } from '../harness/self-update.js';
 
@@ -42,13 +42,13 @@ const installHere = (env: NodeJS.ProcessEnv): NonNullable<NoticeDeps['install']>
 const afterInstall = (done: Result<Updated, string>, version: string): UpdateShown | null =>
   !done.ok ? { kind: 'failed', version, how: done.error } : 'to' in done.value ? { kind: 'restart', version, how: '' } : null;
 
-/** How often the daemon looks whether the day's check is due (`dueForCheck`): a daemon runs for days. */
+/** How often the daemon asks the release by itself, beside each window that opens: a daemon runs for days. */
 const LOOK_EVERY_MS = 3_600_000;
 
 export type UpdateNotice = {
-  /** The check, when it is due — or `now`, as `/update` asks: the release asked, the answer kept, and an install
-   *  brought to it. Says why the release did not answer, '' where it did or was not asked. */
-  readonly check: (o?: { readonly now?: true }) => Promise<string>;
+  /** The release asked, the answer kept, and an install brought to it — a download that failed gone on with. Says why
+   *  the release did not answer, '' where it did or was not asked. */
+  readonly check: () => Promise<string>;
   /** The check now and every hour after, for as long as the daemon lives. */
   readonly watch: () => void;
 };
@@ -58,8 +58,10 @@ export const updateNotice = (d: NoticeDeps): UpdateNotice => {
   const env = d.env ?? process.env;
   const latest = d.latest ?? (() => latestRelease({ base: releaseBase(env) }));
   const install = d.install ?? installHere(env);
-  /** Whether this copy takes `release` by itself: a version to compare, `update.auto` on, and the release newer. */
-  const takes = (release: Latest, current: string | null): current is string => current !== null && d.config().update.auto && newer(release.version, current);
+  /** The version installed and waiting for the restart: a look meanwhile fetches it no second time. */
+  let ready = '';
+  /** Whether this copy takes `release` by itself: a version to compare, `update.auto` on, and the release newer and not `ready`. */
+  const takes = (release: Latest, current: string | null): current is string => current !== null && d.config().update.auto && release.version !== ready && newer(release.version, current);
   let bringing = false;
   /** This copy brought to `release` where it takes it, one download at a time; the daemon restarts onto it. */
   const bring = async (release: Latest): Promise<void> => {
@@ -73,10 +75,12 @@ export const updateNotice = (d: NoticeDeps): UpdateNotice => {
     if (!done.ok) d.log?.(`update to ${version}: ${done.error}`);
     const next = afterInstall(done, version);
     d.phase?.(next);
-    if (next?.kind === 'restart') d.restart?.();
+    if (next?.kind !== 'restart') return;
+    ready = version;
+    d.restart?.();
   };
-  const check = async (o: { readonly now?: true } = {}): Promise<string> => {
-    if (!mayFetch(env) || !d.config().update.check || (o.now !== true && !dueForCheck(d.config().update, now()))) return '';
+  const check = async (): Promise<string> => {
+    if (!mayFetch(env) || !d.config().update.check) return '';
     // A release that does not answer — no network, a slow morning — is a miss, never a throw.
     const got = await latest().catch(() => err('the release did not answer'));
     await d.save({ update: noticed(d.config().update, got.ok ? got.value.version : '', now()) });

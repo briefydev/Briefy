@@ -1,4 +1,4 @@
-// `briefy update` (the owner, 2026-10-13, as agent CLIs have it): what the daemon does once a day, now. The
+// `briefy update` (the owner, 2026-10-13, as agent CLIs have it): what the daemon does by itself, now. The
 // release's signed `latest.json` read, the newer binary fetched, checked and linked (`harness/self-update.ts`), and
 // a running daemon asked to restart onto it at its next safe point — never cut mid-turn (`safe-update.ts`). Only an
 // install updates itself; any other copy is told how it updates.

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { UpdateShown } from '../core/update-check.js';
@@ -42,35 +42,37 @@ const rig = (o: { readonly tag: string | (() => Promise<string>); readonly env?:
   return { notice, asked: () => asked, cfg: () => cfg, installed, restarts: () => restarts, logged, phases };
 };
 
-const DAY = 86_400_000;
+const HOUR = 3_600_000;
 
 describe('the update notice (T30)', () => {
-  it('asks the release when due, keeps the answer, and asks again at once when told to', async () => {
-    const r = rig({ tag: '2.0.0' });
+  it('asks the release at every look, however soon after the last, and keeps the answer', async () => {
+    let now = 5000;
+    const r = rig({ tag: '2.0.0', now: () => now });
+    expect(await r.notice.check()).toBe('');
+    now += 1;
     await r.notice.check();
-    expect(r.asked()).toBe(1);
-    // e128-ladder: asked once a day, whatever the hour it is looked at.
-    let now = 1_000_000;
-    const seen: number[] = [];
-    const walk = rig({ tag: () => { seen.push(now); return Promise.resolve('v9.9.9'); }, now: () => now });
-    for (const day of [0, 1 / DAY, 1, 1 + 1 / DAY, 3, 3 + 1 / DAY, 10, 17]) {
-      now = 1_000_000 + Math.round(day * DAY);
-      await walk.notice.check();
-    }
-    expect(seen).toEqual([0, 1, 3, 10, 17].map((day) => 1_000_000 + day * DAY));
-    expect(r.cfg().update).toMatchObject({ latest: '2.0.0', checkedAt: 5000 });
-    await r.notice.check();
-    expect(r.asked()).toBe(1);
-    // `/update` asks now, not due or not, and says why a release that did not answer did not.
-    expect(await r.notice.check({ now: true })).toBe('');
     expect(r.asked()).toBe(2);
-    expect(await rig({ tag: '' }).notice.check({ now: true })).toBe('no answer');
+    expect(r.cfg().update).toMatchObject({ latest: '2.0.0', checkedAt: 5001 });
+    expect(await rig({ tag: '' }).notice.check()).toBe('no answer');
+  });
+
+  it('asks at once and every hour while the daemon lives', () => {
+    vi.useFakeTimers();
+    try {
+      const r = rig({ tag: '0.1.0' });
+      r.notice.watch();
+      expect(r.asked()).toBe(1);
+      vi.advanceTimersByTime(3 * HOUR);
+      expect(r.asked()).toBe(4);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('never asks under a test or an eval set, nor with the check off; a rejected page is a miss', async () => {
     for (const env of [{ NODE_ENV: 'test' }, { VITEST: '1' }, { BRIEFY_EVAL_SET: 'ci' }]) {
       const r = rig({ tag: '2.0.0', env });
-      await r.notice.check({ now: true });
+      await r.notice.check();
       expect(r.asked()).toBe(0);
     }
     const none = rig({ tag: '2.0.0', version: null });
@@ -79,7 +81,7 @@ describe('the update notice (T30)', () => {
     // e128-unchanged: a rejected page is distinct from an error Result.
     for (const o of [{ tag: 'v9.9.9', update: { check: false } }, { tag: () => Promise.reject(new Error('no network')) }, { tag: 'v0.1.0' }]) {
       const r = rig(o);
-      expect(await r.notice.check({ now: true })).toBe(o.tag === 'v0.1.0' || o.update?.check === false ? '' : 'the release did not answer');
+      expect(await r.notice.check()).toBe(o.tag === 'v0.1.0' || o.update?.check === false ? '' : 'the release did not answer');
       expect(r.asked()).toBe(o.update?.check === false ? 0 : 1);
       expect([r.installed, r.phases]).toEqual([[], []]);
     }
@@ -96,8 +98,19 @@ describe('an install updates itself (2026-10-13)', () => {
 
   it('fetches one copy at a time: asked again while one comes, it starts no second', async () => {
     const r = rig({ tag: '2.0.0', install: ok({ from: '0.1.0', to: '2.0.0' }) });
-    await Promise.all([r.notice.check({ now: true }), r.notice.check({ now: true })]);
+    await Promise.all([r.notice.check(), r.notice.check()]);
     expect(r.installed).toEqual(['0.1.0→2.0.0']);
+  });
+
+  it('fetches an installed version no second time while it waits for its restart, and a failed one again', async () => {
+    const waiting = rig({ tag: '2.0.0', install: ok({ from: '0.1.0', to: '2.0.0' }) });
+    await waiting.notice.check();
+    await waiting.notice.check();
+    expect([waiting.installed.length, waiting.restarts(), waiting.phases.at(-1)?.kind]).toEqual([1, 1, 'restart']);
+    const failed = rig({ tag: '2.0.0', install: err('cut off') });
+    await failed.notice.check();
+    await failed.notice.check();
+    expect(failed.installed.length).toBe(2);
   });
 
   it('restarts nothing where nothing was installed: a checkout, an npm install, this version already', async () => {
