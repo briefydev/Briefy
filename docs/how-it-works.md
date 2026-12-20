@@ -799,6 +799,8 @@ CLIs.
   inline images, sixel) stay on its pane: Briefy reads each one, keeps it on the row it was drawn at as that row
   scrolls back, and draws it again with your terminal's own picture protocol, or as one line with its size where your
   terminal draws none. A pane keeps at most 8 MB of pictures; past that the oldest becomes a line saying it was let go.
+  A picture that would cost more to read than its own size allows, or that Briefy cannot read, becomes a line with the
+  reason, and the pane goes on.
 - **Output Briefy does not model**: a message or content block from a worker's CLI that Briefy has no row for is shown
   plainly, as its kind and its text, never dropped. The chat does the same for its own CLI: one row per kind in the
   turn, counted (`×2`) when the kind comes again. Briefy counts these by CLI and version, and when a version sends

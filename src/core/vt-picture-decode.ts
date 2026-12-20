@@ -1,6 +1,7 @@
 // The three ways a program draws a picture in its terminal, each read into a PNG (`vt-pictures.ts` anchors them): the
 // kitty graphics protocol's pixels, iTerm2's inline file, and sixel's bands.
 import { inflateSync } from 'node:zlib';
+import { WORKER } from './budgets.js';
 import { attempt } from './result.js';
 import { encodePng, isPng, pngSizeOf } from '../ui/paint/png.js';
 
@@ -12,9 +13,9 @@ export type Decoded = { readonly png: string | null; readonly width: number; rea
 /** The cells a program asked a picture to take, where it said. */
 export type Box = { readonly cols?: number; readonly rows?: number };
 
+/** What reading one picture may cost: this many pixels held, and this many painted into it. */
 const MOST_PIXELS = 4_000_000;
 const CHANNELS = 4;
-const RGB_CHANNELS = 3;
 const TOP = 255;
 const PERCENT = 100;
 const BYTE_BITS = 8;
@@ -74,8 +75,10 @@ const DIGIT_0 = 48;
 const DIGIT_9 = 57;
 const TEN = 10;
 const RGB_MODE = 2;
-type Put = (x: number, y: number, rgb: readonly number[]) => void;
-type Walk = { readonly body: string; readonly put: Put | null; readonly palette: Map<number, readonly number[]>; rgb: readonly number[]; i: number; x: number; band: number; width: number; height: number };
+/** Where a walk paints: `put` is told each pixel set, never past `width`, and `left` pixels in all, below 0 once spent. */
+export type Canvas = { readonly put: (x: number, y: number, rgba: Uint8Array) => void; readonly width: number; left: number };
+type Walk = { readonly body: string; readonly canvas: Canvas | null; readonly palette: Map<number, Uint8Array>; rgb: Uint8Array; i: number; x: number; band: number; width: number; height: number };
+const opaque = (rgb: readonly number[]): Uint8Array => Uint8Array.from([...rgb, TOP]);
 
 const numberAt = (w: Walk): number => {
   let n = 0;
@@ -102,15 +105,22 @@ const raster = (w: Walk): void => {
 };
 const colour = (w: Walk): void => {
   const [n = 0, mode = -1, a = 0, b = 0, c = 0] = numbersAt(w);
-  if (mode === 1) w.palette.set(n, hls(a, b, c));
-  if (mode === RGB_MODE) w.palette.set(n, [a, b, c].map((v) => Math.round((v * TOP) / PERCENT)));
+  if (mode === 1) w.palette.set(n, opaque(hls(a, b, c)));
+  if (mode === RGB_MODE) w.palette.set(n, opaque([a, b, c].map((v) => Math.round((v * TOP) / PERCENT))));
   w.rgb = w.palette.get(n) ?? w.rgb;
 };
 const paint = (w: Walk, bits: number, times: number): void => {
-  const put = w.put;
-  if (put === null) return;
-  for (let dx = 0; dx < times; dx += 1) {
-    for (let dy = 0; dy < BAND; dy += 1) if ((bits >> dy) & 1) put(w.x + dx, w.band * BAND + dy, w.rgb);
+  const c = w.canvas;
+  if (c === null) return;
+  const run = Math.max(0, Math.min(times, c.width - w.x));
+  for (let dy = 0; dy < BAND; dy += 1) {
+    if (((bits >> dy) & 1) === 0) continue;
+    if (run > c.left) {
+      c.left = -1;
+      return;
+    }
+    c.left -= run;
+    for (let dx = 0; dx < run; dx += 1) c.put(w.x + dx, w.band * BAND + dy, w.rgb);
   }
 };
 const pixels = (w: Walk, ch: string): void => {
@@ -130,10 +140,10 @@ const STEPS: Readonly<Record<string, (w: Walk) => void>> = {
   '-': (w) => { w.x = 0; w.band += 1; },
 };
 
-/** One walk over a sixel body: `put` is told each pixel set; the extent is returned. */
-const walkSixel = (body: string, put: Put | null): { readonly width: number; readonly height: number } => {
-  const w: Walk = { body, put, palette: new Map(), rgb: [TOP, TOP, TOP], i: 0, x: 0, band: 0, width: 0, height: 0 };
-  while (w.i < body.length) {
+/** One walk over a sixel body, painting where it is given a canvas, until the canvas is spent; the extent is returned. */
+export const walkSixel = (body: string, canvas: Canvas | null): { readonly width: number; readonly height: number } => {
+  const w: Walk = { body, canvas, palette: new Map(), rgb: opaque([TOP, TOP, TOP]), i: 0, x: 0, band: 0, width: 0, height: 0 };
+  while (w.i < body.length && (canvas?.left ?? 0) >= 0) {
     const ch = body[w.i] ?? '';
     w.i += 1;
     const step = STEPS[ch];
@@ -148,31 +158,57 @@ export const sixel = (body: string): Decoded => {
   if (width <= 0 || height <= 0) return unread('an empty sixel picture');
   if (width * height > MOST_PIXELS) return unread('a sixel picture too large to keep');
   const rgba = new Uint8Array(width * height * CHANNELS);
-  walkSixel(body, (x, y, rgb) => {
-    if (x < width && y < height) rgba.set([...rgb, TOP], (y * width + x) * CHANNELS);
-  });
-  return { png: encodePng({ width, height, rgba }), width, height };
+  const canvas: Canvas = { put: (x, y, rgb) => { if (y < height) rgba.set(rgb, (y * width + x) * CHANNELS); }, width, left: MOST_PIXELS };
+  walkSixel(body, canvas);
+  return canvas.left < 0 ? unread('a sixel picture that paints more than it may') : { png: encodePng({ width, height, rgba }), width, height };
 };
 
 /** Kitty's pixel formats: 24-bit RGB and 32-bit RGBA; any other number is a PNG. */
 const RGB_FORMAT = 24;
 const RGBA_FORMAT = 32;
 
-const rawPixels = (bytes: Buffer, keys: ReadonlyMap<string, string>, channels: number): Decoded => {
+/** A PNG is never inflated past what the pane could keep of it: base64 carries three bytes in four characters. */
+const BASE64_BYTES = 3;
+const BASE64_CHARS = 4;
+const PNG_BYTES = Math.floor(WORKER.paneImageChars / BASE64_CHARS) * BASE64_BYTES;
+
+const MISSIZED = 'a kitty picture whose size does not match its pixels';
+const OVERSIZED = 'a kitty picture that does not inflate within its size';
+
+/** The payload's bytes, inflated where it says `o=z`, and then never past `most`. */
+const payload = (keys: ReadonlyMap<string, string>, data: string, most: number): Buffer | null => {
+  const raw = Buffer.from(data, 'base64');
+  if (keys.get('o') !== 'z') return raw;
+  const inflated = attempt(() => inflateSync(raw, { maxOutputLength: most }));
+  return inflated.ok ? inflated.value : null;
+};
+
+/** The pixels a picture declares: whole numbers, at least one each, and no more in all than a picture holds. */
+const declaredSize = (keys: ReadonlyMap<string, string>): { readonly width: number; readonly height: number } | null => {
   const width = Number(keys.get('s') ?? 0);
   const height = Number(keys.get('v') ?? 0);
-  if (!(width > 0 && height > 0 && width * height <= MOST_PIXELS && bytes.length >= width * height * channels)) return unread('a kitty picture whose size does not match its pixels');
-  const rgba = new Uint8Array(width * height * CHANNELS);
-  for (let p = 0; p < width * height; p += 1) rgba.set([...bytes.subarray(p * channels, p * channels + RGB_CHANNELS), channels === CHANNELS ? (bytes[p * channels + RGB_CHANNELS] ?? TOP) : TOP], p * CHANNELS);
+  const whole = Number.isSafeInteger(width) && Number.isSafeInteger(height) && width > 0 && height > 0;
+  return whole && width * height <= MOST_PIXELS ? { width, height } : null;
+};
+
+/** Raw pixels, read only once their declared size is one a picture may have. */
+const rawPixels = (keys: ReadonlyMap<string, string>, data: string, channels: number): Decoded => {
+  const size = declaredSize(keys);
+  if (size === null) return unread(MISSIZED);
+  const { width, height } = size;
+  const bytes = payload(keys, data, width * height * channels);
+  if (bytes === null) return unread(OVERSIZED);
+  if (bytes.length < width * height * channels) return unread(MISSIZED);
+  const rgba = new Uint8Array(width * height * CHANNELS).fill(TOP);
+  for (let p = 0; p < width * height; p += 1) rgba.set(bytes.subarray(p * channels, (p + 1) * channels), p * CHANNELS);
   return { png: encodePng({ width, height, rgba }), width, height };
 };
 
 /** A kitty transmission, sent inline (`t=d`): a file the program names is not read. */
 export const kittyPicture = (keys: ReadonlyMap<string, string>, data: string): Decoded => {
   if ((keys.get('t') ?? 'd') !== 'd') return unread('a kitty picture sent as a file, which Briefy does not read');
-  const raw = Buffer.from(data, 'base64');
-  const bytes = keys.get('o') === 'z' ? attempt(() => inflateSync(raw)) : { ok: true as const, value: raw };
-  if (!bytes.ok) return unread('a kitty picture that does not inflate');
   const format = Number(keys.get('f') ?? RGBA_FORMAT);
-  return format === RGB_FORMAT || format === RGBA_FORMAT ? rawPixels(bytes.value, keys, format / BYTE_BITS) : pngOf(bytes.value, 'kitty picture');
+  if (format === RGB_FORMAT || format === RGBA_FORMAT) return rawPixels(keys, data, format / BYTE_BITS);
+  const bytes = payload(keys, data, PNG_BYTES);
+  return bytes === null ? unread(OVERSIZED) : pngOf(bytes, 'kitty picture');
 };

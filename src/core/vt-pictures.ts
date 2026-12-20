@@ -3,6 +3,7 @@
 // moved with that row into the scrollback. The program's bytes are never passed on: the pane's painter draws each
 // picture again (`ui/images.ts`). What a pane holds is bounded, and a picture let go says so where it was.
 import { WORKER } from './budgets.js';
+import { attempt } from './result.js';
 import { CELL_PX, iterm2, kittyPicture, pairs, sixel, unread, type Box, type Decoded } from './vt-picture-decode.js';
 
 /** A picture as a pane shows it. `at` is its top row, counted from the first row that ever left the screen's top: the
@@ -52,12 +53,19 @@ const DCS_OPEN = /^\u001bP[\d;]*$/u;
 
 const letGo = (): string => `let go: a pane keeps at most ${String(Math.round(WORKER.paneImageChars / MB))} MB of pictures`;
 
-/** The cells a picture takes: as the program asked, else its pixels over a cell's; never wider than the screen. */
-const cellsOf = (d: Decoded, box: Box, room: number): Cells => {
+/** The cells a picture takes: as the program asked, else its pixels over a cell's; never wider than the screen, nor
+ *  taller than the pane keeps, as rows past that only scroll blank lines out of it. */
+const cellsOf = (d: Decoded, box: Box, room: Cells): Cells => {
   const ratio = d.width > 0 && d.height > 0 ? (d.width * CELL_PX.h) / (d.height * CELL_PX.w) : 1;
   const wide = box.cols ?? (box.rows === undefined ? Math.ceil(d.width / CELL_PX.w) : Math.round(box.rows * ratio));
   const high = box.rows ?? (box.cols === undefined ? Math.ceil(d.height / CELL_PX.h) : Math.round(box.cols / ratio));
-  return { cols: Math.max(1, Math.min(room, wide || (d.held?.length ?? 1))), rows: Math.max(1, high) };
+  return { cols: Math.max(1, Math.min(room.cols, wide || (d.held?.length ?? 1))), rows: Math.max(1, Math.min(room.rows, high)) };
+};
+
+/** A decoder that throws leaves a picture held with the reason, never a pane that stops reading. */
+const safely = <T>(decode: () => T, held: (d: Decoded) => T): T => {
+  const r = attempt(decode);
+  return r.ok ? r.value : held(unread(`a picture Briefy cannot read: ${r.error.message}`));
 };
 
 /** The second character of each opening, or none yet: every other escape is passed over at once. */
@@ -125,7 +133,7 @@ export const paneImages = (host: PictureHost): PaneImages => {
   let next = 1;
   let open: Open | null = null;
   let pending = '';
-  let chunks: { readonly keys: Keys; readonly parts: readonly string[] } | null = null;
+  let chunks: (Open & { readonly keys: Keys }) | null = null;
 
   const chars = (): number => held.reduce((n, p) => n + (p.png?.length ?? 0), 0) + [...stored.values()].reduce((n, d) => n + (d.png?.length ?? 0), 0);
   /** Past the bound the oldest go first: a picture sent and never placed, then a drawn one, which keeps its place. */
@@ -141,7 +149,7 @@ export const paneImages = (host: PictureHost): PaneImages => {
   const place = (d: Decoded, box: Box, o: Placing = {}): void => {
     const at = host.cursor();
     const screen = host.screen();
-    const cells = cellsOf(d, box, host.size().cols - at.col);
+    const cells = cellsOf(d, box, { cols: host.size().cols - at.col, rows: host.size().rows + WORKER.scrollbackRows });
     held.push({ id: next++, anchor: { screen, row: tops[screen] + at.row }, ...cells, col: at.col, width: d.width, height: d.height, png: d.png, held: d.held, kitty: o.kitty });
     bound();
     if (o.stay !== true) host.move(past(at, cells, o, host.size().cols));
@@ -156,14 +164,15 @@ export const paneImages = (host: PictureHost): PaneImages => {
     if (what === what.toUpperCase()) stored.delete(id);
   };
 
-  const kittyShow = (keys: Keys, data: string): void => {
+  /** `data` is null for a picture sent past the pane's bound. */
+  const kittyShow = (keys: Keys, data: string | null): void => {
     const action = keys.get('a') ?? 't';
     const id = Number(keys.get('i') ?? 0);
     if (action === 'p') {
       place(stored.get(id) ?? unread('a kitty picture placed before it was sent'), kittyBox(keys), kittyPlacing(keys));
       return;
     }
-    const picture = kittyPicture(keys, data);
+    const picture = data === null ? unread(letGo()) : safely(() => kittyPicture(keys, data), (d) => d);
     const answer = kittyAnswer(keys, picture);
     if (answer !== null) host.reply(answer);
     if (action === 't' && id > 0) stored.set(id, picture);
@@ -171,24 +180,25 @@ export const paneImages = (host: PictureHost): PaneImages => {
     bound();
   };
 
-  /** A kitty command; a picture sent in pieces is read once whole — its first piece carries the keys, the rest `m`. */
+  /** A kitty command; a picture sent in pieces is read once whole — its first piece carries the keys, the rest `m` —
+   *  and bounded as one sent whole is. */
   const kitty = (body: string): void => {
     const given = kittyParts(body);
-    const keys = chunks?.keys ?? given.keys;
-    const parts = [...(chunks?.parts ?? []), given.data];
-    chunks = given.keys.get('m') === '1' ? { keys, parts } : null;
+    const whole = chunks ?? { kind: 'kitty', keys: given.keys, parts: [], size: 0, over: false };
+    take(whole, given.data);
+    chunks = given.keys.get('m') === '1' ? whole : null;
     if (chunks !== null) return;
-    if (keys.get('a') === 'd') kittyDelete(keys);
-    else kittyShow(keys, parts.join(''));
+    if (whole.keys.get('a') === 'd') kittyDelete(whole.keys);
+    else kittyShow(whole.keys, whole.over ? null : whole.parts.join(''));
   };
 
   const finish = (done: Open): void => {
     const body = done.parts.join('');
     if (done.over) place(unread(letGo()), {});
     else if (done.kind === 'kitty') kitty(body);
-    else if (done.kind === 'sixel') place(sixel(body), {}, { under: true });
+    else if (done.kind === 'sixel') place(safely(() => sixel(body), (d) => d), {}, { under: true });
     else {
-      const read = iterm2(body, host.size());
+      const read = safely(() => iterm2(body, host.size()), (picture) => ({ picture, box: {} }));
       if (read !== null) place(read.picture, read.box);
     }
   };
