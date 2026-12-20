@@ -76,10 +76,11 @@ describe('resident room containment', () => {
     const facts = join(await tempDir(), 'briefy');
     const request = join(facts, 'PreToolUse.offline.req');
     const answer = join(answersOf(facts), 'PreToolUse.offline.ans');
-    let watch: HookWatch | undefined;
+    let watch: HookWatch | undefined, looked = false;
     // Another process can sweep after open(O_CREAT), before write, even during writeFileSync.
     const writing = vi.mocked(writeFileSync).mockImplementation((file, data, options) => {
-      if (file === request || file === `${request}.tmp`) {
+      if (!looked && (file === request || typeof file === 'number')) {
+        looked = true;
         fs.writeFileSync(file, '', options);
         watch = watchHooks(facts, () => Promise.resolve({ permissionDecision: 'deny', permissionDecisionReason: 'the owner daemon is gone' }), 'pass');
       }
