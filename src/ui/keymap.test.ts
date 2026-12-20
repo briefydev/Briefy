@@ -127,24 +127,16 @@ describe('E61 chord groups', () => {
     expect(commands.map((c) => c.type)).toEqual(expect.arrayContaining([...expected]));
     if (holds !== undefined) expect(holds(commands)).toBe(true);
   });
-  it.each([
-    { chord: '⌥B · Esc b · ∫', letter: 'b', glyph: '∫', escToo: true },
-    { chord: '⌥F · Esc f · ƒ', letter: 'f', glyph: 'ƒ', escToo: true },
-    { chord: '⌥D · Esc d · ∂', letter: 'd', glyph: '∂', escToo: true },
-    { chord: '⌥Y · Esc y · ¥', letter: 'y', glyph: '¥', escToo: true },
-    { chord: '⌥R · ®', letter: 'r', glyph: '®', escToo: false },
-    { chord: '⌥C · ç', letter: 'c', glyph: 'ç', escToo: false },
-  ])('e61-aliases / $chord keeps exact commands and expiry', ({ letter, glyph, escToo }) => {
+  it.each(['b', 'f', 'd', 'y', 'r', 'c'])('e61-aliases / ⌥%s is a chord only with ⌥ held: its glyph and Esc then the letter are typed', (letter) => {
     const over = { editor: typed('one two'), rows, now: 10_000 };
-    const withMeta = routeKey(keyContext({ ...over, ...meta(letter) }));
+    expect(routeKey(keyContext({ ...over, ...meta(letter) }))).not.toEqual([]);
     const afterEsc = routeKey(keyContext({ ...over, input: letter, key: NO_KEYS, ui: { ...keyContext().ui, lastEsc: 9900 } }));
-    const asGlyph = routeKey(keyContext({ ...over, input: glyph, key: NO_KEYS }));
-    expect(withMeta).not.toEqual([]);
-    expect(asGlyph).toEqual(withMeta);
-    if (escToo) expect(afterEsc).toEqual(withMeta);
-    else expect(afterEsc).toContainEqual({ type: 'edit', action: { type: 'insert', text: letter } });
-    const later = routeKey(keyContext({ ...over, input: letter, key: NO_KEYS, ui: { ...keyContext().ui, lastEsc: 9200 } }));
-    expect(later).toContainEqual({ type: 'edit', action: { type: 'insert', text: letter } });
+    expect(afterEsc).toContainEqual({ type: 'edit', action: { type: 'insert', text: letter } });
+  });
+  it.each(['∫', 'ƒ', '∂', '¥', '®', 'ç'])('types %s into the draft and keeps the draft', (glyph) => {
+    const commands = routeKey(keyContext({ editor: typed('one two'), rows, now: 10_000, input: glyph, key: NO_KEYS }));
+    expect(commands).toContainEqual({ type: 'edit', action: { type: 'insert', text: glyph } });
+    expect(commands.filter((c) => c.type === 'submit' || c.type === 'line' || c.type === 'review' || (c.type === 'edit' && c.action.type !== 'insert'))).toEqual([]);
   });
 });
 
@@ -188,7 +180,7 @@ describe('E31 documented bindings', () => {
     ['^D', (c) => ({ ...c, input: 'd', key: { ...NO_KEYS, ctrl: true } }), ['edit']],
     ['↑ ↓ · ^P ^N', (c) => ({ ...c, key: { ...NO_KEYS, upArrow: true } }), ['edit']],
     ['← → · ⌥← ⌥→ · ⌥B ⌥F', (c) => ({ ...c, key: { ...NO_KEYS, leftArrow: true } }), ['edit']],
-    ['^W ^U ^K · ⌥D · ^Y · ^_ · Esc b/f/d · ∫ ƒ ∂', (c) => ({ ...c, input: 'w', key: { ...NO_KEYS, ctrl: true } }), ['edit']],
+    ['^W ^U ^K · ⌥D · ^Y · ^_', (c) => ({ ...c, input: 'w', key: { ...NO_KEYS, ctrl: true } }), ['edit']],
     ['^S', (c) => ({ ...c, input: 's', key: { ...NO_KEYS, ctrl: true } }), ['edit']],
     ['/', (c) => ({ ...c, input: '/' }), ['edit']],
     ['@path · @5', (c) => ({ ...c, input: '@' }), ['edit']],
@@ -209,9 +201,9 @@ describe('E31 documented bindings', () => {
     ['^F', (c) => ({ ...c, input: 'f', key: { ...NO_KEYS, ctrl: true } }), ['patch', 'say']],
     ['^G', (c) => ({ ...c, input: 'g', key: { ...NO_KEYS, ctrl: true } }), ['edit-plan']],
     ['^R', (c) => ({ ...c, input: 'r', key: { ...NO_KEYS, ctrl: true } }), ['patch']],
-    ['⌥Y · Esc y · ¥', (c) => ({ ...c, input: 'y', key: { ...NO_KEYS, meta: true } }), ['edit']],
-    ['⌥R · ®', (c) => ({ ...c, input: 'r', key: { ...NO_KEYS, meta: true }, rows: [{ taskId: '3', adapter: 'raw-openai', state: 'running' }] }), ['review']],
-    ['⌥C · ç', (c) => ({ ...c, input: 'c', key: { ...NO_KEYS, meta: true } }), ['edit', 'submit']],
+    ['⌥Y', (c) => ({ ...c, input: 'y', key: { ...NO_KEYS, meta: true } }), ['edit']],
+    ['⌥R', (c) => ({ ...c, input: 'r', key: { ...NO_KEYS, meta: true }, rows: [{ taskId: '3', adapter: 'raw-openai', state: 'running' }] }), ['review']],
+    ['⌥C', (c) => ({ ...c, input: 'c', key: { ...NO_KEYS, meta: true } }), ['edit', 'submit']],
     [':name', (c) => ({ ...c, input: ':' }), ['edit']],
     ['⌥E · → on a Deck file', (c) => ({ ...c, input: 'e', key: { ...NO_KEYS, meta: true } }), ['patch']],
     ['^Q', (c) => ({ ...c, input: 'q', key: { ...NO_KEYS, ctrl: true }, focus: 'pty', ui: { ...c.ui, focus: 'pty', selected: '9', attached: '9' } }), ['patch']],
