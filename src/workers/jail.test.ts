@@ -816,6 +816,34 @@ describe.skipIf(process.platform !== 'darwin')('what the operating system refuse
     rmSync(root, { recursive: true, force: true });
   });
 
+  onHost('lets a builder add objects to the shared store, but never remove or replace one', () => {
+    const root = outsideScratch();
+    const [repo, wt] = [join(root, 'repo'), join(root, 'wt')];
+    mkdirSync(repo, { recursive: true });
+    execFileSync('git', ['-C', repo, 'init', '-q', '-b', 'main']);
+    writeFileSync(join(repo, 'a.txt'), 'a');
+    commitAll(repo, 'init');
+    inRepo(repo, ['repack', '-q']);
+    writeFileSync(join(repo, 'b.txt'), 'b');
+    commitAll(repo, 'loose');
+    inRepo(repo, ['worktree', 'add', '-q', '-b', 'briefy/task-1', wt]);
+    pinFromRepo(wt, repo);
+    const git = gitWritableOf(wt);
+    const jail = jailFor(spec({ worktree: wt, writable: git.writable, guarded: git.guarded, home: homedir() }));
+    const inJail = (command: string): number | null => {
+      const w = jail.wrap('/bin/sh', ['-c', command]);
+      return spawnSync(w.file, [...w.args], { cwd: wt, encoding: 'utf8', env: { ...process.env, HOME: root } }).status;
+    };
+    const objects = join(repo, '.git', 'objects');
+    const loose = inRepo(repo, ['rev-parse', 'HEAD:b.txt']);
+    const looseFile = join(objects, loose.slice(0, 2), loose.slice(2));
+    for (const command of [`rm -f ${looseFile}`, `chmod 644 ${looseFile}`, `rm -f ${join(objects, 'pack')}/pack-*.pack`, `rm -rf ${objects}`]) expect([command, inJail(command)]).not.toEqual([command, 0]);
+    expect(inRepo(repo, ['fsck', '--no-progress'])).toBe('');
+    expect(inJail('echo c > c.txt && git add c.txt && git -c user.email=t@t -c user.name=t commit -qm inside')).toBe(0);
+    expect(inRepo(wt, ['cat-file', '-t', 'HEAD:c.txt'])).toBe('blob');
+    rmSync(root, { recursive: true, force: true });
+  });
+
   onHost('runs one declared test in a read-only review checkout with private scratch', () => {
     const worktree = process.cwd(), scratches = createScratches();
     try {

@@ -11,7 +11,7 @@
 //   nothing there (`JailSpec.blanks`): the folders down to it made first, so they are there to pin. Bubblewrap leaves the
 //   mount point in your checkout as an empty folder, which git never sees, and binds it as it is at the next start.
 import { existsSync, mkdirSync } from 'node:fs';
-import { dirname, join, relative, sep } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
 import { paths } from '../core/paths.js';
 import { attempt } from '../core/result.js';
 import { existing, notLink, real, realBeside, selfMounts } from './jail-paths.js';
@@ -109,3 +109,11 @@ export const guardPinMounts = (s: JailSpec): readonly string[] => selfMounts([..
 
 /** Each blank to hold, an empty folder bound read-only where it would be. */
 export const blankMounts = (s: JailSpec): readonly string[] => blanksToHold(s).flatMap((b) => ['--ro-bind', emptyFolder(), realBeside(b)]);
+
+const asPattern = (path: string): string => path.replace(/[.*+?^$()|[\]{}\\]/gu, '\\$&');
+/** A shared git store (the one beside a guarded HEAD) keeps its objects and packs: added, never removed or replaced. */
+export const storeRules = (s: JailSpec): readonly string[] => {
+  const stores = s.writable.filter((p) => basename(p) === 'objects' && s.guarded.includes(join(dirname(p), 'HEAD'))).map((p) => asPattern(real(p)));
+  const kept = stores.flatMap((d) => [`^${d}/[0-9a-f][0-9a-f]/[0-9a-f]+$`, `^${d}/pack/pack-[0-9a-f]+\\.(pack|idx|rev)$`]);
+  return kept.length === 0 ? [] : [`(deny file-write-unlink file-write-mode ${kept.map((r) => `(regex ${sbString(r)})`).join(' ')})`];
+};
