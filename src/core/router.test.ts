@@ -20,7 +20,8 @@ describe('the router', () => {
   it('reads a slash command only off the command table', () => {
     expect(route('/merge 3')).toEqual({ kind: 'command', rule: 'slash' });
     expect(route('/kill all')).toEqual({ kind: 'command', rule: 'slash' });
-    // A path is no command, nor is a name the table does not hold.
+    expect(route('/mrege 3')).toEqual({ kind: 'command', rule: 'slash' });
+    // A path is no command, nor is a name the table does not hold and no name in it is a typo away from.
     toChat(['/Users/me/repo/a.ts is broken', '/health is down', '/tmp is full', '/usage', '/compact']);
   });
 

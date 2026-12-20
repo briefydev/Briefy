@@ -1,7 +1,5 @@
-// One way to keep a line as memory (R7). Four doors reach it: the composer's memory turn (`front.ts`), the
-// front's `remember` tool, a tool-less front's spoken `remember: <fact>` line (`harness/turn.ts`), and `/import`'s
-// lines from your CLIs (`harness/import-said.ts`) — and every one of them classifies the line the same way and
-// answers with the curator's own ack.
+// One way to keep a line as memory: the chat's `remember` tool and `/import`'s lines from your CLIs
+// (`harness/import-said.ts`) classify it the same way and answer with the curator's own ack.
 import type { Curator } from './curator.js';
 import { limitOfRule } from '../core/limits.js';
 import { whereSaid } from '../core/words.js';

@@ -28,6 +28,6 @@ export const remember = defineTool({
       if (goal.value === null || ctx.repo === '' || goal.value.repo !== ctx.repo) return Promise.resolve(err(`no goal ${input.onGoal} in this repo`));
       tags = [...tags.filter((t) => !t.startsWith('goal:')), `goal:${input.onGoal}`];
     }
-    return Promise.resolve(toolOk(keep(ctx.curator, { ...input, tags, here: input.onGoal !== undefined, source: `tool:${ctx.turnId}` })));
+    return Promise.resolve(toolOk(keep(ctx.curator, { ...input, tags, here: input.onGoal !== undefined, source: `turn:${ctx.turnId}` })));
   },
 });

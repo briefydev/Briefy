@@ -131,16 +131,18 @@ describe('the words a command declares (S22)', () => {
 
 describe('a name that is not a command', () => {
   it('goes to the chat model, and a slash line no handler takes answers in one line', () => {
-    for (const line of ['/hlep', '/health is down', '/tmp is full', 'turn off ultracode', 'Turn off the feature flag in settings.ts']) expect(route(line), line).toEqual({ kind: 'chat', rule: 'default' });
+    for (const line of ['/health is down', '/tmp is full', 'turn off ultracode', 'Turn off the feature flag in settings.ts']) expect(route(line), line).toEqual({ kind: 'chat', rule: 'default' });
+    // A typo of a name in the table, or a cut name, is still a command, for `noSuchCommand` to answer.
+    for (const line of ['/hlep', '/mrege 3', '/board']) expect(route(line), line).toEqual({ kind: 'command', rule: 'slash' });
     expect(helpText('all').split('\n').length).toBeGreaterThan(MENU_COMMANDS.length);
     expect(helpText('all')).toContain('/diff <id> — Show what a task changed on its branch');
     expect(COMMANDS.flatMap((c) => [c.args, c.help]).join('\n')).not.toMatch(/\bgoal\b|\bgN\b/u);
     expect(noSuchCommand('/hlep').split('\n')).toHaveLength(1);
   });
 
-  it('is a command only where the command takes every word after its name', () => {
+  it('is a command when the command takes words, and chat when words follow one that takes none', () => {
     expect(route('/export endpoint returns 500, fix it')).toEqual({ kind: 'chat', rule: 'default' });
-    expect(route('/merge 3 and then deploy it').kind).toBe('chat');
+    expect(route('/merge 3 and then deploy it').kind).toBe('command');
     expect(route('/export')).toEqual({ kind: 'command', rule: 'slash' });
     expect(route('/model add mine http://localhost:8080 MY_KEY').kind).toBe('command');
     expect(route('/review 4 again').kind).toBe('command');

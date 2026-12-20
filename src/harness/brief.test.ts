@@ -255,7 +255,7 @@ describe('buildBrief', () => {
     const ctx = toolCtx('/r', { store: scoped, bus, curator: createCurator(scoped, bus, '/r') });
     for (const [kind, id] of [['task', 3], ['reference', 4]] as const) {
       expect(await remember.invoke({ text: `${kind}: draw actual sidebar frames`, kind, onGoal: goal.value, tags: ['visual-acceptance'] }, ctx)).toEqual({ ok: true, value: `kept m${String(id)}` });
-      expect(store.memoryById(id)).toMatchObject({ ok: true, value: { tags: ['visual-acceptance', `goal:${goal.value}`], repo: '/r', source: 'tool:t1' } });
+      expect(store.memoryById(id)).toMatchObject({ ok: true, value: { tags: ['visual-acceptance', `goal:${goal.value}`], repo: '/r', source: 'turn:t1' } });
     }
     for (const [id, mode, reviewOf] of [
       ['plan', 'investigate', null],
