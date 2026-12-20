@@ -89,9 +89,7 @@ describe('each CLI’s own files', () => {
     expect((await pastTurns([{ cli: 'claude-code', dir }], 0)).turns[0]?.said).toBeUndefined();
   });
 
-  // Switched off 2026-11-07: red on main's own tree on the Linux CI machines (PR #8's run 42393314396), not caused by a
-  // landing (AGENTS.md). Goal g262 fixes it and turns it back on.
-  it.skip('reads nothing where a home has no history, and finds Briefy’s rooms of either CLI by what they keep', async () => {
+  it('reads nothing where a home has no history, and finds Briefy’s rooms of either CLI by what they keep', async () => {
     const empty = await tempDir();
     expect(await pastTurns([{ cli: 'codex', dir: empty }, { cli: 'claude-code', dir: empty }], 0)).toEqual({ turns: [], read: [] });
     const briefy = await tempDir();

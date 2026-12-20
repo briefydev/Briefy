@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { tempDir } from '../workers/fixture.js';
 import { paths } from '../core/paths.js';
@@ -14,7 +14,14 @@ const stand = async (): Promise<{ bin: string; calls: string; env: Record<string
   mkdirSync(home);
   writeFileSync(bin, '#!/bin/sh\nprintf x >> "$CALLS"\nprintf \'{"loggedIn":true,"authMethod":"claude.ai","subscriptionType":"max","email":"private@example.com"}\\n\'\n');
   chmodSync(bin, 0o700);
+  pastTick(join(root, 'tick'), [bin, home]);
   return { bin, calls, env: { CALLS: calls, CLAUDE_CONFIG_DIR: home } };
+};
+
+/** Until the filesystem's clock has moved on from the files' last change: the CLI and its config were there before. */
+const pastTick = (probe: string, files: readonly string[]): void => {
+  const last = Math.max(...files.map((f) => Math.max(statSync(f).mtimeMs, statSync(f).ctimeMs)));
+  do writeFileSync(probe, ''); while (statSync(probe).mtimeMs <= last);
 };
 
 describe('status facts across daemon starts', () => {
@@ -27,9 +34,7 @@ describe('status facts across daemon starts', () => {
     expect(kept).not.toContain('private@example.com');
   });
 
-  // Switched off 2026-11-07: red on main's own tree on the Linux CI machines (PR #8's run 42393314396), not caused by a
-  // landing (AGENTS.md). Goal g262 fixes it and turns it back on.
-  it.skip('invalidates when the CLI, config directory, or auth environment changes', async () => {
+  it('invalidates when the CLI, config directory, or auth environment changes', async () => {
     const s = await stand();
     await sessionStatus(s.bin, s.env);
     writeFileSync(join(s.env['CLAUDE_CONFIG_DIR'] ?? '', 'settings.json'), '{}');

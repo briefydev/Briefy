@@ -129,7 +129,7 @@ describe('the workflows', () => {
 
   it('batch full CI on changed main, preserve quick checks and restore landings with one switch', () => {
     const { top, jobs } = jobsOf(text('ci.yml'));
-    expect([...top.matchAll(/^ {4}- cron: "([^"]+)"$/gmu)].map((match) => match[1])).toEqual(['0 */2 * * *']);
+    expect([...top.matchAll(/^ {4}- cron: "([^"]+)"$/gmu)].map((match) => match[1])).toEqual(['0 */2 * * *', '0 22 * * 6']);
     expect(top).toMatch(/^ {2}workflow_dispatch:/mu);
     const cases = [
       ['push', '', 'false', false, false, ['gates']],
@@ -158,6 +158,11 @@ describe('the workflows', () => {
     const called = { github: { event_name: 'schedule' }, inputs: { ref: 'sdks-latest' }, vars: {}, needs: {} };
     for (const name of ['gates', 'tests', 'evals']) expect(enabled(jobs.get(name) ?? '', called), name).toBe(true);
     expect(enabled(jobs.get('nightly') ?? '', called)).toBe(false);
+    // A called workflow sees its caller's event: the release's tag push, with the tag's commit as its ref.
+    const release = { github: { event_name: 'push' }, inputs: { ref: 'a'.repeat(40), macos: true, evals: 'report' }, vars: { FULL_ON_LANDING: 'true' }, failure: () => true, needs: {} };
+    expect(['nightly', 'gates', 'near', 'tests', 'evals', 'suspects'].filter((name) => enabled(jobs.get(name) ?? '', release))).toEqual(['gates', 'tests', 'evals']);
+    expect(jobs.get('evals')).toContain("continue-on-error: ${{ inputs.evals == 'report' }}");
+    expect(top).toMatch(/^ {6}evals: \{ type: string, default: block \}$/mu);
     for (const name of ['gates', 'tests', 'evals', 'suspects']) expect(jobs.get(name)).toMatch(/needs:.*nightly/u);
     expect(jobs.get('nightly')).toContain('bun scripts/ci-nightly.mts');
     expect(jobs.get('nightly')).not.toContain('npm ci');
@@ -330,10 +335,29 @@ jobs:
 
   // 2026-11-16: nothing stopped a tag pushed before the release key was committed (binaries that trust no update), or
   // a tag that is not the manifest's version (an npm version never replaced). The check runs before any build step.
-  it('check the tag and the release key before a release builds anything (scripts/release-check.sh)', () => {
-    const build = jobsOf(text('release.yml')).jobs.get('binaries') ?? '';
-    const steps = [...build.matchAll(/^ {6}- (?:run|uses): (.+)$/gmu)].map((m) => m[1]);
-    expect(steps.slice(0, 2)).toEqual([expect.stringMatching(/^actions\/checkout@/u), 'scripts/release-check.sh "$GITHUB_REF_NAME"']);
+  it('check the tag, the release key and that its commit is on main before a release builds anything', () => {
+    const verify = jobsOf(text('release.yml')).jobs.get('verify') ?? '';
+    const steps = [...verify.matchAll(/^ {6}- (?:run|uses): (.+)$/gmu)].map((m) => m[1]);
+    expect(steps).toEqual([
+      expect.stringMatching(/^actions\/checkout@/u),
+      'scripts/release-check.sh "$GITHUB_REF_NAME"',
+      expect.stringMatching(/^git merge-base --is-ancestor "\$GITHUB_SHA" origin\/main \|\| /u),
+    ]);
+    expect(verify).toContain('with: { fetch-depth: 0, persist-credentials: false }');
+    expect(verify).toContain('permissions: { contents: read }');
+  });
+
+  it('build a release only once CI passed on its commit on Linux and macOS, passing CI no secret', () => {
+    const { jobs } = jobsOf(text('release.yml'));
+    expect([...jobs.keys()].slice(0, 3)).toEqual(['verify', 'ci', 'binaries']);
+    const ci = jobs.get('ci') ?? '';
+    expect(ci).toContain('uses: ./.github/workflows/ci.yml');
+    expect(ci).toContain('with: { ref: "${{ github.sha }}", macos: true, evals: report }');
+    expect(ci).toContain('permissions: { contents: read, actions: read }');
+    expect(ci).not.toMatch(/secrets/u);
+    expect(jobs.get('binaries')).toMatch(/^ {4}needs: \[verify, ci\]$/mu);
+    for (const name of ['publish', 'npm']) expect(jobs.get(name)).toMatch(/^ {4}needs: \[verify, ci, binaries\]$/mu);
+    expect(jobs.get('latest')).toMatch(/^ {4}needs: publish$/mu);
   });
 
   // A binary carries other projects' code, whose licences ask that their text goes where a copy goes. One machine of
@@ -374,14 +398,14 @@ jobs:
 
   // A pull request runs static gates and its nearest tests; main runs the whole suite and evals in a batch.
   // Red main names its suspects so they are reverted first. A pull request that changes how
-  // the suite is built or picked runs the whole suite. macOS's weekly cron is paused until December (November's
-  // included minutes were 94% gone on the 7th), named in the comment so it goes back as one `schedule:` line and the
-  // matrices still name it, or macOS never runs. Machines: GitHub's own, or the one CI_RUNNER names.
+  // the suite is built or picked runs the whole suite. macOS runs on its weekly cron, or on demand beside Linux.
+  // Machines: GitHub's own, or the one CI_RUNNER names.
   it('preserve PR nearest tests, full-run platforms, Linux setup and concurrency', () => {
     const { top, jobs } = jobsOf(text('ci.yml'));
     expect(top).toMatch(/^ {2}push: \{ branches: \[main\] \}$/mu);
-    const weekly = /macOS's weekly run \(cron "([^"]+)"/u.exec(top)?.[1] ?? '';
-    expect(weekly).toMatch(/^\d+ \d+ \* \* [0-6]$/u);
+    const weekly = [...top.matchAll(/^ {4}- cron: "([^"]+)"$/gmu)].map((match) => match[1] ?? '').find((cron) => /^\d+ \d+ \* \* [0-6]$/u.test(cron)) ?? '';
+    expect(weekly).not.toBe('');
+    expect(top).toMatch(/^ {6}macos: \{ type: boolean, default: false/mu);
     expect(top).toContain(`group: "ci-\${{ github.event.pull_request.number || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref) || github.run_id }}"`);
     expect(top).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
     // A fork's pull request goes to GitHub's own machine whatever CI_RUNNER names: never a stranger's code on the owner's machine.
@@ -403,7 +427,7 @@ jobs:
     for (const name of ['gates', 'tests', 'evals']) {
       const body = jobs.get(name) ?? '';
       expect(body).toContain('fail-fast: false');
-      expect(body).toContain(`os: "\${{ fromJSON(github.event.schedule == '${weekly}' && '[\\"macos-latest\\"]' || '[\\"ubuntu-24.04\\"]') }}"`);
+      expect(body).toContain(`os: "\${{ fromJSON(github.event.schedule == '${weekly}' && '[\\"macos-latest\\"]' || inputs.macos && '[\\"ubuntu-24.04\\",\\"macos-latest\\"]' || '[\\"ubuntu-24.04\\"]') }}"`);
       expect(body).toContain(`runs-on: "\${{ matrix.os == 'macos-latest' && 'macos-latest' || ${runner} }}"`);
       // Inline and multiline apt-get commands belong to a Linux-only step.
       const apt = body.split(/^ {6}- /mu).filter((step) => /\bapt-get\b/u.test(step));

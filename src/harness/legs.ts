@@ -35,7 +35,6 @@ import type { Answerer } from './answers.js';
 import type { Asker } from './ask.js';
 import { buildBrief, hostOf, siblingsOf } from './brief.js';
 import { lapseChanged } from './file-facts.js';
-import { repoMap } from './repo-map.js';
 import { briefLabel } from './identity.js';
 import { splitSpec } from './spec.js';
 import { legEffort, type Effort } from './effort.js';
@@ -369,15 +368,14 @@ const TODO = 'For work of three or more steps, keep a short to-do list (3 to 7 i
 
 const contractFor = (mode: Mode): string => mode === 'review' ? REVIEW_PROMPT : REPORT_PROMPT;
 
-const generatedContext = async (o: TaskRunnerOptions, p: Progress): Promise<{ readonly map: readonly string[]; readonly siblings: readonly string[] }> => {
+const generatedContext = async (o: TaskRunnerOptions, p: Progress): Promise<{ readonly siblings: readonly string[] }> => {
   const { repo, base } = p.lease.worktree;
-  const [, map] = await Promise.all([lapseChanged(o.store, { repo: o.repo, cwd: repo, base }), repoMap({ repo, base, line: p.line })]);
-  return { map, siblings: siblingsOf(o.store, p.taskId) };
+  await lapseChanged(o.store, { repo: o.repo, cwd: repo, base });
+  return { siblings: siblingsOf(o.store, p.taskId) };
 };
 
 /** The whole brief for a leg that starts a session: memory, siblings, handoff, the owner's word above the task (S97), the
- *  task, and the output contract for the mode. A fact about a file somebody changed since is lapsed first, in one git call (row 52, `file-facts.ts`); on its
- *  bench arm the brief also carries the repo map of the tree the task started from (`repo-map.ts`), none off it.
+ *  task, and the output contract for the mode. A fact about a file somebody changed since is lapsed first, in one git call (row 52, `file-facts.ts`).
  *  `queued`: the tells this leg hands over in `## from the user` instead, read once the brief is built — a tell said
  *  while it was being built is queued too — so a tell to the run reaches its worker once, never in a brief as well. */
 export const briefFor = async (o: TaskRunnerOptions, p: Progress, queued: () => readonly string[] = () => []): Promise<string> => {

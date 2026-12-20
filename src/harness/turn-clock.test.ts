@@ -26,7 +26,7 @@ import { CHECKPOINT_PROMPT, emptyCheckpoint, emptyReport, REPORT_PROMPT, type Re
 import { unjailed } from '../workers/jail.js';
 import * as head from '../workers/head.js';
 import * as progress from './progress.js';
-import * as maps from './repo-map.js';
+import * as fileFacts from './file-facts.js';
 import { BY_A_RESTART, ranLong } from '../core/words.js';
 import { taskMemoryContext } from '../memory/store.js';
 import type { Assign } from './assign.js';
@@ -195,10 +195,10 @@ it('refuses a compile that reads the closed store after the runner stops', async
 it.each(['brief', 'completion'] as const)('contains a closed-store read during %s in the run Result', async (phase) => {
   const h = bootHarness(await fixtureRepo({ 'a.txt': 'a\n' }, 'base'));
   const recorded = recording(h.store);
-  const map = held<readonly string[]>([]);
+  const lapse = held(0);
   const finish = held(undefined);
   let closed = false;
-  const mapped = vi.spyOn(maps, 'repoMap').mockImplementation(phase === 'brief' ? map.call : () => Promise.resolve([]));
+  const lapsed = vi.spyOn(fileFacts, 'lapseChanged').mockImplementation(phase === 'brief' ? lapse.call : () => Promise.resolve(0));
   const following = vi.spyOn(head, 'followHead').mockReturnValue({ stop: phase === 'completion' ? finish.call : idle });
   const watching = vi.spyOn(progress, 'watchProgress').mockReturnValue({ stop: () => undefined, history: () => [] });
   const ingest = vi.spyOn(h.curator, 'ingest');
@@ -213,20 +213,20 @@ it.each(['brief', 'completion'] as const)('contains a closed-store read during %
   const runner = standIn({ ...h, ...recorded }, { acquire, rank: () => [{ adapter: 'codex', model: null }] });
   try {
     const running = runner.run('8', 'inspect the proof', 'investigate');
-    expect(await until(() => map.calls() + finish.calls() === 1, WAIT_MS)).toBe(true);
+    expect(await until(() => lapse.calls() + finish.calls() === 1, WAIT_MS)).toBe(true);
     // Keep completion live: shutdown deliberately skips settlement.
     if (phase === 'brief') runner.stop();
     h.store.close();
     closed = true;
-    map.land(); finish.land();
+    lapse.land(); finish.land();
     // A brief that cannot be built ends through the run's own finish, which gives its worker back (`tasks.ts opening`):
     // with the store shut, that finish's read is held as the completion's is — contained in the Result either way.
     expect(await running).toEqual(err('paused database is not open; /resume to continue'));
     expect(acquire).toHaveBeenCalledTimes(1);
     expect(ingest).not.toHaveBeenCalled();
   } finally {
-    map.land(); finish.land(); runner.stop(); if (!closed) h.store.close();
-    mapped.mockRestore(); following.mockRestore(); watching.mockRestore(); ingest.mockRestore();
+    lapse.land(); finish.land(); runner.stop(); if (!closed) h.store.close();
+    lapsed.mockRestore(); following.mockRestore(); watching.mockRestore(); ingest.mockRestore();
   }
 });
 

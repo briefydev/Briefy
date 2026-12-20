@@ -16,8 +16,6 @@ import type { Notice } from '../providers/codex-app.js';
 import { ok } from '../core/result.js';
 import { bootHarness } from '../harness/fixture.js';
 import { createCompiler } from '../harness/spec-expand.js';
-import { createBeside } from '../harness/spec-beside.js';
-import { tellRunning } from '../harness/tell-card.js';
 import { parseSpec, splitSpec } from '../harness/spec.js';
 import * as checks from '../harness/checks.js';
 import * as childProcess from 'node:child_process';
@@ -299,27 +297,18 @@ describe('what codex finished with', () => {
     const h = bootHarness();
     h.store.ensureTask('1', line, 'implement');
     vi.spyOn(checks, 'declaredChecks').mockResolvedValue({ checks: [], source: 'none', note: '' });
-    const interrupt = vi.fn(() => ok('queued'));
-    const told = new Map<string, string[]>();
-    const beside = createBeside({
-      told, killed: () => false, stop: () => undefined,
-      tell: (id, text) => { tellRunning({ ...h, told, interrupt, between: () => true, steer: () => false }, id, text, 'briefy'); },
-    });
     try {
-      const compile = createCompiler({ ...h, repo });
-      const kept = (await beside.compile(compile, ask)).brief;
+      const kept = (await createCompiler({ ...h, repo })(ask)).brief;
       let output = null;
       for await (const event of specReply(source, 'Files: src/missing.ts\nAccept: WHEN asked, THE SYSTEM SHALL work\nInterface: none')) if (event.type === 'output') output = event.output;
       expect(output?.kind).toBe('report');
-      expect(await beside.owed({ ...ask, line: kept }, { output, error: null })).toBeNull();
       expect(splitSpec(kept).spec).not.toContain('write your own short spec');
       expect([parseSpec(kept)?.files, parseSpec(kept)?.acceptance.map((a) => a.shall)]).toEqual([[], ['keep the public API']]);
       expect(h.store.task('1')).toMatchObject({ ok: true, value: { brief: kept } });
       expect(h.seen.filter((e) => e.type === 'task.compiled')).toEqual([
         expect.objectContaining({ taskId: '1', brief: kept, size: 'small', lessons: [] }),
       ]);
-      expect([h.seen.filter((e) => e.type === 'task.told').length, told.size]).toEqual([0, 0]);
-      expect(interrupt).not.toHaveBeenCalled();
+      expect(h.seen.filter((e) => e.type === 'task.told')).toEqual([]);
     } finally {
       vi.restoreAllMocks();
       h.store.close();
@@ -546,8 +535,7 @@ describe('a codex worker asks Briefy before every call', () => {
       expect(events).toEqual(['PreToolUse']);
       expect(String(handler['command'])).toContain(join(home, CALLS_DIR));
       const script = lastScript();
-      expect(script).toContain('features.hooks=true');
-      expect(script).toContain('features.unified_exec_tty=false');
+      expect(script).toContain("'--enable' 'hooks' '--disable' 'unified_exec_tty'");
       expect(script).toContain(`${realpathSync(join(home, 'hooks.json'))}:pre_tool_use:0:0`);
       expect(script).toContain(hookHash('PreToolUse', handler));
       expect(script).not.toContain('bypass-hook-trust');

@@ -1,14 +1,41 @@
 // E162's page oracle (the ladder's L1 pages): the work served as it was left — the folder as the web root on loopback,
-// as the verifier serves a page (`harness/page-look.ts servedStatic`) — and driven in a headless browser through `playwright-core` (a dependency already: the eval
+// read-only — and driven in a headless browser through `playwright-core` (a dependency already: the eval
 // browser fixtures launch through it), with a fresh profile for every run so nothing a page stored leaks into the next.
 // A check is the oracle's own script: it throws when the page does not do what the line asked, and it finds what it
 // presses by the names the line gave them (a label, a button's text) — never by an id or a class the line never named.
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { extname, join, normalize } from 'node:path';
 import { chromium, type Page } from 'playwright-core';
-import { servedStatic } from '../../harness/page-look.js';
 import type { Hear } from './hidden-check.js';
 
 /** The oracle's script: drives the page at `url` and throws where it does not hold. */
 export type PageCheck = (page: Page, url: string) => Promise<void>;
+
+const TYPES: Readonly<Record<string, string>> = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const NOT_FOUND = 404;
+const OK = 200;
+const PAGE = 'index.html';
+
+/** A folder on a loopback port, read-only: a path that climbs out of it, or anything missing, is a 404. */
+export const servedStatic = (root: string): Promise<{ readonly url: string; readonly stop: () => void }> =>
+  new Promise((resolve) => {
+    const server = createServer((req, res) => {
+      const path = normalize(decodeURIComponent((req.url ?? '/').split('?')[0] ?? '/'));
+      const file = join(root, path.endsWith('/') ? `${path}${PAGE}` : path);
+      const answer = (body: Buffer | null): void => {
+        if (body === null) res.writeHead(NOT_FOUND).end();
+        else res.writeHead(OK, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(body);
+      };
+      if (!file.startsWith(root)) answer(null);
+      else readFile(file).then(answer, () => { answer(null); });
+    });
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      const port = typeof address === 'object' && address !== null ? address.port : 0;
+      resolve({ url: `http://127.0.0.1:${String(port)}/${PAGE}`, stop: () => { server.close(); } });
+    });
+  });
 
 /** How long one press or one read may wait on the page before the check is a fail. */
 const STEP_MS = 15_000;

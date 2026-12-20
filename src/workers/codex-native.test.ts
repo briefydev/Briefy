@@ -34,7 +34,6 @@ import { restoreTree, reduceTree } from '../ui/tree.js';
 import { boardRow } from '../evals/board-fixture.js';
 import { readied } from '../harness/readied.js';
 import { answerRunner } from '../harness/model-fixture.js';
-import { createBeside } from '../harness/spec-beside.js';
 import { NATIVE_REFUSED } from '../core/words.js';
 import { nativeTokens } from './native-usage-fixture.js';
 import { nativeSessionAuthority } from '../harness/native-authority.js';
@@ -695,15 +694,6 @@ it.each(['committed', 'empty', 'base failed', 'checks failed', 'answer', 'checkp
       expect(ready).toMatchObject({ report: { confidence: 0, changes: [{ path: 'a.txt' }] } });
       if (!('report' in ready)) throw new Error('git salvage asked the worker for another report');
       expect(ready.report.summary).toContain('salvaged:');
-      const beside = createBeside({ told: new Map(), tell: () => undefined, stop: () => undefined, killed: () => false });
-      const ask = { taskId: '1', line: 'build', mode: 'implement' as const, cwd: '/task', base: 'base' };
-      let complete = (): void => undefined;
-      const pending = new Promise<void>((resolve) => { complete = resolve; });
-      await beside.compile(async (o) => { o.sized?.('build\nSpec:\nSize: small'); await pending; return { brief: 'build\nSpec:\nSize: small\nAccept: build', refused: '' }; }, { ...ask, taskId: '2' });
-      const waiting = beside.on({ ...p, taskId: '2' });
-      expect(await beside.owed(waiting, result)).toBeNull();
-      complete();
-      beside.end('2');
     } else {
       expect(problems).toHaveBeenCalledExactlyOnceWith(NO_REPORT);
     }

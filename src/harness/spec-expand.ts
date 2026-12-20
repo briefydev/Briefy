@@ -42,9 +42,6 @@ export type Compiler = (o: {
    *  closed the row already, so neither happens for it (the owner's task #2, 2026-09-16). Absent where nothing can
    *  stop the task: an eval compiling a line on its own. */
   readonly stopped?: () => string | undefined;
-  /** Called with the line and its floor spec once the line is sized and is work, before the spec is written: the
-   *  worker may start on it, and the compile still ends as it always has (S205, `spec-beside.ts`). */
-  readonly sized?: (brief: string) => void;
 }) => Promise<Compiled>;
 
 export type CompilerDeps = {

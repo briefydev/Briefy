@@ -368,7 +368,7 @@ export const births = (bus: EventBus): readonly string[] => {
   return heard;
 };
 
-/** Browser goals that answer every `do` with these findings and keep each goal as `goal @ url` (browse-run, page-look). */
+/** Browser goals that answer every `do` with these findings and keep each goal as `goal @ url` (browse-run). */
 export const goalsSaying = (calls: string[], findings: readonly { readonly check: string; readonly ok: boolean; readonly why?: string }[]): BrowserGoals => ({
   do: (goal, url) => {
     calls.push(`${goal} @ ${url ?? '-'}`);

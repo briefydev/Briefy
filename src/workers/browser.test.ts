@@ -21,7 +21,7 @@ import { NO_CLOCK } from '../drive/clock.js';
 import { browseChecksOn, browsersOn } from '../harness/browsers.js';
 import type { Effort } from '../harness/effort.js';
 import { bootHarness } from '../harness/fixture.js';
-import * as pageLooking from '../harness/page-look.js';
+import * as browsing from '../harness/browse-run.js';
 import { answerAsk } from './browser-asks.js';
 import { landed, screenshotOf } from '../browser/read.js';
 
@@ -169,14 +169,14 @@ describe('one browser per task, held by the pool', () => {
       const checking = await answerAsk(access, { hands: 'browser', kind: 'act', text: '{"action":"answer","decision":"1","text":"plan"}' });
       expect(checking).toContain('check the page');
       expect((await runBrowserTool(access, { action: 'answer', decision: '2', text: 'checked by this worker' })).content).toEqual([{ type: 'text', text: 'checked by this worker' }]);
-      // A page task: there is a page to look at (`browsers.ts looksAt`), and the look itself is stood in below.
-      vi.spyOn(pageLooking, 'pageToLook').mockReturnValue(true);
-      const looking = vi.spyOn(pageLooking, 'pageLook').mockImplementation(async (p) => {
+      // A run task whose brief asks for a look (`browsers.ts looksAt`), and the look itself is stood in below.
+      const wanted = vi.spyOn(browsing, 'wantsBrowse').mockReturnValue(true);
+      const looking = vi.spyOn(browsing, 'browseRun').mockImplementation(async (p) => {
         const done = await p.goals?.do(p.brief);
         return done?.ok === true ? [{ name: 'page', ok: done.value.done, evidence: done.value.line }] : [];
       });
       try {
-        const checks = browseChecksOn(browsers, () => ({ onPermission: () => Promise.resolve('allow'), onAsk: () => Promise.resolve('') }), '.', () => 'full-auto');
+        const checks = browseChecksOn(browsers, () => ({ onPermission: () => Promise.resolve('allow'), onAsk: () => Promise.resolve('') }), '.');
         const turn = vi.fn(async (input: string) => {
           expect(input).toContain('same session');
           const pending = await runBrowserTool(access, { action: 'pending' });
@@ -186,7 +186,7 @@ describe('one browser per task, held by the pool', () => {
           expect((await runBrowserTool(access, { action: 'answer', decision: '4', text: 'checked by the leased worker' })).content).toEqual([{ type: 'text', text: 'The drive finished; return to the task.' }]);
           return ok(undefined);
         });
-        const withoutTurn = { taskId: '7', port: 0, brief: 'inspect', cwd: '.', mode: 'implement' as const };
+        const withoutTurn = { taskId: '7', port: 0, brief: 'inspect', cwd: '.', mode: 'run' as const };
         const request = { ...withoutTurn, drive: ok(turn) };
         expect(await checks(request)).toEqual([{ name: 'page', ok: true, evidence: 'checked by the leased worker' }]);
         expect(turn).toHaveBeenCalledTimes(1);
@@ -204,12 +204,11 @@ describe('one browser per task, held by the pool', () => {
         expect(await checks({ ...request, drive: ok(failedTurn) })).toEqual([{ name: 'browser/device', ok: false, evidence: 'the worker turn failed' }]);
         expect(failedTurn).toHaveBeenCalledTimes(1);
         expect(looking).toHaveBeenCalledTimes(3);
-        // Nothing to look at, no page here (2026-11-17): no drive is asked for and nothing fails.
-        // It was a failed check, so every full-auto build on a worker that takes no drive turn ended failed.
-        vi.mocked(pageLooking.pageToLook).mockReturnValueOnce(false);
+        // Nothing to look at: no drive is asked for and nothing fails.
+        wanted.mockReturnValueOnce(false);
         looking.mockResolvedValueOnce([]);
         expect(await checks(withoutTurn)).toEqual([]);
-      } finally { looking.mockRestore(); }
+      } finally { looking.mockRestore(); wanted.mockRestore(); }
     } finally { factory.mockRestore(); await browsers.closeAll(); }
   });
 

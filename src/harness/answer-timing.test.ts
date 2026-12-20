@@ -6,13 +6,14 @@
 // load, where a clock read under a full suite timed the machine.
 import { describe, expect, it, vi } from 'vitest';
 import { ChildProcess, execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { router } from './serve.js';
 import { standUp } from '../evals/daemon-fixture.js';
 import { attachedResult } from '../core/rpc.js';
 import { repoKey } from '../core/same-path.js';
+import { onPath } from '../providers/cli-bins.js';
 
 /** Every process the daemon starts: the async ones through `ChildProcess.spawn`, the sync ones through the module. */
 const started = vi.hoisted(() => ({ count: 0 }));
@@ -48,6 +49,12 @@ describe('the daemon answers', () => {
   it(`repo.attach, ${ASKED.join(', ')} each with the processes it starts bounded`, async () => {
     const cwd = repoKey(mkdtempSync(join(tmpdir(), 'briefy-answer-timing-')));
     execFileSync('git', ['init', '-q', cwd]);
+    // The machine this states: git and no vendor CLI, whose login checks would start behind the attach.
+    const git = onPath('git');
+    if (git === null) throw new Error('no git on the PATH');
+    const bin = mkdtempSync(join(tmpdir(), 'briefy-answer-path-'));
+    symlinkSync(git, join(bin, 'git'));
+    vi.stubEnv('PATH', bin);
     const restore = countingSpawns();
     const stood = await standUp(cwd);
     try {
@@ -73,7 +80,9 @@ describe('the daemon answers', () => {
     } finally {
       restore();
       await stood.close();
+      vi.unstubAllEnvs();
       rmSync(cwd, { recursive: true, force: true });
+      rmSync(bin, { recursive: true, force: true });
     }
   });
 });

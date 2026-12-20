@@ -127,7 +127,7 @@ const schedule = (): void => {
   backoffMs = Math.min(BACKOFF_MAX_MS, backoffMs * DOUBLE);
 };
 
-/** What the options page kept after pairing, or null on a Chrome nobody has paired. */
+/** The daemon's key the worker kept from the browser's host, or null on a Chrome the host never answered. */
 const paired = async (): Promise<{ readonly port: number; readonly token: string } | null> => {
   const got: unknown = await chrome.storage.local.get(['port', 'token']);
   if (!isRecord(got)) return null;
@@ -140,7 +140,7 @@ const connect = async (): Promise<void> => {
   if (socket !== null) return;
   const p = await paired();
   if (p === null) {
-    state('not paired — the extension\'s options page takes the code', 'off');
+    state('not paired — run briefy in a terminal; briefy browser pair registers the host in this browser', 'off');
     return;
   }
   const { ws, proof } = openDoor('/front', p);

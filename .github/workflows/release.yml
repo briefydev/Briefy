@@ -22,7 +22,25 @@ on:
   push: { tags: ['v*'] }
 permissions: {}
 jobs:
+  # What CI cannot prove, in seconds: the tag names the manifest's version, the release key is committed, and the tag's
+  # commit is on main.
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: scripts/release-check.sh "$GITHUB_REF_NAME"
+      - run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$GITHUB_SHA is not on main; tag a commit of main"; exit 1; }
+  # CI itself on the tag's commit, Linux and macOS: the gates and test shards must pass. Its evals are reported in this
+  # run and wait for nothing. CI reads no secret, so none is passed; `actions: read` is the most any of its jobs asks.
+  ci:
+    permissions: { contents: read, actions: read }
+    uses: ./.github/workflows/ci.yml
+    with: { ref: "${{ github.sha }}", macos: true, evals: report }
   binaries:
+    needs: [verify, ci]
     permissions: { contents: read }
     strategy:
       matrix:
@@ -35,8 +53,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { persist-credentials: false }
-      # Before anything is built: the tag names the manifest's version, and the release key is committed.
-      - run: scripts/release-check.sh "$GITHUB_REF_NAME"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version-file: .nvmrc }
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -72,7 +88,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: third-party-notices, path: dist/THIRD-PARTY-NOTICES.txt, if-no-files-found: error }
   publish:
-    needs: binaries
+    needs: [verify, ci, binaries]
     runs-on: ubuntu-24.04
     permissions: { contents: write }
     steps:
@@ -141,7 +157,7 @@ jobs:
   # org. It reads, never writes, the repository; it installs no dependency (the script reads node's own
   # modules alone), and the token reaches only the publish step.
   npm:
-    needs: binaries
+    needs: [verify, ci, binaries]
     runs-on: ubuntu-24.04
     permissions: { contents: read }
     env: { HAS_TOKEN: "${{ secrets.NPM_TOKEN != '' }}" }

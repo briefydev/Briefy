@@ -90,7 +90,7 @@ export const CALLS_DIR = 'briefy-calls';
  *  sub-agent made reached it too, carrying its `agent_id`. The hooks feature is turned on whatever the copied config
  *  says: off, every call would run unasked. **Terminal sessions are off** (`unified_exec_tty`): typed into a running
  *  shell, a line reached it with no hook asked — measured, `write_stdin` fed `injected` to a command's `read` — while
- *  with them off a command's input is closed and a `tty` call refused. `flags`: the `--config` lines its CLI runs on. */
+ *  with them off a command's input is closed and a `tty` call refused. `flags`: the arguments its CLI runs on. */
 export type HeldCalls = { readonly flags: readonly string[]; readonly close: () => void };
 
 /** Why a worker refuses its turns when its calls cannot be held. */
@@ -171,5 +171,5 @@ export const holdCodexCalls = (o: Holder & Pick<SpawnOptions, 'vendorHome'>): Re
   if (!trust.ok) return err(`${UNHELD}: its hook could not be written (${trust.error.message}).`);
   const watch = attempt(() => watchHooks(facts, (hook) => Promise.resolve(hook.hook_event_name === 'PreToolUse' ? codexVerdict(o, hook) : null), 'deny'));
   if (!watch.ok) return err(`${UNHELD}: its hook could not be watched (${watch.error.message}).`);
-  return ok({ flags: ['features.hooks=true', 'features.unified_exec_tty=false', trustLine(trust.value)], close: watch.value.close });
+  return ok({ flags: ['--enable', 'hooks', '--disable', 'unified_exec_tty', '-c', trustLine(trust.value)], close: watch.value.close });
 };

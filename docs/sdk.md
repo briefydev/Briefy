@@ -318,7 +318,8 @@ Every event has `type`, `seq` and `at`, and `repo` unless it is the daemon's own
 
 - **The conversation:** `turn.started`, `turn.delta`, `turn.done` (never after silence: a chat turn whose answer had no words
   says in a last `turn.delta` what it ran and that the answer is left; no count of tool rounds ends a turn;
-  an event's or a task's empty answer stays empty, for its caller to say), `turn.error`, `turn.retry`, `turn.doing` (what the
+  an event's or a task's empty answer stays empty, for its caller to say), `turn.error`, `turn.retry`, `turn.unmodeled` (output of the front's model that Briefy does not read, shown as it
+  came: its `kind` and `text`), `turn.doing` (what the
   front's model says it is doing — its preamble, a reasoning title — the status row's words, live only, never stored),
   `turn.thinking` (the front's model thinking, where its vendor says so: a stretch opening, its running `tokens`
   estimate, its end as `ended` — the status row's, live only, never stored), `turn.calling` (the call the front's model
@@ -358,7 +359,8 @@ Every event has `type`, `seq` and `at`, and `repo` unless it is the daemon's own
   it, earlier feedback included), `goal.merged` (with `into`, the branch it landed on, where known), `goal.done`.
 - **Landing:** `merge.conflicted` (a merge into your branch refused on a conflict: the work, the branch, every path that
   conflicts — what files the one fix that brings your branch into the work).
-- **Workers:** `worker.text`, `worker.delta` (the words a worker is writing that no `worker.text` has said yet, all of
+- **Workers:** `worker.text`, `worker.unmodeled` (worker output Briefy does not read, shown in the pane as it came: its
+  `kind` and `text`), `worker.delta` (the words a worker is writing that no `worker.text` has said yet, all of
   them each time), `worker.thinking` (a stretch of thought opening, what it is about, the vendor's running estimate of
   its tokens, its end; live only), `worker.calling` (the call the model is writing, from its first byte: its tool, its
   input as far as it is whole, the lines of a change so far; live only), `worker.progress` (a running call's latest
