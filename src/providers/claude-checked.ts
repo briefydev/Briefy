@@ -42,7 +42,7 @@ export const testsDue = (steps: readonly Step[], checks: readonly DeclaredCheck[
 };
 
 /** Whether the check's exact command failed before the turn's first code change: a red that was there before. */
-export const redBefore = (steps: readonly Step[], run: string): boolean => {
+const redBefore = (steps: readonly Step[], run: string): boolean => {
   const first = steps.findIndex((s) => s.kind === 'edit' && isCode(s.path));
   return steps.slice(0, Math.max(first, 0)).some((s) => ranIt(s, run) && s.failed === true);
 };

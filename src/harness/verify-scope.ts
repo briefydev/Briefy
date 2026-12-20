@@ -70,7 +70,7 @@ export const existsIn = (cwd: string) => (path: string): boolean => existsSync(j
 export const touchedOf = (o: { readonly cwd: string; readonly base: string; readonly full?: true | undefined }, touchedIn: (cwd: string, range: string) => Promise<readonly string[] | null>): Promise<readonly string[] | null> =>
   o.full === true || o.base === '' ? Promise.resolve(null) : touchedIn(o.cwd, `${o.base}..HEAD`);
 
-export const NOT_APPLICABLE = 'not applicable — ';
+const NOT_APPLICABLE = 'not applicable — ';
 const UNCOVERED = 'the task changed no file this check covers';
 
 /** A check not run, and vouching for nothing (`ungated`): the task changed nothing it covers, or no file its scoped
