@@ -1,10 +1,9 @@
-// The worker model (the owner, 2026-10-16; routed by size 2026-10-18): `auto` keeps large work and fix rounds on
-// the strongest line, puts small work and reviews on the middle one and trivial work on the smallest; an explicit
-// pick wins. Vendor names stay out (R18): made-up models whose lines end in the words the setting knows.
+// The worker model: `auto` runs a worker on your own model and a review on the middle line; an explicit pick wins.
+// Vendor names stay out (R18): made-up models whose lines end in the words the setting knows.
 import { describe, expect, it } from 'vitest';
 import { asWorkerModel, DEFAULT_WORKER_MODEL, lineWanted, newestOfLine, workerModelOf, type Work } from './worker-model.js';
 
-const work = (o: Partial<Work> = {}): Work => ({ role: 'worker', size: null, fix: false, ...o });
+const work = (o: Partial<Work> = {}): Work => ({ role: 'worker', ...o });
 
 describe('the worker model word', () => {
   it('reads the four words it knows, in any case, and refuses everything else', () => {
@@ -25,32 +24,15 @@ describe('the worker model word', () => {
 });
 
 describe('what auto picks', () => {
-  it('puts large work on opus, and unsized work too, and says why', () => {
-    expect(lineWanted('auto', work({ size: 'large' }))).toEqual({ line: 'opus', why: 'auto: large work runs on opus' });
-    expect(lineWanted('auto', work())).toEqual({ line: 'opus', why: 'auto: unsized work runs on opus — small work runs on sonnet, trivial on haiku' });
+  it('puts a worker on your own model, with no guess at the task’s size, and a review on sonnet', () => {
+    expect(lineWanted('auto', work())).toBeNull();
+    expect(lineWanted('auto', work({ role: 'reviewer' }))).toEqual({ line: 'sonnet', why: 'auto: a review reads, so it runs on sonnet' });
   });
 
-  // The owner, 2026-10-18: "opus 5.5 for complex tasks and haiku for smaller", then "Sonnet 5.5 is also good".
-  it('puts small work on sonnet and trivial work on haiku, and says why', () => {
-    expect(lineWanted('auto', work({ size: 'small' }))).toEqual({ line: 'sonnet', why: 'auto: small work runs on sonnet' });
-    expect(lineWanted('auto', work({ size: 'trivial' }))).toEqual({ line: 'haiku', why: 'auto: trivial work runs on haiku' });
-  });
-
-  it('puts a review on sonnet, whatever its size', () => {
-    expect(lineWanted('auto', work({ role: 'reviewer', size: 'large' }))).toEqual({ line: 'sonnet', why: 'auto: a review reads, so it runs on sonnet' });
-    expect(lineWanted('auto', work({ role: 'reviewer', size: 'trivial' })).line).toBe('sonnet');
-  });
-
-  it('puts a fix round back on opus, however small its size reads, and names the fix round', () => {
-    expect(lineWanted('auto', work({ size: 'trivial', fix: true }))).toEqual({ line: 'opus', why: 'auto: a fix round runs on opus' });
-    expect(lineWanted('auto', work({ size: 'small', fix: true }))).toEqual({ line: 'opus', why: 'auto: a fix round runs on opus' });
-  });
-
-  it('gives way to an explicit pick, whatever the size or role', () => {
-    expect(lineWanted('sonnet', work({ size: 'large' }))).toEqual({ line: 'sonnet', why: 'sonnet: your worker model' });
-    expect(lineWanted('haiku', work({ size: 'large', fix: true }))).toEqual({ line: 'haiku', why: 'haiku: your worker model' });
-    expect(lineWanted('opus', work({ size: 'trivial' })).line).toBe('opus');
-    expect(lineWanted('opus', work({ role: 'reviewer' })).line).toBe('opus');
+  it('gives way to an explicit pick, whatever the role', () => {
+    expect(lineWanted('sonnet', work())).toEqual({ line: 'sonnet', why: 'sonnet: your worker model' });
+    expect(lineWanted('haiku', work())).toEqual({ line: 'haiku', why: 'haiku: your worker model' });
+    expect(lineWanted('opus', work({ role: 'reviewer' }))?.line).toBe('opus');
   });
 });
 

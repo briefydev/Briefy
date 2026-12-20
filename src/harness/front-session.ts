@@ -319,8 +319,9 @@ const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>>
   heardBack(s.candidate.id);
   keep(result.value.messages);
   s.recent = [...s.recent, { asked: t.input, said: result.value.text }].slice(-FRONT.recapTurns);
-  // The thread's own size, as its last request measured it — never the turn's sum.
-  const size = s.provider.keepsHistory && held === undefined ? 0 : (result.value.held ?? 0);
+  // The size of a conversation Briefy keeps, as its last request measured it, never the turn's sum; a thread its CLI
+  // keeps is left to the CLI's own compaction.
+  const size = s.provider.keepsHistory ? 0 : (result.value.held ?? 0);
   if (isFull(s, result.value, size)) await restart(s, size, parent.value);
   return result;
 };

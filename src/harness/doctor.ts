@@ -43,7 +43,7 @@ import { cliInstallation, planInstallation, startingFront, unchosenSaid } from '
 import { acpInstallation } from '../providers/acp.js';
 import { adaptersFor } from '../workers/index.js';
 import { pinFor } from './choices.js';
-import { sizesUnder, tableRows, type RoleRow } from './roles.js';
+import { tableRows, type RoleRow } from './roles.js';
 import { workerModelOf } from './worker-model.js';
 
 const run = promisify(execFile);
@@ -128,15 +128,10 @@ const foundLogins = (auth: AuthStatus, config: Config, held: HeldDoors): readonl
   ...auth.endpoints.map((e) => `an endpoint of yours: ${e.name} at ${e.url}`),
 ].filter((f) => f !== '');
 
-/** A role that runs another model on smaller tasks (`roles.ts withSizes`), said under its row in the words `/model` says
- *  it in (`roles.ts sizesUnder`): the row names what big work runs on, and the doctor named one model where a small task
- *  ran another (first-time walk, 2026-11-28). */
-const sizeLines = (row: RoleRow | undefined): readonly string[] => { const said = row === undefined ? '' : sizesUnder(row); return said === '' ? [] : [`  ${said}`]; };
-
-const selectedLogins = async (statuses: readonly LoginRow[], found: readonly string[], rows: readonly RoleRow[] = []): Promise<Check> => {
+const selectedLogins = async (statuses: readonly LoginRow[], found: readonly string[]): Promise<Check> => {
   const listed = (await offered()).more ?? [];
   const ready = statuses.every((s) => s.ready);
-  const more = [...statuses.flatMap((s, i) => [`${s.ready ? '✓' : '✗'} ${s.line}`, ...sizeLines(rows[i])]), ...found, ...listed];
+  const more = [...statuses.map((s) => `${s.ready ? '✓' : '✗'} ${s.line}`), ...found, ...listed];
   return { name: 'models', ok: ready, detail: ready ? 'selected routes are signed in' : 'selected routes need attention', more };
 };
 
@@ -200,7 +195,7 @@ export const loginsCheck = async (cwd: string = process.cwd()): Promise<Check> =
   const found = foundLogins(auth, config, held);
   if (rows.some((r) => r.model !== '' && r.model !== 'none:no-model') || held.plan || signIn !== null) {
     const chat = chatRows(statuses, rows, chatStep(rows, chats));
-    return selectedLogins(chat.statuses, [...chat.step, ...found], rows);
+    return selectedLogins(chat.statuses, [...chat.step, ...found]);
   }
   // Which sign-in, which command, which variable — "a coding CLI" left a newcomer to guess (launch audit, M15).
   return { name: 'models', ok: false, detail: 'nothing to run work on — any one of these is enough:', more: [...SIGN_IN_WAYS.map((way) => `· ${way}`), SIGN_IN_THEN] };

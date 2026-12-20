@@ -226,7 +226,7 @@ describe('the worker model, remembered', () => {
   });
 
   it('says what the worker model resolved to, or that headroom decides', () => {
-    expect(roleSaid({ role: 'worker', model: 'codex:x-sonnet-5', by: 'follows the model you chose', why: 'auto: a trivial mechanical change runs on sonnet', line: 'sonnet' }, 'worker', 'sonnet')).toBe('worker model is sonnet: codex:x-sonnet-5 · auto: a trivial mechanical change runs on sonnet');
+    expect(roleSaid({ role: 'worker', model: 'codex:x-sonnet-5', by: 'follows the model you chose', why: 'sonnet: your worker model', line: 'sonnet' }, 'worker', 'sonnet')).toBe('worker model is sonnet: codex:x-sonnet-5 · sonnet: your worker model');
     expect(roleSaid(undefined, 'worker', 'opus')).toBe('worker model is opus: headroom decides the adapter');
   });
 
@@ -254,28 +254,26 @@ describe('the worker model, remembered', () => {
   });
 });
 
-// The owner, 2026-10-18: Briefy on the key, opus for complex work, sonnet for small, haiku for trivial. `/role worker <key>` names the
-// adapter only; what `/role` and `/model` say is read off the table, line and why.
+// `/role worker <key>` names the adapter only; what `/role` and `/model` say is read off the table, line and why.
 describe('a key chosen for a role, routed by the worker model', () => {
   const MODELS = ['x-opus-5-5', 'x-sonnet-5-5', 'x-haiku-5-5'];
   const front = `${familyOfAdapter(KEY) ?? KEY}:x-opus-5-5`;
-  const on = (chosen: RoleInput['chosen'], size: RoleInput['size'] = null): readonly RoleRow[] =>
-    roleRows({ chosen, taskPin: '', repoPin: '', measured: [], adapters: [{ id: KEY, models: MODELS, billed: true }], fronts: [front], front, workerModel: 'auto', size });
+  const on = (chosen: RoleInput['chosen'], workerModel: RoleInput['workerModel'] = 'auto'): readonly RoleRow[] =>
+    roleRows({ chosen, taskPin: '', repoPin: '', measured: [], adapters: [{ id: KEY, models: MODELS, billed: true }], fronts: [front], front, workerModel });
 
   it('says the adapter was taken and which line it runs', () => {
-    const worker = on({ worker: KEY }, 'small').find((r) => r.role === 'worker');
-    expect(roleSaid(worker, 'worker', KEY)).toBe(`worker is ${KEY}, on the sonnet line: ${identityOf(KEY, 'x-sonnet-5-5')} · you chose it for worker · auto: small work runs on sonnet`);
-    const named = on({ worker: identityOf(KEY, 'x-opus-5-5') }, 'small').find((r) => r.role === 'worker');
+    const worker = on({ worker: KEY }, 'sonnet').find((r) => r.role === 'worker');
+    expect(roleSaid(worker, 'worker', KEY)).toBe(`worker is ${KEY}, on the sonnet line: ${identityOf(KEY, 'x-sonnet-5-5')} · you chose it for worker · sonnet: your worker model`);
+    const named = on({ worker: identityOf(KEY, 'x-opus-5-5') }, 'sonnet').find((r) => r.role === 'worker');
     expect(roleSaid(named, 'worker', identityOf(KEY, 'x-opus-5-5'))).toBe(`worker is ${identityOf(KEY, 'x-opus-5-5')}`);
   });
 
   it('says in /model which line the worker and the reviewer run, and why', () => {
     const routesSaid = (rows: readonly RoleRow[]): readonly string[] => rows.filter((r) => r.role === 'worker' || r.role === 'reviewer').map((r) => roleRunsSaid(r, rows));
     expect(routesSaid(on({ worker: KEY, reviewer: KEY }))).toEqual([
-      // What smaller tasks really run, read off the same table their spawn asks (first-time walk, 2026-11-28).
-      // In a newcomer's words (walk 2, 2026-11-28): the model at each size by its short name, and the one reason.
-      'worker: x-opus-5-5 big · x-sonnet-5-5 small · x-haiku-5-5 tiny — you chose it',
-      'reviewer: x-sonnet-5-5 big · x-opus-5-5 small — you chose it',
+      // In a newcomer's words (walk 2, 2026-11-28): the model by its short name, and the one reason.
+      'worker: x-opus-5-5 — you chose it',
+      'reviewer: x-sonnet-5-5 — you chose it',
     ]);
     expect(routesSaid(on({ worker: KEY, reviewer: identityOf(KEY, 'x-haiku-5-5') }))[1]).toBe('reviewer: x-haiku-5-5 — you chose it');
   });
