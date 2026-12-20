@@ -20,6 +20,7 @@ import type { Client } from './client.js';
 import { CHECK_MARK, verificationRead, type VerifiedCheck } from './verification.js';
 import { madeBy, madeLines, MADE_TYPES } from '../core/made.js';
 import { stampedSchema } from '../core/events.js';
+import { eachOf } from '../core/schema.js';
 import { NO_BLOCKERS, verdictSaid } from './forms.js';
 import { waitsOnMerge } from './offer.js';
 import { shortOfIdentity } from '../providers/models.js';
@@ -154,7 +155,7 @@ const checksFor = async (client: Asking, id: string): Promise<readonly VerifiedC
  *  review, while the board said `no must-fix · 1 note`): its newest `task.reviewed`, in the review row's own words
  *  (`forms.ts verdictSaid`) and by the model that read it — never the worker's claim. '' where no review has spoken. */
 const reviewFor = async (client: Asking, id: string): Promise<string> => {
-  const said = parsed(await client.call('task.events', { taskId: id, types: ['task.reviewed'] }), z.array(stampedSchema)) ?? [];
+  const said = parsed(await client.call('task.events', { taskId: id, types: ['task.reviewed'] }), eachOf(stampedSchema)) ?? [];
   const last = said.findLast((e) => e.type === 'task.reviewed' && e.taskId === id);
   if (last?.type !== 'task.reviewed') return '';
   const verdict = verdictSaid(last);
@@ -167,7 +168,7 @@ const reportKeys = (row: Board[number]): readonly Hint[] =>
   waitsOnMerge({ state: row.state, goal: row.goalId ?? '', mode: row.mode, reviewing: row.reviewing === true }) ? REPORT_KEYS : REPORT_KEYS.filter((k) => k.key !== KEY.merge);
 /** **What the task made** (`core/made.ts`), off its own record: the report's Kept says it in the record's own lines. */
 const madeFor = async (client: Asking, id: string): Promise<readonly string[]> =>
-  madeLines(madeBy(parsed(await client.call('task.events', { taskId: id, types: [...MADE_TYPES] }), z.array(stampedSchema)) ?? [], id));
+  madeLines(madeBy(parsed(await client.call('task.events', { taskId: id, types: [...MADE_TYPES] }), eachOf(stampedSchema)) ?? [], id));
 
 const reportOf = async (client: Asking, arg: string): Promise<Opened> => {
   const answered = await client.call('board.list');

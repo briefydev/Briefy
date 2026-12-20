@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -95,5 +95,15 @@ describe('the home and its token files are the owner’s alone', () => {
     await writeFile(at('old.json'), '{}', { mode: 0o644 });
     await writeOwnerOnly(at('old.json'), '{"token":"t"}');
     expect(await modeOf(at('old.json'))).toBe(0o600);
+  });
+
+  it('replaces a token file whole through a link to it, leaving nothing beside it', async () => {
+    await mkdir(at('linked'));
+    await writeFile(at('linked/real.json'), '{}');
+    await symlink(at('linked/real.json'), at('linked/link.json'));
+    await writeOwnerOnly(at('linked/link.json'), '{"a":1}');
+    expect(await readFile(at('linked/real.json'), 'utf8')).toBe('{"a":1}');
+    expect((await lstat(at('linked/link.json'))).isSymbolicLink()).toBe(true);
+    expect((await readdir(at('linked'))).toSorted()).toEqual(['link.json', 'real.json']);
   });
 });

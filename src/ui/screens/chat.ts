@@ -248,9 +248,11 @@ const QUEUE_KEYS = ['↑ edit · esc stop', '↑ edit'] as const;
 const QUEUE_HEAD = ' ┌ follow-ups';
 /** The least air between the box's word and its keys. */
 const KEYS_AIR = 2;
-const queueKeys = (to: number): string => QUEUE_KEYS.find((keys) => widthOf(QUEUE_HEAD) + KEYS_AIR + widthOf(keys) <= to - 1) ?? '';
-export const queueRows = (queue: readonly Queued[], to: number = RIGHT): readonly Row[] => [
-  build('warn').put('warn', QUEUE_HEAD).endAt(to - 1, 't3', queue.some((q) => q.from === undefined) ? queueKeys(to) : '').row(),
+const QUEUE_HELD = `${QUEUE_HEAD} · waiting on your card`;
+const queueKeys = (head: string, to: number): string => QUEUE_KEYS.find((keys) => widthOf(head) + KEYS_AIR + widthOf(keys) <= to - 1) ?? '';
+/** `held`: the chat's own card holds the turn, so the box says that is what its lines wait on. */
+export const queueRows = (queue: readonly Queued[], to: number = RIGHT, held = false): readonly Row[] => [
+  build('warn').put('warn', held ? QUEUE_HELD : QUEUE_HEAD).endAt(to - 1, 't3', queue.some((q) => q.from === undefined) ? queueKeys(held ? QUEUE_HELD : QUEUE_HEAD, to) : '').row(),
   ...queue.map((q) => row('warn', [p(' '), c('t3', '○ '), ...(q.from === undefined ? [] : [c('t3', `${senderWords(q.from)} › `)]), ...(q.shell ? [c('t3', '!'), p(' ')] : []), c('warn', q.text)])),
 ].map((r) => {
   const fill = Math.max(0, to - r.cells.reduce((n, cell) => n + widthOf(cell.text), 0));

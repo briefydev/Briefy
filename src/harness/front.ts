@@ -261,17 +261,18 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     const finish = (): void => { stop.abort(); toolStop = null; turnParent = undefined; asking.withdraw(turnKey(turnId)); inFlight = null; void endTurn(o.cwd, ended);
       // A turn the CLI starts itself goes on from this one: its line is spent, and names nothing more.
       if (turnId === ended) turnLine = ''; };
-    // On a tooled path, tools and cards live on through a recovery on a fresh session and end with it; elsewhere they
-    // end before recovery, which gets a fresh signal of its own.
+    // Tools and cards live on through a tooled path's recovery; elsewhere they end before it, which gets a fresh signal.
     const keeps = session.provider.toolMode !== 'none';
+    let acted = false;
+    const offActed = o.bus.subscribe((e) => { if ((e.type === 'tool.called' || e.type === 'turn.delta') && e.turnId === t.turnId) acted = true; });
     try {
       const attempted = await tryCatch(() => modelTurn(session, t));
       const cancelled = t.signal.aborted;
       if (!keeps) finish();
-      const after = await settled(session, available(), keeps ? t : { ...t, signal: new AbortController().signal }, { attempted, cancelled, held: held() });
+      const after = await settled(session, available(), keeps ? t : { ...t, signal: new AbortController().signal }, { attempted, cancelled, held: held(), acted });
       if (after.ok) hears(session.provider, told); // the thread that answered: a recovered turn's is new
       return after;
-    } finally { if (toolStop === stop) finish(); }
+    } finally { offActed(); if (toolStop === stop) finish(); }
   };
   /** A new turn: its id, whose it is, the line it answers and where it was typed — set together (row 1). */
   const begin = (kind: TurnKind, line: string, door: Door, by: { readonly owner?: string | undefined; readonly from?: string | undefined } = {}): void => {
