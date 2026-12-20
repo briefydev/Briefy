@@ -76,8 +76,9 @@ export type Image = { readonly mediaType: 'image/jpeg' | 'image/png'; readonly d
  *  the vendor checks each seal against everything before it, refuses a block edited or with no seal, and the model
  *  loses its reasoning between tool calls when the blocks are dropped (its thinking docs, read 2026-10-03). */
 export type ReplayBlock =
-  /** A Responses API reasoning item, sealed by its encrypted content: sent back so the model keeps its reasoning. */
-  | { readonly type: 'reasoning'; readonly id: string; readonly encrypted: string; readonly summary: readonly string[] }
+  /** A Responses API reasoning item, sealed by its encrypted content, and the model that wrote it: sent back to that
+   *  model alone, so it keeps its reasoning. */
+  | { readonly type: 'reasoning'; readonly id: string; readonly encrypted: string; readonly summary: readonly string[]; readonly model: string }
   | { readonly type: 'thinking'; readonly thinking: string; readonly signature: string }
   | { readonly type: 'redacted_thinking'; readonly data: string }
   | { readonly type: 'text'; readonly text: string }

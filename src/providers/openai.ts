@@ -3,7 +3,7 @@ import { observeFetch, SDK_RETRIES, withCoverage, type FetchTransport } from './
 import type OpenAI from 'openai';
 import { ownNaming, writing, wrote, type Writing, type Wrote } from './calling.js';
 import { once, streamOn, type Step } from './stream.js';
-import { capabilityOf, roomToReason, windowIn } from './models.js';
+import { bareModel, capabilityOf, roomToReason, windowIn } from './models.js';
 import { EMPTY_USAGE, parseToolInput, type ReplayBlock, type ChatMessage, type ChatRequest, type Finish, type Image, type Provider, type StreamEvent, type ToolSpec, type Usage } from './types.js';
 import { approxTokens } from '../core/tokens.js';
 import type { Fault } from '../core/fault.js';
@@ -24,9 +24,20 @@ const servedBy = (r: { readonly model?: unknown }): string | null => (typeof r.m
  *  turned every sum after it — the leg's usage, the task's spend — into NaN (task row 52). */
 const cacheOf = (d: { readonly cached_tokens?: number; readonly cache_write_tokens?: number }): Pick<Usage, 'cacheRead' | 'cacheWrite' | 'cacheKnown'> => ({ cacheRead: d.cached_tokens ?? 0, cacheWrite: d.cache_write_tokens ?? 0, ...(d.cached_tokens === undefined ? { cacheKnown: false as const } : {}) });
 
-/** The answer's reasoning items that can be sent back statelessly: only those carrying their encrypted content. */
-const reasoningOf = (r: OpenAI.Responses.Response): readonly ReplayBlock[] =>
-  r.output.flatMap((o) => (o.type === 'reasoning' && typeof o.encrypted_content === 'string' && o.encrypted_content !== '' ? [{ type: 'reasoning' as const, id: o.id, encrypted: o.encrypted_content, summary: o.summary.map((s) => s.text) }] : []));
+/** Whether a model takes reasoning: none to one the price list says takes none, where it is a 400. */
+const takesReasoning = (model: string): boolean => capabilityOf(model)?.fastestEffort !== null;
+
+/** The answer's reasoning items that can be sent back statelessly: those carrying their encrypted content, under the
+ *  model that served them — none where the answer names no model, as nothing could say whose they are. */
+const reasoningOf = (r: OpenAI.Responses.Response): readonly ReplayBlock[] => {
+  const model = servedBy(r);
+  return model === null ? [] : r.output.flatMap((o) => (o.type === 'reasoning' && typeof o.encrypted_content === 'string' && o.encrypted_content !== '' ? [{ type: 'reasoning' as const, id: o.id, encrypted: o.encrypted_content, summary: o.summary.map((s) => s.text), model }] : []));
+};
+
+/** The reasoning a request to `model` sends back: what that same model wrote, where it takes reasoning. Another model's
+ *  is left out; its words are already in the assistant's content. */
+const reasoningFor = (replay: readonly ReplayBlock[], model: string): OpenAI.Responses.ResponseReasoningItem[] =>
+  takesReasoning(model) ? replay.flatMap((b) => (b.type === 'reasoning' && bareModel(b.model) === bareModel(model) ? [{ type: 'reasoning', id: b.id, encrypted_content: b.encrypted, summary: b.summary.map((text) => ({ type: 'summary_text', text })) }] : [])) : [];
 
 /** One request per call: its usage is the context it held, with its answer — the cached part is inside
  *  `input_tokens` on this API. The API names no window; the response names the model that served it. */
@@ -71,13 +82,13 @@ const step = (ev: OpenAI.Responses.ResponseStreamEvent, w: Writing | null): Step
 const userContent = (text: string, images: readonly Image[]): string | OpenAI.Responses.ResponseInputMessageContentList =>
   images.length === 0 ? text : [...images.map((i): OpenAI.Responses.ResponseInputImage => ({ type: 'input_image', image_url: `data:${i.mediaType};base64,${i.data}`, detail: 'auto' })), { type: 'input_text', text }];
 
-const toInput = (m: ChatMessage): OpenAI.Responses.ResponseInputItem[] => {
+const toInput = (m: ChatMessage, model: string): OpenAI.Responses.ResponseInputItem[] => {
   switch (m.role) {
     case 'user':
       return [{ role: 'user', content: userContent(m.content, m.images ?? []) }];
     case 'assistant':
       return [
-        ...(m.replay ?? []).flatMap((b): OpenAI.Responses.ResponseReasoningItem[] => (b.type === 'reasoning' ? [{ type: 'reasoning', id: b.id, encrypted_content: b.encrypted, summary: b.summary.map((text) => ({ type: 'summary_text', text })) }] : [])),
+        ...reasoningFor(m.replay ?? [], model),
         ...(m.content === '' ? [] : [{ role: 'assistant' as const, content: m.content }]),
         ...m.toolCalls.map((c) => ({ type: 'function_call' as const, call_id: c.id, name: c.name, arguments: JSON.stringify(c.input) })),
       ];
@@ -108,12 +119,12 @@ async function* streamOpenai(client: () => Promise<Client>, req: ChatRequest, si
         {
           model: req.model,
           instructions: req.prefix,
-          input: req.messages.flatMap(toInput),
+          input: req.messages.flatMap((m) => toInput(m, req.model)),
           tools: req.tools.map(toTool),
           tool_choice: req.toolChoice === 'none' ? 'none' : 'auto',
           max_output_tokens: room(req),
-          // None to a model the price list says takes no reasoning (a 400); unstored, it comes back encrypted to resend.
-          ...(capabilityOf(req.model)?.fastestEffort === null ? {} : { reasoning: { effort: req.effort }, include: ['reasoning.encrypted_content' as const] }),
+          // Unstored, reasoning comes back encrypted to resend.
+          ...(takesReasoning(req.model) ? { reasoning: { effort: req.effort }, include: ['reasoning.encrypted_content' as const] } : {}),
           store: false,
           prompt_cache_key: CACHE_KEY,
           stream: true,
