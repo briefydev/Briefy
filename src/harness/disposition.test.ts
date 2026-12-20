@@ -944,7 +944,7 @@ describe('a request that mentions a pull request', () => {
   });
 
   it('leaves a full-auto take to its own merge, which publishes where the repo does', async () => {
-    const { id, merged } = await finished({ brief: ASKED, dial: 'full-auto' });
-    await vi.waitFor(() => { expect(merged).toEqual([id]); });
+    const { id, merged, pushedSaid } = await finished({ brief: ASKED, dial: 'full-auto' });
+    await vi.waitFor(() => { expect([merged, pushedSaid()]).toEqual([[id], 0]); });
   });
 });

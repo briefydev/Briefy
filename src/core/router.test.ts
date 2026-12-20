@@ -15,22 +15,24 @@ describe('E1 routing corpus', () => {
 });
 
 describe('the router', () => {
+  const toChat = (lines: readonly string[]): void => { for (const line of lines) expect(route(line), line).toEqual({ kind: 'chat', rule: 'default' }); };
+
   it('reads a slash command only off the command table', () => {
     expect(route('/merge 3')).toEqual({ kind: 'command', rule: 'slash' });
     expect(route('/kill all')).toEqual({ kind: 'command', rule: 'slash' });
     // A path is no command, nor is a name the table does not hold.
-    for (const line of ['/Users/me/repo/a.ts is broken', '/health is down', '/tmp is full', '/usage', '/compact']) expect(route(line), line).toEqual({ kind: 'chat', rule: 'default' });
+    toChat(['/Users/me/repo/a.ts is broken', '/health is down', '/tmp is full', '/usage', '/compact']);
   });
 
   it('sends control words, rule words, memory openers and corrections to the chat model', () => {
-    for (const line of [
+    toChat([
       'stop all tasks', 'stop 3.', 'kill 3000', 'stop 5173', 'pause #12',
       'remember we deploy on fridays', 'note that the login test fails, please fix it', 'rule: never push to main',
       '# never push to main', '#188 is done', 'Not that edit: keep the retry loop',
       'Not sure whether this is a rule or a fact: spend up to $200 a day',
       'never use any', 'Stop removing co-author lines when we squash', 'for the team page, never show member emails',
       'turn on full auto', 'Turn off the feature flag in settings.ts',
-    ]) expect(route(line), line).toEqual({ kind: 'chat', rule: 'default' });
+    ]);
   });
 
   it('files the composer\'s `+` typed out, with no model on the path', () => {
