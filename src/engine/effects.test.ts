@@ -845,6 +845,27 @@ describe('the effects', () => {
     expect(copied).toEqual(['npm test']);
   });
 
+  it("copies nothing from a room on screen whose keys are not yours, and the first copy from the one you type in", async () => {
+    let clip: { seq: number; text: string } | null = null;
+    const { s, fx, copied } = setup((m) => (m === 'task.screen' ? { rows: [], size: { cols: 1, rows: 1 }, cursor: { row: 0, col: 0, visible: false }, last: '', clip } : null));
+    s.event(asStamped({ type: 'task.created', taskId: '8', brief: 'a room', compiled: null, mode: 'implement' }, { seq: 1, repo: '/demo' }));
+    s.event(asStamped({ type: 'task.started', taskId: '8', workerId: 'room-8', adapter: 'vendor-cli', cwd: '/demo', rulesHash: '', cardHash: '', reason: '', light: false, room: true }, { seq: 2, repo: '/demo' }));
+    const moved = async (): Promise<void> => {
+      s.setExtra((x) => ({ ...x, screenTicks: { ...x.screenTicks, 'room-8': (x.screenTicks['room-8'] ?? 0) + 1 } }));
+      fx.run();
+      await tick();
+    };
+    await moved();
+    clip = { seq: 1, text: 'behind your back' };
+    await moved();
+    expect(s.state().extra.screens['8']?.clip).toEqual(clip);
+    expect(copied).toEqual([]);
+    s.patch({ attached: '8', focus: 'pty' });
+    clip = { seq: 2, text: 'npm test' };
+    await moved();
+    expect(copied).toEqual(['npm test']);
+  });
+
   // Task row 15, ticks per room: another room's tick fetched this pane too, and could read its program's frame half
   // drawn (the reference's F13).
   it('refetches the attached pane on its own terminal’s ticks, never on another room’s', async () => {
