@@ -248,7 +248,7 @@ const KEPT_AS: Readonly<Record<Ended, { readonly subject: string; readonly why: 
 /** **Work left uncommitted is not lost to a cap** (S110, with S61). #250 was stopped at a cap with twelve files
  *  changed and nothing committed, so its branch held nothing to merge or review. A task the budget or the watch stops
  *  keeps what its worktree holds as one commit on the detached HEAD its branch follows (`head.ts`) — never main's,
- *  never the landing branch's — through the repo's own hooks like any commit. An ignored file never shows in the
+ *  never the landing branch's — with none of the checkout's hooks run. An ignored file never shows in the
  *  status, and a secret (`riskOf`) is left out even where the worker staged it: `commit --only` takes the paths named.
  *  The kept commit's sha, null where nothing was left to keep, or why it could not be kept. */
 export const keep = async (cwd: string, taskId: string, reported?: { readonly message: string }, ended: Ended = 'stopped'): Promise<Result<string | null, string>> => {
@@ -266,7 +266,7 @@ export const keep = async (cwd: string, taskId: string, reported?: { readonly me
   // Which work it was is its trace, as every commit of a task's carries it — never a number in the subject (2026-10-29).
   const { subject, why } = KEPT_AS[ended];
   const message = `${subject}\n\n${why} R29. Toward M17.\n\n${taskTrace(taskId)}`;
-  return commitOnly(cwd, paths, message);
+  return commitOnly(cwd, paths, message, { worker: true });
 };
 
 /** What a stopped task's failure text says of it: nothing where nothing was left, the sha, or why it is not kept. */

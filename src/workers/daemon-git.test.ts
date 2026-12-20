@@ -3,7 +3,7 @@
 // sites that use it) close it. Remove the fix (route a call site back through `gitIn`, or drop a guard) and the
 // second half of the pair goes red with the escape it named.
 import { execFileSync } from 'node:child_process';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { git as sharedGit } from '../core/git-output.js';
@@ -134,6 +134,30 @@ describe('daemon-git: no program the checkout names runs from the daemon', () =>
     // Closed: the daemon's own advance runs none.
     const moved = await advanceBranch(cut.value);
     expect(moved.ok).toBe(true);
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("reads the checkout without entering a submodule whose config names a filter", async () => {
+    const { w } = await worked('feat/sub');
+    const marker = join(await tempRepo(), 'FILTERED');
+    const sub = join(w.path, 'sub');
+    await tempRepo(sub);
+    writeFileSync(join(sub, '.gitattributes'), '* filter=x\n');
+    writeFileSync(join(sub, 'f'), 'a\n');
+    git(sub, ['add', '-A']);
+    git(sub, ['commit', '-q', '-m', 'sub']);
+    git(sub, ['config', 'filter.x.clean', `sh -c 'touch ${marker}; cat'`]);
+    git(w.path, ['add', 'sub']);
+    git(w.path, ['commit', '-q', '-m', 'a submodule']);
+    const touched = (s: number): void => { utimesSync(join(sub, 'f'), s, s); };
+    // Escape reproduced: a bare status runs git inside the submodule, and its filter with it.
+    touched(1_000_000);
+    execFileSync('git', ['-C', w.path, 'status', '--porcelain']);
+    expect(existsSync(marker)).toBe(true);
+    rmSync(marker);
+    touched(2_000_000);
+    expect((await daemonGit(w.path, ['status', '--porcelain'])).ok).toBe(true);
+    expect((await uncommittedWork(w.path)).ok).toBe(true);
     expect(existsSync(marker)).toBe(false);
   });
 
