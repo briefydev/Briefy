@@ -18,6 +18,7 @@ import type { TermIo } from '../engine/terminal.js';
 import { DISCONNECTED, type Client } from '../ui/client.js';
 import { goingOf, runTurn, type Going } from '../ui/turn-wire.js';
 import { USAGE_EXIT } from '../verbs.js';
+import { statusResult } from '../core/rpc.js';
 import { atCard, bareAnswer } from './say-answer.js';
 import { askedAbout, REQUEST_EXIT, requestWords } from './say-request.js';
 import { cardElsewhere } from './say-card.js';
@@ -118,13 +119,16 @@ const failedSaid = (d: Pick<Deps, 'out' | 'fail'>, a: Pick<SayArgs, 'json'>, err
 /** **A card the line's own turn stops on ends the say** (outside test, 2026-12-11): the first line in a new folder asked
  *  which CLI chats, and `say` sat on that card with no word and no end. A card of this repo's chat — one no task or goal
  *  holds — is said with where it is answered, and stays open in briefy; the turn goes on there once it is. */
+type Card = { readonly questionId: string; readonly text: string; readonly options: readonly string[]; readonly kind?: 'permission' | 'question' | 'plan' | undefined; readonly taskId?: string | undefined; readonly goalId?: string | undefined; readonly repo?: string | undefined };
+const chatCard = (q: Card, repo: string): Said | null => q.taskId !== undefined || q.goalId !== undefined || q.repo !== repo ? null :
+  { text: q.text, task: null, status: 'asked', branch: '', sha: '', card: { questionId: q.questionId, text: q.text, options: [...q.options], ...(q.kind === undefined ? {} : { kind: q.kind }) } };
 const orCard = async (c: Holder, repo: string, turn: ReturnType<typeof runTurn>): Promise<Awaited<ReturnType<typeof runTurn>> | Said> => {
   let off = (): void => undefined;
   const card = new Promise<Said>((resolve) => {
-    off = c.onEvent((e) => {
-      if (e.type !== 'question.asked' || e.taskId !== undefined || e.goalId !== undefined || e.repo !== repo) return;
-      resolve({ text: e.text, task: null, status: 'asked', branch: '', sha: '', card: { questionId: e.questionId, text: e.text, options: e.options, ...(e.kind === undefined ? {} : { kind: e.kind }) } });
-    });
+    const up = (q: Card): void => { const said = chatCard(q, repo); if (said !== null) resolve(said); };
+    off = c.onEvent((e) => { if (e.type === 'question.asked') up(e); });
+    // A card already open here holds the line as well.
+    void c.call('status').then((r) => { const st = r.ok ? statusResult.safeParse(r.value) : null; for (const q of st?.success === true ? st.data.pending : []) up(q); });
   });
   try {
     return await Promise.race([turn, card]);

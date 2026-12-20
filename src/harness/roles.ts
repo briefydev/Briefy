@@ -319,7 +319,7 @@ export const tableRows = (i: RoleInput, against?: string): readonly RoleRow[] =>
 /** A row's models in everyday words — `opus-5-5 big · sonnet-5-5 small · haiku-5-5 tiny` (walk 3, 2026-11-28: "on big
  *  tasks · … on small ones" ran one role past a row) — or the one model every size runs, each by the short name the
  *  picker shows (`shortOfIdentity`). */
-const modelsSaid = (row: Pick<RoleRow, 'model' | 'sizes'>): string => {
+export const modelsSaid = (row: Pick<RoleRow, 'model' | 'sizes'>): string => {
   const one = nameOf(row.model);
   return row.sizes === undefined ? one : [`${one} big`, ...row.sizes.map((s) => `${shortOfIdentity(s.model)} ${SIZE_WORD[s.size] ?? s.size}`)].join(' · ');
 };

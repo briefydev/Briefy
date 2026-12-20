@@ -101,14 +101,11 @@ const joinRefused = (g: GoalRow, goalId: string): string | null => {
  *  completion judgment. */
 const runsAgain = (g: GoalRow): boolean => g.state === 'done' || g.state === 'failed' || waitsOn(g) || awaitsGoalJudgment(g);
 
-/** One more task on a goal: it starts from the goal's branch and lands back on it. A goal that had reported is
- *  running again, and reports again when this is in; so is one awaiting a stopped task of its, or its completion
- *  judgment, whose missing evidence this task is — #2348 joined g171 so (2026-10-28 02:28), was told it starts, and sat
- *  queued all day: an awaiting goal starts nothing. One awaiting you for anything else holds it, and says so. A merged
- *  goal's work is already yours. */
+/** One more task on a goal: it starts from the goal's branch and lands back on it. A goal that had reported, or awaits
+ *  this task's evidence, runs again; one awaiting you for anything else holds it, and a merged goal's work is yours. */
 export const joinGoal = (j: Joining, goalId: string, brief: string, mode: Mode): Result<string, string> => {
   const g = j.row;
-  if (g === null) return err(`no goal ${goalId}`);
+  if (g === null) return err(`no goal ${goalId} — name a goal the board lists, or leave the goal out to file this as a task of its own`);
   const no = joinRefused(g, goalId);
   if (no !== null) return err(no);
   const filed = j.file(brief, mode);

@@ -38,12 +38,9 @@ export const ownInto = (bus: EventBus, into: string[], told?: Caller['filed']): 
 type Lane = {
   /** A job, started once every job before it has ended. */
   readonly run: <T>(job: () => Promise<T>) => Promise<T>;
-  /** A line's turn. **Its caller may be gone by the time its turn comes** — a `say` stopped, a client closed —
-   *  and then it is dropped there and never run: nobody is left to read the answer, and a turn is not free.
-   *  **And it says what it set going**: what its own acts filed and resumed (`own`), which no other line's turn can
-   *  reach — the lines before it have ended, the ones after it have not begun. Read off each client's own stream
-   *  instead, a line that waited claimed the task of the line ahead of it. `caller` is read when its turn comes: a
-   *  socket's lifetime, or a kept line's, whose client may have come back for it (`turn-join.ts`). */
+  /** A line's turn, run once its turn comes even if its caller has gone meanwhile: the answer lands in the chat.
+   *  **It says what it set going**: what its own acts filed and resumed (`own`), which no other line's turn can
+   *  reach — the lines before it have ended, the ones after it have not begun. */
   readonly line: <T>(caller: Caller | undefined, turn: () => Promise<Result<T, string>>, said?: Said) => Promise<Result<T & Filing, string>>;
   /** **The lines waiting for their turn, oldest first** (front-door E2): each line taken while another holds the lane,
    *  until its turn comes or it is dropped — said on the bus each time the list changes (`front.waiting`). */
@@ -73,7 +70,7 @@ const FULL = `${BUSY} and ${String(FRONT.linesWaiting)} lines wait behind it —
 /** Whether a line was refused before any of it ran. */
 export const neverBegan = (said: string): boolean => said.startsWith(BUSY);
 
-/** What a dropped line answers, on a socket already closed: for the record, nobody reads it. */
+/** What an action whose caller left before it began answers, on a socket already closed. */
 export const GONE = 'not run — whoever sent the line had gone before its turn came';
 
 /** `ended` settled, or one model round gone by — whichever comes first. A turn still open past the round's own ceiling
@@ -126,7 +123,6 @@ export const createLane = (bus: EventBus, filing: Filed = (filed) => ({ filed })
   };
   const line = <T>(caller: Caller | undefined, turn: () => Promise<Result<T, string>>, said?: Said): Promise<Result<T & Filing, string>> =>
     waiting.length >= FRONT.linesWaiting ? Promise.resolve(err(FULL)) : run(waitFor(said, async () => {
-      if (caller?.aborted === true) return err(GONE);
       const filed: string[] = [];
       open = filed;
       heard = caller?.filed;

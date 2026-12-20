@@ -67,20 +67,15 @@ export const headingOf = (text: string, { ended }: { readonly ended: boolean }):
   return (end >= 0 ? said.slice(0, end) : ended ? said : '').trim();
 };
 
-/** An error as a person reads it, not as the machine wrote it. Node puts its own words at both ends of a file
- *  error — `ENOENT: no such file or directory, scandir '/Users/you/Desktop/f2'` — and both ends are noise: the
- *  code says the same thing as the sentence beside it, and the syscall's path is the one already named in front
- *  of it. The owner read that whole string in a toast and asked what it meant (R17, 2026-09-08). */
+/** An error as a person reads it, not as the machine wrote it: Node's `ENOENT: no such file or directory, scandir '/x'`
+ *  reads `no such file or directory: /x` — the path dropped only where the caller already names it (`named`). */
 const ERRNO = /^[A-Z][A-Z0-9]{2,}:\s*/u;
-const SYSCALL = /,\s*[a-z]+ '[^']*'\s*$/u;
-export const plainly = (error: string): string => error.replace(ERRNO, '').replace(SYSCALL, '').trim();
+const SYSCALL = /,\s*[a-z]+ '([^']*)'\s*$/u;
+export const plainly = (error: string, named?: string): string => error.replace(ERRNO, '').replace(SYSCALL, (_all, path: string) => (path === named ? '' : `: ${path}`)).trim();
 
-/** What a command-line tool said, in one line — git's own reason, never the command echoed back at the person.
- *  Node's `execFile` error is `Command failed: git -C … config --local --get user.name\nfatal: --local can only
- *  be used inside a git repository\n`: the first line is the command, the reason is on the `fatal:` line, and a
- *  task row that printed the whole thing cut off at "Command…" (the owner, 2026-09-15). `tool` names who did
- *  not say why — `gh` as readily as `git`. */
-const REASON = /^(?:fatal|error|warning):\s*(\S.*)$/mu;
+/** What a command-line tool said, in one line — its `fatal:` or `error:` line, never a warning beside it, else its
+ *  first line after the command Node echoes; `tool` names who did not say why. */
+const REASON = /^(?:fatal|error):\s*(\S.*)$/mu;
 const COMMAND = /^Command failed:[^\n]*\n?/u;
 export const gitSaid = (message: string, tool = 'git'): string => {
   const reason = REASON.exec(message)?.[1]?.trim() ?? '';

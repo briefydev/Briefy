@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { FRONT, LATENCY, RAW } from '../core/budgets.js';
 import type { EventBus, Stamped, TurnKind } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
-import type { Fault } from '../core/fault.js';
+import { tryAgain, type Fault } from '../core/fault.js';
 import type { ChatMessage, ChatRequest, Finish, Image, Provider, Reading, ReplayBlock, StreamEvent, ToolCall, Usage } from '../providers/types.js';
 import { bareModel, shortOf } from '../providers/models.js';
 import { addUsage, EMPTY_USAGE } from '../providers/types.js';
@@ -72,7 +72,7 @@ export type TurnResult = {
   readonly limit?: number;
 };
 
-type Round = { readonly text: string; readonly calls: readonly ToolCall[]; readonly usage: Usage; readonly finish: Finish; readonly error: string | null; /** The error's fault, while the error is its maker's words. */ readonly fault?: Fault | undefined; readonly reading: Reading | null; readonly replay: readonly ReplayBlock[] | undefined; readonly requests: number | null };
+type Round = { readonly text: string; readonly calls: readonly ToolCall[]; readonly usage: Usage; readonly finish: Finish; readonly error: string | null; /** The error's fault, while the error is its maker's words. */ readonly fault?: Fault | undefined; readonly dropped?: boolean; readonly reading: Reading | null; readonly replay: readonly ReplayBlock[] | undefined; readonly requests: number | null };
 
 /** The clock is per round, not per turn: a permission card answered slowly must not abort the next round. */
 const clockMs = (t: TurnOptions): number => (t.provider.toolMode === 'managed' ? LATENCY.managedRoundTimeoutMs : LATENCY.turnTimeoutMs);
@@ -104,15 +104,11 @@ const MINUTE_MS = 60_000;
 /** What the vendor is still trying against after this event: a retry's reason, until it says anything else. */
 const stillTrying = (ev: StreamEvent, trying: string | null): string | null => (ev.type === 'retry' ? ev.reason : ev.type === 'error' ? trying : null);
 
-/** **A round our clock ended while the vendor was still trying** says what it was trying against. Codex waits for
- *  the network with no end of its own, so the clock is its end — and "The operation was aborted" read as though
- *  the person had stopped it. The session CLI gives up by itself, first, in its own words, and those stand. */
+/** A round our clock ended while the vendor was still trying says what it was trying against, not "aborted". */
 const gaveUp = (error: string, trying: string | null, clock: AbortSignal, t: TurnOptions): string =>
   trying === null || !clock.aborted || t.signal?.aborted === true ? error : `${trying} — gave up after ${String(Math.round(clockMs(t) / MINUTE_MS))} min`;
 
-/** **A round's words after words an earlier round said start a paragraph of their own** (the first-time walk,
- *  2026-11-28: "…and I will file it.I cannot: …"): each round streams its pieces into the one reply, and the next round's
- *  first word ran straight on from the last. Only the reply is spaced; each round's text stays as its vendor said it. */
+/** A round's words after an earlier round's start a paragraph of their own; each round's text stays as its vendor said it. */
 type Spoken = { said: boolean; opening: boolean };
 const voiced = new WeakMap<TurnOptions, Spoken>();
 const roundOpens = (t: TurnOptions): void => { const s = voiced.get(t) ?? { said: false, opening: false }; s.opening = true; voiced.set(t, s); };
@@ -153,7 +149,7 @@ const runRound = async (t: TurnOptions, messages: readonly ChatMessage[], round:
   const calls: ToolCall[] = [];
   let usage = EMPTY_USAGE;
   let finish: Finish = 'unknown';
-  let error: string | null = null, fault: Fault | undefined;
+  let error: string | null = null, fault: Fault | undefined, dropped = false;
   let reading: Reading | null = null;
   let replay: readonly ReplayBlock[] | undefined;
   let requests: number | undefined;
@@ -187,11 +183,24 @@ const runRound = async (t: TurnOptions, messages: readonly ChatMessage[], round:
         break;
       case 'error':
         ({ message: error, fault } = ev);
+        dropped = ev.dropped === true;
         break;
     }
   }
   clock.stop();
-  return { text, calls, usage, finish, ...roundError(error, fault, (e) => gaveUp(e, trying, signal, t)), reading, replay, requests: requestsOf(t, requests) };
+  return { text, calls, usage, finish, ...roundError(error, fault, (e) => gaveUp(e, trying, signal, t)), dropped, reading, replay, requests: requestsOf(t, requests) };
+};
+/** A round whose connection dropped before it said a word is sent once more in its turn, the reason shown; its calls had
+ *  not run. Dropped again, it says so in plain words. */
+const resent = new WeakSet<TurnOptions>();
+const DROPPED_TWICE = tryAgain('The connection to the model dropped', 'Briefy sent the request once more, and it dropped again.');
+const steadyRound = async (t: TurnOptions, messages: readonly ChatMessage[], round: Pick<ChatRequest, 'tools' | 'toolChoice'>, onFirstToken: () => void): Promise<Round> => {
+  const r = await runRound(t, messages, round, onFirstToken);
+  if (r.dropped !== true || r.error === null || t.signal?.aborted === true || r.text.trim() !== '') return r;
+  if (resent.has(t)) return { ...r, fault: DROPPED_TWICE };
+  resent.add(t);
+  t.bus.emit({ type: 'turn.retry', turnId: t.turnId, attempt: 1, of: 1, inMs: 0, reason: r.error });
+  return steadyRound(t, messages, round, onFirstToken);
 };
 /** The round's error as the turn says it, with its maker's fault only while the words are still the maker's. */
 const roundError = (error: string | null, fault: Fault | undefined, say: (error: string) => string): Pick<Round, 'error' | 'fault'> => { const said = error === null ? null : say(error); return said === error ? { error, fault } : { error: said }; };
@@ -219,24 +228,21 @@ const cutOr = (t: TurnOptions, reason: unknown, error: string, so: SoFar): strin
   return why === null ? error : cut({ why, ...so });
 };
 
-/** **The messages as the next turn is sent them: exactly as this one sent them** (2026-12-15), state, pictures and sealed
- *  reasoning with them, as the installed CLI keeps its own. A line swapped back after it was sent voided the cache and
- *  every seal after it, so each message paid for the whole turn before it again, and a picture was gone by the next line.
- *  A path that writes its history into one prompt (`managed`) keeps the line as typed. */
+/** The messages as the next turn is sent them: exactly as this one sent them, so the cache holds; a path that writes its
+ *  history into one prompt keeps the line as typed. */
 const asKept = (t: TurnOptions, all: readonly ChatMessage[], asked: number): ChatMessage[] => t.provider.toolMode === 'dispatch' ? [...all] :
   all.map((m, i): ChatMessage => (i === asked && m.role === 'user' ? { role: 'user', content: t.input } : m.role === 'assistant' ? { role: 'assistant', content: m.content, toolCalls: m.toolCalls } : m));
 /** Asked once of a chat answer that came back with no words (the owner, 2026-12-13: sixteen reads, then nothing). */
 const NO_WORDS: ChatMessage = { role: 'user', content: 'Your last reply had no words, so the user sees no answer. Give the answer now, from what you found, or go on with the work.' };
 /** Where a round that failed stood: what it was sent, what the vendor had taken before it, and the words it got out. */
 type Cut = { readonly messages: readonly ChatMessage[]; readonly taken: readonly ChatMessage[]; readonly asked: number; readonly text: string };
-/** **A turn cut short is still part of the conversation** (the owner, 2026-12-13: a stopped answer "starts from the
- *  beginning"): its line, its calls and what they found stay for the next line, then how it ended. After an error only
- *  what the vendor had taken stays, so a message it refuses is not sent again with every line after it — and the lines
- *  said to the turn since, which its person sees as said. A picture a call opened that it never took goes either way: it may refuse it. */
+/** **A turn cut short is still part of the conversation**: its line, its calls and what they found stay for the next
+ *  line, then how it ended — after an error too, so a call that filed work is not made again. After an error the rest
+ *  is what the vendor had taken; a picture a call opened that it never took goes either way: it may refuse it. */
 const keepCut = (t: TurnOptions, at: Cut, why: string): void => {
   const from = Math.max(at.taken.length, at.asked + 1);
   const since = at.messages.slice(from).filter((m) => m.role !== 'user' || m.images === undefined);
-  const sent = t.signal?.aborted === true ? [...at.messages.slice(0, from), ...since] : [...at.taken, ...since.filter((m) => m.role === 'user')];
+  const sent = t.signal?.aborted === true ? [...at.messages.slice(0, from), ...since] : [...at.taken, ...since.filter((m) => m.role !== 'assistant' || m.toolCalls.length > 0)];
   if (sent.length > at.asked) t.cut?.(asKept(t, [...sent, { role: 'assistant', content: `${at.text}\n\n(${why})`.trim(), toolCalls: [] }], at.asked));
 };
 
@@ -373,7 +379,7 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
   const cards = heldByCards(t);
   for (;;) {
     roundOpens(t);
-    const r = await runRound(t, messages, { tools: t.request.tools, toolChoice: 'auto' }, onFirstToken);
+    const r = await steadyRound(t, messages, { tools: t.request.tools, toolChoice: 'auto' }, onFirstToken);
     usage = addUsage(usage, r.usage);
     asks = plus(asks, r.requests);
     finish = r.finish;
@@ -387,8 +393,7 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
       ({ text, replay } = r);
       break;
     }
-    // The round's answer as its vendor returned it, where the path keeps one: its sealed reasoning goes back with the
-    // calls, for the rounds of this turn (task row 52).
+    // The round's answer as its vendor returned it: its sealed reasoning goes back with the calls.
     messages = [...messages, { role: 'assistant', content: r.text, toolCalls: r.calls, ...(r.replay === undefined ? {} : { replay: r.replay }) }, ...(await toolResults(cards, r.calls, messages)), ...heardSince(t, cards)];
     lighten(t, r.reading, messages);
   }
