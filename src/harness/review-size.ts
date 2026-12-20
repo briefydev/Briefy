@@ -25,7 +25,6 @@ import { diffBase } from './diff-base.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { JobInput } from '../memory/short-jobs.js';
 import { changedIn, type Changed } from './changes.js';
-import { isTestFile } from './test-files.js';
 import { parseSpec } from './spec.js';
 import { failedAnswer } from './worker-answer.js';
 import { goalStarts, neverRan, queuedAgain, shutFor } from './goal-waits.js';
@@ -132,11 +131,11 @@ export const resumeFiledReview = (d: WorkDeps & { readonly start: StartTask }, t
   return `task #${taskId} is checking changes before restarting from ${from.from}, as it was filed`;
 };
 
-/** The most code lines a change may move and still get the quick read: past 250 the research's escape rate is 11-29%. */
+/** The most lines a change may move and still get the quick read: past 250 the research's escape rate is 11-29%. */
 export const SMALL_CHANGE_LINES = 250;
 
-/** The code lines a change moved: added and removed, test files left out — the measure the risk was read in. */
-export const codeLines = (files: readonly Changed[]): number => files.filter((f) => !isTestFile(f.file)).reduce((n, f) => n + f.added + f.removed, 0);
+/** Every line a change moved, added and removed: its tests and docs are read too. */
+export const changedLines = (files: readonly Changed[]): number => files.reduce((n, f) => n + f.added + f.removed, 0);
 
 /** A change small enough for the quick read. */
 const small = (lines: number): boolean => lines <= SMALL_CHANGE_LINES;
@@ -225,7 +224,7 @@ const measuredDepth = async (d: DepthDeps, row: TaskRow): Promise<Depth> => {
   const size = parseSpec(row.brief)?.size ?? 'large';
   const measured = size === 'trivial' && d.owed !== true ? null : await measuredRead(d, row);
   if (measured?.read.ok === true) {
-    const lines = codeLines(measured.read.value.files);
+    const lines = changedLines(measured.read.value.files);
     const quick = quickRead(d, { lines, fix: measured.fix });
     d.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'declared', detail: sizeSaid(lines, { quick, own: d.own === true, fix: measured.fix }) });
     return quick ? 'one-call' : 'session';

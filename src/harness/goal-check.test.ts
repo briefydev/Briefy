@@ -31,7 +31,7 @@ import { fakeDone } from './completion-fixture.js';
 import { approveGoal } from './accepted-goal-fixture.js';
 import { createBus } from '../core/events.js';
 import { verifiedRows } from './verified-check.js';
-import { GOAL_TESTS_COVERED, SUBSET_NOTE } from './verify-scope.js';
+import { GOAL_UNCHANGED, SUBSET_NOTE } from './verify-scope.js';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -240,7 +240,9 @@ describe('the goal’s final test check', () => {
 
   // g197 (2026-10-29): a task's passing run credited the test file it changed, a later commit broke two of its cases, and the
   // goal check never ran the file — the merge queue's full run sent the goal back red. The goal's own test files always run.
-  it('reuses three task test runs, reruns their overlap, a goal landing file and every test file the goal changed, and names tests reached on timeout', async () => {
+  // A file changed by one task whose own tests passed was dropped from the goal's scope, so how its tasks' changes work
+  // together went untested: on the combined branch, the tests that reach every file the goal changed run.
+  it('picks the tests reaching every file the goal changed, whatever its tasks’ own runs said, and notes a cut run', async () => {
     const checks = [{ name: 'test', run: 'near-tests', full: 'all-tests', scoped: 'tests {tests}', select: 'pick {files}', of: ['.ts'] }];
     const repo = await fixtureRepo({ [DECLARATION]: declarationText(checks), 'src/overlap.ts': 'export const n = 0;\n', 'src/overlap.test.ts': 'it("overlap", () => {});\n', 'src/landing.test.ts': 'it("landing", () => {});\n' }, 'goal-check');
     const { w: goal } = await workedCheckout('goal/scope', { repo });
@@ -249,11 +251,8 @@ describe('the goal’s final test check', () => {
     if (!g.ok) throw g.error;
     h.store.updateGoal(g.value, { repo, state: 'running' });
     const rows: { id: string; base: string; report: null }[] = [];
-    const bases: string[] = [];
-    for (const [i, name] of ['alpha', 'beta', 'gamma'].entries()) {
-      const base = i === 2 ? bases[1] ?? '' : headSha(goal.path);
-      bases.push(base);
-      const path = `${repo}-${name}`;
+    for (const [i, name] of ['alpha', 'beta'].entries()) {
+      const base = headSha(goal.path), path = `${repo}-${name}`;
       gitSync(repo, ['worktree', 'add', '-q', '-b', `task/${name}`, path, base]);
       await commitFiles(path, { [`src/${name}.ts`]: `export const ${name} = true;\n`, ...(i === 0 ? { 'src/alpha.test.ts': 'it("alpha", () => {});\n' } : { 'src/overlap.ts': 'export const n = 2;\n' }) }, `task ${name}`);
       gitSync(goal.path, ['merge', '-q', '--no-ff', '-m', `Land task #${String(i + 1)} on ${goal.branch}`, `task/${name}`]);
@@ -262,61 +261,41 @@ describe('the goal’s final test check', () => {
       verifiedTask(h, { repo, goalId: g.value, taskId: id.value, base });
       rows.push({ id: id.value, base, report: null });
     }
-    const install = vi.spyOn(throwaway, 'reinstallIn').mockResolvedValue(undefined);
-    let timeout = false;
-    let printed = 'reached a test';
-    let noTest = false;
-    let left = 1;
+    vi.spyOn(throwaway, 'reinstallIn').mockResolvedValue(undefined);
+    let printed = TESTS, timedOut = false, picked = ['src/overlap.test.ts'], left = 1;
     const ran = vi.spyOn(checkLane, 'runCheck').mockImplementation((_cwd, jailed) => {
       const line = jailed.args.at(-1) ?? '';
-      if (line.startsWith('pick ')) return Promise.resolve({ exit: 0, stdout: JSON.stringify({ picked: noTest ? [] : line.includes('src/landing.ts') ? ['src/overlap.test.ts', 'src/landing.test.ts'] : ['src/overlap.test.ts'], left }), stderr: '', timedOut: false, peakBytes: 0, ranMs: 0 });
-      return Promise.resolve({ exit: timeout ? 1 : 0, stdout: timeout ? printed : TESTS, stderr: '', timedOut: timeout, peakBytes: 0, ranMs: 0 });
+      if (line.startsWith('pick ')) return Promise.resolve({ exit: 0, stdout: JSON.stringify({ picked, left }), stderr: '', timedOut: false, peakBytes: 0, ranMs: 0 });
+      return Promise.resolve({ exit: timedOut ? 1 : 0, stdout: printed, stderr: '', timedOut, peakBytes: 0, ranMs: 0 });
     });
-    const first = await verifiedGoal({ store: h.store, bus: h.bus, jail: () => unjailed(), rows }, g.value, goal, 'task runs passed');
-    expect(first.passed).toBe(true);
-    expect(ran.mock.calls.map(([, jailed]) => jailed.args.at(-1))).toEqual(["pick 'src/alpha.test.ts' 'src/overlap.ts'", "tests 'src/overlap.test.ts'"]);
-    await commitFiles(goal.path, { 'src/landing.ts': 'export const landed = true;\n' }, 'goal landing adjustment');
-    timeout = true;
-    const verdict = await verifiedGoal({ store: h.store, bus: h.bus, jail: () => unjailed(), rows }, g.value, goal, 'task runs passed');
-    expect(ran.mock.calls.map(([, jailed]) => jailed.args.at(-1))).toEqual(["pick 'src/alpha.test.ts' 'src/overlap.ts'", "tests 'src/overlap.test.ts'", "pick 'src/alpha.test.ts' 'src/landing.ts' 'src/overlap.ts'", "tests 'src/overlap.test.ts' 'src/landing.test.ts'"]);
-    // Unknown, never red (speed plan principle 2): g165's recheck under load was marked failed on such a timeout (2026-10-28).
-    // The subset is Briefy's pick: its red, a timeout or not, is a note, and the merge's full run decides (owner, 2026-12-05).
-    expect([verdict.passed, verdict.text.endsWith(`test ✓ · tests cut ✓ · note: ${SUBSET_NOTE}`)]).toEqual([true, true]);
-    expect(install).toHaveBeenCalledTimes(2);
-    // A run cut after a file failed is red, with that file named: its other files never finished, so nothing vouches for them.
-    printed = ' FAIL  src/overlap.test.ts > overlap';
-    const cut = await verifiedGoal({ store: h.store, bus: h.bus, jail: () => unjailed(), rows }, g.value, goal, 'task runs passed');
-    expect([cut.passed, cut.text.endsWith(`note: ${SUBSET_NOTE}`)]).toEqual([true, true]);
-    printed = 'reached a test';
+    const lines = async (summary: string): Promise<{ readonly passed: boolean; readonly text: string; readonly ran: readonly (string | undefined)[] }> => {
+      const from = ran.mock.calls.length, v = await verifiedGoal({ store: h.store, bus: h.bus, jail: () => unjailed(), rows }, g.value, goal, summary);
+      return { passed: v.passed, text: v.text, ran: ran.mock.calls.slice(from).map(([, jailed]) => jailed.args.at(-1)) };
+    };
+    const all = "pick 'src/alpha.test.ts' 'src/alpha.ts' 'src/beta.ts' 'src/overlap.ts'";
+    expect(await lines('task runs passed')).toMatchObject({ passed: true, ran: [all, "tests 'src/overlap.test.ts'"] });
     const alpha = rows[0];
     if (alpha === undefined) throw new Error('the first task was not filed');
     h.bus.forRepo(repo).emit({ type: 'task.verified', taskId: alpha.id, passed: false, checks: [{ name: 'test', ok: false, evidence: 'failed', rule: '' }] });
-    await verifiedGoal({ store: h.store, bus: h.bus, jail: () => unjailed(), rows }, g.value, goal, 'task test failed');
-    expect(ran.mock.calls.at(-2)?.[1].args.at(-1)).toBe("pick 'src/alpha.test.ts' 'src/landing.ts' 'src/alpha.ts' 'src/overlap.ts'");
-    h.bus.forRepo(repo).emit({ type: 'task.verified', taskId: alpha.id, passed: true, checks: [{ ...passed('test', TESTS), ungated: true }] });
-    const ungatedStart = ran.mock.calls.length;
-    await verifiedGoal({ store: h.store, bus: h.bus, jail: () => unjailed(), rows }, g.value, goal, 'task test ran nothing');
-    expect(ran.mock.calls.slice(ungatedStart).map(([, jailed]) => jailed.args.at(-1))).toEqual(["pick 'src/alpha.test.ts' 'src/landing.ts' 'src/alpha.ts' 'src/overlap.ts'", "tests 'src/overlap.test.ts' 'src/landing.test.ts'"]);
-    h.bus.forRepo(repo).emit({ type: 'task.verified', taskId: alpha.id, passed: true, checks: [passed('test', 'not applicable — no test of a changed .ts file to run')] });
-    const earlierStart = ran.mock.calls.length;
-    await verifiedGoal({ store: h.store, bus: h.bus, jail: () => unjailed(), rows }, g.value, goal, 'earlier task test ran nothing');
-    expect(ran.mock.calls.slice(earlierStart).map(([, jailed]) => jailed.args.at(-1))).toEqual(["pick 'src/alpha.test.ts' 'src/landing.ts' 'src/alpha.ts' 'src/overlap.ts'", "tests 'src/overlap.test.ts' 'src/landing.test.ts'"]);
-    noTest = true;
-    const prior = ran.mock.calls.length;
-    const noSelection = await verifiedGoal({ store: h.store, bus: h.bus, jail: () => unjailed(), rows }, g.value, goal, 'task test failed');
-    expect(noSelection.passed).toBe(false);
-    expect(noSelection.text).toContain('no test files fit the near budget');
-    expect(ran.mock.calls.slice(prior).map(([, jailed]) => jailed.args.at(-1))).toEqual(["pick 'src/alpha.test.ts' 'src/landing.ts' 'src/alpha.ts' 'src/overlap.ts'"]);
-    left = 0;
-    const emptyStart = ran.mock.calls.length;
-    const emptySelection = await verifiedGoal({ store: h.store, bus: h.bus, jail: () => unjailed(), rows }, g.value, goal, 'task test ran nothing');
-    expect(emptySelection.passed).toBe(false);
-    expect(emptySelection.text).toContain('no test files fit the near budget');
-    expect(ran.mock.calls.slice(emptyStart).map(([, jailed]) => jailed.args.at(-1))).toEqual(["pick 'src/alpha.test.ts' 'src/landing.ts' 'src/alpha.ts' 'src/overlap.ts'"]);
+    expect((await lines('a task test failed')).ran[0]).toBe(all);
+    await commitFiles(goal.path, { 'src/landing.ts': 'export const landed = true;\n' }, 'goal landing adjustment');
+    // The subset is Briefy's pick: its red, a timeout or a run cut after a file failed, is a note; the merge's full run decides.
+    [printed, timedOut, picked] = ['reached a test', true, ['src/overlap.test.ts', 'src/landing.test.ts']];
+    for (const out of ['reached a test', ' FAIL  src/overlap.test.ts > overlap']) {
+      printed = out;
+      const cut = await lines('task runs passed');
+      expect([cut.passed, cut.text.endsWith(`note: ${SUBSET_NOTE}`), cut.ran]).toEqual([true, true, ["pick 'src/alpha.test.ts' 'src/alpha.ts' 'src/beta.ts' 'src/landing.ts' 'src/overlap.ts'", "tests 'src/overlap.test.ts' 'src/landing.test.ts'"]]);
+    }
+    picked = [];
+    for (const n of [1, 0]) {
+      left = n;
+      const none = await lines('no test picked');
+      expect([none.passed, none.text.includes('no test files fit the near budget'), none.ran.length]).toEqual([false, true, 1]);
+    }
   });
 
-  it('says when a passed task test leaves no goal test to run', async () => {
-    const repo = await fixtureRepo({ [DECLARATION]: declarationText([{ name: 'test', run: 'near-tests', scoped: 'tests {tests}', select: 'pick {files}', of: ['.ts'] }]) }, 'goal-check');
+  it('runs the tests reaching a file one task changed, though that task’s own tests passed', async () => {
+    const repo = await fixtureRepo({ [DECLARATION]: declarationText([{ name: 'test', run: 'near-tests', scoped: 'tests {tests}', select: 'pick {files}', of: ['.ts'] }]), 'src/covered.test.ts': 'it("covered", () => {});\n' }, 'goal-check');
     const { w: goal } = await workedCheckout('goal/covered', { repo });
     const base = headSha(goal.path);
     const task = `${repo}-covered`;
@@ -328,20 +307,18 @@ describe('the goal’s final test check', () => {
     if (!g.ok || !id.ok) throw new Error('goal and task must be filed');
     h.store.updateGoal(g.value, { repo, state: 'running' });
     verifiedTask(h, { repo, goalId: g.value, taskId: id.value, base });
-    // A landing since 2026-10-29 names its task in its trace, not its subject (`landingMessage`).
     gitSync(goal.path, ['merge', '-q', '--no-ff', '-m', 'Cover it', '-m', `Briefy-Task: ${id.value}`, 'task/covered']);
     vi.spyOn(throwaway, 'reinstallIn').mockResolvedValue(undefined);
-    const ran = vi.spyOn(checkLane, 'runCheck');
+    const ran = vi.spyOn(checkLane, 'runCheck').mockImplementation((_cwd, jailed) => Promise.resolve({ exit: 0, stdout: (jailed.args.at(-1) ?? '').startsWith('pick ') ? JSON.stringify({ picked: ['src/covered.test.ts'], left: 0 }) : TESTS, stderr: '', timedOut: false, peakBytes: 0, ranMs: 0 }));
     const result = await verifiedGoal({ store: h.store, bus: h.bus, jail: () => unjailed(), rows: [{ id: id.value, base, report: null }] }, g.value, goal, 'task test passed');
-    expect([result.passed, result.text.includes('nothing left uncovered — task test runs passed')]).toEqual([true, true]);
-    // g202's goal check (2026-10-29): the test above timed out under load and its unfinished check landed in this spy.
-    expect(ran.mock.calls.filter(([cwd]) => cwd === goal.path)).toEqual([]);
+    expect([result.passed, ran.mock.calls.filter(([cwd]) => cwd === goal.path).map(([, jailed]) => jailed.args.at(-1))]).toEqual([true, ["pick 'src/covered.ts'", "tests 'src/covered.test.ts'"]]);
   });
 
   // The read of the second build: a check a task's own `.briefy.json` added under the name `test` passed, so the goal took
-  // the task's files as tested, and its own test check, `unit`, said "nothing left uncovered" without running on them.
+  // the task's files as tested, and its own test check, `unit`, said there was nothing left to run on them.
   it('never lets a check of a task’s own named test stand in for the goal’s test check', async () => {
-    const unit = { name: 'unit', run: 'near-tests', scoped: 'tests {tests}', of: ['.ts'] }, lint = { name: 'lint', run: 'true' };
+    // Its unit check runs whole on the task, where no test sits beside the file it changed.
+    const unit = { name: 'unit', run: 'echo "Tests  1 passed (1)"', scoped: 'tests {tests}', of: ['.ts'] }, lint = { name: 'lint', run: 'true' };
     const repo = await fixtureRepo({ [DECLARATION]: declarationText([unit, lint]) }, 'goal-check');
     const { w: goal } = await workedCheckout('goal/own-test', { repo });
     const base = headSha(goal.path), task = `${repo}-own-test`;
@@ -359,7 +336,7 @@ describe('the goal’s final test check', () => {
     gitSync(goal.path, ['merge', '-q', '--no-ff', '-m', 'Its own test', '-m', `Briefy-Task: ${id.value}`, 'task/own-test']);
     vi.spyOn(throwaway, 'reinstallIn').mockResolvedValue(undefined);
     const result = await verifiedGoal({ store: h.store, bus: h.bus, jail: () => unjailed(), rows: [{ id: id.value, base, report: null }] }, g.value, goal, 'its own test');
-    expect([v.passed, v.own?.map((c) => [c.name, c.ok]), result.text.includes(GOAL_TESTS_COVERED), result.checks?.find((c) => c.name === 'unit')?.evidence === GOAL_TESTS_COVERED]).toEqual([true, [['test', true]], false, false]);
+    expect([v.passed, v.own?.map((c) => [c.name, c.ok]), result.text.includes(GOAL_UNCHANGED), result.checks?.find((c) => c.name === 'unit')?.evidence === GOAL_UNCHANGED]).toEqual([true, [['test', true]], false, false]);
   });
 });
 

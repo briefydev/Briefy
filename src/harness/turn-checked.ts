@@ -35,9 +35,9 @@ const commandOf = (c: Call): string => (typeof c.input['command'] === 'string' ?
 const pathOf = (c: Call): string => (typeof c.input['path'] === 'string' ? c.input['path'] : '');
 /** A shell line answered after the last code change: its call, its command and its end. */
 type Shelled = { readonly id: string; readonly command: string; readonly tested: Tested };
-/** A shell line that ran a check and waited for it: Briefy's own run, or a line that holds the command of a check the
- *  folder declares (`runs`) — never a guess from the line's words. */
-const ranCheck = (s: Shelled, runs: readonly string[]): boolean => s.id.startsWith(CHECKED_ID) || runs.some((run) => s.command.includes(run));
+/** A shell line that ran a check and waited for it: Briefy's own run, or a line that is exactly the command of a check
+ *  the folder declares (`runs`), so its exit is the check's: `npm test | tail` exits as `tail` does. */
+const ranCheck = (s: Shelled, runs: readonly string[]): boolean => s.id.startsWith(CHECKED_ID) || runs.some((run) => s.command.trim() === run.trim());
 /** **The turn's checks, heard off its own events**: each code change that went through clears the shell lines heard
  *  before it, and each waited-for shell line after it is kept, read against the declared checks once the turn ends. */
 type Watch = { readonly calls: Map<string, Call>; codeChanged: boolean; after: Shelled[]; delegating: number; delegated: number; filed: number };

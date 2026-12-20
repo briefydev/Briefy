@@ -142,7 +142,8 @@ const ranAndKept = async (b: Book, o: Where & { readonly key: string; readonly a
   const ran = noted(await run(), note);
   if (!isProof(ran) || !same(await snapshot(o.cwd, o.tidy), o.at)) return ran;
   const kept = b.keepReceipt({ key: o.key, repo: o.at.common, tree: o.at.tree, head: o.at.head, name: o.name, at: Date.now(), body: JSON.stringify(ran) });
-  return kept.ok ? ran : noted({ ...ran, ok: false }, `receipt not kept: ${kept.error.message}`);
+  // Briefy's own bookkeeping never turns a pass red: a receipt it could not keep is a note.
+  return kept.ok ? ran : noted(ran, `receipt not kept: ${kept.error.message}`);
 };
 
 const usablePass = async (hit: Check): Promise<boolean> => hit.kept === undefined || (await stillKept(hit.kept));

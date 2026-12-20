@@ -125,15 +125,15 @@ describe('what the daemon wakes the front with', () => {
 
   // The third 17-job matrix, 2026-11-30: the only red was already red on main, origin was a folder and the head was on it,
   // and the done line said "PR not opened (gh blocked in jail) · accepted over red checks: test".
-  it('says a red already on the base as a pass apart from it, and Briefy’s own word on the pull request', async () => {
+  it('says a red already on the base as still red, and Briefy’s own word on the pull request', async () => {
     const { bus, pushed, wake } = woken();
     bus.emit({ type: 'task.verified', taskId: '6', passed: false, checks: [{ name: 'test', ok: false, evidence: 'ℹ fail 1', rule: '' }] });
-    bus.emit({ type: 'task.alert', taskId: '6', kind: 'declared', detail: 'passed apart from 1 test already failing on main — the throw-probe: …', onBase: { tests: 1, branch: 'main' } });
+    bus.emit({ type: 'task.alert', taskId: '6', kind: 'declared', detail: 'still red, as before: 1 test already failing on main — the verifier: …', onBase: { tests: 1, branch: 'main' } });
     bus.emit({ type: 'task.landing', taskId: '6', branch: 'feat/json', landsOn: 'main', publishes: 'push', pushed: 'json-flag', published: 'no pull request: origin is a folder on this computer; the branch is pushed to origin/json-flag' });
     bus.emit({ ...done, taskId: '6', branch: '', summary: 'added --json; PR not opened (gh blocked in jail)' });
     await until(() => pushed.join('\n').includes('#6'), WAIT_MS);
     wake.stop();
-    expect(pushed.join('\n').replace(EVENT_PREFIX, '')).toBe('task #6 done — added --json; PR not opened (gh blocked in jail) · passed apart from 1 test already failing on main · no pull request: origin is a folder on this computer; the branch is pushed to origin/json-flag · /report 6 has the details');
+    expect(pushed.join('\n').replace(EVENT_PREFIX, '')).toBe('task #6 done — added --json; PR not opened (gh blocked in jail) · still red, as before: 1 test already failing on main · no pull request: origin is a folder on this computer; the branch is pushed to origin/json-flag · /report 6 has the details');
   });
 
   // Step 4 (#179): the verifier refused, the judge took the report, and the chat was told only "done".
