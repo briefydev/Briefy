@@ -66,6 +66,11 @@ describe('a masked login', () => {
     expect(await statuses(m, ['/aiserver.v1.DashboardService/GetMe', '/agent.v1.AgentService/Run', '/auth/exchange_user_api_key', '/aiserver.v1./../auth/x'])).toEqual([200, 200, 403, 403]);
   });
 
+  onHost('takes an Anthropic key to the model calls alone, matched whole', async () => {
+    const { m } = await maskedBefore('w-whole', anthropicKeyForwarder().paths);
+    expect(await statuses(m, ['/v1/messages?beta=true', '/v1/messages/count_tokens', '/v1/messages/batches', '/v1/messages/batches/x/results', '/v1/models'])).toEqual([200, 200, 403, 403, 403]);
+  });
+
   onHost('counts a call its room’s real login could not carry — a key its vendor would not trade, say', async () => {
     const api = await upstream();
     const masks = createLoginMask({ upstream: { host: '127.0.0.1', port: api.port, secure: false } });
