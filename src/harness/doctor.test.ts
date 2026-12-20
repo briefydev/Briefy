@@ -134,10 +134,9 @@ it('names the installed worker and how chat starts on a machine signed in to its
   vi.spyOn(processes, 'execFile').mockImplementation(execFileReply(() => ({ code: 0, stderr: '', stdout: JSON.stringify({ loggedIn: true, authMethod: 'plan', subscriptionType: 'max' }) })));
   const check = await loginsCheck(), said = doctorLines([check]);
   expect(said.filter((line) => line.includes('worker: '))).toEqual([expect.stringMatching(/✓ worker: \S+ — CLI profile .* · plan · max$/u)]);
-  // Under it, the model each size runs, in the words `/model` says them in; and, with no sign-in asked yet, that those
-  // names are Briefy's built-in list (walk 2, 2026-11-28: a fresh home's doctor named older models than the first task ran).
-  const under = said[said.findIndex((line) => line.includes('worker: ')) + 1] ?? '';
-  expect(under.trim()).toMatch(/^\S+ big · \S+ small · \S+ tiny$/u);
+  // One model a role, with no size guess under it; and, with no sign-in asked yet, that the names are Briefy's built-in
+  // list (walk 2, 2026-11-28: a fresh home's doctor named older models than the first task ran).
+  expect(said.join('\n')).not.toMatch(/ big · | small · | tiny$/mu);
   expect(said.filter((line) => line.includes('built-in list — the first time briefy starts, it asks your sign-in'))).toHaveLength(1);
   // A chat nobody has chosen yet is no fault there: its row says how it starts, once, and the install's last words
   // are "ready". Until 2026-11-20 it read `✗ front: none:no-model — no route available` and "fix the ✗ above".
