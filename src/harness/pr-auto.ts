@@ -4,7 +4,7 @@
 // OUTWARD`), and your words win: "never push" keeps it here; "never merge PRs to main" stops it at the open PR.
 import { err } from '../core/result.js';
 import { PUBLISHING_ANSWERS, PUBLISHING_ASK, PUBLISHING_SAID, type Publishing, type PublishingDoor } from '../core/config.js'; import type { Asker } from './ask.js';
-import { ownAct, refusedOwn, rulesSay } from './judge.js';
+import { ownAct, rulesSay } from './judge.js';
 import { gh as realGh, type Gh } from './gh.js';
 import { prTask, rearmWaitingPrs, type PrDeps } from './pr-open.js';
 import { git, mergeTask } from './results.js';
@@ -18,10 +18,7 @@ import { takeIssues } from './issues.js';
 import { LINEAR_DOOR, takeLinear } from './linear.js';
 import { linearTeamOf } from './linear-said.js';
 import { runSchedules } from './every.js';
-import { originOf, repoOffers, type RepoOffers } from './goal-publish.js';
 import { queueOn } from './merge-queue.js';
-import { neverAskFor } from './never.js';
-import { publishRepo, repoAct } from './publish-repo.js';
 import { folderKey, repoKey } from '../core/same-path.js';
 import type { Profile } from './modes.js';
 
@@ -48,28 +45,20 @@ const asked = async (asker: Asker, door: PublishingDoor, id: string): Promise<Pu
 /** The disposition's merge, on full-auto: publish where the repo publishes, as `/github` says, else `merge` as ever. A
  *  rule that says "ask me before a PR" refuses rather than waits. With the repo's merge queue on, `merge` is the road
  *  (`merge-queue.ts`): PR #19 (2026-10-28) took a goal's 74 files to main past it with no full run, and main was red. */
-const publishOrMerge = (d: PrDeps & { readonly gh: Gh; readonly repo: string; readonly lift: RepoOffers['lift']; readonly choose: (id: string) => Promise<Publishing | null> }, cwd: string, merge: AutoMerge): AutoMerge => async (id, by) => {
+const publishOrMerge = (d: PrDeps & { readonly gh: Gh; readonly repo: string; readonly choose: (id: string) => Promise<Publishing | null> }, cwd: string, merge: AutoMerge): AutoMerge => async (id, by) => {
   if (!(await opensPr(d, cwd))) return merge(id, by);
   // …and a pull request is a privileged effect as much as a merge (front-door E4): the dial the disposition took it on is
   // asked again before it opens, so full-auto turned off meanwhile opens none (`merge-wait.ts dialStill`).
   const way = await d.choose(id), off = by?.dial?.() ?? null;
   if (off !== null || way === null) return err(`not published — ${off ?? 'how work goes to GitHub here is not answered: /github pr, merge or local'}`);
   if (way === 'local') return merge(id, by);
-  d.lift(id);
   const opened = await prTask({ store: d.store, bus: d.bus, unattended: true, gh: d.gh }, cwd, id);
   return opened.ok ? opened : err(`not published — ${opened.error}`);
 };
 
-/** A goal whose owner asked for a GitHub repo lands nowhere before there is one, nor here while it cannot be reached
- *  (`goal-publish.ts`). */
-const unlessHeld = (why: (id: string) => Promise<string | null>, merge: AutoMerge): AutoMerge => async (id, by) => {
-  const wait = await why(id);
-  return wait === null ? merge(id, by) : err(wait);
-};
-
 /** Everything the PR road needs from a repo's boot, and the two things it hands back: the disposition's merge, and
  *  the watch to stop with the attachment. */
-export type PrRoad = PrWatch & { readonly merge: AutoMerge; /** Repository publishing capability, independent of goal membership. */ readonly publishes: () => Promise<boolean>; /** Legacy callback: offer an owner-requested repo on a card with the queue off; always false for goal members. */ readonly perTask: (goalId: string) => Promise<boolean> };
+export type PrRoad = PrWatch & { readonly merge: AutoMerge; /** Repository publishing capability, independent of goal membership. */ readonly publishes: () => Promise<boolean> };
 
 export const createPrRoad = (d: Omit<PrWatchDeps, 'gh'> & { readonly dial: () => Profile; readonly gh?: PrWatchDeps['gh']; readonly front?: Front }): PrRoad => {
   const gh = d.gh ?? realGh;
@@ -91,22 +80,10 @@ export const createPrRoad = (d: Omit<PrWatchDeps, 'gh'> & { readonly dial: () =>
   const linear = takeLinear({ key: () => d.store.doorOf(LINEAR_DOOR), team: () => linearTeamOf(repoKey(d.cwd)), file: () => (front === undefined ? null : (line) => front.file(line)) });
   // Lines on a clock, filed through the same door when their time comes (`every.ts`).
   const clock = runSchedules({ folder: folderKey(d.cwd, d.repo), cwd: repoKey(d.cwd), file: () => (front === undefined ? null : (line) => front.file(line)) });
-  const origin = async (): ReturnType<Parameters<typeof repoOffers>[0]['origin']> => {
-    const at = await originOf(d.cwd);
-    if (await queueOn(git, d.cwd)) return 'other';
-    if (!at.ok) return 'unread';
-    if (at.value === '') return 'none';
-    return ON_GITHUB.test(at.value) && refusedOwn({ store: d.store }, 'push', 'to origin') === null ? 'github' : 'other';
-  };
-  const offers = repoOffers({ store: d.store, bus: d.bus, cwd: d.cwd, repo: d.repo, asker: d.asker, origin, quiet: () => neverAskFor(d.store, d.repo) !== null, refused: (words) => refusedOwn({ store: d.store }, 'push', repoAct(...words)), publish: (words) => publishRepo({ store: d.store, asker: d.asker, gh }, d.cwd, words), say: (detail) => { d.bus.emit({ type: 'task.alert', taskId: '', kind: 'pr', detail }); } });
-  const here: AutoMerge = (id, by) => {
-    offers.lift(id);
-    return mergeTask({ store: d.store, bus: d.bus, asker: d.asker }, d.cwd, id, { ...by, auto: true });
-  };
+  const here: AutoMerge = (id, by) => mergeTask({ store: d.store, bus: d.bus, asker: d.asker }, d.cwd, id, { ...by, auto: true });
   let asking: Promise<Publishing | null> | null = null; const door = d.publishing;
   const choose = async (id: string): Promise<Publishing | null> => (door === undefined ? 'merge' : ((await door.now()) ?? (asking ??= asked(d.asker, door, id).finally(() => { asking = null; }))));
   let stopped = false;
-  const stop = (): Promise<void> => { if (!stopped) { stopped = true; reviews.stop(); issues.stop(); linear.stop(); clock.stop(); offers.stop(); } return watch.stop(); };
-  // Preserve the queue's provisioning hold. With either setting, goal members wait for the judged goal landing.
-  return { ...watch, stop, drain: stop, merge: unlessHeld(offers.waits, publishOrMerge({ ...own, lift: offers.lift, choose }, d.cwd, unlessHeld(offers.unreached, here))), publishes: () => publishes(own, d.cwd), perTask: offers.perTask };
+  const stop = (): Promise<void> => { if (!stopped) { stopped = true; reviews.stop(); issues.stop(); linear.stop(); clock.stop(); } return watch.stop(); };
+  return { ...watch, stop, drain: stop, merge: publishOrMerge({ ...own, choose }, d.cwd, here), publishes: () => publishes(own, d.cwd) };
 };

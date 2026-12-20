@@ -379,13 +379,16 @@ describe('whose words the chat’s tell carries', () => {
     expect(ownWords('  ', 'use pnpm')).toBe(false);
   });
 
-  it('marks the chat’s tells as Briefy’s, keeps a mark already made, and leaves the person’s words unmarked', () => {
+  it('takes a tell the chat passes on in a typed turn as the person’s, whatever its words; Briefy’s on a news turn', () => {
     const calls: (string | undefined)[] = [];
-    const tasks = markedTells({ tell: (_id: string, _text: string, by?: 'briefy') => { calls.push(by); return ok('told'); } }, () => 'tell 4 to use pnpm');
+    let line = 'tell 4 to use pnpm';
+    const tasks = markedTells({ tell: (_id: string, _text: string, by?: 'briefy') => { calls.push(by); return ok('told'); } }, () => line);
     tasks.tell('4', 'use pnpm');
-    tasks.tell('4', 'the owner wants pnpm');
+    tasks.tell('4', 'Switch the package manager to pnpm');
     tasks.tell('4', 'use pnpm', 'briefy');
-    expect(calls).toEqual([undefined, 'briefy', 'briefy']);
+    line = '';
+    tasks.tell('4', 'use pnpm');
+    expect(calls).toEqual([undefined, undefined, 'briefy', 'briefy']);
   });
 
   // S97: only the owner's own /resume words ride above the brief; the chat's paraphrase of them is Briefy's.

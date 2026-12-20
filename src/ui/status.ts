@@ -109,8 +109,6 @@ export type StatusInput = {
   readonly leave?: string | undefined;
   /** A `!` line is typed in the composer (`card-model.ts typingShell`, task row 85): the hint says it runs as you. */
   readonly shell?: boolean;
-  /** A line that will be kept as a rule is typed (`rule-draft.ts`, task row 93): the hint says where it will hold. */
-  readonly rule?: { readonly text: string; readonly short: string };
   /** This session is in the dry run (`ui.tour`, task row 54): its front is the machine's fallback, named `dry run`. */
   readonly tour?: boolean;
 };
@@ -345,12 +343,8 @@ const leaveHint = (i: StatusInput): StatusLine['hint'] => {
   return { item: 'leave', text: `${key} to Briefy`, short: key, last: true };
 };
 
-/** What the line being typed is, said while it is typed: a `!` line runs as you (row 85), a rule says where it will
- *  hold (task row 93) — never a key to press, so kept to the last as the bar narrows. */
-const typedHint = (i: StatusInput): StatusLine['hint'] | null => {
-  if (i.shell === true) return SHELL_HINT;
-  return i.rule === undefined ? null : { item: null, text: i.rule.text, short: i.rule.short, last: true };
-};
+/** What the line being typed is, said while it is typed: a `!` line runs as you. */
+const typedHint = (i: StatusInput): StatusLine['hint'] | null => (i.shell === true ? SHELL_HINT : null);
 
 /** **Shell mode, in words** (task row 85; the owner: "! for shell mode … in our own way"): what a `!` line does — it
  *  runs on this machine, as you, and no model is in it. Not a key to press, so nothing to click; kept to the last as

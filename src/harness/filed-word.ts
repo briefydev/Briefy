@@ -13,7 +13,7 @@ const FILED_NOTE = 'The chat, which had read the conversation before it, wrote t
 /** Whole, as a goal's words are, since it is the request itself. Read off the filing event of this row, never a second
  *  record (R7), and never one an older task of the same number left; left out where it looks like a secret (`secret`),
  *  because the owner's word is repeated into every later brief and review. '' for a task nobody typed a line for. */
-export const filedWord = (store: Pick<Store, 'events' | 'task'>, taskId: string, o: { readonly limit: number; readonly secret: (text: string) => boolean }): string => {
+export const filedWord = (store: Pick<Store, 'events' | 'task'>, taskId: string, o: { readonly limit: number; readonly hide: (text: string) => string }): string => {
   const task = store.task(taskId);
   if (!task.ok) throw task.error;
   const row = task.value;
@@ -22,5 +22,5 @@ export const filedWord = (store: Pick<Store, 'events' | 'task'>, taskId: string,
   if (!rows.ok) throw rows.error;
   const created = rows.value.find((e) => e.type === 'task.created' && e.at >= row.at);
   const typed = created?.type === 'task.created' ? (created.owner ?? '').trim() : '';
-  return typed === '' || o.secret(typed) ? '' : `${FILED_FROM}\n${typed}\n${FILED_NOTE}`;
+  return typed === '' ? '' : `${FILED_FROM}\n${o.hide(typed)}\n${FILED_NOTE}`;
 };

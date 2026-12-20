@@ -12,7 +12,7 @@ import { everyLook, type Away, type Looks } from './looks.js';
 const ISSUE_LABEL = 'briefy';
 /** The line a task filed from an issue carries: what `pr-body.ts` turns into `Closes #N`. */
 export const issueRef = (n: number): string => `GitHub issue #${String(n)}`;
-export const ISSUE_REF = /GitHub issue #(\d+)/u;
+export const ISSUE_REF = /^GitHub issue #(\d+)$/gmu;
 
 const EVERY_MS = 120_000;
 /** Issues taken at one look: a burst is taken over several, not all at once. */

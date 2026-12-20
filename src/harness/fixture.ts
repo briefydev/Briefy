@@ -271,10 +271,12 @@ export type GoalSession = { readonly h: TestHarness; readonly started: readonly 
  *  line as one task — and a hand that answers its plan card with `answer`: `null` leaves the card up, which is what a
  *  daemon that died mid-card leaves behind. Two test files were each writing this four lines apart, and jscpd was
  *  right about it (R7). */
+/** A test's y or n on a plan card, as the card's own rows take it. */
+const PLAN_ROW: Readonly<Record<string, string>> = { y: '1', n: '3' };
 export const goalRunnerOn = (h: TestHarness, o: Pick<GoalsOptions, 'worker' | 'running' | 'whenIdle'> & { readonly plan: string | null; readonly answer: string | null; readonly repo?: string; readonly profile?: Profile; readonly reviewing?: (taskId: string) => boolean; readonly tasks?: GoalsOptions['tasks'] }): GoalSession => {
   const started: Started[] = [];
   h.bus.subscribe((e) => {
-    if (e.type === 'question.asked' && o.answer !== null) h.asker.answer(e.questionId, o.answer);
+    if (e.type === 'question.asked' && o.answer !== null) h.asker.answer(e.questionId, e.kind === 'plan' ? PLAN_ROW[o.answer] ?? o.answer : o.answer);
   });
   const goals = createGoals({
     ...o, jail: () => unjailed(),

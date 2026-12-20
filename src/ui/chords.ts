@@ -1,7 +1,6 @@
-// The chords readline taught everyone, on the composer (§4a parity): `^R` reverse search over the history, and
-// every `⌥` chord reachable three ways — with Meta, as `Esc` then the letter, and as the glyph macOS types for it
-// when Option is not Meta. Pure: a keypress and the screen in, the commands out; `keymap.ts` routes here.
-import { keyToAction, OPTION_GLYPHS } from './editor.js';
+// The chords readline taught everyone, on the composer: `^R` reverse search over the history, and the `⌥` chords, read
+// only from a key pressed with Meta; a glyph typed is text. Pure: a keypress and the screen in, the commands out.
+import { keyToAction } from './editor.js';
 import type { Command, KeyContext, KeyFlags, Ui } from './keymap.js';
 
 /** A terminal hands a fast typist — and every paste a terminal does not bracket — over in one chunk, and Ink
@@ -28,13 +27,7 @@ export const burst = (input: string, key: KeyFlags): readonly Burst[] => {
   return out;
 };
 
-/** `Esc` then a letter is that letter with Meta (readline): the alias for every `⌥` chord when Option is not Meta. */
-const META_MS = 500;
 const META_LETTERS: ReadonlySet<string> = new Set(['b', 'f', 'd', 'y', 'r', 'c', 'e']);
-/** Only the editing letters ride on an Esc: a lost keystroke must never start a review or leave the composer (R20 review). */
-const ESC_LETTERS: ReadonlySet<string> = new Set(['b', 'f', 'd', 'y']);
-/** What macOS types for each ⌥ chord when Option is not Meta: the editor's four, plus ⌥R and ⌥C. */
-const META_GLYPHS: Readonly<Record<string, string>> = { ...OPTION_GLYPHS, '®': 'r', 'ç': 'c' };
 
 const patch = (p: Partial<Ui>): Command => ({ type: 'patch', patch: p });
 
@@ -59,11 +52,5 @@ export const metaKey = (c: KeyContext, letter: string): Command[] => {
   return action === null ? [] : [{ type: 'edit', action }];
 };
 
-/** The letter this press means with Meta: pressed with ⌥, typed as the glyph macOS makes of it, or after an Esc. */
-export const metaLetterOf = (c: KeyContext): string | null => {
-  if (c.key.meta && META_LETTERS.has(c.input)) return c.input;
-  const glyph = META_GLYPHS[c.input];
-  if (glyph !== undefined) return glyph;
-  const armed = c.ui.lastEsc > 0 && c.now - c.ui.lastEsc < META_MS && !c.key.ctrl && !c.key.meta;
-  return armed && ESC_LETTERS.has(c.input) ? c.input : null;
-};
+/** The letter this press means with Meta, where ⌥ was held. */
+export const metaLetterOf = (c: KeyContext): string | null => (c.key.meta && META_LETTERS.has(c.input) ? c.input : null);

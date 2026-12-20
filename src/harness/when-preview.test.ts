@@ -2,6 +2,8 @@
 // you choose: drafted, sent by briefy, or dropped. The counts are said, never a gate; a rule you did not type gets none.
 import { describe, expect, it, vi } from 'vitest';
 import { keep } from '../memory/keep.js';
+import { remember } from '../tools/remember.js';
+import { toolCtx } from '../tools/fixture.js';
 import type { PastTurn } from '../workers/past-turns.js';
 import { bootHarness, offlineFront } from './fixture.js';
 import { sendsGrant } from './room-when.js';
@@ -121,12 +123,11 @@ describe('the card', () => {
 });
 
 describe('in a booted daemon', () => {
-  it('keeps a line typed into the composer as a when-rule, says what it does, and its cards set how it acts', async () => {
+  it('keeps a when-rule the chat model remembers in a turn, says what it does, and its cards set how it acts', async () => {
     const booted = await offlineFront();
-    // Typed with #, as a person keeps a rule with no model turn: a bare line is the chat's model's to keep (#20).
-    const said = await booted.front.run(`# ${RULE}`);
-    // Typed with no place, it stays in its project (task row 97).
-    expect(said.ok && said.value.text).toMatch(/^kept m\d+ for \S+: when any agent stops on an API error, say continue — when an agent’s turn fails on an API error, briefy puts “continue” in its prompt for you to send/u);
+    const said = await remember.invoke({ text: RULE, kind: 'rule' }, toolCtx(booted.repo, booted));
+    // Said with no place, it stays in its project (task row 97).
+    expect(said.ok && said.value).toMatch(/^kept m\d+ for \S+: when any agent stops on an API error, say continue — when an agent’s turn fails on an API error, briefy puts “continue” in its prompt for you to send/u);
     const card = async (text: RegExp): Promise<string> => {
       let id = '';
       await vi.waitFor(() => {

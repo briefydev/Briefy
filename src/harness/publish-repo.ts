@@ -7,7 +7,7 @@ import { basename } from 'node:path';
 import { err, ok, type Result } from '../core/result.js';
 import type { Asker } from './ask.js';
 import { gh as realGh, type Gh } from './gh.js';
-import { nowPublished, originOf, whilePublishing } from './goal-publish.js';
+import { originOf, whilePublishing } from './goal-publish.js';
 import { captureOwnPermission, type OwnPermission } from './judge.js';
 import type { Store } from '../memory/store.js';
 
@@ -24,12 +24,9 @@ export const publishArgs = (rest: readonly string[]): { readonly name: string; r
 };
 
 /** What the rules are asked about: one sentence, so a rule read before the card is the rule `/publish` is held to. */
-export const repoAct = (name: string, visibility: string): string => `a new ${visibility} GitHub repository ${name}`;
+const repoAct = (name: string, visibility: string): string => `a new ${visibility} GitHub repository ${name}`;
 
-const already = (cwd: string, origin: string): Result<string, string> => {
-  nowPublished(cwd);
-  return ok(`already published — origin is ${origin}`);
-};
+const already = (origin: string): Result<string, string> => ok(`already published — origin is ${origin}`);
 
 /** The folder's one making of a repo, its origin read again inside: of two yeses at once, the second finds the first's.
  *  `allowed`: the yes it was given, good only under the rules it was given under — its turn may come long after, and a
@@ -37,7 +34,7 @@ const already = (cwd: string, origin: string): Result<string, string> => {
 const made = async (d: PublishDeps, cwd: string, { name, visibility }: NonNullable<ReturnType<typeof publishArgs>>, allowed: OwnPermission): Promise<Result<string, string>> => {
   const origin = await originOf(cwd);
   if (!origin.ok) return err(`no repo was made: this folder's origin could not be read: ${origin.error}`);
-  if (origin.value !== '') return already(cwd, origin.value);
+  if (origin.value !== '') return already(origin.value);
   const still = allowed.current();
   if (!still.ok) return err(`no repo was made: ${still.error}`);
   const said = await (d.gh ?? realGh)(cwd, ['repo', 'create', name, `--${visibility}`, '--source', cwd, '--remote', 'origin', '--push']);
@@ -45,14 +42,13 @@ const made = async (d: PublishDeps, cwd: string, { name, visibility }: NonNullab
     const now = await originOf(cwd);
     return err(now.ok && now.value !== '' ? `GitHub made ${name}, but pushing this branch to it failed: ${said.error} — push it, then /publish ${name}` : `GitHub did not make ${name}: ${said.error}`);
   }
-  nowPublished(cwd);
   const url = said.value.split('\n').map((l) => l.trim()).find((l) => l.startsWith('https://')) ?? name;
   return ok(`published — ${visibility} repo ${url}, this branch pushed as its first`);
 };
 
 export const publishRepo = async (d: PublishDeps, cwd: string, rest: readonly string[]): Promise<Result<string, string>> => {
   const origin = await whilePublishing(cwd, () => originOf(cwd));
-  if (origin.ok && origin.value !== '') return already(cwd, origin.value);
+  if (origin.ok && origin.value !== '') return already(origin.value);
   const asked = publishArgs(rest);
   if (asked === null) return ok(`/publish ${basename(cwd)} makes a private GitHub repository of this folder and pushes this branch — add public for a public one`);
   // Outside the turn: a rule's own card may stand for days, and a landing waits for the turn to end.

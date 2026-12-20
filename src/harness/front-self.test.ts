@@ -2,11 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { route } from '../core/router.js';
-import { voiceOf } from '../core/voice-fixture.js';
-import { openEvalFront } from '../evals/front-fixture.js';
 import { parseJsonl } from '../evals/runner.js';
-import { NO_AUTH } from '../evals/scripted.js';
-import { tempRepo } from '../workers/fixture.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
 import { answeredHere } from './front-local.js';
 import { finishedSaid, fleetText } from './front-self.js';
@@ -14,31 +10,13 @@ import { finishedSaid, fleetText } from './front-self.js';
 // 2026-12-15: 130 lines of patterns answered these from a fixed line; the model is handed the same state at every turn
 // (`front-state.ts`) and answers what was asked.
 const ABOUT_BRIEFY = ['what model are you running on?', 'how much have we spent', 'what mode are you in', "what's running", 'status', "what's going on?"];
-// Walk 8 (2026-12-09): seven plain-speech rows the router kept raw as memory (e1-013, 086, 147, 155, 157, 182, 203)
-// are no longer the router's to keep: the model reads them, or the front's re-read holds the one that compiles.
-// The five mashed-keyboard rows (e1-261 to 265) are the model's too: no letter test answers them first.
-const OWN_IDS = ['e1-080', 'e1-084', 'e1-111', 'e1-116', 'e1-225'];
-
 it('leaves every question about Briefy itself to the model', () => {
   expect(ABOUT_BRIEFY.map((line) => [route(line).kind, answeredHere({ asker: { pending: () => [] } }, line)])).toEqual(ABOUT_BRIEFY.map(() => ['chat', null]));
 });
 
-it('E78 says what the router answers itself in a voice that holds to 95%', async () => {
+it('answers no line of the E1 corpus without the model', async () => {
   const corpus = await parseJsonl('src/evals/sets/e1.jsonl', z.object({ id: z.string(), input: z.string(), label: z.string() }));
-  const own = corpus.filter((c) => route(c.input).kind !== 'chat');
-  expect(own.map((c) => c.id)).toEqual(OWN_IDS);
-  const b = await openEvalFront(await tempRepo(), { ...NO_AUTH, codexLogin: false });
-  try {
-    const samples = [];
-    for (const c of own) {
-      const r = await b.front.run(c.input);
-      samples.push({ ...c, ...voiceOf(c.input, r.ok ? r.value.text : '') });
-    }
-    const failed = samples.filter((s) => !s.ok);
-    expect((samples.length - failed.length) / samples.length, JSON.stringify(failed)).toBeGreaterThanOrEqual(0.95);
-  } finally {
-    await b.stop();
-  }
+  expect(corpus.filter((c) => route(c.input).kind !== 'chat').map((c) => c.id)).toEqual([]);
 });
 
 // First-time walk, 2026-11-28: `/status` said "12 finished" for three things asked — every review, plan and fix row
