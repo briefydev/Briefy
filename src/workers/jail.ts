@@ -168,9 +168,10 @@ const SEATBELT = '/usr/bin/sandbox-exec';
  *  automatic maintenance, which packs the refs of the shared repo — outside what the jail lets a work folder write. Off
  *  for every confined process by git's runtime config pairs (`git help git`, GIT_CONFIG_COUNT / GIT_CONFIG_KEY_<n> /
  *  GIT_CONFIG_VALUE_<n>, "added to the process's runtime configuration"): `gc.auto=0` turns `git gc --auto` off and
- *  `maintenance.auto=false` keeps commands from running `git maintenance run --auto` (`git help config`). Briefy's own
- *  git, outside the jail, keeps them. */
-const NO_GIT_UPKEEP: readonly (readonly [string, string])[] = [['GIT_CONFIG_COUNT', '2'], ['GIT_CONFIG_KEY_0', 'gc.auto'], ['GIT_CONFIG_VALUE_0', '0'], ['GIT_CONFIG_KEY_1', 'maintenance.auto'], ['GIT_CONFIG_VALUE_1', 'false']];
+ *  `maintenance.auto=false` keeps commands from running `git maintenance run --auto` (`git help config`), and
+ *  `repack.updateServerInfo=false` keeps a repack from rewriting the repo's dumb-HTTP indexes. Briefy's own git, outside
+ *  the jail, keeps them. */
+const NO_GIT_UPKEEP: readonly (readonly [string, string])[] = [['GIT_CONFIG_COUNT', '3'], ['GIT_CONFIG_KEY_0', 'gc.auto'], ['GIT_CONFIG_VALUE_0', '0'], ['GIT_CONFIG_KEY_1', 'maintenance.auto'], ['GIT_CONFIG_VALUE_1', 'false'], ['GIT_CONFIG_KEY_2', 'repack.updateServerInfo'], ['GIT_CONFIG_VALUE_2', 'false']];
 /** The jail's mark on what it runs (`jail-backend.ts JAILED`): sandbox-exec passes no variable, so env(1) sets it inside,
  *  with git's upkeep off. */
 const MARKED: readonly string[] = ['/usr/bin/env', `${JAILED}=seatbelt`, ...NO_GIT_UPKEEP.map(([name, value]) => `${name}=${value}`)];
