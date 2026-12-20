@@ -8,12 +8,13 @@
 // card lands first, and the hook's verdict is the CLI's. The answers lie where the jail reads and never writes
 // (`answersOf`, task row 116).
 import { randomBytes } from 'node:crypto';
-import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher, type Stats } from 'node:fs';
+import { constants, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher, type Stats } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
 import { PTY, WORKER } from '../core/budgets.js';
 import { paths } from '../core/paths.js';
-import { attempt, type Result } from '../core/result.js';
+import { attempt, tryCatch, type Result } from '../core/result.js';
 import { quoted } from '../core/shell.js';
 
 const HOOK_EVENTS = ['SessionStart', 'PreToolUse', 'Stop', 'Notification'] as const;
@@ -196,22 +197,21 @@ const requests = (dir: string): readonly string[] => {
 };
 
 /** A file a jail wrote, read only where it is a plain file with one name: never through a link or from a pipe. */
-export const readOwn = (path: string): Result<{ readonly bytes: Buffer; readonly stat: Stats }, Error> => attempt(() => {
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+const readOwn = (path: string): Promise<Result<{ readonly bytes: Buffer; readonly stat: Stats }, Error>> => tryCatch(async () => {
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
-    const stat = fstatSync(fd);
+    const stat = await file.stat();
     if (!stat.isFile() || stat.nlink !== 1) throw new Error(`${path} is not a plain file`);
-    return { bytes: readFileSync(fd), stat };
+    return { bytes: await file.readFile(), stat };
   } finally {
-    closeSync(fd);
+    await file.close();
   }
 });
 
 /** The file at `path` as the schema reads it, or null: unreadable, not JSON, not the shape. */
-export const readShaped = <T>(path: string, schema: z.ZodType<T>): T | null => {
-  const read = readOwn(path);
-  const text = read.ok ? { ok: true as const, value: read.value.bytes.toString('utf8') } : read;
-  const json = text.ok ? attempt((): unknown => JSON.parse(text.value)) : text;
+export const readShaped = async <T>(path: string, schema: z.ZodType<T>): Promise<T | null> => {
+  const read = await readOwn(path);
+  const json = read.ok ? attempt((): unknown => JSON.parse(read.value.bytes.toString('utf8'))) : read;
   const parsed = json.ok ? schema.safeParse(json.value) : null;
   return parsed?.success === true ? parsed.data : null;
 };
@@ -224,15 +224,10 @@ const hookIn = (bytes: Buffer, name: string, dialect: HookDialect): Hook | null 
 };
 
 const PENDING_BYTES = 6;
-/** Written whole: to a new pending file, never through a link, then renamed, so the other side never reads half a file. */
+/** Written whole: to a new pending file (`wx` never opens a link), then renamed, so the other side never reads half a file. */
 export const writeWhole = (path: string, text: string | Uint8Array): void => {
   const pending = `${path}.${randomBytes(PENDING_BYTES).toString('hex')}${PENDING}`;
-  const fd = openSync(pending, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW);
-  try {
-    writeFileSync(fd, text);
-  } finally {
-    closeSync(fd);
-  }
+  writeFileSync(pending, text, { flag: 'wx' });
   renameSync(pending, path);
 };
 
@@ -300,7 +295,7 @@ export const watchHooks = (dir: string, on: (hook: Hook, at: number, signal?: Ab
       const path = join(dir, name);
       // Read once, as bytes: what is judged is what is echoed back, to the byte. Taken before it could be read, its hook
       // refuses a tool call by itself (`giveUp`).
-      const read = readOwn(path);
+      const read = await readOwn(path);
       if (!read.ok) return;
       const bytes = read.value.bytes;
       const parsed = hookIn(bytes, name, dialect);

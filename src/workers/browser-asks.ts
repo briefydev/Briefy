@@ -118,7 +118,6 @@ export const watchAsks = (dir: string, answer: (ask: BrowserAsk, signal: AbortSi
   const watch = watchNamed(dir, () => listed(dir), async (name) => {
     if (closed) return;
     const path = join(dir, name);
-    const parsed = readShaped(path, askSchema);
     const controller = new AbortController();
     const beat = setInterval(() => {
       if (active.get(name)?.controller !== controller) return;
@@ -130,6 +129,7 @@ export const watchAsks = (dir: string, answer: (ask: BrowserAsk, signal: AbortSi
     const held = { controller, beat };
     active.set(name, held);
     try {
+      const parsed = await readShaped(path, askSchema);
       const said = parsed !== null ? await answer({ ...parsed, replyTo: name }, controller.signal) : UNREAD;
       // Removal/close may retire this request while its old work unwinds, and the filename may be reused.
       if (active.get(name) !== held || controller.signal.aborted || !existsSync(path)) return;
