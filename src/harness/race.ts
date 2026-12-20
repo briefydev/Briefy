@@ -2,8 +2,8 @@
 // agents at once leave the choosing to a person: ten attempts, ten diffs, you pick. Briefy picks. `/race <line>` files
 // the same work once per worker adapter this machine has — one vendor's model beside another's — each pinned, each gated, reviewed and
 // fixed as any task is. When every attempt has settled, the evidence decides: one that failed is out; then the most of
-// its rivals' tests passed (`race-cross.ts`: running beats reading); then the fewest must-fix left standing; then the
-// faster; then the cheaper. The winner goes out as a lone task would (`disposition.ts wonRace`: the same verdict on its
+// the attempts' tests passed, its own included (`race-cross.ts`: running beats reading); then the fewest must-fix left
+// standing; then the faster; then the cheaper. The winner goes out as a lone task would (`disposition.ts wonRace`: the same verdict on its
 // review, the dial asked again, then the disposition's own merge: its PR, the merge gate); each loser is told
 // why it lost.
 //
@@ -96,17 +96,17 @@ export const startRace = (d: Racing, line: string): Result<string, string> => {
   return ok(`race ${id}: ${filed.join(' · ')} — the best by evidence goes out, the rest are told why they lost; where each makes a result to look at, you pick`);
 };
 
-/** `passed`: how many rivals' tests this attempt passes (`race-cross.ts`), of `rivals` that wrote any. */
-type Standing = { readonly row: TaskRow; readonly blocking: number; readonly passed: number; readonly rivals: number };
+/** `passed`: how many finished attempts' tests this attempt passes, its own included (`race-cross.ts`), of `of`. */
+type Standing = { readonly row: TaskRow; readonly blocking: number; readonly passed: number; readonly of: number };
 
-/** Evidence, best first: done beats failed; then the most rivals' tests passed; then fewest must-fix; then faster; then
+/** Evidence, best first: done beats failed; then the most attempts' tests passed; then fewest must-fix; then faster; then
  *  cheaper. Running before reading: a review is one model's opinion of a diff, a test is the code answering. Time
  *  before money: across vendors a price is not always known — a plan's own usage reads $0.00 — and the first live
  *  race went to the attempt whose cost was unknown, not the better one (2026-09-26). */
 const better = (a: Standing, b: Standing): number =>
   Number(b.row.state === 'done') - Number(a.row.state === 'done') || b.passed - a.passed || a.blocking - b.blocking || a.row.updatedAt - a.row.at - (b.row.updatedAt - b.row.at) || a.row.costUsd - b.row.costUsd;
 
-const crossSaid = (s: Standing): string => (s.rivals === 0 ? '' : `passed ${String(s.passed)} of ${String(s.rivals)} rivals' tests · `);
+const crossSaid = (s: Standing): string => (s.of === 0 ? '' : `passed ${String(s.passed)} of ${String(s.of)} attempts' tests · `);
 const why = (s: Standing): string => (s.row.state !== 'done' ? `it ${s.row.state}` : `${crossSaid(s)}${String(s.blocking)} must-fix left · $${s.row.costUsd.toFixed(USD_DECIMALS)} · ${String(Math.round((s.row.updatedAt - s.row.at) / MS_PER_S))} s`);
 
 /** The must-fix an attempt's ending leaves, null where it ended on none: one with no change to read is never evidence to win on. */
@@ -144,12 +144,12 @@ export const createRaces = (d: { readonly store: Store; readonly bus: EventBus; 
     const one = (r: TaskRow): boolean => WORK_OVER.has(r.state) && !sentBack(r) && (r.state !== 'done' || blocking.has(r.id)) && fixesOf(d.store, r.id).every((f) => WORK_OVER.has(f.state));
     return attempts.length === expected && attempts.every(one);
   };
-  /** Every attempt with its evidence: its review's must-fix, and the rivals' tests it passes where `cross` runs them. */
+  /** Every attempt with its evidence: its review's must-fix, and the attempts' tests it passes where `cross` runs them. */
   const standings = async (attempts: readonly TaskRow[]): Promise<Standing[]> => {
     const done = attempts.filter((r) => r.state === 'done');
     const passed = (await d.cross?.(done)) ?? new Map<string, number>();
-    const rivals = passed.size === 0 ? 0 : done.length - 1;
-    return attempts.map((row) => ({ row, blocking: blocking.get(row.id) ?? 0, passed: passed.get(row.id) ?? 0, rivals }));
+    const of = passed.size === 0 ? 0 : done.length;
+    return attempts.map((row) => ({ row, blocking: blocking.get(row.id) ?? 0, passed: passed.get(row.id) ?? 0, of }));
   };
   /** **Your pick of the finished attempts**, where there are two or more and each made a result to look at: `asked`
    *  says the card went up, `picked` is the attempt you named — '' where you named none, and the evidence stands.

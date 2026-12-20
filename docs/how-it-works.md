@@ -581,7 +581,8 @@ store, `artifacts/<first two letters>/<SHA-256>/`, and removes the ones nothing 
 ### Two results to look at, and you pick
 
 `/race <what to build>` files the same work once per worker model signed in, and the evidence picks the winner: a
-failed attempt is out, then the most rivals' tests passed, the fewest must-fix left, the faster, the cheaper. That
+failed attempt is out, then the most attempts' tests passed (each attempt is held to the tests it wrote as well as
+to its rivals'), the fewest must-fix left, the faster, the cheaper. That
 says nothing of which of two films is the better one. On one finished video, model judges and human editors agree
 at 0.10 to 0.15, where 0 is chance, and two humans agree no better.
 
