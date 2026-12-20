@@ -280,6 +280,7 @@ describe('a blocker stands only on its own confirmation', () => {
     const { asked, found } = answered({ claim, input, reach });
     expect(found).toEqual([{ path: 'src/a.js', line: 1, severity: 'must-fix', claim }]);
     expect(asked[0]).toContain('confirm it against the code shown');
+    expect(asked[0]).toContain('An ask of the request the change leaves undone is no scope worry: it is a must-fix');
   });
 
   it('keeps a blocker in the older shape, with neither word, as it was said', () => {

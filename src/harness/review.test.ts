@@ -68,7 +68,7 @@ const SPEC: Spec = {
 };
 
 const BRIEF = withSpec('add a todo app\nConstraint: do not touch the fixtures\nDone when: the change is committed on the task branch', SPEC);
-const REVIEW_REQUEST = 'Check every Accept and Omission line one by one, and name each one the change leaves unmet';
+const REVIEW_REQUEST = 'Check each thing the request above asks for, in its own words, and every Accept and Omission line, one by one, and name each one the change leaves undone';
 /** Every review asks each must-fix for its check, which Briefy runs after the one fix round (`round-check.ts`). */
 const RUN_REQUEST = 'Give every blocker and must-fix a "check"';
 /** A must-fix's check as a reviewer writes it. */
@@ -712,6 +712,14 @@ describe('the reviewer’s request', () => {
     const line = reviewLineOf({ id: '7', brief: 'add a todo app\nConstraint: do not touch the fixtures\nDone when: it is committed', base: '' });
     expect(line).toContain('It was told: do not touch the fixtures');
     expect(line).toContain(REVIEW_REQUEST);
+  });
+
+  // A one-line partial fix was titled complete with two of its three asks untouched: the asks were in plain words, with
+  // no "Done when", so no line listed them. The reviewer reads the request itself and names each ask left undone.
+  it('has the reviewer check each ask of the request in its own words, with no Done when line', () => {
+    const line = reviewLineOf({ id: '7', brief: 'fix the parser, keep the old flag, and add tests for those three cases', base: '' });
+    expect(line).toContain('Review the change task #7 made on this branch: fix the parser, keep the old flag, and add tests for those three cases');
+    expect(line).toContain(`${REVIEW_REQUEST} or only partly done as a must-fix that quotes it`);
   });
 
   it('is what the review task is actually started with', async () => {

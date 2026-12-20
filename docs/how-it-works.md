@@ -409,6 +409,11 @@ Briefy draws no picture of (a workbook, a .pptx deck), checks what Briefy measur
 calls off and set `/effort low` keeps the one quick read it chose for every change.) A fix filed as its own task is
 re-checked in one call; that call is shown what the fix made, in the same words, after what the review had found.
 
+Every review checks each thing the request asks for, in its own words, beside the spec's Accept and Omission lines,
+and names each ask the change leaves undone or only partly done as a must-fix that quotes it. A plain-words request
+with no `Done when` line is read the same way. The must-fix goes back once in the review's fix round; on full-auto what
+is still left after it merges as a note on the merge.
+
 The reviewer's brief leads with what the task's checks kept, right after the owner's own words: each file's path, its
 measures, its fingerprint and where its sheet is. It asks the reviewer to compare the two first, then to read the
 picture and judge what it shows against the request:
