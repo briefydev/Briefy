@@ -70,6 +70,25 @@ describe('reasoning on the Responses API', () => {
   });
 });
 
+describe('reasoning kept between tool steps', () => {
+  it('asks for it encrypted, hands it back on done, sends it with the next request, and asks for no short answer', async () => {
+    const reasoning = { type: 'reasoning', id: 'rs_1', summary: [{ type: 'summary_text', text: 'look first' }], encrypted_content: 'sealed' };
+    const call = { type: 'function_call', id: 'fc_1', call_id: 'c1', name: 'read', arguments: '{}', status: 'completed' };
+    const stand = await standIn(() => eventStream([{ type: 'response.completed', response: { id: 'r1', model: 'm', output: [reasoning, call], usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 1 } } } }]));
+    try {
+      const provider = openaiProvider('test-key', `${stand.url}/v1`);
+      const first: StreamEvent[] = [];
+      for await (const event of provider.stream(ACCOUNTED_REQUEST)) first.push(event);
+      const replay = first.flatMap((event) => (event.type === 'done' ? event.replay ?? [] : []));
+      expect(replay).toEqual([{ type: 'reasoning', id: 'rs_1', encrypted: 'sealed', summary: ['look first'] }]);
+      const messages: ChatRequest['messages'] = [...ACCOUNTED_REQUEST.messages, { role: 'assistant', content: '', toolCalls: [{ id: 'c1', name: 'read', input: {} }], replay }, { role: 'tool', callId: 'c1', name: 'read', output: 'x', isError: false }];
+      for await (const event of provider.stream({ ...ACCOUNTED_REQUEST, messages })) leftOut(event);
+      const body = stand.heard[1]?.body ?? {};
+      expect([body['include'], body['text'], (body['input'] as unknown[])[1]]).toEqual([['reasoning.encrypted_content'], undefined, { type: 'reasoning', id: 'rs_1', encrypted_content: 'sealed', summary: [{ type: 'summary_text', text: 'look first' }] }]);
+    } finally { stand.close(); }
+  });
+});
+
 const ACCOUNTED_REQUEST: ChatRequest = { model: 'gpt-5-nano', prefix: 'p', messages: [{ role: 'user', content: 'answer' }], tools: [], toolChoice: 'none', maxOutputTokens: 8, effort: 'minimal' };
 const observedEvents = async (provider: ReturnType<typeof openaiProvider>) => {
   const events: StreamEvent[] = [];

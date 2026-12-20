@@ -3,8 +3,8 @@ import { observeFetch, SDK_RETRIES, withCoverage, type FetchTransport } from './
 import type OpenAI from 'openai';
 import { ownNaming, writing, wrote, type Writing, type Wrote } from './calling.js';
 import { once, streamOn, type Step } from './stream.js';
-import { EMPTY_USAGE, parseToolInput, type ChatMessage, type ChatRequest, type Finish, type Image, type Provider, type StreamEvent, type ToolSpec, type Usage } from './types.js';
 import { capabilityOf, roomToReason, windowIn } from './models.js';
+import { EMPTY_USAGE, parseToolInput, type ReplayBlock, type ChatMessage, type ChatRequest, type Finish, type Image, type Provider, type StreamEvent, type ToolSpec, type Usage } from './types.js';
 
 /** One cache key per user keeps OpenAI's automatic prefix cache routed to the same shard. */
 const CACHE_KEY = 'briefy-front';
@@ -22,11 +22,16 @@ const servedBy = (r: { readonly model?: unknown }): string | null => (typeof r.m
  *  turned every sum after it — the leg's usage, the task's spend — into NaN (task row 52). */
 const cacheOf = (d: { readonly cached_tokens?: number; readonly cache_write_tokens?: number }): Pick<Usage, 'cacheRead' | 'cacheWrite' | 'cacheKnown'> => ({ cacheRead: d.cached_tokens ?? 0, cacheWrite: d.cache_write_tokens ?? 0, ...(d.cached_tokens === undefined ? { cacheKnown: false as const } : {}) });
 
+/** The answer's reasoning items that can be sent back statelessly: only those carrying their encrypted content. */
+const reasoningOf = (r: OpenAI.Responses.Response): readonly ReplayBlock[] =>
+  r.output.flatMap((o) => (o.type === 'reasoning' && typeof o.encrypted_content === 'string' && o.encrypted_content !== '' ? [{ type: 'reasoning' as const, id: o.id, encrypted: o.encrypted_content, summary: o.summary.map((s) => s.text) }] : []));
+
 /** One request per call: its usage is the context it held, with its answer — the cached part is inside
  *  `input_tokens` on this API. The API names no window; the response names the model that served it. */
 const done = (r: OpenAI.Responses.Response, finish: Finish): StreamEvent => ({
   type: 'done',
   finish,
+  ...(reasoningOf(r).length === 0 ? {} : { replay: reasoningOf(r) }),
   ...(r.usage ? {} : { usageKnown: false as const }),
   providerTtftMs: null,
   usage: r.usage ? { input: r.usage.input_tokens, output: r.usage.output_tokens, ...cacheOf(r.usage.input_tokens_details) } : { ...EMPTY_USAGE, cacheKnown: false },
@@ -70,6 +75,7 @@ const toInput = (m: ChatMessage): OpenAI.Responses.ResponseInputItem[] => {
       return [{ role: 'user', content: userContent(m.content, m.images ?? []) }];
     case 'assistant':
       return [
+        ...(m.replay ?? []).flatMap((b): OpenAI.Responses.ResponseReasoningItem[] => (b.type === 'reasoning' ? [{ type: 'reasoning', id: b.id, encrypted_content: b.encrypted, summary: b.summary.map((text) => ({ type: 'summary_text', text })) }] : [])),
         ...(m.content === '' ? [] : [{ role: 'assistant' as const, content: m.content }]),
         ...m.toolCalls.map((c) => ({ type: 'function_call' as const, call_id: c.id, name: c.name, arguments: JSON.stringify(c.input) })),
       ];
@@ -104,10 +110,8 @@ async function* streamOpenai(client: () => Promise<Client>, req: ChatRequest, si
           tools: req.tools.map(toTool),
           tool_choice: req.toolChoice === 'none' ? 'none' : 'auto',
           max_output_tokens: room(req),
-          // A model whose API takes no reasoning — the price list says so (task row 63) — is sent none: priced now, it
-          // can be a cheap rung of the ladder, and an effort it does not take is a 400.
-          ...(capabilityOf(req.model)?.fastestEffort === null ? {} : { reasoning: { effort: req.effort } }),
-          text: { verbosity: 'low' },
+          // None to a model the price list says takes no reasoning (a 400); unstored, it comes back encrypted to resend.
+          ...(capabilityOf(req.model)?.fastestEffort === null ? {} : { reasoning: { effort: req.effort }, include: ['reasoning.encrypted_content' as const] }),
           store: false,
           prompt_cache_key: CACHE_KEY,
           stream: true,
