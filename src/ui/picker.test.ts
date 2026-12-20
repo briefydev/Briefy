@@ -76,14 +76,12 @@ describe('what the picker’s tick means', () => {
     expect(tab('supervisor')).toBe(-1);
   });
 
-  // First-time walk, 2026-11-28: the worker tab said "measured in this repo" on opus while every small task ran
-  // sonnet, and the reviewer tab "follows you" on a model chosen to differ from the worker's.
-  it('says what smaller tasks run, and why a reviewer differs, in words a first day reads', () => {
+  // First-time walk, 2026-11-28: the reviewer tab said "follows you" on a model chosen to differ from the worker's.
+  it('says why a worker runs its model, and why a reviewer differs, in words a first day reads', () => {
     const base = frontList({ worker: 'v:big', by: 'measured in this repo' });
-    const sized = { ...base, roles: base.roles.map((r) => (r.role === 'worker' ? { ...r, sizes: [{ size: 'small', model: 'w:small' }] } : r.role === 'reviewer' ? { ...r, by: 'follows the model you chose' } : r)) };
-    expect(opts(picker(tab('worker'), sized))[1]).toMatch(/✔\s+big tasks · small tasks run small$/u);
+    const apart = { ...base, roles: base.roles.map((r) => (r.role === 'reviewer' ? { ...r, by: 'follows the model you chose' } : r)) };
     expect(opts(picker(tab('worker'), base))[1]).toMatch(/✔\s+did the most work here$/u);
-    expect(opts(picker(tab('reviewer'), sized))[1]).toMatch(/✔\s+never the worker’s model$/u);
+    expect(opts(picker(tab('reviewer'), apart))[1]).toMatch(/✔\s+never the worker’s model$/u);
   });
 
   // Task row 125: the first start is a welcome — one line, no role chips; the roles follow what answers you.

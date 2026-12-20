@@ -517,11 +517,11 @@ describe('buildBrief', () => {
 
   // S179: #544's worker probed its agent's login files to learn whether a stand could log in and was parked for it.
   // A standing safety rule, not a bench arm: every mode carries it, whether BRIEFY_ONE_TURN=1 adds the one-turn rules or not.
-  // The worker habits that survived their re-check stand beside it the same way, in the cached front and never given
-  // up to the rules cap. Keeping green work before a slow step is a committer's, so a reviewer goes without.
+  // Briefy's own repo habits go to no project: how to work there is its own instructions'. Keeping green work before a
+  // slow step is a committer's, so a reviewer goes without.
   // Check once (owner, 2026-10-20): a committer runs only its touched tests, typecheck and lint, the verifier is the one
   // full pass, and a reviewer — once told "run its checks" — never runs them again on the tree the verifier passed.
-  it('tells every worker that logins, keys, tokens and the keychain are never probed, and the surviving habits, with or without BRIEFY_ONE_TURN=1', () => {
+  it('tells every worker that logins, keys, tokens and the keychain are never probed, and none of Briefy’s own habits, with or without BRIEFY_ONE_TURN=1', () => {
     const rule = 'Logins, keys, tokens and the keychain are never visible inside the jail: never probe for one, not even to see whether it exists.';
     const habits = ['passes when its file runs alone', 'never rerun the whole suite for it', 'Before asking anyone, look', 'gets run: run it once and quote the tail of its output', 'Reject padding: no `expect(true)`'];
     const green = 'commits your changes when you report';
@@ -537,7 +537,7 @@ describe('buildBrief', () => {
         const front = brief.text.slice(0, brief.text.indexOf('## task'));
         expect(front).toContain(rule);
         expect(front).toContain('uses a stand-in, or reports that part as host-only');
-        for (const habit of habits) expect(front).toContain(habit);
+        for (const habit of habits) expect(brief.text).not.toContain(habit);
         expect(front.includes(green)).toBe(mode !== 'review');
         for (const said of once) expect(front.includes(said)).toBe(mode !== 'review');
         expect(front.includes(reviewed)).toBe(mode === 'review');
@@ -616,7 +616,7 @@ describe('buildBrief', () => {
         expect(sent).toEqual([]);
       } else {
         const machine = process.platform === 'darwin' ? 'This host is macOS' : process.platform === 'linux' ? 'This host is Linux' : `This host is ${process.platform}`;
-        for (const told of ['Before asking anyone, look', 'Reject padding', 'commits your changes when you report', 'This worker runs unconfined: the jail is off.', machine, 'Your shell is zsh'])
+        for (const told of ['commits your changes when you report', 'This worker runs unconfined: the jail is off.', machine, 'Your shell is zsh'])
           expect(sent[0], JSON.stringify(started)).toContain(told);
         expect(sent[0]).not.toContain('carries no reading of the host');
       }
