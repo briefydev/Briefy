@@ -83,26 +83,12 @@ type Card = { readonly said: Promise<string>; readonly id: string; readonly ref:
 
 const keyOf = (ref: Ref): string => `${ref.taskId}\n${ref.question}`;
 
-/** A card outlives its clock for a late answer (P1), and the one ask that reads that answer is its own task asking the
- *  same words again — its checkpoint, which the parked line sends the question to. That ask raised a second card beside
- *  the first: the owner saw two, and the one left over stayed in `status.pending` (the lane's R20 review, M17). So the
- *  same words from the same task wait on the card already up. Keyed by the task as well as the words, because a card
- *  is its task's: a stop takes it down (`ask.ts withdraw`), and a card shared across tasks would come down under a
- *  task still waiting on it, or stay up for one already stopped. A checkpoint lists every question the task still has,
- *  so a card whose words it no longer carries — reworded, or settled — is answered into nothing, and comes down. So
- *  is one whose words the task was just answered another way — from memory, from another task's card, or by the
- *  supervisor under “never ask me”: memory is read before a late answer, a second late answer only writes over the
- *  first, and a rule that says nobody will be asked has no card left to put. And so is every card of a task that
- *  ends, done or failed — which is how most of them end: a worker told "no answer yet" carries on and reports, with no
- *  checkpoint and no second ask (the lane's second R20 review). A waiter still on one then is a leg that ended under
- *  it, and it reads the card as a stopped task's. Ended includes the retake after a lighter worker, never a pause: a card stays up
- *  while its task is paused, and the answer it gets is kept (`held.late`) for the resumed run's same question. And so
- *  does a card whose asking worker stopped waiting on it — a pause or a switch cut its turn under the card (row 41) —
- *  unless another ask of its task still waits on it: a checkpoint carrying its words reads it there.
- *
- *  The task's run waits on the card — a stop takes it down, a tell goes to it, the dial reaching full-auto
- *  answers it. A card the worker carries on past (`ref.waited` false) holds nothing, and is still the dial's to take:
- *  full-auto would not have raised it. */
+/** **One card per task and words**: the same words from the same task wait on the card already up, and no other task's
+ *  ask reads it or its answer. It comes down when its task's checkpoint no longer carries its words, when the task was
+ *  answered those words another way (a late answer, or the supervisor), when the task ends (done or failed, a retake
+ *  included, never a pause: the answer given then is kept for the resumed run), and when its asking worker stopped
+ *  waiting and no other ask of the task still does. A card the worker carries on past (`ref.waited` false) holds
+ *  nothing, and is still the dial's to take. */
 const createCards = (asker: Asker): Cards => {
   const up = new Map<string, Card>();
   // The tasks that have ended and not started again. `end` alone was not enough: an ask whose card goes up after its
@@ -147,7 +133,7 @@ const createCards = (asker: Asker): Cards => {
   };
 };
 
-/** What the answerer keeps between asks: the answers given late, by their words, and the cards still up. */
+/** What the answerer keeps between asks: the answers given late, by task and words, and the cards still up. */
 type Held = { readonly late: Map<string, string>; readonly cards: Cards };
 
 /** The words a card comes down with that are nobody's answer, and so are kept for nothing: its task took it down
@@ -197,7 +183,7 @@ const fromUser = (held: Held, ref: Ref, signal?: AbortSignal, late?: (answer: st
       waiting = false;
       const given = answer === NO_CLIENT ? null : answer;
       if (given !== null && !NOBODYS.has(given)) {
-        held.late.set(ref.question, given);
+        held.late.set(keyOf(ref), given);
         if (timedOut) late?.(given);
       }
       resolve(given);
@@ -401,8 +387,8 @@ export const createAnswerer = (deps: Deps): Answerer => {
     if (owed !== null) return owed;
     // No answer is guessed from memory by shared words: the owner's kept rules are in the worker's brief already, and
     // a fact that only shared two words with the question was handed back as the owner's answer (2026-09-25).
-    const already = held.late.get(question) ?? null;
     const asked: Ref = { taskId, question, options };
+    const already = held.late.get(keyOf(asked)) ?? null;
     const decidedText = already === null ? await supervised(deps, asked) : null;
     const settled = already ?? decidedText;
     // Where somebody is asked, a task's worker carries on while the owner reads the card; a room's waits on it below.
