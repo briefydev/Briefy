@@ -1,6 +1,8 @@
 import type { SDKMessage, StopHookInput } from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, it } from 'vitest';
-import { doneChecked, factOf, testsDue, type Checking, type Ran, type Step } from './claude-checked.js';
+import { err } from '../core/result.js';
+import { lookOf } from '../harness/shell-look.js';
+import { doneChecked, factOf, ranOf, testsDue, type Checking, type Ran, type Step } from './claude-checked.js';
 import { claudeControls } from './claude-controls.js';
 import { wholeHarness } from './claude-own.js';
 import { heardDoor } from './own-fixture.js';
@@ -19,7 +21,9 @@ describe('testsDue', () => {
   it('skips with no declared check, a change to docs, media or data alone, or the check’s command after the last change', () => {
     expect(testsDue([edit('src/a.ts')], [])).toBeNull();
     expect(testsDue([edit('README.md'), edit('cut.mp4'), edit('data.csv'), shell('ls')], [NPM])).toBeNull();
-    expect(testsDue([edit('src/a.ts'), shell('npm run -s test -- src/a.test.ts')], [NPM])).toBeNull();
+    expect(testsDue([edit('src/a.ts'), shell(' npm run -s test ')], [NPM])).toBeNull();
+    // A line that only holds the command is not its run: `npm run -s test | tail` exits as tail does.
+    expect(testsDue([edit('src/a.ts'), shell('npm run -s test | tail -5')], [NPM])).toBe('npm run -s test');
     expect(testsDue([edit('src/a.ts'), shell('bun --bun node_modules/vitest/vitest.mjs run src/a.test.ts')], [NPM])).toBe('npm run -s test');
     expect(testsDue([shell('pytest'), edit('calc.py')], [{ name: 'pytest', run: 'python3 -m pytest' }])).toBe('python3 -m pytest');
   });
@@ -31,6 +35,13 @@ describe('testsDue', () => {
     expect(testsDue([edit('src/x.ts')], [lint, { ...NPM, scoped: 'npx vitest run {tests}' }])).toBe('npm run -s test');
     expect(testsDue([edit('src/x.ts')], [lint, { ...NPM, covers: ['src/**'] }])).toBe('npm run -s test');
     expect(testsDue([edit('src/x.ts')], [lint, NPM])).toBe('npm run -s lint');
+  });
+
+  // A real red whose output said EACCES was dropped as the jail's refusal: only a jail that never started says nothing.
+  it('keeps a red that only reads like a refusal, noted, and drops a run whose jail never started', () => {
+    const red = ranOf(lookOf('npm test', err('Error: EACCES: permission denied, open \'/x\'\nTests 1 failed')));
+    expect([red?.ok, red?.output.endsWith('· note: this may be the jail refusing something: Error: EACCES: permission denied, open \'/x\'')]).toEqual([false, true]);
+    expect(ranOf(lookOf('npm test', err('sandbox-exec: sandbox_apply: Operation not permitted')))).toBeNull();
   });
 
   it('says the count a runner printed', () => {
@@ -120,6 +131,26 @@ describe('doneChecked', () => {
     expect(checking.asked).toEqual(['/repo']);
     expect(checking.runs).toEqual([]);
     expect(h.seen).toEqual([]);
+  });
+
+  // The agent's own run counts, in the CLI's shell too; a red it already had before its change is drawn, not sent back.
+  it('counts the CLI’s own run of the check, and sends back no red that was there before the change', async () => {
+    const { h, door } = heardDoor();
+    const checking = faked([{ ok: false, output: 'FAIL src/a.test.ts' }]);
+    const checked = doneChecked(door, '/repo', checking);
+    const ran = (id: string, failed?: true): void => {
+      checked.heard(wrote(id, 'Bash', { command: 'npm run -s test' }));
+      checked.heard(answered(id, failed === undefined ? {} : { failed }));
+    };
+    editedIn(checked.heard, 'e1');
+    ran('b1');
+    expect(await checked.stop(FIRST, undefined, { signal: AbortSignal.timeout(1000) })).toEqual({});
+    checked.began();
+    ran('b2', true);
+    editedIn(checked.heard, 'e2');
+    expect(await checked.stop(FIRST, undefined, { signal: AbortSignal.timeout(1000) })).toEqual({});
+    expect(checking.runs).toEqual(['npm run -s test']);
+    expect(h.said[0]).toContain('it failed before this turn’s change too, so it is not sent back');
   });
 
   // Only PreToolUse reached the installed CLI until 2026-12-03: the after-call hook (an edit's measures) and this Stop
