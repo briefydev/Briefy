@@ -200,12 +200,12 @@ export const spill = (d: SpillDeps): { readonly stop: () => void } => {
     else usageBack(spec);
   };
 
-  /** A turn or a task that failed in the words of a key's credit gone, or a plan's usage spent (S206: the forwarder may
-   *  never see the code) — the limit held daemon-wide, and its card raised from that as from the forwarder's word. */
-  const failed = (message: string): void => {
+  /** A turn or a task that failed on a key's credit gone, or on a plan's usage spent where a vendor's error said it: a
+   *  task's own words, a model's answer among them, never hold a plan. */
+  const failed = (message: string, { vendor }: { readonly vendor: boolean }): void => {
     const broke = KEYS.find((k) => k.broke.test(message));
     if (broke !== undefined) void creditOut(broke);
-    heardSpent(message);
+    if (vendor) heardSpent(message);
   };
 
   // The chat's own word on its plan goes where every worker's does: the bus, which the quota reads too.
@@ -214,7 +214,7 @@ export const spill = (d: SpillDeps): { readonly stop: () => void } => {
   });
   const unsubscribed = d.bus.subscribe((e) => {
     if (e.type === 'worker.quota') heard(e);
-    if (e.type === 'turn.error' || e.type === 'task.failed') failed(e.message);
+    if (e.type === 'turn.error' || e.type === 'task.failed') failed(e.message, { vendor: e.type === 'turn.error' || e.fault !== undefined });
   });
   for (const spec of KEYS) {
     const cap = apiLimits.get(spec.worker);

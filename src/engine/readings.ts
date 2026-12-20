@@ -4,8 +4,7 @@
 import { basename } from 'node:path';
 import { atBreakpoint, barSubject, holdingKeys } from '../ui/breakpoint.js';
 import { cardAsks, cardHere } from '../ui/card-home.js';
-import { addressedCard, typingShell } from '../ui/card-model.js';
-import { ruleHint, typingRule } from '../ui/rule-draft.js';
+import { typingShell } from '../ui/card-model.js';
 import type { Question } from '../ui/state.js';
 import { workerInFront } from '../ui/cockpit-tree.js';
 import type { DeckRow } from '../ui/deck.js';
@@ -16,7 +15,6 @@ import { closedRoom, namedOf, restingRoom, signedOutRoom, spentOnGoal, type Task
 import { completeOf as completion, type Complete, type PreviewContext } from '../ui/complete.js';
 import type { State } from './session.js';
 import type { Stamped } from '../core/events.js';
-import { DEFAULT_FRESH } from '../core/prefer.js';
 import { workingWorkers } from '../ui/screens/crew.js';
 import { taskChanges } from '../ui/tree-board.js';
 import { titleOf, type Titles } from '../ui/work-title.js';
@@ -31,15 +29,11 @@ export const statusLineOf = (st: State, live: LiveInput): StatusLine => {
   const { subject: pane, held } = barSubject(st.ui);
   const here = st.extra.repos.find((r) => r.repo === st.attached.folder);
   const room = st.ui.attached === null ? undefined : st.tree.tasks[st.ui.attached];
-  return statusOf({ profile: st.ui.profile, shadowed: st.ui.shadow.state === 'shadow', live, screen: st.screen, fronts: st.extra.fronts, branch: here?.branch ?? '', subject: pane, attached: st.ui.attached !== null && st.ui.attached === pane, held, asks: askedBy(asksOf(st), st), gone: st.extra.gone, stopped: st.extra.stopped, daemonBusy: st.extra.daemonBusy, signedOut: signedOutRoom(room), shell: typingShell(st.editor.text, st.ui, questionOf(st)), tour: st.ui.tour !== null, leave: st.ui.leave, update: st.extra.update ?? null, ...ruleOf(st) });
+  return statusOf({ profile: st.ui.profile, shadowed: st.ui.shadow.state === 'shadow', live, screen: st.screen, fronts: st.extra.fronts, branch: here?.branch ?? '', subject: pane, attached: st.ui.attached !== null && st.ui.attached === pane, held, asks: askedBy(asksOf(st), st), gone: st.extra.gone, stopped: st.extra.stopped, daemonBusy: st.extra.daemonBusy, signedOut: signedOutRoom(room), shell: typingShell(st.editor.text, st.ui, questionOf(st)), tour: st.ui.tour !== null, leave: st.ui.leave, update: st.extra.update ?? null });
 };
 
 const askedBy = (q: Question | null, st: State): string | undefined =>
   q === null ? undefined : q.taskId === undefined ? 'briefy' : titleOf(q.taskId, { tasks: st.tree.tasks, goals: st.screen.names }) || 'planned work';
-
-/** A line that will be kept as a rule, and where it will hold (task row 93) — never while a card has the line to answer. */
-const ruleOf = (st: State): { readonly rule?: { readonly text: string; readonly short: string } } =>
-  typingRule(st.editor.text) && !addressedCard(st.ui, questionOf(st)) ? { rule: ruleHint(st.editor.text, st.ui.rulesFresh ?? DEFAULT_FRESH) } : {};
 
 /** At a breakpoint in the terminal whose keys you hold (`breakpoint.ts`): only then does the bar speak over it. */
 const atBreakpointHere = (st: State): boolean => {

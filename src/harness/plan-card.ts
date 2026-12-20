@@ -54,21 +54,8 @@ export const retryInitialPlan = (
  *  The words are `core/goal.ts`'s one table, which the cockpit draws its rows and its key row from too (R7). */
 const CARD_OPTIONS: readonly string[] = PLAN_ANSWERS.map((a) => a.answer);
 const DROPPED = 'you dropped the plan';
-/** A bare yes is what fingers type; anything longer is a sentence, and a sentence is feedback. */
-const BARE: readonly (readonly [string, PlanVerdict])[] = [
-  ['y', 'full-auto'],
-  ['yes', 'full-auto'],
-  ['allow', 'full-auto'],
-  ['n', 'drop'],
-  ['no', 'drop'],
-  ['deny', 'drop'],
-  ['drop', 'drop'],
-];
-/** Every answer that is one of the three, lowercased **once**, against what `verdictOf` lowercases on the way
- *  in: the label a row sends, its digit, and the bare words. Three sets held the labels as written while the
- *  comparison lowercased the answer, so a label never matched and fell through to feedback — the owner pressed
- *  `2` and the daemon planned again "for: Yes, manually approve edits" (D6, 2026-09-16). One table, one case. */
-const VERDICTS: ReadonlyMap<string, PlanVerdict> = new Map([...PLAN_ANSWERS.flatMap((a, i): (readonly [string, PlanVerdict])[] => [[a.answer.toLowerCase(), a.means], [String(i + 1), a.means]]), ...BARE]);
+/** The card's own answers, by label or row number; any other answer is feedback. */
+const VERDICTS: ReadonlyMap<string, PlanVerdict> = new Map(PLAN_ANSWERS.flatMap((a, i): (readonly [string, PlanVerdict])[] => [[a.answer.toLowerCase(), a.means], [String(i + 1), a.means]]));
 const verdictOf = (answer: string): PlanVerdict | null => VERDICTS.get(answer.trim().toLowerCase()) ?? null;
 
 /** What an approved plan runs as, so the answer to the card is also the answer to "how much may it do". */

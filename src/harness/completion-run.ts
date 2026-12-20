@@ -67,9 +67,8 @@ export const createCompletions = (o: Pick<TaskRunnerOptions, 'store' | 'bus' | '
     refs.set(p.taskId, kept.value);
     // **What its checks kept, into your project's Exports/Drafts at once** (`kept-saved.ts`), before the done says so.
     await saveDraft({ store: o.store, bus: o.bus }, p.lease.worktree.repo, { taskId: p.taskId, head: kept.value.head, v: proof.v });
-    // Briefy's own word on the pull request, where origin is no GitHub, before the done line says the worker's.
-    const report = next.outcome.value;
-    await sayPublished({ store: o.store, bus: o.bus, repo: p.lease.worktree.repo }, p.taskId, { head: kept.value.head, request: requestLine(p), said: [report.summary, ...report.open_questions].join('\n') });
+    // Where origin is no GitHub, the branch on origin that already holds the head.
+    await sayPublished({ store: o.store, bus: o.bus, repo: p.lease.worktree.repo }, p.taskId, { head: kept.value.head });
     return next;
   };
   const answer = async (p: Progress, r: Leg): Promise<Next> => {

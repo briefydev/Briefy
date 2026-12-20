@@ -218,14 +218,10 @@ describe('a line said for this project (row 91)', () => {
     expect(liftsIn(h.store, API)).toEqual([{ kind: 'spend', usd: 200, per: 'day' }]);
   });
 
-  // S47/S67/S108, "when unsure, ask once": a line unsure whether it is a rule or a fact was kept whole, as feedback.
-  // Asked instead, nothing is kept until the answer — a line that names its kind, which is what the chips send.
-  it('asks once which kind an unsure line is, keeps nothing until answered, and keeps the answer’s kind', () => {
+  // Which kind an unsure line is, the chat model asks; a line that names its kind keeps that kind.
+  it('keeps the kind a line names', () => {
     const h = bootHarness();
     const curator = createCurator(h.store, h.bus, API);
-    const said = keep(curator, { text: 'Not sure whether this is a rule or a fact: spend up to $200 a day', source: 'turn:t1' });
-    expect(said).toBe('Nothing kept yet: keep “spend up to $200 a day” as a rule, or as a fact about this project?');
-    expect(listMemories(h.store, { repo: API })).toEqual([]);
     expect(kindOf('remember as a fact: spend up to $200 a day')).toBe('project');
     keep(curator, { text: 'remember this rule: spend up to $200 a day', source: 'turn:t2' });
     expect(liftsIn(h.store, API)).toEqual([{ kind: 'spend', usd: 200, per: 'day' }]);

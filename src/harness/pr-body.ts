@@ -239,12 +239,11 @@ const testing = (store: Store, row: TaskRow): readonly string[] => [`- checks: $
  *  (`/report`), never the repo's (the owner, 2026-12-13: "ugly footer" on a public pull request). */
 const FOOTER = '<sub>Opened by Briefy</sub>';
 
-/** The issue the work closes, as its tracker reads it: a task filed from a GitHub issue says `Closes #7` (`issues.ts`)
- *  and GitHub closes it at the merge; one filed from Linear says `Fixes ENG-12` (`linear.ts`), which Linear's GitHub
- *  link closes the same way. */
+/** The issue the work closes, from the line Briefy itself wrote last when it filed the issue: `Closes #7` from GitHub
+ *  (`issues.ts`), `Fixes ENG-12` from Linear (`linear.ts`); the issue's own words never name it. */
 const closing = (brief: string): readonly string[] => {
-  const issue = ISSUE_REF.exec(brief)?.[1];
-  const linear = LINEAR_REF.exec(brief)?.[1];
+  const issue = [...brief.matchAll(ISSUE_REF)].at(-1)?.[1];
+  const linear = [...brief.matchAll(LINEAR_REF)].at(-1)?.[1];
   return [...(issue === undefined ? [] : [`Closes #${issue}`, '']), ...(linear === undefined ? [] : [`Fixes ${linear}`, ''])];
 };
 

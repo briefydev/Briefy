@@ -136,14 +136,14 @@ export const ownWords = (text: string, line: string): boolean => {
 
 type Tells = { readonly tell: (taskId: string, text: string, by?: 'briefy') => Result<string, string>; readonly resume?: (taskId: string, settled?: string, by?: 'briefy', ownerResume?: true) => Promise<Result<string, string>> };
 
-/** The chat's hands, each tell — and each resume's settled words (S97) — marked with whose words it carries against the
- *  line of the turn it runs in (row 79). */
+/** The chat's hands: a tell passed on in a turn the person typed is theirs, one on a turn of Briefy's own news is
+ *  Briefy's; a resume's settled words are the person's only as they typed them. */
 export const markedTells = <T extends Tells>(tasks: T, line: () => string): T => {
   const whose = (text: string, by?: 'briefy'): 'briefy' | undefined => by ?? (ownWords(text, line()) ? undefined : 'briefy');
   const { resume } = tasks;
   return {
     ...tasks,
-    tell: (taskId: string, text: string, by?: 'briefy') => tasks.tell(taskId, text, whose(text, by)),
+    tell: (taskId: string, text: string, by?: 'briefy') => tasks.tell(taskId, text, by ?? (line().trim() === '' ? 'briefy' : undefined)),
     ...(resume === undefined ? {} : { resume: (taskId: string, settled?: string, by?: 'briefy', ownerResume?: true) => resume(taskId, settled, settled === undefined || settled.trim() === '' ? by : whose(settled, by), ownerResume) }),
   };
 };

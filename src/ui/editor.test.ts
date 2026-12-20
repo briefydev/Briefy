@@ -112,10 +112,11 @@ describe('editor', () => {
     expect(e.text).toBe('keep this part');
     e = run(e, { type: 'yankPop' });
     expect(e.text).toBe('keep this partpart');
-    // ^J is a newline, whether it arrives as the byte or as the letter with ctrl; ∂ is ⌥D on a Mac.
+    // ^J is a newline, whether it arrives as the byte or as the letter with ctrl; ∂ typed is text, ⌥D is the chord.
     expect(keyToAction('\n', none)).toEqual({ type: 'newline' });
     expect(keyToAction('j', { ...none, ctrl: true })).toEqual({ type: 'newline' });
-    expect(keyToAction('∂', none)).toEqual({ type: 'killWordForward' });
+    expect(keyToAction('∂', none)).toEqual({ type: 'insert', text: '∂' });
+    expect(keyToAction('d', { ...none, meta: true })).toEqual({ type: 'killWordForward' });
     e = run(e, { type: 'undo' });
     expect(e.text).toBe('keep this part');
     e = run(e, { type: 'set', text: 'line one\nline two' }, { type: 'up' });

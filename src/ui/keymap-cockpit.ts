@@ -27,8 +27,6 @@ import type { Watched } from './screens/live-worker.js';
 import type { Command, Focus, KeyContext, Ui } from './keymap.js';
 import type { KeysOf } from './screens/keys.js';
 import { changesSaid, settingsBack, SETTINGS_OPEN } from './settings-keys.js';
-import { nextPlace, typingRule } from './rule-draft.js';
-import { DEFAULT_FRESH } from '../core/prefer.js';
 import { headerRowsAt } from './screens/cockpit-sidebar.js';
 import { filterCommands } from './screens/sidebar-crew.js';
 import { chipKey, decisionEnter, decisionKey, offerKeys } from './keymap-offer.js';
@@ -507,13 +505,10 @@ export const emptyEnter = (c: Pick<KeyContext, 'editor' | 'popup' | 'ui' | 'focu
 };
 
 /** **Tab with nothing to complete** (§6): the keys move to the next region on screen — each pane of the work area, then
- *  the diff pane where there is one, which could otherwise be reached only with the mouse. On a line that will be kept as
- *  a rule it moves where that rule holds instead — this project, every project, the team — by writing the words at the
- *  line's end (task row 93, `rule-draft.ts`), the words a phone or a script would say. */
+ *  the diff pane where there is one, which could otherwise be reached only with the mouse. */
 export const tabKey = (c: KeyContext): Command[] => {
   // The guess at your next line, drawn in the empty composer, is what Tab takes first (task row 96): into the draft,
   // to send as it is or to change.
   if (c.editor.text === '' && typeof c.guess === 'string') return [{ type: 'edit', action: { type: 'set', text: c.guess } }];
-  if (typingRule(c.editor.text)) return [{ type: 'edit', action: { type: 'set', text: nextPlace(c.editor.text, c.ui.rulesFresh ?? DEFAULT_FRESH) } }];
   return [patch({ cockpit: focusPane(c.ui.cockpit, nextRegion(c.ui.cockpit, { diff: sizedOf(c.ui, c.columns).diff, dock: c.ui.cockpitAt.dock })) })];
 };

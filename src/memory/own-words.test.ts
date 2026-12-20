@@ -308,13 +308,6 @@ describe('what a kept line compiles to (P13)', () => {
       expect([line, standingLine(line)]).toEqual([line, false]);
     }
   });
-
-  // S47/S67/S108: "Not that edit: keep the retry loop …" was kept as the rule "never that edit: keep the retry loop …".
-  it('never reads a correction of the last edit as a standing rule', () => {
-    for (const line of ['Not that edit: keep the retry loop and drop the new flag', 'not that change, never touch the lockfile']) {
-      expect([line, standingLine(line)]).toEqual([line, false]);
-    }
-  });
 });
 
 // The owner's speed drive, 2026-09-25: an order about one task, written in full sentences, was kept as a standing rule

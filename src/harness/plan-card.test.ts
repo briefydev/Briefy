@@ -173,12 +173,14 @@ describe('the plan card reads its own labels as the answers they are', () => {
     expect(asked).toHaveLength(1);
   });
 
-  it('the digits and the bare words still answer, whatever their case', async () => {
+  it('answers only with its own rows: a bare yes, allow or no is feedback, never auto mode', async () => {
     expect((await raised(['1'])).out?.profile).toBe('full-auto');
     expect((await raised(['2'])).out?.profile).toBe('manual');
-    expect((await raised(['YES'])).out?.profile).toBe('full-auto');
     expect((await raised(['3'])).out).toBeNull();
-    expect((await raised(['No'])).out).toBeNull();
+    for (const bare of ['y', 'YES', 'allow', 'No']) {
+      const { out, asked } = await raised([bare, EACH]);
+      expect([asked.length, out?.profile], bare).toEqual([2, 'manual']);
+    }
   });
 
   // Wave 7: Briefy plans nothing itself. A sentence brings the same list back up, saying so; the chat changes the list.

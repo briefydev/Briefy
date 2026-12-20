@@ -1,5 +1,4 @@
 // The front wakes when something lands (tasks 2026-09-17 row 1), and a pause is said as a pause (row 8).
-import { NOT_PUBLISHED, PUBLISHED_AS_ASKED } from './pr-asked.js';
 import { describe, expect, it, vi } from 'vitest';
 import { createBus, stampedSchema, type Stamped } from '../core/events.js';
 import { until } from '../workers/fixture.js';
@@ -108,12 +107,8 @@ describe('what the daemon wakes the front with', () => {
     const waived = 'handed back — nothing more will happen to this on its own · not reviewed: the judge saw the task line and the report, not the diff, and asked for no review · /report 4795 has the detail · /review 4795 buys one · /merge 4795 lands the work';
     expect([waived.length > 200, wakeLine(stamped({ type: 'task.alert', taskId: '4795', kind: 'no-take', detail: waived }))]).toEqual([true, `#4795: ${waived}`]);
     expect(wakeLine(stamped({ type: 'task.started', taskId: '5', workerId: 'w', adapter: 'a', cwd: '', rulesHash: '', cardHash: '', reason: '', light: false }))).toBeNull();
-    // The pull request asked for, published by Briefy as the work finished (the fourth matrix, 2026-12-01), is news; any
-    // other word of a PR's stays on its row.
-    const out = `${PUBLISHED_AS_ASKED} — opened PR #7 · https://github.com/o/r/pull/7`;
-    // …and so is why it did not go out (the fifth matrix): a PR job always ends on one line in the chat.
-    const not = `${NOT_PUBLISHED} — add --json flag · checks: test ✓ · your rule refuses this: never push`;
-    expect([out, not, 'updated PR #7'].map((detail) => wakeLine(stamped({ type: 'task.alert', taskId: '1', kind: 'pr', detail })))).toEqual([`#1: ${out}`, `#1: ${not}`, null]);
+    // A PR's word stays on its row.
+    expect(wakeLine(stamped({ type: 'task.alert', taskId: '1', kind: 'pr', detail: 'updated PR #7' }))).toBeNull();
   });
 
   // Row 41 (2026-10-01): the row said `ungated` and the front, told only "done", reported a pass.
