@@ -249,13 +249,11 @@ describe('a teammate asking Briefy to fix their PR', () => {
   });
 
   // A comment is no permission: the push meets the owner's rules, as every push Briefy takes up on its own does.
-  it('pushes as before under a rule that names another act', async () => {
-    const { said, fix, tip } = await fixLanded({ rule: 'never deploy to cloudflare' });
-    expect([tip, said.at(-1)]).toEqual([fix, expect.stringContaining(`Fixed in ${fix.slice(0, 8)}`)]);
-  });
-
-  it('pushes with no card on full-auto where the folder’s /github word pushes', async () => {
-    const { said, fix, tip } = await fixLanded({ card: null, publishing: 'pr' });
+  it.each([
+    ['as before under a rule that names another act', { rule: 'never deploy to cloudflare' }],
+    ['with no card on full-auto where the folder’s /github word pushes', { card: null, publishing: 'pr' }],
+  ] as const)('pushes %s', async (_name, o) => {
+    const { said, fix, tip } = await fixLanded(o);
     expect([tip, said.at(-1)]).toEqual([fix, expect.stringContaining(`Fixed in ${fix.slice(0, 8)}`)]);
   });
 
