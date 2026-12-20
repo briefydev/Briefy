@@ -1,16 +1,17 @@
-// **`@briefy fix` on anyone's PR** (the owner, 2026-09-26: ahead of a review-only product). Briefy's review of a PR it did
-// not open ends "Reply `@briefy fix`". A comment saying so, from someone with a say in the repo, files one fix task on
-// that PR's own head, told the review's line comments and the words of the ask; when it lands, its commits are pushed
-// to the PR's branch — the teammate's own PR moves, Briefy opens nothing of its own — and the ask is answered with
-// what changed. A PR from a fork is not Briefy's to push to, and it says so.
+// **`@briefy fix` on anyone's PR**. Briefy's review of a PR it did not open ends "Reply `@briefy fix`". A comment saying
+// so, from someone with a say in the repo, files one fix task on that PR's own head, told the review's line comments and
+// the words of the ask; when it lands and the push is allowed, its commits are pushed to the PR's branch — Briefy opens
+// nothing of its own — and the ask is answered with what changed. A PR from a fork is not Briefy's to push to.
 //
 // The task answers to the PR (`reviewOf: pr:<n>`), not to a task of the board, so Briefy's own review, disposition,
 // re-check and stall watch all leave it alone: its ending is this module's.
+import type { PublishingDoor } from '../core/config.js';
 import type { EventBus } from '../core/events.js';
 import { briefLine } from '../core/intent.js';
 import { err, ok, type Result } from '../core/result.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
 import type { StartTask } from '../tools/types.js';
+import type { Asker } from './ask.js';
 import type { Gh } from './gh.js';
 import { OWN_MARK } from './pr-read.js';
 import { PROOF_HEADING } from './prove.js';
@@ -69,7 +70,7 @@ const headline = (summary: string): string => {
 export type ReviewFixes = { readonly look: (pr: Askable) => Promise<void>; readonly stop: () => void };
 
 /** Asks read on each look; each fix, when it lands, pushed to its PR and answered. */
-export const reviewFixes = (d: { readonly gh: Gh; readonly cwd: string; readonly store: Store; readonly bus: EventBus; readonly start: StartTask }): ReviewFixes => {
+export const reviewFixes = (d: { readonly gh: Gh; readonly cwd: string; readonly store: Store; readonly bus: EventBus; readonly start: StartTask; readonly asker: Pick<Asker, 'ask'>; readonly auto: () => boolean; readonly publishing?: PublishingDoor }): ReviewFixes => {
   const done = new Set<string>();
   const fixing = new Map<string, { readonly pr: Askable }>();
   const answer = async (pr: Askable, text: string): Promise<void> => {
@@ -93,13 +94,19 @@ export const reviewFixes = (d: { readonly gh: Gh; readonly cwd: string; readonly
     d.start(filed.value, brief, 'implement', { from: pr.head });
     await answer(pr, `On it — fixing this on \`${pr.branch}\` as task #${filed.value}.`);
   };
+  /** Null where the push may go: on full-auto with a `/github` word that pushes, or on the person's yes on a card. */
+  const heldBack = async (row: TaskRow, pr: Askable): Promise<string | null> => {
+    if (d.auto() && ((await d.publishing?.now()) ?? 'local') !== 'local') return null;
+    const said = await d.asker.ask(`Push fix #${row.id} to ${pr.branch} on origin, as a teammate asked on PR #${String(pr.number)}?`, ['allow', 'deny'], { taskId: row.id, kind: 'permission' });
+    return said === 'allow' ? null : 'you kept it here';
+  };
   const landed = async (row: TaskRow, pr: Askable): Promise<void> => {
-    // The ask is a trusted teammate's (`askOn`), and a comment is still no permission: the push meets the owner's rules
-    // and the jail's word as any push Briefy takes up on its own (`judge.ts mayBriefy`). A refusal is said on the task;
-    // the PR is told only that the fix is held, never the owner's words.
+    // A teammate's comment is no permission: the push meets the owner's rules and the jail's word, then asks on a card
+    // unless a standing word covers it. A refusal is said on the task; the PR is told only that the fix is held.
     const allowed = await mayBriefy({ store: d.store, unattended: true }, 'push', `the fix #${row.id} to ${pr.branch} on origin`);
-    if (!allowed.ok) {
-      sayPr(d, row.id, `PR #${String(pr.number)}: fix #${row.id} did not push — ${allowed.error} · stopped here, it is yours`);
+    const held = allowed.ok ? await heldBack(row, pr) : allowed.error;
+    if (held !== null) {
+      sayPr(d, row.id, `PR #${String(pr.number)}: fix #${row.id} did not push — ${held} · stopped here, it is yours`);
       await answer(pr, `The fix (task #${row.id}) is ready and was not pushed to \`${pr.branch}\`: the repo's owner holds it.`);
       return;
     }
