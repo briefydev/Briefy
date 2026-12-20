@@ -5,6 +5,8 @@ import { ownNaming, writing, wrote, type Writing, type Wrote } from './calling.j
 import { once, streamOn, type Step } from './stream.js';
 import { EMPTY_USAGE, parseToolInput, type ChatMessage, type ChatRequest, type Finish, type Image, type Provider, type StreamEvent, type ToolSpec, type Usage } from './types.js';
 import { capabilityOf, roomToReason, windowIn } from './models.js';
+import { approxTokens } from '../core/tokens.js';
+import type { Fault } from '../core/fault.js';
 
 /** One cache key per user keeps OpenAI's automatic prefix cache routed to the same shard. */
 const CACHE_KEY = 'briefy-front';
@@ -124,9 +126,23 @@ async function* streamOpenai(client: () => Promise<Client>, req: ChatRequest, si
  *  its own (`auth.ts` `ollamaWindow`); the vendor's API says none. */
 type WindowOf = (model: string) => Promise<number | null>;
 
-/** The answer's reading with the window the server says, where it says one (task row 52). */
-async function* windowed(events: AsyncIterable<StreamEvent>, windowOf: WindowOf, model: string): AsyncGenerator<StreamEvent> {
-  for await (const ev of events) yield ev.type === 'done' && ev.reading !== undefined ? { ...ev, reading: { ...ev.reading, window: await windowOf(model) } } : ev;
+/** A failed request larger than the window the server says it runs the model at: that, and the fix, in plain words. */
+const unfitted = (window: number | null, req: ChatRequest): Fault | null => {
+  const asked = approxTokens(`${req.prefix}${JSON.stringify(req.messages)}${JSON.stringify(req.tools)}`);
+  if (window === null || asked < window) return null;
+  const n = (k: number): string => k.toLocaleString('en-US');
+  return { what: 'The chat does not fit in this model’s window', why: `${req.model} runs with a ${n(window)}-token window, and this chat needs about ${n(asked)}.`, next: 'Start Ollama with OLLAMA_CONTEXT_LENGTH=32768 (or more), or choose a model whose num_ctx is bigger with /use', fix: null };
+};
+
+/** The answer's reading with the window the server says, where it says one (task row 52), and a failure the window explains. */
+async function* windowed(events: AsyncIterable<StreamEvent>, windowOf: WindowOf, req: ChatRequest): AsyncGenerator<StreamEvent> {
+  for await (const ev of events) {
+    if (ev.type === 'done' && ev.reading !== undefined) yield { ...ev, reading: { ...ev.reading, window: await windowOf(req.model) } };
+    else if (ev.type === 'error' && ev.fault === undefined) {
+      const fault = unfitted(await windowOf(req.model), req);
+      yield fault === null ? ev : { ...ev, fault };
+    } else yield ev;
+  }
 }
 
 /** `baseURL` points the same client at any OpenAI-compatible server: Ollama's `/v1`, an endpoint of the
@@ -139,7 +155,7 @@ export const openaiProvider = (apiKey: string, baseURL: string, windowOf?: Windo
     toolMode: 'dispatch',
     keepsHistory: false,
     outputCap: room,
-    stream: (req, signal) => (windowOf === undefined ? streamOpenai(client, req, signal) : windowed(streamOpenai(client, req, signal), windowOf, req.model)),
+    stream: (req, signal) => (windowOf === undefined ? streamOpenai(client, req, signal) : windowed(streamOpenai(client, req, signal), windowOf, req)),
     close: () => Promise.resolve(),
   };
 };

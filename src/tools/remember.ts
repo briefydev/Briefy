@@ -12,7 +12,7 @@ export const remember = defineTool({
   // A model names the goal, as `delegate` does; its stored repo decides where the memory is kept.
   schema: proposalSchema.omit({ source: true, here: true }).extend({
     kind: filedKind.default('feedback'),
-    onGoal: z.string().regex(/^g\d+$/u).optional().describe('the goal this instruction or reference belongs to (g1); use kind task or reference'),
+    onGoal: z.string().regex(/^g\d+$/u).optional().describe('the id of a goal the board lists that this instruction or reference belongs to; use kind task or reference'),
   }),
   permission: 'write',
   cost: 'io',

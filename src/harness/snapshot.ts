@@ -1,16 +1,11 @@
-// **An undo snapshot instead of a card** (the owner, 2026-11-30: "an undo snapshot instead of a card"). A line the person
-// typed at auto-edits or above that may delete, replace or run a program written on the line inside their project
-// asked "run … as you?" where a plain agent CLI asks nothing. Now the project is kept as it was first, the line runs in
-// the jail that writes the project (`shell.ts shellJail`), and `^Z` puts the project back (`core/undo.ts`).
+// **An undo snapshot instead of a card**: the project is kept before a chat's line runs, and `^Z` puts it back
+// (`core/undo.ts`). Every file but the git store and the folders git ignores whole is copied — a clone where the disk
+// makes one (APFS) — under Briefy's home, and once the line has run only the copies of what it changed stay. A project
+// past the cap, a folder that holds a home, or one in Briefy's own home is not kept.
 //
-// Kept cheap and bounded: every file of the project but its git store and its package and build folders (`BUILT`) is
-// copied — a clone where the disk makes one (APFS), so nothing is written twice — under Briefy's home, and once the
-// line has run only the copies of what it changed stay. A project past the cap is not kept, and the line takes the
-// card as before. A folder that holds a home, or lies in Briefy's own, is never kept or put back.
-//
-// **Putting back never follows a link and never takes the person's later work** (the review of #568): every path is
-// checked from the root, entry by entry, before anything is written; a folder that became a link or a file is removed
-// as an entry, never followed; and an entry changed again since the line ran is kept as it is, and named.
+// **Putting back never follows a link and never takes the person's later work**: every path is checked from the root
+// before anything is written; a folder that became a link or a file is removed as an entry, never followed; and an
+// entry changed again since the line ran is kept as it is, and named.
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
@@ -21,6 +16,7 @@ import { repoRoot } from '../core/repo.js';
 import { paths } from '../core/paths.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { realOf } from './git-programs.js';
+import { daemonGit } from '../workers/daemon-git.js';
 import { MAX_BYTES, MAX_ENTRIES } from './goal-external-files.js';
 import { holdsAHome } from './shell.js';
 
@@ -28,10 +24,11 @@ import { holdsAHome } from './shell.js';
 export const EDITS = 'edits';
 const editsDir = (): string => join(paths.home, EDITS);
 
-/** Package and build folders: remade by an install or a build, never the person's work — left out of a snapshot by
- *  name, in git or not (the review of #568). Every other file, ignored by git or not, is kept. */
-const BUILT: ReadonlySet<string> = new Set(['node_modules', '.venv', 'venv', 'dist', 'build', 'target', '.next', '__pycache__']);
-const skipped = (name: string): boolean => name === '.git' || BUILT.has(name);
+/** The folders git ignores whole, by their paths in `root`: left out of a snapshot. An ignored file is kept. */
+const ignoredDirs = async (root: string): Promise<ReadonlySet<string>> => {
+  const said = await daemonGit(root, ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z'], { raw: true });
+  return new Set(said.ok ? said.value.split('\0').filter((p) => p.endsWith('/')).map((p) => p.slice(0, -1)) : []);
+};
 
 /** **The cap**: where the disk clones a file (APFS), a copy costs next to nothing, so an ordinary repo fits; where it
  *  copies the bytes, the cap a goal's work inputs are staged under (`goal-external-files.ts`). */
@@ -58,9 +55,9 @@ const lstatOr = async (path: string): Promise<Stats | null> => {
   return s.ok ? s.value : null;
 };
 
-/** Every entry under `dir` (a path in `root`) but what `skipped` leaves out, with its mark — at most `cap`: null past
+/** Every entry under `dir` (a path in `root`) but the git store and `skip`, with its mark — at most `cap`: null past
  *  it, or where a folder cannot be read. Links are entries, never walked into. */
-const listed = async (root: string, from: string, cap: { readonly entries: number; readonly bytes: number } | null): Promise<Map<string, string> | null> => {
+const listed = async (root: string, from: string, cap: { readonly entries: number; readonly bytes: number } | null, skip: ReadonlySet<string>): Promise<Map<string, string> | null> => {
   const found = new Map<string, string>();
   let bytes = 0;
   const over = (): boolean => cap !== null && (found.size > cap.entries || bytes > cap.bytes);
@@ -75,7 +72,7 @@ const listed = async (root: string, from: string, cap: { readonly entries: numbe
   const walk = async (rel: string): Promise<boolean> => {
     const names = await tryCatch(() => readdir(join(root, rel)));
     if (!names.ok) return false;
-    for (const name of names.value.filter((n) => !skipped(n))) if (!(await one(rel === '' ? name : join(rel, name)))) return false;
+    for (const at of names.value.filter((n) => n !== '.git').map((n) => (rel === '' ? n : join(rel, n)))) if (!skip.has(at) && !(await one(at))) return false;
     return true;
   };
   return (await walk(from)) ? found : null;
@@ -100,16 +97,16 @@ const sweepOld = async (now: number): Promise<void> => {
 };
 
 /** A project kept before a line runs: its root, its entries' marks, and where their copies are. */
-type Snap = { readonly id: string; readonly root: string; readonly dir: string; readonly was: ReadonlyMap<string, string> };
+type Snap = { readonly id: string; readonly root: string; readonly dir: string; readonly was: ReadonlyMap<string, string>; readonly skip: ReadonlySet<string> };
 
 /** The copies, made in `dir`: the first file cloned or not says which cap holds. False past it, or where one failed. */
-const copied = async (root: string, dir: string, was: ReadonlyMap<string, string>): Promise<boolean> => {
+const copied = async (root: string, dir: string, was: ReadonlyMap<string, string>, skip: ReadonlySet<string>): Promise<boolean> => {
   const first = [...was].find(([, mark]) => kindOfMark(mark) === 'file')?.[0];
   const clones = first === undefined || (await tryCatch(async () => {
     await mkdir(dirname(join(dir, first)), { recursive: true });
     await copyFile(join(root, first), join(dir, first), constants.COPYFILE_FICLONE_FORCE);
   })).ok;
-  if (!clones && (await listed(root, '', COPIED)) === null) return false;
+  if (!clones && (await listed(root, '', COPIED, skip)) === null) return false;
   return (await tryCatch(async () => {
     for (const [rel, mark] of was) {
       const kind = kindOfMark(mark);
@@ -127,11 +124,12 @@ export const takeSnap = async (cwd: string, now = Date.now()): Promise<Snap | nu
   const top = await repoRoot(cwd);
   const root = await realOf(top.ok && top.value !== '' ? top.value : cwd);
   if (!(await keepable(root))) return null;
-  const was = await listed(root, '', CLONED);
+  const skip = await ignoredDirs(root);
+  const was = await listed(root, '', CLONED, skip);
   if (was === null) return null;
   const id = randomUUID();
   const dir = join(editsDir(), id);
-  if (await tryCatch(() => mkdir(dir, { recursive: true })).then((r) => r.ok) && (await copied(root, dir, was))) return { id, root, dir, was };
+  if (await tryCatch(() => mkdir(dir, { recursive: true })).then((r) => r.ok) && (await copied(root, dir, was, skip))) return { id, root, dir, was, skip };
   await rm(dir, { recursive: true, force: true });
   return null;
 };
@@ -157,7 +155,8 @@ const madeOf = (was: ReadonlyMap<string, string>, now: ReadonlyMap<string, strin
 };
 
 export const settleSnap = async (snap: Snap, command: string, bus: EventBus, turnId: string): Promise<number> => {
-  const now = (await listed(snap.root, '', null)) ?? new Map<string, string>();
+  // A folder git came to ignore whole while the line ran (an install's, a build's) is no change of the person's.
+  const now = (await listed(snap.root, '', null, new Set([...snap.skip, ...(await ignoredDirs(snap.root))]))) ?? new Map<string, string>();
   const entries: Entry[] = [];
   for (const [rel, was] of snap.was) {
     const after = now.get(rel) ?? 'none';
@@ -193,7 +192,7 @@ type Step = { readonly e: Entry; readonly parts: readonly string[] };
 const stillAsLeft = async (root: string, s: Step): Promise<boolean> => {
   if (await markNow(root, s.parts) !== s.e.after) return false;
   if (s.e.held === undefined) return true;
-  const inside = await listed(root, join(...s.parts), null);
+  const inside = await listed(root, join(...s.parts), null, await ignoredDirs(root));
   return inside !== null && JSON.stringify([...inside].sort()) === JSON.stringify(Object.entries(s.e.held).sort());
 };
 /** Each folder on a step's way: a real folder now, or one this `^Z` puts back as a folder first. */

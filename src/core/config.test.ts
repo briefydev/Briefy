@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { chmod, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { githubSaid, publishingDoor, PUBLISHING_SAID } from './config.js';
@@ -8,11 +8,11 @@ import { featureWord, FEATURES } from './features.js';
 import { KEYS } from '../providers/keys.js';
 import { isPlanChat } from '../providers/logins.js';
 
-// Every read is the real one; the spy only counts which files were read. `chmod` is the last step of a write, so a
+// Every read is the real one; the spy only counts which files were read. `rename` is the last step of a write, so a
 // test can land another process's write just after Briefy's; `writeFile` is its middle, so a test can hold it there.
 vi.mock('node:fs/promises', async (real: () => Promise<typeof import('node:fs/promises')>) => {
   const fs = await real();
-  return { ...fs, readFile: vi.fn(fs.readFile), chmod: vi.fn(fs.chmod), writeFile: vi.fn(fs.writeFile) };
+  return { ...fs, readFile: vi.fn(fs.readFile), chmod: vi.fn(fs.chmod), writeFile: vi.fn(fs.writeFile), rename: vi.fn(fs.rename) };
 });
 const readsOf = (path: string): number => vi.mocked(readFile).mock.calls.filter(([file]) => file === path).length;
 /** The marks the memory answers for this file, and how many times the file has been read once it answered. */
@@ -108,6 +108,15 @@ describe('config', () => {
     expect(JSON.parse(await readFile(path, 'utf8'))).not.toHaveProperty('ownCalls');
   });
 
+  // A folder that said own calls off chatted on `front`, the one chat kept for every folder: that choice carries over.
+  it('carries the chat an own-calls-off folder chatted on into that folder\'s own choice', async () => {
+    const path = join(await mkdtemp(join(tmpdir(), 'briefy-cfg-chat-before-')), 'config.json');
+    await writeFile(path, JSON.stringify({ front: 'ollama:qwen3:8b', ownCalls: { '/a': 'off', '/b': 'on', '/c': 'off' }, roles: { '/a': { reviewer: 'r' }, '/c': { front: 'cli:x' } } }));
+    expect((await readConfig(path)).roles).toEqual({ '/a': { reviewer: 'r', front: 'ollama:qwen3:8b' }, '/c': { front: 'cli:x' } });
+    expect((await writeConfig(path, { marks: 'symbols' })).ok).toBe(true);
+    expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject({ roles: { '/a': { reviewer: 'r', front: 'ollama:qwen3:8b' }, '/c': { front: 'cli:x' } } });
+  });
+
   // The leg cap is gone (2026-12-13): a saved `limits.legs` is read as nothing — no error, no note — and the next write
   // leaves it out, the limits beside it standing.
   it('reads a config that capped a task’s legs as any other, and drops the cap on its next write', async () => {
@@ -196,8 +205,8 @@ describe('config', () => {
   it('holds no write another process wrote over before it was stamped', async () => {
     const path = join(await mkdtemp(join(tmpdir(), 'briefy-cfg-race-')), 'config.json');
     const fs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
-    vi.mocked(chmod).mockImplementationOnce(async (file, mode) => {
-      await fs.chmod(file, mode);
+    vi.mocked(rename).mockImplementationOnce(async (from, to) => {
+      await fs.rename(from, to);
       await fs.writeFile(path, JSON.stringify({ marks: 'symbols' }));
     });
     expect((await writeConfig(path, { marks: 'dots' })).ok).toBe(true);
@@ -216,8 +225,7 @@ describe('config', () => {
     expect((await heldMarks(path))[0]).toBe('symbols');
   });
 
-  // 2026-11-27: a write fills the file in place, and a read between its emptying and its filling got the defaults — no
-  // relay, no phone's ticket. The write is held here at that middle, the file empty, while both kinds of read are asked.
+  // The write is held here half done while both kinds of read are asked.
   it('answers a read asked in the middle of a write with the whole file, once the write is done', async () => {
     const path = join(await mkdtemp(join(tmpdir(), 'briefy-cfg-turn-')), 'config.json');
     expect((await writeConfig(path, { repos: ['/kept'] })).ok).toBe(true);
@@ -233,6 +241,8 @@ describe('config', () => {
     });
     const write = writeConfig(path, { marks: 'symbols' });
     await emptied.promise;
+    // Another process reading meanwhile still finds the whole file.
+    expect(JSON.parse(await fs.readFile(path, 'utf8'))).toMatchObject({ repos: ['/kept'] });
     const before = readsOf(path);
     const asked = [readConfig(path), heldConfig(path)];
     // Neither opens the file while the write is out: the loop turns, the write still held, and none has.
@@ -248,6 +258,23 @@ describe('config', () => {
     const added = (repo: string): Promise<unknown> => writeConfig(path, (now) => ({ repos: [...now.repos, repo] }));
     await Promise.all([added('/a'), writeConfig(path, { marks: 'symbols' }), added('/b')]);
     expect(await readConfig(path)).toMatchObject({ repos: ['/a', '/b'], marks: 'symbols' });
+  });
+
+  it('writes back as it was a field this build cannot read', async () => {
+    const path = join(await mkdtemp(join(tmpdir(), 'briefy-cfg-newer-')), 'config.json');
+    await writeFile(path, JSON.stringify({ repos: ['/a'], aNewerField: { x: 1 }, review: true }));
+    expect(unreadFields(await readConfig(path)).toSorted()).toEqual(['aNewerField', 'review']);
+    expect((await writeConfig(path, { marks: 'symbols' })).ok).toBe(true);
+    expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject({ repos: ['/a'], aNewerField: { x: 1 }, review: true, marks: 'symbols' });
+  });
+
+  it('writes nothing over a settings file it could not read', async () => {
+    const path = join(await mkdtemp(join(tmpdir(), 'briefy-cfg-unread-')), 'config.json');
+    await writeFile(path, JSON.stringify({ repos: ['/kept'] }));
+    vi.mocked(readFile).mockRejectedValueOnce(Object.assign(new Error('EIO: i/o error'), { code: 'EIO' }));
+    const r = await writeConfig(path, { marks: 'symbols' });
+    expect(r).toEqual({ ok: false, error: `${path} could not be read (EIO: i/o error), so nothing was written over it` });
+    expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({ repos: ['/kept'] });
   });
 
   it('writes nothing where the change is none', async () => {

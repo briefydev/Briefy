@@ -62,8 +62,9 @@ const ANSWER = JSON.stringify({
 const PR_ANSWER = (prompt: string): string => (prompt.includes('You check the findings') ? '{"tests":[]}' : ANSWER);
 
 /** The watch on, looking twice: the second look must find nothing new to do. */
-const lookedTwice = async (o: { readonly gh: Gh; readonly cwd: string; readonly h: ReturnType<typeof bootHarness>; readonly start: StartTask }): Promise<ReturnType<typeof createPrReviews>> => {
-  const reviews = createPrReviews({ gh: o.gh, cwd: o.cwd, folder: o.cwd, store: o.h.store, bus: o.h.bus, repo: o.cwd, start: answeringReviews(o.h, PR_ANSWER, o.start), on: () => Promise.resolve(true), everyMs: 3_600_000, auto: () => true, asker: o.h.asker });
+const lookedTwice = async (o: { readonly gh: Gh; readonly cwd: string; readonly h: ReturnType<typeof bootHarness>; readonly start: StartTask; readonly publishing?: 'pr' | undefined }): Promise<ReturnType<typeof createPrReviews>> => {
+  const publishing = o.publishing === undefined ? {} : { publishing: { now: () => Promise.resolve(o.publishing ?? null), keep: () => Promise.resolve() } };
+  const reviews = createPrReviews({ gh: o.gh, cwd: o.cwd, folder: o.cwd, store: o.h.store, bus: o.h.bus, repo: o.cwd, start: answeringReviews(o.h, PR_ANSWER, o.start), on: () => Promise.resolve(true), everyMs: 3_600_000, auto: () => true, asker: o.h.asker, ...publishing });
   await reviews.tick();
   await reviews.tick();
   return reviews;
@@ -201,9 +202,16 @@ describe('a review in a repo whose team has talked back', () => {
   });
 });
 
+/** The fix's push card, answered `card` once it is up. */
+const answerPushCard = async (h: ReturnType<typeof bootHarness>, card: 'allow' | 'deny'): Promise<void> => {
+  await vi.waitFor(() => { expect(h.asker.pending().map((q) => q.text)).toEqual(['Push fix #1 to teammate/x on origin, as a teammate asked on PR #9?']); }, { timeout: 30_000 });
+  h.asker.answer(h.asker.pending()[0]?.questionId ?? '', card);
+};
+
 /** A teammate's `@briefy fix` on their own branch, filed on its head and landed — under the owner's `rule`, and the jail
- *  off as the fix lands where `jail` says so: what Briefy said on the PR, the branch's tip on origin, and the fix's row. */
-const fixLanded = async (o: { readonly rule?: string; readonly jail?: 'off' } = {}) => {
+ *  off as the fix lands where `jail` says so, its push card answered `card` (null: no card comes): what Briefy said on
+ *  the PR, the branch's tip on origin, and the fix's row. */
+const fixLanded = async (o: { readonly rule?: string; readonly jail?: 'off'; readonly card?: 'allow' | 'deny' | null; readonly publishing?: 'pr' } = {}) => {
   const repo = await fixtureRepo({ 'a.ts': 'const a = 1;\n' }, 'base');
   const origin = bareOrigin(repo);
   gitSync(repo, ['checkout', '-q', '-b', 'teammate/x']);
@@ -215,7 +223,7 @@ const fixLanded = async (o: { readonly rule?: string; readonly jail?: 'off' } = 
   const h = bootHarness();
   if (o.rule !== undefined) h.curator.propose({ text: o.rule, kind: 'rule', tags: [], source: 'turn:t1' });
   const started: { id: string; from: string }[] = [];
-  const reviews = await lookedTwice({ gh, cwd: repo, h, start: (id, _line, _mode, s) => started.push({ id, from: s?.from ?? '' }) });
+  const reviews = await lookedTwice({ gh, cwd: repo, h, start: (id, _line, _mode, s) => started.push({ id, from: s?.from ?? '' }), publishing: o.publishing });
   expect(started).toEqual([{ id: '1', from: head }]);
   const rows = h.store.tasks();
   expect(rows.ok && rows.value[0]?.reviewOf).toBe('pr:9');
@@ -224,6 +232,7 @@ const fixLanded = async (o: { readonly rule?: string; readonly jail?: 'off' } = 
   const fix = headSha(repo);
   if (o.jail === 'off') vi.stubEnv('BRIEFY_JAIL', 'off');
   expect(fakeDone(h.store, '1', { branch: 'fix/9', summary: 'a is 3', workerId: 'w', reviewOf: 'pr:9' }, h.bus).ok).toBe(true);
+  if (o.card !== null) await answerPushCard(h, o.card ?? 'allow');
   // The answer waits on a real rev-parse and push, which a loaded check can hold past waitFor's 1 s default.
   await vi.waitFor(() => { expect(said).toHaveLength(2); }, { timeout: 30_000 });
   reviews.stop();
@@ -240,14 +249,18 @@ describe('a teammate asking Briefy to fix their PR', () => {
   });
 
   // A comment is no permission: the push meets the owner's rules, as every push Briefy takes up on its own does.
-  it('pushes as before under a rule that names another act', async () => {
-    const { said, fix, tip } = await fixLanded({ rule: 'never deploy to cloudflare' });
+  it.each([
+    ['as before under a rule that names another act', { rule: 'never deploy to cloudflare' }],
+    ['with no card on full-auto where the folder’s /github word pushes', { card: null, publishing: 'pr' }],
+  ] as const)('pushes %s', async (_name, o) => {
+    const { said, fix, tip } = await fixLanded(o);
     expect([tip, said.at(-1)]).toEqual([fix, expect.stringContaining(`Fixed in ${fix.slice(0, 8)}`)]);
   });
 
   it.each([
-    ['the owner’s rule refuses the push', { rule: 'never push to origin' }, 'your rule refuses this: '],
-    ['the jail is off', { jail: 'off' }, 'nothing was pushed on its own: the jail is off (BRIEFY_JAIL=off)'],
+    ['the owner’s rule refuses the push', { rule: 'never push to origin', card: null }, 'your rule refuses this: '],
+    ['the jail is off', { jail: 'off', card: null }, 'nothing was pushed on its own: the jail is off (BRIEFY_JAIL=off)'],
+    ['the person says no on its card', { card: 'deny' }, 'you kept it here'],
   ] as const)('pushes nothing when %s, says why on the fix’s row, and tells the PR only that it is held', async (_why, o, reason) => {
     onTestFinished(() => { vi.unstubAllEnvs(); });
     const { said, head, tip, row } = await fixLanded(o);

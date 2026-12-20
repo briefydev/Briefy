@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { completeSentences, gitSaid, joinSaid } from './sentences.js';
+import { completeSentences, gitSaid, joinSaid, plainly } from './sentences.js';
 
 const MAX = 400;
 
@@ -70,9 +70,20 @@ describe('gitSaid — what a tool said, in one line', () => {
     expect(gitSaid('Command failed: git commit\nerror: nothing to commit\n')).toBe('nothing to commit');
   });
 
+  it('never gives a warning as the reason where git said one', () => {
+    expect(gitSaid('Command failed: git commit -m x\nwarning: in the working copy of a.txt, LF will be replaced by CRLF\nerror: pathspec x did not match\n')).toBe('pathspec x did not match');
+  });
+
   it('falls back to the first line that is not the command, then to saying the tool did not say why', () => {
     expect(gitSaid('Command failed: gh pr create\nsomething odd happened\n', 'gh')).toBe('something odd happened');
     expect(gitSaid('Command failed: git push\n')).toBe('git did not say why');
     expect(gitSaid('', 'gh')).toBe('gh did not say why');
+  });
+});
+
+describe('plainly — an error as a person reads it', () => {
+  it('keeps the path the error is about, and drops it only where the caller names it already', () => {
+    expect(plainly("ENOENT: no such file or directory, open '/w/src/a.ts'")).toBe('no such file or directory: /w/src/a.ts');
+    expect(plainly("EACCES: permission denied, scandir '/w'", '/w')).toBe('permission denied');
   });
 });

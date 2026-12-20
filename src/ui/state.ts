@@ -10,6 +10,7 @@ import { surfaceOf, undoOf, type Surface } from './surfaces.js';
 import { MAX_TRANSCRIPT_LINES } from './keys.js';
 import { afterDoing, callDoing, frontLook } from './doing-words.js';
 import { carriedLine } from './carried.js';
+import { shortOfIdentity } from '../providers/models.js';
 import { fixGuess, fixStands, lineAsked, taskGuess, type Guess } from './fix-guess.js';
 import { thought, type Thinking } from './thinking.js';
 import { openedBy, type OpenTurns } from './open-turns.js';
@@ -501,7 +502,7 @@ type FrontNews = Extract<Rest, { type: 'front.selected' | 'front.restarted' | 'f
 const FRONT_NEWS: ReadonlySet<string> = new Set(['front.selected', 'front.restarted', 'front.suggested']);
 const isFrontNews = (e: Rest): e is FrontNews => FRONT_NEWS.has(e.type);
 const reduceFront = (s: Screen, e: FrontNews): Screen => {
-  if (e.type === 'front.selected') return { ...s, candidate: e.candidate, login: null, held: null, window: null, served: null, contextPolicy: null, lastTtftMs: null };
+  if (e.type === 'front.selected') { const next = { ...s, candidate: e.candidate, login: null, held: null, window: null, served: null, contextPolicy: null, lastTtftMs: null }; return e.candidate === s.candidate || e.candidate.startsWith('none:') ? next : note(next, `Chat model: ${shortOfIdentity(e.candidate)} · ${e.reason}`); }
   // Said where the gauge drops, so a bar that fell from 60 % to nothing is never a mystery (T67 row 3).
   if (e.type === 'front.restarted') return note({ ...s, held: 0 }, carriedLine(e));
   return { ...s, guess: { turnId: e.turnId, line: e.line } };

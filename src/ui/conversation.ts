@@ -534,7 +534,7 @@ const workingRows = (i: ConversationInput): Row[] => {
 const queuedRows = (i: ConversationInput): readonly Row[] => {
   const theirs = (i.waiting ?? []).flatMap((w) => (w.from === undefined ? [] : [{ ...queuedOf(w.input), from: w.from }]));
   const all = [...i.queue.map(queuedOf), ...theirs];
-  return all.length === 0 ? [] : [blank(), ...queueRows(all, i.width)];
+  return all.length === 0 ? [] : [blank(), ...queueRows(all, i.width, i.screen.questions.some((q) => q.taskId === undefined))];
 };
 
 /** The cheap half — the dock's live edge (C1): the login card, the turn's working row and the queue, the only

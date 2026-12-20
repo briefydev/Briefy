@@ -116,7 +116,7 @@ describe('the front, booted on a store where an earlier daemon talked', () => {
     expect(after).not.toMatch(HEAD);
   });
 
-  it('carries only turns that were answered, read in order: ids start again at every boot, and a daemon can die mid-turn', async () => {
+  it('carries turns that were answered or failed, read in order: ids start again at every boot, and a daemon can die mid-turn', async () => {
     const [cwd, db] = await onStore();
     const folder = repoKey(cwd);
     const started = (turnId: string, kind: string, input: string): Record<string, unknown> => ({ type: 'turn.started', turnId, kind, input });
@@ -139,8 +139,8 @@ describe('the front, booted on a store where an earlier daemon talked', () => {
     rows.forEach(([repo, e], i) => store.value.appendEvent(asStamped(e, { seq: i + 1, at: Date.now(), repo })));
     store.value.close();
     const [opening = ''] = await nextDaemonSends(cwd, db);
-    expect(opening).toContain('- asked: how do I run the parser?\n  you said: with npm run parse\n- asked: what about tests?\n  you said: run npm test\n');
-    for (const gone of ['make it faster', 'and the docs?', 'task #3', '/status', 'other folder']) expect(opening).not.toContain(gone);
+    expect(opening).toContain('- asked: how do I run the parser?\n  you said: with npm run parse\n- asked: make it faster\n  you said: (this turn failed: rate limited)\n- asked: what about tests?\n  you said: run npm test\n');
+    for (const gone of ['and the docs?', 'task #3', '/status', 'other folder']) expect(opening).not.toContain(gone);
   });
 });
 

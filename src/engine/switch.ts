@@ -67,7 +67,7 @@ const found = async (client: Client, target: string, here: string, there: There 
  *  machine's words and never prefixed with the absolute path a person just clicked on. A folder on the daemon's other
  *  machine (`briefy --host`) is not this disk's to ask about: the daemon's sentence is the whole answer there. */
 export const cannotOpen = (path: string, error: string, home: string = homedir(), there?: There): string =>
-  there !== undefined || existsSync(path) ? `${basename(path) || path} did not open${there === undefined ? '' : ` on ${there.target}`} — ${plainly(error)}` : goneFrom(path, home);
+  there !== undefined || existsSync(path) ? `${basename(path) || path} did not open${there === undefined ? '' : ` on ${there.target}`} — ${plainly(error, path)}` : goneFrom(path, home);
 
 /** Adopted means new to this session. The folder it already stood in is attached with `add` too — once it is a
  *  repo (`repo-events.ts born`) — and that re-attach opened a second tab on nothing, every time (the owner's

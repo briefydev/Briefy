@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { EventBus, Stamped } from '../core/events.js';
+import type { Event, EventBus, Stamped } from '../core/events.js';
 import { EMPTY_USAGE, type ChatMessage, type ChatRequest, type Provider, type ReplayBlock, type StreamEvent, type Usage } from '../providers/types.js';
 import { toolCtx } from '../tools/fixture.js';
 import { tools } from '../tools/index.js';
@@ -509,17 +509,36 @@ describe('a line said while the answer works, and an answer with no words (2026-
     }
   });
 
-  it('leaves what a stopped turn did to the next one: its line, its calls and their results', async () => {
-    const stop = new AbortController(), first = rounds([recalling(0)], []), kept: (readonly string[])[] = [];
-    let round = 0;
-    const provider: Provider = { ...first, async *stream(req) {
-      round += 1;
-      if (round === 1) { yield* first.stream(req); return; }
-      stop.abort();
-      yield { type: 'error', message: 'The operation was aborted.' };
-    } };
-    await asked(provider, undefined, undefined, { signal: stop.signal, cut: (messages) => { kept.push(messages.map((m) => m.role)); } });
-    expect(kept).toEqual([['user', 'assistant', 'tool', 'assistant']]);
+  it('leaves what a stopped or dropped turn did to the next one: its line, its calls and their results', async () => {
+    for (const how of ['stopped', 'dropped'] as const) {
+      const stop = new AbortController(), first = rounds([recalling(0)], []), kept: (readonly string[])[] = [];
+      let round = 0;
+      const provider: Provider = { ...first, async *stream(req) {
+        round += 1;
+        if (round === 1) { yield* first.stream(req); return; }
+        if (how === 'stopped') stop.abort();
+        yield { type: 'error', message: how === 'stopped' ? 'The operation was aborted.' : 'The socket connection was closed unexpectedly.' };
+      } };
+      await asked(provider, undefined, undefined, { signal: stop.signal, cut: (messages) => { kept.push(messages.map((m) => m.role)); } });
+      expect(kept, how).toEqual([['user', 'assistant', 'tool', 'assistant']]);
+    }
+  });
+});
+
+describe('a turn whose connection drops', () => {
+  const drop: StreamEvent = { type: 'error', message: 'The socket connection was closed unexpectedly.', dropped: true };
+  const dropping = (times: number): Provider => rounds([...Array.from({ length: times }, () => [drop]), [{ type: 'delta', text: 'node is 24.' }]], []);
+
+  it('is sent once more with the reason shown, and answers', async () => {
+    const { result, events } = await asked(dropping(1));
+    expect(result.ok && result.value.text).toBe('node is 24.');
+    expect(events.filter((e) => e.type === 'turn.retry')).toMatchObject([{ attempt: 1, of: 1, reason: 'The socket connection was closed unexpectedly.' }]);
+  });
+
+  it('says in plain words that it dropped again, with the way to send it again', async () => {
+    const { result, events } = await asked(dropping(2));
+    expect(result.ok).toBe(false);
+    expect(events.find((e) => e.type === 'turn.error')).toMatchObject({ fault: { what: 'The connection to the model dropped', why: 'Briefy sent the request once more, and it dropped again.', fix: { again: true } } });
   });
 });
 
@@ -582,7 +601,7 @@ describe('a turn runs every round its model calls tools in, and never ends in si
 describe('a turn ends with a receipt of what Briefy itself checked', () => {
   /** A film ffprobe reads as 12.4 s, 1080×1920, 30 fps, with sound. */
   const film: Probe = () => Promise.resolve({ ok: true, said: '', out: JSON.stringify({ streams: [{ codec_type: 'video', width: 1080, height: 1920, avg_frame_rate: '30/1' }, { codec_type: 'audio' }], format: { duration: '12.4' } }) });
-  type Step = { readonly id?: string; readonly name: string; readonly input: Record<string, unknown>; readonly output: unknown };
+  type Step = { readonly id?: string; readonly name: string; readonly input: Record<string, unknown>; readonly output: unknown; readonly during?: Event };
   /** A vendor loop that runs its own calls (managed), said on the bus as the own door says them, and a film it made. */
   const acting = (steps: readonly Step[], made?: string) => (bus: EventBus): Provider => ({
     id: 'acp', toolMode: 'managed', keepsHistory: true,
@@ -590,6 +609,7 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
       for (const [i, s] of steps.entries()) {
         const callId = s.id ?? `own-${String(i)}`;
         bus.emit({ type: 'tool.called', turnId: 't1', callId, name: s.name, input: s.input });
+        if (s.during !== undefined) bus.emit(s.during);
         bus.emit({ type: 'tool.result', turnId: 't1', callId, name: s.name, output: s.output, ms: 1 });
       }
       if (made !== undefined) await madeLines(made, [{ path: `${made}/reel.mp4`, made: true }], { probe: film, turnId: 't1' });
@@ -633,6 +653,13 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
   it('says no number of tests: a runner that prints several counts is not guessed at', async () => {
     const cargo: Step = { name: 'shell', input: { command: 'cargo test' }, output: 'test result: ok. 5 passed; 0 failed\n\n   Doc-tests app\ntest result: ok. 0 passed; 0 failed' };
     expect(await doneOf(acting([edit, cargo]), 'fix it')).toMatchObject({ receipt: 'checked: tests passed' });
+  });
+
+  it('says plainly that nothing was filed where every delegate call was refused', async () => {
+    const refused = (n: number): Step => ({ name: 'delegate', input: { task: 'add a search command', onGoal: `g${String(n)}` }, output: `not filed: no goal g${String(n)}` });
+    expect(await doneOf(acting([1, 2, 3, 4, 5, 6, 7].map(refused)), 'add a search command')).toMatchObject({ receipt: 'checked: nothing was filed: delegate was refused 7 times' });
+    const filed: Step = { name: 'delegate', input: { task: 'add a search command' }, output: '→ implement #1', during: { type: 'task.created', taskId: '1', brief: 'add a search command', compiled: null } };
+    expect(await doneOf(acting([refused(1), filed]), 'add a search command')).not.toHaveProperty('receipt');
   });
 
   it('carries none where the turn made and changed nothing, and counts Briefy’s own end-of-turn run by its id', async () => {

@@ -33,4 +33,18 @@ describe('the tasks a line names (row 41)', () => {
     });
     expect([first.value.filed, r.ok && r.value.filed]).toEqual([[], []]);
   });
+
+  it('runs a line whose sender went away while it waited, so nothing typed vanishes', async () => {
+    const bus = createBus();
+    const lane = createLane(bus);
+    const ahead = Promise.withResolvers<undefined>();
+    const first = lane.line(undefined, async () => { await ahead.promise; return ok({}); });
+    let ran = 0;
+    const queued = lane.line({ aborted: false }, () => { ran += 1; return Promise.resolve(ok({})); }, { input: 'and add tests' });
+    const gone = lane.line({ aborted: true }, () => { ran += 1; return Promise.resolve(ok({})); }, { input: 'also the docs' });
+    expect(lane.waiting().map((l) => l.input)).toEqual(['and add tests', 'also the docs']);
+    ahead.resolve(undefined);
+    expect((await Promise.all([first, queued, gone])).map((r) => r.ok)).toEqual([true, true, true]);
+    expect([ran, lane.waiting()]).toEqual([2, []]);
+  });
 });
