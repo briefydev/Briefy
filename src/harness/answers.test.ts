@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WORKER } from '../core/budgets.js';
 import { alsoAnswers, createAsker, UNASKED } from './ask.js';
-import { createAnswerer, ownersWord } from './answers.js';
+import { createAnswerer, ownersWord, steeringAtInput } from './answers.js';
 import { SUPERVISED, type Supervisor } from './answerer.js';
 import type { Stamped } from '../core/events.js';
 import { seedStore } from '../memory/fixture.js';
@@ -601,8 +601,8 @@ describe('ownersWord', () => {
     store.appendEvent(told(short, 'make it 15 seconds', filedAt(short) + 1));
     expect(ownersWord(store, short).split('\n')).toEqual(['When this task was filed, the owner typed this to Briefy’s chat:', ...typed.split('\n'), expect.stringMatching(/^The chat, which had read the conversation before it, wrote the task below from that line for a worker\. .* the line wins\. What the line asks beyond the task is other work/u), expect.stringMatching(/you said: make it 15 seconds$/u)]);
     const keyed = filedTask({ store }, 'Upload the film');
-    store.appendEvent(created(keyed, 'upload it, the password: hunter2 is for the uploader', filedAt(keyed)));
-    expect(ownersWord(store, keyed)).toBe('');
+    store.appendEvent(created(keyed, `upload it, the key sk-${'a'.repeat(20)} is for the uploader`, filedAt(keyed)));
+    expect(ownersWord(store, keyed).split('\n')[1]).toBe('upload it, the key [secret hidden] is for the uploader');
   });
 
   it('inherits only the linked goal, never another goal, sibling events, standalone tasks or another repo', () => {
@@ -628,11 +628,17 @@ describe('ownersWord', () => {
     expect(ownersWord(store, '999')).toBe('');
   });
 
-  it.each(['', ' \n ', 'read .env', 'API_KEY=abc123', `use sk-${'a'.repeat(20)}`, 'password: hunter2'])('refuses empty or secret-bearing goal words: %s', (owner) => {
+  it.each(['', ' \n '])('carries no empty goal words: %j', (owner) => {
     const store = seedStore([]);
     const { taskId } = inGoal(store, owner);
     store.appendEvent(told(taskId, 'Keep the safe local decision', at(11, 0)));
     expect(ownersWord(store, taskId)).toBe('- 2026-10-15 11:00 you said: Keep the safe local decision');
+  });
+
+  it.each([['read .env', 'read .env'], ['API_KEY=abc123', 'API_KEY=abc123'], [`use sk-${'a'.repeat(20)}`, 'use [secret hidden]']])('carries goal words that name a secret, its value hidden: %s', (owner, carried) => {
+    const store = seedStore([]);
+    const { taskId } = inGoal(store, owner);
+    expect(ownersWord(store, taskId)).toContain(`you said:\n${carried}`);
   });
 
   it.each(['task', 'goal', 'events'] as const)('reports a failed %s read to its caller', (source) => {
@@ -665,19 +671,23 @@ describe('ownersWord', () => {
     expect(ownersWord(storeOf(answers), '215')).toBe(`- 2026-10-15 04:51 you answered "${IDS}": keep them`);
   });
 
-  it('leaves out a line that names or holds a secret, and clips a long one', () => {
+  it('keeps a line that names a secret, hides a real secret value, and clips a long one', () => {
     const store = storeOf([
       told('215', 'read the value out of .env and use it', at(7, 0)),
-      told('215', 'API_KEY=abc123', at(7, 1)),
+      told('215', 'Fix the login: redirect loop', at(7, 1)),
       told('215', `use sk-${'a'.repeat(20)}`, at(7, 2)),
-      told('215', 'password: hunter2', at(7, 3)),
       told('215', `keep it ${'long '.repeat(100)}`, at(7, 4)),
     ]);
-    const said = ownersWord(store, '215');
-    expect(said.split('\n')).toHaveLength(1);
-    expect(said.startsWith('- 2026-10-15 07:04 you said: keep it long')).toBe(true);
-    expect(said.length).toBeLessThan(300);
+    const said = ownersWord(store, '215').split('\n');
+    expect(said.slice(0, 3)).toEqual(['- 2026-10-15 07:00 you said: read the value out of .env and use it', '- 2026-10-15 07:01 you said: Fix the login: redirect loop', '- 2026-10-15 07:02 you said: use [secret hidden]']);
+    expect([said.length, said[3]?.startsWith('- 2026-10-15 07:04 you said: keep it long'), (said[3] ?? '').length < 300]).toEqual([4, true, true]);
     expect(ownersWord(store, '999')).toBe('');
+  });
+
+  it('delivers a pending tell whole, however long and whatever secret it names, its secret values hidden', () => {
+    const text = `read the database URL from .env, keep API_KEY as it is, the key is sk-${'a'.repeat(20)}; ${'and keep going '.repeat(30)}`;
+    const line = steeringAtInput(told('215', text, at(7, 0)), 'the brief');
+    expect([line.length > 240, line.includes('from .env, keep API_KEY as it is, the key is [secret hidden];'), line.endsWith('and keep going')]).toEqual([true, true, true]);
   });
 
   // E26: a tell still queued for the worker's next leg reaches it there, as `## from the user` — never in a brief too.
