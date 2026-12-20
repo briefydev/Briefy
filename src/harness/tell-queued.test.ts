@@ -21,7 +21,9 @@ import * as verification from './verify.js';
 import * as progress from './progress.js';
 
 const LEG_MS = 250;
-const FEEDBACK = { ...SCRIPTED, models: ['x-opus-5'] };
+/** The model the stand-in CLI is set to: Briefy names none for it, so the row learns it from the turn it serves. */
+const SET_TO = 'x-opus-5';
+const FEEDBACK = { ...SCRIPTED, models: [SET_TO] };
 
 /** A session-capable stand-in records the session that actually receives each input. */
 type BadFeedback = { readonly kind: 'identity' | 'schema'; readonly count: number };
@@ -55,6 +57,7 @@ const feedbackWorker = (fails = false, changed = false, refuses = false, bad?: B
         yield { type: 'error', message: error };
         return;
       }
+      yield { type: 'context', contextTokens: 0, model: o.model ?? SET_TO };
       if (bad !== undefined && inputs.length > 1 && rejected++ < bad.count) {
         yield badFeedbackOutput(bad.kind, originalBrief);
         return;

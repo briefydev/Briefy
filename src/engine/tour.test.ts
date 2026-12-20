@@ -119,7 +119,8 @@ describe('the dry run, from the client (task row 54)', () => {
     const { s } = tourOn();
     for (const event of taskStarted({ taskId: '5', workerId: 'w5', repo: '/demo', brief: 'Add search' })) s.event(event);
     s.event(asStamped({ type: 'task.done', taskId: '5', workerId: 'w5', summary: 'done', confidence: 1, kept: { facts: 0, decisions: 0 }, branch: 'work', firstDone: true, reviewOf: null }, { seq: 10, at: 10, repo: '/demo' }));
-    s.event(asStamped({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'how is it', repo: '/demo' }, { seq: 11, at: 11, repo: '/demo' }));
+    // The chips' task is the one Briefy's own news names (`offer.ts taskOf`), never a reply's words.
+    s.event(asStamped({ type: 'turn.started', turnId: 't1', kind: 'event', input: 'event: task #5 done — done', repo: '/demo' }, { seq: 11, at: 11, repo: '/demo' }));
     s.event(asStamped({ type: 'turn.delta', turnId: 't1', text: 'Task #5 is done.', repo: '/demo' }, { seq: 12, at: 12, repo: '/demo' }));
     s.event(asStamped({ type: 'turn.done', turnId: 't1', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1, repo: '/demo' }, { seq: 13, at: 13, repo: '/demo' }));
     const diff = (): string | undefined => s.frame().talk.map(textOf).find((r) => r.includes('Diff'));

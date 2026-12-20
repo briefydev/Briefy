@@ -201,8 +201,8 @@ const needsSessionSave = (row: TaskRow, lease: Leased, basis?: RequestBasis): bo
 const keptAt = (lease: Leased, row: TaskRow | undefined, why: string, basis?: RequestBasis): TaskPatch | null => {
   const at = lease.worker.kept?.() ?? null;
   if (at === null) return null;
-  const known = trustedBasis(basis) ?? previousBasis(lease, row, at);
-  const kept: Kept = { ...(known === undefined ? {} : { basis: known }), adapter: lease.adapter, model: lease.model, workerId: lease.worker.id, ...at, why };
+  const known = trustedBasis(basis) ?? previousBasis(lease, row, at), served = row?.model ?? '';
+  const kept: Kept = { ...(known === undefined ? {} : { basis: known }), adapter: lease.adapter, model: lease.model ?? (served === '' ? null : served), workerId: lease.worker.id, ...at, why };
   return { reopen: JSON.stringify(kept) };
 };
 
