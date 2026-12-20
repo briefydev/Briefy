@@ -9,7 +9,6 @@ import type { RequestIdentity } from '../memory/invocation-usage.js';
 // the work has to start. A task joins that goal (its branch in, its landing back on it); a new goal is cut from
 // that goal's branch. The front may also name the goal itself (`delegate`'s `onGoal`).
 import type { GoalRow, Store, TaskRow } from '../memory/store.js';
-import { gitIn } from '../workers/worktree.js';
 import type { Mode } from '../core/intent.js';
 import { isGoalId } from '../core/goal.js';
 import { openGoal } from './integrate.js';
@@ -49,38 +48,6 @@ export const dependencyGoal = (store: Pick<Store, 'task'>, named: string | undef
   return ok(goalId);
 };
 
-/** `src/cli.js`, `coupons.json`, `README.md`: a name with an extension, bounded by space, quote or bracket. */
-const PATH = /(?<=^|[\s`'"(])((?:[\w.-]+\/)*[\w-]+\.[a-z][a-z0-9]{0,5})(?=$|[\s`'"),:;]|\.(?:\s|$))/giu;
-/** Enough to find the file a line is about; a brief that names more is read by its first few. */
-const PATHS_READ = 12;
-/** A goal whose branch is still apart from yours: its work lands only through `/merge g<n>`. */
-const OPEN: ReadonlySet<string> = new Set(['awaiting', 'running', 'done', 'failed']);
-
-export type Holder = { readonly goal: GoalRow & { readonly branch: string }; readonly path: string };
-
-const exists = async (repo: string, ref: string, path: string): Promise<boolean> => (await gitIn(repo, ['cat-file', '-e', `${ref}:${path}`])).ok;
-
-/** The newest open goal whose branch holds a file these words name and HEAD lacks, with that file. */
-export const holderOf = async (store: Pick<Store, 'goals'>, repo: string, texts: readonly string[]): Promise<Holder | null> => {
-  const rows = store.goals();
-  const open = (rows.ok ? rows.value : []).filter((g): g is Holder['goal'] => OPEN.has(g.state) && g.branch !== null && g.branch !== '').reverse();
-  if (repo === '' || open.length === 0) return null;
-  const named = [...new Set(texts.flatMap((t) => [...t.matchAll(PATH)].map((m) => m[1] ?? '')))].filter((p) => p !== '');
-  for (const path of named.slice(0, PATHS_READ)) {
-    if (await exists(repo, 'HEAD', path)) continue;
-    for (const goal of open) if (await exists(repo, goal.branch, path)) return { goal, path };
-  }
-  return null;
-};
-
-/** The plan card's note, with the sentence that says where the goal starts when it builds on another — so nobody
- *  wonders why the work is not on their branch. */
-export const noteWithStack = async (store: Pick<Store, 'goals'>, repo: string, texts: readonly string[], note: string): Promise<string> => {
-  const on = await holderOf(store, repo, texts);
-  const stacked = on === null ? '' : `builds on goal ${on.goal.id}, not merged yet (${on.path} is only there): it starts from ${on.goal.branch}`;
-  return [note, stacked].filter((n) => n !== '').join(' · ');
-};
-
 /** What joining needs of the goal runner: the row, its filing, and the step that starts what is ready. */
 export type Joining = {
   readonly row: GoalRow | null;
@@ -101,14 +68,11 @@ const joinRefused = (g: GoalRow, goalId: string): string | null => {
  *  completion judgment. */
 const runsAgain = (g: GoalRow): boolean => g.state === 'done' || g.state === 'failed' || waitsOn(g) || awaitsGoalJudgment(g);
 
-/** One more task on a goal: it starts from the goal's branch and lands back on it. A goal that had reported is
- *  running again, and reports again when this is in; so is one awaiting a stopped task of its, or its completion
- *  judgment, whose missing evidence this task is — #2348 joined g171 so (2026-10-28 02:28), was told it starts, and sat
- *  queued all day: an awaiting goal starts nothing. One awaiting you for anything else holds it, and says so. A merged
- *  goal's work is already yours. */
+/** One more task on a goal: it starts from the goal's branch and lands back on it. A goal that had reported, or awaits
+ *  this task's evidence, runs again; one awaiting you for anything else holds it, and a merged goal's work is yours. */
 export const joinGoal = (j: Joining, goalId: string, brief: string, mode: Mode): Result<string, string> => {
   const g = j.row;
-  if (g === null) return err(`no goal ${goalId}`);
+  if (g === null) return err(`no goal ${goalId} — name a goal the board lists, or leave the goal out to file this as a task of its own`);
   const no = joinRefused(g, goalId);
   if (no !== null) return err(no);
   const filed = j.file(brief, mode);
@@ -135,11 +99,9 @@ export const recheckGoal = (j: Pick<Joining, 'row' | 'reopen' | 'advance'>, goal
   return ok(`${workNamed(goalId, g.line)} checks its branch again — its tasks as they are, nothing new filed; it reports when that is done`);
 };
 
-/** The goal's own branch, cut from the open goal its plan builds on where there is one, else — where `fresh` names the
- *  goal and how to ask — from the upstream when the checkout is behind it and that is the answer (`goal-base.ts`), else
- *  from HEAD. */
-export const openGoalBranch = async (o: { readonly store: Store; readonly repo: string; readonly rules: Compiled; readonly fresh?: Omit<Dialled, 'store' | 'repo'> & { readonly goalId: string } }, line: string, texts: readonly string[]): Promise<Result<{ readonly path: string; readonly branch: string; readonly base: string }, Error>> => {
-  const on = await holderOf(o.store, o.repo, texts);
-  const fresh = on === null && o.fresh !== undefined ? await goalBase({ ...o.fresh, store: o.store, repo: o.repo }, o.fresh.goalId) : undefined;
-  return openGoal(o.repo, line, o.rules, on?.goal.branch ?? fresh);
+/** The goal's own branch, cut from the upstream when the checkout is behind it and that is the answer (`goal-base.ts`),
+ *  else from HEAD. */
+export const openGoalBranch = async (o: { readonly store: Store; readonly repo: string; readonly rules: Compiled; readonly fresh?: Omit<Dialled, 'store' | 'repo'> & { readonly goalId: string } }, line: string): Promise<Result<{ readonly path: string; readonly branch: string; readonly base: string }, Error>> => {
+  const fresh = o.fresh === undefined ? undefined : await goalBase({ ...o.fresh, store: o.store, repo: o.repo }, o.fresh.goalId);
+  return openGoal(o.repo, line, o.rules, fresh);
 };

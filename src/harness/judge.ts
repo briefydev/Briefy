@@ -311,12 +311,6 @@ export const checkOwnPermission = (deps: OwnDeps, verb: OwnVerb, what: string): 
   return ruling.kind === 'allow' ? ok(undefined) : err(`your rule ${ruling.kind === 'ask' ? 'requires permission for' : 'refuses'} this follow-up: ${ruling.rule}`);
 };
 
-/** The owner's rule that refuses this act outright, or null: a reading, which spends no override and counts nothing. */
-export const refusedOwn = (deps: OwnDeps, verb: OwnVerb, what: string): string | null => {
-  const policy = ownPolicy(deps, verb, what);
-  return policy.ok && policy.value.ruling.kind === 'deny' ? policy.value.ruling.rule : null;
-};
-
 /** **Briefy's own act, judged** — the third and largest of P11's gaps. `/merge`, a disposition merge, `/pr` and
  *  the push inside it used to go straight past the rules a worker's every tool call was held to, so "don't
  *  merge to main" stopped a worker running `git merge` and did not stop briefy merging. It is the same table,

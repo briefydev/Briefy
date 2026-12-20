@@ -79,11 +79,13 @@ describe('resident room containment', () => {
     let watch: HookWatch | undefined;
     // Another process can sweep after open(O_CREAT), before write, even during writeFileSync.
     const writing = vi.mocked(writeFileSync).mockImplementation((file, data, options) => {
-      if (file === request || file === `${request}.tmp`) {
-        fs.writeFileSync(file, '', options);
-        watch = watchHooks(facts, () => Promise.resolve({ permissionDecision: 'deny', permissionDecisionReason: 'the owner daemon is gone' }), 'pass');
+      if (typeof file !== 'string' || !file.startsWith(request)) {
+        fs.writeFileSync(file, data, options);
+        return;
       }
-      fs.writeFileSync(file, data, options);
+      fs.writeFileSync(file, '', options);
+      watch = watchHooks(facts, () => Promise.resolve({ permissionDecision: 'deny', permissionDecisionReason: 'the owner daemon is gone' }), 'pass');
+      fs.writeFileSync(file, data);
     });
     try {
       offlineRequest(facts);

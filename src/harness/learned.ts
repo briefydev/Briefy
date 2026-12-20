@@ -25,7 +25,6 @@
 // so the proof of this module is the **second filing of a task carrying what the first one taught**, not that a
 // row was written (`learned.test.ts`, and E81 over the owner's own corrections).
 import type { EventBus, Stamped } from '../core/events.js';
-import { correctionRest } from '../core/router.js';
 import type { Asker } from './ask.js';
 import type { Curator } from '../memory/curator.js';
 import { parseWorkerOutput } from '../workers/report.js';
@@ -177,12 +176,8 @@ const fromReview = (store: Pick<Store, 'tasks' | 'task'>, e: Extract<Stamped, { 
   return { reviewed: reviewed.id, shall: `not leave what the review found in ${worst.path}: ${worst.claim}`, paths: [worst.path] };
 };
 
-/** Words told to a task that teach nothing past it. Briefy's own are not the owner's to have said (row 79): its
- *  withdrawal of an answer, the chat's paraphrase. Nor is a line said while the task waited on a card (S9): it answers
- *  that card, whatever words it is in. Nor a `/resume`'s words: #279's "Take your option (a), I authorise it" authorised
- *  one run, not every task after it. Nor a correction of the last edit (S47/S67/S108): "Not that edit: …" undoes one
- *  edit, and offered as a standing line for every task it would make that reversal permanent. */
-const toldOnce = (e: Extract<Stamped, { type: 'task.told' }>): boolean => e.by === 'briefy' || e.atCard === true || e.atResume === true || correctionRest(e.text) !== null;
+/** Words told to a task that teach nothing past it: Briefy's own, an answer to a card, and a `/resume`'s words. */
+const toldOnce = (e: Extract<Stamped, { type: 'task.told' }>): boolean => e.by === 'briefy' || e.atCard === true || e.atResume === true;
 
 /** The candidate this event is worth, or null. Pure but for the row it reads the mode and paths off (R7: one
  *  place decides what each of the three is worth, and the test table is that place's table). */

@@ -341,8 +341,7 @@ const readAt = async (cwd: string, ref: string): Promise<{ readonly decl: Declar
   return { decl, listed: decl === null ? null : (decl.ask ?? []) };
 };
 
-/** The file in the folder, committed or not — a line `addDeclaredRule` found there is held before any commit holds
- *  it: `[]` only where the disk says there is no file, null where there is one that does not read or the disk will not
+/** The file in the folder, committed or not: `[]` only where the disk says there is no file, null where there is one that does not read or the disk will not
  *  say. Asked without a synchronous call: this runs on the daemon's loop (`daemon-loop.test.ts`). */
 const folderAsk = async (cwd: string): Promise<Listed> => {
   const text = await tryCatch(() => readFile(join(cwd, DECLARATION), 'utf8'));
@@ -426,7 +425,7 @@ export const declaredSelf = async (cwd: string): Promise<{ readonly policy: Repo
 /** **What the team's file takes** (P11, task row 93): a rule the judge can hold — `never …`, `ask me before …` — or a
  *  preference, which binds no act and sets how work lands (`always squash merges`, `core/prefer.ts`). Prose is dropped:
  *  nothing can enforce it, so it is not a rule this list can contribute. */
-export const teamTakes = (line: string): boolean => standingOf(line) !== null || preferenceOf(line) !== null;
+const teamTakes = (line: string): boolean => standingOf(line) !== null || preferenceOf(line) !== null;
 
 /** **A rule the repo ships is a rule of that repo alone** (task row 91): proposed with `here`, so it is kept for the repo
  *  that committed it. Kept by its kind it held everywhere — repo A's "never merge into master" refused repo B's merge. */
@@ -445,18 +444,24 @@ export const commitDeclaration = async (cwd: string, message: string): Promise<R
   return committed.ok ? committed : err(`${DECLARATION} is written but not committed (${committed.error}) — commit it`);
 };
 
-/** These paths, and only these, committed on the checkout's HEAD through the repo's own hooks, under the name
+/** These paths, and only these, committed on the checkout's HEAD through the repo's own hooks (none in a worker's), under the name
  *  `ensureCommitIdentity` set: the commit's sha, or git's words — a hook's refusal among them. One way to commit for
  *  the declaration, a stopped task's kept work (`salvage.ts keep`, R7) and files dropped into a project
  *  (`project-files.ts`), which are kept `force`d: a name the ignore file matches was dropped to be worked on. */
-export const commitOnly = async (cwd: string, paths: readonly string[], message: string, o: { readonly force?: true } = {}): Promise<Result<string, string>> => {
+export const commitOnly = async (cwd: string, paths: readonly string[], message: string, o: { readonly force?: true; /** A worker's checkout: through `daemonGit`, which runs none of its programs. */ readonly worker?: true } = {}): Promise<Result<string, string>> => {
   // Only a path still on disk is added: `add` refuses one a staged rename took out of the index, and `commit --only`
   // takes a deletion on its own. None at all adds nothing, never `add -A` with no path, which is every path.
   const present = paths.filter((p) => attempt(() => lstatSync(join(cwd, p))).ok);
+  const git = async (args: readonly string[]): Promise<string> => {
+    if (o.worker !== true) return (await run('git', ['-C', cwd, ...args])).stdout;
+    const r = await daemonGit(cwd, args);
+    if (!r.ok) throw r.error;
+    return r.value;
+  };
   const committed = await tryCatch(async () => {
-    if (present.length > 0) await run('git', ['--literal-pathspecs', '-C', cwd, 'add', '-A', ...(o.force === true ? ['-f'] : []), '--', ...present]);
-    await run('git', ['--literal-pathspecs', '-C', cwd, 'commit', '-q', '--only', '-m', message, '--', ...paths]);
-    return (await run('git', ['-C', cwd, 'rev-parse', 'HEAD'])).stdout.trim();
+    if (present.length > 0) await git(['--literal-pathspecs', 'add', '-A', ...(o.force === true ? ['-f'] : []), '--', ...present]);
+    await git(['--literal-pathspecs', 'commit', '-q', '--only', '-m', message, '--', ...paths]);
+    return (await git(['rev-parse', 'HEAD'])).trim();
   });
   return committed.ok ? ok(committed.value) : err(gitSaid(committed.error.message));
 };
@@ -502,14 +507,3 @@ const onDisk = (cwd: string): Readonly<Record<string, unknown>> => {
   return had.ok && isObject(had.value) ? had.value : {};
 };
 
-/** **A rule for the team** (task row 93): `for the team: never merge into master` joins the repo's `ask` list and is
- *  committed on its own — so everyone who pulls it is held to it, and a worker's branch cannot loosen it
- *  (`declared-ratchet.ts`). A file not there yet is declared with no checks beside the rule. The sha it landed in, or ''
- *  where the team declared it already. */
-export const addDeclaredRule = async (cwd: string, line: string): Promise<Result<string, string>> => {
-  const listed = onDisk(cwd)['ask'];
-  const ask = Array.isArray(listed) ? listed.filter((a): a is string => typeof a === 'string') : [];
-  if (ask.includes(line)) return ok('');
-  const d = await declaredToGrow(cwd);
-  return d.ok ? patchDeclaration(cwd, (kept) => ({ ...kept, checks: Array.isArray(kept['checks']) ? kept['checks'] : d.value.checks, ask: [...ask, line] }), `Declare a rule for the team: ${line}`) : d;
-};

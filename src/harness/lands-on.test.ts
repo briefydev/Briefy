@@ -77,27 +77,23 @@ describe('where new work lands (task row 123)', () => {
     expect(r.said).toHaveLength(5);
   });
 
-  // The third 17-job matrix, 2026-11-30: origin was a bare repo on this disk, the worker's gh failed in its jail, the done
-  // line said "open the PR from it on the host", and the offer asked to push a head origin/json-flag already held.
-  it('says, as work finishes where origin is no GitHub, that no pull request opens there and where its branch is', async () => {
+  it('says, as work finishes where origin is no GitHub, which branch on origin holds its head, whatever its words', async () => {
     const r = await aRoom();
     const bare = await tempDir();
     sh(bare, ['init', '-q', '--bare']);
     sh(r.repo, ['remote', 'add', 'origin', bare]);
     const head = sh(r.path, ['rev-parse', 'HEAD']).trim();
-    const said = async (o: { readonly request: string; readonly said?: string }): Promise<Pick<Extract<Stamped, { type: 'task.landing' }>, 'pushed' | 'published'> | undefined> => {
+    const said = async (): Promise<Pick<Extract<Stamped, { type: 'task.landing' }>, 'pushed' | 'published'> | undefined> => {
       const before = r.said.length;
-      await sayPublished(r.d, r.id, { head, request: o.request, said: o.said ?? 'added --json' });
+      await sayPublished(r.d, r.id, { head });
       const e = r.said.length === before ? undefined : r.said.at(-1);
       return e === undefined ? undefined : { pushed: e.pushed, published: e.published };
     };
-    expect(await said({ request: 'add a --json flag and open a PR' })).toEqual({ pushed: undefined, published: `no pull request: origin is a folder on this computer; the branch is not on origin — /pr ${r.id} pushes it` });
-    expect(await said({ request: 'add a --json flag' })).toBeUndefined();
+    expect(await said()).toBeUndefined();
     sh(r.path, ['push', '-q', 'origin', 'HEAD:refs/heads/json-flag']);
-    expect(await said({ request: 'add a --json flag', said: 'PR not opened (gh blocked in jail)' })).toEqual({ pushed: 'json-flag', published: 'no pull request: origin is a folder on this computer; the branch is pushed to origin/json-flag' });
-    expect(await said({ request: 'add a --json flag' })).toEqual({ pushed: 'json-flag', published: undefined });
+    expect(await said()).toEqual({ pushed: 'json-flag', published: undefined });
     sh(r.repo, ['remote', 'set-url', 'origin', 'https://github.com/o/r.git']);
-    expect(await said({ request: 'add a --json flag and open a PR' })).toBeUndefined();
+    expect(await said()).toBeUndefined();
   });
 
   it('is written where a room’s CLI reads it, kept out of git, and never through a link the worker planted', async () => {

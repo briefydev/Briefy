@@ -335,7 +335,7 @@ describe('answerAsk', () => {
       goals: () => ({
         do: (goal, url) => { calls.push(`do ${goal} @ ${url ?? '-'}`); return Promise.resolve(ok({ done: true, line: 'done: x', findings: [{ check: 'x', ok: true }], cost: { usd: 0, turns: 1 }, thoughtMs: 1, ...NO_CLOCK, why: '' })); },
         check: (claim) => { calls.push(`check ${claim}`); return Promise.resolve(ok({ done: false, line: 'does not hold: y', findings: [{ check: claim, ok: false, why: 'no' }], cost: { usd: 0, turns: 1 }, thoughtMs: 1, ...NO_CLOCK, why: 'no' })); },
-        read: (url) => { calls.push(`read ${url}`); return Promise.resolve(ok({ url, title: 'Docs', settled: true, lines: ['a', 'b'] })); },
+        read: (url) => { calls.push(`read ${url}`); return Promise.resolve(ok({ url, title: 'Docs', settled: true, lines: ['a', 'b'], from: 1, total: 2 })); },
       }),
     };
     expect(await answerAsk(access, { hands: 'browser', kind: 'do', text: 'x', url: 'http://a/' })).toBe('done: x\n- ok: x');

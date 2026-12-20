@@ -2,13 +2,11 @@
 // checkout never touched, the merge held to the gate before dev moves — and says what only your checkout can do. The
 // repo sits beside the run's temp dir, never in it: the jail the gate runs in makes every temp dir scratch.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { z } from 'zod';
 import type { MergeWay } from '../core/prefer.js';
 import { createBus } from '../core/events.js';
 import { createAsker } from './ask.js';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { commitAll, tempRepo } from '../workers/fixture.js';
 import { declarationText } from './checks.js';
@@ -262,56 +260,17 @@ describe('the merge queue (root-fix step 1)', () => {
     } finally { vi.restoreAllMocks(); r.store.close(); }
   });
 
-  it.each([0, 1])('runs only added and changed host suites once, sending exit %s through the merge path', async (exit) => {
-    const r = await queued({ before: (repo) => {
-      for (const file of ['changed.test.ts', 'untouched.test.ts', 'deleted.test.ts']) writeFileSync(join(repo, file), "onHost('old case', f);\n");
-      writeFileSync(join(repo, 'vitest.config.ts'), "export default async () => ({ test: { include: ['**/*.test.ts'], includeSource: ['**/*.ts'], setupFiles: ['setup.ts'] } });\n");
-      commitAll(repo, 'existing host suites');
-    } });
-    writeFileSync(join(r.path, 'changed.test.ts'), "onHost('changed case', f);\n");
-    writeFileSync(join(r.path, 'added.test.ts'), "onHost.concurrent.each([1])('first case %s', f);\nonHost.concurrent.each([2])('second case %s', f);\n");
-    writeFileSync(join(r.path, 'ordinary.test.ts'), "it('ordinary case', f);\n");
-    writeFileSync(join(r.path, 'not-added.test.ts'), "it('unrelated substring match', f);\n");
-    writeFileSync(join(r.path, 'helper.ts'), "onHost('not a test file', f);\n");
-    unlinkSync(join(r.path, 'deleted.test.ts'));
-    commitAll(r.path, 'change host suites');
+  it('runs no changed host suite outside the sandbox on /merge', async () => {
+    const r = await queued();
+    writeFileSync(join(r.path, 'added.test.ts'), "onHost('host case', f);\nonSocket('socket case', f);\n");
+    commitAll(r.path, 'add a host suite');
     await advanceBranch({ path: r.path, repo: r.repo, branch: board(r.store, r.id)?.branch ?? '' });
     recordCleanVerdict(cleanReviewRecord(r));
-    const main = tip(r.repo, 'main');
-    const failure = ` FAIL  added.test.ts > first case 1\nAssertionError: expected 'received' to be 'expected'\n\n${'context\n'.repeat(100)} ❯ added.test.ts:4:21\n      4|   expect(answer).toBe('expected')\n       |                  ^\n- Expected\n+ Received\n`;
-    const homes: string[] = [];
-    const run = vi.spyOn(checkLane, 'runCheck').mockImplementation(async (cwd, jailed) => {
-      expect(jailed).toEqual({ file: 'env', args: [expect.stringMatching(/^BRIEFY_HOME=.+/u), 'bun', '--bun', 'node_modules/vitest/vitest.mjs', 'run', '--configLoader', 'runner', '--config', expect.any(String), expect.any(String)] });
-      const home = (jailed.args[0] ?? '').slice('BRIEFY_HOME='.length);
-      expect(existsSync(home)).toBe(true);
-      expect(home).not.toBe(process.env['BRIEFY_HOME']);
-      homes.push(home);
-      const file = jailed.args.at(-1) ?? '';
-      const configPath = jailed.args.at(-2) ?? '';
-      const config = z.object({ default: z.function({ input: [z.unknown()], output: z.unknown() }) }).parse(await import(`${pathToFileURL(configPath).href}?file=${file}`));
-      expect(await config.default({})).toEqual({ test: { include: [file], includeSource: [], setupFiles: ['setup.ts'] } });
-      expect(readFileSync(join(cwd, file), 'utf8')).toContain(file === 'added.test.ts' ? "onHost.concurrent.each([1])('first case %s'" : "onHost('changed case'");
-      return { exit: file === 'added.test.ts' ? exit : 0, stdout: file === 'added.test.ts' ? failure : 'passed', stderr: '', timedOut: false, peakBytes: 0, ranMs: 0 };
-    });
-    const resume = vi.fn(() => Promise.resolve(ok('resumed')));
-    const disposition = createDisposition({ store: r.store, bus: r.deps.bus, cwd: r.repo, profile: () => 'auto-edits', merge: (id) => mergeTask(r.deps, r.repo, id), resume });
-    try {
-      const reply = await mergeTask(r.deps, r.repo, r.id);
-      expect(run).toHaveBeenCalledTimes(2);
-      expect(run.mock.calls.map(([, cmd]) => cmd.args.at(-1))).toEqual(['added.test.ts', 'changed.test.ts']);
-      expect(homes.every((home) => !existsSync(home))).toBe(true);
-      expect([tip(r.repo, 'main'), onOrigin(r.repo, 'main')]).toEqual([main, main]);
-      // Briefy's own host run is no declared check of the project's (the owner, 2026-12-05, `merge-queue.ts
-      // hostBeforeQueue`): red, it is a note on the merge's line — the work queues as it does green, and nothing is sent back.
-      expect(said(reply)).toContain(`waits in the merge queue as ${r.ref}`);
-      expect(onOrigin(r.repo, r.ref)).toBe(board(r.store, r.id)?.landed);
-      expect(r.deps.seen.filter((e) => e.type === 'task.alert').map((e) => e.kind)).toEqual(['queued']);
-      expect(resume).not.toHaveBeenCalled();
-      const note = "note: Briefy's host run went red (host added.test.ts); the project's declared checks decide";
-      expect(said(reply).split(' · ').filter((part) => part.startsWith('note:'))).toEqual(exit === 0 ? [] : [note]);
-    } finally {
-      disposition.stop();
-    }
+    const run = vi.spyOn(checkLane, 'runCheck');
+    const reply = await mergeTask(r.deps, r.repo, r.id);
+    expect(said(reply)).toContain(`waits in the merge queue as ${r.ref}`);
+    expect(said(reply)).not.toContain('host run');
+    expect(run).not.toHaveBeenCalled();
   });
 
   // g161, sent back at 00:58 and 03:26 (2026-10-28), sat done under "Briefy resumes it with the queue's red lines": a goal
@@ -334,7 +293,7 @@ describe('the merge queue (root-fix step 1)', () => {
 
   // Speed build 4 (2026-10-27): the gate on the trial merge ran the checks the queue's full run runs again — a /merge p90 of
   // 10.6 min, and its only reds that day were timeouts. A merge the queue takes runs none of the repo's declared checks here.
-  it('queues a branch without matching files without asking for a host review or running a host check or a declared one', async () => {
+  it('queues a branch without running a declared check', async () => {
     const r = await queued({ before: (repo) => {
       writeFileSync(join(repo, '.briefy.json'), `${JSON.stringify({ checks: [{ name: 'guard', run: 'exit 0' }] })}\n`);
       commitAll(repo, 'declare the guard');
@@ -360,7 +319,7 @@ describe('the merge queue (root-fix step 1)', () => {
     }
   });
 
-  it.each(['missing', 'running', 'blockers', 'failed'])('leaves the host test out, says so, and queues the work the owner merged when review has %s', async (review) => {
+  it.each(['missing', 'running', 'blockers', 'failed'])('queues the work the owner merged, running no host suite, when review has %s', async (review) => {
     const r = await queued();
     writeFileSync(join(r.path, 'host.test.ts'), "onHost('must wait for review', f);\n");
     commitAll(r.path, 'host suite');
@@ -386,7 +345,7 @@ describe('the merge queue (root-fix step 1)', () => {
     if (review === 'failed') {
       expect(asked[0]).toContain('not reviewed');
     }
-    expect([reply.ok, said(reply).includes('host run was left out')]).toEqual([true, true]);
+    expect([reply.ok, said(reply).includes('host run')]).toEqual([true, false]);
     expect(run.mock.calls.filter((c) => JSON.stringify(c).includes('host.test.ts'))).toEqual([]);
     expect(onOrigin(r.repo, r.ref)).not.toBe('');
   });

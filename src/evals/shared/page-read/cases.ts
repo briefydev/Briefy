@@ -21,7 +21,6 @@ const IDLE_WITHIN_MS = 700;
  *  It was 5 s, and a loaded machine's Chrome took longer to report idle: page-world went red in four of twelve full runs
  *  on 2026-10-27/28, green alone. A test's own timeout bounds the whole (page-world's is 120 s). */
 const FACT_WAIT_MS = 30_000;
-const READ_LINES = 12;
 const TABLE_ROWS = 7;
 const RENDERED = 30;
 const GROWN = 10;
@@ -212,27 +211,26 @@ const facts = async (s: Eyes, ears: Ears, f: Fixture, chrome: Chrome): Promise<C
 };
 
 const CHROME_WORDS = ['Chapter', 'Privacy', 'Search the docs', 'Blog', 'Terms'];
-const linesRead = (r: Result<Read, string>): readonly string[] => (r.ok && 'lines' in r.value ? r.value.lines : []);
-const rowsRead = (r: Result<Read, string>): readonly (readonly string[])[] => (r.ok && 'table' in r.value ? r.value.table : []);
+const linesRead = (r: Result<Read, string>): readonly string[] => (r.ok ? r.value.lines : []);
 const toolLines = (r: Result<unknown, string>): number => (r.ok && typeof r.value === 'object' && r.value !== null && 'lines' in r.value && Array.isArray(r.value.lines) ? r.value.lines.length : -1);
 
-/** `read(url)`: the docs page as at most twelve lines of the article and none of its chrome, under its title;
- *  the plans page as its table; the tool answers the same, and refuses what is not a web page. */
+/** `read(url)`: the docs page as the lines of the article and none of its chrome, under its title; the plans page
+ *  with its table's rows among its words; the tool answers the same, and refuses what is not a web page. */
 const read = async (s: Eyes, f: Fixture): Promise<Case> => {
   const docs = await readPage(s.link(), `${f.origin}/docs`);
   const table = await readPage(s.link(), `${f.origin}/table`);
   const lines = linesRead(docs);
-  const rows = rowsRead(table);
+  const rows = linesRead(table).filter((l) => l.includes(' | '));
   const tool = await browser.invoke({ read: `${f.origin}/docs` }, toolCtx());
   const refused = await browser.invoke({ read: 'chrome://settings' }, toolCtx());
-  const head = rows[0] ?? [];
-  const first = rows[1] ?? [];
+  const head = rows[0] ?? '';
+  const first = rows[1] ?? '';
   return held([
-    [`the docs page: ${String(lines.length)} lines, settled: ${docs.ok ? String(docs.value.settled) : docs.error}`, all([docs.ok, lines.length > 0, lines.length <= READ_LINES, docs.ok && docs.value.settled])],
+    [`the docs page: ${String(lines.length)} lines, settled: ${docs.ok ? String(docs.value.settled) : docs.error}`, all([docs.ok, lines.length > 0, docs.ok && docs.value.next === undefined, docs.ok && docs.value.settled])],
     [`under its title: ${docs.ok ? docs.value.title : ''}`, docs.ok && docs.value.title === 'Getting started — Fixture docs'],
     ['the article, code block included', all([lines.includes('Getting started'), lines.includes('npm install -g fixture'), lines.includes('port: where the server listens')])],
     [`none of the chrome: ${lines.join(' / ')}`, all([lines.length > 0, !lines.some((l) => CHROME_WORDS.some((c) => l.includes(c)))])],
-    [`the plans page as its table: ${String(rows.length)} rows`, all([rows.length === TABLE_ROWS, head.join(' | ') === 'Plan | Price | Seats', first.join(' | ') === 'Plan 1 | $10 | 5'])],
+    [`the plans page with its table: ${String(rows.length)} rows`, all([rows.length === TABLE_ROWS, head === 'Plan | Price | Seats', first === 'Plan 1 | $10 | 5', linesRead(table).includes('Plans')])],
     [`the tool answers the same: ${String(toolLines(tool))} lines`, toolLines(tool) === lines.length],
     [`and refuses a page that is not the web's: ${refused.ok ? 'no' : refused.error}`, !refused.ok && refused.error.includes('only http and https')],
   ]);

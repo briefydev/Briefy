@@ -1,7 +1,7 @@
 // The plan's wave 6: a vendor's failure is said where it is caught (`stream.ts failedEvent`) — what failed, why and what
 // to do now, read off what was thrown and the plan's and the network's own readers — and its words stay as they came.
 import { describe, expect, it } from 'vitest';
-import { failedEvent } from './stream.js';
+import { failedEvent, streamOn } from './stream.js';
 import { SPENT_PLAN, SPENT_SPEC } from './openai-fixture.js';
 import { spentSaid } from './keys.js';
 
@@ -29,5 +29,18 @@ describe('a vendor’s failure, as its catcher says it', () => {
 
   it('leaves anything else its own words, with no fault to guess at', () => {
     expect(failedEvent('invalid request', new Error('invalid request'))).toEqual({ type: 'error', message: 'invalid request' });
+  });
+});
+
+describe('a stream the connection dropped under', () => {
+  const thrown = async (cause: Error): Promise<unknown> => {
+    const events = streamOn(() => Promise.resolve(null), (): Promise<AsyncIterable<never>> => Promise.reject(cause), () => ({ state: null, out: null }), null);
+    for await (const ev of events) return ev;
+    return null;
+  };
+
+  it('is marked dropped where the API answered nothing, and not where it answered with a status', async () => {
+    expect(await thrown(new Error('The socket connection was closed unexpectedly.'))).toEqual({ type: 'error', message: 'The socket connection was closed unexpectedly.', dropped: true });
+    expect(await thrown(Object.assign(new Error('400 bad request'), { status: 400 }))).toEqual({ type: 'error', message: '400 bad request' });
   });
 });

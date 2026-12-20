@@ -76,6 +76,9 @@ export type Image = { readonly mediaType: 'image/jpeg' | 'image/png'; readonly d
  *  the vendor checks each seal against everything before it, refuses a block edited or with no seal, and the model
  *  loses its reasoning between tool calls when the blocks are dropped (its thinking docs, read 2026-10-03). */
 export type ReplayBlock =
+  /** A Responses API reasoning item, sealed by its encrypted content, and the model that wrote it: sent back to that
+   *  model alone, so it keeps its reasoning. */
+  | { readonly type: 'reasoning'; readonly id: string; readonly encrypted: string; readonly summary: readonly string[]; readonly model: string }
   | { readonly type: 'thinking'; readonly thinking: string; readonly signature: string }
   | { readonly type: 'redacted_thinking'; readonly data: string }
   | { readonly type: 'text'; readonly text: string }
@@ -150,8 +153,9 @@ export type StreamEvent = (
   /** A line steered into the turn (`Provider.steer`), taken in now: the vendor finishes the words it was writing first,
    *  so this is where the line stands in the conversation. */
   | { readonly type: 'steered'; readonly text: string }
-  /** `fault`: what failed, why and what to do now, where the code that caught it knows (`core/fault.ts`). */
-  | { readonly type: 'error'; readonly message: string; readonly fault?: Fault }
+  /** `fault`: what failed, why and what to do now, where the code that caught it knows (`core/fault.ts`). `dropped`: the
+   *  connection failed with no answer from the API at all, so the same request may well go through again. */
+  | { readonly type: 'error'; readonly message: string; readonly fault?: Fault; readonly dropped?: true }
 ) & { readonly usageObservation?: UsageObservation };
 
 /** dispatch: the harness runs tools between rounds · managed: the vendor loop runs them and we only observe · none. */

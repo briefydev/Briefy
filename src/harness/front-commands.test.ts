@@ -11,6 +11,7 @@ import { COMMANDS } from '../core/commands.js';
 import type { Stamped } from '../core/events.js';
 import { liftOf } from '../memory/rules.js';
 import { readOwnWords } from '../memory/own-words.js';
+import { keep as keepLine } from '../memory/keep.js';
 import { humanTokens } from './front-format.js';
 import { dayTokens } from './spend.js';
 import { bootScripted, quietWorker } from '../evals/kit.js';
@@ -110,19 +111,28 @@ describe('a short status with details on request', () => {
   it('names a kept line m17, apart from task 17, and forgets nothing for a bare number', async () => {
     const b = await offlineFront();
     try {
-      // Kept with `#`: a bare rule is the chat's model's to keep since the developer drive (2026-12-10).
-      const keep = async (rule: string): Promise<string> => /^kept (m\d+) /u.exec(text(await b.front.run(`# ${rule}`)))?.[1] ?? '';
-      const ref = await keep('never push to main');
+      // Kept the way the chat model's `remember` tool keeps it.
+      const keep = (rule: string): string => /^kept (m\d+) /u.exec(keepLine(b.curator, { text: rule, kind: 'rule', source: 'tool:t1' }))?.[1] ?? '';
+      const ref = keep('never push to main');
       expect(ref).toMatch(/^m\d+$/u);
       expect(text(await b.front.run(`/why ${ref}`)).split('\n')[0]).toBe(`${ref} rule: never push to main`);
       expect(text(await b.front.run(`/override ${ref} this one push is the release`))).toBe(`${ref} will let the next action it refuses through, once — "this one push is the release" is on the record. Ask again and it goes through`);
       expect(text(await b.front.run(`/forget ${ref}`))).toBe(`forgot ${ref} (rule): never push to main`);
-      const again = await keep('never deploy to cloudflare');
+      const again = keep('never deploy to cloudflare');
       const n = again.slice(1);
       expect(text(await b.front.run(`/forget ${n}`))).toBe(`nothing forgotten: ${n} names no memory — a kept line is ${again} (/forget ${again}); task #${n} goes with /drop ${n}`);
       expect(text(await b.front.run(`/forget #${n}`))).toContain('nothing forgotten');
       expect(text(await b.front.run(`/why ${again}`)).split('\n')[0]).toBe(`${again} rule: never deploy to cloudflare`);
       expect(text(await b.front.run('/forget m'))).toContain('usage: /forget');
+    } finally { await b.stop(); }
+  });
+
+  it('says the chat waits on your card, though no task runs', async () => {
+    const b = await offlineFront();
+    try {
+      void b.asker.ask('Which model answers in this folder?\nPick one.', ['codex', 'local'], {});
+      const summary = text(await b.front.run('/status')).split('\n');
+      expect(summary.slice(0, 2)).toEqual(['Nothing is running · no tasks in this repo yet', 'Waiting on your card: Which model answers in this folder?']);
     } finally { await b.stop(); }
   });
 
@@ -220,17 +230,15 @@ describe('the same lines through the real turn (R29)', () => {
   });
 });
 
-// Every name with no handler answered with the whole forty-five-line list and dropped what was typed: a typo
-// (`/mrege 3`), the commands another tool has that this one does not (`/compact`), and every "turn on …" line
-// the router hands over as a control command (bugs.md, R27, 2026-09-05).
+// A typo or a cut name is answered in one line that names it and keeps what was typed, never with the whole list.
 describe('a name this front does not have (bugs.md, 2026-09-05)', () => {
   it('names it, suggests the nearest, and keeps the arguments', async () => {
     const b = await offlineFront();
     const typo = await b.front.run('/mrege 3');
     expect(typo.ok && typo.value.text).toBe('no such command: /mrege — did you mean /merge 3?');
-    const absent = await b.front.run('/compact');
-    expect(absent.ok && absent.value.text).toContain('no such command: /compact');
-    expect(absent.ok && absent.value.text).not.toContain('/merge');
+    expect(text(await b.front.run('/board'))).toBe('no such command: /board — the sidebar is the board; /status says what is running');
+    // Another tool's command, with no name here near it, is the chat model's to answer.
+    expect(text(await b.front.run('/compact'))).toContain(OFFLINE);
     // `/help` is the one name with no handler of its own, and its answer really is the list.
     const help = await b.front.run('/help all');
     expect(help.ok && help.value.text).toContain('/merge');

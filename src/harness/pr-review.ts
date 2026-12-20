@@ -72,17 +72,50 @@ export const filesIn = (diff: string): readonly FileDiff[] =>
       return path === undefined ? [] : [{ path, text, lines: shownLines(text) }];
     });
 
-/** Files packed into calls of at most `max` characters; a file past it alone is cut, and the call is told so. */
+const HUNK_AT = /^@@ -(\d+)(?:,\d+)? \+(\d+)/u;
+/** The old and new line numbers the line after `line` stands at. */
+const stepped = (at: readonly [number, number], line: string): readonly [number, number] => {
+  const hunk = HUNK_AT.exec(line);
+  if (hunk !== null) return [Number(hunk[1]), Number(hunk[2])];
+  if (line.startsWith('+')) return [at[0], at[1] + 1];
+  if (line.startsWith('-')) return [at[0] + 1, at[1]];
+  return line.startsWith(' ') ? [at[0] + 1, at[1] + 1] : at;
+};
+
+/** A file's diff in pieces of about `max` characters, cut between lines, each under the file's header; a piece that
+ *  starts inside a hunk opens with a header naming where its lines are, so every line keeps its number. */
+const piecesOf = (f: FileDiff, max: number): readonly FileDiff[] => {
+  const lines = f.text.split('\n');
+  const first = lines.findIndex((l) => HUNK.test(l));
+  if (f.text.length <= max || first < 0) return [f];
+  const head = lines.slice(0, first).join('\n');
+  const out: string[][] = [];
+  let piece: string[] = [], size = 0, at: readonly [number, number] = [0, 0];
+  for (const line of lines.slice(first)) {
+    if (piece.length > 0 && size + line.length > max - head.length) {
+      out.push(piece);
+      piece = HUNK_AT.test(line) ? [] : [`@@ -${String(at[0])} +${String(at[1])} @@ (the hunk goes on)`];
+      size = piece[0]?.length ?? 0;
+    }
+    at = stepped(at, line);
+    piece.push(line);
+    size += line.length + 1;
+  }
+  out.push(piece);
+  return out.map((p) => ({ ...f, text: `${head}\n${p.join('\n')}` }));
+};
+
+/** Files packed into calls of at most `max` characters; a file past it is read in pieces across calls. */
 export const batches = (files: readonly FileDiff[], max: number): readonly (readonly FileDiff[])[] => {
   const out: FileDiff[][] = [];
   let size = 0;
-  for (const f of files) {
+  for (const f of files.flatMap((file) => piecesOf(file, max))) {
     if (out.length === 0 || size + f.text.length > max) {
       out.push([]);
       size = 0;
     }
-    out.at(-1)?.push(f.text.length > max ? { ...f, text: `${f.text.slice(0, max)}\n… this file's diff is cut here` } : f);
-    size += Math.min(f.text.length, max);
+    out.at(-1)?.push(f);
+    size += f.text.length;
   }
   return out;
 };
@@ -107,7 +140,8 @@ const notesBlock = (notes: readonly string[]): readonly string[] => (notes.lengt
 
 const askOn = async (pr: Foreign, o: { readonly part: readonly FileDiff[]; readonly notes: readonly string[]; readonly job?: ReviewerJob | undefined }): Promise<Part> => {
   const job = o.job === undefined ? undefined : { ...o.job, inputState: { ...o.job.inputState, head: pr.head } };
-  const said = await reviewerAsk(namedJob(job, `Review PR #${String(pr.number)}`, pr.title), [PREFIX, ...notesBlock(o.notes), `PR #${String(pr.number)} by ${pr.author}: ${pr.title}`, pr.body.slice(0, BODY_CHARS), 'The diff:', ...o.part.map((f) => f.text)].join('\n\n'), TOKENS);
+  const body = pr.body.length <= BODY_CHARS ? pr.body : `${pr.body.slice(0, BODY_CHARS)}\n… the description goes on for ${String(pr.body.length - BODY_CHARS)} more characters`;
+  const said = await reviewerAsk(namedJob(job, `Review PR #${String(pr.number)}`, pr.title), [PREFIX, ...notesBlock(o.notes), `PR #${String(pr.number)} by ${pr.author}: ${pr.title}`, body, 'The diff:', ...o.part.map((f) => f.text)].join('\n\n'), TOKENS);
   const workers = o.job !== undefined;
   const schema = workers ? answer.extend({ summary: z.string(), files: answer.shape.files, findings: z.array(finding) }) : answer;
   const read = reviewerOutput(said, schema, { strict: workers, invalid: 'the reviewer answered something other than a PR review' });

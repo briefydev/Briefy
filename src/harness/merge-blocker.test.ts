@@ -10,7 +10,7 @@ import { createAsker } from './ask.js';
 import { createBus } from '../core/events.js';
 import { fixLineOf } from './fix-line.js';
 import { keepRule } from './fixture.js';
-import { dialStill, hostReview, stillClear, type MergeBy } from './merge-wait.js';
+import { dialStill, stillClear, type MergeBy } from './merge-wait.js';
 import { shortHash } from './identity.js';
 import type { Profile } from './modes.js';
 import type { Result } from '../core/result.js';
@@ -59,8 +59,6 @@ describe('/merge holds back over a must-fix fix still out (S117)', () => {
     const newest = fixOf(r, first, { state: 'done', after: first });
     const head = git(r.repo, ['rev-parse', branchOf(r)]).trim();
     r.store.updateTask(newest, { reviewFindings: '[]', review: { state: 'reviewed', blocking: 0, other: 0, confidence: 1, upTo: current ? head : git(r.repo, ['rev-parse', `${head}~1`]).trim() } });
-    const host = await hostReview(r.store, { id: newest, label: `task #${newest}` }, { still: () => Promise.resolve(null), reviews: () => clearCarried({ store: r.store }, r.repo, { id: newest, kind: 'task', branch: branchOf(r) }) });
-    expect(host).toBe(current ? null : `task #${newest} needs a clear review before its host tests run — /review ${r.id}`);
     const done = await merging(r, newest);
     expect(done.landed).toBe(current);
     expect(board(r.store, newest)?.state).toBe(current ? 'merged' : 'done');

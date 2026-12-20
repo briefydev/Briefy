@@ -41,7 +41,6 @@ import { createDisposition } from './disposition.js';
 import { createLoop } from './learned.js';
 import { createWhenPreview } from './when-preview.js';
 import { createPrRoad, type PrRoad } from './pr-auto.js';
-import { prTask } from './pr-open.js';
 import { effortSetter, fastOn, fastSetter } from './effort-dial.js';
 import type { SuggestMode } from './suggest-mode.js';
 import { heldRuns, landings, namedCheckouts } from './reclaim.js'; import { heldNames } from '../workers/branch-names.js';
@@ -296,7 +295,7 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<
     // to do but refuse it. Same table as a worker's `git merge`, same card.
     // **On GitHub, full-auto publishes** (row 1): push, PR, and the watch takes it to merged; elsewhere it merges here.
     const road = createPrRoad({ store, bus, asker, curator, cwd: o.cwd, repo, publishing: publishingDoor(folder), ...(o.gh === undefined ? {} : { gh: o.gh }), dial: () => dial.profile, auto: () => inForce(dial.profile, sh.shadow()) === 'full-auto', start: tasks.start, front });
-    const disposition = createDisposition({ store, bus, pick: (text, options) => asker.ask(text, options, { dialTakes: true }), cwd: o.cwd, repo, profile: () => inForce(dial.profile, sh.shadow()), shadowed: () => sh.shadow() === 'shadow', merge: road.merge, reviewerFor: (against) => workers?.assign.roles(against).find((r) => r.role === 'reviewer')?.model ?? '', perTask: road.perTask, start: tasks.start, resume: tasks.resume, join: tasks.join, publish: (id) => prTask({ store, bus, unattended: true, ...(o.gh === undefined ? {} : { gh: o.gh }) }, o.cwd, id) });
+    const disposition = createDisposition({ store, bus, pick: (text, options) => asker.ask(text, options, { dialTakes: true }), cwd: o.cwd, repo, profile: () => inForce(dial.profile, sh.shadow()), shadowed: () => sh.shadow() === 'shadow', merge: road.merge, reviewerFor: (against) => workers?.assign.roles(against).find((r) => r.role === 'reviewer')?.model ?? '', start: tasks.start, resume: tasks.resume, join: tasks.join });
     dial.disposition = disposition;
     // **The loop that ends re-explaining** (part E item 2): one subscriber, so nothing that emits a rejection, a
     // review, a `/tell` or a reversal has to know it exists (R16). It proposes; the owner's `y` keeps.

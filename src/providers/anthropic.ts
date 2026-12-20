@@ -171,12 +171,18 @@ const rebuilt = (m: Extract<ChatMessage, { role: 'assistant' }>): Anthropic.Beta
   ...m.toolCalls.map((c) => ({ type: 'tool_use' as const, id: c.id, name: c.name, input: c.input })),
 ];
 
+/** A replay this vendor wrote; another vendor's answer is rebuilt from its words and calls. */
+const ownReplay = (replay: readonly ReplayBlock[] | undefined): Anthropic.Beta.BetaContentBlockParam[] | undefined => {
+  const own = replay?.flatMap((b) => (b.type === 'reasoning' ? [] : [b]));
+  return own === undefined || own.length !== replay?.length ? undefined : own;
+};
+
 /** Consecutive tool results must share one user message, or the model stops calling tools in parallel. */
 const toMessages = (messages: readonly ChatMessage[]): MessageParam[] => {
   const out: MessageParam[] = [];
   for (const m of messages) {
     if (m.role === 'user') out.push({ role: 'user', content: userBlocks(m.content, m.images ?? []) });
-    else if (m.role === 'assistant') out.push({ role: 'assistant', content: m.replay === undefined ? rebuilt(m) : [...m.replay] });
+    else if (m.role === 'assistant') out.push({ role: 'assistant', content: ownReplay(m.replay) ?? rebuilt(m) });
     else {
       const block: Anthropic.Beta.BetaToolResultBlockParam = { type: 'tool_result', tool_use_id: m.callId, content: m.output, is_error: m.isError };
       const last = out.at(-1);

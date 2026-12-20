@@ -75,7 +75,7 @@ export const installWords = (): void => {
     return lines;
   };
   const getText = (): Answer => {
-    const main = document.querySelector('main, [role="main"], article');
+    const main = document.querySelector('main, [role="main"]');
     const root = modal(main) ?? main ?? document.body;
     const chrome = root === document.body ? CHROME : 'nav, aside, [role="navigation"], [role="complementary"]';
     const skip = `${NOISE}, ${chrome}`;

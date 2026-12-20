@@ -28,7 +28,7 @@ import { declaredChecks } from './checks.js';
 import { WAITS_FOR_START } from '../core/words.js';
 import { alreadyFiled, fileTask } from './identity.js';
 import { compileMemory } from '../memory/compile.js';
-import { dependencyGoal, holderOf } from './goal-stack.js';
+import { dependencyGoal } from './goal-stack.js';
 import { ensureCommitIdentity, gitIn, IDENTITY_FAILED } from '../workers/worktree.js';
 import { preparing } from './preparing.js';
 import { CANCELLED } from './dispatch.js';
@@ -369,20 +369,17 @@ const beforeFiling = async (o: Filing, input: string, said: Said): Promise<Resul
 
 /** **A task whose work lives on an unmerged goal joins it** (`goal-stack.ts`, play-test 2026-09-30): named by the
  *  front, or found by a file the brief names that only that goal's branch holds. `null`: it is a task of its own. */
-type OnGoal = { readonly goalId: string; readonly path: string };
-const goalFor = async (o: Filing, said: Said, intent: Intent, { planned }: { readonly planned: boolean }): Promise<Result<OnGoal | null, string>> => {
+/** The goal a task joins: only the one the chat named, itself or through the tasks it depends on. */
+type OnGoal = { readonly goalId: string };
+const goalFor = (o: Filing, said: Said, { planned }: { readonly planned: boolean }): Result<OnGoal | null, string> => {
   if (planned) return (said.dependsOn ?? []).length > 0 ? err('not filed: depends_on belongs to a task on a shared goal branch; file this as one task on that goal') : ok(null);
   const after = dependencyGoal(o.store, said.onGoal, said.dependsOn ?? []);
   if (!after.ok) return err(`not filed: ${after.error}`);
-  const named = after.value ?? '';
-  if (named !== '') return ok({ goalId: named, path: '' });
-  const on = await holderOf(o.store, o.repo, [intent.task, ...intent.doneWhen, ...intent.constraints]);
-  return ok(on === null ? null : { goalId: on.goal.id, path: on.path });
+  return ok(after.value === undefined || after.value === '' ? null : { goalId: after.value });
 };
 const onGoal = (o: Filing, on: OnGoal, intent: Intent, after: readonly string[] | undefined): string => {
   const joined = o.tasks.join(on.goalId, briefLine(intent), intent.mode, o.parentRequest === undefined ? after : { dependsOn: after ?? [], parentRequest: o.parentRequest });
-  if (!joined.ok) return `not filed: ${joined.error}`;
-  return on.path === '' ? joined.value : `${joined.value} — ${on.path} is only on goal ${on.goalId}, not merged yet`;
+  return joined.ok ? joined.value : `not filed: ${joined.error}`;
 };
 
 /** Keep a matching original brief, scoped to this goal, as its words. A short assent remains owner context for the
@@ -404,13 +401,13 @@ const readFor = async (o: Filing, typed: string, saidTyped: Said): Promise<Resul
   const head = await beforeFiling(o, typed, saidTyped);
   return head.ok ? cards(head.value, () => readOn(o, head.value)) : head;
 };
-const readOn = async (o: Filing, taken: Taken): Promise<Result<Read, string>> => {
+const readOn = (o: Filing, taken: Taken): Result<Read, string> => {
   const { input, said } = taken;
   const { words, owner } = goalWords(input, said);
   // The chat's pieces are a goal: its card decides (A1).
   const plan = isPlan(said);
   const intent = intentOf(input, said);
-  const on = await goalFor(o, said, intent, { planned: plan });
+  const on = goalFor(o, said, { planned: plan });
   return on.ok ? ok({ ...taken, plan, intent, on: on.value, words, owner }) : on;
 };
 

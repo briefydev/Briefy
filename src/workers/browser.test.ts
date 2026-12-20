@@ -13,6 +13,7 @@ import { NO_BROWSER, runBrowserAction } from './browser-tool.js';
 import { allowFor, createBrowsers } from './browsers.js';
 import { err, ok } from '../core/result.js';
 import { onHost } from './jail-fixture.js';
+import { DOORS } from './env.js';
 import * as browserGoals from '../browser/goals.js';
 import { GOAL_SPECS } from './goal-tools.js';
 import { runBrowserTool } from './browser-tool.js';
@@ -329,6 +330,8 @@ describe.skipIf(!(await browserInstalled()).ok)('the real headless shell, on a p
     expect(s.network().some((l) => l.text.startsWith('refused GET https://evil.example.com/x — “evil.example.com is fine”'))).toBe(true);
     expect(await s.open('https://evil.example.com/')).toEqual({ ok: false, error: 'evil.example.com is not a host this task may reach — “evil.example.com is fine” lets a page reach it' });
     expect(await s.open('not a url')).toEqual({ ok: false, error: 'not a URL: not a url' });
+    expect(await s.open('file://localhost/etc/hosts')).toEqual({ ok: false, error: 'only http, https, ws and wss addresses open, not file:' });
+    expect(await s.open(`http://127.0.0.1:${String(DOORS.first)}/`)).toEqual({ ok: false, error: `port ${String(DOORS.first)} is one of Briefy's own doors` });
     // Where the page is, and a control by its own words — the browser's accessible name, never the selector (task
     // #81): the selector is what the worker typed; "Delete "walk the dog"" is what the page says.
     expect(s.at()).toBe(served.url);

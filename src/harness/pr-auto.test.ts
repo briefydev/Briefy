@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { createCurator } from '../memory/curator.js';
 import { goalIn } from '../memory/store.js';
-import { err, ok, type Result } from '../core/result.js';
+import { ok, type Result } from '../core/result.js';
 import { createBus, type EventBus } from '../core/events.js';
 import { approvedGoalDone } from './accepted-goal-fixture.js';
 import { createAsker, type Asker } from './ask.js';
@@ -17,8 +17,7 @@ import type { Profile } from './modes.js';
 import { createPrRoad } from './pr-auto.js';
 import type { Publishing, PublishingDoor } from '../core/config.js';
 import { publicationService } from './pr-publication-fixture.js';
-import { publishRepo } from './publish-repo.js';
-import { answering, bareOrigin, git, prLines, readyTask } from './task-fixture.js';
+import { answering, bareOrigin, git, readyTask } from './task-fixture.js';
 
 const GITHUB = 'https://github.com/owner/dashboard.git';
 
@@ -93,43 +92,14 @@ describe('the full-auto road', () => {
     }
   });
 
-  it.each(['off', 'on'])('keeps publishing capability separate from goal-member publication with the queue %s', async (queue) => {
+  it.each(['off', 'on'])('reads publishing capability without opening or making anything, with the queue %s', async (queue) => {
     const r = await readyTask();
     git(r.repo, ['remote', 'add', 'origin', 'https://github.com/owner/repo.git']);
     git(r.repo, ['config', 'briefy.queue', queue]);
     const { road, asked } = fullAuto(r);
     try {
       expect(await road.publishes()).toBe(true);
-      expect(await road.perTask('g1')).toBe(false);
       expect(asked.filter((a) => a.startsWith('pr ') || a.startsWith('repo create '))).toEqual([]);
-    } finally {
-      await road.stop();
-    }
-  });
-
-  // The repository the owner's words asked for is offered on a card, on full-auto too: nothing is made until a yes.
-  it.each(['off', 'on'])('offers owner-requested repository setup with the queue %s and makes it only on a yes', async (queue) => {
-    const r = await readyTask();
-    git(r.repo, ['config', 'briefy.queue', queue]);
-    const goal = r.store.addGoal('build a dashboard', 'Create a private GitHub repo named dashboard');
-    if (!goal.ok) throw goal.error;
-    const bus = createBus();
-    const asker = createAsker(bus);
-    const said = prLines(bus);
-    const { road, asked } = fullAuto(r, { asker, bus });
-    const made = (): readonly string[] => asked.filter((a) => a.startsWith('repo create '));
-    try {
-      expect(await road.perTask(goal.value)).toBe(false);
-      expect(await road.perTask(goal.value)).toBe(false);
-      expect(made()).toEqual([]);
-      const cards = asker.pending();
-      expect(cards.map((c) => c.options)).toEqual(queue === 'off' ? [['create it', 'not now']] : []);
-      expect(said).toEqual(queue === 'off' ? ['“build a dashboard” asked for GitHub — a card asks before a private repo dashboard is made; its tasks wait'] : []);
-      const card = cards[0];
-      if (card === undefined) return;
-      asker.answer(card.questionId, 'create it', 'owner');
-      await vi.waitFor(() => { expect(made()).toEqual([`repo create dashboard --private --source ${r.repo} --remote origin --push`]); });
-      expect(asked.filter((a) => a.startsWith('pr '))).toEqual([]);
     } finally {
       await road.stop();
     }
@@ -164,8 +134,7 @@ describe('the full-auto road', () => {
   });
 });
 
-// The independent read of the card (2026-11-25): the goal landed on local main while its card was open, and after a no.
-describe('a finished goal that asked for a GitHub repo', () => {
+describe('a finished goal whose words ask for a GitHub repo', () => {
   /** A goal ready to be taken on full-auto, in a folder with no origin, and the daemon's two halves over it. */
   const finished = async () => {
     const r = await readyTask({ before: (repo) => {
@@ -199,182 +168,14 @@ describe('a finished goal that asked for a GitHub repo', () => {
     bus.inject(event);
   };
   const creates = (asked: readonly string[]): number => asked.filter((a) => a.startsWith('repo create ')).length;
-  const pulls = (asked: readonly string[]): number => asked.filter((a) => a.startsWith('pr create ')).length;
-  type Finished = Awaited<ReturnType<typeof finished>>;
-  type Booted = ReturnType<Finished['boot']>;
-  /** Nothing has moved yet; then the repo is made by a typed `/publish`. */
-  const typed = async (g: Finished, daemon: Booted): Promise<void> => {
-    g.unmoved();
-    expect((await publishRepo({ store: g.r.store, gh: daemon.gh }, g.r.repo, ['dashboard'])).ok).toBe(true);
-  };
-  /** The goal's one pull request is opened by this daemon, and nothing moved on main. */
-  const pulledOnce = async (g: Finished, daemon: Booted): Promise<void> => {
-    await vi.waitFor(() => { expect([pulls(daemon.asked), g.summary()]).toEqual([1, 'integrated']); }, 10_000);
-    g.unmoved();
-  };
 
-  it.each([
-    { how: 'a yes on its card', answer: 'create it', restart: false },
-    { how: 'a typed /publish while its card is up', answer: null, restart: false },
-    { how: 'a typed /publish after a no', answer: 'not now', restart: false },
-    { how: 'a yes on its card after a restart', answer: 'create it', restart: true },
-    { how: 'a typed /publish after a no and a restart', answer: 'not now', restart: true },
-  ])('waits off main, and goes to its pull request on $how', async ({ answer, restart }) => {
-    const g = await finished();
-    let daemon = g.boot();
-    const reply = (): void => { const card = daemon.asker.pending()[0]; if (card !== undefined && answer !== null) daemon.asker.answer(card.questionId, answer, 'owner'); };
-    const restarted = async (): Promise<void> => {
-      if (!restart) return;
-      await daemon.stop();
-      daemon = g.boot();
-    };
-    try {
-      await daemon.road.perTask(g.id);
-      expect(daemon.asker.pending()).toHaveLength(1);
-      reported(g, daemon.bus);
-      await vi.waitFor(() => { expect(g.summary()).toContain(`waiting for the repo card — or /publish dashboard private makes it, or /merge ${g.id} lands it here`); });
-      g.unmoved();
-      if (answer === 'not now') reply();
-      await restarted();
-      if (answer === 'create it') {
-        await vi.waitFor(() => { expect(daemon.asker.pending()).toHaveLength(1); });
-        g.unmoved();
-        reply();
-      } else {
-        await vi.waitFor(() => { expect(daemon.asker.pending()).toHaveLength(answer === null ? 1 : 0); });
-        await typed(g, daemon);
-      }
-      await vi.waitFor(() => { expect([pulls(daemon.asked), g.summary()]).toEqual([1, 'integrated']); }, 10_000);
-      expect(creates(daemon.asked)).toBe(1);
-      expect(daemon.asker.pending()).toEqual([]);
-      g.unmoved();
-    } finally {
-      await daemon.stop();
-    }
-  });
-
-  it('takes its card down when it is dropped, and makes nothing on a yes that comes too late', async () => {
+  it('raises no card, makes no repo and is not held for one: /publish makes it when asked', async () => {
     const g = await finished();
     const daemon = g.boot();
     try {
-      await daemon.road.perTask(g.id);
-      const card = daemon.asker.pending()[0];
-      expect(g.r.store.updateGoal(g.id, { state: 'dropped' }).ok).toBe(true);
-      daemon.asker.answer(card?.questionId ?? '', 'create it', 'owner');
-      const other = await finished();
-      const again = other.boot();
-      await again.road.perTask(other.id);
-      again.bus.emit({ type: 'goal.dropped', goalId: other.id, reason: 'stopped by you' });
-      expect(again.asker.pending()).toEqual([]);
-      await again.stop();
-      expect([creates(daemon.asked), creates(again.asked)]).toEqual([0, 0]);
-    } finally {
-      await daemon.stop();
-    }
-  });
-
-  it.each(['never push', 'a GitLab origin'])('is offered no repo and is not held for one under %s', async (why) => {
-    const g = await finished();
-    const daemon = g.boot();
-    if (why === 'never push') createCurator(g.r.store, daemon.bus, g.r.repo).propose({ text: 'never push', kind: 'rule', tags: [], source: 'user', provenance: 'user', confidence: 1 });
-    else git(g.r.repo, ['remote', 'add', 'origin', 'https://gitlab.com/owner/dashboard.git']);
-    try {
-      await daemon.road.perTask(g.id);
-      expect(daemon.asker.pending()).toEqual([]);
       reported(g, daemon.bus);
       await vi.waitFor(() => { expect(g.summary() !== 'integrated' || goalIn(g.r.store, g.id)?.state !== 'done').toBe(true); }, 10_000);
-      expect(g.summary()).not.toContain('waiting for the repo');
-      expect(creates(daemon.asked)).toBe(0);
-    } finally {
-      await daemon.stop();
-    }
-  });
-
-  it('keeps its wait through a lower dial: a yes there opens nothing, and full-auto again opens its pull request', async () => {
-    const g = await finished();
-    const first = g.boot();
-    await first.road.perTask(g.id);
-    reported(g, first.bus);
-    await vi.waitFor(() => { expect(g.summary()).toContain('waiting for the repo card'); });
-    await first.stop();
-    const lower = g.boot({ dial: 'auto-edits' });
-    await vi.waitFor(() => { expect(lower.asker.pending()).toHaveLength(1); });
-    lower.asker.answer(lower.asker.pending()[0]?.questionId ?? '', 'create it', 'owner');
-    await vi.waitFor(() => { expect(git(g.r.repo, ['remote']).trim()).toBe('origin'); });
-    await lower.road.drain();
-    expect(g.summary()).toContain('waiting for the repo card');
-    await lower.stop();
-    expect(pulls(lower.asked)).toBe(0);
-    const again = g.boot();
-    try {
-      await pulledOnce(g, again);
-    } finally {
-      await again.stop();
-    }
-  });
-
-  it('opens no pull request between the origin and the end of its push', async () => {
-    const g = await finished();
-    let pushed = (): void => undefined;
-    const push = new Promise<void>((resolve) => { pushed = resolve; });
-    const daemon = g.boot({ gh: (args) => {
-      if (args[0] !== 'repo' || args[1] !== 'create') return null;
-      git(g.r.repo, ['remote', 'add', 'origin', GITHUB]);
-      return push.then(() => ok(''));
-    } });
-    try {
-      const made = publishRepo({ store: g.r.store, gh: daemon.gh }, g.r.repo, ['dashboard']);
-      await vi.waitFor(() => { expect(creates(daemon.asked)).toBe(1); });
-      reported(g, daemon.bus);
-      // The road reads the folder in a few git calls; a real signal that it passed them is `gh auth status`, never asked.
-      await vi.waitFor(() => { expect(daemon.asked).toContain('auth status'); }, 3_000).catch(() => undefined);
-      expect([daemon.asked.includes('auth status'), pulls(daemon.asked)]).toEqual([false, 0]);
-      pushed();
-      expect((await made).ok).toBe(true);
-      await vi.waitFor(() => { expect(pulls(daemon.asked)).toBe(1); }, 10_000);
-      g.unmoved();
-    } finally {
-      pushed();
-      await daemon.stop();
-    }
-  });
-
-  it('is held, never landed here, while its GitHub repo stands and gh is signed out — at a start too', async () => {
-    const g = await finished();
-    git(g.r.repo, ['remote', 'add', 'origin', GITHUB]);
-    const signedOut = (args: readonly string[]): Promise<Result<string, string>> | null => (args[0] === 'auth' ? Promise.resolve(err('not logged in')) : null);
-    let daemon = g.boot({ gh: signedOut });
-    try {
-      reported(g, daemon.bus);
-      await vi.waitFor(() => { expect(g.summary()).toContain('waiting for the repo'); }, 5_000);
-      g.unmoved();
-      await daemon.stop();
-      daemon = g.boot({ gh: signedOut });
-      await vi.waitFor(() => { expect(daemon.asked).toContain('auth status'); }, 5_000);
-      expect(g.summary()).toContain('waiting for the repo');
-      g.unmoved();
-      await daemon.stop();
-      daemon = g.boot();
-      await pulledOnce(g, daemon);
-    } finally {
-      await daemon.stop();
-    }
-  });
-
-  it('raises no card under "never ask me", and waits for a typed /publish', async () => {
-    const g = await finished();
-    const daemon = g.boot();
-    const said = prLines(daemon.bus);
-    createCurator(g.r.store, daemon.bus, g.r.repo).propose({ text: 'never ask me', kind: 'rule', tags: [], source: 'user', provenance: 'user', confidence: 1 });
-    try {
-      await daemon.road.perTask(g.id);
-      await daemon.road.perTask(g.id);
-      expect(daemon.asker.pending()).toEqual([]);
-      expect(said.filter((l) => l.includes('/publish dashboard private'))).toHaveLength(1);
-      reported(g, daemon.bus);
-      await vi.waitFor(() => { expect(g.summary()).toContain(`waiting for the repo — /publish dashboard private makes it, or /merge ${g.id} lands it here`); }, 5_000);
-      await typed(g, daemon);
-      await vi.waitFor(() => { expect(pulls(daemon.asked)).toBe(1); }, 10_000);
+      expect([daemon.asker.pending(), creates(daemon.asked), g.summary().includes('waiting for the repo')]).toEqual([[], 0, false]);
     } finally {
       await daemon.stop();
     }

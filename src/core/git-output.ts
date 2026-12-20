@@ -46,7 +46,7 @@ export const saidBy = (e: Error): string => {
  *  14:56 and 21:13, each just after a restart. A push carries the mark the daemon was started with, as a successor does. */
 export const pushEnv = (args: readonly string[]): { readonly env?: NodeJS.ProcessEnv } => (args[0] === 'push' ? { env: asLaunched(process.env) } : {});
 
-export const git = async (cwd: string, args: readonly string[]): Promise<Result<string, string>> => {
-  const r = await tryCatch(() => execOff('git', ['-C', cwd, ...args], { maxBuffer: BUFFER_BYTES, ...pushEnv(args) }));
+export const git = async (cwd: string, args: readonly string[], maxBuffer = BUFFER_BYTES): Promise<Result<string, string>> => {
+  const r = await tryCatch(() => execOff('git', ['-C', cwd, ...args], { maxBuffer, ...pushEnv(args) }));
   return r.ok ? ok(r.value.stdout) : err(saidBy(r.error));
 };

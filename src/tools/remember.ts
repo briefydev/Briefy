@@ -12,7 +12,7 @@ export const remember = defineTool({
   // A model names the goal, as `delegate` does; its stored repo decides where the memory is kept.
   schema: proposalSchema.omit({ source: true, here: true }).extend({
     kind: filedKind.default('feedback'),
-    onGoal: z.string().regex(/^g\d+$/u).optional().describe('the goal this instruction or reference belongs to (g1); use kind task or reference'),
+    onGoal: z.string().regex(/^g\d+$/u).optional().describe('the id of a goal the board lists that this instruction or reference belongs to; use kind task or reference'),
   }),
   permission: 'write',
   cost: 'io',
@@ -28,6 +28,6 @@ export const remember = defineTool({
       if (goal.value === null || ctx.repo === '' || goal.value.repo !== ctx.repo) return Promise.resolve(err(`no goal ${input.onGoal} in this repo`));
       tags = [...tags.filter((t) => !t.startsWith('goal:')), `goal:${input.onGoal}`];
     }
-    return Promise.resolve(toolOk(keep(ctx.curator, { ...input, tags, here: input.onGoal !== undefined, source: `tool:${ctx.turnId}` })));
+    return Promise.resolve(toolOk(keep(ctx.curator, { ...input, tags, here: input.onGoal !== undefined, source: `turn:${ctx.turnId}` })));
   },
 });

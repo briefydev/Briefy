@@ -27,6 +27,7 @@ import { catalogPath, loadDiscovered } from './discovery.js';
 import { pricesPath } from './pricing.js';
 import { detectJailBackend } from '../workers/jail.js';
 import { workerGit } from '../workers/env.js';
+import { isOurDaemon, living } from '../pid.js';
 import { declaredChecks, LOOP_REMOVED } from './checks.js';
 import { countStalls, STALL_WINDOW_MS } from '../core/stalls.js';
 import { answersLine, probeTerminal } from '../engine/terminal-probe.js';
@@ -42,7 +43,7 @@ import { cliInstallation, planInstallation, startingFront, unchosenSaid } from '
 import { acpInstallation } from '../providers/acp.js';
 import { adaptersFor } from '../workers/index.js';
 import { pinFor } from './choices.js';
-import { sizesUnder, tableRows, type RoleRow } from './roles.js';
+import { tableRows, type RoleRow } from './roles.js';
 import { workerModelOf } from './worker-model.js';
 
 const run = promisify(execFile);
@@ -57,13 +58,8 @@ const NAME_WIDTH = 10;
  *  runtime without it never gets this far: the store's own import refuses first. */
 const runtimeCheck = (): Check => ({ name: 'bun', ok: true, detail: `${process.versions['bun'] ?? '?'} · ${SQLITE_NAME}` });
 
-/** Which copy is answering. `npm link` puts the command in the bin of whichever Node is active, and a link made
- *  from another clone keeps its name — so "I changed the code and nothing changed" is usually two checkouts, not
- *  a bug. Say the one that is running (R27: the owner hit exactly this). */
-const installCheck = async (cwd: string): Promise<Check> => {
-  const other = otherCopy(cwd);
-  return other === null ? { name: 'briefy', ok: true, detail: `${runningFrom()} · ${runtimeName()} · ${process.execPath}${await newerOut()}` } : { name: 'briefy', ok: false, detail: other };
-};
+/** Which copy is answering, and a note where it is not the checkout you stand in: that is a choice, not a fault. */
+export const installCheck = async (cwd: string): Promise<Check> => ({ name: 'briefy', ok: true, detail: otherCopy(cwd) ?? `${runningFrom()} · ${runtimeName()} · ${process.execPath}${await newerOut()}` });
 
 /** ` · briefy 0.2.0 is out · <how this copy upgrades>` when the daemon's last check found a newer release (T30) — read
  *  off the config, never fetched here; '' otherwise. */
@@ -74,20 +70,17 @@ const newerOut = async (): Promise<string> => {
 };
 
 /** A daemon is running when its socket answers; a socket file nobody answers is the interesting case. */
-export const daemonCheck = async (where: Pick<typeof paths, 'home' | 'socket'> = paths): Promise<Check> => {
-  // "it starts itself when you run briefy" was printed under a ✓ for homes where it could not start at all — an
-  // empty BRIEFY_HOME, one that is a file, a read-only one — and the run after it was a V8 stack. The home is
-  // asked about before the socket now, and named, because nothing else can be true without it (bugs #9).
+export const daemonCheck = async (where: Pick<typeof paths, 'home' | 'socket' | 'pid'> = paths): Promise<Check> => {
   const unusable = homeUnusable(where.home);
   if (unusable !== '') return { name: 'daemon', ok: false, detail: unusable };
   const tooLong = socketTooLong(where.socket) || homeSocketTooLong(where.home);
   if (tooLong !== '') return { name: 'daemon', ok: false, detail: tooLong };
   const probe = await socketAnswers(where.socket);
-  // Not running is not broken: it starts itself. A ✗ here taught people to skim the doctor (§13). No socket file at all
-  // is the plain "not started yet", said without the system's own `connect ENOENT <path>` inside a green row
-  // (first-time walk, 2026-11-28); a socket file nobody answers keeps its reason, which is the interesting case.
-  const why = probe.answering || !existsSync(where.socket) ? '' : ` (${probe.reason})`;
-  return { name: 'daemon', ok: true, detail: probe.answering ? `answering on ${where.socket}` : `not running yet${why} — it starts itself when you run briefy` };
+  if (probe.answering) return { name: 'daemon', ok: true, detail: `answering on ${where.socket}` };
+  const pid = Number((await readFile(where.pid, 'utf8').catch(() => '0')).trim());
+  if (living(pid) && isOurDaemon(pid)) return { name: 'daemon', ok: false, detail: `daemon ${String(pid)} runs but does not answer on ${where.socket} — \`kill ${String(pid)}\` stops it, and the next briefy starts a new one` };
+  const why = existsSync(where.socket) ? ` (${probe.reason})` : '';
+  return { name: 'daemon', ok: true, detail: `not running yet${why} — it starts itself when you run briefy` };
 };
 
 /** The plan login, in its CLI's own words (its `auth status`, task row 106): Briefy never reads the login itself, so it
@@ -135,15 +128,10 @@ const foundLogins = (auth: AuthStatus, config: Config, held: HeldDoors): readonl
   ...auth.endpoints.map((e) => `an endpoint of yours: ${e.name} at ${e.url}`),
 ].filter((f) => f !== '');
 
-/** A role that runs another model on smaller tasks (`roles.ts withSizes`), said under its row in the words `/model` says
- *  it in (`roles.ts sizesUnder`): the row names what big work runs on, and the doctor named one model where a small task
- *  ran another (first-time walk, 2026-11-28). */
-const sizeLines = (row: RoleRow | undefined): readonly string[] => { const said = row === undefined ? '' : sizesUnder(row); return said === '' ? [] : [`  ${said}`]; };
-
-const selectedLogins = async (statuses: readonly LoginRow[], found: readonly string[], rows: readonly RoleRow[] = []): Promise<Check> => {
+const selectedLogins = async (statuses: readonly LoginRow[], found: readonly string[]): Promise<Check> => {
   const listed = (await offered()).more ?? [];
   const ready = statuses.every((s) => s.ready);
-  const more = [...statuses.flatMap((s, i) => [`${s.ready ? '✓' : '✗'} ${s.line}`, ...sizeLines(rows[i])]), ...found, ...listed];
+  const more = [...statuses.map((s) => `${s.ready ? '✓' : '✗'} ${s.line}`), ...found, ...listed];
   return { name: 'models', ok: ready, detail: ready ? 'selected routes are signed in' : 'selected routes need attention', more };
 };
 
@@ -207,7 +195,7 @@ export const loginsCheck = async (cwd: string = process.cwd()): Promise<Check> =
   const found = foundLogins(auth, config, held);
   if (rows.some((r) => r.model !== '' && r.model !== 'none:no-model') || held.plan || signIn !== null) {
     const chat = chatRows(statuses, rows, chatStep(rows, chats));
-    return selectedLogins(chat.statuses, [...chat.step, ...found], rows);
+    return selectedLogins(chat.statuses, [...chat.step, ...found]);
   }
   // Which sign-in, which command, which variable — "a coding CLI" left a newcomer to guess (launch audit, M15).
   return { name: 'models', ok: false, detail: 'nothing to run work on — any one of these is enough:', more: [...SIGN_IN_WAYS.map((way) => `· ${way}`), SIGN_IN_THEN] };
