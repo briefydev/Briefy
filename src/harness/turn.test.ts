@@ -644,6 +644,12 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
     expect(await doneOf(acting([edit, failing]), 'fix it', [])).not.toHaveProperty('receipt');
   });
 
+  // `npm test | tail` exits as tail does, and `echo npm test` ran nothing: only the exact command is the check's run.
+  it.each(['npm test | tail -5', 'echo npm test'])('counts no line that only holds a check’s command: %s', async (command) => {
+    const piped: Step = { name: 'shell', input: { command }, output: 'Tests 2 failed | 4 passed' };
+    expect(await doneOf(acting([edit, piped]), 'fix it')).not.toHaveProperty('receipt');
+  });
+
   it('says no number of tests: a runner that prints several counts is not guessed at', async () => {
     const cargo: Step = { name: 'shell', input: { command: 'cargo test' }, output: 'test result: ok. 5 passed; 0 failed\n\n   Doc-tests app\ntest result: ok. 0 passed; 0 failed' };
     expect(await doneOf(acting([edit, cargo]), 'fix it')).toMatchObject({ receipt: 'checked: tests passed' });

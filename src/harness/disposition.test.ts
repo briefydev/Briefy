@@ -215,7 +215,7 @@ describe('what a restart picks up again', () => {
   const finishedReviewed = async (store: Store, cwd: string, goalId?: string): Promise<string> => {
     const id = filedTask({ store }, 'finished work', { state: 'done', branch: 'task/finished', landsOn: 'main', adapter: 'codex', repo: cwd, ...(goalId === undefined ? {} : { goalId }) });
     await reviewableProse(store, cwd, id);
-    vi.spyOn(checks, 'vouchingFor').mockResolvedValue(1);
+    vi.spyOn(checks, 'vouchingFor').mockResolvedValue({ declared: 1, added: [] });
     vi.spyOn(landsOn, 'landingOf').mockResolvedValue(ok('main'));
     const runGit = gitOutput.git;
     vi.spyOn(gitOutput, 'git').mockImplementation((cwd, args, ...rest) => args[0] === 'config' && args.includes('briefy.queue') ? Promise.resolve(err('queue off')) : runGit(cwd, args, ...rest));
@@ -451,6 +451,10 @@ const reviewedClear = async (h: ReturnType<typeof recordedHarness>, taskId: stri
 };
 
 /** `id` reviewed clear on the stand `s` and taken, the one merge made: the note on that merge, and every hold said. */
+/** What the take said of one task it held, as it reads now. */
+const noTakeOf = (h: ReturnType<typeof recordedHarness>, id: string) => (): string =>
+  h.seen.flatMap((e) => (e.type === 'task.alert' && e.kind === 'no-take' && e.taskId === id ? [e.detail] : [])).join('');
+
 const takenClear = async (s: Awaited<ReturnType<typeof fullAuto>>, id: string): Promise<readonly unknown[]> => {
   await reviewedClear(s.h, id, s.cwd);
   await vi.waitFor(() => { expect(s.merged).toEqual([id]); });
@@ -525,11 +529,18 @@ describe('a verdict no check ran', () => {
 
   // The bank run of 2026-12-05: five finished, reviewed tasks in repos with no checks sat unmerged on "nothing mechanical
   // vouches". Full-auto takes them. The task says it has no checks as it starts; said again on every merge it was a nag (2026-12-15).
-  it('takes work where the repo declares no checks, with no note on its merge', async () => {
+  // A check the task declared itself, in a repo with none, could only print "all good": named on the merge, never counted.
+  it.each([
+    { added: [], note: undefined },
+    { added: [{ name: 'all-good', run: 'echo all good' }], note: 'checks this task added itself, not counted as declared: all-good' },
+  ])('takes work where the repo declares no checks, noting only checks the task added: $note', async ({ added, note }) => {
     const s = await fullAuto(null);
     const id = filedTask(s.h, 'the work, no checks anywhere', { state: 'done', branch: 'briefy/task-none', adapter: 'codex', model: 'm1', landsOn: 'main' });
+    gitSync(s.cwd, ['checkout', '-qb', 'briefy/task-none']);
+    await commitFiles(s.cwd, { 'README.md': 'the work\n', ...(added.length === 0 ? {} : { [DECLARATION]: declarationText(added) }) }, 'the work');
+    gitSync(s.cwd, ['checkout', '-q', 'main']);
     s.h.bus.emit({ type: 'task.verified', taskId: id, passed: true, ungated: true, checks: [] });
-    expect(await takenClear(s, id)).toEqual([undefined, []]);
+    expect(await takenClear(s, id)).toEqual([note, []]);
   });
 
   // The read of the second build: where only the checks the task's own `.briefy.json` added ran, the hold said "no checks
@@ -555,7 +566,7 @@ describe('a verdict no check ran', () => {
     const id = filedTask(h, 'the work, taken over red', { state: 'done', branch: 'briefy/task-red', adapter: 'codex', model: 'm1' });
     h.bus.emit({ type: 'task.verified', taskId: id, passed: false, checks: [{ name: 'test', ok: false, evidence, rule: '' }] });
     await reviewedClear(h, id, cwd);
-    const held = (): string => h.seen.flatMap((e) => (e.type === 'task.alert' && e.kind === 'no-take' && e.taskId === id ? [e.detail] : [])).join('');
+    const held = noTakeOf(h, id);
     if (taken) {
       await vi.waitFor(() => { expect(merged).toEqual([id]); });
       return;
@@ -566,14 +577,16 @@ describe('a verdict no check ran', () => {
     expect(merged).toEqual([]);
   });
 
-  // Live drive, 2026-12-11: a goal's task whose only red was a teammate's, already red on main, held the goal "yours to
-  // /merge" — and still after its own fix went green. A red that was there before the work is not the work's.
-  it('takes a verdict whose every red was already red on the base, and says so on the merge', async () => {
-    const s = await fullAuto({ name: 'test', run: 'true' });
-    const id = filedTask(s.h, 'the work, red only where main is', { state: 'done', branch: 'briefy/task-base', adapter: 'codex', model: 'm1' });
-    s.h.bus.emit({ type: 'task.verified', taskId: id, passed: false, checks: [{ name: 'test', ok: false, evidence: '4 failed', rule: '' }] });
-    s.h.bus.emit({ type: 'task.alert', taskId: id, kind: 'declared', detail: 'passed apart from 4 tests already failing on main — the throw-probe: red on the base too', onBase: { tests: 4, branch: 'main' } });
-    expect(await takenClear(s, id)).toEqual(['passed apart from 4 tests already failing on main', []]);
+  // A red that was there before the work is not sent back to the worker, but it is still red: full-auto does not merge it.
+  it('holds a verdict whose every red was already red on the base, said still red, as before', async () => {
+    const { h, merged, cwd } = await fullAuto({ name: 'test', run: 'true' });
+    const id = filedTask(h, 'the work, red only where main is', { state: 'done', branch: 'briefy/task-base', adapter: 'codex', model: 'm1' });
+    h.bus.emit({ type: 'task.verified', taskId: id, passed: false, checks: [{ name: 'test', ok: false, evidence: '4 failed', rule: '' }] });
+    h.bus.emit({ type: 'task.alert', taskId: id, kind: 'declared', detail: 'still red, as before: 4 tests already failing on main — the verifier: red on the base too', onBase: { tests: 4, branch: 'main' } });
+    await reviewedClear(h, id, cwd);
+    const held = noTakeOf(h, id);
+    await vi.waitFor(() => { expect(held()).toBe(`not taken — still red, as before: 4 tests already failing on main — yours to /merge ${id} or /drop ${id}`); });
+    expect(merged).toEqual([]);
   });
 });
 
@@ -651,7 +664,7 @@ describe('where the work stands when nothing more will happen to it', () => {
     const feedbackOn = () => {
       const h = recordedHarness();
       const of = filedTask(h, 'fix the retry loop', { state: 'done', reviewFindings: JSON.stringify(FINDINGS) });
-      const vouching = vi.spyOn(checks, 'vouchingFor').mockResolvedValue(1);
+      const vouching = vi.spyOn(checks, 'vouchingFor').mockResolvedValue({ declared: 1, added: [] });
       const merge = vi.fn<DispositionOptions['merge']>().mockResolvedValue(ok('unexpected merge'));
       const disposition = createDisposition({ store: h.store, bus: h.bus, cwd: '/r', profile: () => 'full-auto', merge });
       const row = taskIn(h.store, of);
@@ -791,7 +804,7 @@ describe('where the work stands when nothing more will happen to it', () => {
 
     it.each(['tell refusal', 'resume refusal', 'thrown delivery'] as const)('keeps genuine delivery failure visible after the verdict has read an older row: %s', async (failure) => {
       const s = feedbackOn();
-      const gates = Promise.withResolvers<number>();
+      const gates = Promise.withResolvers<{ readonly declared: number; readonly added: readonly string[] }>(), one = { declared: 1, added: [] };
       s.vouching.mockReturnValue(gates.promise);
       const runner = {
         whenIdle: () => Promise.resolve(),
@@ -805,14 +818,14 @@ describe('where the work stands when nothing more will happen to it', () => {
       try {
         s.review();
         await fixInSession({ ...s.h, runner }, s.row, { blockers: FINDINGS, signal: new AbortController().signal });
-        gates.resolve(1);
+        gates.resolve(one);
         await settled();
         const why = { 'tell refusal': 'tell refused', 'resume refusal': 'resume refused', 'thrown delivery': 'delivery threw' }[failure];
         const detail = `review feedback could not continue task #${s.of}: ${why}`;
         expect(taskIn(s.h.store, s.of)?.lastAction).toBe(detail);
         expect(s.h.seen.filter((e) => e.type === 'task.alert' && e.kind !== 'declared')).toMatchObject([{ taskId: s.of, kind: 'no-start', detail }]);
         expect(s.merge).not.toHaveBeenCalled();
-      } finally { gates.resolve(1); s.stop(); }
+      } finally { gates.resolve(one); s.stop(); }
     });
   });
 

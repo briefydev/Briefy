@@ -23,7 +23,7 @@ export const statusOf = (c: Check): CheckStatus => {
 const TIMED_OUT = 'timed out, not failed — ';
 /** What a check that only ran past its time is said as, where its verdict is read: unknown, and who decides it. */
 export const QUEUE_DECIDES = "timed out, not failed; the merge queue's full run decides it";
-export const GOAL_TESTS_COVERED = 'nothing left uncovered — task test runs passed';
+export const GOAL_UNCHANGED = 'the goal changed no file, so no test reaches one';
 const QUEUE_TESTS = 'the merge queue runs the whole test suite';
 /** A timed-out check as the verdict says it: those words first. After the re-runs, whose own reading of a check stopped
  *  at its time (`steady.ts`) is the evidence `failedBy` wrote. */
@@ -70,7 +70,7 @@ export const existsIn = (cwd: string) => (path: string): boolean => existsSync(j
 export const touchedOf = (o: { readonly cwd: string; readonly base: string; readonly full?: true | undefined }, touchedIn: (cwd: string, range: string) => Promise<readonly string[] | null>): Promise<readonly string[] | null> =>
   o.full === true || o.base === '' ? Promise.resolve(null) : touchedIn(o.cwd, `${o.base}..HEAD`);
 
-export const NOT_APPLICABLE = 'not applicable — ';
+const NOT_APPLICABLE = 'not applicable — ';
 const UNCOVERED = 'the task changed no file this check covers';
 
 /** A check not run, and vouching for nothing (`ungated`): the task changed nothing it covers, or no file its scoped
@@ -90,6 +90,13 @@ export const ruleUncovered = (c: DeclaredCheck & { readonly rule: string }, touc
 /** Its scoped form's files, said after what the check printed — never before it: a flaky check's evidence begins with its own words (`steady.ts`). */
 const scopedTo = (c: Check, files: readonly string[]): Check => (files.length === 0 ? c : { ...c, scoped: true, evidence: `${c.evidence}\n· scoped to ${String(files.length)} changed file${files.length === 1 ? '' : 's'}` });
 
+/** Whether a covered change runs the check's full form: one no scoped form can take (a deleted file, a config), or a
+ *  source whose tests no name beside it finds (Python, Go, Rust) where no wider form follows. */
+const wholeFor = (c: DeclaredCheck, scope: readonly string[]): boolean => {
+  const fit = fitOf(c, scope);
+  return c.scoped !== undefined && ((c.covers !== undefined && fit.length === 0) || (takesTests(c) && c.wider === undefined && fit.length > 0));
+};
+
 /** The command a check runs here: its full form without a validated scope (`full`), else what `scopedRun` gives for `scope`,
  *  the tests it picks read off the checkout at `cwd`. */
 export const formOf = (c: DeclaredCheck, o: { readonly cwd: string; readonly scope: readonly string[] | null; readonly touched?: readonly string[] | null; readonly full?: true | undefined }): Form | null => {
@@ -98,10 +105,9 @@ export const formOf = (c: DeclaredCheck, o: { readonly cwd: string; readonly sco
   // A task that changed nothing the check covers — nothing at all, least of all — runs no such check.
   if (!covered(c, touched)) return null;
   const form = scopedRun(c, o.scope, existsIn(o.cwd));
-  // A covered change no scoped form can take, a deleted file or a config, is the check's full form — only where the
-  // caller said what was touched: the progress watch gives no `touched`, and its full form after every write is the
-  // whole suite (`progress.ts measure`).
-  const whole = form === null && o.touched !== undefined && c.covers !== undefined && c.scoped !== undefined && o.scope !== null && fitOf(c, o.scope).length === 0;
+  // Only where the caller said what was touched: the progress watch gives no `touched`, and its full form after every
+  // write is the whole suite (`progress.ts measure`).
+  const whole = form === null && o.touched !== undefined && o.scope !== null && wholeFor(c, o.scope);
   return whole ? { run: c.run, files: [] } : form;
 };
 

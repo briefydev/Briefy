@@ -14,7 +14,7 @@ import { attempt, err, tryCatch, type Result } from '../core/result.js';
 import { ADAPTER_IDS, collide, identityOf, splitIdentity } from '../workers/adapter.js';
 import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { vouchingFor } from './checks.js';
-import { goalDisposition } from './dispose-goal.js';
+import { goalDisposition, takeNoted } from './dispose-goal.js';
 import { watchStuck } from './stuck.js';
 import type { StartTask } from '../tools/types.js';
 import { createRaces, raceOf } from './race.js';
@@ -62,7 +62,7 @@ export type DispositionInput = {
   readonly perTask?: boolean;
 };
 
-export type Verdict = { readonly take: boolean; readonly why: string; /** A take's notes, said on its merge line. */ readonly note?: string; /** A take's must-fix left standing: what a goal's take says of it. */ readonly standing?: string; /** Briefy's one retry of its must-fix was over (`retryOver`). */ readonly over?: boolean };
+export type Verdict = { readonly take: boolean; readonly why: string; /** A take's notes, said on its merge line and on its goal's. */ readonly note?: string; /** Briefy's one retry of its must-fix was over (`retryOver`). */ readonly over?: boolean };
 
 /** **A review on a model that wrote part of this** (decided 2026-11-16, on the plan's "a fresh session can use the same
  *  subscription. Another model is optional"). Where the owner's roles give that writer no other reviewer, a review in a
@@ -90,7 +90,7 @@ const placed = (i: DispositionInput): Verdict => {
   const same = sameModelOf(i), how = same.shared ? 'reviewed in a fresh session of the only model set up' : 'independently reviewed';
   const { who } = same, [said, left] = i.blocking === 0 ? ['no blockers', ''] : ['must-fix noted', `${mustFixLine(i.blocking)} stand unfixed`];
   const notes = [who, i.note ?? '', left].filter((n) => n !== '');
-  return { take: true, why: `verified · ${who === '' ? how : 'reviewed'} · ${said} · ${i.declaredChecks === 0 ? 'no checks declared' : 'checks declared'}${notes.map((n) => ` · note: ${n}`).join('')}`, ...(notes.length === 0 ? {} : { note: notes.join(' · ') }), ...(left === '' ? {} : { standing: left }) };
+  return takeNoted(`verified · ${who === '' ? how : 'reviewed'} · ${said} · ${i.declaredChecks === 0 ? 'no checks declared' : 'checks declared'}`, notes);
 };
 
 /** The writers, known to their model, whose reviewer in the owner's roles collides with them: their own model is the
@@ -102,8 +102,8 @@ export type Disposition = { readonly stop: () => void };
 
 /** **A verdict where no check ran vouches for nothing** (row 41, 2026-10-01): a pytest that collected no tests is
  *  `ungated` on the task's row, and a take on the checks the contract *names* would have merged it as a pass — nor one
- *  where only the task's own checks ran (`saysUngated`). **Nor one the judge took over red checks** (step 4, #179:
- *  full-auto merged a task whose `test` read ✗). Held only where the policy would otherwise take it. */
+ *  where only the task's own checks ran (`saysUngated`). **Nor one taken over red checks**, the judge's or red as before on
+ *  the base. Held only where the policy would otherwise take it. */
 const gateHold = (store: Store, taskId: string, o: { readonly queued: boolean }): string | null => {
   const verdict = newestVerdict(store, taskId);
   // **A check that only ran past its time vouches nothing either way, and where the merge queue takes the merge its
@@ -112,9 +112,9 @@ const gateHold = (store: Store, taskId: string, o: { readonly queued: boolean })
   // person's `/merge` (front-door E5). A check that failed still holds, and so does a merge that goes round the queue.
   if (o.queued && verdict !== undefined && timedOutOnly(verdict.checks)) return null;
   const onBase = onBaseOf(store, taskId), gate = verdictGate(verdict, onBase), work = heldWorkId(store, taskId);
-  // A run that ran nothing is no red, nor one whose every red was red on the base first: a note on the take (`verdictOn`), never a hold (owner, 2026-12-05).
-  if (gate === null || saysUngated(gate) || onBase !== undefined) return null;
-  return `${gate}, and the judge took it anyway — yours to /merge ${work} or /drop ${work}`;
+  // A run that ran nothing is no red: a note on the take (`verdictOn`). A red that was red on the base first is still red.
+  if (gate === null || saysUngated(gate)) return null;
+  return `${gate}${onBase === undefined ? ', and the judge took it anyway' : ''} — yours to /merge ${work} or /drop ${work}`;
 };
 const heldOn = (v: Verdict, hold: string | null): Verdict => (v.take && hold !== null ? { take: false, why: hold } : v);
 /** A review that did not read the change: a note on the take, never a hold. */
@@ -292,7 +292,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
   };
   /** The policy's verdict on `row` as `e` reviewed it, with the holds the policy's inputs do not carry. */
   const verdictOn = async (row: TaskRow, e: Reviewed): Promise<Verdict> => {
-    const vouching = await vouchingFor(o.cwd, row.branch), ran = verdictGate(newestVerdict(o.store, row.id), onBaseOf(o.store, row.id));
+    const { declared: vouching, added } = await vouchingFor(o.cwd, row.branch), ran = verdictGate(newestVerdict(o.store, row.id), onBaseOf(o.store, row.id));
     const hold = gateHold(o.store, row.id, { queued: await queueTakes(row.id) }), unread = unreadNote(row), wroteIt = ranOn(o.store, row);
     const input = {
       profile: o.profile(),
@@ -301,7 +301,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
       wroteIt,
       reviewedBy: reviewerIdentity(o.store, e.reviewTaskId, e.adapter),
       soleModel: soleModels(wroteIt, o.reviewerFor),
-      declaredChecks: vouching, ...notesOf([vouching === 0 || ran === null ? '' : saysUngated(ran) ? `${ran} on it` : ran, unread ?? '']),
+      declaredChecks: vouching, ...notesOf([vouching === 0 || ran === null ? '' : saysUngated(ran) ? `${ran} on it` : ran, unread ?? '', added.length === 0 ? '' : `checks this task added itself, not counted as declared: ${added.join(', ')}`]),
     };
     if (row.goalId !== null) wouldTake.set(row.id, heldOn(disposeOf({ ...input, goalId: null }), hold));
     return { ...heldOn(disposeOf({ ...input, goalId: row.goalId }), hold), over: input.over };

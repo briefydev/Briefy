@@ -47,10 +47,9 @@ export type TipsDeps = {
 
 /** Listen for the three moments; each is said once, in the repo it happened in, and remembered in the config. */
 /** **A red verdict is said once its refusal stands** (the third 17-job matrix, 2026-11-30): the starting commit is asked
- *  after the verdict, and where every red was already red on the base the work is taken as passed apart from it
+ *  after the verdict, and where every red was already red on the base the work is taken, said still red as before
  *  (`recourse.ts answered`). It waits for the task's own next step: done, or the take that the red was the base's
- *  (`onBase`), drops it; failing, pausing or going round again says it. Any other event waits: a row update said "not
- *  done" 20 s before "passed apart from 1 test already failing on main" (developer drive, 2026-12-10). */
+ *  (`onBase`), drops it; failing, pausing or going round again says it. Any other event waits. */
 const STANDS: ReadonlySet<string> = new Set(['task.failed', 'task.paused', 'task.verifying', 'task.verified', 'task.told', 'task.resumed', 'task.started']);
 const settling = (e: Stamped): 'wait' | 'drop' | 'say' =>
   e.type === 'task.done' || (e.type === 'task.alert' && e.onBase !== undefined) ? 'drop' : STANDS.has(e.type) ? 'say' : 'wait';

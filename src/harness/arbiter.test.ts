@@ -44,4 +44,10 @@ describe('what the gates read', () => {
     expect(failureKey([{ name: 'test', ok: false, evidence: '✖ sum (0.554708ms)' }])).toBe(failureKey([{ name: 'test', ok: false, evidence: '✖ sum (12ms)' }]));
     expect(failureKey([{ name: 'test', ok: false, evidence: 'FAIL sum' }])).not.toBe(failureKey([{ name: 'test', ok: false, evidence: 'FAIL product' }]));
   });
+
+  it('keys fewer failing tests as another failure, so going from 12 to 1 is progress', () => {
+    const run = (failed: number, took: string): string => failureKey([{ name: 'test', ok: false, evidence: ` Tests  ${String(failed)} failed | 30 passed (40)\n Duration  ${took}s` }]);
+    expect(run(12, '1.23')).not.toBe(run(1, '1.23'));
+    expect(run(1, '1.23')).toBe(run(1, '9.87'));
+  });
 });

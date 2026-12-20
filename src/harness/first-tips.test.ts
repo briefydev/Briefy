@@ -64,7 +64,7 @@ describe('one-time tips (task row 54)', () => {
     app.emit({ ...red, taskId: '1' });
     app.emit({ type: 'task.change-unavailable', taskId: '1', detail: 'change counts unavailable: busy' });
     app.emit({ type: 'task.alert', taskId: '1', kind: 'declared', detail: 'main is red at e6de254c before this change' });
-    app.emit({ type: 'task.alert', taskId: '1', kind: 'declared', detail: 'passed apart from 1 test already failing on main — the throw-probe: …', onBase: { tests: 1, branch: 'main' } });
+    app.emit({ type: 'task.alert', taskId: '1', kind: 'declared', detail: 'still red, as before: 1 test already failing on main — the verifier: …', onBase: { tests: 1, branch: 'main' } });
     app.emit({ type: 'task.done', taskId: '1', summary: 'added --json', confidence: null, workerId: 'w', reviewOf: null, kept: { facts: 0, decisions: 0 }, branch: 'b', firstDone: true });
     expect(tips).toEqual([]);
     app.emit({ ...red, taskId: '2' });
