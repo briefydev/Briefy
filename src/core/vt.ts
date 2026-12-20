@@ -11,9 +11,13 @@ import { WORKER } from './budgets.js';
 import { CONTINUATION, rowsOf, sameCell, type Cell, type Grid, type Size } from './cell.js';
 import { NAMED_COLOURS, rowOf } from './vt-looks.js';
 import { BRIEFY_WIDTHS, briefyWidths } from './vt-widths.js';
+import { paneImages, type PanePicture } from './vt-pictures.js';
 import { listen, type Ground, type Said, type Talk } from './vt-talk.js';
 
 const ESC = '\u001b';
+/** ED 2 erases the screen, ED 3 the scrollback too. */
+const ERASE_SCREEN = 2;
+const ERASE_SAVED = 3;
 /** A frame the program was drawing whole (2026), ended. */
 const SYNC_END = `${ESC}[?2026l`;
 
@@ -32,6 +36,8 @@ export type Terminal = {
   modes(): { readonly alt: boolean; readonly paste: boolean };
   /** What the program told its terminal that a pane needs: its title, its mouse, a frame drawn whole, a copy. */
   said(): Said;
+  /** The pictures it drew that are still shown (`vt-pictures.ts`). */
+  pictures(): readonly PanePicture[];
   /** The rectangle changes under the program (17.3): the grid follows, the program repaints on its signal. */
   readonly resize: (size: Size) => void;
   /** The pane's colours change under the program (`/theme`): answered from now on, pushed where it asked (2031). */
@@ -66,7 +72,7 @@ const coreOf = (term: XTerm): Core => {
  *  shell's underneath it. Here it is where a coding CLI may print its whole transcript, and refusing those rows meant
  *  `total === shown` on every real worker: no bar, and a wheel with nowhere to go. The pane is Briefy's window onto a
  *  worker, not a terminal's viewport, so each row is copied as it leaves, read into cells once when first asked. */
-const scrolledOff = (term: XTerm, core: Core, into: IBufferCell): Pick<Terminal, 'scrollback' | 'retired'> & { readonly shrinking: (rows: number) => void } => {
+const scrolledOff = (term: XTerm, core: Core, into: IBufferCell, left: (index: number) => void): Pick<Terminal, 'scrollback' | 'retired'> & { readonly shrinking: (rows: number) => void } => {
   let kept: (() => readonly Cell[])[] = [];
   let head = 0;
   let retired = 0;
@@ -80,6 +86,7 @@ const scrolledOff = (term: XTerm, core: Core, into: IBufferCell): Pick<Terminal,
       kept[head] = read;
       head = (head + 1) % WORKER.scrollbackRows;
     }
+    left(retired);
     retired += 1;
   };
   service.scroll = (...args) => {
@@ -149,7 +156,15 @@ export const createTerminal = (size: Size, start: Grid | null = null, talk: Talk
   const core = coreOf(term);
   const told = listen(term, talk);
   const into = term.buffer.active.getNullCell();
-  const { shrinking, ...past } = scrolledOff(term, core, into);
+  const screen = (): 'normal' | 'alternate' => term.buffer.active.type;
+  const images = paneImages({ cursor: () => ({ row: term.buffer.active.cursorY, col: Math.min(term.buffer.active.cursorX, term.cols - 1) }), size: () => ({ cols: term.cols, rows: term.rows }), screen, move: (bytes) => { core.writeSync(bytes); }, reply: (bytes) => { talk?.reply(bytes); } });
+  const { shrinking, ...past } = scrolledOff(term, core, into, (index) => { images.left(screen(), index); });
+  term.parser.registerEscHandler({ final: 'c' }, () => { images.cleared('all'); return false; });
+  term.parser.registerCsiHandler({ final: 'J' }, (params) => {
+    if (params[0] === ERASE_SCREEN || params[0] === ERASE_SAVED) images.cleared(params[0] === ERASE_SAVED ? 'all' : 'screen');
+    return false;
+  });
+  term.buffer.onBufferChange(() => { images.cleared('alternate'); });
   const shown = (): Cell[] => {
     const b = term.buffer.active;
     return Array.from({ length: term.rows }, (_, r) => b.getLine(b.baseY + r)).flatMap((line) => rowOf(term.cols, (x, c) => line?.getCell(x, c), into));
@@ -165,8 +180,9 @@ export const createTerminal = (size: Size, start: Grid | null = null, talk: Talk
     },
     write: (bytes) => {
       told.heard(bytes);
-      core.writeSync(bytes);
+      images.write(bytes, (text) => { core.writeSync(text); });
     },
+    pictures: () => images.shown(past.retired(), past.scrollback().length),
     grid: () => {
       const cells = shown();
       const s = seed;

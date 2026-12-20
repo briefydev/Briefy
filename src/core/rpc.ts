@@ -219,6 +219,11 @@ const run = z.object({
 });
 /** The text a program asked its terminal to copy (OSC 52), counted so a client copies each one once. */
 const copied = z.object({ seq: z.number(), text: z.string() });
+/** A picture the program drew (`vt-pictures.ts`): its top row counted from the first row that ever left the screen,
+ *  its cell and box, its pixels, and its PNG — in a frame only where the client may not have it yet — or why it is held
+ *  without one. */
+const picture = z.object({ id: z.number(), at: z.number(), col: z.number(), cols: z.number(), rows: z.number(), width: z.number(), height: z.number(), png: z.string().optional(), held: z.string().optional() });
+export type ScreenPicture = z.infer<typeof picture>;
 export const screenResult = z.object({
   rows: z.array(z.array(run)),
   size: z.object({ cols: z.number(), rows: z.number() }),
@@ -233,6 +238,7 @@ export const screenResult = z.object({
   /** How the program wants its keys (rooms task row 2, `vt-keys.ts`): the keyboard flags in force, a paste
    *  bracketed (2004), its focus reported (1004). What the pane encodes a key, a paste and a focus change by. */
   keys: z.object({ flags: z.number(), paste: z.boolean(), focus: z.boolean() }).default({ flags: 0, paste: false, focus: false }),
+  pictures: z.array(picture).default([]),
   /** Which terminal these rows are of, at which revision, and how many of them are its scrollback: what the next
    *  `task.frame` asks from (rooms P1a). Absent on a screen fetched whole, which the next frame then replaces. */
   at: z.object({ screen: z.string(), rev: z.number(), kept: z.number() }).optional(),

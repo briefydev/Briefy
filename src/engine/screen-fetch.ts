@@ -21,7 +21,9 @@ const scrolledOf = (had: Held, f: FrameView): ScreenView['rows'] => (f.kept === 
  *  the frame is not of these rows — another terminal, or a revision this copy is not at — and the whole screen
  *  must be asked for. */
 export const mergeFrame = (had: ScreenView | undefined, f: FrameView, from: FrameSince | null): ScreenView | null => {
-  const head = { size: f.size, cursor: f.cursor, last: f.last, retired: f.retired, title: f.title, mouse: f.mouse, keys: f.keys };
+  // A picture's PNG comes once; after that the frame places it and the copy held is drawn.
+  const pictures = f.pictures.map((p) => (p.png !== undefined || p.held !== undefined ? p : { ...p, ...pngIn(had, p.id) }));
+  const head = { size: f.size, cursor: f.cursor, last: f.last, retired: f.retired, title: f.title, mouse: f.mouse, keys: f.keys, pictures };
   const at = { screen: f.screen, rev: f.rev };
   if (f.whole) return { ...head, rows: [...f.history, ...f.rows.map(([, row]) => row)], clip: f.clip ?? null, at: { ...at, kept: f.history.length } };
   if (!fits(had, from)) return null;
@@ -30,6 +32,11 @@ export const mergeFrame = (had: ScreenView | undefined, f: FrameView, from: Fram
   const scrolled = scrolledOf(had, f);
   // A copy absent from the frame is the one held: it is sent once per new copy.
   return { ...head, rows: [...scrolled, ...grid], clip: f.clip === undefined ? had.clip : f.clip, at: { ...at, kept: scrolled.length } };
+};
+
+const pngIn = (had: ScreenView | undefined, id: number): { readonly png?: string } => {
+  const png = had?.pictures.find((p) => p.id === id)?.png;
+  return png === undefined ? {} : { png };
 };
 
 /** What the client holds of a pane's terminal, as the question the next frame answers. */
