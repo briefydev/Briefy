@@ -74,6 +74,25 @@ Owner's rule (2026-11-29, restated 2026-12-05 after two months of case-by-case f
   (src/harness) must not grow. The static gate enforces the size (`npm run rules:size`): a change that shrinks the
   folder lowers the ceiling in `scripts/rules-size.mts` to the new count; only the owner raises it.
 
+## Strict rule: the agent's CLI owns the agent, Briefy owns the work around it
+
+Owner's decision (2026-12-20). Agent CLIs ship features daily; Briefy never chases them by copying them.
+
+- Briefy builds only what no single CLI has: parallel tasks and worktrees, the sandbox and proxy, proof from git and
+  the declared checks, review on another model, landing, budgets across vendors, the phone.
+- A pane running a real CLI shows everything that CLI draws, pictures included, repainted by Briefy's own painter and
+  never forwarded as raw escapes.
+- Workers inherit the person's own CLI setup: instructions files, skills, MCP servers, model, effort. Briefy adds only
+  its sandbox, proxy and forbid hook. What the sandbox cannot hold stays off, and `briefy doctor` names it.
+- Vendor output Briefy does not model is shown plainly and counted, never dropped and never fatal to a message.
+- Code never reads meaning from words. No regex, keyword list or name pattern decides intent, scope, secrets, money,
+  publishing or task size: use an exact signal (a slash command from the real command table, a git fact, an exit
+  code, a file's content, a sandbox signal, a structured field) or let the model decide. Delete such a rule where you
+  find it; that needs no further approval.
+- No silent caps: whatever is cut from what an agent or the person sees says so, and the rest can be asked for.
+- Comments are at most a short line, only where the reason is not obvious from the code. No history, dates, quotes,
+  or task, eval or problem numbers in comments.
+
 ## Strict rule: build, check the change once, deliver
 
 This governs every agent developing Briefy, including worktrees, reviewers and delegated agents.
