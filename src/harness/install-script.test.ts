@@ -7,7 +7,9 @@
 // leave true (2026-11-28): a copy that is not the signed one is replaced, another `briefy` that a typed one still
 // runs is named, and a release that cannot be fetched is said in the script's own words.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { describe, expect } from 'vitest';
 import { tempDir } from '../workers/fixture.js';
@@ -143,6 +145,21 @@ describe('the one-line install (scripts/install.sh)', () => {
     const said = `typing briefy still runs ${join(other, 'briefy')}, which comes before ${bin} on your PATH: remove that one, or put ${bin} first`;
     expect(r.out.split('\n').filter((line) => line === said)).toHaveLength(says);
     expect(r.out).not.toContain('is not on your PATH yet');
+  });
+
+  onHost('asks a daemon still running on the old build to restart on the new one at its next safe moment', async () => {
+    const release = await ownRelease();
+    const home = mkdtempSync('/tmp/bi-');
+    const daemon = createServer().listen(join(home, 'briefy.sock'));
+    await once(daemon, 'listening');
+    try {
+      const r = await installFrom(SCRIPT, release.url, { ...release.env, BRIEFY_HOME: home });
+      expect([r.code, r.err]).toEqual([0, '']);
+      expect(r.out).toContain(`asked the briefy already running to restart on ${VERSION} once its agents are between turns and no card waits; briefy restart does it now\n`);
+    } finally {
+      daemon.close();
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   onHost('says in its own words that no release is there, where latest.json cannot be fetched', async () => {
