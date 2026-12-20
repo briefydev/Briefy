@@ -234,6 +234,8 @@ describe('what a task costs the conversation', () => {
     expect(pairOf(ev({ type: 'task.merged', taskId: '4', branch: 'briefy/task-4', files: ['src/a.ts'], auto: false }))).toMatchObject({ subject: 'merged · briefy/task-4', result: 'src/a.ts' });
     const taken = pairOf(ev({ type: 'task.merged', taskId: '5', branch: 'briefy/task-5', files: ['src/utils/greatest.js', 'src/utils/greatest.test.js'], auto: true }));
     expect(taken).toMatchObject({ subject: 'taken for you · briefy/task-5', result: 'verified · reviewed clean · src/utils/greatest.js, src/utils/greatest.test.js' });
+    // Must-fix left after the fix round merge on full-auto as a note, said on the merge, never "reviewed clean".
+    expect(pairOf(ev({ type: 'task.merged', taskId: '6', branch: 'b', files: [], auto: true, note: '1 must-fix stand unfixed' }))).toMatchObject({ result: 'verified · note: 1 must-fix stand unfixed' });
   });
 
   it('draws a no-start as `⏺ #N codex → other` / `⎿ couldn\'t start`, the vendor\'s text kept for the transcript only', () => {

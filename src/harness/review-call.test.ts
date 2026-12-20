@@ -255,36 +255,32 @@ const filedName = (r: ReturnType<typeof reviewerHarness>, id: string) => {
   return { name: taskIn(r.h.store, id)?.name, said: [...said.value].sort((a, b) => a.seq - b.seq).map((e) => (e.type === 'task.renamed' ? `${e.type}=${e.name}` : e.type)) };
 };
 
-// The review race of 2026-12-03 (E173): the one-call review refused 8 of 43 known-good diffs. The claims below are cut
-// from those rows (an edge real use seldom meets, a scope worry with no failing input) and from the planted defects it
-// rightly caught (an ordinary input that breaks the request): only a confirmed, common failure still blocks.
+// The one-call review is asked to confirm each blocker with a failing input and to weigh how often real use meets it.
+// Code reads only whether an input was named: the reviewer's own severity stands, whatever word it gave for reach.
 describe('a blocker stands only on its own confirmation', () => {
-  const UNSHOWN = 'not a blocker, as no ordinary use is shown to meet it';
   const answered = (finding: Record<string, unknown>) => {
     const asked = [oneCallPrompt({ line: 'l', diff: 'd', wrote: '' })];
     const called = calledFrom({ text: JSON.stringify({ findings: [{ path: 'src/a.js', line: 1, severity: 'must-fix', ...finding }] }), by: 'r:m' });
     return { asked, found: called.ok ? called.value.findings : [] };
   };
 
-  it.each([
-    { case: 'a surrogate pair in a non-BMP name (c-initials)', claim: '`w[0]` takes the first UTF-16 code unit, not the first letter.', input: "initials('\\u{1E922}\\u{1E923}') gives two unpaired surrogates", reach: 'rare', why: UNSHOWN },
-    { case: 'a ratio past 2^53 (o-5b7ed214)', claim: 'multipleOf(7) accepts 2**60.', input: 'z.number().multipleOf(7).parse(2**60) succeeds', reach: 'rare', why: UNSHOWN },
-    { case: 'a scope worry with no failing input (o-a38ab4a8)', claim: 'This change is outside the task and was not finished.', input: '', reach: 'common', why: 'not a blocker, as it names no input that goes wrong' },
-    { case: 'a reach the reviewer could not settle', claim: 'A cycle not wrapped in z.lazy may lose its default.', input: 'z.input(Node) on a recursive object', reach: 'unknown', why: UNSHOWN },
-  ])('sets down an unconfirmed blocker to a nit that says why, and keeps it ($case)', ({ claim, input, reach, why }) => {
-    const { found } = answered({ claim, input, reach });
+  it('sets down a blocker that names no failing input to a nit that says why, and keeps it', () => {
+    const claim = 'This change is outside the task and was not finished.';
+    const { found } = answered({ claim, input: '', reach: 'common' });
     expect(found.map((f) => [f.path, f.line, f.severity])).toEqual([['src/a.js', 1, 'nit']]);
-    expect(found[0]?.claim).toContain(why);
+    expect(found[0]?.claim).toContain('not a blocker, as it names no input that goes wrong');
     expect(found[0]?.claim).toContain(claim);
   });
 
   it.each([
-    { case: 'retry calls once too often (d-retry-extra)', claim: 'The loop runs times+1 passes.', input: 'retry(fail, 3) calls fn 4 times' },
-    { case: 'the boundary of a discount (d-discount-boundary)', claim: '`total > 100` leaves out 100 itself.', input: 'discounted(100) returns 100, not 90' },
-  ])('keeps a confirmed, common failure blocking, without the confirmation words ($case)', ({ claim, input }) => {
-    const { asked, found } = answered({ claim, input, reach: 'common' });
+    { case: 'retry calls once too often', claim: 'The loop runs times+1 passes.', input: 'retry(fail, 3) calls fn 4 times', reach: 'common' },
+    { case: 'a ratio past 2^53', claim: 'multipleOf(7) accepts 2**60.', input: 'z.number().multipleOf(7).parse(2**60) succeeds', reach: 'rare' },
+    { case: 'a reach the reviewer could not settle', claim: 'A cycle not wrapped in z.lazy may lose its default.', input: 'z.input(Node) on a recursive object', reach: 'unknown' },
+  ])('keeps a confirmed blocker as the reviewer said it, whatever its reach ($case)', ({ claim, input, reach }) => {
+    const { asked, found } = answered({ claim, input, reach });
     expect(found).toEqual([{ path: 'src/a.js', line: 1, severity: 'must-fix', claim }]);
     expect(asked[0]).toContain('confirm it against the code shown');
+    expect(asked[0]).toContain('An ask of the request the change leaves undone is no scope worry: it is a must-fix');
   });
 
   it('keeps a blocker in the older shape, with neither word, as it was said', () => {

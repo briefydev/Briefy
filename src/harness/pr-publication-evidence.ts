@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import type { Stamped } from '../core/events.js';
 import { attempt, type Result } from '../core/result.js';
-import { ACCEPTED_OVER, acceptedOverRed, OWNER_ACCEPTED, passedApartFromBase, SCOPED_PASSED, SET_ASIDE } from '../core/words.js';
+import { ACCEPTED_OVER, acceptedOverRed, OWNER_ACCEPTED, redAsBefore, SCOPED_PASSED, SET_ASIDE } from '../core/words.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { completionBasis, latestCompletion } from '../memory/task-completion.js';
 import { goalCompletionBasis } from '../memory/goal-completion.js';
@@ -97,8 +97,8 @@ const ruleOf = (decided: Decided, after: readonly Stamped[]): string | undefined
   const named = RULES.find(([by]) => alerts.some(({ detail, onBase }) => {
     const [lead = '', ...rest] = detail.split(` — the ${by}: `), why = rest.join(` — the ${by}: `), head = acceptedOverRed([]);
     if (rest.length === 0) return false;
-    // A take whose only red was already red on the base is said as a pass apart from it (`recourse.ts answered`).
-    if (onBase !== undefined) return lead === passedApartFromBase(onBase) && decided.what.startsWith(`${ACCEPTED_OVER} `) && decided.what.endsWith(` failing — ${why}`);
+    // A take whose only red was already red on the base is said still red, as before (`recourse.ts answered`).
+    if (onBase !== undefined) return lead === redAsBefore(onBase) && decided.what.startsWith(`${ACCEPTED_OVER} `) && decided.what.endsWith(` failing — ${why}`);
     return lead.startsWith(head) && decided.what === `${ACCEPTED_OVER} ${lead.slice(head.length)} failing — ${why}`;
   }));
   return named?.[1] ?? (decided.what.endsWith(` timed out — ${SCOPED_PASSED}`) ? SCOPED_PASSED : undefined);

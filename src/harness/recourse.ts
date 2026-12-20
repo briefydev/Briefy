@@ -28,7 +28,7 @@ import { baseRedOn, type ReadBase } from './base-red.js';
 type Deps = Pick<TaskRunnerOptions, 'store' | 'bus' | 'asker' | 'repo' | 'judge' | 'nobodyAsked'> & { readonly onBase?: ReadBase; /** The owner's own word sent it back: its attempts start over. */ readonly renew?: () => void };
 type Task = Pick<Progress, 'taskId' | 'line' | 'request' | 'stopRevision'>;
 import { refusedBy, verifierPrompt, type Check, type Verification } from './verify.js';
-import { ACCEPTED_OVER, acceptedOverRed, CHECKS_HELD, OWNER_ACCEPTED, passedApartFromBase, SCOPED_PASSED } from '../core/words.js';
+import { ACCEPTED_OVER, acceptedOverRed, CHECKS_HELD, OWNER_ACCEPTED, redAsBefore, SCOPED_PASSED } from '../core/words.js';
 
 /** The original task keeps correction counts and the last refusal key across runners and routes.
  *  Direct unit callers may supply the same small in-memory shape; supervised work always loads durable state. */
@@ -128,8 +128,7 @@ const settled = (said: Recourse): Settled => (said.kind === 'ask' ? { kind: 'kil
 
 /** What the first refusing check said, in the ending itself: a later reader saw only the check's name and guessed (2026-12-11). */
 const saidLast = (v: Verification, why: string): string => [v.checks.find((c) => !c.ok)?.evidence.split('\n')[0]?.slice(0, REVIEW.claimChars) ?? ''].map((e) => (e === '' || why.includes(e) ? '' : ` — it said last: ${e}`)).join('');
-/** `by`: whose word it is. `onBase`: every red was red the same way before the task began, so the take is said as a pass
- *  apart from those tests (`words.ts passedApartFromBase`). */
+/** `by`: whose word it is. `onBase`: every red was red the same way before the task began: still red, as before. */
 type OnBase = { readonly tests: number; readonly branch: string };
 const acted = (o: Deps, p: Task, { v, report }: Refused, said: Settled & { readonly by?: 'verifier'; readonly onBase?: OnBase }): Next => {
   const by = said.by ?? 'judge', failed = names(v);
@@ -137,7 +136,7 @@ const acted = (o: Deps, p: Task, { v, report }: Refused, said: Settled & { reado
   if (said.kind === 'accept') {
     o.bus.emit({ type: 'supervisor.decided', taskId: p.taskId, what: `${ACCEPTED_OVER} ${names(v).join(', ')} failing — ${said.why}`, outcome: 'allowed', rule: '', lift: '', until: 0, routine: false });
     // Said on the row and to the chat, not only in the digest: the row read `done` over a `test ✗` (step 4, #179).
-    const head = said.onBase === undefined ? acceptedOverRed(names(v)) : passedApartFromBase(said.onBase);
+    const head = said.onBase === undefined ? acceptedOverRed(names(v)) : redAsBefore(said.onBase);
     o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: `${head} — the ${by}: ${said.why}`, ...(said.onBase === undefined ? {} : { onBase: said.onBase }) });
     return { outcome: ok(report) };
   }
@@ -218,7 +217,7 @@ const judged = async (o: Deps, p: Task, refused: Refused, round: Round): Promise
 };
 
 /** **The checks already red before the task are set apart, said once; the rest is the worker's.** Nothing left, the report
- *  is taken as a pass apart from them. */
+ *  is taken and said still red, as before: the merge waits on the person, as for any red declared check. */
 const answered = async (o: Deps, p: Task, refused: Refused, at: Round): Promise<Next> => {
   const reds = refused.v.checks.filter((c) => !c.ok);
   const before = await (o.onBase ?? baseRedOn(o.store))(p.taskId, reds.filter((c) => !onlyLate(c)));
@@ -226,7 +225,7 @@ const answered = async (o: Deps, p: Task, refused: Refused, at: Round): Promise<
   const apart = new Set(before.red.map((r) => r.name)), tests = before.red.reduce((n, r) => n + r.tests, 0);
   const cut = reds.filter((c) => apart.has(c.name) && c.timedOut === true).map((c) => c.name);
   const why = `${[...apart].join(', ')} failed the same way before this task began${cut.length === 0 ? '' : `; ${cut.join(', ')} stopped at its time limit, so not all of it ran`}`;
-  // A pass apart from them only where they are counted and ran to their end; else it is said as taken over a red check.
+  // Counted as before only where they are counted and ran to their end; else it is said as taken over a red check.
   const pass = before.red.every((r) => r.tests > 0) && cut.length === 0 ? { onBase: { tests, branch: before.branch } } : {};
   if (reds.every((c) => apart.has(c.name))) return acted(o, p, refused, { kind: 'accept', why, by: 'verifier', ...pass });
   o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: `${why} — not sent back to the worker` });

@@ -4,21 +4,25 @@
 // `.briefy.json`: Briefy guesses none), and that check's own command did not run after the last change, Briefy runs it
 // itself, in the chat shell's read-only look jail (`harness/shell.ts lookFirst`), bounded by the shell's own time.
 // Passed: the turn ends, with the run drawn as one shell row and its fact. Failed: the stop is blocked once, with the
-// failing output, so the model fixes it; `stop_hook_active` keeps it to once. No declared check, or a change to docs,
-// media or data alone: nothing runs.
+// failing output, so the model fixes it; `stop_hook_active` keeps it to once. Failed the same way before the turn's first
+// change too: drawn, not sent back. No declared check, or a change to docs, media or data alone: nothing runs.
 import { randomUUID } from 'node:crypto';
 import { isAbsolute, relative, resolve } from 'node:path';
 import type { HookCallback, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { isObject } from '../core/schema.js';
 import { covered, declaredChecks, takesTests, type DeclaredCheck } from '../harness/checks.js';
-import { lookFirst, shellJail } from '../harness/shell.js';
+import { lookFirst, shellJail, type Look } from '../harness/shell.js';
+import { NO_JAIL_STARTED } from '../harness/shell-look.js';
 import { CHECKED_ID, isCode } from '../harness/turn-checked.js';
 import { RAW } from '../core/budgets.js';
 import { TIMED_OUT } from '../workers/raw-tools.js';
 import type { OwnDoor } from './types.js';
 
-/** One thing the turn did that the decision reads: a file it changed (relative to the folder), or a shell line. */
-export type Step = { readonly kind: 'edit'; readonly path: string } | { readonly kind: 'shell'; readonly command: string };
+/** One thing the turn did that the decision reads: a file it changed (relative to the folder), or a shell line it waited
+ *  for and whether it failed. */
+export type Step = { readonly kind: 'edit'; readonly path: string } | { readonly kind: 'shell'; readonly command: string; readonly failed?: true };
+/** A shell line that ran the check: its exact command, so its exit is the check's own. */
+const ranIt = (s: Step, run: string): s is Extract<Step, { readonly kind: 'shell' }> => s.kind === 'shell' && s.command.trim() === run.trim();
 
 /** The declared check a turn's end runs for these changed paths: of those whose `covers` meet them, one whose scoped form
  *  takes `{tests}` first, then one that names its `covers`, then the first — none where no declared check covers them. */
@@ -28,30 +32,34 @@ const checkFor = (checks: readonly DeclaredCheck[], paths: readonly string[]): D
 };
 
 /** **Whether the turn's end needs a check run**: its command, or null — no declared check covers the changed code, no
- *  code changed, or a shell line after the last code change already held that check's command. */
+ *  code changed, or a shell line after the last code change already ran that check's exact command. */
 export const testsDue = (steps: readonly Step[], checks: readonly DeclaredCheck[]): string | null => {
   const code = steps.flatMap((s, at) => (s.kind === 'edit' && isCode(s.path) ? [{ at, path: s.path }] : []));
   const last = code.at(-1);
   const check = last === undefined ? undefined : checkFor(checks, code.map((c) => c.path));
   if (last === undefined || check === undefined) return null;
-  const tested = steps.slice(last.at + 1).some((s) => s.kind === 'shell' && s.command.includes(check.run));
-  return tested ? null : check.run;
+  return steps.slice(last.at + 1).some((s) => ranIt(s, check.run)) ? null : check.run;
 };
 
-/** A run's end: passed or not, and what it printed. Null where it could not say — no jail here, or the jail turned
- *  something away, which is the jail's word on the run and not the code's. */
+/** Whether the check's exact command failed before the turn's first code change: a red that was there before. */
+const redBefore = (steps: readonly Step[], run: string): boolean => {
+  const first = steps.findIndex((s) => s.kind === 'edit' && isCode(s.path));
+  return steps.slice(0, Math.max(first, 0)).some((s) => ranIt(s, run) && s.failed === true);
+};
+
+/** A run's end: passed or not, and what it printed. Null where it could not say: no jail here, or the jail did not start. */
 export type Ran = { readonly ok: boolean; readonly output: string };
 export type Checking = { readonly known: (cwd: string) => Promise<readonly DeclaredCheck[]>; readonly run: (cwd: string, command: string) => Promise<Ran | null> };
 
 const knownChecks = async (cwd: string): Promise<readonly DeclaredCheck[]> => (await declaredChecks(cwd, 'HEAD')).checks;
 
-const jailedRun = async (cwd: string, command: string): Promise<Ran | null> => {
-  if (!(await shellJail(cwd)).ok) return null;
-  const { run, needs } = await lookFirst(cwd, command);
-  // A run stopped at its time limit, like one the jail refused, says nothing about the code (the review of #592).
-  if (!run.ok && (needs !== null || run.output.trimEnd().endsWith(TIMED_OUT))) return null;
-  return { ok: run.ok, output: run.output };
+/** A look's run as the check's end. Words that look like a refusal are no proof the jail refused: the red stands, noted. */
+export const ranOf = ({ run, needs }: Look): Ran | null => {
+  // A run stopped at its time limit, or whose jail never started, says nothing about the code.
+  if (!run.ok && (run.output.startsWith(NO_JAIL_STARTED) || run.output.trimEnd().endsWith(TIMED_OUT))) return null;
+  return { ok: run.ok, output: run.ok || needs === null ? run.output : `${run.output}\n· note: this may be the jail refusing something: ${needs}` };
 };
+const jailedRun = async (cwd: string, command: string): Promise<Ran | null> => ((await shellJail(cwd)).ok ? ranOf(await lookFirst(cwd, command)) : null);
 
 const CHECKING: Checking = { known: knownChecks, run: jailedRun };
 
@@ -90,21 +98,22 @@ const settled = async (own: OwnDoor, checking: Checking, turn: Turn, cwd: string
   const command = testsDue(steps, checks);
   const ran = command === null ? null : await checking.run(cwd, command);
   if (command === null || ran === null) return null;
-  drawn(own, command, ran);
-  if (ran.ok || turn.sentBack) return null;
+  const before = !ran.ok && redBefore(steps, command);
+  drawn(own, command, before ? { ...ran, output: `${ran.output}\n· it failed before this turn’s change too, so it is not sent back` } : ran);
+  if (ran.ok || turn.sentBack || before) return null;
   turn.sentBack = true;
   return failedReason(command, ran.output);
 };
 
-/** The field each of the CLI's changing tools names its file by, and Briefy's own shell as the CLI names it. */
+/** The field each of the CLI's changing tools names its file by, and the shells a line runs in: Briefy's and the CLI's. */
 const EDITED: Readonly<Record<string, string>> = { Edit: 'file_path', Write: 'file_path', NotebookEdit: 'notebook_path' };
-const SHELL = 'mcp__briefy__shell';
+const SHELLS: ReadonlySet<string> = new Set(['mcp__briefy__shell', 'Bash']);
 
 /** A call written in the stream, as the step it will be once its answer comes back. */
 const stepOf = (name: string, input: unknown, cwd: string): Step | null => {
   const args = isObject(input) ? input : {};
   const command = args['command'];
-  if (name === SHELL) return typeof command === 'string' ? { kind: 'shell', command } : null;
+  if (SHELLS.has(name)) return typeof command === 'string' && args['background'] !== true && args['run_in_background'] !== true ? { kind: 'shell', command } : null;
   const field = EDITED[name];
   const path = field === undefined ? undefined : args[field];
   if (typeof path !== 'string') return null;
@@ -123,11 +132,12 @@ const wroteIn = (turn: Turn, cwd: string, m: SDKMessage): void => {
   }
 };
 
-/** A call's answer: its step kept — an edit only where it went through. */
+/** A call's answer: its step kept — an edit only where it went through, a shell line with whether it failed. */
 const answeredIn = (turn: Turn, answer: { readonly tool_use_id: string; readonly is_error?: boolean | undefined }): void => {
   const s = turn.pending.get(answer.tool_use_id);
   turn.pending.delete(answer.tool_use_id);
-  if (s !== undefined && (s.kind === 'shell' || answer.is_error !== true)) turn.steps.push(s);
+  if (s?.kind === 'shell') turn.steps.push(answer.is_error === true ? { ...s, failed: true } : s);
+  else if (s !== undefined && answer.is_error !== true) turn.steps.push(s);
 };
 
 /** The turn's steps off its own stream: a call when its answer comes back — an edit only where it went through, a

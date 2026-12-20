@@ -250,12 +250,12 @@ const onBase = (red: Awaited<ReturnType<ReadBase>>['red']): ReadBase => () => Pr
 const alerts = (h: ReturnType<typeof bootHarness>): readonly string[] => h.seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : []));
 
 describe('a check already red before the task began', () => {
-  it('is set apart: the report is taken, said as a pass apart from it, with no retry and no judge', async () => {
+  it('is set apart: the report is taken, said still red as before, with no retry and no judge', async () => {
     const h = bootHarness(), { judge, asked } = judgeSaying({ recourse: { kind: 'kill', why: 'not asked' } }), l = fresh();
     const next = await afterRefusal({ ...h, judge, onBase: onBase([{ name: 'test', tests: 1 }]) }, TASK, { v: { passed: false, checks: [RED] }, report: REPORT }, l);
     expect(next).toEqual({ outcome: ok(REPORT) });
     expect([l.retries, asked.recourse]).toEqual([0, []]);
-    expect(alerts(h)).toEqual(['passed apart from 1 test already failing on main — the verifier: test failed the same way before this task began']);
+    expect(alerts(h)).toEqual(['still red, as before: 1 test already failing on main — the verifier: test failed the same way before this task began']);
   });
 
   it('beside a red of the task’s own, only that one goes back to the worker', async () => {

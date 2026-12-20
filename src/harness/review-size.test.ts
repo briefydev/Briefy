@@ -4,7 +4,7 @@ import type { Finding } from '../core/hunks.js';
 import { taskIn, type TaskRow } from '../memory/store.js';
 import { branchedRepo, BRANCHED, commitFiles, gitSync, headSha } from '../workers/fixture.js';
 import { bootHarness, filedTask, judgeSaying, recording } from './fixture.js';
-import { codeLines, depthOf, notReviewed, SMALL_CHANGE_LINES, standsUnchanged, unreadOn, waivedTrivial } from './review-size.js';
+import { changedLines, depthOf, notReviewed, SMALL_CHANGE_LINES, standsUnchanged, unreadOn, waivedTrivial } from './review-size.js';
 import { withSpec, type Spec } from './spec.js';
 
 const SPEC: Spec = { size: 'small', files: [], follow: '', outOfScope: [], acceptance: [], omissions: [], interfaces: [], assumptions: [], answers: [], notes: [], dropped: [] };
@@ -42,8 +42,9 @@ const measured = async (then: Readonly<Record<string, string>>, size: Spec['size
 };
 
 describe('how much review a finished change gets at medium: measured past a trivial one (task row 60)', () => {
-  it('counts the lines a change moved, test files left out', () => {
-    expect(codeLines([{ file: 'src/a.ts', added: 10, removed: 2 }, { file: 'src/a.test.ts', added: 400, removed: 0 }, { file: 'tests/b.py', added: 50, removed: 0 }, { file: 'README.md', added: 3, removed: 1 }])).toBe(16);
+  // A 328-line change was sized as 169 lines with its tests left out, and got a quick review: every line counts.
+  it('counts every line a change moved, its tests and docs too', () => {
+    expect(changedLines([{ file: 'src/a.ts', added: 10, removed: 2 }, { file: 'src/a.test.ts', added: 400, removed: 0 }, { file: 'tests/b.py', added: 50, removed: 0 }, { file: 'README.md', added: 3, removed: 1 }])).toBe(466);
   });
 
   it('a small change: one call on another model, said on the row, and no judge asked', async () => {
@@ -79,8 +80,8 @@ describe('how much review a finished change gets at medium: measured past a triv
     expect(r).toEqual({ depth: 'session', said: ['review: 21 lines changed — a reviewer reads the branch'], asked: 0 });
   });
 
-  it(`a big change — past ${String(SMALL_CHANGE_LINES)} code lines — a reviewer's session, whatever its tests weigh`, async () => {
-    const r = await measured({ ...BRANCHED.then, 'src/a.js': lines(SMALL_CHANGE_LINES + 10), 'src/a.test.js': lines(2) }, 'large');
+  it(`a big change — past ${String(SMALL_CHANGE_LINES)} lines, its tests counted — a reviewer's session`, async () => {
+    const r = await measured({ ...BRANCHED.then, 'src/a.js': lines(100), 'src/a.test.js': lines(SMALL_CHANGE_LINES - 90) }, 'large');
     expect(r.depth).toBe('session');
     expect(r.said).toEqual([`review: full · ${String(SMALL_CHANGE_LINES + 11)} lines changed, a big change — a reviewer reads the branch`]);
     expect(r.asked).toBe(0);

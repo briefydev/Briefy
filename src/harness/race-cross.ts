@@ -157,7 +157,8 @@ const fileTally = (file: string, s: { readonly base: FileRun; readonly author: F
 
 const tallied = (a: Attempt, w: Written, o: { readonly bases: ReadonlyMap<string, Runs>; readonly seen: ReadonlyMap<string, Seen> }): Crossed => {
   const base = o.bases.get(w.a.id) ?? new Map<string, FileRun>();
-  const parts = [...base.keys()].map((file) => fileTally(file, { base: base.get(file) ?? NOT_RUN, author: o.seen.get(w.a.id)?.own.get(file) ?? NOT_RUN, here: o.seen.get(a.id)?.rivals.get(w.a.id) }));
+  const own = o.seen.get(w.a.id)?.own ?? new Map<string, FileRun>(), here = a.id === w.a.id ? { runs: own, lacks: new Map() } : o.seen.get(a.id)?.rivals.get(w.a.id);
+  const parts = [...base.keys()].map((file) => fileTally(file, { base: base.get(file) ?? NOT_RUN, author: own.get(file) ?? NOT_RUN, here }));
   return { attempt: a.id, rival: w.a.id, ran: parts.reduce((n, p) => n + p.ran, 0), failed: parts.flatMap((p) => p.failed), unrun: parts.flatMap((p) => p.unrun), unbound: parts.flatMap((p) => p.unbound) };
 };
 
@@ -171,8 +172,8 @@ const checksOf = (repo: string): Ctx['checks'] => {
   };
 };
 
-/** **Every finished attempt against every other's test files**, one verdict per pair. Attempts that wrote no test are
- *  nobody's rival; with fewer than two finished, or no test written, nothing is run. */
+/** **Every finished attempt against every attempt's test files, its own included**, one verdict per pair: an attempt
+ *  that wrote tests is held to them as its rivals are. With fewer than two finished, or no test written, nothing runs. */
 export const crossRuns = async (repo: string, done: readonly Attempt[], bench: Bench = {}): Promise<readonly Crossed[]> => {
   if (done.length < PAIR) return [];
   const written = (await Promise.all(done.map(async (a) => ({ a, files: await testsOf(repo, a) })))).filter((w) => w.files.length > 0);
@@ -181,11 +182,11 @@ export const crossRuns = async (repo: string, done: readonly Attempt[], bench: B
   const bases = await onBases(repo, written, o);
   const seen = new Map<string, Seen>();
   for (const a of done) seen.set(a.id, await onAttempt(repo, a, { ...o, written, bases }));
-  return done.flatMap((a) => written.filter((w) => w.a.id !== a.id).map((w) => tallied(a, w, { bases, seen })));
+  return done.flatMap((a) => written.map((w) => tallied(a, w, { bases, seen })));
 };
 
-/** Per finished attempt, how many of the other finished attempts' tests it passes: those of which no case counted
- *  against it (`crossRuns`). What could not run is no failure. With fewer than two finished, nothing is run. */
+/** Per finished attempt, how many attempts' tests it passes, its own included: those of which no case counted against
+ *  it (`crossRuns`). What could not run is no failure. With fewer than two finished, nothing is run. */
 export const crossPassed = async (repo: string, done: readonly Attempt[], bench: Bench = {}): Promise<ReadonlyMap<string, number>> => {
   const scores = new Map<string, number>();
   if (done.length < PAIR) return scores;
