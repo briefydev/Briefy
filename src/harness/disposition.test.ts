@@ -452,6 +452,10 @@ const reviewedClear = async (h: ReturnType<typeof recordedHarness>, taskId: stri
 };
 
 /** `id` reviewed clear on the stand `s` and taken, the one merge made: the note on that merge, and every hold said. */
+/** What the take said of one task it held, as it reads now. */
+const noTakeOf = (h: ReturnType<typeof recordedHarness>, id: string) => (): string =>
+  h.seen.flatMap((e) => (e.type === 'task.alert' && e.kind === 'no-take' && e.taskId === id ? [e.detail] : [])).join('');
+
 const takenClear = async (s: Awaited<ReturnType<typeof fullAuto>>, id: string): Promise<readonly unknown[]> => {
   await reviewedClear(s.h, id, s.cwd);
   await vi.waitFor(() => { expect(s.merged).toEqual([id]); });
@@ -563,7 +567,7 @@ describe('a verdict no check ran', () => {
     const id = filedTask(h, 'the work, taken over red', { state: 'done', branch: 'briefy/task-red', adapter: 'codex', model: 'm1' });
     h.bus.emit({ type: 'task.verified', taskId: id, passed: false, checks: [{ name: 'test', ok: false, evidence, rule: '' }] });
     await reviewedClear(h, id, cwd);
-    const held = (): string => h.seen.flatMap((e) => (e.type === 'task.alert' && e.kind === 'no-take' && e.taskId === id ? [e.detail] : [])).join('');
+    const held = noTakeOf(h, id);
     if (taken) {
       await vi.waitFor(() => { expect(merged).toEqual([id]); });
       return;
@@ -581,7 +585,7 @@ describe('a verdict no check ran', () => {
     h.bus.emit({ type: 'task.verified', taskId: id, passed: false, checks: [{ name: 'test', ok: false, evidence: '4 failed', rule: '' }] });
     h.bus.emit({ type: 'task.alert', taskId: id, kind: 'declared', detail: 'still red, as before: 4 tests already failing on main — the verifier: red on the base too', onBase: { tests: 4, branch: 'main' } });
     await reviewedClear(h, id, cwd);
-    const held = (): string => h.seen.flatMap((e) => (e.type === 'task.alert' && e.kind === 'no-take' && e.taskId === id ? [e.detail] : [])).join('');
+    const held = noTakeOf(h, id);
     await vi.waitFor(() => { expect(held()).toBe(`not taken — still red, as before: 4 tests already failing on main — yours to /merge ${id} or /drop ${id}`); });
     expect(merged).toEqual([]);
   });

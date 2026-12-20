@@ -14,7 +14,7 @@ import { attempt, err, tryCatch, type Result } from '../core/result.js';
 import { ADAPTER_IDS, collide, identityOf, splitIdentity } from '../workers/adapter.js';
 import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { vouchingFor } from './checks.js';
-import { goalDisposition } from './dispose-goal.js';
+import { goalDisposition, takeNoted } from './dispose-goal.js';
 import { watchStuck } from './stuck.js';
 import type { StartTask } from '../tools/types.js';
 import { createRaces, raceOf } from './race.js';
@@ -90,7 +90,7 @@ const placed = (i: DispositionInput): Verdict => {
   const same = sameModelOf(i), how = same.shared ? 'reviewed in a fresh session of the only model set up' : 'independently reviewed';
   const { who } = same, [said, left] = i.blocking === 0 ? ['no blockers', ''] : ['must-fix noted', `${mustFixLine(i.blocking)} stand unfixed`];
   const notes = [who, i.note ?? '', left].filter((n) => n !== '');
-  return { take: true, why: `verified · ${who === '' ? how : 'reviewed'} · ${said} · ${i.declaredChecks === 0 ? 'no checks declared' : 'checks declared'}${notes.map((n) => ` · note: ${n}`).join('')}`, ...(notes.length === 0 ? {} : { note: notes.join(' · ') }) };
+  return takeNoted(`verified · ${who === '' ? how : 'reviewed'} · ${said} · ${i.declaredChecks === 0 ? 'no checks declared' : 'checks declared'}`, notes);
 };
 
 /** The writers, known to their model, whose reviewer in the owner's roles collides with them: their own model is the

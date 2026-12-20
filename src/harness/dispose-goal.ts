@@ -60,8 +60,12 @@ export const disposeGoal = (i: GoalInput): Verdict => {
   // Each task's notes (`disposition.ts placed`): a review not independent or that did not read it, must-fix left standing.
   const notes = i.tasks.flatMap((t) => ((t.verdict?.note ?? '') === '' ? [] : [`task #${t.id}: ${t.verdict?.note ?? ''}`]));
   const how = `every task verified and reviewed · ${i.declaredChecks === 0 ? 'no checks declared' : `the goal branch passes ${DECLARATION}`}`;
-  return heldBy(i.tasks, i.goalId) ?? { take: true, why: `${how}${notes.map((n) => ` · note: ${n}`).join('')}`, ...(notes.length === 0 ? {} : { note: notes.join(' · ') }) };
+  return heldBy(i.tasks, i.goalId) ?? takeNoted(how, notes);
 };
+
+/** A take whose notes are said on its merge line and kept on the verdict. */
+export const takeNoted = (why: string, notes: readonly string[]): Verdict =>
+  ({ take: true, why: `${why}${notes.map((n) => ` · note: ${n}`).join('')}`, ...(notes.length === 0 ? {} : { note: notes.join(' · ') }) });
 
 /** The first of a goal's tasks that is not takeable on its own, said in that task's own words — or null when
  *  every one of them is. A task this process never saw reviewed is the same answer as a task that was held: not
