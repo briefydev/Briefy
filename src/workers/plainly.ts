@@ -5,8 +5,8 @@ import { countPlain } from '../providers/plain-output.js';
 import type { WorkerEvent } from './adapter.js';
 import { filterOutput } from './filter.js';
 
-/** The CLI a stream is of, by its capability id, and its version where the stream says one ('' where not). */
-export type Speaker = { readonly cli: string; readonly version: string };
+/** The CLI a stream is of, by its capability id, and its version: as the stream says it, or asked of the CLI. */
+export type Speaker = { readonly cli: string; readonly version: string | (() => Promise<string>) };
 
 export const plainly = (from: Speaker, kind: string, value: unknown): WorkerEvent => {
   countPlain(from.cli, from.version, kind);

@@ -19,7 +19,7 @@ import { answerOf, filterOutput, type Answer } from './filter.js';
 import { plainly, type Speaker } from './plainly.js';
 import { isObject } from '../core/schema.js';
 import { discovered, mergeModels, newestOf } from '../providers/catalog.js';
-import { codexBinary, type VersionRange } from '../providers/cli-bins.js';
+import { cliVersion, codexBinary, type VersionRange } from '../providers/cli-bins.js';
 import { codexUsage } from '../providers/codex-thread.js';
 import { denialOf, TESTED_ON, type Capability, type PermissionRequest, type Worker, type WorkerAdapter, type WorkerEvent } from './adapter.js';
 import { codexOnToken } from './openai-plan.js';
@@ -152,8 +152,8 @@ export const callOf = (item: ThreadItem): Call | null => {
   }
 };
 
-/** The stream does not say its CLI's version. */
-export const CODEX_SPEAKER: Speaker = { cli: 'codex', version: '' };
+/** The stream does not say its CLI's version, so the CLI is asked. */
+export const CODEX_SPEAKER: Speaker = { cli: 'codex', version: async () => { const bin = codexBinary(); const said = bin.ok ? await cliVersion(bin.value) : bin; return said.ok ? said.value : ''; } };
 const typeIn = (v: unknown): string => (isObject(v) && typeof v['type'] === 'string' ? v['type'] : 'unknown');
 
 const fromItem = (item: ThreadItem): readonly WorkerEvent[] => {

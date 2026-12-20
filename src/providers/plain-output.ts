@@ -21,13 +21,13 @@ export const plainCounts = async (file: string = fileOf()): Promise<PlainCounts>
 let held: Promise<PlainCounts> | null = null;
 let due: ReturnType<typeof setTimeout> | null = null;
 
-/** One message of `kind` from `cli` at `version` ('' where the stream does not say), kept a moment later. */
-export const countPlain = (cli: string, version: string, kind: string): void => {
+/** One message of `kind` from `cli` at `version` — as the stream says it, or asked of the CLI itself — kept a moment later. */
+export const countPlain = (cli: string, version: string | (() => Promise<string>), kind: string): void => {
   const file = fileOf();
   held ??= plainCounts(file);
-  void held.then((counts) => {
+  void Promise.all([held, typeof version === 'string' ? version : version()]).then(([counts, at]) => {
     const byVersion = (counts[cli] ??= {});
-    const kinds = (byVersion[version] ??= {});
+    const kinds = (byVersion[at] ??= {});
     kinds[kind] = (kinds[kind] ?? 0) + 1;
     due ??= setTimeout(() => {
       due = null;
