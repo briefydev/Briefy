@@ -62,7 +62,7 @@ export type DispositionInput = {
   readonly perTask?: boolean;
 };
 
-export type Verdict = { readonly take: boolean; readonly why: string; /** A take's notes, said on its merge line. */ readonly note?: string; /** A take's must-fix left standing: what a goal's take says of it. */ readonly standing?: string; /** Briefy's one retry of its must-fix was over (`retryOver`). */ readonly over?: boolean };
+export type Verdict = { readonly take: boolean; readonly why: string; /** A take's notes, said on its merge line and on its goal's. */ readonly note?: string; /** Briefy's one retry of its must-fix was over (`retryOver`). */ readonly over?: boolean };
 
 /** **A review on a model that wrote part of this** (decided 2026-11-16, on the plan's "a fresh session can use the same
  *  subscription. Another model is optional"). Where the owner's roles give that writer no other reviewer, a review in a
@@ -90,7 +90,7 @@ const placed = (i: DispositionInput): Verdict => {
   const same = sameModelOf(i), how = same.shared ? 'reviewed in a fresh session of the only model set up' : 'independently reviewed';
   const { who } = same, [said, left] = i.blocking === 0 ? ['no blockers', ''] : ['must-fix noted', `${mustFixLine(i.blocking)} stand unfixed`];
   const notes = [who, i.note ?? '', left].filter((n) => n !== '');
-  return { take: true, why: `verified · ${who === '' ? how : 'reviewed'} · ${said} · ${i.declaredChecks === 0 ? 'no checks declared' : 'checks declared'}${notes.map((n) => ` · note: ${n}`).join('')}`, ...(notes.length === 0 ? {} : { note: notes.join(' · ') }), ...(left === '' ? {} : { standing: left }) };
+  return { take: true, why: `verified · ${who === '' ? how : 'reviewed'} · ${said} · ${i.declaredChecks === 0 ? 'no checks declared' : 'checks declared'}${notes.map((n) => ` · note: ${n}`).join('')}`, ...(notes.length === 0 ? {} : { note: notes.join(' · ') }) };
 };
 
 /** The writers, known to their model, whose reviewer in the owner's roles collides with them: their own model is the

@@ -57,9 +57,9 @@ export const disposeGoal = (i: GoalInput): Verdict => {
   if (i.profile !== 'full-auto') return { take: false, why: `profile ${i.profile} — ready to take, /merge ${i.goalId} lands it` };
   if (i.state !== 'done') return { take: false, why: `it is ${i.state}, and only finished work merges` };
   if (i.branch === null || i.branch === '') return { take: false, why: 'this work never got a branch, so nothing was integrated' };
-  // Must-fix past a task's fix round (`disposition.ts placed`), is a note, never a hold (owner, 2026-12-05).
-  const notes = i.tasks.flatMap((t) => ((t.verdict?.standing ?? '') === '' ? [] : [`task #${t.id}: ${t.verdict?.standing ?? ''}`]));
-  const how = i.declaredChecks === 0 ? 'every task verified and reviewed · no checks declared' : `every task verified and independently reviewed · the goal branch passes ${DECLARATION}`;
+  // Each task's notes (`disposition.ts placed`): a review not independent or that did not read it, must-fix left standing.
+  const notes = i.tasks.flatMap((t) => ((t.verdict?.note ?? '') === '' ? [] : [`task #${t.id}: ${t.verdict?.note ?? ''}`]));
+  const how = `every task verified and reviewed · ${i.declaredChecks === 0 ? 'no checks declared' : `the goal branch passes ${DECLARATION}`}`;
   return heldBy(i.tasks, i.goalId) ?? { take: true, why: `${how}${notes.map((n) => ` · note: ${n}`).join('')}`, ...(notes.length === 0 ? {} : { note: notes.join(' · ') }) };
 };
 
