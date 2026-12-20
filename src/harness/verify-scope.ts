@@ -23,7 +23,7 @@ export const statusOf = (c: Check): CheckStatus => {
 const TIMED_OUT = 'timed out, not failed — ';
 /** What a check that only ran past its time is said as, where its verdict is read: unknown, and who decides it. */
 export const QUEUE_DECIDES = "timed out, not failed; the merge queue's full run decides it";
-export const GOAL_TESTS_COVERED = 'nothing left uncovered — task test runs passed';
+export const GOAL_UNCHANGED = 'the goal changed no file, so no test reaches one';
 const QUEUE_TESTS = 'the merge queue runs the whole test suite';
 /** A timed-out check as the verdict says it: those words first. After the re-runs, whose own reading of a check stopped
  *  at its time (`steady.ts`) is the evidence `failedBy` wrote. */

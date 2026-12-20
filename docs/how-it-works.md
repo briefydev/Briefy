@@ -1137,6 +1137,8 @@ When you open a CLI yourself, more of it is yours:
   input overflow holds instead of dropping protected goal words. The completion basis includes these references
   and filing records; older goal completion proofs require a fresh check. A goal finishes on its tasks' declared
   checks and its branch's, with no model judging it, so this does not establish semantic coverage of every requirement.
+  On the goal's combined branch, the tests that reach every file the goal changed run, however its tasks' own runs
+  went: a task's passing run says nothing of how its change works with another's.
 - **Accounting parents persist with work.** Direct front inputs and stateless tool calls carry their durable
   request into task/goal filing; compiler calls and existing review bills resolve that parent.
   The parent is bound atomically and cannot be replaced when work resumes. Legacy work receives one explicitly
