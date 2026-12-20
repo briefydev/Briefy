@@ -8,7 +8,7 @@ import { handoff } from '../workers/handoff.js';
 import { emptyCheckpoint } from '../workers/report.js';
 import { approxTokens, commonPrefix } from '../core/tokens.js';
 import type { Stamped } from '../core/events.js';
-import { buildBrief, MAP_TOKENS, OWNERS_PRECEDENCE, RULES_REFERENCE, type Brief, type HostEvidence } from './brief.js';
+import { buildBrief, OWNERS_PRECEDENCE, RULES_REFERENCE, type HostEvidence } from './brief.js';
 import { OWNERS_SEGMENT } from '../core/brief.js';
 import { MODES, SPEC_HEAD } from '../core/intent.js';
 import { adapterOf, askedOf, bootScripted, capabilityNamed, observe, reportEvent, runOne, taskState, write } from '../evals/kit.js';
@@ -24,7 +24,6 @@ import { answerLease, answerRunner } from './model-fixture.js';
 import { legProgress } from './task-fixture.js';
 import { briefFor, pausedOutcome } from './legs.js';
 import * as fileFacts from './file-facts.js';
-import * as repoMapping from './repo-map.js';
 import { createCurator } from '../memory/curator.js';
 import { toolCtx } from '../tools/fixture.js';
 import { remember } from '../tools/remember.js';
@@ -33,16 +32,15 @@ import { REVIEW_HEAD } from './spec.js';
 
 const MAC: HostEvidence = { platform: 'darwin', shell: '/bin/zsh', jail: 'seatbelt', net: 'none' };
 
-type LegReads = { readonly lapse: MockInstance<typeof fileFacts.lapseChanged>; readonly map: MockInstance<typeof repoMapping.repoMap> };
-/** A leg's two git reads stood in for while `run` holds them — the lapse of facts about changed files, and the repo map,
- *  `map` its lines — then put back, with the harness's store closed, whatever `run` did. */
-const withLegReads = async (h: ReturnType<typeof bootHarness>, map: Awaited<ReturnType<typeof repoMapping.repoMap>>, run: (reads: LegReads) => Promise<void>): Promise<void> => {
-  const reads: LegReads = { lapse: vi.spyOn(fileFacts, 'lapseChanged').mockResolvedValue(0), map: vi.spyOn(repoMapping, 'repoMap').mockResolvedValue(map) };
+type LegReads = { readonly lapse: MockInstance<typeof fileFacts.lapseChanged> };
+/** A leg's git read stood in for while `run` holds it — the lapse of facts about changed files — then put back, with
+ *  the harness's store closed, whatever `run` did. */
+const withLegReads = async (h: ReturnType<typeof bootHarness>, run: (reads: LegReads) => Promise<void>): Promise<void> => {
+  const reads: LegReads = { lapse: vi.spyOn(fileFacts, 'lapseChanged').mockResolvedValue(0) };
   try {
     await run(reads);
   } finally {
     reads.lapse.mockRestore();
-    reads.map.mockRestore();
     h.store.close();
   }
 };
@@ -64,7 +62,7 @@ describe('a goal task’s brief', () => {
     const input = {
       line: `${canonical}\nSpec:\nAccept: WHEN formatting, THE SYSTEM SHALL preserve quoted text\nInterface: existing formatter`,
       taskId: '861', repo: '/r', mode: 'implement' as const, host: MAC,
-      handoff: 'Previous worker transcript', siblings: ['task #44 formats labels'], map: ['src/quotes.ts: formatter'],
+      handoff: 'Previous worker transcript', siblings: ['task #44 formats labels'],
     };
     scoped.ensureTask(input.taskId, input.line, input.mode);
     scoped.updateTask(input.taskId, { goalId: goal.value });
@@ -81,7 +79,7 @@ describe('a goal task’s brief', () => {
       expect(f.scoped.task(f.input.taskId)).toEqual(task);
       expect(buildBrief(f.store, f.input)).toEqual(brief);
       expect(brief.intent).toBeUndefined();
-      for (const kept of [f.finding, '## spec', '## project card', '## siblings', '## handoff', '## repo map'])
+      for (const kept of [f.finding, '## spec', '## project card', '## siblings', '## handoff'])
         expect(brief.text).toContain(kept);
     } finally { f.store.close(); }
   });
@@ -475,53 +473,13 @@ describe('buildBrief', () => {
     expect(text).toContain('## task rules\n- #2 The router lives in src/core/router.ts');
   });
 
-  /** The same brief with the one-turn rules on, as the bench arm that measures them asks, and off, as every task gets it. */
-  const onAndOff = (): { on: Brief; off: Brief } => {
-    const store = seedStore([]);
-    const off = buildBrief(store, { line: 'add a route' });
-    vi.stubEnv('BRIEFY_ONE_TURN', '1');
-    const on = buildBrief(store, { line: 'add a route' });
-    vi.unstubAllEnvs();
-    return { on, off };
-  };
-
-  // Off by default since 2026-12-04: under them the race's workers made 163 editor calls to the plain CLI's 4, and
-  // took 2.7x its worker time on the same model. On only where a bench arm measures the brief with them.
-  it('leaves the one-turn rules out of every task, and says them as a house rule where BRIEFY_ONE_TURN=1', () => {
-    const { on, off } = onAndOff();
-    expect(off.text).not.toContain('in one turn');
-    expect(on.text.indexOf('in one turn')).toBeGreaterThan(0);
-    expect(on.text.indexOf('in one turn')).toBeLessThan(on.text.indexOf('## task'));
-    // In the cached front: the same bytes for every task, so the rule costs no task its prompt cache.
-    expect(on.cacheKey).not.toBe(off.cacheKey);
-  });
-
-  // #428: 46 of 56 API calls carried one tool call. The rule names all three habits, each with its own line,
-  // in the cached front, on the same switch; S180's editor-tool line joins them there.
-  it('tells a worker to batch searches and reads, read narrow ranges, group its checks and edit with the editor tool where BRIEFY_ONE_TURN=1', () => {
-    const { on, off } = onAndOff();
-    const edit = 'Edit files with the editor tool, never by rewriting them through a shell script';
-    const rules = ['every search, grep and read you already know you need', 'Read narrow ranges', 'Group checks into one command', edit];
-    for (const rule of rules) {
-      expect(on.text).toContain(rule);
-      expect(on.text.indexOf(rule)).toBeLessThan(on.text.indexOf('## task'));
-      expect(off.text).not.toContain(rule);
-    }
-    expect(on.text).toContain('Example: read src/a.ts');
-    expect(on.text).toContain('never drop one');
-    // Every check still runs: `;`, never `&&`, which would skip the rest after the first red.
-    expect(on.text).toContain('joined with `;`');
-    // S180: beside them, a file is edited with the editor tool, never rewritten through a shell script.
-    expect(on.text.indexOf(edit)).toBeGreaterThan(on.text.indexOf('Group checks into one command'));
-  });
-
   // S179: #544's worker probed its agent's login files to learn whether a stand could log in and was parked for it.
-  // A standing safety rule, not a bench arm: every mode carries it, whether BRIEFY_ONE_TURN=1 adds the one-turn rules or not.
+  // A standing safety rule: every mode carries it.
   // The worker habits that survived their re-check stand beside it the same way, in the cached front and never given
   // up to the rules cap. Keeping green work before a slow step is a committer's, so a reviewer goes without.
   // Check once (owner, 2026-10-20): a committer runs only its touched tests, typecheck and lint, the verifier is the one
   // full pass, and a reviewer — once told "run its checks" — never runs them again on the tree the verifier passed.
-  it('tells every worker that logins, keys, tokens and the keychain are never probed, and the surviving habits, with or without BRIEFY_ONE_TURN=1', () => {
+  it('tells every worker that logins, keys, tokens and the keychain are never probed, and the surviving habits', () => {
     const rule = 'Logins, keys, tokens and the keychain are never visible inside the jail: never probe for one, not even to see whether it exists.';
     const habits = ['passes when its file runs alone', 'never rerun the whole suite for it', 'Before asking anyone, look', 'gets run: run it once and quote the tail of its output', 'Reject padding: no `expect(true)`'];
     const green = 'commits your changes when you report';
@@ -530,24 +488,20 @@ describe('buildBrief', () => {
     const once = ['while fixing, run only your touched files’ tests, the typecheck and lint', 'never the whole suite, a gate or an eval your task does not name', 'verifier is the one full pass on your commit', 'a check passed on that exact tree is never run again', declare];
     const reviewed = 'Briefy already ran its checks on this tree: never run them again; run one test only to prove a finding.';
     const store = seedStore([]);
-    for (const on of [false, true]) {
-      if (on) vi.stubEnv('BRIEFY_ONE_TURN', '1');
-      for (const mode of MODES) {
-        const brief = buildBrief(store, { line: 'add a route', mode, host: MAC });
-        const front = brief.text.slice(0, brief.text.indexOf('## task'));
-        expect(front).toContain(rule);
-        expect(front).toContain('uses a stand-in, or reports that part as host-only');
-        for (const habit of habits) expect(front).toContain(habit);
-        expect(front.includes(green)).toBe(mode !== 'review');
-        for (const said of once) expect(front.includes(said)).toBe(mode !== 'review');
-        expect(front.includes(reviewed)).toBe(mode === 'review');
-        expect(front).not.toContain('run its checks');
-        expect(front).not.toContain('a gate, a long eval');
-        expect(brief.droppedItems['rules']).toEqual([]);
-      }
-      expect(buildBrief(store, { line: 'add a route' }).text).toContain(rule);
+    for (const mode of MODES) {
+      const brief = buildBrief(store, { line: 'add a route', mode, host: MAC });
+      const front = brief.text.slice(0, brief.text.indexOf('## task'));
+      expect(front).toContain(rule);
+      expect(front).toContain('uses a stand-in, or reports that part as host-only');
+      for (const habit of habits) expect(front).toContain(habit);
+      expect(front.includes(green)).toBe(mode !== 'review');
+      for (const said of once) expect(front.includes(said)).toBe(mode !== 'review');
+      expect(front.includes(reviewed)).toBe(mode === 'review');
+      expect(front).not.toContain('run its checks');
+      expect(front).not.toContain('a gate, a long eval');
+      expect(brief.droppedItems['rules']).toEqual([]);
     }
-    vi.unstubAllEnvs();
+    expect(buildBrief(store, { line: 'add a route' }).text).toContain(rule);
   });
 
   it('tells the worker the machine, shell and jail it was given, and to read them where it was given none', () => {
@@ -637,7 +591,7 @@ describe('buildBrief', () => {
       const lease = { ...held, mode: 'implement' as const, worker: { ...held.worker, capability } };
       return briefFor(answerRunner(h, lease).options, { ...legProgress('1', lease), line: 'add a route' });
     };
-    await withLegReads(h, [], async () => {
+    await withLegReads(h, async () => {
       const told = await on(capabilityNamed('raw-openai', 'api'));
       const loaded = await on({ ...capabilityNamed('codex', 'plan'), rulesLoaded: true });
       expect(told.split(RULES_REFERENCE)).toHaveLength(2);
@@ -652,31 +606,6 @@ describe('buildBrief', () => {
     expect(told('browse')).toBe(true);
     for (const mode of ['implement', 'investigate', 'review', 'run'] as const) expect(told(mode), mode).toBe(false);
     store.close();
-  });
-
-  it('carries a repo map after the task and out of the cached front, capped, and nothing of an empty one', () => {
-    const store = seedStore([{ text: 'This repo is an Ink client on a unix socket', kind: 'project' }]);
-    const plain = buildBrief(store, { line: 'add a route' });
-    const map = ['how to read it', ...Array.from({ length: 400 }, (_, i) => `src/f${String(i)}.ts: a${String(i)}, b${String(i)}`)];
-    const mapped = buildBrief(store, { line: 'add a route', map });
-    expect(buildBrief(store, { line: 'add a route', map: [] }).text).toBe(plain.text);
-    expect(mapped.cacheKey).toBe(plain.cacheKey);
-    expect(mapped.text.indexOf('## repo map\nhow to read it\nsrc/f0.ts: a0, b0\nsrc/f1.ts')).toBeGreaterThan(mapped.text.indexOf('## task'));
-    const kept = map.filter((l) => mapped.text.includes(l));
-    expect(kept.length).toBeLessThan(map.length);
-    expect(kept.reduce((n, l) => n + approxTokens(l), 0)).toBeLessThanOrEqual(MAP_TOKENS);
-    expect(mapped.droppedItems['repo map']?.[0]).toBe(map.find((l) => !mapped.text.includes(l)));
-  });
-
-  // The line is sized to leave the handoff just room once the map is gone: 1300 repeats until the check-once rule
-  // joined the standing rules (2026-10-20, +74 tokens) and took that room.
-  it('gives up the map before anything else when the whole brief is past its cap', () => {
-    const line = `add a route ${'and say why at length '.repeat(1280)}`;
-    const handoffText = Array.from({ length: 20 }, (_, i) => `- step ${String(i)} of what the last worker did`).join('\n');
-    const brief = buildBrief(seedStore([]), { line, handoff: handoffText, map: Array.from({ length: 200 }, (_, i) => `src/f${String(i)}.ts: name${String(i)}`) });
-    expect(brief.tokens).toBeLessThanOrEqual(BRIEF.total);
-    expect(brief.droppedItems['handoff']).toEqual([]);
-    expect(brief.droppedItems['repo map']?.length).toBeGreaterThan(0);
   });
 
   it('never carries the compiled rules or the feedback — the worktree file does — but keeps the card', () => {

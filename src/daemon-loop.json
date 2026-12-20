@@ -39,7 +39,6 @@
   "src/harness/never.ts": {"fs": 1},
   "src/harness/offer-init.ts": {"fs": 1},
   "src/harness/own-door.ts": {"fs": 8},
-  "src/harness/page-look.ts": {"fs": 1},
   "src/harness/permissions.ts": {"fs": 3},
   "src/harness/pressure.ts": {"subprocess": 1, "fs": 1},
   "src/harness/prove.ts": {"fs": 2},

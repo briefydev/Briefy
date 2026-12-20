@@ -23,7 +23,6 @@ import { freshenInstalls, uncommittedWork } from '../workers/worktree.js';
 import { unfaithfulNames, unfaithfulSaid } from '../workers/unfaithful.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { countedOutput, executionOf, failedBy, failingOf, vitestStartupError } from './check-words.js';
-import { lookedAt } from './page-look.js';
 import { contentWords } from '../core/tokens.js';
 import { CHECKS_REFUSED, RAN_NOTHING, UNGATED, UNGATED_OWN } from '../core/words.js';
 import { parseSpec, type Spec } from './spec.js';
@@ -481,7 +480,7 @@ export const verifyWorktree = async ({ cwd, base, mode, report, jail, brief = ''
   const [summary, ...deeper] = await whatChanged({ cwd, base, report });
   // Nothing on the branch is no work, whatever is said of it; a file left beside the commits is a note once it was sent back.
   const log = await committedSince({ cwd, base, wants: 'a commit', claimed: claimedBy(report) }), committed = onceOnly(treeAndLog('committed', tidy, log), { sentBack: log.ok ? sentBack : undefined }); const said = gatedBy(saidInstalled(contract, installed), ran, own);
-  const checks = [...answers, committed, ...(summary === undefined ? [] : [summary]), said, ...ran, ...ownRefused(own), ...assumptions(parseSpec(brief), report), ...deeper.map((c) => onceOnly(c, { sentBack })), ...(await lookedAt(said, browse))];
+  const checks = [...answers, committed, ...(summary === undefined ? [] : [summary]), said, ...ran, ...ownRefused(own), ...assumptions(parseSpec(brief), report), ...deeper.map((c) => onceOnly(c, { sentBack }))];
   await keep(ran, checks); return { passed: [...checks, ...own].every((c) => c.ok), checks, ...(own.length === 0 ? {} : { own }), ...ungatedIf(said), ...timedOutBeside(checks, own) };
 };
 

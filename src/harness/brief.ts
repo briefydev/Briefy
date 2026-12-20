@@ -43,37 +43,12 @@ const REVIEW_RULE = 'Work only inside the current directory: it is a checkout of
  *  its own file name. The one whose harness does not opens this. Byte-stable, so the propagation eval can match it. */
 export const RULES_REFERENCE =
   'Your rules and the feedback you were given before are in AGENTS.md in this directory: it is the authority on how to work here. Read it before you start unless it is already in front of you.';
-/** **Independent calls in one turn** (harness research round 5; on by default since task row 62, 2026-10-04). A worker's
- *  time is the model's, not its tools' (13.7 h against 3.5 h over 378 sessions), yet Opus 5.5 put two calls in one turn
- *  in only 16 % of its turns, and a session's first quarter is reads before any edit. On the owner's 61 real worker
- *  sessions the first edit came after a median 4 turns and 37 s, 2 of those turns a single call, in a median session of
- *  258 s: a turn is ~9 s there, so folding those two is a ceiling of ~10-18 s a task — and the rule is house-rule bytes,
- *  the same for every task, so it costs no task its prompt cache.
- *  It still read as optional: in #428's session 46 of 56 API calls carried one tool call (operator's research,
- *  2026-10-16). So it names searches as well as reads, says it with an example, and two lines join it on the same
- *  switch — a narrow range instead of a whole file, and the checks in one command, every one of them still run.
- *  S180 adds the fourth beside them: a file is edited with the editor tool, never rewritten through a shell script.
- *
- *  **Off by default since 4 December 2026** (owner: "our harness is running on top of the model, so it can't take
- *  more time or more tokens"). On that day's race, 8 hard tasks on Opus 5.5 medium with the same model on both arms,
- *  Briefy's workers under these four lines made 163 editor calls where the plain CLI made 4 (it edits in a few
- *  batched shell steps), 198 model requests against 120, 211k output tokens against 73k and 2,547 s of worker time
- *  against 944 s: the rules meant to save turns cost them. A worker now works as its own CLI does.
- *  `BRIEFY_ONE_TURN=1` puts them back, for the bench arm that measures them (E162). */
-const ONE_TURN_RULES = [
-  'Calls that do not depend on each other go in one turn, as several tool calls in one message: every search, grep and read you already know you need. Example: read src/a.ts, read src/a.test.ts and grep for the symbol together — one turn, not three.',
-  'Read narrow ranges: on a large file, grep for the line first, then read only the lines around it (offset and limit), never the whole file to find one function.',
-  'Group checks into one command, joined with `;` so a failing check skips none of the others. Example: `<test the touched file>; <typecheck>; <lint the touched files>` in one shell call. Batch every check; never drop one to save a call.',
-  'Edit files with the editor tool, never by rewriting them through a shell script (sed, awk, a heredoc or a one-off script).',
-];
-const oneTurn = (): readonly string[] => (process.env['BRIEFY_ONE_TURN'] === '1' ? ONE_TURN_RULES : []);
-/** S179 stands beside S180 but off its switch: a safety rule, not a bench arm, so every brief carries it. The jail
+/** S179: a safety rule every brief carries. The jail
  *  never shows a login, key, token or keychain (owner's proof, 2026-10-17; `workers/jail.test.ts` pins the keychain),
  *  yet #544's worker probed its agent's login files to learn whether a stand could log in, and the taint guard parked it. */
 const SECRETS_RULE =
   'Logins, keys, tokens and the keychain are never visible inside the jail: never probe for one, not even to see whether it exists. Work that needs a logged-in CLI or a real account uses a stand-in, or reports that part as host-only.';
-/** **The worker habits that survived their re-check**, standing beside S179 and off the one-turn switch for the same
- *  reason: each is a fault reviews kept finding, not a bench arm — a suite rerun for a file that was green alone, a
+/** **The worker habits that survived their re-check**, standing beside S179: each is a fault reviews kept finding — a suite rerun for a file that was green alone, a
  *  question the log already answered, a command added and never once run, an assertion that could not fail. Every mode
  *  reads them: a reviewer is the one who rejects the padding and the unrun command. Commit style is not here: it is
  *  read off the repo's own history into the rules file's Committing section (`rules-files.ts`, `subject-style.ts`). */
@@ -178,7 +153,7 @@ const PAGE_RULE = 'Every page you open in Briefy’s browser closes when this ta
 const houseRules = ({ mode, host, rulesLoaded }: Pick<BriefInput, 'mode' | 'host' | 'rulesLoaded'>): SegmentSpec['items'] => {
   const own = mode === 'review' ? [REVIEW_RULE] : [WORKTREE_RULE, ...(mode === 'browse' ? [PAGE_RULE] : [])];
   const reference = rulesLoaded === true ? [] : [RULES_REFERENCE];
-  return [...own, ...reference, ...standingRules(mode, host), ...oneTurn()].map((text, i) => ({ text, priority: TASK_PRIORITY - i }));
+  return [...own, ...reference, ...standingRules(mode, host)].map((text, i) => ({ text, priority: TASK_PRIORITY - i }));
 };
 
 export type Brief = Assembled & { readonly recalled: readonly number[]; readonly intent?: Intent };
@@ -198,12 +173,11 @@ const taskRules = (store: Store, line: string, context: MemoryContext): { items:
   return { items: relevant.map((m, i) => ({ text: `- ${cited(m)}`, priority: TASK_PRIORITY - i })), ids: relevant.map((m) => m.id) };
 };
 
-/** `repo`: whose facts this brief may recall — never another repo's (A7, A8). `map`: the repo map's ranked lines
- *  (`repo-map.ts`), a bench arm's, none off it. `taskId`: whose owner's word rides above the task (S97), none without;
+/** `repo`: whose facts this brief may recall — never another repo's (A7, A8). `taskId`: whose owner's word rides above the task (S97), none without;
  *  `queued`: its tells the next leg hands over instead (`answers.ts ownersWord`). `host`: the machine and jail the
  *  worker runs on, told it in the house rules; without one it is told to read them itself. `rulesLoaded`: the worker's
  *  route loads the rules file as its CLI's own instructions (`Capability.rulesLoaded`), so the brief does not point at it. */
-export type BriefInput = { readonly line: string; readonly handoff?: string; readonly siblings?: readonly string[]; readonly mode?: Mode; readonly repo?: string; readonly map?: readonly string[]; readonly taskId?: string; readonly queued?: readonly string[]; readonly host?: HostEvidence; readonly rulesLoaded?: boolean };
+export type BriefInput = { readonly line: string; readonly handoff?: string; readonly siblings?: readonly string[]; readonly mode?: Mode; readonly repo?: string; readonly taskId?: string; readonly queued?: readonly string[]; readonly host?: HostEvidence; readonly rulesLoaded?: boolean };
 
 /** **The owner's word above the brief** (S97): a worker resumed or handed over read the owner's card answers and
  *  `/resume` words below the brief's literal line, kept to the line, and undid what they had decided — task #215's
@@ -222,8 +196,6 @@ const ownersWordOf = (store: Store, taskId: string | undefined, queued: readonly
  *  task's: the card and the rules above it are the bytes a vendor caches between tasks, and the spec is the part
  *  that changes every time — and a segment is what lets it be capped, named and read back by `contextOf`. */
 const SPEC_PRIORITY = 900;
-/** The repo map's cap (task row 52, `repo-map.ts`), in tokens: aider's own default map size (`repomap.py` map_tokens). */
-export const MAP_TOKENS = 1024;
 /** **The owner's words, the task and its spec are never cut, and a brief is never failed for its size** (the owner,
  *  2026-12-05). A goal's words over `BRIEF.total` threw "protected goal requirements exceed the worker brief budget" and
  *  failed the task or its review (g305's #4887, 2026-12-04; the third walk, 2026-11-28), and the spec's own cap dropped
@@ -280,9 +252,6 @@ export const buildBrief = (store: Store, input: BriefInput): Brief => {
     { name: 'task rules', cap: BRIEF.taskRules, items: task.items },
     { name: 'siblings', cap: BRIEF.siblings, items: (input.siblings ?? []).map((text, i) => ({ text: `- ${text}`, priority: RECALL_LIMIT - i })) },
     { name: 'handoff', cap: BRIEF.handoff, items: lines(handoff, RECALL_LIMIT) },
-    // The repo map (task row 52): after the task, so out of the cached front, in rank order under its own cap — and
-    // below every other item, so a full brief gives it up first.
-    { name: 'repo map', cap: MAP_TOKENS, items: (input.map ?? []).map((text, i) => ({ text, priority: -TASK_PRIORITY - i })) },
   ];
   return { ...cutForSize(segments), recalled: task.ids };
 };

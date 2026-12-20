@@ -38,7 +38,6 @@ import { ranNothing } from './nothing-ran.js';
 import { plainSummary } from './pr-body.js';
 import { planFrom } from './plan-doc.js';
 import { proofBody } from './prove.js';
-import { scanSource } from './repo-map-scan.js';
 import { runnerOf, writesAFile } from './shell-line.js';
 import { fill, slowShapes, type Read } from './speed-fixture.js';
 
@@ -106,17 +105,6 @@ const READERS: Readonly<Record<string, readonly [Read, Shapes]>> = {
   'causeOf (why a task failed)': [causeOf, { 'reports and no reason': (n) => fill('no report ', n) }],
   'FOLDER_ACCESS (a room’s opening screen)': [(screen) => FOLDER_ACCESS.screen.test(screen), { 'the heading and no choice': (n) => fill('Folder access ', n) }],
   'hunksOf (a diff of a worker’s branch)': [hunksOf, { 'one long hunk': (n) => `@@ -0,0 +1,${String(n)} @@\n${fill('+a\n', n)}` }],
-  'scanSource (a file the repo map reads)': [
-    scanSource,
-    {
-      'quotes left open, escapes and all': (n) => fill("'\\", n),
-      'a template left open': (n) => fill('`\\', n),
-      'substitutions that never close': (n) => fill('`${', n),
-      'slashes and classes on one line': (n) => fill('(/[', n),
-      'clauses that never close': (n) => fill('import {a,', n),
-      'lists that never close': (n) => fill('export {a,', n),
-    },
-  ],
 };
 
 describe('every reader of long output is linear in it (row 41)', () => {
