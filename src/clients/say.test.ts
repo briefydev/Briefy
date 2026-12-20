@@ -321,6 +321,13 @@ describe('briefy say (T26)', () => {
     const r = await ended(said(d, 'never touch the legacy folder', { json: true, connect: () => Promise.resolve(ok(client)) }));
     expect([r.code, JSON.parse(r.out[0] ?? '')]).toEqual([1, expect.objectContaining({ status: 'asked', task: null, question: card.text, options: card.options })]);
   });
+
+  it('a card already open here, which the line waits behind, ends the say the same way', async () => {
+    const d = daemonOf('never'), open = { questionId: 'c2', text: 'Which model answers in this folder?', options: ['codex', 'local'], repo: '/r' };
+    const client: Client = { ...d.client, call: (method, params) => (method === 'turn.run' ? new Promise(() => undefined) : method === 'status' ? Promise.resolve(ok({ candidate: 'c', prefixHash: 'h', busy: true, pending: [open] })) : d.client.call(method, params)) };
+    const r = await ended(said(d, 'add a readme', { json: true, connect: () => Promise.resolve(ok(client)) }));
+    expect([r.code, JSON.parse(r.out[0] ?? '')]).toEqual([1, expect.objectContaining({ status: 'asked', question: 'Which model answers in this folder?' })]);
+  });
 });
 
 describe('briefy say --wait, when the daemon goes (row 41)', () => {
@@ -421,7 +428,7 @@ describe('briefy say --wait on a daemon that sends rows', () => {
     const r = await ended(said(d, 'read a receipt', { wait: true, task: true, json: true, connect: dials(ok(client)) }));
     expect(r.code).toBe(0);
     expect(JSON.parse(r.out[0] ?? '')).toEqual({ task: 'g8', status: 'done', text: 'RECEIPT-48', branch: '', sha: '' });
-    expect(calls).toEqual(['repo.attach', 'turn.run', 'hello', 'goal.status', 'goal.status']);
+    expect(calls).toEqual(['repo.attach', 'turn.run', 'status', 'hello', 'goal.status', 'goal.status']);
   });
 
   it('a named browser goal survives a disconnect and resumes its wait without filing the line again', async () => {
@@ -564,7 +571,7 @@ describe('briefy say --wait on a line that set several tasks going', () => {
     const reads = sent(d, 'board.list');
     d.rows.set('7', { ...boardRow(6, 'done') });
     expect((await run).code).toBe(0);
-    expect([reads, sent(d, 'board.list'), sent(d, 'status')]).toEqual([2, 3, 3]);
+    expect([reads, sent(d, 'board.list'), sent(d, 'status')]).toEqual([2, 3, 4]);
   });
 
   it('is still working while one is, by its request id too', async () => {
