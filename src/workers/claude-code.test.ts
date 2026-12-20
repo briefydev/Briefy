@@ -216,6 +216,8 @@ describe('a Claude worker reads the repo’s instructions and none of its settin
     // `project` was the repo's settings.json with the instructions: its allow rules, its hooks, its env.
     expect(options['settingSources']).toEqual(['user']);
     expect(options['plugins']).toBeUndefined();
+    // No hook from a settings file or a plugin runs: one written with `args` would run outside the jail.
+    expect(options['settings']).toEqual({ disableAllHooks: true });
     expect(options['additionalDirectories']).toEqual([cwd]);
     expect(options['env']).toMatchObject({ CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1' });
     // …which is why its brief does not send it to read them again (decision 26, `brief.ts RULES_REFERENCE`), either way.
@@ -539,7 +541,7 @@ describe('own-calls plan workers on the shared persistent driver', () => {
         '--tools', 'default', '--exclude-dynamic-system-prompt-sections', '--disallowedTools', 'Workflow,ScheduleWakeup,ListAgents',
         '--setting-sources', 'user', '--include-partial-messages', '--strict-mcp-config',
         '--json-schema', '--model', 'opus', '--resume', SESSION_ID,
-        '--settings', '{"fastMode":true}', '--allowedTools', 'mcp__docs',
+        '--settings', '{"disableAllHooks":true,"fastMode":true}', '--allowedTools', 'mcp__docs',
       ]));
       // The repo's packs, each as a plugin folder of Briefy's own, then the plugins the developer enabled for themselves.
       expect(run.args.slice(-4)).toEqual(['--plugin-dir', '/briefy/packs/video', '--plugin-dir', '/briefy/packs/sheet']);

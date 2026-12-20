@@ -4,7 +4,7 @@ import type { HookCallback } from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, it } from 'vitest';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { carrySetup, stillAsks, workerSettings } from './worker-setup.js';
+import { carrySetup, projectSetup, stillAsks, workerSettings, workerSetupCheck } from './worker-setup.js';
 import { tempDir } from './fixture.js';
 
 const hook = [{ hooks: [{ type: 'command', command: 'true' }] }];
@@ -79,4 +79,43 @@ describe('a command or an edit a skill of theirs allowed', () => {
     for (const file_path of ['/home/plans/../settings.json', '/w/plans/one.md', 'plans/one.md', '/home/plans']) expect(await asked('Write', { file_path })).not.toEqual({});
   });
   it('asks nothing of a read', async () => { expect(await asked('Read')).toEqual({}); });
+});
+
+describe('what your own CLI loads in a folder, as a worker takes it', () => {
+  const folder = async ({ trusted }: { readonly trusted: boolean }) => {
+    const config = await tempDir(), from = await tempDir(), repo = await tempDir(), tree = await tempDir();
+    mkdirSync(join(repo, '.git'));
+    mkdirSync(join(tree, '.claude', 'hooks'), { recursive: true });
+    writeFileSync(join(tree, '.git'), `gitdir: ${repo}/.git/worktrees/tree\n`);
+    writeFileSync(join(repo, '.mcp.json'), JSON.stringify({ mcpServers: { approved: { command: 'a' }, unapproved: { command: 'u' }, refused: { command: 'r' } } }));
+    writeFileSync(join(config, '.claude.json'), JSON.stringify({
+      mcpServers: { mine: { command: 'm' }, muted: { command: 'x' } },
+      projects: { [repo]: { hasTrustDialogAccepted: trusted, enabledMcpjsonServers: ['approved', 'refused'], disabledMcpjsonServers: ['refused'], disabledMcpServers: ['muted'], mcpServers: { here: { type: 'http', url: 'https://here.example/mcp' } } } },
+    }));
+    mkdirSync(join(from, '.claude'));
+    writeFileSync(join(from, '.claude', 'settings.json'), JSON.stringify({ hooks: { PreToolUse: hook } }));
+    writeFileSync(join(tree, '.claude', 'settings.json'), JSON.stringify({ hooks: { SessionStart: hook } }));
+    writeFileSync(join(tree, '.claude', 'hooks', 'hooks.json'), JSON.stringify({ hooks: { Stop: hook } }));
+    return { env: { CLAUDE_CONFIG_DIR: config }, from, tree };
+  };
+
+  it('gives a worktree of a trusted repo the repo’s skills as a plugin, and the servers your CLI starts there', async () => {
+    const { env, from, tree } = await folder({ trusted: true });
+    expect(await projectSetup(tree, env, from)).toEqual({
+      plugin: join(tree, '.claude'),
+      servers: { mine: { command: 'm' }, approved: { command: 'a' }, here: { type: 'http', url: 'https://here.example/mcp' } },
+    });
+  });
+
+  it('has doctor name every hook a worker leaves off, yours and the repo’s', async () => {
+    const { env, from, tree } = await folder({ trusted: true });
+    const row = await workerSetupCheck(tree, env, from);
+    expect(row.detail).toBe('your skills and instructions, this repo’s skills, commands and agents, MCP servers mine, approved, here');
+    expect(row.more).toEqual(['hooks off in workers, since one can run outside Briefy’s jail: your PreToolUse, the repo\'s SessionStart, the repo\'s Stop']);
+  });
+
+  it('gives a folder you never trusted only your own servers, and nothing of the repo', async () => {
+    const { env, from, tree } = await folder({ trusted: false });
+    expect(await projectSetup(tree, env, from)).toEqual({ plugin: null, servers: { mine: { command: 'm' }, muted: { command: 'x' } } });
+  });
 });

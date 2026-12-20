@@ -35,7 +35,7 @@ import { claudeCodeWindow, CLAUDE_CODE_MODELS } from './roles.js';
 import { discovered, mergeModels, newestOf, type Family } from '../providers/catalog.js';
 import { claudeExecutable, onPath } from '../providers/cli-bins.js';
 import { seedOwnConfig } from './own-config.js';
-import { carrySetup, stillAsks, workerSettings } from './worker-setup.js';
+import { carrySetup, NO_FILE_HOOKS, projectSetup, stillAsks, workerSettings, type ProjectSetup } from './worker-setup.js';
 import { claudeRoom } from './claude-room.js';
 import { cacheLife, CLIENT_APP, HEADLESS_SHELL, INSTRUCTIONS_ONLY, NO_MARKETPLACE, NO_MEMORY, QUIET_CLI, seededHome, SESSIONS, WORKER_TOOLS_OFF } from './claude-home.js';
 import { takenUp } from './session-carry.js';
@@ -269,11 +269,11 @@ const attachTerminal = (o: SpawnOptions, w: { readonly facts: string; readonly h
 /** **The daemon's browser, as this worker's tool** (tasks 2026-09-17 row 2): one in-process MCP server, so the call
  *  runs here — outside the jail, on the daemon's own Chromium — and the worker's process never touches a browser.
  *  Named `mcp__briefy__browser` on the wire, which is what the gate reads as a browser tool (`harness/modes.ts`). */
-/** The worker's MCP servers: Briefy's browser where the pool handed one, and the developer's context servers. */
-const workerServers = (o: SpawnOptions, sdk: typeof import('@anthropic-ai/claude-agent-sdk')): Partial<Pick<SdkOptions, 'mcpServers' | 'allowedTools'>> => {
+/** The worker's MCP servers and plugin: yours as your CLI loads them here, the developer's context servers, and Briefy's browser where the pool handed one. */
+const workerServers = (o: SpawnOptions, sdk: typeof import('@anthropic-ai/claude-agent-sdk'), project: ProjectSetup): Partial<Pick<SdkOptions, 'mcpServers' | 'allowedTools' | 'plugins'>> => {
   const context = contextForClaude(o.context ?? []);
-  const servers = { ...context.mcpServers, ...(o.browser === undefined ? {} : { [OWN_SERVER]: briefyTools(o.browser, sdk) }) };
-  return { ...(Object.keys(servers).length === 0 ? {} : { mcpServers: servers }), ...(context.allowedTools.length === 0 ? {} : { allowedTools: context.allowedTools }) };
+  const servers = { ...project.servers, ...context.mcpServers, ...(o.browser === undefined ? {} : { [OWN_SERVER]: briefyTools(o.browser, sdk) }) };
+  return { ...(Object.keys(servers).length === 0 ? {} : { mcpServers: servers }), ...(context.allowedTools.length === 0 ? {} : { allowedTools: context.allowedTools }), ...(project.plugin === null ? {} : { plugins: [{ type: 'local', path: project.plugin, skipMcpDiscovery: true }] }) };
 };
 
 /** SDK handler metadata is untyped; accept only its real MCP request signal. */
@@ -294,7 +294,7 @@ const workerFeatures = (o: SpawnOptions, { binary }: { readonly binary: boolean 
   ...(binary ? { allowedTools: contextForClaude(o.context ?? []).allowedTools } : {}),
   ...(o.model === undefined ? {} : { model: o.model }),
   ...(o.resume === undefined ? {} : { resume: o.resume }),
-  ...(o.fast === true ? { settings: { fastMode: true } } : {}),
+  settings: { ...NO_FILE_HOOKS, ...(o.fast === true ? { fastMode: true } : {}) },
 });
 
 /** The last of these are the repo's packs (`workers/packs.ts`), each a plugin folder of Briefy's own, shipped with it and
@@ -311,12 +311,12 @@ const workerArguments = (options: SdkOptions, mcp: Readonly<Record<string, unkno
   ...(options.allowedTools === undefined || options.allowedTools.length === 0 ? [] : ['--allowedTools', options.allowedTools.join(',')]), ...packs.flatMap((dir) => ['--plugin-dir', dir]),
 ];
 
-const binaryQuery = (o: SpawnOptions, options: SdkOptions, inbox: Channel<SDKUserMessage>): ReturnType<typeof claudeWorkerQuery> => {
+const binaryQuery = (o: SpawnOptions, options: SdkOptions, inbox: Channel<SDKUserMessage>, project: ProjectSetup): ReturnType<typeof claudeWorkerQuery> => {
   const bridge = workerMcpBridge(o);
   return claudeWorkerQuery(inbox, (observer) => {
     const controls = { ...claudeControls(options), ...(bridge.mcp === undefined ? {} : { mcp: bridge.mcp }) };
     const driver = claudeBinaryDriver({ cwd: o.cwd, ...(o.resume === undefined ? {} : { resume: o.resume }), controls, observer }, claudeWorkerTransport(options));
-    return { ...driver, ready: driver.open((id) => workerArguments(options, bridge.servers, id, o.packs ?? [])), closed: bridge.close };
+    return { ...driver, ready: driver.open((id) => workerArguments(options, { ...project.servers, ...bridge.servers }, id, [...(o.packs ?? []), ...(project.plugin === null ? [] : [project.plugin])])), closed: bridge.close };
   });
 };
 
@@ -407,8 +407,8 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
         // session nobody paid for. Money is the ledger's to judge, billed turns only (`claude-stream.ts paid`).
     };
     // The CLI starts only once your setup, and a kept session's transcript, are in its home: copied off the loop, awaited.
-    const opened = (): ClaudeQuery => (binary ? binaryQuery(o, options, inbox) : sdkClaudeQuery(inbox, (sdk) => ({ ...options, ...workerServers(o, sdk) })));
-    const q = lazyClaudeQuery(async () => { await carried; await carrySetup(home); return opened(); });
+    const opened = (project: ProjectSetup): ClaudeQuery => (binary ? binaryQuery(o, options, inbox, project) : sdkClaudeQuery(inbox, (sdk) => ({ ...options, ...workerServers(o, sdk, project) })));
+    const q = lazyClaudeQuery(async () => { await carried; const [, project] = await Promise.all([carrySetup(home), o.textOnly === true ? { plugin: null, servers: {} } : projectSetup(o.cwd)]); return opened(project); });
     // The session is persisted into the worker's own home on purpose: `--resume` is what opens a real terminal
     // on it, and a session that was never written cannot be resumed at all (the SDK's own note).
     // A resumed one's running total starts from what its transcript saved, which is not this worker's to bill (S161).

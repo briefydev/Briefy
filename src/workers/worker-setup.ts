@@ -11,7 +11,11 @@
 // answer a permission for you, or turn Briefy's hooks or jail off. Your deny and ask rules come along. A skill can allow
 // its own commands, so `stillAsks` sends every command and edit to Briefy's gate whatever the CLI would have let through, and a command
 // written into its text, which the CLI runs past that gate, is not run (`disableSkillShellExecution`).
-// Your MCP servers are named for workers with `/context add` (`context-servers.ts`).
+//
+// **In a folder you trusted your CLI in, the repo's own setup comes too**, through the SDK's options: its skills, commands
+// and agents as a plugin, which reads none of the repo's settings, and the MCP servers your CLI starts there. Every hook
+// from a file stays off (`NO_FILE_HOOKS`), so neither yours nor the repo's runs; `briefy doctor` names them. The CLI starts
+// each server through its shell prefix, inside the jail (`jail-prefix.ts`).
 import type { HookCallback } from '@anthropic-ai/claude-agent-sdk';
 import { constants } from 'node:fs';
 import { cp, readFile, rm, stat, writeFile } from 'node:fs/promises';
@@ -21,6 +25,7 @@ import { log } from '../core/log.js';
 import { OWNER_ONLY } from '../core/paths.js';
 import { tryCatch } from '../core/result.js';
 import { isObject } from '../core/schema.js';
+import { cliConfig, serversIn, trustedIn, type CliServer } from '../providers/claude-trust.js';
 import { PLANS_DIR } from './claude-home.js';
 import { CONFIG_DIR, objectAt, SETTINGS } from './own-config.js';
 
@@ -82,3 +87,51 @@ const ownPlan = (home: string, tool: string, input: unknown): boolean => {
  *  allow, as the chat's session does (`claude-own.ts asksHook`). */
 export const stillAsks = (home: string): HookCallback => (input) =>
   Promise.resolve(input.hook_event_name === 'PreToolUse' && RULED_ON.has(input.tool_name) && !ownPlan(home, input.tool_name, input.tool_input) ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } } : {});
+
+/** Hooks from settings files and plugins off; Briefy's own, given to the session in code, still run. */
+export const NO_FILE_HOOKS = { disableAllHooks: true } as const;
+
+export type ProjectSetup = { readonly plugin: string | null; readonly servers: Readonly<Record<string, CliServer>> };
+
+const namesIn = (...lists: readonly unknown[]): ReadonlySet<string> => new Set(lists.flatMap((v) => (Array.isArray(v) ? v.filter((n): n is string => typeof n === 'string') : [])));
+/** A table's servers; a name no CLI could start is said once in the log. */
+const tableOf = (v: unknown): Readonly<Record<string, CliServer>> => {
+  const { servers, unread } = serversIn(v);
+  said(unread.map((name) => `MCP server ${name} left out: its entry names no command or url`));
+  return servers;
+};
+const jsonAt = async (file: string): Promise<Readonly<Record<string, unknown>>> => {
+  const read = await tryCatch(async (): Promise<unknown> => JSON.parse(await readFile(file, 'utf8')));
+  return read.ok && isObject(read.value) ? read.value : {};
+};
+
+/** What your CLI loads for `cwd` (see the file comment): your MCP servers everywhere; where you trusted the folder, also
+ *  the folder's own, the repo's `.mcp.json` ones you approved, and the repo's skills, commands and agents. None you turned off. */
+export const projectSetup = async (cwd: string, env: NodeJS.ProcessEnv = process.env, from: string = homedir()): Promise<ProjectSetup> => {
+  const config = await cliConfig(env), yours = tableOf(config), trusted = await trustedIn(config, cwd);
+  if (trusted === null) return { plugin: null, servers: yours };
+  const { dir, kept } = trusted, own = await jsonAt(join(from, CONFIG_DIR, SETTINGS));
+  const approved = namesIn(kept['enabledMcpjsonServers'], own['enabledMcpjsonServers']), refused = namesIn(kept['disabledMcpjsonServers']), off = namesIn(kept['disabledMcpServers']);
+  const all = kept['enableAllProjectMcpServers'] === true || own['enableAllProjectMcpServers'] === true;
+  const repo = Object.entries(tableOf(await jsonAt(join(dir, '.mcp.json')))).filter(([name]) => (all || approved.has(name)) && !refused.has(name));
+  const plugin = join(cwd, CONFIG_DIR);
+  return {
+    plugin: (await tryCatch(() => stat(plugin))).ok ? plugin : null,
+    servers: Object.fromEntries([...Object.entries(yours), ...repo, ...Object.entries(tableOf(kept))].filter(([name]) => !off.has(name))),
+  };
+};
+
+const hooksIn = async (file: string): Promise<readonly string[]> => { const hooks = (await jsonAt(file))['hooks']; return isObject(hooks) ? Object.keys(hooks) : []; };
+
+/** Doctor's row: what a worker here takes of your setup, and the hooks that stay off, with why. */
+export const workerSetupCheck = async (cwd: string, env: NodeJS.ProcessEnv = process.env, from: string = homedir()): Promise<{ readonly name: string; readonly ok: boolean; readonly detail: string; readonly more?: readonly string[] }> => {
+  const setup = await projectSetup(cwd, env, from);
+  const repo = setup.plugin === null ? [] : (await Promise.all([SETTINGS, 'settings.local.json', join('hooks', 'hooks.json')].map((f) => hooksIn(join(setup.plugin ?? '', f))))).flat();
+  const off = [...(await hooksIn(join(from, CONFIG_DIR, SETTINGS))).map((e) => `your ${e}`), ...repo.map((e) => `the repo's ${e}`)];
+  const servers = Object.keys(setup.servers);
+  return {
+    name: 'workers', ok: true,
+    detail: `your skills and instructions${setup.plugin === null ? '' : ', this repo’s skills, commands and agents'}, ${servers.length === 0 ? 'no MCP servers' : `MCP servers ${servers.join(', ')}`}`,
+    ...(off.length === 0 ? {} : { more: [`hooks off in workers, since one can run outside Briefy’s jail: ${off.join(', ')}`] }),
+  };
+};

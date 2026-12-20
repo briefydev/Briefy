@@ -777,7 +777,9 @@ CLIs.
   Briefy's own packs, all of them or those the repo names ([Packs](#packs)). The native Codex
   session lists no skills. For the Codex worker it is not established whether your skills load. The fourteen CLIs
   keep their built-in commands; most do not carry your own.
-- **MCP servers**: `works` means the servers you added with `/context`, and only those. The Codex worker also
+- **MCP servers**: `works` means the servers you added with `/context`. The worker on the CLI that reads `SKILL.md` skills also starts the
+  servers your own CLI starts in that folder: your user-scope ones, and in a folder you trusted, the folder's own and
+  the `.mcp.json` ones you approved, each inside the sandbox. The Codex worker also
   reads a copy of your own Codex `config.toml`, so the servers named there reach it. Key and local model workers
   have a fixed tool list and take no servers. Of the fourteen CLIs, one reads a copy of your own configuration, one
   is not established, and the others start with a configuration that is the room's, not yours.
