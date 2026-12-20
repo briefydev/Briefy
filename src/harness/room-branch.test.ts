@@ -95,6 +95,16 @@ describe('a room’s branch (task row 92)', () => {
     await h.close();
   });
 
+  onHost('keeps the checkout and branch of a room whose turn /undo took back, with the snapshot it promised to keep', async () => {
+    const { h, id, at } = await oneRoom(BACK);
+    const branch = h.row(id).branch ?? '', head = gitSync(at, ['rev-parse', 'HEAD']);
+    for (const kind of ['before', 'undone']) gitSync(h.repo, ['update-ref', `refs/briefy/room/${branch}/1/${kind}`, head]);
+    const closed = await h.rooms.close(id, 'done with it');
+    expect(closed.ok ? closed.value : closed.error).toBe(`agent #${id} is closed — its checkout and branch stay`);
+    expect([existsSync(at), has(h, branch), turnRefs(h)]).toEqual([true, true, expect.arrayContaining([`${branch}/1/undone`])]);
+    await h.close();
+  });
+
   onHost('keeps a checkout holding uncommitted work, and gives it back at the next boot once nothing is left in it', async () => {
     const { h, id, at } = await oneRoom(BACK);
     writeFileSync(join(at, 'draft.txt'), 'not yet\n');

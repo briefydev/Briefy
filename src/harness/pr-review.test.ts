@@ -196,7 +196,7 @@ type Comment = { readonly id: number; readonly body: string; readonly assoc: str
 /** PR #9 on `head`, carrying these comments — the words alone where that is all that is asked — and keeping what Briefy said. */
 const askedOn = (head: string, comments: readonly Comment[], said: string[]): Gh => (_cwd, args) => {
   if (args[1] === 'list') return Promise.resolve(ok(JSON.stringify([{ number: 9, title: 'x', body: '', author: { login: 'them' }, headRefOid: head, headRefName: 'teammate/x', isCrossRepository: false, isDraft: false }])));
-  if (args[0] === 'api' && (args[1] ?? '').includes('/issues/9/comments')) return Promise.resolve(ok(JSON.stringify(args.includes('[.[] | .body]') ? comments.map((c) => c.body) : comments)));
+  if (args[0] === 'api' && (args[1] ?? '').includes('/issues/9/comments')) return Promise.resolve(ok(JSON.stringify(args.includes('--slurp') ? [comments] : comments)));
   if (args[0] === 'pr' && args[1] === 'comment') said.push(args[args.indexOf('--body') + 1] ?? '');
   return Promise.resolve(ok(args[1] === 'diff' ? DIFF : ''));
 };
