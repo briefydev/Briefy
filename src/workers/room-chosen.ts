@@ -87,7 +87,7 @@ export const onWritten = (path: string, then: () => void): (() => void) => {
 
 /** The file as a stat sees it, '' where there is none: one write from the next, without reading it. A rename over it is
  *  a new inode. */
-const stamp = (path: string): string => {
+export const stamp = (path: string): string => {
   const s = attempt(() => statSync(path));
   return s.ok ? `${String(s.value.ino)}:${String(s.value.size)}:${String(s.value.mtimeMs)}` : '';
 };

@@ -74,8 +74,7 @@ describe('the grid', () => {
     const bars = (g: Grid): readonly number[] => [0, 1, 2].map((r) => cells(g, r).indexOf('|'));
     expect(bars(grid)).toEqual([12, 14, 14]);
     expect(bars(drawn)).toEqual(bars(grid));
-    // The reader is xterm with Unicode 11 widths, which joins no family, skin tone or flag into one cell: those read back
-    // in parts, while Hindi, Thai and every glyph after them read back whole, each in the column the planner gave it.
+    // The reader is the pane emulator, which lays cells out by Briefy's own widths (`vt-widths.ts`).
     expect(renderGrid(drawn).slice(0, 2)).toEqual(renderGrid(grid).slice(0, 2));
     expect(['日', '本'].map((ch) => cells(drawn, 2).indexOf(ch))).toEqual(['日', '本'].map((ch) => cells(grid, 2).indexOf(ch)));
   });

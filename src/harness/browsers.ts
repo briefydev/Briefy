@@ -12,7 +12,6 @@ import type { SpawnOptions, WorkerRef } from '../workers/adapter.js';
 import { createBrowsers, type Browsers, type GoalSeed } from '../workers/browsers.js';
 import type { WorkerDeps } from './booted.js';
 import { browseRun, wantsBrowse } from './browse-run.js';
-import { pageLook, pageToLook } from './page-look.js';
 import { deviceRun, wantsTest } from './device-run.js';
 import { leg, type Progress, type TaskRunnerOptions } from './legs.js';
 import { liftsIn } from './floors.js';
@@ -58,26 +57,16 @@ export const browseOnTask = (o: BrowseEnv, p: Progress, on: TurnChannels): (() =
  *  worker's own session (`checkedInWorker`), and one that could not
  *  start there was a failed check: every full-auto build on a worker that takes no drive turn ended "browser/device
  *  failed — the same check refused it twice", for a look it never needed (#272's near run: dispute, restart). */
-const looksAt = (p: { readonly mode: string; readonly cwd: string; readonly brief: string }): boolean =>
-  p.mode === 'implement' ? pageToLook(p.cwd) : wantsBrowse(p.brief) || wantsTest(p.brief);
+const looksAt = (p: { readonly brief: string }): boolean => wantsBrowse(p.brief) || wantsTest(p.brief);
 
 /** The task runner's browser checks, on the worker's channels and goals. */
-export const browseChecksOn = (browsers: Browsers, channelsFor: (ref: WorkerRef) => Channels, repo: string, profile: () => Profile): NonNullable<TaskRunnerOptions['browse']> => {
-  const looked = new Set<string>();
-  return async (p) => {
+export const browseChecksOn = (browsers: Browsers, channelsFor: (ref: WorkerRef) => Channels, repo: string): NonNullable<TaskRunnerOptions['browse']> =>
+  async (p) => {
     const access = browsers.accessFor(() => p.taskId, channelsFor({ workerId: BROWSE_WORKER, taskId: p.taskId, mode: 'run' }));
-    if (p.mode === 'implement' && profile() !== 'full-auto') return [];
-    const work = async (): Promise<readonly Check[]> => {
-      if (p.mode === 'implement') {
-        const first = !looked.has(p.taskId);
-        looked.add(p.taskId);
-        return pageLook({ goals: access.goals(), cwd: p.cwd, brief: p.brief, first });
-      }
-      return [...(await browseRun({ goals: access.goals(), brief: p.brief, port: p.port, replay: (live) => replayFor(repo, live) })), ...(await deviceRun({ goals: access.device(), brief: p.brief, app: browsers.appOf(p.taskId) }))];
-    };
+    const work = async (): Promise<readonly Check[]> =>
+      [...(await browseRun({ goals: access.goals(), brief: p.brief, port: p.port, replay: (live) => replayFor(repo, live) })), ...(await deviceRun({ goals: access.device(), brief: p.brief, app: browsers.appOf(p.taskId) }))];
     return looksAt(p) ? checkedInWorker(access, work, p.drive) : work();
   };
-};
 
 /** The daemon's dial, memories, site modules, workflows and ledger: the model doors are each task's worker's. */
 const seedOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'curator'>, profile: () => Profile): GoalSeed => ({

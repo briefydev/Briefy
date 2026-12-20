@@ -255,7 +255,7 @@ describe('what a sample records beside its totals', () => {
 
 describe('two files compared as one workload', () => {
   const pins = [{ role: 'worker', identity: 'codex-native:gpt-6.1-sol' }] as const;
-  const mechanisms = { review: 'on', repoMap: 'off', planMap: 'off', oneTurn: 'on', pageLook: 'off', masking: 'unknown' };
+  const mechanisms = { review: 'on', masking: 'unknown' };
   const arm = (name: string, over: Record<string, unknown>, task = 'h-1') =>
     ({ arm: name, samples: [readSchema.parse({ candidate: name, ok: true, metrics: { ...sample({ ok: true }).metrics, task, effort: 'high', loop: 'default', models: ['worker:gpt-6.1-sol'], pins, bank: 'history', declaration: 'd1', revision: 'r1', version: 'v1', tool: 'briefy', door: 'runner · fresh store', mechanisms, workerRuntimes: [{ session: 'current', taskId: '1', workerId: 'w', route: 'codex-native', runtimes: [NATIVE_RUNTIME_IDENTITY], windows: [{ window: 1000000, checkpoint: 200000 }], issues: [] }], ...over } })] });
 
@@ -264,7 +264,7 @@ describe('two files compared as one workload', () => {
   });
 
   it('does not confirm removal settings from absent runtime or an inactive/unknown checkpoint policy', () => {
-    const unknown = arm('a', { workerRuntimes: null }), other = arm('b', { workerRuntimes: null, mechanisms: { ...mechanisms, repoMap: 'on' } });
+    const unknown = arm('a', { workerRuntimes: null }), other = arm('b', { workerRuntimes: null, mechanisms: { ...mechanisms, masking: 'off' } });
     expect(mismatches(unknown, other)).toEqual(['workerRuntime', 'checkpointPolicy'].map((name) => `NOT CONFIRMED: ${name} was not recorded by either arm — task h-1`));
     expect(removals(unknown, other)).toEqual([]);
     const captured = [{ session: 'current', taskId: '1', workerId: 'w', route: 'codex-native', runtimes: [NATIVE_RUNTIME_IDENTITY], windows: [{ window: 1000, checkpoint: null }], issues: [] }];
@@ -274,7 +274,7 @@ describe('two files compared as one workload', () => {
   it('keeps observed task timing separate from the settings used to match workloads', () => {
     const captured = [{ taskId: '7', session: 'current', timing: { failed: 'log unavailable' } }];
     expect(mismatches(arm('a', { taskTimes: null }), arm('b', { taskTimes: captured }))).toEqual([]);
-    expect(removals(arm('a', { taskTimes: captured }), arm('b', { mechanisms: { ...mechanisms, repoMap: 'on' } }))).toEqual(['REMOVAL TEST: repoMap — a: off · b: on — task h-1']);
+    expect(removals(arm('a', { taskTimes: captured }), arm('b', { mechanisms: { ...mechanisms, masking: 'off' } }))).toEqual(['REMOVAL TEST: masking — a: unknown · b: off — task h-1']);
   });
 
   it.each([
@@ -331,8 +331,8 @@ describe('two files compared as one workload', () => {
   });
 
   it('flags two mechanisms that differ as unmatched, and names no removal test', () => {
-    const two = arm('b', off({ review: 'off', repoMap: 'on' }));
-    expect(mismatches(arm('a', {}), two)).toEqual(['NOT MATCHED: 2 mechanisms differ, a removal test changes one — review (a: on · b: off), repoMap (a: off · b: on) — task h-1']);
+    const two = arm('b', off({ review: 'off', masking: 'off' }));
+    expect(mismatches(arm('a', {}), two)).toEqual(['NOT MATCHED: 2 mechanisms differ, a removal test changes one — review (a: on · b: off), masking (a: unknown · b: off) — task h-1']);
     expect(removals(arm('a', {}), two)).toEqual([]);
   });
 
@@ -346,7 +346,7 @@ describe('two files compared as one workload', () => {
   it('flags a mechanism either arm did not record as unknown, never as matched or removed', () => {
     const unrecorded = Object.fromEntries(Object.entries(mechanisms).filter(([name]) => name !== 'review'));
     expect(mismatches(arm('a', {}), arm('b', { mechanisms: unrecorded }))).toEqual(['NOT CONFIRMED: mechanism state not recorded — review (a: on · b: not reported) — task h-1']);
-    expect(removals(arm('a', {}), arm('b', { mechanisms: { ...unrecorded, repoMap: 'on' } }))).toEqual([]);
+    expect(removals(arm('a', {}), arm('b', { mechanisms: { ...unrecorded, masking: 'off' } }))).toEqual([]);
     expect(mismatches(arm('a', { mechanisms: null }), arm('b', { mechanisms: null }))).toEqual([`NOT CONFIRMED: mechanism state not recorded — ${MECHANISMS.map((n) => `${n} (a: not reported · b: not reported)`).join(', ')} — task h-1`]);
     // A rival has none of Briefy's switches: its comparison is matched on the other settings alone.
     expect(mismatches(arm('a', {}), arm('b', { tool: 'cli', mechanisms: null }))).toEqual([]);
@@ -829,11 +829,9 @@ describe("E162's controls before hand-over", () => {
   it('records the mechanism switches as the product reads them, and hands them on before hand-over', async () => {
     const tasks = { reviewMode: () => 'off' as const };
     try {
-      expect(mechanismsOf(tasks, {})).toEqual({ review: 'off', repoMap: 'off', planMap: 'off', oneTurn: 'off', pageLook: 'off', masking: 'unknown' });
-      const arms = { BRIEFY_REPO_MAP: '1', BRIEFY_PLAN_MAP: '1', BRIEFY_ONE_TURN: '1', BRIEFY_BEHAVIOUR: '1' };
-      expect(mechanismsOf(tasks, arms)).toEqual({ review: 'off', repoMap: 'on', planMap: 'on', oneTurn: 'on', pageLook: 'on', masking: 'unknown' });
+      expect(mechanismsOf(tasks)).toEqual({ review: 'off', masking: 'unknown' });
       vi.stubEnv('BRIEFY_MASK_OUTPUTS', '0');
-      expect(mechanismsOf(tasks, {})).toMatchObject({ masking: 'off' });
+      expect(mechanismsOf(tasks)).toMatchObject({ masking: 'off' });
     } finally { vi.unstubAllEnvs(); }
     expect((await prepareBriefy(controls(), {})).mechanisms).toMatchObject({ review: 'on' });
   });

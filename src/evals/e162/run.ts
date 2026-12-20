@@ -6,8 +6,7 @@
 // for a person (touches), and how many reads Briefy's builder made before its first edit (`first-edit.ts`, as E19
 // counts them). The tool is BENCH_TOOL (`arms.ts`: briefy unset, or a rival — cli, ao); the arm's name is BENCH_ARM
 // ("base" for Briefy, the tool's name for a rival). Two arms' sample files go to `compare.ts` for the paired reading.
-// A Briefy arm is whatever differs between two runs — e.g. `BENCH_ARM=repomap BRIEFY_REPO_MAP=1` (the repo map, task
-// row 52). Removal arms (plan S8) switch one mechanism off: BRIEFY_MASK_OUTPUTS=0 (no old
+// A Briefy arm is whatever differs between two runs. Removal arms (plan S8) switch one mechanism off: BRIEFY_MASK_OUTPUTS=0 (no old
 // tool output masked or cleared on Briefy's own loop). BENCH_BANK=history runs the history bank instead
 // (`history.ts`): this repo's own past commits, hidden tests as the oracle — the toy bank is at its ceiling. Real
 // tools, real minutes, real quota: on demand, never in CI. BENCH_BANK=ladder runs the levels easy to hard against the

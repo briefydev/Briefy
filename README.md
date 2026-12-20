@@ -163,8 +163,8 @@ local model on Ollama, or any OpenAI-compatible server (`/model add <name> <url>
 - **Spend ceilings are advisory.** No agent route enforces a maximum per action, so a running turn can pass a ceiling.
 - **Exported keys.** A program can read keys `export`ed in the shell that started it. No sandbox stops that.
 - **Aider and Amp have no hooks Briefy can use.** The sandbox is their only wall.
-- **Calls out.** No telemetry. Once a day Briefy asks `briefy.sh` for a newer release and fetches a public model price
-  list. [The guide](docs/guide.md#safety) says how to turn each off.
+- **Calls out.** No telemetry. Each time you open a window and every hour, Briefy asks `briefy.sh` for a newer release;
+  once a day it fetches a public model price list. [The guide](docs/guide.md#safety) says how to turn each off.
 
 ## Documentation
 

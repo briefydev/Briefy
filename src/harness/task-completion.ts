@@ -5,7 +5,7 @@ import { createBus, type Stamped } from '../core/events.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { guardLifecycle } from '../core/lifecycle.js';
 import type { Store, TaskRow, TaskPatch } from '../memory/store.js';
-import { taskAcceptedPart, completionRequest, rebriefedRequest, requiredTask, keepCompletion, taskCompletionPolicy } from '../memory/task-completion.js';
+import { taskAcceptedPart, completionRequest, requiredTask, keepCompletion, taskCompletionPolicy } from '../memory/task-completion.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import type { Report } from '../workers/report.js';
 import type { Verification } from './verify.js';
@@ -15,7 +15,6 @@ import { OWNERS_READ, steeringAtInput } from './answers.js';
 import { DONE_STATES } from './landing.js';
 import { readersBrief, readersSpec, splitSpec } from './spec.js';
 import { CLOSING_TELLS, keptOn } from './kept-session.js';
-import { SPEC_HANDOVER } from './spec-beside.js';
 
 type Revision = Pick<CompletionRef, 'head' | 'tree'>;
 type At = { readonly row: TaskRow; readonly revision: Revision; readonly request: string };
@@ -38,13 +37,6 @@ export const inputBasis = (store: Store, id: string): RequestBasis => {
   return saved.value;
 };
 
-/** A report whose own spec was `kept` in the row after it (`spec-beside.ts Beside.kept`): bound to the request as that
- *  spec left it, rather than sent back as a report for an earlier one. Anything else that moved still sends it back. */
-export const rebriefed = <P extends { readonly taskId: string; readonly request?: string; readonly requestBrief?: string }>(store: Store, p: P, o: { readonly kept: boolean }): P => {
-  const now = o.kept && p.request !== undefined && p.requestBrief !== undefined ? rebriefedRequest(store, p.taskId, { request: p.request, brief: p.requestBrief }) : null;
-  return now === null ? p : { ...p, request: now.request, requestBrief: now.brief };
-};
-
 /** Only the saved close-time pause proves a rewritten tell was queued but never delivered. Other sessions get
  *  the current brief and owner history, not an old session's transient instructions. */
 const closingCursor = (row: TaskRow): number | null => {
@@ -53,7 +45,7 @@ const closingCursor = (row: TaskRow): number | null => {
 };
 const steeringLine = (event: Stamped, input: string, pending: number | null): string => {
   if (event.type !== 'task.told' || event.by !== 'briefy') return steeringAtInput(event, input);
-  if (pending === null || event.seq <= pending || event.text.startsWith(SPEC_HANDOVER) || input.includes(event.text)) return '';
+  if (pending === null || event.seq <= pending || input.includes(event.text)) return '';
   // A queued tell keeps its original bytes, like live delivery. It is not clipped owner history, and its author
   // is never asked to resend Briefy's own words. The spec hand-over instead travels through the current brief.
   return `Briefy passed on:\n${event.text}`;

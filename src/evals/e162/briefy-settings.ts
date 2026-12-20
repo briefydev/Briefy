@@ -62,18 +62,12 @@ type Controls = Pick<Booted, 'auth' | 'bus'> & {
 };
 
 /** **The mechanism switches that exist today**, as a sample records them (removal tests: two Briefy arms that differ in
- *  one of these and nothing else). Each is read where the product reads it: the review mode off the boot,
- *  the bench arms' variables as `repo-map.ts`, `planner.ts`, `brief.ts` and `page-look.ts` test them, and old tool
- *  output masked on Briefy's own loop (`mask.ts maskingOn`) — these read off this process's own environment, as the
- *  product reads them. A worker's lessons were a switch until 2026-12-13, when they went. */
-export const MECHANISMS = ['review', 'repoMap', 'planMap', 'oneTurn', 'pageLook', 'masking'] as const;
+ *  one of these and nothing else). Each is read where the product reads it: the review mode off the boot, and old tool
+ *  output masked on Briefy's own loop (`mask.ts maskingOn`), read off this process's own environment. */
+export const MECHANISMS = ['review', 'masking'] as const;
 export type Mechanisms = Readonly<Record<(typeof MECHANISMS)[number], string>>;
-export const mechanismsOf = (tasks: Pick<Controls['tasks'], 'reviewMode'>, env: NodeJS.ProcessEnv = process.env): Mechanisms => ({
+export const mechanismsOf = (tasks: Pick<Controls['tasks'], 'reviewMode'>): Mechanisms => ({
   review: tasks.reviewMode(),
-  repoMap: env['BRIEFY_REPO_MAP'] === '1' ? 'on' : 'off',
-  planMap: env['BRIEFY_PLAN_MAP'] === '1' ? 'on' : 'off',
-  oneTurn: env['BRIEFY_ONE_TURN'] === '1' ? 'on' : 'off',
-  pageLook: env['BRIEFY_BEHAVIOUR'] === '1' ? 'on' : 'off',
   masking: maskingOn() ? 'unknown' : 'off',
 });
 
@@ -109,7 +103,7 @@ export const prepareBriefy = async (b: Controls, env: NodeJS.ProcessEnv = proces
   for (const pin of pins) await applyPin(b, pin);
   const effort = b.tasks.effort();
   const roles = b.tasks.roles().map((x) => `${x.role}=${x.model === '' ? '-' : x.model} (${x.by})`).join(' · ');
-  return { pins, effort, mechanisms: mechanismsOf(b.tasks, env), line: `    roles: ${roles} · pinned=${pins.map((p) => `${p.role}=${p.identity}`).join(',') || 'none'} · effort=${effort}` };
+  return { pins, effort, mechanisms: mechanismsOf(b.tasks), line: `    roles: ${roles} · pinned=${pins.map((p) => `${p.role}=${p.identity}`).join(',') || 'none'} · effort=${effort}` };
 };
 
 /** Capture the durable ledger, including direct invocation/native writes and final shutdown observations. */

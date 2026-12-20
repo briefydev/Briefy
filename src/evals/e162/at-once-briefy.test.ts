@@ -37,7 +37,7 @@ const workerEnd = (b: Pick<boots.Booted, 'store'>, taskId: string) => { b.store.
 const SCRIPTED: Parameters<typeof briefyTogether>[1] = {
   timeoutMs: 60_000, tokenLimit: null,
   boot: { auth: scripted.NO_AUTH, workers: 'none', db: ':memory:' },
-  prepare: async (b) => { await Promise.resolve(undefined); return { pins: [], effort: 'medium', mechanisms: mechanismsOf(b.tasks, {}), line: '' }; },
+  prepare: async (b) => { await Promise.resolve(undefined); return { pins: [], effort: 'medium', mechanisms: mechanismsOf(b.tasks), line: '' }; },
 };
 /** One task through a batch: its worker ends at once and its review is settled. */
 const oneTask = async (): ReturnType<typeof briefyTogether> => {

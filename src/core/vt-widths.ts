@@ -32,13 +32,16 @@ export const briefyWidths = (): IUnicodeVersionProvider => {
   const joined = (preceding: number, ch: string, own: number): number | null => {
     const known = kindOf(preceding) === id && cluster.length < CLUSTER_MOST;
     const grown = cluster + ch;
-    const one = known && graphemes(grown).length === 1;
+    const single = known && graphemes(grown).length === 1;
+    const cells = single ? cellsIn(grown) : 0;
+    // An xterm cell spans at most two columns, so a code point that would widen its cluster past that starts a cell.
+    const one = single && cells <= WIDE;
     if (!one && own !== 0) return null;
     if (known) {
       cluster = grown;
       ascii = false;
     }
-    return pack(kindOf(preceding), Math.max(widthOf(preceding), one ? wide(grown) : 0)) | JOIN;
+    return pack(kindOf(preceding), Math.max(widthOf(preceding), one ? cells : 0)) | JOIN;
   };
   return {
     version: BRIEFY_WIDTHS,

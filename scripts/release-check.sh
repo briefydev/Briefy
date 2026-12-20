@@ -1,6 +1,6 @@
 #!/bin/sh
 # What a tag must be before a release is built from it (2026-11-16), checked first in the release workflow's
-# `binaries` job (`.github/workflows/release.yml`), so a wrong tag fails in seconds and nothing is built or published:
+# `verify` job (`.github/workflows/release.yml`), so a wrong tag fails in seconds and nothing is built or published:
 #
 #   - the release key is committed. A binary carries `RELEASE_KEY` (`src/core/release-sig.ts`) and believes no update
 #     another key signed; built while it is '', it trusts no update at all, and every install of it stays on it.

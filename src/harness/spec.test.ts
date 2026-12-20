@@ -10,7 +10,6 @@ import { createCurator } from '../memory/curator.js';
 import { landedTask } from '../memory/fixture.js';
 import { dismissFinding } from './dismiss.js';
 import { createCompiler } from './spec-expand.js';
-import { createBeside } from './spec-beside.js';
 import { briefOf } from '../core/goal.js';
 import { briefLine, compileIntent, parseBriefLine } from '../core/intent.js';
 import { floorSpec, NOTES_ARE, parseSpec, readersBrief, readersSpec, renderSpec, reviewedSpec, splitSpec, withSpec, workerLine, type Spec } from './spec.js';
@@ -107,8 +106,7 @@ describe('the code-made floor, kept as the spec', () => {
     landedTask(w.h.store, '0');
     const lesson = createCurator(w.h.store, w.h.bus, repo).propose({ text: 'todo storage has a stable public API', kind: 'project', source: 'task:0', provenance: 'worker' });
     if (!lesson.ok) throw new Error(lesson.error);
-    const beside = createBeside({ told: new Map(), killed: () => false, stop: () => undefined, tell: () => undefined });
-    const out = await beside.compile(w.compile, ask);
+    const out = await w.compile(ask);
     expect(out.refused).toBe('');
     const floor = parseSpec(out.brief);
     if (floor === null) throw new Error('no code-made floor');
