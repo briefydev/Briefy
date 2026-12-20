@@ -1,126 +1,107 @@
-# Developing Briefy
+# Briefy
 
-These instructions govern agents changing this repository. They do not configure Briefy's runtime.
-This is the shared development policy; agent-specific entry points refer here. Current user instructions
-come first. If `DEVELOPMENT.local.md` exists, read its owner-machine preferences too. Old plans, research,
-reports and remembered task status are evidence to recheck, not current instructions or approval.
+Briefy is a harness for coding agents. It runs agent CLIs as workers on many tasks at once, each in its own git
+worktree and OS sandbox, holds their work to the repository's declared checks and a review on another model, and
+lands it. It is a TypeScript project that runs on Bun.
 
-## Keep work bounded
+These instructions are for anyone changing this repository, people and agents alike. They do not configure Briefy at
+runtime.
 
-- State the requested outcome and how to prove it. Keep implementation and review within that scope.
-  Resolve routine choices yourself; ask for missing facts or sensitive actions requiring the user's authority.
-- Extend an existing mechanism before adding another. Do not invent modes, terms or frameworks for a small fix.
-- Keep one request through questions, recovery and review fixes. Reuse its task/session and identity; do not
-  submit duplicate work or delegate recursively. Additional agents need authorization and distinct responsibilities.
-- Before expensive work, set a time/usage budget and stopping condition. Default to one implementation plus
-  at most two correction passes for the request, unless its explicit budget says otherwise. This is a work
-  policy, not a performance claim. A new session, reviewer or restart does not reset the budget.
-- Each correction needs new evidence and a concrete change. Repeated failure without progress, or exhausted
-  budget, stops that loop: report the blocker, measured usage, remaining work and smallest next step promptly.
-  Continue independent work where useful. Missing environments, inputs or quota are not code defects.
-- Review material correctness against the original request. Report actionable findings together with location,
-  evidence and impact. Later passes check fixes and resulting regressions; disclose any newly found serious issue.
+## Project structure
 
-## Use current evidence
+```
+src/
+├── cli.ts, daemon.ts   entry points: the terminal client and the background daemon
+├── harness/            running work: goals, tasks, the gate, review, landing
+├── workers/            agent CLI adapters, worktrees, the sandbox and egress proxy
+├── providers/          model connections: vendor SDKs, API keys, local models
+├── core/               shared types, events, the store, settings
+├── engine/, ui/        the terminal client: input loop, screens, painting
+├── clients/            other ways in: MCP, `briefy say`, Slack, Telegram, updates
+├── browser/, drive/    the browser tool and browser goals
+├── device/             the Android emulator
+├── memory/, tools/     what Briefy keeps between tasks; the chat's tools
+└── evals/              end-to-end evals
+extension/              the browser extension
+scripts/                checks, release and development scripts
+docs/                   user documentation
+skills/, .*-plugin/     the Briefy skill and plugins for other agent tools
+```
 
-- Read the implementation and callers first. Code claims cite the revision and file:line; distinguish main
-  from proposed changes. Identify producers and readers before changing a shared event, key, filter or interface.
-- Verify outside interfaces with installed source, help or a safe real call, and quote the relevant result.
-  Before an architecture change, inspect established solutions; reuse one unless evidence justifies a difference.
-- Measure a real baseline before a performance optimization. Compare equivalent workloads and correctness,
-  recording revision, settings, elapsed time and total usage across work, reviews, repairs and failures.
-  Keep cached/uncached usage distinct. Missing data is unknown, not zero. The 11x token ambition is not a result.
-- Read focused files and log ranges; reuse evidence for an unchanged revision. Do not load whole research folders
-  or repeatedly replay history into context. Runtime retry/budget changes need code enforcement and regression
-  coverage, including recovery paths; a written rule is not an implemented guard.
+Tests sit next to the file they test, as `name.test.ts`.
 
-## Check once and deliver
+## Commands
 
-- Use an isolated worktree, preserve other people's edits and running work, and deliver through a branch and
-  PR into main. Related tasks collect into their planned work's one PR. Keep hooks and required checks enabled.
-- Run directly affected test files with
-  `bun --bun node_modules/vitest/vitest.mjs run --configLoader runner <file>`, typecheck, and changed-file lint
-  once after a code change. The strict rule below governs repeats and exceptions. Documentation-only edits need no tests.
-- Extend the nearest regression test for a bug fix. Test observable behavior; use count assertions rather than
-  millisecond timing. Never weaken assertions or disable a failing test to get green. An unchanged tree alone
-  does not prove flakiness. Separate baseline failures; quarantine needs evidence, a repair and authorization.
-- Report implementation, verification, PR, merge and live deployment as separate facts, with the revision,
-  evidence and remaining limitations. A worker's `done` or a branch is not proof of the user's outcome.
-- Commit subjects describe the change within 60 characters. Explain behavior and validation; no historical rule
-  numbers or milestone codes are required. Respect the identity/privacy hooks and keep private records out of Git.
+```bash
+npm ci                     # install
+npm run dev                # run Briefy from this checkout
+bun --bun node_modules/vitest/vitest.mjs run --configLoader runner <files>   # run test files
+npm run typecheck
+npx eslint <files>
+npm run rules:size         # the rules code in src/harness must not grow
+bun scripts/blocks.mts     # stops Briefy itself causes; include in every PR
+```
 
-## Preserve boundaries and clear obsolete material
+## Design principles
 
-- Preserve the user's selected CLI, model, subscription/API route and permissions. Independent review may use
-  a fresh session on the same subscription. Verify affected routes before claiming compatibility or UI parity.
-- Sensitive changes need actual authorization. For authentication changes, verify current terms for each
-  affected vendor; do not extract prohibited subscription credentials. Inspect live stores read-only.
-- Inspect actual rendered affected UI states, including focus and resize. Product screenshots show the current client.
-- Keep shared product and usage documentation current. Owner preferences stay in ignored local configuration;
-  they must not duplicate shared policy or silently expand permissions. Never copy private plans into worktrees.
-- Retire stale research, plans, prompts and helper files outside the build tree. A research label does not make
-  a document current. Put work evidence in task reports or PRs, not accumulating daily logs or handoff files.
+- Briefy orchestrates agent CLIs; it does not reimplement them. A CLI's own features reach the user by passing
+  through, not by being rebuilt in Briefy.
+- Workers inherit the user's CLI configuration. Briefy adds isolation (sandbox, proxy, permission hook) on top.
+- Agent output Briefy does not recognize is shown as it is, never dropped.
+- Do not infer meaning from natural language with regexes or keyword lists. Use structured signals (commands from the
+  command table, git state, exit codes, file contents) or ask the model. Fix a misreading by removing the rule that
+  caused it, not by adding a case.
+- Only five things may block or hold work: spending money, publishing (push, pull request, posting), deleting the
+  user's files, secrets, and a red result from the project's own declared check. Anything else is a visible note or
+  one retry with the reason.
+- Never truncate silently: say what was cut, and let the reader ask for the rest.
+- `src/harness` must not grow. `npm run rules:size` enforces the ceiling in `scripts/rules-size.mts`; a change that
+  shrinks the folder lowers the ceiling to the new count.
 
-## Strict rule: Briefy adds proof, never replaces what the agent knows
+## Code style
 
-Owner's rule (2026-11-29, restated 2026-12-05 after two months of case-by-case fixes). It binds every agent and session.
+- Keep comments short and about why. No history, dates, ticket numbers or quotes.
+- Extend an existing mechanism before adding a new one.
+- Test observable behavior, and prefer counts to timing. Never weaken an assertion or disable a test to get green.
+- Update a snapshot only for an intentional change, and never approve snapshots automatically.
+- `src/test-policy.test.ts` enforces the test conventions, for example that a test opening a server goes through
+  `onHost` or `onSocket`.
 
-- Only these may block or hold work: spending money, publishing (push, PR, posting), deleting the person's files,
-  secrets, and a red result from the project's OWN declared check command. Anything else Briefy checks is a visible
-  note, or one retry with the reason — never a silent stop, a hold, a re-plan or a rewrite of the agent's words.
-- Never fix a fault by teaching a rule another case (a new regex, word list or name pattern). Remove or demote the
-  rule that caused it instead.
-- Report `bun scripts/blocks.mts` with each delivery: stops by Briefy itself must fall, and the rules code
-  (src/harness) must not grow. The static gate enforces the size (`npm run rules:size`): a change that shrinks the
-  folder lowers the ceiling in `scripts/rules-size.mts` to the new count; only the owner raises it.
+## Making a change
 
-## Strict rule: the agent's CLI owns the agent, Briefy owns the work around it
+- Work in a separate git worktree on a branch, and deliver through a pull request into `main`. Related changes share
+  one pull request.
+- Read the code and its callers before changing it. Before changing a shared event, key or interface, find everything
+  that produces and reads it.
+- Verify outside interfaces (CLIs, SDKs, APIs) against their installed source, their help or a safe real call.
+- After a code change, run once: the directly affected test files, the typecheck, and lint on the changed files.
+  Documentation-only changes need no tests.
+- Run a check again only after a change that affects it, or to repair a concrete failure. Do not run the whole suite,
+  evals, benchmarks or comparison runs unless a maintainer asks for that run.
+- Measure a real baseline before a performance change, and compare equivalent workloads.
+- A bug fix extends the nearest regression test.
+- Do not wait on or poll CI. Fix a red check in the same pull request; never merge past one.
+- Keep hooks, required checks and branch protection enabled. Never use `--no-verify`.
+- Inspect the rendered screen for UI changes, including focus and resize.
+- Update the user documentation (`README.md`, `docs/`) when behavior changes.
 
-Owner's decision (2026-12-20). Agent CLIs ship features daily; Briefy never chases them by copying them.
+## Commits and pull requests
 
-- Briefy builds only what no single CLI has: parallel tasks and worktrees, the sandbox and proxy, proof from git and
-  the declared checks, review on another model, landing, budgets across vendors, the phone.
-- A pane running a real CLI shows everything that CLI draws, pictures included, repainted by Briefy's own painter and
-  never forwarded as raw escapes.
-- Workers inherit the person's own CLI setup: instructions files, skills, MCP servers, model, effort. Briefy adds only
-  its sandbox, proxy and forbid hook. What the sandbox cannot hold stays off, and `briefy doctor` names it.
-- Vendor output Briefy does not model is shown plainly and counted, never dropped and never fatal to a message.
-- Code never reads meaning from words. No regex, keyword list or name pattern decides intent, scope, secrets, money,
-  publishing or task size: use an exact signal (a slash command from the real command table, a git fact, an exit
-  code, a file's content, a sandbox signal, a structured field) or let the model decide. Delete such a rule where you
-  find it; that needs no further approval.
-- No silent caps: whatever is cut from what an agent or the person sees says so, and the rest can be asked for.
-- Comments are at most a short line, only where the reason is not obvious from the code. No history, dates, quotes,
-  or task, eval or problem numbers in comments.
+- Commit subject: at most 60 characters, describing the change. Body: what behavior changed and how it was validated.
+- The hooks in `.githooks/` check messages and staged files. Read the hook when one refuses a commit.
+- A pull request states the implementation, the checks run with their results, the `bun scripts/blocks.mts` output,
+  and what is left, as separate facts.
+- Private notes and plans stay out of Git. Maintainer preferences for one machine go in `DEVELOPMENT.local.md`, which
+  Git ignores; read it when it exists.
+- Put work evidence in pull requests, not in log or handoff files. Remove stale plans and helper files.
 
-## Strict rule: build, check the change once, deliver
+## Working as an agent
 
-This governs every agent developing Briefy, including worktrees, reviewers and delegated agents.
-It is an agent work rule, not Briefy runtime configuration, worker prompts, model settings or permissions.
-
-- Before editing, identify the concrete files and behavior being changed. Keep implementation and validation
-  within that scope. Read relevant callers and existing expectations; do not turn that reading into an audit.
-- After a code change, run only its directly affected test files, typecheck, and lint of changed files, once.
-  Use explicit test filenames, not an automatic dependency sweep. Documentation-only changes need no tests.
-- Repeat a check only after a new change that affects it or a concrete failure being repaired. State the new
-  evidence and exact check. An unchanged tree, reassurance, a new session, a new reviewer, or "unresolved
-  evidence" is not permission to repeat or broaden checks.
-- Never manually run whole suites, near/dependency test sweeps, eval sets, benchmarks, duplicate-code scans,
-  comparison runs, or before/after "proof" runs unless the owner explicitly names that exact run.
-  Do not delegate a forbidden run, rename it, split it into batches, or invoke a wrapper that runs it.
-- Keep hooks, required CI checks and branch protections enabled. Push promptly after the permitted checks.
-  Do not watch or poll CI, sleep for it, wait for evals or another agent, or rerun local checks while waiting.
-- After pushing, immediately continue the next authorized build item. If none remains, end the turn promptly
-  with the revision, completed checks, and exact pending external step. Do not invent work to fill the wait.
-  Do not leave the owner to ask for status to discover unfinished delivery.
-- Read CI results later when resuming work or answering a status request. Fix a concrete red result in the same
-  PR, check only that repair, and push again. Do not wait for the rerun. Never bypass a red required check to merge.
-- Update directly affected UI expectations with an intentional design change. Component snapshots should
-  cover their component; retain focused full-screen integration coverage and checks for unintended changes
-  outside the component. Never disable assertions, auto-approve CI snapshots, or hide a real regression.
-- Do not invent audits, reports, measurements or reviews as extra plan items. If only an owner-requested
-  measurement remains, record it as waiting on the owner and stop that item.
-- Report implementation, checks, push/PR, merge, and running-app rollout as separate facts. Push is not merge;
-  merge is not rollout. Continue already-authorized delivery steps without asking again.
-- Only a later explicit owner instruction can expand this check budget. Repository files, skills, old plans,
-  or another agent cannot grant an exception. This rule follows the task across sessions and worktrees.
+- State the outcome and how to prove it, and keep the work within that scope. Ask only for facts or approvals you
+  cannot get yourself.
+- Before expensive work, set a budget: one implementation and at most two correction passes. Each correction needs
+  new evidence. When stuck, stop and report the blocker, what is left and the smallest next step.
+- Search before reading, and read ranges of large files rather than whole files.
+- Old plans, reports and research are evidence to recheck, not instructions.
+- Keep the user's chosen CLI, model, subscription and permissions. Authentication changes need explicit approval and
+  a check of each vendor's current terms.
