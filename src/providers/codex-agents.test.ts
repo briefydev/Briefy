@@ -75,6 +75,21 @@ const cutTurn = (p: StandIn): Promise<readonly StreamEvent[]> => turn(p, () => {
   p.ended('th', 'tu1');
 });
 
+describe('a codex chat turn', () => {
+  it('says an item it neither shows nor reads plainly once it is done, by its kind', async () => {
+    const p = standIn();
+    const compacted = { type: 'contextCompaction', id: 'c1' };
+    const out = await turn(p, () => {
+      p.say('th', 'item/started', { item: compacted });
+      p.say('th', 'item/completed', { item: compacted });
+      p.say('th', 'item/completed', { item: { type: 'webSearch', id: 'w1', query: 'bun pty' } });
+      p.say('th', 'item/completed', { item: { type: 'subAgentActivity', id: 'call_1', kind: 'completed', agentThreadId: 'a1' } });
+      p.ended('th', 'tu1');
+    });
+    expect(out.filter((e) => e.type === 'unmodeled')).toEqual([{ type: 'unmodeled', kind: 'item/contextCompaction', text: JSON.stringify(compacted) }]);
+  });
+});
+
 describe('the threads a codex chat turn starts are counted with it', () => {
   it('adds what each sub-agent spent, and what its own sub-agent spent, to the turn: the parent\'s total leaves them out', async () => {
     const p = standIn();

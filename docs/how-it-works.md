@@ -789,7 +789,8 @@ CLIs.
   scrolls back, and draws it again with your terminal's own picture protocol, or as one line with its size where your
   terminal draws none. A pane keeps at most 8 MB of pictures; past that the oldest becomes a line saying it was let go.
 - **Output Briefy does not model**: a message or content block from a worker's CLI that Briefy has no row for is shown
-  plainly, as its kind and its text, never dropped. Briefy counts these by CLI and version, and when a version sends
+  plainly, as its kind and its text, never dropped. The chat does the same for its own CLI: one row per kind in the
+  turn, counted (`×2`) when the kind comes again. Briefy counts these by CLI and version, and when a version sends
   some the update note and `briefy doctor` say so once: "<CLI> <version> sends N kinds of output Briefy shows only
   plainly". The note never holds work.
 - **Session resume**: a paused or restarted task reopens its own session on both Codex routes and on the other

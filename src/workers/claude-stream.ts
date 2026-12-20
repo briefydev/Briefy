@@ -28,7 +28,8 @@ import { answerOf, filterOutput } from './filter.js';
 import { isObject } from '../core/schema.js';
 import { pngSizeOf } from '../ui/paint/png.js';
 import { NO_REPORT_ERROR, parseWorkerOutput, type ReportContext } from './report.js';
-import { plainly, type Speaker } from './plainly.js';
+import { plainly } from './plainly.js';
+import { claudeSpeaker, unreadKind, type Kind } from '../providers/claude-plain.js';
 import { SESSION_ENDED } from '../core/fault.js';
 import type { ClaudeQuery } from '../providers/claude-protocol.js';
 /** The vendor's own question tool: it exists to hand the screen to a developer, and there is no screen. The
@@ -124,7 +125,7 @@ const fromAssistant = (m: Extract<SDKMessage, { type: 'assistant' }>, s: Marks):
   const context: WorkerEvent[] = own ? [{ type: 'context', contextTokens: contextOf(m.message.usage), model: m.message.model, ...estimate }] : [];
   const calls = m.message.content.flatMap((block) => (block.type === 'tool_use' ? [block] : []));
   for (const block of calls) if (inBackground(block.input)) (s.background ??= new Set()).add(block.id);
-  const plain = m.message.content.flatMap((block) => (SAID_BLOCKS.has(block.type) ? [] : [plainly(speaker(s), `assistant/${block.type}`, block)]));
+  const plain = m.message.content.flatMap((block) => (SAID_BLOCKS.has(block.type) ? [] : [plainly(claudeSpeaker(s), `assistant/${block.type}`, block)]));
   return [...context, ...calls.map((block) => ({ type: 'tool' as const, id: block.id, name: block.name, input: block.input, parent: m.parent_tool_use_id })), ...plain];
 };
 
@@ -137,7 +138,7 @@ const fromUser = (m: Extract<SDKMessage, { type: 'user' }>, s: Marks): WorkerEve
   const start = content.filter((block) => block.type === 'tool_result').length === 1 ? startOf(m.tool_use_result) : {};
   return content.flatMap((block): WorkerEvent[] => {
     if (block.type === 'tool_result') return [{ type: 'result' as const, id: block.tool_use_id, ...answerOf(block.content, { ok: block.is_error !== true }), ...launchOf(block.tool_use_id, s), ...start }, ...picturesOf(block.tool_use_id, block.content, s)];
-    return SAID_BLOCKS.has(block.type) ? [] : [plainly(speaker(s), `user/${block.type}`, block)];
+    return SAID_BLOCKS.has(block.type) ? [] : [plainly(claudeSpeaker(s), `user/${block.type}`, block)];
   });
 };
 
@@ -188,7 +189,7 @@ const picturesOf = (id: string, content: unknown, s: Marks): WorkerEvent[] => {
     const source = isObject(b['source']) ? b['source'] : {};
     const data = typeof source['data'] === 'string' ? source['data'] : null;
     const size = data !== null && source['media_type'] === 'image/png' ? pngSizeOf(Buffer.from(data, 'base64')) : null;
-    if (data === null || size === null) return [plainly(speaker(s), `image/${mediaOf(source)}`, `a picture Briefy cannot draw yet (${mediaOf(source)})`)];
+    if (data === null || size === null) return [plainly(claudeSpeaker(s), `image/${mediaOf(source)}`, `a picture Briefy cannot draw yet (${mediaOf(source)})`)];
     return [{ type: 'image', id, png: data, width: size.width, height: size.height }];
   });
 };
@@ -255,17 +256,11 @@ export const fromMessage = (m: SDKMessage, s: Marks, report?: ReportContext): re
 };
 
 /** A message none of the above read: nothing where its kind is one Briefy reads for its marks, else said plainly. */
-const leftOver = (m: SDKMessage, s: Marks): WorkerEvent[] => {
-  if (m.type === 'system' && m.subtype === 'init') s.version = m.claude_code_version;
-  const kind = m.type === 'system' ? `system/${m.subtype}` : m.type;
-  return READ.has(kind) ? [] : [plainly(speaker(s), kind, m)];
-};
+const leftOver = (m: SDKMessage, s: Marks): WorkerEvent[] => [...unreadKind(m, READ, s)];
 
 /** The messages a worker reads by their kind, all but these said plainly; and the content blocks it shows. */
-type Kind = Exclude<SDKMessage['type'], 'system'> | `system/${Extract<SDKMessage, { type: 'system' }>['subtype']}`;
 const READ: ReadonlySet<string> = new Set<Kind>(['stream_event', 'rate_limit_event', 'system/init', 'system/task_started', 'system/task_updated', 'system/task_notification', 'system/thinking_tokens']);
 const SAID_BLOCKS: ReadonlySet<string> = new Set(['text', 'thinking', 'redacted_thinking', 'tool_use', 'tool_result', 'image']);
-const speaker = (s: Marks): Speaker => ({ cli: 'claude-code', version: s.version ?? '' });
 
 /** What a send uses of a session: the stream it reads, the inbox it writes, and the marks. */
 type Sending = Marks & { readonly q: Pick<Session['q'], 'next' | 'steer'>; readonly inbox: Pick<Session['inbox'], 'push'>; reading?: ReturnType<Query['next']> };

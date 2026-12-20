@@ -16,7 +16,7 @@ import { heldFile, writeMade } from './room-home.js';
 import { attempt, ok, tryCatch, type Result } from '../core/result.js';
 import { WORKER } from '../core/budgets.js';
 import { answerOf, filterOutput, type Answer } from './filter.js';
-import { askedVersion, plainly, typeIn, type Speaker } from './plainly.js';
+import { CODEX_SPEAKER, plainly, typeIn } from './plainly.js';
 import { discovered, mergeModels, newestOf } from '../providers/catalog.js';
 import { codexBinary, type VersionRange } from '../providers/cli-bins.js';
 import { codexUsage } from '../providers/codex-thread.js';
@@ -146,9 +146,6 @@ export const callOf = (item: ThreadItem): Call | null => {
       return null;
   }
 };
-
-/** The stream does not say its CLI's version, so the CLI is asked. */
-export const CODEX_SPEAKER: Speaker = { cli: 'codex', version: askedVersion(() => codexBinary()) };
 
 const fromItem = (item: ThreadItem): readonly WorkerEvent[] => {
   if (item.type === 'agent_message') return spoke(item.text);

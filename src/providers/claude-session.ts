@@ -21,6 +21,7 @@ import { userBlocks } from './anthropic.js';
 import { claudeRetry } from './retry.js';
 import { failedEvent } from './stream.js';
 import { planHeard, planLimitOf } from './plan-limits.js';
+import { plainIn, working } from './claude-plain.js';
 import { fixedToolsRefusal, lastUserContent, lastUserImages, modelUsageDelta, vendorUsage, type ModelTotals, type ChatRequest, type Dispatch, type Effort, type ManagedTool, type Provider, type StreamEvent } from './types.js';
 
 export type SessionOptions = {
@@ -47,13 +48,6 @@ const DRAIN_MS = 10_000;
 const SUGGEST_MS = 30_000;
 const MCP_NAME = 'briefy';
 
-/** **The session at work while it says nothing to draw** (2026-10-15): a long test run sent only its heartbeat, which
- *  went unheard, and the round's clock ended it as silent (E162 h-375b6056, 1190 s). Measured on SDK 0.3.289: a 45 s
- *  foreground Bash sent `tool_progress` (heartbeat) at 30 s, `task_started` before and `task_notification` after. A
- *  tool's result and a sub-agent's whole message say it too; a sub-agent's stream, token by token, is not needed. */
-const WORK: ReadonlySet<string> = new Set(['task_started', 'task_progress', 'task_notification']);
-const working = (m: SDKMessage): boolean =>
-  m.type === 'tool_progress' || m.type === 'user' || (m.type === 'system' && WORK.has(m.subtype)) || (m.type === 'assistant' && typeof m.parent_tool_use_id === 'string');
 const ALIVE: StreamEvent = { type: 'alive' };
 
 /** The chat's session: nothing said, so the CLI's own default — measured 2026-10-08: Opus 5 told "thinking off" cut
@@ -181,6 +175,8 @@ const fromMessage = (m: SDKMessage, seen: Seen, totals?: ModelTotals): StreamEve
 };
 
 type Turn = {
+  /** The CLI's version, as its first message says it: what its plain output is counted under. */
+  version?: string;
   readonly session: ClaudeQuery;
   readonly inbox: Channel<SDKUserMessage>;
   readonly prefix: string;
@@ -354,6 +350,7 @@ async function* replies(t: Turn, req: ChatRequest, signal?: AbortSignal): AsyncG
     const news = newsIn(message, { ...seen, last: lastOf(message, seen.last) }, t.cwd);
     seen = { ...news.seen, ...(opensText(message) ? { apart: news.seen.sawDelta } : {}) };
     yield* news.out;
+    yield* plainIn(message, t);
     yield* steeredIn(t.steered, message);
     // A line that came as the last words were written is answered next, in this turn: its result is the turn's, and counts both.
     if (moreToCome(t.steered, message)) { t.ended = true; continue; }
