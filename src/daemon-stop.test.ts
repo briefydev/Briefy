@@ -1,5 +1,3 @@
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { stopper } from './daemon-stop.js';
 
@@ -8,7 +6,7 @@ const NEVER = (): Promise<never> => new Promise<never>(() => undefined);
 /** A daemon's stop, with what it did in order. */
 const stopping = (o: { readonly listening?: boolean; readonly work?: () => Promise<unknown> } = {}): { readonly did: string[]; readonly shutdown: () => void } => {
   const did: string[] = [];
-  const shutdown = stopper({ socket: join(tmpdir(), 'briefy-no-such.sock'), listening: () => o.listening ?? false, close: () => did.push('closed'), work: o.work ?? NEVER, leave: () => { did.push('left'); return NEVER(); }, log: () => undefined });
+  const shutdown = stopper({ socket: '/nonexistent/briefy.sock', listening: () => o.listening ?? false, close: () => did.push('closed'), work: o.work ?? NEVER, leave: () => { did.push('left'); return NEVER(); }, log: () => undefined });
   return { did, shutdown };
 };
 

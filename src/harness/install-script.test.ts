@@ -11,7 +11,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSyn
 import { once } from 'node:events';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
-import { describe, expect } from 'vitest';
+import { describe, expect, onTestFinished } from 'vitest';
 import { tempDir } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { keyedTree, keysIn, releaseKey, releaseOf, sayingVersion, type ReleaseKey } from './release-fixture.js';
@@ -151,15 +151,11 @@ describe('the one-line install (scripts/install.sh)', () => {
     const release = await ownRelease();
     const home = mkdtempSync('/tmp/bi-');
     const daemon = createServer().listen(join(home, 'briefy.sock'));
+    onTestFinished(() => { rmSync(home, { recursive: true, force: true }); daemon.close(); });
     await once(daemon, 'listening');
-    try {
-      const r = await installFrom(SCRIPT, release.url, { ...release.env, BRIEFY_HOME: home });
-      expect([r.code, r.err]).toEqual([0, '']);
-      expect(r.out).toContain(`asked the briefy already running to restart on ${VERSION} once its agents are between turns and no card waits; briefy restart does it now\n`);
-    } finally {
-      daemon.close();
-      rmSync(home, { recursive: true, force: true });
-    }
+    const r = await installFrom(SCRIPT, release.url, { ...release.env, BRIEFY_HOME: home });
+    expect([r.code, r.err]).toEqual([0, '']);
+    expect(r.out).toContain(`asked the briefy already running to restart on ${VERSION} once its agents are between turns and no card waits; briefy restart does it now\n`);
   });
 
   onHost('says in its own words that no release is there, where latest.json cannot be fetched', async () => {
