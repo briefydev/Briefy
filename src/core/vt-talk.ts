@@ -222,15 +222,17 @@ const RELEASE_X10 = 3;
 const X10_OFFSET = 32;
 /** X10's cells are one byte each: past this the legacy form cannot say where. */
 const X10_MAX = 222;
+const NONE = new Uint8Array(0);
 
 /** Whether the program asked to hear of this move: 1000 hears none, 1002 only a drag, 1003 every one. */
 const heardMove = (mouse: Tracking, p: Pointer): boolean => p.kind !== 'move' || mouse === MOVES || (mouse === DRAGS && p.button !== NO_BUTTON);
 
-export const mouseBytes = (said: Pick<Said, 'mouse' | 'sgr'>, p: Pointer): string => {
-  if (said.mouse === 0 || !heardMove(said.mouse, p)) return '';
+/** The bytes the program asked to hear for `p`, none where it did not: X10's cells are single bytes, not text. */
+export const mouseBytes = (said: Pick<Said, 'mouse' | 'sgr'>, p: Pointer): Uint8Array => {
+  if (said.mouse === 0 || !heardMove(said.mouse, p)) return NONE;
   const code = p.button + (p.kind === 'move' ? MOTION : 0);
-  if (said.sgr) return `${CSI}<${String(code)};${String(p.col + 1)};${String(p.row + 1)}${p.kind === 'up' ? 'm' : 'M'}`;
-  if (p.col > X10_MAX || p.row > X10_MAX) return '';
+  if (said.sgr) return Buffer.from(`${CSI}<${String(code)};${String(p.col + 1)};${String(p.row + 1)}${p.kind === 'up' ? 'm' : 'M'}`);
+  if (p.col > X10_MAX || p.row > X10_MAX) return NONE;
   const button = p.kind === 'up' ? RELEASE_X10 : code;
-  return `${CSI}M${String.fromCharCode(button + X10_OFFSET, p.col + 1 + X10_OFFSET, p.row + 1 + X10_OFFSET)}`;
+  return Uint8Array.from([...Buffer.from(`${CSI}M`), button + X10_OFFSET, p.col + 1 + X10_OFFSET, p.row + 1 + X10_OFFSET]);
 };

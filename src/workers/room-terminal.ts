@@ -277,7 +277,7 @@ export const roomTerminal = (o: RoomTerminal): Worker => {
       const typeWhenStill = (): void => {
         if (keyed >= asked) return;
         const still = Date.now() - wrote;
-        if (still >= PTY.draftQuietMs || Date.now() - asked >= PTY.draftWaitMs) screen.type(typed);
+        if (still >= PTY.draftQuietMs || Date.now() - asked >= PTY.draftWaitMs) screen.type(Buffer.from(typed));
         else setTimeout(typeWhenStill, PTY.draftQuietMs - still);
       };
       typeWhenStill();

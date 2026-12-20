@@ -2,7 +2,7 @@
 // provides the global at runtime; tsc only ever sees this — as `memory/bun-sqlite.d.ts` is for SQLite (task row 128).
 declare namespace Bun {
   type Terminal = {
-    write(data: string): number;
+    write(data: string | Uint8Array): number;
     resize(cols: number, rows: number): void;
     close(): void;
   };

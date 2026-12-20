@@ -1,5 +1,4 @@
-import { crc32, deflateSync } from 'node:zlib';
-import { decodePng, type Pixels } from './png.js';
+import { decodePng, encodePng, type Pixels } from './png.js';
 
 // A logo shares a text row: leave air on all four sides, including before its name.
 const SIZE = 64;
@@ -9,29 +8,8 @@ const DRAW = SIZE - INSET * SIDES;
 const RGBA = 4;
 const ALPHA = 3;
 const OPAQUE = 255;
-const IHDR_BYTES = 13;
-const EIGHT_BIT = 8;
-const RGBA_TYPE = 6;
 const HEX_BASE = 16;
 const cache = new Map<string, string>();
-
-const chunk = (type: string, data: Buffer): Buffer => {
-  const head = Buffer.alloc(RGBA);
-  head.writeUInt32BE(data.length);
-  const body = Buffer.concat([Buffer.from(type), data]);
-  const crc = Buffer.alloc(RGBA);
-  crc.writeUInt32BE(crc32(body));
-  return Buffer.concat([head, body, crc]);
-};
-
-const encode = (rgba: Uint8Array): string => {
-  const head = Buffer.alloc(IHDR_BYTES);
-  head.writeUInt32BE(SIZE, 0);
-  head.writeUInt32BE(SIZE, RGBA);
-  head.set([EIGHT_BIT, RGBA_TYPE], EIGHT_BIT);
-  const rows = Array.from({ length: SIZE }, (_, y) => Buffer.concat([Buffer.from([0]), rgba.subarray(y * SIZE * RGBA, (y + 1) * SIZE * RGBA)]));
-  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', head), chunk('IDAT', deflateSync(Buffer.concat(rows))), chunk('IEND', Buffer.alloc(0))]).toString('base64');
-};
 
 const monochrome = (pixels: Pixels): boolean => {
   for (let i = 0; i < pixels.rgba.length; i += RGBA) {
@@ -73,7 +51,7 @@ export const compactIcon = (png: string, ink: string): string => {
       rgba.set(tint === null ? pixel : [...tint, pixel[ALPHA] ?? OPAQUE], ((y + INSET) * SIZE + x + INSET) * RGBA);
     }
   }
-  const compact = encode(rgba);
+  const compact = encodePng({ width: SIZE, height: SIZE, rgba });
   cache.set(key, compact);
   return compact;
 };

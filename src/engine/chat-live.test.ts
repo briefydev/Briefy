@@ -129,7 +129,7 @@ describe('the chat while a task runs', () => {
 // (`paint/moving.ts`) and does move within a second. Three private lists of "running" once left a planning goal off all of
 // them and its screen stood still for 50 s; the worker pane's star alone left it still half a second at a time.
 const BEGINS: Record<Stamped['type'], readonly Phase[]> = {
-  'turn.started': ['turn'], 'turn.delta': [], 'turn.done': [], 'turn.error': [], 'turn.retry': [], 'turn.doing': [], 'turn.thinking': [], 'turn.calling': [], 'turn.steered': [], 'front.waiting': [],
+  'turn.started': ['turn'], 'turn.delta': [], 'turn.done': [], 'turn.error': [], 'turn.retry': [], 'turn.doing': [], 'turn.unmodeled': [], 'turn.thinking': [], 'turn.calling': [], 'turn.steered': [], 'front.waiting': [],
   'tool.called': [], 'tool.result': [], 'tool.progress': [], 'chat.edited': [], 'chat.unedited': [], 'chat.ran': [], 'chat.unran': [], 'chat.judged': [], 'line.undone': [], 'chat.cleared': [], 'chat.restored': [], 'ledger.noted': [], 'ledger.marked': [],
   'task.created': ['queued'], 'repo.initialised': [], 'files.copied': [], 'repo.chosen': [], 'repo.left': [], 'repo.joined': [], 'repo.renewed': [], 'question.asked': [], 'question.answered': [], 'shadow.changed': [], 'shadow.compared': [],
   'front.selected': [], 'front.restarted': [], 'front.suggested': [], 'models.discovered': [], 'browser.changed': [], 'update.changed': [], 'browser.recorded': [], 'browser.actionTime': [], 'login.kept': [], 'login.forgotten': [], 'login.lapsed': [],
@@ -139,7 +139,7 @@ const BEGINS: Record<Stamped['type'], readonly Phase[]> = {
   'task.verified': ['working'], 'task.tested': [], 'task.reverted': [], 'task.edited': [], 'feedback.proposed': [], 'feedback.withdrawn': [], 'memory.why': [], 'task.progress': [],
   'pr.reviewed': [], 'review.priced': ['review'], 'room.away': [], 'room.state': [], 'room.input': [], 'room.round': [], 'room.race': [], 'task.alert': ['merging'], 'task.change-unavailable': [], 'task.worktree': [],
   'worker.text': [], 'worker.delta': [], 'worker.thinking': [], 'worker.calling': [], 'worker.progress': [], 'worker.tool': [], 'worker.result': [], 'worker.usage': [], 'worker.modelTime': [], 'worker.rotated': [],
-  'worker.meter': [], 'worker.retargeted': [], 'worker.parked': [], 'worker.resuming': [], 'worker.subagents': [], 'worker.ended': [], 'relay.changed': [], 'worker.screen': [], 'worker.image': [],
+  'worker.meter': [], 'worker.retargeted': [], 'worker.parked': [], 'worker.resuming': [], 'worker.subagents': [], 'worker.ended': [], 'relay.changed': [], 'worker.screen': [], 'worker.image': [], 'worker.unmodeled': [],
   'permission.request': [], 'permission.decision': [], 'pool.state': [], 'task.told': [], 'goal.owner': [], 'goal.planned': [], 'goal.planning': ['planning'], 'goal.approved': [], 'goal.resumed': [], 'goal.dropped': [],
   'goal.waiting': [], 'goal.input-warning': [], 'task.reviewed': [], 'task.review-accepted': [], 'task.review-decision': [], 'task.unreviewed': [], 'goal.landed': [], 'goal.merged': [], 'merge.conflicted': [], 'goal.checking': ['checks'], 'goal.done': [],
   'request.diagnostic': [], 'task.correction': [], 'goal.parts-recorded': [],

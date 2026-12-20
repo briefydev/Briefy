@@ -124,17 +124,17 @@ const piece = (t: TurnOptions, text: string): void => {
   t.bus.emit({ type: 'turn.delta', turnId: t.turnId, text: spaced(t, text) });
 };
 
-/** What the bus says of a round while it runs, never its words: the vendor trying again, what the model says it is
- *  doing (task row 81), its thinking (task row 98) and the call it is writing (task row 100) — the status row's, as
- *  it comes. */
-type News = Extract<StreamEvent, { type: 'retry' | 'doing' | 'steered' | 'thinking' | 'calling' }>;
-const NEWS: ReadonlySet<StreamEvent['type']> = new Set(['retry', 'doing', 'steered', 'thinking', 'calling']);
+/** What the bus says of a round beside its words, as it comes: the vendor trying again, what the model says it is doing,
+ *  its thinking, the call it is writing, and output Briefy does not model. */
+type News = Extract<StreamEvent, { type: 'retry' | 'doing' | 'steered' | 'thinking' | 'calling' | 'unmodeled' }>;
+const NEWS: ReadonlySet<StreamEvent['type']> = new Set(['retry', 'doing', 'steered', 'thinking', 'calling', 'unmodeled']);
 const isNews = (ev: StreamEvent): ev is News => NEWS.has(ev.type);
 const news = (t: TurnOptions, ev: News): void => {
   if (ev.type === 'retry') t.bus.emit({ type: 'turn.retry', turnId: t.turnId, attempt: ev.attempt, of: ev.of, inMs: ev.inMs, reason: ev.reason });
   else if (ev.type === 'doing') t.bus.emit({ type: 'turn.doing', turnId: t.turnId, text: ev.text });
   else if (ev.type === 'thinking') t.bus.emit({ type: 'turn.thinking', turnId: t.turnId, tokens: ev.tokens, ended: ev.ended });
   else if (ev.type === 'calling') t.bus.emit({ type: 'turn.calling', turnId: t.turnId, callId: ev.id, name: ev.name, input: ev.input, lines: ev.lines });
+  else if (ev.type === 'unmodeled') t.bus.emit({ type: 'turn.unmodeled', turnId: t.turnId, kind: ev.kind, text: ev.text });
   else t.bus.emit({ type: 'turn.steered', turnId: t.turnId, input: ev.text });
 };
 

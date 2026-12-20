@@ -37,6 +37,14 @@ const rowsOf = (tree: Tree, events: readonly Stamped[]) => callsOf(events, tree)
 const wordsOf = (tool: ToolRow | undefined): string => (tool?.said ?? []).map((ph) => `${ph.doing} ${ph.on}`).join(' · ');
 
 describe("the worker screen's timeline (S7, the owner's screenshots 2026-09-02)", () => {
+  it('shows vendor output it does not model as a plain row, the same kind again straight after counted on it', () => {
+    const plain = (text: string, seq: number, kind = 'system/compact_boundary'): Stamped => ({ type: 'worker.unmodeled', taskId: TASK, workerId: WORKER, kind, text, seq, at: at + seq, repo: '' });
+    const rows = rowsOf(started(), [plain('{"pre":1}', 3), plain('{"pre":2}', 4), plain('a\n new  kind', 5, 'brand_new')]);
+    expect(rows).toEqual(['system/compact_boundary {"pre":2}', 'brand_new a new kind']);
+    const [counted] = callsOf([plain('{"pre":1}', 3), plain('{"pre":2}', 4)]);
+    expect(counted?.fact).toEqual({ kind: 'note', text: '×2' });
+  });
+
   it('draws a write by the path the worker means, not the home-long worktree prefix', () => {
     const file = `${paths.worktrees}/triage-4bc874/slot-1/src/palindrome.js`;
     const rows = rowsOf(started(), [{ type: 'worker.tool', id: '', taskId: TASK, workerId: WORKER, name: 'Write', input: { file_path: file }, parent: null, seq: 3, at: at + 2, repo: '' }]);

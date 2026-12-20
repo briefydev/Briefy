@@ -795,7 +795,15 @@ CLIs.
 - **Images**: every worker is sent text. An image you drop into the chat reaches the chat's own turn; in a line that
   asks for work it is copied into the project's `Files/` ([Files you drop](#files-you-drop)), where the worker reads
   it. Inside the jail the clipboard is not reachable, so pasting an image into a jailed CLI is
-  blocked; a typed file path has not been tried.
+  blocked; a typed file path has not been tried. Pictures a worker's CLI draws in its own terminal (the kitty graphics protocol, iTerm2's
+  inline images, sixel) stay on its pane: Briefy reads each one, keeps it on the row it was drawn at as that row
+  scrolls back, and draws it again with your terminal's own picture protocol, or as one line with its size where your
+  terminal draws none. A pane keeps at most 8 MB of pictures; past that the oldest becomes a line saying it was let go.
+- **Output Briefy does not model**: a message or content block from a worker's CLI that Briefy has no row for is shown
+  plainly, as its kind and its text, never dropped. The chat does the same for its own CLI: one row per kind in the
+  turn, counted (`×2`) when the kind comes again. Briefy counts these by CLI and version, and when a version sends
+  some the update note and `briefy doctor` say so once: "<CLI> <version> sends N kinds of output Briefy shows only
+  plainly". The note never holds work.
 - **Session resume**: a paused or restarted task reopens its own session on both Codex routes and on the other
   vendor's CLI. Key and local model workers keep their history in memory only, so a restart starts them fresh. One
   of the fourteen CLIs has no session a room can name.

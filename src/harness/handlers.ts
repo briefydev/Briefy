@@ -29,7 +29,7 @@ import { realDirIn } from '../core/files.js';
 import { readPreview } from './preview.js'; import { imageHandlers } from './task-image.js';
 import { buildStamp } from './install.js';
 import { goalAsks, readyGoals } from './goal-report.js';
-import { cancelParams, STOP_NAMES_TURN, cockpitSizes, frameParams, answerParams, cardParams, dismissParams, forgetParams, frontParams, goalParams, grantParams, hunkParams, keysParams, memoryParams, pinParams, readParams, renewUndoParams, repoPathParams, restoreParams, profileParams, reviewParams, resizeParams, rulesParams, screenParams, tailParams, taskParams, taskEventsParams, TASK_EVENT_LIMIT, timelineParams, TIMELINE_EVENTS, REPLAYED_EVENTS, tellParams, turnParams, joinParams, whyParams } from '../core/rpc.js';
+import { cancelParams, STOP_NAMES_TURN, cockpitSizes, frameParams, answerParams, cardParams, dismissParams, forgetParams, frontParams, goalParams, grantParams, hunkParams, keysIn, keysParams, memoryParams, pinParams, readParams, renewUndoParams, repoPathParams, restoreParams, profileParams, reviewParams, resizeParams, rulesParams, screenParams, tailParams, taskParams, taskEventsParams, TASK_EVENT_LIMIT, timelineParams, TIMELINE_EVENTS, REPLAYED_EVENTS, tellParams, turnParams, joinParams, whyParams } from '../core/rpc.js';
 import { err, mapErr, ok, type Result } from '../core/result.js';
 import { screenTail } from './screen.js';
 import type { Booted } from './boot.js';
@@ -146,7 +146,7 @@ const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]
   handlers.set('task.detach', taking(taskParams, 'task.detach needs {taskId}', (p) => b.tasks.detach(p.taskId)));
   // The agents' calls — `task.room`, `room.clis`, `room.signed`, `task.offers`, `task.switch`, `task.rename` — are
   // `room-handlers.ts`'s (task row 113).
-  handlers.set('task.keys', taking(keysParams, 'task.keys needs {taskId, bytes}', (p) => b.tasks.keys(p.taskId, p.bytes)));
+  handlers.set('task.keys', taking(keysParams, 'task.keys needs {taskId} and its keys as base64 data or as bytes of text', (p) => b.tasks.keys(p.taskId, keysIn(p))));
   handlers.set('task.resize', taking(resizeParams, 'task.resize needs {taskId, cols, rows}', (p) => b.tasks.resize(p.taskId, { cols: p.cols, rows: p.rows })));
   handlers.set('task.pause', (params) => {
     const p = taskParams.safeParse(params);
