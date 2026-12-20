@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
-import { nightlyDecision, releaseDecision } from '../scripts/ci-nightly.mjs';
+import { nightlyDecision } from '../scripts/ci-nightly.mjs';
 import { err, ok } from './core/result.js';
 import type { Gh } from './harness/gh.js';
 
@@ -158,6 +158,11 @@ describe('the workflows', () => {
     const called = { github: { event_name: 'schedule' }, inputs: { ref: 'sdks-latest' }, vars: {}, needs: {} };
     for (const name of ['gates', 'tests', 'evals']) expect(enabled(jobs.get(name) ?? '', called), name).toBe(true);
     expect(enabled(jobs.get('nightly') ?? '', called)).toBe(false);
+    // A called workflow sees its caller's event: the release's tag push, with the tag's commit as its ref.
+    const release = { github: { event_name: 'push' }, inputs: { ref: 'a'.repeat(40), macos: true, evals: 'report' }, vars: { FULL_ON_LANDING: 'true' }, failure: () => true, needs: {} };
+    expect(['nightly', 'gates', 'near', 'tests', 'evals', 'suspects'].filter((name) => enabled(jobs.get(name) ?? '', release))).toEqual(['gates', 'tests', 'evals']);
+    expect(jobs.get('evals')).toContain("continue-on-error: ${{ inputs.evals == 'report' }}");
+    expect(top).toMatch(/^ {6}evals: \{ type: string, default: block \}$/mu);
     for (const name of ['gates', 'tests', 'evals', 'suspects']) expect(jobs.get(name)).toMatch(/needs:.*nightly/u);
     expect(jobs.get('nightly')).toContain('bun scripts/ci-nightly.mts');
     expect(jobs.get('nightly')).not.toContain('npm ci');
@@ -330,21 +335,29 @@ jobs:
 
   // 2026-11-16: nothing stopped a tag pushed before the release key was committed (binaries that trust no update), or
   // a tag that is not the manifest's version (an npm version never replaced). The check runs before any build step.
-  it('check the tag and the release key before a release builds anything (scripts/release-check.sh)', () => {
-    const build = jobsOf(text('release.yml')).jobs.get('binaries') ?? '';
-    const steps = [...build.matchAll(/^ {6}- (?:run|uses): (.+)$/gmu)].map((m) => m[1]);
-    expect(steps.slice(0, 2)).toEqual([expect.stringMatching(/^actions\/checkout@/u), 'scripts/release-check.sh "$GITHUB_REF_NAME"']);
+  it('check the tag, the release key and that its commit is on main before a release builds anything', () => {
+    const verify = jobsOf(text('release.yml')).jobs.get('verify') ?? '';
+    const steps = [...verify.matchAll(/^ {6}- (?:run|uses): (.+)$/gmu)].map((m) => m[1]);
+    expect(steps).toEqual([
+      expect.stringMatching(/^actions\/checkout@/u),
+      'scripts/release-check.sh "$GITHUB_REF_NAME"',
+      expect.stringMatching(/^git merge-base --is-ancestor "\$GITHUB_SHA" origin\/main \|\| /u),
+    ]);
+    expect(verify).toContain('with: { fetch-depth: 0, persist-credentials: false }');
+    expect(verify).toContain('permissions: { contents: read }');
   });
 
-  it('build a release only after its commit is found on main with CI passed on Linux and macOS', () => {
+  it('build a release only once CI passed on its commit on Linux and macOS, passing CI no secret', () => {
     const { jobs } = jobsOf(text('release.yml'));
-    expect([...jobs.keys()][0]).toBe('verify');
-    const verify = jobs.get('verify') ?? '';
-    expect(verify).toContain('permissions: { contents: read, actions: read }');
-    expect(verify).toContain('run: bun scripts/ci-nightly.mts release');
-    expect(verify).not.toMatch(/npm |secrets\./u);
-    expect(jobs.get('binaries')).toMatch(/^ {4}needs: verify$/mu);
-    for (const name of ['publish', 'latest', 'npm']) expect(jobs.get(name)).toMatch(/^ {4}needs: (?:binaries|publish)$/mu);
+    expect([...jobs.keys()].slice(0, 3)).toEqual(['verify', 'ci', 'binaries']);
+    const ci = jobs.get('ci') ?? '';
+    expect(ci).toContain('uses: ./.github/workflows/ci.yml');
+    expect(ci).toContain('with: { ref: "${{ github.sha }}", macos: true, evals: report }');
+    expect(ci).toContain('permissions: { contents: read, actions: read }');
+    expect(ci).not.toMatch(/secrets/u);
+    expect(jobs.get('binaries')).toMatch(/^ {4}needs: \[verify, ci\]$/mu);
+    for (const name of ['publish', 'npm']) expect(jobs.get(name)).toMatch(/^ {4}needs: \[verify, ci, binaries\]$/mu);
+    expect(jobs.get('latest')).toMatch(/^ {4}needs: publish$/mu);
   });
 
   // A binary carries other projects' code, whose licences ask that their text goes where a copy goes. One machine of
@@ -564,64 +577,5 @@ describe('scheduled CI on unchanged main (ported from bec49d06)', () => {
       err('GitHub returned an invalid CI record'),
       err('GitHub returned an invalid CI record'),
     ]);
-  });
-});
-
-const RELEASE = { GITHUB_REPOSITORY: 'example/briefy', GITHUB_SHA: MAIN };
-const suiteJobs = (platform: string, conclusion = 'success') => completeJobs(platform)
-  .map((job) => job.name.startsWith('evals') ? { ...job, conclusion: 'failure' } : { ...job, conclusion });
-const releaseReader = (status: string, runs: readonly unknown[], jobs: Readonly<Record<number, unknown>>) => {
-  const runsAndJobs = ciReader(runs, jobs);
-  return vi.fn<Gh>().mockImplementation((cwd, args, o) =>
-    (args[1] ?? '').includes('/compare/') ? Promise.resolve(ok(`${status}\n`)) : runsAndJobs(cwd, args, o));
-};
-
-describe('a release tag waits for its commit on main and CI passed on it', () => {
-  it('passes with Linux and macOS suites from separate runs, and says when evals are red', async () => {
-    const reader = releaseReader('identical', [previousRun(1), { ...previousRun(2), event: 'workflow_dispatch', head_branch: 'v1.0.0' }], {
-      1: suiteJobs('ubuntu-24.04'), 2: suiteJobs('macos-latest'),
-    });
-    expect(await releaseDecision(reader, '.', RELEASE)).toEqual(ok({
-      problems: [],
-      notes: [`evals (ubuntu-24.04) failure on ${MAIN}; a release does not wait for evals`, `evals (macos-latest) failure on ${MAIN}; a release does not wait for evals`],
-    }));
-    expect(reader.mock.calls.slice(0, 2).map((call) => call[1])).toEqual([
-      ['api', `repos/example/briefy/compare/${MAIN}...main`, '--jq', '.status'],
-      ['api', `repos/example/briefy/actions/workflows/ci.yml/runs?head_sha=${MAIN}&per_page=100`, '--paginate', '--slurp'],
-    ]);
-  });
-
-  it('accepts an older main commit, and a retried job that passed', async () => {
-    const red = suiteJobs('macos-latest').map((job, i) => i === 0 ? { ...job, conclusion: 'failure' } : job);
-    const reader = releaseReader('ahead', [previousRun(1), previousRun(2), previousRun(3)], {
-      1: suiteJobs('ubuntu-24.04'), 2: suiteJobs('macos-latest'), 3: red,
-    });
-    expect(await releaseDecision(reader, '.', RELEASE)).toMatchObject(ok({ problems: [] }));
-  });
-
-  it('refuses a commit off main, a missing macOS run, and runs that are not a full receipt', async () => {
-    const off = await releaseDecision(releaseReader('diverged', [previousRun(1)], { 1: [...suiteJobs('ubuntu-24.04'), ...suiteJobs('macos-latest')] }), '.', RELEASE);
-    expect(off).toMatchObject(ok({ problems: [`${MAIN} is not on main (GitHub compares it as diverged)`] }));
-    const runs = [
-      previousRun(1),
-      { ...previousRun(2), event: 'pull_request' },
-      { ...previousRun(3), status: 'in_progress' },
-      { ...previousRun(4), head_sha: 'b'.repeat(40) },
-    ];
-    const jobs = { 1: suiteJobs('ubuntu-24.04'), 2: suiteJobs('macos-latest'), 3: suiteJobs('macos-latest'), 4: suiteJobs('macos-latest') };
-    const decision = await releaseDecision(releaseReader('identical', runs, jobs), '.', RELEASE);
-    expect(decision.ok && decision.value.problems).toEqual([
-      `CI has not passed on ${MAIN}: ${['gates (macos-latest)', ...[1, 2, 3, 4].map((shard) => `tests ${String(shard)}/4 (macos-latest)`)].map((name) => `${name} never ran`).join(', ')}`,
-    ]);
-    const skipped = await releaseDecision(releaseReader('identical', [previousRun(1)], { 1: [...suiteJobs('ubuntu-24.04'), ...suiteJobs('macos-latest', 'skipped')] }), '.', RELEASE);
-    expect(skipped.ok && skipped.value.problems[0]).toContain('gates (macos-latest) skipped');
-  });
-
-  it('reports API failures and unusable inputs instead of passing', async () => {
-    expect(await releaseDecision(vi.fn<Gh>().mockResolvedValue(err('offline')), '.', RELEASE)).toEqual(err(`cannot compare ${MAIN} with main: offline`));
-    expect(await releaseDecision(releaseReader('identical', [{}], {}), '.', RELEASE)).toEqual(err('GitHub returned an invalid CI record'));
-    const reader = releaseReader('identical', [], {});
-    expect(await releaseDecision(reader, '.', { ...RELEASE, GITHUB_SHA: 'v1.0.0' })).toMatchObject({ ok: false });
-    expect(reader).not.toHaveBeenCalled();
   });
 });
