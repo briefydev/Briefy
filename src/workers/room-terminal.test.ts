@@ -163,8 +163,7 @@ describe('a room', () => {
     await room.close();
   });
 
-  // Switched off 2026-11-07: red on main's own tree on the Linux CI machines (PR #8's run 42393314396), not caused by a
-  // landing (AGENTS.md). Goal g262 fixes it and turns it back on.
+  // Off: red on the Linux CI machines and green on macOS, for a cause not found yet.
   it.skip('owns its session, and its row follows the hooks and the title through a turn', async () => {
     const { news, heard, room, screen } = await idleRoom();
     expect(await screenText(screen)).toContain('stand-in · session the-session · no agent view');

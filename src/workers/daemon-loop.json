@@ -38,7 +38,6 @@
   "src/workers/reap.ts": {"fs": 5},
   "src/workers/room-chosen.ts": {"fs": 1},
   "src/workers/room-home.ts": {"fs": 5},
-  "src/workers/room-meter.ts": {"fs": 1},
   "src/workers/rules-files.ts": {"fs": 2},
   "src/workers/scratch.ts": {"fs": 3},
   "src/workers/session-log.ts": {"fs": 5},

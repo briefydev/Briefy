@@ -3,10 +3,8 @@
 // watched, and failing that a reading taken each time one of its hooks speaks — a turn's end always among them. A
 // reading is told only when it differs from the last one told, and the model it names goes to the choice watch
 // (`room-chosen.ts`), which already tells a model once.
-import { statSync } from 'node:fs';
 import { newestLimits, sameMeter, type Meter } from '../core/meter.js';
-import { attempt } from '../core/result.js';
-import { onWritten } from './room-chosen.js';
+import { onWritten, stamp } from './room-chosen.js';
 import type { Chosen } from './room-cli.js';
 
 /** What the CLI says now: its numbers (null before it has said any) and the model and effort it names, if it does. */
@@ -20,22 +18,19 @@ export type MeterWatch = { readonly look: () => void; readonly close: () => void
 
 const NONE: MeterWatch = { look: () => undefined, close: () => undefined };
 
-/** Whether the file was last written before `since`: the program before this one's numbers, left where this one writes
- *  (a reopen, a switch; task row 128 found it once a program started fast enough to look before writing its own). */
-const leftBefore = (file: string | undefined, since: number): boolean => {
-  if (file === undefined) return false;
-  const at = attempt(() => statSync(file).mtimeMs);
-  return at.ok && at.value < since;
-};
+/** Whether the file is still as it was when the watch began: the program before this one's numbers, left where this one
+ *  writes (a reopen, a switch). Told by the file's own stat, never against our clock: a file's time is the filesystem's,
+ *  which on Linux lags the process clock by up to a tick, so a write just after the start read as one before it. */
+const leftBefore = (file: string | undefined, left: string): boolean => file !== undefined && left !== '' && stamp(file) === left;
 
 /** The source, watched until closed. No reading is taken before the CLI's first hook: the room is not filed until its
  *  CLI has started, and a reading told before then would reach no worker and never be told again. */
 export const watchMeter = (source: MeterSource | undefined, heard: { readonly meter: (m: Meter) => void; readonly chosen: (c: Chosen) => void }): MeterWatch => {
   if (source === undefined) return NONE;
-  const born = Date.now();
+  const left = source.file === undefined ? '' : stamp(source.file);
   let last: Meter | null = null;
   const look = (): void => {
-    if (leftBefore(source.file, born)) return;
+    if (leftBefore(source.file, left)) return;
     const reading = source.read();
     heard.chosen(reading.chosen);
     if (reading.meter === null) return;
