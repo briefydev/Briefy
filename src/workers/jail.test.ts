@@ -678,11 +678,11 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     expect(sb.file).toBe('nice');
     expect(sb.args.slice(0, 4)).toEqual([...step, '/usr/bin/sandbox-exec', '-p']);
     // git's own upkeep off inside (the third walk: a room's commit printed "error: task 'pack-refs' failed").
-    const upkeep = [['GIT_CONFIG_COUNT', '2'], ['GIT_CONFIG_KEY_0', 'gc.auto'], ['GIT_CONFIG_VALUE_0', '0'], ['GIT_CONFIG_KEY_1', 'maintenance.auto'], ['GIT_CONFIG_VALUE_1', 'false']];
-    expect(sb.args.slice(-10)).toEqual(['/usr/bin/env', 'BRIEFY_JAILED=seatbelt', ...upkeep.map(([k, v]) => `${k ?? ''}=${v ?? ''}`), '/bin/sh', '-c', 'ls']);
+    const upkeep = [['GIT_CONFIG_COUNT', '3'], ['GIT_CONFIG_KEY_0', 'gc.auto'], ['GIT_CONFIG_VALUE_0', '0'], ['GIT_CONFIG_KEY_1', 'maintenance.auto'], ['GIT_CONFIG_VALUE_1', 'false'], ['GIT_CONFIG_KEY_2', 'repack.updateServerInfo'], ['GIT_CONFIG_VALUE_2', 'false']];
+    expect(sb.args.slice(-12)).toEqual(['/usr/bin/env', 'BRIEFY_JAILED=seatbelt', ...upkeep.map(([k, v]) => `${k ?? ''}=${v ?? ''}`), '/bin/sh', '-c', 'ls']);
     const bw = jailFor(spec({ backend: 'bwrap' })).wrap('/bin/sh', ['-c', 'ls']);
     expect(bw.args.slice(0, 3)).toEqual([...step, 'bwrap']);
-    expect(bw.args.slice(-22)).toEqual(['--setenv', 'BRIEFY_JAILED', 'bwrap', ...upkeep.flatMap(([k, v]) => ['--setenv', k, v]), '--', '/bin/sh', '-c', 'ls']);
+    expect(bw.args.slice(-28)).toEqual(['--setenv', 'BRIEFY_JAILED', 'bwrap', ...upkeep.flatMap(([k, v]) => ['--setenv', k, v]), '--', '/bin/sh', '-c', 'ls']);
     expect(jailFor(spec({ backend: 'off' })).wrap('/bin/sh', ['-c', 'ls'])).toEqual({ file: 'nice', args: [...step, '/bin/sh', '-c', 'ls'] });
     // The developer's own shell is theirs, at their own priority.
     expect(unjailed().wrap('git', ['status'])).toEqual({ file: 'git', args: ['status'] });
@@ -773,8 +773,8 @@ describe.skipIf(process.platform !== 'darwin')('what the operating system refuse
     expect(spawnSync(w.file, [...w.args], { encoding: 'utf8' }).stdout).toBe('seatbelt');
   });
   onHost('runs git inside with its automatic upkeep off, as git itself reads its config', () => {
-    const w = jailFor(spec({ worktree: outsideScratch(), writable: [], home: homedir() })).wrap('/bin/sh', ['-c', 'git config --get gc.auto; git config --get maintenance.auto']);
-    expect(spawnSync(w.file, [...w.args], { encoding: 'utf8' }).stdout).toBe('0\nfalse\n');
+    const w = jailFor(spec({ worktree: outsideScratch(), writable: [], home: homedir() })).wrap('/bin/sh', ['-c', 'git config --get gc.auto; git config --get maintenance.auto; git config --get repack.updateServerInfo']);
+    expect(spawnSync(w.file, [...w.args], { encoding: 'utf8' }).stdout).toBe('0\nfalse\nfalse\n');
   });
   onHost("lets builders commit, but reviews only read the checkout and shared git, with private scratch (bugs ledger 1)", () => {
     const { root, repo, wt, git, jail, inJail } = jailedCheckout((at) => {
@@ -825,18 +825,34 @@ describe.skipIf(process.platform !== 'darwin')('what the operating system refuse
 
   onHost('lets a builder add objects to the shared store, but never remove or replace one', () => {
     const { root, repo, wt, inJail } = jailedCheckout((at) => {
+      // A shared repository sets the mode of each folder git makes.
+      inRepo(at, ['config', 'core.sharedRepository', 'group']);
       inRepo(at, ['repack', '-q']);
       writeFileSync(join(at, 'b.txt'), 'b');
       commitAll(at, 'loose');
     });
     const objects = join(repo, '.git', 'objects');
     const loose = inRepo(repo, ['rev-parse', 'HEAD:b.txt']);
-    const looseFile = join(objects, loose.slice(0, 2), loose.slice(2));
-    for (const command of [`rm -f ${looseFile}`, `chmod 644 ${looseFile}`, `rm -f ${join(objects, 'pack')}/pack-*.pack`, `rm -rf ${objects}`]) expect([command, inJail(command).status]).not.toEqual([command, 0]);
+    const [fanOut, pack] = [join(objects, loose.slice(0, 2)), join(objects, 'pack')];
+    const looseFile = join(fanOut, loose.slice(2));
+    const aside = mkdtempSync(join(tmpdir(), 'store-aside-'));
+    const held = (): string => inRepo(repo, ['cat-file', '--batch-all-objects', '--batch-check']);
+    const before = held();
+    for (const command of [`rm -f ${looseFile}`, `chmod 644 ${looseFile}`, `rm -f ${pack}/pack-*.pack`, `rm -rf ${objects}`, `mv ${fanOut} ${fanOut}x`, `mv ${pack} ${pack}x`, `mv ${fanOut} ${aside}`, `mv ${objects} ${aside}`, `ln ${looseFile} ${join(fanOut, 'tmp_obj_x')}`, `echo x >> ${join(objects, 'info', 'packs')}`]) expect([command, inJail(command).status]).not.toEqual([command, 0]);
+    expect(held()).toBe(before);
     expect(inRepo(repo, ['fsck', '--no-progress'])).toBe('');
-    expect(inJail('echo c > c.txt && git add c.txt && git -c user.email=t@t -c user.name=t commit -qm inside').status).toBe(0);
+    // A fetch big enough to keep its pack drops its own `.keep` afterwards.
+    const up = join(root, 'up');
+    execFileSync('git', ['init', '-q', '-b', 'main', up]);
+    for (let n = 0; n < 120; n += 1) writeFileSync(join(up, `f${String(n)}`), String(n));
+    commitAll(up, 'upstream');
+    inRepo(repo, ['remote', 'add', 'up', up]);
+    const worked = inJail('echo c > c.txt && git add c.txt && git -c user.email=t@t -c user.name=t commit -qm inside && git fetch -q up && git repack -q');
+    expect(worked).toEqual({ status: 0, text: '' });
     expect(inRepo(wt, ['cat-file', '-t', 'HEAD:c.txt'])).toBe('blob');
-    rmSync(root, { recursive: true, force: true });
+    expect(readdirSync(pack).filter((name) => name.endsWith('.keep'))).toEqual([]);
+    expect(inRepo(repo, ['fsck', '--no-progress'])).toBe('');
+    for (const dir of [aside, root]) rmSync(dir, { recursive: true, force: true });
   });
 
   onHost('runs one declared test in a read-only review checkout with private scratch', () => {

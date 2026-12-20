@@ -111,9 +111,11 @@ export const guardPinMounts = (s: JailSpec): readonly string[] => selfMounts([..
 export const blankMounts = (s: JailSpec): readonly string[] => blanksToHold(s).flatMap((b) => ['--ro-bind', emptyFolder(), realBeside(b)]);
 
 const asPattern = (path: string): string => path.replace(/[.*+?^$()|[\]{}\\]/gu, '\\$&');
-/** A shared git store (the one beside a guarded HEAD) keeps its objects and packs: added, never removed or replaced. */
+/** A shared git store (beside a guarded HEAD) is append-only: only git's temporaries and locks go, and folders take a shared repo's mode. */
 export const storeRules = (s: JailSpec): readonly string[] => {
-  const stores = s.writable.filter((p) => basename(p) === 'objects' && s.guarded.includes(join(dirname(p), 'HEAD'))).map((p) => asPattern(real(p)));
-  const kept = stores.flatMap((d) => [`^${d}/[0-9a-f][0-9a-f]/[0-9a-f]+$`, `^${d}/pack/pack-[0-9a-f]+\\.(pack|idx|rev)$`]);
-  return kept.length === 0 ? [] : [`(deny file-write-unlink file-write-mode ${kept.map((r) => `(regex ${sbString(r)})`).join(' ')})`];
+  const stores = s.writable.filter((p) => basename(p) === 'objects' && s.guarded.includes(join(dirname(p), 'HEAD'))).map(real);
+  if (stores.length === 0) return [];
+  const kept = `(require-any ${stores.map((d) => `(subpath ${sbString(d)})`).join(' ')})`;
+  const passing = `(require-not (require-any ${stores.map((d) => `(regex ${sbString(`^${asPattern(d)}/(.*/)?(tmp_|\\.tmp-)`)})`).join(' ')} (regex ${sbString('\\.(lock|keep)$')})))`;
+  return [`(deny file-write-unlink (require-all ${kept} ${passing}))`, `(deny file-write-data file-write-mode (require-all ${kept} ${passing} (require-not (vnode-type DIRECTORY))))`];
 };
