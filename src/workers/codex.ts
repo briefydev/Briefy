@@ -16,6 +16,8 @@ import { heldFile, writeMade } from './room-home.js';
 import { attempt, ok, tryCatch, type Result } from '../core/result.js';
 import { WORKER } from '../core/budgets.js';
 import { answerOf, filterOutput, type Answer } from './filter.js';
+import { plainly, type Speaker } from './plainly.js';
+import { isObject } from '../core/schema.js';
 import { discovered, mergeModels, newestOf } from '../providers/catalog.js';
 import { codexBinary, type VersionRange } from '../providers/cli-bins.js';
 import { codexUsage } from '../providers/codex-thread.js';
@@ -150,11 +152,15 @@ export const callOf = (item: ThreadItem): Call | null => {
   }
 };
 
+/** The stream does not say its CLI's version. */
+export const CODEX_SPEAKER: Speaker = { cli: 'codex', version: '' };
+const typeIn = (v: unknown): string => (isObject(v) && typeof v['type'] === 'string' ? v['type'] : 'unknown');
+
 const fromItem = (item: ThreadItem): readonly WorkerEvent[] => {
   if (item.type === 'agent_message') return spoke(item.text);
   if (item.type === 'error') return [{ type: 'error', message: item.message }];
   const call = callOf(item);
-  return call === null ? [] : calling(call);
+  return call === null ? [plainly(CODEX_SPEAKER, `item/${typeIn(item)}`, item)] : calling(call);
 };
 
 /** Worker events another reader already made — the app-server's own items (`native-heard.ts`), which say more than
@@ -196,6 +202,8 @@ const fromEvent = (ev: ThreadEvent | Relayed, model: string | null): readonly Wo
     case 'item.started':
     case 'item.updated':
       return [];
+    default:
+      return [plainly(CODEX_SPEAKER, `event/${typeIn(ev)}`, ev)];
   }
 };
 

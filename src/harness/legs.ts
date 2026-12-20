@@ -278,6 +278,7 @@ const relayWork = (o: LegEnv, p: Progress, ev: Exclude<WorkerEvent, { type: 'tex
     case 'image':
       o.bus.emit({ type: 'worker.image', taskId, workerId, id: ev.id, png: ev.png, width: ev.width, height: ev.height });
       return;
+    case 'unmodeled': o.bus.emit({ type: 'worker.unmodeled', taskId, workerId, kind: ev.kind, text: ev.text }); return;
     case 'usage':
     case 'context':
       relayUsage(o, p, ev);
@@ -285,9 +286,7 @@ const relayWork = (o: LegEnv, p: Progress, ev: Exclude<WorkerEvent, { type: 'tex
     case 'quota':
       o.bus.emit({ type: 'worker.quota', adapter: workerId.replace(/-\d+$/u, ''), status: ev.status, utilization: ev.utilization, resetsAt: ev.resetsAt, window: ev.window });
       return;
-    case 'output':
-    case 'error':
-      return;
+    case 'output': case 'error': return;
   }
 };
 

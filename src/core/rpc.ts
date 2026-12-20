@@ -182,7 +182,7 @@ export const roomOpened = z.object({ taskId: z.string().min(1), signIn: z.string
 export const REPLAYED_EVENTS: readonly string[] = [...new Set(['turn.started', 'turn.steered', 'turn.delta', 'turn.done', 'turn.error', 'tool.called', 'tool.result', 'task.created', 'task.compiled', 'task.started', 'task.verifying', 'task.done', 'task.failed', 'task.paused', 'task.resumed', 'task.verified', 'task.alert', 'task.answered', 'task.told', 'task.reviewed', 'task.review-accepted', 'task.merged', 'task.dismissed', 'task.renamed', 'worker.rotated', 'worker.ended', 'goal.planning', 'goal.planned', 'goal.approved', 'goal.resumed', 'goal.dropped', 'goal.landed', 'goal.merged', 'goal.checking', 'goal.done', 'goal.owner', 'memory.written', 'memory.dropped', 'memory.disputed', 'question.asked', 'question.answered', 'permission.request', 'permission.decision', 'repo.renewed', ...MADE_TYPES])];
 /** `task.timeline`: the events a worker's pane is drawn from (`live-worker.ts seenOf`) — its calls, what they gave
  *  back, what it said, its checks — read back from the store for a pane the client was not there to fill. */
-export const TIMELINE_EVENTS: readonly string[] = ['worker.tool', 'worker.result', 'worker.text', 'task.progress'];
+export const TIMELINE_EVENTS: readonly string[] = ['worker.tool', 'worker.result', 'worker.text', 'worker.unmodeled', 'task.progress'];
 /** Its params: the newest page, or the page just older than the seq `before` — a pane scrolled past the top of the
  *  rows it keeps asks for the page above them (2026-10-22). */
 export const timelineParams = z.object({ taskId: z.string().min(1), before: z.number().int().positive().optional() });

@@ -142,6 +142,17 @@ describe('a headless turn, off the vendor’s own stream', () => {
     expect(played().events.some((e) => e.type === 'error')).toBe(false);
   });
 
+  it('says plainly a message kind it does not read, never dropping it, and still reads the kinds it does', () => {
+    const marks: Marks = { costSoFar: 0, sessionId: '', context: null };
+    const unnamed: unknown = { type: 'brand_new', words: 'hello', uuid: '00000000-0000-0000-0000-000000000002', session_id: SESSION_ID };
+    const [said] = fromMessage(unnamed as SDKMessage, marks);
+    expect(said).toMatchObject({ type: 'unmodeled', kind: 'brand_new' });
+    expect(said?.type === 'unmodeled' ? said.text : '').toContain('hello');
+    const compacted: SDKMessage = { type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'auto', pre_tokens: 9 }, uuid: '00000000-0000-0000-0000-000000000001', session_id: SESSION_ID };
+    expect(fromMessage(compacted, marks)).toMatchObject([{ type: 'unmodeled', kind: 'system/compact_boundary' }]);
+    expect(fromMessage(notification('toolu_bg'), marks)).toEqual([]);
+  });
+
   it("tells the pool when a sub-agent has ended, by the call's own tool-use id, and yields nothing for it (R20 pass 8)", () => {
     const ended: string[] = [];
     const marks: Marks = { costSoFar: 0, sessionId: '', context: null, ended: (id) => ended.push(id) };

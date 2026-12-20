@@ -35,7 +35,7 @@ import { madeHeld, type MadeHeld } from '../../core/made.js';
 
 /** One thing the worker did, as the timeline shows it. `id` is the call's own tool-use id where the adapter
  *  carries one, so what came back can find it later; `gave` is that answer's one line (P1). */
-export type Seen = { readonly report?: Report; readonly at: number; readonly verb: string; readonly subject: string; /** How long it took, where the row is a stretch of thought (`worker-thinking.ts`). */ readonly thought?: number; readonly command?: string; /** Each part of a Codex command as the CLI read it (`worker-calls.ts`): the row says those parts. */ readonly actions?: readonly CommandAction[]; readonly fact: Fact; readonly ink?: Ink; readonly id?: string; readonly gave?: { readonly tail: string; readonly ok: boolean; /** When it came back, and its last lines (T18 row 2): the duration on the row, the block under a command. */ readonly at: number; readonly lines: readonly string[]; /** The test run its whole output was (design 286 slice 9). */ readonly tests?: TestRun; /** Where an edit's first changed line is (the CLI's own patch): its hunk's line numbers. */ readonly start?: LineAt }; /** The change, where the call was an edit (Phase 2, #1). */ readonly edit?: Edit; /** The sub-agent's own call this one was made inside (T18 row 2): drawn nested under it. */ readonly parent?: string; /** Its input said `run_in_background` (design 286 slice 10), or its launch answer said the CLI sent it there (S136): the row wears `⇣`, and its first answer is its launch. */ readonly background?: true; /** When that launch came back: the call runs on until its second answer, its end. */ readonly launched?: number; /** A leg's checkpoint (S265): what it did last and the step it hands on, for the pane's hand-over line, and its steps as the plan the next leg starts from. */ readonly handover?: { readonly done: string; readonly next: string; readonly items?: readonly PlanItem[] }; /** It gave back a picture (T18 row 9): its own row, never folded into a run of looking. */ readonly pictured?: true };
+export type Seen = { readonly report?: Report; readonly at: number; readonly verb: string; readonly subject: string; /** How long it took, where the row is a stretch of thought (`worker-thinking.ts`). */ readonly thought?: number; readonly command?: string; /** Each part of a Codex command as the CLI read it (`worker-calls.ts`): the row says those parts. */ readonly actions?: readonly CommandAction[]; readonly fact: Fact; readonly ink?: Ink; readonly id?: string; readonly gave?: { readonly tail: string; readonly ok: boolean; /** When it came back, and its last lines (T18 row 2): the duration on the row, the block under a command. */ readonly at: number; readonly lines: readonly string[]; /** The test run its whole output was (design 286 slice 9). */ readonly tests?: TestRun; /** Where an edit's first changed line is (the CLI's own patch): its hunk's line numbers. */ readonly start?: LineAt }; /** The change, where the call was an edit (Phase 2, #1). */ readonly edit?: Edit; /** The sub-agent's own call this one was made inside (T18 row 2): drawn nested under it. */ readonly parent?: string; /** Its input said `run_in_background` (design 286 slice 10), or its launch answer said the CLI sent it there (S136): the row wears `⇣`, and its first answer is its launch. */ readonly background?: true; /** When that launch came back: the call runs on until its second answer, its end. */ readonly launched?: number; /** A leg's checkpoint (S265): what it did last and the step it hands on, for the pane's hand-over line, and its steps as the plan the next leg starts from. */ readonly handover?: { readonly done: string; readonly next: string; readonly items?: readonly PlanItem[] }; /** It gave back a picture (T18 row 9): its own row, never folded into a run of looking. */ readonly pictured?: true; /** Vendor output Briefy does not model, and how many came of its kind in a row. */ readonly plain?: { readonly kind: string; readonly times: number } };
 
 /** What the client keeps per task beyond the tree: the timeline, the constraints in force, and how many tripped. */
 export type Watched = {
@@ -315,7 +315,7 @@ const asked = (w: Watched, e: Stamped): Watched | null => {
 };
 
 /** An event a worker's pane is drawn from (`TIMELINE_EVENTS`), with the task it is about. */
-export const isTimeline = (e: Stamped): e is Extract<Stamped, { type: 'worker.tool' | 'worker.result' | 'worker.text' | 'task.progress' }> => TIMELINE_EVENTS.includes(e.type);
+export const isTimeline = (e: Stamped): e is Extract<Stamped, { type: 'worker.tool' | 'worker.result' | 'worker.text' | 'worker.unmodeled' | 'task.progress' }> => TIMELINE_EVENTS.includes(e.type);
 
 /** An event the read-back already put on the timeline (`through`). */
 const held = (w: Watched, e: Stamped): boolean => {
@@ -347,7 +347,17 @@ const folded = (w: Watched, e: Stamped): Watched => {
   if (e.type === 'worker.result') return gave(w, e);
   if (e.type === 'task.progress') return checked(w, e);
   if (e.type === 'worker.image') return pictured(w, e);
+  if (e.type === 'worker.unmodeled') return plain(w, e);
   return ruled(w, e) ?? asked(w, e) ?? w;
+};
+
+/** Vendor output Briefy does not model: its kind in the verb column and what it carried after it. The same kind again
+ *  straight after is the same row, counted, so a message the CLI repeats does not fill the pane. */
+const plain = (w: Watched, e: Extract<Stamped, { type: 'worker.unmodeled' }>): Watched => {
+  const calls = w.calls[e.taskId] ?? [];
+  const times = calls.at(-1)?.plain?.kind === e.kind ? (calls.at(-1)?.plain?.times ?? 0) + 1 : 1;
+  const row: Seen = { at: e.at, verb: e.kind, subject: e.text.replace(/\s+/gu, ' ').trim(), fact: times === 1 ? { kind: 'none' } : { kind: 'note', text: `×${String(times)}` }, plain: { kind: e.kind, times } };
+  return times === 1 ? push(w, e.taskId, row) : { ...w, calls: { ...w.calls, [e.taskId]: [...calls.slice(0, -1), row] } };
 };
 
 /** What a task holds to, and how often a check tripped on it: null where the event is about something else. */
