@@ -118,7 +118,7 @@ describe('the checks contract', () => {
     commitAll(bare, 'nothing declared');
     const none = await declaredChecks(bare, 'HEAD');
     expect(none.source).toBe('none');
-    expect(none.note).toBe('no checks declared in .briefy.json — commit and summary are the gate; /checks ci has your agent declare them');
+    expect(none.note).toBe('no checks declared in .briefy.json, so Briefy ran none of this project’s tests and checked only the commit and its summary; /checks ci has your agent declare them');
     expect(contractHolds(none)).toBe(true);
     const broken = await fixtureRepo({ [DECLARATION]: '{"checks": "yes"}' }, 'broken');
     const d = await declaredChecks(broken, 'HEAD');
