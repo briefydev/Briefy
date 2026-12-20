@@ -1,6 +1,7 @@
 // The Messages API path, read on the wire: the real SDK against a stand-in on loopback. A server that sends no cache
 // count leaves the cache unknown (`Usage.cacheKnown`), never a known 0% hit; and an event of a kind this path has not
 // met leaves the answer whole.
+import Anthropic from '@anthropic-ai/sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { eventStream, standIn, type Heard, type StreamedEvent } from '../workers/fixture.js';
 import { anthropicProvider } from './anthropic.js';
@@ -114,10 +115,24 @@ describe('a thought on the Messages API', () => {
 
 // The owner's 401 (2026-10-14): the card's whole title was the API's JSON. The SDK's refusal is read where the stream
 // catches it (`stream.ts failedEvent`): its status and the API's own sentence are the fault, and the words stay the SDK's.
+/** What the installed SDK itself says of `answer`, asked as the provider asks: the words that must stay its own. */
+const sdkSays = async (answer: ReturnType<typeof eventStream>): Promise<string> => {
+  const stand = await standIn(() => answer);
+  try {
+    await new Anthropic({ apiKey: 'test-key', baseURL: stand.url, maxRetries: 0 }).beta.messages.create({ model: 'claude-opus-5-5', max_tokens: 8, messages: [{ role: 'user', content: 'yes or no?' }], stream: true });
+    return 'the SDK did not refuse';
+  } catch (e: unknown) {
+    return e instanceof Error ? e.message : String(e);
+  } finally {
+    stand.close();
+  }
+};
+
 describe('a key the Messages API refuses', () => {
   it('ends on the SDK’s words, with the refusal said as its fault', async () => {
     const body = JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } });
-    const said = await saidOn({ status: 401, type: 'application/json', body });
-    expect(said.filter((e) => e.type === 'error')).toEqual([{ type: 'error', message: `401 ${body}`, fault: { what: 'The API key was refused', why: 'The model’s API answered 401: invalid x-api-key.', next: 'Paste a working key with /key', fix: { line: '/key' } } }]);
+    const refused = { status: 401, type: 'application/json', body };
+    const said = await saidOn(refused);
+    expect(said.filter((e) => e.type === 'error')).toEqual([{ type: 'error', message: await sdkSays(refused), fault: { what: 'The API key was refused', why: 'The model’s API answered 401: invalid x-api-key.', next: 'Paste a working key with /key', fix: { line: '/key' } } }]);
   });
 });

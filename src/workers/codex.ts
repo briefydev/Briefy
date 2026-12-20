@@ -128,26 +128,13 @@ const spoke = (text: string): readonly WorkerEvent[] => (isReport(text) ? [] : [
 
 /** The call an item is, where it is one: the app-server's reader (`native-heard.ts`) draws it from its start. */
 export const callOf = (item: ThreadItem): Call | null => {
-  switch (item.type) {
-    case 'command_execution':
-      return { id: item.id, name: 'command', input: item.command, gave: ranOf(item) };
-    case 'file_change':
-      return { id: item.id, name: 'file_change', input: item.changes, gave: patchOf(item) };
-    case 'mcp_tool_call':
-      return { id: item.id, name: `mcp:${item.server}/${item.tool}`, input: item.arguments, gave: calledOf(item) };
-    case 'web_search':
-      // The one call with no answer of its own: a result with nothing in it would be an empty row under it.
-      return { id: item.id, name: 'web_search', input: item.query, gave: null };
-    case 'agent_message':
-    case 'error':
-    case 'reasoning':
-    case 'todo_list':
-      return null;
-    // An item this SDK does not name is no call drawn here: CLI 0.166.0 streams its own sub-agents' start and wait as
-    // `collab_tool_call` (measured 2026-11-16), and with no case here the completed one threw, ending the turn.
-    default:
-      return null;
-  }
+  if (item.type === 'command_execution') return { id: item.id, name: 'command', input: item.command, gave: ranOf(item) };
+  if (item.type === 'file_change') return { id: item.id, name: 'file_change', input: item.changes, gave: patchOf(item) };
+  if (item.type === 'mcp_tool_call') return { id: item.id, name: `mcp:${item.server}/${item.tool}`, input: item.arguments, gave: calledOf(item) };
+  // The one call with no answer of its own: a result with nothing in it would be an empty row under it.
+  if (item.type === 'web_search') return { id: item.id, name: 'web_search', input: item.query, gave: null };
+  // Any other item, of any SDK, is no call drawn here.
+  return null;
 };
 
 const fromItem = (item: ThreadItem): readonly WorkerEvent[] => {
@@ -321,8 +308,8 @@ const jailedCodexPath = (o: SpawnOptions, calls: Result<HeldCalls, string>): { r
     if (calls.ok) calls.value.close();
     throw new Error(codex.error);
   }
-  const lines = [...(calls.ok ? calls.value.flags : []), untrustedLine(o.cwd)];
-  return { file: codex.value, script: jailScript(o.workerId, o.jail.wrapWorker(codex.value, lines.flatMap((line) => ['-c', line])), '"$@"', { session: true }) };
+  const args = [...(calls.ok ? calls.value.flags : []), '-c', untrustedLine(o.cwd)];
+  return { file: codex.value, script: jailScript(o.workerId, o.jail.wrapWorker(codex.value, args), '"$@"', { session: true }) };
 };
 
 /** The same plan-compatible catalog as a room, written before the SDK starts any CLI process. */
