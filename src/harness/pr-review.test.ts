@@ -75,12 +75,19 @@ describe('a diff, read for review', () => {
     expect(files.map((f) => [f.path, [...f.lines]])).toEqual([['src/a.ts', [1, 2, 3, 4]], ['README.md', [10, 11]]]);
   });
 
-  it('is read in batches that each fit one call, a file too big for one cut and said so', () => {
+  it('is read in batches that each fit one call, a file too big for one read whole in pieces that keep its line numbers', () => {
     const files = filesIn(DIFF);
     const big = files[0]?.text.length ?? 0;
     expect(batches(files, big + 1).map((b) => b.length)).toEqual([1, 1]);
     expect(batches(files, 10_000).map((b) => b.length)).toEqual([2]);
-    expect(batches(files, 20)[0]?.[0]?.text).toContain('cut here');
+    const added = Array.from({ length: 3000 }, (_, i) => `+line ${String(i + 1)}`);
+    const [huge] = filesIn(`diff --git a/big.ts b/big.ts\n--- a/big.ts\n+++ b/big.ts\n@@ -0,0 +1,3000 @@\n${added.join('\n')}\n`);
+    const pieces = batches(huge === undefined ? [] : [huge], 4000).flat();
+    expect(pieces.length).toBeGreaterThan(1);
+    expect(pieces.flatMap((p) => p.text.split('\n').filter((l) => l.startsWith('+line')))).toEqual(added);
+    expect(pieces.every((p) => p.text.startsWith('diff --git a/big.ts b/big.ts') && p.text.length <= 4100)).toBe(true);
+    const second = pieces[1]?.text.split('\n') ?? [];
+    expect(second[3]).toBe(`@@ -0 +${String(Number(second[4]?.slice('+line '.length)))} @@ (the hunk goes on)`);
   });
 });
 
