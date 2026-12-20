@@ -35,7 +35,7 @@ const typedOver = async (screens: readonly (readonly string[])[], o: { readonly 
   const typed: string[] = [];
   let shown: readonly string[] = [];
   let clock = 0;
-  const look = openingAnswer(o.opening, { view: () => Promise.resolve(ok(view(shown))), type: (keys) => typed.push(keys) }, () => clock);
+  const look = openingAnswer(o.opening, { view: () => Promise.resolve(ok(view(shown))), type: (keys) => typed.push(Buffer.from(keys).toString()) }, () => clock);
   clock = o.at ?? 0;
   await inTurn(screens, { moves: o.moves, show: (screen) => { shown = screen; }, look });
   return typed;
@@ -49,7 +49,7 @@ describe('an opening screen', () => {
   it('looks again at a move that came during a look: a screen drawn in pieces is not missed', async () => {
     const typed: string[] = [];
     let shown: readonly string[] = DIALOG.slice(0, 2);
-    const look = openingAnswer(FOLDER_ACCESS, { view: () => Promise.resolve(ok(view(shown))), type: (keys) => typed.push(keys) });
+    const look = openingAnswer(FOLDER_ACCESS, { view: () => Promise.resolve(ok(view(shown))), type: (keys) => typed.push(Buffer.from(keys).toString()) });
     look();
     shown = DIALOG;
     look();
@@ -60,7 +60,7 @@ describe('an opening screen', () => {
   it('types again while a dropped answer leaves the screen there, and is done once it has gone', async () => {
     const typed: string[] = [];
     let shown: readonly string[] = DIALOG;
-    const look = openingAnswer(FOLDER_ACCESS, { view: () => Promise.resolve(ok(view(shown))), type: (keys) => typed.push(keys) });
+    const look = openingAnswer(FOLDER_ACCESS, { view: () => Promise.resolve(ok(view(shown))), type: (keys) => typed.push(Buffer.from(keys).toString()) });
     look();
     look();
     expect(await until(() => typed.length === 2, WAIT_MS)).toBe(true);

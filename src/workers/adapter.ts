@@ -418,7 +418,7 @@ export type WorkerScreen = {
   readonly frame: (since: FrameSince | null) => Promise<Result<FrameWire, string>>;
   /** The whole screen and its scrollback (`task.screen`). */
   readonly view: () => Promise<Result<ScreenView, string>>;
-  readonly type: (bytes: string) => void;
+  readonly type: (bytes: Uint8Array) => void;
   /** The program still runs: keys reach it. A finished worker's screen is kept to look at (17.3), not to type into. */
   readonly live: () => boolean;
   /** The floor's live pane changed size (17.3): the terminal follows, the program is told (SIGWINCH). False when

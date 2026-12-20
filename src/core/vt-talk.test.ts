@@ -6,7 +6,8 @@
 import { describe, expect, it } from 'vitest';
 import { renderGrid } from './cell.js';
 import { createTerminal, type Terminal } from './vt.js';
-import { mouseBytes, type Ground } from './vt-talk.js';
+import { mouseBytes, type Ground, type Pointer, type Said } from './vt-talk.js';
+import { keysCall, keysIn, keysParams } from './rpc.js';
 
 const E = '\u001b';
 const BEL = '\u0007';
@@ -100,32 +101,39 @@ describe('what a program tells its terminal', () => {
 
 describe('the mouse, as the program asked to hear it', () => {
   const at = { col: 4, row: 2 };
+  /** The bytes, read as the one-byte characters they are. */
+  const said = (said: Pick<Said, 'mouse' | 'sgr'>, p: Pointer): string => Buffer.from(mouseBytes(said, p)).toString('latin1');
   it('encodes a press, a release and the wheel in SGR, 1-based', () => {
     const sgr = { mouse: 1000, sgr: true } as const;
-    expect(mouseBytes(sgr, { kind: 'down', button: 0, ...at })).toBe(`${E}[<0;5;3M`);
-    expect(mouseBytes(sgr, { kind: 'up', button: 0, ...at })).toBe(`${E}[<0;5;3m`);
-    expect(mouseBytes(sgr, { kind: 'wheel', button: 65, ...at })).toBe(`${E}[<65;5;3M`);
+    expect(said(sgr, { kind: 'down', button: 0, ...at })).toBe(`${E}[<0;5;3M`);
+    expect(said(sgr, { kind: 'up', button: 0, ...at })).toBe(`${E}[<0;5;3m`);
+    expect(said(sgr, { kind: 'wheel', button: 65, ...at })).toBe(`${E}[<65;5;3M`);
   });
 
   it('reports moves only as asked: none on 1000, drags on 1002, every one on 1003', () => {
     const drag = { kind: 'move', button: 0, ...at } as const;
     const bare = { kind: 'move', button: 3, ...at } as const;
-    expect(mouseBytes({ mouse: 1000, sgr: true }, drag)).toBe('');
-    expect(mouseBytes({ mouse: 1002, sgr: true }, drag)).toBe(`${E}[<32;5;3M`);
-    expect(mouseBytes({ mouse: 1002, sgr: true }, bare)).toBe('');
-    expect(mouseBytes({ mouse: 1003, sgr: true }, bare)).toBe(`${E}[<35;5;3M`);
+    expect(said({ mouse: 1000, sgr: true }, drag)).toBe('');
+    expect(said({ mouse: 1002, sgr: true }, drag)).toBe(`${E}[<32;5;3M`);
+    expect(said({ mouse: 1002, sgr: true }, bare)).toBe('');
+    expect(said({ mouse: 1003, sgr: true }, bare)).toBe(`${E}[<35;5;3M`);
   });
 
   it('falls back to the X10 bytes a program that never asked for SGR reads, and says nothing when not asked', () => {
-    expect(mouseBytes({ mouse: 1000, sgr: false }, { kind: 'down', button: 0, ...at })).toBe(`${E}[M ${String.fromCharCode(37, 35)}`);
-    expect(mouseBytes({ mouse: 0, sgr: true }, { kind: 'down', button: 0, ...at })).toBe('');
+    expect(said({ mouse: 1000, sgr: false }, { kind: 'down', button: 0, ...at })).toBe(`${E}[M ${String.fromCharCode(37, 35)}`);
+    expect(said({ mouse: 0, sgr: true }, { kind: 'down', button: 0, ...at })).toBe('');
   });
 
-  it('sends no X10 report past the last cell one ASCII byte can name, rather than a garbled one', () => {
+  it('names every cell one X10 byte can, up to column 223, and none past it', () => {
     const x10 = { mouse: 1000, sgr: false } as const;
-    expect(mouseBytes(x10, { kind: 'down', button: 0, col: 94, row: 94 })).toBe(`${E}[M ${String.fromCharCode(127, 127)}`);
-    expect(mouseBytes(x10, { kind: 'down', button: 0, col: 95, row: 2 })).toBe('');
-    expect(mouseBytes(x10, { kind: 'down', button: 0, col: 2, row: 95 })).toBe('');
+    expect([...mouseBytes(x10, { kind: 'down', button: 0, col: 222, row: 1 })]).toEqual([0x1b, 0x5b, 0x4d, 32, 255, 34]);
+    expect(said(x10, { kind: 'down', button: 0, col: 223, row: 2 })).toBe('');
+    expect(said(x10, { kind: 'down', button: 0, col: 2, row: 223 })).toBe('');
+  });
+
+  it('a click at column 150 reaches the daemon as the exact X10 bytes, never re-encoded as text', () => {
+    const wire = keysParams.parse(JSON.parse(JSON.stringify(keysCall('7', mouseBytes({ mouse: 1000, sgr: false }, { kind: 'down', button: 0, col: 150, row: 3 })))));
+    expect([...keysIn(wire)]).toEqual([0x1b, 0x5b, 0x4d, 32, 150 + 1 + 32, 3 + 1 + 32]);
   });
 });
 

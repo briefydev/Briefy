@@ -30,7 +30,7 @@ export type PaneImages = {
   readonly shown: (retired: number, kept: number) => readonly PanePicture[];
 };
 
-export type Screen = 'normal' | 'alternate';
+type Screen = 'normal' | 'alternate';
 type Anchor = { readonly screen: Screen; readonly row: number } | { readonly kept: number };
 type Held = { readonly id: number; anchor: Anchor; readonly col: number; readonly cols: number; readonly rows: number; readonly width: number; readonly height: number; png: string | null; held: string | undefined; readonly kitty: number | undefined };
 type Placing = { readonly kitty?: number | undefined; readonly stay?: boolean; readonly under?: boolean };

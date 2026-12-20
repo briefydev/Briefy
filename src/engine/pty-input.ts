@@ -4,6 +4,7 @@ import type { CommandForm } from '../ui/command-form.js';
 // focus in and out — which both agent CLIs turn on (mode 1004) to know when nobody is looking — was never sent
 // (rooms reference, terminal A7, A8). Now a paste goes to the program the way its terminal would send it, and the
 // program is told when its pane gains and loses the keys, and when the window does.
+import { keysCall } from '../core/rpc.js';
 import { PASTE_OFF, PASTE_ON } from '../core/vt-talk.js';
 import { reduceEditor } from '../ui/editor.js';
 import { boardHasKeys, toChat } from '../ui/keymap-board.js';
@@ -83,7 +84,7 @@ export const paste = (s: Pick<Session, 'state' | 'updateEditor' | 'frame' | 'pat
   if (pasteCommand(s, text)) return;
   if (pasteExisting(s, text) || overTerminal(f)) return;
   const to = pasted(s.state(), text);
-  if (to !== null) { o.call('task.keys', to); return; }
+  if (to !== null) { o.call('task.keys', keysCall(to.taskId, to.bytes)); return; }
   if (!o.insertDrop(text)) s.updateEditor((e) => reduceEditor(e, { type: 'insert', text }));
   // The text is in the box, so the keys are too, as a letter typed on the board gives them back (`keymap.ts
   // boardOrInput`): left with the board, the next Enter opened its lit row while the paste waited in the box.

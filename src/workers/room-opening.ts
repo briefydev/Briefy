@@ -49,7 +49,7 @@ export const openingAnswer = (opening: Opening | undefined, screen: Pick<WorkerS
         if (!asked.screen.test(textOf(v.value))) {
           if (typed) asked = undefined;
         } else if (!waiting) {
-          screen.type(asked.keys);
+          screen.type(Buffer.from(asked.keys));
           typed = true;
           waiting = true;
           setTimeout(() => {

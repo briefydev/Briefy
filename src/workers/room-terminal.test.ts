@@ -168,7 +168,7 @@ describe('a room', () => {
   it.skip('owns its session, and its row follows the hooks and the title through a turn', async () => {
     const { news, heard, room, screen } = await idleRoom();
     expect(await screenText(screen)).toContain('stand-in · session the-session · no agent view');
-    screen.type('npm test\r');
+    screen.type(Buffer.from('npm test\r'));
     await heard((told) => told.some((n) => n.kind === 'claimed'));
     expect(news.filter((n) => n.kind === 'asked' || n.kind === 'claimed')).toEqual([{ kind: 'asked', prompt: 'npm test' }, { kind: 'claimed', text: 'did: npm test' }]);
     expect(states(news)).toEqual(expect.arrayContaining(['idle', 'working']));
@@ -178,7 +178,7 @@ describe('a room', () => {
 
   onHost('puts a never-rule to the developer as the CLI’s own question, and never answers anything else', async () => {
     const { heard, room, screen } = await idleRoom();
-    screen.type('git push\r');
+    screen.type(Buffer.from('git push\r'));
     await heard((told) => states(told).includes('needs you'));
     await heard((told) => told.some((n) => n.kind === 'claimed'));
     expect(await screenText(screen)).toContain('Hook requires confirmation: briefy’s rule: never push from a room'.replace('’', "'"));
@@ -206,7 +206,7 @@ describe('a room', () => {
     // Drawing for half a second, so the draft waits; everything it hears kept as it comes.
     const { room, log } = await bareRoom((heard) => `process.stdout.write('\\x1b[?2004h> ');process.stdin.setRawMode(true);const t=setInterval(()=>process.stdout.write('.'),40);setTimeout(()=>clearInterval(t),500);let got='';process.stdin.on('data',(d)=>{got+=d;require('node:fs').writeFileSync(${heard},JSON.stringify(got));});`);
     expect(await until(() => room.draft?.({ ask: 'continue', evidence: '' }) === true, WAIT_MS)).toBe(true);
-    room.screen?.type('x');
+    room.screen?.type(Buffer.from('x'));
     expect(await until(() => existsSync(log), WAIT_MS)).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, PTY.draftWaitMs));
     expect(JSON.parse(readFileSync(log, 'utf8'))).toBe('x');
@@ -289,9 +289,9 @@ describe('a room', () => {
   onHost('tells a turn’s end in its CLI’s own word: done, or failed on an API error', async () => {
     const { news, heard, room, screen } = await idleRoom();
     const ended = (told: readonly RoomNews[]): readonly RoomNews[] => told.filter((n) => n.kind === 'ended');
-    screen.type('npm test\r');
+    screen.type(Buffer.from('npm test\r'));
     await heard((told) => ended(told).length === 1);
-    screen.type('overloaded\r');
+    screen.type(Buffer.from('overloaded\r'));
     await heard((told) => ended(told).length === 2);
     expect(ended(news)).toEqual([{ kind: 'ended', how: 'done' }, { kind: 'ended', how: 'failed' }]);
     await room.close();
@@ -300,7 +300,7 @@ describe('a room', () => {
   // Task row 52: a CLI out of quota, said where it says it — the first CLI's hook, Codex's error cell.
   onHost('hears its CLI say it is out of quota by its hook, and its row says so in the CLI’s words', async () => {
     const { news, heard, room, screen } = await idleRoom();
-    screen.type('limit\r');
+    screen.type(Buffer.from('limit\r'));
     await heard((told) => told.some((n) => n.kind === 'refused'));
     expect(news.filter((n) => n.kind === 'refused')).toEqual([{ kind: 'refused', words: "You've hit your session limit · resets 5pm" }]);
     expect(news.filter((n) => n.kind === 'reading').at(-1)).toEqual({ kind: 'reading', state: 'idle', line: "out of quota: You've hit your session limit · resets 5pm" });
@@ -354,7 +354,7 @@ describe('a room', () => {
     const { news, heard, room, screen } = await openRoom({ resume: true });
     await heard((told) => told.some((n) => n.kind === 'reading' && n.line.startsWith('resumed')));
     expect(news).toContainEqual({ kind: 'session', id: 'the-session' });
-    screen.type('crash\r');
+    screen.type(Buffer.from('crash\r'));
     await heard((told) => told.some((n) => n.kind === 'exit'));
     expect(screen.live()).toBe(false);
     await room.close();

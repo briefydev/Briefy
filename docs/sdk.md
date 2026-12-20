@@ -249,7 +249,7 @@ Params are JSON objects; `?` marks one you may leave out. A method that names a 
 | `task.room` | `cli`, `model?`, `effort?`, `prompt?` | opens a room: your own agent CLI, named as you type it, on its own terminal in a worktree of its own — starting on `prompt`, at `model` and `effort` where its room passes them (absent: the CLI's own); answers its task id |
 | `room.clis` | — | what the `+` form offers: every CLI a room opens on here, as its own check last said (no CLI is run for it), with the models it can start on and each model's efforts |
 | `room.signed` | `taskId` | you signed in for an agent whose CLI showed its own login screen: it opens again on that login |
-| `task.keys` | `taskId`, `bytes` | keys to that terminal, as bytes |
+| `task.keys` | `taskId`, and `data` or `bytes` | keys to that terminal: `data` is the bytes as base64, written unchanged; `bytes` is text, written as UTF-8 |
 | `task.resize` | `taskId`, `cols`, `rows` | sizes that terminal |
 | `cockpit.sizes` | `sidebar?`, `dock?`, `diff?`, `tree?` | the cockpit's edges and splits, kept for the next start |
 

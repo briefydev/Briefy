@@ -202,8 +202,14 @@ export const tellParams = z.object({ taskId: z.string().min(1), text: z.string()
 const SIZE_MIN = { cols: 20, rows: 5 };
 const SIZE_MAX = { cols: 400, rows: 200 };
 export const resizeParams = z.object({ taskId: z.string().min(1), cols: z.number().int().min(SIZE_MIN.cols).max(SIZE_MAX.cols), rows: z.number().int().min(SIZE_MIN.rows).max(SIZE_MAX.rows) });
-/** Raw keys into a worker's terminal (M17 17.2): every byte is a keystroke, control bytes included. */
-export const keysParams = z.object({ taskId: z.string().min(1), bytes: z.string().min(1) });
+/** Raw keys into a worker's terminal (M17 17.2): every byte is a keystroke, control bytes included. `data` is the bytes
+ *  as base64, written to the program unchanged; `bytes` is text, written as UTF-8. One of the two. */
+export const keysParams = z.object({ taskId: z.string().min(1), data: z.base64().min(1).optional(), bytes: z.string().min(1).optional() }).refine((p) => (p.data === undefined) !== (p.bytes === undefined));
+export type KeysParams = z.infer<typeof keysParams>;
+/** Keys for a program as the wire carries them: text as UTF-8, bytes as they are. */
+export const keysCall = (taskId: string, keys: string | Uint8Array): KeysParams => ({ taskId, data: Buffer.from(keys).toString('base64') });
+/** The bytes a `task.keys` carries. */
+export const keysIn = (p: KeysParams): Uint8Array => (p.data === undefined ? Buffer.from(p.bytes ?? '') : Buffer.from(p.data, 'base64'));
 /** A worker's terminal as data (M17 17.2, 17.3): the rows as runs of text with the vendor's own paint — the floor
  *  draws them as they are — the rectangle, the cursor, and the last line said (the rail's tail). Every attribute
  *  the worker's terminal set travels: a pane that dropped the background or the weight would be a paraphrase. */

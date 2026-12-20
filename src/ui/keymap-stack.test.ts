@@ -2,6 +2,7 @@
 // The owner's "hanging UI" (16Sept_Problems.md row 13, 2026-09-16): a re-attach re-opened the first-run picker
 // under a card that had just arrived; the frame drew the card and the router asked the picker, so every letter
 // and Space typed at the card died in `pickerKey`, and Enter chose a model on a dialog nobody could see.
+import { keysCall } from '../core/rpc.js';
 import { describe, expect, it } from 'vitest';
 import { keyContext, NO_KEYS } from '../evals/kit.js';
 import { frontList } from '../evals/frame-fixture.js';
@@ -86,7 +87,7 @@ describe('a dialog you open over the room you are in (the owner, 2026-10-01: "mo
   });
 
   it('with nothing open over it, Esc is the CLI\'s own, as the owner asked (2026-09-26)', () => {
-    expect(routeKey(inRoom({ key: ESC, named: 'escape' }))).toContainEqual({ type: 'call', method: 'task.keys', params: { taskId: '110', bytes: '\u001b' } });
+    expect(routeKey(inRoom({ key: ESC, named: 'escape' }))).toContainEqual({ type: 'call', method: 'task.keys', params: keysCall('110', '\u001b') });
   });
 
   it('Esc never throws away a view that waits unseen behind the room', () => {
@@ -234,6 +235,6 @@ it.each(['input', 'pty', 'help', 'repos', 'files', 'card'] as const)('F2 opens t
 it('F2 opens over a held terminal and modified F2 keeps belonging to that terminal', () => {
   expect(routeKey(inRoom({ named: 'f2' }))).toEqual([{ type: 'open-new-task' }]);
   expect(routeKey(inRoom({ named: 'f2', key: { ...NO_KEYS, shift: true } }))).toEqual([
-    { type: 'call', method: 'task.keys', params: { taskId: '110', bytes: '\u001b[1;2Q' } },
+    { type: 'call', method: 'task.keys', params: keysCall('110', '\u001b[1;2Q') },
   ]);
 });
