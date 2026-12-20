@@ -9,13 +9,17 @@ on:
   push: { branches: [main] }
   schedule:
     - cron: "0 */2 * * *"
+    # macOS weekly; the matrices below name this cron.
+    - cron: "0 22 * * 6"
   workflow_dispatch:
-  # macOS's weekly run (cron "0 22 * * 6", which the matrices below still name) is paused until December (the owner,
-  # 2026-11-07: November's included minutes were 94% gone on the 7th). On December 1 it goes back as `schedule:` here.
+    inputs:
+      # A release needs this run on its commit: `gh workflow run ci.yml --ref <tag> -f macos=true`.
+      macos: { type: boolean, default: false, description: "Run on macOS as well as Linux" }
   workflow_call:
     inputs:
       # The branch to check, when called; the event's own ref otherwise.
       ref: { type: string, default: "" }
+      macos: { type: boolean, default: false }
 # Read-only: nothing here writes to the repository. Actions pinned by commit (`src/workflows.test.ts`).
 permissions: { contents: read }
 # One run per pull request (the owner, 2026-11-07): a push cancels the run still going on the request's older commit,
@@ -66,7 +70,7 @@ jobs:
     name: "gates (${{ matrix.os }})"
     strategy:
       fail-fast: false
-      matrix: { os: "${{ fromJSON(github.event.schedule == '0 22 * * 6' && '[\"macos-latest\"]' || '[\"ubuntu-24.04\"]') }}" }
+      matrix: { os: "${{ fromJSON(github.event.schedule == '0 22 * * 6' && '[\"macos-latest\"]' || inputs.macos && '[\"ubuntu-24.04\",\"macos-latest\"]' || '[\"ubuntu-24.04\"]') }}" }
     runs-on: "${{ matrix.os == 'macos-latest' && 'macos-latest' || github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}"
     timeout-minutes: 40
     steps:
@@ -149,7 +153,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: "${{ fromJSON(github.event.schedule == '0 22 * * 6' && '[\"macos-latest\"]' || '[\"ubuntu-24.04\"]') }}"
+        os: "${{ fromJSON(github.event.schedule == '0 22 * * 6' && '[\"macos-latest\"]' || inputs.macos && '[\"ubuntu-24.04\",\"macos-latest\"]' || '[\"ubuntu-24.04\"]') }}"
         shard: [1, 2, 3, 4]
     name: "tests ${{ matrix.shard }}/4 (${{ matrix.os }})"
     runs-on: "${{ matrix.os == 'macos-latest' && 'macos-latest' || github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}"
@@ -183,7 +187,7 @@ jobs:
     strategy:
       # Both platforms to the end: one red OS cancelled the other, so a run said nothing about the second (2026-10-02).
       fail-fast: false
-      matrix: { os: "${{ fromJSON(github.event.schedule == '0 22 * * 6' && '[\"macos-latest\"]' || '[\"ubuntu-24.04\"]') }}" }
+      matrix: { os: "${{ fromJSON(github.event.schedule == '0 22 * * 6' && '[\"macos-latest\"]' || inputs.macos && '[\"ubuntu-24.04\",\"macos-latest\"]' || '[\"ubuntu-24.04\"]') }}" }
     runs-on: "${{ matrix.os == 'macos-latest' && 'macos-latest' || github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}"
     timeout-minutes: 45
     steps:
