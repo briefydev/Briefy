@@ -136,6 +136,11 @@ describe('where a limit comes from', () => {
     expect(resolveLimits({ global: { here: EIGHT }, repo: {}, rules: { here: 4 }, machine: ROOMY }).here).toBe(4);
   });
 
+  it('lets a repo lower the person’s daily money ceiling, never raise it', () => {
+    const day = (repo: number): number => resolveLimits({ global: { dayUsd: 20 }, repo: { dayUsd: repo }, rules: {}, machine: ROOMY }).dayUsd;
+    expect([day(5), day(500)]).toEqual([5, 20]);
+  });
+
   it('follows the daemon’s number with the repo’s when nothing named one', () => {
     // Raising the daemon to eight must not leave every repo silently capped at the old six.
     expect(resolveLimits({ global: { workers: EIGHT }, repo: {}, rules: {}, machine: ROOMY }).here).toBe(EIGHT);
