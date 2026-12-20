@@ -18,6 +18,7 @@ import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { lookScript } from '../browser/page-scripts.js';
 import { isLoopback } from '../core/hosts.js';
 import { pageControls } from './browser-controls.js';
+import { DOORS } from './env.js';
 
 /** What a page did, one line each, newest last: what the worker reads back and the report can quote. */
 type Line = { readonly at: number; readonly text: string };
@@ -81,9 +82,16 @@ export const browserInstalled = async (): Promise<Result<string, string>> => {
   return found === undefined ? err(`no headless Chromium at ${shell} — \`briefy setup browser\` installs one`) : ok(found);
 };
 
-const hostOf = (url: string): string => {
+const WEB: ReadonlySet<string> = new Set(['http:', 'https:', 'ws:', 'wss:']);
+
+/** The host a page may be asked to reach, or why not: no web address, or a port of Briefy's doors the jail closes. */
+const hostOf = (url: string): Result<string, string> => {
   const parsed = attempt(() => new URL(url));
-  return parsed.ok ? parsed.value.hostname : '';
+  if (!parsed.ok) return err(`not a URL: ${url}`);
+  const { protocol, port, hostname } = parsed.value;
+  if (!WEB.has(protocol)) return err(`only http, https, ws and wss addresses open, not ${protocol}`);
+  const n = Number(port);
+  return port !== '' && n >= DOORS.first && n <= DOORS.last ? err(`port ${port} is one of Briefy's own doors`) : ok(hostname);
 };
 
 const keep = (lines: Line[], text: string): void => {
@@ -122,8 +130,8 @@ const wire = (page: Page, logs: { readonly console: Line[]; readonly network: Li
 const onlyAllowed = async (context: BrowserContext, o: SessionOptions, network: Line[]): Promise<void> => {
   const open = (what: string, url: string): boolean => {
     const host = hostOf(url);
-    if (isLoopback(host) || o.allow(host)) return true;
-    keep(network, `refused ${what} ${url} — ${o.lift(host)}`);
+    if (host.ok && (isLoopback(host.value) || o.allow(host.value))) return true;
+    keep(network, `refused ${what} ${url} — ${host.ok ? o.lift(host.value) : host.error}`);
     return false;
   };
   await context.route('**/*', (route) => (open(route.request().method(), route.request().url()) ? route.continue() : route.abort('blockedbyclient')));
@@ -153,8 +161,8 @@ export const openBrowserSession = async (o: SessionOptions): Promise<Result<Brow
   return ok({
     open: (url) => {
       const host = hostOf(url);
-      if (host === '') return Promise.resolve(err(`not a URL: ${url}`));
-      if (!isLoopback(host) && !o.allow(host)) return Promise.resolve(err(`${host} is not a host this task may reach — ${o.lift(host)}`));
+      if (!host.ok) return Promise.resolve(host);
+      if (!isLoopback(host.value) && !o.allow(host.value)) return Promise.resolve(err(`${host.value} is not a host this task may reach — ${o.lift(host.value)}`));
       return said(async () => {
         await page.goto(url, { waitUntil: 'load', timeout: BROWSER.navigateMs });
         return where(page);
