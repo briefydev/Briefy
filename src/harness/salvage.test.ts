@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { err, ok } from '../core/result.js';
 import { commitFiles, fixtureRepo, gitIn, headSha } from '../workers/fixture.js';
 import { emptyReport, NO_REPORT } from '../workers/report.js';
@@ -116,9 +116,14 @@ describe('keep', () => {
     const kept = await keep(cwd, '7');
     expect([kept, keptLine(kept), headSha(cwd)]).toEqual([ok(null), '', base]);
   });
-  it('says why where git or a hook refused it, and refuses a task with no worktree', async () => {
+  it('runs none of the checkout\'s hooks, says why where git refused it, and refuses a task with no worktree', async () => {
     const { cwd } = await leftWith({ 'a.txt': 'a2\n' });
-    writeFileSync(join(cwd, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\necho no >&2\nexit 1\n', { mode: 0o755 });
+    const ran = join(cwd, '.git', 'HOOK-RAN');
+    writeFileSync(join(cwd, '.git', 'hooks', 'pre-commit'), `#!/bin/sh\ntouch ${ran}\nexit 1\n`, { mode: 0o755 });
+    expect((await keep(cwd, '7')).ok).toBe(true);
+    expect(existsSync(ran)).toBe(false);
+    writeFileSync(join(cwd, 'a.txt'), 'a3\n');
+    writeFileSync(join(cwd, '.git', 'index.lock'), '');
     const kept = await keep(cwd, '7');
     expect(kept.ok).toBe(false);
     expect(keptLine(kept)).toContain('not kept');

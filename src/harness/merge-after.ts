@@ -29,9 +29,7 @@
 // push, and nothing to undo. A `never push to main` rule still refuses it, because the judge is asked either way.
 // And what goes is the one commit the gate passed (S4, `pushLanded`): never whatever the branch holds by then.
 import { plural } from '../core/words.js'; import { isLockFile, lockSaid } from '../core/changes.js';
-import { homedir, tmpdir } from 'node:os';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { homedir } from 'node:os';
 import { checkLimitMs, covered, type DeclaredCheck } from './checks.js';
 import { err, ok, type Result } from '../core/result.js';
 import { pushLeaveOf } from '../memory/rules.js';
@@ -50,60 +48,8 @@ import { inSeries } from '../core/series.js';
 import { mergeChecks, type CheckRun } from './check-lane.js';
 import { mergeScope, type MergeScope } from './merge-scope.js';
 import { existsIn, planned, QUEUE_DECIDES, timedOutOnly } from './verify-scope.js';
-import { isTestFile } from './test-files.js';
 
 type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
-
-/** A suite that names the host-only cases (`workers/jail-fixture.ts`): one selected for nothing costs one run. */
-const HOST_CASE = /\bon(?:Host|Socket)\b/u;
-
-/** Select from the task's committed change, never from unrelated suites or uncommitted checkout writes. */
-const hostFiles = async (git: Git, repo: string, o: { readonly branch: string; readonly base: string }): Promise<Result<{ readonly sha: string; readonly files: readonly string[] }, string>> => {
-  const tip = await git(repo, ['rev-parse', o.branch]);
-  if (!tip.ok) return tip;
-  const sha = tip.value.trim();
-  const changed = await git(repo, ['diff', '--name-only', '-z', '--no-renames', '--diff-filter=AM', `${o.base}..${sha}`]);
-  if (!changed.ok) return changed;
-  const files: string[] = [];
-  for (const file of new Set(changed.value.split('\0').filter((f) => isTestFile(f) && /\.[cm]?[jt]sx?$/u.test(f)))) {
-    const text = await git(repo, ['show', `${sha}:${file}`]);
-    if (!text.ok) return text;
-    if (HOST_CASE.test(text.value)) files.push(file);
-  }
-  return ok({ sha, files });
-};
-
-/** The queue's trusted host execution, narrowed to this task's changed host suites after review clearance.
- *  Ordinary checks stay jailed. Each selected file gets one run through the existing merge check lane, with
- *  the repository's Vitest invocation and a private home even while its configuration is loading. */
-export const hostChecks = (git: Git, repo: string, o: { readonly branch: string; readonly base: string; readonly clear: () => Promise<string | null> }): Promise<Result<readonly Check[], string>> => mergeChecks(async () => {
-  const selected = await hostFiles(git, repo, o);
-  if (!selected.ok) return selected;
-  const { sha, files } = selected.value;
-  if (files.length === 0) return ok([]);
-  const held = await o.clear();
-  if (held !== null) return err(held);
-  const out = await checkoutAt(git, repo, sha);
-  if (!out.ok) return out;
-  const home = await mkdtemp(join(tmpdir(), 'briefy-merge-home-'));
-  try {
-    const ran: Check[] = [];
-    const config = join(home, 'vitest.config.mjs');
-    for (const file of files) {
-      const wait = await o.clear();
-      if (wait !== null) return err(wait);
-      // Positional Vitest filters match substrings, including unrelated suites. Keep the repo's setup but
-      // replace its include with one literal glob; an empty includeSource also prevents extra in-source suites.
-      const literal = file.replace(/([()[\]{}!*+?@|\\])/gu, '\\$1');
-      await writeFile(config, `import config from ${JSON.stringify(join(out.value.dir, 'vitest.config.ts'))};\nexport default async (env) => { const base = await (typeof config === 'function' ? config(env) : config); return { ...base, test: { ...base.test, include: [${JSON.stringify(literal)}], includeSource: [] } }; };\n`);
-      ran.push(await command(out.value.dir, `host ${file}`, { file: 'env', args: [`BRIEFY_HOME=${home}`, 'bun', '--bun', 'node_modules/vitest/vitest.mjs', 'run', '--configLoader', 'runner', '--config', config, file] }, { whole: true }));
-    }
-    return ok(ran);
-  } finally {
-    await rm(home, { recursive: true, force: true });
-    await out.value.drop();
-  }
-});
 
 const WORDS_LINES = 2;
 

@@ -11,8 +11,7 @@ import { err, ok, type Result } from '../core/result.js';
 import { waitFor } from '../core/wait.js';
 import type { Store } from '../memory/store.js';
 import { defaultBranch } from '../workers/daemon-git.js';
-import { hostChecks, landedLine, said } from './merge-after.js';
-import { hostReview, type CarriedReview } from './merge-wait.js';
+import { landedLine, said } from './merge-after.js';
 
 type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 type Work = { readonly id: string; readonly kind: 'task' | 'goal'; readonly landed: string | null };
@@ -109,20 +108,6 @@ const markOut = (deps: { readonly store: Store; readonly bus: EventBus }, row: W
   else deps.store.updateTask(row.id, { landed: '' });
   // Full host failure evidence asks disposition to resume the task; the queue's ordinary send-back stays done.
   deps.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'queue-out', detail: why, ...(evidence === undefined ? {} : { why: evidence }) });
-};
-
-/** The task's host suites join the merge's quick checks. Their run is Briefy's own Vitest call, not the project's declared
- *  check (owner, 2026-12-05): a red is a note on the merge's line, never a send-back. */
-export const hostBeforeQueue = async (deps: { readonly store: Store; readonly bus: EventBus; readonly git: Git }, repo: string, row: Work & { readonly branch: string }, o: { readonly base: () => Promise<string>; readonly still: () => Promise<string | null>; readonly reviews: () => Promise<readonly CarriedReview[]> }): Promise<Result<string, string>> => {
-  if (row.kind !== 'task') return ok('');
-  const label = `task #${row.id}`;
-  const clear = (): Promise<string | null> => hostReview(deps.store, { id: row.id, label }, o);
-  const ran = await hostChecks(deps.git, repo, { branch: row.branch, base: await o.base(), clear });
-  // Work no clear review has read never runs on your Mac outside the sandbox: the run is left out, and the merge goes on.
-  if (!ran.ok) return ok(`note: Briefy's host run was left out: ${ran.error}`);
-  const red = ran.value.filter((c) => !c.ok);
-  if (red.length === 0) return ok('');
-  return ok(`note: Briefy's host run went red (${red.map((c) => c.name).join(', ')}); the project's declared checks decide`);
 };
 
 /** **Work the queue holds**, read off origin: still waiting; sent back — said, and off the queue, so the next `/merge`

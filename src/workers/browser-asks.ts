@@ -15,7 +15,7 @@
 // the CLI says once a minute that the daemon is still on it, while it is; a CLI that stops it anyway takes its ask
 // back, and the daemon writes no answer to an ask nobody waits on.
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync } from 'node:fs';
+import { existsSync, lutimesSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { z } from 'zod';
 import { GOAL } from '../core/budgets.js';
@@ -118,18 +118,18 @@ export const watchAsks = (dir: string, answer: (ask: BrowserAsk, signal: AbortSi
   const watch = watchNamed(dir, () => listed(dir), async (name) => {
     if (closed) return;
     const path = join(dir, name);
-    const parsed = readShaped(path, askSchema);
     const controller = new AbortController();
     const beat = setInterval(() => {
       if (active.get(name)?.controller !== controller) return;
       attempt(() => {
-        utimesSync(path, new Date(), new Date());
+        lutimesSync(path, new Date(), new Date());
       });
     }, beatMs);
     beat.unref();
     const held = { controller, beat };
     active.set(name, held);
     try {
+      const parsed = await readShaped(path, askSchema);
       const said = parsed !== null ? await answer({ ...parsed, replyTo: name }, controller.signal) : UNREAD;
       // Removal/close may retire this request while its old work unwinds, and the filename may be reused.
       if (active.get(name) !== held || controller.signal.aborted || !existsSync(path)) return;

@@ -822,25 +822,49 @@ describe('the effects', () => {
     expect(changes()).toBeGreaterThan(0);
   });
 
+  /** What the loop does with a worker's own `worker.screen` (`live.ts`): its terminal's tick, counted. */
+  const screenTick = async ({ s, fx }: Pick<ReturnType<typeof setup>, 's' | 'fx'>, workerId: string): Promise<void> => {
+    s.setExtra((x) => ({ ...x, screenTicks: { ...x.screenTicks, [workerId]: (x.screenTicks[workerId] ?? 0) + 1 } }));
+    fx.run();
+    await tick();
+  };
+
+  /** A started task whose terminal answers with the copy `clip` holds now, and one tick of that terminal. */
+  type Clip = { seq: number; text: string } | null;
+  const clipping = (taskId: string, o: { readonly room?: true } = {}) => {
+    const room = o.room === true;
+    let clip: Clip = null;
+    const { s, fx, copied } = setup((m) => (m === 'task.screen' ? { rows: [], size: { cols: 1, rows: 1 }, cursor: { row: 0, col: 0, visible: false }, last: '', clip } : null));
+    const workerId = `${room ? 'room' : 'w'}-${taskId}`;
+    s.event(asStamped({ type: 'task.created', taskId, brief: 'fix the parser', compiled: null, mode: 'implement' }, { seq: 1, repo: '/demo' }));
+    s.event(asStamped({ type: 'task.started', taskId, workerId, adapter: room ? 'vendor-cli' : 'raw-openai', cwd: '/demo', rulesHash: '', cardHash: '', reason: '', light: false, ...(room ? { room: true } : {}) }, { seq: 2, repo: '/demo' }));
+    return { s, copied, clip: (next: Clip) => { clip = next; }, moved: () => screenTick({ s, fx }, workerId) };
+  };
+
   // Task row 7: a program on the terminal you are typing into asks for a copy (OSC 52) and gets it — once, and
   // never the one it had made before you attached.
   it('copies what the attached terminal asked to copy, each copy once, never the one from before the attach', async () => {
-    let clip: { seq: number; text: string } | null = { seq: 3, text: 'from before' };
-    const { s, fx, copied } = setup((m) => (m === 'task.screen' ? { rows: [], size: { cols: 1, rows: 1 }, cursor: { row: 0, col: 0, visible: false }, last: '', clip } : null));
-    s.event(asStamped({ type: 'task.created', taskId: '7', brief: 'fix the parser', compiled: null, mode: 'implement' }, { seq: 1, repo: '/demo' }));
-    s.event(asStamped({ type: 'task.started', taskId: '7', workerId: 'w-7', adapter: 'raw-openai', cwd: '/demo', rulesHash: '', cardHash: '', reason: '', light: false }, { seq: 2, repo: '/demo' }));
+    const { s, copied, clip, moved } = clipping('7');
+    clip({ seq: 3, text: 'from before' });
     s.patch({ attached: '7', focus: 'pty' });
-    const moved = async (): Promise<void> => {
-      // What the loop does with the worker's own `worker.screen` (`live.ts`): its terminal's tick, counted.
-      s.setExtra((x) => ({ ...x, screenTicks: { ...x.screenTicks, 'w-7': (x.screenTicks['w-7'] ?? 0) + 1 } }));
-      fx.run();
-      await tick();
-    };
     await moved();
     expect(s.state().extra.screens['7']?.clip).toEqual({ seq: 3, text: 'from before' });
     expect(copied).toEqual([]);
-    clip = { seq: 4, text: 'npm test' };
+    clip({ seq: 4, text: 'npm test' });
     await moved();
+    await moved();
+    expect(copied).toEqual(['npm test']);
+  });
+
+  it('copies nothing from a room on screen whose keys are not yours, and the first copy from the one you type in', async () => {
+    const { s, copied, clip, moved } = clipping('8', { room: true });
+    await moved();
+    clip({ seq: 1, text: 'behind your back' });
+    await moved();
+    expect(s.state().extra.screens['8']?.clip).toEqual({ seq: 1, text: 'behind your back' });
+    expect(copied).toEqual([]);
+    s.patch({ attached: '8', focus: 'pty' });
+    clip({ seq: 2, text: 'npm test' });
     await moved();
     expect(copied).toEqual(['npm test']);
   });
@@ -856,9 +880,7 @@ describe('the effects', () => {
     s.patch({ attached: '7', focus: 'pty' });
     const fetched = (): number => count(fake.calls, 'task.frame') + count(fake.calls, 'task.screen');
     const ticked = async (workerId: string): Promise<number> => {
-      s.setExtra((x) => ({ ...x, screenTicks: { ...x.screenTicks, [workerId]: (x.screenTicks[workerId] ?? 0) + 1 } }));
-      fx.run();
-      await tick();
+      await screenTick({ s, fx }, workerId);
       return fetched();
     };
     fx.run();
