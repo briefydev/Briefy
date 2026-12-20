@@ -703,6 +703,28 @@ const outsideScratch = (): string => mkdtempSync(join(dirname(tmpdir()), 'jail-r
 
 const inRepo = (repo: string, args: readonly string[]): string => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
 
+/** A repo outside scratch with one commit, `before` done to it, a task's pinned checkout of it, and that checkout's jail. */
+const jailedCheckout = (before: (repo: string) => void) => {
+  const root = outsideScratch();
+  const [repo, wt] = [join(root, 'repo'), join(root, 'wt')];
+  mkdirSync(repo, { recursive: true });
+  execFileSync('git', ['-C', repo, 'init', '-q', '-b', 'main']);
+  writeFileSync(join(repo, 'a.txt'), 'a');
+  commitAll(repo, 'init');
+  before(repo);
+  inRepo(repo, ['worktree', 'add', '-q', '-b', 'briefy/task-1', wt]);
+  pinFromRepo(wt, repo);
+  const git = gitWritableOf(wt);
+  const jail = jailFor(spec({ worktree: wt, writable: git.writable, guarded: git.guarded, home: homedir() }));
+  // HOME is the throwaway root, so the developer's own git config cannot decide whether this passes.
+  const inJail = (command: string, boundary = jail): { readonly status: number | null; readonly text: string } => {
+    const w = boundary.wrap('/bin/sh', ['-c', command]);
+    const r = spawnSync(w.file, [...w.args], { cwd: wt, encoding: 'utf8', env: { ...process.env, HOME: root } });
+    return { status: r.status, text: `${r.stdout}${r.stderr}` };
+  };
+  return { root, repo, wt, git, jail, inJail };
+};
+
 /** How a shell line inside `jail` ended, run from `cwd`. */
 const exitIn = (jail: Jail, cwd: string) => (command: string): number | null => {
   const w = jail.wrap('/bin/sh', ['-c', command]);
@@ -755,25 +777,10 @@ describe.skipIf(process.platform !== 'darwin')('what the operating system refuse
     expect(spawnSync(w.file, [...w.args], { encoding: 'utf8' }).stdout).toBe('0\nfalse\n');
   });
   onHost("lets builders commit, but reviews only read the checkout and shared git, with private scratch (bugs ledger 1)", () => {
-    const root = outsideScratch();
-    const repo = join(root, 'repo');
-    const wt = join(root, 'wt');
-    mkdirSync(repo, { recursive: true });
-    execFileSync('git', ['-C', repo, 'init', '-q', '-b', 'main']);
-    writeFileSync(join(repo, 'a.txt'), 'a');
-    commitAll(repo, 'init');
-    inRepo(repo, ['branch', 'production']);
-    inRepo(repo, ['tag', 'v1.0']);
-    inRepo(repo, ['worktree', 'add', '-q', '-b', 'briefy/task-1', wt]);
-    pinFromRepo(wt, repo);
-    const git = gitWritableOf(wt);
-    const jail = jailFor(spec({ worktree: wt, writable: git.writable, guarded: git.guarded, home: homedir() }));
-    // HOME is the throwaway root, so the developer's own git config cannot decide whether this passes.
-    const inJail = (command: string, boundary = jail): { readonly status: number | null; readonly text: string } => {
-      const w = boundary.wrap('/bin/sh', ['-c', command]);
-      const r = spawnSync(w.file, [...w.args], { cwd: wt, encoding: 'utf8', env: { ...process.env, HOME: root } });
-      return { status: r.status, text: `${r.stdout}${r.stderr}` };
-    };
+    const { root, repo, wt, git, jail, inJail } = jailedCheckout((at) => {
+      inRepo(at, ['branch', 'production']);
+      inRepo(at, ['tag', 'v1.0']);
+    });
     const refused = (command: string, boundary = jail): void => {
       const result = inJail(command, boundary);
       expect(result.status, command).not.toBe(0);
@@ -817,29 +824,17 @@ describe.skipIf(process.platform !== 'darwin')('what the operating system refuse
   });
 
   onHost('lets a builder add objects to the shared store, but never remove or replace one', () => {
-    const root = outsideScratch();
-    const [repo, wt] = [join(root, 'repo'), join(root, 'wt')];
-    mkdirSync(repo, { recursive: true });
-    execFileSync('git', ['-C', repo, 'init', '-q', '-b', 'main']);
-    writeFileSync(join(repo, 'a.txt'), 'a');
-    commitAll(repo, 'init');
-    inRepo(repo, ['repack', '-q']);
-    writeFileSync(join(repo, 'b.txt'), 'b');
-    commitAll(repo, 'loose');
-    inRepo(repo, ['worktree', 'add', '-q', '-b', 'briefy/task-1', wt]);
-    pinFromRepo(wt, repo);
-    const git = gitWritableOf(wt);
-    const jail = jailFor(spec({ worktree: wt, writable: git.writable, guarded: git.guarded, home: homedir() }));
-    const inJail = (command: string): number | null => {
-      const w = jail.wrap('/bin/sh', ['-c', command]);
-      return spawnSync(w.file, [...w.args], { cwd: wt, encoding: 'utf8', env: { ...process.env, HOME: root } }).status;
-    };
+    const { root, repo, wt, inJail } = jailedCheckout((at) => {
+      inRepo(at, ['repack', '-q']);
+      writeFileSync(join(at, 'b.txt'), 'b');
+      commitAll(at, 'loose');
+    });
     const objects = join(repo, '.git', 'objects');
     const loose = inRepo(repo, ['rev-parse', 'HEAD:b.txt']);
     const looseFile = join(objects, loose.slice(0, 2), loose.slice(2));
-    for (const command of [`rm -f ${looseFile}`, `chmod 644 ${looseFile}`, `rm -f ${join(objects, 'pack')}/pack-*.pack`, `rm -rf ${objects}`]) expect([command, inJail(command)]).not.toEqual([command, 0]);
+    for (const command of [`rm -f ${looseFile}`, `chmod 644 ${looseFile}`, `rm -f ${join(objects, 'pack')}/pack-*.pack`, `rm -rf ${objects}`]) expect([command, inJail(command).status]).not.toEqual([command, 0]);
     expect(inRepo(repo, ['fsck', '--no-progress'])).toBe('');
-    expect(inJail('echo c > c.txt && git add c.txt && git -c user.email=t@t -c user.name=t commit -qm inside')).toBe(0);
+    expect(inJail('echo c > c.txt && git add c.txt && git -c user.email=t@t -c user.name=t commit -qm inside').status).toBe(0);
     expect(inRepo(wt, ['cat-file', '-t', 'HEAD:c.txt'])).toBe('blob');
     rmSync(root, { recursive: true, force: true });
   });

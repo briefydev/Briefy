@@ -3,7 +3,7 @@
 // sites that use it) close it. Remove the fix (route a call site back through `gitIn`, or drop a guard) and the
 // second half of the pair goes red with the escape it named.
 import { execFileSync } from 'node:child_process';
-import { existsSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { git as sharedGit } from '../core/git-output.js';
@@ -149,13 +149,13 @@ describe('daemon-git: no program the checkout names runs from the daemon', () =>
     git(sub, ['config', 'filter.x.clean', `sh -c 'touch ${marker}; cat'`]);
     git(w.path, ['add', 'sub']);
     git(w.path, ['commit', '-q', '-m', 'a submodule']);
-    const touched = (s: number): void => { utimesSync(join(sub, 'f'), s, s); };
+    const touched = (stamp: string): void => { execFileSync('touch', ['-t', stamp, join(sub, 'f')]); };
     // Escape reproduced: a bare status runs git inside the submodule, and its filter with it.
-    touched(1_000_000);
+    touched('200001010000');
     execFileSync('git', ['-C', w.path, 'status', '--porcelain']);
     expect(existsSync(marker)).toBe(true);
-    rmSync(marker);
-    touched(2_000_000);
+    execFileSync('rm', ['-f', marker]);
+    touched('200101010000');
     expect((await daemonGit(w.path, ['status', '--porcelain'])).ok).toBe(true);
     expect((await uncommittedWork(w.path)).ok).toBe(true);
     expect(existsSync(marker)).toBe(false);

@@ -256,8 +256,7 @@ describe('raw worker tools', () => {
     const o: SpawnOptions = { ...spawnOptions(cwd, []), jail: { ...jail, rules: { reads: () => true, writes: () => true, searches: () => true } } };
     expect([(await callRawTool(o, 'write_file', { path: 'key', content: 'replaced' })).ok, (await callRawTool(o, 'read_file', { path: 'key' })).ok]).toEqual([false, false]);
     expect(await readFile(join(home, '.ssh', 'id_ed25519'), 'utf8')).toBe('a key');
-    expect((await callRawTool(o, 'edit_file', { path: 'own', old: 'mine', new: 'changed' })).ok).toBe(true);
-    expect(await readFile(join(cwd, 'own.txt'), 'utf8')).toBe('changed');
+    expect([(await callRawTool(o, 'edit_file', { path: 'own', old: 'mine', new: 'edited' })).ok, await readFile(join(cwd, 'own.txt'), 'utf8')]).toEqual([true, 'edited']);
   });
 
   it('keep a guarded name that is itself a link to what is not there yet', async () => {
