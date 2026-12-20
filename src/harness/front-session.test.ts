@@ -149,6 +149,16 @@ describe('a turn that failed on its login', () => {
     expect(s.candidate.id).toBe('plan-a:model-a');
   });
 
+  it('is never sent again where it had already run a call or said a word: the card comes at once', async () => {
+    const opens: Provider[] = [];
+    const plan = candidate('plan-a:model-a', () => { const p = opens.length === 0 ? failing() : answering('hello'); opens.push(p); return p; });
+    const { s, seen } = session(plan);
+    const r = await settled(s, [plan], TURN, { ...lapsed, acted: true });
+    expect(!r.ok && r.error).toContain('model-a is not signed in');
+    expect([opens.length, said(seen)]).toEqual([2, '']);
+    expect(seen.find((e) => e.type === 'login.lapsed')).toMatchObject({ candidate: 'plan-a:model-a' });
+  });
+
   it('draws the choice as a card when the same login fails twice, and moves nothing on its own', async () => {
     const plan = candidate('plan-a:model-a', failing);
     const other = candidate('plan-b:model-b', () => answering('from the other login'));

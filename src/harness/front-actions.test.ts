@@ -36,12 +36,18 @@ describe('what an action holds', () => {
     expect(holds('memory', 'remember that tables beat prose')).toEqual([]);
   });
 
-  it('takes every line no model answers, but a shell line and the conversation\'s own commands', () => {
+  it('takes every line no model answers, but a shell line and a command that changes the chat', () => {
     expect(isAction('command', '/merge 5', null)).toBe(true);
     expect(isAction('task', 'add a readme', null)).toBe(true);
     expect(isAction('chat', 'yes', 'a card waits')).toBe(true);
     expect(isAction('chat', 'why is the build red', null)).toBe(false);
-    expect(isAction('command', '/model gpt-x', null)).toBe(false);
+    // Answered at once, even while a chat turn waits on a card.
+    expect(isAction('command', '/model', null)).toBe(true);
+    expect(isAction('command', '/role worker gpt-x', null)).toBe(true);
+    expect(isAction('command', '/role front', null)).toBe(true);
+    expect(holds('command', '/role worker gpt-x')).toEqual([]);
+    expect(isAction('command', '/use gpt-x', null)).toBe(false);
+    expect(isAction('command', '/role front gpt-x', null)).toBe(false);
     expect(isAction('command', '!ls', null)).toBe(false);
   });
 });

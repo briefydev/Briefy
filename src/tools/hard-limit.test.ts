@@ -8,7 +8,7 @@ import { keepRule } from '../harness/fixture.js';
 import { rulesSay } from '../harness/judge.js';
 import { fixtureRepo } from '../workers/fixture.js';
 import { toolCtx } from './fixture.js';
-import { hardLimit, namesOwnHome } from './hard-limit.js';
+import { hardLimit, namesOwnHome, UNREAD_LINE } from './hard-limit.js';
 import { takesYours } from './yours.js';
 
 /** Those of `lines` that run unasked in a project with a secret and a film in it. */
@@ -25,6 +25,17 @@ describe('the one reading of which commands ask first', () => {
       'git remote add mine git@example.com:x.git', 'git remote set-url origin git@example.com:x.git', 'docker push x/y',
       'ssh host ls', 'scp report.docx host:', 'rsync -a . me@host:site/', 'sudo ls',
     ])).toEqual([]);
+  });
+
+  it('asks before a push or a publish behind a quote in a substitution, a group, a loop, a wrapper or a flag', async () => {
+    expect(await unasked([
+      `git commit -m "$(cat <<'EOF'\nfix 2" padding\nEOF\n)" && git push && echo "pushed"`, `echo "$(cd "$(git rev-parse --show-toplevel)" && git push)"`,
+      '{ git push; }', 'while ! git push; do sleep 1; done', 'git log | xargs -n1 git push', 'env -i gh pr create',
+      'npm --tag beta publish', 'npm -w packages/core publish', 'pnpm --filter core publish', 'cargo +nightly publish',
+    ])).toEqual([]);
+    // A line the scan cannot read whole may hide one.
+    const ctx = toolCtx(await fixtureRepo({ 'a.md': 'x\n' }, 'base'));
+    expect(await hardLimit('echo "$(echo ")"', ctx, null)).toBe(UNREAD_LINE);
   });
 
   it('asks before a line reads a secret or the keychain, opens a file where keys are kept, or names Briefy’s own home with no wall', async () => {

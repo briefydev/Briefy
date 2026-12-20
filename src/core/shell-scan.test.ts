@@ -57,6 +57,19 @@ describe('a line the scan cannot read whole', () => {
   });
 });
 
+describe('a double quote', () => {
+  it('reads a substitution or backticks inside it as bash does: their quotes, bodies and commands are code', () => {
+    const line = `git commit -m "$(cat <<'EOF'\nfix 2" padding\nEOF\n)" && git push`;
+    expect([readAs(line), scan(line).unsure]).toEqual([`git commit -m "$(cat <<''\n)" && git push`, false]);
+    expect(readAs('echo "a `b` $(c "d") e"')).toBe('echo "`b`$(c "")"');
+    expect(wordText('"a $(echo "b") c"', 0, 17)).toBe('a $(echo "b") c');
+  });
+
+  it('that never closes is a character, and the line after it is still read', () => {
+    expect([scan('echo "$(echo ")"').unsure, scan('echo "x; git push').unsure, readAs('echo "x; git push')]).toEqual([true, true, 'echo "x; git push']);
+  });
+});
+
 describe('group depth', () => {
   it('stands a separator inside brackets and keyword groups one deeper than the pipe after them', () => {
     const at = (line: string, sep: string, n = 0): number => scan(line).depth.get(line.split(sep, n + 1).join(sep).length) ?? -1;
@@ -73,11 +86,9 @@ describe('group depth', () => {
 
 describe('a line read once, then read again', () => {
   // The review of `be2e813`, blocker 3: the grant's reading ran `oneSpaced` over `oneSpaced`'s own output, and a
-  // heredoc's `# Title`, joined into the line, came back a comment over the push after it. Checked over the 68,380
-  // commands of the two corpora: three read differently the second time, each a `"$(cat <<'EOF'…)"` whose body holds a
-  // quote — a quote inside a substitution inside a quote, which the scan does not pair (filed).
+  // heredoc's `# Title`, joined into the line, came back a comment over the push after it.
   it('reads the same', () => {
-    for (const line of ["cat > f <<'EOF'\n# Title\n  two  spaces\nEOF\ngit  push", "cat <<-EOF | sh\n\t a  b\n\tEOF\nnext", 'sh -c "\n# c\nrun  it\n" # tail', 'a \\\n#b; c', "echo 'x  y'\n\n  z"]) {
+    for (const line of ["git commit -m \"$(cat <<'EOF'\nfix 2\" padding\nEOF\n)\" && git  push", "cat > f <<'EOF'\n# Title\n  two  spaces\nEOF\ngit  push", "cat <<-EOF | sh\n\t a  b\n\tEOF\nnext", 'sh -c "\n# c\nrun  it\n" # tail', 'a \\\n#b; c', "echo 'x  y'\n\n  z"]) {
       expect(oneSpaced(oneSpaced(line)), line).toBe(oneSpaced(line));
     }
     expect(oneSpaced("cat > f <<'EOF'\n# Title\nEOF\ngit  push  'x  y'")).toBe("cat > f <<'EOF'\n# Title\nEOF\ngit push 'x y'");

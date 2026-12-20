@@ -1,5 +1,6 @@
 // The resident process (R25): owns the front, the store and the bus; clients only speak RPC and read events.
 import { learning, startLearning } from './browser/learn.js';
+import { stopper } from './daemon-stop.js';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Socket } from 'node:net';
 import type { EventBus, Stamped } from './core/events.js';
@@ -420,18 +421,17 @@ const main = async (): Promise<void> => {
   const swept = await pruneWorktreeRoots();
   if (swept > 0) log(`swept ${String(swept)} empty worktree directories`);
   log(`listening on ${paths.socket}${started.value.awake.holding() ? ' · holding this machine awake for a goal already running' : ''}`);
-  let stopping = false;
-  const shutdown = (): void => {
-    if (stopping) return;
-    stopping = true;
-    idle.stop();
-    server.close();
-    for (const socket of clients.keys()) socket.destroy();
-    void started.value
-      .stop()
-      .then(() => Promise.all([rm(paths.socket, { force: true }), rm(paths.pid, { force: true }), dropCodeHostBundle()]))
-      .then(() => process.exit(exitCodeAtStop()));
-  };
+  const shutdown = stopper({
+    socket: paths.socket,
+    listening: () => server.listening,
+    close: () => { idle.stop(); server.close(); for (const socket of clients.keys()) socket.destroy(); },
+    work: () => started.value.stop(),
+    leave: async () => {
+      await Promise.all([rm(paths.socket, { force: true }), rm(paths.pid, { force: true }), dropCodeHostBundle()]);
+      process.exit(exitCodeAtStop());
+    },
+    log,
+  });
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 };

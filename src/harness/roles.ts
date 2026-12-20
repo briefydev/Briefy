@@ -299,6 +299,8 @@ const nameOf = (model: string): string => {
   if (model.endsWith(':cli')) return 'its installed CLI';
   return model.includes(':') ? shortOfIdentity(model) : 'its own default model';
 };
+/** A row's model in everyday words. */
+export const modelSaid = (row: Pick<RoleRow, 'model'>): string => nameOf(row.model);
 
 /** The one reason a row runs what it runs, in a newcomer's words (walk 2, 2026-11-28: `/model` said "sonnet line —
  *  <adapter>:<vendor>-sonnet-5-5 · difference — it must not be the model it reviews — the same family's other model · auto:

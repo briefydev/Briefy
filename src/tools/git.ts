@@ -118,6 +118,7 @@ const bringsIn = ({ verb, lead, rest }: Line): boolean =>
 
 /** What a folder that is not a repo answers to everything but `init` — and where the one way through is. */
 export const NO_REPO = 'this folder is not a git repo — nothing to run git in. `git init` (this tool, no arguments) sets one up through briefy’s own card, and every other verb works from then on';
+const INIT_ALONE = 'nothing ran: the steps chained after `git init` were the problem. Send `git init` alone first (this tool, no arguments, no other steps): it sets the repo up through briefy’s own card, with a first commit; then send the other steps';
 
 export const gitPermission = (args: readonly string[]): Permission => {
   const line = verbOf(args);
@@ -351,7 +352,7 @@ export const gitWith = (g: Gh): UndoableEdit => ({ ...defineTool({
   program: (input) => (commandsIn(input).some((args) => handsAProgram(verbOf(args))) ? 'a git line that runs a program' : null),
   handler: async (input, ctx) => {
     if (commandsIn(input).some(elsewhere)) return toolOk(ELSEWHERE_SAID);
-    if (chained(input)) return ctx.repo === '' ? toolOk(NO_REPO) : planted(ctx, commandsIn(input), async () => batchRan(ctx, input, g));
+    if (chained(input)) return ctx.repo === '' ? toolOk(commandsIn(input).some((args) => verbOf(args).verb === 'init') ? INIT_ALONE : NO_REPO) : planted(ctx, commandsIn(input), async () => batchRan(ctx, input, g));
     // **`init` where there is no repo is the offer** (T32): the same card `/init` raises, the same first commit,
     // the same `repo.initialised` that moves this session onto an attachment with a pool. Refused here, the model
     // read "not a git repo" from the very tool it was told to use, and the owner typed `git init` by hand.

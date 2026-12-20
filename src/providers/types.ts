@@ -152,8 +152,9 @@ export type StreamEvent = (
   /** A line steered into the turn (`Provider.steer`), taken in now: the vendor finishes the words it was writing first,
    *  so this is where the line stands in the conversation. */
   | { readonly type: 'steered'; readonly text: string }
-  /** `fault`: what failed, why and what to do now, where the code that caught it knows (`core/fault.ts`). */
-  | { readonly type: 'error'; readonly message: string; readonly fault?: Fault }
+  /** `fault`: what failed, why and what to do now, where the code that caught it knows (`core/fault.ts`). `dropped`: the
+   *  connection failed with no answer from the API at all, so the same request may well go through again. */
+  | { readonly type: 'error'; readonly message: string; readonly fault?: Fault; readonly dropped?: true }
 ) & { readonly usageObservation?: UsageObservation };
 
 /** dispatch: the harness runs tools between rounds · managed: the vendor loop runs them and we only observe · none. */

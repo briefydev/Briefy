@@ -3,7 +3,8 @@
 // took the daemon from 27 MB of RSS to 520 MB and its round trip from 9 ms to 30 ms, for every repo and every
 // other client on the machine (measured 2026-09-04, R27).
 import { describe, expect, it } from 'vitest';
-import { encode, frontListResult, frontToolsParams, lineSplitter } from './rpc.js';
+import { encode, frontListResult, frontToolsParams, lineSplitter, statusResult } from './rpc.js';
+import { stampedSchema } from './events.js';
 
 describe('the front list wire', () => {
   it('accepts an old daemon with no login metadata, including an empty list', () => {
@@ -73,5 +74,21 @@ describe('the wire splitter', () => {
     expect(over.lines).toEqual([]);
     // Forgotten, not merely reported: the next line parses on its own rather than carrying the flood with it.
     expect(split('{"a":1}\n').lines).toEqual(['{"a":1}']);
+  });
+});
+
+describe('an older client reading a newer daemon', () => {
+  it('keeps the rest of a message when one value in it is new', () => {
+    const status = statusResult.parse({
+      candidate: 'c',
+      prefixHash: 'h',
+      busy: false,
+      pending: [{ questionId: 'q1', text: 'merge?', options: ['yes'], kind: 'a-newer-kind' }, { text: 'no id' }, { questionId: 'q2', text: 'push?', options: [] }],
+      shadow: { state: 'a-newer-state' },
+    });
+    expect(status.pending.map((q) => [q.questionId, q.kind])).toEqual([['q1', undefined], ['q2', undefined]]);
+    expect(status.shadow.state).toBe('off');
+    const started = stampedSchema.parse({ type: 'turn.started', turnId: 't1', kind: 'a-newer-kind', input: 'hi', seq: 1, at: 1 });
+    expect(started).toMatchObject({ type: 'turn.started', kind: 'unknown', input: 'hi' });
   });
 });

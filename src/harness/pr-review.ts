@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { REVIEW } from '../core/budgets.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
-import { readConfig, writeConfig, type Config } from '../core/config.js';
+import { readConfig, writeConfig, type Config, type PublishingDoor } from '../core/config.js';
 import type { EventBus } from '../core/events.js';
 import { paths } from '../core/paths.js';
 import type { Store } from '../memory/store.js';
@@ -228,7 +228,7 @@ const AT_A_LOOK = 2;
 export type PrReviews = { readonly tick: () => Promise<void>; readonly stop: () => void };
 
 /** **Every PR, once per head** — where the owner turned it on. PRs Briefy opened are its own watch's (`pr-watch.ts`). */
-export const createPrReviews = (d: KeepDeps & { readonly gh: Gh; readonly cwd: string; readonly folder: string; readonly store: Store; readonly bus: EventBus; readonly repo: string; readonly start: StartTask; readonly everyMs?: number; readonly on?: () => Promise<boolean>; readonly config?: () => Config }): PrReviews => {
+export const createPrReviews = (d: KeepDeps & { readonly gh: Gh; readonly cwd: string; readonly folder: string; readonly store: Store; readonly bus: EventBus; readonly repo: string; readonly start: StartTask; readonly everyMs?: number; readonly on?: () => Promise<boolean>; readonly config?: () => Config; readonly publishing?: PublishingDoor }): PrReviews => {
   const fixes = reviewFixes(d);
   const job: ReviewerJob = { session: d };
   const talk = reviewTalk({ ...d, job, curator: createCurator(d.store, d.bus, d.repo) });
