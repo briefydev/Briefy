@@ -68,7 +68,7 @@ const SPEC: Spec = {
 };
 
 const BRIEF = withSpec('add a todo app\nConstraint: do not touch the fixtures\nDone when: the change is committed on the task branch', SPEC);
-const REVIEW_REQUEST = 'Check every Accept and Omission line one by one, and name each one the change leaves unmet';
+const REVIEW_REQUEST = 'Check each thing the request above asks for, in its own words, and every Accept and Omission line, one by one, and name each one the change leaves undone';
 /** Every review asks each must-fix for its check, which Briefy runs after the one fix round (`round-check.ts`). */
 const RUN_REQUEST = 'Give every blocker and must-fix a "check"';
 /** A must-fix's check as a reviewer writes it. */
@@ -317,7 +317,7 @@ describe('review decisions', () => {
   it('a note releases the disposition, and again from the persisted note after a restart, without inventing a review', async () => {
     const r = await oneRound();
     const merge = vi.fn().mockResolvedValue(ok('merged'));
-    vi.spyOn(checks, 'vouchingFor').mockResolvedValue(1);
+    vi.spyOn(checks, 'vouchingFor').mockResolvedValue({ declared: 1, added: [] });
     r.h.store.updateTask(r.id, { adapter: 'codex', model: 'writer-model' });
     r.h.bus.emit({ type: 'task.verified', taskId: r.id, passed: true, checks: [{ name: 'test', ok: true, evidence: 'passed', rule: '' }] });
     const options = { store: r.h.store, bus: r.h.bus, cwd: '/repo', repo: r.h.repo, profile: () => 'full-auto' as const, merge };
@@ -712,6 +712,14 @@ describe('the reviewer’s request', () => {
     const line = reviewLineOf({ id: '7', brief: 'add a todo app\nConstraint: do not touch the fixtures\nDone when: it is committed', base: '' });
     expect(line).toContain('It was told: do not touch the fixtures');
     expect(line).toContain(REVIEW_REQUEST);
+  });
+
+  // A one-line partial fix was titled complete with two of its three asks untouched: the asks were in plain words, with
+  // no "Done when", so no line listed them. The reviewer reads the request itself and names each ask left undone.
+  it('has the reviewer check each ask of the request in its own words, with no Done when line', () => {
+    const line = reviewLineOf({ id: '7', brief: 'fix the parser, keep the old flag, and add tests for those three cases', base: '' });
+    expect(line).toContain('Review the change task #7 made on this branch: fix the parser, keep the old flag, and add tests for those three cases');
+    expect(line).toContain(`${REVIEW_REQUEST} or only partly done as a must-fix that quotes it`);
   });
 
   it('is what the review task is actually started with', async () => {
@@ -1242,8 +1250,8 @@ describe('one call with the diff on the other model (fix 4)', () => {
   // saw. A change one call cannot hold whole goes to a reviewer session, and the task is told why.
   it('hands a change too big for one call to a reviewer session, and never calls it clean', async () => {
     const asked: string[] = [];
-    // Big in its tests, small in its code (task row 60): the measure buys the quick read, and the call cannot hold it.
-    const big = Array.from({ length: 9000 }, (_, i) => `row,${String(i)}`).join('\n');
+    // Few lines, each long: the measure buys the quick read, and the call cannot hold it.
+    const big = Array.from({ length: 200 }, (_, i) => `row,${String(i)},${'x'.repeat(2000)}`).join('\n');
     const { h, id, started } = await reviewedWith({ answer: replying('{"findings":[]}', asked), then: { ...BRANCHED.then, 'data.test.js': `${big}\n` } });
     expect(asked).toEqual([]);
     expect(started).toHaveLength(1);
@@ -1259,6 +1267,14 @@ describe('one call with the diff on the other model (fix 4)', () => {
     review.stop();
     expect({ judged: judged.depth.length, calls: asked.length, sessions: started.length }).toEqual({ judged: 0, calls: 1, sessions: 0 });
     expect(h.seen.some((e) => e.type === 'task.alert' && e.taskId === id && e.detail.startsWith('review: quick · 1 lines changed'))).toBe(true);
+  });
+
+  // A request for a proper review got a quick one: the quick reviewer, reading the request, asks for a session itself.
+  it('starts a reviewer session where the quick reviewer asks for one', async () => {
+    const { h, id, started, review } = await reviewedWith({ answer: replying('{"findings":[],"session":true}') });
+    review.stop();
+    expect(started).toHaveLength(1);
+    expect(h.seen.some((e) => e.type === 'task.alert' && e.taskId === id && e.detail === 'review: full · the quick reviewer asked for a session — a reviewer reads the branch')).toBe(true);
   });
 
   it('falls back when the call cannot be made, but refuses a session without a findings verdict', async () => {
@@ -1331,6 +1347,8 @@ describe('a review that could not read the change (row 4)', () => {
     done_when: [{ criterion: 'Read the diff and all touched files', met: false, evidence: 'sandbox_apply: Operation not permitted' }],
     findings: [],
   });
+  /** A review that read the change, whose list lost the must-fix it could not place: never filed as the rest. */
+  const LOST = JSON.stringify({ kind: 'report', changes: [], decisions: [], open_questions: [], lessons: [], summary: 'read it', confidence: 1, done_when: [], findings: [{ path: 'src/a.cjs', line: 1, severity: 'must-fix', claim: 'wrong' }, { severity: 'must-fix', claim: 'unplaced' }] });
   type Ended = { readonly started: readonly string[]; readonly unread: number; readonly id: string; readonly reviewId: string; readonly verdict: Extract<Stamped, { type: 'task.reviewed' }> | undefined; readonly said: string; readonly action: string; readonly filed: string; readonly reviews: readonly (RowReview | undefined)[]; readonly onRecord: string | null; readonly report: string; readonly pr: string; readonly head: string };
   /** The summary from storage, a fresh listing and the one event emitted for the verdict's write. */
   const summaries = async (h: ReturnType<typeof bootHarness>, id: string): Promise<readonly (RowReview | undefined)[]> => {
@@ -1377,6 +1395,7 @@ describe('a review that could not read the change (row 4)', () => {
     { reason: 'a refused report', report: BLOCKED, why: 'sandbox_apply: Operation not permitted' },
     { reason: 'a missing report', report: null, why: 'the review left no readable report' },
     { reason: 'an unreadable report', report: 'unreadable report', why: 'the review left no readable report' },
+    { reason: 'a list that lost an item', report: LOST, why: "the reviewer's list is no verdict: a finding in it had no path, line or known severity — it held: must-fix src/a.cjs:1 — wrong" },
   ])('files no verdict for $reason, and says on the reviewed task that nobody read it', async ({ report, why }) => {
     const e = await ended(report, done);
     // The verdict is what every screen and `disposition.ts` read: none is filed, and none is invented.

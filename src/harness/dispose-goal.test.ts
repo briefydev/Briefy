@@ -51,7 +51,7 @@ const takeable: GoalInput = {
 
 describe('disposeGoal', () => {
   it('takes a goal whose every task was takeable and whose branch passed the repo’s checks', () => {
-    expect(disposeGoal(takeable)).toEqual({ take: true, why: 'every task verified and independently reviewed · the goal branch passes .briefy.json' });
+    expect(disposeGoal(takeable)).toEqual({ take: true, why: 'every task verified and reviewed · the goal branch passes .briefy.json' });
   });
 
   it('never takes on a dial that did not ask for it, and names the dial and the way to land it', () => {
@@ -83,13 +83,12 @@ describe('disposeGoal', () => {
     expect(disposeGoal({ ...takeable, declaredChecks: 0, tasks: [{ id: '2', verdict: heldBack }] }).take).toBe(false);
   });
 
-  // The drive of 2026-12-10: a task's must-fix left standing after its fix round is that task's note on full-auto (owner,
-  // 2026-12-05), and the goal that lands it says so on its own merge — never "reviewed" and nothing more.
-  it('takes a goal whose task stands with must-fix after its fix round, naming them on its merge', () => {
-    const standing: Verdict = { ...took, standing: '1 must-fix stand unfixed' };
-    const v = disposeGoal({ ...takeable, tasks: [{ id: '1', verdict: took }, { id: '2', verdict: standing }] });
-    expect([v.take, v.note]).toEqual([true, 'task #2: 1 must-fix stand unfixed']);
-    expect(v.why).toContain('note: task #2: 1 must-fix stand unfixed');
+  // Each task's notes ride the goal's merge: must-fix left after its fix round, a review not independent or that did not
+  // read the change. The goal never says "independently reviewed" over them.
+  it.each(['1 must-fix stand unfixed', 'reviewed by codex, which also wrote part of this — not independent'])('takes a goal whose task carries a note, naming it on its merge: %s', (note) => {
+    const v = disposeGoal({ ...takeable, tasks: [{ id: '1', verdict: took }, { id: '2', verdict: { ...took, note } }] });
+    expect([v.take, v.note]).toEqual([true, `task #2: ${note}`]);
+    expect(v.why).toBe(`every task verified and reviewed · the goal branch passes .briefy.json · note: task #2: ${note}`);
   });
 
   // The whole point of asking each task as well: a goal's own gate cannot see that one of its tasks was reviewed

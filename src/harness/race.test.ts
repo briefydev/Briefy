@@ -67,8 +67,8 @@ describe('a race', () => {
     expect(lastWord(h.seen, '2')).toContain('race r1: won — 0 must-fix left');
   });
 
-  // Task row 32, lever 7: running beats reading — a rival's tests passed outranks a review's count.
-  it('ranks the attempt that passes its rival’s tests above the one its review liked better', async () => {
+  // Task row 32, lever 7: running beats reading — the attempts' tests passed outrank a review's count.
+  it('ranks the attempt that passes more attempts’ tests above the one its review liked better', async () => {
     const { h, merged } = await raced((h) => {
       expect(fakeDone(h.store, '1').ok).toBe(true);
       expect(fakeDone(h.store, '2').ok).toBe(true);
@@ -76,7 +76,7 @@ describe('a race', () => {
       reviewed(h, '2', 0);
     }, { '1': 1, '2': 0 });
     expect(merged).toEqual(['1']);
-    expect(lastWord(h.seen, '2')).toContain("lost to #1 — passed 0 of 1 rivals' tests · 0 must-fix left");
+    expect(lastWord(h.seen, '2')).toContain("lost to #1 — passed 0 of 2 attempts' tests · 0 must-fix left");
   });
 
   // Seen live, 2026-11-29, in both orders: a review's must-fix now goes back into the attempt's own session, with no

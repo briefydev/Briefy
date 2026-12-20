@@ -9,7 +9,7 @@ import { runtimeName } from '../core/runtime.js';
 import { browserInstalled } from '../workers/browser.js';
 import { access, readdir, readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
-import { readConfig, type Config } from '../core/config.js';
+import { PUBLISHING_SAID, publishingDoor, readConfig, rolesIn, type Config } from '../core/config.js';
 import { SQLITE_NAME } from '../memory/db.js';
 import { homeUnusable, paths, socketAnswers, socketTooLong } from '../core/paths.js';
 import { err, tryCatch, type Result } from '../core/result.js';
@@ -36,7 +36,7 @@ import { foldRow } from '../ui/markdown.js';
 import { folderState, repoRoot } from '../core/repo.js';
 import { placeSaid, STARTS_HERE } from '../core/refuse-init.js';
 import { repoKey, folderKey } from '../core/same-path.js';
-import { PUBLISHING_SAID, publishingDoor, rolesIn } from '../core/config.js';
+import { workerSetupCheck } from '../workers/worker-setup.js';
 import { assignmentInput, type Outcomes } from './assign.js';
 import { candidates } from '../providers/index.js';
 import { cliInstallation, planInstallation, startingFront, unchosenSaid } from '../providers/front.js';
@@ -338,7 +338,7 @@ export const footprintCheck = async (table: () => Promise<Result<readonly Held[]
 
 /** Every check, in the order a developer would ask them. */
 export const doctor = async (cwd: string): Promise<readonly Check[]> => {
-  return [runtimeCheck(), await installCheck(cwd), await loginsCheck(cwd), jailCheck(), await browserCheck(), await daemonCheck(), await footprintCheck(), await terminalCheck(), await stallsCheck(), storeCheck(), ...await repositoryChecks(cwd), await worktreesCheck(), await prCheck(), await sshCheck(), await configCheck()];
+  return [runtimeCheck(), await installCheck(cwd), await loginsCheck(cwd), jailCheck(), await workerSetupCheck(cwd), await browserCheck(), await daemonCheck(), await footprintCheck(), await terminalCheck(), await stallsCheck(), storeCheck(), ...await repositoryChecks(cwd), await worktreesCheck(), await prCheck(), await sshCheck(), await configCheck()];
 };
 
 /** The mark, the name and the detail; then any `more`, indented to where the detail starts. */

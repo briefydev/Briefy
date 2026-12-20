@@ -158,19 +158,18 @@ export type Declared = { readonly checks: readonly DeclaredCheck[]; readonly slo
 export const LOOP_REMOVED = `the lean loop was removed: ${DECLARATION}'s "loop" key is ignored and this repo runs the default path`;
 
 /** The note for a repo with no declaration: nothing blocks, and the one way to get checks is said. */
-export const NONE_DECLARED = `no checks declared in ${DECLARATION} — commit and summary are the gate; /checks ci has your agent declare them`;
+export const NONE_DECLARED = `no checks declared in ${DECLARATION}, so Briefy ran none of this project’s tests and checked only the commit and its summary; /checks ci has your agent declare them`;
 
 /** Whether a task here may be judged at all: a declaration it can read — or none, which holds with its note and is
  *  said `ungated` on the verdict. Only a declaration the parser cannot read fails it. */
 export const contractHolds = (d: Declared): boolean => d.source !== 'malformed';
 
-/** **How many checks vouch for a branch**: the checkout's declaration, or — where it declares nothing — what the
- *  branch's own declaration brought, which the verifier already ran as the gate (`verify.ts gateOf`). The take read
- *  the declaration alone, so task #83's 13 green tests were "nothing mechanical vouches" a moment after they ran. */
-export const vouchingFor = async (cwd: string, branch: string | null): Promise<number> => {
-  const declared = await declaredChecks(cwd, '');
-  if (declared.checks.length > 0 || declared.source === 'malformed' || branch === null || branch === '') return declared.checks.length;
-  return Math.min((await declaredChecks(cwd, branch)).checks.length, ADDED_MAX);
+/** **How many checks vouch for a branch**: those declared on the branch it lands on, never what the branch declares
+ *  itself — a worker's own check could only print "all good". `added`: the names of those the branch adds, said apart. */
+export const vouchingFor = async (cwd: string, branch: string | null): Promise<{ readonly declared: number; readonly added: readonly string[] }> => {
+  const declared = (await declaredChecks(cwd, '')).checks, names = new Set(declared.map((c) => c.name));
+  const own = branch === null || branch === '' ? [] : (await declaredChecks(cwd, branch)).checks;
+  return { declared: declared.length, added: own.filter((c) => !names.has(c.name)).map((c) => c.name) };
 };
 
 /** **What a branch brought as its own gate**, where its base declares none (`verify.ts gateOf`): the checks its own

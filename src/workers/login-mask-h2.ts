@@ -3,7 +3,7 @@
 // any time — gets the same swap the HTTP/1.1 forwarder makes: the placeholder in a carrier header becomes the real
 // token, and the stream goes on to the vendor over HTTP/2, one pooled session per forwarder. A stream with no
 // placeholder of a room's is refused, as a call is.
-import { connect, createServer, type ClientHttp2Session, type Http2Server, type Http2Stream, type IncomingHttpHeaders, type OutgoingHttpHeaders, type ServerHttp2Stream } from 'node:http2';
+import { connect, constants, createServer, type ClientHttp2Session, type Http2Server, type Http2Stream, type IncomingHttpHeaders, type OutgoingHttpHeaders, type ServerHttp2Stream } from 'node:http2';
 import type { Upstream } from './login-mask.js';
 
 /** A room's placeholder found in a call's headers, the real token it stands for now, what reads the login again where
@@ -116,6 +116,8 @@ export const h2Lane = (o: { readonly upstream: Upstream; readonly carriers: read
   };
   const carry = async (stream: ServerHttp2Stream, headers: IncomingHttpHeaders): Promise<void> => {
     const passed = await vetted(o, { method: headers[':method'] ?? '', url: headers[':path'] ?? '/', headers });
+    // A room may cancel while its stream is vetted or answered; writing to it then throws and ends the thread.
+    if (stream.closed || stream.destroyed) return;
     if ('refused' in passed) {
       stream.respond({ ':status': FORBIDDEN, 'content-type': JSON_TYPE });
       stream.end(refusalBody(o.words(passed.refused)));
@@ -123,13 +125,14 @@ export const h2Lane = (o: { readonly upstream: Upstream; readonly carriers: read
     }
     const { said, path, found } = passed;
     const up = vendor().request({ ...onward(headers, o.carriers, found), ':path': path });
+    stream.once('close', () => { if (!up.closed) up.close(constants.NGHTTP2_CANCEL); });
     let trailers: IncomingHttpHeaders = {};
     // The vendor's answer untouched, its trailers too: a streaming reply may end in them.
     up.once('response', (h) => {
       const status = h[':status'] ?? BAD_GATEWAY;
       if (turnedAway(status)) o.witness({ ...said, outcome: `${String(status)} from ${o.upstream.host}` });
       if (refusesLogin(status)) found.again();
-      stream.respond(answered(h), { waitForTrailers: true });
+      if (!stream.closed && !stream.destroyed) stream.respond(answered(h), { waitForTrailers: true });
     });
     up.once('trailers', (t) => {
       trailers = t;
@@ -137,8 +140,8 @@ export const h2Lane = (o: { readonly upstream: Upstream; readonly carriers: read
     stream.once('wantTrailers', () => {
       stream.sendTrailers(plain(trailers));
     });
-    up.once('error', () => stream.destroy());
-    stream.once('error', () => up.destroy());
+    up.on('error', () => stream.destroy());
+    stream.on('error', () => up.destroy());
     stream.pipe(up);
     up.pipe(stream);
   };

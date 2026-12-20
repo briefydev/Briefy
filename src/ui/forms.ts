@@ -114,7 +114,7 @@ const merged = (e: Extract<Stamped, { type: 'task.merged' }>): Pair => {
   const rest = e.files.length > shown.length ? ` … +${String(e.files.length - shown.length)} more` : '';
   const files = shown.length === 0 ? '' : `${shown.join(', ')}${rest}`;
   return e.auto
-    ? pair({ key: `merged:${e.taskId}`, verb: `#${e.taskId}`, task: e.taskId, subject: `taken for you · ${e.branch}`, result: `verified · reviewed clean${files === '' ? '' : ` · ${files}`}` })
+    ? pair({ key: `merged:${e.taskId}`, verb: `#${e.taskId}`, task: e.taskId, subject: `taken for you · ${e.branch}`, result: `verified · ${e.note === undefined ? 'reviewed clean' : `note: ${e.note}`}${files === '' ? '' : ` · ${files}`}` })
     : pair({ key: `merged:${e.taskId}`, verb: `#${e.taskId}`, task: e.taskId, subject: `merged · ${e.branch}`, result: files });
 };
 

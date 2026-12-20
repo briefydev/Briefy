@@ -1,10 +1,11 @@
 // Task row 7: the terminal you drive carries your own agent's config — your settings, skills and servers — minus
 // how the CLI would sign in and the plugins it cannot load inside the jail; and what may hold your secrets is yours alone.
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { tempDir } from './fixture.js';
-import { seedOwnConfig } from './own-config.js';
+import { paths } from '../core/paths.js';
+import { mcpConfigFile, seedOwnConfig, sweepMcpConfigs } from './own-config.js';
 
 const developer = async (servers: Record<string, unknown> | null): Promise<string> => {
   const from = await tempDir();
@@ -31,8 +32,29 @@ describe("the developer's own config, on the terminal they drive", () => {
   it('hands over their own MCP servers, and nothing else of the file that lists them', async () => {
     const servers = { docs: { command: 'docs-mcp', args: ['--port', '0'] } };
     const mcp = seedOwnConfig(await tempDir(), await developer(servers));
-    expect(mcp).not.toBeNull();
-    expect(JSON.parse(mcp ?? '')).toEqual({ mcpServers: servers });
-    expect(mcp).not.toContain('someone');
+    expect(mcp).toEqual(servers);
+    expect(JSON.stringify(mcp)).not.toContain('someone');
+  });
+});
+
+describe('MCP servers handed to a CLI', () => {
+  const servers = { docs: { command: 'docs-mcp', env: { DOCS_TOKEN: 'tok-1' } }, web: { type: 'http', url: 'https://web.example/mcp', headers: { Authorization: 'Bearer tok-2' } } };
+
+  it('go in a file only you can read, in Briefy’s home, named on the command line by its path alone, gone once the session ends', async () => {
+    const file = mcpConfigFile(servers), path = file.path ?? '';
+    expect([path.startsWith(paths.home), file.flags]).toEqual([true, ['--mcp-config', path]]);
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ mcpServers: servers });
+    await file.remove();
+    expect(existsSync(path)).toBe(false);
+    expect(mcpConfigFile({})).toMatchObject({ path: null, flags: [] });
+  });
+
+  it('are swept at the next start where a daemon that stopped left them, and kept where this one wrote them', async () => {
+    const path = mcpConfigFile(servers).path ?? '';
+    await sweepMcpConfigs(0);
+    expect(existsSync(path)).toBe(true);
+    await sweepMcpConfigs(Date.now() + 1000);
+    expect(existsSync(path)).toBe(false);
   });
 });

@@ -173,9 +173,13 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   A repo that declares no checks has no gate, and the task says so: `no checks declared in .briefy.json — commit and
   summary are the gate; /checks ci has your agent declare them`. Nothing is written into your repo to hide that.
 - **A worker on your plan's own CLI is your own agent** (the one that reads `SKILL.md` skills). It starts with your instructions, skills, commands, agents, output
-  styles and deny and ask rules, and never the repo's settings. Left out: your hooks, your plugins, and a skill, command
-  or agent that declares hooks or MCP servers of its own, since those would run outside the sandbox with nobody there;
-  and your `env` values and allow rules, since every command and edit is still Briefy's to rule on. Name an MCP server for your workers with `/context add`.
+  styles and deny and ask rules, and never the repo's settings. It also gets the MCP servers your CLI starts in that
+  folder: yours, and where you trusted the folder in your own CLI, the folder's own and the `.mcp.json` servers you
+  approved there, each started inside the sandbox. In a trusted folder it gets the repo's skills, commands and agents
+  too, each name led by the repo's config folder. Left out: every hook, yours and the repo's (`briefy doctor` lists them), your plugins,
+  and a skill, command or agent that declares hooks or MCP servers of its own, since those would run outside the
+  sandbox with nobody there; and your `env` values and allow rules, since every command and edit is still Briefy's to
+  rule on. `/context add` names one more server for every worker.
 - **Packs hand a worker the know-how its work needs.** You may have no skill for a film, a workbook or a deck. Every
   worker started on that same CLI gets Briefy's packs (`video`, `excel`, `presentations`) as that CLI's own skills, with no setup. A repo narrows them (`"packs": ["video"]` in
   `.briefy.json`) or turns them off (`"packs": []`). Packs are Briefy's own, shipped with it and never fetched. [The detail](how-it-works.md#packs).
@@ -387,7 +391,10 @@ this machine and shows how often it would have fired; then you choose whether it
 - **Your other agents and scripts.** `briefy mcp` makes Briefy an MCP server (`say`, `wait`, `board`);
   `briefy say "<line>" --wait --json` files work from a script; [docs/sdk.md](sdk.md) covers the socket API.
 - **Work that arrives by itself.** `/every night <line>` runs a line on a clock; `/linear` turns labelled Linear issues
-  into tasks; `/slack` brings Briefy into a Slack DM.
+  into tasks; `/slack` brings Briefy into a Slack DM. In a repo on GitHub, every open issue labelled `briefy` becomes a
+  task while Briefy runs there: it looks every two minutes, posts "On it" on the issue under your login, files the
+  issue, and its pull request closes it. An issue already carrying that comment is never taken again; where the comment
+  cannot be posted, nothing is filed. Remove the label to stop it.
 
 ### Turning a feature off
 

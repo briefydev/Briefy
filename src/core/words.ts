@@ -242,10 +242,8 @@ export const UNGATED_OWN = 'ungated — none of the project’s checks ran';
 /** **A finish over red checks** (step 4, #179): the verifier refused, the judge took the report anyway (`recourse.ts`),
  *  and the row, the chat and the board said only `done`. Said beside the state wherever `UNGATED` is. */
 export const acceptedOverRed = (failing: readonly string[]): string => `accepted over red checks: ${failing.join(', ')}`;
-/** **A finish whose only red is a test already failing on the branch it lands on** (the third 17-job matrix, 2026-11-30):
- *  every case the change fails fails the same way on the base (`base-red.ts`), and the
- *  screen still said "not done" and "accepted over red checks". It is said as what it is, the base's failures apart. */
-export const passedApartFromBase = (on: { readonly tests: number; readonly branch: string }): string => `passed apart from ${plural(on.tests, 'test')} already failing on ${on.branch}`;
+/** A finish whose only red was red the same way on the branch it lands on: still red, never said as done or a pass. */
+export const redAsBefore = (on: { readonly tests: number; readonly branch: string }): string => `still red, as before: ${plural(on.tests, 'test')} already failing on ${on.branch}`;
 /** How the events of a taken refusal are worded (`recourse.ts`), one spelling with the pull request that reads them back
  *  (`pr-publication-evidence.ts`): who took it, and on what. */
 export const ACCEPTED_OVER = 'accepted the report over';

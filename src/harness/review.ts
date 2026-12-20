@@ -298,6 +298,7 @@ export const createReview = (o: ReviewOptions): Review => {
     // unattributed aside its cost reached no row, no `/report` and no sum of what the task cost.
     billedReview(o, row);
     if (!called.ok) { missedCall(row, called.error); return; }
+    if (called.value.session === true) { missedCall(row, '', 'review: full · the quick reviewer asked for a session — a reviewer reads the branch'); return; }
     await pinnedVerdict(row, { found: called.value.findings, by: called.value.by, reviewTaskId: '', of: row, upTo: read.ok ? read.value.head : '' });
   };
 

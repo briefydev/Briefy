@@ -14,7 +14,7 @@ import { fakeDone } from './completion-fixture.js';
 import { NOTHING_SIGNED_IN } from '../providers/auth.js';
 import type { Git } from '../workers/deps.js';
 import { createAsker } from './ask.js';
-import { clearFindings, commitMessage, ONCE_CLEAN, watchClean } from './merge-card.js';
+import { clearFindings, clearForMerge, commitMessage, ONCE_CLEAN, watchClean } from './merge-card.js';
 import { putAsideBack, recoverMergeCheckout } from './merge-stash.js';
 import { mergeTask } from './results.js';
 import { askCarried } from './merge-wait.js';
@@ -85,7 +85,8 @@ describe('/merge on a dirty tree asks once, and the answer carries the merge', (
     const { cards } = await merging('cancel');
     const card = cards[0];
     expect(cards).toHaveLength(1);
-    expect(card?.options).toEqual(['commit', 'stash', 'cancel']);
+    // Cancel first: Enter on the card commits none of your edits.
+    expect(card?.options).toEqual(['cancel', 'commit', 'stash']);
     // The paths, named on the card: a card that makes you leave it to go and look has answered nothing.
     expect(card?.text).toContain('MINE.md');
     // Every answer says what it costs — the row you are on draws it (`cockpit-modals.ts costRows`).
@@ -376,6 +377,20 @@ it.each([
     expect(asker.pending()).toHaveLength(0);
     expect(await pending).toEqual({ ok: false, error: `${reason}; nobody answered the findings card, so nothing was merged — /review 4 reads them` });
     expect(vi.getTimerCount()).toBe(0);
+  } finally { asker.denyAll(); vi.useRealTimers(); }
+});
+
+it('withdraws an unanswered checkout card on the clock, so the merge lock goes and none of your edits is committed', async () => {
+  vi.useFakeTimers();
+  const asker = createAsker(createBus());
+  const commits: string[] = [];
+  const pending = clearForMerge({ asker, label: 'task #4', onto: 'main', status: () => Promise.resolve(ok([' M MINE.md'])), touched: () => Promise.resolve(ok(['MINE.md'])), commit: (message) => { commits.push(message); return Promise.resolve(ok('')); }, stash: () => Promise.resolve(ok('')) });
+  try {
+    await vi.waitFor(() => { expect(asker.pending()).toHaveLength(1); });
+    await vi.runAllTimersAsync();
+    expect(asker.pending()).toHaveLength(0);
+    expect((await pending).ok).toBe(false);
+    expect(commits).toEqual([]);
   } finally { asker.denyAll(); vi.useRealTimers(); }
 });
 

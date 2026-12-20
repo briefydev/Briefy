@@ -27,13 +27,13 @@ const twoAttempts = async (): Promise<{ readonly repo: string; readonly base: st
 };
 
 describe('crossPassed', () => {
-  onHost('scores each attempt by the rivals’ tests it passes, in the jail', async () => {
+  onHost('scores each attempt by the attempts’ tests it passes, its own included, in the jail', async () => {
     const { repo, base } = await twoAttempts();
     const scores = await crossPassed(repo, [
       { id: '1', branch: 'right', base },
       { id: '2', branch: 'wrong', base },
     ]);
-    expect(Object.fromEntries(scores)).toEqual({ '1': 1, '2': 0 });
+    expect(Object.fromEntries(scores)).toEqual({ '1': 2, '2': 1 });
     expect(sh(repo, 'worktree', 'list').split('\n')).toHaveLength(1);
   });
   it('runs nothing with fewer than two finished', async () => {
@@ -58,6 +58,7 @@ const SAID: Readonly<Record<string, Readonly<Record<string, Check>>>> = {
   right: { [RIGHT]: said.green(2), [WRONG]: PS(WRONG), [NAMED]: LIMIT },
   wrong: { [RIGHT]: said.red(RIGHT, 'adult > eighteen is adult', 'AssertionError: expected false to be true // Object.is equality'), [WRONG]: PS(WRONG), [NAMED]: LIMIT },
   named: { [RIGHT]: said.green(2), [WRONG]: PS(WRONG), [NAMED]: said.green(2) },
+  quiet: { [RIGHT]: said.green(2), [WRONG]: PS(WRONG), [NAMED]: LIMIT },
 };
 
 /** Three attempts at adult(age) over a base whose suite holds a red of its own: `right`, and a test of its own that passes
@@ -75,6 +76,7 @@ const threeAttempts = async () => {
   await attempt('right', { 'src/age.js': 'export const adult = (age) => age >= 18;\n', [RIGHT]: "import { adult } from './age.js';\n", [OLD]: '// passes before the build\n' });
   await attempt('wrong', { 'src/age.js': 'export const adult = (age) => age > 18;\n', [WRONG]: "import { adult } from './age.js';\n" });
   await attempt('named', { 'src/age.js': 'export const adult = (age) => age >= 18;\nexport const LIMIT = 18;\n', [NAMED]: "import { adult, LIMIT } from './age.js';\n" });
+  await attempt('quiet', { 'src/age.js': 'export const adult = (age) => age >= 18;\n' });
   sh(repo, 'checkout', '-q', 'main');
   const calls: string[] = [];
   const runner = (dir: string) => ok((c: { readonly run: string }): Promise<Check> => {
@@ -122,9 +124,16 @@ describe('crossRuns', () => {
     expect(calls.filter((c) => c.endsWith(OLD))).toEqual([`base ${OLD}`]);
   });
 
-  it('scores each attempt by the rivals of which no counted case failed', async () => {
+  it('scores each attempt by the attempts, its own included, of which no counted case failed', async () => {
     const { repo, calls, runner, done } = await threeAttempts();
-    expect(Object.fromEntries(await crossPassed(repo, done, { runner }))).toEqual({ '1': 2, '2': 1, '3': 2 });
+    expect(Object.fromEntries(await crossPassed(repo, done, { runner }))).toEqual({ '1': 3, '2': 2, '3': 3 });
     expect(calls).toHaveLength(13);
+  });
+
+  // An attempt that wrote tests lost to one that wrote none and passed them: it was never held to its own.
+  it('ties an attempt that wrote tests with one that wrote none and passes them', async () => {
+    const { repo, runner, done } = await threeAttempts();
+    const quiet = { id: '4', branch: 'quiet', base: done[0]?.base ?? '' };
+    expect(Object.fromEntries(await crossPassed(repo, [done[0] ?? quiet, quiet], { runner }))).toEqual({ '1': 1, '4': 1 });
   });
 });

@@ -250,7 +250,8 @@ at every start, so a change to it reaches the start after next.
   builds a PDF and a web page, not a PowerPoint file.
 - Where the repo declares no checks, the checks a task's own `.briefy.json` declares gate that task. The task that
   sets up a Reel declares the render that keeps it, so its first Reel is rendered, measured and kept before the task
-  can finish. Where the repo declares checks, those are yours: a task's change to them gates the next task, not
+  can finish. They never count as checks declared: the merge says `no checks declared` and names them apart, as
+  `checks this task added itself, not counted as declared: render`. Where the repo declares checks, those are yours: a task's change to them gates the next task, not
   itself. A task's own new checks, under names yours do not use, run beside yours on that task: a second film's task
   declares `render-short` beside your `render`, so its Short is rendered, measured and kept too. A task's checks can
   only add proof; they never change, replace or remove one of yours, and they never vouch for the work: where none of
@@ -401,12 +402,19 @@ there too.
 its diff: a slide's diff is markup, and whether the slide reads is seen. So a task that made a file — a film, a deck,
 a workbook, a PDF — is always read by a reviewer session, whatever its size and however few code lines it moved: the
 lines say how likely code is to hide a bug, not whether a film is what was asked. The quick read, one call on another
-model, is for changes that made no file. The task's row says why, and promises only what the reviewer can do: it opens
+model, is for changes that made no file and moved 250 lines or fewer, every line counted, tests and docs too; the
+quick reviewer reads the request, and where it asks for a thorough review, or the diff alone cannot settle it, the
+reviewer asks for a session, which then reads the branch. The task's row says why, and promises only what the reviewer can do: it opens
 the picture Briefy drew (a film's frames, a PDF's pages) —
 `review: full · it made a film — a reviewer opens its picture and checks it against what was asked` — or, for a file
 Briefy draws no picture of (a workbook, a .pptx deck), checks what Briefy measured of it. (A folder that turned own
 calls off and set `/effort low` keeps the one quick read it chose for every change.) A fix filed as its own task is
 re-checked in one call; that call is shown what the fix made, in the same words, after what the review had found.
+
+Every review checks each thing the request asks for, in its own words, beside the spec's Accept and Omission lines,
+and names each ask the change leaves undone or only partly done as a must-fix that quotes it. A plain-words request
+with no `Done when` line is read the same way. The must-fix goes back once in the review's fix round; on full-auto what
+is still left after it merges as a note on the merge.
 
 The reviewer's brief leads with what the task's checks kept, right after the owner's own words: each file's path, its
 measures, its fingerprint and where its sheet is. It asks the reviewer to compare the two first, then to read the
@@ -573,7 +581,8 @@ store, `artifacts/<first two letters>/<SHA-256>/`, and removes the ones nothing 
 ### Two results to look at, and you pick
 
 `/race <what to build>` files the same work once per worker model signed in, and the evidence picks the winner: a
-failed attempt is out, then the most rivals' tests passed, the fewest must-fix left, the faster, the cheaper. That
+failed attempt is out, then the most attempts' tests passed (each attempt is held to the tests it wrote as well as
+to its rivals'), the fewest must-fix left, the faster, the cheaper. That
 says nothing of which of two films is the better one. On one finished video, model judges and human editors agree
 at 0.10 to 0.15, where 0 is chance, and two humans agree no better.
 
@@ -777,7 +786,9 @@ CLIs.
   Briefy's own packs, all of them or those the repo names ([Packs](#packs)). The native Codex
   session lists no skills. For the Codex worker it is not established whether your skills load. The fourteen CLIs
   keep their built-in commands; most do not carry your own.
-- **MCP servers**: `works` means the servers you added with `/context`, and only those. The Codex worker also
+- **MCP servers**: `works` means the servers you added with `/context`. The worker on the CLI that reads `SKILL.md` skills also starts the
+  servers your own CLI starts in that folder: your user-scope ones, and in a folder you trusted, the folder's own and
+  the `.mcp.json` ones you approved, each inside the sandbox. The Codex worker also
   reads a copy of your own Codex `config.toml`, so the servers named there reach it. Key and local model workers
   have a fixed tool list and take no servers. Of the fourteen CLIs, one reads a copy of your own configuration, one
   is not established, and the others start with a configuration that is the room's, not yours.
@@ -1062,10 +1073,13 @@ When you open a CLI yourself, more of it is yours:
   one more question is asked of that red, below: was it there before the task began. A failure alone, a run
   with no tests, or missing isolation evidence cannot establish timeout recovery. A whole-check execution timeout
   is not retried through this recovery path.
+- **Nothing committed goes back at once.** A task whose branch changes no file beyond its base is sent back without
+  running any check: they would run on a tree identical to the base.
 - **A check that was already red is not the task's.** When a check refuses a report, Briefy runs that check once more on
   the commit the task started from, on the failing files alone where the check names them. Every failing case failing
   there too, by its full name, or the same words from a run that names no case or never started, means the failure was
-  there before the task began. The report is taken and the row says `passed apart from 2 tests already failing on main`;
+  there before the task began. The report is taken, not sent back, and the row says
+  `still red, as before: 2 tests already failing on main`. It is still red, so full-auto does not merge it;
   where the run counts no cases, or was stopped at its time limit, it says
   `accepted over red checks: test — the verifier: test failed the same way before this task began`.
 - **Any other red goes back to the agent that did the work**, with the check's own output, for at most two more tries:
@@ -1134,6 +1148,8 @@ When you open a CLI yourself, more of it is yours:
   input overflow holds instead of dropping protected goal words. The completion basis includes these references
   and filing records; older goal completion proofs require a fresh check. A goal finishes on its tasks' declared
   checks and its branch's, with no model judging it, so this does not establish semantic coverage of every requirement.
+  On the goal's combined branch, the tests that reach every file the goal changed run, however its tasks' own runs
+  went: a task's passing run says nothing of how its change works with another's.
 - **Accounting parents persist with work.** Direct front inputs and stateless tool calls carry their durable
   request into task/goal filing; compiler calls and existing review bills resolve that parent.
   The parent is bound atomically and cannot be replaced when work resumes. Legacy work receives one explicitly

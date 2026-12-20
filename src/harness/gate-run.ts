@@ -18,7 +18,7 @@ import { keeping } from './kept.js';
 import { probeIn } from './kept-probe.js';
 import { gateRecorder, receiptsFor } from './receipts.js';
 import { noted } from './steady.js';
-import { formOf, GOAL_TESTS_COVERED, planned, ruleUncovered, saidTimedOut, scopedCheck, scopeOf, touchedOf, widerFor } from './verify-scope.js';
+import { formOf, GOAL_UNCHANGED, planned, ruleUncovered, saidTimedOut, scopedCheck, scopeOf, touchedOf, widerFor } from './verify-scope.js';
 import { changedIn, clean, command, gateOf, touchedIn, wholeRun, type Check, type VerifyInput } from './verify.js';
 
 /** What the gate reads: the checkout and where its work starts, never the report. `signal`: the watch's life — a run
@@ -66,7 +66,7 @@ export const gateChecks = async ({ cwd, base, jail, ruleChecks = [], repo, full,
     // goal's tests; other checks still see the whole goal change.
     // A check that keeps files is no suite to narrow: narrowed, or covered and not run, it would pass and keep nothing.
     const whole = c.keeps === undefined, suite = whole && takesTests(c);
-    const ran = suite && goalTests !== undefined ? goalTests.length === 0 ? { name: c.name, ok: true, evidence: GOAL_TESTS_COVERED } : await remaining(c, goalTests) : whole && touched?.length === 0 ? await wholeRun(cwd, gated, receipt, signal)(c) : await scoped(c);
+    const ran = suite && goalTests !== undefined ? goalTests.length === 0 ? { name: c.name, ok: true, evidence: GOAL_UNCHANGED } : await remaining(c, goalTests) : whole && touched?.length === 0 ? await wholeRun(cwd, gated, receipt, signal)(c) : await scoped(c);
     return { ...(await newerSaid({ cwd, base, checksRef }, ran)), ...(takesTests(c) && ran.unrun !== true ? { tests: true } : {}) };
   };
   // One after another, as `repoChecks` runs them: side by side they starved each other past their time (`core/series.ts`).
