@@ -74,8 +74,8 @@ export const notesOf = (store: Store, row: TaskRow, answer: 'notes' | 'findings'
   if (report === null) return err('the reviewer left no JSON answer in report.notes');
   if (!reviewRan(report)) return err(`the reviewer did not read the change — ${notRead(report)}`);
   if (answer === 'findings') {
-    const read = reviewFindings(report);
-    return read.ok ? ok(JSON.stringify({ findings: read.value })) : read;
+    const read = reviewFindings(report), session = reviewJson(report.notes ?? '', z.object({ session: z.literal(true) })) ?? {};
+    return read.ok ? ok(JSON.stringify({ findings: read.value, ...session })) : read;
   }
   const text = attempt(() => reviewAnswerText(store, row, report));
   if (!text.ok) return err(text.error.message);

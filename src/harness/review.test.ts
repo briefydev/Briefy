@@ -1250,8 +1250,8 @@ describe('one call with the diff on the other model (fix 4)', () => {
   // saw. A change one call cannot hold whole goes to a reviewer session, and the task is told why.
   it('hands a change too big for one call to a reviewer session, and never calls it clean', async () => {
     const asked: string[] = [];
-    // Big in its tests, small in its code (task row 60): the measure buys the quick read, and the call cannot hold it.
-    const big = Array.from({ length: 9000 }, (_, i) => `row,${String(i)}`).join('\n');
+    // Few lines, each long: the measure buys the quick read, and the call cannot hold it.
+    const big = Array.from({ length: 200 }, (_, i) => `row,${String(i)},${'x'.repeat(2000)}`).join('\n');
     const { h, id, started } = await reviewedWith({ answer: replying('{"findings":[]}', asked), then: { ...BRANCHED.then, 'data.test.js': `${big}\n` } });
     expect(asked).toEqual([]);
     expect(started).toHaveLength(1);
@@ -1267,6 +1267,14 @@ describe('one call with the diff on the other model (fix 4)', () => {
     review.stop();
     expect({ judged: judged.depth.length, calls: asked.length, sessions: started.length }).toEqual({ judged: 0, calls: 1, sessions: 0 });
     expect(h.seen.some((e) => e.type === 'task.alert' && e.taskId === id && e.detail.startsWith('review: quick · 1 lines changed'))).toBe(true);
+  });
+
+  // A request for a proper review got a quick one: the quick reviewer, reading the request, asks for a session itself.
+  it('starts a reviewer session where the quick reviewer asks for one', async () => {
+    const { h, id, started, review } = await reviewedWith({ answer: replying('{"findings":[],"session":true}') });
+    review.stop();
+    expect(started).toHaveLength(1);
+    expect(h.seen.some((e) => e.type === 'task.alert' && e.taskId === id && e.detail === 'review: full · the quick reviewer asked for a session — a reviewer reads the branch')).toBe(true);
   });
 
   it('falls back when the call cannot be made, but refuses a session without a findings verdict', async () => {
