@@ -18,18 +18,9 @@ import { log } from '../core/log.js';
 import { endedOr, GONE, ownInto, type Caller, type Filed, type Filing, type Own } from './front-lane.js';
 import { workNamed } from './review-name.js';
 
-/** The kinds a forced `kind: 'task'` is allowed to override. The `+` dialog asks for a piece of work, so a line
- *  the router left to the model — every question, every piece of work, and whatever else was typed there — is filed
- *  as the task it was typed as.
- *
- *  A command, a control line and a memory line are not guesses: the router reads those from the shape of the
- *  line, and its reading wins. `/model`, typed into `+`, was filed as task #60 and the worker read "/model" as
- *  the work — it added `"model"` to `checks` in `.briefy.json` and committed it (R27, the owner, 2026-09-08).
- *  The forced kind was the bypass; it keeps its purpose and loses the bypass. */
+/** `+` files a line as a task unless it is a slash command. */
 const FORCEABLE: ReadonlySet<TurnKind> = new Set<TurnKind>(['chat']);
 
-/** No word pattern keeps a line as a rule here: the chat's model reads it and keeps what should be kept with `remember`.
- *  The re-read that did (P13) kept a question as a standing rule, "never change anything …" (developer drive, 2026-12-10). */
 export const forcedKind = (input: string, forced: 'task' | undefined): TurnKind => {
   const read = route(input).kind;
   return forced !== undefined && FORCEABLE.has(read) ? forced : read;

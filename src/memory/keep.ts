@@ -4,7 +4,6 @@
 // answers with the curator's own ack.
 import type { Curator } from './curator.js';
 import { limitOfRule } from '../core/limits.js';
-import { unsureKindRest } from '../core/router.js';
 import { whereSaid } from '../core/words.js';
 import { preferenceOf, RULE_OPENS } from '../core/prefer.js';
 import { liftOf, memoryRef } from './rules.js';
@@ -72,10 +71,6 @@ export const proposeLine = (curator: Curator, o: Line): ReturnType<Curator['prop
  *  is answered with the enforcer that will hold it — and, for `never ask me`, with the two it declines instead
  *  of asking about (P12). */
 export const keep = (curator: Curator, o: Line): string => {
-  // When unsure, ask once (S47/S67/S108): a line unsure of its kind keeps nothing, and the chips answer the question
-  // with a line that names its kind (`ui/offer.ts`). A kind the caller said settles it.
-  const unsure = o.kind === undefined ? unsureKindRest(o.text) : null;
-  if (unsure !== null) return `Nothing kept yet: keep “${unsure}” as a rule, or as a fact about this project?`;
   const r = proposeLine(curator, o);
   if (!r.ok) return `not kept: ${r.error}`;
   return r.value.kept ? r.value.ack : `already known (${memoryRef(r.value.id)})`;

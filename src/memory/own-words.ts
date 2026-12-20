@@ -19,7 +19,6 @@
 //
 // **It is code, not a model**, and deliberately: a memory turn never touches a model (R1, `harness/front.ts`),
 // and the eval that gates this string-matches the compiled form, which a model's wording cannot be held to. §26.
-import { correctionRest } from '../core/router.js';
 import { whereSaid } from '../core/words.js';
 import { compileRule } from './ratchet.js';
 import { conditionText, splitCondition, type Condition } from './conditions.js';
@@ -322,5 +321,5 @@ export const readOwnWords = (line: string): readonly OwnRule[] => {
 const NAMES_A_TASK = /(?:^|\s)#\d+\b/u;
 /** …or a when-rule (task row 87): advice to every enforcer, and a line briefy acts on all the same (`when.ts`). Never a
  *  correction of the last edit (S47/S67/S108): "Not that edit: keep the retry loop" was kept as "never that edit: …". */
-export const standingLine = (input: string): boolean => !NAMES_A_TASK.test(input) && correctionRest(input) === null && (isWhen(input) || readOwnWords(input).some((r) => r.strength !== 'advice'));
+export const standingLine = (input: string): boolean => !NAMES_A_TASK.test(input) && (isWhen(input) || readOwnWords(input).some((r) => r.strength !== 'advice'));
 

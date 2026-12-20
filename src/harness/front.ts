@@ -9,7 +9,6 @@ import { assemblePrefix } from '../core/prefix.js';
 import { cancellationSignal, withinStop, withoutCancellation } from '../core/abort.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Role } from './roles.js';
-import { keptFor as kept } from './team-rule.js';
 import { taskIn } from '../memory/store.js';
 import { calledOf, chooseFront, cliChoice, cliInstallation, listCandidates, planInstallation, selectFront, startingFront } from '../providers/front.js';
 import { refitOnKeys, stopPlanChat } from './front-refit.js';
@@ -69,9 +68,7 @@ export type Front = FrontTools & Pick<Taken, 'again'> & {
   readonly prefixHash: string;
   /** `as: 'task'` files the line as a task with no model on the path: the `+` dialog is a task by construction
    *  (§5), so "why does the limiter drop" typed into the box is still the task it was typed as. It never
-   *  overrides a reading the router is **certain** of — see `forcedKind`. Everything else lets `route()` decide:
-   *  a command, a control line, a memory line and a mashed keyboard are answered in under a millisecond, and the
-   *  rest is the model's — a question answered, or a task filed through its `delegate` tool (fix 2). */
+   *  overrides a slash command — see `forcedKind`. Everything else that is not a command is the model's. */
   /** `context` (T10): "this tab" from the side panel, put in this turn's state and nowhere else. */
   /** `door: 'remote'`: a turn from the relay or Telegram — no `!` line, and only the commands a phone may run. */
   /** A line sent while another turn answers waits its turn (row 41): `signal` is its caller's connection, and a
@@ -315,12 +312,11 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     run: (input, opts = {}) => keyGate(input, { ...(doorOf(opts) === 'remote' ? {} : { ask: (text, options, outcomes) => asker.ask(text, options, { kind: 'question', outcomes }) }), keep: (spec, key) => o.keys?.keep(spec, key) ?? Promise.resolve(err('API keys are the daemon’s to keep — this boot holds none')) }, (held) => local(o, `t${String(n += 1)}`, { kind: 'command', input: held.input, answer: () => held.said }).then((r) => (r.ok ? ok({ ...r.value, filed: [] }) : r)), () => requests.run({ ref: opts.ref ?? randomUUID(), input }, opts.signal, (caller) => {
       opts = { ...opts, signal: caller };
       const kind = forcedKind(input, opts.as);
-      const here = kind === 'memory' || kind === 'command' ? null : answeredHere(o, input);
+      const here = kind === 'command' ? null : answeredHere(o, input);
       if (isAction(kind, input, here)) {
         const [id, by] = [`t${String(n += 1)}`, { input, ...(opts.from === undefined ? {} : { from: opts.from }) }];
         if (later(kind, input)) return taken.take(input, doorOf(opts), (answer) => local(o, id, { kind: 'command', ...by, answer }));
         return actions.line(holds(kind, input), opts.signal, (own) => {
-          if (kind === 'memory') return local(o, id, { kind, ...by, answer: () => kept(o, id, input) });
           if (kind === 'command') return local(o, id, { kind, ...by, answer: () => commandOn(owned(o, own, caller.request), input, doorOf(opts), { from: opts.from }) });
           if (here !== null) return local(o, id, { kind: 'command', ...by, answer: () => here });
           return boxes.line(id, (signal) => local(o, id, { kind: 'task', ...by, answer: () => delegated(growingDoor(() => ({ ...owned(o, own, caller.request), news: (line) => front.wake(`${EVENT_PREFIX}${line}`) }), o.growth, signal), input, { person: true, ...(opts.from === undefined ? {} : { from: opts.from }), ...sentLine(run, caller.request, id, input) }) }));

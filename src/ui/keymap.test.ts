@@ -485,13 +485,14 @@ describe('the decision under the latest reply (the design, 2026-10-22)', () => {
     expect(digit('4')).toContainEqual({ type: 'edit', action: { type: 'insert', text: '4' } });
     expect(digit('1', { busy: true })).not.toContainEqual({ type: 'line', text: '/merge 12' });
   });
-  // The owner, 2026-11-30: keys pressed under "Keep it as final?" did nothing until `↓`. A digit on an empty line is one
-  // line run; a letter is still typed (`m` of `make it faster` merged a task once), and so is a digit after anything typed.
   it('runs one line on a digit with nothing typed, and types a letter, and a digit after text', () => {
     const lines = (c: KeyContext): number => routeKey(c).filter((x) => x.type === 'line').length;
     const typed = (c: KeyContext, text: string): number => routeKey(c).filter((x) => x.type === 'edit' && x.action.type === 'insert' && x.action.text === text).length;
-    expect(lines(keyContext({ input: '1', chips }))).toBe(1);
-    expect(routeKey(keyContext({ input: '1', chips }))).toEqual([{ type: 'line', text: '/merge 12' }]);
+    expect(lines(keyContext({ input: '2', chips }))).toBe(1);
+    // A merge is never one key: its number steps onto it, and the same number again takes it.
+    expect(routeKey(keyContext({ input: '1', chips }))).toEqual([{ type: 'patch', patch: { offerOn: { at: 40, index: 0 } } }]);
+    expect(routeKey(keyContext({ input: '1', chips, ui: on(0) }))).toEqual([{ type: 'line', text: '/merge 12' }]);
+    expect(routeKey(keyContext({ input: '1', chips, ui: on(1) }))).toEqual([{ type: 'patch', patch: { offerOn: { at: 40, index: 0 } } }]);
     expect([lines(keyContext({ input: 'm', chips })), typed(keyContext({ input: 'm', chips }), 'm')]).toEqual([0, 1]);
     const after = keyContext({ input: '1', chips, editor: { ...keyContext().editor, text: 'take ' } });
     expect([lines(after), typed(after, '1')]).toEqual([0, 1]);
@@ -549,8 +550,8 @@ describe('the chips under the latest reply (T19 row 2)', () => {
     for (const input of ['y', 'd']) expect(routeKey(keyContext({ input, chips }))).toContainEqual({ type: 'edit', action: { type: 'insert', text: input } });
     const merge = [{ key: 'm', label: 'Merge into main?', line: '/merge 12', at: 9 }, { key: 'p', label: 'Pause', line: '/pause 12', at: 9 }];
     for (const input of ['m', 'p']) expect(routeKey(keyContext({ input, chips: merge }))).toContainEqual({ type: 'edit', action: { type: 'insert', text: input } });
-    // A number is the decision's own at once (the owner, 2026-11-30); past its options it is typed.
-    expect(routeKey(keyContext({ input: '1', chips: merge }))).toEqual([{ type: 'line', text: '/merge 12' }]);
+    // A number steps onto a merge before it takes it; past its options it is typed.
+    expect(routeKey(keyContext({ input: '1', chips: merge }))).toEqual([{ type: 'patch', patch: { offerOn: { at: 9, index: 0 } } }]);
     expect(routeKey(keyContext({ input: '5', chips: merge }))).toContainEqual({ type: 'edit', action: { type: 'insert', text: '5' } });
   });
   it('a row of chips that asks nothing is stepped onto the same way, and its Enter is the submit it always was', () => {

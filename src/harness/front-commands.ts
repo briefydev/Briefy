@@ -3,7 +3,6 @@ import { chatgptLine } from './chatgpt-said.js';
 import { keySaid } from './key-said.js';
 import { contextSaid } from './context-said.js';
 import { learnSaid } from '../browser/learn.js';
-import { controlCommand } from '../core/router.js';
 import { TERMINAL } from './landing.js';
 import { readConfig } from '../core/config.js';
 import { asTheme, THEMES } from '../core/theme.js';
@@ -339,14 +338,11 @@ const eachOpen = (o: FrontOptions, target: string, act: (id: string) => Result<s
   return open.length === 0 ? 'nothing is running, paused or queued' : open.map((r) => orError(act(r.id))).join('\n');
 };
 
-/** "stop all tasks" arrives as words (the router's task-control rule); it runs as the command it means. */
-const saidAs = (input: string): string => (input.trim().startsWith('/') ? input : (controlCommand(input) ?? input));
-
 /** A turn from the relay or Telegram runs only the commands a phone may (security pass 2026-09-25), its name read
  *  as `command` reads it; null where it may run. `dial`: where this project's dial stands, which `/mode` moves only
  *  toward more asking from a phone (`phone-dial.ts`); not known, it moves nowhere. */
 export const phoneRefusal = (input: string, dial: Profile | null = null): string | null => {
-  const [name = '', first = ''] = saidAs(input).trim().split(/\s+/u);
+  const [name = '', first = ''] = input.trim().split(/\s+/u);
   // Fast mode bills usage credits machine-wide and is the owner's to agree to at this machine, on its own card
   // (`effort-dial.ts`): a remote door turns the dial, never that (R20 review, 2026-10-01).
   if (name === '/effort' && first === 'fast') return notFromAPhone('/effort fast');
@@ -381,8 +377,8 @@ const byNumber = (o: FrontOptions, spec: Spec, rest: readonly string[]): readonl
 };
 
 export const command = (o: FrontOptions, front: Front, input: string): Promise<Answer> | Answer => {
-  const said = saidAs(input);
-  const [name = '', ...rest] = said.trim().split(/\s+/u);
+  const said = input.trim();
+  const [name = '', ...rest] = said.split(/\s+/u);
   const own = REPO_COMMANDS[name];
   // The repo group takes `front` only to file work (`/checks ci`), so it is adapted here.
   const handler = own === undefined ? COMMANDS[name] : (opts: FrontOptions, f: Front, args: readonly string[]) => own(opts, args, f);

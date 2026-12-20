@@ -25,6 +25,8 @@ export type Command = {
    *  the settings dialog — are typed-only, because the relay and a script have no dialogs and the typed form has
    *  to stay, while the menu stops offering a name whose answer is somewhere you already are. */
   readonly menu?: boolean;
+  /** How many words it takes after its name, where its hint shows fewer; Infinity where its last takes the rest of the line. */
+  readonly words?: number;
 };
 
 /** In group order, because the menu draws them in registry order and a developer looking for a command
@@ -40,25 +42,25 @@ export const COMMANDS: readonly Command[] = [
   { name: '/drop', args: '<id>', help: 'Throw a task away', more: 'Stops it, closes its PR, deletes its branch here and on origin, removes its checkout; git keeps the last commit.' , group: 'work', taskArg: 0 },
   { name: '/done', args: '[task]', help: 'Check the work of an agent CLI you drive', more: 'Briefy reads what the agent committed, runs your repo’s checks and has another model review it. A card shows what the agent claimed beside what was verified.' , group: 'work' },
   { name: '/agents', args: '', help: 'List your agent CLIs', more: 'The agents open here that you can go back into, and the CLIs you can start one on. The same list as ▸ agents on the tab strip.' , group: 'work' },
-  { name: '/drive', args: '[cli|login|race|keys|revoke]', help: 'Open an agent CLI to drive yourself', more: 'With a CLI name, it opens that CLI on its own screen, in its own copy of your repo inside the sandbox. Alone, it lists the open agents and the CLIs you can start. Ctrl+Q goes back to Briefy and leaves it running, and Ctrl+Q again returns. /done checks the work and has another model review it.\nlogin <cli>: keep a long-lived token for that CLI, sealed.\nrace <cli> <cli> <prompt>: two CLIs work on one prompt. Briefy shows only the winner, picked by its checks and review.\nkeys [task]: every sign-in a CLI or worker holds a stand-in for, with its calls and refusals, never the value.\nrevoke <task|all>: revoke one, or all.' , group: 'work' },
+  { name: '/drive', words: Infinity, args: '[cli|login|race|keys|revoke]', help: 'Open an agent CLI to drive yourself', more: 'With a CLI name, it opens that CLI on its own screen, in its own copy of your repo inside the sandbox. Alone, it lists the open agents and the CLIs you can start. Ctrl+Q goes back to Briefy and leaves it running, and Ctrl+Q again returns. /done checks the work and has another model review it.\nlogin <cli>: keep a long-lived token for that CLI, sealed.\nrace <cli> <cli> <prompt>: two CLIs work on one prompt. Briefy shows only the winner, picked by its checks and review.\nkeys [task]: every sign-in a CLI or worker holds a stand-in for, with its calls and refusals, never the value.\nrevoke <task|all>: revoke one, or all.' , group: 'work' },
   { name: '/turns', args: '[task] [n]', help: 'List the turns of an agent CLI you drive', more: 'Every prompt you sent it, what each turn changed and which were undone. With n, that turn’s own diff.' , group: 'work' },
   { name: '/failures', args: '[days | sizes]', help: 'Show why tasks in this repo failed', more: 'Failed and blocked tasks, counted by cause, and the newest few as they ended.\ndays: the share of work that finished each day with no stop, and what stopped the rest.\nsizes: per route, the share finished in each length band, against an 80% target.' , group: 'work' },
   { name: '/study', args: '', help: 'Show what driving agent CLIs costs you', more: 'Active minutes per merged change, by hand and on their own, and the clean-round streak that earns auto-take.' , group: 'work' },
   { name: '/undo', args: '[task] [n]', help: 'Undo the file changes of an agent CLI turn', more: 'Puts the files back as they were before its newest turn that changed a file, or before turn n and every turn after it. What was there is kept.' , group: 'work' },
   { name: '/again', args: '<cli> [task] [n]', help: 'Retry an agent CLI turn in another CLI', more: 'It opens where the turn began, with the same first prompt. /turns compares the two.' , group: 'work' },
-  { name: '/race', args: '<line>', help: 'Run the same work on every worker model', more: 'All run at once. The best result, by evidence, goes out.' , group: 'work' },
-  { name: '/every', args: '[when line]', help: 'Run a line on a schedule', more: 'Times: night, hour, week, day 06:30, monday 09:00. At that time the line runs as if you typed it. Alone, it lists the schedules.' , group: 'work' },
+  { name: '/race', words: Infinity, args: '<line>', help: 'Run the same work on every worker model', more: 'All run at once. The best result, by evidence, goes out.' , group: 'work' },
+  { name: '/every', words: Infinity, args: '[when line]', help: 'Run a line on a schedule', more: 'Times: night, hour, week, day 06:30, monday 09:00. At that time the line runs as if you typed it. Alone, it lists the schedules.' , group: 'work' },
   // task
-  { name: '/resume', args: '<id> [what holds]', help: 'Continue paused or failed work', more: 'It continues from its last checkpoint. With words, it continues with them settled. For planned work, it continues what you paused.' , group: 'task', taskArg: 0 },
-  { name: '/tell', args: '<task> <words>', help: 'Send a message to a running task', more: 'The task reads it at its next checkpoint. An agent CLI you drive that is at rest takes your words as its next prompt and opens again on its session. With no words, Briefy sends your last request. Sent to planned work (/tell g3 …), it is kept as your word for every later task of it.' , group: 'task' },
+  { name: '/resume', words: Infinity, args: '<id> [what holds]', help: 'Continue paused or failed work', more: 'It continues from its last checkpoint. With words, it continues with them settled. For planned work, it continues what you paused.' , group: 'task', taskArg: 0 },
+  { name: '/tell', words: Infinity, args: '<task> <words>', help: 'Send a message to a running task', more: 'The task reads it at its next checkpoint. An agent CLI you drive that is at rest takes your words as its next prompt and opens again on its session. With no words, Briefy sends your last request. Sent to planned work (/tell g3 …), it is kept as your word for every later task of it.' , group: 'task' },
   { name: '/pause', args: '<id>', help: 'Pause a task at its next checkpoint', more: 'A queued task does not start until you /resume it. For planned work, its queued tasks wait too.' , group: 'task', taskArg: 0 },
   { name: '/kill', args: '<task>', help: 'Stop a task now', more: 'Its worktree stays.' , group: 'task' },
   { name: '/recheck', args: '<id>', help: 'Run failed planned work’s checks again', more: 'Runs on its branch with its tasks as they are. Nothing new is filed. A task of it merging does this too.' , group: 'task' },
   { name: '/first', args: '<task>', help: 'Move a queued task to the front', more: 'It starts when the next slot frees. Nothing running stops.' , group: 'task' },
   { name: '/trace', args: '<task>', help: 'Show a task’s recent events', more: 'What it did, what it was asked and what it was told.' , group: 'task' },
-  { name: '/rename', args: '<task> [name]', help: 'Name a worker', more: 'Your name for a worker, Briefy’s own or an agent of yours, shows on its row, its tab and the board, and every command that takes a task accepts it. With no name, it shows the name or offers one. The worker’s own number gives the number back.' , group: 'task' },
+  { name: '/rename', words: Infinity, args: '<task> [name]', help: 'Name a worker', more: 'Your name for a worker, Briefy’s own or an agent of yours, shows on its row, its tab and the board, and every command that takes a task accepts it. With no name, it shows the name or offers one. The worker’s own number gives the number back.' , group: 'task' },
   // memory
-  { name: '/why', args: '<memory|words>', help: 'Show where a rule came from', more: 'What corrected it, what it compiled to and when it last applied.' , group: 'memory' },
+  { name: '/why', words: Infinity, args: '<memory|words>', help: 'Show where a rule came from', more: 'What corrected it, what it compiled to and when it last applied.' , group: 'memory' },
   { name: '/memory', args: '[kind]', help: 'Show what Briefy remembers for you', more: 'Rules, feedback, project facts, decisions and the permissions under them.' , group: 'memory' },
   { name: '/forget', args: '<id>', help: 'Remove one fact from memory' , group: 'memory' },
   { name: '/import', args: '', help: 'Import what your agent CLIs already know here', more: 'Reads this repo’s instruction files, yours in each CLI’s home folder, and the notes they kept for this repo that still hold. A card shows them first. Each is then kept as memory, and a rule as if you had typed it. No file of theirs changes.' , group: 'memory' },
@@ -66,9 +68,9 @@ export const COMMANDS: readonly Command[] = [
   // The grammar stays `[task|on|off]`: `/review <task> again` is the one word that spends, and it is said in the
   // help and again in the answer you are looking at when you would want it. A nested `[again]` reads as one
   // token to the menu's corpus parser (`ui/menu.ts literalWords`) and takes `on` and `off` off the menu.
-  { name: '/review', args: '[task|on|off]', help: 'Show a task’s review, or turn reviews on or off', more: '/review <task> again: a fresh review on another model.\n/review pr <n>: review a pull request on GitHub.\n/review prs on|off: review every pull request in this repo.' , group: 'model' },
+  { name: '/review', words: 2, args: '[task|on|off]', help: 'Show a task’s review, or turn reviews on or off', more: '/review <task> again: a fresh review on another model.\n/review pr <n>: review a pull request on GitHub.\n/review prs on|off: review every pull request in this repo.' , group: 'model' },
   { name: '/suggest', args: '[on|off]', help: 'Show or hide the suggested next message', more: 'The chat model’s own guess at your next message shows dimmed in the empty box after an answer. Tab takes it and Enter sends it.\non (default): show it where the chat model makes one.\noff: none.' , group: 'model' },
-  { name: '/switch', args: '<task> <model> [effort] [line]', help: 'Move a running task to another model', more: 'At the effort you name. On the same provider it moves live on its session, with nothing redone. On another provider it moves at its next checkpoint with a handoff. An agent CLI you drive is handed to the other CLI with your requests and what changed. s on its row opens the picker.' , group: 'model' },
+  { name: '/switch', words: Infinity, args: '<task> <model> [effort] [line]', help: 'Move a running task to another model', more: 'At the effort you name. On the same provider it moves live on its session, with nothing redone. On another provider it moves at its next checkpoint with a handoff. An agent CLI you drive is handed to the other CLI with your requests and what changed. s on its row opens the picker.' , group: 'model' },
   { name: '/model', args: '[add <name> <url> [KEY_ENV]]', help: 'Show the chat model and the models tasks can use', more: 'add <name> <url> [KEY_ENV]: add your own OpenAI-compatible server. KEY_ENV is the name of the variable that holds its key. Leave it out for a server with no key.' , group: 'model' },
   { name: '/key', args: '[vendor] [off|on|forget]', help: 'Add or manage your own API keys', more: 'Paste a key once on a card. Briefy checks it and keeps it sealed, and the chat, tasks and agents can use it. Nothing changes until you pick its rows in /model.\noff: move every role on it back to your plan, and keep the key.\non: move them back to the key.\nforget: delete it.\nAlone, it lists each key.' , group: 'model' },
   { name: '/mode', args: '[manual|auto-edits|full-auto|plan]', help: 'Choose how much a worker may do before it asks', more: 'Alone, it shows the current mode.' , group: 'model' },
@@ -103,11 +105,11 @@ export const COMMANDS: readonly Command[] = [
   { name: '/role', args: '<role> [model|clear]', help: 'Choose the model for a role', more: '/role <role>: show the choice.\n/role <role> <model>: set it. The worker also takes opus, sonnet or haiku.\n/role <role> clear: clear it, for example /role reviewer clear.' , group: 'model', menu: false },
   { name: '/models', args: '', help: 'List every model and what a turn costs', more: 'Also each role’s model, with the rule that chose it.' , group: 'model', menu: false },
   { name: '/pin', args: '[task|repo] [adapter]', help: 'Always use one model for a task or repo', more: 'With no adapter, it clears the pin.' , group: 'model', menu: false },
-  { name: '/room', args: '[cli|login|race|keys|revoke]', help: 'Old name for /drive' , group: 'work', menu: false },
+  { name: '/room', words: Infinity, args: '[cli|login|race|keys|revoke]', help: 'Old name for /drive' , group: 'work', menu: false },
   { name: '/remove', args: '<task>', help: 'Remove a finished or stopped task from the board', more: 'Planned work waiting on it continues, and /report and /diff still find it. The row menu’s “remove from the crew” and ^A X do the same.' , group: 'work', menu: false },
   { name: '/theme', args: '[clay|paper]', help: 'Choose the colour theme', more: 'clay: dark. paper: light. Alone, it shows the current theme.' , group: 'system', menu: false },
   { name: '/marks', args: '[dots|symbols]', help: 'Choose how worker states are marked', more: 'dots: one dot whose colour shows the state.\nsymbols: a symbol per state, for terminals whose colours you do not trust.\nAlone, it shows the current one.' , group: 'system', menu: false },
-  { name: '/context', args: '[add <name> <url|command…> | drop <name>]', help: 'Manage the code search servers workers use', more: 'Tool servers (MCP) that every worker uses to search your code.\nadd <name> <url|command…>: add one.\ndrop <name>: remove one.\nAlone, it lists them.' , group: 'system', menu: false },
+  { name: '/context', words: Infinity, args: '[add <name> <url|command…> | drop <name>]', help: 'Manage the code search servers workers use', more: 'Tool servers (MCP) that every worker uses to search your code.\nadd <name> <url|command…>: add one.\ndrop <name>: remove one.\nAlone, it lists them.' , group: 'system', menu: false },
   { name: '/relay', args: '', help: 'Show the phone relay', more: 'The relay this machine connects to, or how to set one up; `briefy pair` shows your phone\'s link in your terminal.' , group: 'system', menu: false },
   { name: '/chatgpt', args: '[sign in]', help: 'Show or sign in to your ChatGPT plan for Codex', more: 'Shows whether Briefy holds your ChatGPT plan, whose it is, and where to manage usage.\nsign in: sign in here, in your browser.' , group: 'system', menu: false },
   { name: '/codex-login', args: '[native|sharing|stop off|percent|keep-going]', help: 'Choose the Codex login Briefy uses', more: 'native: Briefy’s own Codex login for workers and chat. It shows the one sign-in command.\nsharing: share your ChatGPT sign-in.\nstop off|<percent>: an optional weekly stop, off by default.\nkeep-going: continue after a stop.\nAgent CLIs you drive keep their current login.', group: 'model', menu: false },
@@ -123,11 +125,11 @@ export const COMMANDS: readonly Command[] = [
   //    worktree at spawn, and `exportManagedSection` writes the **developer's** AGENTS.md in their own checkout,
   //    which `rules-files.ts` says in as many words is deliberately not the same path. Nothing else does it.
   { name: '/decisions', args: '', help: 'Show this repo’s decisions', more: 'Numbered, newest first. Then what Briefy decided for you under a “never ask me” rule, and what it set aside instead, each with the rule that would release it.' , group: 'memory', menu: false },
-  { name: '/override', args: '<memory> <why>', help: 'Let a rule’s next refusal through, once', more: 'Needs a reason. Overriding twice in a row demotes the rule.' , group: 'memory', menu: false },
+  { name: '/override', words: Infinity, args: '<memory> <why>', help: 'Let a rule’s next refusal through, once', more: 'Needs a reason. Overriding twice in a row demotes the rule.' , group: 'memory', menu: false },
   { name: '/export', args: '', help: 'Write Briefy’s rules into this checkout', more: 'Writes the managed rules section, so your own tools read the rules too.' , group: 'repo', menu: false },
   // `/dismiss` came back typed (S155): its cut sent you to `x` in the review pane, and the chat, `briefy say` and an
   // MCP host have no pane. It runs the pane's own operation (`harness/dismiss.ts`), and the menu still offers the pane.
-  { name: '/dismiss', args: '<task> <n> <why>', help: 'Overrule one finding in a task’s review', more: 'Give your reason. The finding blocks nothing after, and the reason is kept as feedback so the next review does not raise it again. x in the review pane (^G) does the same.' , group: 'task', menu: false },
+  { name: '/dismiss', words: Infinity, args: '<task> <n> <why>', help: 'Overrule one finding in a task’s review', more: 'Give your reason. The finding blocks nothing after, and the reason is kept as feedback so the next review does not raise it again. x in the review pane (^G) does the same.' , group: 'task', menu: false },
 ];
 
 /** Every command the `/` menu lists, in registry order: what there is to *do*, and not everything that answers. */
@@ -163,6 +165,9 @@ export const endpointOf = (words: readonly string[]): { readonly name: string; r
   return /^[^:\s]+$/u.test(name) && /^https?:\/\/\S+$/u.test(url) && /^(?:[A-Za-z_]\w*)?$/u.test(keyEnv) ? { name, url, keyEnv } : null;
 };
 
+/** How many words a command takes after its name: each word of its hint, or its own count where it says one. */
+export const wordsTaken = (c: Command): number => c.words ?? c.args.split(/\s+/u).filter((a) => a !== '' && a !== '|').length;
+
 export const usageOf = (c: Command): string => `usage: ${c.name}${c.args === '' ? '' : ` ${c.args}`} — ${c.help}`;
 
 /** Text clients get a short starting point; the complete reference stays available on request. */
@@ -182,35 +187,6 @@ export const helpText = (topic = ''): string => {
   const command = commandNamed(topic.startsWith('/') ? topic : `/${topic}`);
   return command === null ? `No help topic named ${topic}. /help shows the common commands, and /help all every one.` : [usageOf(command), ...(command.more === undefined ? [] : [command.more])].join('\n');
 };
-
-/** The literal words an argument list *offers* — `[manual|auto-edits|full-auto|plan]` — as against the
- *  `<placeholders>` `requiredArgs` reads. A switch line names one of these, so nothing has to be guessed. */
-const optionsOf = (c: Command): readonly string[] => [...c.args.matchAll(/\[(?<!\[[^\]]*?\[)([^\]]+)\]/gu)].flatMap((m) => (m[1] ?? '').split('|'));
-
-/** Every word a line can name and the command it means. Options first and names second, so a name wins the
- *  collision: "turn on plan mode" means `/mode`, though `plan` is also what `/mode` offers. */
-const SWITCH_WORDS: ReadonlyMap<string, string> = new Map([
-  ...COMMANDS.flatMap((c) => optionsOf(c).map((o): readonly [string, string] => [o, `${c.name} ${o}`])),
-  ...COMMANDS.map((c): readonly [string, string] => [c.name.slice(1), c.name]),
-]);
-
-// The words named start past the blanks (row 41): from inside them, before a break, they cost the square of the run.
-const SWITCH = /^turn\s+(?:on|off)\s+(?!\s)(.+)$/iu;
-
-/** "turn on full auto" is a line to Briefy about Briefy — the router says so — and it is not a slash command and
- *  never was one, so it reached the dispatcher, found no handler, and got the whole list. The dial it names is
- *  spelled out in the registry itself, so the command it meant can be found rather than guessed: the whole tail
- *  hyphenated first ("full auto" → `full-auto`), then its words from the last back, because the noun a switch
- *  line is about is the one it ends on ("the task board" is `/board`, not a `<task>` argument). */
-/** The words a switch line could be naming, best first: the whole tail hyphenated ("full auto" → `full-auto`),
- *  then its words from the last back, because the noun a switch line is about is the one it ends on ("the task
- *  board" is the board, not a `<task>` argument). One reading, two readers (R7). */
-const switchWords = (line: string): readonly string[] => {
-  const target = SWITCH.exec(line)?.[1]?.trim().toLowerCase();
-  return target === undefined ? [] : [target.replace(/\s+/gu, '-'), ...target.split(/\s+/u).reverse()];
-};
-
-const switchMeant = (line: string): string | null => switchWords(line).map((w) => SWITCH_WORDS.get(w)).find((c) => c !== undefined) ?? null;
 
 /** **Where a command that was cut went.** This is the whole reason the twenty were *cut* rather than hidden: a
  *  person who types `/hunks` has to be told where hunks are now, not told nothing. Every one moved into a card,
@@ -237,36 +213,12 @@ const WENT: Readonly<Record<string, string>> = {
   '/quit': '/exit leaves briefy; the daemon keeps running',
 };
 
-/** The same names, reachable from a switch line: "turn on the task board" is about the board, and the board is
- *  somewhere now. Read **before** `switchMeant`, or the line falls through to whatever else its words happen to
- *  match — `task` is an option of `/pin [task|repo]`, so with `/board` gone that line suggested `/pin task`
- *  (found by re-running the registry's own test after the cut). */
-const SWITCH_CUT: ReadonlyMap<string, string> = new Map(Object.keys(WENT).map((n): readonly [string, string] => [n.slice(1), n]));
-
-const switchCut = (line: string): string | null => switchWords(line).map((w) => SWITCH_CUT.get(w)).find((n) => n !== undefined) ?? null;
-
-/** What a line the handler table has no entry for is answered with. It used to be the whole registry: `/hlep`,
- *  and the `/usage` and `/compact` a developer types here out of habit from another CLI, were each answered with
- *  forty-five lines, not one of which said the name was wrong or named it back — and the request was gone
- *  (bugs.md, R27 2026-09-05). One line instead: what was typed, and either where it went or the command it is
- *  one keystroke from. `/help` is the one name with no handler whose answer *is* the list, and the caller keeps
- *  it. */
-/** Where a name this pass cut went, whether it was typed with a slash or spelled out. A near miss could never
- *  say it: `/grants` is one edit from nothing, and `/boadr` suggesting `/board` would name a command that no
- *  longer exists. Its own function because `noSuchCommand` is at the complexity cap without it. */
-const wentTo = (line: string, first: string): string | null => {
-  const cut = line.startsWith('/') ? (WENT[first] === undefined ? null : first) : switchCut(line);
-  return cut === null ? null : (WENT[cut] ?? null);
-};
-
+/** What a slash line no handler takes is answered with: where a cut command went, or the one it is a keystroke from. */
 export const noSuchCommand = (said: string): string => {
   const line = said.trim();
   const [first = ''] = line.split(/\s+/u);
-  const slash = line.startsWith('/');
-  const went = wentTo(line, first);
-  if (went !== null) return `no such command: ${slash ? first : line} — ${went}`;
+  const went = WENT[first];
+  if (went !== undefined) return `no such command: ${first} — ${went}`;
   const near = COMMANDS.find((c) => withinOneEdit(c.name, first))?.name;
-  // The arguments go with the suggestion: `/mrege 3` meant `/merge 3`, and nothing that was typed is dropped.
-  const meant = slash ? (near === undefined ? null : `${near}${line.slice(first.length)}`) : switchMeant(line);
-  return `no such command: ${slash ? first : line}${meant === null ? ' — /help all lists every command' : ` — did you mean ${meant}?`}`;
+  return `no such command: ${first}${near === undefined ? ' — /help all lists every command' : ` — did you mean ${near}${line.slice(first.length)}?`}`;
 };

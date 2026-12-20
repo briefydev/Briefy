@@ -341,8 +341,7 @@ const readAt = async (cwd: string, ref: string): Promise<{ readonly decl: Declar
   return { decl, listed: decl === null ? null : (decl.ask ?? []) };
 };
 
-/** The file in the folder, committed or not — a line `addDeclaredRule` found there is held before any commit holds
- *  it: `[]` only where the disk says there is no file, null where there is one that does not read or the disk will not
+/** The file in the folder, committed or not: `[]` only where the disk says there is no file, null where there is one that does not read or the disk will not
  *  say. Asked without a synchronous call: this runs on the daemon's loop (`daemon-loop.test.ts`). */
 const folderAsk = async (cwd: string): Promise<Listed> => {
   const text = await tryCatch(() => readFile(join(cwd, DECLARATION), 'utf8'));
@@ -502,14 +501,3 @@ const onDisk = (cwd: string): Readonly<Record<string, unknown>> => {
   return had.ok && isObject(had.value) ? had.value : {};
 };
 
-/** **A rule for the team** (task row 93): `for the team: never merge into master` joins the repo's `ask` list and is
- *  committed on its own — so everyone who pulls it is held to it, and a worker's branch cannot loosen it
- *  (`declared-ratchet.ts`). A file not there yet is declared with no checks beside the rule. The sha it landed in, or ''
- *  where the team declared it already. */
-export const addDeclaredRule = async (cwd: string, line: string): Promise<Result<string, string>> => {
-  const listed = onDisk(cwd)['ask'];
-  const ask = Array.isArray(listed) ? listed.filter((a): a is string => typeof a === 'string') : [];
-  if (ask.includes(line)) return ok('');
-  const d = await declaredToGrow(cwd);
-  return d.ok ? patchDeclaration(cwd, (kept) => ({ ...kept, checks: Array.isArray(kept['checks']) ? kept['checks'] : d.value.checks, ask: [...ask, line] }), `Declare a rule for the team: ${line}`) : d;
-};
