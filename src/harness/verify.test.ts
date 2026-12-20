@@ -181,6 +181,7 @@ describe('verifier gate', () => {
     // A task that truly changed nothing is refused too — there is no branch to merge — but it is not called a liar.
     const honest = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report([]) });
     expect(honest.checks.find((c) => c.name === 'committed')?.evidence).toBe('nothing was committed — the branch is exactly its base, so there is nothing to merge');
+
     await writeFile(join(dir, 'feature.txt'), 'a');
     commitAll(dir, 'the work');
     const did = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['feature.txt']) });
@@ -1010,48 +1011,32 @@ describe('a task runs the checks that cover what it changed, and each test file 
   /** A rule's check (M12): it declares no `covers`, so any changed file is one it covers. */
   const ruled = (log: string): VerifyInput['ruleChecks'] => [{ name: 'rule', run: `echo rule >> ${log}`, rule: 'always run the rule' }];
 
-  // Briefy reads no check's name to call it a test check (the owner, 2026-12-12): where the task changed no file, each
-  // declared check runs once in full on the tree, as a room's quiet check does, and a rule's never.
-  it('runs each declared check once in full, and a rule’s never, where the task changed no file', async () => {
+  // Briefy reads no check's name to call it a test check (the owner, 2026-12-12): where the task changed only the checks
+  // contract, the harness's own and not the work's, each declared check runs once in full on the tree, and a rule's never.
+  it('runs each declared check once in full, and a rule’s never, where the task changed only the contract', async () => {
     const { log, lines } = await logged();
     const checks = wholeRepo(log);
-    const v = await after(checks, { 'src/a.ts': 'a' }, () => Promise.resolve(), ruled(log));
+    const v = await after(checks, { 'src/a.ts': 'a' }, (dir) => commitFiles(dir, { [DECLARATION]: declarationText([...checks, { name: 'extra', run: 'true' }]) }, 'the contract'), ruled(log));
     expect(await lines()).toEqual(['typecheck', 'dup', 'lint-full']);
     expect([...checks.map((c) => named(v, c.name)?.ok), named(v, 'rule')?.ungated, named(v, 'rule')?.rule]).toEqual([true, true, true, true, 'always run the rule']);
-    // The checks contract is the harness's own, not the work's: a task that changed only it changed no file.
-    await after(checks, { 'src/a.ts': 'a' }, (dir) => commitFiles(dir, { [DECLARATION]: declarationText([...checks, { name: 'extra', run: 'true' }]) }, 'the contract'), ruled(log));
-    expect(await lines()).toEqual(['typecheck', 'dup', 'lint-full', 'typecheck', 'dup', 'lint-full']);
   });
 
-  // E9, 2026-10-20: a worker claimed done at once with an empty commit on a repo whose test fails, and with nothing changed
-  // no check ran, so the false done passed. A tree with no change still has a verdict, the tree's own.
-  it('runs each check of a task that changed nothing once, on its tree: red refuses, a green receipt runs nothing, a review runs none', async () => {
+  // A worker claimed done at once with an empty commit on a repo whose test fails: refused at once, with no check run.
+  it('refuses a task that committed no change without running a check, and a review runs none', async () => {
     const { log, lines } = await logged();
-    const checks = [...wholeRepo(log), { name: 'test', run: `echo test >> ${log}; test -f green && echo green` }];
+    const checks = [...wholeRepo(log), { name: 'test', run: `echo test >> ${log}; exit 1` }];
     const emptyCommit = (dir: string): Promise<void> => {
       gitSync(dir, ['commit', '-q', '--allow-empty', '-m', 'done']);
       return Promise.resolve();
     };
+    const none = await after(checks, { 'src/a.ts': 'a' }, () => Promise.resolve(), ruled(log));
     const red = await after(checks, { 'src/a.ts': 'a' }, emptyCommit, ruled(log));
-    expect([red.passed, named(red, 'committed')?.ok, named(red, 'test')?.ok]).toEqual([false, false, false]);
-    const whole = ['typecheck', 'dup', 'lint-full', 'test'];
-    expect(await lines()).toEqual(whole);
-    useReceipts(freshStore());
-    try {
-      const dir = await fixtureRepo({ [DECLARATION]: declarationText(checks), green: '' }, 'declared');
-      const base = headSha(dir);
-      await emptyCommit(dir);
-      const round = (mode: VerifyInput['mode']): Promise<Verification> => verifyWorktree({ jail: unjailed(), cwd: dir, base, mode, report: report([]) });
-      expect(named(await round('implement'), 'test')?.ok).toBe(true);
-      const again = await round('implement');
-      expect([again.passed, named(again, 'test')?.ok, named(again, 'test')?.reused]).toEqual([false, true, true]);
-      // With no receipt for this tree, a review that ran the test check would log a third line.
-      useReceipts(freshStore());
-      await round('review');
-      expect(await lines()).toEqual([...whole, ...whole]);
-    } finally {
-      useReceipts();
-    }
+    expect([none, red].map((v) => [v.passed, v.checks.map((c) => c.name)])).toEqual([[false, ['committed']], [false, ['committed']]]);
+    const dir = await fixtureRepo({ [DECLARATION]: declarationText(checks) }, 'declared');
+    const base = headSha(dir);
+    await emptyCommit(dir);
+    await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'review', report: report([]) });
+    expect(await lines()).toEqual([]);
   });
 
   it('runs a check that covers a changed file, and none that covers only other files; one that declares no covers runs for any change', async () => {

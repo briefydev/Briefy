@@ -299,7 +299,7 @@ const answersIts = (id: string, report: Report): readonly Check[] => {
 /** What the mode asks of the log — and, when it asks for a commit, how many changes the report claimed, so the
  *  refusal can name the files that are not there. A docs pass that reports no changes may leave no commit (S225). */
 /** One answer and what it rests on. */
-type Said = { readonly ok: boolean; readonly evidence: string };
+type Said = { readonly ok: boolean; readonly evidence: string; /** Nothing beyond the base was committed. */ readonly empty?: true };
 type Wants = { readonly wants: 'no commit' } | { readonly wants: 'a commit'; readonly claimed: number };
 
 /** The files a report claims: its commits' list and what it named besides them (`unheld`), so a report on an empty
@@ -342,7 +342,7 @@ const changedSince = async (o: { readonly cwd: string; readonly base: string; re
   const changed = count === 0 ? ok(false) : await changesSince(o.cwd, o.base);
   if (!changed.ok) return { ok: false, evidence: changed.error };
   if (changed.value) return { ok: true, evidence: `working tree clean, ${commits} on the branch` };
-  return { ok: false, evidence: nothingCommitted(o.claimed, count) };
+  return { ok: false, evidence: nothingCommitted(o.claimed, count), empty: true };
 };
 
 /** What a branch added since it forked, read in the direction the mode asks for: a review must add nothing, an
@@ -472,6 +472,9 @@ export const verifyWorktree = async ({ cwd, base, mode, report, jail, brief = ''
   const answers = answersIts(briefId, report);
   if (mode === 'review') return reviewed({ cwd, base, report, repo, sentBack });
   if (mode !== 'implement') return reported(mode, browse);
+  const log = await committedSince({ cwd, base, wants: 'a commit', claimed: claimedBy(report) });
+  // Nothing committed goes back at once: the checks would run on a tree identical to its base.
+  if (log.empty === true) return { passed: false, checks: [...answers, treeAndLog('committed', await clean(cwd, repo), log)] };
   // A worker that added a package changed the lockfile under the packages the checkout was cut with: the right ones
   // first, or the checks run on the old (`kept-install.ts freshenedFor`). A receipt names the install it ran on.
   const installed = await installedFor(cwd, repo, ownInstall);
@@ -480,7 +483,7 @@ export const verifyWorktree = async ({ cwd, base, mode, report, jail, brief = ''
   const tidy = await clean(cwd, repo), { contract, ran, own, keep } = await gateChecks({ cwd, base, jail, ruleChecks, repo, full, goalTests, checksRef });
   const [summary, ...deeper] = await whatChanged({ cwd, base, report });
   // Nothing on the branch is no work, whatever is said of it; a file left beside the commits is a note once it was sent back.
-  const log = await committedSince({ cwd, base, wants: 'a commit', claimed: claimedBy(report) }), committed = onceOnly(treeAndLog('committed', tidy, log), { sentBack: log.ok ? sentBack : undefined }); const said = gatedBy(saidInstalled(contract, installed), ran, own);
+  const committed = onceOnly(treeAndLog('committed', tidy, log), { sentBack: log.ok ? sentBack : undefined }); const said = gatedBy(saidInstalled(contract, installed), ran, own);
   const checks = [...answers, committed, ...(summary === undefined ? [] : [summary]), said, ...ran, ...ownRefused(own), ...assumptions(parseSpec(brief), report), ...deeper.map((c) => onceOnly(c, { sentBack })), ...(await lookedAt(said, browse))];
   await keep(ran, checks); return { passed: [...checks, ...own].every((c) => c.ok), checks, ...(own.length === 0 ? {} : { own }), ...ungatedIf(said), ...timedOutBeside(checks, own) };
 };

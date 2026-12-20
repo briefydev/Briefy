@@ -1054,6 +1054,8 @@ When you open a CLI yourself, more of it is yours:
   one more question is asked of that red, below: was it there before the task began. A failure alone, a run
   with no tests, or missing isolation evidence cannot establish timeout recovery. A whole-check execution timeout
   is not retried through this recovery path.
+- **Nothing committed goes back at once.** A task whose branch changes no file beyond its base is sent back without
+  running any check: they would run on a tree identical to the base.
 - **A check that was already red is not the task's.** When a check refuses a report, Briefy runs that check once more on
   the commit the task started from, on the failing files alone where the check names them. Every failing case failing
   there too, by its full name, or the same words from a run that names no case or never started, means the failure was
