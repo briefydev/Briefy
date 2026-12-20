@@ -10,7 +10,8 @@ import { taskIn } from '../memory/store.js';
 import { bootHarness, filedTask } from './fixture.js';
 import { answerEvents, answerLease, answerRunner, answerStandins, fakeCompletionTree } from './model-fixture.js';
 import { pausedBy } from './legs.js';
-import { resumeControls, startSaid, UNCONFINED, type Kept } from './reopen.js';
+import { keptOn } from './kept-session.js';
+import { keptAfter, resumeControls, startSaid, UNCONFINED, type Kept } from './reopen.js';
 import { createTaskRunner, type TaskRunner } from './tasks.js';
 import { answerInWorker } from './worker-answer.js';
 
@@ -36,6 +37,17 @@ describe("whether a finished task's saved session can take its review's findings
       h.store.updateTask(id, { workerId: 'w1', worktree, reopen: JSON.stringify({ ...old, ...saved }) });
       const { reopens } = resumeControls(answerRunner(h, lease).options, { run: vi.fn<TaskRunner['run']>(), going: new Map(), active: new Map(), rowOf: (taskId) => taskIn(h.store, taskId), held: () => undefined, busy: () => 'busy' });
       expect(reopens(id)).toBe(why);
+    } finally { h.store.close(); }
+  });
+  // The resume runs on the model the row records (`task-routing.ts savedRoute`), so the session must say the same one.
+  it('keeps a session started on no named model as written by the model the row learned it served', () => {
+    const h = bootHarness();
+    try {
+      const id = filedTask(h, 'persist pending updates', { state: 'done' });
+      h.store.updateTask(id, { workerId: lease.worker.id, adapter: lease.adapter, model: 'model-b', worktree: here });
+      const held = { ...lease, worker: { ...lease.worker, kept: () => ({ home: here, cwd: here, session: 's1' }) } };
+      const patch = keptAfter(held, taskIn(h.store, id), { outcome: ok(emptyReport({ summary: 'done' })) });
+      expect(keptOn(patch?.reopen ?? '')).toMatchObject({ adapter: 'codex', model: 'model-b', session: 's1' });
     } finally { h.store.close(); }
   });
 });
