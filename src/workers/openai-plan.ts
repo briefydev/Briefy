@@ -85,10 +85,12 @@ export const codexOnToken = (who: string, own: string | null = null): CodexOnTok
   return { config: { model_provider: PROVIDER, model_providers: { [PROVIDER]: provider } }, env: { [TOKEN_ENV]: masked.placeholder }, forget: masked.forget };
 };
 
-/** The same config as `--config` flags, for a Codex started on a command line (the chat's app-server, a room). */
+/** The same config as flags, for a Codex started on a command line (the chat's app-server, a room). Its features go
+ *  as `--enable`/`--disable`, which take every feature the CLI lists, where `-c` refuses the newer ones. */
 export const configFlags = (config: Readonly<Record<string, unknown>>, prefix = ''): readonly string[] =>
   Object.entries(config).flatMap(([key, value]) => {
     const name = prefix === '' ? key : `${prefix}.${key}`;
+    if (name === 'features' && isObject(value)) return Object.entries(value).flatMap(([feature, on]) => typeof on === 'boolean' ? [on ? '--enable' : '--disable', feature] : configFlags({ [feature]: on }, name));
     if (isObject(value)) return configFlags(value, name);
     return ['-c', `${name}=${JSON.stringify(value)}`];
   });

@@ -49,18 +49,6 @@ export const paidRequest = (store: Pick<Store, 'task' | 'events'>, id: string, h
   const now = checkpoint === true ? taskRequest(store, id) : null;
   return now?.ok === true ? now.value : handed;
 };
-/** **The task's request now, where only its brief moved since `was`** — null where anything else did (a tell, its
- *  mode, its base), or nothing. A worker that writes its own spec has it kept in the row once its reply is read, which
- *  is after its report: the brief changed, by the worker's own words, and that report was sent back as one for "an
- *  earlier request" — a second full turn on every such task (2026-11-12: 104 s of one on a 1,000,000-file repo). */
-export const rebriefedRequest = (store: Pick<Store, 'task' | 'events'>, id: string, was: { readonly request: string; readonly brief: string }): { readonly request: string; readonly brief: string } | null => {
-  const read = attempt(() => {
-    const row = requiredTask(store, id);
-    if (row.brief === was.brief || completionRequest(store, { ...row, brief: was.brief }) !== was.request) return null;
-    return { request: completionRequest(store, row), brief: row.brief };
-  });
-  return read.ok ? read.value : null;
-};
 /** Read the newest committed completion reference; callers still validate the receipt and current request. */
 export const latestCompletion = (book: Pick<EventLog, 'events'>, taskId: string): CompletionRef | undefined => {
   const done = book.events(taskId, 1, ['task.done']);

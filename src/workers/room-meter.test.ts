@@ -44,13 +44,14 @@ describe('the meter watch', () => {
     expect(h.meters).toEqual([]);
   });
 
-  // Switched off 2026-11-07: red on main's own tree on the Linux CI machines (PR #8's run 42393314396), not caused by a
-  // landing (AGENTS.md). Goal g262 fixes it and turns it back on.
-  it.skip('a file the CLI writes whole is read again once it is written, with no hook speaking', async () => {
+  it('a file the CLI writes whole is read again once it is written, with no hook speaking, and the one left before it never', async () => {
     const dir = await tempDir();
     const file = join(dir, 'meter.json');
+    writeFileSync(file, JSON.stringify(B));
     const h = heard();
     const w = watchMeter({ file, read: () => ({ meter: textIn(file) === null ? null : meterSchema.parse(JSON.parse(textIn(file) ?? '')), chosen: {} }) }, h.to);
+    w.look();
+    expect(h.meters).toEqual([]);
     writeFileSync(`${file}.part`, JSON.stringify(A));
     renameSync(`${file}.part`, file);
     expect(await until(() => h.meters.length === 1, 3000)).toBe(true);

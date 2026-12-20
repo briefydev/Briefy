@@ -239,10 +239,9 @@ describe('the native Codex startup policy', () => {
     try {
       const policy = await nativePolicy('/stand-in/codex', await tempDir());
       if (!policy.ok) throw new Error(policy.error);
-      expect(configFlags(policy.value.config)).toEqual(expect.arrayContaining([
-        'features.view_image=true', 'features.shell_tool=true', 'features.unified_exec=true',
-        'features.hooks=false', 'features.code_mode_host=false',
-      ]));
+      const flags = configFlags(policy.value.config).join(' ');
+      for (const said of ['--enable view_image', '--enable shell_tool', '--enable unified_exec', '--disable hooks', '--disable code_mode_host', '--disable image_generation']) expect(flags).toContain(said);
+      expect(flags).not.toContain('features.');
       for (const mcp of [undefined, true] as const) {
         // The owner says the features its policy names; a chat thread starts from all of them (`codex-sealed.ts onOwner`).
         const call = vi.fn<AppServer['call']>((method) => Promise.resolve(method === 'config/read' ? ok({ config: { features: policy.value.config['features'] }, layers: [] }) : err('startup captured')));
