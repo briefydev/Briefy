@@ -2,7 +2,7 @@
 // IDAT stream, the five scanline filters are undone, and the result is RGBA — enough for a screenshot or a
 // diagram a worker made. 8-bit, non-interlaced, greyscale / RGB / with alpha / palette; anything else is
 // reported, not guessed.
-import { inflateSync } from 'node:zlib';
+import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import { attempt, err, ok, type Result } from '../../core/result.js';
 
 export type Pixels = { readonly width: number; readonly height: number; readonly rgba: Uint8Array };
@@ -16,6 +16,7 @@ const BIT_DEPTH_AT = 8;
 const COLOUR_TYPE_AT = 9;
 const INTERLACE_AT = 12;
 const EIGHT_BIT = 8;
+const RGBA_TYPE = 6;
 const CHANNELS: Readonly<Record<number, number>> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
 const RGBA = 4;
 const PALETTE = 3;
@@ -134,4 +135,23 @@ export const decodePng = (bytes: Buffer): Result<Pixels, string> => {
   // A corrupt stream throws inside zlib; a picture that cannot be decoded is a note, never a crashed client.
   const decoded = attempt(() => unfilter(inflateSync(idat), header.width, header.height, bpp));
   return decoded.ok ? ok({ width: header.width, height: header.height, rgba: toRgba(decoded.value, header.colour, chunks.value, header.width * header.height) }) : err(`not a PNG this can decode: ${decoded.error.message}`);
+};
+
+const chunkOf = (type: string, data: Buffer): Buffer => {
+  const head = Buffer.alloc(CRC);
+  head.writeUInt32BE(data.length);
+  const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+  const crc = Buffer.alloc(CRC);
+  crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([head, body, crc]);
+};
+
+/** RGBA pixels as a PNG, base64: 8-bit, unfiltered rows, deflated. */
+export const encodePng = (p: Pixels): string => {
+  const head = Buffer.alloc(IHDR_BYTES);
+  head.writeUInt32BE(p.width, 0);
+  head.writeUInt32BE(p.height, RGBA);
+  head.set([EIGHT_BIT, RGBA_TYPE], BIT_DEPTH_AT);
+  const rows = Array.from({ length: p.height }, (_, y) => Buffer.concat([Buffer.from([0]), p.rgba.subarray(y * p.width * RGBA, (y + 1) * p.width * RGBA)]));
+  return Buffer.concat([Buffer.from(SIGNATURE, 'hex'), chunkOf('IHDR', head), chunkOf('IDAT', deflateSync(Buffer.concat(rows))), chunkOf('IEND', Buffer.alloc(0))]).toString('base64');
 };

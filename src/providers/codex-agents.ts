@@ -10,7 +10,7 @@
 // not. A request the CLI was making for it when it was stopped never reports its usage.
 import { isObject } from '../core/schema.js';
 import { GONE, type AppServer, type Notice } from './codex-app.js';
-import type { CodexHarness } from './codex-own.js';
+import { unreadItem, type CodexHarness } from './codex-own.js';
 import { asUsage, codexTurnUsage, HEARD_NOTHING, heardOf, minus, NO_TOKENS, partialUsage, usageOf, type Breakdown } from './codex-heard.js';
 import { addUsage, EMPTY_USAGE, type StreamEvent, type Usage } from './types.js';
 
@@ -168,6 +168,7 @@ export async function* relayed(inbox: AsyncIterable<Notice>, t: { readonly model
       yield* agents.ending(codexTurnUsage(heard, turn));
     }
     yield* step.out.map(agents.counted);
+    yield* unreadItem(n);
     cut = step.ended && n.method === 'error';
     if (step.ended) break;
   }

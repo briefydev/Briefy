@@ -12,7 +12,7 @@ import { DOCK_ID } from '../ui/screens/cockpit-dock.js';
 
 const TASK = '7';
 const E = '\u001b';
-const SCREEN: ScreenView = { rows: [], size: { cols: 5, rows: 1 }, cursor: { row: 0, col: 0, visible: true }, last: '', retired: 0, title: '', mouse: { tracking: 0, sgr: false }, clip: null, keys: { flags: 1, paste: true, focus: true } };
+const SCREEN: ScreenView = { rows: [], size: { cols: 5, rows: 1 }, cursor: { row: 0, col: 0, visible: true }, last: '', retired: 0, title: '', mouse: { tracking: 0, sgr: false }, clip: null, keys: { flags: 1, paste: true, focus: true }, pictures: [] };
 
 /** The pane on task 7 holding the keys (or not), its program asking for `keys`, the window focused (or not). */
 const at = (o: { readonly holding: boolean; readonly focused?: boolean; readonly keys?: Partial<ScreenView['keys']> }): Holding => ({

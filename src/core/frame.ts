@@ -18,13 +18,13 @@ import type { Terminal } from '../core/vt.js';
 import type { Said } from '../core/vt-talk.js';
 
 /** What a screen is read from: a terminal, or anything that answers as one. */
-export type ScreenSource = Pick<Terminal, 'size' | 'grid' | 'scrollback' | 'retired' | 'cursor' | 'said'>;
+export type ScreenSource = Pick<Terminal, 'size' | 'grid' | 'scrollback' | 'retired' | 'cursor' | 'said'> & Partial<Pick<Terminal, 'pictures'>>;
 
 type WireRun = FrameWire['history'][number][number];
 
 /** Where one terminal's frames stand: its revision, the revision its size last changed at (a client behind that
  *  holds rows of another width and is sent the whole screen), and each grid row as last seen with its stamp. */
-type Tracker = { readonly screen: string; rev: number; from: number; cols: number; rows: number; seen: string[]; stamps: number[]; /** How many rows had retired at the last frame, to any client. */ retiredAt: number };
+type Tracker = { readonly screen: string; rev: number; from: number; cols: number; rows: number; seen: string[]; stamps: number[]; /** How many rows had retired at the last frame, to any client. */ retiredAt: number; /** The revision each picture was first framed at. */ readonly born: Map<number, number> };
 
 const trackers = new WeakMap<ScreenSource, Tracker>();
 
@@ -33,7 +33,7 @@ const trackerOf = (s: ScreenSource): Tracker => {
   if (had !== undefined) return had;
   // A random name, not a count: a daemon that restarts counts from one again, and a client holding the old
   // terminal's rows at a revision the new one has passed would take the new one's changes onto the old picture.
-  const made: Tracker = { screen: randomUUID(), rev: 0, from: 0, cols: 0, rows: 0, seen: [], stamps: [], retiredAt: 0 };
+  const made: Tracker = { screen: randomUUID(), rev: 0, from: 0, cols: 0, rows: 0, seen: [], stamps: [], retiredAt: 0, born: new Map() };
   trackers.set(s, made);
   return made;
 };
@@ -65,7 +65,7 @@ const wired = (rows: readonly (readonly Run[])[]): ScreenView['rows'] => rows.ma
 export const screenView = (s: ScreenSource): ScreenView => {
   const grid = s.grid();
   const said = s.said();
-  return { rows: wired([...history(s, grid.cols), ...runsOf(grid)]), size: s.size, cursor: s.cursor(), last: lastLine(grid), retired: s.retired(), ...toldOf(said), clip: said.clip };
+  return { rows: wired([...history(s, grid.cols), ...runsOf(grid)]), size: s.size, cursor: s.cursor(), last: lastLine(grid), retired: s.retired(), ...toldOf(said), clip: said.clip, pictures: [...(s.pictures?.() ?? [])] };
 };
 
 const FLAGS = ['bold', 'dim', 'italic', 'underline', 'inverse', 'blink'] as const;
@@ -118,6 +118,20 @@ const pastOf = (t: Tracker, s: ScreenSource, base: FrameSince | null, screenRows
   return calm ? { rows: kept, retired: through, held: false } : { rows: 0, retired: base.retired, held: true };
 };
 
+/** The pictures shown, each PNG only where the client's revision predates it: a picture is sent once, then placed. A
+ *  new one moves the revision, so a client that has it asks from past it. */
+const picturesOf = (t: Tracker, s: ScreenSource, base: FrameSince | null): FrameWire['pictures'] => {
+  const shown = s.pictures?.() ?? [];
+  if (shown.some((p) => !t.born.has(p.id))) t.rev += 1;
+  for (const id of t.born.keys()) if (!shown.some((p) => p.id === id)) t.born.delete(id);
+  return shown.map((p) => {
+    const born = t.born.get(p.id) ?? t.rev;
+    t.born.set(p.id, born);
+    const { png, ...rest } = p;
+    return png === undefined || (base !== null && born <= base.rev) ? rest : { ...rest, png };
+  });
+};
+
 /** What changed on `s` since `since`, or all of it when there is nothing to build on. `retired` is how far the
  *  client's scrollback reaches once this frame is on it — the terminal's own count, unless the scrollback was held
  *  back — so the next `since` says what it still lacks. */
@@ -130,6 +144,7 @@ export const frameOf = (s: ScreenSource, since: FrameSince | null): FrameWire =>
   const base = since !== null && since.screen === t.screen && since.rev >= t.from && since.rev <= t.rev ? since : null;
   const kept = s.scrollback().length;
   const past = pastOf(t, s, base, grid.rows);
+  const pictures = picturesOf(t, s, base);
   const said = s.said();
   const { clip } = said;
   return {
@@ -145,6 +160,7 @@ export const frameOf = (s: ScreenSource, since: FrameSince | null): FrameWire =>
     kept,
     history: history(s, grid.cols, past.rows).map((row) => row.map(slim)),
     rows: rows.flatMap((row, i): [number, WireRun[]][] => (base === null || (t.stamps[i] ?? 0) > base.rev ? [[i, row]] : [])),
+    pictures,
     // A copy is sent once per new copy: it can be a long answer, and it rode on every tick before.
     ...((clip?.seq ?? 0) === base?.clip ? {} : { clip }),
   };

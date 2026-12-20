@@ -132,7 +132,7 @@ export const roomOnlyAdapters = (): WorkerAdapter[] => [
 export const roomDoors = (): readonly WorkerAdapter[] => [claudeCodeAdapter, codexAdapterFor(null), ...roomOnlyAdapters()];
 
 /** Each agent CLI's own copy on this machine and how it is updated (`providers/cli-news.ts`). */
-export const cliReleases = (): readonly CliRelease[] => roomDoors().flatMap((a) => (a.room?.release === undefined ? [] : [{ name: cliFace(a.capability.id).name, ...a.room.release }]));
+export const cliReleases = (): readonly CliRelease[] => roomDoors().flatMap((a) => (a.room?.release === undefined ? [] : [{ name: cliFace(a.capability.id).name, id: a.capability.id, ...a.room.release }]));
 
 /** **Every room a CLI can open here** (task row 107): the pool's own adapters, then each other door — Codex before your
  *  consent, the first CLI before its sign-in — so a CLI is offered with its sign-in, never hidden for want of one

@@ -1,5 +1,6 @@
 // R27 by hand, in code: the real client loop on a 160x44 terminal, real SGR mouse reports, the cockpit up —
 // which it always is, because it is the only surface.
+import { keysCall } from '../core/rpc.js';
 import { describe, expect, it } from 'vitest';
 import type { BoardRow } from '../core/rpc.js';
 import { askedFor, clickOn, daemonAnswers, mount as stand, sent, typeLine, type Stand } from './drive-fixture.js';
@@ -483,7 +484,7 @@ describe('the cockpit, driven', () => {
     term.feed('x');
     app.flush();
     const heldKeys = askedFor(stand, 'task.keys');
-    expect(heldKeys).toContainEqual({ taskId: '30', bytes: 'x' });
+    expect(heldKeys).toContainEqual(keysCall('30', 'x'));
     const at = frame().findIndex((line) => line.includes('triage · 31'));
     // Right-click that worker row, then ⏎ twice: down one item to `diff`, and take it.
     rightClick(term, at);

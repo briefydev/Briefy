@@ -93,6 +93,9 @@ const mergeMade = { sha: z.string().optional(), into: z.string().optional(), /**
 const requestCause = z.enum(['termination', 'specification', 'handoff', 'clarification', 'verification', 'unknown']);
 export type RequestCause = z.infer<typeof requestCause>;
 
+/** Vendor output Briefy does not model (`workers/plainly.ts`): its kind and what it carried. */
+const plain = { kind: z.string(), text: z.string() };
+
 const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('task.correction'), taskId: z.string(), taskAt: z.number(), revision: z.number().int().nonnegative(), retries: z.number().int().nonnegative(), startup: z.number().int().nonnegative(), cause: requestCause }),
   z.object({ type: z.literal('request.diagnostic'), request: z.object({ repo: z.string(), ref: z.string(), at: z.number(), origin: z.literal('front') }), taskId: z.string().optional(), work: z.object({ kind: z.enum(['task', 'goal']), id: z.string(), at: z.number() }), source: z.object({ seq: z.number().int().positive(), type: z.enum(['task.failed', 'task.correction', 'task.review-decision', 'goal.done', 'goal.dropped']) }), kind: z.enum(['failure', 'correction', 'owner-needed']), cause: requestCause, classification: z.enum(['rule', 'unknown']) }),
@@ -117,6 +120,8 @@ const eventSchema = z.discriminatedUnion('type', [
    *  the board first"). The status row's words while the turn runs; gone with the turn, so never persisted, replayed
    *  or relayed (`LIVE_EVENTS`). */
   z.object({ type: z.literal('turn.doing'), turnId: z.string(), text: z.string() }),
+  /** The front's, a plain row of the conversation. */
+  z.object({ type: z.literal('turn.unmodeled'), turnId: z.string(), ...plain }),
   /** The front's model thinking, where its vendor says so (task row 98): a stretch opening, its running token estimate,
    *  its end. The status row's, live only, like `turn.doing`. */
   z.object({ type: z.literal('turn.thinking'), turnId: z.string(), tokens: z.number(), ended: z.boolean() }),
@@ -464,6 +469,8 @@ const eventSchema = z.discriminatedUnion('type', [
    *  not replayed, not relayed (`PICTURE_EVENTS`); the pane draws it where the terminal can, and says its size
    *  where it cannot. */
   z.object({ type: z.literal('worker.image'), taskId: z.string(), workerId: z.string(), id: z.string(), png: z.string(), width: z.number(), height: z.number() }),
+  /** A worker's, a plain row of the pane. */
+  z.object({ type: z.literal('worker.unmodeled'), taskId: z.string(), workerId: z.string(), ...plain }),
   z.object({ type: z.literal('permission.request'), requestId: z.string(), taskId: z.string(), workerId: z.string(), tool: z.string(), what: z.string(), blastRadius: z.string(), reversible: z.boolean(), input: z.unknown() }),
   z.object({ type: z.literal('permission.decision'), requestId: z.string(), decision: z.enum(['allow', 'deny', 'always', 'edit']) }),
   // `released`: the daemon took this repo's spares back (P15). `residentMb`: what one booted spare of this adapter

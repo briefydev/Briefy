@@ -6,15 +6,19 @@ import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { paths } from '../core/paths.js';
 
-/** The holder this daemon starts. 4 puts a room's permission dialog to the daemon as a card (`room-permit.ts`, owner
- *  2026-12-02); 3 loads checked startup model catalogs. A frozen older holder would keep the dialog at the Mac alone;
- *  existing rooms move at idle through the established protocol handoff. */
-export const PROTOCOL = 4;
+/** The holder this daemon starts. 5 takes a room's keys as bytes (`keys`), so a key no text can carry reaches the
+ *  program unchanged; 4 puts a room's permission dialog to the daemon as a card (`room-permit.ts`); 3 loads checked
+ *  startup model catalogs. Existing rooms move at idle through the established protocol handoff. */
+export const PROTOCOL = 5;
+/** The first holder that takes keys as bytes. */
+export const KEYS_PROTOCOL = 5;
+const DIALOG_PROTOCOL = 4;
 const PREVIOUS_PROTOCOL = 3;
 const CATALOG_PROTOCOL = 2;
 /** The protocols a daemon still reads and moves rooms from: the room calls (`open`, `view`, `close` and the screen's)
- *  are the same in each; only the claim differs (`claimOf`). A protocol whose room calls change is not added here. */
-export const OLDER: readonly number[] = [PREVIOUS_PROTOCOL, CATALOG_PROTOCOL, 1];
+ *  are the same in each, but that one older than 5 is typed text (`type`) where it has no `keys`; only the claim
+ *  differs (`claimOf`). A protocol whose room calls change otherwise is not added here. */
+export const OLDER: readonly number[] = [DIALOG_PROTOCOL, PREVIOUS_PROTOCOL, CATALOG_PROTOCOL, 1];
 
 export type Place = { readonly protocol: number; readonly socket: string; readonly lock: string; readonly pid: string; readonly token: string };
 

@@ -73,8 +73,8 @@ const waitingOn = (f: FrameInput, subject: string): string | null => {
 
 /** What the pane carries of its source beyond the lines: the vendor flag, or the living row, the hits and the
  *  pictures (row 9). */
-export const sourceFields = (source: { readonly vendor: unknown } | { readonly living?: readonly Cell[]; readonly next?: readonly Cell[]; readonly hits?: readonly (RowHit | null)[]; readonly pictures?: readonly (Placement | null)[] }): Pick<Pane, 'vendor' | 'living' | 'next' | 'hits' | 'pictures'> =>
-  'vendor' in source ? { vendor: true } : { ...(source.living === undefined ? {} : { living: source.living }), ...(source.next === undefined ? {} : { next: source.next }), ...(source.hits === undefined ? {} : { hits: source.hits }), ...(source.pictures === undefined ? {} : { pictures: source.pictures }) };
+export const sourceFields = (source: { readonly vendor: unknown; readonly pictures: readonly (Placement | null)[] } | { readonly living?: readonly Cell[]; readonly next?: readonly Cell[]; readonly hits?: readonly (RowHit | null)[]; readonly pictures?: readonly (Placement | null)[] }): Pick<Pane, 'vendor' | 'living' | 'next' | 'hits' | 'pictures'> =>
+  'vendor' in source ? { vendor: true, ...(source.pictures.some((pic) => pic !== null) ? { pictures: source.pictures } : {}) } : { ...(source.living === undefined ? {} : { living: source.living }), ...(source.next === undefined ? {} : { next: source.next }), ...(source.hits === undefined ? {} : { hits: source.hits }), ...(source.pictures === undefined ? {} : { pictures: source.pictures }) };
 
 /** The pane with the line the pointer rests on lifted (T18 row 4), through the very window the pane draws
  *  its lines through (`contentIndexAt`, R7) — so the lifted row is the row under the hand and not an

@@ -38,7 +38,7 @@ export type PtyOptions = {
 export type Pty = {
   readonly pid: number;
   /** Bytes typed into the terminal, as keystrokes would be; in order, synchronously. */
-  readonly write: (bytes: string) => void;
+  readonly write: (bytes: string | Uint8Array) => void;
   /** SIGTERM to the group and every descendant, SIGKILL after the grace; resolves once the program has exited and its
    *  end has been said (`onExit`) — what a room reopening on the same task waits for (`harness/rooms.ts reopen`). */
   readonly kill: () => Promise<void>;

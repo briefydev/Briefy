@@ -54,7 +54,7 @@ import { roomTerminal } from './room-terminal.js';
 import { wallHook } from './wall-hook.js';
 import { lastChosen, lastEffort } from './session-log.js';
 import { claudeMeter, meterStatusLine, theirStatusLine } from './claude-meter.js';
-import { objectAt } from './own-config.js';
+import { mcpConfigFile, objectAt } from './own-config.js';
 
 const CLI = 'claude';
 
@@ -163,7 +163,7 @@ export const claudeRoom = (capability: Capability): RoomDoor => ({
     const { home, facts, jail } = seededHome(o);
     const wall = wallHook({ rules: jail.rules, cwd: o.cwd });
     // Your own config first: your own status line is read from it, to be handed the CLI's numbers too.
-    const mcp = seedOwnConfig(home);
+    const servers = mcpConfigFile(seedOwnConfig(home));
     // A switch's chat (task row 122): the session begins as the chat so far, written in the CLI's own shape, and is taken
     // up as its own.
     const log = sessionLog(home, o.workerId, r.session);
@@ -178,7 +178,7 @@ export const claudeRoom = (capability: Capability): RoomDoor => ({
       ...(r.permit === undefined ? {} : { permit: r.permit }),
       capability,
       file: r.cli.file,
-      args: roomArgs({ facts, cwd: o.cwd, session: r.session, resume, mcp, plugins: pluginFlags(home), first: r.first, model: o.model, retune: r.retune, effort: (r.retune === true ? r.effort : undefined) ?? (r.resume ? lastEffort(log) : r.effort), version: r.cli.version, memory: r.memory, wall: wall.hooks, word: roomWord(home), asks: r.permit !== undefined, statusLine: meterStatusLine(facts, theirStatusLine(objectAt(join(home, 'settings.json'))?.['statusLine'])) }),
+      args: roomArgs({ facts, cwd: o.cwd, session: r.session, resume, mcp: servers.path, plugins: pluginFlags(home), first: r.first, model: o.model, retune: r.retune, effort: (r.retune === true ? r.effort : undefined) ?? (r.resume ? lastEffort(log) : r.effort), version: r.cli.version, memory: r.memory, wall: wall.hooks, word: roomWord(home), asks: r.permit !== undefined, statusLine: meterStatusLine(facts, theirStatusLine(objectAt(join(home, 'settings.json'))?.['statusLine'])) }),
       env: { ...spawnEnv(o), ...INSTRUCTIONS_ONLY, ...QUIET_CLI, ...ROOM_TERMINAL, CLAUDE_CONFIG_DIR: home, ...sharedLogin(), ...jailedCommands(jail, o.workerId), CLAUDE_CODE_DISABLE_AGENT_VIEW: '1', CLAUDE_CODE_PROJECT_DIR_NAME: o.workerId },
       factsDir: facts,
       titles: ROOM_TITLES,
@@ -190,6 +190,6 @@ export const claudeRoom = (capability: Capability): RoomDoor => ({
       // Its prompt hook's words reach the model (2.1.296, proven against a stand-in, task row 123).
       tells: true,
     });
-    return { ...room, close: async () => { wall.close(); await room.close(); } };
+    return { ...room, close: async () => { wall.close(); await room.close(); await servers.remove(); } };
   },
 });

@@ -4,7 +4,7 @@
 // task's stored events when you replay it, the whole transcript when `^O` opens. Pure bookkeeping around calls.
 import { z } from 'zod';
 import { stampedSchema, type Stamped } from '../core/events.js';
-import { foldersResult, previewResult, reposResult } from '../core/rpc.js';
+import { foldersResult, keysCall, previewResult, reposResult } from '../core/rpc.js';
 import { screenFetch } from './screen-fetch.js';
 import { focusReports } from './pty-input.js';
 import { surfaceEffect } from './surface-effect.js';
@@ -406,7 +406,7 @@ export const createEffects = (s: Session, o: { readonly bell: Notifier; readonly
    *  file at the 300-line rule cannot grow by a line per fetch — and because the order is then a thing you can
    *  read rather than a shape you have to scan. */
   // Focus reports go before the screen fetch lets a detached pane's screen go: the program hears it lost the keys.
-  const focus = focusReports({ state: s.state, send: (keys) => void client.call('task.keys', keys) });
+  const focus = focusReports({ state: s.state, send: (keys) => void client.call('task.keys', keysCall(keys.taskId, keys.bytes)) });
   const EVERY: readonly (() => void)[] = [repoState, preview, repos, prs, settings, folders, replay, transcript, files, addressed, select, focus, screen, timeline.run, checks, ahead, boardBoot, boardAhead, peeks, diff, surface, resize, remember, ...cardEffects(s, o), pointer, picker, tabMarks(s)];
   return {
     reposChanged: () => { reposFor = null; },

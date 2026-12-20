@@ -2,6 +2,7 @@
 // them while its keys are yours — a click, a drag, the wheel over its own cells, encoded the way it asked, at the
 // cell of *its* screen the pointer is on. Shift stays the emulator's own selection (zellij's rule), a drag already
 // holding a hairline stays the hairline's, and a program that asked for nothing is scrolled by Briefy as before.
+import { keysCall } from '../core/rpc.js';
 import { mouseBytes, type Said } from '../core/vt-talk.js';
 import { tabOf } from '../ui/cockpit-tree.js';
 import { overTerminal } from '../ui/modal-stack.js';
@@ -61,6 +62,6 @@ export const toTerminal = (s: Session, at: Mouse, o: { readonly rects: Rects; re
   if (t === null && at.kind === 'down') o.latch.over = overTerminal(s.frame());
   if (t === null) return false;
   const bytes = mouseBytes(t.said, { kind: at.kind, button: buttonOf(at), ...t.cell });
-  if (bytes !== '') o.call('task.keys', { taskId: t.taskId, bytes });
+  if (bytes.length > 0) o.call('task.keys', keysCall(t.taskId, bytes));
   return true;
 };

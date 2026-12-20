@@ -183,7 +183,7 @@ export const roomOpened = z.object({ taskId: z.string().min(1), signIn: z.string
 export const REPLAYED_EVENTS: readonly string[] = [...new Set(['turn.started', 'turn.steered', 'turn.delta', 'turn.done', 'turn.error', 'tool.called', 'tool.result', 'task.created', 'task.compiled', 'task.started', 'task.verifying', 'task.done', 'task.failed', 'task.paused', 'task.resumed', 'task.verified', 'task.alert', 'task.answered', 'task.told', 'task.reviewed', 'task.review-accepted', 'task.merged', 'task.dismissed', 'task.renamed', 'worker.rotated', 'worker.ended', 'goal.planning', 'goal.planned', 'goal.approved', 'goal.resumed', 'goal.dropped', 'goal.landed', 'goal.merged', 'goal.checking', 'goal.done', 'goal.owner', 'memory.written', 'memory.dropped', 'memory.disputed', 'question.asked', 'question.answered', 'permission.request', 'permission.decision', 'repo.renewed', ...MADE_TYPES])];
 /** `task.timeline`: the events a worker's pane is drawn from (`live-worker.ts seenOf`) — its calls, what they gave
  *  back, what it said, its checks — read back from the store for a pane the client was not there to fill. */
-export const TIMELINE_EVENTS: readonly string[] = ['worker.tool', 'worker.result', 'worker.text', 'task.progress'];
+export const TIMELINE_EVENTS: readonly string[] = ['worker.tool', 'worker.result', 'worker.text', 'worker.unmodeled', 'task.progress'];
 /** Its params: the newest page, or the page just older than the seq `before` — a pane scrolled past the top of the
  *  rows it keeps asks for the page above them (2026-10-22). */
 export const timelineParams = z.object({ taskId: z.string().min(1), before: z.number().int().positive().optional() });
@@ -202,8 +202,14 @@ export const tellParams = z.object({ taskId: z.string().min(1), text: z.string()
 const SIZE_MIN = { cols: 20, rows: 5 };
 const SIZE_MAX = { cols: 400, rows: 200 };
 export const resizeParams = z.object({ taskId: z.string().min(1), cols: z.number().int().min(SIZE_MIN.cols).max(SIZE_MAX.cols), rows: z.number().int().min(SIZE_MIN.rows).max(SIZE_MAX.rows) });
-/** Raw keys into a worker's terminal (M17 17.2): every byte is a keystroke, control bytes included. */
-export const keysParams = z.object({ taskId: z.string().min(1), bytes: z.string().min(1) });
+/** Raw keys into a worker's terminal (M17 17.2): every byte is a keystroke, control bytes included. `data` is the bytes
+ *  as base64, written to the program unchanged; `bytes` is text, written as UTF-8. One of the two. */
+export const keysParams = z.object({ taskId: z.string().min(1), data: z.base64().min(1).optional(), bytes: z.string().min(1).optional() }).refine((p) => (p.data === undefined) !== (p.bytes === undefined));
+export type KeysParams = z.infer<typeof keysParams>;
+/** Keys for a program as the wire carries them: text as UTF-8, bytes as they are. */
+export const keysCall = (taskId: string, keys: string | Uint8Array): KeysParams => ({ taskId, data: Buffer.from(keys).toString('base64') });
+/** The bytes a `task.keys` carries. */
+export const keysIn = (p: KeysParams): Uint8Array => (p.data === undefined ? Buffer.from(p.bytes ?? '') : Buffer.from(p.data, 'base64'));
 /** A worker's terminal as data (M17 17.2, 17.3): the rows as runs of text with the vendor's own paint — the floor
  *  draws them as they are — the rectangle, the cursor, and the last line said (the rail's tail). Every attribute
  *  the worker's terminal set travels: a pane that dropped the background or the weight would be a paraphrase. */
@@ -220,6 +226,11 @@ const run = z.object({
 });
 /** The text a program asked its terminal to copy (OSC 52), counted so a client copies each one once. */
 const copied = z.object({ seq: z.number(), text: z.string() });
+/** A picture the program drew (`vt-pictures.ts`): its top row counted from the first row that ever left the screen,
+ *  its cell and box, its pixels, and its PNG — in a frame only where the client may not have it yet — or why it is held
+ *  without one. */
+const picture = z.object({ id: z.number(), at: z.number(), col: z.number(), cols: z.number(), rows: z.number(), width: z.number(), height: z.number(), png: z.string().optional(), held: z.string().optional() });
+export type ScreenPicture = z.infer<typeof picture>;
 export const screenResult = z.object({
   rows: z.array(z.array(run)),
   size: z.object({ cols: z.number(), rows: z.number() }),
@@ -234,6 +245,7 @@ export const screenResult = z.object({
   /** How the program wants its keys (rooms task row 2, `vt-keys.ts`): the keyboard flags in force, a paste
    *  bracketed (2004), its focus reported (1004). What the pane encodes a key, a paste and a focus change by. */
   keys: z.object({ flags: z.number(), paste: z.boolean(), focus: z.boolean() }).default({ flags: 0, paste: false, focus: false }),
+  pictures: z.array(picture).default([]),
   /** Which terminal these rows are of, at which revision, and how many of them are its scrollback: what the next
    *  `task.frame` asks from (rooms P1a). Absent on a screen fetched whole, which the next frame then replaces. */
   at: z.object({ screen: z.string(), rev: z.number(), kept: z.number() }).optional(),

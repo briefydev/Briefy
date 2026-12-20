@@ -29,15 +29,15 @@ const openIssues = async (gh: Gh, cwd: string): Promise<readonly Issue[]> => {
   return read?.success === true ? read.data : [];
 };
 
-const bodies = z.array(z.string());
-/** Every comment's words on an issue or PR, or null where they cannot be read. Read as JSON, never as text: `gh --jq`
- *  writes `<` as `\u003c`, and a text search for the mark never matched — the demo of 2026-09-26 took one issue five
- *  times, a PR each. */
+const pages = z.array(z.array(z.object({ body: z.string().default('') })));
+/** Every comment's words on an issue or PR, every page of them, or null where they cannot be read. Read as JSON, never
+ *  as text: `gh --jq` writes `<` as `\u003c`, and a text search for the mark never matched. One page held 30, so on a
+ *  busy issue the mark was never found and the issue was taken again at every look. */
 export const commentBodies = async (gh: Gh, cwd: string, n: number): Promise<readonly string[] | null> => {
-  const said = await gh(cwd, ['api', `repos/{owner}/{repo}/issues/${String(n)}/comments`, '--jq', '[.[] | .body]']);
+  const said = await gh(cwd, ['api', `repos/{owner}/{repo}/issues/${String(n)}/comments`, '--paginate', '--slurp']);
   const json = said.ok ? attempt((): unknown => JSON.parse(said.value)) : null;
-  const read = json?.ok === true ? bodies.safeParse(json.value) : null;
-  return read?.success === true ? read.data : null;
+  const read = json?.ok === true ? pages.safeParse(json.value) : null;
+  return read?.success === true ? read.data.flat().map((c) => c.body) : null;
 };
 
 /** Briefy has answered on it already: a comment under its mark. A read that fails is taken: the side to fail on. */
@@ -58,8 +58,8 @@ export const takeIssues = (d: { readonly gh: Gh; readonly cwd: string; readonly 
       if (took >= AT_A_LOOK) return;
       if (await away(taken(d.gh, d.cwd, issue.number))) continue;
       took += 1;
-      // Said first, so the issue is taken before the work is: a look that overlaps this one sees the mark.
-      await away(d.gh(d.cwd, ['issue', 'comment', String(issue.number), '--body', `On it — Briefy is working on this; its pull request will close this issue. ${OWN_MARK}`]));
+      // Said first, so the issue is taken before the work is: a look that overlaps this one sees the mark. One that did not post files nothing.
+      if (!(await away(d.gh(d.cwd, ['issue', 'comment', String(issue.number), '--body', `On it — Briefy is working on this; its pull request will close this issue. ${OWN_MARK}`]))).ok) continue;
       const ack = await away(file(lineOf(issue)));
       // The ack's head alone — `→ implement #28: <title>` — never the whole brief the line carried after it.
       await away(d.gh(d.cwd, ['issue', 'comment', String(issue.number), '--body', `${(ack.split('\n')[0] ?? ack).split('; ')[0] ?? ack} ${OWN_MARK}`]));

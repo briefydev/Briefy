@@ -6,6 +6,7 @@ import type { Size } from '../core/cell.js';
 import { frameResult, screenResult, type FrameSince, type ScreenView } from '../core/rpc.js';
 import { createTerminal } from '../core/vt.js';
 import { mergeFrame } from '../engine/screen-fetch.js';
+import { encodePng } from '../ui/paint/png.js';
 import { frameOf, screenView, type ScreenSource } from './frame.js';
 
 const SIZE: Size = { cols: 30, rows: 6 };
@@ -162,5 +163,21 @@ describe('a worker’s terminal, sent as what changed', () => {
     const delta = frameResult.parse(frameOf(screen, since));
     expect(mergeFrame(held ?? undefined, delta, { ...since, rev: since.rev - 1 })).toBeNull();
     expect(mergeFrame(undefined, delta, since)).toBeNull();
+  });
+});
+
+describe('pictures in a frame (vt-pictures.ts)', () => {
+  it("sends a picture's PNG once, then only places it, and the client's copy keeps drawing it", () => {
+    const { screen, write } = vtScreen(SIZE);
+    const side = 64;
+    const png = encodePng({ width: side, height: side, rgba: Uint8Array.from({ length: side * side * 4 }, (_, i) => (i * 7919) % 251) });
+    const c = client(screen);
+    write(`a${ESC}]1337;File=inline=1:${png}\u0007`);
+    expect(c.fetch().view.pictures.map((p) => p.png)).toEqual([png]);
+    write('b');
+    const later = c.fetch();
+    expect(later.bytes).toBeLessThan(KEY_BYTES);
+    expect(later.view.pictures.map((p) => p.png)).toEqual([png]);
+    expect(without(later.view)).toEqual(wholeOf(screen));
   });
 });

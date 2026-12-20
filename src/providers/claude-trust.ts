@@ -5,6 +5,7 @@
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { z } from 'zod';
 import { tryCatch } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 
@@ -20,12 +21,34 @@ const checkoutsOf = async (dir: string): Promise<readonly string[]> => {
 
 const configFile = (env: NodeJS.ProcessEnv): string => join(env['CLAUDE_CONFIG_DIR'] ?? homedir(), '.claude.json');
 
-export const trustedByCli = async (cwd: string, env: NodeJS.ProcessEnv = process.env): Promise<boolean> => {
+/** The CLI's own config file: its user-scope servers, and what it keeps for each folder. */
+export const cliConfig = async (env: NodeJS.ProcessEnv = process.env): Promise<Readonly<Record<string, unknown>>> => {
   const config = await tryCatch(async (): Promise<unknown> => JSON.parse(await readFile(configFile(env), 'utf8')));
-  const projects = config.ok && isObject(config.value) ? config.value['projects'] : undefined;
-  if (!isObject(projects)) return false;
+  return config.ok && isObject(config.value) ? config.value : {};
+};
+
+/** The folder the CLI trusts for `cwd`, with what it keeps for that folder, or null where it trusts none. */
+export const trustedIn = async (config: Readonly<Record<string, unknown>>, cwd: string): Promise<{ readonly dir: string; readonly kept: Readonly<Record<string, unknown>> } | null> => {
+  const projects = config['projects'];
+  if (!isObject(projects)) return null;
   const real = await tryCatch(() => realpath(cwd));
   const folders = [...new Set([cwd, ...(real.ok ? [real.value] : [])])];
   const all = [...folders, ...(await Promise.all(folders.map(checkoutsOf))).flat()];
-  return all.some((dir) => { const kept = projects[dir]; return isObject(kept) && kept['hasTrustDialogAccepted'] === true; });
+  for (const dir of all) { const kept = projects[dir]; if (isObject(kept) && kept['hasTrustDialogAccepted'] === true) return { dir, kept }; }
+  return null;
+};
+
+export const trustedByCli = async (cwd: string, env: NodeJS.ProcessEnv = process.env): Promise<boolean> => (await trustedIn(await cliConfig(env), cwd)) !== null;
+
+const SERVER = z.union([
+  z.object({ type: z.literal('stdio').optional(), command: z.string(), args: z.array(z.string()).optional(), env: z.record(z.string(), z.string()).optional() }).loose(),
+  z.object({ type: z.enum(['http', 'sse']), url: z.string(), headers: z.record(z.string(), z.string()).optional() }).loose(),
+]);
+export type CliServer = z.infer<typeof SERVER>;
+
+/** One `mcpServers` table as the CLI reads it, and the names in it no CLI could start. */
+export const serversIn = (v: unknown): { readonly servers: Readonly<Record<string, CliServer>>; readonly unread: readonly string[] } => {
+  const table = isObject(v) && isObject(v['mcpServers']) ? Object.entries(v['mcpServers']) : [];
+  const read = table.map(([name, server]) => [name, SERVER.safeParse(server)] as const);
+  return { servers: Object.fromEntries(read.flatMap(([name, r]) => (r.success ? [[name, r.data]] : []))), unread: read.flatMap(([name, r]) => (r.success ? [] : [name])) };
 };

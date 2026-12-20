@@ -214,8 +214,8 @@ const answered = async (b: Blocked, answer: string, paths: readonly string[], ke
  *  asked at all, and the one where all that is there is untracked and the merge writes none of it (S20); `err` is
  *  the sentence the person reads, and nothing has been written.
  *
- *  With no client attached there is nobody to answer, and `denyAll` resolves every open card with `parked` — so
- *  an unanswerable card falls through to cancel rather than holding the checkout's lock for ever. */
+ *  Cancel is first, so Enter commits nothing, and a card nobody answers comes down on the clock every card has: either
+ *  way it falls through to cancel rather than holding the checkout's lock, and every other merge, for ever. */
 export const clearForMerge = async (b: Blocked): Promise<Result<Cleared, string>> => {
   const read = await b.status();
   if (!read.ok) return read;
@@ -225,6 +225,6 @@ export const clearForMerge = async (b: Blocked): Promise<Result<Cleared, string>
   if (aside !== null) return ok({ said: aside, stash: null });
   if (b.asker === undefined) return err(dirtyRefusal(b.label, paths));
   const kept = await untrackedKept(b, paths);
-  const answer = await b.asker.ask(question(b, paths), [COMMIT, STASH, CANCEL], { consequences: consequencesFor(b, paths, kept) });
+  const answer = await askBefore(b.asker, question(b, paths), [CANCEL, COMMIT, STASH], { id: `checkout-${b.label}`, consequences: consequencesFor(b, paths, kept) });
   return answered(b, answer, paths, kept);
 };

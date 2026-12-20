@@ -11,6 +11,7 @@
 //
 // Pure: a key and the state in, an intent out. The floor's own keys — `a`, `d`, `[ ]`, `{ }`, `^N`/`^W`/`^T` —
 // are untouched, because a suffix is only read after the prefix has been pressed.
+import { keysCall } from '../core/rpc.js';
 import { shut } from './capsule.js';
 import { inDirection } from './screens/cockpit-panes.js';
 import { layout, type Rect, type Rects } from './screens/layout.js';
@@ -363,7 +364,7 @@ const keysBack = (): Focus => 'input';
 export const ptyKeys = (c: KeyContext): readonly Command[] => {
   if (leaves(c)) return detach(c.ui.attached);
   const bytes = keyBytes(c.input, c.key, c.named ?? '', c.attachedKeys ?? 0);
-  return c.ui.attached === null || bytes === '' ? [] : [{ type: 'call', method: 'task.keys', params: { taskId: c.ui.attached, bytes } }, ...typed(c)];
+  return c.ui.attached === null || bytes === '' ? [] : [{ type: 'call', method: 'task.keys', params: keysCall(c.ui.attached, bytes) }, ...typed(c)];
 };
 
 /** `^Q` — or the chord `keys.json` binds to leave: the one key a terminal whose keys you hold never gets. */

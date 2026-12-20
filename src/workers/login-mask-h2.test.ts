@@ -1,7 +1,7 @@
 // The masked login's HTTP/2 lane (keyless rooms, task row 26): a CLI speaking HTTP/2 with prior knowledge to the
 // forwarder's port — as Cursor's agent does — has its placeholder swapped as an HTTP/1.1 call does, and the vendor's
 // answer comes back whole, trailers too. A stream with no placeholder of a room's is refused.
-import { connect, createServer, type Http2Stream, type IncomingHttpHeaders, type ServerHttp2Stream } from 'node:http2';
+import { connect, constants, createServer, type Http2Stream, type IncomingHttpHeaders, type ServerHttp2Stream } from 'node:http2';
 import { describe, expect } from 'vitest';
 import { onHost } from './jail-fixture.js';
 import type { Masked } from './login-mask.js';
@@ -52,7 +52,38 @@ const stream = (m: Masked, bearer: string): Promise<{ readonly status: number; r
     req.end('{}');
   });
 
+/** A vendor that answers only once `answer` is called, after the room may have cancelled. */
+const lateVendor = async (): Promise<{ readonly port: number; readonly got: Promise<void>; readonly answer: () => void }> => {
+  let got = (): void => undefined, answer = (): void => undefined;
+  const arrived = new Promise<void>((resolve) => { got = resolve; });
+  const server = createServer();
+  server.on('stream', (s) => {
+    if (!isServer(s)) return;
+    answer = () => { s.respond({ ':status': 200 }); s.end('late'); };
+    got();
+  });
+  return { port: await portOf(server), got: arrived, answer: () => { answer(); } };
+};
+
 describe('the HTTP/2 lane', () => {
+  onHost('survives a room that cancels before its vendor answers, and carries the next stream', async () => {
+    const late = await lateVendor();
+    const m = await maskedRoom({ upstream: { host: '127.0.0.1', port: late.port, secure: false } }, REAL);
+    const client = connect(m.url);
+    const req = client.request({ ':method': 'POST', ':path': '/agent.v1.AgentService/Run', authorization: `Bearer ${m.placeholder}` });
+    req.on('error', () => undefined);
+    req.end('{}');
+    await late.got;
+    const closed = new Promise((resolve) => { req.once('close', resolve); });
+    req.close(constants.NGHTTP2_CANCEL);
+    await closed;
+    late.answer();
+    client.close();
+    const api = await vendor();
+    const next = await maskedRoom({ upstream: { host: '127.0.0.1', port: api.port, secure: false } }, REAL);
+    expect((await stream(next, next.placeholder)).status).toBe(200);
+  });
+
   onHost('swaps the placeholder on a stream as on a call, and carries the answer back whole', async () => {
     const api = await vendor();
     const m = await maskedRoom({ upstream: { host: '127.0.0.1', port: api.port, secure: false } }, REAL);

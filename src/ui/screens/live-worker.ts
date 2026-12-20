@@ -4,6 +4,7 @@
 //
 // It used to build S8's view model too — the attached screen. **Attached is not a screen** any more (§3): the
 // work pane already is the worker's terminal, and taking its keys changes who the bytes go to and nothing else.
+import { pictured, plainRow } from './live-shown.js';
 import { adapterSaid } from '../../core/on-key.js';
 import type { Stamped, TestRun } from '../../core/events.js';
 import { TIMELINE_EVENTS } from '../../core/rpc.js';
@@ -35,7 +36,7 @@ import { madeHeld, type MadeHeld } from '../../core/made.js';
 
 /** One thing the worker did, as the timeline shows it. `id` is the call's own tool-use id where the adapter
  *  carries one, so what came back can find it later; `gave` is that answer's one line (P1). */
-export type Seen = { readonly report?: Report; readonly at: number; readonly verb: string; readonly subject: string; /** How long it took, where the row is a stretch of thought (`worker-thinking.ts`). */ readonly thought?: number; readonly command?: string; /** Each part of a Codex command as the CLI read it (`worker-calls.ts`): the row says those parts. */ readonly actions?: readonly CommandAction[]; readonly fact: Fact; readonly ink?: Ink; readonly id?: string; readonly gave?: { readonly tail: string; readonly ok: boolean; /** When it came back, and its last lines (T18 row 2): the duration on the row, the block under a command. */ readonly at: number; readonly lines: readonly string[]; /** The test run its whole output was (design 286 slice 9). */ readonly tests?: TestRun; /** Where an edit's first changed line is (the CLI's own patch): its hunk's line numbers. */ readonly start?: LineAt }; /** The change, where the call was an edit (Phase 2, #1). */ readonly edit?: Edit; /** The sub-agent's own call this one was made inside (T18 row 2): drawn nested under it. */ readonly parent?: string; /** Its input said `run_in_background` (design 286 slice 10), or its launch answer said the CLI sent it there (S136): the row wears `⇣`, and its first answer is its launch. */ readonly background?: true; /** When that launch came back: the call runs on until its second answer, its end. */ readonly launched?: number; /** A leg's checkpoint (S265): what it did last and the step it hands on, for the pane's hand-over line, and its steps as the plan the next leg starts from. */ readonly handover?: { readonly done: string; readonly next: string; readonly items?: readonly PlanItem[] }; /** It gave back a picture (T18 row 9): its own row, never folded into a run of looking. */ readonly pictured?: true };
+export type Seen = { readonly report?: Report; readonly at: number; readonly verb: string; readonly subject: string; /** How long it took, where the row is a stretch of thought (`worker-thinking.ts`). */ readonly thought?: number; readonly command?: string; /** Each part of a Codex command as the CLI read it (`worker-calls.ts`): the row says those parts. */ readonly actions?: readonly CommandAction[]; readonly fact: Fact; readonly ink?: Ink; readonly id?: string; readonly gave?: { readonly tail: string; readonly ok: boolean; /** When it came back, and its last lines (T18 row 2): the duration on the row, the block under a command. */ readonly at: number; readonly lines: readonly string[]; /** The test run its whole output was (design 286 slice 9). */ readonly tests?: TestRun; /** Where an edit's first changed line is (the CLI's own patch): its hunk's line numbers. */ readonly start?: LineAt }; /** The change, where the call was an edit (Phase 2, #1). */ readonly edit?: Edit; /** The sub-agent's own call this one was made inside (T18 row 2): drawn nested under it. */ readonly parent?: string; /** Its input said `run_in_background` (design 286 slice 10), or its launch answer said the CLI sent it there (S136): the row wears `⇣`, and its first answer is its launch. */ readonly background?: true; /** When that launch came back: the call runs on until its second answer, its end. */ readonly launched?: number; /** A leg's checkpoint (S265): what it did last and the step it hands on, for the pane's hand-over line, and its steps as the plan the next leg starts from. */ readonly handover?: { readonly done: string; readonly next: string; readonly items?: readonly PlanItem[] }; /** It gave back a picture (T18 row 9): its own row, never folded into a run of looking. */ readonly pictured?: true; /** Vendor output Briefy does not model, and how many came of its kind in a row. */ readonly plain?: { readonly kind: string; readonly times: number } };
 
 /** What the client keeps per task beyond the tree: the timeline, the constraints in force, and how many tripped. */
 export type Watched = {
@@ -64,7 +65,7 @@ export type Watched = {
    *  keeps as `retired` (§8), and `paneRowsOf` reads the two the same way. */
   readonly retired: Readonly<Record<string, number>>;
   /** The pictures calls gave back (T18 row 9), by task and then by call: the last few per task, so a worker
-   *  that reads screenshot after screenshot never holds more than `PICTURES_KEPT` PNGs on this client. */
+   *  that reads screenshot after screenshot never holds more than `PICTURES_KEPT` PNGs on this client (`live-shown.ts`). */
   readonly images: Readonly<Record<string, Readonly<Record<string, Picture>>>>;
   /** The tasks whose timeline was read back from the store (`withHistory`), each with the last `seq` that read
    *  held: an event at or under it is on the timeline already, so one still in the frame's batch when the read
@@ -111,17 +112,6 @@ export const emptyWatched: Watched = { calls: {}, constraints: {}, tripped: {}, 
 export const openedWatched = (ready: readonly ReadyGoal[] | undefined): Watched => (ready === undefined || ready.length === 0 ? emptyWatched : { ...emptyWatched, ready: readyOf(ready) });
 
 /** How many pictures a task keeps on the client: enough to scroll back a few, never a screenshot per call. */
-const PICTURES_KEPT = 4;
-
-/** A picture on its call (T18 row 9): kept by the call's id, the oldest let go past the cap. */
-const pictured = (w: Watched, e: Extract<Stamped, { type: 'worker.image' }>): Watched => {
-  const had = Object.entries(w.images[e.taskId] ?? {});
-  const kept = Object.fromEntries([...had.slice(Math.max(0, had.length + 1 - PICTURES_KEPT)), [e.id, { png: e.png, width: e.width, height: e.height }]]);
-  const calls = w.calls[e.taskId];
-  const marked = calls === undefined ? w.calls : { ...w.calls, [e.taskId]: calls.map((s): Seen => (s.id === e.id ? { ...s, pictured: true } : s)) };
-  return { ...w, calls: marked, images: { ...w.images, [e.taskId]: kept } };
-};
-
 /** A worker's prose **as it wrote it** (the drive's row 8): its line breaks kept, its length kept. Flattened
  *  into one 48-column subject, a closing report read `⏺ ** I deliberately do **not** pin what remove…` — the one
  *  screen that says what a worker decided, unreadable. Runs of blank lines close up, because the pane already
@@ -315,7 +305,7 @@ const asked = (w: Watched, e: Stamped): Watched | null => {
 };
 
 /** An event a worker's pane is drawn from (`TIMELINE_EVENTS`), with the task it is about. */
-export const isTimeline = (e: Stamped): e is Extract<Stamped, { type: 'worker.tool' | 'worker.result' | 'worker.text' | 'task.progress' }> => TIMELINE_EVENTS.includes(e.type);
+export const isTimeline = (e: Stamped): e is Extract<Stamped, { type: 'worker.tool' | 'worker.result' | 'worker.text' | 'worker.unmodeled' | 'task.progress' }> => TIMELINE_EVENTS.includes(e.type);
 
 /** An event the read-back already put on the timeline (`through`). */
 const held = (w: Watched, e: Stamped): boolean => {
@@ -346,8 +336,13 @@ const folded = (w: Watched, e: Stamped): Watched => {
   if (seen !== null) return push(w, seen.taskId, seen);
   if (e.type === 'worker.result') return gave(w, e);
   if (e.type === 'task.progress') return checked(w, e);
-  if (e.type === 'worker.image') return pictured(w, e);
-  return ruled(w, e) ?? asked(w, e) ?? w;
+  return shown(w, e) ?? ruled(w, e) ?? asked(w, e) ?? w;
+};
+
+const shown = (w: Watched, e: Stamped): Watched | null => (e.type === 'worker.image' ? pictured(w, e) : e.type === 'worker.unmodeled' ? plain(w, e) : null);
+const plain = (w: Watched, e: Extract<Stamped, { type: 'worker.unmodeled' }>): Watched => {
+  const { row, again } = plainRow(w.calls[e.taskId] ?? [], e);
+  return again === null ? push(w, e.taskId, row) : { ...w, calls: { ...w.calls, [e.taskId]: again } };
 };
 
 /** What a task holds to, and how often a check tripped on it: null where the event is about something else. */

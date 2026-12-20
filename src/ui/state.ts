@@ -5,7 +5,7 @@ import { withFault, type Fault } from '../core/fault.js';
 import type { BrowserState } from '../browser/protocol.js';
 import { argOf, factOf, failedMade, failureOf } from './fact.js';
 import { pushedOnlyHeadline } from '../harness/pr-publication-remote.js';
-import { answeredHead, askedNames, deniedForm, formOf, ungatedAfter, pausedOverDenied, placedAt, refusedForm, rememberName, riskOf, runningForm, type Named } from './forms.js';
+import { answeredHead, askedNames, deniedForm, formOf, ungatedAfter, pausedOverDenied, placedAt, plainForm, refusedForm, rememberName, riskOf, runningForm, type Named } from './forms.js';
 import { surfaceOf, undoOf, type Surface } from './surfaces.js';
 import { MAX_TRANSCRIPT_LINES } from './keys.js';
 import { afterDoing, callDoing, frontLook } from './doing-words.js';
@@ -47,7 +47,7 @@ export type Line =
   /** A lifecycle fact in C2's grammar: `⏺ verb subject … fact` and, when it has one, `⎿ result … right`. A pair
    *  keyed like one already on screen replaces it in place — that is how a review's verdict lands under the row
    *  that filed it. `why` is the transcript's longer form (a vendor's own exit text); the room never draws it. */
-  | { readonly kind: 'pair'; readonly key: string; readonly ink: 'accent' | 'fail'; readonly verb: string; readonly subject: string; readonly fact: string; readonly result: string; readonly right: string; readonly why?: string; /** A failure's fault, as its maker said it (`core/fault.ts`). */ readonly fault?: Fault; /** The task this fact is about: every pair of one task is drawn as one card (task row 62). */ readonly task?: string; /** The task whose liveness fills this row until it settles (C4, C5): `doing` draws the ticking `⎿` line under it, `reading` puts the review's clock in its fact column, `planning` is `doing` for a goal its planner is on (`taskId` the goal's). Dropped by the form that upgrades the row. */ readonly live?: { readonly taskId: string; readonly says: 'doing' | 'reading' | 'planning' } }
+  | { readonly kind: 'pair'; readonly key: string; readonly ink: 'accent' | 'fail'; readonly verb: string; readonly subject: string; readonly fact: string; readonly result: string; readonly right: string; readonly why?: string; /** A failure's fault, as its maker said it (`core/fault.ts`). */ readonly fault?: Fault; /** The task this fact is about: every pair of one task is drawn as one card (task row 62). */ readonly task?: string; /** The task whose liveness fills this row until it settles (C4, C5): `doing` draws the ticking `⎿` line under it, `reading` puts the review's clock in its fact column, `planning` is `doing` for a goal its planner is on (`taskId` the goal's). Dropped by the form that upgrades the row. */ readonly live?: { readonly taskId: string; readonly says: 'doing' | 'reading' | 'planning' }; /** How many of its kind came, where it is output Briefy does not model. */ readonly times?: number }
   /** One quiet line about memory: `# kept: …`. */
   | { readonly kind: 'memo'; readonly text: string }
   /** The turn's own end, under its answer (the reference CLI's `✻ … · done 11:35`, the owner 2026-09-16): how
@@ -258,11 +258,11 @@ const ownWords = (s: Screen, turnId: string): boolean => s.lines.some((l) => l.k
 const ended = (s: Screen, e: Extract<TurnEvent, { type: 'turn.done' }>): Screen => push(s, { kind: 'ended', turnId: e.turnId, ...workedOf(s.waits ?? [], e.totalMs, e.at), tokens: e.usage.input + e.usage.output, at: e.at, ...(e.receipt === undefined ? {} : { receipt: e.receipt }) });
 
 
-type TurnEvent = Extract<Stamped, { type: 'turn.started' | 'turn.delta' | 'turn.done' | 'turn.error' | 'turn.retry' | 'turn.doing' | 'turn.thinking' | 'turn.calling' | 'turn.steered' }>;
+type TurnEvent = Extract<Stamped, { type: 'turn.started' | 'turn.delta' | 'turn.done' | 'turn.error' | 'turn.retry' | 'turn.doing' | 'turn.thinking' | 'turn.calling' | 'turn.steered' | 'turn.unmodeled' }>;
 
 /** What the vendor said of the front's thread at the turn's end; a turn that said nothing keeps the last word. */
 const saidOf = (s: Screen, e: Extract<TurnEvent, { type: 'turn.done' }>): Pick<Screen, 'held' | 'window' | 'served' | 'contextPolicy'> => ({ held: e.held ?? s.held, window: e.window ?? s.window, served: e.model ?? s.served, contextPolicy: e.contextPolicy ?? s.contextPolicy });
-const TURN_TYPES: ReadonlySet<string> = new Set(['turn.started', 'turn.delta', 'turn.done', 'turn.error', 'turn.retry', 'turn.doing', 'turn.thinking', 'turn.calling', 'turn.steered']);
+const TURN_TYPES: ReadonlySet<string> = new Set(['turn.started', 'turn.delta', 'turn.done', 'turn.error', 'turn.retry', 'turn.doing', 'turn.thinking', 'turn.calling', 'turn.steered', 'turn.unmodeled']);
 const isTurnEvent = (e: Stamped): e is TurnEvent => TURN_TYPES.has(e.type);
 
 /** A command that has a surface of its own: neither the line you typed nor the answer to it joins the
@@ -310,8 +310,7 @@ const confirmed = (s: Screen, e: Extract<TurnEvent, { type: 'turn.started' }>): 
  *  81): the answer, the turn's end. A thought is kept to the turn's end — what it took is said beside the answer — and a
  *  new turn starts with none. A call being written keeps when it began until another call is written (task row 100). */
 type News = Extract<TurnEvent, { type: 'turn.retry' | 'turn.doing' | 'turn.thinking' | 'turn.calling' }>;
-const NEWS: ReadonlySet<string> = new Set(['turn.retry', 'turn.doing', 'turn.thinking', 'turn.calling']);
-const isNews = (e: TurnEvent): e is News => NEWS.has(e.type);
+const isNews = (e: TurnEvent): e is News => e.type === 'turn.retry' || e.type === 'turn.doing' || e.type === 'turn.thinking' || e.type === 'turn.calling';
 const heard = (s: Screen, e: News): Screen => {
   switch (e.type) {
     case 'turn.retry':
@@ -326,13 +325,14 @@ const heard = (s: Screen, e: News): Screen => {
 };
 
 const reduceTurn = (s: Screen, e: TurnEvent): Screen => {
+  if (e.type === 'turn.unmodeled') return quieted(s, e.turnId) ? s : place(s, plainForm(s.lines, e));
   if (isNews(e)) return s.busy ? heard(s, e) : s;
   // Your line taken into the answer in flight: it stands where it went in, and the answer goes on under it.
   if (e.type === 'turn.steered') return push({ ...s, doing: null, lines: settledOf(s.lines, e.turnId) }, { kind: 'you', text: e.input, at: e.at });
   return { ...turnMoved({ ...s, retry: null, doing: null, calling: null, ...(e.type === 'turn.started' ? { guess: null, thinking: null } : {}) }, e), ...openedBy(s.open, e) };
 };
 
-const turnMoved = (s: Screen, e: Exclude<TurnEvent, News | { type: 'turn.steered' }>): Screen => {
+const turnMoved = (s: Screen, e: Exclude<TurnEvent, News | { type: 'turn.steered' | 'turn.unmodeled' }>): Screen => {
   switch (e.type) {
     case 'turn.started':
     {

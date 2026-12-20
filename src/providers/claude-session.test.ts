@@ -98,6 +98,14 @@ async function* named(): AsyncGenerator<Record<string, unknown>> {
   yield { type: 'system', subtype: 'init', session_id: 'briefy-sid-1' };
 }
 
+/** Output the chat reads no part of: a status twice, and a block of the answer the API ran itself. */
+// eslint-disable-next-line @typescript-eslint/require-await
+async function* unread(): AsyncGenerator<Record<string, unknown>> {
+  yield { type: 'system', subtype: 'status', status: 'compacting' };
+  yield { type: 'system', subtype: 'status', status: null };
+  yield { type: 'assistant', parent_tool_use_id: null, message: { model: 'm', usage: usageOf(1, 0, 1), content: [{ type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'bun pty' } }, { type: 'text', text: 'Found it.' }] } };
+  yield { ...resultOf('Found it.'), modelUsage: { m: { contextWindow: 200_000 } } };
+}
 const SCRIPTED: Readonly<Record<string, () => AsyncGenerator<Record<string, unknown>>>> = { THINKS: thinks, TWO: twoBlocks, NAMED: named };
 
 /** The CLI's stream as it was recorded, line by line. */
@@ -106,7 +114,7 @@ async function* recorded(): AsyncGenerator<Record<string, unknown>> {
   for (const line of recordedStream.lines) yield z.record(z.string(), z.unknown()).parse(JSON.parse(line));
 }
 /** Scripts that are the turn's whole reply, with no reply of their own after them. */
-const WHOLE: Readonly<Record<string, () => AsyncGenerator<Record<string, unknown>>>> = { RECORDED: recorded, MEASURED: measured };
+const WHOLE: Readonly<Record<string, () => AsyncGenerator<Record<string, unknown>>>> = { RECORDED: recorded, MEASURED: measured, UNREAD: unread };
 
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
   tool: (name: string) => ({ name }),
@@ -378,6 +386,18 @@ describe('a request the CLI tries again', () => {
 });
 
 // The plan's wave 6: the session that closed says so where it reads the close — its fault beside its own words.
+describe('output the chat does not model', () => {
+  it('says each message and block of it plainly, by its kind, and the turn still ends on its reply', async () => {
+    const seen = await saidTo('UNREAD', (ev) => (ev.type === 'unmodeled' ? `${ev.kind}: ${ev.text}` : ev.type));
+    expect(seen).toEqual([
+      `system/status: ${JSON.stringify({ type: 'system', subtype: 'status', status: 'compacting' })}`,
+      `system/status: ${JSON.stringify({ type: 'system', subtype: 'status', status: null })}`,
+      `assistant/server_tool_use: ${JSON.stringify({ type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'bun pty' } })}`,
+      'delta', 'done',
+    ]);
+  });
+});
+
 describe('a session that closes before it answers', () => {
   it('ends the turn on its words, with what failed, why and what to do now', async () => {
     const said = await saidTo('ENDS', (ev) => (ev.type === 'error' ? [ev.message, ev.fault?.what, ev.fault?.why, ev.fault?.next].join(' | ') : ev.type));

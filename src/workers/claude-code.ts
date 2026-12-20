@@ -34,8 +34,8 @@ import { OUTSIDE_SPEC, runOutside } from './outside.js'; import { workerOutputJs
 import { claudeCodeWindow, CLAUDE_CODE_MODELS } from './roles.js';
 import { discovered, mergeModels, newestOf, type Family } from '../providers/catalog.js';
 import { claudeExecutable, onPath } from '../providers/cli-bins.js';
-import { seedOwnConfig } from './own-config.js';
-import { carrySetup, stillAsks, workerSettings } from './worker-setup.js';
+import { mcpConfigFile, seedOwnConfig, type McpFile } from './own-config.js';
+import { carrySetup, NO_FILE_HOOKS, projectSetup, stillAsks, workerSettings, type ProjectSetup } from './worker-setup.js';
 import { claudeRoom } from './claude-room.js';
 import { cacheLife, CLIENT_APP, HEADLESS_SHELL, INSTRUCTIONS_ONLY, NO_MARKETPLACE, NO_MEMORY, QUIET_CLI, seededHome, SESSIONS, WORKER_TOOLS_OFF } from './claude-home.js';
 import { takenUp } from './session-carry.js';
@@ -240,7 +240,7 @@ export const attachArgs = (o: SpawnOptions, facts: string, at: { readonly sessio
  *  its screen is used: Briefy never types into it, and its `send` is never called. */
 const attachTerminal = (o: SpawnOptions, w: { readonly facts: string; readonly home: string; readonly sessionId: string; readonly commands: Readonly<Record<string, string>>; readonly jail: Jail }): Worker => {
   // Its file tools held by a wall the CLI itself asks over HTTP, which nothing in the jail can answer (`wall-hook.ts`).
-  const wall = wallHook({ rules: w.jail.rules, cwd: o.cwd });
+  const wall = wallHook({ rules: w.jail.rules, cwd: o.cwd }), servers = mcpConfigFile(seedOwnConfig(w.home, undefined, workerSettings));
   const terminal = ptyWorker({
     ...o,
     // The CLI outside the jail, as the headless session is (task row 106): its commands are the jail's through `commands`.
@@ -250,7 +250,7 @@ const attachTerminal = (o: SpawnOptions, w: { readonly facts: string; readonly h
     // The developer at their own CLI (task row 7): their settings, skills and servers come with them (`own-config.ts`),
     // less what `worker-setup.ts` keeps out, since the headless session may still be reading this home's settings,
     // and the CLI's own prompts are theirs to answer, in this pane — never a card of Briefy's beside it.
-    args: attachArgs(o, w.facts, { session: w.sessionId, mcp: seedOwnConfig(w.home, undefined, workerSettings), wall: wall.hooks }),
+    args: attachArgs(o, w.facts, { session: w.sessionId, mcp: servers.path, wall: wall.hooks }),
     present: true,
     // What the CLI draws for on the attach terminal: its own colours at truecolor, its own key protocol.
     env: { ...cliEnv(o, w), ...ROOM_TERMINAL },
@@ -263,18 +263,20 @@ const attachTerminal = (o: SpawnOptions, w: { readonly facts: string; readonly h
     dialFile: join(w.facts, DIAL_FILE),
     dialLine,
   });
-  return { ...terminal, close: async () => { wall.close(); await terminal.close(); } };
+  return { ...terminal, close: async () => { wall.close(); await terminal.close(); await servers.remove(); } };
 };
 
 /** **The daemon's browser, as this worker's tool** (tasks 2026-09-17 row 2): one in-process MCP server, so the call
  *  runs here — outside the jail, on the daemon's own Chromium — and the worker's process never touches a browser.
  *  Named `mcp__briefy__browser` on the wire, which is what the gate reads as a browser tool (`harness/modes.ts`). */
-/** The worker's MCP servers: Briefy's browser where the pool handed one, and the developer's context servers. */
-const workerServers = (o: SpawnOptions, sdk: typeof import('@anthropic-ai/claude-agent-sdk')): Partial<Pick<SdkOptions, 'mcpServers' | 'allowedTools'>> => {
-  const context = contextForClaude(o.context ?? []);
-  const servers = { ...context.mcpServers, ...(o.browser === undefined ? {} : { [OWN_SERVER]: briefyTools(o.browser, sdk) }) };
-  return { ...(Object.keys(servers).length === 0 ? {} : { mcpServers: servers }), ...(context.allowedTools.length === 0 ? {} : { allowedTools: context.allowedTools }) };
-};
+/** What a worker's session opens with: the repo's plugin, and the file of the servers its CLI starts itself. */
+type Setup = { readonly project: ProjectSetup; readonly servers: McpFile };
+
+/** The worker's MCP servers and plugin: the file of those its CLI starts, and Briefy's browser, answered here, where the pool handed one. */
+const workerServers = (o: SpawnOptions, sdk: typeof import('@anthropic-ai/claude-agent-sdk'), { project, servers }: Setup): Partial<Pick<SdkOptions, 'mcpServers' | 'allowedTools' | 'plugins' | 'extraArgs'>> => ({
+  ...(o.browser === undefined ? {} : { mcpServers: { [OWN_SERVER]: briefyTools(o.browser, sdk) } }), ...(servers.path === null ? {} : { extraArgs: { 'mcp-config': servers.path } }),
+  allowedTools: contextForClaude(o.context ?? []).allowedTools, ...(project.plugin === null ? {} : { plugins: [{ type: 'local', path: project.plugin, skipMcpDiscovery: true }] }),
+});
 
 /** SDK handler metadata is untyped; accept only its real MCP request signal. */
 const toolSignal = (extra: unknown): AbortSignal | undefined => isObject(extra) && extra['signal'] instanceof AbortSignal ? extra['signal'] : undefined;
@@ -294,16 +296,16 @@ const workerFeatures = (o: SpawnOptions, { binary }: { readonly binary: boolean 
   ...(binary ? { allowedTools: contextForClaude(o.context ?? []).allowedTools } : {}),
   ...(o.model === undefined ? {} : { model: o.model }),
   ...(o.resume === undefined ? {} : { resume: o.resume }),
-  ...(o.fast === true ? { settings: { fastMode: true } } : {}),
+  settings: { ...NO_FILE_HOOKS, ...(o.fast === true ? { fastMode: true } : {}) },
 });
 
 /** The last of these are the repo's packs (`workers/packs.ts`), each a plugin folder of Briefy's own, shipped with it and
  *  never fetched: no plugin of yours or the repo's reaches a worker (`worker-setup.ts`). */
-const workerArguments = (options: SdkOptions, mcp: Readonly<Record<string, unknown>>, session: string | null, packs: readonly string[]): readonly string[] => [
+const workerArguments = (options: SdkOptions, mcp: { readonly own: Readonly<Record<string, unknown>>; readonly file: McpFile }, session: string | null, packs: readonly string[]): readonly string[] => [
   '--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json',
   '--include-partial-messages', '--permission-prompt-tool', 'stdio',
   ...reachFlags(options), '--permission-mode', options.permissionMode ?? 'default',
-  '--add-dir', options.cwd ?? '', '--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: mcp }),
+  '--add-dir', options.cwd ?? '', '--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: mcp.own }), ...mcp.file.flags,
   '--json-schema', JSON.stringify(options.outputFormat?.schema), ...(options.maxTurns === undefined ? [] : ['--max-turns', String(options.maxTurns)]),
   ...(options.model === undefined ? [] : ['--model', options.model]),
   ...(session === null ? [] : ['--resume', session]),
@@ -311,12 +313,12 @@ const workerArguments = (options: SdkOptions, mcp: Readonly<Record<string, unkno
   ...(options.allowedTools === undefined || options.allowedTools.length === 0 ? [] : ['--allowedTools', options.allowedTools.join(',')]), ...packs.flatMap((dir) => ['--plugin-dir', dir]),
 ];
 
-const binaryQuery = (o: SpawnOptions, options: SdkOptions, inbox: Channel<SDKUserMessage>): ReturnType<typeof claudeWorkerQuery> => {
+const binaryQuery = (o: SpawnOptions, options: SdkOptions, inbox: Channel<SDKUserMessage>, { project, servers }: Setup): ReturnType<typeof claudeWorkerQuery> => {
   const bridge = workerMcpBridge(o);
   return claudeWorkerQuery(inbox, (observer) => {
     const controls = { ...claudeControls(options), ...(bridge.mcp === undefined ? {} : { mcp: bridge.mcp }) };
     const driver = claudeBinaryDriver({ cwd: o.cwd, ...(o.resume === undefined ? {} : { resume: o.resume }), controls, observer }, claudeWorkerTransport(options));
-    return { ...driver, ready: driver.open((id) => workerArguments(options, bridge.servers, id, o.packs ?? [])), closed: bridge.close };
+    return { ...driver, ready: driver.open((id) => workerArguments(options, { own: Object.fromEntries(Object.entries(bridge.servers).filter(([, s]) => isObject(s) && s['type'] === 'sdk')), file: servers }, id, [...(o.packs ?? []), ...(project.plugin === null ? [] : [project.plugin])])), closed: bridge.close };
   });
 };
 
@@ -407,8 +409,9 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
         // session nobody paid for. Money is the ledger's to judge, billed turns only (`claude-stream.ts paid`).
     };
     // The CLI starts only once your setup, and a kept session's transcript, are in its home: copied off the loop, awaited.
-    const opened = (): ClaudeQuery => (binary ? binaryQuery(o, options, inbox) : sdkClaudeQuery(inbox, (sdk) => ({ ...options, ...workerServers(o, sdk) })));
-    const q = lazyClaudeQuery(async () => { await carried; await carrySetup(home); return opened(); });
+    let servers = mcpConfigFile(null); const opened = (setup: Setup): ClaudeQuery => (binary ? binaryQuery(o, options, inbox, setup) : sdkClaudeQuery(inbox, (sdk) => ({ ...options, ...workerServers(o, sdk, setup) })));
+    // …and the servers its CLI starts itself, yours here and the context ones, in their file.
+    const q = lazyClaudeQuery(async () => { await carried; const [, project] = await Promise.all([carrySetup(home), o.textOnly === true ? { plugin: null, servers: {} } : projectSetup(o.cwd)]); servers = mcpConfigFile(o.textOnly === true ? null : { ...project.servers, ...contextForClaude(o.context ?? []).mcpServers }); return opened({ project, servers }); });
     // The session is persisted into the worker's own home on purpose: `--resume` is what opens a real terminal
     // on it, and a session that was never written cannot be resumed at all (the SDK's own note).
     // A resumed one's running total starts from what its transcript saved, which is not this worker's to bill (S161).
@@ -426,7 +429,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
       const closing = q.close();
       login?.forget();
       await closing;
-      await exited(child, WORKER.parkExitMs); await cleanup; const terminal = await detached; if (!terminal.ok) throw new Error(terminal.error);
+      await exited(child, WORKER.parkExitMs); await cleanup; const terminal = await detached; await servers.remove(); if (!terminal.ok) throw new Error(terminal.error);
       if (cleanupError !== null) throw cleanupError;
     };
     // A stop cancels the lines steered into the send that no turn has begun (`steerOn`): none runs after it, and each

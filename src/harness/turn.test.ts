@@ -44,7 +44,7 @@ const fakeProvider = (): Provider => {
 
 /** A path that hosts no tools of ours (a plan login's thread) and answers in words only — keeping what it was
  *  sent, and failing the way a stopped vendor stream does when told to. */
-const toolless = (reply: string, o: { readonly sent?: ChatRequest[]; readonly fail?: string; readonly fault?: Fault; readonly doing?: string; readonly thinks?: true } = {}): Provider => ({
+const toolless = (reply: string, o: { readonly sent?: ChatRequest[]; readonly fail?: string; readonly fault?: Fault; readonly doing?: string; readonly thinks?: true; readonly plain?: string } = {}): Provider => ({
   id: 'codex-thread',
   toolMode: 'none',
   keepsHistory: true,
@@ -56,6 +56,7 @@ const toolless = (reply: string, o: { readonly sent?: ChatRequest[]; readonly fa
       return;
     }
     if (o.doing !== undefined) yield { type: 'doing', text: o.doing };
+    if (o.plain !== undefined) yield { type: 'unmodeled', kind: 'system/status', text: o.plain };
     if (o.thinks === true) yield* [{ type: 'thinking', tokens: 0, ended: false }, { type: 'thinking', tokens: 150, ended: false }, { type: 'thinking', tokens: 150, ended: true }] as const;
     yield { type: 'delta', text: reply };
     yield { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: null };
@@ -134,6 +135,13 @@ describe('runTurn', () => {
     expect(result.ok && result.value.text).toBe('Nothing is failing.');
     expect(events.map((e) => e.type)).toEqual(['turn.started', 'turn.doing', 'turn.delta', 'turn.done']);
     expect(events[1]).toMatchObject({ type: 'turn.doing', turnId: 't1', text: 'I’ll check the board first.' });
+  });
+
+  it('says output its vendor sent and Briefy does not model on the bus, by its kind, and keeps it out of the answer', async () => {
+    const { result, events } = await asked(toolless('Done.', { plain: '{"status":"compacting"}' }));
+    expect(result.ok && result.value.text).toBe('Done.');
+    expect(events.map((e) => e.type)).toEqual(['turn.started', 'turn.unmodeled', 'turn.delta', 'turn.done']);
+    expect(events[1]).toMatchObject({ type: 'turn.unmodeled', turnId: 't1', kind: 'system/status', text: '{"status":"compacting"}' });
   });
 
   // Task row 98: the model's thinking, where its vendor says so, is the status row's too.

@@ -10,11 +10,14 @@ import { keeperPacket } from './keeper-packet.js';
 import { BOUNDARY_CHANGED, keeperSize, keeperNews } from './keeper-wire.js';
 import { registerKeeper } from './keeper-callbacks.js';
 import { holderOf, leftOlder, moveAtIdle, ownHolder, type Holder } from './keeper-move.js';
-import { PROTOCOL } from './keeper-place.js';
+import { KEYS_PROTOCOL, PROTOCOL } from './keeper-place.js';
 import type { KeeperPeer } from './keeper-peer.js';
 import { saying } from './room-terminal.js';
 
 const metadata = z.object({ size: keeperSize, live: z.boolean(), news: z.array(keeperNews) });
+
+/** Keys as a holder of `protocol` takes them: bytes as base64 from 5 on, text before it, which is what it always took. */
+const keysFor = (protocol: number, bytes: Uint8Array): readonly [string, string] => (protocol >= KEYS_PROTOCOL ? ['keys', Buffer.from(bytes).toString('base64')] : ['type', Buffer.from(bytes).toString('utf8')]);
 
 export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly room: RoomSpawn; readonly jail: JailSpec }): Worker => {
   let live = true;
@@ -133,7 +136,7 @@ export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly
     screen: {
       get size() { return early.size ?? size; }, live: () => live && (peer?.live() ?? true),
       frame: (since) => read('frame', frameResult, since), view: () => read('view', screenResult),
-      type: (bytes) => { if (live) { watch?.typed(); tell('type', bytes); } },
+      type: (bytes) => { if (live) { watch?.typed(); void where.then(({ holder }) => { tell(...keysFor(holder.protocol, bytes)); }); } },
       resize: (next) => { if (!live) return false; if (!attached) { early.size = next; return true; } early.size = null; size = next; tell('resize', next); return true; },
     },
   };

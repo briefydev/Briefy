@@ -88,9 +88,10 @@ const showKeys = async (): Promise<void> => {
 /** `doctor` reaches every provider and the agent SDK: loaded when it is asked for, not on every start — it was 160 ms
  *  of `--help`'s 220, and past the 400 ms line on a CI runner (E106, 2026-10-02). */
 const showDoctor = async (): Promise<void> => {
-  const { briefLines, doctor, doctorLines } = await import('./harness/doctor.js');
+  const [{ briefLines, doctor, doctorLines }, { driftLines }, { cliReleases }] = await Promise.all([import('./harness/doctor.js'), import('./providers/cli-news.js'), import('./workers/index.js')]);
   const checks = await doctor(process.cwd());
-  process.stdout.write(`${(process.argv.includes('--brief') ? briefLines : doctorLines)(checks, termCols()).join('\n')}\n`);
+  const drift = await driftLines(cliReleases());
+  process.stdout.write(`${[...(process.argv.includes('--brief') ? briefLines : doctorLines)(checks, termCols()), ...drift].join('\n')}\n`);
   process.exitCode = checks.every((c) => c.ok) ? 0 : 1;
 };
 

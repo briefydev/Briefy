@@ -129,20 +129,40 @@ export const selectedText = (s: Session): string => {
   }).join('\n');
 };
 
-/** The platform's own clipboard command, where the machine has one; nothing on a machine that does not. */
-const CLIPBOARD: Readonly<Record<string, readonly string[]>> = { darwin: ['pbcopy'], linux: ['wl-copy'], win32: ['clip'] };
-
-/** The text to the clipboard: OSC 52 to the terminal, and the platform's command beside it. Success is silent. */
-export const copyText = (text: string, o: { readonly write: (bytes: string) => void; readonly platform: string; readonly run?: (cmd: string, text: string) => void }): void => {
-  o.write(`${OSC}52;c;${Buffer.from(text, 'utf8').toString('base64')}${BEL}`);
-  const [cmd] = CLIPBOARD[o.platform] ?? [];
-  if (cmd !== undefined) (o.run ?? runClipboard)(cmd, text);
+/** The platform's clipboard commands, tried in turn until one runs: Wayland's, then the two X ones. */
+const CLIPBOARD: Readonly<Record<string, readonly (readonly string[])[]>> = {
+  darwin: [['pbcopy']],
+  linux: [['wl-copy'], ['xclip', '-selection', 'clipboard'], ['xsel', '--clipboard', '--input']],
+  win32: [['clip']],
 };
 
-/** The command run with the text on its stdin; a machine without it says nothing — OSC 52 already went out. */
-const runClipboard = (cmd: string, text: string): void => {
-  const child = spawn(cmd, [], { stdio: ['pipe', 'ignore', 'ignore'] });
-  child.on('error', () => undefined);
+/** Runs a clipboard command with the text on its stdin, calling `failed` when it is missing or refuses. */
+type RunClipboard = (argv: readonly string[], text: string, failed: () => void) => void;
+
+/** The text to the clipboard: OSC 52 to the terminal, and the first platform command that works beside it. Success is silent. */
+export const copyText = (text: string, o: { readonly write: (bytes: string) => void; readonly platform: string; readonly run?: RunClipboard }): void => {
+  o.write(`${OSC}52;c;${Buffer.from(text, 'utf8').toString('base64')}${BEL}`);
+  const tools = CLIPBOARD[o.platform] ?? [];
+  const run = o.run ?? runClipboard;
+  const attempt = (i: number): void => {
+    const argv = tools[i];
+    if (argv !== undefined) run(argv, text, () => { attempt(i + 1); });
+  };
+  attempt(0);
+};
+
+/** A machine with none of the commands says nothing: OSC 52 already went out. */
+const runClipboard: RunClipboard = (argv, text, failed) => {
+  const [cmd = '', ...args] = argv;
+  let settled = false;
+  const fail = (): void => {
+    if (settled) return;
+    settled = true;
+    failed();
+  };
+  const child = spawn(cmd, args, { stdio: ['pipe', 'ignore', 'ignore'] });
+  child.on('error', fail);
+  child.on('exit', (code) => { if (code !== 0) fail(); });
   child.stdin.on('error', () => undefined);
   child.stdin.end(text);
 };
