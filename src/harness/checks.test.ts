@@ -148,7 +148,7 @@ describe('the checks contract', () => {
     expect(await declaredChecks(node, 'HEAD')).toEqual({ checks: [], source: 'none', note: NONE_DECLARED });
     expect(contractHolds(await declaredChecks(node, 'HEAD'))).toBe(true);
     expect(await repoChecks(node, 'HEAD', unjailed())).toEqual([]);
-    expect(await vouchingFor(node, null)).toBe(0);
+    expect(await vouchingFor(node, null)).toEqual({ declared: 0, added: [] });
   });
 
   it('refuses a folder with no git repo in one plain sentence, never the command it ran', async () => {
@@ -285,20 +285,21 @@ describe('the repo\'s own standing rules', () => {
 // Task #83 (2026-09-24): the verifier ran the branch's 13 vitest tests as the gate, green, and the take said
 // "nothing mechanical vouches" a moment later — it read the empty declaration alone.
 describe('what vouches for a branch', () => {
-  it('is what the branch declared where the checkout declares nothing, and the declaration where it does', async () => {
+  // A worker's own check in a repo with no declaration could only print "all good": it is named, never counted.
+  it('is the declaration of the branch it lands on, never what the branch declared itself, which is named apart', async () => {
     const empty = await fixtureRepo({ [DECLARATION]: '{"checks":[]}' }, 'vouch');
     execFileSync('git', ['-C', empty, 'checkout', '-qb', 'feat/app']);
     await writeFile(join(empty, 'package.json'), JSON.stringify({ scripts: { test: 'vitest run' } }));
     commitAll(empty, 'the app');
     // A script the branch brought and never declared is no check: Briefy guesses none.
-    expect(await vouchingFor(empty, 'feat/app')).toBe(0);
+    expect(await vouchingFor(empty, 'feat/app')).toEqual({ declared: 0, added: [] });
     await writeFile(join(empty, DECLARATION), declarationText([{ name: 'test', run: 'npm run -s test' }]));
     commitAll(empty, 'declare the app’s test');
     execFileSync('git', ['-C', empty, 'checkout', '-q', '-']);
-    expect(await vouchingFor(empty, 'feat/app')).toBe(1);
-    expect(await vouchingFor(empty, null)).toBe(0);
+    expect(await vouchingFor(empty, 'feat/app')).toEqual({ declared: 0, added: ['test'] });
+    expect(await vouchingFor(empty, null)).toEqual({ declared: 0, added: [] });
     const declared = await fixtureRepo({ [DECLARATION]: declarationText([{ name: 'unit', run: 'true' }, { name: 'lint', run: 'true' }]) }, 'vouch-declared');
-    expect(await vouchingFor(declared, 'HEAD')).toBe(2);
+    expect(await vouchingFor(declared, 'HEAD')).toEqual({ declared: 2, added: [] });
   });
 });
 

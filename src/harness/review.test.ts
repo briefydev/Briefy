@@ -317,7 +317,7 @@ describe('review decisions', () => {
   it('a note releases the disposition, and again from the persisted note after a restart, without inventing a review', async () => {
     const r = await oneRound();
     const merge = vi.fn().mockResolvedValue(ok('merged'));
-    vi.spyOn(checks, 'vouchingFor').mockResolvedValue(1);
+    vi.spyOn(checks, 'vouchingFor').mockResolvedValue({ declared: 1, added: [] });
     r.h.store.updateTask(r.id, { adapter: 'codex', model: 'writer-model' });
     r.h.bus.emit({ type: 'task.verified', taskId: r.id, passed: true, checks: [{ name: 'test', ok: true, evidence: 'passed', rule: '' }] });
     const options = { store: r.h.store, bus: r.h.bus, cwd: '/repo', repo: r.h.repo, profile: () => 'full-auto' as const, merge };

@@ -169,7 +169,7 @@ export const goalDisposition = (o: GoalDeps): { readonly stop: () => void; /** J
       settleApart(o, row, out);
       return;
     }
-    const vouching = await vouchingFor(o.cwd, row.branch);
+    const { declared: vouching } = await vouchingFor(o.cwd, row.branch);
     const verdict = disposeGoal({
       profile: o.profile(),
       goalId: e.goalId,

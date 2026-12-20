@@ -164,13 +164,12 @@ export const NONE_DECLARED = `no checks declared in ${DECLARATION} — commit an
  *  said `ungated` on the verdict. Only a declaration the parser cannot read fails it. */
 export const contractHolds = (d: Declared): boolean => d.source !== 'malformed';
 
-/** **How many checks vouch for a branch**: the checkout's declaration, or — where it declares nothing — what the
- *  branch's own declaration brought, which the verifier already ran as the gate (`verify.ts gateOf`). The take read
- *  the declaration alone, so task #83's 13 green tests were "nothing mechanical vouches" a moment after they ran. */
-export const vouchingFor = async (cwd: string, branch: string | null): Promise<number> => {
-  const declared = await declaredChecks(cwd, '');
-  if (declared.checks.length > 0 || declared.source === 'malformed' || branch === null || branch === '') return declared.checks.length;
-  return Math.min((await declaredChecks(cwd, branch)).checks.length, ADDED_MAX);
+/** **How many checks vouch for a branch**: those declared on the branch it lands on, never what the branch declares
+ *  itself — a worker's own check could only print "all good". `added`: the names of those the branch adds, said apart. */
+export const vouchingFor = async (cwd: string, branch: string | null): Promise<{ readonly declared: number; readonly added: readonly string[] }> => {
+  const declared = (await declaredChecks(cwd, '')).checks, names = new Set(declared.map((c) => c.name));
+  const own = branch === null || branch === '' ? [] : (await declaredChecks(cwd, branch)).checks;
+  return { declared: declared.length, added: own.filter((c) => !names.has(c.name)).map((c) => c.name) };
 };
 
 /** **What a branch brought as its own gate**, where its base declares none (`verify.ts gateOf`): the checks its own

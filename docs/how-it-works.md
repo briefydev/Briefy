@@ -250,7 +250,8 @@ at every start, so a change to it reaches the start after next.
   builds a PDF and a web page, not a PowerPoint file.
 - Where the repo declares no checks, the checks a task's own `.briefy.json` declares gate that task. The task that
   sets up a Reel declares the render that keeps it, so its first Reel is rendered, measured and kept before the task
-  can finish. Where the repo declares checks, those are yours: a task's change to them gates the next task, not
+  can finish. They never count as checks declared: the merge says `no checks declared` and names them apart, as
+  `checks this task added itself, not counted as declared: render`. Where the repo declares checks, those are yours: a task's change to them gates the next task, not
   itself. A task's own new checks, under names yours do not use, run beside yours on that task: a second film's task
   declares `render-short` beside your `render`, so its Short is rendered, measured and kept too. A task's checks can
   only add proof; they never change, replace or remove one of yours, and they never vouch for the work: where none of

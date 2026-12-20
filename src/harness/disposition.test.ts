@@ -215,7 +215,7 @@ describe('what a restart picks up again', () => {
   const finishedReviewed = async (store: Store, cwd: string, goalId?: string): Promise<string> => {
     const id = filedTask({ store }, 'finished work', { state: 'done', branch: 'task/finished', landsOn: 'main', adapter: 'codex', repo: cwd, ...(goalId === undefined ? {} : { goalId }) });
     await reviewableProse(store, cwd, id);
-    vi.spyOn(checks, 'vouchingFor').mockResolvedValue(1);
+    vi.spyOn(checks, 'vouchingFor').mockResolvedValue({ declared: 1, added: [] });
     vi.spyOn(landsOn, 'landingOf').mockResolvedValue(ok('main'));
     const runGit = gitOutput.git;
     vi.spyOn(gitOutput, 'git').mockImplementation((cwd, args, ...rest) => args[0] === 'config' && args.includes('briefy.queue') ? Promise.resolve(err('queue off')) : runGit(cwd, args, ...rest));
@@ -526,11 +526,18 @@ describe('a verdict no check ran', () => {
 
   // The bank run of 2026-12-05: five finished, reviewed tasks in repos with no checks sat unmerged on "nothing mechanical
   // vouches". Full-auto takes them. The task says it has no checks as it starts; said again on every merge it was a nag (2026-12-15).
-  it('takes work where the repo declares no checks, with no note on its merge', async () => {
+  // A check the task declared itself, in a repo with none, could only print "all good": named on the merge, never counted.
+  it.each([
+    { added: [], note: undefined },
+    { added: [{ name: 'all-good', run: 'echo all good' }], note: 'checks this task added itself, not counted as declared: all-good' },
+  ])('takes work where the repo declares no checks, noting only checks the task added: $note', async ({ added, note }) => {
     const s = await fullAuto(null);
     const id = filedTask(s.h, 'the work, no checks anywhere', { state: 'done', branch: 'briefy/task-none', adapter: 'codex', model: 'm1', landsOn: 'main' });
+    gitSync(s.cwd, ['checkout', '-qb', 'briefy/task-none']);
+    await commitFiles(s.cwd, { 'README.md': 'the work\n', ...(added.length === 0 ? {} : { [DECLARATION]: declarationText(added) }) }, 'the work');
+    gitSync(s.cwd, ['checkout', '-q', 'main']);
     s.h.bus.emit({ type: 'task.verified', taskId: id, passed: true, ungated: true, checks: [] });
-    expect(await takenClear(s, id)).toEqual([undefined, []]);
+    expect(await takenClear(s, id)).toEqual([note, []]);
   });
 
   // The read of the second build: where only the checks the task's own `.briefy.json` added ran, the hold said "no checks
@@ -654,7 +661,7 @@ describe('where the work stands when nothing more will happen to it', () => {
     const feedbackOn = () => {
       const h = recordedHarness();
       const of = filedTask(h, 'fix the retry loop', { state: 'done', reviewFindings: JSON.stringify(FINDINGS) });
-      const vouching = vi.spyOn(checks, 'vouchingFor').mockResolvedValue(1);
+      const vouching = vi.spyOn(checks, 'vouchingFor').mockResolvedValue({ declared: 1, added: [] });
       const merge = vi.fn<DispositionOptions['merge']>().mockResolvedValue(ok('unexpected merge'));
       const disposition = createDisposition({ store: h.store, bus: h.bus, cwd: '/r', profile: () => 'full-auto', merge });
       const row = taskIn(h.store, of);
