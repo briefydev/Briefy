@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChildProcess } from 'node:child_process';
 import { PipedProcess } from './piped-process-fixture.js';
 import type { SpawnOptions as ProcessOptions } from 'node:child_process';
-import { mkdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { WORKER } from '../core/budgets.js';
@@ -551,7 +551,12 @@ describe('own-calls plan workers on the shared persistent driver', () => {
       expect(run.args).not.toContain('--system-prompt');
       expect(run.args[run.args.indexOf('--add-dir') + 1]).toBe(run.options.cwd);
       expect(run.options.env).toMatchObject({ BASH_DEFAULT_TIMEOUT_MS: String(WORKER.bashTimeoutMs), FORCE_PROMPT_CACHING_5M: '1' });
-      expect(JSON.parse(run.args[run.args.indexOf('--mcp-config') + 1] ?? '')).toEqual({ mcpServers: { docs: { type: 'http', url: 'https://docs.example/mcp' } } });
+      // A server its CLI starts is named by a file only you can read; the command line carries its path, never its settings.
+      const configs = run.args.flatMap((a, i) => (run.args[i - 1] === '--mcp-config' ? [a] : []));
+      expect(JSON.parse(configs[0] ?? '')).toEqual({ mcpServers: {} });
+      expect(run.args.join(' ')).not.toContain('docs.example');
+      expect((await stat(configs[1] ?? '')).mode & 0o777).toBe(0o600);
+      expect(JSON.parse(await readFile(configs[1] ?? '', 'utf8'))).toEqual({ mcpServers: { docs: { type: 'http', url: 'https://docs.example/mcp' } } });
       await eventsOf(worker);
       await eventsOf(worker);
       expect(run.written.filter((m) => m['type'] === 'user')).toHaveLength(2);

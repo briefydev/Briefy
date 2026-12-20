@@ -29,7 +29,7 @@ import { logRoomHomes } from './harness/room-homes.js';
 import { holdersAtBoot, keeperFiles, keeperRoots, type Holders } from './workers/keeper-identity.js';
 import { afterBoot, clearRunFiles, trimLogs } from './harness/earlier-life.js'; import { keepTrimming } from './harness/kept-retention.js';
 import { clearOldLogins } from './workers/login-sweep.js';
-import { sweepCliTemp } from './workers/cli-temp.js'; import { dropCodeHostBundle } from './workers/code-host-door.js';
+import { sweepCliTemp } from './workers/cli-temp.js'; import { sweepMcpConfigs } from './workers/own-config.js'; import { dropCodeHostBundle } from './workers/code-host-door.js';
 import { setRightOnce } from './memory/old-lines.js';
 import { dueWithin, schedulesKept } from './harness/every.js';
 import { startRelayDial } from './harness/relay-dial.js';
@@ -145,7 +145,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   // Your CLIs' sign-ins that earlier versions copied or kept (task row 106), and the lines they kept that no agent can act
   // on (task row 114): each set right once, before any agent or room opens, and said once — in the log and in the chat.
   // What the agent CLI left empty in temp for sessions a stopped daemon ran (`workers/cli-temp.ts`).
-  void sweepCliTemp(); const once = [await clearOldLogins({ home: paths.home, store: shared.value.store }), setRightOnce({ home: paths.home, store: shared.value.store, bus })];
+  void sweepCliTemp(); void sweepMcpConfigs(performance.timeOrigin); const once = [await clearOldLogins({ home: paths.home, store: shared.value.store }), setRightOnce({ home: paths.home, store: shared.value.store, bus })];
   for (const said of once.filter((line): line is string => line !== null)) {
     log(said);
     bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: said });

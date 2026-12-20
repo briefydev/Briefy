@@ -10,11 +10,13 @@
 // hides, so a copy would load none of them — a room names your plugins to its CLI by `--plugin-dir` instead
 // (`own-plugins.ts`, task row 87); and how the CLI signs in, because the worker runs on the login Briefy seeded
 // (`vendor-home.ts`), never on a helper of the developer's that the jail would stop anyway.
+import { randomUUID } from 'node:crypto';
 import { constants, cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readdir, rm, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { OWNER_ONLY } from '../core/paths.js';
-import { attempt } from '../core/result.js';
+import { OWNER_ONLY, paths } from '../core/paths.js';
+import { attempt, tryCatch } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 
 export const CONFIG_DIR = '.claude';
@@ -38,9 +40,33 @@ export const ownSetting = (key: string, from: string = homedir()): unknown => ob
 /** The settings a terminal of the developer's own reads: all but `LEFT_OUT`. */
 const terminalSettings = (own: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> => Object.fromEntries(Object.entries(own).filter(([key]) => !LEFT_OUT.has(key)));
 
-/** The developer's own config copied into `home`, their settings as `read` gives them; the MCP servers they added for themselves, as the one
- *  `--mcp-config` the terminal is started with, or null when they have none. */
-export const seedOwnConfig = (home: string, from: string = homedir(), read = terminalSettings): string | null => {
+/** A file written for its owner alone: `wx` refuses one already there. */
+const ownerOnly = (path: string, text: string, flag: 'w' | 'wx'): void => { writeFileSync(path, text, { mode: OWNER_ONLY, flag }); };
+
+/** A CLI's MCP servers as a file: its path and the flags naming it, none where there are no servers, and what removes it. */
+export type McpFile = { readonly path: string | null; readonly flags: readonly string[]; readonly remove: () => Promise<void> };
+
+/** **MCP servers reach a CLI as a file only you can read**, in Briefy's home, which no jail reads, never as JSON on its
+ *  command line. Removed once the session ends. */
+export const mcpConfigFile = (servers: Readonly<Record<string, unknown>> | null): McpFile => {
+  if (servers === null || Object.keys(servers).length === 0) return { path: null, flags: [], remove: () => Promise.resolve() };
+  const path = join(paths.home, `mcp-${randomUUID()}.json`);
+  ownerOnly(path, JSON.stringify({ mcpServers: servers }), 'wx');
+  return { path, flags: ['--mcp-config', path], remove: () => rm(path, { force: true }) };
+};
+
+/** Server files a daemon that stopped left behind: any written before `since`. */
+export const sweepMcpConfigs = async (since: number): Promise<void> => {
+  const names = await tryCatch(() => readdir(paths.home));
+  for (const name of names.ok ? names.value.filter((n) => /^mcp-[0-9a-f-]+\.json$/u.test(n)) : []) {
+    const at = join(paths.home, name), made = await tryCatch(() => stat(at));
+    if (made.ok && made.value.mtimeMs < since) await rm(at, { force: true });
+  }
+};
+
+/** The developer's own config copied into `home`, their settings as `read` gives them; the MCP servers they added for
+ *  themselves, for `mcpConfigFile`, or null when they have none. */
+export const seedOwnConfig = (home: string, from: string = homedir(), read = terminalSettings): Readonly<Record<string, unknown>> | null => {
   const dir = join(from, CONFIG_DIR);
   for (const name of CARRIED) {
     const at = join(dir, name);
@@ -48,7 +74,7 @@ export const seedOwnConfig = (home: string, from: string = homedir(), read = ter
   }
   const settings = objectAt(join(dir, SETTINGS));
   // Written for its owner alone: a developer's settings can carry an `env` of their own secrets.
-  if (settings !== null) writeFileSync(join(home, SETTINGS), JSON.stringify(read(settings)), { mode: OWNER_ONLY });
+  if (settings !== null) ownerOnly(join(home, SETTINGS), JSON.stringify(read(settings)), 'w');
   const servers = objectAt(join(from, SERVERS_FILE))?.['mcpServers'];
-  return isObject(servers) && Object.keys(servers).length > 0 ? JSON.stringify({ mcpServers: servers }) : null;
+  return isObject(servers) && Object.keys(servers).length > 0 ? servers : null;
 };
