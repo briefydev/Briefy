@@ -238,9 +238,9 @@ export const attachArgs = (o: SpawnOptions, facts: string, at: { readonly sessio
 /** The vendor's real terminal on this worker's session, opened only when the developer asks (P1 accept 4). It is
  *  the 17.2 terminal worker in full — its hooks are the enforcer, its status line says Briefy's dial — and only
  *  its screen is used: Briefy never types into it, and its `send` is never called. */
-const attachTerminal = (o: SpawnOptions, w: { readonly facts: string; readonly home: string; readonly sessionId: string; readonly commands: Readonly<Record<string, string>>; readonly jail: Jail; readonly mcp: string | null }): Worker => {
+const attachTerminal = (o: SpawnOptions, w: { readonly facts: string; readonly home: string; readonly sessionId: string; readonly commands: Readonly<Record<string, string>>; readonly jail: Jail }): Worker => {
   // Its file tools held by a wall the CLI itself asks over HTTP, which nothing in the jail can answer (`wall-hook.ts`).
-  const wall = wallHook({ rules: w.jail.rules, cwd: o.cwd }); seedOwnConfig(w.home, undefined, workerSettings);
+  const wall = wallHook({ rules: w.jail.rules, cwd: o.cwd }), servers = mcpConfigFile(seedOwnConfig(w.home, undefined, workerSettings));
   const terminal = ptyWorker({
     ...o,
     // The CLI outside the jail, as the headless session is (task row 106): its commands are the jail's through `commands`.
@@ -250,7 +250,7 @@ const attachTerminal = (o: SpawnOptions, w: { readonly facts: string; readonly h
     // The developer at their own CLI (task row 7): their settings, skills and servers come with them (`own-config.ts`),
     // less what `worker-setup.ts` keeps out, since the headless session may still be reading this home's settings,
     // and the CLI's own prompts are theirs to answer, in this pane — never a card of Briefy's beside it.
-    args: attachArgs(o, w.facts, { session: w.sessionId, mcp: w.mcp, wall: wall.hooks }),
+    args: attachArgs(o, w.facts, { session: w.sessionId, mcp: servers.path, wall: wall.hooks }),
     present: true,
     // What the CLI draws for on the attach terminal: its own colours at truecolor, its own key protocol.
     env: { ...cliEnv(o, w), ...ROOM_TERMINAL },
@@ -263,7 +263,7 @@ const attachTerminal = (o: SpawnOptions, w: { readonly facts: string; readonly h
     dialFile: join(w.facts, DIAL_FILE),
     dialLine,
   });
-  return { ...terminal, close: async () => { wall.close(); await terminal.close(); } };
+  return { ...terminal, close: async () => { wall.close(); await terminal.close(); await servers.remove(); } };
 };
 
 /** **The daemon's browser, as this worker's tool** (tasks 2026-09-17 row 2): one in-process MCP server, so the call
@@ -420,7 +420,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
       session: () => session.sessionId,
       // The terminal reads your own `claude`'s login, at the moment it needs it — on your key too: a terminal is interactive
       // Claude Code, which a plan's API credit does not cover (`claude-key.ts`).
-      open: (spawned, id) => attachTerminal(spawned, { facts, home, sessionId: id, commands, jail, mcp: servers.path }),
+      open: (spawned, id) => attachTerminal(spawned, { facts, home, sessionId: id, commands, jail }),
     });
     const close = async (): Promise<void> => {
       const detached = at.detach();

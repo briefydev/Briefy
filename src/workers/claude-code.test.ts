@@ -37,7 +37,8 @@ const opened: Record<string, unknown>[] = [];
 /** What the session's stream holds for the next send to read. */
 const streamed: SDKMessage[] = [];
 type HostedTool = { readonly name: string; readonly handler: (input: BrowserInput | GoalInput, extra?: unknown) => Promise<unknown> };
-const hosted: HostedTool[] = [];
+/** The tools the browser server of the worker spawned next hosts, once its session has opened. */
+let hosted = Promise.withResolvers<readonly HostedTool[]>();
 const sdkInputs: unknown[] = [];
 
 // Only what a spawn with no browser reaches: the session it opens, its stream, and nothing it would host.
@@ -45,7 +46,7 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
   listSessions: vi.fn(() => Promise.resolve([])),
   tool: (name: string, _description: string, _shape: unknown, handler: HostedTool['handler']) => ({ name, handler }),
   createSdkMcpServer: (options: { readonly tools: readonly HostedTool[] }) => {
-    hosted.splice(0, hosted.length, ...options.tools);
+    hosted.resolve(options.tools);
     return { type: 'sdk', name: 'briefy', instance: {} };
   },
   query: ({ options, prompt }: { readonly options: Record<string, unknown>; readonly prompt: AsyncIterable<unknown> }) => {
@@ -153,21 +154,27 @@ const sdkWorker = async (overrides: Partial<SpawnOptions> = {}, adapter = claude
   await vi.dynamicImportSettled();
   return worker;
 };
+/** A worker whose browser is `browser`, and its hosted tool by name: read once its session has opened, which it does on its own time. */
+const browserWorker = async (browser: BrowserAccess): Promise<{ readonly worker: Worker; readonly tool: (name: string) => Promise<HostedTool | undefined> }> => {
+  hosted = Promise.withResolvers();
+  const worker = await sdkWorker({ browser });
+  return { worker, tool: async (name) => (await hosted.promise).find((t) => t.name === name) };
+};
 /** What the hosted tool `name` answers `input` with, on a worker whose browser is `access`. */
 const viaHosted = async (access: BrowserAccess, name: string, input: Parameters<HostedTool['handler']>[0]): Promise<unknown> => {
-  const worker = await sdkWorker({ browser: access });
-  try { return await hosted.find((tool) => tool.name === name)?.handler(input); } finally { await worker.close(); }
+  const { worker, tool } = await browserWorker(access);
+  try { return await (await tool(name))?.handler(input); } finally { await worker.close(); }
 };
 
 it('forwards SDK cancellation to browser actions and goals before they start', async () => {
   const session = vi.fn(() => Promise.resolve(null));
   const goals = vi.fn(() => null);
-  const worker = await sdkWorker({ browser: { session, goals, device: () => null, gate: () => null } });
+  const { worker, tool } = await browserWorker({ session, goals, device: () => null, gate: () => null });
   const stop = new AbortController();
   stop.abort();
   try {
     for (const [name, input] of [['browser', { action: 'text' }], ['browser_do', { goal: 'inspect' }]] as const) {
-      expect(await hosted.find((tool) => tool.name === name)?.handler(input, { signal: stop.signal })).toMatchObject({ isError: true });
+      expect(await (await tool(name))?.handler(input, { signal: stop.signal })).toMatchObject({ isError: true });
     }
     expect(session).not.toHaveBeenCalled();
     expect(goals).not.toHaveBeenCalled();
@@ -182,11 +189,11 @@ it.each(['task', 'paired'] as const)('delivers the %s screenshot image through t
 
 it('delivers a goal’s own eye request over MCP and resumes it through the same hosted browser tool', async () => {
   const { png } = await screenshotFixture();
-  const worker = await sdkWorker({ browser: eyeDriveFixture(png) });
+  const { worker, tool } = await browserWorker(eyeDriveFixture(png));
   try {
-    const reply: unknown = await hosted.find((tool) => tool.name === 'browser_do')?.handler({ goal: 'inspect' });
+    const reply: unknown = await (await tool('browser_do'))?.handler({ goal: 'inspect' });
     expect(reply).toMatchObject({ workerDrive: true, content: [{ type: 'text' }, { type: 'image', mimeType: 'image/png', data: png }] });
-    expect(await hosted.find((tool) => tool.name === 'browser')?.handler({ action: 'answer', decision: '1', text: 'the page shows Saved' })).toEqual({ workerDrive: true, content: [{ type: 'text', text: 'the page shows Saved' }] });
+    expect(await (await tool('browser'))?.handler({ action: 'answer', decision: '1', text: 'the page shows Saved' })).toEqual({ workerDrive: true, content: [{ type: 'text', text: 'the page shows Saved' }] });
   } finally { await worker.close(); }
 });
 
@@ -228,7 +235,7 @@ describe('a Claude worker reads the repo’s instructions and none of its settin
   // servers, and still none of the repo's: no project or local source, and `.mcp.json` shut out by the strict flag.
   it("starts the attach terminal on the developer's own settings and servers and none of the repo's", async () => {
     const cwd = await tempDir();
-    const mcp = JSON.stringify({ mcpServers: { docs: { command: 'docs-mcp' } } });
+    const mcp = '/briefy/mcp-servers.json';
     const args = attachArgs(rawSpawn({ cwd, onPermission: () => Promise.resolve('allow') }), '/facts', { session: 'session-1', mcp });
     expect(args.filter((a) => a.startsWith('--setting-sources'))).toEqual(['--setting-sources=user']);
     expect(args).toContain('--strict-mcp-config');
