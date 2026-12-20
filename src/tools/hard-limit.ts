@@ -45,6 +45,8 @@ const own = (place: string): boolean => ownHome(place) && !ownLog(place);
 const PIECES = /[\s'"=@:,;|&()<>`]+/u;
 
 export const SPENDS = 'it spends money';
+/** Said of a line the scan could not read whole: a quote, a group or a heredoc left open, so a push may be hidden in it. */
+export const UNREAD_LINE = 'it could not be read whole, and may publish';
 export const READS_SECRET = 'it reads a secret';
 const KEYS = 'it opens a folder where keys and logins are kept', READS_KEYCHAIN = 'it reads the keychain';
 /** Said of a line that names Briefy's own home where nothing walls it (`jail.ts ownHomeWall`). */
@@ -83,11 +85,16 @@ const PUBLISHES: Readonly<Record<string, (run: readonly string[]) => boolean>> =
   gh: ([, what, verb]) => (what === 'release' ? !GH_LOOKS.has(verb ?? '') : verb === 'create' && GH_MAKES.has(what ?? '')),
   docker: ([, verb]) => verb === 'push',
 };
+/** Every word is tried as the program: a group, a loop or a wrapper can stand before the one that publishes. */
+const publishes = (run: readonly string[]): boolean => run.some((_w, i) => {
+  const from = run.slice(i);
+  return sends(from) !== undefined || PUBLISHES[word(from[0] ?? '')]?.(from) === true;
+});
 /** No copy of the project holds its git store: a stash dropped is gone. */
 const stashLost = (run: readonly string[]): boolean => { const at = gitVerbAt(run); return run[at] === 'stash' && ['drop', 'clear'].includes(run[at + 1] ?? ''); };
 const RUN_LIMITS: readonly (readonly [(name: string, run: readonly string[]) => boolean, string])[] = [
   [(name) => ADMIN.has(name), 'it runs as the administrator'],
-  [(name, run) => sends([name, ...run.slice(1)]) !== undefined || PUBLISHES[name]?.(run) === true, 'it publishes'],
+  [(_name, run) => publishes(run), 'it publishes'],
   [(name) => name === KEYCHAIN, READS_KEYCHAIN],
   [(name, run) => MACHINE.has(name) || (name === 'defaults' && DEFAULTS_WRITE.has(run[1] ?? '')), 'it reaches the machine’s settings or clipboard'],
   [(name, run) => NETWORK.has(name) || (name === 'rsync' && run.some((w) => AWAY.test(w))), 'it reaches another machine'],
@@ -115,7 +122,7 @@ const limitOf = (command: string, at: At): string | undefined => {
 const linesIn = (command: string): readonly string[] => { const text = bodiless(command); return [text, ...innerOf(command, runsIn(text)).flatMap(linesIn)]; };
 /** Whether a program the line runs publishes, runs as the administrator or leaves this machine, whatever its files: an
  *  "always" for one such line covers that line alone (`permissions.ts targetOf`). */
-export const runsLimited = (command: string): boolean => linesIn(command).flatMap((line) => runsIn(line)).some((run) => runLimit(run) !== undefined);
+export const runsLimited = (command: string): boolean => scan(command).unsure || linesIn(command).flatMap((line) => runsIn(line)).some((run) => runLimit(run) !== undefined);
 /** **Which of the places a line could name are on disk**, asked once, without blocking: every piece of its text between
  *  quotes, spaces, `=` and the shell's joins, as the folder places it. */
 const placesThere = async (cwd: string, command: string): Promise<(path: string) => boolean> => {
@@ -137,6 +144,7 @@ export const namesOwnHome = (cwd: string, command: string): boolean => opensOwnH
 export const lineLimit = async (command: string, ctx: Place, o: { readonly temp: string | null; readonly since: number; readonly walled?: boolean }): Promise<string | null> => {
   const said = limitOf(command, { ctx, there: await placesThere(ctx.cwd, command) });
   if (said !== undefined) return said;
+  if (scan(command).unsure) return UNREAD_LINE;
   if (o.walled !== true && opensOwnHome(ctx.cwd, command)) return OWN_HOME;
   for (const line of linesIn(command)) {
     if (await takesYours(ctx.cwd, line, o)) return 'it deletes or replaces a file of yours past the project';

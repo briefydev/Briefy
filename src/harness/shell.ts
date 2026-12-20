@@ -154,10 +154,8 @@ const LOOK_ENV: Readonly<Record<string, string>> = { npm_config_offline: 'true' 
 const DESK: ReadonlySet<string> = new Set(['open', 'osascript', 'pgrep', 'say', 'afplay', 'pbpaste']);
 export const deskProgram = (command: string): string | undefined => segmentsOf(command).map((one) => headOf(wordsOf(one))).find((head) => DESK.has(head));
 
-/** **What deletes or replaces a file, past what the dial's reading finds** (the review of #564): a deleting program by
- *  any spelling (`/bin/rm`, `\rm`, `"rm"`, `xargs rm`), `find -delete`/`-exec`, `truncate`, `mogrify`, `rsync`, an
- *  in-place `perl -i` or `sed -i`, `sips` without a new output, `tee` or `ffmpeg` onto a file that is there, `ffmpeg -y`, and a `cp`
- *  or `mv` onto one. Such a line asks first where the dial would let a line write the project (`tools/shell.ts`). */
+/** **What deletes or replaces a file**, read for a place past the project (`tools/yours.ts`): a deleting program by any
+ *  spelling, `find -delete`/`-exec`, an in-place edit, and a copy, move or output onto a file that is there. */
 const DELETES: ReadonlySet<string> = new Set(['rm', 'rmdir', 'unlink', 'shred', 'srm', 'truncate', 'mogrify', 'rsync', 'trash']);
 const programOf = (word: string): string => basename(word.replace(/^\\/u, ''));
 const statAt = async (cwd: string, word: string): Promise<Stats | null> => { const info = await tryCatch(() => stat(resolve(cwd, word))); return info.ok ? info.value : null; };
@@ -216,33 +214,6 @@ export const segmentLoses = async (cwd: string, all: readonly string[]): Promise
   const loses = LOSES_BY[programOf(words[0] ?? '')];
   return loses === undefined ? false : loses(cwd, words.slice(1));
 };
-export const losesOrReplaces = async (cwd: string, command: string): Promise<boolean> => {
-  for (const one of segmentsOf(command)) if (await segmentLoses(cwd, shellWords(one))) return true;
-  return false;
-};
-
-/** **A program written on the line** — `python3 -c`, `node -e`, `sh -c`, or one fed on its input (`cat x | python3`,
- *  a heredoc) — and an `awk` that runs commands or writes files: each does what its text says, which no reading here
- *  follows, so below full-auto it is asked first. */
-const INLINE: Readonly<Record<string, RegExp>> = { python: /^-c/u, python3: /^-c/u, python2: /^-c/u, node: /^(?:-e|-p|--eval|--print)/u, bun: /^(?:-e|--eval|-p|--print)/u, deno: /^eval$/u, ruby: /^-e/u, perl: /^-\w*[eE]/u, php: /^-r/u, sh: /^-\w*c/u, bash: /^-\w*c/u, zsh: /^-\w*c/u };
-const AWK: ReadonlySet<string> = new Set(['awk', 'gawk', 'nawk', 'mawk']);
-/** An awk program that runs a command, pipes its output to one, writes a file, or edits in place. */
-const AWK_ACTS = /system\s*\(|print[^;}]*[>|]|-i\s*inplace/u;
-const inlineIn = (one: string, o: { readonly piped: boolean }): boolean => {
-  const words = shellWords(one).filter((w) => !/^\w+=/u.test(w));
-  const head = programOf(words[0] ?? '');
-  const flag = INLINE[head];
-  if (flag === undefined) return false;
-  const rest = words.slice(1);
-  // Fed on its input: no script file named, `-` for one, or a heredoc or file read in.
-  return rest.some((w) => flag.test(w)) || one.includes('<') || rest.includes('-') || (o.piped && operands(rest).length === 0);
-};
-export const inlineProgram = (command: string): boolean => {
-  const segments = segmentsOf(command);
-  if (segments.some((one) => AWK.has(programOf(shellWords(one)[0] ?? ''))) && AWK_ACTS.test(command)) return true;
-  return segments.some((one) => inlineIn(one, { piped: command.includes('|') }));
-};
-
 /** A look: the run, and what it needs past a look — null where nothing was turned away. */
 export type Look = { readonly run: ShellRun; readonly needs: string | null };
 

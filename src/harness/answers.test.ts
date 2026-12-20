@@ -188,11 +188,11 @@ describe('worker questions', () => {
     expect(sources(b)).toEqual(['user']);
     b.store.close();
   });
-  it('fall through to a card the developer answers, and the answer is kept for next time', async () => {
+  it('fall through to a card the developer answers, and the answer is kept for its task’s next time', async () => {
     const { b, answerer } = await ownerAsked();
     await answersV2(b, b.asker.pending()[0]?.questionId ?? '');
     expect(b.seen.some((e) => e.type === 'task.answered' && e.from === 'user')).toBe(true);
-    expect(await answerer.ask('4', QUESTION, [])).toBe('yes, /v2');
+    expect(await answerer.ask('3', QUESTION, [])).toBe('yes, /v2');
   });
 
   // The card is its task's, not one ask's (`createCards`): the checkpoint asking the same words while it is up raises no
@@ -318,7 +318,7 @@ describe('a question the last client left open', () => {
 // closes it, when its task's checkpoint no longer carries its words, when those words are answered another way, and
 // when its task is stopped or ends (`answers.ts createCards`).
 describe('a question nobody answered in time', () => {
-  it('stays up, and the answer given late is the answer the next time it comes', async () => {
+  it('stays up, and the answer given late is the answer the next time its task asks', async () => {
     vi.useFakeTimers();
     const b = boot();
     const answerer = createAnswerer(b);
@@ -328,11 +328,15 @@ describe('a question nobody answered in time', () => {
     await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
     expect(await pending).toMatch(/A: The owner is being asked/u);
     expect(b.told).toEqual([toldTo('3', CLOCK_DEFAULT)]);
-    const next = answeredLate(b, answerer, card, { asking: '4', meanwhile: () => { expect(b.seen.filter((e) => e.type === 'question.answered')).toHaveLength(1); } });
+    const next = answeredLate(b, answerer, card, { asking: '3', meanwhile: () => { expect(b.seen.filter((e) => e.type === 'question.answered')).toHaveLength(1); } });
     expect(await next).toContain('A: yes, /v2');
     // The late answer replaces the clock's default for the worker that heard it, and says it was yours.
     expect(b.told).toEqual([toldTo('3', CLOCK_DEFAULT), reversed]);
     expect(sources(b)).toEqual(['supervisor', 'user', 'user']);
+    // Another task asking the same words is asked on a card of its own: the answer was task 3's.
+    void answerer.ask('4', QUESTION, []);
+    await vi.advanceTimersByTimeAsync(0);
+    expect([raised(b), asked(b)]).toEqual([2, [QUESTION]]);
   });
 
   // The lane's R20 review (M17): the ruling above left the card up for a late answer, and the next time its task
@@ -443,7 +447,7 @@ describe('a question nobody answered in time', () => {
     expect(machine.pending().map((q) => q.text)).toEqual(['make this folder a repo?']);
   });
 
-  it('comes down when its task is answered those words another way: another task’s card, answered first', async () => {
+  it('stays up when another task’s card for the same words is answered: that answer is the other task’s alone', async () => {
     vi.useFakeTimers();
     const b = boot();
     const answerer = createAnswerer(b);
@@ -456,9 +460,8 @@ describe('a question nobody answered in time', () => {
     b.asker.answer(b.asker.pending().find((q) => q.taskId === '4')?.questionId ?? '', 'yes, /v2');
     await vi.advanceTimersByTimeAsync(0);
     expect(b.told).toContain(toldTo('4', 'yes, /v2'));
-    expect(await answerer.ask('3', QUESTION, [])).toBe('yes, /v2');
-    // Only the card for those words: the task's other question is still nobody's answered.
-    expect(asked(b)).toEqual(['which port?']);
+    expect(await answerer.ask('3', QUESTION, [])).toBe(CLOCK_DEFAULT);
+    expect(asked(b)).toEqual([QUESTION, 'which port?']);
   });
 
   // The lane's third R20 review (M17, must-fix): in shadow an ask waited on the supervisor's call before it raised its

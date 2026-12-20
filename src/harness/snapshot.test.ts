@@ -1,5 +1,5 @@
 // The undo snapshot a line takes instead of a card (the review of #568): `^Z` never writes through a link, never takes
-// the person's later work, keeps git-ignored files other than packages and builds, never half restores, and its
+// the person's later work, keeps git-ignored files but not folders git ignores whole, never half restores, and its
 // copies are swept a day on.
 import { describe, expect, it } from 'vitest';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
@@ -48,11 +48,13 @@ describe('an undo snapshot put back', () => {
     expect([said, readFileSync(join(dir, 'data.csv'), 'utf8'), readFileSync(join(dir, 'out', 'notes.md'), 'utf8')]).toEqual(['kept as you changed them: out', 'a\na\n', 'mine']);
   });
 
-  it('keeps a file git ignores, but for package and build folders', async () => {
-    const dir = await fixtureRepo({ '.gitignore': '.env\nnode_modules/\n', 'a.txt': 'a' }, 'base');
+  it('keeps a file git ignores and a tracked folder named build, and leaves out a folder git ignores whole', async () => {
+    const dir = await fixtureRepo({ '.gitignore': '.env\nnode_modules/\n', 'a.txt': 'a', 'build/main.c': 'int x;' }, 'base');
     writeFileSync(join(dir, '.env'), 'KEY=1\n');
-    await backAfter(dir, () => { rmSync(join(dir, '.env')); });
-    expect(readFileSync(join(dir, '.env'), 'utf8')).toBe('KEY=1\n');
+    mkdirSync(join(dir, 'node_modules'));
+    writeFileSync(join(dir, 'node_modules', 'p.js'), 'x');
+    await backAfter(dir, () => { for (const gone of ['.env', 'build', 'node_modules']) rmSync(join(dir, gone), { recursive: true }); });
+    expect([readFileSync(join(dir, '.env'), 'utf8'), readFileSync(join(dir, 'build', 'main.c'), 'utf8'), existsSync(join(dir, 'node_modules'))]).toEqual(['KEY=1\n', 'int x;', false]);
   });
 
   it('puts a folder back where the line left a file, whole', async () => {
