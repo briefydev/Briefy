@@ -21,9 +21,13 @@ async function* reduceStream<E, S>(
       if (next.out) yield next.out;
     }
   } catch (cause: unknown) {
-    yield failedEvent(toError(cause).message, cause);
+    const failed = failedEvent(toError(cause).message, cause);
+    yield failed.fault === undefined && !answered(cause) ? { ...failed, dropped: true } : failed;
   }
 }
+
+/** Whether the API answered at all: an HTTP status on what its SDK threw. */
+const answered = (cause: unknown): boolean => typeof cause === 'object' && cause !== null && 'status' in cause && typeof cause.status === 'number';
 
 /** An API's refusal of the key, as its SDK says it: the status and the API's own sentence (the owner's 401, 2026-10-14). */
 const UNAUTHORIZED = 401, FORBIDDEN = 403;

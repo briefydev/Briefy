@@ -26,14 +26,16 @@ export const forcedKind = (input: string, forced: 'task' | undefined): TurnKind 
   return forced !== undefined && FORCEABLE.has(read) ? forced : read;
 };
 
-/** The commands that change the conversation itself — its model, its role — and so keep its lane, in their order with
- *  the turns around them; every other command is an action. */
-const CONVERSATION: ReadonlySet<string> = new Set(['/model', '/use', '/role']);
+/** Whether a command changes the chat's own model, and so keeps its lane in order with the turns around it. */
+const changesChat = (input: string): boolean => {
+  const [head, role, ...model] = input.trim().split(/\s+/u);
+  return head === '/use' || (head === '/role' && role === 'front' && model.length > 0);
+};
 
-/** Whether a line is an action: anything no model answers — a command, a filing, a rule, a question Briefy answers from
- *  its own state (`here`, its answer) — but a `!` shell line and a conversation command. */
+/** Whether a line is an action, answered at once: anything no model answers — a command, a filing, a rule, a question
+ *  Briefy answers from its own state (`here`, its answer) — but a `!` shell line and a command that changes the chat. */
 export const isAction = (kind: TurnKind, input: string, here: string | null): boolean =>
-  !input.startsWith('!') && (kind !== 'chat' || here !== null) && !CONVERSATION.has(input.trim().split(/\s+/u)[0] ?? '');
+  !input.startsWith('!') && (kind !== 'chat' || here !== null) && !changesChat(input);
 
 /** **Who sent a line, when it is not the person at their own composer** (front-door E2): on 2026-10-27 another agent's
  *  `briefy say` lines were drawn in the chat as the owner's own. The label rides the line's `turn.started`, so a screen
@@ -51,7 +53,7 @@ export const byMachine = (from: string | undefined): boolean => from === SAY_FRO
 const CHECKOUT = 'checkout';
 /** Commands known never to write the owner's checkout: each holds its task alone, or nothing. Every other command holds
  *  the checkout too — a command missing here waits behind a merge, it never races one. */
-const CHECKOUT_FREE: ReadonlySet<string> = new Set(['/tell', '/switch', '/resume', '/review', '/report', '/diff', '/why', '/trace', '/turns', '/pause', '/kill', '/pin', '/first', '/recheck', '/dismiss', '/remove', '/forget', '/override', '/memory', '/status', '/update', '/models', '/decisions', '/failures', '/study', '/budget', '/effort', '/mode', '/settings', '/chatgpt', '/context', '/marks', '/theme', '/every']);
+const CHECKOUT_FREE: ReadonlySet<string> = new Set(['/tell', '/switch', '/resume', '/review', '/report', '/diff', '/why', '/trace', '/turns', '/pause', '/kill', '/pin', '/first', '/recheck', '/dismiss', '/remove', '/forget', '/override', '/memory', '/status', '/update', '/models', '/decisions', '/failures', '/study', '/budget', '/effort', '/mode', '/settings', '/chatgpt', '/context', '/marks', '/theme', '/every', '/model', '/role']);
 /** A task or goal named the way the commands take one: `5`, `#5`, `g12`. */
 const TASK_WORD = /^#?(g?\d+)$/u;
 

@@ -127,6 +127,15 @@ describe('a short status with details on request', () => {
     } finally { await b.stop(); }
   });
 
+  it('says the chat waits on your card, though no task runs', async () => {
+    const b = await offlineFront();
+    try {
+      void b.asker.ask('Which model answers in this folder?\nPick one.', ['codex', 'local'], {});
+      const summary = text(await b.front.run('/status')).split('\n');
+      expect(summary.slice(0, 2)).toEqual(['Nothing is running · no tasks in this repo yet', 'Waiting on your card: Which model answers in this folder?']);
+    } finally { await b.stop(); }
+  });
+
   it('leads with the work and keeps empty usage diagnostics out of the default reply', async () => {
     const b = await offlineFront();
     try {

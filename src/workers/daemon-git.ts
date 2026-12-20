@@ -24,9 +24,8 @@
 //     git keeps adding them and a driver's name is the attacker's to choose. It is: **the daemon's git reads no
 //     config the worker can write.** After the pin, the only config in reach is the shared store's (guarded
 //     read-only by the jail — the developer's, trusted) and per-worktree `config.worktree` (unread unless the
-//     developer themselves turned on `extensions.worktreeConfig`, which lives in that guarded store). CLOSED is
-//     the one exception that closure cannot cover on its own: two keys whose *value* is a trusted developer's but
-//     whose *program* sits at an in-tree path the worker fills. Anything that remains open is named in the row.
+//     developer themselves turned on `extensions.worktreeConfig`, which lives in that guarded store). WORKER_CLOSED
+//     covers what the pin cannot: hook and fsmonitor programs at in-tree paths, and submodules, whose config is the worker's.
 import { readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { commonDirOf } from '../core/repo.js';
@@ -36,12 +35,10 @@ import { execOff } from './spawn-off.js';
 import { pins, type Pin } from './git-pins.js';
 export { pinnedGitdir, pinnedDirs } from './git-pins.js';
 
-/** The two keys the pin alone cannot close: their value is the developer's committed config (a source the worker
- *  cannot write), but the program each names is a path *inside the tree* an ignored file lets the worker supply —
- *  a repo that keeps its hooks at `core.hooksPath=.husky/_`, an `fsmonitor` script beside the code. Forced here so
- *  the daemon runs neither, whatever the developer's own config says. Command-line `-c` wins over every config
- *  file including `config.worktree` (measured), so this holds even where worktree config is on. */
+/** No hook or fsmonitor program at an in-tree path. Command-line `-c` wins over every config file, `config.worktree` too. */
 export const CLOSED: readonly string[] = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false'];
+/** A worker's checkout also keeps git out of its submodules, whose config the worker writes. */
+const WORKER_CLOSED: readonly string[] = [...CLOSED, '-c', 'diff.ignoreSubmodules=all', '-c', 'submodule.recurse=false'];
 
 /** Record where a checkout's git *actually* lives, read from git at creation — before the worker exists, so the
  *  `.git` file it reads is still Briefy's own. Called by `createWorktree` the moment after `git worktree add`.
@@ -127,10 +124,10 @@ export const daemonGit = async (path: string, args: readonly string[], io: Io = 
   const at = resolve(path);
   const pin = pins.get(at);
   if (pin === null) return err(new Error(`${SIGNPOST_MOVED}: ${UNVOUCHED}`));
-  if (pin === undefined) return runIn(['-C', at, ...CLOSED, ...args], {}, io);
+  if (pin === undefined) return runIn(['-C', at, ...WORKER_CLOSED, ...args], {}, io);
   const moved = signpostMoved(at, pin);
   if (moved !== null) return err(new Error(`${SIGNPOST_MOVED}: ${moved}`));
-  return runIn([...CLOSED, ...args], { cwd: at, env: { GIT_DIR: pin.gitdir, GIT_COMMON_DIR: pin.common, GIT_WORK_TREE: at } }, io);
+  return runIn([...WORKER_CLOSED, ...args], { cwd: at, env: { GIT_DIR: pin.gitdir, GIT_COMMON_DIR: pin.common, GIT_WORK_TREE: at } }, io);
 };
 
 /** How one call runs, for the readers that need more than a trimmed line: `raw` hands stdout back as git wrote it

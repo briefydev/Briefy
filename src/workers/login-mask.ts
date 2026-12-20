@@ -57,7 +57,7 @@ export type Upstream = { readonly host: string; readonly port: number; readonly 
 
 /** The paths a login may reach, as prefixes of the path it goes on with: on `allow` where there is one, never on `deny`
  *  — and the paths it may only read (`reads`: each whole, by GET alone). */
-export type Paths = { readonly allow?: readonly string[]; readonly deny?: readonly string[]; readonly reads?: readonly string[] };
+export type Paths = { readonly allow?: readonly string[]; readonly deny?: readonly string[]; readonly reads?: readonly string[]; /** Whole paths, any method: no deeper path under one. */ readonly calls?: readonly string[] };
 
 /** What one forwarder serves: the vendor's API, the headers its CLI carries a login in, a placeholder's look, the
  *  paths the login may reach, for a CLI met at a TLS door the door's hosts, and what reads its answers for a quota
@@ -74,6 +74,8 @@ export type Lease = Holder & { readonly host: string; readonly calls: number; re
 /** Anthropic's API, for a key you made (Aider, Pi, Crush, Goose). Never a Claude.ai login: Claude Code reads its own, and
  *  no door of Briefy's carries one (task row 106 — Anthropic: "developers may not … intermediate Claude.ai credentials"). */
 const API: Upstream = { host: 'api.anthropic.com', port: 443, secure: true };
+/** Anthropic's model calls alone, matched whole: no batch or other API beneath them. */
+const MESSAGES: Paths = { allow: [], calls: ['/v1/messages', '/v1/messages/count_tokens'] };
 const PREFIX = 'briefy-masked-';
 const PLACEHOLDER_BYTES = 18;
 const LOOPBACK = '127.0.0.1';
@@ -109,7 +111,7 @@ const carried = (headers: IncomingHttpHeaders, carriers: readonly string[], held
 
 /** Whether a login may make this call: a read of a path it may read, or a path on its allow list where it has one and
  *  on no deny list of its. */
-const admits = (paths: Paths | undefined, said: Said): boolean => reads(paths, said) || listed(paths, said.path);
+const admits = (paths: Paths | undefined, said: Said): boolean => reads(paths, said) || (paths?.calls?.includes(said.path) ?? false) || listed(paths, said.path);
 
 /** A read of a path the login may only read. */
 const reads = (paths: Paths | undefined, { method, path }: Said): boolean => method === 'GET' && (paths?.reads?.includes(path) ?? false);
@@ -253,11 +255,11 @@ export const oneHostDoor = (host: string, paths: Paths, carriers?: readonly stri
 
 /** A CLI whose rooms run on an Anthropic API key, met at a TLS door on Anthropic's API: the key rides `x-api-key`, to
  *  the model calls alone (Pi, Crush — each traced on fakes). */
-export const anthropicKeyDoor = (): Profile => oneHostDoor('api.anthropic.com', { allow: ['/v1/messages'] }, ['x-api-key']);
+export const anthropicKeyDoor = (): Profile => oneHostDoor('api.anthropic.com', MESSAGES, ['x-api-key']);
 
 /** The same key for a CLI pointed at the plain forwarder by a base-URL switch of its own (Goose): Anthropic's model
  *  calls alone, the key in `x-api-key`. */
-export const anthropicKeyForwarder = (): Profile => ({ upstream: API, carriers: ['x-api-key'], paths: { allow: ['/v1/messages'] } });
+export const anthropicKeyForwarder = (): Profile => ({ upstream: API, carriers: ['x-api-key'], paths: MESSAGES });
 
 /** A CLI met at a TLS door alone, its login in `carriers` (`authorization` unless named), its vendor's API at `host`:
  *  its plain port carries nothing — no room is told it. */

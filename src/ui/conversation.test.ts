@@ -2174,6 +2174,9 @@ describe('the flow map (UITodo C)', () => {
     const alone = text(tailLines({ ...busy, queue: [], waiting: theirs }));
     expect(alone[1]?.trimEnd()).toBe(' ┌ follow-ups');
     expect(alone[2]?.trimEnd()).toBe(' ○ the command line › finish task #1911');
+    // The chat's own card holds the turn: the box says that is what its lines wait on.
+    const carded = reduce(s, { type: 'question.asked', questionId: 'q1', text: 'which model answers?', options: ['codex'], seq: 9, at: 9, repo: '' });
+    expect(text(tailLines({ ...busy, screen: carded, queue: ['also the export route'] }))[1]).toMatch(/^ ┌ follow-ups · waiting on your card +↑ edit · esc stop *$/u);
   });
 
   it('lights the verb with the shimmer while motion is on, and holds it still when it is off (T19 row 1)', () => {

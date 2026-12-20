@@ -1,6 +1,7 @@
 // Where the resident daemon keeps its socket and state; one place so every client agrees.
 import { accessSync, constants, existsSync, statSync, type Stats } from 'node:fs';
-import { chmod, mkdir, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { chmod, mkdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { HOST } from './budgets.js';
 import { attempt } from './result.js';
@@ -72,12 +73,19 @@ export const makeHome = async (home: string = HOME_DIR): Promise<void> => {
   await chmod(home, OWNER_ONLY_DIR).catch(() => undefined);
 };
 
-/** A file that carries a token, for its owner alone: `mode` applies only when the file is made, so the chmod is what
- *  closes a config.json an older build wrote 0644. */
+/** A file that carries a token, for its owner alone. Written beside it and renamed into place, so no reader ever
+ *  sees half a file. */
 export const OWNER_ONLY = 0o600;
 export const writeOwnerOnly = async (file: string, text: string): Promise<void> => {
-  await writeFile(file, text, { mode: OWNER_ONLY });
-  await chmod(file, OWNER_ONLY);
+  const target = await realpath(file).catch(() => file);
+  const temp = `${target}.${String(process.pid)}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temp, text, { mode: OWNER_ONLY });
+    await chmod(temp, OWNER_ONLY);
+    await rename(temp, target);
+  } finally {
+    await rm(temp, { force: true });
+  }
 };
 
 export const paths = {

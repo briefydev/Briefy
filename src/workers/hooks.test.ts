@@ -2,6 +2,7 @@
 // (the event's JSON on stdin), against the daemon's watcher on the other side of the directory.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { linkSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -11,7 +12,7 @@ import { attempt } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import { PTY, WORKER } from '../core/budgets.js';
 import { sleep } from '../core/time.js';
-import { answerJson, hookSettings, roomHookCommand, roomHookSettings, watchHooks, type Hook, type HookAnswer, type HookDialect, type HookWatch } from './hooks.js';
+import { answerJson, answersOf, hookSettings, roomHookCommand, roomHookSettings, watchHooks, writeWhole, type Hook, type HookAnswer, type HookDialect, type HookWatch } from './hooks.js';
 import { ended, onHost, signalPid } from './jail-fixture.js';
 
 const settingsSchema = z.object({ hooks: z.record(z.string(), z.array(z.object({ hooks: z.array(z.object({ command: z.string(), timeout: z.number() })) }))) });
@@ -51,6 +52,29 @@ describe('the hooks channel', () => {
     expect(await readdir(dir)).toEqual([]);
     expect(JSON.parse(settings)).toMatchObject({ disableRemoteControl: true });
     watch.close();
+  });
+
+  it('reads no request through a link or a second name, so no other file is copied beside the answers', async () => {
+    const dir = join(await tempDir(), 'h');
+    const secret = join(await tempDir(), 'key');
+    writeFileSync(secret, JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 's1', transcript_path: '/t', cwd: '/w', tool_name: 'Read', tool_input: {}, tool_use_id: 'u1' }));
+    const { seen, watch } = recording(dir, () => ({ permissionDecision: 'deny', permissionDecisionReason: 'no' }));
+    symlinkSync(secret, join(dir, 'PreToolUse.aaaaaa.req'));
+    linkSync(secret, join(dir, 'PreToolUse.bbbbbb.req'));
+    await sleep(400);
+    expect(seen).toEqual([]);
+    expect(await readdir(answersOf(dir))).toEqual(['held']);
+    watch.close();
+  });
+
+  it('writes a file whole without following a link left at its old pending name', async () => {
+    const dir = await tempDir();
+    const yours = join(dir, 'yours');
+    writeFileSync(yours, 'kept');
+    const at = join(dir, 'x.ans');
+    symlinkSync(yours, `${at}.tmp`);
+    writeWhole(at, 'answer');
+    expect([readFileSync(yours, 'utf8'), readFileSync(at, 'utf8')]).toEqual(['kept', 'answer']);
   });
 
   it('a stop and a notification are recorded and removed; a file that is not an event is dropped', async () => {

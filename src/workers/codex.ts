@@ -41,12 +41,8 @@ const contextConfig = (servers: readonly ContextServer[]): { readonly mcp_server
  *  them on (`features.plugins` gates every one, `core-plugins manager.rs`). A room is your CLI as you run it, and keeps
  *  yours. */
 const NO_PLUGINS = { features: { plugins: false, apps: false } } as const;
-/** **A worker reads the web through the vendor's own search** (owner 2026-10-27): off, research fetched each page with
- *  curl from inside the jail, every new site waited on an egress card, and task #2085 spent ~40 of its 45 minutes on
- *  37 of them. The search runs on the vendor's side, not from the jail (`codex --help` 0.163.0: "the native Responses
- *  `web_search` tool is available to the model (no per-call approval)"), as the chat's own already does
- *  (`providers/codex-thread.ts` HARNESSED). The jail's door still guards everything the shell sends out. */
-export const WORKER_WEB_SEARCH = 'live' as const;
+/** A worker searches through the vendor's cached index: a live page open would reach any site past the egress policy. */
+export const WORKER_WEB_SEARCH = 'cached' as const;
 
 /** **Where nobody can be asked, an installed codex inside this route's tested range** (2026-11-17). Attended work runs
  *  today's pick, the newer, and its start line warns (#240); unattended work on that pick was held before its first

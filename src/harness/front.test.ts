@@ -357,6 +357,12 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(help).toContain('/role reviewer clear');
   });
 
+  it('names the model tasks really run on in /status, not the agent that runs them', async () => {
+    const settings = liveConfig(DEFAULT_CONFIG, () => Promise.resolve());
+    const { front } = chat(settings, '/a', createRegistry([]), { adapters: () => ['codex'], roles: () => [{ role: 'worker', model: 'raw-ollama:qwen3:8b', by: 'fell back', why: '' }] });
+    expect(turnText(await front.run('/status')).split('\n')[1]).toMatch(/^Chat: .+ · Tasks: qwen3:8b$/u);
+  });
+
   it('hides the supervisor and refuses to change its five saved folder choices', async () => {
     const id = 'openai-api:chat';
     const supervisor = 'openai-api:supervisor';

@@ -1,9 +1,9 @@
 // `briefy doctor`'s footprint (the owner, 2026-10-18: "it should auto clean its mess"): what Briefy holds now, so a
 // person sees it without `ps`. The table is a seam: the jail refuses `ps`.
-import { readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
-import { briefLines, daemonCheck, doctorLines, footprintCheck, loginsCheck, repositoryChecks, storeCheck } from './doctor.js';
+import { briefLines, daemonCheck, doctorLines, footprintCheck, installCheck, loginsCheck, repositoryChecks, storeCheck } from './doctor.js';
 import { HOST } from '../core/budgets.js';
 import { socketTooLong } from '../core/paths.js';
 import { refusedPlace, STARTS_HERE } from '../core/refuse-init.js';
@@ -29,6 +29,7 @@ import * as routeTable from './roles.js';
 import * as bins from '../providers/cli-bins.js';
 import * as processes from 'node:child_process';
 import * as environment from '../workers/env.js';
+import * as pids from '../pid.js';
 import { openStore, SCHEMA_VERSION } from '../memory/store.js';
 
 vi.mock('node:child_process', { spy: true });
@@ -216,27 +217,38 @@ it.each([
   expect(doctorLines(checks)).toEqual([`✗ git        ${failure.error}`]);
 });
 
-// First-time walk, 2026-11-28: a green row carried the system's own `connect ENOENT …briefy.sock`, which only meant
-// Briefy had not started yet. A socket file nobody answers keeps its reason.
-it('says a daemon not started yet in plain words, and keeps the reason for a socket nobody answers', async () => {
+it('says a daemon not started yet in plain words, keeps the reason for a socket nobody answers, and fails a live daemon that does not answer', async () => {
   // A short home: the temp folder's own path is too long for a worker's socket (the test below).
   const home = fs.mkdtempSync('/tmp/bd-');
   try {
     const socket = join(home, 's.sock');
-    const fresh = await daemonCheck({ home, socket });
+    const pid = join(home, 'daemon.pid');
+    const fresh = await daemonCheck({ home, socket, pid });
     expect(fresh).toMatchObject({ ok: true, detail: 'not running yet — it starts itself when you run briefy' });
     await writeFile(socket, '');
-    const stale = await daemonCheck({ home, socket });
+    const stale = await daemonCheck({ home, socket, pid });
     expect(stale.ok).toBe(true);
     expect(stale.detail).toMatch(/^not running yet \(.+\) — it starts itself/u);
+    await writeFile(pid, String(process.ppid));
+    vi.spyOn(pids, 'isOurDaemon').mockReturnValue(true);
+    const hung = await daemonCheck({ home, socket, pid });
+    expect(hung).toMatchObject({ ok: false, detail: `daemon ${String(process.ppid)} runs but does not answer on ${socket} — \`kill ${String(process.ppid)}\` stops it, and the next briefy starts a new one` });
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+it('notes, and never fails, a briefy run from another copy than the checkout you stand in', async () => {
+  const other = await tempDir();
+  await mkdir(join(other, 'src', 'harness'), { recursive: true });
+  await writeFile(join(other, 'package.json'), '{ "name": "briefy" }');
+  const check = await installCheck(other);
+  expect([check.ok, check.detail.startsWith(`you are in ${other} but running`)]).toEqual([true, true]);
 });
 
 it('marks a home unusable when its daemon socket fits but its workers cannot use sockets', async () => {
   const home = `/tmp/${'h'.repeat(HOST.socketPathBytes - 66)}`;
   const socket = join(home, 'briefy.sock');
   expect(socketTooLong(socket)).toBe('');
-  const lines = doctorLines([await daemonCheck({ home, socket })]);
+  const lines = doctorLines([await daemonCheck({ home, socket, pid: join(home, 'daemon.pid') })]);
   expect(lines).toHaveLength(1);
   expect(lines[0]).toMatch(/^✗ daemon /u);
   expect(lines[0]).toContain(`a unix socket path must stay under ${String(HOST.socketPathBytes)}`);

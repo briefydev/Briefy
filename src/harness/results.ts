@@ -12,7 +12,7 @@ import { droppedLine, messageFor } from './merge-way.js';
 import { landedLine, pushLanded, said } from './merge-after.js';
 import { pushedAgain } from './merge-push.js';
 import { landWhere, type Landed2 } from './merge-into.js';
-import { caughtUp, evidenceBriefOf, fromQueue, hostBeforeQueue, markQueued, queueFor, queueRef } from './merge-queue.js';
+import { caughtUp, evidenceBriefOf, fromQueue, markQueued, queueFor, queueRef } from './merge-queue.js';
 import { landingOf, pastCheckout } from './lands-on.js';
 import { laterFork } from './diff-base.js';
 import { removeWorktree, uncommittedWork, type Worktree } from '../workers/worktree.js';
@@ -270,10 +270,6 @@ export const mergeTask = (deps: MergeDeps & { readonly bus: EventBus }, repo: st
     const clear = await clearedToMerge(deps, repo, row, { ...by, into, reviews: reviews.before });
     if (!clear.ok) return clear;
     const { onto, cleared } = clear.value;
-    const host = await hostBeforeQueue({ ...deps, git }, repo, row, { base: () => baseOf(repo, row), still, reviews: reviews.now });
-    if (!host.ok) {
-      return err(`${host.error}${said(await putAsideBack(git, repo, cleared.stash))}`);
-    }
     // Queued work is tried on the newest main: your checkout follows origin's, fast-forward only.
     const behind = await caughtUp(git, repo, { onto: landing.value, queued: queue.ref !== null });
     // Cleared, and only then: **how it lands is the repo's own choice, then yours** (§5, `merge-way.ts wayFor`) — a task
@@ -286,7 +282,7 @@ export const mergeTask = (deps: MergeDeps & { readonly bus: EventBus }, repo: st
     const back = await putAsideBack(git, repo, cleared.stash);
     if (!landed.ok) return err(`${await refusedLanding(deps, { repo, onto }, row, landed.error)}${said(back)}`);
     const note = mergeNote(deps, row.id, by);
-    const was = { onto, into: landing.value, auto: by.auto === true, ...(note === '' ? {} : { note }), said: [cleared.said, host.value, back], landed: landed.value, tip: reviews.tip.began };
+    const was = { onto, into: landing.value, auto: by.auto === true, ...(note === '' ? {} : { note }), said: [cleared.said, back], landed: landed.value, tip: reviews.tip.began };
     if (queue.ref !== null) return onWord(await queuedSaid(deps, repo, row, { ...was, ref: queue.ref, said: [behind, ...was.said] }));
     return onWord(await mergedSaid(deps, repo, row, was));
   }))));

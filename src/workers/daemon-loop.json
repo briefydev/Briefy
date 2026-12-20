@@ -16,7 +16,7 @@
   "src/workers/forward.ts": {"fs": 6},
   "src/workers/head-guard.ts": {"fs": 1},
   "src/workers/held-hooks.ts": {"fs": 3},
-  "src/workers/hooks.ts": {"fs": 12},
+  "src/workers/hooks.ts": {"fs": 9},
   "src/workers/jail-backend.ts": {"subprocess": 1, "fs": 1},
   "src/workers/jail-guards.ts": {"fs": 6},
   "src/workers/jail-paths.ts": {"fs": 7},

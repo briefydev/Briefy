@@ -703,16 +703,14 @@ describe('turn.run while another turn answers', () => {
     await b.stop();
   });
 
-  it('never runs a line whose caller left while it waited', async () => {
+  it('runs a line whose caller left while it waited, so nothing typed vanishes', async () => {
     const { b, t, started, first, running } = await answering();
     const waiting = leftBehind(t, { input: '!touch gone' });
     first.go();
     expect(refusalOf(await running)).toBe('');
-    expect((await waiting).ok).toBe(false);
-    // …and the next caller's line is not held up by it.
-    expect(refusalOf(await t.call('turn.run', { input: '/status' }))).toBe('');
-    expect(started).toEqual([first.started, '/status']);
-    expect(existsSync(join(b.repo, 'gone'))).toBe(false);
+    expect(refusalOf(await waiting)).toBe('');
+    expect(started).toEqual([first.started, '!touch gone']);
+    expect(existsSync(join(b.repo, 'gone'))).toBe(true);
     await b.stop();
   });
 

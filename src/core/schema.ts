@@ -10,6 +10,13 @@ export const toJsonSchema = (schema: z.ZodType): JsonSchema => {
   return Object.fromEntries(Object.entries(json).filter(([key]) => key !== '$schema'));
 };
 
+/** A list read item by item: an item this build cannot read (a newer daemon's) is left out, never the whole list. */
+export const eachOf = <T extends z.ZodType>(item: T): z.ZodPipe<z.ZodArray<z.ZodUnknown>, z.ZodTransform<z.output<T>[], unknown[]>> =>
+  z.array(z.unknown()).transform((items) => items.flatMap((i) => {
+    const one = item.safeParse(i);
+    return one.success ? [one.data] : [];
+  }));
+
 /** A plain object, narrowed without a cast — what a config file or a vendor's JSON has to be before it is read. */
 export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 

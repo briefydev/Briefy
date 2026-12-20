@@ -585,7 +585,7 @@ it('keeps and reopens native threads with context bound to the worker executor a
   const opened = calls.filter((call) => call.method === 'thread/start' || call.method === 'thread/resume');
   expect(opened.map((call) => call.method)).toEqual(['thread/start', 'thread/resume', 'thread/resume']);
   expect(opened.slice(1).map((call) => call.params)).toMatchObject([{ threadId: 'saved-thread', excludeTurns: true }, { threadId: 'saved-thread', excludeTurns: true }]);
-  for (const call of opened) expect(call.params).toMatchObject({ cwd: '/task', config: { web_search: 'live', projects: { '/task': { trust_level: 'untrusted' } }, mcp_servers: {
+  for (const call of opened) expect(call.params).toMatchObject({ cwd: '/task', config: { web_search: 'cached', projects: { '/task': { trust_level: 'untrusted' } }, mcp_servers: {
     local: { command: '/usr/bin/probe', args: ['--read'], cwd: '/task', environment_id: 'briefy-slot-3', required: true },
     remote: { url: 'https://context.example/mcp', environment_id: 'briefy-slot-3', required: true },
   } } });
