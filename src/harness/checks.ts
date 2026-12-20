@@ -425,7 +425,7 @@ export const declaredSelf = async (cwd: string): Promise<{ readonly policy: Repo
 /** **What the team's file takes** (P11, task row 93): a rule the judge can hold — `never …`, `ask me before …` — or a
  *  preference, which binds no act and sets how work lands (`always squash merges`, `core/prefer.ts`). Prose is dropped:
  *  nothing can enforce it, so it is not a rule this list can contribute. */
-export const teamTakes = (line: string): boolean => standingOf(line) !== null || preferenceOf(line) !== null;
+const teamTakes = (line: string): boolean => standingOf(line) !== null || preferenceOf(line) !== null;
 
 /** **A rule the repo ships is a rule of that repo alone** (task row 91): proposed with `here`, so it is kept for the repo
  *  that committed it. Kept by its kind it held everywhere — repo A's "never merge into master" refused repo B's merge. */

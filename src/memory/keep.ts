@@ -16,7 +16,7 @@ const MEMORY_PHRASE = /^(#\s*|remember:?|note that|note:|from now on|rule:)\s*(t
 /** "remember this rule: …", "remember as a fact …": the line names its own kind (S47/S67/S108), and those words are
  *  how it asks, not the memory. "this rule of thumb" is a fact about a rule, and keeps its words. */
 const ASKS_KIND = /^(?:remember|note)\s+(?:this|as\s+a)\s+(rule|fact)\b(?!\s+of\b)\s*:?\s*/iu;
-export const askedKind = (line: string): string | undefined => ASKS_KIND.exec(line)?.[1]?.toLowerCase();
+const askedKind = (line: string): string | undefined => ASKS_KIND.exec(line)?.[1]?.toLowerCase();
 
 /** **A money or worker limit, without the words around it** (S47/S67/S108): "Remember this rule for this repo: spend
  *  up to $200 a day. Only that, one step." was kept whole, as a project fact, and the floors read no lift off it

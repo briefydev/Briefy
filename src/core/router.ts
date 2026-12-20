@@ -9,7 +9,7 @@ export type Route = { readonly kind: TurnKind; readonly rule: string };
 const DELEGATE = /^delegate:\s*\S/iu;
 
 /** Whether a line is a command: its first word names one in the table, and that command takes every word after it. */
-export const isCommand = (line: string): boolean => {
+const isCommand = (line: string): boolean => {
   const [name = '', ...rest] = line.trim().split(/\s+/u);
   const spec = name.startsWith('/') ? commandNamed(name) : null;
   return spec !== null && rest.length <= wordsTaken(spec);

@@ -24,7 +24,7 @@ export const publishArgs = (rest: readonly string[]): { readonly name: string; r
 };
 
 /** What the rules are asked about: one sentence, so a rule read before the card is the rule `/publish` is held to. */
-export const repoAct = (name: string, visibility: string): string => `a new ${visibility} GitHub repository ${name}`;
+const repoAct = (name: string, visibility: string): string => `a new ${visibility} GitHub repository ${name}`;
 
 const already = (origin: string): Result<string, string> => ok(`already published — origin is ${origin}`);
 
