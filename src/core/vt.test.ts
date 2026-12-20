@@ -227,6 +227,12 @@ describe('widths', () => {
       expect(g.cells.findIndex((c) => c.ch === '|')).toBe(cellsIn(glyph));
     }
   });
+
+  it('gives a glyph wider than one cell can span every column it takes, so what follows keeps its column', () => {
+    const g = interpret('क्षत्रिय|', { cols: 10, rows: 1 });
+    expect(g.cells.findIndex((c) => c.ch === '|')).toBe(cellsIn('क्षत्रिय'));
+    expect(renderGrid(g)[0]?.startsWith('क्षत्रिय|')).toBe(true);
+  });
 });
 
 describe('resize (M17 17.3)', () => {
