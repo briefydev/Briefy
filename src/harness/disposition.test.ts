@@ -801,7 +801,7 @@ describe('where the work stands when nothing more will happen to it', () => {
 
     it.each(['tell refusal', 'resume refusal', 'thrown delivery'] as const)('keeps genuine delivery failure visible after the verdict has read an older row: %s', async (failure) => {
       const s = feedbackOn();
-      const gates = Promise.withResolvers<number>();
+      const gates = Promise.withResolvers<{ readonly declared: number; readonly added: readonly string[] }>(), one = { declared: 1, added: [] };
       s.vouching.mockReturnValue(gates.promise);
       const runner = {
         whenIdle: () => Promise.resolve(),
@@ -815,14 +815,14 @@ describe('where the work stands when nothing more will happen to it', () => {
       try {
         s.review();
         await fixInSession({ ...s.h, runner }, s.row, { blockers: FINDINGS, signal: new AbortController().signal });
-        gates.resolve(1);
+        gates.resolve(one);
         await settled();
         const why = { 'tell refusal': 'tell refused', 'resume refusal': 'resume refused', 'thrown delivery': 'delivery threw' }[failure];
         const detail = `review feedback could not continue task #${s.of}: ${why}`;
         expect(taskIn(s.h.store, s.of)?.lastAction).toBe(detail);
         expect(s.h.seen.filter((e) => e.type === 'task.alert' && e.kind !== 'declared')).toMatchObject([{ taskId: s.of, kind: 'no-start', detail }]);
         expect(s.merge).not.toHaveBeenCalled();
-      } finally { gates.resolve(1); s.stop(); }
+      } finally { gates.resolve(one); s.stop(); }
     });
   });
 

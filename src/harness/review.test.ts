@@ -1348,7 +1348,7 @@ describe('a review that could not read the change (row 4)', () => {
     findings: [],
   });
   /** A review that read the change, whose list lost the must-fix it could not place: never filed as the rest. */
-  const LOST = JSON.stringify({ ...(JSON.parse(BLOCKED) as object), summary: 'read it', confidence: 1, done_when: [], findings: [{ path: 'src/a.cjs', line: 1, severity: 'must-fix', claim: 'wrong' }, { severity: 'must-fix', claim: 'unplaced' }] });
+  const LOST = JSON.stringify({ kind: 'report', changes: [], decisions: [], open_questions: [], lessons: [], summary: 'read it', confidence: 1, done_when: [], findings: [{ path: 'src/a.cjs', line: 1, severity: 'must-fix', claim: 'wrong' }, { severity: 'must-fix', claim: 'unplaced' }] });
   type Ended = { readonly started: readonly string[]; readonly unread: number; readonly id: string; readonly reviewId: string; readonly verdict: Extract<Stamped, { type: 'task.reviewed' }> | undefined; readonly said: string; readonly action: string; readonly filed: string; readonly reviews: readonly (RowReview | undefined)[]; readonly onRecord: string | null; readonly report: string; readonly pr: string; readonly head: string };
   /** The summary from storage, a fresh listing and the one event emitted for the verdict's write. */
   const summaries = async (h: ReturnType<typeof bootHarness>, id: string): Promise<readonly (RowReview | undefined)[]> => {

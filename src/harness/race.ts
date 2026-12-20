@@ -3,9 +3,9 @@
 // the same work once per worker adapter this machine has — one vendor's model beside another's — each pinned, each gated, reviewed and
 // fixed as any task is. When every attempt has settled, the evidence decides: one that failed is out; then the most of
 // the attempts' tests passed, its own included (`race-cross.ts`: running beats reading); then the fewest must-fix left
-// standing; then the faster; then the cheaper. The winner goes out as a lone task would (`disposition.ts wonRace`: the same verdict on its
-// review, the dial asked again, then the disposition's own merge: its PR, the merge gate); each loser is told
-// why it lost.
+// standing; then the faster; then the cheaper. The winner goes out as a lone task would (`disposition.ts wonRace`: the
+// same verdict on its review, the dial asked again, then the disposition's own merge: its PR, the merge gate); each
+// loser is told why it lost.
 //
 // **Two results to look at, and you pick** (`kept-shown.ts pickCard`). Where every finished attempt's checks kept a
 // file Briefy drew a sheet of — a film, a deck — the evidence cannot say which is the better one, so the race asks you:

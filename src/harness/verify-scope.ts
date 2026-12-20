@@ -90,6 +90,13 @@ export const ruleUncovered = (c: DeclaredCheck & { readonly rule: string }, touc
 /** Its scoped form's files, said after what the check printed — never before it: a flaky check's evidence begins with its own words (`steady.ts`). */
 const scopedTo = (c: Check, files: readonly string[]): Check => (files.length === 0 ? c : { ...c, scoped: true, evidence: `${c.evidence}\n· scoped to ${String(files.length)} changed file${files.length === 1 ? '' : 's'}` });
 
+/** Whether a covered change runs the check's full form: one no scoped form can take (a deleted file, a config), or a
+ *  source whose tests no name beside it finds (Python, Go, Rust) where no wider form follows. */
+const wholeFor = (c: DeclaredCheck, scope: readonly string[]): boolean => {
+  const fit = fitOf(c, scope);
+  return c.scoped !== undefined && ((c.covers !== undefined && fit.length === 0) || (takesTests(c) && c.wider === undefined && fit.length > 0));
+};
+
 /** The command a check runs here: its full form without a validated scope (`full`), else what `scopedRun` gives for `scope`,
  *  the tests it picks read off the checkout at `cwd`. */
 export const formOf = (c: DeclaredCheck, o: { readonly cwd: string; readonly scope: readonly string[] | null; readonly touched?: readonly string[] | null; readonly full?: true | undefined }): Form | null => {
@@ -98,11 +105,9 @@ export const formOf = (c: DeclaredCheck, o: { readonly cwd: string; readonly sco
   // A task that changed nothing the check covers — nothing at all, least of all — runs no such check.
   if (!covered(c, touched)) return null;
   const form = scopedRun(c, o.scope, existsIn(o.cwd));
-  // A covered change no scoped form can take (a deleted file, a config), or a source whose tests no `.test` name beside it
-  // finds (Python, Go, Rust) and no wider form follows, is the check's full form — only where the caller said what was touched: the progress watch
-  // gives no `touched`, and its full form after every write is the whole suite (`progress.ts measure`).
-  const fit = o.scope === null ? [] : fitOf(c, o.scope);
-  const whole = form === null && o.touched !== undefined && c.scoped !== undefined && o.scope !== null && ((c.covers !== undefined && fit.length === 0) || (takesTests(c) && c.wider === undefined && fit.length > 0));
+  // Only where the caller said what was touched: the progress watch gives no `touched`, and its full form after every
+  // write is the whole suite (`progress.ts measure`).
+  const whole = form === null && o.touched !== undefined && o.scope !== null && wholeFor(c, o.scope);
   return whole ? { run: c.run, files: [] } : form;
 };
 
