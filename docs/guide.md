@@ -392,7 +392,10 @@ this machine and shows how often it would have fired; then you choose whether it
 - **Your other agents and scripts.** `briefy mcp` makes Briefy an MCP server (`say`, `wait`, `board`);
   `briefy say "<line>" --wait --json` files work from a script; [docs/sdk.md](sdk.md) covers the socket API.
 - **Work that arrives by itself.** `/every night <line>` runs a line on a clock; `/linear` turns labelled Linear issues
-  into tasks; `/slack` brings Briefy into a Slack DM.
+  into tasks; `/slack` brings Briefy into a Slack DM. In a repo on GitHub, every open issue labelled `briefy` becomes a
+  task while Briefy runs there: it looks every two minutes, posts "On it" on the issue under your login, files the
+  issue, and its pull request closes it. An issue already carrying that comment is never taken again; where the comment
+  cannot be posted, nothing is filed. Remove the label to stop it.
 
 ### Turning a feature off
 
