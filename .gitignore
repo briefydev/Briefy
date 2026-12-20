@@ -4,8 +4,7 @@
 !.*-plugin/
 !.githooks/
 !.github/
-# private planning, rules, research (owner's request) — any UPPERCASE root .md except README
-# and the public AGENTS.md, which carries the repo's test policy to every agent in every clone
+# private notes and plans: any uppercase root .md except README and the tracked agent instruction files
 /[A-Z]*.md
 !/README.md
 !/AGENTS.md
