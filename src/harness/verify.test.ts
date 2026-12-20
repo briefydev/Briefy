@@ -826,7 +826,7 @@ describe('a check’s scoped form, and a check killed at its cap', () => {
     expect(lintOf(v)).toEqual({ name: 'lint', ok: true, ungated: true, declared: true, evidence: 'not applicable — no changed .ts file to check; the merge gate runs `echo full`', execution: { ran: [], setupFailed: [], leftOut: [] } });
   });
 
-  it('runs a {tests} form on the changed source’s own test, and says when none is beside it', async () => {
+  it('runs a {tests} form on the changed source’s own test, and the check whole where none is beside it', async () => {
     const test = { name: 'test', run: 'echo full', scoped: 'echo ran {tests}', of: ['.ts'] };
     const dir = await fixtureRepo({ [DECLARATION]: declarationText([test]), 'src/a.ts': 'a', 'src/a.test.ts': 't' }, 'tests');
     const base = headSha(dir);
@@ -834,7 +834,7 @@ describe('a check’s scoped form, and a check killed at its cap', () => {
     const v = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['src/a.ts']) });
     expect(v.checks.find((c) => c.name === 'test')).toMatchObject({ ok: true, scoped: true, evidence: 'ran src/a.test.ts\n· scoped to 1 changed file' });
     const alone = await verified({ 'src/b.ts': 'b' }, undefined, [test]);
-    expect(alone.checks.find((c) => c.name === 'test')?.evidence).toBe('not applicable — no test of a changed .ts file to run; the merge gate runs `echo full`');
+    expect(alone.checks.find((c) => c.name === 'test')?.evidence).toBe('full');
   });
 
   /** What vitest 4.1 prints, and exits with, when its filters match no test file (measured on this repo, 2026-10-14). */
@@ -1037,6 +1037,14 @@ describe('a task runs the checks that cover what it changed, and each test file 
     await emptyCommit(dir);
     await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'review', report: report([]) });
     expect(await lines()).toEqual([]);
+  });
+
+  // Tests are found by a `.test` name beside the source: Python's, Go's and Rust's are not, so the check runs whole.
+  it('runs a tests check whole where no test is found beside a changed source, never none', async () => {
+    const { log, lines } = await logged();
+    const pytest = { name: 'test', run: `echo full >> ${log}`, scoped: `echo {tests} >> ${log}`, of: ['.py'] };
+    await after([pytest], { 'calc.py': 'a', 'test_calc.py': 't' }, (dir) => commitFiles(dir, { 'calc.py': 'b' }, 'code'));
+    expect(await lines()).toEqual(['full']);
   });
 
   it('runs a check that covers a changed file, and none that covers only other files; one that declares no covers runs for any change', async () => {

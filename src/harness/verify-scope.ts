@@ -98,10 +98,11 @@ export const formOf = (c: DeclaredCheck, o: { readonly cwd: string; readonly sco
   // A task that changed nothing the check covers — nothing at all, least of all — runs no such check.
   if (!covered(c, touched)) return null;
   const form = scopedRun(c, o.scope, existsIn(o.cwd));
-  // A covered change no scoped form can take, a deleted file or a config, is the check's full form — only where the
-  // caller said what was touched: the progress watch gives no `touched`, and its full form after every write is the
-  // whole suite (`progress.ts measure`).
-  const whole = form === null && o.touched !== undefined && c.covers !== undefined && c.scoped !== undefined && o.scope !== null && fitOf(c, o.scope).length === 0;
+  // A covered change no scoped form can take (a deleted file, a config), or a source whose tests no `.test` name beside it
+  // finds (Python, Go, Rust) and no wider form follows, is the check's full form — only where the caller said what was touched: the progress watch
+  // gives no `touched`, and its full form after every write is the whole suite (`progress.ts measure`).
+  const fit = o.scope === null ? [] : fitOf(c, o.scope);
+  const whole = form === null && o.touched !== undefined && c.scoped !== undefined && o.scope !== null && ((c.covers !== undefined && fit.length === 0) || (takesTests(c) && c.wider === undefined && fit.length > 0));
   return whole ? { run: c.run, files: [] } : form;
 };
 
