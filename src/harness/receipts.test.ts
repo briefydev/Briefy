@@ -1493,12 +1493,12 @@ describe('a check that passed on the exact same tree is not run again', () => {
     expect(book()).toEqual([1, 0]);
   });
 
-  it('says on the evidence when the store could not be read or written, and runs', async () => {
+  it('says on the evidence when the store could not be read or written, and runs, the pass still a pass', async () => {
     useReceipts({ findReceipt: () => err(new Error('disk gone')), keepReceipt: () => err(new Error('read-only')) });
     const dir = await tempRepo();
     const c = counted();
     const ran = await ask(dir, c);
-    expect([c.runs(), ran.ok, ran.evidence]).toEqual([1, false, 'green\n· receipt not read: disk gone\n· receipt not kept: read-only']);
+    expect([c.runs(), ran.ok, ran.evidence]).toEqual([1, true, 'green\n· receipt not read: disk gone\n· receipt not kept: read-only']);
   });
 
   it('runs a check whose receipt does not hold a pass, and says so', async () => {
