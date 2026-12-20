@@ -208,16 +208,18 @@ const afterStart = (e: Stamped): e is AfterStart => e.type === 'turn.delta' || e
 /** A turn read back, from its start until its end. */
 type Reading = Carried & { readonly turnId: string };
 
-/** One row read onto the turn it belongs to. A start opens a turn the thread held — a line the model answered,
- *  `chat`; never the daemon's news, a command or a memory line — and closes whatever was open:
- *  ids start again at every boot, and a daemon that died mid-turn wrote no end. Words grow it, `done` keeps it, and
- *  an error drops it, as `modelTurn` keeps no turn that failed. */
+/** One row read onto the chat turn it belongs to: a start opens one and closes whatever was open; words grow it; `done`
+ *  keeps it, and so does an error, said as one, so the line is not lost nor taken for a turn that changed nothing. */
 const readRow = (open: Reading | null, e: Stamped, keep: (turn: Carried) => void): Reading | null => {
   if (e.type === 'turn.started') return e.kind === 'chat' ? { turnId: e.turnId, asked: e.input, said: '' } : null;
   if (!afterStart(e) || open?.turnId !== e.turnId) return open;
   if (e.type === 'turn.delta') return { ...open, said: open.said + e.text };
-  if (e.type === 'turn.done') keep({ asked: open.asked, said: open.said });
+  ended(open, e, keep);
   return null;
+};
+const ended = (open: Reading, e: Extract<Stamped, { type: 'turn.done' | 'turn.error' }>, keep: (turn: Carried) => void): void => {
+  if (e.type === 'turn.done') keep({ asked: open.asked, said: open.said });
+  else if (e.moved !== true) keep({ asked: open.asked, said: `${open.said}${open.said === '' ? '' : ' '}(this turn failed: ${e.message})` });
 };
 
 /** **The front remembers across restarts** (task row 52, item 7). Every line and every answer is in the transcript
@@ -287,8 +289,7 @@ const metered = (s: Session, parent: RequestIdentity): Provider => {
 const opened = (messages: readonly ChatMessage[], at: number, carry: string | null): readonly ChatMessage[] =>
   carry === null ? messages : messages.map((m, i) => (i === at && m.role === 'user' ? { ...m, content: `${carry}\n\n${m.content}` } : m));
 
-/** **A turn on a plan whose usage is spent waits** (S206), never put to it: a line is told why in the one sentence
- *  (`keys.ts spentHold`); the daemon's news is shown and goes unanswered, never a sentence per piece of news. */
+/** A turn on a plan whose usage is spent waits, never put to it, and is told why in one sentence (`keys.ts spentHold`). */
 const heldOff = (s: Session, t: Turn): Result<TurnResult, string> | null => {
   const held = spentHold(s.candidate.id);
   if (held === null) return null;
@@ -318,33 +319,28 @@ const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>>
   heardBack(s.candidate.id);
   keep(result.value.messages);
   s.recent = [...s.recent, { asked: t.input, said: result.value.text }].slice(-FRONT.recapTurns);
-  // The thread's own size, as its last request measured it — never the turn's sum: five tool rounds on a 31k thread
-  // summed to 171,871 and restarted it (task row 95). A conversation Briefy keeps is measured the same way.
-  const size = s.provider.keepsHistory && held === undefined ? 0 : (result.value.held ?? 0);
+  // The size of a conversation Briefy keeps, as its last request measured it, never the turn's sum; a thread its CLI
+  // keeps is left to the CLI's own compaction.
+  const size = s.provider.keepsHistory ? 0 : (result.value.held ?? 0);
   if (isFull(s, result.value, size)) await restart(s, size, parent.value);
   return result;
 };
 
 export const modelTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>> => heldOff(s, t) ?? onPlan(s.candidate.id, () => putTurn(s, t));
 
-/** A turn that failed on its login is tried once more on a fresh session — a refresh token rotated by another
- *  process belongs to whoever refreshed last, and a new session reads the credential as it is now. If that fails
- *  too the login has really lapsed, and the choice is the developer's, not ours: the client draws a card — sign
- *  in here, answer on the other login, or not now (R22, §13 "the first five minutes"). The owner watched every
- *  turn fail on "could not be refreshed" while `doctor` said ✓, with nothing on screen offering a way in. A model on
- *  your key has no login to refresh — a fresh session sends the same key — so its card comes at once and says the key
- *  was refused: a revoked key read "login has expired, sign in with its CLI" (2026-10-14). */
-const recovered = async (s: Session, available: readonly Candidate[], t: Turn, first: string): Promise<Result<TurnResult, string>> => {
+const reopened = async (s: Session, t: Turn, at: { readonly acted: boolean }): Promise<Result<TurnResult, string> | null> => {
+  await s.provider.close();
+  open(s, s.candidate, 'reopened after a failed login');
+  return at.acted ? null : modelTurn(s, t);
+};
+/** A turn that failed on its login is sent again on a fresh session only where it had not acted, so no call runs twice;
+ *  else, or if the login still fails, the client draws the sign-in card. A key has no login to refresh: its card comes at once. */
+const recovered = async (s: Session, available: readonly Candidate[], t: Turn, at: { readonly first: string; readonly acted: boolean }): Promise<Result<TurnResult, string>> => {
+  const { first } = at;
   const key = KEYS.find((k) => k.family === family(s.candidate.id));
-  if (key === undefined) {
-    await s.provider.close();
-    open(s, s.candidate, 'reopened after a failed login');
-    const again = await modelTurn(s, t);
-    if (again.ok || !loginFailed(again.error)) return again;
-  }
-  // **The other login the card offers is never your key in place of a plan** (2026-11-27): a key's models stand beside
-  // the installed CLIs and rank first, so a lapsed CLI's card read `use <the same model> instead` — one press, and
-  // the chat and every task after it billed the key, unsaid. A key is offered only to a chat that is on a key already.
+  const again = key === undefined ? await reopened(s, t, at) : null;
+  if (again !== null && (again.ok || !loginFailed(again.error))) return again;
+  // The other login offered is never your key in place of a plan: a key is offered only to a chat already on one.
   const onKey = (c: Candidate): boolean => c.quota === 'api';
   const next = rankCandidates(available).find((c) => family(c.id) !== family(s.candidate.id) && !(onKey(c) && !onKey(s.candidate)));
   const signIn = s.candidate.signIn === undefined ? null : { command: s.candidate.signIn.command, args: [...s.candidate.signIn.args] };
@@ -352,14 +348,11 @@ const recovered = async (s: Session, available: readonly Candidate[], t: Turn, f
   return err(key === undefined ? `${calledOf(s.candidate)} is not signed in (${first})` : `${key.name} was refused (${first})`);
 };
 
-/** What a model turn came back as, settled: a login failure is recovered from, a throw closes the turn on the
- *  bus (or the client stays busy forever), and everything else is returned as it is. A turn that failed while its plan
- *  is at its limit (`held`, `front-offline.ts planShut`) is the limit, never a lapsed login: no fresh session tries it
- *  again and no sign-in card covers the limit card (S128). */
-export const settled = (s: Session, available: readonly Candidate[], t: Turn, r: { readonly attempted: Result<Result<TurnResult, string>, Error>; readonly cancelled: boolean; readonly held?: boolean }): Promise<Result<TurnResult, string>> | Result<TurnResult, string> => {
+/** A model turn settled: a login failure is recovered from (never one at its plan's limit, `held`), a throw closes the turn. */
+export const settled = (s: Session, available: readonly Candidate[], t: Turn, r: { readonly attempted: Result<Result<TurnResult, string>, Error>; readonly cancelled: boolean; readonly held?: boolean; readonly acted?: boolean }): Promise<Result<TurnResult, string>> | Result<TurnResult, string> => {
   if (r.attempted.ok) {
     const failedLogin = !r.attempted.value.ok && !r.cancelled && r.held !== true && loginFailed(r.attempted.value.error);
-    return failedLogin && !s.candidate.id.startsWith('codex-native-thread:') ? recovered(s, available, t, r.attempted.value.error) : r.attempted.value;
+    return failedLogin && !s.candidate.id.startsWith('codex-native-thread:') ? recovered(s, available, t, { first: r.attempted.value.error, acted: r.acted === true }) : r.attempted.value;
   }
   const message = r.cancelled ? 'interrupted' : r.attempted.error.message;
   s.o.bus.emit({ type: 'turn.error', turnId: t.turnId, message });

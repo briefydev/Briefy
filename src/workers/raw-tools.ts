@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { onAbort } from '../core/abort.js';
 import { RAW } from '../core/budgets.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
-import { inside, listFiles, readText } from '../core/files.js';
+import { inside, listPage, readText, readWindow } from '../core/files.js';
 import { killGroup } from '../core/shell.js';
 import { toJsonSchema } from '../core/schema.js';
 import type { ToolSpec } from '../providers/types.js';
@@ -18,6 +18,7 @@ import { filterOutput } from './filter.js';
 import { GOAL_SPECS, goalInputOf, NO_GOALS } from './goal-tools.js';
 import type { Jail } from './jail.js';
 import { walledWords } from './jail-calls.js';
+import { execOff } from './spawn-off.js';
 import { onDiskSoFar } from './jail-paths.js';
 import { workerOutputJsonSchema } from './report.js';
 
@@ -42,10 +43,9 @@ type ToolContext = Pick<SpawnOptions, 'cwd' | 'jail' | 'port' | 'browser' | 'egr
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
-/** **Where a file tool's path is on disk, and only where this worker may touch it** (2026-11-24). These tools run in the
- *  daemon, outside the jail: a link — an installed package Briefy itself links, or one the worker's own shell made to a key —
- *  was followed wherever it led, read to the model and written over. The jail's own lines are asked of the real place, as
- *  every other route asks them (`jail-calls.ts`); with no jail there are none, and the real place must be in the worktree. */
+/** **Where a file tool's path is on disk, and only where this worker may touch it.** The jail's own lines are asked of the
+ *  real place, as every other route asks them (`jail-calls.ts`), and the bytes then move inside the jail (`inJail`); with
+ *  no jail there are none, and the real place must be in the worktree. */
 const placeOf = (o: Pick<SpawnOptions, 'cwd' | 'jail'>, path: string, touch: Touch): Result<string, string> => {
   const full = inside(o.cwd, path === '' ? '.' : path);
   if (!full.ok) return full;
@@ -57,8 +57,6 @@ const placeOf = (o: Pick<SpawnOptions, 'cwd' | 'jail'>, path: string, touch: Tou
   return allowed && (o.jail.backend !== 'off' || inside(onDiskSoFar(o.cwd), at).ok) ? ok(at) : err(walledWords(at));
 };
 
-const orMessage = <T>(r: Result<T, Error>, value: string): Result<string, string> => (r.ok ? ok(value) : err(r.error.message));
-
 type FileTool = {
   readonly name: string;
   readonly description: string;
@@ -66,7 +64,25 @@ type FileTool = {
   /** The card a call raises; null for a read. */
   readonly card: 'Edit' | 'Write' | null;
   readonly touch: Touch;
-  readonly then: (full: string, input: Record<string, unknown>) => Promise<Result<string, string>>;
+  readonly then: (full: string, input: Record<string, unknown>, ctx: ToolContext) => Promise<Result<string, string>>;
+};
+
+/** A file read or written by a process inside the jail, so a link swapped in after `placeOf` still meets its lines. */
+const inJail = async (ctx: ToolContext, script: string, full: string, input?: string): Promise<Result<string, string>> => {
+  const { file, args } = ctx.jail.wrap('/bin/sh', ['-c', script, 'sh', full]);
+  const r = await tryCatch(() => execOff(file, args, { cwd: ctx.cwd, env: spawnEnv(ctx), maxBuffer: MAX_BUFFER, ...(input === undefined ? {} : { input }) }));
+  if (r.ok) return ok(r.value.stdout);
+  const said: unknown = Reflect.get(r.error, 'stderr');
+  return err(typeof said === 'string' && said.trim() !== '' ? said.trim() : r.error.message);
+};
+const readIn = (ctx: ToolContext, full: string): Promise<Result<string, string>> => (ctx.jail.backend === 'off' ? readText(full) : inJail(ctx, 'cat -- "$1"', full));
+const writeIn = async (ctx: ToolContext, full: string, text: string): Promise<Result<string, string>> => {
+  if (ctx.jail.backend !== 'off') return inJail(ctx, 'mkdir -p -- "$(dirname -- "$1")" && cat > "$1"', full, text);
+  const r = await tryCatch(async () => {
+    await mkdir(dirname(full), { recursive: true });
+    await writeFile(full, text);
+  });
+  return r.ok ? ok('') : err(r.error.message);
 };
 
 /** Every file tool: a `path` inside the worktree, the card its kind raises, then its own work on the resolved path. */
@@ -77,19 +93,27 @@ const fileTool = (t: FileTool): RawTool => ({
   // The place as it is now, asked again of the input a card may have edited, and the one acted on.
   handler: (input, ctx) => {
     const at = placeOf(ctx, str(input['path']), t.touch);
-    return at.ok ? t.then(at.value, input) : Promise.resolve(at);
+    return at.ok ? t.then(at.value, input, ctx) : Promise.resolve(at);
   },
 });
 
+/** A file whole where one window holds it, else the window asked for, headed by where it stands and where the rest starts. */
+const windowSaid = (text: string, from: number): string => {
+  const w = readWindow(text, from);
+  if (w.from === 1 && w.next === undefined) return text.trimEnd();
+  return `[lines ${String(w.from)}-${String(w.to)} of ${String(w.lines)}${w.next === undefined ? '' : `; more from from_line ${String(w.next)}`}]\n${w.text}`;
+};
+
+/** Any part of a file: whole where it fits one read, else a window of numbered lines saying where the next starts. */
 const readTool = fileTool({
   name: 'read_file',
-  description: 'Read a file in the worktree (path relative to it).',
-  shape: {},
+  description: 'Read a file in the worktree (path relative to it). A long file comes in windows of numbered lines from `from_line` (default 1), each saying the line to read from next.',
+  shape: { from_line: z.number().int().positive().optional() },
   card: null,
   touch: 'read',
-  then: async (full) => {
-    const r = await readText(full);
-    return r.ok ? ok(filterOutput(r.value)) : r;
+  then: async (full, input, ctx) => {
+    const r = await readIn(ctx, full);
+    return r.ok ? ok(windowSaid(r.value, typeof input['from_line'] === 'number' ? input['from_line'] : 1)) : r;
   },
 });
 
@@ -99,12 +123,9 @@ const writeTool = fileTool({
   shape: { content: z.string() },
   card: 'Write',
   touch: 'write',
-  then: async (full, input) => {
-    const r = await tryCatch(async () => {
-      await mkdir(dirname(full), { recursive: true });
-      await writeFile(full, str(input['content']));
-    });
-    return orMessage(r, `wrote ${str(input['path'])}`);
+  then: async (full, input, ctx) => {
+    const r = await writeIn(ctx, full, str(input['content']));
+    return r.ok ? ok(`wrote ${str(input['path'])}`) : r;
   },
 });
 
@@ -114,24 +135,28 @@ const editTool = fileTool({
   shape: { old: z.string(), new: z.string() },
   card: 'Edit',
   touch: 'write',
-  then: async (full, input) => {
-    const r = await readText(full);
+  then: async (full, input, ctx) => {
+    const r = await readIn(ctx, full);
     if (!r.ok) return r;
     const [oldText, newText] = [str(input['old']), str(input['new'])];
     const count = r.value.split(oldText).length - 1;
     if (oldText === '' || count !== 1) return err(`old text must occur exactly once (found ${String(count)})`);
     // A replacer, never a pattern: `$$`, `$&` and `$'` in the new text are text.
-    return orMessage(await tryCatch(() => writeFile(full, r.value.replace(oldText, () => newText))), `edited ${str(input['path'])}`);
+    const w = await writeIn(ctx, full, r.value.replace(oldText, () => newText));
+    return w.ok ? ok(`edited ${str(input['path'])}`) : w;
   },
 });
 
 const listTool = fileTool({
   name: 'list_files',
-  description: 'List files under a directory of the worktree (path, default ".").',
-  shape: {},
+  description: 'List files under a directory of the worktree (path, default "."; files git ignores left out), a page at a time from `from` (default 0).',
+  shape: { from: z.number().int().nonnegative().optional() },
   card: null,
   touch: 'search',
-  then: async (full) => ok((await listFiles(full, full, LIST_LIMIT)).join('\n')),
+  then: async (full, input) => {
+    const page = await listPage(full, full, typeof input['from'] === 'number' ? input['from'] : 0, LIST_LIMIT);
+    return ok([...page.files, ...(page.next === undefined ? [] : [`[${String(page.files.length)} of ${String(page.total)} files shown; more from from ${String(page.next)}]`])].join('\n'));
+  },
 });
 
 /** An owner's hold on a command: `stop` ends its whole group (its time limit runs out), `close` once it has ended. */

@@ -3,8 +3,10 @@ import { observeFetch, SDK_RETRIES, withCoverage, type FetchTransport } from './
 import type OpenAI from 'openai';
 import { ownNaming, writing, wrote, type Writing, type Wrote } from './calling.js';
 import { once, streamOn, type Step } from './stream.js';
-import { EMPTY_USAGE, parseToolInput, type ChatMessage, type ChatRequest, type Finish, type Image, type Provider, type StreamEvent, type ToolSpec, type Usage } from './types.js';
-import { capabilityOf, roomToReason, windowIn } from './models.js';
+import { bareModel, capabilityOf, roomToReason, windowIn } from './models.js';
+import { EMPTY_USAGE, parseToolInput, type ReplayBlock, type ChatMessage, type ChatRequest, type Finish, type Image, type Provider, type StreamEvent, type ToolSpec, type Usage } from './types.js';
+import { approxTokens } from '../core/tokens.js';
+import type { Fault } from '../core/fault.js';
 
 /** One cache key per user keeps OpenAI's automatic prefix cache routed to the same shard. */
 const CACHE_KEY = 'briefy-front';
@@ -22,11 +24,27 @@ const servedBy = (r: { readonly model?: unknown }): string | null => (typeof r.m
  *  turned every sum after it — the leg's usage, the task's spend — into NaN (task row 52). */
 const cacheOf = (d: { readonly cached_tokens?: number; readonly cache_write_tokens?: number }): Pick<Usage, 'cacheRead' | 'cacheWrite' | 'cacheKnown'> => ({ cacheRead: d.cached_tokens ?? 0, cacheWrite: d.cache_write_tokens ?? 0, ...(d.cached_tokens === undefined ? { cacheKnown: false as const } : {}) });
 
+/** Whether a model takes reasoning: none to one the price list says takes none, where it is a 400. */
+const takesReasoning = (model: string): boolean => capabilityOf(model)?.fastestEffort !== null;
+
+/** The answer's reasoning items that can be sent back statelessly: those carrying their encrypted content, under the
+ *  model that served them — none where the answer names no model, as nothing could say whose they are. */
+const reasoningOf = (r: OpenAI.Responses.Response): readonly ReplayBlock[] => {
+  const model = servedBy(r);
+  return model === null ? [] : r.output.flatMap((o) => (o.type === 'reasoning' && typeof o.encrypted_content === 'string' && o.encrypted_content !== '' ? [{ type: 'reasoning' as const, id: o.id, encrypted: o.encrypted_content, summary: o.summary.map((s) => s.text), model }] : []));
+};
+
+/** The reasoning a request to `model` sends back: what that same model wrote, where it takes reasoning. Another model's
+ *  is left out; its words are already in the assistant's content. */
+const reasoningFor = (replay: readonly ReplayBlock[], model: string): OpenAI.Responses.ResponseReasoningItem[] =>
+  takesReasoning(model) ? replay.flatMap((b) => (b.type === 'reasoning' && bareModel(b.model) === bareModel(model) ? [{ type: 'reasoning', id: b.id, encrypted_content: b.encrypted, summary: b.summary.map((text) => ({ type: 'summary_text', text })) }] : [])) : [];
+
 /** One request per call: its usage is the context it held, with its answer — the cached part is inside
  *  `input_tokens` on this API. The API names no window; the response names the model that served it. */
 const done = (r: OpenAI.Responses.Response, finish: Finish): StreamEvent => ({
   type: 'done',
   finish,
+  ...(reasoningOf(r).length === 0 ? {} : { replay: reasoningOf(r) }),
   ...(r.usage ? {} : { usageKnown: false as const }),
   providerTtftMs: null,
   usage: r.usage ? { input: r.usage.input_tokens, output: r.usage.output_tokens, ...cacheOf(r.usage.input_tokens_details) } : { ...EMPTY_USAGE, cacheKnown: false },
@@ -64,12 +82,13 @@ const step = (ev: OpenAI.Responses.ResponseStreamEvent, w: Writing | null): Step
 const userContent = (text: string, images: readonly Image[]): string | OpenAI.Responses.ResponseInputMessageContentList =>
   images.length === 0 ? text : [...images.map((i): OpenAI.Responses.ResponseInputImage => ({ type: 'input_image', image_url: `data:${i.mediaType};base64,${i.data}`, detail: 'auto' })), { type: 'input_text', text }];
 
-const toInput = (m: ChatMessage): OpenAI.Responses.ResponseInputItem[] => {
+const toInput = (m: ChatMessage, model: string): OpenAI.Responses.ResponseInputItem[] => {
   switch (m.role) {
     case 'user':
       return [{ role: 'user', content: userContent(m.content, m.images ?? []) }];
     case 'assistant':
       return [
+        ...reasoningFor(m.replay ?? [], model),
         ...(m.content === '' ? [] : [{ role: 'assistant' as const, content: m.content }]),
         ...m.toolCalls.map((c) => ({ type: 'function_call' as const, call_id: c.id, name: c.name, arguments: JSON.stringify(c.input) })),
       ];
@@ -100,14 +119,12 @@ async function* streamOpenai(client: () => Promise<Client>, req: ChatRequest, si
         {
           model: req.model,
           instructions: req.prefix,
-          input: req.messages.flatMap(toInput),
+          input: req.messages.flatMap((m) => toInput(m, req.model)),
           tools: req.tools.map(toTool),
           tool_choice: req.toolChoice === 'none' ? 'none' : 'auto',
           max_output_tokens: room(req),
-          // A model whose API takes no reasoning — the price list says so (task row 63) — is sent none: priced now, it
-          // can be a cheap rung of the ladder, and an effort it does not take is a 400.
-          ...(capabilityOf(req.model)?.fastestEffort === null ? {} : { reasoning: { effort: req.effort } }),
-          text: { verbosity: 'low' },
+          // Unstored, reasoning comes back encrypted to resend.
+          ...(takesReasoning(req.model) ? { reasoning: { effort: req.effort }, include: ['reasoning.encrypted_content' as const] } : {}),
           store: false,
           prompt_cache_key: CACHE_KEY,
           stream: true,
@@ -124,9 +141,23 @@ async function* streamOpenai(client: () => Promise<Client>, req: ChatRequest, si
  *  its own (`auth.ts` `ollamaWindow`); the vendor's API says none. */
 type WindowOf = (model: string) => Promise<number | null>;
 
-/** The answer's reading with the window the server says, where it says one (task row 52). */
-async function* windowed(events: AsyncIterable<StreamEvent>, windowOf: WindowOf, model: string): AsyncGenerator<StreamEvent> {
-  for await (const ev of events) yield ev.type === 'done' && ev.reading !== undefined ? { ...ev, reading: { ...ev.reading, window: await windowOf(model) } } : ev;
+/** A failed request larger than the window the server says it runs the model at: that, and the fix, in plain words. */
+const unfitted = (window: number | null, req: ChatRequest): Fault | null => {
+  const asked = approxTokens(`${req.prefix}${JSON.stringify(req.messages)}${JSON.stringify(req.tools)}`);
+  if (window === null || asked < window) return null;
+  const n = (k: number): string => k.toLocaleString('en-US');
+  return { what: 'The chat does not fit in this model’s window', why: `${req.model} runs with a ${n(window)}-token window, and this chat needs about ${n(asked)}.`, next: 'Start Ollama with OLLAMA_CONTEXT_LENGTH=32768 (or more), or choose a model whose num_ctx is bigger with /use', fix: null };
+};
+
+/** The answer's reading with the window the server says, where it says one (task row 52), and a failure the window explains. */
+async function* windowed(events: AsyncIterable<StreamEvent>, windowOf: WindowOf, req: ChatRequest): AsyncGenerator<StreamEvent> {
+  for await (const ev of events) {
+    if (ev.type === 'done' && ev.reading !== undefined) yield { ...ev, reading: { ...ev.reading, window: await windowOf(req.model) } };
+    else if (ev.type === 'error' && ev.fault === undefined) {
+      const fault = unfitted(await windowOf(req.model), req);
+      yield fault === null ? ev : { ...ev, fault };
+    } else yield ev;
+  }
 }
 
 /** `baseURL` points the same client at any OpenAI-compatible server: Ollama's `/v1`, an endpoint of the
@@ -139,7 +170,7 @@ export const openaiProvider = (apiKey: string, baseURL: string, windowOf?: Windo
     toolMode: 'dispatch',
     keepsHistory: false,
     outputCap: room,
-    stream: (req, signal) => (windowOf === undefined ? streamOpenai(client, req, signal) : windowed(streamOpenai(client, req, signal), windowOf, req.model)),
+    stream: (req, signal) => (windowOf === undefined ? streamOpenai(client, req, signal) : windowed(streamOpenai(client, req, signal), windowOf, req)),
     close: () => Promise.resolve(),
   };
 };

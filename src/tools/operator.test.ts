@@ -386,5 +386,8 @@ describe('the git tool (know and act)', () => {
     expect(gitPermission(['init'])).toBe('ask');
     expect(gitPermission(['init', '-b', 'main'])).toBe('write');
     expect(NO_REPO).toContain('`git init`');
+    // Chained with other steps, it says the steps were the problem, and how to send it.
+    const chainedSaid = await git.invoke({ args: ['init'], then: [['add', '-A'], ['commit', '-m', 'first']] }, c);
+    expect(chainedSaid.ok && chainedSaid.value).toContain('the steps chained after `git init` were the problem');
   });
 });

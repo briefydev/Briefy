@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { eventStream, standIn } from '../workers/fixture.js';
 import { openaiProvider } from './openai.js';
 import { NO_PRICES, setPrices } from './prices.js';
-import type { ChatRequest, StreamEvent } from './types.js';
+import type { ChatRequest, ReplayBlock, StreamEvent } from './types.js';
 
 const DONE = eventStream([{ type: 'response.completed', response: { id: 'r1', model: 'm', output: [], usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } } } }]);
 
@@ -40,6 +40,23 @@ describe('the cache count on the Responses API', () => {
   });
 });
 
+describe('a local model whose window the chat does not fit', () => {
+  const failed = async (prefix: string): Promise<StreamEvent | undefined> => {
+    const stand = await standIn(() => eventStream([{ type: 'response.failed', response: { id: 'r1', model: 'qwen3:8b', output: [], error: { code: 'server_error', message: 'request (5000 tokens) exceeds the available context size (4096 tokens)' } } }]));
+    const events: StreamEvent[] = [];
+    for await (const event of openaiProvider('test-key', `${stand.url}/v1`, () => Promise.resolve(4096)).stream({ model: 'qwen3:8b', prefix, messages: [{ role: 'user', content: 'hi' }], tools: [], toolChoice: 'auto', maxOutputTokens: 8, effort: 'none' })) events.push(event);
+    stand.close();
+    return events.find((e) => e.type === 'error');
+  };
+
+  it('says the window the server runs it at and the fix, not only the server’s words', async () => {
+    const big = await failed('p'.repeat(20_000));
+    expect(big).toMatchObject({ type: 'error', fault: { what: 'The chat does not fit in this model’s window', next: 'Start Ollama with OLLAMA_CONTEXT_LENGTH=32768 (or more), or choose a model whose num_ctx is bigger with /use' } });
+    expect(big?.type === 'error' && big.fault?.why).toMatch(/^qwen3:8b runs with a 4,096-token window, and this chat needs about 5,0\d\d\.$/u);
+    expect(await failed('p')).not.toHaveProperty('fault');
+  });
+});
+
 describe('a side call on the Responses API', () => {
   it('keeps room to reason where it reasons: at least the room the table gives its model', async () => {
     expect(await capOf({})).toBe(64_000);
@@ -64,6 +81,40 @@ describe('reasoning on the Responses API', () => {
     try {
       expect((await sent({}))['reasoning']).toEqual({ effort: 'minimal' });
       expect((await sent({ model: 'gpt-4.1-nano', effort: 'none' }))['reasoning']).toBeUndefined();
+    } finally {
+      setPrices(NO_PRICES);
+    }
+  });
+});
+
+describe('reasoning kept between tool steps', () => {
+  it('asks for it encrypted, hands it back on done, sends it with the next request, and asks for no short answer', async () => {
+    const reasoning = { type: 'reasoning', id: 'rs_1', summary: [{ type: 'summary_text', text: 'look first' }], encrypted_content: 'sealed' };
+    const call = { type: 'function_call', id: 'fc_1', call_id: 'c1', name: 'read', arguments: '{}', status: 'completed' };
+    const stand = await standIn(() => eventStream([{ type: 'response.completed', response: { id: 'r1', model: 'gpt-5-nano-2025-08-07', output: [reasoning, call], usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 1 } } } }]));
+    try {
+      const provider = openaiProvider('test-key', `${stand.url}/v1`);
+      const first: StreamEvent[] = [];
+      for await (const event of provider.stream(ACCOUNTED_REQUEST)) first.push(event);
+      const replay = first.flatMap((event) => (event.type === 'done' ? event.replay ?? [] : []));
+      expect(replay).toEqual([{ type: 'reasoning', id: 'rs_1', encrypted: 'sealed', summary: ['look first'], model: 'gpt-5-nano-2025-08-07' }]);
+      const messages: ChatRequest['messages'] = [...ACCOUNTED_REQUEST.messages, { role: 'assistant', content: '', toolCalls: [{ id: 'c1', name: 'read', input: {} }], replay }, { role: 'tool', callId: 'c1', name: 'read', output: 'x', isError: false }];
+      for await (const event of provider.stream({ ...ACCOUNTED_REQUEST, messages })) leftOut(event);
+      const body = stand.heard[1]?.body ?? {};
+      expect([body['include'], body['text'], (body['input'] as unknown[])[1]]).toEqual([['reasoning.encrypted_content'], undefined, { type: 'reasoning', id: 'rs_1', encrypted_content: 'sealed', summary: [{ type: 'summary_text', text: 'look first' }] }]);
+    } finally { stand.close(); }
+  });
+
+  it('sends a model’s reasoning back to that model alone: left out after a switch, and to a model that takes none', async () => {
+    const replay: ReplayBlock[] = [{ type: 'reasoning', id: 'rs_nano', encrypted: 'a', summary: [], model: 'gpt-5-nano-2025-08-07' }, { type: 'reasoning', id: 'rs_old', encrypted: 'b', summary: [], model: 'gpt-4.1-nano' }];
+    const messages: ChatRequest['messages'] = [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b', toolCalls: [], replay }, { role: 'user', content: 'c' }];
+    const reasoned = async (over: Partial<ChatRequest>): Promise<readonly unknown[]> =>
+      ((await sent({ messages, ...over }))['input'] as readonly { readonly type?: string; readonly id?: string }[]).filter((i) => i.type === 'reasoning').map((i) => i.id);
+    setPrices({ at: 'today', from: 'models.dev', models: { 'gpt-4.1-nano': { provider: 'openai', usdPerMTok: { input: 0.1, cachedInput: 0.025, output: 0.4 }, maxOutput: 32_768, context: 1_047_576, fastestEffort: null } } });
+    try {
+      expect(await reasoned({})).toEqual(['rs_nano']);
+      expect(await reasoned({ model: 'gpt-5.6-luna', effort: 'none' })).toEqual([]);
+      expect(await reasoned({ model: 'gpt-4.1-nano', effort: 'none' })).toEqual([]);
     } finally {
       setPrices(NO_PRICES);
     }

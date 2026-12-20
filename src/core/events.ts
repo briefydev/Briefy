@@ -16,7 +16,7 @@ const usage = z.object({ input: z.number(), output: z.number(), cacheRead: z.num
 /** `event`: a turn nobody typed — the daemon woke the front with something that landed (a task done, failed,
  *  paused, merged), so it reports first and unasked (tasks 2026-09-17 row 1). The client draws its input as a
  *  quiet note, never as a line of yours. */
-const turnKind = z.enum(['chat', 'task', 'memory', 'command', 'unknown', 'event']);
+const turnKind = z.enum(['chat', 'task', 'memory', 'command', 'unknown', 'event']).catch('unknown');
 
 /** A row a memory write took the place of: its id, words and day, and — since task row 76 — the rest of it. */
 const replacedRow = z.object({

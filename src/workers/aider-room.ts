@@ -23,13 +23,14 @@ import { join } from 'node:path';
 import { ANTHROPIC_KEY_LOGIN, roomDoor, type Readied } from './room-door.js';
 import { roomWord, writeMade } from './room-home.js';
 import { createLoginMask } from './egress-link.js';
+import { anthropicKeyForwarder } from './login-mask.js';
 import type { RoomVersions } from './room-cli.js';
 
 const CLI = 'aider';
 const KEY = 'ANTHROPIC_API_KEY';
 
 /** The daemon's one forwarder for this CLI's rooms: Anthropic's model calls alone, the key in `x-api-key`. */
-const masks = createLoginMask({ upstream: { host: 'api.anthropic.com', port: 443, secure: true }, carriers: ['x-api-key'], paths: { allow: ['/v1/messages'] } });
+const masks = createLoginMask(anthropicKeyForwarder());
 
 /** Read from 0.82.3 (R23, dated 2026-09-30). Not yet proven with a turn — that waits on a model key. */
 const ROOM_VERSIONS: RoomVersions = { oldest: '0.82.3', proven: '0.82.3' };

@@ -72,18 +72,6 @@ const oneTurn = (): readonly string[] => (process.env['BRIEFY_ONE_TURN'] === '1'
  *  yet #544's worker probed its agent's login files to learn whether a stand could log in, and the taint guard parked it. */
 const SECRETS_RULE =
   'Logins, keys, tokens and the keychain are never visible inside the jail: never probe for one, not even to see whether it exists. Work that needs a logged-in CLI or a real account uses a stand-in, or reports that part as host-only.';
-/** **The worker habits that survived their re-check**, standing beside S179 and off the one-turn switch for the same
- *  reason: each is a fault reviews kept finding, not a bench arm — a suite rerun for a file that was green alone, a
- *  question the log already answered, a command added and never once run, an assertion that could not fail. Every mode
- *  reads them: a reviewer is the one who rejects the padding and the unrun command. Commit style is not here: it is
- *  read off the repo's own history into the rules file's Committing section (`rules-files.ts`, `subject-style.ts`). */
-const HABIT_RULES = [
-  'A failure that passes when its file runs alone is load or order, not the change: report both runs, and never rerun the whole suite for it.',
-  'Before asking anyone, look: the code, `git log`, AGENTS.md, the card and the logs. Ask only what they cannot answer, and say what you checked.',
-  'A command, script or flag that is added gets run: run it once and quote the tail of its output — imported or listed is not run.',
-  'Every assertion added must fail if the behaviour it names breaks. Reject padding: no `expect(true)`, no assertion on a constant or on a value the test just built, no `toBeDefined` in place of the value.',
-  'Worker research, plans, handoffs, deferrals and evidence belong in reports or follow-up tasks; preserve removed records there. Requested product docs/assets belong in the repo.',
-];
 /** **Checks run once per change** (owner, 2026-10-20): the worker ran its checks, then the verifier ran the same ones
  *  on the same tree, then the review again — about half of all task time (worker checks 43 h and verifier 35 h of
  *  161 h over 8 days). The verifier is the one full pass, and a check that passed on the exact tree is not run again
@@ -155,10 +143,9 @@ const filesOf = (checkpoint: string): string => {
   return files === '' ? 'nothing yet' : files;
 };
 
-/** **The standing rules every worker brief carries**, whoever writes the rest of it: the secrets rule, the machine and
- *  the jail, and the habits. A reviewer commits nothing, so it goes without the check-once and green-work
- *  rules: its own line says the checks already ran. */
-const standingRules = (mode: Mode | undefined, host: HostEvidence | undefined): readonly string[] => [SECRETS_RULE, ...hostRules(host), ...HABIT_RULES, ...(mode === 'review' ? [] : [ONCE_RULE, GREEN_RULE])];
+/** **The standing rules every worker brief carries**: the secrets rule, the machine and the jail. How to work is the
+ *  project's own instructions'. A reviewer commits nothing, so it goes without the check-once and green-work rules. */
+const standingRules = (mode: Mode | undefined, host: HostEvidence | undefined): readonly string[] => [SECRETS_RULE, ...hostRules(host), ...(mode === 'review' ? [] : [ONCE_RULE, GREEN_RULE])];
 const RECALL_LIMIT = 8;
 const TASK_PRIORITY = 1_000;
 

@@ -455,14 +455,14 @@ describe('a codex worker (task row 83)', () => {
     ['off', 'implement', 'workspace-write'], ['off', 'review', 'read-only'],
     ['seatbelt', 'implement', 'danger-full-access'], ['seatbelt', 'review', 'danger-full-access'],
     ['bwrap', 'implement', 'danger-full-access'], ['bwrap', 'review', 'danger-full-access'],
-  ] as const)('starts %s/%s with sandbox %s, plugins/apps off and the vendor\'s own web search on', async (backend, mode, sandboxMode) => {
+  ] as const)('starts %s/%s with sandbox %s, plugins/apps off and the vendor\'s cached web search', async (backend, mode, sandboxMode) => {
     const cwd = await tempDir();
     // Only the SDK configuration here; the pool/jail regressions exercise the real boundary.
     const jail = { ...unjailed(), backend };
     const worker = codexAdapterFor(null).spawn({ ...rawSpawn({ cwd, onPermission: () => Promise.resolve('allow') }), mode, jail });
     await worker.close();
     expect(made.at(-1)).toMatchObject({ config: { allow_login_shell: false, features: { plugins: false, apps: false } } });
-    expect(threads.at(-1)).toMatchObject({ sandboxMode, approvalPolicy: 'never', webSearchMode: 'live' });
+    expect(threads.at(-1)).toMatchObject({ sandboxMode, approvalPolicy: 'never', webSearchMode: 'cached' });
     for (const resume of [false, true]) {
       expect(roomArgs({ projects: {}, trust: {}, version: '0.160.0', session: 'worker-shell', resume, approval: null })).toContain('allow_login_shell=false');
     }

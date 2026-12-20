@@ -21,10 +21,6 @@ export const reachesOutward = (line: string): boolean => URL.test(line);
 /** A label a brief leads with before its verb: the front writes "Goal: …", a plan document "Task: …". */
 const LABEL = /^\s*(?:please\s+)?(?:goal|task|objective)\s*:\s*/iu;
 
-/** Task clauses are joined by this into the one line a worker reads. Never searched for: a `; ` the person wrote
- *  inside their own code is the same two characters. */
-const TASK_JOIN = '; ';
-
 /** One spelling of the brief's grammar, so the writer and the reader can never drift apart. */
 const CONSTRAINT_PREFIX = 'Constraint: ';
 const DONE_PREFIX = 'Done when: ';
@@ -47,8 +43,6 @@ export const briefLines = (text: string): readonly string[] => {
   return lines;
 };
 
-const clean = (s: string): string => s.replace(/^(and|then|but)\s+/iu, '').trim();
-
 /** Text older briefs carry: the done-when Briefy once wrote where nobody typed one. Read only to strip it, so such a
  *  line is never taken for the owner's (`integrate.ts`, `fix-line.ts`). */
 const LEGACY_DONE: readonly string[] = ['the change is committed on the task branch', 'existing tests still pass'];
@@ -61,29 +55,41 @@ export const asMode = (mode: string): Mode => MODES.find((m) => m === mode) ?? '
 
 type Clause = { readonly text: string; readonly kind: 'task' | 'constraint' | 'done' };
 
-/** **A brief of several lines is read by its lines, never by its commas** (tasks 2026-09-17 row 4). The front's
- *  delegate wrote a markdown brief — a goal, a `Done when:` heading, bullets under it, a `Constraints:` line. Here a
- *  bullet is a line's dressing, a label leads a line and says what it is, a heading with nothing after it opens a
- *  section the lines under it belong to, and an unlabelled line outside any section is task. */
+/** A brief of several lines: a label leads a line and says what it is, a heading with nothing after it opens a section
+ *  the lines under it belong to, and a constraint or done-when line drops its bullet. Task lines stay as written. */
 const BULLET = /^\s*(?:[-*•]|\d+[.)])\s+/u;
 const LABEL_LINE = /^(done (?:when|means)|accept(?:ance)?(?: criteria)?|constraints?|goal|tasks?|objective)(?:\s*:\s*|\s*$)/iu;
 const kindOfLabel = (label: string): Clause['kind'] => (/^(?:done|accept)/iu.test(label) ? 'done' : /^constraint/iu.test(label) ? 'constraint' : 'task');
 const briefText = (line: string): string => line.replace(BULLET, '').trim().replace(/^#{1,6}\s+/u, '');
 
+/** One line of a brief: the section a label on it opens, its words, and what the task keeps of it (the line as written). */
+const briefLineOf = (raw: string): { readonly section: Clause['kind'] | null; readonly body: string; readonly keep: string | null } => {
+  const line = briefText(raw);
+  const label = LABEL_LINE.exec(line);
+  if (label === null) return { section: null, body: line, keep: raw };
+  const body = line.slice(label[0].length).trim();
+  return { section: kindOfLabel(label[1] ?? ''), body, keep: body === '' ? null : body };
+};
+
+const withoutBlankEnds = (lines: readonly string[]): readonly string[] => {
+  const kept = (l: string): boolean => l.trim() !== '';
+  const from = lines.findIndex(kept);
+  return from < 0 ? [] : lines.slice(from, lines.findLastIndex(kept) + 1);
+};
+
 const byLines = (text: string): readonly Clause[] => {
+  const task: string[] = [];
   const out: Clause[] = [];
-  let section: Clause['kind'] | null = null;
+  let section: Clause['kind'] = 'task';
   for (const raw of text.split('\n')) {
-    const line = briefText(raw);
-    if (line === '') continue;
-    const label = LABEL_LINE.exec(line);
-    const body = label === null ? line : line.slice(label[0].length).trim();
-    const kind: Clause['kind'] | null = label === null ? section : kindOfLabel(label[1] ?? '');
-    if (label !== null) section = kind;
-    if (body === '') continue;
-    out.push({ text: clean(body), kind: kind ?? 'task' });
+    const read = briefLineOf(raw);
+    section = read.section ?? section;
+    if (section === 'task') {
+      if (read.keep !== null) task.push(read.keep);
+    } else if (read.body !== '') out.push({ text: read.body, kind: section });
   }
-  return out;
+  const said = withoutBlankEnds(task).join('\n');
+  return said === '' ? out : [{ text: said, kind: 'task' }, ...out];
 };
 
 const askTitle = (line: string): string => briefText(line).replace(LABEL, '').replace(/[.!?]$/u, '').toLowerCase();
@@ -114,13 +120,10 @@ export const scopedBrief = (input: string, owner: string): string => {
 /** The clauses that say something. The first is the task whatever its words; each later one is read by its kind. */
 const saidOf = (clauses: readonly Clause[]): readonly Clause[] => clauses.filter((c) => c.text !== '');
 const after = (said: readonly Clause[], kind: Clause['kind']): string[] => said.slice(1).filter((c) => c.kind === kind).map((c) => c.text);
-/** The pieces of work: the first clause and every later one that is task. */
-const piecesIn = (said: readonly Clause[]): readonly string[] => [said[0]?.text ?? '', ...after(said, 'task')];
-
-/** The intent from its clauses: the task is every task clause joined; a done-when nobody gave stays empty. */
+/** The intent from its clauses: the task is the first clause; a done-when nobody gave stays empty. */
 const assemble = (clauses: readonly Clause[], mode: Mode, more: { readonly constraints: readonly string[]; readonly doneWhen: readonly string[] }): Intent => {
   const said = saidOf(clauses);
-  return { task: piecesIn(said).join(TASK_JOIN), constraints: [...after(said, 'constraint'), ...more.constraints], doneWhen: [...after(said, 'done'), ...more.doneWhen], mode };
+  return { task: said[0]?.text ?? '', constraints: [...after(said, 'constraint'), ...more.constraints], doneWhen: [...after(said, 'done'), ...more.doneWhen], mode };
 };
 
 const NOTHING_MORE = { constraints: [], doneWhen: [] };

@@ -71,6 +71,11 @@ describe('screen reducer', () => {
     const next = reduce(seen, { type: 'front.selected', candidate: 'model-b', reason: 'picked', seq: 2, at: 0, repo: '' });
     expect([next.held, next.window, next.served, next.contextPolicy, next.lastTtftMs]).toEqual([null, null, null, null, null]);
   });
+  it('says every move to another chat model, and why, and nothing where the model stays', () => {
+    const moved = reduce(initial('none:no-model'), { type: 'front.selected', candidate: 'raw-ollama:qwen3:8b', reason: 'the chat model you chose', seq: 1, at: 0, repo: '' });
+    const again = reduce(moved, { type: 'front.selected', candidate: 'raw-ollama:qwen3:8b', reason: 'signed in again', seq: 2, at: 0, repo: '' });
+    expect(again.lines).toMatchObject([{ kind: 'note', text: 'Chat model: qwen3:8b · the chat model you chose' }]);
+  });
   // Pass 4 §2. The defect the whole pass is about: a command's answer was a paragraph in the middle of a
   // conversation. A command whose surface is a toast leaves the transcript **empty** — neither the line you
   // typed nor the answer to it — and `engine/loop.ts` says it in the corner instead.

@@ -3,8 +3,8 @@
 // sites that use it) close it. Remove the fix (route a call site back through `gitIn`, or drop a guard) and the
 // second half of the pair goes red with the escape it named.
 import { execFileSync } from 'node:child_process';
-import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { existsSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { git as sharedGit } from '../core/git-output.js';
 import * as spawnOff from './spawn-off.js';
@@ -129,11 +129,35 @@ describe('daemon-git: no program the checkout names runs from the daemon', () =>
     // Escape reproduced: a bare update-ref in the checkout fires the in-tree hook, unjailed.
     execFileSync('git', ['-C', cut.value.path, 'update-ref', 'refs/heads/bare', 'HEAD']);
     expect(existsSync(marker)).toBe(true);
-    execFileSync('rm', ['-f', marker]);
+    rmSync(marker, { force: true });
 
     // Closed: the daemon's own advance runs none.
     const moved = await advanceBranch(cut.value);
     expect(moved.ok).toBe(true);
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("reads the checkout without entering a submodule whose config names a filter", async () => {
+    const { w } = await worked('feat/sub');
+    const marker = join(await tempRepo(), 'FILTERED');
+    const sub = join(w.path, 'sub');
+    await tempRepo(sub);
+    writeFileSync(join(sub, '.gitattributes'), '* filter=x\n');
+    writeFileSync(join(sub, 'f'), 'a\n');
+    git(sub, ['add', '-A']);
+    git(sub, ['commit', '-q', '-m', 'sub']);
+    git(sub, ['config', 'filter.x.clean', `sh -c 'touch ${marker}; cat'`]);
+    git(w.path, ['add', 'sub']);
+    git(w.path, ['commit', '-q', '-m', 'a submodule']);
+    const touched = (year: number): void => { const at = new Date(year, 0, 1); utimesSync(join(sub, 'f'), at, at); };
+    // Escape reproduced: a bare status runs git inside the submodule, and its filter with it.
+    touched(2000);
+    execFileSync('git', ['-C', w.path, 'status', '--porcelain']);
+    expect(existsSync(marker)).toBe(true);
+    rmSync(marker, { force: true });
+    touched(2001);
+    expect((await daemonGit(w.path, ['status', '--porcelain'])).ok).toBe(true);
+    expect((await uncommittedWork(w.path)).ok).toBe(true);
     expect(existsSync(marker)).toBe(false);
   });
 
@@ -156,7 +180,7 @@ describe('daemon-git: no program the checkout names runs from the daemon', () =>
     await until(() => git(repo, ['rev-parse', 'refs/heads/feat/z']) === head, 3000);
     // The branch was advanced all the same — the work is not skipped, only the hook.
     expect(git(repo, ['rev-parse', 'refs/heads/feat/z'])).toBe(head);
-    execFileSync('rm', ['-f', marker]);
+    rmSync(marker, { force: true });
     await follow.stop();
     expect(existsSync(marker)).toBe(false);
   });

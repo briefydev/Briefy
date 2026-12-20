@@ -14,13 +14,13 @@ import { BROWSER_STOPPED, goalToolReply, type BrowserAccess, type BrowserReply }
 
 const goalShape = { goal: z.string().describe('what to reach on ONE site, in one line — two sites are two goals'), url: z.string().optional().describe('where to start; else the first site the goal names, else the page your last goal ended on'), show: z.boolean().optional().describe('true when the brief asks to show the user in their browser: the goal runs in front of them') };
 const claimShape = { claim: z.string().describe('what should be true of the page, in one line'), url: z.string().optional().describe('where to look; else the first site the claim names') };
-const readShape = { url: z.string().describe('the page to read (http or https)') };
+const readShape = { url: z.string().describe('the page to read (http or https)'), from_line: z.number().int().positive().optional().describe('the line to read from; a part says the next') };
 const app = z.string().optional().describe('the app, by bundle id or package; else the one in front');
 const deviceGoalShape = { goal: z.string().describe('what to reach in the app, in one line'), app };
 const deviceClaimShape = { claim: z.string().describe('what should be true of the screen, in one line'), app };
 const deviceReadShape = { app };
 
-export type GoalInput = { readonly goal?: string | undefined; readonly claim?: string | undefined; readonly url?: string | undefined; readonly app?: string | undefined; readonly show?: boolean | undefined };
+export type GoalInput = { readonly goal?: string | undefined; readonly claim?: string | undefined; readonly url?: string | undefined; readonly app?: string | undefined; readonly show?: boolean | undefined; readonly fromLine?: number | undefined };
 
 /** What a worker with no paired Chrome is told: the way to get one, and nothing to hunt for. */
 export const NO_GOALS = 'no paired Chrome on this daemon: `briefy browser pair` pairs the extension in the user’s own Chrome — report what could not be checked; never start a browser yourself';
@@ -28,7 +28,12 @@ export const NO_GOALS = 'no paired Chrome on this daemon: `briefy browser pair` 
 const NO_DEVICE = 'this task holds no phone: the daemon drives the booted simulator or emulator for tasks that may — report what could not be checked; never drive the simulator yourself';
 
 const said = (o: Outcome): string => [o.line, ...(o.at === undefined ? [] : [`ended at ${o.at}`]), ...o.findings.map((f) => `- ${f.ok ? 'ok' : 'not ok'}: ${f.check}${f.why === undefined ? '' : ` — ${f.why}`}`)].join('\n');
-const pageSaid = (p: Page): string => ('lines' in p ? [p.title, ...p.lines].join('\n') : [p.title, ...p.table.map((r) => r.join(' | '))].join('\n'));
+/** A page whole, or one part of it headed by where it stands and where the rest starts. */
+const pageSaid = (p: Page): string => {
+  const whole = p.from === 1 && p.next === undefined;
+  const where = `[lines ${String(p.from)}-${String(p.from + p.lines.length - 1)} of ${String(p.total)}${p.next === undefined ? '' : `; more from from_line ${String(p.next)}`}]`;
+  return [p.title, ...(whole ? [] : [where]), ...p.lines].join('\n');
+};
 const screenSaid = (s: ScreenRead): string => [`${s.app}${s.view === '' ? '' : ` · ${s.view}`}`, ...s.lines].join('\n');
 
 const asText = (r: Result<Outcome, string>): string => (r.ok ? said(r.value) : r.error);
@@ -76,7 +81,7 @@ const readPage = async (access: BrowserAccess, input: GoalInput, signal?: AbortS
   if (signal?.aborted === true) return BROWSER_STOPPED;
   const goals = access.goals(signal);
   if (goals === null) return NO_GOALS;
-  const page = await goals.read(input.url ?? '');
+  const page = await goals.read(input.url ?? '', input.fromLine);
   return page.ok ? pageSaid(page.value) : page.error;
 };
 
@@ -113,7 +118,7 @@ export const GOAL_SPECS: readonly GoalSpec[] = [
   },
   {
     name: 'browser_read',
-    description: 'Read a page in the user’s own Chrome as text: its words without nav, header and footer, at most twelve lines or the one table it is. Docs, dashboards, issues — anything the user could open in a tab.',
+    description: 'Read a page in the user’s own Chrome as text: its words without nav, header and footer, tables among them, a part at a time — each part says its lines and where the next starts (from_line). Docs, dashboards, issues — anything the user could open in a tab.',
     shape: readShape,
     permission: () => null,
     run: readPage,
@@ -145,5 +150,5 @@ export const GOAL_SPECS: readonly GoalSpec[] = [
 export const goalInputOf = (raw: unknown): GoalInput => {
   const o: Record<string, unknown> = typeof raw === 'object' && raw !== null ? Object.fromEntries(Object.entries(raw)) : {};
   const str = (k: string): string | undefined => (typeof o[k] === 'string' ? o[k] : undefined);
-  return { goal: str('goal'), claim: str('claim'), url: str('url'), app: str('app'), show: o['show'] === true };
+  return { goal: str('goal'), claim: str('claim'), url: str('url'), app: str('app'), show: o['show'] === true, ...(typeof o['from_line'] === 'number' ? { fromLine: o['from_line'] } : {}) };
 };

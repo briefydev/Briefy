@@ -146,7 +146,15 @@ describe('a brief of several lines, and a structured one (row 4)', () => {
 
   it('reads an unlabelled second line as task, whole: no word makes it a constraint', () => {
     const i = compileIntent('add a login page\nonly with the existing auth client, never a new one');
-    expect([i.task, i.constraints]).toEqual(['add a login page; only with the existing auth client, never a new one', []]);
+    expect([i.task, i.constraints]).toEqual(['add a login page\nonly with the existing auth client, never a new one', []]);
+  });
+
+  it('passes the task on as written: line breaks, indents, bullets, step numbers and code', () => {
+    const task = ['Fix the parser:', '', '1. read `src/a.ts`', '   - keep the guard', '2. then make this pass:', '', '```ts', 'if (x) {', '  return y;', '}', '```'].join('\n');
+    const i = compileIntent(`${task}\n\nDone when:\n- the test passes`);
+    expect([i.task, i.doneWhen]).toEqual([task, ['the test passes']]);
+    expect(parseBriefLine(briefLine(i)).task).toBe(task);
+    expect(structuredIntent({ task, constraints: [], doneWhen: [] }).task).toBe(task);
   });
 });
 

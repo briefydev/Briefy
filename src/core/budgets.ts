@@ -12,13 +12,10 @@ export const FRONT = {
   ackMaxTokens: 60, // R14: a task acknowledgement is at most this long
   askMaxOptions: 4, // R11: one key per option
   replyMaxTokens: 900, // R14: a chat reply is field-budgeted, never an essay — room for R24's twelve whole lines (task row 95)
-  // A thread is restarted once it holds this much: 60 % of a 200k window, or of the window its model says it has, up to
-  // `threadMost`. A fixed 120k had a chat with room for 1M start again, and forget, at an eighth of it (2026-12-15).
+  // A conversation Briefy keeps is restarted once it holds this share of the window its model says it has, or 120k where
+  // none is said; past it a running answer lets go of its oldest tool outputs. A CLI's own thread compacts itself.
   threadTokens: 120_000,
   threadShare: 0.6,
-  // A 76-minute answer reached 660k tokens, each round paying for all of them (2026-12-16): at this size a running
-  // answer lets go of its oldest tool outputs, and a thread still over it at its end starts again.
-  threadMost: 150_000,
   cardHoldMs: 20_000, // a card unanswered this long holds only the call that raised it, and the answer goes on
   picturesMost: 20, // pictures in one thread: past it a vendor refuses any whose side is over 2,000 pixels, the earlier ones too
   picturesLine: 4, // pictures one typed line carries

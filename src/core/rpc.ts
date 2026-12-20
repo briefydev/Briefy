@@ -7,6 +7,7 @@ import { browserState, tabContext } from '../browser/protocol.js';
 import { nativeUsageSchema } from './meter.js';
 import { boardRow } from './board-row.js';
 import { waitingLine } from './events.js';
+import { eachOf } from './schema.js';
 import { MADE_TYPES } from './made.js';
 import { updateShown } from './update-check.js';
 
@@ -93,10 +94,10 @@ export const cardParams = z.object({ questionId: z.string() });
 export const answerParams = cardParams.extend({ answer: z.string() });
 export const rulesParams = z.object({ dir: z.string().min(1), project: z.string().min(1) });
 
-const pendingQuestion = z.object({ questionId: z.string(), text: z.string(), options: z.array(z.string()), /** The folder it is about, as an attachment is keyed (`core/same-path.ts folderKey`); absent on the machine's own card, and from an older daemon. */ repo: z.string().optional(), input: z.unknown().optional(), taskId: z.string().optional(), goalId: z.string().optional(), kind: z.enum(['permission', 'question', 'plan']).optional(), /** The words are a password (T43): a card restored after a reattach still takes them as dots — the asker always kept the mark, and this schema dropped it. */ secret: z.literal(true).optional(), /** What each answer costs, keyed by the answer: a card restored after a reattach says the same thing it said when it was raised. */ consequences: z.record(z.string(), z.string()).optional(), outcomes: z.record(z.string(), z.string()).optional(), /** A permission's own facts, so a card restored after a reattach still says what it costs and still offers `v` and `e` (R29). */ detail: z.object({ who: z.string(), run: z.string(), reach: z.string(), reversible: z.boolean() }).optional() });
+const pendingQuestion = z.object({ questionId: z.string(), text: z.string(), options: z.array(z.string()), /** The folder it is about, as an attachment is keyed (`core/same-path.ts folderKey`); absent on the machine's own card, and from an older daemon. */ repo: z.string().optional(), input: z.unknown().optional(), taskId: z.string().optional(), goalId: z.string().optional(), kind: z.enum(['permission', 'question', 'plan']).optional().catch(undefined), /** The words are a password (T43): a card restored after a reattach still takes them as dots — the asker always kept the mark, and this schema dropped it. */ secret: z.literal(true).optional(), /** What each answer costs, keyed by the answer: a card restored after a reattach says the same thing it said when it was raised. */ consequences: z.record(z.string(), z.string()).optional(), outcomes: z.record(z.string(), z.string()).optional(), /** A permission's own facts, so a card restored after a reattach still says what it costs and still offers `v` and `e` (R29). */ detail: z.object({ who: z.string(), run: z.string(), reach: z.string(), reversible: z.boolean() }).optional() });
 /** Where a repo stands with full-auto (part E item 3, split 3), as `status` says it on attach and `shadow.changed`
  *  says it after: the dial dialog's rate and whether the switch may be taken. */
-const shadowStatus = z.object({ state: z.enum(['off', 'shadow', 'live']), line: z.string().default(''), mayConfirm: z.boolean().default(false) });
+const shadowStatus = z.object({ state: z.enum(['off', 'shadow', 'live']).catch('off'), line: z.string().default(''), mayConfirm: z.boolean().default(false) });
 /** What the cockpit keeps of its edges (T20): the sidebar's columns, the dock's rows, the diff pane's columns. One
  *  shape for the config file, `cockpit.sizes` (which writes it) and `status` (which answers it), so no reader
  *  can want a field the writer never sends (R29). A field left out is that edge at its default. */
@@ -116,7 +117,7 @@ export const cockpitSizes = z.object({
   agents: z.array(z.object({ task: z.string().min(1), label: z.string().min(1) })).optional(),
 });
 export type CockpitSizes = z.infer<typeof cockpitSizes>;
-export const statusResult = z.object({ build: z.string().optional(), candidate: z.string(), prefixHash: z.string(), busy: z.boolean(), /** When this daemon's process started: a turn begun before it is one a stop cut short, and one begun since is another attachment's to finish (2026-09-26). 0 from an older daemon. */ bootAt: z.number().default(0), pending: z.array(pendingQuestion), /** The lines waiting for the conversation's turn (front-door E2); none from an older daemon. */ waiting: z.array(waitingLine).default([]), quota: z.record(z.string(), z.unknown()).default({}), card: z.string().default(''), adapters: z.array(z.string()).default([]), /** The adapters whose workers run on a real terminal (M17 17.2): `a` on one of their tasks takes raw keys. */ terminals: z.array(z.string()).default([]), /** The theme every client paints in (M17 17.0); a word, read by `themeOf`. */ theme: z.string().default(DEFAULT_THEME), /** The daemon's relay answers (M14): the floor's strip says `phone ✓` (17.3). */ relay: z.boolean().default(false), /** This repo's effort dial (`effort.ts`: low, medium, high), so a phone shows the level it would turn. Absent on an older daemon. */ effort: z.string().optional(), /** Read on attach: before this the dialog waited on an event to learn a repo was in shadow, and could not confirm until one came (R20 pass 6, filed). */ shadow: shadowStatus.default({ state: 'off', line: '', mayConfirm: false }), /** The cockpit's edges as this folder last kept them (T20); absent on a daemon that never kept any. */ sizes: cockpitSizes.optional(), /** The paired Chrome (T3): the sidebar's `browser` row on attach, `browser.changed` after. Absent on a daemon that has no link — an eval's, or one older than the row — and then no row is drawn. */ browser: browserState.optional(), /** This repo's goals done and waiting on your merge (`goal-report.ts readyGoals`): the board's needs-you rows on attach, however long ago `goal.done` was said. None from an older daemon. */ ready: z.array(z.object({ goalId: z.string(), line: z.string() })).default([]), /** Every goal of this repo by its ask (`goal-report.ts goalAsks`): what a goal and its own steps are titled by, however long ago it was planned. None from an older daemon. */ asks: z.array(z.object({ goalId: z.string(), line: z.string() })).default([]), /** Where this copy's update stands: the status line's pill, null for none or from an older daemon. */ update: updateShown.nullable().default(null) });
+export const statusResult = z.object({ build: z.string().optional(), candidate: z.string(), prefixHash: z.string(), busy: z.boolean(), /** When this daemon's process started: a turn begun before it is one a stop cut short, and one begun since is another attachment's to finish (2026-09-26). 0 from an older daemon. */ bootAt: z.number().default(0), pending: eachOf(pendingQuestion), /** The lines waiting for the conversation's turn (front-door E2); none from an older daemon. */ waiting: eachOf(waitingLine).default([]), quota: z.record(z.string(), z.unknown()).default({}), card: z.string().default(''), adapters: z.array(z.string()).default([]), /** The adapters whose workers run on a real terminal (M17 17.2): `a` on one of their tasks takes raw keys. */ terminals: z.array(z.string()).default([]), /** The theme every client paints in (M17 17.0); a word, read by `themeOf`. */ theme: z.string().default(DEFAULT_THEME), /** The daemon's relay answers (M14): the floor's strip says `phone ✓` (17.3). */ relay: z.boolean().default(false), /** This repo's effort dial (`effort.ts`: low, medium, high), so a phone shows the level it would turn. Absent on an older daemon. */ effort: z.string().optional(), /** Read on attach: before this the dialog waited on an event to learn a repo was in shadow, and could not confirm until one came (R20 pass 6, filed). */ shadow: shadowStatus.default({ state: 'off', line: '', mayConfirm: false }), /** The cockpit's edges as this folder last kept them (T20); absent on a daemon that never kept any. */ sizes: cockpitSizes.optional(), /** The paired Chrome (T3): the sidebar's `browser` row on attach, `browser.changed` after. Absent on a daemon that has no link — an eval's, or one older than the row — and then no row is drawn. */ browser: browserState.optional(), /** This repo's goals done and waiting on your merge (`goal-report.ts readyGoals`): the board's needs-you rows on attach, however long ago `goal.done` was said. None from an older daemon. */ ready: z.array(z.object({ goalId: z.string(), line: z.string() })).default([]), /** Every goal of this repo by its ask (`goal-report.ts goalAsks`): what a goal and its own steps are titled by, however long ago it was planned. None from an older daemon. */ asks: z.array(z.object({ goalId: z.string(), line: z.string() })).default([]), /** Where this copy's update stands: the status line's pill, null for none or from an older daemon. */ update: updateShown.nullable().default(null) });
 export type StatusResult = z.infer<typeof statusResult>;
 /** What `browser.pair` answers (T33): the human line — the state, or the one load step. `browser.key` answers the
  *  host with `protocol.ts fromHost`; `clients/browser-host.ts` reads it there. */
@@ -271,7 +272,7 @@ const TAIL_MAX = 2000;
 const TAIL_DEFAULT = 400;
 export const tailParams = z.object({ limit: z.number().int().positive().max(TAIL_MAX).default(TAIL_DEFAULT) });
 export const profileParams = z.object({ profile: z.enum(['manual', 'auto-edits', 'full-auto', 'plan']) });
-export const boardResult = z.array(boardRow);
+export const boardResult = eachOf(boardRow);
 export type BoardRow = z.infer<typeof boardRow>;
 /** One canonical saved worker report, read separately from the board rows. */
 export const boardReportParams = z.object({ id: z.string().min(1) });
@@ -436,15 +437,15 @@ export const settingsView = z.object({
    *  predates them says nothing, which reads as no rule. */
   rules: z
     .object({
-      fresh: z.enum(['here', 'everywhere']),
-      held: z.array(z.object({ kind: z.enum(['fresh', 'coauthor', 'into', 'way']), value: z.string(), id: z.number(), where: z.enum(['here', 'everywhere', 'team']) })),
+      fresh: z.enum(['here', 'everywhere']).catch('everywhere'),
+      held: eachOf(z.object({ kind: z.enum(['fresh', 'coauthor', 'into', 'way']), value: z.string(), id: z.number(), where: z.enum(['here', 'everywhere', 'team']) })),
       /** Whether this folder can keep a rule for itself (task row 97): a folder git has never seen keeps every rule everywhere. */
       here: z.boolean().default(true),
     })
     .default({ fresh: 'everywhere', held: [], here: true }),
   /** Each CLI you can drive here, by name, and where it stands on a login (sign in on the fly): information only — the
    *  `+` form signs it in as it opens. */
-  drives: z.array(z.object({ name: z.string(), login: z.enum(['ready', 'signs-in', 'key']), plan: z.string().optional() })).default([]),
+  drives: eachOf(z.object({ name: z.string(), login: z.enum(['ready', 'signs-in', 'key']), plan: z.string().optional() })).default([]),
   about: z.object({ version: z.string(), build: z.string(), bootAt: z.number(), home: z.string(), jail: z.string(), latest: z.string(), checkedAt: z.number().default(0), checks: z.boolean(), /** `update.auto`: a found release installs itself. */ auto: z.boolean().default(true), /** The config file's fields that could not be read, each at its default (`config.ts unreadFields`). */ skipped: z.array(z.string()).default([]) }),
 });
 export type SettingsView = z.infer<typeof settingsView>;

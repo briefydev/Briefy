@@ -12,7 +12,7 @@ import { endpointsNow } from '../providers/auth.js';
 import { keysFromSaid } from '../providers/keys.js';
 import { costUsd } from '../providers/models.js';
 import { ROLE_LABEL } from '../core/roles.js';
-import { roleRunsSaid, type RoleRow } from './roles.js';
+import { modelSaid, roleRunsSaid, type RoleRow } from './roles.js';
 import { workerFaces } from '../providers/index.js';
 import type { Effort } from './effort.js';
 import { dayStart, dayTokens, spentToday, usageOf } from './spend.js';
@@ -226,12 +226,13 @@ export const fleetText = (o: Pick<FrontOptions, 'fleet'>): string => {
  *  still say full-auto in shadow; they are the ui's to carry (R20 pass 6, second review, routed). */
 export const modeText = (o: Pick<FrontOptions, 'tasks'>, choices = false): string => dialSaid(`Mode: ${o.tasks.profile()}${choices ? ` · ${PROFILES.join(' · ')}` : ''}`, o.tasks.shadow());
 
-/** Where the chat and the tasks run, in the overview's few words (walk 3, 2026-11-28, the owner: "show only whats
- *  needed"): the long sentence with the pool's whole reason is `modelText`, kept for `/status details` and a question. */
+/** Where the chat and the tasks run, by the model each really runs on; `modelText` has the long form. */
 const whereShort = (o: Pick<FrontOptions, 'tasks'>, front: Front): string => {
   const here = names(o.tasks.adapters());
   const not = here === '' ? o.tasks.notHere() : null;
-  const tasks = not === null ? `Tasks: ${here === '' ? 'nothing ready here' : here}` : not.why === NOT_A_REPO ? `Tasks: ${FIRST_TASK}` : `Tasks: ${not.why}`;
+  const worker = o.tasks.roles().find((r) => r.role === 'worker');
+  const runs = worker === undefined || worker.model === '' ? here : modelSaid(worker);
+  const tasks = not === null ? `Tasks: ${here === '' ? 'nothing ready here' : runs}` : not.why === NOT_A_REPO ? `Tasks: ${FIRST_TASK}` : `Tasks: ${not.why}`;
   return `Chat: ${chatName(front)} · ${tasks}`;
 };
 
@@ -247,15 +248,21 @@ const todayShort = (o: Pick<FrontOptions, 'store'>, now: number = Date.now()): s
   return `Today: ${used} · /status details for more`;
 };
 
-/** **The overview is what this user needs now, in at most four rows** (walk 3, 2026-11-28, the owner, marked
- *  important: "no user wants to see or read such big history"): what runs, where the chat and the tasks run, the dial,
- *  the day's usage. A wait or a plan's quota rides in only while there is one. Every longer reading — the all-time
- *  ledger, the cache counts, the turns no price is known for, the fleet and its limits — is `/status details`. */
+/** The overview in a few rows — what runs or waits, where chat and tasks run, the dial, today; `/status details` has the rest. */
 export const statusText = (o: FrontOptions, front: Front, view = ''): string => {
   if (view !== '' && view !== 'details') return `unknown status view: ${view} — use /status or /status details`;
   if (view === 'details') return [modelText(o, front), modeText(o, true), fleetText(o), costText(o), usageText(o), runningLine(o), ...waitsText(o)].join('\n');
   const quota = o.fleet().quota;
-  return [runningLine(o), ...waitsText(o), ...readyText(o), ...(quota === '' ? [] : [quota]), whereShort(o, front), modeText(o), todayShort(o)].join('\n');
+  return [runningLine(o), ...chatWaitsText(o, front), ...waitsText(o), ...readyText(o), ...(quota === '' ? [] : [quota]), whereShort(o, front), modeText(o), todayShort(o)].join('\n');
+};
+
+/** The chat's own open card, and the lines waiting behind the turn it holds. */
+const chatWaitsText = (o: FrontOptions, front: Front): readonly string[] => {
+  const card = o.asker.pending().find((q) => q.taskId === undefined);
+  const n = front.waiting().length;
+  const lines = n === 1 ? '1 line waits' : `${String(n)} lines wait`;
+  if (card !== undefined) return [`Waiting on your card: ${card.text.split('\n')[0] ?? ''}${n === 0 ? '' : ` · ${lines} behind it`}`];
+  return n === 0 ? [] : [`${lines} for the chat's turn`];
 };
 
 /** **Work done and waiting on your merge, in one row** (walk 7, 2026-11-29: `/status` said `1 running` while #24 and #25

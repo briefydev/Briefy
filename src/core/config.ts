@@ -213,7 +213,7 @@ export const relayOf = (config: Pick<Config, 'relay' | 'off'>): Config['relay'] 
 /** Fields a build before this one wrote and this one reads as nothing, silently: the next write leaves them out.
  *  `ownCalls` was each folder's `on` or `off` for Briefy's own calls; own calls in the worker's own session are the one
  *  way now, so a folder that said `off` runs them there like every other. */
-const RETIRED: ReadonlySet<string> = new Set(['ownCalls']);
+const RETIRED: ReadonlySet<string> = new Set(['ownCalls', 'forgotten']);
 
 /** One bad field must not cost the rest. `safeParse` is all-or-nothing over the object, and a single wrong type
  *  — `"review": true` where a word belongs — used to discard the whole file. On the next boot the front choice,
@@ -223,6 +223,7 @@ const RETIRED: ReadonlySet<string> = new Set(['ownCalls']);
 const salvage = (value: unknown): Config => {
   if (!isObject(value)) return DEFAULTS;
   const fields = fieldsOf({ ...value, ...alwaysBefore(value) });
+  Object.assign(fields, chatsBefore(value['ownCalls'], fields));
   if (!Object.hasOwn(value, 'planChat')) {
     fields['planChat'] = isPlanChat(fields['front']) || (isObject(fields['roles']) && Object.values(fields['roles']).some((roles) => isObject(roles) && isPlanChat(roles['front'])));
   }
@@ -266,6 +267,16 @@ const archivedBefore = (value: Record<string, unknown>): Record<string, unknown>
   return before.success ? { archived: before.data } : {};
 };
 
+/** A folder that said own calls `off` chatted on the one model kept for every folder (`front`); with `ownCalls`
+ *  retired, that choice becomes the folder's own rather than being lost. */
+const chatsBefore = (ownCalls: unknown, fields: Record<string, unknown>): Record<string, unknown> => {
+  const front = fields['front'];
+  const roles = isObject(fields['roles']) ? fields['roles'] : {};
+  if (!isObject(ownCalls) || typeof front !== 'string') return {};
+  const off = Object.keys(ownCalls).filter((folder) => ownCalls[folder] === 'off' && !(isObject(roles[folder]) && 'front' in roles[folder]));
+  return off.length === 0 ? {} : { roles: { ...roles, ...Object.fromEntries(off.map((folder) => [folder, { ...(isObject(roles[folder]) ? roles[folder] : {}), front }])) } };
+};
+
 /** `browser.ownAlways` was the one kept answer before T44 gave the door its own; a file that holds it as true is
  *  read as `always: 'own'` once, and the next `save` writes `always`. */
 const LEGACY_OWN_ALWAYS = 'ownAlways';
@@ -275,47 +286,39 @@ const alwaysBefore = (value: Record<string, unknown>): Record<string, unknown> =
   return { browser: { ...browser, always: 'own' } };
 };
 
-/** What the file holds, whether it was readable at all — a file that is not JSON is not a file to overwrite — and
- *  whether it was read: a file that is missing, could not be opened or is not JSON answers the defaults instead. */
-const readFileConfig = async (path: string): Promise<{ readonly config: Config; readonly readable: boolean; readonly read: boolean }> => {
+/** What the file holds, whether it was readable at all — a file that is not JSON is not a file to overwrite — whether
+ *  it was read, why it could not be opened when it exists (only a missing file is no settings), and its raw fields. */
+const readFileConfig = async (path: string): Promise<{ readonly config: Config; readonly readable: boolean; readonly read: boolean; readonly unopened?: string; readonly raw?: Record<string, unknown> }> => {
   const raw = await tryCatch(() => readFile(path, 'utf8'));
-  if (!raw.ok) return { config: DEFAULTS, readable: true, read: false };
+  if (!raw.ok) return { config: DEFAULTS, readable: true, read: false, ...('code' in raw.error && raw.error.code === 'ENOENT' ? {} : { unopened: raw.error.message }) };
   const json = attempt((): unknown => JSON.parse(raw.value));
-  return json.ok ? { config: salvage(json.value), readable: true, read: true } : { config: DEFAULTS, readable: false, read: false };
+  return json.ok ? { config: salvage(json.value), readable: true, read: true, ...(isObject(json.value) ? { raw: json.value } : {}) } : { config: DEFAULTS, readable: false, read: false };
 };
 
 /** This process's reads and writes of one config file, one at a time. */
 const inTurn = <T>(path: string, work: () => Promise<T>): Promise<T> => oneAtATime(`config:${resolve(path)}`, work);
 
-/** **A read takes its turn with this process's writes** (2026-11-27). A write fills the file in place — emptied, then
- *  written — and a read between the two is read as no config at all: the defaults, so no relay and no phone's ticket,
- *  and a card asked just then is pushed to nobody, with nothing said. On CI a pushed card went missing three times in
- *  two days (`harness/relay-push.test.ts`), once with ten seconds waited for it. That this is why is read from the
- *  code — the one path found that sends none and says nothing — and not proven. Another process's write is not waited
- *  for: only this process's are. */
+/** A read takes its turn with this process's writes, so it answers what the last one wrote. */
 export const readConfig = (path: string): Promise<Config> => inTurn(path, async () => (await readFileConfig(path)).config);
 
 /** The config as this process last read or wrote it, by the file's own path, with the file's stamp at that moment:
  *  what `settings.get` answers from. */
 const held = new Map<string, { readonly stamp: string; readonly config: Config }>();
 
-/** The config from memory while the file is the one held: each call stats the file, and reads it again only when its
- *  stamp moved — another process wrote it (`briefy pair`, `briefy relay`) or a person repaired it by hand. The stamp
- *  is taken before the read, so a write that lands during it moves the stamp for the next call. Only a file that was
- *  really read is held: a missing, unopenable or broken one answers the defaults and is read again next time. A write
- *  that lands while a read is out wins. */
-export const heldConfig = async (path: string): Promise<Config> => {
+/** The config from memory while the file is the one held, in its turn with this process's writes: each call stats the
+ *  file, and reads it again only when its stamp moved — another process wrote it, or a person repaired it by hand. The
+ *  stamp is taken before the read, so a write landing during it moves the stamp for the next call. Only a file that was
+ *  really read is held: a missing, unopenable or broken one answers the defaults and is read again next time. */
+export const heldConfig = (path: string): Promise<Config> => inTurn(path, async () => {
   const key = resolve(path);
   const stamp = stampOf(key)?.stamp;
   const kept = held.get(key);
   if (kept !== undefined && kept.stamp === stamp) return kept.config;
-  const { config, read } = await inTurn(path, () => readFileConfig(path));
-  const meanwhile = held.get(key);
-  if (meanwhile !== undefined && meanwhile !== kept) return meanwhile.config;
+  const { config, read } = await readFileConfig(path);
   if (read && stamp !== undefined) held.set(key, { stamp, config });
   else held.delete(key);
   return config;
-};
+});
 
 /** Where a config Briefy could not read is kept, rather than lost: it is the only copy of the developer's own
  *  settings, and a human can repair it by hand where a machine cannot (R27). */
@@ -340,12 +343,14 @@ type FilePatch = Partial<Config> | ((now: Config) => Partial<Config> | null);
 export const writeConfig = (path: string, patch: FilePatch): Promise<Result<void, string>> => inTurn(path, () => written(path, patch));
 
 const written = async (path: string, patch: FilePatch): Promise<Result<void, string>> => {
-  const { config, readable } = await readFileConfig(path);
+  const { config, readable, unopened, raw } = await readFileConfig(path);
+  if (unopened !== undefined) return err(`${path} could not be read (${unopened}), so nothing was written over it`);
   const change = typeof patch === 'function' ? patch(config) : patch;
   if (change === null) return ok(undefined);
   if (!readable) await tryCatch(() => rename(path, `${path}${UNREADABLE_SUFFIX}`));
   const next = { ...config, ...change };
-  const text = `${JSON.stringify(next, null, INDENT)}\n`;
+  // A field this build cannot read (a newer build's, or a value it does not know) is written back as it was.
+  const text = `${JSON.stringify({ ...next, ...Object.fromEntries(unreadFields(config).filter((key) => !(key in change)).map((key) => [key, raw?.[key]])) }, null, INDENT)}\n`;
   const r = await tryCatch(() => writeOwnerOnly(path, text));
   // A write that failed, a file that cannot be stamped after it, or one another process wrote over it leaves the file
   // unknown: the next read of the memory reads the file again.

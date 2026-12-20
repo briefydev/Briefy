@@ -49,7 +49,7 @@ const CALM_MS = 100;
 
 export type ScreenFetch = (taskId: string) => void;
 
-export const screenFetch = (s: { readonly extra: () => Extra; readonly setExtra: Session['setExtra'] }, o: { readonly client: Pick<Client, 'call'>; /** Whether the pane still wants this task's screen: a late answer for one that has gone is dropped. */ readonly wanted: (taskId: string) => boolean; readonly changed: () => void; /** A copy the program asked for while its keys were yours: to the clipboard once. */ readonly copy: (text: string) => void }): ScreenFetch => {
+export const screenFetch = (s: { readonly extra: () => Extra; readonly setExtra: Session['setExtra'] }, o: { readonly client: Pick<Client, 'call'>; /** Whether the pane still wants this task's screen: a late answer for one that has gone is dropped. */ readonly wanted: (taskId: string) => boolean; readonly changed: () => void; /** A copy the program asked for: to the clipboard once, if this pane has your keys. */ readonly copy: (taskId: string, text: string) => void }): ScreenFetch => {
   const flying = new Set<string>();
   const again = new Set<string>();
   /** A pane whose scrollback the daemon held back while its terminal flooded is asked again once it may have
@@ -58,9 +58,9 @@ export const screenFetch = (s: { readonly extra: () => Extra; readonly setExtra:
   let whole = false;
 
   const land = (taskId: string, next: ScreenView): void => {
-    const was = s.extra().screens[taskId]?.clip ?? null;
-    // The copy that was there when you attached is not made again: only a copy newer than the one held.
-    if (was !== null && next.clip !== null && next.clip.seq !== was.seq) o.copy(next.clip.text);
+    const had = s.extra().screens[taskId];
+    // The copy that was there when the pane opened is not made again: only a copy newer than the one held.
+    if (had !== undefined && next.clip !== null && next.clip.seq !== had.clip?.seq) o.copy(taskId, next.clip.text);
     s.setExtra((x) => ({ ...x, screens: { ...x.screens, [taskId]: next } }));
     o.changed();
   };

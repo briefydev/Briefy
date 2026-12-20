@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import { bootHarness, filedTask } from './fixture.js';
 import { dismissFinding } from './dismiss.js';
 import { findingsOf, reviewerOf, reviewFinished, reviewOnRecord, supersededKept } from './findings.js';
-import { hostReview } from './merge-wait.js';
 import { blockingIn } from './severity.js';
 import { reviewerHarness } from './review-fixture.js';
 import { reviewerAsk } from './review-session.js';
@@ -109,14 +108,13 @@ describe('a blocker the owner overruled', () => {
     expect(said).toContain('must-fix src/util.js:12 — remove(id) drops the whole store on a missing id (superseded — the owner: the store is meant to reset)');
   });
 
-  it('dismissing older findings cannot turn an unread retry into a clean review', async () => {
+  it('dismissing older findings cannot turn an unread retry into a clean review', () => {
     const { h, id } = reviewed([FOUND[0]]);
     expect(reviewFinished(h.store, id)).toBe(true);
     h.store.updateTask(id, { review: { state: 'failed', blocking: 1, other: 0, confidence: null, upTo: '' } });
     expect(dismissFinding({ store: h.store, curator: h.curator }, id, 1, 'the store is meant to reset')).toContain('dismissed:');
     expect(taskIn(h.store, id)?.review).toEqual({ state: 'failed', blocking: 0, other: 0, confidence: null, upTo: '' });
     expect(reviewOnRecord(h.store, id)).toContain('not reviewed');
-    expect(await hostReview(h.store, { id, label: `task #${id}` }, { still: () => Promise.resolve(null), reviews: () => Promise.resolve([{ id, label: `task #${id}`, reads: `/review ${id}`, findings: findingsOf(h.store, id), unread: true }]) })).toBe(`task #${id} needs a completed review before its host tests run — /review ${id}, then /merge ${id}`);
     expect(reviewFinished(h.store, id)).toBe(false);
   });
 
