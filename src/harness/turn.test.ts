@@ -448,7 +448,7 @@ describe('a line said while the answer works, and an answer with no words (2026-
 
   it('lets go of its oldest tool outputs while it runs, once its thread is full', async () => {
     const sent: ChatRequest[] = [], calls = 21, hidden = { count: 0 };
-    const full: StreamEvent = { type: 'done', usage: EMPTY_USAGE, finish: 'tool', providerTtftMs: null, reading: { context: FRONT.threadMost, window: 1_000_000, model: null } };
+    const full: StreamEvent = { type: 'done', usage: EMPTY_USAGE, finish: 'tool', providerTtftMs: null, reading: { context: 1_000_000 * FRONT.threadShare, window: 1_000_000, model: null } };
     await asked(rounds([...Array.from({ length: calls }, (_, n) => [...recalling(n), full]), [{ type: 'delta', text: 'done.' }]], sent), undefined, undefined, { hidden });
     const left = (req: ChatRequest | undefined): number => (req?.messages ?? []).filter((m) => m.role === 'tool' && m.output === MASKED).length;
     expect([left(sent[RAW.keepOutputs]), left(sent.at(-1)), hidden.count]).toEqual([0, RAW.keepOutputs, RAW.keepOutputs]);

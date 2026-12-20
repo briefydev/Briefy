@@ -262,7 +262,7 @@ const heldOf = (t: TurnOptions, usage: Usage, r: Reading | null): { readonly hel
 };
 
 /** Where a thread restarts: at a share of its model's own window, and at the old fixed size where nothing says one. */
-const threadLimit = (window: number | undefined): number => window === undefined ? FRONT.threadTokens : Math.min(Math.round(window * FRONT.threadShare), FRONT.threadMost);
+const threadLimit = (window: number | undefined): number => window === undefined ? FRONT.threadTokens : Math.round(window * FRONT.threadShare);
 /** The thread's size and where it restarts, for the session (`front-session.ts modelTurn`). */
 const sizeOf = (h: { readonly held?: number; readonly window?: number }): Pick<TurnResult, 'held' | 'limit'> => (h.held === undefined ? {} : { held: h.held, limit: threadLimit(h.window) });
 
