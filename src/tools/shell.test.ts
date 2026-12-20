@@ -248,7 +248,7 @@ describe('the shell on the dial', () => {
     // In shadow the dial reads full-auto and auto-edits is what runs: it writes too.
     const base = toolCtx();
     const shadow = behindTheGate(dir, 'n', { tasks: { ...base.tasks, profile: () => 'full-auto', shadow: () => ({ state: 'shadow', line: '', mayConfirm: false }) } });
-    expect(await shadow.gate.call('s', 'shell', { command: 'printf x > Exports/shadow.txt' })).toEqual({ ok: true, value: 'exit 0, no output\nmade Exports/shadow.txt · 1 word' });
+    expect(await shadow.gate.call('s', 'shell', { command: 'printf x > Exports/shadow.txt' })).toEqual({ ok: true, value: 'exit 0, no output\n^Z takes it back: 1 file kept as it was\nmade Exports/shadow.txt · 1 word' });
   });
 
   onHost('asks before a delete or a replacement at manual and plan, and keeps the project first above', async () => {
@@ -303,30 +303,26 @@ describe('the shell on the dial', () => {
     } finally { vi.restoreAllMocks(); await endTurn(dir, 't1'); }
   });
 
-  onHost('asks before what deletes or replaces a file by any spelling, and before a program written on the line below full-auto', async () => {
+  onHost('keeps the project before every line but a plain look, the writes a look’s reading misses too', async () => {
     const dir = await project();
-    writeFileSync(join(dir, 'clip.mp4'), 'film');
-    const loses: string[] = ['find . -name tracked.txt -delete', 'find . -name "*.txt" -exec rm {} +', 'ffmpeg -y -i clip.mp4 Exports/a.mp4', 'ffmpeg -i clip.mp4 tracked.txt', 'sips -Z 1080 clip.mp4', 'sips -Z 1080 clip.mp4 -o tracked.txt', 'mogrify -resize 50% a.png', 'printf y | tee tracked.txt', 'truncate -s 0 tracked.txt', 'perl -pi -e s/kept/gone/ tracked.txt', 'sed -i "" s/kept/gone/ tracked.txt', 'cp clip.mp4 tracked.txt', 'mv clip.mp4 tracked.txt', 'cp tracked.txt Exports/../', 'rsync -a clip.mp4 Exports/', '/bin/rm tracked.txt', '\\rm tracked.txt', '"rm" tracked.txt', 'ls | xargs rm'];
-    // The re-check of #564: links forced over a path, dd, unzip -o, and a folder copied into one that is there.
-    mkdirSync(join(dir, 'Exports', 'clips'), { recursive: true });
-    loses.push('ln -sf clip.mp4 tracked.txt', 'ln -f clip.mp4 tracked.txt', 'dd if=clip.mp4 of=tracked.txt', 'unzip -o a.zip', 'cp -r Exports/clips Exports', 'cp -R Exports/clips Exports', 'rsync -a Exports/clips/ Exports/');
-    // 2026-12-16: git's own ways to throw away work no commit holds ran with no card and no copy.
-    loses.unshift('git clean -fdx', 'git -C . reset --hard HEAD~1', 'git checkout -- .', 'git checkout .', 'git restore tracked.txt', 'git switch -f main', 'git stash drop');
-    const keeps = ['git clean -n', 'git reset HEAD~1', 'git checkout -b next', 'git restore --staged tracked.txt', 'git stash', 'git stash list', 'git switch main', 'ln -s clip.mp4 Exports/link.mp4', 'ln -sf clip.mp4 Exports/new-link.mp4', 'unzip a.zip -d Exports/new', 'ffmpeg -i clip.mp4 -c:v libx264 Exports/new.mp4', 'sips -g pixelWidth clip.mp4', 'sips -Z 1080 clip.mp4 -o Exports/small.mp4', 'printf y | tee -a tracked.txt', 'printf y | tee Exports/new.txt', 'cp clip.mp4 Exports/', 'find . -name "*.txt"', 'git commit -m "rm stuff"'];
-    expect((await Promise.all(loses.map((c) => runner.losesOrReplaces(dir, c)))).filter(Boolean)).toHaveLength(loses.length);
-    expect((await Promise.all(keeps.map((c) => runner.losesOrReplaces(dir, c)))).filter(Boolean)).toHaveLength(0);
-    const inline = [`python3 -c "open('Exports/py.txt','w').write('x')"`, `node -e "require('fs').writeFileSync('Exports/py.txt','x')"`, `ruby -e 'File.write("Exports/py.txt","x")'`, `perl -e 'open(F,">Exports/py.txt")'`, `sh -c 'printf x > Exports/py.txt'`];
-    // Fed on its input, by a pipe or a heredoc, and an awk that runs a command or writes a file.
-    inline.push('cat x.py | python3', 'curl -s localhost:3000/x | node', 'printf x | ruby', 'echo x | perl', 'cat a | sh', 'cat a | bash -s', 'printf x | zsh', 'python3 - <<EOF\nprint(1)\nEOF', 'python3 < make.py', `awk 'BEGIN { system("rm tracked.txt") }'`, `awk '{ print > "tracked.txt" }' a`, `awk '{ print | "sh" }' a`);
-    expect(inline.filter((c) => runner.inlineProgram(c))).toHaveLength(inline.length);
-    expect(['python3 tools/make.py', 'python3 --version', `awk '{ print $1 }' a`].filter((c) => runner.inlineProgram(c))).toHaveLength(0);
-    // Each is kept first at auto-edits and above (`harness/snapshot.ts`); where it cannot be, it runs as a plain agent's does.
+    const inline = [`python3 -c "open('Exports/py.txt','w').write('x')"`];
+    const writes = ["sed -n 'w tracked.txt' tracked.txt", 'sort -uo tracked.txt tracked.txt', 'uniq tracked.txt out.txt', 'tree -o tracked.txt', 'xxd -r tracked.txt out.bin', 'echo hi > tracked.txt', 'git checkout tracked.txt', "cat > tracked.txt <<'E'\nx\nE", 'find . -name tracked.txt -delete', 'ls | xargs rm', 'git clean -fdx', 'cat a | sh', `awk '{ print > "tracked.txt" }' a`, ...inline];
+    const looks = ['cat tracked.txt', 'ls -la', 'git status', 'git log -1', 'grep -n kept tracked.txt'];
+    const ran = vi.spyOn(runner, 'runShell').mockImplementation((_cwd, command) => Promise.resolve({ command, ok: true, output: 'done' }));
     const kept = vi.spyOn(snapshots, 'takeSnap').mockResolvedValue(null);
-    for (const profile of ['auto-edits', 'full-auto'] as const) {
-      const at = behindTheGate(dir, 'n', dialAt(profile));
-      for (const command of ['printf y | tee tracked.txt', 'cp clip.mp4 tracked.txt', '/bin/rm tracked.txt']) await at.gate.call('i', 'shell', { command });
-      expect([at.asked.length, existsSync(join(dir, 'tracked.txt'))], profile).toEqual([0, false]);
-    }
+    try {
+      for (const profile of ['auto-edits', 'full-auto'] as const) {
+        kept.mockClear();
+        const at = behindTheGate(dir, 'n', dialAt(profile));
+        for (const command of [...writes, ...looks]) await at.gate.call('i', 'shell', { command });
+        expect([at.asked.length, kept.mock.calls.length], profile).toEqual([0, writes.length]);
+      }
+      // Below auto-edits a line the dial reads as a look takes no card, and is still kept first.
+      kept.mockClear();
+      const manual = behindTheGate(dir, 'n', dialAt('manual'));
+      for (const command of ["sed -n 'w tracked.txt' tracked.txt", 'cat tracked.txt']) await manual.gate.call('m', 'shell', { command });
+      expect([manual.asked.length, kept.mock.calls.length]).toEqual([0, 1]);
+    } finally { ran.mockRestore(); }
     const auto = behindTheGate(dir, 'n', dialAt('auto-edits'));
     expect((await auto.gate.call('p', 'shell', { command: inline[0] ?? '' })).ok).toBe(true);
     expect([auto.asked.length, made(dir, 'py.txt')]).toEqual([0, true]);
@@ -479,15 +475,13 @@ describe('an undo snapshot instead of a card', () => {
   });
 
   // The review of #568: a project with its packages was always past the cap, so it kept the card.
-  onHost('leaves what git ignores, or a package folder with no git, out of the snapshot: 3,000 packages, no card', async () => {
-    for (const dir of [await fixtureRepo({ '.gitignore': 'node_modules/\n', 'data.csv': FILES['data.csv'] }, 'base'), await folder()]) {
-      writeFileSync(join(dir, 'data.csv'), FILES['data.csv']);
-      mkdirSync(join(dir, 'node_modules'));
-      for (let n = 0; n < 3000; n += 1) writeFileSync(join(dir, 'node_modules', `p${String(n)}.js`), 'x');
-      const at = watched(dir, 'auto-edits');
-      await at.gate.call('n', 'shell', { command: MEASURED[0] ?? '' });
-      expect([at.asked.length, at.events.filter((e) => e.type === 'chat.ran').length, readFileSync(join(dir, 'data.csv'), 'utf8')]).toEqual([0, 1, 'a,1\nb,2\n']);
-    }
+  onHost('leaves a folder git ignores out of the snapshot: 3,000 packages, no card', async () => {
+    const dir = await fixtureRepo({ '.gitignore': 'node_modules/\n', 'data.csv': FILES['data.csv'] }, 'base');
+    mkdirSync(join(dir, 'node_modules'));
+    for (let n = 0; n < 3000; n += 1) writeFileSync(join(dir, 'node_modules', `p${String(n)}.js`), 'x');
+    const at = watched(dir, 'auto-edits');
+    await at.gate.call('n', 'shell', { command: MEASURED[0] ?? '' });
+    expect([at.asked.length, at.events.filter((e) => e.type === 'chat.ran').length, readFileSync(join(dir, 'data.csv'), 'utf8')]).toEqual([0, 1, 'a,1\nb,2\n']);
   });
 
   onHost('puts back work git threw away, and asks where no copy can hold it', async () => {

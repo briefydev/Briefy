@@ -57,6 +57,7 @@ const KEYWORD = /(?=[cdefistuw])(?<=(?:^|[;&|(){}\n])[ \t]*|\b(?:then|do|else|el
 const CLOSING_KEYWORDS: ReadonlySet<string> = new Set(['fi', 'esac', 'done']);
 /** A quote character, or `$` before one: where a quote that never closes stands. */
 const OPENS_A_QUOTE = /^(?:['"]|\$['"])/u;
+const OPENS_A_LITERAL = /^\$?'/u;
 
 /** Where a quote whose inside starts at `from` closes; -1 when it never does, and an unclosed quote is a character. */
 const closingLiteral = (text: string, from: number): number => text.indexOf("'", from);
@@ -67,12 +68,12 @@ const closingEscaped = (text: string, from: number, quote: string): number => {
 };
 
 /** The quoted span opening at `i` — `'…'`, `"…"`, `$'…'`, `$"…"` — as its inside `[from, to)`, or null. Only `'…'`
- *  takes a backslash literally. */
+ *  takes a backslash literally; a double quote closes past the `$(…)` and backticks inside it, as bash reads them. */
 export const quotedAt = (text: string, i: number): readonly [number, number] | null => {
   const from = text[i] === '$' ? i + TWO : i + 1;
   const quote = text[from - 1] ?? '';
   if (quote !== "'" && quote !== '"') return null;
-  const to = quote === "'" && from === i + 1 ? closingLiteral(text, from) : closingEscaped(text, from, quote);
+  const to = quote === '"' ? closingDouble(text, from - 1) : from === i + 1 ? closingLiteral(text, from) : closingEscaped(text, from, quote);
   return to < 0 ? null : [from, to];
 };
 
@@ -116,6 +117,14 @@ type Opener = { readonly at: number; readonly rest: number; readonly tag: string
 
 type Walk = {
   readonly text: string;
+  /** Double quotes read as characters: ones an earlier pass found never closed. */
+  readonly literal: ReadonlySet<number>;
+  /** Each double quote still open, by where it stands; one a `$(…)` or backtick inside it holds open. */
+  readonly quotes: number[];
+  /** For each `$(` or backtick opened inside a double quote, the depth and closer at which that quote resumes. */
+  readonly resumes: { readonly level: number; readonly close: string }[];
+  /** Where the current double quote's text began; -1 outside one. */
+  run: number;
   readonly blanks: (readonly [number, number])[];
   readonly depth: Map<number, number>;
   readonly comments: (readonly [number, number])[];
@@ -211,6 +220,11 @@ const arithmetic = (w: Walk, i: number): void => {
 const closing = (w: Walk, i: number, ch: string): void => {
   w.level = Math.max(0, w.level - 1);
   if (w.words.pop() === true || ch === '`') w.joined = i;
+  const back = w.resumes.at(-1);
+  if (back?.level === w.level && back.close === ch) {
+    w.resumes.pop();
+    w.run = i + 1;
+  }
 };
 const opening = (w: Walk, i: number, ch: string): void => {
   w.level += 1;
@@ -239,17 +253,45 @@ const commentAt = (w: Walk, i: number): number => {
   return end;
 };
 
-/** One step from a character outside every quote, comment and body: the index the next step starts at. */
+const opensQuote = (w: Walk, i: number): number => {
+  if (w.literal.has(i)) return i + 1;
+  w.quotes.push(i);
+  w.run = i + 1;
+  return w.run;
+};
+
+/** One step inside a double quote: its text is blanked, and a `$(` or backtick opens code until its closer. */
+const quoteStep = (w: Walk, i: number): number => {
+  const { text } = w;
+  const ch = text[i];
+  if (ch === '\\') return i + TWO;
+  if (ch === '"') {
+    blank(w, w.run, i);
+    w.quotes.pop();
+    w.run = -1;
+    return i + 1;
+  }
+  if (ch !== '`' && !(ch === '$' && text[i + 1] === '(')) return i + 1;
+  blank(w, w.run, i);
+  w.resumes.push({ level: w.level, close: ch === '`' ? ch : ')' });
+  w.run = -1;
+  if (ch === '`') grouping(w, i);
+  return i + 1;
+};
+
+/** One step from `i`: the index the next step starts at. */
 const step = (w: Walk, i: number): number => {
   const { text } = w;
+  if (w.run >= 0) return quoteStep(w, i);
   if (text[i] === '\\') return blank(w, i + 1, Math.min(i + TWO, text.length));
   if (text[i] === '\n') {
     w.depth.set(i, w.level);
     return bodyAt(w, i);
   }
-  const quoted = quotedAt(text, i);
+  if (text[i] === '"') return opensQuote(w, i);
+  const quoted = text.startsWith('$"', i) ? null : quotedAt(text, i);
   if (quoted !== null) return blank(w, quoted[0], quoted[1]) + 1;
-  if (OPENS_A_QUOTE.test(text.slice(i, i + TWO))) w.unsure = true;
+  if (OPENS_A_LITERAL.test(text.slice(i, i + TWO))) w.unsure = true;
   if (startsAComment(w, i)) return commentAt(w, i);
   if (text[i] === '<') openerAt(w, i);
   grouping(w, i);
@@ -333,12 +375,26 @@ export const scan = (text: string): Scanned => {
   return scanned;
 };
 
-const scanOnce = (text: string): Scanned => {
-  const w: Walk = { text, blanks: [], depth: new Map(), comments: [], heredocs: [], lines: null, level: 0, arith: 0, ticks: false, words: [], joined: -1, opener: null, unsure: false };
+const walkOf = (text: string, literal: ReadonlySet<number>): Walk =>
+  ({ text, literal, quotes: [], resumes: [], run: -1, blanks: [], depth: new Map(), comments: [], heredocs: [], lines: null, level: 0, arith: 0, ticks: false, words: [], joined: -1, opener: null, unsure: false });
+
+/** Where the double quote at `at` closes, read as bash reads it; -1 where it never does. */
+const closingDouble = (text: string, at: number): number => {
+  const w = walkOf(text, new Set());
+  for (let i = nextSpecial(text, opensQuote(w, at)); i < text.length; i = nextSpecial(text, step(w, i))) {
+    if (w.run >= 0 && w.quotes.length === 1 && text[i] === '"') return i;
+  }
+  return -1;
+};
+
+/** A double quote that never closes is read again as a character, so the text after it stays code. */
+const scanOnce = (text: string, literal: ReadonlySet<number> = new Set()): Scanned => {
+  const w = walkOf(text, literal);
   for (let i = nextSpecial(text, 0); i < text.length; i = nextSpecial(text, i)) i = step(w, i);
+  if (w.quotes.length > 0) return scanOnce(text, new Set([...literal, ...w.quotes]));
   const code = painted(text, w.blanks);
   // Keywords are read past comments, which a comment's words are not: `# if you run this` opens no group.
   const keywords = withKeywords(painted(code, w.comments), w.depth);
-  const unsure = w.unsure || w.ticks || w.opener !== null || w.level > 0 || keywords.open > 0;
+  const unsure = literal.size > 0 || w.unsure || w.ticks || w.opener !== null || w.level > 0 || keywords.open > 0;
   return { code, depth: keywords.depth, comments: w.comments, heredocs: w.heredocs, unsure };
 };

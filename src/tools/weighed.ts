@@ -1,13 +1,11 @@
-// **How a command of the chat's is decided, on every route** (the owner, 2026-12-15: "end its entire clumsiness"): a CLI's
-// own shell (`own-shell.ts`) and Briefy's, for a model that has none (`shell.ts`). One reading (`hard-limit.ts
-// hardLimit`): a line that publishes, spends, reads a secret or deletes past the project is a card.
-// A line that may lose a file of the project is kept first, for `^Z`, where it can be.
+// **How a command of the chat's is decided, on every route**: a CLI's own shell (`own-shell.ts`) and Briefy's, for a
+// model that has none (`shell.ts`). One reading (`hard-limit.ts hardLimit`): a line that publishes, spends, reads a
+// secret or deletes past the project is a card. Every other line but a plain look is kept first, for `^Z`.
 import { resolve } from 'node:path';
 import { rulesSay } from '../harness/judge.js';
 import { nobodyAskedFor } from '../harness/never.js';
 import { inForce } from '../harness/shadow.js';
-import { onlyLooks } from '../harness/modes.js';
-import { inlineProgram, losesOrReplaces } from '../harness/shell.js';
+import { onlyLooks, plainlyLooks } from '../harness/modes.js';
 import { takeSnap } from '../harness/snapshot.js';
 import { turnScratch } from '../harness/turn-scratch.js';
 import type { OwnCall } from '../providers/types.js';
@@ -33,9 +31,9 @@ export const weighed = async (call: Command, ctx: ToolContext, walled = false): 
   const dial = dialOf(ctx);
   const limit = await hardLimit(command, ctx, await turnScratch(ctx.cwd, ctx.turnId), walled);
   if (limit !== null) return { why: limit, snap: null };
-  if (onlyLooks(describePermission('Bash', { command }, ctx.cwd))) return { why: null, snap: null };
-  if (dial === null) return { why: '', snap: null };
-  if (!(await losesOrReplaces(ctx.cwd, command)) && !inlineProgram(command)) return { why: null, snap: null };
+  const req = describePermission('Bash', { command }, ctx.cwd);
+  if (plainlyLooks(req)) return { why: null, snap: null };
+  if (dial === null && !onlyLooks(req)) return { why: '', snap: null };
   return { why: null, snap: await takeSnap(ctx.cwd) };
 };
 
