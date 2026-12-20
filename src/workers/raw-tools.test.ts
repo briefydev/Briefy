@@ -11,7 +11,7 @@ import type { SpawnOptions } from './adapter.js';
 import { rawSpawn, tempDir, until } from './fixture.js';
 import { callRawTool, RAW_TOOLS, runCommand } from './raw-tools.js';
 import { ended, onHost, signalPid } from './jail-fixture.js';
-import { jailRules, unjailed } from './jail.js';
+import { jailFor, jailRules, unjailed } from './jail.js';
 
 // Shared socket helpers can load before this file's process mocks. They must not cache the real PID table reader.
 await vi.hoisted(async () => { await import('./door-fixture.js'); });
@@ -248,6 +248,16 @@ describe('raw worker tools', () => {
     expect((await readdir(away)).sort()).toEqual(['deep', 'id_ed25519']);
     expect((await callRawTool(o, 'write_file', { path: 'mine', content: 'x' })).ok).toBe(true);
     expect(await readFile(join(cwd, 'later.txt'), 'utf8')).toBe('x');
+  });
+
+  (process.platform === 'darwin' ? onHost : it.skip)('move a file’s bytes inside the jail, so a link that passed the check still reaches nothing it closes', async () => {
+    const { cwd, home } = await linked();
+    const jail = jailFor({ backend: 'seatbelt', worktree: cwd, writable: [], net: 'none', home, denied: [], guarded: [], vendor: [] });
+    const o: SpawnOptions = { ...spawnOptions(cwd, []), jail: { ...jail, rules: { reads: () => true, writes: () => true, searches: () => true } } };
+    expect([(await callRawTool(o, 'write_file', { path: 'key', content: 'replaced' })).ok, (await callRawTool(o, 'read_file', { path: 'key' })).ok]).toEqual([false, false]);
+    expect(await readFile(join(home, '.ssh', 'id_ed25519'), 'utf8')).toBe('a key');
+    expect((await callRawTool(o, 'edit_file', { path: 'own', old: 'mine', new: 'changed' })).ok).toBe(true);
+    expect(await readFile(join(cwd, 'own.txt'), 'utf8')).toBe('changed');
   });
 
   it('keep a guarded name that is itself a link to what is not there yet', async () => {
