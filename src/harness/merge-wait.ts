@@ -15,7 +15,7 @@ import { FIX_MARKER } from './integrate.js';
 import { LAND_MARKER } from './land-fix.js';
 import { clip, DONE_STATES, idsOf, TERMINAL } from './landing.js';
 import { outOfCrew } from './crew.js';
-import { paneOf, reviewFinished, runningReview } from './findings.js';
+import { paneOf, runningReview } from './findings.js';
 import { fixesWhat, clearedBy, clearNewestAt } from './fix-line.js';
 import { fixesOf } from './review.js';
 import { readAtHead } from './decided-again.js';
@@ -207,16 +207,6 @@ export const carriedReviewHolds = async (store: Store, row: { readonly id: strin
     holds.push({ id: carried.id, label: carried.id === row.id ? row.label : `task #${carried.id} (carried by ${row.label})`, reads: unread ? `/review ${carried.id} again buys another` : `/review ${carried.id} reads them`, findings, unread });
   }
   return holds;
-};
-
-/** Host execution requires a completed, clear review even where the owner may ordinarily merge without one. */
-export const hostReview = async (store: Store, row: { readonly id: string; readonly label: string }, o: { readonly still: () => string | null | Promise<string | null>; readonly reviews: () => Promise<readonly CarriedReview[]> }): Promise<string | null> => {
-  const held = await o.still();
-  if (held !== null) return held;
-  const reviews = await o.reviews();
-  if (reviews.some((c) => c.id === row.id) && !reviewFinished(store, row.id)) return `${row.label} needs a completed review before its host tests run — /review ${row.id}, then /merge ${row.id}`;
-  const blocked = reviews.find((c) => c.unread || blockingIn(c.findings).length > 0);
-  return blocked === undefined ? null : `${row.label} needs a clear review before its host tests run — /review ${blocked.id}`;
 };
 
 /** Ask only about holds the verified snapshot still carries; the final check compares fresh facts with these. */

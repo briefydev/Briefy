@@ -270,12 +270,9 @@ export const createEffects = (s: Session, o: { readonly bell: Notifier; readonly
     for (const taskId of wanted) askScreen(taskId);
   };
 
-  /** A copy the program asked for (OSC 52) while its keys were yours — screens are only fetched then — goes to the
-   *  clipboard once, silently. The jail keeps a worker off the clipboard (`jail.ts`): this is the one
-   *  door, and it opens only for the terminal you are typing into, never behind your back. A late answer for a
-   *  pane that has gone is dropped (R20 review: walking the rail fast left a stale grid). */
+  // A program's copy (OSC 52) reaches the clipboard only from the pane you are typing into.
   const resize = resizeEffect(s, client);
-  const askScreen = screenFetch({ extra: () => s.state().extra, setExtra: s.setExtra }, { client, changed: () => { o.changed(); resize(); }, copy: o.copy, wanted: (taskId) => screenAsked.split(':')[0]?.split(',').includes(taskId) === true });
+  const askScreen = screenFetch({ extra: () => s.state().extra, setExtra: s.setExtra }, { client, changed: () => { o.changed(); resize(); }, copy: (taskId, text) => { if (s.state().ui.focus === 'pty' && s.state().ui.attached === taskId) o.copy(text); }, wanted: (taskId) => screenAsked.split(':')[0]?.split(',').includes(taskId) === true });
 
   /** The three surfaces a command opens (pass 4 §2): its own module, because this file is at the 300-line rule
    *  and a file at its cap is split rather than squeezed. */
