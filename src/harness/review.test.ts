@@ -1331,6 +1331,8 @@ describe('a review that could not read the change (row 4)', () => {
     done_when: [{ criterion: 'Read the diff and all touched files', met: false, evidence: 'sandbox_apply: Operation not permitted' }],
     findings: [],
   });
+  /** A review that read the change, whose list lost the must-fix it could not place: never filed as the rest. */
+  const LOST = JSON.stringify({ ...(JSON.parse(BLOCKED) as object), summary: 'read it', confidence: 1, done_when: [], findings: [{ path: 'src/a.cjs', line: 1, severity: 'must-fix', claim: 'wrong' }, { severity: 'must-fix', claim: 'unplaced' }] });
   type Ended = { readonly started: readonly string[]; readonly unread: number; readonly id: string; readonly reviewId: string; readonly verdict: Extract<Stamped, { type: 'task.reviewed' }> | undefined; readonly said: string; readonly action: string; readonly filed: string; readonly reviews: readonly (RowReview | undefined)[]; readonly onRecord: string | null; readonly report: string; readonly pr: string; readonly head: string };
   /** The summary from storage, a fresh listing and the one event emitted for the verdict's write. */
   const summaries = async (h: ReturnType<typeof bootHarness>, id: string): Promise<readonly (RowReview | undefined)[]> => {
@@ -1377,6 +1379,7 @@ describe('a review that could not read the change (row 4)', () => {
     { reason: 'a refused report', report: BLOCKED, why: 'sandbox_apply: Operation not permitted' },
     { reason: 'a missing report', report: null, why: 'the review left no readable report' },
     { reason: 'an unreadable report', report: 'unreadable report', why: 'the review left no readable report' },
+    { reason: 'a list that lost an item', report: LOST, why: "the reviewer's list is no verdict: a finding in it had no path, line or known severity — it held: must-fix src/a.cjs:1 — wrong" },
   ])('files no verdict for $reason, and says on the reviewed task that nobody read it', async ({ report, why }) => {
     const e = await ended(report, done);
     // The verdict is what every screen and `disposition.ts` read: none is filed, and none is invented.

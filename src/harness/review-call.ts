@@ -26,9 +26,8 @@ const PREFIX = 'You are reviewing a change, not fixing it. You are shown the tas
 /** The severities come from `severity.ts`: the words the answer is judged by are the words it was asked for,
  *  and a vocabulary written twice is how a `must-fix` came back that no reader counted (T57 row 1). */
 const SHAPE = `Answer: {"findings":[{"path":"src/x.ts","line":12,"severity":"${SEVERITIES.join('|')}","claim":"what is wrong, with the evidence","input":"sum([1, 2]) returns 4, not 3","reach":"common|rare","check":${JSON.stringify(REVIEW_CHECK_EXAMPLE)}}]} — each blocker or must-fix with its check, a test that fails while the defect is there; an empty findings list when nothing is wrong. ${FINDING_PLACED}`;
-/** **Only a confirmed, ordinary failure blocks** (the review race of 2026-12-03: 8 of 43 good diffs refused, every
- *  blocker on an edge real use seldom meets or on a path the diff does not run). Each blocking finding names its own
- *  failing input and how often real use meets it; `confirmedOnly` below reads those two words, not the prose. */
+/** Each blocking finding names its own failing input and how often real use meets it: the reviewer weighs that in its
+ *  severity, and `confirmedOnly` below reads only whether an input was named. */
 const CONFIRM = 'Before you call a finding blocker or must-fix, confirm it against the code shown: trace one concrete input through the changed lines to the wrong result, and put that input and result in "input". Then say in "reach" how often real use of this change meets that input: "common" for an ordinary call, value or command that real use makes; "rare" for an edge — numbers past 2^53, characters outside the Basic Multilingual Plane, unusual flags, aliases or wrappers, recursive or self-referencing corners, combinations nobody wrote a test for. List the common failure before the rare. A rare edge, a path you could not trace to a wrong result, a guess about code you were not shown, a style choice or a scope worry is a nit, never a blocker.';
 
 /** Every item a finding, or the answer is not one: an item with no path or line was dropped here and the rest filed
@@ -37,14 +36,11 @@ const CONFIRM = 'Before you call a finding blocker or must-fix, confirm it again
 const answerSchema = z.object({ findings: z.array(findingSchema.extend({ input: z.string().optional(), reach: z.string().optional(), check: z.unknown().optional().transform((c) => (c === undefined ? undefined : findingCheckSchema.safeParse(c).data ?? null)) })) });
 type Answered = z.infer<typeof answerSchema>['findings'][number];
 
-/** **A blocker stands only on its own confirmation** (the race above). One that answers the confirmation but names no
- *  failing input, or says only a rare edge meets it, is set down to a nit that says why — kept, never deleted. One in
- *  the older shape, with neither word, says nothing either way and stands as it was said. */
+/** A blocker that answers the confirmation but names no failing input is set down to a nit that says why — kept, never
+ *  deleted. One in the older shape, with neither field, stands as it was said. */
 const confirmedOnly = (found: readonly Answered[]): readonly Finding[] => found.map(({ input, reach, ...f }): Finding => {
   if (!isBlocking(f.severity) || (input === undefined && reach === undefined)) return f;
-  const shown = input?.trim() ?? '';
-  if (shown === '') return setDown(f, 'it names no input that goes wrong');
-  return reach?.trim().toLowerCase() === 'common' ? f : setDown(f, `no ordinary use is shown to meet it, only ${shown}`);
+  return (input?.trim() ?? '') === '' ? setDown(f, 'it names no input that goes wrong') : f;
 });
 const looseSchema = z.object({ findings: z.array(z.unknown()) });
 const saidIn = (item: unknown, key: string): string | null => (isObject(item) && typeof item[key] === 'string' ? item[key] : null);

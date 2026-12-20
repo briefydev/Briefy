@@ -60,11 +60,10 @@ export const lostItemWhy = (whose: string, kept: readonly Finding[], unplaced: r
   const held = [...unplaced.map((said) => `unplaced ${said}`), ...kept.map((f) => `${f.severity} ${f.path}:${String(f.line)} — ${f.claim}`)];
   return `${whose} list is no verdict: a finding in it had no path, line or known severity${held.length === 0 ? '' : ` — it held: ${held.join(' · ')}`}`;
 };
-/** `whole`: a bounded job's answer is its caller's whole verdict, so a list that lost an item (`report.ts withFindings`)
- *  is no answer — the caller falls back as it does for any invalid one, never files the rest as the review. Both full and
- *  short reviews turn a failed read into a refusal on the row; each must-fix carries its own check (`findingSchema`). */
-export const reviewFindings = (report: Report, o: { readonly whole: boolean } = { whole: false }): Result<readonly Finding[], string> => {
-  if (report.findingsSourceValid !== false || (!o.whole && report.findings.length > 0)) return ok(report.findings);
+/** A list that lost an item (`report.ts withFindings`) is no answer in every review: the rest is never filed as the
+ *  verdict, and the row says what it held. Each must-fix carries its own check (`findingSchema`). */
+export const reviewFindings = (report: Report): Result<readonly Finding[], string> => {
+  if (report.findingsSourceValid !== false) return ok(report.findings);
   const legacy = reviewJson([report.notes ?? '', report.summary].join('\n'), legacyFindings);
   if (legacy !== null) return ok(legacy.findings);
   return err(report.findings.length > 0 ? lostItemWhy("the reviewer's", report.findings) : 'the reviewer left no valid findings answer');
@@ -75,7 +74,7 @@ export const notesOf = (store: Store, row: TaskRow, answer: 'notes' | 'findings'
   if (report === null) return err('the reviewer left no JSON answer in report.notes');
   if (!reviewRan(report)) return err(`the reviewer did not read the change — ${notRead(report)}`);
   if (answer === 'findings') {
-    const read = reviewFindings(report, { whole: true });
+    const read = reviewFindings(report);
     return read.ok ? ok(JSON.stringify({ findings: read.value })) : read;
   }
   const text = attempt(() => reviewAnswerText(store, row, report));
