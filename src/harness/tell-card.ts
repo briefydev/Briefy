@@ -137,7 +137,7 @@ export const ownWords = (text: string, line: string): boolean => {
 type Tells = { readonly tell: (taskId: string, text: string, by?: 'briefy') => Result<string, string>; readonly resume?: (taskId: string, settled?: string, by?: 'briefy', ownerResume?: true) => Promise<Result<string, string>> };
 
 /** The chat's hands: a tell passed on in a turn the person typed is theirs, one on a turn of Briefy's own news is
- *  Briefy's; a resume's settled words are the person's only as they typed them (S97). */
+ *  Briefy's; a resume's settled words are the person's only as they typed them. */
 export const markedTells = <T extends Tells>(tasks: T, line: () => string): T => {
   const whose = (text: string, by?: 'briefy'): 'briefy' | undefined => by ?? (ownWords(text, line()) ? undefined : 'briefy');
   const { resume } = tasks;

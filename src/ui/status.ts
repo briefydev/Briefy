@@ -343,7 +343,7 @@ const leaveHint = (i: StatusInput): StatusLine['hint'] => {
   return { item: 'leave', text: `${key} to Briefy`, short: key, last: true };
 };
 
-/** What the line being typed is, said while it is typed: a `!` line runs as you (row 85). */
+/** What the line being typed is, said while it is typed: a `!` line runs as you. */
 const typedHint = (i: StatusInput): StatusLine['hint'] | null => (i.shell === true ? SHELL_HINT : null);
 
 /** **Shell mode, in words** (task row 85; the owner: "! for shell mode … in our own way"): what a `!` line does — it
