@@ -120,6 +120,13 @@ describe('the mouse, as the program asked to hear it', () => {
     expect(mouseBytes({ mouse: 1000, sgr: false }, { kind: 'down', button: 0, ...at })).toBe(`${E}[M ${String.fromCharCode(37, 35)}`);
     expect(mouseBytes({ mouse: 0, sgr: true }, { kind: 'down', button: 0, ...at })).toBe('');
   });
+
+  it('sends no X10 report past the last cell one ASCII byte can name, rather than a garbled one', () => {
+    const x10 = { mouse: 1000, sgr: false } as const;
+    expect(mouseBytes(x10, { kind: 'down', button: 0, col: 94, row: 94 })).toBe(`${E}[M ${String.fromCharCode(127, 127)}`);
+    expect(mouseBytes(x10, { kind: 'down', button: 0, col: 95, row: 2 })).toBe('');
+    expect(mouseBytes(x10, { kind: 'down', button: 0, col: 2, row: 95 })).toBe('');
+  });
 });
 
 describe('the pane changing colours under the program (row 90)', () => {

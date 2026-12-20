@@ -220,8 +220,9 @@ const MOTION = 32;
 const NO_BUTTON = 3;
 const RELEASE_X10 = 3;
 const X10_OFFSET = 32;
-/** X10's cells are one byte each: past this the legacy form cannot say where. */
-const X10_MAX = 222;
+/** X10's cells are one byte each, and keys reach the program as UTF-8 text: past one ASCII byte a cell arrives garbled. */
+const ASCII_MAX = 0x7f;
+const X10_MAX = ASCII_MAX - X10_OFFSET - 1;
 
 /** Whether the program asked to hear of this move: 1000 hears none, 1002 only a drag, 1003 every one. */
 const heardMove = (mouse: Tracking, p: Pointer): boolean => p.kind !== 'move' || mouse === MOVES || (mouse === DRAGS && p.button !== NO_BUTTON);

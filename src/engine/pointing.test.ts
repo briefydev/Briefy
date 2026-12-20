@@ -497,6 +497,13 @@ describe('text selected in a pane (T18 row 7)', () => {
     copyText('x', { write: () => undefined, platform: 'plan9', run: () => { ran.push('never'); } });
     expect(ran).toHaveLength(1);
   });
+
+  it('on Linux copies with the first clipboard command that runs, trying the next when one is missing', () => {
+    const tried: string[] = [];
+    const installed = new Set(['xsel']);
+    copyText('x', { write: () => undefined, platform: 'linux', run: (argv, _text, failed) => { tried.push(argv.join(' ')); if (!installed.has(argv[0] ?? '')) failed(); } });
+    expect(tried).toEqual(['wl-copy', 'xclip -selection clipboard', 'xsel --clipboard --input']);
+  });
 });
 
 describe('the timeline’s jump (T18 row 6)', () => {
