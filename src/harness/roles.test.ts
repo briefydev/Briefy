@@ -3,7 +3,7 @@
 // from the live list, with made-up models.
 import { describe, expect, it } from 'vitest';
 import { ADAPTER_IDS, familyOfAdapter, identityOf } from '../workers/adapter.js';
-import { collapseWarning, collapses, modelForRole, roleRows, roleRunsSaid, sizesSaid, tableRows, unnamedWriter, workerModelOn, type RoleInput, type RoleRow } from './roles.js';
+import { collapseWarning, collapses, modelForRole, roleRows, roleRunsSaid, tableRows, unnamedWriter, workerModelOn, type RoleInput, type RoleRow } from './roles.js';
 
 const [ONE = 'codex', TWO = 'raw-openai'] = ADAPTER_IDS;
 const frontOn = (id: typeof ONE, model: string): string => `${familyOfAdapter(id) ?? id}:${model}`;
@@ -27,10 +27,10 @@ const by = (i: RoleInput, role: string): string => roleRows(i).find((r) => r.rol
 describe('the model a spare is warmed on', () => {
   // Proof run 12: warmed on the model answering chat, every spare was closed and respawned once a task named the
   // worker's own choice — and the spare's model is what the row has to promise.
-  it('is the worker’s choice where it is on this adapter, and the model answering you elsewhere', () => {
+  it('is the worker’s choice where it is on this adapter, the model answering you where that runs, and else its CLI’s own', () => {
     const chosen = { ...machine, chosen: { worker: identityOf(ONE, 'one-strong') } };
     expect(workerModelOn(chosen, ONE)).toBe('one-strong');
-    expect(workerModelOn(chosen, TWO)).toBe('two-only');
+    expect(workerModelOn(chosen, TWO)).toBeNull();
     expect(workerModelOn(machine, ONE)).toBe('one-small');
     // A choice the machine no longer has warms nothing on it.
     expect(workerModelOn({ ...machine, chosen: { worker: identityOf(ONE, 'gone') } }, ONE)).toBe('one-small');
@@ -77,8 +77,8 @@ describe('a model per role — everything follows the model you chose', () => {
   });
 
   it('the most specific word wins: a task pin above a role choice, a choice above the repo pin, the repo pin above the family', () => {
-    // A pin names a vendor, not a downgrade: TWO does not run `one-small`, so it answers on its strongest.
-    expect(model({ ...machine, repoPin: TWO }, 'worker')).toBe(identityOf(TWO, 'two-only'));
+    // A pin names a vendor, not a downgrade: TWO does not run `one-small`, so it runs the model its CLI is set to.
+    expect(model({ ...machine, repoPin: TWO }, 'worker')).toBe(TWO);
     expect(model({ ...machine, repoPin: ONE, chosen: { worker: identityOf(TWO, 'two-only') } }, 'worker')).toBe(identityOf(TWO, 'two-only'));
     expect(model({ ...machine, taskPin: ONE, chosen: { worker: identityOf(TWO, 'two-only') } }, 'worker')).toBe(identityOf(ONE, 'one-small'));
   });
@@ -102,8 +102,8 @@ describe('a model per role — everything follows the model you chose', () => {
   });
 
   it('with nothing chosen and no front, the measured adapter is the worker; with nothing measured, headroom decides', () => {
-    // No front to follow: the measured adapter, on the strongest model it declares.
-    expect(model({ ...machine, front: '' }, 'worker')).toBe(identityOf(TWO, 'two-only'));
+    // No front to follow: the measured adapter, on the model its CLI is set to.
+    expect(model({ ...machine, front: '' }, 'worker')).toBe(TWO);
     const row = roleRows({ ...machine, front: '', measured: [] }).find((r) => r.role === 'worker');
     expect(row?.model).toBe('');
     expect(row?.by).toBe('detected default');
@@ -125,63 +125,59 @@ describe('a choice on a key switched off', () => {
   });
 });
 
-// The worker model (the owner, 2026-10-16; routed by size 2026-10-18): `auto` by default, and the table is where it
-// lands — on your plan's login, and on a key only where you chose that key for the role and named no model.
-// Made-up models whose lines end in the setting's words (R18).
+// The worker model: `auto` by default, where a worker runs on your own model and a review on the middle line — on your
+// plan's login, and on a key only where you chose that key for the role and named no model. Made-up models whose lines
+// end in the setting's words (R18).
 describe('the worker model on the role table', () => {
   const OPUS = 'x-opus-5-5', SONNET = 'x-sonnet-5', HAIKU = 'x-haiku-5-5';
   const plan: RoleInput = { ...machine, measured: [], adapters: [{ id: ONE, models: ['x-opus-4-1', OPUS, SONNET, 'x-haiku-4-5', HAIKU] }], fronts: [frontOn(ONE, SONNET)], front: frontOn(ONE, SONNET) };
+  const none: RoleInput = { ...plan, front: '', fronts: [] };
   const row = (i: RoleInput, role: string, against?: string): RoleRow => roleRows(i, against).find((r) => r.role === role) ?? { role: 'front', model: '', by: 'detected default', why: '' };
   const reviewing = (i: RoleInput, wrote: string): string | null => modelForRole(i, { role: 'reviewer', adapter: ONE, against: identityOf(ONE, wrote) });
 
-  it('puts the worker on opus by default, even where the front answers on sonnet, and says why', () => {
-    expect(row(plan, 'worker').model).toBe(identityOf(ONE, OPUS));
-    expect(row(plan, 'worker').why).toContain('auto: unsized work runs on opus');
-    expect(row({ ...plan, size: 'large' }, 'worker')).toMatchObject({ model: identityOf(ONE, OPUS), line: 'opus' });
+  it('puts the worker on the model answering you, with no guess at the task’s size', () => {
+    expect(row(plan, 'worker')).toMatchObject({ model: identityOf(ONE, SONNET), by: 'follows the model you chose' });
+    expect(row(plan, 'worker').line).toBeUndefined();
+    expect([workerModelOn(plan, ONE), modelForRole(plan, { role: 'worker', adapter: ONE, against: '' })]).toEqual([SONNET, SONNET]);
   });
 
-  it('puts small work on sonnet, trivial work on the newest haiku, and a small fix round back on opus', () => {
-    expect(row({ ...plan, size: 'small' }, 'worker')).toMatchObject({ model: identityOf(ONE, SONNET), line: 'sonnet' });
-    expect(row({ ...plan, size: 'small' }, 'worker').why).toContain('auto: small work runs on sonnet');
-    expect(row({ ...plan, size: 'trivial' }, 'worker').model).toBe(identityOf(ONE, HAIKU));
-    expect(row({ ...plan, size: 'trivial', fix: true }, 'worker').model).toBe(identityOf(ONE, OPUS));
-    expect(row({ ...plan, size: 'small', fix: true }, 'worker').why).toContain('auto: a fix round runs on opus');
+  it('names no model where none answers you, so the CLI runs the one its own settings name', () => {
+    expect([unnamedWriter(none), workerModelOn(none, ONE), modelForRole(none, { role: 'worker', adapter: ONE, against: '' })]).toEqual([ONE, null, null]);
+    const shown = tableRows(none);
+    expect(shown.find((r) => r.role === 'worker')).toMatchObject({ model: ONE });
+    expect(roleRunsSaid(shown.find((r) => r.role === 'worker') ?? row(none, 'worker'), shown)).toBe('worker: its own default model');
   });
 
   it('runs an explicit haiku pick on the newest haiku the adapter lists', () => {
-    expect(row({ ...plan, workerModel: 'haiku', size: 'large' }, 'worker').model).toBe(identityOf(ONE, HAIKU));
+    expect(row({ ...plan, workerModel: 'haiku' }, 'worker').model).toBe(identityOf(ONE, HAIKU));
   });
 
   it('puts a review on sonnet, unless that is the writer\'s own model: independence comes first', () => {
     expect(row(plan, 'reviewer', identityOf(ONE, OPUS)).model).toBe(identityOf(ONE, SONNET));
     expect(row(plan, 'reviewer', identityOf(ONE, SONNET)).model).not.toBe(identityOf(ONE, SONNET));
+    expect(reviewing(plan, OPUS)).toBe(SONNET);
+    expect(reviewing(plan, SONNET)).not.toBe(SONNET);
   });
 
-  it('gives way to an explicit pick, whatever the size', () => {
-    expect(row({ ...plan, workerModel: 'sonnet', size: 'large' }, 'worker').model).toBe(identityOf(ONE, SONNET));
-    expect(row({ ...plan, workerModel: 'opus', size: 'trivial' }, 'worker').model).toBe(identityOf(ONE, OPUS));
+  it('gives way to an explicit pick', () => {
+    expect(row({ ...plan, workerModel: 'opus' }, 'worker')).toMatchObject({ model: identityOf(ONE, OPUS), line: 'opus' });
   });
 
   it('leaves a model you chose for the role, and an adapter that bills your key, as they were', () => {
-    const chosen = row({ ...plan, chosen: { worker: identityOf(ONE, SONNET) }, size: 'large' }, 'worker');
-    expect(chosen).toMatchObject({ model: identityOf(ONE, SONNET), by: 'chosen for this role' });
+    const chosen = row({ ...plan, chosen: { worker: identityOf(ONE, OPUS) } }, 'worker');
+    expect(chosen).toMatchObject({ model: identityOf(ONE, OPUS), by: 'chosen for this role' });
     const keyed: RoleInput = { ...plan, adapters: [{ id: ONE, models: [OPUS, SONNET], billed: true }] };
     expect(row(keyed, 'worker').model).toBe(identityOf(ONE, SONNET));
     expect(workerModelOn(keyed, ONE)).toBe(SONNET);
   });
 
-  // The owner, 2026-10-18, on the key: "switch workers as per task like opus 5.5 for complex tasks and haiku for
-  // smaller", then "Sonnet 5.5 is also good". `/role worker <key adapter>` names the adapter and leaves the model to the line.
+  // `/role worker <key adapter>` names the adapter and leaves the model to the line.
   const key: RoleInput = { ...plan, adapters: [{ id: ONE, models: [OPUS, SONNET, HAIKU], billed: true }], chosen: { worker: ONE, reviewer: ONE } };
 
-  it('routes by size on a key you chose for the role without naming a model', () => {
-    expect(row({ ...key, size: 'large' }, 'worker')).toMatchObject({ model: identityOf(ONE, OPUS), by: 'chosen for this role', line: 'opus' });
-    expect(row({ ...key, size: 'large' }, 'worker').why).toContain('auto: large work runs on opus');
-    expect(row({ ...key, size: 'small' }, 'worker')).toMatchObject({ model: identityOf(ONE, SONNET), line: 'sonnet' });
-    expect(row({ ...key, size: 'trivial' }, 'worker')).toMatchObject({ model: identityOf(ONE, HAIKU), line: 'haiku' });
-    expect(row({ ...key, size: 'trivial', fix: true }, 'worker').model).toBe(identityOf(ONE, OPUS));
-    expect(workerModelOn({ ...key, size: 'trivial' }, ONE)).toBe(HAIKU);
-    expect(modelForRole({ ...key, size: 'trivial' }, { role: 'worker', adapter: ONE, against: '' })).toBe(HAIKU);
+  it('runs a key you chose without a model on your own model, and on the line you picked', () => {
+    expect(row(key, 'worker')).toMatchObject({ model: identityOf(ONE, SONNET), by: 'chosen for this role' });
+    expect(workerModelOn(key, ONE)).toBe(SONNET);
+    expect(row({ ...key, workerModel: 'haiku' }, 'worker')).toMatchObject({ model: identityOf(ONE, HAIKU), line: 'haiku' });
   });
 
   it('puts a review on the key on sonnet, never on the model it reviews', () => {
@@ -192,71 +188,37 @@ describe('the worker model on the role table', () => {
   });
 
   it('keeps a model you named on the key over the line, and a key chosen for one role off the other', () => {
-    expect(row({ ...key, chosen: { worker: identityOf(ONE, OPUS) }, size: 'small' }, 'worker')).toMatchObject({ model: identityOf(ONE, OPUS), by: 'chosen for this role' });
-    expect(row({ ...key, chosen: { worker: identityOf(ONE, OPUS) }, size: 'small' }, 'worker').line).toBeUndefined();
+    expect(row({ ...key, chosen: { worker: identityOf(ONE, OPUS) }, workerModel: 'haiku' }, 'worker')).toMatchObject({ model: identityOf(ONE, OPUS), by: 'chosen for this role' });
+    expect(row({ ...key, chosen: { worker: identityOf(ONE, OPUS) }, workerModel: 'haiku' }, 'worker').line).toBeUndefined();
     expect(row({ ...key, chosen: { worker: ONE } }, 'reviewer', identityOf(ONE, OPUS)).line).toBeUndefined();
   });
 
-  it('routes within your plan\'s login and never onto a key beside it', () => {
+  it('moves work within your plan\'s login and never onto a key beside it', () => {
     const both: RoleInput = { ...plan, adapters: [{ id: ONE, models: [OPUS, SONNET] }, { id: TWO, models: [HAIKU], billed: true }] };
-    expect(row({ ...both, size: 'trivial' }, 'worker').model).toBe(identityOf(ONE, SONNET));
-    expect(row({ ...both, size: 'trivial' }, 'worker').line).toBeUndefined();
-    expect(row({ ...both, size: 'large' }, 'worker').model).toBe(identityOf(ONE, OPUS));
+    expect(row({ ...both, workerModel: 'haiku' }, 'worker').model).toBe(identityOf(ONE, SONNET));
+    expect(row({ ...both, workerModel: 'haiku' }, 'worker').line).toBeUndefined();
   });
 
   it('leaves an adapter that lists no model of the line on its own rule', () => {
-    expect(row({ ...machine, size: 'trivial' }, 'worker').model).toBe(identityOf(ONE, 'one-small'));
-  });
-
-  it('warms a spare and walks every adapter by the same rule', () => {
-    expect(workerModelOn(plan, ONE)).toBe(OPUS);
-    expect(workerModelOn({ ...plan, size: 'trivial' }, ONE)).toBe(HAIKU);
-    expect(modelForRole({ ...plan, size: 'trivial' }, { role: 'worker', adapter: ONE, against: '' })).toBe(HAIKU);
-    expect(reviewing(plan, OPUS)).toBe(SONNET);
-    expect(reviewing(plan, SONNET)).not.toBe(SONNET);
-  });
-
-  // First-time walk, 2026-11-28: doctor and the picker named opus for the worker and sonnet for the reviewer, while every
-  // small task ran sonnet and its review the model kept apart from it. The table asked about no task names big work,
-  // and carries what each smaller size runs — the very answer the table gives that size's spawn.
-  it('says what each smaller size runs, where it is not the row’s own model, from the table the spawn asks', () => {
-    const rows = roleRows(plan);
-    for (const role of ['worker', 'reviewer'] as const) {
-      const said = rows.find((r) => r.role === role)?.sizes ?? [];
-      for (const size of ['small', 'trivial'] as const) {
-        const spawned = row({ ...plan, size }, role).model;
-        expect(said.find((s) => s.size === size)?.model ?? row(plan, role).model).toBe(spawned);
-      }
-    }
-    expect(rows.find((r) => r.role === 'worker')?.sizes).toEqual([{ size: 'small', model: identityOf(ONE, SONNET) }, { size: 'trivial', model: identityOf(ONE, HAIKU) }]);
-    expect(sizesSaid(rows.find((r) => r.role === 'worker')?.sizes ?? [])).toBe(`small tasks run ${SONNET} · tiny tasks run ${HAIKU}`);
-    // A task asks with its size, and an explicit pick runs one model at every size: neither carries sizes.
-    expect(row({ ...plan, size: 'small' }, 'worker').sizes).toBeUndefined();
-    expect(row({ ...plan, workerModel: 'opus' }, 'worker').sizes).toBeUndefined();
+    expect(row({ ...machine, workerModel: 'haiku' }, 'worker').model).toBe(row(machine, 'worker').model);
   });
 
   it('keeps the reviewer apart from the writer a worker row naming nothing sends work to', () => {
-    const none: RoleInput = { ...plan, front: '', fronts: [] };
     const wrote = unnamedWriter(none);
-    expect(wrote).toBe(identityOf(ONE, OPUS));
     expect(row(none, 'worker').model).toBe('');
     expect(row(none, 'reviewer').model).toBe(row(none, 'reviewer', wrote).model);
-    const shown = tableRows(none);
-    expect(shown.find((r) => r.role === 'worker')).toMatchObject({ model: wrote, line: 'opus', sizes: [{ size: 'small', model: identityOf(ONE, SONNET) }, { size: 'trivial', model: identityOf(ONE, HAIKU) }] });
-    expect(shown.filter((r) => r.role !== 'worker')).toEqual(roleRows(none).filter((r) => r.role !== 'worker'));
+    expect(tableRows(none).filter((r) => r.role !== 'worker')).toEqual(roleRows(none).filter((r) => r.role !== 'worker'));
   });
 
-  // Walk 2, 2026-11-28: `/model` said "worker: no line — nothing named — headroom decides among what is installed" and
-  // "reviewer: sonnet line — … · difference — it must not be the model it reviews — the same family's other model · auto: a
-  // review reads, so it runs on sonnet · for big tasks — small tasks run opus-5". One sentence a role, in plain words.
-  it('says which model each role runs at each size, and the one reason, in a newcomer\'s words', () => {
-    const none: RoleInput = { ...plan, front: '', fronts: [] };
-    const rows = tableRows(none);
+  // Walk 2, 2026-11-28: `/model` said "worker: no line — nothing named — headroom decides among what is installed" and the
+  // reviewer row ran on. One sentence a role, in plain words.
+  it('says which model each role runs, and the one reason, in a newcomer\'s words', () => {
+    const rows = tableRows(plan);
     const said = (role: string): string => roleRunsSaid(rows.find((r) => r.role === role) ?? rows[0] ?? { role: 'front', model: '', by: 'detected default', why: '' }, rows);
-    expect(said('worker')).toBe(`worker: ${OPUS} big · ${SONNET} small · ${HAIKU} tiny`);
-    expect(said('reviewer')).toMatch(/^reviewer: \S+ big · \S+ small — never the writer's model$/u);
+    expect(said('worker')).toBe(`worker: ${SONNET} — the same as your chat`);
+    expect(said('reviewer')).toMatch(/^reviewer: \S+ — never the writer's model$/u);
     const all = rows.map((r) => roleRunsSaid(r, rows)).join('\n');
-    expect(all).not.toMatch(/headroom|line —|difference —|auto:|for big tasks —/u);
+    expect(all).not.toMatch(/headroom|line —|difference —|auto:|big/u);
     expect(all).not.toContain(`${ONE}:`);
     expect(roleRunsSaid({ role: 'worker', model: '', by: 'detected default', why: '' }, [])).toBe('worker: nothing signed in here can run it');
   });

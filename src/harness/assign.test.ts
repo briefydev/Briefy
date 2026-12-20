@@ -337,36 +337,31 @@ describe('the light placement (P16)', () => {
 });
 
 
-// The worker model (the owner, 2026-10-16; routed by size 2026-10-18): the task's own spec says its size, its line
-// says whether it is a fix round, and the placement carries the model `auto` resolved — the same one the row names.
-// Made-up models (R18).
+// The worker model: a task is placed on your own model whatever its spec says of its size, a review on the middle
+// line, and the placement carries the model the row names. Made-up models (R18).
 describe('the worker model a task is placed on', () => {
   const OPUS = 'x-opus-5-5', SONNET = 'x-sonnet-5', HAIKU = 'x-haiku-5-5';
   const PLAN = declared('codex', { models: [OPUS, SONNET, HAIKU] });
+  const front = `${familyOfAdapter('codex') ?? 'codex'}:${HAIKU}`;
   const placed = (spec: string, o: { readonly mode?: Mode; readonly pick?: WorkerModel } = {}): string | null | undefined =>
-    createAssign(optionsOf({ adapters: [PLAN], repoPolicy: () => 'full', ...(o.pick === undefined ? {} : { workerModel: () => o.pick ?? 'auto' }) }))
+    createAssign(optionsOf({ adapters: [PLAN], repoPolicy: () => 'full', front: () => front, fronts: () => [front], ...(o.pick === undefined ? {} : { workerModel: () => o.pick ?? 'auto' }) }))
       .rank({ ...taskOf(spec, o.mode), ...(o.mode === 'review' ? { against: `codex:${OPUS}` } : {}) })[0]?.model;
   const sized = (size: string): string => `change it\nSpec:\nSize: ${size}`;
 
-  it('places trivial work on haiku, small work on sonnet, a large build and an unsized line on opus', () => {
-    expect(placed(sized('trivial'))).toBe(HAIKU);
-    expect(placed(sized('small'))).toBe(SONNET);
-    expect(placed(sized('large'))).toBe(OPUS);
-    expect(placed(LARGE)).toBe(OPUS);
+  it('places work of every size, and a fix round, on the model answering you, with no guess from its spec', () => {
+    const fix = fixLineOf({ id: '3', brief: sized('large') }, [{ path: 'a.ts', line: 1, severity: 'must-fix', claim: 'wrong' }]);
+    expect([sized('trivial'), sized('small'), sized('large'), LARGE, fix].map((spec) => placed(spec))).toEqual([HAIKU, HAIKU, HAIKU, HAIKU, HAIKU]);
   });
 
-  it('places a review on sonnet, and a fix round on opus however small its spec reads', () => {
+  it('places a review on sonnet', () => {
     expect(placed(sized('small'), { mode: 'review' })).toBe(SONNET);
     expect(placed(sized('large'), { mode: 'review' })).toBe(SONNET);
-    expect(placed(fixLineOf({ id: '3', brief: sized('trivial') }, [{ path: 'a.ts', line: 1, severity: 'must-fix', claim: 'wrong' }]))).toBe(OPUS);
-    expect(placed(fixLineOf({ id: '4', brief: sized('small') }, [{ path: 'a.ts', line: 1, severity: 'must-fix', claim: 'wrong' }]))).toBe(OPUS);
   });
 
   it('places an explicit pick whatever the size says', () => {
     expect(placed(sized('large'), { pick: 'sonnet' })).toBe(SONNET);
     expect(placed(sized('large'), { pick: 'haiku' })).toBe(HAIKU);
     expect(placed(sized('trivial'), { pick: 'opus' })).toBe(OPUS);
-    expect(placed(sized('trivial'), { pick: 'auto' })).toBe(HAIKU);
   });
 });
 

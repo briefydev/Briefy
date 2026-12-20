@@ -196,7 +196,7 @@ it.each(['browser', 'device'])('keeps %s reads literal over MCP', async (hands) 
   const access: BrowserAccess = {
     session: () => Promise.resolve(null),
     gate: () => ({ card: () => Promise.resolve(null), line: 'read the page' }),
-    goals: () => ({ do: outcome, check: outcome, read: (url) => Promise.resolve(ok({ title: text, url, settled: true, lines: [] })) }),
+    goals: () => ({ do: outcome, check: outcome, read: (url) => Promise.resolve(ok({ title: text, url, settled: true, lines: [], from: 1, total: 0 })) }),
     device: () => ({ do: outcome, check: outcome, read: () => Promise.resolve(ok({ app: text, view: '', lines: [] })) }),
   };
   expect(await viaHosted(access, `${hands}_read`, { url: 'https://app.example' })).toEqual({ content: [{ type: 'text', text }] });

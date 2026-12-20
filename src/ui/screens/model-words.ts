@@ -3,7 +3,6 @@
 import type { Role } from '../../core/roles.js';
 import type { FrontListResult } from '../../core/rpc.js';
 import { shortOf, shortOfIdentity } from '../../providers/models.js';
-import { sizesSaid } from '../../harness/roles.js';
 
 type Front = FrontListResult['fronts'][number];
 type RoleRow = FrontListResult['roles'][number];
@@ -16,10 +15,7 @@ type RoleRow = FrontListResult['roles'][number];
 const WHY: Readonly<Record<string, string>> = { 'chosen for this role': 'chosen', 'follows the model you chose': 'same as your chat', 'measured in this repo': 'did the most work here', 'fell back': 'fell back — not installed', 'key off': 'your API key is off' };
 /** The reviewer follows your chat's family on a model the worker is not on (`roles.ts independent`). */
 const APART = 'never the worker’s model';
-const whyOf = (row: RoleRow): string => {
-  if (row.sizes !== undefined && row.sizes.length > 0) return `big tasks · ${sizesSaid(row.sizes)}`;
-  return row.role === 'reviewer' && row.by === 'follows the model you chose' ? APART : WHY[row.by] ?? row.by;
-};
+const whyOf = (row: RoleRow): string => (row.role === 'reviewer' && row.by === 'follows the model you chose' ? APART : WHY[row.by] ?? row.by);
 
 /** Whether a picker row is the **current** one, and why. For **you** it is the front's own selection; for every
  *  other role it is the row that stands for what that role runs on (`fronts.roles[].front`). It used to be

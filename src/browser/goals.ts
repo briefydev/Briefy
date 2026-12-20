@@ -26,7 +26,7 @@ type GoalOptions = { readonly show?: boolean; readonly said?: string };
 export type Goals = {
   readonly do: (goal: string, url?: string, o?: GoalOptions) => Promise<Result<Outcome, string>>;
   readonly check: (claim: string, url?: string) => Promise<Result<Outcome, string>>;
-  readonly read: (url: string) => Promise<Result<Page, string>>;
+  readonly read: (url: string, from?: number) => Promise<Result<Page, string>>;
 };
 
 /** What a goal runs with: the driver's deps with the link read at the call — a process with none says so — and
@@ -167,14 +167,14 @@ export const goalsOn = (d: GoalDeps): Goals => {
   return {
     do: (goal, url, o) => measured('do', () => drive('do', goal, url, o)),
     check: (claim, url) => measured('check', () => drive('check', claim, url)),
-    read: (url) => measured('read', () => {
+    read: (url, from) => measured('read', () => {
       const link = d.link();
       if (link === null) return Promise.resolve(err(NO_LINK));
       const at = readable(url);
       if (!at.ok) return Promise.resolve(at);
       // Where it was read, on the page itself: the front said "your Chrome isn't signed in" of Briefy's own headless
       // window, because nothing on a read said whose browser it was (2026-09-23 23:28).
-      return readPage(link, at.value, { signal: d.signal, ...(d.caller === undefined ? {} : { caller: d.caller }), screenshots: true }).then((r) => {
+      return readPage(link, at.value, { signal: d.signal, ...(d.caller === undefined ? {} : { caller: d.caller }), screenshots: true, from }).then((r) => {
         const where = link.where?.() ?? '';
         return r.ok && where !== '' ? ok({ ...r.value, where }) : r;
       });

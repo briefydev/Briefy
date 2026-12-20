@@ -307,17 +307,32 @@ const threaded = (reply: string, sent: string[] = []): Provider => {
     close: () => Promise.resolve(),
   };
 };
+/** The same conversation kept by Briefy, not by its CLI, each request's size as the vendor measured it. */
+const keptHere = (inner: Provider): Provider => ({
+  ...inner,
+  keepsHistory: false,
+  stream: async function* stream(req, signal) {
+    for await (const ev of inner.stream(req, signal)) yield ev.type === 'done' && ev.reading === undefined ? { ...ev, reading: { context: ev.usage.input + ev.usage.output, window: null, model: null } } : ev;
+  },
+});
 const typed = (input: string): Turn => ({ turnId: 't', kind: 'chat', input, signal: new AbortController().signal });
 const inputOf = async (s: Session, t: Turn): Promise<number> => {
   const r = await modelTurn(s, t);
   return r.ok ? r.value.usage.input : -1;
 };
 
-// T67 row 3: nothing on Briefy's side ever trimmed a thread the vendor keeps.
 describe('the front\'s thread', () => {
-  it('is checkpointed and restarted past its share of the window, with its newest turns carried', async () => {
+  it('kept by its CLI, is left to the CLI’s own compaction however full it reads', async () => {
     const sent: string[] = [];
-    const plan = candidate('plan-a:model-a', () => threaded('noted', sent));
+    const { s, seen } = session(candidate('plan-a:model-a', () => threaded('noted', sent)));
+    for (let n = 1; n <= 3; n += 1) await modelTurn(s, typed(`${String(n)} ${'x'.repeat(FRONT.threadTokens * 2)}`));
+    expect(seen.filter((e) => e.type === 'front.restarted')).toHaveLength(0);
+    expect(sent.some((line) => line.startsWith('This conversation'))).toBe(false);
+  });
+
+  it('kept here, is checkpointed and restarted past its share of the window, with its newest turns carried', async () => {
+    const sent: string[] = [];
+    const plan = candidate('plan-a:model-a', () => keptHere(threaded('noted', sent)));
     const { s, seen } = session(plan);
     const big = 'x'.repeat(FRONT.threadTokens * 2);
     for (let n = 1; n <= 2; n += 1) await modelTurn(s, typed(`${String(n)} ${big}`));
@@ -347,12 +362,12 @@ describe('the front\'s thread', () => {
     const { s, seen } = session(candidate('plan-a:model-a', () => roomy));
     await modelTurn(s, typed('read my notes'));
     expect(seen.filter((e) => e.type === 'front.restarted')).toHaveLength(0);
-    expect(seen.find((e) => e.type === 'turn.done')).toMatchObject({ held: 31_129, window: 1_000_000, contextPolicy: { kind: 'checkpoint', limit: FRONT.threadMost } });
+    expect(seen.find((e) => e.type === 'turn.done')).toMatchObject({ held: 31_129, window: 1_000_000, contextPolicy: { kind: 'checkpoint', limit: 1_000_000 * FRONT.threadShare } });
   });
 
   it('carries the old thread\'s own account of itself, asked before it closed', async () => {
     const sent: string[] = [];
-    const { s } = session(candidate('plan-a:model-a', () => threaded('the draft is in notes.md:732', sent)));
+    const { s } = session(candidate('plan-a:model-a', () => keptHere(threaded('the draft is in notes.md:732', sent))));
     await modelTurn(s, typed(`1 ${'x'.repeat(FRONT.threadTokens * 4)}`));
     expect(sent.at(-1)).toMatch(/^This conversation restarts now/u);
     await modelTurn(s, typed('and now?'));
@@ -383,6 +398,7 @@ describe('the front\'s thread', () => {
 /** A kept thread that says it holds `size.now` tokens after each turn: past its share of its own 1M window, it restarts. */
 const sized = (sent: string[], size: { now: number }): Provider => ({
   ...threaded('noted', sent),
+  keepsHistory: false,
   // eslint-disable-next-line @typescript-eslint/require-await
   stream: async function* stream(req) {
     sent.push(lastUserContent(req.messages));
@@ -402,7 +418,7 @@ describe('a restarted thread', () => {
   /** A session whose next turn says its thread is full, so it restarts after it; `sent` is what each turn sent. */
   const restarting = (): { readonly s: Session; readonly seen: Stamped[]; readonly sent: string[]; readonly size: { now: number } } => {
     const sent: string[] = [];
-    const size = { now: FRONT.threadMost };
+    const size = { now: 1_000_000 * FRONT.threadShare };
     return { ...session(candidate('plan-a:model-a', () => sized(sent, size))), sent, size };
   };
 
@@ -423,7 +439,7 @@ describe('a restarted thread', () => {
     const part = 'y'.repeat(FRONT.carryTokens * 4 * 0.6);
     await modelTurn(s, typed(`oldest ${part}`));
     await modelTurn(s, typed(`middle ${part}`));
-    size.now = FRONT.threadMost;
+    size.now = 1_000_000 * FRONT.threadShare;
     await modelTurn(s, typed(`newest ${part}`));
     const opening = await nextOpening(s, sent, size);
     expect(opening).toContain(`- asked: newest ${part}\n`);
