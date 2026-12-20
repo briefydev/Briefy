@@ -37,7 +37,7 @@ import { watchClean } from './merge-card.js';
 import { heldInShadow } from './shadow.js';
 import { isGoalId } from '../core/goal.js';
 import type { Mode } from '../core/intent.js';
-import { publishedAsAsked } from './pr-asked.js'; import { decidedAgain } from './decided-again.js';
+import { decidedAgain } from './decided-again.js';
 
 export type DispositionInput = {
   readonly profile: Profile;
@@ -154,14 +154,10 @@ export type DispositionOptions = {
   readonly resume?: (taskId: string, evidence: string, by: 'briefy') => Promise<Result<string, string>>;
   /** One more task on a goal (`goal-stack.ts joinGoal`): what a goal the queue sent back goes back to work with. */
   readonly join?: (goalId: string, brief: string, mode: Mode) => Result<string, string>;
-  /** Existing publishing capability callback, including repo creation where the goal asked for it.
-   *  Retained for callers; publishing capability never releases a goal member on its own. */
-  readonly perTask?: (goalId: string) => Promise<boolean>;
   /** The repo whose reviews a restart reads back (`resumeFinished`); absent — a test — and nothing is read. */
   readonly repo?: string;
   /** Where a large task's second attempt starts (`race.ts`, S3); absent — a test — and none is filed. */
   readonly start?: StartTask;
-  /** `/pr` with nobody to ask: the pull request a request asked for, once its review passed (`pr-asked.ts`). */ readonly publish?: (taskId: string) => Promise<Result<string, string>>;
 };
 
 /** Which identities actually ran this task, from the usage the ledger already keeps: one row per leg, and a
@@ -276,8 +272,6 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     const line = standsAt(of, fix, blockingIn(findingsOf(o.store, of.id)).length, unread);
     if (of.lastAction !== line) say(of.id, line);
   };
-  /** The legacy callback prepares the repo; publication policy never depends on its result. */
-  const prepareGoal = async (row: TaskRow): Promise<void> => { if (row.goalId !== null) await o.perTask?.(row.goalId); };
   /** An empty fix identity can mean the findings went back into this task's own session (decision 22). Delivery may
    *  have waited, started or failed while the verdict read its gates: narrate from the current row. */
   const standReviewed = (row: TaskRow): void => {
@@ -310,7 +304,6 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
       declaredChecks: vouching, ...notesOf([vouching === 0 || ran === null ? '' : saysUngated(ran) ? `${ran} on it` : ran, unread ?? '', added.length === 0 ? '' : `checks this task added itself, not counted as declared: ${added.join(', ')}`]),
     };
     if (row.goalId !== null) wouldTake.set(row.id, heldOn(disposeOf({ ...input, goalId: null }), hold));
-    await prepareGoal(row);
     return { ...heldOn(disposeOf({ ...input, goalId: row.goalId }), hold), over: input.over };
   };
   /** Whether the merge queue takes this task's merge — asked as the merge itself asks it (`results.ts mergeTask`). */
@@ -343,7 +336,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
   const decideOnce = async (e: Reviewed): Promise<void> => {
     const decided = taskIn(o.store, e.taskId)?.state === 'merged' ? null : await verdictFor(e);
     if (decided === null) return;
-    if (!decided.verdict.take) { if (!(await publishedAsAsked(o, decided.row, blockingOf(e)))) notTaken(decided.row, decided.verdict, e); } else await taken(e.taskId, decided.verdict.note);
+    if (!decided.verdict.take) notTaken(decided.row, decided.verdict, e); else await taken(e.taskId, decided.verdict.note);
   };
   /** One decision per task at a time, on the row the one before left; merged work has nothing left to decide (2026-12-10). */
   const deciding = new Map<string, Promise<void>>();

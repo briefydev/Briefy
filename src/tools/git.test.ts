@@ -123,7 +123,7 @@ describe('a checkout change in a project too large to keep for ^Z', () => {
   });
 });
 
-describe('the PR the line asked for', () => {
+describe('the PR the model asks for with `pr`', () => {
   it('opens it with gh under the git tool’s settings', async () => {
     // GitHub by its address, a folder where the push goes: the push lands, and gh is asked for the PR.
     const { repo, origin } = await withOrigin('https://github.com/example/app.git');
@@ -131,8 +131,8 @@ describe('the PR the line asked for', () => {
     execFileSync('git', ['-C', repo, 'switch', '-q', '-c', 'feat/x']);
     const asked: { readonly args: readonly string[]; readonly env?: Readonly<Record<string, string>> }[] = [];
     const stand: Gh = (_cwd, args, o) => { asked.push({ args, ...(o?.env === undefined ? {} : { env: o.env }) }); return Promise.resolve(ok('https://github.com/example/app/pull/1')); };
-    const c = { ...toolCtx(repo), turnLine: 'open a PR' };
-    const r = await gitWith(stand).invoke({ args: ['push', '-u', 'origin', 'feat/x'] }, c);
+    const c = toolCtx(repo);
+    const r = await gitWith(stand).invoke({ args: ['push', '-u', 'origin', 'feat/x'], pr: true }, c);
     expect(r.ok && String(r.value)).toContain('opened its pull request');
     const made = asked.find((a) => a.args.includes('create'));
     expect(made?.env).toMatchObject({ GIT_CONFIG_KEY_0: 'core.hooksPath', GIT_CONFIG_VALUE_0: '/dev/null', GIT_CONFIG_KEY_1: 'core.fsmonitor', GIT_CONFIG_VALUE_1: 'false' });

@@ -24,7 +24,6 @@ import { clip } from './landing.js';
 import { blockingOf, mustFixLine } from './severity.js';
 import { STARTUP_HOLD } from './silence.js';
 import { onRow } from './stuck.js';
-import { NOT_PUBLISHED, PUBLISHED_AS_ASKED } from './pr-asked.js';
 
 const SUMMARY_CHARS = 200;
 /** A failure's reason, said whole up to here, then `… /report N has the rest` (`wholeWhy`). */
@@ -122,8 +121,6 @@ const reviewedLine = (e: Of<'task.reviewed'>): string => {
  *  lost `/merge N` in mid-word. */
 const alertLine = (e: Of<'task.alert'>): string | null => {
   if (e.kind === 'no-take') return `${isGoalId(e.taskId) ? `goal ${e.taskId}` : `#${e.taskId}:`} ${wholeWhy(e.detail, e.taskId)}`;
-  // The pull request asked for, pushed by Briefy as the work finished (`pr-asked.ts`), or why not: news, the job's last line.
-  if (e.kind === 'pr' && (e.detail.startsWith(PUBLISHED_AS_ASKED) || e.detail.startsWith(NOT_PUBLISHED))) return `#${e.taskId}: ${wholeWhy(e.detail, e.taskId)}`;
   return e.kind === 'no-start' && e.why !== undefined ? `task #${e.taskId} is ${NOT_STARTED}${parkedWhy(e.why)}` : null;
 };
 

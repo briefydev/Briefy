@@ -1003,28 +1003,29 @@ describe('durable task completion evidence', () => {
     } finally { h.store.close(); }
   });
 
-  it('refuses a clipped formatted owner line as proof of a complete new request', async () => {
+  it('hands over an owner line whole where the input carries only its clipped rendering', async () => {
     const h = await completionWork();
     try {
-      const text = 'required boundary '.repeat(30);
+      const text = 'required boundary '.repeat(30).trim();
       expect(h.bus.emit({ type: 'task.told', taskId: h.id, text })).not.toBeNull();
       const rendered = ownersWord(h.store, h.id);
       expect(rendered).not.toContain(text);
-      expect(taskCompletion.dispatchRequest(h.store, h.id, rendered).ok).toBe(false);
+      expect(valueOf(taskCompletion.dispatchRequest(h.store, h.id, rendered)).input).toContain(text);
     } finally { h.store.close(); }
   });
 
   it.each([
     { kind: 'private', by: undefined }, { kind: 'long', by: undefined },
     { kind: 'private', by: 'briefy' }, { kind: 'long', by: 'briefy' },
-  ] as const)('guards $kind owner history while leaving Briefy history marked $by out of a fresh turn', async ({ kind, by }) => {
+  ] as const)('hands over $kind owner history with secret values hidden, leaving Briefy history marked $by out of a fresh turn', async ({ kind, by }) => {
     const h = await completionWork();
-    const text = kind === 'private' ? 'token: never-replay-this-value' : 'requirement '.repeat(40);
+    const secret = 'sk-never0replay0this0value';
+    const text = kind === 'private' ? `token: ${secret}` : 'requirement '.repeat(40).trim();
     try {
       expect(h.bus.emit({ type: 'task.told', taskId: h.id, text, ...(by === undefined ? {} : { by }) })).not.toBeNull();
-      const replay = taskCompletion.dispatchRequest(h.store, h.id, 'previously prepared input');
-      expect(replay.ok).toBe(by === 'briefy');
-      if (by === 'briefy') expect(valueOf(replay).input).not.toContain(text);
+      const replay = valueOf(taskCompletion.dispatchRequest(h.store, h.id, 'previously prepared input')).input;
+      expect(replay.includes(kind === 'private' ? 'token: [secret hidden]' : text)).toBe(by === undefined);
+      expect(replay).not.toContain(secret);
       expect(taskCompletion.dispatchRequest(h.store, h.id, `directly supplied: ${text}`).ok).toBe(true);
     } finally { h.store.close(); }
   });

@@ -11,7 +11,7 @@ import { initial, reduce } from '../ui/state.js';
 import { commitFiles, fixtureRepo, gitSync, NO_RULES } from '../workers/fixture.js';
 import { unjailed } from '../workers/jail.js';
 import { bootHarness, filedTask, freshStore, goalRunnerOn, noTasks, recordedHarness, reportDone, settled, workerStarted } from './fixture.js';
-import { holderOf, joinGoal, openGoalBranch, type Joining } from './goal-stack.js';
+import { joinGoal, openGoalBranch, type Joining } from './goal-stack.js';
 import { delegated } from './delegated.js';
 import { filePlanTasks, planParentGoal } from './goal-planning.js';
 import type { Plan } from '../core/goal.js';
@@ -47,26 +47,11 @@ const withOpenGoal = async (state: 'done' | 'merged' = 'done'): Promise<{ readon
   return { h, repo };
 };
 
-describe('which unmerged goal a line builds on', () => {
-  it('is the goal whose branch holds a file the words name and HEAD lacks', async () => {
+describe('a new goal beside an unmerged one', () => {
+  it('is cut from HEAD, whatever files its words name', async () => {
     const { h, repo } = await withOpenGoal();
-    const on = await holderOf(h.store, repo, ['In src/cli.js, attribute each coupon’s line amount in engine order']);
-    expect(on === null ? null : { id: on.goal.id, path: on.path }).toEqual({ id: 'g1', path: 'src/cli.js' });
-    expect(await holderOf(h.store, repo, ['Add validation to `coupons.json` loading.'])).not.toBeNull();
-  });
-
-  it('is none where HEAD has the file, nothing is named, or the goal is merged', async () => {
-    const open = await withOpenGoal();
-    expect(await holderOf(open.h.store, open.repo, ['fix the rounding in src/cart.js'])).toBeNull();
-    expect(await holderOf(open.h.store, open.repo, ['make the shop production ready'])).toBeNull();
-    const merged = await withOpenGoal('merged');
-    expect(await holderOf(merged.h.store, merged.repo, ['harden src/cli.js'])).toBeNull();
-  });
-
-  it('cuts a new goal from that goal’s branch, so its plan finds the files it names', async () => {
-    const { h, repo } = await withOpenGoal();
-    const opened = await openGoalBranch({ store: h.store, repo, rules: NO_RULES }, 'make the cli production ready', ['Add arg validation to src/cli.js']);
-    expect(opened.ok && existsSync(join(opened.value.path, 'src/cli.js'))).toBe(true);
+    const opened = await openGoalBranch({ store: h.store, repo, rules: NO_RULES }, 'make the cli production ready');
+    expect([opened.ok, opened.ok && existsSync(join(opened.value.path, 'src/cli.js'))]).toEqual([true, false]);
   });
 });
 
@@ -296,13 +281,15 @@ describe('a goal awaiting a task whose checks refused it', () => {
 });
 
 describe('the filing door', () => {
-  it('files a line about a file only an unmerged goal has onto that goal, and says so', async () => {
+  it('files a line about a file only an unmerged goal has onto that goal only where the chat names the goal', async () => {
     const { h, repo } = await withOpenGoal();
     const joins: string[] = [];
     const tasks = { ...noTasks, join: (goalId: string) => { joins.push(goalId); return ok(`→ implement #12 on goal ${goalId}`); } };
-    const said = await delegated({ cwd: repo, repo, store: h.store, bus: h.bus, tasks, asker: h.asker, offer: () => Promise.resolve(err('no offer in this test')) }, 'In src/cli.js, attribute each coupon line in engine order', { spec: { doneWhen: [], constraints: [] } });
-    expect(joins).toEqual(['g1']);
-    expect(said).toBe('→ implement #12 on goal g1 — src/cli.js is only on goal g1, not merged yet');
+    const o = { cwd: repo, repo, store: h.store, bus: h.bus, tasks, asker: h.asker, offer: () => Promise.resolve(err('no offer in this test')) };
+    await delegated(o, 'In src/cli.js, attribute each coupon line in engine order', { spec: { doneWhen: [], constraints: [] } });
+    expect(joins).toEqual([]);
+    const said = await delegated(o, 'In src/cli.js, attribute each coupon line in engine order', { spec: { doneWhen: [], constraints: [] }, onGoal: 'g1' });
+    expect([joins, said]).toEqual([['g1'], '→ implement #12 on goal g1']);
   });
 });
 

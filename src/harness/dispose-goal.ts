@@ -28,7 +28,6 @@ import type { Profile } from './modes.js';
 import { FIX_MARKER } from './integrate.js';
 import { markMerged } from './landed.js'; import { rowSaved } from './task-row.js';
 import { dialStill } from './merge-wait.js';
-import { onPublished, REPO_WAIT, withoutRepoWait } from './goal-publish.js';
 import { heldInShadow } from './shadow.js';
 import { reviewFinished } from './findings.js';
 import { reviewable } from './review-session.js';
@@ -110,15 +109,12 @@ const goalRow = (store: Store, goalId: string): GoalRow | undefined => goalIn(st
  *  not have: a goal's own summary **is** what it is worth, and "why it did not land" is part of that — so the
  *  line is appended to the report the goal just wrote rather than replacing it. The event carries the goal's id
  *  in the same field a task's does, which is how every client already keys a board row.
- *  A wait for its repo stays on the row through any other hold — a lower dial, shadow — and a newer one replaces it.
  *  `news: false` says it as `shadow-held`, for the row alone: shadow's hold is no news, since the goal's done line already offered its
  *  `/merge` (the sixth walk, 2026-11-29: "goal g1 done … /merge g1 lands it", then "not taken — …" for the same step). */
 const holdGoal = (o: Pick<GoalDeps, 'store' | 'bus'>, row: { readonly id: string; readonly summary: string }, why: string, news = true): void => {
   const said = `${NOT_TAKEN}${why}`;
   if (row.summary.endsWith(said)) return; // a merge made again and held the same way is no news
-  const reported = withoutRepoWait(row.summary);
-  const base = reported ?? row.summary;
-  if (reported === null || why.startsWith(REPO_WAIT)) o.store.updateGoal(row.id, { summary: base === '' ? said : `${base} · ${said}` });
+  o.store.updateGoal(row.id, { summary: row.summary === '' ? said : `${row.summary} · ${said}` });
   o.bus.emit({ type: 'task.alert', taskId: row.id, kind: news ? 'no-take' : 'shadow-held', detail: said });
 };
 
@@ -212,24 +208,12 @@ export const goalDisposition = (o: GoalDeps): { readonly stop: () => void; /** J
       });
     });
   };
-  /** A finished goal held for its GitHub repo is judged again once the repo is made — and at a start, which may be the
-   *  first after it was (`goal-publish.ts`). One that already has a PR is the PR watch's. */
-  const repoMade = (): void => {
-    const goals = o.store.goals();
-    for (const g of goals.ok ? goals.value : []) {
-      if (withoutRepoWait(g.summary) === null || g.state !== 'done' || g.repo !== (o.repo ?? o.cwd)) continue;
-      const pr = o.store.prOf(g.id);
-      if (pr.ok && pr.value === null) judged({ goalId: g.id, failed: 0 });
-    }
-  };
-  const unheard = onPublished(o.cwd, repoMade);
-  repoMade();
   const unsubscribe = o.bus.subscribe((e) => {
     if (e.type === 'task.merged') taskMerged(e.taskId);
     else if (e.type === 'goal.done') judged(e);
   });
   return {
-    stop: () => { unheard(); unsubscribe(); },
+    stop: () => { unsubscribe(); },
     again: (goalId) => { judged({ goalId, failed: 0 }); },
   };
 };

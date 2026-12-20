@@ -22,7 +22,7 @@ import { git } from './results.js';
 import { worded } from './merge-way.js';
 import { landingNow } from './lands-on.js';
 import { awaitsGoalJudgment, goalCompletion, holdsWork, verifiedGoal } from './goal-check.js';
-import { joinOptions, type JoinAfter, dependencyGoal, fileGoalTask, joinGoal, noteWithStack, openGoalBranch, recheckGoal, type JoinTask } from './goal-stack.js';
+import { joinOptions, type JoinAfter, dependencyGoal, fileGoalTask, joinGoal, openGoalBranch, recheckGoal, type JoinTask } from './goal-stack.js';
 import { clip, createLanding, DONE_STATES, FAILED_STATES, TERMINAL } from './landing.js';
 import { judgedInHome } from './landed.js';
 import type { Profile } from './modes.js';
@@ -263,9 +263,9 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
   /** The goal's branch exists before its first task does, so every task starts from it (§11m). Without a repo
    *  (tests, a boot outside a checkout) there is nothing to integrate into and the goal simply runs its tasks.
    *  A branch that could not be made is said out loud, here and in the goal's report (R20 review). */
-  const openBranch = async (goalId: string, plan: Plan, expected: string): Promise<void> => {
+  const openBranch = async (goalId: string, expected: string): Promise<void> => {
     if (o.repo === '' || checkoutOf(goalId) !== null) return;
-    const opened = await openGoalBranch({ store: o.store, repo: o.repo, rules: o.rules(), fresh: { bus: o.bus, asker: o.asker, dial: o.profile, goalId } }, goalRow(goalId)?.line ?? goalId, plan.tasks.map((t) => t.line));
+    const opened = await openGoalBranch({ store: o.store, repo: o.repo, rules: o.rules(), fresh: { bus: o.bus, asker: o.asker, dial: o.profile, goalId } }, goalRow(goalId)?.line ?? goalId);
     if (!stillAccepted(goalId, expected)) return;
     if (opened.ok) {
       o.store.updateGoal(goalId, { worktree: opened.value.path, branch: opened.value.branch, base: opened.value.base });
@@ -289,7 +289,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     if (!stillAccepted(goalId, expected)) return;
     if (!inputs.ok) { fail(goalId, inputs.error); return; }
     const plan = planWithInputs(accepted, inputs.value);
-    o.setProfile(profile); await openBranch(goalId, plan, expected);
+    o.setProfile(profile); await openBranch(goalId, expected);
     if (planHeld(goalId)) return;
     const filed = filePlanTasks({ ...o, approval: { expected, accepted } }, goalId, plan);
     if (filed.ok) advance(goalId); else if (stillAccepted(goalId, expected)) fail(goalId, filed.error);
@@ -305,7 +305,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     const kept = parsePlan(goalRow(g.id)?.plan ?? null), asked = inputs.value(g.line);
     const whole = { tasks: singlePlan(asked, 'implement').tasks.map((t) => ({ ...t, line: asked.split('\n')[0] ?? '', carries: [asked] })) };
     const plan = planWithInputs(kept ?? whole, inputs.value);
-    const note = await noteWithStack(o.store, o.repo, plan.tasks.map((t) => t.line), kept === null ? OLD_GOAL : '');
+    const note = kept === null ? OLD_GOAL : '';
     // The card retains a late answer under the owner's pause without approving or starting it.
     const approved = await card(g.id, g.line, plan, note); if (approved !== null) await approve(g.id, approved);
   };

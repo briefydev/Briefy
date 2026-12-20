@@ -1,10 +1,7 @@
-// One way to keep a line as memory (R7). Four doors reach it: the composer's memory turn (`front.ts`), the
-// front's `remember` tool, a tool-less front's spoken `remember: <fact>` line (`harness/turn.ts`), and `/import`'s
-// lines from your CLIs (`harness/import-said.ts`) — and every one of them classifies the line the same way and
-// answers with the curator's own ack.
+// One way to keep a line as memory: the chat's `remember` tool and `/import`'s lines from your CLIs
+// (`harness/import-said.ts`) classify it the same way and answer with the curator's own ack.
 import type { Curator } from './curator.js';
 import { limitOfRule } from '../core/limits.js';
-import { unsureKindRest } from '../core/router.js';
 import { whereSaid } from '../core/words.js';
 import { preferenceOf, RULE_OPENS } from '../core/prefer.js';
 import { liftOf, memoryRef } from './rules.js';
@@ -17,7 +14,7 @@ const MEMORY_PHRASE = /^(#\s*|remember:?|note that|note:|from now on|rule:)\s*(t
 /** "remember this rule: …", "remember as a fact …": the line names its own kind (S47/S67/S108), and those words are
  *  how it asks, not the memory. "this rule of thumb" is a fact about a rule, and keeps its words. */
 const ASKS_KIND = /^(?:remember|note)\s+(?:this|as\s+a)\s+(rule|fact)\b(?!\s+of\b)\s*:?\s*/iu;
-export const askedKind = (line: string): string | undefined => ASKS_KIND.exec(line)?.[1]?.toLowerCase();
+const askedKind = (line: string): string | undefined => ASKS_KIND.exec(line)?.[1]?.toLowerCase();
 
 /** **A money or worker limit, without the words around it** (S47/S67/S108): "Remember this rule for this repo: spend
  *  up to $200 a day. Only that, one step." was kept whole, as a project fact, and the floors read no lift off it
@@ -72,10 +69,6 @@ export const proposeLine = (curator: Curator, o: Line): ReturnType<Curator['prop
  *  is answered with the enforcer that will hold it — and, for `never ask me`, with the two it declines instead
  *  of asking about (P12). */
 export const keep = (curator: Curator, o: Line): string => {
-  // When unsure, ask once (S47/S67/S108): a line unsure of its kind keeps nothing, and the chips answer the question
-  // with a line that names its kind (`ui/offer.ts`). A kind the caller said settles it.
-  const unsure = o.kind === undefined ? unsureKindRest(o.text) : null;
-  if (unsure !== null) return `Nothing kept yet: keep “${unsure}” as a rule, or as a fact about this project?`;
   const r = proposeLine(curator, o);
   if (!r.ok) return `not kept: ${r.error}`;
   return r.value.kept ? r.value.ack : `already known (${memoryRef(r.value.id)})`;

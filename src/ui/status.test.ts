@@ -65,12 +65,9 @@ const inputOf = (over: Partial<StatusInput> = {}): StatusInput => ({
   ...over,
 });
 
-describe('the line being typed, said on the bar (task row 93)', () => {
-  it('says a rule will hold where, and where ⇥ moves it — kept to the last as the bar narrows', () => {
-    const rule = { text: '# rule · every project · ⇥ this project', short: '# rule · every project' };
-    expect(statusOf(inputOf({ rule })).hint).toEqual({ item: null, ...rule, last: true });
-    // A `!` line is still shell mode first: it runs as you, whatever it says.
-    expect(statusOf(inputOf({ rule, shell: true })).hint.text).toBe('! shell · runs on this machine, as you');
+describe('the line being typed, said on the bar', () => {
+  it('says a `!` line runs as you', () => {
+    expect(statusOf(inputOf({ shell: true })).hint.text).toBe('! shell · runs on this machine, as you');
   });
 });
 

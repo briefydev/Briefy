@@ -392,15 +392,14 @@ describe('what a restart picks up again', () => {
     const id = await finishedReviewed(store, cwd, goal.value);
     await recordExistingGoalParts({ store, bus }, goal.value);
     const merge = vi.fn<DispositionOptions['merge']>(() => Promise.resolve(ok('published')));
-    const prepare = vi.fn(() => Promise.resolve(true));
-    const boot = () => createDisposition({ store, bus, cwd, repo: cwd, profile: () => 'full-auto', merge, perTask: prepare });
+    const boot = () => createDisposition({ store, bus, cwd, repo: cwd, profile: () => 'full-auto', merge });
     let disposition = boot();
     try {
       bus.emit({ type: 'task.verified', taskId: id, passed, checks: [{ name: 'test', ok: passed, evidence: passed ? 'passed' : 'failed', rule: '' }] });
       bus.emit({ type: 'task.reviewed', taskId: id, reviewTaskId: '', adapter, blockers: 0, blocking: 0, fixTaskId: '', findings: [] });
-      const heldForGoal = async (): Promise<void> => { await vi.waitFor(() => { expect(prepare).toHaveBeenCalledWith(goal.value); }); expect(merge).not.toHaveBeenCalled(); };
+      // The task's own merge never comes: the calls below are the goal's alone.
+      const heldForGoal = async (): Promise<void> => { await settled(); expect(merge).not.toHaveBeenCalled(); };
       await heldForGoal();
-      prepare.mockClear();
       disposition.stop();
       disposition = boot();
       await heldForGoal();
@@ -913,71 +912,30 @@ describe('where the work stands when nothing more will happen to it', () => {
   });
 });
 
-// The fourth 17-job matrix, 2026-12-01: devjson's request said "A pull request is open with the change", the review
-// passed, and the branch waited on "Push the branch of #1 to origin?" while a plain agent CLI had pushed.
-describe('the pull request the request asked for', () => {
+describe('a request that mentions a pull request', () => {
   const ASKED = 'Add a --json flag to the CLI, then open a PR.\nDone when: A pull request is open with the change';
   /** One finished task of `brief` reviewed with `blocking` must-fix on `dial`: what was published, merged and said. */
-  const finished = async (o: { readonly brief: string; readonly dial: Profile; readonly blocking?: number; readonly publish?: Result<string, string>; readonly branch?: string; readonly inSession?: true }) => {
+  const finished = async (o: { readonly brief: string; readonly dial: Profile; readonly blocking?: number; readonly branch?: string; readonly inSession?: true }) => {
     const h = recordedHarness();
     const cwd = await fixtureRepo({ [DECLARATION]: declarationText([{ name: 'test', run: 'true' }]) }, 'declares test');
     const published: string[] = [], merged: string[] = [];
     let dialRead = 0;
-    createDisposition({ store: h.store, bus: h.bus, cwd, profile: () => { dialRead += 1; return o.dial; }, merge: (id) => { merged.push(id); return Promise.resolve(ok(`merged ${id}`)); }, publish: (id) => { published.push(id); return Promise.resolve(o.publish ?? ok(`opened PR #7 for task ${id}`)); } });
+    createDisposition({ store: h.store, bus: h.bus, cwd, profile: () => { dialRead += 1; return o.dial; }, merge: (id) => { merged.push(id); return Promise.resolve(ok(`merged ${id}`)); } });
     const id = filedTask(h, o.brief, { state: 'done', branch: o.branch ?? `briefy/task-asked-${o.dial}`, adapter: 'codex', model: 'm1' });
     await reviewableProse(h.store, cwd, id);
     const blocking = o.blocking ?? 0;
     h.bus.emit({ type: 'task.reviewed', taskId: id, reviewTaskId: '', adapter: 'raw-openai', blockers: blocking, blocking, fixTaskId: '', ...(o.inSession === undefined ? {} : { inSession: true }), findings: [] });
-    // The verdict reads the dial once, and the publication once more — or a take merges: whatever it does has begun.
-    await vi.waitFor(() => { expect(dialRead >= 2 || merged.length > 0).toBe(true); });
+    await vi.waitFor(() => { expect(dialRead >= 1 || merged.length > 0).toBe(true); });
     await settled();
     const pushedSaid = (): number => h.seen.filter((e) => e.type === 'task.landing' && e.taskId === id && e.pushed !== undefined).length;
     return { h, id, published, merged, pushedSaid, cwd };
   };
 
-  it('is published once the review passed, said on its row as news, and no push is offered after it', async () => {
-    const { h, id, published, merged, pushedSaid } = await finished({ brief: ASKED, dial: 'auto-edits' });
-    await vi.waitFor(() => { expect(published).toEqual([id]); });
-    await vi.waitFor(() => { expect(taskIn(h.store, id)?.lastAction).toBe(`published as you asked — opened PR #7 for task ${id}`); });
-    expect([merged, pushedSaid(), h.seen.filter((e) => e.type === 'task.alert' && e.kind === 'pr').length]).toEqual([[], 1, 1]);
-  });
-
-  it.each([
-    ['manual, where every outward act asks', { brief: ASKED, dial: 'manual' as const }],
-    ['plan', { brief: ASKED, dial: 'plan' as const }],
-    ['a request that asked for none', { brief: 'Add a --json flag to the CLI', dial: 'auto-edits' as const }],
-    ['a request that refused one', { brief: 'Add a --json flag; never open a PR', dial: 'auto-edits' as const }],
-    ['a review with a must-fix', { brief: ASKED, dial: 'auto-edits' as const, blocking: 1 }],
-    ['a branch work lands on', { brief: ASKED, dial: 'auto-edits' as const, branch: 'main' }],
-  ])('is not published by itself on %s', async (_name, o) => {
-    const { published, merged, pushedSaid } = await finished(o);
-    expect([published, merged, pushedSaid()]).toEqual([[], [], 0]);
-  });
-
-  it('keeps the offer, the row saying why, where a rule refuses the push', async () => {
-    const why = 'your rule refuses this: never push — /why explains it, /override lets one through';
-    const { h, id, published, pushedSaid } = await finished({ brief: ASKED, dial: 'auto-edits', publish: err(why) });
-    await vi.waitFor(() => { expect(taskIn(h.store, id)?.lastAction).toBe(`not published by itself — ${why}`); });
-    expect([published, pushedSaid()]).toEqual([[id], 0]);
-  });
-
-  // The fifth 17-job matrix, 2026-12-01: the review's own check contradicted the request, the worker said so, and the
-  // must-fix was set down (`decided-again.ts`); the leg changed nothing, so no review read it again and nothing was pushed.
-  it('is published once a set-down must-fix leaves the reviewed commit clear, and not for a commit no review read', async () => {
-    const { h, id, published, cwd } = await finished({ brief: ASKED, dial: 'auto-edits', blocking: 1 });
-    expect(published).toEqual([]);
-    const branch = taskIn(h.store, id)?.branch ?? '';
-    const done = (upTo: string): void => {
-      h.store.updateTask(id, { summary: 'add --json flag', checks: 'test ✓', reviewFindings: JSON.stringify([{ path: 'src/cli.js', line: 1, severity: 'nit', claim: 'not a blocker, as the worker showed it contradicts the request' }]), review: { state: 'reviewed', blocking: 0, other: 1, confidence: null, upTo } });
-      h.bus.emit({ type: 'task.done', taskId: id, summary: 'add --json flag', confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch, firstDone: false, reviewOf: null });
-    };
-    done('0000000000000000000000000000000000000000');
-    done(gitSync(cwd, ['rev-parse', branch]).trim());
-    await vi.waitFor(() => { expect(published).toEqual([id]); });
-    await settled();
-    expect(published).toEqual([id]);
-    // The job's one closing line: what changed, its checks, and where it went.
-    await vi.waitFor(() => { expect(h.seen.filter((e) => e.type === 'task.alert' && e.kind === 'pr').map((e) => e.type === 'task.alert' ? e.detail : '')).toEqual([`published as you asked — add --json flag · checks: test ✓ · opened PR #7 for task ${id}`]); });
+  it('is never pushed or published by itself: only /pr, /publish or a card publishes', async () => {
+    for (const dial of ['auto-edits', 'manual'] as const) {
+      const { merged, pushedSaid, h } = await finished({ brief: ASKED, dial });
+      expect([merged, pushedSaid(), h.seen.filter((e) => e.type === 'task.alert' && e.kind === 'pr').length]).toEqual([[], 0, 0]);
+    }
   });
 
   // The drive of 2026-12-10: the must-fix went back into the task's session, the round changed nothing, and the goal sat
@@ -999,8 +957,7 @@ describe('the pull request the request asked for', () => {
   });
 
   it('leaves a full-auto take to its own merge, which publishes where the repo does', async () => {
-    const { id, published, merged } = await finished({ brief: ASKED, dial: 'full-auto' });
-    await vi.waitFor(() => { expect(merged).toEqual([id]); });
-    expect(published).toEqual([]);
+    const { id, merged, pushedSaid } = await finished({ brief: ASKED, dial: 'full-auto' });
+    await vi.waitFor(() => { expect([merged, pushedSaid()]).toEqual([[id], 0]); });
   });
 });

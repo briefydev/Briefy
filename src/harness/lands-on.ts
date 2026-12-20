@@ -9,7 +9,6 @@ import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { preferencesFor } from '../memory/preferences.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
-import { asksForPr } from '../core/words.js';
 import { titleOf } from '../ui/work-title.js';
 import { writeBranchFile } from '../workers/own-files.js';
 import { checkoutBranch, git as repoGit } from './landed.js';
@@ -71,10 +70,6 @@ export const sayLanding = async (d: Says, taskId: string, at: { readonly path: s
   d.bus.emit({ type: 'task.landing', taskId, branch: at.branch, landsOn, ...publishes });
 };
 
-/** Where origin is, in the words a done line says it. */
-const ORIGIN_WORDS: Readonly<Record<'folder' | 'host', string>> = { folder: 'a folder on this computer', host: 'a non-GitHub host' };
-/** A worker's words that speak of a pull request, read only to know whether Briefy must say its own word on one. */
-const SPEAKS_PR = /\bPR\b|pull request|\bgh\b/iu;
 
 /** The branches on origin whose tip is `head`, by a read of origin's refs: [] where it holds none or cannot be read. */
 const onOrigin = async (repo: string, head: string): Promise<readonly string[]> => {
@@ -86,12 +81,7 @@ const onOrigin = async (repo: string, head: string): Promise<readonly string[]> 
   });
 };
 
-/** **Briefy's own word on the pull request, as the work finishes** (the third 17-job matrix, 2026-11-30): origin was a bare
- *  repo on this disk, the worker's `gh` failed in its jail, and the done line relayed "PR not opened (gh blocked in jail)
- *  … open the PR from it on the host" — no PR can open there from anywhere — then offered "Push the branch of #1 to
- *  origin?" over a head origin/json-flag already held. Where origin is no GitHub, origin's refs are read: `pushed` names
- *  the branch already holding the head, and where the request or the worker spoke of a pull request, `published` says
- *  why there is none and where the branch is, whatever the worker said. On GitHub nothing is said here: `/pr` opens it. */
+/** Where origin is no GitHub, the branch on origin that already holds the finished head, so no push is offered. */
 /** Where origin is when it is no GitHub, or null where it is GitHub or there is none. */
 const notGithub = async (repo: string): Promise<'folder' | 'host' | null> => {
   const origin = await repoGit(repo, ['remote', 'get-url', '--push', 'origin']);
@@ -99,22 +89,17 @@ const notGithub = async (repo: string): Promise<'folder' | 'host' | null> => {
   const place = originPlace(origin.value.trim());
   return place === 'github' ? null : place;
 };
-/** Briefy's line on the pull request: why none opens, and where the branch is. */
-const publishedLine = (taskId: string, place: 'folder' | 'host', pushed: string | undefined): string =>
-  `no pull request: origin is ${ORIGIN_WORDS[place]}; ${pushed === undefined ? `the branch is not on origin — /pr ${taskId} pushes it` : `the branch is pushed to origin/${pushed}`}`;
 /** The work's branch and landing, where it lands alone on a branch of its own; null otherwise. */
 const ownLanding = (store: Says['store'], taskId: string): { readonly branch: string; readonly landsOn: string } | null => {
   const row = taskIn(store, taskId);
   return row === undefined || !landsAlone(row) || row.branch === null || row.branch === '' ? null : { branch: row.branch, landsOn: row.landsOn ?? '' };
 };
-export const sayPublished = async (d: Says, taskId: string, at: { readonly head: string; readonly request: string; readonly said: string }): Promise<void> => {
+export const sayPublished = async (d: Says, taskId: string, at: { readonly head: string }): Promise<void> => {
   const own = ownLanding(d.store, taskId);
   const place = own === null ? null : await notGithub(d.repo);
   if (own === null || place === null) return;
   const pushed = (await onOrigin(d.repo, at.head))[0];
-  const spoken = asksForPr(at.request) || SPEAKS_PR.test(at.said);
-  if (pushed === undefined && !spoken) return;
-  d.bus.emit({ type: 'task.landing', taskId, ...own, publishes: 'push', ...(pushed === undefined ? {} : { pushed }), ...(spoken ? { published: publishedLine(taskId, place, pushed) } : {}) });
+  if (pushed !== undefined) d.bus.emit({ type: 'task.landing', taskId, ...own, publishes: 'push', pushed });
 };
 
 /** Why this work cannot be landed elsewhere, or null where it can. */

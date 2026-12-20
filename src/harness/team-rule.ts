@@ -1,26 +1,9 @@
-// **A rule for the team** (task row 93; the owner, 2026-10-07: "think from different developers using briefy as per their
-// needs"): a line said "for the team" goes where the team reads it — this repo's `.briefy.json`, committed on its own
-// (`checks.ts addDeclaredRule`) — and holds here at once, the way the next boot would keep it (`checks.ts declaredRule`).
-// Every other memory line is kept as it always was (`memory/keep.ts`). The file takes what the judge holds and the
-// preferences (`checks.ts teamTakes`); a line it would drop is said back, never written.
-//
-// **And a line the team took out of the file takes its rule with it** (the owner, 2026-11-25: "A rule deleted from the
-// team's .briefy.json stops applying the next time the folder attaches"). The attach only ever added: a deleted line
-// kept refusing, asking and parking for good, the settings dialog still sent you to the file to change it, and no
-// `/forget` was offered for it. Now the attach that reads the file forgets, through the curator, this repo's rows from
-// it that the file no longer stands behind, and says each once. **Only a file that was read takes anything away**
-// (`checks.ts declaredSelf`, `listed`): where git failed or the file does not parse, every row stays. **And the file is
-// the team's wherever the team holds it** (`checks.ts teamHolds`): a row goes only when its line is gone from the file
-// checked out, from the branch this repo lands on and from the folder's own — never because an older branch is out.
+// A team's rules are the lines of its committed `.briefy.json`: held at attach, and forgotten once the file no longer
+// holds them, wherever the team keeps the file.
 import type { EventBus } from '../core/events.js';
-import { unsureKindRest } from '../core/router.js';
-import { whereSaid } from '../core/words.js';
 import { clausesOf, normalise, type Curator } from '../memory/curator.js';
-import { askedKind, keep, memoryLine } from '../memory/keep.js';
 import type { Memory, Store } from '../memory/store.js';
-import { addDeclaredRule, DECLARATION, declaredRule, teamTakes } from './checks.js';
-
-const SHORT_SHA = 8;
+import { DECLARATION, declaredRule } from './checks.js';
 
 /** One spelling for a line and a row's words, as the curator's own exact match reads them (`near.ts related`). */
 const spelt = (text: string): string => normalise(text).toLowerCase();
@@ -52,20 +35,4 @@ export const teamRulesAt = (o: Attached, declared: { readonly ask: readonly stri
     if (o.curator.forget(m.id, { quiet: true }).ok) o.bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: leftSaid(m.text, declared.landsOn) });
   }
   for (const line of declared.ask) o.curator.propose(declaredRule(line));
-};
-
-/** A memory line said in the conversation, kept — and, said for the team, written where the team reads it too. */
-export const keptFor = async (o: { readonly repo: string; readonly curator: Curator }, turnId: string, input: string): Promise<string> => {
-  const said = whereSaid(memoryLine(input));
-  // A line unsure of its kind is asked about first, for the team too (S47/S67/S108): `keep` asks and keeps nothing.
-  // A line that asks to be kept as a fact (the "As a fact" chip, `ui/offer.ts`) is a fact, and no team rule.
-  if (said.where !== 'team' || unsureKindRest(input) !== null || askedKind(whereSaid(input).line) === 'fact') return keep(o.curator, { text: input, source: `turn:${turnId}` });
-  if (o.repo === '') return `not kept: a rule for the team lives in a repo's ${DECLARATION}, and this folder is not a git repo`;
-  if (!teamTakes(said.line)) return `not kept: ${DECLARATION} holds a "never …", an "ask me before …" or a setting like "always squash merges" — it would drop this line`;
-  const written = await addDeclaredRule(o.repo, said.line);
-  if (!written.ok) return `not kept: ${written.error}`;
-  const kept = o.curator.propose(declaredRule(said.line));
-  if (!kept.ok) return `not kept: ${kept.error}`;
-  const where = written.value === '' ? `already in ${DECLARATION}` : `written to ${DECLARATION} and committed (${written.value.slice(0, SHORT_SHA)}) — everyone who pulls it holds to it`;
-  return `${kept.value.ack} · for your team: ${where}`;
 };

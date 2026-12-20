@@ -48,6 +48,10 @@ const numberOf = (input: string, d: NonNullable<ReturnType<typeof decisionOf>>):
   return n >= 1 && n <= d.options.length + 1 ? n - 1 : null;
 };
 
+/** A merge is never one key: its number steps onto it, and the same number or Enter takes it. */
+const numbered = (d: NonNullable<ReturnType<typeof decisionOf>>, o: { readonly at: number; readonly number: number; readonly on: number | null }): Command[] | null =>
+  d.options[o.number]?.line.startsWith('/merge ') === true && o.on !== o.number ? [patch({ offerOn: { at: o.at, index: o.number } })] : taken(d, o.number, o.at);
+
 /** `↑`/`↓` on the offer you stand on: the `→` walks down to `Not now` — a row of chips that asks nothing has one place
  *  — and `↑` off the first gives the keys back to the line (an index under zero, `offerOnOf`). */
 const walked = (c: OfferContext & Pick<KeyContext, 'key'>, o: { readonly at: number; readonly on: number }): Command[] | null => {
@@ -66,8 +70,8 @@ export const decisionKey = (c: OfferContext & Pick<KeyContext, 'key' | 'input'>)
   if (!offerKeys(c) || at === undefined) return null;
   const decision = decisionOf(c.chips);
   const number = decision === null ? null : numberOf(c.input, decision);
-  if (decision !== null && number !== null) return taken(decision, number, at);
   const on = offerOnOf(c.ui, c.chips);
+  if (decision !== null && number !== null) return numbered(decision, { at, number, on });
   if (on === null) return c.key.downArrow ? [patch({ offerOn: { at, index: 0 } })] : null;
   return walked(c, { at, on });
 };

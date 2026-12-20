@@ -24,7 +24,7 @@ const ON_IT = 'On it — Briefy is working on this';
 
 /** The line a task filed from an issue carries: what `pr-body.ts` turns into `Fixes ENG-12`. */
 export const linearRef = (identifier: string): string => `Linear issue ${identifier}`;
-export const LINEAR_REF = /Linear issue ([A-Z][A-Z0-9]*-\d+)/u;
+export const LINEAR_REF = /^Linear issue ([A-Z][A-Z0-9]*-\d+)$/gmu;
 
 const OPEN = 'query Open($team: String!, $label: String!) { issues(first: 30, filter: { team: { key: { eq: $team } }, labels: { name: { eqIgnoreCase: $label } }, state: { type: { nin: ["completed", "canceled"] } } }) { nodes { id identifier title description comments(first: 50) { nodes { body } } } } }';
 const COMMENT = 'mutation Say($issueId: String!, $body: String!) { commentCreate(input: { issueId: $issueId, body: $body }) { success } }';

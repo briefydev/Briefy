@@ -77,11 +77,11 @@
 {"id": "e1-077", "input": "what did the audit find", "label": "chat"}
 {"id": "e1-078", "input": "do you think its the best to start now i mean should we even build it because i am facing real problems", "label": "chat"}
 {"id": "e1-079", "input": "now check if we have designed our admin panel the way instagram would have designed when they started", "label": "chat"}
-{"id": "e1-080", "input": "/usage", "label": "command"}
+{"id": "e1-080", "input": "/usage", "label": "chat"}
 {"id": "e1-081", "input": "check now is it still in review", "label": "chat"}
 {"id": "e1-082", "input": "yeah - also remove university name its not needed", "label": "chat"}
 {"id": "e1-083", "input": "now fix the gramatical mistake in the table", "label": "chat"}
-{"id": "e1-084", "input": "/compact", "label": "command"}
+{"id": "e1-084", "input": "/compact", "label": "chat"}
 {"id": "e1-085", "input": "So the whole sentence means: before you turn on charging, run a script that gives your early users a free Pass, so nothing disappears for them on the day you flip the switch. ---- check if there is an admin switch or control for this", "label": "chat"}
 {"id": "e1-086", "input": "dont run unncessary agents which would burn tokens since you alreadyu have entire context", "label": "chat"}
 {"id": "e1-087", "input": "tell him to commit the five and start perceive but in its own branch - we cant merge to develop yet", "label": "chat"}
@@ -108,12 +108,12 @@
 {"id": "e1-108", "input": "dont tell me storeies, tell me if we are ready now to submit", "label": "chat"}
 {"id": "e1-109", "input": "how much do you wanna show that ?", "label": "chat"}
 {"id": "e1-110", "input": "do we need another RLS ?", "label": "chat"}
-{"id": "e1-111", "input": "turn off ultracode", "label": "command"}
+{"id": "e1-111", "input": "turn off ultracode", "label": "chat"}
 {"id": "e1-112", "input": "why is it getting overloaded every time what is happening", "label": "chat"}
 {"id": "e1-113", "input": "is it making sense think like a judge for every unique idea you are giving birth to", "label": "chat"}
 {"id": "e1-114", "input": "lets test it with my user for if everything is working", "label": "chat"}
 {"id": "e1-115", "input": "start testing again and see if we are prepared for every senario", "label": "chat"}
-{"id": "e1-116", "input": "remember we already have posted Reel6", "label": "memory"}
+{"id": "e1-116", "input": "remember we already have posted Reel6", "label": "chat"}
 {"id": "e1-117", "input": "what do you recommend", "label": "chat"}
 {"id": "e1-118", "input": "can you fix these now", "label": "chat"}
 {"id": "e1-119", "input": "these are the models who were involved in shoot", "label": "chat"}
@@ -222,7 +222,7 @@
 {"id": "e1-222", "input": "lets start taking the first step ahead should we focus on instagram for now ? or try to onboard hosts instead", "label": "chat"}
 {"id": "e1-223", "input": "I hane one confusion for are we doing right thing to launch this in founding mode ? is this the best strategy or should we launch with paid version and give certail founding memers manual access - since you have access of entire internet whats your recommendation for this", "label": "chat"}
 {"id": "e1-224", "input": "you can start testing like a dumb guest meanwhile after resetting my user", "label": "chat"}
-{"id": "e1-225", "input": "/compact '", "label": "command"}
+{"id": "e1-225", "input": "/compact '", "label": "chat"}
 {"id": "e1-226", "input": "i am unable to drag the electron app on screen is it an UI problem ?", "label": "chat"}
 {"id": "e1-227", "input": "Go ahead and statt with ACM66 - tell me what is this issue for", "label": "chat"}
 {"id": "e1-228", "input": "Why dont you understand its a testing environment i told you number and fixed otp", "label": "chat"}
