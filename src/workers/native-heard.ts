@@ -11,7 +11,7 @@ import { nativeQuotaNotice } from '../providers/native-limits.js';
 import type { StreamEvent } from '../providers/types.js';
 import type { WorkerEvent } from './adapter.js';
 import { callOf, calling, CODEX_SPEAKER, workerEvents, type Call, type Relayed } from './codex.js';
-import { plainly } from './plainly.js';
+import { plainly, typeIn } from './plainly.js';
 import type { ReportContext } from './report.js';
 import { nativeDiagnostics } from './native-diagnostics.js';
 
@@ -86,7 +86,7 @@ const itemEvent = (notice: Notice, started: Set<string>): ThreadEvent | Relayed 
   const raw = notice.params['item'];
   const item = itemOf(raw);
   if (item !== null) return { type: 'item.completed', item };
-  const type = isObject(raw) && typeof raw['type'] === 'string' ? raw['type'] : 'unknown';
+  const type = typeIn(raw);
   return OWN_ITEMS.has(type) ? null : { type: 'relayed', events: [plainly(CODEX_SPEAKER, `item/${type}`, raw)] };
 };
 /** Items read by another step, or Briefy's own words sent back: any other item it cannot read is said plainly. */

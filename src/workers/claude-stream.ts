@@ -186,10 +186,15 @@ const picturesOf = (id: string, content: unknown, s: Marks): WorkerEvent[] => {
   return content.flatMap((b): WorkerEvent[] => {
     if (!isObject(b) || b['type'] !== 'image') return [];
     const source = isObject(b['source']) ? b['source'] : {};
-    const size = source['media_type'] === 'image/png' && typeof source['data'] === 'string' ? pngSizeOf(Buffer.from(source['data'], 'base64')) : null;
-    if (size === null || typeof source['data'] !== 'string') return [plainly(speaker(s), `image/${String(source['media_type'] ?? source['type'] ?? 'unknown')}`, `a picture Briefy cannot draw yet (${String(source['media_type'] ?? 'no media type')})`)];
-    return [{ type: 'image', id, png: source['data'], width: size.width, height: size.height }];
+    const data = typeof source['data'] === 'string' ? source['data'] : null;
+    const size = data !== null && source['media_type'] === 'image/png' ? pngSizeOf(Buffer.from(data, 'base64')) : null;
+    if (data === null || size === null) return [plainly(speaker(s), `image/${mediaOf(source)}`, `a picture Briefy cannot draw yet (${mediaOf(source)})`)];
+    return [{ type: 'image', id, png: data, width: size.width, height: size.height }];
   });
+};
+const mediaOf = (source: Readonly<Record<string, unknown>>): string => {
+  const media = source['media_type'] ?? source['type'];
+  return typeof media === 'string' ? media : 'unknown';
 };
 
 const apiTime = (m: Extract<SDKMessage, { type: 'result' }>): WorkerEvent[] =>
@@ -246,6 +251,11 @@ export const fromMessage = (m: SDKMessage, s: Marks, report?: ReportContext): re
   if (m.type === 'assistant') return fromAssistant(m, s);
   if (m.type === 'user') return fromUser(m, s);
   if (m.type === 'result') return fromResult(m, s, report);
+  return leftOver(m, s);
+};
+
+/** A message none of the above read: nothing where its kind is one Briefy reads for its marks, else said plainly. */
+const leftOver = (m: SDKMessage, s: Marks): WorkerEvent[] => {
   if (m.type === 'system' && m.subtype === 'init') s.version = m.claude_code_version;
   const kind = m.type === 'system' ? `system/${m.subtype}` : m.type;
   return READ.has(kind) ? [] : [plainly(speaker(s), kind, m)];

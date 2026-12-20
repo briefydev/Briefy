@@ -489,7 +489,7 @@ describe('text selected in a pane (T18 row 7)', () => {
     expect(routeKey(keyContext({ input: 'y' }))).toContainEqual({ type: 'edit', action: { type: 'insert', text: 'y' } });
     const wrote: string[] = [];
     const ran: string[] = [];
-    copyText(selectedText(s), { write: (b) => { wrote.push(b); }, platform: 'darwin', run: (cmd, text) => { ran.push(`${cmd}:${text}`); } });
+    copyText(selectedText(s), { write: (b) => { wrote.push(b); }, platform: 'darwin', run: (cmd, text) => { ran.push(`${cmd.join(' ')}:${text}`); } });
     const head = `${ESC}]52;c;`;
     expect(wrote[0]?.startsWith(head)).toBe(true);
     expect(Buffer.from((wrote[0] ?? '').slice(head.length, -1), 'base64').toString('utf8')).toBe(selectedText(s));

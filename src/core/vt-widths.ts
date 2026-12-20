@@ -10,15 +10,16 @@ export const BRIEFY_WIDTHS = 'briefy';
 const KIND_SHIFT = 3;
 const KIND_MAX = 0xffffff;
 const WIDTH_MASK = 3;
-const WIDE = 2 as const;
-const pack = (kind: number, width: number, join: boolean): number => ((kind & KIND_MAX) << KIND_SHIFT) | ((width & WIDTH_MASK) << 1) | (join ? 1 : 0);
+const JOIN = 1;
+const WIDE = 2;
+const pack = (kind: number, width: number): number => ((kind & KIND_MAX) << KIND_SHIFT) | ((width & WIDTH_MASK) << 1);
 const widthOf = (state: number): number => (state >> 1) & WIDTH_MASK;
 const kindOf = (state: number): number => state >>> KIND_SHIFT;
 
 const ASCII_END = 0x7f;
 /** Past this a run of marks is joined by width alone: segmenting it again for every mark would cost its square. */
 const CLUSTER_MOST = 64;
-const wide = (text: string): 0 | 1 | 2 => {
+const wide = (text: string): ReturnType<IUnicodeVersionProvider['wcwidth']> => {
   const cells = cellsIn(text);
   return cells >= WIDE ? WIDE : cells === 1 ? 1 : 0;
 };
@@ -27,6 +28,18 @@ export const briefyWidths = (): IUnicodeVersionProvider => {
   let id = 0;
   let cluster = '';
   let ascii = true;
+  /** The cell before, grown by `ch`, where `ch` joins it: one grapheme with it, or a mark of no width. */
+  const joined = (preceding: number, ch: string, own: number): number | null => {
+    const known = kindOf(preceding) === id && cluster.length < CLUSTER_MOST;
+    const grown = cluster + ch;
+    const one = known && graphemes(grown).length === 1;
+    if (!one && own !== 0) return null;
+    if (known) {
+      cluster = grown;
+      ascii = false;
+    }
+    return pack(kindOf(preceding), Math.max(widthOf(preceding), one ? wide(grown) : 0)) | JOIN;
+  };
   return {
     version: BRIEFY_WIDTHS,
     wcwidth: (codepoint) => wide(String.fromCodePoint(codepoint)),
@@ -34,22 +47,12 @@ export const briefyWidths = (): IUnicodeVersionProvider => {
       const ch = String.fromCodePoint(codepoint);
       const plain = codepoint < ASCII_END;
       const own = plain ? 1 : wide(ch);
-      if (preceding !== 0 && !(plain && ascii)) {
-        const known = kindOf(preceding) === id && cluster.length < CLUSTER_MOST;
-        const joined = cluster + ch;
-        const one = known && graphemes(joined).length === 1;
-        if (one || own === 0) {
-          if (known) {
-            cluster = joined;
-            ascii = false;
-          }
-          return pack(kindOf(preceding), Math.max(widthOf(preceding), one ? wide(joined) : 0), true);
-        }
-      }
+      const joins = preceding !== 0 && !(plain && ascii) ? joined(preceding, ch, own) : null;
+      if (joins !== null) return joins;
       id = (id % KIND_MAX) + 1;
       cluster = ch;
       ascii = plain;
-      return pack(id, own, false);
+      return pack(id, own);
     },
   };
 };

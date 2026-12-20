@@ -16,10 +16,9 @@ import { heldFile, writeMade } from './room-home.js';
 import { attempt, ok, tryCatch, type Result } from '../core/result.js';
 import { WORKER } from '../core/budgets.js';
 import { answerOf, filterOutput, type Answer } from './filter.js';
-import { plainly, type Speaker } from './plainly.js';
-import { isObject } from '../core/schema.js';
+import { askedVersion, plainly, typeIn, type Speaker } from './plainly.js';
 import { discovered, mergeModels, newestOf } from '../providers/catalog.js';
-import { cliVersion, codexBinary, type VersionRange } from '../providers/cli-bins.js';
+import { codexBinary, type VersionRange } from '../providers/cli-bins.js';
 import { codexUsage } from '../providers/codex-thread.js';
 import { denialOf, TESTED_ON, type Capability, type PermissionRequest, type Worker, type WorkerAdapter, type WorkerEvent } from './adapter.js';
 import { codexOnToken } from './openai-plan.js';
@@ -149,8 +148,7 @@ export const callOf = (item: ThreadItem): Call | null => {
 };
 
 /** The stream does not say its CLI's version, so the CLI is asked. */
-export const CODEX_SPEAKER: Speaker = { cli: 'codex', version: async () => { const bin = codexBinary(); const said = bin.ok ? await cliVersion(bin.value) : bin; return said.ok ? said.value : ''; } };
-const typeIn = (v: unknown): string => (isObject(v) && typeof v['type'] === 'string' ? v['type'] : 'unknown');
+export const CODEX_SPEAKER: Speaker = { cli: 'codex', version: askedVersion(() => codexBinary()) };
 
 const fromItem = (item: ThreadItem): readonly WorkerEvent[] => {
   if (item.type === 'agent_message') return spoke(item.text);
@@ -198,8 +196,7 @@ const fromEvent = (ev: ThreadEvent | Relayed, model: string | null): readonly Wo
     case 'item.started':
     case 'item.updated':
       return [];
-    default:
-      return [plainly(CODEX_SPEAKER, `event/${typeIn(ev)}`, ev)];
+    default: return [plainly(CODEX_SPEAKER, `event/${typeIn(ev)}`, ev)];
   }
 };
 

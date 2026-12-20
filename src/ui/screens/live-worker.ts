@@ -4,6 +4,7 @@
 //
 // It used to build S8's view model too — the attached screen. **Attached is not a screen** any more (§3): the
 // work pane already is the worker's terminal, and taking its keys changes who the bytes go to and nothing else.
+import { pictured, plainRow } from './live-shown.js';
 import { adapterSaid } from '../../core/on-key.js';
 import type { Stamped, TestRun } from '../../core/events.js';
 import { TIMELINE_EVENTS } from '../../core/rpc.js';
@@ -64,7 +65,7 @@ export type Watched = {
    *  keeps as `retired` (§8), and `paneRowsOf` reads the two the same way. */
   readonly retired: Readonly<Record<string, number>>;
   /** The pictures calls gave back (T18 row 9), by task and then by call: the last few per task, so a worker
-   *  that reads screenshot after screenshot never holds more than `PICTURES_KEPT` PNGs on this client. */
+   *  that reads screenshot after screenshot never holds more than `PICTURES_KEPT` PNGs on this client (`live-shown.ts`). */
   readonly images: Readonly<Record<string, Readonly<Record<string, Picture>>>>;
   /** The tasks whose timeline was read back from the store (`withHistory`), each with the last `seq` that read
    *  held: an event at or under it is on the timeline already, so one still in the frame's batch when the read
@@ -111,17 +112,6 @@ export const emptyWatched: Watched = { calls: {}, constraints: {}, tripped: {}, 
 export const openedWatched = (ready: readonly ReadyGoal[] | undefined): Watched => (ready === undefined || ready.length === 0 ? emptyWatched : { ...emptyWatched, ready: readyOf(ready) });
 
 /** How many pictures a task keeps on the client: enough to scroll back a few, never a screenshot per call. */
-const PICTURES_KEPT = 4;
-
-/** A picture on its call (T18 row 9): kept by the call's id, the oldest let go past the cap. */
-const pictured = (w: Watched, e: Extract<Stamped, { type: 'worker.image' }>): Watched => {
-  const had = Object.entries(w.images[e.taskId] ?? {});
-  const kept = Object.fromEntries([...had.slice(Math.max(0, had.length + 1 - PICTURES_KEPT)), [e.id, { png: e.png, width: e.width, height: e.height }]]);
-  const calls = w.calls[e.taskId];
-  const marked = calls === undefined ? w.calls : { ...w.calls, [e.taskId]: calls.map((s): Seen => (s.id === e.id ? { ...s, pictured: true } : s)) };
-  return { ...w, calls: marked, images: { ...w.images, [e.taskId]: kept } };
-};
-
 /** A worker's prose **as it wrote it** (the drive's row 8): its line breaks kept, its length kept. Flattened
  *  into one 48-column subject, a closing report read `⏺ ** I deliberately do **not** pin what remove…` — the one
  *  screen that says what a worker decided, unreadable. Runs of blank lines close up, because the pane already
@@ -346,18 +336,13 @@ const folded = (w: Watched, e: Stamped): Watched => {
   if (seen !== null) return push(w, seen.taskId, seen);
   if (e.type === 'worker.result') return gave(w, e);
   if (e.type === 'task.progress') return checked(w, e);
-  if (e.type === 'worker.image') return pictured(w, e);
-  if (e.type === 'worker.unmodeled') return plain(w, e);
-  return ruled(w, e) ?? asked(w, e) ?? w;
+  return shown(w, e) ?? ruled(w, e) ?? asked(w, e) ?? w;
 };
 
-/** Vendor output Briefy does not model: its kind in the verb column and what it carried after it. The same kind again
- *  straight after is the same row, counted, so a message the CLI repeats does not fill the pane. */
+const shown = (w: Watched, e: Stamped): Watched | null => (e.type === 'worker.image' ? pictured(w, e) : e.type === 'worker.unmodeled' ? plain(w, e) : null);
 const plain = (w: Watched, e: Extract<Stamped, { type: 'worker.unmodeled' }>): Watched => {
-  const calls = w.calls[e.taskId] ?? [];
-  const times = calls.at(-1)?.plain?.kind === e.kind ? (calls.at(-1)?.plain?.times ?? 0) + 1 : 1;
-  const row: Seen = { at: e.at, verb: e.kind, subject: e.text.replace(/\s+/gu, ' ').trim(), fact: times === 1 ? { kind: 'none' } : { kind: 'note', text: `×${String(times)}` }, plain: { kind: e.kind, times } };
-  return times === 1 ? push(w, e.taskId, row) : { ...w, calls: { ...w.calls, [e.taskId]: [...calls.slice(0, -1), row] } };
+  const { row, again } = plainRow(w.calls[e.taskId] ?? [], e);
+  return again === null ? push(w, e.taskId, row) : { ...w, calls: { ...w.calls, [e.taskId]: again } };
 };
 
 /** What a task holds to, and how often a check tripped on it: null where the event is about something else. */
