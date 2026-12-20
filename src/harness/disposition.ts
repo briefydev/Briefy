@@ -102,8 +102,8 @@ export type Disposition = { readonly stop: () => void };
 
 /** **A verdict where no check ran vouches for nothing** (row 41, 2026-10-01): a pytest that collected no tests is
  *  `ungated` on the task's row, and a take on the checks the contract *names* would have merged it as a pass — nor one
- *  where only the task's own checks ran (`saysUngated`). **Nor one the judge took over red checks** (step 4, #179:
- *  full-auto merged a task whose `test` read ✗). Held only where the policy would otherwise take it. */
+ *  where only the task's own checks ran (`saysUngated`). **Nor one taken over red checks**, the judge's or red as before on
+ *  the base. Held only where the policy would otherwise take it. */
 const gateHold = (store: Store, taskId: string, o: { readonly queued: boolean }): string | null => {
   const verdict = newestVerdict(store, taskId);
   // **A check that only ran past its time vouches nothing either way, and where the merge queue takes the merge its
@@ -112,9 +112,9 @@ const gateHold = (store: Store, taskId: string, o: { readonly queued: boolean })
   // person's `/merge` (front-door E5). A check that failed still holds, and so does a merge that goes round the queue.
   if (o.queued && verdict !== undefined && timedOutOnly(verdict.checks)) return null;
   const onBase = onBaseOf(store, taskId), gate = verdictGate(verdict, onBase), work = heldWorkId(store, taskId);
-  // A run that ran nothing is no red, nor one whose every red was red on the base first: a note on the take (`verdictOn`), never a hold (owner, 2026-12-05).
-  if (gate === null || saysUngated(gate) || onBase !== undefined) return null;
-  return `${gate}, and the judge took it anyway — yours to /merge ${work} or /drop ${work}`;
+  // A run that ran nothing is no red: a note on the take (`verdictOn`). A red that was red on the base first is still red.
+  if (gate === null || saysUngated(gate)) return null;
+  return `${gate}${onBase === undefined ? ', and the judge took it anyway' : ''} — yours to /merge ${work} or /drop ${work}`;
 };
 const heldOn = (v: Verdict, hold: string | null): Verdict => (v.take && hold !== null ? { take: false, why: hold } : v);
 /** A review that did not read the change: a note on the take, never a hold. */

@@ -14,7 +14,7 @@ import { NOT_STARTED } from '../core/board.js';
 import { BY_YOU } from '../tools/types.js';
 import { FRONT } from '../core/budgets.js';
 import { goalDropState, goalTally, type EventBus, type Stamped } from '../core/events.js';
-import { STOPPED_BY_BRIEFY, FRONT_ONLY, liftSaid, OWN_SESSION, passedApartFromBase, pausedLine, plural, stoppedBy, stoppedByYou } from '../core/words.js';
+import { STOPPED_BY_BRIEFY, FRONT_ONLY, liftSaid, OWN_SESSION, redAsBefore, pausedLine, plural, stoppedBy, stoppedByYou } from '../core/words.js';
 export { shownNews } from '../core/words.js';
 import { waitShort } from './goal-block.js';
 import { isGoalId } from '../core/goal.js';
@@ -187,10 +187,10 @@ const heardVerdict = (gates: Map<string, string>, e: Of<'task.verified'>): void 
   if (gate === null) gates.delete(e.taskId);
   else gates.set(e.taskId, gate);
 };
-/** **What the take and the publication said after the verdict**: a red already red on the base is a pass apart from it
- *  (`recourse.ts unrelated`), and Briefy's word on the pull request (`lands-on.ts sayPublished`) rides the done line. */
+/** **What the take and the publication said after the verdict**: a red already red on the base is still red, as before
+ *  (`recourse.ts answered`), and Briefy's word on the pull request (`lands-on.ts sayPublished`) rides the done line. */
 const heardAfter = (gates: Map<string, string>, e: Stamped): void => {
-  if (e.type === 'task.alert' && e.onBase !== undefined) gates.set(e.taskId, passedApartFromBase(e.onBase));
+  if (e.type === 'task.alert' && e.onBase !== undefined) gates.set(e.taskId, redAsBefore(e.onBase));
   if (e.type === 'task.landing' && e.published !== undefined) gates.set(e.taskId, [gates.get(e.taskId), e.published].filter((part) => part !== undefined).join(' · '));
 };
 

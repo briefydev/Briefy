@@ -1057,7 +1057,8 @@ When you open a CLI yourself, more of it is yours:
 - **A check that was already red is not the task's.** When a check refuses a report, Briefy runs that check once more on
   the commit the task started from, on the failing files alone where the check names them. Every failing case failing
   there too, by its full name, or the same words from a run that names no case or never started, means the failure was
-  there before the task began. The report is taken and the row says `passed apart from 2 tests already failing on main`;
+  there before the task began. The report is taken, not sent back, and the row says
+  `still red, as before: 2 tests already failing on main`. It is still red, so full-auto does not merge it;
   where the run counts no cases, or was stopped at its time limit, it says
   `accepted over red checks: test — the verifier: test failed the same way before this task began`.
 - **Any other red goes back to the agent that did the work**, with the check's own output, for at most two more tries:

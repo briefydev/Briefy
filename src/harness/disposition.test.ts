@@ -567,14 +567,16 @@ describe('a verdict no check ran', () => {
     expect(merged).toEqual([]);
   });
 
-  // Live drive, 2026-12-11: a goal's task whose only red was a teammate's, already red on main, held the goal "yours to
-  // /merge" — and still after its own fix went green. A red that was there before the work is not the work's.
-  it('takes a verdict whose every red was already red on the base, and says so on the merge', async () => {
-    const s = await fullAuto({ name: 'test', run: 'true' });
-    const id = filedTask(s.h, 'the work, red only where main is', { state: 'done', branch: 'briefy/task-base', adapter: 'codex', model: 'm1' });
-    s.h.bus.emit({ type: 'task.verified', taskId: id, passed: false, checks: [{ name: 'test', ok: false, evidence: '4 failed', rule: '' }] });
-    s.h.bus.emit({ type: 'task.alert', taskId: id, kind: 'declared', detail: 'passed apart from 4 tests already failing on main — the throw-probe: red on the base too', onBase: { tests: 4, branch: 'main' } });
-    expect(await takenClear(s, id)).toEqual(['passed apart from 4 tests already failing on main', []]);
+  // A red that was there before the work is not sent back to the worker, but it is still red: full-auto does not merge it.
+  it('holds a verdict whose every red was already red on the base, said still red, as before', async () => {
+    const { h, merged, cwd } = await fullAuto({ name: 'test', run: 'true' });
+    const id = filedTask(h, 'the work, red only where main is', { state: 'done', branch: 'briefy/task-base', adapter: 'codex', model: 'm1' });
+    h.bus.emit({ type: 'task.verified', taskId: id, passed: false, checks: [{ name: 'test', ok: false, evidence: '4 failed', rule: '' }] });
+    h.bus.emit({ type: 'task.alert', taskId: id, kind: 'declared', detail: 'still red, as before: 4 tests already failing on main — the verifier: red on the base too', onBase: { tests: 4, branch: 'main' } });
+    await reviewedClear(h, id, cwd);
+    const held = (): string => h.seen.flatMap((e) => (e.type === 'task.alert' && e.kind === 'no-take' && e.taskId === id ? [e.detail] : [])).join('');
+    await vi.waitFor(() => { expect(held()).toBe(`not taken — still red, as before: 4 tests already failing on main — yours to /merge ${id} or /drop ${id}`); });
+    expect(merged).toEqual([]);
   });
 });
 
