@@ -19,7 +19,7 @@ import { untilFree } from '../workers/worktree.js';
 import { git, reclaim } from './results.js';
 import { briefysLine } from './room-handover.js';
 import { sayLanding } from './lands-on.js';
-import { sweepLedgers, type TurnLedger } from './room-ledger.js';
+import { readTurns, sweepLedgers, type TurnLedger } from './room-ledger.js';
 import { titled } from './rooms-api.js';
 
 /** Where a room opens: the folder of its number, and the branch of its number until your words name the work — or, for a
@@ -88,8 +88,8 @@ const moved = async (repo: string, l: Leased, want: string, moves: (to: string) 
   return got.ok ? got.value : null;
 };
 
-/** A room ended — closed for good, or found so at boot — with nothing of its own: no commit past where it began and
- *  nothing left uncommitted (`results.ts reclaim` keeps a checkout that holds any). Its checkout and its branch go — an
+/** A room ended — closed for good, or found so at boot — with nothing of its own: no commit past where it began, no turn
+ *  `/undo` took back and keeps, nothing left uncommitted (`results.ts reclaim` keeps a checkout that holds any). Its checkout and its branch go — an
  *  empty branch is a name in your `git branch` and nothing more — and its turns with them (`sweepLedgers`). Whether they went. */
 export const dropEmpty = async (d: { readonly store: Store; readonly repo: string }, row: TaskRow): Promise<boolean> => {
   const tip = await emptyTip(d.repo, row);
@@ -104,7 +104,7 @@ export const dropEmpty = async (d: { readonly store: Store; readonly repo: strin
 /** The tip of a room's branch where it holds no commit of its own — it is where the room began, or behind it — or null. */
 const emptyTip = async (repo: string, row: TaskRow): Promise<string | null> => {
   const branch = row.branch ?? '';
-  if (branch === '' || (row.worktree ?? '') === '' || row.base === null) return null;
+  if (branch === '' || (row.worktree ?? '') === '' || row.base === null || (await readTurns({ branch, repo })).some((t) => t.undone !== null)) return null;
   await advanceBranch({ path: row.worktree ?? '', branch, repo });
   const tip = await git(repo, ['rev-parse', `refs/heads/${branch}`]);
   if (!tip.ok) return null;

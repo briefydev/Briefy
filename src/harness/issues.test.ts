@@ -1,27 +1,52 @@
 // Issues in, merged PRs out (`issues.ts`): an issue labelled `briefy` is filed as work once, answered on the issue, and
 // its PR closes it.
 import { describe, expect, it } from 'vitest';
-import { ok, type Result } from '../core/result.js';
+import { err, ok, type Result } from '../core/result.js';
 import type { Gh } from './gh.js';
 import { issueRef, takeIssues } from './issues.js';
 import { proofBody } from './pr-body.js';
 import { bootHarness } from './fixture.js';
 
+/** The comments as `gh api --paginate --slurp` gives them: GitHub's pages of 30, `<` escaped as gh writes it. */
+const paged = (comments: readonly string[]): string =>
+  JSON.stringify(Array.from({ length: Math.ceil(comments.length / 30) }, (_, i) => comments.slice(i * 30, i * 30 + 30).map((body) => ({ body })))).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e');
+
+/** One open issue labelled briefy, its comments read every page; `posted` is what a new comment adds, or why it failed. */
+const oneIssue = (issue: { readonly title: string; readonly body: string }, comments: string[], posted: (body: string) => Result<readonly string[], string> = (body) => ok([body])): Gh => (_cwd, args) => {
+  if (args[0] === 'issue' && args[1] === 'list') return Promise.resolve(ok(JSON.stringify([{ number: 12, ...issue }])));
+  if (args[0] === 'api') return Promise.resolve(ok(args.includes('--paginate') ? paged(comments) : '[]'));
+  if (args[0] === 'issue' && args[1] === 'comment') {
+    const added = posted(args[args.indexOf('--body') + 1] ?? '');
+    if (!added.ok) return Promise.resolve(added);
+    comments.push(...added.value);
+  }
+  return Promise.resolve(ok(''));
+};
+
+/** The lines filed over two looks. */
+const filedOver = async (gh: Gh, ack: string): Promise<readonly string[]> => {
+  const filed: string[] = [];
+  const taker = takeIssues({ gh, cwd: '/r', file: () => (line) => { filed.push(line); return Promise.resolve(ack); }, everyMs: 3_600_000 });
+  await taker.tick();
+  await taker.tick();
+  taker.stop();
+  return filed;
+};
+
 describe('an issue labelled briefy', () => {
+  it('is not taken again on a busy issue, where its mark is past the first page of comments', async () => {
+    const gh = oneIssue({ title: 'Busy', body: '' }, [], (body) => ok([...Array.from({ length: 40 }, (_, i) => `+1 from teammate ${String(i)}`), body]));
+    expect(await filedOver(gh, '→ implement #7: Busy')).toHaveLength(1);
+  });
+
+  it('files nothing where its “on it” mark could not be posted', async () => {
+    const gh = oneIssue({ title: 'Read-only token', body: '' }, [], () => err('HTTP 403: Resource not accessible by integration'));
+    expect(await filedOver(gh, '→ implement #7')).toEqual([]);
+  });
+
   it('is filed once through the front’s door and answered on the issue — never taken twice', async () => {
     const comments: string[] = [];
-    const gh: Gh = (_cwd, args): Promise<Result<string, string>> => {
-      if (args[0] === 'issue' && args[1] === 'list') return Promise.resolve(ok(JSON.stringify([{ number: 12, title: 'Add a dark mode toggle', body: 'On the settings page.' }])));
-      // As gh writes it: `<` escaped, which a text search for the mark never matched.
-      if (args[0] === 'api') return Promise.resolve(ok(JSON.stringify(comments).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')));
-      if (args[0] === 'issue' && args[1] === 'comment') comments.push(args[args.indexOf('--body') + 1] ?? '');
-      return Promise.resolve(ok(''));
-    };
-    const filed: string[] = [];
-    const taker = takeIssues({ gh, cwd: '/r', file: () => (line) => { filed.push(line); return Promise.resolve('→ implement #7: Add a dark mode toggle; On the settings page.; GitHub issue #12'); }, everyMs: 3_600_000 });
-    await taker.tick();
-    await taker.tick();
-    taker.stop();
+    const filed = await filedOver(oneIssue({ title: 'Add a dark mode toggle', body: 'On the settings page.' }, comments), '→ implement #7: Add a dark mode toggle; On the settings page.; GitHub issue #12');
     expect(filed).toHaveLength(1);
     expect(filed[0]).toContain('Add a dark mode toggle');
     expect(filed[0]).toContain(issueRef(12));

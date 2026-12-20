@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChildProcess } from 'node:child_process';
 import { PipedProcess } from './piped-process-fixture.js';
 import type { SpawnOptions as ProcessOptions } from 'node:child_process';
-import { mkdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { WORKER } from '../core/budgets.js';
@@ -37,7 +37,8 @@ const opened: Record<string, unknown>[] = [];
 /** What the session's stream holds for the next send to read. */
 const streamed: SDKMessage[] = [];
 type HostedTool = { readonly name: string; readonly handler: (input: BrowserInput | GoalInput, extra?: unknown) => Promise<unknown> };
-const hosted: HostedTool[] = [];
+/** The tools the browser server of the worker spawned next hosts, once its session has opened. */
+let hosted = Promise.withResolvers<readonly HostedTool[]>();
 const sdkInputs: unknown[] = [];
 
 // Only what a spawn with no browser reaches: the session it opens, its stream, and nothing it would host.
@@ -45,7 +46,7 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
   listSessions: vi.fn(() => Promise.resolve([])),
   tool: (name: string, _description: string, _shape: unknown, handler: HostedTool['handler']) => ({ name, handler }),
   createSdkMcpServer: (options: { readonly tools: readonly HostedTool[] }) => {
-    hosted.splice(0, hosted.length, ...options.tools);
+    hosted.resolve(options.tools);
     return { type: 'sdk', name: 'briefy', instance: {} };
   },
   query: ({ options, prompt }: { readonly options: Record<string, unknown>; readonly prompt: AsyncIterable<unknown> }) => {
@@ -153,21 +154,27 @@ const sdkWorker = async (overrides: Partial<SpawnOptions> = {}, adapter = claude
   await vi.dynamicImportSettled();
   return worker;
 };
+/** A worker whose browser is `browser`, and its hosted tool by name: read once its session has opened, which it does on its own time. */
+const browserWorker = async (browser: BrowserAccess): Promise<{ readonly worker: Worker; readonly tool: (name: string) => Promise<HostedTool | undefined> }> => {
+  hosted = Promise.withResolvers();
+  const worker = await sdkWorker({ browser });
+  return { worker, tool: async (name) => (await hosted.promise).find((t) => t.name === name) };
+};
 /** What the hosted tool `name` answers `input` with, on a worker whose browser is `access`. */
 const viaHosted = async (access: BrowserAccess, name: string, input: Parameters<HostedTool['handler']>[0]): Promise<unknown> => {
-  const worker = await sdkWorker({ browser: access });
-  try { return await hosted.find((tool) => tool.name === name)?.handler(input); } finally { await worker.close(); }
+  const { worker, tool } = await browserWorker(access);
+  try { return await (await tool(name))?.handler(input); } finally { await worker.close(); }
 };
 
 it('forwards SDK cancellation to browser actions and goals before they start', async () => {
   const session = vi.fn(() => Promise.resolve(null));
   const goals = vi.fn(() => null);
-  const worker = await sdkWorker({ browser: { session, goals, device: () => null, gate: () => null } });
+  const { worker, tool } = await browserWorker({ session, goals, device: () => null, gate: () => null });
   const stop = new AbortController();
   stop.abort();
   try {
     for (const [name, input] of [['browser', { action: 'text' }], ['browser_do', { goal: 'inspect' }]] as const) {
-      expect(await hosted.find((tool) => tool.name === name)?.handler(input, { signal: stop.signal })).toMatchObject({ isError: true });
+      expect(await (await tool(name))?.handler(input, { signal: stop.signal })).toMatchObject({ isError: true });
     }
     expect(session).not.toHaveBeenCalled();
     expect(goals).not.toHaveBeenCalled();
@@ -182,11 +189,11 @@ it.each(['task', 'paired'] as const)('delivers the %s screenshot image through t
 
 it('delivers a goal’s own eye request over MCP and resumes it through the same hosted browser tool', async () => {
   const { png } = await screenshotFixture();
-  const worker = await sdkWorker({ browser: eyeDriveFixture(png) });
+  const { worker, tool } = await browserWorker(eyeDriveFixture(png));
   try {
-    const reply: unknown = await hosted.find((tool) => tool.name === 'browser_do')?.handler({ goal: 'inspect' });
+    const reply: unknown = await (await tool('browser_do'))?.handler({ goal: 'inspect' });
     expect(reply).toMatchObject({ workerDrive: true, content: [{ type: 'text' }, { type: 'image', mimeType: 'image/png', data: png }] });
-    expect(await hosted.find((tool) => tool.name === 'browser')?.handler({ action: 'answer', decision: '1', text: 'the page shows Saved' })).toEqual({ workerDrive: true, content: [{ type: 'text', text: 'the page shows Saved' }] });
+    expect(await (await tool('browser'))?.handler({ action: 'answer', decision: '1', text: 'the page shows Saved' })).toEqual({ workerDrive: true, content: [{ type: 'text', text: 'the page shows Saved' }] });
   } finally { await worker.close(); }
 });
 
@@ -216,6 +223,8 @@ describe('a Claude worker reads the repo’s instructions and none of its settin
     // `project` was the repo's settings.json with the instructions: its allow rules, its hooks, its env.
     expect(options['settingSources']).toEqual(['user']);
     expect(options['plugins']).toBeUndefined();
+    // No hook from a settings file or a plugin runs: one written with `args` would run outside the jail.
+    expect(options['settings']).toEqual({ disableAllHooks: true });
     expect(options['additionalDirectories']).toEqual([cwd]);
     expect(options['env']).toMatchObject({ CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1' });
     // …which is why its brief does not send it to read them again (decision 26, `brief.ts RULES_REFERENCE`), either way.
@@ -226,7 +235,7 @@ describe('a Claude worker reads the repo’s instructions and none of its settin
   // servers, and still none of the repo's: no project or local source, and `.mcp.json` shut out by the strict flag.
   it("starts the attach terminal on the developer's own settings and servers and none of the repo's", async () => {
     const cwd = await tempDir();
-    const mcp = JSON.stringify({ mcpServers: { docs: { command: 'docs-mcp' } } });
+    const mcp = '/briefy/mcp-servers.json';
     const args = attachArgs(rawSpawn({ cwd, onPermission: () => Promise.resolve('allow') }), '/facts', { session: 'session-1', mcp });
     expect(args.filter((a) => a.startsWith('--setting-sources'))).toEqual(['--setting-sources=user']);
     expect(args).toContain('--strict-mcp-config');
@@ -539,7 +548,7 @@ describe('own-calls plan workers on the shared persistent driver', () => {
         '--tools', 'default', '--exclude-dynamic-system-prompt-sections', '--disallowedTools', 'Workflow,ScheduleWakeup,ListAgents',
         '--setting-sources', 'user', '--include-partial-messages', '--strict-mcp-config',
         '--json-schema', '--model', 'opus', '--resume', SESSION_ID,
-        '--settings', '{"fastMode":true}', '--allowedTools', 'mcp__docs',
+        '--settings', '{"disableAllHooks":true,"fastMode":true}', '--allowedTools', 'mcp__docs',
       ]));
       // The repo's packs, each as a plugin folder of Briefy's own, then the plugins the developer enabled for themselves.
       expect(run.args.slice(-4)).toEqual(['--plugin-dir', '/briefy/packs/video', '--plugin-dir', '/briefy/packs/sheet']);
@@ -549,7 +558,12 @@ describe('own-calls plan workers on the shared persistent driver', () => {
       expect(run.args).not.toContain('--system-prompt');
       expect(run.args[run.args.indexOf('--add-dir') + 1]).toBe(run.options.cwd);
       expect(run.options.env).toMatchObject({ BASH_DEFAULT_TIMEOUT_MS: String(WORKER.bashTimeoutMs), FORCE_PROMPT_CACHING_5M: '1' });
-      expect(JSON.parse(run.args[run.args.indexOf('--mcp-config') + 1] ?? '')).toEqual({ mcpServers: { docs: { type: 'http', url: 'https://docs.example/mcp' } } });
+      // A server its CLI starts is named by a file only you can read; the command line carries its path, never its settings.
+      const configs = run.args.flatMap((a, i) => (run.args[i - 1] === '--mcp-config' ? [a] : []));
+      expect(JSON.parse(configs[0] ?? '')).toEqual({ mcpServers: {} });
+      expect(run.args.join(' ')).not.toContain('docs.example');
+      expect((await stat(configs[1] ?? '')).mode & 0o777).toBe(0o600);
+      expect(JSON.parse(await readFile(configs[1] ?? '', 'utf8'))).toEqual({ mcpServers: { docs: { type: 'http', url: 'https://docs.example/mcp' } } });
       await eventsOf(worker);
       await eventsOf(worker);
       expect(run.written.filter((m) => m['type'] === 'user')).toHaveLength(2);
