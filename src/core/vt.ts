@@ -47,7 +47,7 @@ type Row = { readonly length: number; readonly clone: () => Row; readonly loadCe
  *  of only once the row is gone. */
 type Core = {
   readonly writeSync: (data: string) => void;
-  readonly _bufferService: { scroll: (...args: unknown[]) => void; readonly buffer: { readonly ybase: number; readonly scrollTop: number; readonly lines: { readonly get: (at: number) => Row | undefined } } };
+  readonly _bufferService: { scroll: (...args: unknown[]) => void; readonly buffer: { readonly ybase: number; readonly y: number; readonly scrollTop: number; readonly lines: { readonly get: (at: number) => Row | undefined } } };
 };
 
 const field = (x: unknown, key: string): unknown => (typeof x === 'object' && x !== null ? Reflect.get(x, key) : undefined);
@@ -67,7 +67,7 @@ const coreOf = (term: XTerm): Core => {
  *  shell's underneath it. Here it is where a coding CLI may print its whole transcript, and refusing those rows meant
  *  `total === shown` on every real worker: no bar, and a wheel with nowhere to go. The pane is Briefy's window onto a
  *  worker, not a terminal's viewport, so each row is copied as it leaves, read into cells once when first asked. */
-const scrolledOff = (term: XTerm, core: Core, into: IBufferCell): Pick<Terminal, 'scrollback' | 'retired'> => {
+const scrolledOff = (term: XTerm, core: Core, into: IBufferCell): Pick<Terminal, 'scrollback' | 'retired'> & { readonly shrinking: (rows: number) => void } => {
   let kept: (() => readonly Cell[])[] = [];
   let head = 0;
   let retired = 0;
@@ -95,7 +95,15 @@ const scrolledOff = (term: XTerm, core: Core, into: IBufferCell): Pick<Terminal,
     head = 0;
     return false;
   });
-  return { scrollback: () => [...kept.slice(head), ...kept.slice(0, head)].map((read) => read()), retired: () => retired };
+  // xterm drops the rows below the cursor first, then the top ones, until the screen fits.
+  const shrinking = (rows: number): void => {
+    const { buffer } = service;
+    for (let at = 0; at < buffer.y + 1 - rows; at += 1) {
+      const row = buffer.lines.get(buffer.ybase + at);
+      if (row !== undefined) keep(row.clone());
+    }
+  };
+  return { scrollback: () => [...kept.slice(head), ...kept.slice(0, head)].map((read) => read()), retired: () => retired, shrinking };
 };
 
 /** SGR's ink and ground ranges, the bright ones past them, and the extended form's place after each. */
@@ -142,7 +150,7 @@ export const createTerminal = (size: Size, start: Grid | null = null, talk: Talk
   const core = coreOf(term);
   const told = listen(term, talk);
   const into = term.buffer.active.getNullCell();
-  const past = scrolledOff(term, core, into);
+  const { shrinking, ...past } = scrolledOff(term, core, into);
   const shown = (): Cell[] => {
     const b = term.buffer.active;
     return Array.from({ length: term.rows }, (_, r) => b.getLine(b.baseY + r)).flatMap((line) => rowOf(term.cols, (x, c) => line?.getCell(x, c), into));
@@ -170,6 +178,7 @@ export const createTerminal = (size: Size, start: Grid | null = null, talk: Talk
       // A frame the program was drawing whole (2026) ends here: it was drawn for the old size, and holding the pane for
       // its end would hold the new size back (libghostty does the same; task row 15).
       if (term.modes.synchronizedOutputMode) core.writeSync(SYNC_END);
+      shrinking(next.rows);
       term.resize(next.cols, next.rows);
       seed = null;
     },

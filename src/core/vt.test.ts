@@ -228,6 +228,15 @@ describe('resize (M17 17.3)', () => {
     expect(t.size).toEqual({ cols: 5, rows: 4 });
   });
 
+  it('keeps the rows a shorter screen pushes off its top, and counts them retired', () => {
+    const t = createTerminal({ cols: 10, rows: 6 });
+    t.write('r1\r\nr2\r\nr3\r\nr4\r\nr5\r\nr6');
+    t.resize({ cols: 10, rows: 2 });
+    expect(renderGrid(t.grid()).map((l) => l.trimEnd())).toEqual(['r5', 'r6']);
+    expect(t.scrollback().map((row) => row.map((c) => c.ch).join('').trimEnd())).toEqual(['r1', 'r2', 'r3', 'r4']);
+    expect(t.retired()).toBe(4);
+  });
+
   it('ends a frame the program was drawing whole: it was drawn for the old size (task row 15)', () => {
     const t = createTerminal({ cols: 10, rows: 3 });
     t.write(`${E}[?2026hhalf a fra`);
