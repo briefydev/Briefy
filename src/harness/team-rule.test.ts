@@ -1,6 +1,4 @@
-// **A rule for the team** (task row 93): a line said "for the team" is written into the repo's `.briefy.json`, committed on
-// its own, and held for the repo at once; a line the team's file would drop is said back, and nothing is written.
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createCurator } from '../memory/curator.js';
@@ -8,68 +6,12 @@ import { preferencesFor } from '../memory/preferences.js';
 import { attachTo, quietWorker } from '../evals/kit.js';
 import { NO_AUTH } from '../evals/scripted.js';
 import type { Store } from '../memory/store.js';
-import { commitFiles, fixtureRepo, tempRepo } from '../workers/fixture.js';
+import { commitFiles, fixtureRepo } from '../workers/fixture.js';
 import { bootShared } from './boot.js';
-import { DECLARATION, declaredSelf } from './checks.js';
+import { DECLARATION, declaredRule, declaredSelf } from './checks.js';
 import { bootHarness } from './fixture.js';
 import { git } from './task-fixture.js';
-import { keptFor, teamRulesAt } from './team-rule.js';
-
-describe('a rule said for the team (row 93)', () => {
-  it('is written to .briefy.json and committed alone — your other changes stay yours — and holds for the repo at once', async () => {
-    const repo = await tempRepo();
-    writeFileSync(join(repo, 'NOTES.md'), 'mine, not committed\n');
-    const h = bootHarness();
-    const said = await keptFor({ repo, curator: createCurator(h.store, h.bus, repo) }, 't1', 'for the team: never merge into master');
-    expect(said).toMatch(/^kept m\d+ for \S+: never merge into master — .* · for your team: written to \.briefy\.json and committed \([0-9a-f]{8}\) — everyone who pulls it holds to it$/u);
-    expect(JSON.parse(git(repo, ['show', 'HEAD:.briefy.json']))).toEqual({ checks: [], ask: ['never merge into master'] });
-    expect(git(repo, ['status', '--porcelain'])).toBe('?? NOTES.md\n');
-    expect((await declaredSelf(repo)).ask).toEqual(['never merge into master']);
-    // Said again, it is the team's already: nothing new is written.
-    expect(await keptFor({ repo, curator: createCurator(h.store, h.bus, repo) }, 't2', 'never merge into master for the team')).toMatch(/· for your team: already in \.briefy\.json$/u);
-  });
-
-  it('takes a preference, which the file keeps too, and refuses prose, a folder with no repo and nothing else', async () => {
-    const repo = await tempRepo();
-    const h = bootHarness();
-    const curator = createCurator(h.store, h.bus, repo);
-    expect(await keptFor({ repo, curator }, 't1', 'always squash merges for the team')).toMatch(/for your team: written to \.briefy\.json/u);
-    expect(preferencesFor(h.store, repo).way?.value).toBe('squash');
-    expect((await declaredSelf(repo)).ask).toEqual(['always squash merges']);
-    const before = readFileSync(join(repo, '.briefy.json'), 'utf8');
-    expect(await keptFor({ repo, curator }, 't2', 'for the team: keep functions short')).toBe('not kept: .briefy.json holds a "never …", an "ask me before …" or a setting like "always squash merges" — it would drop this line');
-    expect(readFileSync(join(repo, '.briefy.json'), 'utf8')).toBe(before);
-    expect(await keptFor({ repo: '', curator: createCurator(h.store, h.bus) }, 't3', 'for the team: never push to main')).toBe("not kept: a rule for the team lives in a repo's .briefy.json, and this folder is not a git repo");
-  });
-
-  /** The line said for the team, with nothing written to the team's file, committed or held as a rule. */
-  const keptNoTeamRule = async (input: string): Promise<{ readonly said: string; readonly h: ReturnType<typeof bootHarness>; readonly repo: string }> => {
-    const repo = await tempRepo();
-    const h = bootHarness();
-    const team = (): readonly string[] => [git(repo, ['rev-parse', 'HEAD']), readFileSync(join(repo, '.briefy.json'), 'utf8')];
-    const before = team();
-    const said = await keptFor({ repo, curator: createCurator(h.store, h.bus, repo) }, 't1', input);
-    expect(team()).toEqual(before);
-    expect(h.store.byKind('rule', repo)).toEqual({ ok: true, value: [] });
-    return { said, h, repo };
-  };
-
-  // S47/S67/S108, "when unsure, ask once": a line unsure of its kind is asked about, for the team as anywhere, and
-  // nothing is written to the team's file or kept until the owner answers.
-  it('asks which kind an unsure line is, and writes nothing until it is answered', async () => {
-    const { said } = await keptNoTeamRule('Not sure whether this is a rule or a fact: never merge into master for the team');
-    expect(said).toBe('Nothing kept yet: keep “never merge into master for the team” as a rule, or as a fact about this project?');
-  });
-
-  // The "As a fact" chip answers that question (`ui/offer.ts`): the line is kept as a project fact, and no team rule
-  // is written, committed or held.
-  it('keeps the fact chip’s answer as a fact, and writes no rule for the team', async () => {
-    const { said, h, repo } = await keptNoTeamRule('remember as a fact: never merge into master for the team');
-    expect(said).toMatch(/^kept m\d+$/u);
-    const facts = h.store.byKind('project', repo);
-    expect(facts.ok && facts.value.map((m) => m.text)).toEqual(['never merge into master for the team']);
-  });
-});
+import { teamRulesAt } from './team-rule.js';
 
 const PUSH = 'never push to main';
 const DEPLOY = 'ask me before deploy to production';
@@ -264,11 +206,10 @@ describe('a rule the team took out of .briefy.json', () => {
     expect(await onMain(deleted)(t.repo).then(() => t.again())).toEqual([[], [gone(PUSH)]]);
   });
 
-  // A line `addDeclaredRule` found in the folder's file is held before any commit holds it (`keptFor`).
   it('keeps a rule the file in the folder holds and no commit does, and every rule while that file does not read', async () => {
     const t = await attached([DEPLOY]);
     writeFileSync(join(t.repo, DECLARATION), asking([DEPLOY, PUSH]));
-    expect(await keptFor({ repo: t.repo, curator: createCurator(t.h.store, t.h.bus, t.repo) }, 't1', `for the team: ${PUSH}`)).toMatch(/· for your team: already in \.briefy\.json$/u);
+    createCurator(t.h.store, t.h.bus, t.repo).propose(declaredRule(PUSH));
     const both = teamRows(t.h.store, t.repo);
     expect(both.map((m) => m.text)).toEqual([DEPLOY, PUSH]);
     expect(await t.again()).toEqual([both, []]);

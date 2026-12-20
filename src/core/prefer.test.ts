@@ -44,11 +44,8 @@ describe('what a line prefers (row 93)', () => {
     expect(preferenceOf('merge into dev')).toBeNull();
   });
 
-  it('is kept as memory by the router however it opens — "no" is filler to the head, read whole too', () => {
-    for (const line of ['no co-author lines', "don't co-author", 'allow co-author lines', 'new rules apply to this project', 'no co-author lines for the team']) {
-      expect(route(line).kind, line).toBe('memory');
-    }
-    expect(route('merge into dev').kind).toBe('chat');
+  it('is the chat model\'s to keep, never the router\'s', () => {
+    for (const line of ['no co-author lines', "don't co-author", 'allow co-author lines', 'new rules apply to this project', 'merge into dev']) expect(route(line).kind, line).toBe('chat');
   });
 });
 

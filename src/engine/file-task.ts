@@ -79,10 +79,7 @@ export const createFileTask = (s: Session, o: { readonly client: Client; readonl
     const tab = `t-${randomUUID()}`;
     s.patch({ cockpit: newTab(s.state().ui.cockpit, { pending: true, id: tab }), focus: 'input' });
     // `kind: 'task'`: the box asked for a piece of work, so a line that reads like a question — "why does the
-    // limiter drop" — is still the task it was typed as. It is not a bypass — a command, a control line or a
-    // memory line is read by the router and answered as itself (`harness/front.ts forcedKind`), and what comes
-    // back is that answer rather than an ack, so the tab closes and the answer is said. A `/` line never gets
-    // this far: `fileIt` refuses it in the box.
+    // limiter drop" — is still the task it was typed as. A `/` line never gets this far: `fileIt` refuses it in the box.
     const { folder } = s.state().attached;
     // Kept for ↑ as the composer keeps what it sends (`editor.ts submitEditor`): the box empties as it goes, and a line
     // its card's no or a stop leaves unfiled is in the history, never nowhere.

@@ -183,35 +183,6 @@ export const helpText = (topic = ''): string => {
   return command === null ? `No help topic named ${topic}. /help shows the common commands, and /help all every one.` : [usageOf(command), ...(command.more === undefined ? [] : [command.more])].join('\n');
 };
 
-/** The literal words an argument list *offers* — `[manual|auto-edits|full-auto|plan]` — as against the
- *  `<placeholders>` `requiredArgs` reads. A switch line names one of these, so nothing has to be guessed. */
-const optionsOf = (c: Command): readonly string[] => [...c.args.matchAll(/\[(?<!\[[^\]]*?\[)([^\]]+)\]/gu)].flatMap((m) => (m[1] ?? '').split('|'));
-
-/** Every word a line can name and the command it means. Options first and names second, so a name wins the
- *  collision: "turn on plan mode" means `/mode`, though `plan` is also what `/mode` offers. */
-const SWITCH_WORDS: ReadonlyMap<string, string> = new Map([
-  ...COMMANDS.flatMap((c) => optionsOf(c).map((o): readonly [string, string] => [o, `${c.name} ${o}`])),
-  ...COMMANDS.map((c): readonly [string, string] => [c.name.slice(1), c.name]),
-]);
-
-// The words named start past the blanks (row 41): from inside them, before a break, they cost the square of the run.
-const SWITCH = /^turn\s+(?:on|off)\s+(?!\s)(.+)$/iu;
-
-/** "turn on full auto" is a line to Briefy about Briefy — the router says so — and it is not a slash command and
- *  never was one, so it reached the dispatcher, found no handler, and got the whole list. The dial it names is
- *  spelled out in the registry itself, so the command it meant can be found rather than guessed: the whole tail
- *  hyphenated first ("full auto" → `full-auto`), then its words from the last back, because the noun a switch
- *  line is about is the one it ends on ("the task board" is `/board`, not a `<task>` argument). */
-/** The words a switch line could be naming, best first: the whole tail hyphenated ("full auto" → `full-auto`),
- *  then its words from the last back, because the noun a switch line is about is the one it ends on ("the task
- *  board" is the board, not a `<task>` argument). One reading, two readers (R7). */
-const switchWords = (line: string): readonly string[] => {
-  const target = SWITCH.exec(line)?.[1]?.trim().toLowerCase();
-  return target === undefined ? [] : [target.replace(/\s+/gu, '-'), ...target.split(/\s+/u).reverse()];
-};
-
-const switchMeant = (line: string): string | null => switchWords(line).map((w) => SWITCH_WORDS.get(w)).find((c) => c !== undefined) ?? null;
-
 /** **Where a command that was cut went.** This is the whole reason the twenty were *cut* rather than hidden: a
  *  person who types `/hunks` has to be told where hunks are now, not told nothing. Every one moved into a card,
  *  a pane, a key or an automatic step (`notes/sessions/2026-09-08-commands-audit.md`, and pass 4 §1's table) —
@@ -237,36 +208,17 @@ const WENT: Readonly<Record<string, string>> = {
   '/quit': '/exit leaves briefy; the daemon keeps running',
 };
 
-/** The same names, reachable from a switch line: "turn on the task board" is about the board, and the board is
- *  somewhere now. Read **before** `switchMeant`, or the line falls through to whatever else its words happen to
- *  match — `task` is an option of `/pin [task|repo]`, so with `/board` gone that line suggested `/pin task`
- *  (found by re-running the registry's own test after the cut). */
-const SWITCH_CUT: ReadonlyMap<string, string> = new Map(Object.keys(WENT).map((n): readonly [string, string] => [n.slice(1), n]));
+const nearName = (name: string): string | undefined => COMMANDS.find((c) => withinOneEdit(c.name, name))?.name;
 
-const switchCut = (line: string): string | null => switchWords(line).map((w) => SWITCH_CUT.get(w)).find((n) => n !== undefined) ?? null;
+/** Whether a slash name the table lacks still meant a command: a cut name, or one edit from a name in the table. */
+export const meantCommand = (name: string): boolean => WENT[name] !== undefined || nearName(name) !== undefined;
 
-/** What a line the handler table has no entry for is answered with. It used to be the whole registry: `/hlep`,
- *  and the `/usage` and `/compact` a developer types here out of habit from another CLI, were each answered with
- *  forty-five lines, not one of which said the name was wrong or named it back — and the request was gone
- *  (bugs.md, R27 2026-09-05). One line instead: what was typed, and either where it went or the command it is
- *  one keystroke from. `/help` is the one name with no handler whose answer *is* the list, and the caller keeps
- *  it. */
-/** Where a name this pass cut went, whether it was typed with a slash or spelled out. A near miss could never
- *  say it: `/grants` is one edit from nothing, and `/boadr` suggesting `/board` would name a command that no
- *  longer exists. Its own function because `noSuchCommand` is at the complexity cap without it. */
-const wentTo = (line: string, first: string): string | null => {
-  const cut = line.startsWith('/') ? (WENT[first] === undefined ? null : first) : switchCut(line);
-  return cut === null ? null : (WENT[cut] ?? null);
-};
-
+/** What a slash line no handler takes is answered with: where a cut command went, or the one it is a keystroke from. */
 export const noSuchCommand = (said: string): string => {
   const line = said.trim();
   const [first = ''] = line.split(/\s+/u);
-  const slash = line.startsWith('/');
-  const went = wentTo(line, first);
-  if (went !== null) return `no such command: ${slash ? first : line} — ${went}`;
-  const near = COMMANDS.find((c) => withinOneEdit(c.name, first))?.name;
-  // The arguments go with the suggestion: `/mrege 3` meant `/merge 3`, and nothing that was typed is dropped.
-  const meant = slash ? (near === undefined ? null : `${near}${line.slice(first.length)}`) : switchMeant(line);
-  return `no such command: ${slash ? first : line}${meant === null ? ' — /help all lists every command' : ` — did you mean ${meant}?`}`;
+  const went = WENT[first];
+  if (went !== undefined) return `no such command: ${first} — ${went}`;
+  const near = nearName(first);
+  return `no such command: ${first}${near === undefined ? ' — /help all lists every command' : ` — did you mean ${near}${line.slice(first.length)}?`}`;
 };

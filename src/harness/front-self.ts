@@ -12,7 +12,7 @@ import { endpointsNow } from '../providers/auth.js';
 import { keysFromSaid } from '../providers/keys.js';
 import { costUsd } from '../providers/models.js';
 import { ROLE_LABEL } from '../core/roles.js';
-import { modelsSaid, roleRunsSaid, type RoleRow } from './roles.js';
+import { modelSaid, roleRunsSaid, type RoleRow } from './roles.js';
 import { workerFaces } from '../providers/index.js';
 import type { Effort } from './effort.js';
 import { dayStart, dayTokens, spentToday, usageOf } from './spend.js';
@@ -231,7 +231,7 @@ const whereShort = (o: Pick<FrontOptions, 'tasks'>, front: Front): string => {
   const here = names(o.tasks.adapters());
   const not = here === '' ? o.tasks.notHere() : null;
   const worker = o.tasks.roles().find((r) => r.role === 'worker');
-  const runs = worker === undefined || worker.model === '' ? here : modelsSaid(worker);
+  const runs = worker === undefined || worker.model === '' ? here : modelSaid(worker);
   const tasks = not === null ? `Tasks: ${here === '' ? 'nothing ready here' : runs}` : not.why === NOT_A_REPO ? `Tasks: ${FIRST_TASK}` : `Tasks: ${not.why}`;
   return `Chat: ${chatName(front)} · ${tasks}`;
 };

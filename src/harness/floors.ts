@@ -162,14 +162,12 @@ const WORDS = /[\s'"=,;|&()[\]{}<>]+/u;
  *  "the contents of this file", and it is the exact shape a leak takes. */
 const SIGIL = /^[^\w./~-]+/u;
 
-/** Every secret this act would carry out, in order. A path the working tree's own list calls a secret
- *  (`core/secrets.ts` — one owner for what that word means), or a name that is one by itself. */
+/** A line's words, split where a shell splits them, each without a leading sigil. */
 const wordsOf = (text: string): readonly string[] =>
   text
     .split(WORDS)
     .map((w) => w.replace(SIGIL, ''))
     .filter((w) => w !== '');
-const secretsIn = (text: string): readonly string[] => wordsOf(text).filter((w) => riskOf(w) === 'secret' || SECRET_NAME.test(w));
 
 /** **What a line has read that is a secret**. A secret's name counts where it is read as its value (`SECRET_VALUE`,
  *  `PRINTS_ENV`); a path that is a secret's counts where there is such a file (`there`) and the line opens it, never where
@@ -188,9 +186,6 @@ export const secretReadIn = (req: Named, there: (path: string) => boolean): stri
 
 /** `/proc/…/environ` where a line reads it, never as a search's pattern: told by where the word stands, not its quotes. */
 const readsEnviron = (text: string): boolean => ENVIRON.test(masked(text)) && ENVIRON.test(masked(withoutPatterns(text)));
-
-/** The first secret these words name. */
-export const secretIn = (text: string): string | null => secretsIn(text)[0] ?? null;
 
 /** Does a permit the owner wrote name this thing? Read in a never-rule's grammar — a host, a path, a glob, a quoted
  *  fragment — but **over the whole of it, or the whole of a tail after a `.` or a `/`**: `stripe.com is fine` covers

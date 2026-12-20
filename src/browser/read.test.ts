@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createCalls } from './calls.js';
 import type { Answer, Asked, Fact } from './protocol.js';
-import { folded, forgetScreenshot, inTurn, landedAt, LINES, readable, readPage, screenshotOf, settled, TURN_STOPPED, waitingNow } from './read.js';
+import { forgetScreenshot, inTurn, landedAt, partOf, readable, readPage, screenshotOf, settled, TURN_STOPPED, waitingNow } from './read.js';
 import { GOAL } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
 import { sleep } from '../core/time.js';
@@ -64,16 +64,18 @@ describe('readable', () => {
   });
 });
 
-describe('folded', () => {
-  it('keeps LINES lines, and says how many more there were in the last', () => {
-    const all = Array.from({ length: LINES }, (_, i) => `l${String(i)}`);
-    expect(folded(all)).toEqual(all);
-    const more = Array.from({ length: LINES + 8 }, (_, i) => `l${String(i)}`);
-    expect(folded(more)).toHaveLength(LINES);
-    expect(folded(more).at(-1)).toBe('… 9 more lines');
-    expect(folded(more)[10]).toBe('l10');
+describe('a page in parts', () => {
+  it('holds whole lines up to its size, says where the next part starts, and reaches the last line', () => {
+    const all = Array.from({ length: 3000 }, (_, i) => `line ${String(i + 1)}`);
+    const first = partOf(all, 1);
+    expect([first.from, first.total, first.lines[0], first.next]).toEqual([1, 3000, 'line 1', first.lines.length + 1]);
+    let at = first;
+    while (at.next !== undefined) at = partOf(all, at.next);
+    expect(at.lines.at(-1)).toBe('line 3000');
+    expect(partOf(['x'.repeat(20_000)], 1)).toEqual({ lines: ['x'.repeat(20_000)], from: 1, total: 1 });
   });
 });
+
 
 describe('readPage', () => {
   it('clears the settle timer and fact subscription when cancelled', async () => {
@@ -109,7 +111,7 @@ describe('readPage', () => {
       expect(landedAt(caller)).toBeUndefined();
       expect((await screenshotOf(caller)).ok).toBe(false);
       ready = true;
-      expect(await readPage(link, 'https://ready.example/', { caller })).toEqual(ok({ url: 'https://ready.example/', title: 'Docs', settled: true, lines: ['ready'] }));
+      expect(await readPage(link, 'https://ready.example/', { caller })).toEqual(ok({ url: 'https://ready.example/', title: 'Docs', settled: true, lines: ['ready'], from: 1, total: 1 }));
       expect(asked.filter((call) => call.type === 'navigate')).toHaveLength(2);
       expect(off).toHaveBeenCalledTimes(2);
     } finally { await finishCancelledTurn(stop, caller); forgetScreenshot(caller); }
@@ -151,7 +153,7 @@ describe('readPage', () => {
       await entered.promise;
       forgetScreenshot(caller);
       released.resolve(undefined);
-      expect(await reading).toEqual(ok({ url: 'https://docs.example/', title: 'Docs', settled: true, lines: ['hello'] }));
+      expect(await reading).toEqual(ok({ url: 'https://docs.example/', title: 'Docs', settled: true, lines: ['hello'], from: 1, total: 1 }));
       expect(await screenshotOf(caller)).toEqual(err('no paired-browser page is open for this task; use browser do/check/read first'));
       expect(f.asked.filter((call) => call.type === 'capture')).toEqual([]);
       expect(landedAt(caller)).toBe('https://docs.example/');
@@ -181,10 +183,10 @@ describe('readPage', () => {
     } finally { forgetScreenshot(caller); }
   });
 
-  it('navigates, waits for the load after the route, answers the words folded under the title, and lets the tab sleep', async () => {
-    const f = fakeLink(docs(Array.from({ length: LINES + 3 }, (_, i) => `line ${String(i)}`).join('\n')));
+  it('navigates, waits for the load after the route, answers the words under the title, and lets the tab sleep', async () => {
+    const f = fakeLink(docs(Array.from({ length: 43 }, (_, i) => `line ${String(i)}`).join('\n')));
     const page = await readPage(f.link, 'https://docs.example/');
-    expect(page).toEqual({ ok: true, value: { url: 'https://docs.example/', title: 'Docs', settled: true, lines: [...Array.from({ length: LINES - 1 }, (_, i) => `line ${String(i)}`), '… 4 more lines'] } });
+    expect(page).toEqual({ ok: true, value: { url: 'https://docs.example/', title: 'Docs', settled: true, lines: Array.from({ length: 43 }, (_, i) => `line ${String(i)}`), from: 1, total: 43 } });
     // The last call lets go of a tab the extension woke to be read (`extension/awake.ts`): a press with no box.
     expect(f.asked).toEqual([{ type: 'navigate', url: 'https://docs.example/' }, { type: 'get_text', tabId: TAB }, { type: 'press', tabId: TAB }]);
   });
@@ -199,35 +201,28 @@ describe('readPage', () => {
       return ok({ of: 'get_text', title: 'Feed', text: asks < 3 ? '' : 'Ada Lovelace\nShipped the engine', table: null });
     };
     const page = await readPage(fakeLink(late).link, 'https://feed.example/', { wordsMs: 5000 });
-    expect(page).toEqual({ ok: true, value: { url: 'https://feed.example/', title: 'Feed', settled: true, lines: ['Ada Lovelace', 'Shipped the engine'] } });
+    expect(page).toEqual({ ok: true, value: { url: 'https://feed.example/', title: 'Feed', settled: true, lines: ['Ada Lovelace', 'Shipped the engine'], from: 1, total: 2 } });
     expect(asks).toBe(3);
   });
   it('gives a page that stays empty its words as they are, once the wait is over', async () => {
     const page = await readPage(fakeLink(docs('')).link, 'https://blank.example/', { wordsMs: 0 });
-    expect(page).toEqual({ ok: true, value: { url: 'https://blank.example/', title: 'Docs', settled: true, lines: [] } });
+    expect(page).toEqual({ ok: true, value: { url: 'https://blank.example/', title: 'Docs', settled: true, lines: [], from: 1, total: 0 } });
   });
   it('settles on the idle an extension from before T45 says, when no loaded comes', async () => {
     const f = fakeLink(docs('old words'), { settle: 'idle' });
     const page = await readPage(f.link, 'https://x/');
-    expect(page).toEqual({ ok: true, value: { url: 'https://x/', title: 'Docs', settled: true, lines: ['old words'] } });
+    expect(page).toEqual({ ok: true, value: { url: 'https://x/', title: 'Docs', settled: true, lines: ['old words'], from: 1, total: 1 } });
   });
-  it('answers the one table a page is, as rows', async () => {
-    const f = fakeLink(docs('Plan | Price\nA | 1', [['Plan', 'Price'], ['A', '1']]));
+  it('answers a table among the page’s other words, every row, and a later part from the line asked', async () => {
+    const f = fakeLink(docs('Plans\nPlan | Price\nA | 1\nAsk us for more', [['Plan', 'Price'], ['A', '1']]));
     const page = await readPage(f.link, 'https://x/');
-    expect(page).toEqual({ ok: true, value: { url: 'https://x/', title: 'Docs', settled: true, table: [['Plan', 'Price'], ['A', '1']] } });
-    // E97 read (T4, D2; audit 2026-10-22): all seven rows, not the twelve-line prose fold. Actual article
-    // stripping, code lines and the title are kept with the original fixture in page-world's host group.
-    const plans = [['Plan', 'Price', 'Seats'], ...Array.from({ length: 6 }, (_, i) => [`Plan ${String(i + 1)}`, `$${String((i + 1) * 10)}`, String((i + 1) * 5)])];
-    const table = await readPage(fakeLink(docs('', plans)).link, 'https://fixture.example/table');
-    expect(table).toEqual({ ok: true, value: { url: 'https://fixture.example/table', title: 'Docs', settled: true, table: [
-      ['Plan', 'Price', 'Seats'], ['Plan 1', '$10', '5'], ['Plan 2', '$20', '10'], ['Plan 3', '$30', '15'],
-      ['Plan 4', '$40', '20'], ['Plan 5', '$50', '25'], ['Plan 6', '$60', '30'],
-    ] } });
+    expect(page).toEqual({ ok: true, value: { url: 'https://x/', title: 'Docs', settled: true, lines: ['Plans', 'Plan | Price', 'A | 1', 'Ask us for more'], from: 1, total: 4 } });
+    expect(await readPage(fakeLink(docs('Plans\nPlan | Price\nA | 1\nAsk us for more')).link, 'https://x/', { from: 3 })).toMatchObject({ ok: true, value: { lines: ['A | 1', 'Ask us for more'], from: 3, total: 4 } });
   });
   it('reads a page that never settles once its patience is spent, and says so', async () => {
     const f = fakeLink(docs('slow words'), { settle: 'never' });
     const page = await readPage(f.link, 'https://x/', { settleMs: 30 });
-    expect(page).toEqual({ ok: true, value: { url: 'https://x/', title: 'Docs', settled: false, lines: ['slow words'] } });
+    expect(page).toEqual({ ok: true, value: { url: 'https://x/', title: 'Docs', settled: false, lines: ['slow words'], from: 1, total: 1 } });
   });
   it('passes the link\'s refusals and the extension\'s errors on in words', async () => {
     const off = fakeLink(() => err('browser: not paired'));

@@ -141,7 +141,7 @@ describe('a goal cut from what origin has (plan step 2)', () => {
     const { repo, other } = await tracking();
     const bus = createBus();
     const store = freshStore();
-    const opened = await openGoalBranch({ store, repo, rules: NO_RULES, fresh: { bus, asker: createAsker(bus), dial: () => 'full-auto', goalId: '7' } }, 'greet in two languages', []);
+    const opened = await openGoalBranch({ store, repo, rules: NO_RULES, fresh: { bus, asker: createAsker(bus), dial: () => 'full-auto', goalId: '7' } }, 'greet in two languages');
     if (!opened.ok) throw opened.error;
     expect(opened.value.base).toBe(head(other, 'HEAD'));
     expect(existsSync(join(opened.value.path, 'merged.txt'))).toBe(true);

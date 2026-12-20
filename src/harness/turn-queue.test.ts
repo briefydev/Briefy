@@ -29,6 +29,7 @@ import { createActions, createLater, endedNews, laterRunning } from './front-act
 import { local } from './front-local.js';
 import { openDb } from '../memory/db.js';
 import { laterStore } from '../memory/store-later.js';
+import { NO_INSTALLED_CHAT } from '../providers/logins.js';
 
 const WAIT_MS = 10_000;
 const KEPT = 'remember that tables beat prose';
@@ -212,19 +213,22 @@ describe('turn.run while another turn answers', () => {
   // 86 min in a day and 13 lines behind one chat turn that dug for 26 min. A line no model answers is an action now,
   // answered at once while the turn ahead still runs; only a turn's own lines wait for it.
   // …and news, said at once and never put to a model (front-door E3: 129 news turns held the lane 22 min that day).
-  it('answers an action at once while the turn ahead still runs: a command, a filing, a rule, the news', async () => {
+  it('answers an action at once while the turn ahead still runs: a command, a filing, the news; a line for the model waits', async () => {
     const { b, t, started, first, running } = await answering();
     expect(refusalOf(await t.call('turn.run', { input: '/status' }))).toBe('');
     const filed = await t.call('turn.run', { input: 'add a file named three.txt', kind: 'task' });
     const rows = b.store.tasks();
     expect(filedBy(filed)).toEqual([rows.ok ? (rows.value.find((r) => r.brief.includes('three.txt'))?.id ?? '') : '']);
-    // The attach's own scan keeps a fact first (`renew.ts`), so the number is not the point: the line was kept.
-    expect(await t.call('turn.run', { input: KEPT }).then((r) => (r.ok ? turnResult.parse(r.value).text : r.error))).toMatch(/^kept m\d+$/u);
+    // A line to keep is the chat model's to read, so it waits its turn like any other.
+    const kept = t.call('turn.run', { input: KEPT });
     expect(started.slice(0, 2)).toEqual([first.started, '/status']);
     await b.front.wake('event: task #3 failed — verifier: test failed');
     expect(started.at(-1)).toBe('event: task #3 failed — verifier: test failed');
+    expect(started).not.toContain(KEPT);
     first.go();
     expect(refusalOf(await running)).toBe('');
+    expect(refusalOf(await kept)).toContain(NO_INSTALLED_CHAT);
+    expect(started.at(-1)).toBe(KEPT);
     await b.stop();
   });
 
@@ -674,7 +678,7 @@ describe('turn.run while another turn answers', () => {
     expect(filedBy(one)).toEqual([idOf('one.txt')]);
     expect(filedBy(two)).toEqual([idOf('two.txt')]);
     // A line that filed nothing says so: nothing, not the task of the line before it.
-    expect(filedBy(await t.call('turn.run', { input: KEPT }))).toEqual([]);
+    expect(filedBy(await t.call('turn.run', { input: '/status' }))).toEqual([]);
     await b.stop();
   });
 
@@ -699,16 +703,14 @@ describe('turn.run while another turn answers', () => {
     await b.stop();
   });
 
-  it('never runs a line whose caller left while it waited', async () => {
+  it('runs a line whose caller left while it waited, so nothing typed vanishes', async () => {
     const { b, t, started, first, running } = await answering();
     const waiting = leftBehind(t, { input: '!touch gone' });
     first.go();
     expect(refusalOf(await running)).toBe('');
-    expect((await waiting).ok).toBe(false);
-    // …and the next caller's line is not held up by it.
-    expect(refusalOf(await t.call('turn.run', { input: KEPT }))).toBe('');
-    expect(started).toEqual([first.started, KEPT]);
-    expect(existsSync(join(b.repo, 'gone'))).toBe(false);
+    expect(refusalOf(await waiting)).toBe('');
+    expect(started).toEqual([first.started, '!touch gone']);
+    expect(existsSync(join(b.repo, 'gone'))).toBe(true);
     await b.stop();
   });
 

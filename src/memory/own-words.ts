@@ -19,7 +19,6 @@
 //
 // **It is code, not a model**, and deliberately: a memory turn never touches a model (R1, `harness/front.ts`),
 // and the eval that gates this string-matches the compiled form, which a model's wording cannot be held to. §26.
-import { correctionRest } from '../core/router.js';
 import { whereSaid } from '../core/words.js';
 import { compileRule } from './ratchet.js';
 import { conditionText, splitCondition, type Condition } from './conditions.js';
@@ -308,19 +307,12 @@ export const readOwnWords = (line: string): readonly OwnRule[] => {
 
 // ── is a kept line a rule? ───────────────────────────────────────────────────────────────────────────────────
 //
-// **Which line is kept is the chat's model's to decide, never this grammar's** (developer drive, 2026-12-10). Every line
-// the router left to the model was once re-read here first and kept, with no model, when it compiled to an enforcer: the
-// owner's words had not reached the curator (§25). They do now — the model keeps them with `remember`, and the router
-// keeps a line that asks in so many words (`#`, `remember`, `note:`, `rule:`). The re-read kept a question as a rule:
-// "Do not change anything. If I asked you to change one script …, which checks would run?" became "never change
-// anything. when I asked you …", and the chat refused every change until `/forget m19`. What is left here is what a
+// Which line is kept is the chat model's to decide with `remember`, never this grammar's. What is left here is what a
 // kept line compiles to (`keep.ts kindOf`).
 
-/** Does this line compile to a rule something can actually enforce? */
-/** A line that names a task by its number is an order about that task, never a standing rule (2026-09-25: "Stop #92
- *  now …" was kept as a rule and #92 ran on). */
+/** Does this line compile to a rule something can enforce? A line that names a task by its number is an order about
+ *  that task, never a standing rule. */
 const NAMES_A_TASK = /(?:^|\s)#\d+\b/u;
-/** …or a when-rule (task row 87): advice to every enforcer, and a line briefy acts on all the same (`when.ts`). Never a
- *  correction of the last edit (S47/S67/S108): "Not that edit: keep the retry loop" was kept as "never that edit: …". */
-export const standingLine = (input: string): boolean => !NAMES_A_TASK.test(input) && correctionRest(input) === null && (isWhen(input) || readOwnWords(input).some((r) => r.strength !== 'advice'));
+/** …or a when-rule: advice to every enforcer, and a line briefy acts on all the same (`when.ts`). */
+export const standingLine = (input: string): boolean => !NAMES_A_TASK.test(input) && (isWhen(input) || readOwnWords(input).some((r) => r.strength !== 'advice'));
 

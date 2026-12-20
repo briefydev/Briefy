@@ -105,11 +105,13 @@ describe('protected goal requirements', () => {
   });
 
   // The owner, 2026-12-05: oversized owner requirements are carried whole, never failed or dropped.
-  it('holds unsafe owner requirements, and carries oversized ones whole instead of dropping them', () => {
+  it('carries requirements that name secrets with only real secret values hidden, and oversized ones whole', () => {
     const f = fixture();
     try {
-      expect(f.store.updateGoal(f.goal.id, { owner: 'token: placeholder supplied in owner words' }).ok).toBe(true);
-      expect(() => protectedTaskGoal(f.store, f.taskId)).toThrow('cannot be repeated safely');
+      const key = `sk-${'a'.repeat(20)}`;
+      expect(f.store.updateGoal(f.goal.id, { owner: `login: redirect loop · read the database URL from .env · rename GITHUB_TOKEN · key ${key}` }).ok).toBe(true);
+      const words = protectedTaskGoal(f.store, f.taskId);
+      expect([words.includes('login: redirect loop · read the database URL from .env · rename GITHUB_TOKEN · key [secret hidden]'), words.includes(key)]).toEqual([true, false]);
       const owner = 'Preserve every required part. '.repeat(BRIEF.total);
       expect(f.store.updateGoal(f.goal.id, { owner }).ok).toBe(true);
       const brief = buildBrief(f.store, { repo: '/protected-goal', taskId: f.taskId, line: 'Build import' });

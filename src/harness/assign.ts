@@ -11,8 +11,6 @@ import { LIGHT_NOTE, lightFits, type RepoPolicy } from './light.js';
 import { parkedWorkers, sameKey } from '../providers/keys.js';
 import type { Quota } from './quota.js';
 import { modelForRole, roleOfMode, roleRows, tableRows, workerModelOn, YOURS, type Role, type RoleInput, type RoleRow } from './roles.js';
-import { parseSpec } from './spec.js';
-import { isFixLine } from './fix-line.js';
 import type { WorkerModel } from './worker-model.js';
 import type { Outcomes } from '../memory/task-state.js';
 import type { Store } from '../memory/store.js';
@@ -155,9 +153,8 @@ export const createAssign = (o: AssignOptions): Assign => {
 
   const input = (taskId = ''): RoleInput => assignmentInput(o, splitIdentity(taskPins.identity(taskId)).adapter, repoPin ?? '');
 
-  /** The table as this task asks it: what `auto` decides by — its size, as the spec it was filed with says, and
-   *  whether it is a fix round — rides with it, so the placement and the row name the same model. */
-  const inputFor = (task: AssignTask): RoleInput => ({ ...input(task.taskId), size: parseSpec(task.spec ?? '')?.size ?? null, fix: isFixLine(task.spec ?? '') });
+  /** The table as this task asks it, so the placement and the row name the same model. */
+  const inputFor = (task: AssignTask): RoleInput => input(task.taskId);
 
   /** The row that answers for this task: its role, decided against what it reads. */
   const wantOf = (task: AssignTask): RoleRow => {

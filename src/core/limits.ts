@@ -189,7 +189,9 @@ export const resolveLimits = (s: LimitSources): Limits => {
   const holds = machineHolds(s.machine, { count: s.count ?? 'fixed' });
   // Following memory, the default is what the machine holds: a number asked for — the config, a rule, the repo — still wins.
   const base = s.count === 'memory' ? { ...DEFAULT_LIMITS, workers: holds, here: holds } : DEFAULT_LIMITS;
-  const asked: Limits = { ...base, ...s.global, ...s.rules, ...s.repo };
+  const own: Limits = { ...base, ...s.global, ...s.rules };
+  // A repo's committed file may lower the person's daily money ceiling, never raise it.
+  const asked: Limits = { ...own, ...s.repo, dayUsd: Math.min(own.dayUsd, s.repo.dayUsd ?? own.dayUsd) };
   const workers = Math.min(asked.workers, holds);
   const named = s.repo.here ?? s.rules.here ?? s.global.here ?? null;
   return { ...asked, workers, here: Math.min(named ?? workers, workers) };

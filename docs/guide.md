@@ -147,7 +147,7 @@ The workers list starts with **Working** selected. Click the text dropdown in it
 
 ```
 your line
-   ↓  router     commands, and rules starting rule:, remember or #, are handled here with no model call
+   ↓  router     slash commands from the command table are handled here with no model call
    ↓  front      a question gets an answer; work becomes a task
    ↓  compiler   the task gets a spec: scope, proof, your rules pinned
    ↓  worker     builds in its own worktree and branch, every command in the sandbox
@@ -344,13 +344,12 @@ it does not enable a login or copy another instance's settings automatically.
 ## Rules that stick
 
 ```
-rule: never touch the legacy folder
-rule: when codex finishes a turn, say run the tests and fix what fails
+remember: never touch the legacy folder
+from now on, when codex finishes a turn, tell it to run the tests and fix what fails
 ```
 
-A line that starts with `rule:`, `remember` or `#` is kept at once, with no model call. A rule in other words goes to the
-chat's model, which keeps it when it reads as one. A rule Briefy can match is compiled into something that holds, a check the gate runs or a hook that refuses the call or
-asks you. Any other is kept as advice, and the reply says so. Both are pinned into every applicable brief after. `in every project` or `for the team:` widens one; a team rule is committed to `.briefy.json`.
+The chat's model keeps a rule when you ask it to, in your words. A rule Briefy can match is compiled into something that holds, a check the gate runs or a hook that refuses the call or
+asks you. Any other is kept as advice, and the reply says so. Both are pinned into every applicable brief after. `in every project` widens one. A team's rules are the `ask` lines of its committed `.briefy.json`.
 
 A rule judges what is done, not what is said. An edit or a command that touches what the rule names is refused; a
 brief, a question or a note that only mentions it is not. `/override m<number> <why>` (the rule's id as `/memory` lists it, `m17`) lets one act through once.

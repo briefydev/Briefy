@@ -16,7 +16,6 @@ import type { Profile } from './modes.js';
 import { nobodyAskedFor } from './never.js';
 import { decided, tellAnswers, SUPERVISED, type Answer, type Ask, type Supervisor } from './answerer.js';
 import type { Result } from '../core/result.js';
-import { secretIn } from './floors.js';
 import { filedWord } from './filed-word.js';
 import { clip } from './landing.js';
 
@@ -260,10 +259,12 @@ const answered = (bus: EventBus, ref: Pick<Ref, 'taskId' | 'question'>, o: Param
 const OWNERS_LINES = 6;
 const OWNERS_CHARS = 240;
 export const OWNERS_READ = 200;
-/** A value that is a secret by its shape, or a line that hands one over: never carried into a brief or a review. */
-const SECRET_SHAPE = /\b(?:sk-[\w-]{12,}|gh[opsur]_\w{20,}|xox[abeoprs]-[\w-]{10,}|AKIA[0-9A-Z]{16})|-----BEGIN|\b(?:password|passwd|token|api[ _-]?key|secret|credentials?|login)\s*[:=]/iu;
-export const secretLooking = (text: string): boolean => secretIn(text) !== null || SECRET_SHAPE.test(text);
-const flat = (text: string): string => clip(text.replace(/\s+/gu, ' ').trim(), OWNERS_CHARS);
+/** A value that is a secret by its own shape — a vendor key, a token, a private key — hidden where the person's words are
+ *  carried; the words around it stay. */
+const SECRET_VALUE = /\b(?:sk-[\w-]{12,}|gh[opsur]_\w{20,}|xox[abeoprs]-[\w-]{10,}|AKIA[0-9A-Z]{16})|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/gu;
+export const secretsHidden = (text: string): string => text.replace(SECRET_VALUE, '[secret hidden]');
+const oneLine = (text: string): string => secretsHidden(text).replace(/\s+/gu, ' ').trim();
+const flat = (text: string): string => clip(oneLine(text), OWNERS_CHARS);
 
 /** One event as the owner's word: its key — the question, so a newer answer replaces an older one — and its raw words,
  *  or null for what is not theirs: an answer from memory, the supervisor or the clock, and a tell Briefy wrote. */
@@ -279,8 +280,8 @@ export const steeringAtInput = (event: Stamped | undefined, input: string): stri
   if (event?.type !== 'task.told' || event.text === '' || input.includes(event.text)) return '';
   const own = ownersOf(event);
   if (own === null) return '';
-  if (secretLooking(own.raw) || flat(own.raw) !== own.raw.replace(/\s+/gu, ' ').trim()) throw new Error('pending steering cannot be replayed in full; resend it directly to this worker');
-  return input.includes(own.line) ? '' : own.line;
+  const whole = `- ${localMinute(event.at)} you said: ${oneLine(own.raw)}`;
+  return input.includes(whole) ? '' : whole;
 };
 
 /** The stored words of this task's actual goal, whole: local history's caps must not erase a settled goal decision.
@@ -291,17 +292,14 @@ const goalWord = (store: Pick<Store, 'task' | 'goal'>, taskId: string): string =
   if (!task.value?.goalId) return '';
   const goal = store.goal(task.value.goalId);
   if (!goal.ok) throw goal.error;
-  if (goal.value?.repo !== task.value.repo || goal.value.owner.trim() === '' || secretLooking(goal.value.owner)) return '';
-  return `For goal ${goal.value.id}, you said:\n${goal.value.owner}`;
+  if (goal.value?.repo !== task.value.repo || goal.value.owner.trim() === '') return '';
+  return `For goal ${goal.value.id}, you said:\n${secretsHidden(goal.value.owner)}`;
 };
 
-/** **What the owner said to this task and its goal** (S97, S98): the goal's stored words, the line they typed where the
- *  task was filed from one (`filedWord`), then their own answers on its
- *  cards, the newest per question, and their `/tell` and `/resume` words. Local events stay dated, clipped, at most
- *  six lines, oldest first; '' for no owner words. Only this task's events are read, so nothing of another task or repo comes with them; and a line that looks like a secret
- *  or names one (`floors.ts secretIn`: a `.env`, a key file, `API_KEY`) is left out, because these lines are repeated
- *  into every later brief and review. Read off the goal and events already written, never a second record (R7).
- *  `queued`: the tells still waiting in the runner's queue for the worker's next leg (`tasks.ts proceed`), left out —
+/** **What the owner said to this task and its goal**: the goal's stored words, the line they typed where the task was
+ *  filed from one (`filedWord`), then their own answers on its cards, the newest per question, and their `/tell` and
+ *  `/resume` words, dated, clipped, at most six lines, oldest first, secret values hidden; '' for none. Only this task's
+ *  events are read. `queued`: the tells still waiting in the runner's queue for the worker's next leg (`tasks.ts proceed`), left out —
  *  they reach it there as `## from the user`, and a brief built after one was said carried it twice, once in the brief. */
 export const ownersWord = (store: Pick<Store, 'events' | 'task' | 'goal'>, taskId: string, queued: readonly string[] = [], includeGoal = true): string => {
   const inherited = includeGoal ? goalWord(store, taskId) : '';
@@ -312,9 +310,9 @@ export const ownersWord = (store: Pick<Store, 'events' | 'task' | 'goal'>, taskI
     const own = ownersOf(e);
     if (own === null || (e.type === 'task.told' && queued.includes(e.text))) continue;
     said.delete(own.key);
-    if (!secretLooking(own.raw)) said.set(own.key, own.line);
+    said.set(own.key, own.line);
   }
-  return [inherited, filedWord(store, taskId, { limit: OWNERS_READ, secret: secretLooking }), ...[...said.values()].slice(-OWNERS_LINES)].filter((line) => line !== '').join('\n');
+  return [inherited, filedWord(store, taskId, { limit: OWNERS_READ, hide: secretsHidden }), ...[...said.values()].slice(-OWNERS_LINES)].filter((line) => line !== '').join('\n');
 };
 
 /** **The owner's word as the review reads it** (S98): review #220 asked again what #215's cards had settled at 04:51,

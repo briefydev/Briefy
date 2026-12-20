@@ -1,9 +1,9 @@
 // `read(url)` (T4, D2 "callers see goals, not clicks", D12 "one line or one table"): the reader tab is sent to the
 // URL, the page is given until it has loaded — the `loaded` fact the page pushes once its document is complete
 // and a frame is drawn (T45), never a sleep, and never the quiet after it: a page that keeps a request in flight
-// is read as it stands, which is what a person sees — and its words come back without their chrome, folded to
-// `LINES` at most, or as the one table the page is. Reads go one at a time: one reader tab, one page on it. A
-// page that never loads is read anyway after `READ_SETTLE_MS`, and the answer says so.
+// is read as it stands, which is what a person sees — and its words come back without their chrome, a table's rows
+// among them, in parts that each say where the next starts. Reads go one at a time: one reader tab, one page on it.
+// A page that never loads is read anyway after `READ_SETTLE_MS`, and the answer says so.
 import { GOAL } from '../core/budgets.js';
 import { onAbort, withAbort } from '../core/abort.js';
 import { err, ok, type Result } from '../core/result.js';
@@ -11,21 +11,18 @@ import type { Image } from '../providers/types.js';
 import type { Backend } from './backend.js';
 import type { Answer, Fact } from './protocol.js';
 
-/** What a read answers: the page's lines, or its table, under its title and where it ended up. */
-/** `where` (T33 reopened): said when the page was not read in the person's own browser — "in Briefy's own browser —
- *  not your logins" — so a logged-out page is never taken for theirs. */
-export type Page = { readonly url: string; readonly title: string; readonly settled: boolean; readonly where?: string } & ({ readonly lines: readonly string[] } | { readonly table: readonly (readonly string[])[] });
+/** What a read answers: one part of the page's lines under its title and where it ended up — line `from` on, of
+ *  `total`, and `next`, the line the following part starts at, absent on the last. `where` (T33 reopened): said when
+ *  the page was not read in the person's own browser, so a logged-out page is never taken for theirs. */
+export type Page = { readonly url: string; readonly title: string; readonly settled: boolean; readonly where?: string; readonly lines: readonly string[]; readonly from: number; readonly total: number; readonly next?: number };
 
-/** A page's words, at most (T4): a feed's first posts or a doc's first screen, which the front's model answers from —
- *  still a page and not a transcript, about a thousand tokens. Twelve was a page's nav and little else: "read the top
- *  3 posts" had nothing to read them from (the owner's LinkedIn feed, 2026-09-24). */
-export const LINES = 40;
+/** The characters of whole lines one part holds, about three thousand tokens. */
+const PART_CHARS = 12_000;
 /** A page that settled with no words at all is still filling in — a feed, an app's shell: LinkedIn's feed settles
  *  in two seconds and has its words at six (measured 2026-09-24), and the read had answered `lines: []` — so the
  *  words are asked again, this long at most. */
 const WORDS_WAIT_MS = 8000;
 const WORDS_POLL_MS = 500;
-const TABLE_ROWS = 40;
 const READ_SETTLE_MS = 10_000;
 const SCHEMES = new Set(['http:', 'https:']);
 export const TURN_STOPPED = 'browser: the turn was stopped';
@@ -44,8 +41,18 @@ export const readable = (text: string): Result<string, string> => {
   return SCHEMES.has(url.protocol) ? ok(url.href) : err(`browser: only http and https pages are read, not ${url.protocol}`);
 };
 
-/** At most `LINES` lines, the last one saying how many more there were. */
-export const folded = (lines: readonly string[]): readonly string[] => (lines.length <= LINES ? lines : [...lines.slice(0, LINES - 1), `… ${String(lines.length - (LINES - 1))} more lines`]);
+/** The part of a page's lines from line `from` that fits `PART_CHARS`; a line too long to fit alone comes whole. */
+export const partOf = (all: readonly string[], from: number): Pick<Page, 'lines' | 'from' | 'total' | 'next'> => {
+  const lines: string[] = [];
+  let used = 0;
+  for (const line of all.slice(from - 1)) {
+    if (lines.length > 0 && used + line.length > PART_CHARS) break;
+    lines.push(line);
+    used += line.length + 1;
+  }
+  const to = from - 1 + lines.length;
+  return { lines, from, total: all.length, ...(to < all.length ? { next: to + 1 } : {}) };
+};
 
 /** `frame` (T38): the frame the fact is about; none for the top document. */
 type Heard = { readonly tabId: number; readonly fact: Fact; readonly frame?: number };
@@ -95,7 +102,7 @@ export const settled = (ears: Ears, tabId: number, o: { readonly from: number; r
   });
 
 /** A test's patience; the daemon's is `READ_SETTLE_MS` and `WORDS_WAIT_MS`. `caller` (T42): whose tab and whose turn. */
-type Options = { readonly settleMs?: number; readonly wordsMs?: number; readonly caller?: string; readonly screenshots?: boolean; readonly signal?: AbortSignal | undefined };
+type Options = { readonly settleMs?: number; readonly wordsMs?: number; readonly caller?: string; readonly screenshots?: boolean; readonly signal?: AbortSignal | undefined; readonly from?: number | undefined };
 
 const rememberPage = (link: Backend, tabId: number, url: string, o: Options & { readonly keep: KeepScreen | undefined }): void => {
   o.keep?.(() => captureScreen(link, tabId));
@@ -125,8 +132,9 @@ export const wordsOf = async (link: Backend, tabId: number, o: Options): ReturnT
   }
 };
 
-const pageOf = (text: Extract<Answer, { readonly of: 'get_text' }>, head: Pick<Page, 'url' | 'title' | 'settled'>): Page =>
-  text.table === null || text.table.length === 0 ? { ...head, lines: folded(text.text.split('\n').filter((l) => l !== '')) } : { ...head, table: text.table.slice(0, TABLE_ROWS) };
+/** The text carries a table's rows where they stand, so text and tables come together. */
+const pageOf = (text: Extract<Answer, { readonly of: 'get_text' }>, head: Pick<Page, 'url' | 'title' | 'settled'>, from: number): Page =>
+  ({ ...head, ...partOf(text.text.split('\n').filter((l) => l !== ''), from) });
 
 /** Release only the debugger attachment; cancellation must not leave it on the person's page. */
 const releaseTab = async (link: Backend, tabId: number | undefined): Promise<void> => {
@@ -184,7 +192,7 @@ const readOnce = async (link: Backend, url: string, o: Options, keep?: KeepScree
     if (text.value.of !== 'get_text') return err(text.value.of === 'error' ? `browser: ${text.value.text}` : 'browser: the wrong answer came back');
     const head = { url: landedOn(ears, tabId, went.value.url), title: text.value.title, settled: quiet };
     rememberPage(link, tabId, head.url, { ...o, keep });
-    return ok(pageOf(text.value, head));
+    return ok(pageOf(text.value, head, o.from ?? 1));
   } finally {
     ears.off();
     void releaseTab(link, opened).catch(() => undefined);

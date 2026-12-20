@@ -9,7 +9,6 @@
 import { ROLE_LABEL, ROLES, type Role } from '../core/roles.js';
 import { collide, identityOf, sameModel, splitIdentity, workerOfFront, type Identity } from '../workers/adapter.js';
 import { shortOfIdentity } from '../providers/models.js';
-import type { Size } from './arbiter.js';
 import { DEFAULT_WORKER_MODEL, lineWanted, newestOfLine, type ModelLine, type WorkerModel } from './worker-model.js';
 
 export { ROLES, type Role };
@@ -55,20 +54,7 @@ export type RoleRow = {
   readonly why: string;
   /** The worker model's line, where it reached this row (`lined`) — absent where the row stays on the precedence's model. */
   readonly line?: ModelLine;
-  /** **What runs on smaller tasks, where it is not this row's model** (`withSizes`): the table asked about no task names
-   *  big or unsized work, while a task asks with its size. Absent where every size runs this row's model. */
-  readonly sizes?: readonly SizedModel[];
 };
-
-/** A task size below big, and the model a role runs on it. */
-export type SizedModel = { readonly size: Exclude<Size, 'large'>; readonly model: string };
-/** The sizes below big that `auto` sorts work by (`worker-model.ts lineWanted`). */
-const SMALLER: readonly SizedModel['size'][] = ['small', 'trivial'];
-const SIZE_WORD: Readonly<Record<string, string>> = { small: 'small', trivial: 'tiny' };
-/** A row's `sizes` in everyday words — `small tasks run sonnet-5-5 · tiny tasks run haiku-5-5` — one way for every
- *  surface that says them (the doctor, the picker). */
-export const sizesSaid = (sizes: readonly { readonly size: string; readonly model: string }[]): string =>
-  sizes.map((s) => `${SIZE_WORD[s.size] ?? s.size} tasks run ${shortOfIdentity(s.model)}`).join(' · ');
 
 export type RoleInput = {
   /** Explicit per-role choices for this repo, as saved. */
@@ -89,11 +75,8 @@ export type RoleInput = {
   /** The workers whose API key you switched off (task row 109, `providers/keys.ts parkedWorkers`): a choice on one waits for
    *  `/key on`, and the row says that rather than "not installed". */
   readonly parked?: readonly string[];
-  /** The repo's worker model (`worker-model.ts`), absent read as `auto`; and the task's size and whether it is a fix
-   *  round, which is what `auto` decides by — absent where no task is asked about (the table, a warm spare). */
+  /** The repo's worker model (`worker-model.ts`), absent read as `auto`. */
   readonly workerModel?: WorkerModel;
-  readonly size?: Size | null;
-  readonly fix?: boolean;
 };
 
 type Installed = { readonly id: string; readonly models: readonly string[]; readonly billed?: boolean };
@@ -119,19 +102,14 @@ const family = (i: RoleInput): Installed | undefined => {
 /** The model answering you, as a worker's model — '' when nobody is signed in, or the login will not name one. */
 const answering = (i: RoleInput): string => splitIdentity(workerOfFront(i.front) ?? '').model;
 
-/** What a role actually runs on one adapter, and whether that is the model answering you.
- *
- *  Every branch of the worker row used to end at the bare adapter, and the model the developer picked was
- *  computed one line earlier and thrown away — so `/models` said "follows the model you chose" while the spawn
- *  went out with no `--model` at all and the vendor's own default wrote the code. An adapter that does not
- *  declare the front's model (a raw-API model the CLI never had) answers on its strongest instead, and the row
- *  says which of the two happened rather than naming something the spawn would refuse. */
+/** What a role runs on one adapter, and whether that is the model answering you: that model where the adapter runs
+ *  it, else none named, so the CLI runs the model its own settings name. */
 const onAdapter = (i: RoleInput, id: string): { readonly model: string | null; readonly followed: boolean } => {
   const a = adapterOf(i, id);
   if (a === undefined) return { model: null, followed: false };
   const wanted = answering(i);
   const declared = wanted !== '' && (a.models.length === 0 || a.models.some((m) => sameModel(m, wanted)));
-  return declared ? { model: wanted, followed: true } : { model: a.models[0] ?? null, followed: false };
+  return declared ? { model: wanted, followed: true } : { model: null, followed: false };
 };
 
 /** The identity a worker row names for one adapter: never the bare adapter while the machine can say more. */
@@ -161,7 +139,8 @@ const chosenBare = (i: RoleInput, role: Role, id: string): boolean => {
 const lineOn = (i: RoleInput, role: Role, id: string): { readonly model: string; readonly line: ModelLine; readonly why: string } | null => {
   const a = adapterOf(i, id);
   if ((role !== 'worker' && role !== 'reviewer') || a === undefined || (a.billed === true && !chosenBare(i, role, id))) return null;
-  const want = lineWanted(i.workerModel ?? DEFAULT_WORKER_MODEL, { role, size: i.size ?? null, fix: i.fix ?? false });
+  const want = lineWanted(i.workerModel ?? DEFAULT_WORKER_MODEL, { role });
+  if (want === null) return null;
   const model = newestOfLine(a.models, want.line);
   return model === null ? null : { model, line: want.line, why: want.why };
 };
@@ -171,8 +150,10 @@ const lineOn = (i: RoleInput, role: Role, id: string): { readonly model: string;
  *  model: independence comes first. */
 const lined = (i: RoleInput, row: RoleRow, against: string): RoleRow => {
   const { adapter, model } = splitIdentity(row.model);
-  const on = row.model === '' || (row.by === 'chosen for this role' && model !== '') ? null : lineOn(i, row.role, adapter);
-  if (on === null || (row.role === 'reviewer' && collide(against, identityOf(adapter, on.model)))) return row;
+  if (row.model === '' || (row.by === 'chosen for this role' && model !== '')) return row;
+  const on = lineOn(i, row.role, adapter);
+  if (on === null) return row.role === 'worker' && model === '' ? { ...row, model: named(i, adapter) } : row;
+  if (row.role === 'reviewer' && collide(against, identityOf(adapter, on.model))) return row;
   return { ...row, model: identityOf(adapter, on.model), why: `${row.why} · ${on.why}`, line: on.line };
 };
 
@@ -192,7 +173,7 @@ export const modelForRole = (i: RoleInput, o: { readonly role: Role; readonly ad
 
 /** The half of a row's `why` that says whether it is on the model answering you. */
 const onWhy = (i: RoleInput, id: string): string =>
-  onAdapter(i, id).followed ? 'on the model answering you' : 'on its strongest — the model answering you does not run here';
+  onAdapter(i, id).followed ? 'on the model answering you' : 'on the model its CLI is set to — the model answering you does not run here';
 
 /** Why a worker row names nothing on a machine whose every worker bills an API key. */
 const KEY_ONLY = 'none chosen, and an API key runs only a worker you choose — /role worker <model> chooses one';
@@ -279,8 +260,7 @@ const ruled = (i: RoleInput, role: Role, against: string): RoleRow => {
 export const roleRows = (i: RoleInput, against?: string): readonly RoleRow[] => {
   const own = rowFor(i, 'worker', '').model;
   const wrote = against ?? (own === '' ? unnamedWriter(i) : own);
-  const rows = ROLES.map((role) => rowFor(i, role, wrote));
-  return against === undefined && (i.size ?? null) === null ? withSizes(i, rows) : rows;
+  return ROLES.map((role) => rowFor(i, role, wrote));
 };
 
 /** **Who writes where the worker row names nothing**: the first adapter that bills no key, on its line — where
@@ -295,17 +275,13 @@ export const unnamedWriter = (i: RoleInput): string => {
 /** Why a worker row that named nothing names the writer it does (`tableRows`). */
 const NONE_CHOSEN = 'none chosen, so tasks go to the first worker signed in here';
 
-/** A worker row that names nothing, said as the writer such a task goes to (`unnamedWriter`) at each size, on the line
- *  that put it there — the row unchanged where every adapter bills a key. */
+/** A worker row that names nothing, said as the writer such a task goes to (`unnamedWriter`), on the line that put it
+ *  there — the row unchanged where every adapter bills a key. */
 const unnamedWorker = (i: RoleInput, row: RoleRow): RoleRow => {
   const model = unnamedWriter(i);
   if (model === '') return row;
-  const sizes = SMALLER.flatMap((size) => {
-    const on = unnamedWriter({ ...i, size });
-    return on === model ? [] : [{ size, model: on }];
-  });
   const line = lineOn(i, 'worker', splitIdentity(model).adapter)?.line;
-  return { ...row, model, why: NONE_CHOSEN, ...(line === undefined ? {} : { line }), ...(sizes.length === 0 ? {} : { sizes }) };
+  return { ...row, model, why: NONE_CHOSEN, ...(line === undefined ? {} : { line }) };
 };
 
 /** **The table every surface reads** — the picker, `/model`, `/models`, `/role`, the doctor (walk 2, 2026-11-28): a worker
@@ -316,16 +292,15 @@ const unnamedWorker = (i: RoleInput, row: RoleRow): RoleRow => {
 export const tableRows = (i: RoleInput, against?: string): readonly RoleRow[] =>
   roleRows(i, against).map((r) => (r.role === 'worker' && r.model === '' ? unnamedWorker(i, r) : r));
 
-/** A row's models in everyday words — `opus-5-5 big · sonnet-5-5 small · haiku-5-5 tiny` (walk 3, 2026-11-28: "on big
- *  tasks · … on small ones" ran one role past a row) — or the one model every size runs, each by the short name the
- *  picker shows (`shortOfIdentity`). */
-export const modelsSaid = (row: Pick<RoleRow, 'model' | 'sizes'>): string => {
-  const one = nameOf(row.model);
-  return row.sizes === undefined ? one : [`${one} big`, ...row.sizes.map((s) => `${shortOfIdentity(s.model)} ${SIZE_WORD[s.size] ?? s.size}`)].join(' · ');
+/** A model by the short name the picker shows; the chat's stand-in where none answers, an installed CLI's own row
+ *  (`<family>:cli`, its login's model), and an adapter named alone, which runs its own default, in words. */
+const nameOf = (model: string): string => {
+  if (model.startsWith('none:')) return 'none chosen yet';
+  if (model.endsWith(':cli')) return 'its installed CLI';
+  return model.includes(':') ? shortOfIdentity(model) : 'its own default model';
 };
-/** A model by the short name the picker shows; the chat's stand-in where none answers, and an installed CLI's own row
- *  (`<family>:cli`, its login's model), in words. */
-const nameOf = (model: string): string => (model.startsWith('none:') ? 'none chosen yet' : model.endsWith(':cli') ? 'its installed CLI' : shortOfIdentity(model));
+/** A row's model in everyday words. */
+export const modelSaid = (row: Pick<RoleRow, 'model'>): string => nameOf(row.model);
 
 /** The one reason a row runs what it runs, in a newcomer's words (walk 2, 2026-11-28: `/model` said "sonnet line —
  *  <adapter>:<vendor>-sonnet-5-5 · difference — it must not be the model it reviews — the same family's other model · auto:
@@ -343,40 +318,13 @@ const reasonOf = (row: RoleRow, rows: readonly RoleRow[]): string => {
   return collapses(rows).includes(row.role) ? `this CLI has one model, so it ${INDEPENDENT[row.role] ?? ''} — /role ${row.role} <model> names another` : apart;
 };
 
-/** **What a role runs, and why, said once for every surface** (`/model`, `/models`, `/role`): `reviewer: sonnet-5-5 big ·
- *  opus-5 small — never the writer's model`. */
+/** **What a role runs, and why, said once for every surface** (`/model`, `/models`, `/role`): `reviewer: sonnet-5-5 —
+ *  never the writer's model`. */
 export const roleRunsSaid = (row: RoleRow, rows: readonly RoleRow[]): string => {
   const why = row.model === '' ? '' : reasonOf(row, rows);
-  return `${ROLE_LABEL[row.role]}: ${row.model !== '' ? `${modelsSaid(row)}${why === '' ? '' : ` — ${why}`}` : row.why === KEY_ONLY ? KEY_ONLY : 'nothing signed in here can run it'}`;
+  return `${ROLE_LABEL[row.role]}: ${row.model !== '' ? `${nameOf(row.model)}${why === '' ? '' : ` — ${why}`}` : row.why === KEY_ONLY ? KEY_ONLY : 'nothing signed in here can run it'}`;
 };
 
-/** The doctor's line under a role's route: the models it runs at each size, in the same words (`modelsSaid`). */
-export const sizesUnder = (row: RoleRow): string => (row.sizes === undefined || row.model === '' ? '' : modelsSaid(row));
-
-/** **The table asked about no task says what each size really runs** (first-time walk, 2026-11-28: doctor, `/models` and
- *  the spawn named three models for one role). Unsized work runs on the strongest line, so a row read off the table named
- *  opus while every small task ran sonnet, and its review the model kept apart from that one. The same table is asked
- *  again at each smaller size — the very question a task's spawn asks — and a row carries the sizes that differ. */
-const withSizes = (i: RoleInput, rows: readonly RoleRow[]): readonly RoleRow[] => {
-  const at = SMALLER.map((size) => ({ size, rows: roleRows({ ...i, size }) }));
-  return rows.map((r) => {
-    const sizes = at.flatMap(({ size, rows: sized }) => {
-      const model = spawnedOn({ ...i, size }, sized, r.role);
-      return model === '' || model === r.model ? [] : [{ size, model }];
-    });
-    return sizes.length === 0 ? r : { ...r, sizes };
-  });
-};
-
-/** The identity a role's spawn runs off its row: the row's model, or — where the row names its adapter alone — the
- *  model assignment puts on that adapter (`assign.ts normalRank`, `modelForRole`), so a size never reads as a bare
- *  adapter no spawn runs. */
-const spawnedOn = (i: RoleInput, rows: readonly RoleRow[], role: Role): string => {
-  const model = rows.find((s) => s.role === role)?.model ?? '';
-  const id = splitIdentity(model);
-  if (!spawns(role) || model === '' || id.model !== '') return model;
-  return identityOf(id.adapter, modelForRole(i, { role, adapter: id.adapter, against: rows.find((s) => s.role === 'worker')?.model ?? '' }));
-};
 
 /** The roles that must differ from the model that writes here and do not: a machine with one model, or a choice
  *  that made it so. Judged on the identities the table names; what a task *actually* ran is judged

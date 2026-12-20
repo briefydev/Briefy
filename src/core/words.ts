@@ -1,5 +1,4 @@
 // The wording every surface shares. Small on purpose: a rule about English, not about a screen.
-import { remembered } from './remembered.js';
 import { localTryAgain } from './time.js';
 
 /** The lines of a text that say something. A blank row is not a line anyone reads, and two surfaces that count
@@ -337,11 +336,3 @@ export const alike = (a: string, b: string): number => {
   return shared / Math.min(wa.size, wb.size);
 };
 
-/** A request that asks for a pull request: "open a PR", "and create the pull request", "A PR is open with the change" —
- *  never one that refuses it, "never open a PR", "don't make a pull request". */
-const ASKS_PR = /\b(?:open|opens|opening|create|make|raise|file|send|submit)\s+(?:(?:a|an|the|its|this|one|new|draft)\s+)*(?:PR|pull request)\b|\b(?:PR|pull request) is (?:open|opened|up)\b/giu;
-const REFUSES = /\b(?:never|not|don['’]?t|dont|no|without)\b[^.\n]{0,24}$/iu;
-/** How far before an ask a refusal of it is looked for. */
-const REFUSED_WITHIN = 40;
-export const asksForPr = remembered((request: string): boolean =>
-  [...request.matchAll(ASKS_PR)].some((m) => !REFUSES.test(request.slice(Math.max(0, m.index - REFUSED_WITHIN), m.index))));

@@ -122,14 +122,6 @@ describe('the four things that mean the owner had to say something again', () =>
     expect(candidateOf(store(), { type: 'task.told', taskId: '1', text: 'Take your option (a), I authorise it', atResume: true, seq: 1, at: 1 })).toBe(null);
   });
 
-  // S47/S67/S108: "Not that edit: …" undoes one edit; offered as a standing line for every task, it would make that
-  // reversal permanent. The comma form too: `phrase` keeps only what follows it, so the raw words are what is read.
-  it('reads nothing in a correction of the last edit', () => {
-    for (const text of ['Not that edit: keep the retry loop and drop the new flag', 'Not that edit, keep the old timeout']) {
-      expect(candidateOf(store(), { type: 'task.told', taskId: '1', text, seq: 1, at: 1 }), text).toBe(null);
-    }
-  });
-
   // Task row 114: a refusal is a check holding a line that already stands — the repo's, a rule of yours, or Briefy's
   // contract — and every line it offered was a check's own name ("pass summary before reporting done", 34 specs).
   it('reads nothing in a refusal, whichever check refused', () => {

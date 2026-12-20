@@ -130,35 +130,33 @@ describe('the words a command declares (S22)', () => {
 });
 
 describe('a name that is not a command', () => {
-  it('is still routed here, and answers in one line instead of the whole registry', () => {
-    expect(route('/hlep')).toEqual({ kind: 'command', rule: 'slash' });
-    expect(route('turn off ultracode')).toEqual({ kind: 'command', rule: 'slash' });
+  it('goes to the chat model, and a slash line no handler takes answers in one line', () => {
+    for (const line of ['/health is down', '/tmp is full', 'turn off ultracode', 'Turn off the feature flag in settings.ts']) expect(route(line), line).toEqual({ kind: 'chat', rule: 'default' });
+    // A typo of a name in the table, or a cut name, is still a command, for `noSuchCommand` to answer.
+    for (const line of ['/hlep', '/mrege 3', '/board']) expect(route(line), line).toEqual({ kind: 'command', rule: 'slash' });
     expect(helpText('all').split('\n').length).toBeGreaterThan(MENU_COMMANDS.length);
     expect(helpText('all')).toContain('/diff <id> — Show what a task changed on its branch');
     expect(COMMANDS.flatMap((c) => [c.args, c.help]).join('\n')).not.toMatch(/\bgoal\b|\bgN\b/u);
     expect(noSuchCommand('/hlep').split('\n')).toHaveLength(1);
-    expect(noSuchCommand('turn off ultracode')).toBe('no such command: turn off ultracode — /help all lists every command');
+  });
+
+  it('is a command when the command takes words, and chat when words follow one that takes none', () => {
+    expect(route('/export endpoint returns 500, fix it')).toEqual({ kind: 'chat', rule: 'default' });
+    expect(route('/merge 3 and then deploy it').kind).toBe('command');
+    expect(route('/export')).toEqual({ kind: 'command', rule: 'slash' });
+    expect(route('/model add mine http://localhost:8080 MY_KEY').kind).toBe('command');
+    expect(route('/review 4 again').kind).toBe('command');
+    expect(route('/tell 3 use the new endpoint and keep the old one for a week').kind).toBe('command');
+    expect(route('/settings plan-chat on').kind).toBe('command');
   });
 
   it('names the command that was meant when it is one edit away, and keeps what was typed', () => {
     expect(noSuchCommand('/hlep')).toBe('no such command: /hlep — did you mean /help?');
     expect(noSuchCommand('/mrege 3')).toBe('no such command: /mrege — did you mean /merge 3?');
-    // A near miss on a name that was **cut** must not suggest it: `/boadr` is one edit from `/board`, which is
-    // gone, so the answer is the one it would have got for `/board` itself — where the board is now.
+    // A near miss on a name that was cut must not suggest it.
     expect(noSuchCommand('/boadr')).toBe('no such command: /boadr — /help all lists every command');
     expect(noSuchCommand('/board')).toBe('no such command: /board — the sidebar is the board; /status says what is running');
-    // Nothing invented where nothing is close: `/usage` and `/compact` belong to another CLI.
     expect(noSuchCommand('/usage')).toBe('no such command: /usage — /help all lists every command');
-    expect(noSuchCommand('/compact')).toBe('no such command: /compact — /help all lists every command');
-  });
-
-  it('reads a switch line off the registry, which spells its own dials out', () => {
-    expect(noSuchCommand('turn on full auto')).toBe('no such command: turn on full auto — did you mean /mode full-auto?');
-    expect(noSuchCommand('turn on clay')).toBe('no such command: turn on clay — did you mean /theme clay?');
-    // The noun a switch line is about is the one it ends on, not the first argument word that happens to match.
-    expect(noSuchCommand('turn off review')).toBe('no such command: turn off review — did you mean /review?');
-    // …and a switch line naming a command that was cut finds nothing, because the registry is what it reads.
-    expect(noSuchCommand('turn on the task board')).toBe('no such command: turn on the task board — the sidebar is the board; /status says what is running');
   });
 });
 

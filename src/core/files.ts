@@ -3,6 +3,7 @@
 import { readFile, realpath, rm } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { attempt, err, ok, tryCatch, type Result } from './result.js';
+import { git } from './git-output.js';
 import { walkFiles } from './walk.js';
 
 const SKIP_DIRS: ReadonlySet<string> = new Set(['node_modules', '.git', 'dist', 'build', 'coverage', 'target', '.next', 'vendor']);
@@ -44,6 +45,35 @@ export const readText = async (full: string): Promise<Result<string, string>> =>
   return r.ok ? ok(r.value) : err(r.error.message);
 };
 
+/** At most this many whole lines, and this many characters of them, in one read. */
+const READ_LINES = 2000;
+const READ_CHARS = 40_000;
+
+/** A file's lines; a final line break ends the last line, it does not open another. */
+const linesOf = (text: string): readonly string[] => {
+  const lines = text.split('\n');
+  return lines.at(-1) === '' ? lines.slice(0, -1) : lines;
+};
+
+/** One read of a text from line `from`, numbered, as many whole lines as fit — one too long to fit alone is clipped,
+ *  so a read always moves on. `next` is where the following read starts, absent at the end. */
+export type ReadWindow = { readonly lines: number; readonly from: number; readonly to: number; readonly text: string; readonly next?: number };
+export const readWindow = (text: string, from: number): ReadWindow => {
+  const lines = linesOf(text), out: string[] = [];
+  let used = 0;
+  for (const [i, line] of lines.slice(from - 1, from - 1 + READ_LINES).entries()) {
+    const said = `${String(from + i)}: ${line}`;
+    if (used + said.length > READ_CHARS) {
+      if (out.length === 0) out.push(`${said.slice(0, READ_CHARS)}…`);
+      break;
+    }
+    out.push(said);
+    used += said.length + 1;
+  }
+  const to = from + out.length - 1;
+  return { lines: lines.length, from, to, text: out.join('\n'), ...(to < lines.length ? { next: to + 1 } : {}) };
+};
+
 /** Relative paths of files under `dir`, at most `limit`. */
 export const listFiles = async (root: string, dir: string, limit: number): Promise<string[]> => {
   const out: string[] = [];
@@ -52,6 +82,22 @@ export const listFiles = async (root: string, dir: string, limit: number): Promi
   });
   // The walk takes the shallow files first so the budget is shared; the list is a tree, so it reads in path order.
   return out.sort();
+};
+
+const GIT_LIST_BUFFER = 256_000_000;
+
+/** The files under `dir`, relative to `root`, in path order: what git shows (tracked and untracked, its ignore files
+ *  heeded) inside a repo, else every file the walk finds. */
+const filesUnder = async (root: string, dir: string): Promise<readonly string[]> => {
+  const listed = await git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--deduplicate', '--', relative(root, dir) || '.'], GIT_LIST_BUFFER);
+  return listed.ok ? listed.value.split('\0').filter((path) => path !== '').sort() : listFiles(root, dir, Number.POSITIVE_INFINITY);
+};
+
+/** One page of the files under `dir`; `next` is where the following page starts, absent on the last. */
+export type FilePage = { readonly files: readonly string[]; readonly total: number; readonly next?: number };
+export const listPage = async (root: string, dir: string, from: number, size: number): Promise<FilePage> => {
+  const all = await filesUnder(root, dir);
+  return { files: all.slice(from, from + size), total: all.length, ...(from + size < all.length ? { next: from + size } : {}) };
 };
 
 type Hit = { readonly path: string; readonly line: number; readonly text: string };
@@ -73,21 +119,25 @@ const matcherOf = (pattern: string): { readonly re: RegExp; readonly plain: bool
   return re.ok ? { re: re.value, plain: false } : { re: new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'iu'), plain: true };
 };
 
-/** What a search found, and whether its pattern was read as plain text for want of a RegExp. */
-export type Searched = { readonly hits: readonly Hit[]; readonly plain: boolean };
+/** What a search found, whether its pattern was read as plain text for want of a RegExp, and where the next page of
+ *  hits starts when there are more. */
+export type Searched = { readonly hits: readonly Hit[]; readonly plain: boolean; readonly next?: number };
+export type SearchScope = { readonly dir: string; readonly from: number; readonly limit: number };
 
-/** Lines matching a regex (or a plain substring) across the root's files, at most `limit` hits. */
-export const searchFiles = async (root: string, pattern: string, limit: number): Promise<Result<Searched, string>> => {
+/** Lines matching a regex (or a plain substring) across the files under `dir`: `limit` hits after the first `from`. */
+export const searchFiles = async (root: string, pattern: string, scope: SearchScope): Promise<Result<Searched, string>> => {
   const { re: matcher, plain } = matcherOf(pattern);
   const hits: Hit[] = [];
-  const files = await listFiles(root, root, Number.POSITIVE_INFINITY);
-  for (const path of files) {
-    if (hits.length >= limit) break;
+  let seen = 0;
+  for (const path of await filesUnder(root, scope.dir)) {
     const text = await readText(resolve(root, path));
     if (!text.ok || text.value.includes('\u0000')) continue;
     for (const [i, line] of text.value.split('\n').entries()) {
-      if (hits.length >= limit) break;
-      if (matcher.test(line)) hits.push({ path, line: i + 1, text: line.trim().slice(0, SEARCH_LINE_CHARS) });
+      if (!matcher.test(line)) continue;
+      seen += 1;
+      if (seen <= scope.from) continue;
+      if (hits.length === scope.limit) return ok({ hits, plain, next: scope.from + scope.limit });
+      hits.push({ path, line: i + 1, text: line.trim().slice(0, SEARCH_LINE_CHARS) });
     }
   }
   return ok({ hits, plain });

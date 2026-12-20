@@ -516,7 +516,7 @@ describe('a goal task stopped by a conflict', () => {
 });
 
 /** The one plan card up, answered with `words`. */
-const answer = async (h: TestHarness, words = 'y'): Promise<void> => {
+const answer = async (h: TestHarness, words = '1'): Promise<void> => {
   await vi.waitFor(() => { expect(h.asker.pending()).toHaveLength(1); }, WAIT);
   const question = h.asker.pending()[0];
   if (question === undefined) throw new Error('no plan card to approve');
@@ -1308,7 +1308,7 @@ describe('the ceiling card when the dial reaches full-auto', () => {
   const plansAnswered = (): TestHarness => {
     const h = bootHarness();
     h.bus.subscribe((e) => {
-      if (e.type === 'question.asked' && !e.text.includes('has spent')) h.asker.answer(e.questionId, 'y');
+      if (e.type === 'question.asked' && e.kind === 'plan') h.asker.answer(e.questionId, '1');
     });
     return h;
   };

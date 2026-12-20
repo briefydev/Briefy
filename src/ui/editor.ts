@@ -265,8 +265,6 @@ const RAW_CTRL: Readonly<Record<string, string>> = { '\u0001': 'a', '\u0005': 'e
 
 const CTRL_KEYS: Readonly<Record<string, EditorAction>> = { a: { type: 'home' }, e: { type: 'end' }, u: { type: 'killToStart' }, k: { type: 'killToEnd' }, w: { type: 'killWordBack' }, y: { type: 'yank' }, _: { type: 'undo' }, p: { type: 'up' }, n: { type: 'down' }, s: { type: 'stash' }, j: { type: 'newline' } };
 const META_KEYS: Readonly<Record<string, EditorAction>> = { b: { type: 'wordBack' }, f: { type: 'wordForward' }, d: { type: 'killWordForward' }, y: { type: 'yankPop' } };
-/** What macOS types for ⌥B ⌥F ⌥D ⌥Y when Option is not Meta: the same chord, arriving as a glyph nobody types into a prompt. */
-export const OPTION_GLYPHS: Readonly<Record<string, string>> = { '∫': 'b', 'ƒ': 'f', '∂': 'd', '¥': 'y' };
 
 /** A modifier makes a move bigger: a word instead of a character, the whole draft instead of a row (M1 (c)). */
 const arrowAction = (key: KeyFlags): { readonly type: Extract<EditorAction, { type: 'extend' }>['move'] } | null => {
@@ -291,9 +289,7 @@ const modifierAction = (input: string, key: KeyFlags): EditorAction | null | und
   const raw = RAW_CTRL[input];
   if (raw !== undefined) return CTRL_KEYS[raw] ?? null;
   if (key.ctrl) return CTRL_KEYS[input] ?? null;
-  if (key.meta) return META_KEYS[input] ?? null;
-  const glyph = OPTION_GLYPHS[input];
-  return glyph === undefined ? undefined : (META_KEYS[glyph] ?? null);
+  return key.meta ? (META_KEYS[input] ?? null) : undefined;
 };
 
 export const keyToAction = (input: string, key: KeyFlags): EditorAction | null => {

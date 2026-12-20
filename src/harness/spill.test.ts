@@ -260,6 +260,17 @@ describe('a plan whose vendor asks for its own page first', () => {
     expect([a.lent, a.withdrawn, b.lent]).toEqual([[`${SECOND.family}:m1`, null], [`usage:${SECOND.vendor}`], []]);
   });
 
+  it('holds no plan on a task whose own words quote the limit, and holds it on a vendor’s error that says it', async () => {
+    holdingPlan();
+    const d = daemon({ spec: SECOND });
+    d.emit({ type: 'task.failed', taskId: '1', message: `the model answered: ${SPENT_PLAN}` });
+    await settled();
+    expect([planSpent(SECOND.plan.adapter), d.asked]).toEqual([null, []]);
+    d.emit({ type: 'task.failed', taskId: '2', message: SPENT_PLAN, fault: spentSaid(SECOND) });
+    await settled();
+    expect([planSpent(SECOND.plan.adapter) !== null, d.asked.length]).toEqual([true, 1]);
+  });
+
   it('hears the limit in a turn’s own words, where the forwarder never saw a code — never re-armed by its sentence', async () => {
     holdingPlan();
     const d = daemon({ spec: SECOND });
