@@ -1,20 +1,19 @@
 // A worker's terminal (M17 17.2, plan.md 7.8 D3): the bytes a vendor CLI writes to its pseudo-terminal, read by
-// xterm's own terminal (`@xterm/headless`, with Unicode 11's widths) into the grid the engine draws. Bytes arrive in
+// xterm's own terminal (`@xterm/headless`, with Briefy's own widths, `vt-widths.ts`) into the grid the engine draws. Bytes arrive in
 // chunks that split sequences anywhere; xterm holds the tail of an unfinished one for the next write. What xterm does
 // not keep is kept beside it: the answers and the told state a pane reads (`vt-talk.ts`, `vt-keys.ts`), the cells in
 // Briefy's own shape (`vt-looks.ts`), and the scrollback — Briefy's own, because it keeps what scrolls off the
 // alternate screen too, where a coding CLI prints. Tested on recorded transcripts of the vendor CLI
 // (`workers/pty.test.ts`).
-import { Unicode11Addon } from '@xterm/addon-unicode11';
 import xterm from '@xterm/headless';
 import type { IBufferCell, Terminal as XTerm } from '@xterm/headless';
 import { WORKER } from './budgets.js';
 import { CONTINUATION, rowsOf, sameCell, type Cell, type Grid, type Size } from './cell.js';
 import { NAMED_COLOURS, rowOf } from './vt-looks.js';
+import { BRIEFY_WIDTHS, briefyWidths } from './vt-widths.js';
 import { listen, type Ground, type Said, type Talk } from './vt-talk.js';
 
 const ESC = '\u001b';
-const UNICODE = '11';
 /** A frame the program was drawing whole (2026), ended. */
 const SYNC_END = `${ESC}[?2026l`;
 
@@ -145,8 +144,8 @@ const drawing = (grid: Grid): string => `${rowsOf(grid).map(rowBytes).join('')}$
  *  byte: a cell no byte has changed since is that screen's own cell, link and motion and all. */
 export const createTerminal = (size: Size, start: Grid | null = null, talk: Talk | null = null): Terminal => {
   const term = new xterm.Terminal({ cols: size.cols, rows: size.rows, allowProposedApi: true, logLevel: 'off', scrollback: 0, windowOptions: { getWinSizeChars: true } });
-  term.loadAddon(new Unicode11Addon());
-  term.unicode.activeVersion = UNICODE;
+  term.unicode.register(briefyWidths());
+  term.unicode.activeVersion = BRIEFY_WIDTHS;
   const core = coreOf(term);
   const told = listen(term, talk);
   const into = term.buffer.active.getNullCell();

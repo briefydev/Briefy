@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { cellAt, renderGrid, type Grid } from './cell.js';
 import { createTerminal, interpret, type Terminal } from './vt.js';
+import { cellsIn } from './width.js';
 
 const E = '\u001b';
 const rows = (g: Grid): readonly string[] => renderGrid(g).map((l) => l.trimEnd());
@@ -214,6 +215,17 @@ describe('chunks', () => {
     const start = interpret('abc', { cols: 4, rows: 1 });
     const next = interpret(`${E}[1;2HZ`, { cols: 4, rows: 1 }, start);
     expect(rows(next)).toEqual(['aZc']);
+  });
+});
+
+describe('widths', () => {
+  it('lays a glyph out by the same width the pane draws it with, a joined emoji as one cell of its own', () => {
+    for (const glyph of ['⚠️', '👍🏽', '👩‍💻', 'e\u0301', '中', '🥲']) {
+      const g = interpret(`${glyph}|`, { cols: 10, rows: 1 });
+      expect(cellAt(g, 0, 0).ch).toBe(glyph);
+      expect(renderGrid(g)[0]?.indexOf('|')).toBe(glyph.length);
+      expect(g.cells.findIndex((c) => c.ch === '|')).toBe(cellsIn(glyph));
+    }
   });
 });
 
