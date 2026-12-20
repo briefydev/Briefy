@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { onAbort } from '../core/abort.js';
 import { RAW } from '../core/budgets.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
-import { inside, listFiles, readText } from '../core/files.js';
+import { inside, listPage, readText, readWindow } from '../core/files.js';
 import { killGroup } from '../core/shell.js';
 import { toJsonSchema } from '../core/schema.js';
 import type { ToolSpec } from '../providers/types.js';
@@ -81,15 +81,23 @@ const fileTool = (t: FileTool): RawTool => ({
   },
 });
 
+/** A file whole where one window holds it, else the window asked for, headed by where it stands and where the rest starts. */
+const windowSaid = (text: string, from: number): string => {
+  const w = readWindow(text, from);
+  if (w.from === 1 && w.next === undefined) return text.trimEnd();
+  return `[lines ${String(w.from)}-${String(w.to)} of ${String(w.lines)}${w.next === undefined ? '' : `; more from from_line ${String(w.next)}`}]\n${w.text}`;
+};
+
+/** Any part of a file: whole where it fits one read, else a window of numbered lines saying where the next starts. */
 const readTool = fileTool({
   name: 'read_file',
-  description: 'Read a file in the worktree (path relative to it).',
-  shape: {},
+  description: 'Read a file in the worktree (path relative to it). A long file comes in windows of numbered lines from `from_line` (default 1), each saying the line to read from next.',
+  shape: { from_line: z.number().int().positive().optional() },
   card: null,
   touch: 'read',
-  then: async (full) => {
+  then: async (full, input) => {
     const r = await readText(full);
-    return r.ok ? ok(filterOutput(r.value)) : r;
+    return r.ok ? ok(windowSaid(r.value, typeof input['from_line'] === 'number' ? input['from_line'] : 1)) : r;
   },
 });
 
@@ -127,11 +135,14 @@ const editTool = fileTool({
 
 const listTool = fileTool({
   name: 'list_files',
-  description: 'List files under a directory of the worktree (path, default ".").',
-  shape: {},
+  description: 'List files under a directory of the worktree (path, default "."; files git ignores left out), a page at a time from `from` (default 0).',
+  shape: { from: z.number().int().nonnegative().optional() },
   card: null,
   touch: 'search',
-  then: async (full) => ok((await listFiles(full, full, LIST_LIMIT)).join('\n')),
+  then: async (full, input) => {
+    const page = await listPage(full, full, typeof input['from'] === 'number' ? input['from'] : 0, LIST_LIMIT);
+    return ok([...page.files, ...(page.next === undefined ? [] : [`[${String(page.files.length)} of ${String(page.total)} files shown; more from from ${String(page.next)}]`])].join('\n'));
+  },
 });
 
 /** An owner's hold on a command: `stop` ends its whole group (its time limit runs out), `close` once it has ended. */

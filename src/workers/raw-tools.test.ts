@@ -202,6 +202,15 @@ describe('raw worker tools', () => {
     expect(await readFile(join(cwd, 'a.txt'), 'utf8')).toBe(`A\n${text}\nTAIL\n`);
   });
 
+  it('read any part of a long file, each window saying where the next one starts', async () => {
+    const cwd = await tempDir();
+    await writeFile(join(cwd, 'long.txt'), Array.from({ length: 3000 }, (_, i) => `line ${String(i + 1)}`).join('\n'));
+    const first = await callRawTool(spawnOptions(cwd, []), 'read_file', { path: 'long.txt' });
+    const last = await callRawTool(spawnOptions(cwd, []), 'read_file', { path: 'long.txt', from_line: 2001 });
+    expect([first.ok && first.value.split('\n')[0], first.ok && first.value.split('\n').at(-1)]).toEqual(['[lines 1-2000 of 3000; more from from_line 2001]', '2000: line 2000']);
+    expect([last.ok && last.value.split('\n')[0], last.ok && last.value.split('\n').at(-1)]).toEqual(['[lines 2001-3000 of 3000]', '3000: line 3000']);
+  });
+
   /** A checkout with links out of it: to a key, to a file that is nobody's secret, to one outside every line, and to one of its own. */
   const linked = async (): Promise<{ readonly cwd: string; readonly home: string }> => {
     const [cwd, home] = [await tempDir(), await tempDir()];
