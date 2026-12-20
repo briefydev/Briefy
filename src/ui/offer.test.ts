@@ -223,30 +223,10 @@ describe('the guess at your next line (task row 96)', () => {
   });
 });
 
-// Task row 123: the chip that lands finished work names the branch it lands on, where the daemon said it.
-// The 17-job matrix, 2026-11-30: "add a --json flag and open a PR" finished on "Merge #1 into main?" alone.
-describe('work whose request asked for a pull request', () => {
-  const node = (brief: string, publishes?: 'pr' | 'push', pushed?: string): Parameters<typeof offerRow>[0] => ({ tasks: { 1: { state: 'done', summary: '', paused: { open: 0, since: null, ms: 0 }, landsOn: 'main', goal: '', mode: 'implement', stage: '', brief, ...(publishes === undefined ? {} : { publishes }), ...(pushed === undefined ? {} : { pushed }) } } });
-  const offered = (brief: string, publishes?: 'pr' | 'push') => offersOf({ reply: 'task #1 is ready', said: '', tasks: [offerRow(node(brief, publishes), '1')], selected: '1' });
-  const ASKED = 'Add a --json flag to the CLI, then open a PR.\nConstraint: Never add co-author lines to commits or the PR\nDone when: A PR is open with the change';
-  it('leads with opening it, or with the push where origin is no GitHub; the merge stays an option', () => {
-    const chips = offered(ASKED, 'pr');
-    expect(chips.map((c) => [c.label, c.line])).toEqual([['Open the pull request for #1?', '/pr 1'], ['Merge into main?', '/merge 1'], ['Diff', '/review 1']]);
-    expect(decisionOf(chips)?.question.line).toBe('/pr 1');
-    expect(offered(ASKED).map((c) => c.label)).toHaveLength(3);
-    expect(offered(ASKED, 'push').map((c) => c.label)[0]).toBe('Push the branch of #1 to origin?');
-  });
-  // The third 17-job matrix, 2026-11-30: "Push the branch of #1 to origin?" under a head origin/json-flag already held.
-  it('offers no push origin already holds: the merge comes first', () => {
-    expect(offersOf({ reply: 'task #1 is ready', said: '', tasks: [offerRow(node(ASKED, 'push', 'json-flag'), '1')], selected: '1' }).map((c) => c.line)).toEqual(['/merge 1', '/review 1']);
-    expect(offered(ASKED, 'pr').map((c) => c.line)[0]).toBe('/pr 1');
-    // The fourth matrix, 2026-12-01: once Briefy pushed it and opened its PR as the work finished, no PR is offered again.
-    expect(offersOf({ reply: 'task #1 is ready', said: '', tasks: [offerRow(node(ASKED, 'pr', 'briefy/task-1'), '1')], selected: '1' }).map((c) => c.line)).toEqual(['/merge 1', '/review 1']);
-  });
-  it('offers the merge first where the request asked for none, or refused one', () => {
-    for (const brief of ['Add a --json flag to the CLI', 'Add a --json flag; never open a PR', 'Add a flag and don’t make a pull request']) {
-      expect(offered(brief, 'pr').map((c) => c.line), brief).toEqual(['/merge 1', '/review 1']);
-    }
+describe('work whose request mentions a pull request', () => {
+  it('offers the merge first: the brief is not read, and /pr is typed or carded', () => {
+    const tree: Parameters<typeof offerRow>[0] = { tasks: { 1: { state: 'done', summary: '', paused: { open: 0, since: null, ms: 0 }, landsOn: 'main', goal: '', mode: 'implement', stage: '' } } };
+    expect(offersOf({ reply: 'task #1 is ready', said: '', tasks: [offerRow(tree, '1')], selected: '1' }).map((c) => c.line)).toEqual(['/merge 1', '/review 1']);
   });
 });
 

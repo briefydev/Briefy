@@ -1,5 +1,6 @@
 // Git on the existing dial. A line that changes the checkout runs after the project is kept for ^Z (`snapshot.ts`), as
-// the shell's lines do; the chat's own small change, a new branch, staged and committed, pushed for the PR asked for.
+// the shell's lines do; the chat's own small change, a new branch, staged and committed, and pushed with a PR when the
+// model says `pr` and the push's card is answered yes.
 import { z } from 'zod';
 import { GIT_VALUES, gitReadActs, grepPager, spells } from '../harness/shell-line.js';
 import { err, type Result } from '../core/result.js';
@@ -7,7 +8,6 @@ import { defineTool, toolOk, type Permission, type ToolContext } from './types.j
 import type { UndoableEdit } from '../harness/dispatch.js';
 import { quoted } from '../core/shell.js';
 import { checkoutLine } from '../harness/checkout-now.js';
-import { asksForPr } from '../core/words.js';
 import { mayBriefy } from '../harness/judge.js';
 import { nobodyAskedFor } from '../harness/never.js';
 import { settleSnap, takeSnap } from '../harness/snapshot.js';
@@ -163,7 +163,7 @@ const ownChange = (args: readonly string[]): boolean => {
   return verb === 'commit' && messagesOnly(rest);
 };
 
-/** Branches a push the line asked for never goes onto by itself: where work lands, or no branch named. */
+/** Branches a push with its PR never goes onto: where work lands, or no branch named. */
 const LANDS: ReadonlySet<string> = new Set(['main', 'master', 'HEAD']);
 const ownBranch = (name: string): boolean => !name.startsWith('-') && !/[:+^~]/u.test(name) && !LANDS.has(name);
 /** `push [-u] origin <branch>`, the branch a name of its own: no force, no delete, no refspec, no other remote. */
@@ -218,7 +218,7 @@ const gitChangesCheckout = (args: readonly string[]): boolean => !ownChange(args
  *  command alone would ask. */
 const ELSEWHERE_SAID = 'git runs in this repo only: -C, --git-dir, --work-tree and --recurse-submodules are not taken';
 const ARG_LIST = z.array(z.string().min(1)).min(1);
-type Chain = { readonly args: readonly string[]; readonly then?: readonly (readonly string[])[] | undefined };
+type Chain = { readonly args: readonly string[]; readonly then?: readonly (readonly string[])[] | undefined; readonly pr?: boolean | undefined };
 const commandsIn = (input: Chain): readonly (readonly string[])[] => [input.args, ...(input.then ?? [])];
 /** The commands as one shell line. */
 const typedAs = (input: Chain): string => commandsIn(input).map((args) => `git ${args.map((a) => (/^[\w./:=@%+,-]+$/u.test(a) ? a : quoted(a))).join(' ')}`).join(' && ');
@@ -226,9 +226,7 @@ const chained = (input: Chain): boolean => (input.then?.length ?? 0) > 0;
 /** Each command the chat's own change (`ownChange`) or a read: a batch ^Z undoes, or one before a PR's push. */
 const allOwnOrReads = (commands: readonly (readonly string[])[]): boolean => commands.every((args) => !elsewhere(args) && (ownChange(args) || gitPermission(args) === 'read'));
 const ownOrReads = (input: Chain): boolean => allOwnOrReads(commandsIn(input));
-/** **A batch that ends in the PR's push** (matrix run 9, 2026-12-03: devjson sent branch, commit and push as one call,
- *  was refused and sent them again): the push the line's PR word already lets go alone (`prPush`, `named`), last, after
- *  the chat's own change and reads. Its branch, or null where the batch is no such thing. */
+/** A batch that ends in a push of a branch of its own, after the chat's own change and reads: that branch, else null. */
 const prTail = (input: Chain): string | null => {
   const commands = commandsIn(input);
   const last = commands.at(-1);
@@ -272,8 +270,8 @@ const ranSaid = async (repo: string, args: readonly string[], more?: () => Promi
   const then = ran.ok && more !== undefined ? `\n${await more()}` : '';
   return `${said}${then}\n${await afterIt(repo)}`;
 };
-/** A push the line asked a PR for, uncarded on its word: the person's rules first, as a task's push reads them
- *  (`pr-open.ts mayPublish`), then the push, then the PR or why there is none. */
+/** A push with its PR, after its card: the person's rules first, as a task's push reads them (`pr-open.ts mayPublish`),
+ *  then the push, then the PR or why there is none. */
 const pushedForPr = async (ctx: ToolContext, args: readonly string[], o: { readonly branch: string; readonly gh: Gh }): Promise<string> => {
   const rules: Ruled = { store: ctx.store, call: ctx.callId, ask: (t, options) => ctx.ask(t, options) };
   const refused = await ruled(rules, 'push', `${o.branch} to origin`);
@@ -312,8 +310,7 @@ const planted = async (ctx: ToolContext, commands: readonly (readonly string[])[
   const refused = await plantedConfig(ctx.repo);
   return refused === null ? keptRun(ctx, commands, run) : err(refused);
 };
-/** A batch, ending in a push where it does: the rest first, the push only once all went through — on the line's PR word
- *  as a push alone goes (`pushedForPr`), or else on the yes its card asked, as a push alone gets one. */
+/** A batch, ending in a push where it does: the rest first, the push only once all went through, with its PR where asked. */
 const batchRan = async (ctx: ToolContext, input: Chain, g: Gh): Promise<string> => {
   const branch = prTail(input);
   if (branch === null) return chainRan(ctx.repo, input);
@@ -321,7 +318,7 @@ const batchRan = async (ctx: ToolContext, input: Chain, g: Gh): Promise<string> 
   const push = commands.at(-1) ?? [];
   const first = await ranInOrder(ctx.repo, commands.slice(0, -1));
   if (!first.ok) return `${first.said}\n${await afterIt(ctx.repo)}`;
-  const pushed = asksForPr(ctx.turnLine ?? '') ? await pushedForPr(ctx, push, { branch, gh: g }) : await ranSaid(ctx.repo, push);
+  const pushed = input.pr === true ? await pushedForPr(ctx, push, { branch, gh: g }) : await ranSaid(ctx.repo, push);
   return `${first.said}\n$ git ${push.join(' ')}\n${pushed}`;
 };
 
@@ -330,8 +327,8 @@ const ARGS = z.object({ args: z.array(z.string()), then: z.array(z.array(z.strin
 export const gitWith = (g: Gh): UndoableEdit => ({ ...defineTool({
   name: 'git',
   description:
-    'Git in this repo. Reads run silently; writes stay behind the dial; push, fetch, remote changes and a line that hands git a program keep their cards. Merge, rebase, reset, restore, stash, switch and the like run on this checkout after the project is kept for ^Z. Your own change: `switch -c <new>`, `add`, `commit -m <msg>`; `push -u origin <new>` on a line asking for a PR needs no card and opens it where origin is on GitHub. Arguments after `git`, one per array entry, never a shell line; `then`: more commands, run in order until one fails. Without a repo, `init` alone uses your own setup card (as /init).',
-  schema: z.object({ args: ARG_LIST, then: z.array(ARG_LIST).optional() }),
+    'Git in this repo. Reads run silently; writes stay behind the dial; push, fetch, remote changes and a line that hands git a program keep their cards. Merge, rebase, reset, restore, stash, switch and the like run on this checkout after the project is kept for ^Z. Your own change: `switch -c <new>`, `add`, `commit -m <msg>`; `push -u origin <new>` with pr: true, where the person asked for a pull request, opens one once its push card is answered yes, where origin is on GitHub. Arguments after `git`, one per array entry, never a shell line; `then`: more commands, run in order until one fails. Without a repo, `init` alone uses your own setup card (as /init).',
+  schema: z.object({ args: ARG_LIST, then: z.array(ARG_LIST).optional(), pr: z.boolean().optional().describe('open a pull request for the branch this push sends; only where the person asked for one') }),
   permission: 'write',
   cost: 'io',
   // **A line this tool refuses never raises a card** (task row 102): `-C <path>` was asked of the owner, taken, and then
@@ -342,10 +339,9 @@ export const gitWith = (g: Gh): UndoableEdit => ({ ...defineTool({
   asked: (input, place) => {
     const line = `run “${typedAs(input)}” in this checkout?`;
     const push = commandsIn(input).map(verbOf).find((l) => l.verb === 'push' && l.lead.length === 0);
-    return push === undefined || place === undefined ? line : pushSaid(place.repo, push.rest).then((said) => `${line}${said}`);
+    const asked = input.pr === true && push !== undefined ? line.replace(/\?$/u, ', then open a pull request for it?') : line;
+    return push === undefined || place === undefined ? asked : pushSaid(place.repo, push.rest).then((said) => `${asked}${said}`);
   },
-  // The line asked for a PR: its push is that line's yes (`dispatch.ts lineAsked`), as a named publish is.
-  named: (input, line) => (chained(input) ? prTail(input) : prPush(input.args)) !== null && asksForPr(line),
   bringsIn: (input) => commandsIn(input).every((args) => bringsIn(verbOf(args))),
   // A phone's turn hands git no program: its `!` line is refused, and this is the same one.
   program: (input) => (commandsIn(input).some((args) => handsAProgram(verbOf(args))) ? 'a git line that runs a program' : null),
@@ -358,7 +354,7 @@ export const gitWith = (g: Gh): UndoableEdit => ({ ...defineTool({
     if (ctx.repo === '') return verbOf(input.args).verb === 'init' ? ctx.command('/init') : toolOk(NO_REPO);
     // This repo, and only this repo: `-C ~/other` or `--git-dir` would make every reading above about the wrong store.
     const branch = prPush(input.args);
-    if (branch !== null && asksForPr(ctx.turnLine ?? '')) return planted(ctx, [], () => pushedForPr(ctx, input.args, { branch, gh: g }));
+    if (branch !== null && input.pr === true) return planted(ctx, [], () => pushedForPr(ctx, input.args, { branch, gh: g }));
     return planted(ctx, [input.args], () => ranSaid(ctx.repo, input.args));
   },
 }), undoable: (raw: unknown) => { const read = ARGS.safeParse(raw); return read.success && (chained(read.data) ? ownOrReads(read.data) : ownChange(read.data.args)); } });

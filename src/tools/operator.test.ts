@@ -293,31 +293,27 @@ describe('the git tool (know and act)', () => {
     expect(git.permissionOf({ args: ['status'], then: [['push', 'origin', 'main']] })).toBe('outward');
   });
 
-  // The fifth 17-job matrix, 2026-12-01: "add a --json flag to the CLI and open a PR" went to a worker, a reviewer and a
-  // card; a plain agent CLI made it, ran the tests and pushed in 59 s. The chat's own small change goes out the same way.
-  it('branches, commits and pushes the chat’s own change for a line asking for a PR, with no card at auto-edits', async () => {
+  it('branches and commits the chat’s own change with no card at auto-edits, and pushes it with its PR only on the push’s card', async () => {
     const repo = await tempRepo();
     const origin = await bareOrigin(repo);
-    const ask = vi.fn().mockResolvedValue('n');
+    const ask = vi.fn().mockResolvedValue('y');
     const base = toolCtx(repo);
-    const ctx = { ...base, ask, turnLine: 'add a --json flag to the CLI and open a PR', tasks: { ...base.tasks, profile: () => 'auto-edits' as const } };
+    const ctx = { ...base, ask, turnLine: "Don't push to main, open a PR instead", tasks: { ...base.tasks, profile: () => 'auto-edits' as const } };
     const tool = gitWith(() => Promise.resolve(err('no GitHub here')));
     const gate = createDispatcher({ registry: createRegistry([tool]), bus: ctx.bus, permits: askingPermits, context: () => ctx });
     await writeFile(join(repo, 'cli.js'), 'console.log(1);\n');
-    const lines = [['switch', '-c', 'feat/json'], ['add', 'cli.js'], ['commit', '-m', 'Add --json'], ['push', '-u', 'origin', 'feat/json']];
     const said: string[] = [];
-    for (const args of lines) {
-      const r = await gate.call(args.join(' '), 'git', { args });
+    for (const input of [{ args: ['switch', '-c', 'feat/json'] }, { args: ['add', 'cli.js'] }, { args: ['commit', '-m', 'Add --json'] }, { args: ['push', '-u', 'origin', 'feat/json'], pr: true }]) {
+      const r = await gate.call(input.args.join(' '), 'git', input);
       said.push(r.ok ? String(r.value) : `refused: ${r.error}`);
     }
     expect(said.filter((x) => x.startsWith('refused'))).toEqual([]);
-    expect(ask).toHaveBeenCalledTimes(0);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(String(ask.mock.calls[0]?.[0])).toContain('then open a pull request for it?');
     expect(execFileSync('git', ['-C', origin, 'log', '-1', '--format=%s', 'feat/json'], { encoding: 'utf8' }).trim()).toBe('Add --json');
     expect(said.at(-1)).toContain(`pushed feat/json to origin (${origin}) — no pull request: origin is a folder on this computer, not a GitHub repository`);
-    // A push the line did not ask a PR for, or onto main, keeps its card.
-    expect(tool.namedBy?.({ args: ['push', 'origin', 'feat/json'] }, 'push it')).toBe(false);
-    expect(tool.namedBy?.({ args: ['push', 'origin', 'main'] }, 'open a PR')).toBe(false);
-    expect(tool.namedBy?.({ args: ['push', '--force', 'origin', 'feat/json'] }, 'open a PR')).toBe(false);
+    // No line's words let a push go without its card.
+    expect(tool.namedBy?.({ args: ['push', '-u', 'origin', 'feat/json'] }, 'open a PR') ?? false).toBe(false);
   });
 
   // Matrix run 7 (2026-12-03, Opus 5.5): a plain agent CLI branched, staged and committed in one command where the chat
@@ -345,15 +341,11 @@ describe('the git tool (know and act)', () => {
     // A push at the end with no PR asked keeps the push's own card, and a no runs none of it.
     const pushed = await at('auto-edits').call('p', 'git', { args: ['add', 'more.js'], then: [['commit', '-m', 'More'], ['push', '-u', 'origin', 'feat/json']] });
     expect([pushed.ok, ask.mock.calls.length, head()]).toEqual([false, 2, 'Add --json']);
-    // Matrix run 9: on a line asking for a PR, the batch may end in that push, the rest first; never a push before the end,
-    // nor onto main.
-    const named = gitWith(() => Promise.resolve(err('x'))).namedBy;
-    expect(named?.({ args: ['commit', '-m', 'x'], then: [['push', '-u', 'origin', 'feat/json']] }, 'open a PR')).toBe(true);
-    expect(named?.({ args: ['push', '-u', 'origin', 'feat/json'], then: [['status']] }, 'open a PR')).toBe(false);
-    expect(named?.({ args: ['commit', '-m', 'x'], then: [['push', 'origin', 'main']] }, 'open a PR')).toBe(false);
+    // The batch may end in that push with its PR, the rest first, once the push's card is answered yes.
     const origin = await bareOrigin(repo);
-    const pr = await at('auto-edits', 'add more and open a PR').call('q', 'git', { args: ['add', 'more.js'], then: [['commit', '-m', 'More'], ['push', '-u', 'origin', 'feat/json']] });
-    expect([String(pr.ok ? pr.value : pr.error), ask.mock.calls.length]).toEqual([expect.stringContaining(`pushed feat/json to origin (${origin})`), 2]);
+    ask.mockResolvedValueOnce('y');
+    const pr = await at('auto-edits', 'add more and open a PR').call('q', 'git', { args: ['add', 'more.js'], then: [['commit', '-m', 'More'], ['push', '-u', 'origin', 'feat/json']], pr: true });
+    expect([String(pr.ok ? pr.value : pr.error), ask.mock.calls.length]).toEqual([expect.stringContaining(`pushed feat/json to origin (${origin})`), 3]);
     expect(execFileSync('git', ['-C', origin, 'log', '-1', '--format=%s', 'feat/json'], { encoding: 'utf8' }).trim()).toBe('More');
   });
 

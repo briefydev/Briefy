@@ -12,7 +12,7 @@
 // The chips are the latest reply's and only its. A chip's task is the one Briefy's own news named, or the board row
 // selected; no reply's or person's words name it.
 import { route } from '../core/router.js';
-import { asksForPr, resumeLift, stoppedByYou } from '../core/words.js';
+import { resumeLift, stoppedByYou } from '../core/words.js';
 import { LEGACY_WORK_FAILED_NOTICE, WORK_FAILED_NOTICE } from './screens/news-said.js';
 import type { Keyed } from './state.js';
 import type { TaskNode, Tree } from './tree.js';
@@ -34,7 +34,7 @@ export type OfferInput = {
   /** The line that asked for it — yours, or the daemon's news. */
   readonly said: string;
   /** The board's rows, as the tree holds them: the state decides the chip. */
-  readonly tasks: readonly { readonly taskId: string; readonly state: string; readonly paused: boolean; /** The branch it lands on (task row 123), '' or absent where not said. */ readonly landsOn?: string; /** The goal it belongs to, which lands it; '' or absent for a task of its own. */ readonly goal?: string; /** What its review counted (`board-row.ts rowReview`); absent where none read it. */ readonly review?: { readonly blocking: number; readonly other: number }; /** The fix task its review filed (`task.reviewed` `fixTaskId`): its findings are that task's now. */ readonly fixedBy?: string; /** The mode it was filed in ('' unknown): a plan or a review has nothing of its own to merge. */ readonly mode?: string; /** **Its take, as you are asked it**, where it made a file (`core/made.ts madeAsk`): `Your film is ready — … Keep it as final?`. */ readonly ask?: string; /** Its review is out now (`stage` `review`, as the sidebar reads it): what it finds is not in yet. */ readonly reviewing?: boolean; /** No plain resume carries it on (`words.ts resumeHold`). */ readonly held?: boolean; /** A stop you made (`words.ts stoppedByYou`): no resume is offered under it. */ readonly stopped?: boolean; /** **Its request asked for a pull request** (`asksForPr`): what `/pr` does then — `push` where origin is no GitHub. */ readonly pr?: 'pr' | 'push' }[];
+  readonly tasks: readonly { readonly taskId: string; readonly state: string; readonly paused: boolean; /** The branch it lands on (task row 123), '' or absent where not said. */ readonly landsOn?: string; /** The goal it belongs to, which lands it; '' or absent for a task of its own. */ readonly goal?: string; /** What its review counted (`board-row.ts rowReview`); absent where none read it. */ readonly review?: { readonly blocking: number; readonly other: number }; /** The fix task its review filed (`task.reviewed` `fixTaskId`): its findings are that task's now. */ readonly fixedBy?: string; /** The mode it was filed in ('' unknown): a plan or a review has nothing of its own to merge. */ readonly mode?: string; /** **Its take, as you are asked it**, where it made a file (`core/made.ts madeAsk`): `Your film is ready — … Keep it as final?`. */ readonly ask?: string; /** Its review is out now (`stage` `review`, as the sidebar reads it): what it finds is not in yet. */ readonly reviewing?: boolean; /** No plain resume carries it on (`words.ts resumeHold`). */ readonly held?: boolean; /** A stop you made (`words.ts stoppedByYou`): no resume is offered under it. */ readonly stopped?: boolean }[];
   readonly selected: string | null;
   /** The reply is memory's answer (`state.ts memoryTurn`): its `#13` is a kept line's number, never a task's. */
   readonly memory?: boolean;
@@ -88,19 +88,6 @@ const diffOf = (id: string, row: OfferInput['tasks'][number]): readonly Chip[] =
 /** …never under a stop you made, which the news of it offers none after either (`words.ts stoppedByYou`). */
 const resumeOf = (id: string, row: OfferInput['tasks'][number], diff: readonly Chip[]): readonly Chip[] =>
   row.stopped === true ? diff : [{ key: 'r', label: 'Resume?', line: resumeLift(id) }, ...diff];
-/** **Work you asked to go out as a pull request offers that first** (the 17-job matrix, 2026-11-30: "add a --json flag and
- *  open a PR" finished on "Merge #1 into main?" alone, and the PR had to be asked for again in words). Where origin is no
- *  GitHub, `/pr` pushes the branch and opens none (`pr-open.ts pushOnly`), and the offer says that. */
-const publishOf = (id: string, row: OfferInput['tasks'][number]): readonly Chip[] =>
-  row.pr === undefined ? [] : [{ key: 'o', label: row.pr === 'push' ? `Push the branch of #${id} to origin?` : `Open the pull request for #${id}?`, line: `/pr ${id}` }];
-/** What `/pr` does for a row whose request asked for one (`publishOf`), or nothing. **Nothing where that is a push origin
- *  already holds** (the third 17-job matrix, 2026-11-30: "Push the branch of #1 to origin?" stood under work whose head
- *  was on origin/json-flag already): the done line says where it is (`lands-on.ts sayPublished`). Nor once Briefy pushed
- *  it as the work finished (`pr-asked.ts`), the pull request opened with it where origin is GitHub. */
-const prOf = (t: Partial<Pick<TaskNode, 'brief' | 'publishes' | 'pushed'>>): { readonly pr?: 'pr' | 'push' } => {
-  const pr = t.publishes ?? 'pr';
-  return asksForPr(t.brief ?? '') && t.pushed === undefined ? { pr } : {};
-};
 export const forTask = (id: string, row: OfferInput['tasks'][number]): readonly Chip[] => {
   // **A card open on the task is its next move, whatever its state**: nothing is offered beside it — one question, one
   // place (task row 107: "Resume? [r]" stood under a task asking its questions; the fifth walk, 2026-11-29: "Merge #19
@@ -112,7 +99,7 @@ export const forTask = (id: string, row: OfferInput['tasks'][number]): readonly 
   // own audit task). Where it lands, on the chip that lands it (task row 123): `Merge into main? [m]`.
   // Nor is work merged that lands elsewhere — a plan, a review (`board-waits.ts landsElsewhere`, the board's own rule) —
   // or work whose review is still out (the first-time walk, 2026-11-28: `Merge into main` stood under a review running).
-  if (row.state === 'done') return merges(row) ? [...publishOf(id, row), { key: 'm', label: row.landsOn === undefined || row.landsOn === '' ? 'Merge?' : `Merge into ${row.landsOn}?`, line: `/merge ${id}` }, ...diff] : diff;
+  if (row.state === 'done') return merges(row) ? [{ key: 'm', label: row.landsOn === undefined || row.landsOn === '' ? 'Merge?' : `Merge into ${row.landsOn}?`, line: `/merge ${id}` }, ...diff] : diff;
   // `state === 'paused'` is the task itself stopped — a restart's rows, and a pause you took — and carries on
   // with the same line as a failed one (the drive's row 3).
   if (row.state === 'failed' || row.state === 'paused') return resumeOf(id, row, diff);
@@ -162,7 +149,7 @@ export const offersOf = (i: OfferInput): readonly Chip[] => {
   const failed = i.said.startsWith(NEWS) && (WORK_FAILED_NOTICE.test(i.said) || LEGACY_WORK_FAILED_NOTICE.test(i.said));
   const notYet = blocks(row) || failed;
   // A take of what the work made says the file, and keeps it as final: the same key, the same line (the owner, 2026-11-29).
-  const task = id !== null && row !== undefined ? forTask(id, row).filter((chip) => !notYet || (chip.key !== 'm' && chip.key !== 'o')).map((chip) => (chip.key === 'm' && row.ask !== undefined ? { ...chip, label: row.ask } : chip)) : [];
+  const task = id !== null && row !== undefined ? forTask(id, row).filter((chip) => !notYet || chip.key !== 'm').map((chip) => (chip.key === 'm' && row.ask !== undefined ? { ...chip, label: row.ask } : chip)) : [];
   // **The answer to a line never offers that line again** (developer drive, 2026-12-10): "Fix them" chosen drew "3 findings.
   // Fix them?" under its own answer, and a refused `/merge 18` drew "Merge #18 into main?" under the refusal.
   const asked = i.said.trim();
@@ -170,11 +157,11 @@ export const offersOf = (i: OfferInput): readonly Chip[] => {
 };
 
 /** A task as the chips read it: its state, and whether a card is holding its clock. */
-export const offerRow = (tree: { readonly tasks: Readonly<Record<string, Pick<TaskNode, 'state' | 'paused' | 'landsOn' | 'goal' | 'review' | 'mode' | 'stage' | 'summary'> & Partial<Pick<TaskNode, 'brief' | 'publishes' | 'pushed' | 'fixedBy'>>>> }, taskId: string, made?: MadeHeld): OfferInput['tasks'][number] => {
+export const offerRow = (tree: { readonly tasks: Readonly<Record<string, Pick<TaskNode, 'state' | 'paused' | 'landsOn' | 'goal' | 'review' | 'mode' | 'stage' | 'summary'> & Partial<Pick<TaskNode, 'fixedBy'>>>> }, taskId: string, made?: MadeHeld): OfferInput['tasks'][number] => {
   const t = tree.tasks[taskId];
   if (t === undefined) return { taskId, state: '', paused: false, landsOn: '', goal: '' };
   const ask = madeAsk(madeIn(made, taskId));
-  return { taskId, state: t.state, paused: t.paused.open > 0, landsOn: t.landsOn, goal: t.goal, mode: t.mode, reviewing: reviewOut(t), ...(t.state === 'failed' && stoppedByYou(t.summary) ? { stopped: true } : {}), ...(t.review?.state === 'reviewed' ? { review: t.review } : {}), ...(t.fixedBy === undefined ? {} : { fixedBy: t.fixedBy }), ...(ask === null ? {} : { ask }), ...prOf(t) };
+  return { taskId, state: t.state, paused: t.paused.open > 0, landsOn: t.landsOn, goal: t.goal, mode: t.mode, reviewing: reviewOut(t), ...(t.state === 'failed' && stoppedByYou(t.summary) ? { stopped: true } : {}), ...(t.review?.state === 'reviewed' ? { review: t.review } : {}), ...(t.fixedBy === undefined ? {} : { fixedBy: t.fixedBy }), ...(ask === null ? {} : { ask }) };
 };
 
 /** The latest reply's chips, off the room and the tree (R7: one reading for the frame and for the keys): the
