@@ -98,6 +98,7 @@ export const WORKER = {
   // held one ~234 MB client; the park freed it in 2 s and the resume read the prompt cache (measured 2026-09-13).
   parkAfterMs: 120_000,
   parkExitMs: 10_000, // a parked client that has not exited by then is killed: it took 2 s (measured 2026-09-13)
+  paneImageChars: 8_388_608, // the base64 a pane's pictures may hold (`vt-pictures.ts`); past it the oldest is let go, said in its place
   scrollbackRows: 400, // rows kept above a worker's terminal, so the floor's live pane can be scrolled back
   // (31.5). A VT grid holds no retired rows, so without this `total === shown` and the pane's `back` was dead:
   // the bar never appeared and the wheel moved nothing. Found by driving it (R27, 2026-09-04).

@@ -197,7 +197,9 @@ process.exit(spawnSync(p.file,p.args,{cwd:${JSON.stringify(cwd)}}).status ?? 1);
       expect(reattached.ok && z.object({ live: z.literal(true) }).safeParse(reattached.value).success).toBe(true);
       expect(loginShape.parse(JSON.parse(readFileSync(record, 'utf8')))).toEqual(login);
       expect(() => signalPid(maskedPid, 0)).not.toThrow();
-      await peer.call('type', { workerId: 'room-1', value: 'write denied.txt second\r' });
+      // The current holder takes keys as bytes; the text an older daemon types is the same keys.
+      await peer.call('keys', { workerId: 'room-1', value: Buffer.from('write denied.txt ').toString('base64') });
+      await peer.call('type', { workerId: 'room-1', value: 'second\r' });
       await waitFor('Hook requires confirmation');
       expect(existsSync(join(cwd, 'denied.txt'))).toBe(false);
       const drafted = await peer.call('draft', { workerId: 'room-1', value: { ask: 'a draft', evidence: '' } });

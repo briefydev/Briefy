@@ -16,6 +16,7 @@ import { heldFile, writeMade } from './room-home.js';
 import { attempt, ok, tryCatch, type Result } from '../core/result.js';
 import { WORKER } from '../core/budgets.js';
 import { answerOf, filterOutput, type Answer } from './filter.js';
+import { CODEX_SPEAKER, plainly, typeIn } from './plainly.js';
 import { discovered, mergeModels, newestOf } from '../providers/catalog.js';
 import { codexBinary, type VersionRange } from '../providers/cli-bins.js';
 import { codexUsage } from '../providers/codex-thread.js';
@@ -150,7 +151,7 @@ const fromItem = (item: ThreadItem): readonly WorkerEvent[] => {
   if (item.type === 'agent_message') return spoke(item.text);
   if (item.type === 'error') return [{ type: 'error', message: item.message }];
   const call = callOf(item);
-  return call === null ? [] : calling(call);
+  return call === null ? [plainly(CODEX_SPEAKER, `item/${typeIn(item)}`, item)] : calling(call);
 };
 
 /** Worker events another reader already made — the app-server's own items (`native-heard.ts`), which say more than
@@ -192,6 +193,7 @@ const fromEvent = (ev: ThreadEvent | Relayed, model: string | null): readonly Wo
     case 'item.started':
     case 'item.updated':
       return [];
+    default: return [plainly(CODEX_SPEAKER, `event/${typeIn(ev)}`, ev)];
   }
 };
 

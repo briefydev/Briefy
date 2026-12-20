@@ -7,7 +7,11 @@ import { relative } from 'node:path';
 import { boardRow } from '../evals/board-fixture.js';
 import { pngOf } from '../evals/png-fixture.js';
 import { click, clickOn, emitted, everyFrame, mount, splitter, type Stand } from './drive-fixture.js';
-import { stand } from './loop-fixture.js';
+import { pointerStand, stand, taskStarted } from './loop-fixture.js';
+import { createTerminal } from '../core/vt.js';
+import { screenView } from '../core/frame.js';
+import { screenResult } from '../core/rpc.js';
+import { selectedIn } from '../ui/cockpit-tree.js';
 import { TEST_CAPS } from '../evals/frame-fixture.js';
 import { ASK_IMAGES, pictureBytes } from '../ui/images.js';
 import { notify } from '../ui/notify.js';
@@ -210,5 +214,33 @@ describe('a picture in a pane', () => {
     split(large, see);
     split(`${ESC}\\`, see);
     expect(seen).toEqual([`${large}${ESC}\\`]);
+  });
+});
+
+describe("a picture a worker's own program draws in its terminal", () => {
+  /** A worker's real terminal that drew a picture, shown in its attached pane on a terminal drawing `images`. */
+  const drawnIn = (images: 'kitty' | 'none') => {
+    const id = '72';
+    const { s, painter, term } = pointerStand({ size: { cols: 120, rows: 40 }, caps: { ...TEST_CAPS, images } });
+    for (const e of taskStarted({ taskId: id, workerId: 'w72', repo: '/demo', brief: 'draw a chart' })) s.event(e);
+    s.patch({ selected: id, cockpit: selectedIn(s.state().ui.cockpit, id), attached: id });
+    const vt = createTerminal({ cols: 60, rows: 8 });
+    vt.write(`chart:${ESC}]1337;File=inline=1;width=4;height=2:${png}\u0007after\r\nnext`);
+    s.setExtra((x) => ({ ...x, screens: { [id]: screenResult.parse(screenView(vt)) } }));
+    painter.paintNow();
+    return { frame: painter.frame().join('\n'), out: term.written.join('') };
+  };
+
+  it("is drawn again by the painter at its cell, the program's bytes never passed on", () => {
+    const { frame, out } = drawnIn('kitty');
+    expect(out).toContain(`${ESC}_Gf=100,a=t`);
+    expect(placedAt(out)).toMatchObject({ cols: 4, rows: 2 });
+    expect(out).not.toContain('1337;File=');
+    // Its box is the 4×2 cells after `chart:`; the program's next text starts beside its last row.
+    expect(frame).toMatch(/│chart: +│[^\n]*\n[^\n]*│ {10}after/u);
+  });
+
+  it('is one line with its size where the terminal draws none', () => {
+    expect(drawnIn('none').frame).toContain('chart:image · 4×4 · not supported here');
   });
 });

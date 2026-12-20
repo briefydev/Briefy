@@ -623,11 +623,12 @@ describe('a codex worker asks Briefy before every call', () => {
     } finally { await worker.close(); }
   });
 
-  it('reads an item kind its SDK does not name as no call, and still ends the turn with its report', async () => {
+  it('says an item or event kind its SDK does not name plainly, as no call, and still ends the turn with its report', async () => {
     // Typed as an item the SDK names, holding at run time the kind CLI 0.166.0 streams.
     const collab = Object.assign({ id: 'c1', type: 'agent_message' as const, text: '' }, { type: 'collab_tool_call' });
-    const events = await drain([{ type: 'item.started', item: collab }, { type: 'item.completed', item: collab }, message(REPORT)]);
-    expect(events.map((e) => e.type)).toEqual(['output']);
+    const later = Object.assign({ type: 'turn.started' as const }, { type: 'turn.paused' });
+    const events = await drain([{ type: 'item.started', item: collab }, { type: 'item.completed', item: collab }, later, message(REPORT)]);
+    expect(events.map((e) => (e.type === 'unmodeled' ? e.kind : e.type))).toEqual(['item/collab_tool_call', 'event/turn.paused', 'output']);
   });
 
   it('refuses its turns, before any card, where it has no private home to hold its hook in', async () => {

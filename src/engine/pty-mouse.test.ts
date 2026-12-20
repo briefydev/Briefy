@@ -4,7 +4,7 @@
 import { selectedText } from './select.js';
 import { routeKey, NO_KEYS } from '../ui/keymap.js';
 import { describe, expect, it } from 'vitest';
-import { screenResult } from '../core/rpc.js';
+import { keysCall, keysIn, keysParams, screenResult } from '../core/rpc.js';
 import { selectedIn } from '../ui/cockpit-tree.js';
 import { pointerStand, sgrReport, taskStarted } from './loop-fixture.js';
 
@@ -21,7 +21,7 @@ const attachedTo = (tracking: 0 | 1000 | 1002 | 1003) => {
   const { s, painter, build } = pointerStand({ size: SIZE });
   const keys: string[] = [];
   const copied: string[] = [];
-  const onMouse = build({ copy: (text) => copied.push(text), call: (method, params) => { if (method === 'task.keys' && typeof params === 'object' && params !== null && 'bytes' in params && typeof params.bytes === 'string') keys.push(params.bytes); } });
+  const onMouse = build({ copy: (text) => copied.push(text), call: (method, params) => { const sent = method === 'task.keys' ? keysParams.safeParse(params) : null; if (sent?.success === true) keys.push(Buffer.from(keysIn(sent.data)).toString('latin1')); } });
   for (const e of taskStarted({ taskId: ID, workerId: 'w71', repo: '/demo', brief: 'drive the menu' })) s.event(e);
   s.patch({ selected: ID, cockpit: selectedIn(s.state().ui.cockpit, ID), attached: ID, focus: 'pty' });
   const screen = screenResult.parse({ rows: Array.from({ length: SCREEN_ROWS }, (_, i) => run(`item ${String(i)}`)), size: { cols: 80, rows: SCREEN_ROWS }, cursor: { row: 0, col: 0, visible: false }, last: '', mouse: { tracking, sgr: true } });
@@ -99,7 +99,7 @@ it('selects and copies vendor output when the CLI does not request mouse reports
   s.patch({ selection });
   expect(keys).toEqual([]);
   expect(routeKey(s.keyContext('c', { ...NO_KEYS, ctrl: true }))).toEqual([{ type: 'copy-selection' }]);
-  expect(routeKey(s.keyContext('', { ...NO_KEYS, backspace: true }))).toContainEqual({ type: 'call', method: 'task.keys', params: { taskId: '71', bytes: '\u007f' } });
+  expect(routeKey(s.keyContext('', { ...NO_KEYS, backspace: true }))).toContainEqual({ type: 'call', method: 'task.keys', params: keysCall('71', '\u007f') });
 });
 
 

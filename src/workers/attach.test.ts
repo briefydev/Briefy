@@ -7,6 +7,7 @@
 //    reporting a success that changes nothing (the hand drive's worst failure: a key that does neither).
 //  · the client's half: the key and Esc carry the two calls, so a terminal is never left running behind a pane
 //    nobody is looking at.
+import { keysCall } from '../core/rpc.js';
 import { describe, expect, it } from 'vitest';
 import { err, ok } from '../core/result.js';
 import { attachControls, screenOfLease } from '../harness/screen.js';
@@ -97,8 +98,8 @@ describe('the keys that open and close it', () => {
   };
 
   it('sends Esc to the program, as its own CLI gets it — the protocol’s key once it pushed it (rooms task row 2)', () => {
-    expect(ptyKeys(held('', { escape: true }, 1))).toEqual([{ type: 'call', method: 'task.keys', params: { taskId: TASK, bytes: '\u001b[27u' } }]);
-    expect(ptyKeys(held('', { escape: true }, 0))).toEqual([{ type: 'call', method: 'task.keys', params: { taskId: TASK, bytes: '\u001b' } }]);
+    expect(ptyKeys(held('', { escape: true }, 1))).toEqual([{ type: 'call', method: 'task.keys', params: keysCall(TASK, '\u001b[27u') }]);
+    expect(ptyKeys(held('', { escape: true }, 0))).toEqual([{ type: 'call', method: 'task.keys', params: keysCall(TASK, '\u001b') }]);
   });
 
   it('keeps when you typed, at most once a second, and puts the away lines down at your first key (rooms task row 6)', () => {
@@ -121,7 +122,7 @@ describe('the keys that open and close it', () => {
       return { ...c, ui: { ...c.ui, leave: 'e' } };
     };
     expect(ptyKeys(rebound('e'))).toEqual(detach(TASK));
-    expect(ptyKeys(rebound('q'))).toEqual([{ type: 'call', method: 'task.keys', params: { taskId: TASK, bytes: '\u0011' } }]);
+    expect(ptyKeys(rebound('q'))).toEqual([{ type: 'call', method: 'task.keys', params: keysCall(TASK, '\u0011') }]);
   });
 
   it('giving the keys back closes it, so no CLI is left running behind a pane nobody is looking at', () => {

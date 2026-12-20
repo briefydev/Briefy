@@ -1,20 +1,23 @@
 // A worker's terminal (M17 17.2, plan.md 7.8 D3): the bytes a vendor CLI writes to its pseudo-terminal, read by
-// xterm's own terminal (`@xterm/headless`, with Unicode 11's widths) into the grid the engine draws. Bytes arrive in
+// xterm's own terminal (`@xterm/headless`, with Briefy's own widths, `vt-widths.ts`) into the grid the engine draws. Bytes arrive in
 // chunks that split sequences anywhere; xterm holds the tail of an unfinished one for the next write. What xterm does
 // not keep is kept beside it: the answers and the told state a pane reads (`vt-talk.ts`, `vt-keys.ts`), the cells in
 // Briefy's own shape (`vt-looks.ts`), and the scrollback — Briefy's own, because it keeps what scrolls off the
 // alternate screen too, where a coding CLI prints. Tested on recorded transcripts of the vendor CLI
 // (`workers/pty.test.ts`).
-import { Unicode11Addon } from '@xterm/addon-unicode11';
 import xterm from '@xterm/headless';
 import type { IBufferCell, Terminal as XTerm } from '@xterm/headless';
 import { WORKER } from './budgets.js';
 import { CONTINUATION, rowsOf, sameCell, type Cell, type Grid, type Size } from './cell.js';
 import { NAMED_COLOURS, rowOf } from './vt-looks.js';
+import { BRIEFY_WIDTHS, briefyWidths } from './vt-widths.js';
+import { paneImages, type PanePicture } from './vt-pictures.js';
 import { listen, type Ground, type Said, type Talk } from './vt-talk.js';
 
 const ESC = '\u001b';
-const UNICODE = '11';
+/** ED 2 erases the screen, ED 3 the scrollback too. */
+const ERASE_SCREEN = 2;
+const ERASE_SAVED = 3;
 /** A frame the program was drawing whole (2026), ended. */
 const SYNC_END = `${ESC}[?2026l`;
 
@@ -33,6 +36,8 @@ export type Terminal = {
   modes(): { readonly alt: boolean; readonly paste: boolean };
   /** What the program told its terminal that a pane needs: its title, its mouse, a frame drawn whole, a copy. */
   said(): Said;
+  /** The pictures it drew that are still shown (`vt-pictures.ts`). */
+  pictures(): readonly PanePicture[];
   /** The rectangle changes under the program (17.3): the grid follows, the program repaints on its signal. */
   readonly resize: (size: Size) => void;
   /** The pane's colours change under the program (`/theme`): answered from now on, pushed where it asked (2031). */
@@ -47,7 +52,7 @@ type Row = { readonly length: number; readonly clone: () => Row; readonly loadCe
  *  of only once the row is gone. */
 type Core = {
   readonly writeSync: (data: string) => void;
-  readonly _bufferService: { scroll: (...args: unknown[]) => void; readonly buffer: { readonly ybase: number; readonly scrollTop: number; readonly lines: { readonly get: (at: number) => Row | undefined } } };
+  readonly _bufferService: { scroll: (...args: unknown[]) => void; readonly buffer: { readonly ybase: number; readonly y: number; readonly scrollTop: number; readonly lines: { readonly get: (at: number) => Row | undefined } } };
 };
 
 const field = (x: unknown, key: string): unknown => (typeof x === 'object' && x !== null ? Reflect.get(x, key) : undefined);
@@ -67,7 +72,7 @@ const coreOf = (term: XTerm): Core => {
  *  shell's underneath it. Here it is where a coding CLI may print its whole transcript, and refusing those rows meant
  *  `total === shown` on every real worker: no bar, and a wheel with nowhere to go. The pane is Briefy's window onto a
  *  worker, not a terminal's viewport, so each row is copied as it leaves, read into cells once when first asked. */
-const scrolledOff = (term: XTerm, core: Core, into: IBufferCell): Pick<Terminal, 'scrollback' | 'retired'> => {
+const scrolledOff = (term: XTerm, core: Core, into: IBufferCell, left: (index: number) => void): Pick<Terminal, 'scrollback' | 'retired'> & { readonly shrinking: (rows: number) => void } => {
   let kept: (() => readonly Cell[])[] = [];
   let head = 0;
   let retired = 0;
@@ -81,6 +86,7 @@ const scrolledOff = (term: XTerm, core: Core, into: IBufferCell): Pick<Terminal,
       kept[head] = read;
       head = (head + 1) % WORKER.scrollbackRows;
     }
+    left(retired);
     retired += 1;
   };
   service.scroll = (...args) => {
@@ -95,7 +101,15 @@ const scrolledOff = (term: XTerm, core: Core, into: IBufferCell): Pick<Terminal,
     head = 0;
     return false;
   });
-  return { scrollback: () => [...kept.slice(head), ...kept.slice(0, head)].map((read) => read()), retired: () => retired };
+  // xterm drops the rows below the cursor first, then the top ones, until the screen fits.
+  const shrinking = (rows: number): void => {
+    const { buffer } = service;
+    for (let at = 0; at < buffer.y + 1 - rows; at += 1) {
+      const row = buffer.lines.get(buffer.ybase + at);
+      if (row !== undefined) keep(row.clone());
+    }
+  };
+  return { scrollback: () => [...kept.slice(head), ...kept.slice(0, head)].map((read) => read()), retired: () => retired, shrinking };
 };
 
 /** SGR's ink and ground ranges, the bright ones past them, and the extended form's place after each. */
@@ -137,12 +151,20 @@ const drawing = (grid: Grid): string => `${rowsOf(grid).map(rowBytes).join('')}$
  *  byte: a cell no byte has changed since is that screen's own cell, link and motion and all. */
 export const createTerminal = (size: Size, start: Grid | null = null, talk: Talk | null = null): Terminal => {
   const term = new xterm.Terminal({ cols: size.cols, rows: size.rows, allowProposedApi: true, logLevel: 'off', scrollback: 0, windowOptions: { getWinSizeChars: true } });
-  term.loadAddon(new Unicode11Addon());
-  term.unicode.activeVersion = UNICODE;
+  term.unicode.register(briefyWidths());
+  term.unicode.activeVersion = BRIEFY_WIDTHS;
   const core = coreOf(term);
   const told = listen(term, talk);
   const into = term.buffer.active.getNullCell();
-  const past = scrolledOff(term, core, into);
+  const screen = (): 'normal' | 'alternate' => term.buffer.active.type;
+  const images = paneImages({ cursor: () => ({ row: term.buffer.active.cursorY, col: Math.min(term.buffer.active.cursorX, term.cols - 1) }), size: () => ({ cols: term.cols, rows: term.rows }), screen, move: (bytes) => { core.writeSync(bytes); }, reply: (bytes) => { talk?.reply(bytes); } });
+  const { shrinking, ...past } = scrolledOff(term, core, into, (index) => { images.left(screen(), index); });
+  term.parser.registerEscHandler({ final: 'c' }, () => { images.cleared('all'); return false; });
+  term.parser.registerCsiHandler({ final: 'J' }, (params) => {
+    if (params[0] === ERASE_SCREEN || params[0] === ERASE_SAVED) images.cleared(params[0] === ERASE_SAVED ? 'all' : 'screen');
+    return false;
+  });
+  term.buffer.onBufferChange(() => { images.cleared('alternate'); });
   const shown = (): Cell[] => {
     const b = term.buffer.active;
     return Array.from({ length: term.rows }, (_, r) => b.getLine(b.baseY + r)).flatMap((line) => rowOf(term.cols, (x, c) => line?.getCell(x, c), into));
@@ -158,8 +180,9 @@ export const createTerminal = (size: Size, start: Grid | null = null, talk: Talk
     },
     write: (bytes) => {
       told.heard(bytes);
-      core.writeSync(bytes);
+      images.write(bytes, (text) => { core.writeSync(text); });
     },
+    pictures: () => images.shown(past.retired(), past.scrollback().length),
     grid: () => {
       const cells = shown();
       const s = seed;
@@ -170,6 +193,7 @@ export const createTerminal = (size: Size, start: Grid | null = null, talk: Talk
       // A frame the program was drawing whole (2026) ends here: it was drawn for the old size, and holding the pane for
       // its end would hold the new size back (libghostty does the same; task row 15).
       if (term.modes.synchronizedOutputMode) core.writeSync(SYNC_END);
+      shrinking(next.rows);
       term.resize(next.cols, next.rows);
       seed = null;
     },

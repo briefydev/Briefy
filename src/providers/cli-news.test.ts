@@ -1,11 +1,11 @@
 // What is new for the agents you run (`cli-news.ts`; the owner, 2026-12-13): each update and each new model said once.
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ok } from '../core/result.js';
 import * as bins from './cli-bins.js';
-import { cliNews, packageIn, ranApart, type CliRelease } from './cli-news.js';
+import { cliNews, driftLines, packageIn, ranApart, type CliRelease } from './cli-news.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { OWNER, ownChildren } from '../workers/owned.js';
 
@@ -32,6 +32,25 @@ const world = () => {
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('what is new for the agents you run', () => {
+  it('notes once that an installed CLI version sends output Briefy shows only plainly, and says it again only when that grows', async () => {
+    vi.spyOn(bins, 'cliVersion').mockImplementation(() => Promise.resolve(ok('2.0.0')));
+    const home = mkdtempSync(join(tmpdir(), 'briefy-news-'));
+    const plain = join(home, 'plain-output.json');
+    const rows: readonly CliRelease[] = [{ name: 'Alpha', id: 'alpha', file: () => '/cli/alpha', update: 'alpha update' }];
+    writeFileSync(plain, JSON.stringify({ alpha: { '1.0.0': { old: 1 }, '2.0.0': { 'system/new': 3, 'item/other': 1 } } }));
+    const open = () => cliNews({ rows: () => rows, models: () => ({}), changed: () => undefined, file: join(home, 'agent-news.json'), plain, latest: () => Promise.resolve(null) });
+    const news = open();
+    await news.look();
+    expect(news.words()).toBe('1 agent shown plainly');
+    expect(await news.told()).toBe('Alpha 2.0.0 sends 2 kinds of output Briefy shows only plainly');
+    expect(news.words()).toBeNull();
+    expect(await driftLines(rows, plain)).toEqual(['Alpha 2.0.0 sends 2 kinds of output Briefy shows only plainly']);
+    writeFileSync(plain, JSON.stringify({ alpha: { '2.0.0': { 'system/new': 3, 'item/other': 1, third: 1 } } }));
+    const later = open();
+    await later.look();
+    expect(later.words()).toBe('1 agent shown plainly');
+  });
+
   it('counts an installed CLI behind its release, says it once with its command, and again only at the next release', async () => {
     const w = world(), news = w.open();
     await news.look();

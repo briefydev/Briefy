@@ -255,3 +255,16 @@ describe('the git tool’s batch on the screen', () => {
     expect([frontLook('git', { args: ['status'], then: [['commit', '-m', 'x']] }), frontLook('git', { args: ['status'], then: [['diff']] })]).toEqual([false, true]);
   });
 });
+
+describe('output the chat does not model', () => {
+  it('draws each kind as one row of the turn before its answer, its text on one line, counted when it comes again', () => {
+    let s = started();
+    s = reduce(s, ev({ type: 'turn.unmodeled', turnId: 't1', kind: 'system/status', text: '{"status":\n"compacting"}' }));
+    s = reduce(s, ev({ type: 'turn.unmodeled', turnId: 't1', kind: 'item/imageView', text: '{"path":"a.png"}' }));
+    s = reduce(s, ev({ type: 'turn.unmodeled', turnId: 't1', kind: 'system/status', text: '{"status":null}' }));
+    s = reduce(s, ev({ type: 'turn.delta', turnId: 't1', text: 'Done.' }));
+    s = reduce(s, ev({ type: 'turn.done', turnId: 't1', usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1 }));
+    const rows = transcriptLines(s, 80, [], { look: LOOK }).map((l) => l.map((span) => span.text).join('').trimEnd());
+    expect(rows.filter((r) => r.startsWith('⏺'))).toEqual([expect.stringMatching(/^⏺ system\/status \{"status":null\}\s+×2$/u), expect.stringMatching(/^⏺ item\/imageView \{"path":"a\.png"\}$/u), '⏺ Done.']);
+  });
+});

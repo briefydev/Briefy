@@ -85,6 +85,14 @@ describe('a program on a pseudo-terminal', () => {
     await killedAndGone(r);
   });
 
+  onHost('hands the program the bytes typed exactly, a byte no text can carry included', async () => {
+    const r = await shOnPty('stty raw -echo; echo ready; head -c 6 | od -An -tx1; sleep 30');
+    expect(await until(() => r.seen().includes('ready'), WAIT_MS)).toBe(true);
+    r.pty.write(Uint8Array.from([0x1b, 0x5b, 0x4d, 0x20, 0xb7, 0x24]));
+    expect(await until(() => r.seen().replace(/\s+/gu, ' ').includes('1b 5b 4d 20 b7 24'), WAIT_MS)).toBe(true);
+    await killedAndGone(r);
+  });
+
   onHost('stops the program on Ctrl+C, as a terminal does', async () => {
     expect(await stopsOnCtrlC(() => unjailed())).toBe(true);
   });

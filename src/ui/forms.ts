@@ -482,3 +482,12 @@ const noticeForm = (e: Stamped): Line | null =>
   e.type === 'tour.step' ? { kind: 'step', n: e.n, of: e.of, text: e.text, fail: e.fail, ...(e.taskId === undefined ? {} : { task: e.taskId }) } : e.type === 'store.degraded' ? degradedForm(e) : e.type === 'repo.renewed' ? renewedForm(e) : e.type === 'repo.joined' ? joinedForm(e) : e.type === 'worker.quota' ? backForm(e) : e.type === 'task.review-accepted' ? accepted(e) : e.type === 'task.told' ? toldForm(e) : null;
 export const formOf = (e: Stamped, ran: Ran = { ungated: false }): Line | null =>
   isSaved(e) ? savedRow(e) : isTaskEvent(e) ? taskForm(e, ran) : isMemoryEvent(e) ? memoryForm(e) : isGoalEvent(e) ? goalForm(e) : noticeForm(e);
+
+/** Output the front's CLI sent that Briefy does not model (`workers/plainly.ts`), as a worker's pane says it: its kind and
+ *  what it carried, one row per kind in a turn, counted. */
+export const plainForm = (lines: readonly Line[], e: Extract<Stamped, { type: 'turn.unmodeled' }>): Line => {
+  const key = `plain:${e.turnId}:${e.kind}`;
+  const had = lines.find((l) => l.kind === 'pair' && l.key === key);
+  const times = (had?.kind === 'pair' ? (had.times ?? 1) : 0) + 1;
+  return { kind: 'pair', key, ink: 'accent', verb: e.kind, subject: e.text.replace(/\s+/gu, ' ').trim(), fact: times === 1 ? '' : `×${String(times)}`, result: '', right: '', times };
+};

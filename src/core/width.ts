@@ -91,7 +91,7 @@ const MEASURED_MOST = 16_384;
 const measured = new Map<string, number>();
 
 /** U+00AD, the soft hyphen. `string-width` counts it as nothing, being invisible inside a word in a document; a
- *  terminal prints it, one cell wide (xterm with its Unicode 11 widths, as the driven screens are read back). */
+ *  terminal prints it, one cell wide. */
 const SOFT_HYPHEN = /­/gu;
 
 /** The cells a string occupies, as a terminal draws it: `string-width`, which strips nothing here — an escape

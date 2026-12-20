@@ -14,7 +14,8 @@ const screenCall = async (method: string, h: HeldRoom, value: unknown): Promise<
   if (screen === undefined) return err('this room has no terminal');
   if (method === 'frame') return screen.frame(frameParams.shape.since.parse(value));
   if (method === 'view') return screen.view();
-  if (method === 'type') { screen.type(z.string().parse(value)); return ok('typed'); }
+  if (method === 'keys') { screen.type(Buffer.from(z.base64().parse(value), 'base64')); return ok('typed'); }
+  if (method === 'type') { screen.type(Buffer.from(z.string().parse(value))); return ok('typed'); }
   if (method === 'resize') return ok(screen.resize(keeperSize.parse(value)));
   return err('unknown room holder operation');
 };

@@ -489,13 +489,20 @@ describe('text selected in a pane (T18 row 7)', () => {
     expect(routeKey(keyContext({ input: 'y' }))).toContainEqual({ type: 'edit', action: { type: 'insert', text: 'y' } });
     const wrote: string[] = [];
     const ran: string[] = [];
-    copyText(selectedText(s), { write: (b) => { wrote.push(b); }, platform: 'darwin', run: (cmd, text) => { ran.push(`${cmd}:${text}`); } });
+    copyText(selectedText(s), { write: (b) => { wrote.push(b); }, platform: 'darwin', run: (cmd, text) => { ran.push(`${cmd.join(' ')}:${text}`); } });
     const head = `${ESC}]52;c;`;
     expect(wrote[0]?.startsWith(head)).toBe(true);
     expect(Buffer.from((wrote[0] ?? '').slice(head.length, -1), 'base64').toString('utf8')).toBe(selectedText(s));
     expect(ran[0]?.startsWith('pbcopy:')).toBe(true);
     copyText('x', { write: () => undefined, platform: 'plan9', run: () => { ran.push('never'); } });
     expect(ran).toHaveLength(1);
+  });
+
+  it('on Linux copies with the first clipboard command that runs, trying the next when one is missing', () => {
+    const tried: string[] = [];
+    const installed = new Set(['xsel']);
+    copyText('x', { write: () => undefined, platform: 'linux', run: (argv, _text, failed) => { tried.push(argv.join(' ')); if (!installed.has(argv[0] ?? '')) failed(); } });
+    expect(tried).toEqual(['wl-copy', 'xclip -selection clipboard', 'xsel --clipboard --input']);
   });
 });
 

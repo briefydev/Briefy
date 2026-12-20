@@ -92,7 +92,7 @@ export const opened = async (h: Held): Promise<string> => {
 export const typed = (h: Held, id: string, keys: string): void => {
   const screen = h.rooms.screen(id);
   if (!screen.ok) throw new Error(screen.error);
-  screen.value.type(keys);
+  screen.value.type(Buffer.from(keys));
 };
 
 /** Keys typed the moment its row first says `word`, as you would type on it. Its new program says "resumed" before

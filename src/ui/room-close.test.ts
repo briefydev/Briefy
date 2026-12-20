@@ -1,6 +1,7 @@
 // Leaving Briefy, and closing a room, as two different acts (the owner, 2026-10-05: four presses to leave a room, and a
 // room found closed after a restart — its CLI took the ^C meant for Briefy). Quitting says what runs on; a ^C into a
 // room at rest is held once; a closed room opens again when you arrive at it; a room's menu says what its calls do.
+import { keysCall } from '../core/rpc.js';
 import { describe, expect, it } from 'vitest';
 import { keyContext, NO_KEYS } from '../evals/kit.js';
 import { BRIEFY, ON_CLI } from '../evals/tabs-fixture.js';
@@ -26,7 +27,7 @@ describe('a ^C into a room', () => {
 
   it('goes through on the second press inside the window, and is held again after it', () => {
     const second = closeGuard(ctrlCIn({ ...ROOM, resting: true }, { ui: { ...keyContext().ui, roomCtrlC: 9_000 } }));
-    expect(keys(second)).toEqual({ type: 'call', method: 'task.keys', params: { taskId: '57', bytes: '\u0003' } });
+    expect(keys(second)).toEqual({ type: 'call', method: 'task.keys', params: keysCall('57', '\u0003') });
     const late = closeGuard(ctrlCIn({ ...ROOM, resting: true }, { ui: { ...keyContext().ui, roomCtrlC: 1_000 } }));
     expect(keys(late)).toBeUndefined();
   });

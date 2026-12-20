@@ -14,7 +14,8 @@
 import { isObject } from '../core/schema.js';
 import type { Answerer, Notice } from './codex-app.js';
 import { actionsOf, commandOf, deltaOf, list, onlyReads, pathOfAction, pathsOf } from './command-actions.js';
-import { shownPath, type OwnCall, type OwnDoor } from './types.js';
+import { shownPath, type OwnCall, type OwnDoor, type StreamEvent } from './types.js';
+import { CODEX_SPEAKER, plainly, typeIn } from '../workers/plainly.js';
 
 /** The features the chat's thread keeps on: its own tools, and the host its code mode runs them in. */
 export const KEPT_ON: ReadonlySet<string> = new Set(['code_mode_host', 'shell_tool', 'unified_exec', 'unified_exec_tty', 'shell_snapshot', 'skill_search', 'view_image']);
@@ -72,6 +73,15 @@ const SHOWN: Readonly<Record<string, (own: OwnDoor, item: Item, o: { readonly do
     own.seen(text(item['id']), { kind: 'other', name: 'web', input: {} }, { name: 'web', input: { query: text(item['query']) } });
     own.said(text(item['id']), text(item['query']), false);
   },
+};
+
+/** Items the chat reads elsewhere: its words and thought (`codex-heard.ts`), your line, Briefy's tools' calls, and
+ *  its sub-agents (`codex-agents.ts`). */
+const READ_ITEMS: ReadonlySet<string> = new Set(['agentMessage', 'reasoning', 'userMessage', 'dynamicToolCall', 'mcpToolCall', 'subAgentActivity']);
+/** An item the chat neither shows nor reads, said plainly once it is done. */
+export const unreadItem = (n: Notice): readonly StreamEvent[] => {
+  const type = typeIn(n.params['item']);
+  return n.method !== 'item/completed' || READ_ITEMS.has(type) || type in SHOWN ? [] : [plainly(CODEX_SPEAKER, `item/${type}`, n.params['item'])];
 };
 
 /** The chat's thread, in its own harness: what answers its asks, and what reads its notices into the chat pane. */

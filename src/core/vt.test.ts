@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { cellAt, renderGrid, type Grid } from './cell.js';
 import { createTerminal, interpret, type Terminal } from './vt.js';
+import { cellsIn } from './width.js';
 
 const E = '\u001b';
 const rows = (g: Grid): readonly string[] => renderGrid(g).map((l) => l.trimEnd());
@@ -217,6 +218,17 @@ describe('chunks', () => {
   });
 });
 
+describe('widths', () => {
+  it('lays a glyph out by the same width the pane draws it with, a joined emoji as one cell of its own', () => {
+    for (const glyph of ['⚠️', '👍🏽', '👩‍💻', 'e\u0301', '中', '🥲']) {
+      const g = interpret(`${glyph}|`, { cols: 10, rows: 1 });
+      expect(cellAt(g, 0, 0).ch).toBe(glyph);
+      expect(renderGrid(g)[0]?.indexOf('|')).toBe(glyph.length);
+      expect(g.cells.findIndex((c) => c.ch === '|')).toBe(cellsIn(glyph));
+    }
+  });
+});
+
 describe('resize (M17 17.3)', () => {
   it('the grid follows the new size and keeps what fits, top-left', () => {
     const t = createTerminal({ cols: 10, rows: 3 });
@@ -226,6 +238,15 @@ describe('resize (M17 17.3)', () => {
     expect([g.cols, g.rows, g.cells.length]).toEqual([5, 4, 20]);
     expect(renderGrid(g).map((l) => l.trimEnd())).toEqual(['XYZ', 'QRS', '', '']);
     expect(t.size).toEqual({ cols: 5, rows: 4 });
+  });
+
+  it('keeps the rows a shorter screen pushes off its top, and counts them retired', () => {
+    const t = createTerminal({ cols: 10, rows: 6 });
+    t.write('r1\r\nr2\r\nr3\r\nr4\r\nr5\r\nr6');
+    t.resize({ cols: 10, rows: 2 });
+    expect(renderGrid(t.grid()).map((l) => l.trimEnd())).toEqual(['r5', 'r6']);
+    expect(t.scrollback().map((row) => row.map((c) => c.ch).join('').trimEnd())).toEqual(['r1', 'r2', 'r3', 'r4']);
+    expect(t.retired()).toBe(4);
   });
 
   it('ends a frame the program was drawing whole: it was drawn for the old size (task row 15)', () => {

@@ -12,11 +12,30 @@ import { paths } from '../core/paths.js';
 import { CHECK_EVERY_MS, newer } from '../core/update-check.js';
 import { asLaunched } from '../workers/owned.js';
 import { cliVersion } from './cli-bins.js';
+import { plainCounts, type PlainCounts } from './plain-output.js';
 
 /** An agent CLI as its own row says it: the file on your PATH, the command that updates it, and the npm package its
  *  releases are in — absent where it has none, so nothing can be said of it before it is updated. */
-export type CliRelease = { readonly name: string; readonly file: () => string | null; readonly update: string; readonly pkg?: string };
+export type CliRelease = { readonly name: string; readonly file: () => string | null; readonly update: string; readonly pkg?: string; /** The capability id its plain output is counted under (`plain-output.ts`). */ readonly id?: string };
 type Behind = { readonly row: CliRelease; readonly file: string; readonly from: string; readonly to: string };
+const counted = (n: number, one: string, after = ''): string => `${String(n)} ${one}${n === 1 ? '' : 's'}${after === '' ? '' : ` ${after}`}`;
+/** A CLI whose installed version sends kinds of output Briefy shows only plainly. */
+type Drift = { readonly row: CliRelease; readonly version: string; readonly kinds: number };
+
+const driftOf = async (row: CliRelease, counts: PlainCounts): Promise<readonly Drift[]> => {
+  const at = row.file();
+  if (at === null || row.id === undefined) return [];
+  const version = await cliVersion(at);
+  const kinds = version.ok ? Object.keys(counts[row.id]?.[version.value] ?? {}).length : 0;
+  return version.ok && kinds > 0 ? [{ row, version: version.value, kinds }] : [];
+};
+const driftLine = (d: Drift): string => `${d.row.name} ${d.version} sends ${counted(d.kinds, 'kind')} of output Briefy shows only plainly`;
+
+/** Each installed CLI's drift, a line each: what `briefy doctor` says. A note, never a hold. */
+export const driftLines = async (rows: readonly CliRelease[], file?: string): Promise<readonly string[]> => {
+  const counts = await plainCounts(file);
+  return (await Promise.all(rows.map((row) => driftOf(row, counts)))).flat().map(driftLine);
+};
 
 /** The package an npm install command names. */
 export const packageIn = (update: string): string | undefined => /^npm i -g (\S+)$/u.exec(update)?.[1];
@@ -59,6 +78,8 @@ type CliNewsDeps = {
   readonly file?: string;
   readonly latest?: (pkg: string) => Promise<string | null>;
   readonly update?: (b: Behind) => Promise<Result<void, string>>;
+  /** Where the plain output counts are kept, when not the home's. */
+  readonly plain?: string;
 };
 export type CliNews = {
   /** The pill's words, or null where nothing is new. */
@@ -73,12 +94,11 @@ export type CliNews = {
   readonly updateAll: () => Promise<string>;
 };
 
-const counted = (n: number, one: string): string => `${String(n)} ${one}${n === 1 ? '' : 's'}`;
 
 export const cliNews = (d: CliNewsDeps): CliNews => {
   const file = d.file ?? join(paths.home, 'agent-news.json');
   const latest = d.latest ?? latestOf, update = d.update ?? ranUpdate;
-  let kept: Kept | null = null, behind: readonly Behind[] = [], models: readonly string[] = [];
+  let kept: Kept | null = null, behind: readonly Behind[] = [], models: readonly string[] = [], drift: readonly Drift[] = [];
   const held = async (): Promise<Kept> => {
     if (kept !== null) return kept;
     const read = await tryCatch(async () => shape.parse(JSON.parse(await readFile(file, 'utf8'))));
@@ -96,18 +116,23 @@ export const cliNews = (d: CliNewsDeps): CliNews => {
     return from.ok && to !== null && newer(to, from.value) ? [{ row, file: at, from: from.value, to }] : [];
   };
   const fresh = (): readonly Behind[] => behind.filter((b) => kept?.said[b.row.name] !== b.to);
+  const driftKey = (d: Drift): readonly [string, string] => [`plain:${d.row.name}`, `${d.version}:${String(d.kinds)}`];
+  const newDrift = (): readonly Drift[] => drift.filter((d) => kept?.said[driftKey(d)[0]] !== driftKey(d)[1]);
   let asked = 0;
   const look = async (o: { readonly daily?: true } = {}): Promise<void> => {
     if (o.daily === true && Date.now() - asked < CHECK_EVERY_MS) return;
     asked = Date.now();
     await held();
     behind = (await Promise.all(d.rows().map(behindOf))).flat();
+    const counts = await plainCounts(d.plain);
+    drift = (await Promise.all(d.rows().map((row) => driftOf(row, counts)))).flat();
     d.changed();
   };
   return {
     words: () => {
       const clis = fresh().length;
-      const parts = [...(clis === 0 ? [] : [counted(clis, 'agent update')]), ...(models.length === 0 ? [] : [counted(models.length, 'new model')])];
+      const drifted = newDrift().length;
+      const parts = [...(clis === 0 ? [] : [counted(clis, 'agent update')]), ...(models.length === 0 ? [] : [counted(models.length, 'new model')]), ...(drifted === 0 ? [] : [counted(drifted, 'agent', 'shown plainly')])];
       return parts.length === 0 ? null : parts.join(' · ');
     },
     look,
@@ -126,10 +151,11 @@ export const cliNews = (d: CliNewsDeps): CliNews => {
         ...behind.map((b) => `${b.row.name} ${b.to} is out · you have ${b.from} · ${b.row.update}`),
         ...(behind.length === 0 ? [] : ['/update agents updates them all · an agent at work keeps the version it started on']),
         ...(models.length === 0 ? [] : [`New models: ${models.join(', ')} · /model picks one`]),
+        ...newDrift().map(driftLine),
       ];
       if (lines.length === 0) return '';
       const listed = Object.entries(d.models()).map(([family, ids]): [string, string[]] => [family, [...new Set([...(seen[family] ?? []), ...ids])]]);
-      await keep({ said: { ...said, ...Object.fromEntries(behind.map((b) => [b.row.name, b.to])) }, seen: { ...seen, ...Object.fromEntries(listed) } });
+      await keep({ said: { ...said, ...Object.fromEntries(behind.map((b) => [b.row.name, b.to])), ...Object.fromEntries(drift.map(driftKey)) }, seen: { ...seen, ...Object.fromEntries(listed) } });
       models = [];
       d.changed();
       return lines.join('\n');
