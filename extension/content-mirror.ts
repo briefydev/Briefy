@@ -309,6 +309,8 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
     tree.each(document.body, (el) => { all.push(el); });
     return all.find((el) => refs.get(el) === ref) ?? null;
   };
+  /** An element as a step can name it: its role, its name, its ref — one given here if it had none. */
+  const stepLine = (el: Element): string => `${roleOf(el)} "${nameOf(el)}" [${refOf(el)}]`;
   /** What is over an element's centre (T37), as a line — `dialog "Cookies" [e12]`: the dialog the point hit
    *  into, else the whole of the thing over it, given a ref here if it had none — or null when the point hits
    *  the element itself, something within it, or something around it, which is a press a person could make. */
@@ -320,7 +322,7 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
     let cover = hit;
     if (dialog !== null && !tree.holds(dialog, el)) cover = dialog;
     else for (let up = tree.parentOf(cover); up !== null && !tree.holds(up, el); up = tree.parentOf(up)) cover = up;
-    return `${roleOf(cover)} "${nameOf(cover)}" [${refOf(cover)}]`;
+    return stepLine(cover);
   };
   const MIN_WORD = 3;
   const wordsIn = (s: string): readonly string[] => s.toLowerCase().split(/[^a-z0-9]+/u).filter((w) => w.length >= MIN_WORD);
@@ -336,12 +338,17 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
     });
     return hits.length === 1 ? (hits[0] ?? null) : null;
   };
-  /** The first visible interactive element called `name` — the same words, else the words within, else the one
-   *  its look describes — of `role` when one is given. */
-  const find = (role: string, name: string): Element | null => {
+  /** The visible interactive element called `name`, of `role` when one is given: the first with the same words,
+   *  else the one whose words hold them, else the one its look describes. Several that only hold the words are
+   *  said as lines, for the step's author to choose among — "Save" is not "Save as template". */
+  const find = (role: string, name: string): Element | readonly string[] | null => {
     const want = collapse(name).toLowerCase();
     const among = listed('interactive').filter((el) => role === '' || roleOf(el) === role);
-    return among.find((el) => nameOf(el).toLowerCase() === want) ?? among.find((el) => nameOf(el).toLowerCase().includes(want)) ?? byLook(among, want);
+    const same = among.find((el) => nameOf(el).toLowerCase() === want);
+    if (same !== undefined) return same;
+    const within = among.filter((el) => nameOf(el).toLowerCase().includes(want));
+    if (within.length > 1) return within.map(stepLine);
+    return within[0] ?? byLook(among, want);
   };
   /** The first field of a ref's guard that is not what it was at the last snapshot (T46), said as
    *  `name "Save" → "Saving…"` — the words around it cut to where they differ — or null while the element

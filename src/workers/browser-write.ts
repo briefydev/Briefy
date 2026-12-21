@@ -18,12 +18,12 @@ export const observeWrites = (page: BrowserSession): void => {
 const failedWrite = (page: BrowserSession, since: number): boolean => page.network().some((line) =>
   line.at >= since && /^(?:[45]\d\d|failed) (?:POST|PUT|PATCH|DELETE) /u.test(line.text));
 
-export const writeOnce = async (page: BrowserSession, action: string, selector: string, run: () => Promise<Result<string, string>>): Promise<Result<string, string>> => {
+/** `press` is the control by its words where they were read, so a second selector for the same submit button
+ *  waits too; any other press goes ahead. */
+export const writeOnce = async (page: BrowserSession, action: string, press: string, run: () => Promise<Result<string, string>>): Promise<Result<string, string>> => {
   const state: Writes = writes.get(page) ?? { active: new Set(), uncertain: new Set() };
   writes.set(page, state);
-  // A second selector can address the same submit button. Wait for a fresh observation
-  // before another click when a click's outcome is unknown.
-  const key = action === 'click' ? action : JSON.stringify([action, selector]);
+  const key = JSON.stringify([action, press]);
   if (state.last && failedWrite(page, state.last.since)) state.uncertain.add(state.last.key);
   if (state.active.has(key)) return err('This browser action is already in progress. Wait for its receipt.');
   if (state.uncertain.has(key)) {

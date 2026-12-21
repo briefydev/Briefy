@@ -381,9 +381,14 @@ this machine and shows how often it would have fired; then you choose whether it
   Controls marked “select by exact value” can select a requested value from their explicitly linked listbox.
   An already-open listbox can be selected without pressing or editing its hidden or covered opener.
   Duplicate matches, changed targets and unsupported popup styles stop for a fresh decision.
+  A step that names a control takes the control with exactly that name; when several only contain the name, it lists
+  them instead of pressing one. A pop-up over the control is named and left open, never closed for you.
   Pages already open before this feature was installed need a reload to load its browser helpers.
   Saved browser flows need checks of the final page's content to finish without another model check.
   Reaching a URL alone is not proof of success, including when a flow worked before.
+  Every answer, a saved flow's included, brings back the words the page showed, to the chat and to agents.
+  In an agent's own browser, a click whose result is unknown holds back only a repeat of that click until the page is
+  read again.
 - **Your phone.** `briefy pair` shows a QR. The board and every card that needs you reach your phone sealed end to end
   (AES-256-GCM), under a key the relay never sees. `briefy relay` runs the relay on your own network instead.
 - **Another machine.** `briefy --host you@workstation` opens the cockpit here on that machine's daemon, over your own

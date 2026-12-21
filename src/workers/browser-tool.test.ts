@@ -47,10 +47,14 @@ describe('task browser actions used by agents', () => {
   });
 
   it('requires a separate read after an uncertain change and never repeats one in flight', async () => {
-    const { session } = fakeSession();
+    const { session } = fakeSession({ where: 'https://notes.example/', controls: { '#save': 'button "Save"', 'text=Save': 'button "Save"', '#cancel': 'button "Cancel"' } });
     const outcome = Promise.withResolvers<ReturnType<typeof err<string>>>();
     const entered = Promise.withResolvers<undefined>();
-    const click = vi.fn(() => { entered.resolve(undefined); return outcome.promise; });
+    const click = vi.fn((selector: string) => {
+      if (selector !== '#save') return session.click(selector);
+      entered.resolve(undefined);
+      return outcome.promise;
+    });
     const page = { ...session, click };
     const access = accessWith(page, null).access;
     const submit = () => runBrowserAction(access, { action: 'click', selector: '#save' });
@@ -60,11 +64,23 @@ describe('task browser actions used by agents', () => {
     outcome.resolve(err('connection lost'));
     expect(await first).toContain('connection lost');
     expect(await submit()).toContain('previous action may have reached');
+    // Another selector for the same button is the same press; another button is not.
     expect(await runBrowserAction(access, { action: 'click', selector: 'text=Save' })).toContain('previous action may have reached');
-    expect(click).toHaveBeenCalledTimes(1);
+    expect(await runBrowserAction(access, { action: 'click', selector: '#cancel' })).toBe('Todos — https://notes.example/');
+    expect(click.mock.calls.map(([selector]) => selector)).toEqual(['#save', '#cancel']);
     await runBrowserAction(access, { action: 'text' });
     await submit();
-    expect(click).toHaveBeenCalledTimes(2);
+    expect(click).toHaveBeenCalledTimes(3);
+  });
+
+  it('on this machine a click that failed or missed stops only its own repeat', async () => {
+    const { session } = fakeSession();
+    const click = vi.fn((selector: string) => selector === '#gone' ? Promise.resolve(err('Timeout 5000ms exceeded.')) : session.click(selector));
+    const access = accessWith({ ...session, click }, null).access;
+    expect(await runBrowserAction(access, { action: 'click', selector: '#gone' })).toContain('Timeout');
+    expect(await runBrowserAction(access, { action: 'click', selector: '#gone' })).toContain('previous action may have reached');
+    for (const selector of ['#add', '#done']) expect(await runBrowserAction(access, { action: 'click', selector })).toBe('Todos — http://localhost:3000/');
+    expect(click.mock.calls.map(([selector]) => selector)).toEqual(['#gone', '#add', '#done']);
   });
 
   it('fills each field and stops at the press that was declined', async () => {
