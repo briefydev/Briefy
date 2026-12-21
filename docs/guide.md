@@ -394,7 +394,9 @@ this machine and shows how often it would have fired; then you choose whether it
   into tasks; `/slack` brings Briefy into a Slack DM. In a repo on GitHub, every open issue labelled `briefy` becomes a
   task while Briefy runs there: it looks every two minutes, posts "On it" on the issue under your login, files the
   issue, and its pull request closes it. An issue already carrying that comment is never taken again; where the comment
-  cannot be posted, nothing is filed. Remove the label to stop it.
+  cannot be posted, nothing is filed. Remove the label to stop it for one issue; `/settings issues off` stops the
+  intake in every repo, and a repo's folder in `"issuesOff": ["/path/to/repo"]` in `~/.briefy/config.json` stops it
+  there alone.
 
 ### Turning a feature off
 
@@ -404,6 +406,7 @@ Each of these is on until you turn it off, and `on` brings it back. Nothing is d
 |---|---|
 | `/settings phone off` | This machine stops dialing the relay; `briefy pair` says it is off. Your pairing keys stay. |
 | `/settings files off` | A check keeps none of the files it declares (it says so), and a chat line's files are not measured. |
+| `/settings issues off` | Open GitHub issues labelled `briefy` are no longer taken as tasks, in any repo. |
 
 Each line answers with what it stops. Suggest next message has its own word (`/suggest off`), and so has the Mac menu bar
 (`briefy menu off`). A race, a schedule, the dry run and browser work start only when you ask for them.

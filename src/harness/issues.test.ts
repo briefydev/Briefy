@@ -1,5 +1,8 @@
 // Issues in, merged PRs out (`issues.ts`): an issue labelled `briefy` is filed as work once, answered on the issue, and
 // its PR closes it.
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { err, ok, type Result } from '../core/result.js';
 import type { Gh } from './gh.js';
@@ -23,10 +26,10 @@ const oneIssue = (issue: { readonly title: string; readonly body: string }, comm
   return Promise.resolve(ok(''));
 };
 
-/** The lines filed over two looks. */
-const filedOver = async (gh: Gh, ack: string): Promise<readonly string[]> => {
+/** The lines filed over two looks, with the config at `config` where one is given. */
+const filedOver = async (gh: Gh, ack: string, config?: string): Promise<readonly string[]> => {
   const filed: string[] = [];
-  const taker = takeIssues({ gh, cwd: '/r', file: () => (line) => { filed.push(line); return Promise.resolve(ack); }, everyMs: 3_600_000 });
+  const taker = takeIssues({ gh, cwd: '/r', file: () => (line) => { filed.push(line); return Promise.resolve(ack); }, everyMs: 3_600_000, ...(config === undefined ? {} : { config }) });
   await taker.tick();
   await taker.tick();
   taker.stop();
@@ -37,6 +40,17 @@ describe('an issue labelled briefy', () => {
   it('is not taken again on a busy issue, where its mark is past the first page of comments', async () => {
     const gh = oneIssue({ title: 'Busy', body: '' }, [], (body) => ok([...Array.from({ length: 40 }, (_, i) => `+1 from teammate ${String(i)}`), body]));
     expect(await filedOver(gh, '→ implement #7: Busy')).toHaveLength(1);
+  });
+
+  it('is not taken where the intake is off, everywhere or in this repo alone, and is where it is on', async () => {
+    const config = join(await mkdtemp(join(tmpdir(), 'briefy-issues-')), 'config.json');
+    const issue = { title: 'Off', body: '' };
+    for (const off of [{ off: ['issues'] }, { issuesOff: ['/r'] }]) {
+      await writeFile(config, JSON.stringify(off));
+      expect(await filedOver(oneIssue(issue, []), '→ implement #7', config), JSON.stringify(off)).toEqual([]);
+    }
+    await writeFile(config, JSON.stringify({ issuesOff: ['/elsewhere'] }));
+    expect(await filedOver(oneIssue(issue, []), '→ implement #7', config)).toHaveLength(1);
   });
 
   it('files nothing where its “on it” mark could not be posted', async () => {
