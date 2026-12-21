@@ -151,8 +151,20 @@ describe('worker output', () => {
   it('reads the synonyms a terminal worker reaches for as the change kinds they mean, and keeps the wire schema an enum', () => {
     const out = parseWorkerOutput({ kind: 'report', summary: 's', changes: [{ path: 'a', kind: 'created', note: '' }, { path: 'b', kind: 'removed', note: '' }] });
     expect(out?.kind === 'report' ? out.changes.map((c) => c.kind) : []).toEqual(['added', 'deleted']);
-    expect(parseWorkerOutput({ kind: 'report', summary: 's', changes: [{ path: 'a', kind: 'exploded', note: '' }] })).toBeNull();
+    const unknown = parseWorkerOutput({ kind: 'report', summary: 's', changes: [{ path: 'a', kind: 'exploded', note: '' }, { path: 'b', kind: 'added', note: '' }] });
+    expect(unknown?.kind === 'report' ? unknown.changes.map((c) => c.path) : null).toEqual(['b']);
     expect(JSON.stringify(workerOutputJsonSchema)).toContain('"added"');
+  });
+
+  // One out-of-range field threw the whole report away, and nothing said which.
+  it('drops only what the schema refuses, keeps the rest, and says in its notes what was dropped', () => {
+    const out = parseWorkerOutput({ kind: 'report', summary: 'retry on 429', confidence: 85, decisions: 'one, two', changes: [{ path: 'a.ts', kind: 'modified' }, { path: 'b.ts', kind: 'added', note: 'new' }], open_questions: ['which limit?'], notes: 'why' });
+    expect(out?.kind === 'report' ? [out.summary, out.confidence, out.decisions, out.changes.map((c) => c.path), out.open_questions] : null)
+      .toEqual(['retry on 429', null, [], ['b.ts'], ['which limit?']]);
+    const notes = out?.kind === 'report' ? out.notes ?? '' : '';
+    expect(notes.startsWith('why\n\nBriefy dropped what the report schema refused — ')).toBe(true);
+    expect(['decisions:', 'changes.0.note:', 'confidence:'].filter((field) => notes.includes(field))).toHaveLength(3);
+    expect(parseWorkerOutput({ kind: 'report', confidence: 0.5 })).toBeNull();
   });
 
   // Row 52, item 3: what the work stood on, by the ids its brief printed. A worker writes `#4` as readily as 4, and a
