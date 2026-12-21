@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { chmod, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { RAW } from '../core/budgets.js';
 import { ok } from '../core/result.js';
@@ -8,10 +8,10 @@ import type { Decision, PermissionRequest } from './adapter.js';
 import { browserAccessFixture } from './browser-fixture.js';
 import { carryInstructions } from './codex-checkout.js';
 import { workerToolsFor } from './context-servers.js';
-import { isUnjailed, OUTSIDE_TOOL } from './describe.js';
+import { isUnjailed, OUTSIDE_TOOL, UNJAILED } from './describe.js';
 import { rawSpawn, tempDir } from './fixture.js';
 import { nativeBrowser } from './native-browser.js';
-import { NO_OUTSIDE, OUTSIDE_NOTE, outsideIn, runOutside, type Outside } from './outside.js';
+import { NO_OUTSIDE, OUTSIDE_NOTE, outsideIn, outsideTarget, runOutside, type Outside } from './outside.js';
 import type { runCommand } from './raw-tools.js';
 
 /** The worker's channels, answering every card `answer`, and the requests they were shown. */
@@ -79,5 +79,17 @@ describe('every worker can ask for it', () => {
     expect(carryInstructions(home, cwd)).toBeNull();
     const told = await readFile(join(home, 'AGENTS.md'), 'utf8');
     expect([told.startsWith('repo rules'), told.endsWith(OUTSIDE_NOTE)]).toEqual([true, true]);
+  });
+});
+
+describe('what an "always" outside the sandbox holds to', () => {
+  it('each regular file the line names, never a device it names, and a file it cannot read is never the same twice', async () => {
+    const cwd = await tempDir();
+    await writeFile(join(cwd, 'build.sh'), 'swift build\n');
+    const pinned = await outsideTarget('./build.sh > /dev/null < /dev/zero', { cwd });
+    expect([pinned.startsWith(`${UNJAILED}: ./build.sh > /dev/null < /dev/zero · `), await outsideTarget('./build.sh > /dev/null < /dev/zero', { cwd })]).toEqual([true, pinned]);
+    expect(await outsideTarget('xcodebuild -scheme App build', { cwd })).toBe(`${UNJAILED}: xcodebuild -scheme App build`);
+    await chmod(join(cwd, 'build.sh'), 0o111);
+    expect(await outsideTarget('./build.sh', { cwd })).not.toBe(await outsideTarget('./build.sh', { cwd }));
   });
 });
