@@ -1,8 +1,7 @@
 // The dialog's own rule rows move once to their settings: only a row the dialog kept, word for word as it wrote it.
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { tempDir } from '../workers/fixture.js';
 import { readConfig } from '../core/config.js';
 import { holdSettings, settingIn } from '../core/setting.js';
 import { bootHarness } from '../harness/fixture.js';
@@ -25,11 +24,6 @@ const kept = (lines: readonly string[], source = 'settings'): ReturnType<typeof 
     if (!r.ok) throw new Error(r.error);
   }
   return h;
-};
-
-const texts = (h: ReturnType<typeof bootHarness>): readonly string[] => {
-  const rows = h.store.byKind('rule');
-  return rows.ok ? rows.value.map((m) => m.text) : [];
 };
 
 describe('the dialog’s rule rows, moved to settings', () => {
@@ -59,12 +53,13 @@ describe('the dialog’s rule rows, moved to settings', () => {
 
   it('keeps the settings in the file, holds them, and forgets the rows they came from', async () => {
     const h = kept(['# always squash merges', 'spend up to $30 a day', 'always merge into dev in this project']);
-    const path = join(await mkdtemp(join(tmpdir(), 'briefy-moved-')), 'config.json');
-    await moveDialogRules(h.store, path);
-    expect((await readConfig(path)).prefer).toEqual({ '': { way: 'squash', dayUsd: 30 }, [API]: { into: 'dev' } });
+    const path = join(await tempDir(), 'config.json');
+    // Moved once: the second start finds no row, and the file says the same.
+    for (const start of [1, 2]) {
+      await moveDialogRules(h.store, path);
+      expect([start, (await readConfig(path)).prefer]).toEqual([start, { '': { way: 'squash', dayUsd: 30 }, [API]: { into: 'dev' } }]);
+    }
     expect([settingIn('way', API)?.value, settingIn('into', API), settingIn('dayUsd', '/r/site')]).toEqual(['squash', { value: 'dev', here: true }, { value: 30, here: false }]);
-    expect(texts(h)).toEqual([]);
-    await moveDialogRules(h.store, path);
-    expect((await readConfig(path)).prefer).toEqual({ '': { way: 'squash', dayUsd: 30 }, [API]: { into: 'dev' } });
+    expect(h.store.byKind('rule')).toEqual({ ok: true, value: [] });
   });
 });

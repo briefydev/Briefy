@@ -18,7 +18,7 @@ const fields = {
 const settingSchema = z.object(fields).partial();
 export const settingsSchema = z.record(z.string(), settingSchema);
 
-export type Setting = z.infer<typeof settingSchema>;
+type Setting = z.infer<typeof settingSchema>;
 export type SettingName = keyof Setting;
 export type Settings = Readonly<Record<string, Setting>>;
 /** A change to one scope's settings: a value sets it, null takes it back to Briefy's default. */

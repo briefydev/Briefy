@@ -22,9 +22,8 @@ export type MergeWay = (typeof MERGE_WAYS)[number];
 
 /** Where a rule said with no place holds while no rule says (the owner, 2026-10-08: "make \"this project\" by default"). */
 export const DEFAULT_FRESH = 'here';
-/** The co-author line's two rules, as the settings dialog says them and as the default is held (`memory/preferences.ts`). */
+/** The co-author line's default, held as a rule where no setting or rule speaks of it (`memory/preferences.ts`). */
 export const COAUTHOR_OFF = 'never add co-author lines';
-export const COAUTHOR_ON = 'allow co-author lines';
 
 /** The team's own file, where a repo declares its checks, its attribution and the rules it ships (`harness/checks.ts`). */
 export const DECLARATION = '.briefy.json';
