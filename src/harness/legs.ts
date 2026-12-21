@@ -117,11 +117,8 @@ export type TaskRunnerOptions = Pick<GateOptions, 'holds' | 'slowed' | 'doors'> 
 
 type LegEnv = Pick<TaskRunnerOptions, 'store' | 'bus' | 'effort' | 'turnMs' | 'recover' | 'unreachable' | 'spendAllowed' | 'spendSettled'> & Partial<Pick<TaskRunnerOptions, 'asker'>>;
 
-/** `touched`: this worker did something for the task. An interrupted turn ends with no output and no usage —
- *  a terminal worker's stop hook does not fire for an interrupt (workers/pty-worker.ts) — so the runner, which
- *  read "did work" off those two fields, took a leg that had made two tool calls and written a file for an
- *  adapter that never started: it announced a no-start, handed the task to the other vendor on a fresh
- *  worktree, and abandoned the work already done. Work leaves its own trace on the way past (2026-09-05, R29). */
+/** `touched`: this worker did something for the task. An interrupted turn ends with no output and no usage (a
+ *  terminal worker's stop hook does not fire for an interrupt), so work leaves its own trace on the way past. */
 export type Leg = { readonly kept?: string | null; readonly cleanup?: string; readonly admission?: string; readonly requestDelivered?: boolean; readonly request?: string; readonly requestBrief?: string; readonly requestTold?: number; readonly output: WorkerOutput | null; readonly error: string | null; readonly contextTokens: number | null; readonly window: number | null; readonly touched: boolean; /** Inactivity expired: replace the session from its checkout without asking it for a checkpoint. */ readonly timedOut?: boolean; /** What its error's maker said it in, beside the error's words (`core/fault.ts`). */ readonly fault?: Fault | undefined; /** What this leg **spent** (`spentOf`), which the task's token budget sums — never `contextTokens`, the size of one request. */ readonly spent: Spent };
 
 /** A leg before its first usage event: nothing read, at the table's typical discount rather than a 1 nobody chose. */
@@ -224,8 +221,7 @@ export const oneRun = <T>(going: Map<string, Promise<Result<T, string>>>, taskId
 };
 
 const announceFailure = (o: Pick<TaskRunnerOptions, 'store' | 'bus'> & { readonly ownerStop?: true }, taskId: string, message: string, fault: Fault | undefined): Result<void, Error> => {
-    // The end of a task replaces whatever the row was saying: a parked reason left standing under `failed` read as
-    // "still parked" and drew two more kills on a row already killed (the owner's screenshot, 2026-09-02).
+    // The end of a task replaces whatever the row was saying: a parked reason under `failed` read as still parked.
     const pause = pausedBy(message);
     // A pause is not a failure, and it is said as itself (row 8): the row, the room and the notice all read the
     // event's name, and a pause that rode `task.failed` drew "failed" on every one of them.

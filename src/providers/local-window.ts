@@ -3,7 +3,7 @@
 
 /** Briefy's chat sends its instructions and tool definitions with every request, over 4,096 tokens before a word of
  *  yours, and a working chat grows to about 18,000. */
-export const LOCAL_WINDOW_NEED = 32_768;
+const LOCAL_WINDOW_NEED = 32_768;
 
 /** The fix, in the server's own words: the context length every model it serves runs at. */
 export const CONTEXT_SETTING = `OLLAMA_CONTEXT_LENGTH=${String(LOCAL_WINDOW_NEED)}`;

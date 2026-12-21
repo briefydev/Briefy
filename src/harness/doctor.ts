@@ -87,8 +87,7 @@ export const daemonCheck = async (where: Pick<typeof paths, 'home' | 'socket' | 
  *  says what the CLI says — how it signed in, on which plan — and nothing it cannot know, such as when a token lapses. */
 const planLogin = (auth: AuthStatus): string => (auth.sessionLogin ? `${PLAN_LOGIN}${auth.sessionHow === null ? '' : ` (${auth.sessionHow})`}` : '');
 
-/** What each sign-in itself listed the last time the daemon asked (2026-09-16), and when — the row a person
- *  reads when a model they see in a vendor's own picker is not in ours: nothing here means no daemon has asked
+/** What each sign-in itself listed the last time the daemon asked, and when: nothing here means no daemon has asked
  *  yet, and a date means the list is that old. */
 const offered = async (): Promise<Pick<Check, 'more'>> => {
   const known = await loadCatalog(catalogPath());
@@ -99,9 +98,8 @@ const offered = async (): Promise<Pick<Check, 'more'>> => {
   return counted.length === 0 ? { more: [UNASKED] } : { more: [`each sign-in's own list, asked ${known.at}:`, ...counted.map((line) => `· ${line}`), ...list] };
 };
 
-/** **Before any daemon has asked a sign-in, the rows name Briefy's built-in list** (walk 2, 2026-11-28: a fresh home's
- *  doctor said `sonnet-5` and `haiku-4-5` where the first task ran `sonnet-5-5`): the doctor asks no sign-in itself, so it
- *  says the names are not the sign-in's yet, and when they will be. */
+/** **Before any daemon has asked a sign-in, the rows name Briefy's built-in list**: the doctor asks no sign-in itself,
+ *  so it says the names are not the sign-in's yet, and when they will be. */
 const UNASKED = 'the model names above are Briefy’s built-in list — the first time briefy starts, it asks your sign-in for its newest ones';
 
 /** Whether Briefy holds its own ChatGPT plan (task row 106), and which vendors' API keys it keeps sealed (task row 109) — asked of
@@ -149,10 +147,8 @@ const doctorRoles = async (config: Config, auth: AuthStatus, place: { readonly c
     chosen: () => rolesIn(config, folder), front: () => front, fronts: () => available.map((c) => c.id),
     workerModel: () => workerModelOf(config, folder), adapters, outcomes: () => outcomes, signedOut: () => signedOutWorkers(auth),
   }, '', pinFor(config, repo), parked);
-  // **A worker row that names nothing is not a missing route** (first-run walk, 2026-11-16): the task goes to the
-  // installed adapter assignment sends it to, so that one's sign-in is what is checked, on the model it runs at each
-  // size (`roles.ts tableRows`, the table every surface reads). Left empty it read `✗ worker: none — no route available`; filled with the bare
-  // adapter it named no model, while the reviewer row above was read against no writer at all.
+  // A worker row that names nothing is not a missing route: the adapter assignment sends the task to is checked
+  // (`roles.ts tableRows`, the table every surface reads).
   return { chats: available.map((c) => c.id), rows: tableRows(input) };
 };
 
@@ -221,12 +217,9 @@ export const storeCheck = (where: Pick<typeof paths, 'home' | 'db'> = paths): Ch
 const UNBORN = ' · no commits yet — your first task asks to make the first commit';
 const DIRTY = ' · uncommitted changes (a merge will refuse until they are in)';
 
-/** **A folder that is not a repo is where you stand, not something broken** (first-run walk, 2026-11-16). The install
- *  ends on `briefy doctor --brief`, run wherever the install line was — a home folder, almost always — so every fresh
- *  install ended on `✗ repo … is not a git repo` and "fix the ✗ above" in place of "ready" and its next step, and the
- *  row named no step at all. Briefy opens in such a folder and offers to make it a repo, so the row says that — in home
- *  and the places like it, that work asked for there starts a project — or why this folder is no place for one
- *  (`refuse-init.ts placeSaid`), and is a ✗ only where git could not answer (`folderState`). */
+/** **A folder that is not a repo is where you stand, not something broken**: Briefy opens in such a folder and offers
+ *  to make it a repo, so the row says that, or why this folder is no place for one (`refuse-init.ts placeSaid`), and is
+ *  a ✗ only where git could not answer (`folderState`). */
 const repoCheck = async (cwd: string, git: string): Promise<Check> => {
   const state = await folderState(cwd);
   if (!state.ok) return { name: 'repo', ok: false, detail: state.error };
@@ -268,15 +261,14 @@ const sshCheck = async (): Promise<Check> => {
   return { name: 'ssh', ok: true, detail: `${ssh.value.stderr.trim().split('\n')[0] ?? 'installed'} — briefy --host <machine> opens this client on the daemon there` };
 };
 
-/** The settings that change how work runs. The chat is the models row's to say: "front: chosen by measurement" stood
- *  here for a chat the first open asks you to choose (first-time walk, 2026-11-28). */
+/** The settings that change how work runs. The chat is the models row's to say. */
 const configCheck = async (): Promise<Check> => {
   const config = await readConfig(paths.config);
   return { name: 'settings', ok: true, detail: `policy: ${config.policy} · review: ${config.review}${config.pin === '' ? '' : ` · pinned to ${config.pin}`}` };
 };
 
 /** The boundary every worker runs inside (M11-A): its absence is the one ✗ that means "no task can run here". */
-/** The daemon's browser (tasks 2026-09-17 row 2): installed, or the one command that installs it. A machine without
+/** The daemon's browser: installed, or the one command that installs it. A machine without
  *  one still runs every task that needs no page; a brief that names one is refused at filing, not eleven minutes in. */
 const browserCheck = async (): Promise<Check> => {
   const installed = await browserInstalled();
@@ -295,18 +287,15 @@ const NOT_READ_YET = 'not read yet — they are found in the repo’s first comm
  *  writes a file over (row 41) — so only a declaration the parser cannot read is a mark against the repo. A
  *  file that still names the removed `loop` key gets one more row saying so, never a ✗. */
 const checksCheck = async (cwd: string): Promise<readonly Check[]> => {
-  // Read off the repo's first commit (`checks.ts declaredChecks`): before there is one, "nothing here to run" was said over
-  // a package.json with a test script (walk 3, 2026-11-28). Not read yet is what is true, and what makes it.
+  // Read off the repo's first commit (`checks.ts declaredChecks`): before there is one, not read yet is what is true.
   const state = await folderState(cwd);
   if (state.ok && state.value !== 'repo') return [{ name: 'checks', ok: true, detail: NOT_READ_YET }];
   const d = await declaredChecks(cwd, 'HEAD');
   return [{ name: 'checks', ok: d.source !== 'malformed', detail: d.note }, ...(d.loopRemoved === true ? [{ name: 'loop', ok: true, detail: LOOP_REMOVED }] : [])];
 };
 
-/** What the client's own log says about the last hour (`engine/stalls.ts`; the owner, 2026-09-16: "sometimes
- *  it's stopped"): how many times the loop, a frame or a call to the daemon crossed its ceiling, and where the
- *  lines are so they can be pasted. A count is a fact about this machine, not a mark against it — the row is
- *  never a ✗ — and no log at all means no client has stalled since the home was made. */
+/** What the client's own log says about the last hour (`engine/stalls.ts`): how many times the loop, a frame or a call
+ *  to the daemon crossed its ceiling, and where the lines are. Never a ✗; no log means no client has stalled. */
 const stallsCheck = async (): Promise<Check> => {
   const text = await readFile(paths.clientLog, 'utf8').catch(() => '');
   const n = countStalls(text, { since: Date.now() - STALL_WINDOW_MS });
@@ -326,7 +315,7 @@ const terminalCheck = async (): Promise<Check> => {
   return { name: 'terminal', ok: true, detail: `${program} (${process.env['TERM'] ?? ''}) — ${answersLine(answers, caps)}`, more: [capsLine(caps)] };
 };
 
-/** **What Briefy holds now** (the owner, 2026-10-18: "it should auto clean its mess"): the daemon the pid file names
+/** **What Briefy holds now**: the daemon the pid file names
  *  (none where it names no number), what runs under it and every process Briefy marked, with their resident memory —
  *  so a person sees it without `ps`. Never a failure: a table it cannot read is said, the rest of the doctor stands. */
 export const footprintCheck = async (table: () => Promise<Result<readonly Held[], string>> = heldTable, pidFile: string = paths.pid): Promise<Check> => {
@@ -355,8 +344,7 @@ export const doctorLines = (checks: readonly Check[], width?: number): readonly 
 const READY: readonly string[] = ['models', 'jail'];
 /** The step after an install, which is the one the welcome card picks up. */
 const NEXT = 'next: cd into a project and run `briefy` — the first run offers a free one-minute dry run';
-/** …and where the install ran in home or a place like it, where work asked for starts a project (`STARTS_HERE`): the
- *  install's last words sent a new user off to find a project folder they did not have (the review of 2026-11-29). */
+/** …and where the install ran in home or a place like it, where work asked for starts a project (`STARTS_HERE`). */
 const NEXT_HERE = 'next: run `briefy` right here and say what to make (drop files in too) — Briefy offers to start a project for it; the first run offers a free one-minute dry run';
 
 /** `briefy doctor --brief` (the install's last words): only what needs fixing, else one line that it is ready —
