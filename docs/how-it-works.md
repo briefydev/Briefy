@@ -302,6 +302,13 @@ passed on the same committed tree before is not run again, and still says what t
   contract line says so: `.briefy.json: render · the branch added render-short, run beside the project's checks`. A
   check under one of the project's names is the project's, however the task rewrote or removed it, and a
   `.briefy.json` that does not read adds nothing.
+- A check's own files are the project's too, where it names them: `"own"` lists the globs of the scripts, config and
+  specs that make the check (`"own": ["scripts/**", "tsconfig.json"]`), read on the landing branch. Where a task
+  changed one, the verifier lays those files as the task's base has them, a file the task added taken away and one it
+  deleted put back, runs the check whole, and then puts the task's own versions back through git. A red is red; a pass
+  is a note that names the files, so it is never kept as proof of the tree as committed. The progress watch leaves
+  such a check to the verifier, because its worker may still be writing in the checkout. The merge line and the
+  reviewer are told which files changed, and the reviewer reads that part of the diff.
 - A task adds three checks at most, the first three it declares, and each runs no longer than the longest of the
   project's own checks may (its `minutes`, or five where it gives none). The line says how many more were not run:
   `; it declared 2 more, not run: a task adds 3 checks at most`. It says each name on one line, 40 characters at most.

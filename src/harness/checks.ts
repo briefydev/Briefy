@@ -19,13 +19,13 @@ import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { compileRule } from '../memory/ratchet.js';
 import type { ProposalInput } from '../memory/kinds.js';
 import { standingOf } from '../memory/rules.js';
-import { DECLARATION, declarationOf, MERGE_WAYS, MINUTES_MAX, namesRemovedLoop, preferenceOf, REUSE_HOURS_MAX, type Declaration, type DeclaredCheck, type DeclaredSlowCheck, type MergeWay } from '../core/prefer.js';
+import { DECLARATION, declarationOf, FILES, MERGE_WAYS, MINUTES_MAX, namesRemovedLoop, preferenceOf, REUSE_HOURS_MAX, TESTS, type Declaration, type DeclaredCheck, type DeclaredSlowCheck, type MergeWay } from '../core/prefer.js';
 import { ensureCommitIdentity, IDENTITY_FAILED } from '../workers/worktree.js';
 import { BRIEFY_COAUTHOR, coauthorLine } from '../workers/coauthor.js';
 import { isObject } from '../core/schema.js';
 import { gitSaid } from '../core/sentences.js';
 import { daemonGit, defaultBranch } from '../workers/daemon-git.js';
-import { FILES, TESTS } from '../core/prefer.js';
+import { globOf } from '../workers/check-files.js';
 import { landedAfter } from './check-words.js';
 import { diffBase, landingTip } from './diff-base.js';
 import { asRepoPolicy, DEFAULT_REPO_POLICY, type RepoPolicy } from './light.js';
@@ -45,10 +45,6 @@ export { declarationOf, type Declaration, type DeclaredCheck, type DeclaredSlowC
  *  The verifier runs it for a task; the merge gate runs `run` (2026-10-14: at load 64 to 85 the whole-repo forms hit their
  *  caps and refused #188 and #190, whose own tests, lint and types passed in 15 s and 41 s).
  *
- *  `covers`: the repo-relative globs (`*` inside a folder, `**` across them) of every file the check's result depends on —
- *  the sources it reads, the config and scripts it runs. A task that changed none of them runs no such check; absent,
- *  the check covers every file, so only a task that changed nothing skips it (`covered`). `of` is another thing: it
- *  filters the paths a scoped form is handed, and cannot say a config or a deleted file is read by the check.
  *  `select`: for a check whose scoped form takes `{tests}`, a command that is given the changed files in `{files}` and
  *  prints the test files that reach them as one JSON array on a line, without running them. They are run once, with
  *  the tests `testsOf` picks, in the scoped form, and `wider` is left unrun: one selection, one run of each file.
@@ -126,12 +122,6 @@ export const scopedWith = (scoped: string, files: readonly string[]): Form => {
 
 /** The changed paths a check's scoped forms can use, by its `of`. */
 export const fitOf = (c: DeclaredCheck, changed: readonly string[]): readonly string[] => changed.filter((path) => c.of === undefined || c.of.some((end) => path.endsWith(end)));
-
-/** A glob as a pattern: `**` across folders, `*` and `?` inside one. */
-const globOf = (glob: string): RegExp => {
-  const source = glob.replace(/[.+^${}()|[\]\\]/gu, String.raw`\$&`).replace(/\*\*\/|\*\*|\*|\?/gu, (m) => ({ '**/': '(?:.*/)?', '**': '.*', '*': '[^/]*', '?': '[^/]' })[m] ?? m);
-  return new RegExp(`^${source}$`, 'u');
-};
 
 /** **Whether a task that touched `touched` changed anything this check covers.** `touched` is every path of the diff,
  *  a deleted one and both names of a rename among them; null where git could not say, and then it is covered. Nothing

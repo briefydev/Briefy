@@ -168,8 +168,14 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   are read at the tip of the branch it lands on, so its worker cannot change them by editing `.briefy.json`; a task of
   planned work, or one with no landing branch, reads them at the commit it started from. Where that base declares
   none, the checks the task's own branch declares are run as its gate, three at most. The scripts a command calls are
-  the worker's copy: where a check runs `package.json`'s `test`, a worker that edits that script changes what the
-  check runs, so read such an edit before you merge.
+  the worker's copy unless you name them: give a check `"own"`, the globs of the scripts, config and specs that make
+  it what you approved (`"own": ["scripts/tsc.sh", "tsconfig.json"]`, or a spec folder a proof checker reads). Where a
+  task changed one of them, its verifier runs that check whole with those files as the base has them, so the work is
+  held to the check you approved, not to the one it rewrote: a red there is red, and a pass is a note. The change is
+  named on the verdict, on the merge line and to the reviewer, so you read the check's change itself before you merge.
+  `"own"` is read on the landing branch, like the checks, and names only files that define the check: a file the task
+  must change to do its work, such as `package.json` for a new dependency, does not belong in it. Unnamed, a script
+  such as `package.json`'s `test` is the worker's copy, so read an edit to it before you merge.
   A repo that declares no checks has no gate, and the task says so: `no checks declared in .briefy.json — commit and
   summary are the gate; /checks ci has your agent declare them`. Nothing is written into your repo to hide that.
 - **A worker on your plan's own CLI is your own agent** (the one that reads `SKILL.md` skills). It starts with your instructions, skills, commands, agents, output
@@ -519,7 +525,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   worker is told to run them this way instead.
 - **The gate's commands can't be edited by the work.** A worker that edits `.briefy.json` changes nothing it is checked
   by (see [How one line becomes a branch](#how-one-line-becomes-a-branch)); the scripts a command calls are its own
-  copy. Git hooks or config a worker wrote are ignored.
+  copy, except the files a check names as its `"own"`, which run as the base has them. Git hooks or config a worker
+  wrote are ignored.
 - **The repo's config kept out.** Wherever a CLI allows it, an agent does not load the repo's own hooks, settings or MCP
   servers.
 
