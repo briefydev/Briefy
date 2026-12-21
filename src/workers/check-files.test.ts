@@ -1,13 +1,34 @@
-import { readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ownOf, pinnedCheck, pinnedNote } from './check-files.js';
-import { commitFiles, gitSync, headSha, tempRepo } from './fixture.js';
+import { commitFiles, gitSync, headSha, tempDir, tempRepo } from './fixture.js';
+import { err, ok } from '../core/result.js';
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+/** A detached checkout of `sha` beside `cwd`, removed by its `drop`, as the gate cuts one (`harness/throwaway.ts`). */
+const cutBeside = (cwd: string) => async (sha: string) => {
+  const dir = join(await tempDir(), 'app');
+  gitSync(cwd, ['worktree', 'add', '-q', '--detach', dir, sha]);
+  return ok({ dir, drop: () => { gitSync(cwd, ['worktree', 'remove', '--force', dir]); return Promise.resolve(); } });
+};
 
 describe('a check’s own files', () => {
   it('are the changed paths its globs name, as covers reads them', () => {
-    expect(ownOf(['scripts/**', 'tsconfig.json', 'spec/*.lean'], ['scripts/tsc.sh', 'scripts/ci/lint.sh', 'tsconfig.json', 'spec/a.lean', 'spec/deep/b.lean', 'src/a.ts'])).toEqual(['scripts/tsc.sh', 'scripts/ci/lint.sh', 'tsconfig.json', 'spec/a.lean']);
-    expect(ownOf(undefined, ['scripts/tsc.sh'])).toEqual([]);
+    expect(ownOf({ run: 'npm test', own: ['scripts/**', 'tsconfig.json', 'spec/*.lean'] }, ['scripts/tsc.sh', 'scripts/ci/lint.sh', 'tsconfig.json', 'spec/a.lean', 'spec/deep/b.lean', 'src/a.ts'])).toEqual(['scripts/tsc.sh', 'scripts/ci/lint.sh', 'tsconfig.json', 'spec/a.lean']);
+    expect(ownOf({ run: 'npm test' }, ['scripts/tsc.sh'])).toEqual([]);
+    expect([ownOf({ run: 'npm test', own: ['x'] }, null), ownOf({ run: 'npm test' }, null)]).toEqual([null, []]);
+  });
+
+  // A worker replaced scripts/tsc.sh, the script behind a typecheck whose `own` named nothing: the program a command
+  // runs, where the shell reads it as a file in the checkout, is the check's own without being listed.
+  it('hold the program a command line runs where it is a file in the checkout, and nothing guessed past it', () => {
+    const touched = ['scripts/tsc.sh', 'scripts/check.sh', 'tools/lint.sh', 'tsc', 'package.json', 'x.sh'];
+    expect([
+      ownOf({ run: 'scripts/tsc.sh --noEmit' }, touched), ownOf({ run: './scripts/check.sh' }, touched),
+      ownOf({ run: 'npm test', full: 'tools/lint.sh --all' }, touched),
+      ...['sh scripts/tsc.sh', 'npm run tsc', 'tsc --noEmit', 'FOO=1 scripts/tsc.sh', '"scripts/tsc.sh"', '/usr/bin/env x.sh', '../x.sh'].map((run) => ownOf({ run }, touched)),
+    ]).toEqual([['scripts/tsc.sh'], ['scripts/check.sh'], ['tools/lint.sh'], [], [], [], [], [], [], []]);
   });
 
   it('are named five to a check, the rest counted', () => {
@@ -15,21 +36,32 @@ describe('a check’s own files', () => {
     expect(pinnedNote([{ name: 'test', pinned }, { name: 'lint' }])).toBe('this task changed files its declared checks run, and they ran as the base has them — test: a, b, c, d, e and 2 more');
   });
 
-  it('run nothing, and delete nothing, where git cannot say what changed or a file the commit lacks is on disk', async () => {
+  it('run in a throwaway with them as the base has them, and never write the checkout the work is in', async () => {
     const cwd = await tempRepo();
-    await commitFiles(cwd, { 'scripts/old.sh': 'old\n', 'scripts/tsc.sh': 'tsc\n' }, 'the project');
+    await commitFiles(cwd, { 'scripts/old.sh': 'old\n', 'scripts/tsc.sh': 'base\n' }, 'the project');
     const base = headSha(cwd);
     gitSync(cwd, ['rm', '-q', 'scripts/old.sh']);
-    gitSync(cwd, ['commit', '-qm', 'the work']);
-    await writeFile(join(cwd, 'scripts/old.sh'), 'kept beside the commits\n');
+    await commitFiles(cwd, { 'scripts/tsc.sh': 'work\n', 'scripts/new.sh': 'new\n' }, 'the work');
+    const seen: string[] = [];
+    const row = await pinnedCheck({ name: 'lint', cwd, ref: 'HEAD', from: base, paths: ['scripts/new.sh', 'scripts/old.sh', 'scripts/tsc.sh'], cut: cutBeside(cwd) }, async (dir) => {
+      seen.push(dir, String(existsSync(join(dir, 'scripts/new.sh'))), await readFile(join(dir, 'scripts/old.sh'), 'utf8'), await readFile(join(dir, 'scripts/tsc.sh'), 'utf8'), await readFile(join(cwd, 'scripts/tsc.sh'), 'utf8'));
+      return { name: 'lint', ok: true, evidence: 'clean' };
+    });
+    expect([row.ok, 'warning' in row ? row.warning : undefined, seen.slice(1), existsSync(seen[0] ?? '')]).toEqual([true, true, ['false', 'old\n', 'base\n', 'work\n'], false]);
+    expect([gitSync(cwd, ['status', '--porcelain']), gitSync(cwd, ['worktree', 'list']).split('\n').length]).toEqual(['', 1]);
+  });
+
+  it('run nothing where git cannot say what changed, or the throwaway cannot be cut', async () => {
+    const cwd = await tempRepo();
+    await commitFiles(cwd, { 'scripts/tsc.sh': 'tsc\n' }, 'the project');
     let runs = 0;
     const run = (): Promise<{ readonly name: string; readonly ok: boolean; readonly evidence: string }> => { runs += 1; return Promise.resolve({ name: 'lint', ok: true, evidence: 'clean' }); };
-    const refused = await pinnedCheck(cwd, { name: 'lint', from: base, paths: ['scripts/old.sh'] }, run);
-    const unknown = await pinnedCheck(cwd, { name: 'lint', from: base, paths: null }, run);
-    expect([refused, unknown].map((r) => [r.ok, 'notChecked' in r, r.evidence])).toEqual([
-      [false, true, 'not run: its own files, which this task changed, could not be laid as the base has them — scripts/old.sh is on disk but not committed'],
+    const unknown = await pinnedCheck({ name: 'lint', cwd, ref: 'HEAD', from: 'HEAD', paths: null, cut: cutBeside(cwd) }, run);
+    const uncut = await pinnedCheck({ name: 'lint', cwd, ref: 'HEAD', from: 'HEAD', paths: ['scripts/tsc.sh'], cut: () => Promise.resolve(err('no room for a checkout')) }, run);
+    expect([unknown, uncut].map((r) => [r.ok, 'notChecked' in r, r.evidence])).toEqual([
       [false, true, 'not run: its own files, which this task changed, could not be laid as the base has them — git did not say what the task changed'],
+      [false, true, 'not run: its own files, which this task changed, could not be laid as the base has them — no room for a checkout'],
     ]);
-    expect([runs, await readFile(join(cwd, 'scripts/old.sh'), 'utf8')]).toEqual([0, 'kept beside the commits\n']);
+    expect(runs).toBe(0);
   });
 });

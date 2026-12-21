@@ -8,6 +8,7 @@ import { bootHarness, filedTask, freshStore, gateOverLedger, NO_QUOTA, recording
 import type { AssignTask } from './assign.js';
 import { createGate, type DoorLook, type Gate, type GateOptions } from './gate.js';
 import { createFleet } from './limits.js';
+import { liftOf } from '../memory/rules.js';
 import { err, ok } from '../core/result.js';
 import { queuedPaused, leg } from './legs.js';
 import { legProgress } from './task-fixture.js';
@@ -195,13 +196,20 @@ describe('a freed slot, by rank', () => {
     } finally { h.store.close(); }
   });
 
-  it('holds daily spend on billed work', () => {
-    const { gate, store, seen } = oneSlot({ rank: () => [{ adapter: 'raw-openai', model: null, billed: true }] });
+  // The lift the hold offered was the ceiling and a dollar: $51 against $10000 spent, which held the work again.
+  it('holds daily spend on billed work, and the lift it offers lets that work on', () => {
+    const billed: GateOptions['assign']['rank'] = () => [{ adapter: 'raw-openai', model: null, billed: true }];
+    const { gate, store, seen } = oneSlot({ rank: billed });
     try {
       store.addUsage({ taskId: null, workerId: 'billed', path: 'worker', role: '', input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 10_000 });
       const reason = gate.overToday(asked('1'));
-      expect(reason).toBe('— held by the day’s ceiling: $10000.00 spent today, of a $50 daily ceiling, on work that bills money (“/budget day 51” raises it, or /resume once a day has passed)');
-      expect(seen.seen.filter((e) => e.type === 'supervisor.decided')).toMatchObject([{ taskId: '1', outcome: 'parked', lift: '/budget day 51' }]);
+      expect(reason).toBe('— held by the day’s ceiling: $10000.00 spent today, of a $50 daily ceiling, on work that bills money (“/budget day 10001” raises it, or /resume once a day has passed)');
+      expect(seen.seen.filter((e) => e.type === 'supervisor.decided')).toMatchObject([{ taskId: '1', outcome: 'parked', lift: '/budget day 10001' }]);
+      const lift = liftOf('spend up to $10001 a day');
+      const fleet = createFleet({ global: () => ({ workers: 1 }), machine: { totalBytes: 2 ** 34, cores: 32 } });
+      fleet.attach(REPO, { declared: {}, rules: () => [], lifts: () => (lift === null ? [] : [lift]) });
+      const lifted = createGate({ store, bus: recording().bus, slots: createSemaphore(fleet.caps), quota: NO_QUOTA, repo: REPO, limits: () => fleet.of(REPO), holds: fleet.holds, assign: { rank: billed }, doors: DOORS });
+      expect([fleet.of(REPO).dayUsd, lifted.overToday(asked('1'))]).toEqual([10_001, '']);
     } finally { store.close(); }
   });
 

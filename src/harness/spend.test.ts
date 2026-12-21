@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Store } from '../memory/store.js';
 import { freshStore } from './fixture.js';
 import { costText, usageText } from './front-self.js';
-import { dayStart, legForMode, dayAllowance, allowanceUnavailable, reserveDayTokens, settleReservation, spentOf, spentOnTask, spentToday, taskCost, taskWatch, usageOf } from './spend.js';
+import { dayStart, legForMode, dayHeld, allowanceUnavailable, reserveDayTokens, settleReservation, spentOf, spentOnTask, spentToday, taskCost, taskWatch, usageOf } from './spend.js';
 import { usageLines, type UsageTotals } from './spend-usage.js';
 import { NATIVE_USAGE_BASELINE, NATIVE_USAGE_BOUNDARY, NATIVE_USAGE_UNREPORTED } from '../core/native-usage.js';
 import { BUDGET } from '../core/budgets.js';
@@ -21,8 +21,8 @@ import { reservationIdentity, closedProducer } from './spend-reservation-fixture
 import { fakeDone } from './completion-fixture.js';
 
 const overDay = (store: Store, dayUsd: number, now: number, plan?: readonly string[]): string => {
-  const allowance = dayAllowance(store, dayUsd, now, plan);
-  return allowance.ok ? allowance.value : allowanceUnavailable(allowance.error);
+  const allowance = dayHeld(store, dayUsd, now, plan);
+  return allowance.ok ? allowance.value.over : allowanceUnavailable(allowance.error);
 };
 
 /** A task, and the rows filed *about* it by mode — a review, a fix, or both, as `review.ts` files them. */
