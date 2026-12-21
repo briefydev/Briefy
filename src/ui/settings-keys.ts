@@ -70,10 +70,10 @@ const across = (row: SettingRow, s: SettingsInput, at: At, by: number): Command[
  *  Nothing typed lets the typing go; what is not a value yet waits, the help saying what it wants. */
 const keptAs = (at: At, row: TypedRow, typed: string, s: SettingsInput | undefined): Command[] => {
   const blank = typed.trim() === '' && s !== undefined ? (row.blank?.(s) ?? null) : null;
-  if (blank !== null) return [{ type: 'settings-keep', row: row.id, line: blank }];
+  if (blank !== null) return [{ type: 'settings-keep', row: row.id, keep: blank }];
   if (typed.trim() === '') return patched(at, { input: null });
-  const line = s === undefined ? null : row.rule(typed, s);
-  return line === null ? [] : [{ type: 'settings-keep', row: row.id, line }];
+  const keep = s === undefined ? null : row.rule(typed, s);
+  return keep === null ? [] : [{ type: 'settings-keep', row: row.id, keep }];
 };
 
 /** What a row takes of typed text, a character at a time: what fits it — a ceiling's digits out of `$20` — and no more. */

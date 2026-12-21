@@ -3,7 +3,7 @@ import { popupKey } from './keymap-popup.js';
 // runs. One small router per focus; nothing here touches React or the socket.
 import type { Ask, Viewed } from './screens/opened.js';
 import type { KeysAt, KeysOf } from './screens/keys.js';
-import type { FrontListResult, SettingsView } from '../core/rpc.js';
+import type { FrontListResult, SettingsKeep, SettingsView } from '../core/rpc.js';
 import type { Role } from '../core/roles.js';
 import type { Marks } from '../core/theme.js';
 import type { SettingsInput, WheelSet } from './settings-model.js';
@@ -300,7 +300,7 @@ export type Command =
   | { readonly type: 'open-line'; readonly box: LineBox }
   | { readonly type: 'line-box'; readonly box: LineBox; readonly text: string }
   /** ↵ on what was typed into a settings row (task row 127): its line kept quietly, the answer said on that row. */
-  | { readonly type: 'settings-keep'; readonly row: string; readonly line: string }
+  | { readonly type: 'settings-keep'; readonly row: string; readonly keep: SettingsKeep }
   /** The open dialog's own content moves by `by` rows (§1). The **engine** applies it, because the clamp is the
    *  room the dialog was drawn in and only the frame knows that — an unclamped `back` is rows of wheel that
    *  move nothing, which is §8's defect in the one region that is not a pane. */

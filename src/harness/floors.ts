@@ -21,6 +21,7 @@ import { ENV_ASSIGN, gitVerbAt, masked, pathWordsOf, stagesOf } from './shell-li
 import { keyVariables } from '../providers/keys.js';
 import { riskOf } from '../core/secrets.js';
 import type { Store } from '../memory/store.js';
+import { settingIn } from '../core/setting.js';
 
 /** A floor that fired: what would have happened, and the rule that would have let it happen. Both halves are
  *  said out loud — a refusal whose way out is not written down is the rule you will fight (P11). */
@@ -50,21 +51,20 @@ const usd = (n: number): string => `$${n.toFixed(USD_DECIMALS)}`;
 export const spendSaid = (lifts: readonly Lift[], per: 'goal' | 'day'): number | null =>
   lifts.flatMap((l) => (l.kind === 'spend' && l.per === per ? [l.usd] : [])).at(-1) ?? null;
 
-/** The ceiling a goal may spend: the owner's own number, else the default. A `spend up to $N a day` rule is not this
- *  one: it says a different thing about a different window, and reading it here would let a daily allowance answer a
- *  per-goal question. */
-export const goalCeiling = (lifts: readonly Lift[]): number => spendSaid(lifts, 'goal') ?? BUDGET.perGoalUsd;
+/** The ceiling a goal may spend: the owner's setting (`/budget`), else their rule, else the default. The day's ceiling
+ *  is not this one: it bounds a different window. */
+export const goalCeiling = (lifts: readonly Lift[], repo: string): number => settingIn('goalUsd', repo)?.value ?? spendSaid(lifts, 'goal') ?? BUDGET.perGoalUsd;
 
-/** What the owner would have to write to lift this spend, in the grammar that lifts it. Rounded **up** to a
- *  whole dollar, because a rule quoting the exact overspend to the cent lifts this goal and nothing after it. */
-const spendRule = (spentUsd: number): string => `spend up to $${String(Math.ceil(spentUsd))} per planned work`;
+/** The command that lifts this spend, rounded **up** to a whole dollar: a ceiling at the exact overspend lifts this
+ *  goal and nothing after it. */
+const spendLift = (spentUsd: number): string => `/budget ${String(Math.ceil(spentUsd))}`;
 
 /** **The money floor.** A goal past its ceiling used to stop and ask; under `never ask me` it parks instead,
  *  with the number it reached, the number it was given, and the sentence that raises the second. */
-export const moneyFloor = (spentUsd: number, lifts: readonly Lift[]): Floor | null => {
-  const ceiling = goalCeiling(lifts);
+export const moneyFloor = (spentUsd: number, lifts: readonly Lift[], repo: string): Floor | null => {
+  const ceiling = goalCeiling(lifts, repo);
   if (spentUsd <= ceiling) return null;
-  return { kind: 'money', would: `would have paid ${usd(spentUsd)}, budget is ${usd(ceiling)}`, lift: spendRule(spentUsd) };
+  return { kind: 'money', would: `would have paid ${usd(spentUsd)}, budget is ${usd(ceiling)}`, lift: spendLift(spentUsd) };
 };
 
 /** **A variable where it stands for its value** (S113): a shell's `$NAME`, `${NAME}` or `$env:NAME`, and a program's own

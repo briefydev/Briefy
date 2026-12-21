@@ -9,8 +9,8 @@ import { fakeWorkerDone } from './completion-fixture.js';
 import { NO_INSTALLED_CHAT } from '../providers/logins.js';
 import { COMMANDS } from '../core/commands.js';
 import type { Stamped } from '../core/events.js';
-import { liftOf } from '../memory/rules.js';
-import { readOwnWords } from '../memory/own-words.js';
+import { EVERY, settingIn } from '../core/setting.js';
+import { keepSetting } from '../core/config.js';
 import { keep as keepLine } from '../memory/keep.js';
 import { humanTokens } from './front-format.js';
 import { dayTokens } from './spend.js';
@@ -331,21 +331,13 @@ describe('/models and /model add (D18)', () => {
 // The 2026-09-24 drive: `/budget` opened on a goal ceiling nobody asked about, and `/budget 10` said "set for this
 // repo" while nothing stored it — a goal's ceiling is raised by a rule the floors enforce (P12).
 describe('/budget', () => {
-  it('leads with what was spent, reads the ceilings in force, and names the rule that raises one rather than pretending', async () => {
+  it('leads with what was spent, reads the ceilings in force, and keeps a ceiling as a setting', async () => {
     const b = await bootScripted(quietWorker());
     const bare = text(await b.front.run('/budget')).split('\n');
     expect(bare[0]).toMatch(/^Spent in this repo: \$0\.\d\d over 0 tasks$/u);
     expect(bare[1]).toMatch(/^Limits: \$\d+\.\d\d per planned work · \$\d+\.\d\d a day/u);
     // S115: the day's token line is only for work that can bill a key, so a plan's day is never told a dollar rule.
     expect(bare[1]).toContain('on a plan with nothing billed, nothing stops for what it used');
-    const asked = text(await b.front.run('/budget 10'));
-    const sentence = /say "([^"]+)"/u.exec(asked)?.[1] ?? '';
-    expect(sentence).toBe('spend up to $10.00 per planned work');
-    expect(asked).toContain(`To set the limit for planned work, say "${sentence}". It is kept as a rule, and your newest one counts.`);
-    expect(liftOf(sentence)).toEqual({ kind: 'spend', usd: 10, per: 'goal' });
-    expect(readOwnWords(sentence)).toEqual([{ text: 'spend up to $10 per planned work', strength: 'permit' }]);
-    expect(asked).not.toMatch(/\bgoal\b/u);
-    expect(asked).not.toContain('set for this repo');
     expect(text(await b.front.run('/budget lots'))).toContain('"lots" is not an amount');
     // Read historical saved wording directly, without normalizing it through a new chat turn.
     for (const line of ['spend up to $7 a goal', 'spend up to $25 a day']) {
@@ -358,6 +350,14 @@ describe('/budget', () => {
     expect(saved[1]).toContain('on a plan with nothing billed, nothing stops for what it used');
     expect(saved[1]).not.toContain('tokens per planned work is the line');
     expect(saved[1]).toContain(`${humanTokens(dayTokens(25))} tokens a day, which rises with the dollar limit`);
+    // A ceiling `/budget` keeps is a setting, over the rule, and the lift a hold names is this command.
+    const asked = text(await b.front.run('/budget 10'));
+    expect(asked.split('\n')[1]).toMatch(/^Limits: \$10\.00 per planned work · \$25\.00 a day/u);
+    expect(asked).not.toMatch(/\bgoal\b/u);
+    expect(asked).not.toContain('set for this repo');
+    expect(text(await b.front.run('/budget day 40')).split('\n')[1]).toMatch(/^Limits: \$10\.00 per planned work · \$40\.00 a day/u);
+    expect(settingIn('goalUsd', '')?.value).toBe(10);
+    expect((await keepSetting(EVERY, { goalUsd: null, dayUsd: null })).ok).toBe(true);
     await b.stop();
   });
 });

@@ -15,7 +15,8 @@
 // conversation, where the answer can be read. A ceiling, the branch work lands on and a server of yours are typed in
 // the row itself — never a line left in the composer (task row 127) — and kept as the line that sets them, quietly.
 import type { BrowserState } from '../browser/protocol.js';
-import type { FrontListResult, SettingsView } from '../core/rpc.js';
+import type { FrontListResult, SettingsKeep, SettingsView } from '../core/rpc.js';
+import type { SettingPatch } from '../core/setting.js';
 import type { Theme } from '../core/theme.js';
 import type { Command, Ui } from './keymap.js';
 
@@ -104,13 +105,13 @@ export type TypedRow = Named & {
   readonly unit: string;
   /** What the row may hold as you type, checked at each key: a ceiling is a few digits and a point. */
   readonly fits: (typed: string) => boolean;
-  /** The line what you typed becomes, in the owner's own grammar — null while it is not a value yet. */
-  readonly rule: (typed: string, s: SettingsInput) => string | null;
+  /** What you typed becomes: a setting, or the command line it runs — null while it is not a value yet. */
+  readonly rule: (typed: string, s: SettingsInput) => SettingsKeep | null;
   /** What to type, said under the list while what you typed is not a value yet. */
   readonly wants: (s: SettingsInput) => string;
-  /** The line a blank entry keeps — the rule taken back, so the row reads its default again — or null where blank
+  /** What a blank entry keeps — the setting taken back, so the row reads its default again — or null where blank
    *  just closes the typing. */
-  readonly blank?: (s: SettingsInput) => string | null;
+  readonly blank?: (s: SettingsInput) => SettingsKeep | null;
   readonly more: (s: SettingsInput) => string;
   /** What ↵ does, in a word, where it is not `change`. */
   readonly verb?: string;
@@ -124,8 +125,10 @@ export type Group = { readonly head: (s: SettingsInput) => string; readonly rows
 export type Tab = { readonly name: string; readonly groups: readonly Group[] };
 
 // ── The two doors a change goes through ─────────────────────────────────────────────────────────────────────────
-/** A choice the daemon keeps: the command a typed line runs, answered quietly (`settings.set`). */
-export const kept = (line: string): readonly Command[] => [{ type: 'call', method: 'settings.set', params: { line } }];
+/** A choice the daemon keeps, answered quietly (`settings.set`): the command a typed line runs, or a setting. */
+export const kept = (what: string | SettingsKeep): readonly Command[] => [{ type: 'call', method: 'settings.set', params: typeof what === 'string' ? { line: what } : what }];
+/** A change to the settings the dialog keeps (`core/setting.ts`), for this project or every project. */
+export const setting = (patch: SettingPatch, here = false): SettingsKeep => ({ setting: patch, here });
 /** A row whose answer is to be read — a card, a link, a list: the dialog steps aside and the line runs in the
  *  conversation, where the answer lands and stays. */
 export const typed = (line: string): readonly Command[] => [{ type: 'line', text: line }];
@@ -134,8 +137,8 @@ export const typed = (line: string): readonly Command[] => [{ type: 'line', text
 const AMOUNT = /^(?:\d+(?:\.\d*)?|\.\d*)?$/u;
 const AMOUNT_CHARS = 7;
 export const isAmount = (typed: string): boolean => typed.length <= AMOUNT_CHARS && AMOUNT.test(typed);
-/** The rule a ceiling becomes, or null while it is nothing or nought. */
-export const ceiling = (typed: string, rule: (n: string) => string): string | null => (Number(typed) > 0 ? rule(typed) : null);
+/** The setting a ceiling becomes, or null while it is nothing or nought. */
+export const ceiling = (typed: string, keep: (n: number) => SettingsKeep): SettingsKeep | null => (Number(typed) > 0 ? keep(Number(typed)) : null);
 
 // ── Reading ─────────────────────────────────────────────────────────────────────────────────────────────────────
 /** A folder's own name: the last part of its path. */

@@ -33,7 +33,7 @@ const limitSentence = (body: string): string | null => {
 };
 
 /** A memory line without its opener: what the curator is handed, and what a team rule is read from (`team-rule.ts`). */
-export const memoryLine = (text: string): string => {
+const memoryLine = (text: string): string => {
   const body = text.replace(ASKS_KIND, '').replace(MEMORY_PHRASE, '');
   return limitSentence(body) ?? body;
 };

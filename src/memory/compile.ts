@@ -96,7 +96,7 @@ const partsOf = (store: Store, repo: string, say: Say, o: { readonly seen?: Memo
   const seen = o.seen ?? [];
   const held = o.held ?? unproven(store, repo);
   const context: MemoryContext = { repo, goalId: say.goalId ?? null, taskGoalOf: (id) => taskMemoryContext(store, repo, id).goalId ?? null };
-  const rules = withDefaults(read(store, 'rule', context, seen));
+  const rules = withDefaults(read(store, 'rule', context, seen), repo);
   // A worker's project facts — its lessons, kept until 2026-12-13 — are not the card's (row 52), nor handed at all now.
   // Worker decisions are candidates, not settled instructions (`unproven`).
   const card = [...read(store, 'project', context, seen).filter((m) => m.provenance !== 'worker'), ...read(store, 'decision', context, seen).filter((m) => m.provenance !== 'worker' && !held.has(m.id))];

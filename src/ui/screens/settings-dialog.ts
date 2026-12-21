@@ -226,8 +226,8 @@ const secondLine = (row: SettingRow, s: SettingsInput, at: At): string => {
     return now === '' ? 'Reading what is set…' : row.means(now, s);
   }
   if (row.kind !== 'typed' || at.input === null) return row.more(s);
-  const line = row.rule(at.input, s);
-  return line === null ? row.wants(s) : `↵ keeps “${line}”`;
+  const keep = row.rule(at.input, s);
+  return keep === null ? row.wants(s) : `↵ keeps “${'line' in keep ? keep.line : at.input}”`;
 };
 
 type HelpLine = { readonly text: string; readonly second: boolean; /** The daemon's answer to a typed row: its ink. */ readonly said?: ChromeInk };

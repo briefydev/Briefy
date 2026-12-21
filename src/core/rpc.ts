@@ -8,6 +8,7 @@ import { nativeUsageSchema } from './meter.js';
 import { boardRow } from './board-row.js';
 import { waitingLine } from './events.js';
 import { eachOf } from './schema.js';
+import { settingPatchSchema } from './setting.js';
 import { MADE_TYPES } from './made.js';
 import { updateShown } from './update-check.js';
 
@@ -455,8 +456,10 @@ export const settingsView = z.object({
   about: z.object({ version: z.string(), build: z.string(), bootAt: z.number(), home: z.string(), jail: z.string(), latest: z.string(), checkedAt: z.number().default(0), checks: z.boolean(), /** `update.auto`: a found release installs itself. */ auto: z.boolean().default(true), /** The config file's fields that could not be read, each at its default (`config.ts unreadFields`). */ skipped: z.array(z.string()).default([]) }),
 });
 export type SettingsView = z.infer<typeof settingsView>;
-/** `settings.set`: one settings line, run as the command it is and never as a turn (`harness/settings-handlers.ts`). */
-export const settingsSetParams = z.object({ line: z.string().min(1) });
+/** `settings.set`: one settings line, run as the command it is and never as a turn, or a change to the settings the
+ *  dialog keeps, for this project or every project (`harness/settings-handlers.ts`). */
+export const settingsSetParams = z.union([z.object({ line: z.string().min(1) }), z.object({ setting: settingPatchSchema, here: z.boolean().default(false) })]);
+export type SettingsKeep = z.input<typeof settingsSetParams>;
 
 /** `tour.offer` (task row 54): whether the welcome card goes up — to a first run only — and what this machine
  *  already has ready, one phrase each. */

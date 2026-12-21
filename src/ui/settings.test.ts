@@ -15,11 +15,8 @@ import { SETTINGS_DEMO, settingsDialog } from './screens/settings-dialog.js';
 import { widthOf } from './paint/model.js';
 import { inkOf } from './theme.js';
 import { wideIn } from './screens/cockpit-dialog.js';
-import { dialogRule, QUIET } from '../harness/settings-handlers.js';
-import { settingsSetParams, type SettingsView } from '../core/rpc.js';
-import { limitOfRule } from '../core/limits.js';
-import { liftOf } from '../memory/rules.js';
-import { readOwnWords } from '../memory/own-words.js';
+import { QUIET } from '../harness/settings-handlers.js';
+import { settingsSetParams, type SettingsKeep, type SettingsView } from '../core/rpc.js';
 import { PLAN_CHAT_NAME, PLAN_CHAT_SETUP } from '../providers/logins.js';
 import { stand } from '../engine/loop-fixture.js';
 import { compose, renderGrid } from '../engine/grid.js';
@@ -45,8 +42,8 @@ const WORK_EFFORT = { row: rowsOf(TABS[0]).findIndex((r) => r.id === 'effort') }
 const TASKS_HERE = { row: rowsOf(TABS[0]).findIndex((r) => r.id === 'here') };
 /** What each typed row is given to keep in these tests: a ceiling, a branch, a server. */
 const SAMPLE: Readonly<Record<string, string>> = { here: '4', workers: '4', goal: '8', day: '8', 'rules-into': 'dev', 'native-codex-stop': '85', endpoints: 'box http://localhost:1/v1' };
-const typedLines = (ids?: readonly string[]): readonly string[] =>
-  TABS.flatMap(rowsOf).flatMap((r) => (r.kind === 'typed' && (ids === undefined || ids.includes(r.id)) ? [r.rule(SAMPLE[r.id] ?? '', SETTINGS_DEMO) ?? `no rule for ${r.id}`] : []));
+const typedKeeps = (ids?: readonly string[]): readonly SettingsKeep[] =>
+  TABS.flatMap(rowsOf).flatMap((r) => (r.kind === 'typed' && (ids === undefined || ids.includes(r.id)) ? [r.rule(SAMPLE[r.id] ?? '', SETTINGS_DEMO) ?? { line: `no rule for ${r.id}` }] : []));
 /** Every row of every tab: where it stands, the row, and its name for a failing check. */
 const eachRow = (check: (at: { readonly tab: number; readonly row: number }, row: ReturnType<typeof rowsOf>[number], name: string) => void): void => {
   // The rows on screen with the demo's setup, where the bar can stand: a row shown only elsewhere is checked there.
@@ -251,7 +248,7 @@ describe('a ceiling: typed, kept as the rule that sets it', () => {
     expect(press({ at: { ...TASKS_HERE, input: '1' }, input: 'x' })).toEqual([]);
     expect(press({ at: { ...TASKS_HERE, input: '12' }, key: { backspace: true } })).toEqual([settled({ ...TASKS_HERE, input: '1' })]);
     // Kept in place, never a turn in the chat (task row 97): the engine sends it and says the answer on the row.
-    expect(press({ at: { ...TASKS_HERE, input: '3' }, key: { return: true } })).toEqual([{ type: 'settings-keep', row: 'here', line: '# run at most 3 workers in this project' }]);
+    expect(press({ at: { ...TASKS_HERE, input: '3' }, key: { return: true } })).toEqual([{ type: 'settings-keep', row: 'here', keep: { setting: { here: 3 }, here: true } }]);
     // A count is whole, from 1 to the limit for all projects: a point does not type, nought and 7 wait.
     expect(press({ at: { ...TASKS_HERE, input: '3' }, input: '.' })).toEqual([]);
     expect(press({ at: { ...TASKS_HERE, input: '0' }, key: { return: true } })).toEqual([]);
@@ -259,25 +256,16 @@ describe('a ceiling: typed, kept as the rule that sets it', () => {
     expect(press({ at: { ...TASKS_HERE, input: '' }, key: { return: true } })).toEqual([settled({ ...TASKS_HERE, input: null })]);
   });
 
-  it('every rule a ceiling becomes is one the dialog keeps, with no model, and the limits read', () => {
-    const counts = typedLines(['here', 'workers']);
-    expect(counts).toEqual(['# run at most 4 workers in this project', '# run at most 4 workers globally']);
-    expect([limitOfRule('run at most 4 workers in this project'), limitOfRule('run at most 4 workers globally')]).toEqual([{ here: 4 }, { workers: 4 }]);
-    const lines = typedLines(['goal', 'day']);
-    expect(lines).toEqual(['spend up to $8 per planned work', 'spend up to $8 a day']);
-    for (const line of [...counts, ...lines]) expect(dialogRule(line)).toBe(true);
-    expect(lines.map(liftOf)).toEqual([{ kind: 'spend', usd: 8, per: 'goal' }, { kind: 'spend', usd: 8, per: 'day' }]);
-    expect(lines.map(readOwnWords)).toEqual([
-      [{ text: 'spend up to $8 per planned work', strength: 'permit' }],
-      [{ text: 'spend up to $8 a day', strength: 'permit' }],
-    ]);
+  it('every count and ceiling a row takes is kept as a setting, with no sentence to read', () => {
+    expect(typedKeeps(['here', 'workers'])).toEqual([{ setting: { here: 4 }, here: true }, { setting: { workers: 4 }, here: false }]);
+    expect(typedKeeps(['goal', 'day'])).toEqual([{ setting: { goalUsd: 8 }, here: false }, { setting: { dayUsd: 8 }, here: false }]);
     const at = rowAt('work', 'goal');
-    expect(press({ at: { ...at, input: '8' }, key: { return: true } })).toEqual([{ type: 'settings-keep', row: 'goal', line: 'spend up to $8 per planned work' }]);
+    expect(press({ at: { ...at, input: '8' }, key: { return: true } })).toEqual([{ type: 'settings-keep', row: 'goal', keep: { setting: { goalUsd: 8 }, here: false } }]);
     const m = settingsDialog(SETTINGS_DEMO, { ...SETTINGS_OPEN, ...at, input: '8' }, 120);
     const text = [...m.cells, ...(m.pinned ?? [])].map((r) => r.map((c) => c.text).join('')).join('\n');
     expect(text).toContain('Planned work budget');
     expect(text).toContain('Caps what one piece of planned work may spend');
-    expect(text).toContain('↵ keeps “spend up to $8 per planned work”');
+    expect(text).toContain('↵ keeps “8”');
   });
 });
 
@@ -295,20 +283,23 @@ describe('a branch and a server: typed in the row, never left in the composer', 
     // A fast run the terminal sent in one read is typed whole, as a key at a time would be.
     expect(press({ at: { ...into, input: '' }, input: 'dev' })).toEqual([settled({ ...into, input: 'dev' })]);
     expect(press({ at: { ...into, input: 'dev' }, input: ' ' })).toEqual([]);
-    expect(press({ at: { ...into, input: 'dev' }, key: { return: true } })).toEqual([{ type: 'settings-keep', row: 'rules-into', line: 'always merge into dev in this project' }]);
+    expect(press({ at: { ...into, input: 'dev' }, key: { return: true } })).toEqual([{ type: 'settings-keep', row: 'rules-into', keep: { setting: { into: 'dev' }, here: true } }]);
     const here: SettingsInput = { ...SETTINGS_DEMO, view: SETTINGS_DEMO.view === null ? null : { ...SETTINGS_DEMO.view, rules: { ...SETTINGS_DEMO.view.rules, held: [{ kind: 'into', value: 'main', id: 7, where: 'here' }] } } };
-    expect(press({ at: { ...into, input: 'dev' }, key: { return: true }, s: here })).toEqual([{ type: 'settings-keep', row: 'rules-into', line: 'always merge into dev in this project' }]);
-    expect(lines(SETTINGS_DEMO, { ...into, input: 'dev' })).toContain('↵ keeps “always merge into dev in this project”');
+    expect(press({ at: { ...into, input: 'dev' }, key: { return: true }, s: here })).toEqual([{ type: 'settings-keep', row: 'rules-into', keep: { setting: { into: 'dev' }, here: true } }]);
+    expect(lines(SETTINGS_DEMO, { ...into, input: 'dev' })).toContain('↵ keeps “dev”');
     // Blank with no rule lets the typing go; blank with one takes it back, so the checkout's branch is used again.
     expect(press({ at: { ...into, input: '' }, key: { return: true } })).toEqual([settled({ ...into, input: null })]);
-    expect(press({ at: { ...into, input: '' }, key: { return: true }, s: here })).toEqual([{ type: 'settings-keep', row: 'rules-into', line: '/forget m7' }]);
+    expect(press({ at: { ...into, input: '' }, key: { return: true }, s: here })).toEqual([{ type: 'settings-keep', row: 'rules-into', keep: { line: '/forget m7' } }]);
+    // A branch kept as a setting is taken back as one.
+    const set: SettingsInput = { ...here, view: here.view === null ? null : { ...here.view, rules: { ...here.view.rules, held: [{ kind: 'into', value: 'main', id: 0, where: 'here' }] } } };
+    expect(press({ at: { ...into, input: '' }, key: { return: true }, s: set })).toEqual([{ type: 'settings-keep', row: 'rules-into', keep: { setting: { into: null }, here: true } }]);
   });
 
   it('model servers: ↵ waits until the words are a server, saying what it wants; then adds it quietly', () => {
     const servers = rowAt('models', 'endpoints');
     expect(press({ at: { ...servers, input: 'box' }, key: { return: true } })).toEqual([]);
     expect(lines(SETTINGS_DEMO, { ...servers, input: 'box' })).toContain('Type a name, its address');
-    expect(press({ at: { ...servers, input: 'box http://localhost:1/v1 MY_KEY' }, key: { return: true } })).toEqual([{ type: 'settings-keep', row: 'endpoints', line: '/model add box http://localhost:1/v1 MY_KEY' }]);
+    expect(press({ at: { ...servers, input: 'box http://localhost:1/v1 MY_KEY' }, key: { return: true } })).toEqual([{ type: 'settings-keep', row: 'endpoints', keep: { line: '/model add box http://localhost:1/v1 MY_KEY' } }]);
     // A key typed where its variable's name goes is never sent, so never written down.
     expect(press({ at: { ...servers, input: 'box http://localhost:1/v1 sk-live-123' }, key: { return: true } })).toEqual([]);
     expect(lines(SETTINGS_DEMO, servers)).toContain('↵ add one');
@@ -361,10 +352,10 @@ describe('no row is a second way to change a setting', () => {
   it('every quiet line a choice or a ceiling runs is one the daemon\'s door takes, and every row has its own id', () => {
     const rows = TABS.flatMap(rowsOf);
     expect(new Set(rows.map((r) => r.id)).size).toBe(rows.length);
-    const chosen = rows.flatMap((r) => (r.kind === 'choice' ? r.choices.flatMap((x) => r.choose(x.word, SETTINGS_DEMO)) : [])).flatMap((c) => (c.type === 'call' && c.method === 'settings.set' ? [settingsSetParams.parse(c.params).line] : []));
-    const lines = [...chosen, ...typedLines()];
-    expect(lines.length).toBeGreaterThan(0);
-    for (const line of lines) expect(QUIET.has(line.split(' ')[0] ?? '') || dialogRule(line) || /^\/forget m\d+$/u.test(line), line).toBe(true);
+    const chosen = rows.flatMap((r) => (r.kind === 'choice' ? r.choices.flatMap((x) => r.choose(x.word, SETTINGS_DEMO)) : [])).flatMap((c) => (c.type === 'call' && c.method === 'settings.set' ? [settingsSetParams.parse(c.params)] : []));
+    const keeps = [...chosen, ...typedKeeps().map((k) => settingsSetParams.parse(k))];
+    expect(keeps.filter((k) => 'setting' in k).length).toBeGreaterThan(0);
+    for (const k of keeps) if ('line' in k) expect(QUIET.has(k.line.split(' ')[0] ?? '') || /^\/forget m\d+$/u.test(k.line), k.line).toBe(true);
   });
 });
 

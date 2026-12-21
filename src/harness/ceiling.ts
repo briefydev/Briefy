@@ -36,8 +36,8 @@ const usd = (n: number): string => `$${n.toFixed(USD_DECIMALS)}`;
 const spending = (deps: Dialled, goalId: string, rows: readonly TaskRow[], listed: Set<string>): Reached | null => {
   const spentUsd = rows.reduce((n, r) => n + r.costUsd, 0);
   const lifts = liftsIn(deps.store, deps.repo);
-  const floor = moneyFloor(spentUsd, lifts);
-  const ceiling = goalCeiling(lifts);
+  const floor = moneyFloor(spentUsd, lifts, deps.repo);
+  const ceiling = goalCeiling(lifts, deps.repo);
   if (floor !== null) return { floor, over: `${usd(spentUsd)} of a ${usd(ceiling)} ceiling` };
   if (spentUsd > BUDGET.perGoalUsd && !listed.has(goalId)) {
     listed.add(goalId);

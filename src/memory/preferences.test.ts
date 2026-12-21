@@ -5,6 +5,7 @@ import { bootHarness } from '../harness/fixture.js';
 import { liftsIn, spendSaid } from '../harness/floors.js';
 import { createCurator } from './curator.js';
 import { preferencesFor, withDefaults } from './preferences.js';
+import { holdSettings } from '../core/setting.js';
 
 const API = '/r/api';
 const SITE = '/r/site';
@@ -86,6 +87,25 @@ describe('defaults, and a preference said again (row 97)', () => {
     createCurator(h.store, h.bus).propose(said('always rebase merges in every project'));
     expect(texts(h, 'merge')).toEqual(['always use merge commits', 'always squash merges in this project', 'always rebase merges in every project']);
     expect(preferencesFor(h.store, SITE).way?.value).toBe('rebase');
+  });
+
+  it('reads a setting over a rule, this repo’s own over every project’s, and the team’s never over both', () => {
+    const { h, api } = inApi();
+    createCurator(h.store, h.bus).propose(said('always squash merges'));
+    holdSettings({ '': { way: 'rebase', coauthor: 'on' }, [API]: { into: 'dev' } });
+    try {
+      expect(preferencesFor(h.store, API)).toMatchObject({ way: { value: 'rebase', id: 0, repo: null }, into: { value: 'dev', repo: API }, coauthor: { value: 'on' } });
+      expect(preferencesFor(h.store, SITE)).toMatchObject({ into: null });
+      api.propose({ text: 'never add co-author lines', kind: 'rule', source: '.briefy.json', provenance: 'user', here: true });
+      expect([preferencesFor(h.store, API), preferencesFor(h.store, SITE)]).toMatchObject([{ coauthor: { value: 'off' } }, { coauthor: { value: 'on' } }]);
+      const rows = h.store.byKind('rule', SITE);
+      const site = rows.ok ? rows.value : [];
+      expect(withDefaults(site, SITE).filter((m) => m.text.includes('co-author'))).toEqual([]);
+      holdSettings({ '': { coauthor: 'off' } });
+      expect(withDefaults(site, SITE).filter((m) => m.text.includes('co-author')).map((m) => m.id)).toEqual([0]);
+    } finally {
+      holdSettings({});
+    }
   });
 
   it('holds a line the settings dialog keeps everywhere, unless its own words name a place', () => {

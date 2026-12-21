@@ -481,6 +481,7 @@ Reloading the client keeps an open form's purpose, selected agent and model, cur
 | `/mode` · `/effort` | how much a worker may do · how careful |
 | `/model` · `/models` · `/role` · `/key` | which models answer and work · your API keys |
 | `/memory` · `/why` · `/forget` | what Briefy keeps for you |
+| `/budget [day] [usd]` | what was spent and the two spend limits · set the limit for planned work, or with `day` the day's |
 | `/settings` · `/help` | every setting · every command |
 
 In Settings, changes save as you make them. Under the list, each choice says what it does and its default. A value you

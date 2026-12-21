@@ -203,8 +203,8 @@ describe('a freed slot, by rank', () => {
     try {
       store.addUsage({ taskId: null, workerId: 'billed', path: 'worker', role: '', input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 10_000 });
       const reason = gate.overToday(asked('1'));
-      expect(reason).toBe('— held by the day’s ceiling: $10000.00 spent today, of a $50 daily ceiling, on work that bills money (“spend up to $10001 a day” raises it, or /resume once a day has passed)');
-      expect(seen.seen.filter((e) => e.type === 'supervisor.decided')).toMatchObject([{ taskId: '1', outcome: 'parked', lift: 'spend up to $10001 a day' }]);
+      expect(reason).toBe('— held by the day’s ceiling: $10000.00 spent today, of a $50 daily ceiling, on work that bills money (“/budget day 10001” raises it, or /resume once a day has passed)');
+      expect(seen.seen.filter((e) => e.type === 'supervisor.decided')).toMatchObject([{ taskId: '1', outcome: 'parked', lift: '/budget day 10001' }]);
       const lift = liftOf('spend up to $10001 a day');
       const fleet = createFleet({ global: () => ({ workers: 1 }), machine: { totalBytes: 2 ** 34, cores: 32 } });
       fleet.attach(REPO, { declared: {}, rules: () => [], lifts: () => (lift === null ? [] : [lift]) });

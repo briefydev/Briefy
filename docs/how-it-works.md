@@ -1057,6 +1057,10 @@ When you open a CLI yourself, more of it is yours:
   whose terminal you opened — is not said. These worker readings do not feed start admission.
 - **The machine sets how many run at once.** Unless a setting, a rule or the repo names a number, the daemon runs as
   many workers as this machine holds: the smaller of what its memory share holds and its cores less one.
+- **Settings are keys, not sentences.** The settings dialog keeps its choices — the co-author line, how and where
+  work merges, where a new rule is kept, the worker counts and the two spend limits — under `prefer` in
+  `~/.briefy/config.json`, by project (`""` for every project). A setting holds over a rule that says the same thing.
+  The dialog once kept these as rule lines; each such line it wrote moves to its setting once, at the next start.
 - **A worker limit you say in chat holds.** *Run at most 2 workers globally and at most 2 workers in this repo* is
   kept as a rule and caps new starts from the next one, across restarts too. A rule kept for one repo sets the count
   for all, higher or lower, only where your own words say the number is for every repo: *globally*, as above, *in
@@ -1212,8 +1216,9 @@ When you open a CLI yourself, more of it is yours:
   with no work on it, can end a task at its verdict.
 - **Only money stops a task's work.** How many tokens or legs a task uses, a failure it repeats, the words its worker
   uses and a session that keeps going silent (replaced each time from its checkout) never stop it. The limits are
-  dollars of billed money: per planned work and per day. The board's details show a task's tokens over every run it
-  has had, once a leg has spent: `Tokens 1.2M`.
+  dollars of billed money: per planned work and per day. `/budget <usd>` sets the first and `/budget day <usd>` the
+  second, as settings, and a task a limit holds names the command that lifts it. The board's details show a task's
+  tokens over every run it has had, once a leg has spent: `Tokens 1.2M`.
 - **Planned work with nothing left but paused tasks waits on them.** When every task it has left is paused, or queued
   behind one that is, the planned work waits: its row and one notice name each paused task, why it is paused, and the
   `/resume`, or the open card, that lifts it. Until then it does not finish, its spending

@@ -32,7 +32,7 @@ export const nativeSessionAuthority = (store: Pick<Store, 'task' | 'byKind' | 'c
   if (!rows.ok) return err('Briefy cannot read the native Codex session’s standing action restrictions. New native work is held; restore access to the policy store before resuming.');
   // Preserve effective explicit preference precedence, but do not introduce synthetic defaults.
   const explicit = new Set(rows.value);
-  const asking = compileStanding(withDefaults(rows.value).filter((row) => explicit.has(row))).find((c) => c.kind === 'ask');
+  const asking = compileStanding(withDefaults(rows.value, repo).filter((row) => explicit.has(row))).find((c) => c.kind === 'ask');
   if (asking === undefined) return ok(undefined);
   return refused(`Native Codex puts each command, file change and context tool to your never-rules, but cannot ask you before one: “${asking.rule}”. Whole-session permission cannot override it; the selected CLI, model and login are unchanged.`);
 };

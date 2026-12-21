@@ -30,8 +30,8 @@ const HELD = '— held by the day’s ceiling: ';
 
 /** **A spawn the day's ceiling held, as the task's pause** (S115): the why the gate hands back and `tasks.ts` pauses
  *  with (`legs.ts pausedOutcome`). It was a failure, `held: <the spend>`, and #313 read `failed` on every screen for a
- *  task nothing had gone wrong with. `over` is the spend, in `spend.ts`'s words, and `lift` the rule that raises it, in
- *  P12's grammar (`gate.ts dayRule`): with a day passing, the only two things that settle it. This file writes the
+ *  task nothing had gone wrong with. `over` is the spend, in `spend.ts`'s words, and `lift` the command that raises it
+ *  (`gate.ts dayRule`): with a day passing, the only two things that settle it. This file writes the
  *  opener and reads it back, closing the nit filed when `tasks.ts` wrote `held: ` itself (R20 re-review). */
 export const heldByTheDay = (over: string, lift: string): string => `${HELD}${over}, on work that bills money (“${lift}” raises it, or /resume once a day has passed)`;
 

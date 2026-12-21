@@ -105,12 +105,12 @@ describe('the settings dialog, driven', () => {
   };
 
   it('target branch is typed in its row: the dialog stays, the composer stays empty, the answer is said on the row', async () => {
-    const m = await intoTyped({ answer: (method) => (method === 'settings.set' ? 'kept m12: always merge into dev' : answer(method)) }, 'dev');
-    expect(askedFor(m, 'settings.set')).toEqual([{ line: 'always merge into dev in this project' }]);
+    const m = await intoTyped({ answer: (method) => (method === 'settings.set' ? 'kept: dev' : answer(method)) }, 'dev');
+    expect(askedFor(m, 'settings.set')).toEqual([{ setting: { into: 'dev' }, here: true }]);
     expect(askedFor(m, 'turn.run')).toEqual([]);
     expect(screen(m)).toContain('Settings · triage');
-    expect(screen(m)).toContain('kept m12: always merge into dev');
-    expect(screen(m)).not.toContain('❯ always merge into');
+    expect(screen(m)).toContain('kept: dev');
+    expect(screen(m)).not.toContain('❯ dev');
   });
 
   it('a refusal keeps what you typed in the row, with why — never a line in the chat', async () => {

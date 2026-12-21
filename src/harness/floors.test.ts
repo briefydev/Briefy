@@ -5,7 +5,7 @@ import { goalCeiling, liftsIn, moneyFloor, openSite, paysAt, secretReadIn } from
 import { hostsIn } from '../core/hosts.js';
 import { SHELL_KEYS } from '../providers/shell-keys.js';
 import { liftOf, type Lift } from '../memory/rules.js';
-import { readOwnWords } from '../memory/own-words.js';
+import { holdSettings } from '../core/setting.js';
 import { seedStore } from '../memory/fixture.js';
 import { weighed } from './speed-fixture.js';
 
@@ -49,41 +49,51 @@ describe('the grammar that lifts a floor', () => {
 });
 
 describe('the money floor', () => {
-  it('fires past the owner’s ceiling, and names the rule that raises it', () => {
-    expect(moneyFloor(BUDGET.perGoalUsd, [])).toBeNull();
-    const floor = moneyFloor(39.25, []);
+  afterEach(() => {
+    holdSettings({});
+  });
+
+  it('fires past the owner’s ceiling, and names the command that raises it', () => {
+    expect(moneyFloor(BUDGET.perGoalUsd, [], '')).toBeNull();
+    const floor = moneyFloor(39.25, [], '');
     expect(floor).toMatchObject({ kind: 'money', would: `would have paid $39.25, budget is $${BUDGET.perGoalUsd.toFixed(2)}` });
-    // Rounded up: a rule quoting the overspend to the cent would lift this goal and nothing after it.
+    // Rounded up: a ceiling at the overspend to the cent would lift this goal and nothing after it.
     if (floor === null) throw new Error('the overspend must raise a floor');
-    expect(floor.lift).toBe('spend up to $40 per planned work');
-    expect(liftOf(floor.lift)).toEqual({ kind: 'spend', usd: 40, per: 'goal' });
-    expect(readOwnWords(floor.lift)).toEqual([{ text: floor.lift, strength: 'permit' }]);
-    expect(moneyFloor(40, lifts(floor.lift))).toBeNull();
+    expect(floor.lift).toBe('/budget 40');
+    // The setting `/budget 40` keeps lifts it.
+    holdSettings({ '': { goalUsd: 40 } });
+    expect(moneyFloor(40, [], '')).toBeNull();
+    expect(moneyFloor(40.5, [], '')).toMatchObject({ would: 'would have paid $40.50, budget is $40.00', lift: '/budget 41' });
+  });
+
+  it('reads the setting over a rule, and this repo’s setting over every project’s', () => {
+    holdSettings({ '': { goalUsd: 8 }, '/work/alpha': { goalUsd: 40 } });
+    expect([goalCeiling(lifts('spend up to $100 a goal'), '/work/beta'), goalCeiling([], '/work/alpha')]).toEqual([8, 40]);
   });
 
   // The third *Accept* line: with the lifting rule kept, the act proceeds.
   it('does not fire at all when a standing rule raised the ceiling', () => {
-    expect(goalCeiling(lifts('you may spend up to $100 a goal'))).toBe(100);
-    expect(moneyFloor(40, lifts('you may spend up to $100 a goal'))).toBeNull();
+    expect(goalCeiling(lifts('you may spend up to $100 a goal'), '')).toBe(100);
+    expect(moneyFloor(40, lifts('you may spend up to $100 a goal'), '')).toBeNull();
     // …and a daily allowance never answers a per-goal question.
-    expect(moneyFloor(40, lifts('spend up to $100 a day'))).not.toBeNull();
+    expect(moneyFloor(40, lifts('spend up to $100 a day'), '')).not.toBeNull();
   });
 
   // Task row 75: it was the largest rule over the default, so the settings row took "$3", kept the rule and changed
   // nothing, and once $10 was said no lower number could be.
   it('takes the owner’s newest number for a goal, under the default or over it', () => {
-    expect(goalCeiling(lifts('spend up to $3 a goal'))).toBe(3);
-    expect(moneyFloor(4, lifts('spend up to $3 a goal'))).toMatchObject({ would: 'would have paid $4.00, budget is $3.00', lift: 'spend up to $4 per planned work' });
-    expect(goalCeiling(lifts('spend up to $100 a goal', 'spend up to $8 a goal'))).toBe(8);
-    expect(goalCeiling(lifts('spend up to $8 a goal', 'spend up to $100 a goal'))).toBe(100);
-    expect(goalCeiling(lifts('spend up to $8 a day'))).toBe(BUDGET.perGoalUsd);
+    expect(goalCeiling(lifts('spend up to $3 a goal'), '')).toBe(3);
+    expect(moneyFloor(4, lifts('spend up to $3 a goal'), '')).toMatchObject({ would: 'would have paid $4.00, budget is $3.00', lift: '/budget 4' });
+    expect(goalCeiling(lifts('spend up to $100 a goal', 'spend up to $8 a goal'), '')).toBe(8);
+    expect(goalCeiling(lifts('spend up to $8 a goal', 'spend up to $100 a goal'), '')).toBe(100);
+    expect(goalCeiling(lifts('spend up to $8 a day'), '')).toBe(BUDGET.perGoalUsd);
   });
 
   it('hears this repo’s own number over one said for every repo, whichever came last', () => {
     const store = seedStore([]);
     store.insertMemory({ text: 'spend up to $40 a goal', kind: 'rule', repo: '/work/alpha', here: true });
     store.insertMemory({ text: 'spend up to $8 a goal', kind: 'rule' });
-    expect([goalCeiling(liftsIn(store, '/work/alpha')), goalCeiling(liftsIn(store, '/work/beta'))]).toEqual([40, 8]);
+    expect([goalCeiling(liftsIn(store, '/work/alpha'), '/work/alpha'), goalCeiling(liftsIn(store, '/work/beta'), '/work/beta')]).toEqual([40, 8]);
   });
 
 });

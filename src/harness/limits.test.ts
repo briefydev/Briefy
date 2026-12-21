@@ -16,6 +16,7 @@ import { NO_AUTH, reportEvent, SCRIPTED, scriptedWorker } from '../evals/scripte
 import { tellSession } from './tell-card.js';
 import { bootShared, type Shared } from './boot.js';
 import { createFleet } from './limits.js';
+import { holdSettings } from '../core/setting.js';
 import { isStartingRow } from '../core/words.js';
 import { fixtureRepo, tempRepo, until } from '../workers/fixture.js';
 import { WARMING } from '../workers/pool.js';
@@ -110,6 +111,17 @@ describe('a limit the owner says in chat (S198)', () => {
     fleet.attach('/a', { declared: {}, rules: () => [RULE_1212], lifts: () => [] });
     expect([fleet.of('').workers, fleet.caps.all(), fleet.of('/a').here, fleet.caps.here('/a')]).toEqual([2, 2, 2, 2]);
     expect(limitSaid(fleet.view('/a').rules)).toBe('at most 2 workers at once · at most 2 workers here');
+  });
+
+  it('reads the counts and the day’s ceiling the settings keep over a rule’s', () => {
+    holdSettings({ '': { workers: 3, dayUsd: 70 }, '/a': { here: 1 } });
+    try {
+      const fleet = createFleet({ global: () => ({}), machine: ROOMY, rules: () => [{ text: RULE_1212, everywhere: false, own: true }] });
+      fleet.attach('/a', { declared: {}, rules: () => [RULE_1212], lifts: () => [{ kind: 'spend', usd: 9, per: 'day' }] });
+      expect([fleet.of('').workers, fleet.caps.all(), fleet.of('/a').here, fleet.of('/a').dayUsd, fleet.of('/b').here]).toEqual([3, 3, 1, 70, 3]);
+    } finally {
+      holdSettings({});
+    }
   });
 
   it('takes a plain count kept everywhere as the daemon’s, and a plain one kept for a repo as that repo’s alone', () => {
@@ -340,7 +352,7 @@ const aDayAfterTheHold = async (n: number): Promise<readonly string[]> => {
 };
 
 /** The hold, said a day on: a park of that day's, not a sentence about this one. */
-const LAPSED = '#1 parked: would have started a worker past that day’s ceiling, 1 day ago — “spend up to $2 a day” lets it through';
+const LAPSED = '#1 parked: would have started a worker past that day’s ceiling, 1 day ago — “/budget day 2” lets it through';
 
 describe('the day’s ceiling', () => {
   it('is enforced before a spawn, names both numbers, and says so in the digest', async () => {
@@ -356,7 +368,7 @@ describe('the day’s ceiling', () => {
     expect(seen.some((e) => e.type === 'task.failed')).toBe(false);
     // A decision nobody was asked about is said where P12's decisions are read, with the rule that lifts it.
     const decided = seen.filter((e) => e.type === 'supervisor.decided');
-    expect(decided.map((e) => e.lift)).toContain('spend up to $2 a day');
+    expect(decided.map((e) => e.lift)).toContain('/budget day 2');
     expect(digestLines(decided).join('\n')).toContain('would have started a worker past $1.00 spent today');
     await b.stop();
   });

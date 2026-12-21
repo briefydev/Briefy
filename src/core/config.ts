@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { z } from 'zod';
 import { DEFAULT_MARKS, DEFAULT_THEME } from './theme.js';
 import { limitsSchema } from './limits.js';
+import { holdSettings, patched, settingsSchema, type SettingPatch, type Settings } from './setting.js';
 import { attempt, err, ok, tryCatch, type Result } from './result.js';
 import { isObject } from './schema.js';
 import { cockpitSizes } from './rpc.js';
@@ -72,6 +73,8 @@ const schema = z.object({
    *  pushed, opened a PR and merged unasked): a `Publishing` word, asked once before a repo's first push, changed with
    *  `/github`, said by `briefy doctor`. Absent is not asked yet; a word this build does not know is too. */
   publishing: z.record(z.string(), z.string()).default({}),
+  /** The settings the dialog and `/budget` keep, by project, '' for every project (`core/setting.ts`). */
+  prefer: settingsSchema.default({}),
   /** The owner's one answer to the fast-mode card (asked the first time a folder goes to `low`): `yes` · `no` · ''
    *  while never asked. Fast mode bills usage credits, not the plan, so it is theirs to say — once, for every repo. */
   fastMode: z.string().default(''),
@@ -426,4 +429,15 @@ export const githubSaid = async (door: PublishingDoor, rest: readonly string[]):
   if (!['', ASK, ...PUBLISHING].includes(said)) return err(`no such word: ${said} · /github ${WORDS}`);
   const w = await keptAfter(door, said);
   return ok(w === null ? `github: not chosen — asked before the first push · /github ${WORDS}` : `github ${w}: ${PUBLISHING_SAID[w]}`);
+};
+
+/** Keep a change to the settings of `scope` (`core/setting.ts`) in the file, and hold what the file then says. */
+export const keepSetting = async (scope: string, patch: SettingPatch, path: string = paths.config): Promise<Result<void, string>> => {
+  let next: Settings = {};
+  const kept = await writeConfig(path, (c) => {
+    next = patched(c.prefer, scope, patch);
+    return { prefer: next };
+  });
+  if (kept.ok) holdSettings(next);
+  return kept;
 };
