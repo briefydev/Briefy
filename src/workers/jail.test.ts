@@ -179,7 +179,7 @@ describe('the jail', () => {
     expect(args[1]?.split('\n').slice(0, 3)).toEqual(['(version 1)', '(allow default)', `(deny file-write* (subpath "${real(paths.home)}"))`]);
   });
 
-  it('keeps a run’s git config pairs inside the wall, after its own', () => {
+  onHost('keeps a run’s git config pairs inside the wall, after its own', () => {
     const wall = ownHomeWall([['hook.briefy-push.event', 'pre-push']]);
     if (!wall.ok) return;
     const { file, args } = wall.value.wrap('/bin/sh', ['-c', 'git config --get hook.briefy-push.event; git config --get gc.auto']);
