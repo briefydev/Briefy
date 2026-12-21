@@ -66,7 +66,7 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
   const mirror = (): Mirror | null => {
     const call = markOf(MIRROR, ['elementOf', 'find', 'coverOf', 'changed']);
     const guard = (v: unknown): Guard | null => isRecord(v) && Object.values(v).every((x) => typeof x === 'string') ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x)])) : null;
-    return call === null ? null : { nameOf: (el) => asLine(call('nameOf', [el])) ?? '', currentGuard: (el) => guard(call('currentGuard', [el])), elementOf: (ref) => asElement(call('elementOf', [ref])), find: (role, name) => asElement(call('find', [role, name])), coverOf: (el) => asLine(call('coverOf', [el])), changed: (ref, el, observation) => asLine(call('changed', [ref, el, observation])), scrolled: (dir) => asLine(call('scrolled', [dir])) };
+    return call === null ? null : { nameOf: (el) => asLine(call('nameOf', [el])) ?? '', currentGuard: (el) => guard(call('currentGuard', [el])), elementOf: (ref) => asElement(call('elementOf', [ref])), find: (role, name) => { const v = call('find', [role, name]); return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : asElement(v); }, coverOf: (el) => asLine(call('coverOf', [el])), changed: (ref, el, observation) => asLine(call('changed', [ref, el, observation])), scrolled: (dir) => asLine(call('scrolled', [dir])) };
   };
   const settle = (): Settle | null => {
     const call = markOf(SETTLE, ['settled', 'quiet']);
@@ -90,6 +90,12 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
     if (moved !== null) return { el: null, error: `${ref}${CHANGED}${moved}` };
     return el === null ? null : { el, m, error: null };
   };
+  /** The element a step names by its words, or why not: none, or several that only hold them. */
+  const byName = (n: Named, m: Mirror): Found => {
+    const found = m.find(n.role ?? '', n.name ?? '');
+    if (found === null) return { el: null, error: `nothing called ${say(n)} on this page` };
+    return found instanceof Element ? { el: found, m, error: null } : { el: null, error: `${say(n)} could be any of ${String(found.length)}, none by exactly these words: ${found.join(' · ')} — name one by its ref` };
+  };
   /** The element a step names: by ref while the page still has it, else by its words — or why not. */
   const targetOf = (n: Named, o = { guarded: true }): Found => {
     const m = mirror();
@@ -97,8 +103,7 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
     const found = n.ref === undefined ? null : byRef(n.ref, m, o, n.observation);
     if (found !== null) return found;
     if (n.ref !== undefined && n.name === undefined) return { el: null, error: `${n.ref} is stale: the page no longer has it` };
-    const byName = m.find(n.role ?? '', n.name ?? '');
-    return byName === null ? { el: null, error: `nothing called ${say(n)} on this page` } : { el: byName, m, error: null };
+    return byName(n, m);
   };
   const visible = (el: Element): boolean => el instanceof HTMLElement && el.checkVisibility();
   const isField = (el: Element): el is HTMLInputElement | HTMLTextAreaElement => el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
@@ -173,20 +178,16 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
   };
 
   /** A click whose element a dialog covers, as a person makes it (2026-09-24, Google Flights): a field already
-   *  opened into that dialog — "Where to?" once the origin is picked — is where the keys go, and the click is taken;
-   *  a picker opened over anything else — the dates over Search — gets Escape once, two frames or a beat, and the
-   *  click again. A cover Escape does not close is said as before. */
+   *  opened into that dialog — "Where to?" once the origin is picked — is where the keys go, and the click is taken.
+   *  Any other cover is said with its ref and left as it is: it may hold words not yet saved, and whether it goes
+   *  is the step author's choice. */
   const clickPast = async (n: Named, at: number): Promise<string | null> => {
     // Suggestions can arrive after typing's short wait. Wait for this exact named option, without pressing
     // anything; click resolves it again and keeps the normal disabled, stale-ref and obstruction checks.
     if (namedOption(n)) await until(() => targetOf(n).el !== null, OPTION_MS, say(n));
     const first = click(n, at);
     const el = first?.includes(`${COVERED}dialog `) === true ? targetOf(n).el : null;
-    if (el === null) return first;
-    if (editable(el) && (typing()?.inDialog(el) ?? null) !== null) return null;
-    key('Escape');
-    await new Promise((resolve) => { requestAnimationFrame(() => { requestAnimationFrame(resolve); }); setTimeout(resolve, trust.ms); });
-    return click(n, at);
+    return el !== null && editable(el) && (typing()?.inDialog(el) ?? null) !== null ? null : first;
   };
 
   /** The click this program made that the page never answered, when the failure points straight at it (T6
