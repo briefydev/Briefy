@@ -13,7 +13,7 @@
 import { NOT_STARTED } from '../core/board.js';
 import { BY_YOU } from '../tools/types.js';
 import { FRONT } from '../core/budgets.js';
-import { goalDropState, goalTally, type EventBus, type Stamped } from '../core/events.js';
+import { goalDropState, goalTally, type EventBus, type NewsAbout, type Stamped } from '../core/events.js';
 import { STOPPED_BY_BRIEFY, FRONT_ONLY, liftSaid, OWN_SESSION, redAsBefore, pausedLine, plural, stoppedBy, stoppedByYou } from '../core/words.js';
 export { shownNews } from '../core/words.js';
 import { waitShort } from './goal-block.js';
@@ -176,7 +176,10 @@ const routine = (e: Stamped): boolean => {
 };
 
 /** One line of the front's news, and whether it is routine (`routine`). */
-type News = { readonly line: string; readonly routine: boolean };
+type News = { readonly line: string; readonly routine: boolean; readonly about: readonly NewsAbout[] };
+
+/** What a line of news is about, off its event: the task it names, and whether the work failed. */
+const aboutOf = (e: Stamped): NewsAbout => ({ ...(e.type.startsWith('task.') && 'taskId' in e && typeof e.taskId === 'string' ? { taskId: e.taskId } : {}), ...(e.type === 'task.failed' || (e.type === 'goal.done' && e.failed > 0) ? { failed: true as const } : {}) });
 
 /** A verdict, kept for the finish it lets through: one that ran no check, or the judge took over red, is said done. */
 const heardVerdict = (gates: Map<string, string>, e: Of<'task.verified'>): void => {
@@ -196,7 +199,7 @@ export type Wake = { readonly stop: () => void };
 /** `push` runs one turn on the front with the lines as its input and resolves when it is over; the wake never
  *  runs two at once, and lines that land during one wait for it. `routine`: every line of the batch is, so the front
  *  says it without its model (`routine`); one line that is not sends the whole batch to the model. */
-export type WakeOptions = { readonly bus: EventBus; readonly push: (input: string, routine: boolean) => Promise<void>; readonly taskOf?: TaskOf };
+export type WakeOptions = { readonly bus: EventBus; readonly push: (input: string, routine: boolean, news: readonly NewsAbout[]) => Promise<void>; readonly taskOf?: TaskOf };
 
 /** A race's news: while it runs its rooms' checks and reviews are not news and no merge is offered (2026-09-30: "merge it
  *  with /merge 5" over a room still racing); as it settles, the winner. */
@@ -265,13 +268,13 @@ const reviewing = (late: (news: News) => void, taskOf: TaskOf): { readonly heard
 };
 
 /** A done line and what ended its wait for the review, as one report: routine only where both are. */
-const joined = (done: News, news: News | null): News => (news === null ? done : { line: `${done.line}\n${news.line}`, routine: done.routine && news.routine });
+const joined = (done: News, news: News | null): News => (news === null ? done : { line: `${done.line}\n${news.line}`, routine: done.routine && news.routine, about: [...done.about, ...news.about] });
 
 /** What one event says, and whether it is routine. A race's own word (`raced`) is never: it settles who won. */
 const newsOf = (e: Stamped, raced: string | null | undefined, gates: Gates, reads: { readonly goalOf: GoalOf }): News | null => {
-  if (raced !== undefined) return raced === null ? null : { line: raced, routine: false };
+  if (raced !== undefined) return raced === null ? null : { line: raced, routine: false, about: [aboutOf(e)] };
   const line = wakeLine(e, gates, reads.goalOf);
-  return line === null ? null : { line, routine: routine(e) };
+  return line === null ? null : { line, routine: routine(e), about: [aboutOf(e)] };
 };
 
 export const createWake = (o: WakeOptions): Wake => {
@@ -284,7 +287,7 @@ export const createWake = (o: WakeOptions): Wake => {
     running = true;
     const batch = waiting.splice(0);
     try {
-      await o.push(`${EVENT_PREFIX}${batch.map((n) => n.line).join('\n')}`, batch.every((n) => n.routine));
+      await o.push(`${EVENT_PREFIX}${batch.map((n) => n.line).join('\n')}`, batch.every((n) => n.routine), batch.flatMap((n) => n.about));
     } finally {
       running = false;
     }

@@ -52,10 +52,7 @@ const lineOf = (i: Issue): string => [i.title, '', i.body.slice(0, BODY_CHARS), 
 export type IssueTaker = Looks;
 
 /** Whether the intake runs here: `/settings issues off` stops it everywhere, the folder in `issuesOff` here alone. */
-const intakeOn = async (path: string, folder: string): Promise<boolean> => {
-  const config = await heldConfig(path);
-  return featureOn(config, 'issues') && !config.issuesOff.includes(folder);
-};
+const intakeOn = async (path: string, folder: string): Promise<boolean> => { const config = await heldConfig(path); return featureOn(config, 'issues') && !config.issuesOff.includes(folder); };
 
 /** `file` is the front's door, in words it answers with (`→ implement #7 …`); absent — no front up — nothing is taken.
  *  The config is read at each look, so turning the intake off counts at the next one. */

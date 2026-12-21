@@ -97,10 +97,9 @@ const keptHere = (row: TaskRow | undefined, repo: string): boolean => {
   return (row.state === 'paused' || row.state === 'queued' || (row.state === 'done' && feedbackKept(row))) && (row.repo === '' || row.repo === repo);
 };
 
-/** How far back a task's tells and starts are read for the ones still kept. */
 const TOLD_READ = 500;
-/** **What a task not running was told and no leg has taken yet**, read back from the store as a runner starts, so a
- *  restart loses none: each was saved `queued`, and the first leg after it begins with a `task.started`. */
+/** **What a task not running was told and no leg has taken yet**, read back from the store (its last `TOLD_READ` tells
+ *  and starts) as a runner starts, so a restart loses none: each was saved `queued`, and the next leg begins with a start. */
 export const keptTells = (store: Pick<Store, 'tasks' | 'events'>, repo: string): Map<string, string[]> => {
   const kept = new Map<string, string[]>();
   for (const row of taskRows(store).filter((r) => keptHere(r, repo))) {
