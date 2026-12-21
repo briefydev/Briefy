@@ -1,0 +1,57 @@
+// **A push asks at git's own signal** (`githooks(5)`, pre-push): a hook added to the line's git by runtime config pairs
+// (`git help config`, hook.<name>.command), run beside the repository's own hooks, so a push from a script, an alias or
+// another program asks as a typed `git push` does. Asked over the workers' hook channel (`workers/hooks.ts`).
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { z } from 'zod';
+import { configEnv } from '../harness/git-shut.js';
+import { workerEnv } from '../workers/env.js';
+import { answersOf, commandFor, watchHooks, type HookDialect } from '../workers/hooks.js';
+
+const PUSH = z.object({ remote: z.string(), url: z.string(), refs: z.array(z.string()) });
+/** One push as git hands it to the hook: the remote's name, its address, and a line per ref it sends. */
+export type Push = z.infer<typeof PUSH>;
+/** What the hook writes: its arguments and stdin in base64, so any byte a remote's address holds stays JSON. */
+const SENT = z.object({ push: z.string() });
+const ALLOW = 'allow';
+/** The push read as the tool call it is; anything else stays as it came, unreadable, and so refused. */
+const DIALECT: HookDialect = {
+  read: (_event, raw) => {
+    const sent = SENT.safeParse(raw);
+    if (!sent.success) return raw;
+    const [remote = '', url = '', ...refs] = Buffer.from(sent.data.push, 'base64').toString('utf8').split('\n');
+    return { hook_event_name: 'PreToolUse', tool_name: 'git push', tool_input: { remote, url, refs: refs.filter((r) => r !== '') } };
+  },
+  answer: (a) => a.permissionDecision,
+};
+
+/** The hook git runs. A function, so the arguments git appends (`sh -c '<command> "$@"'`) reach it; it succeeds only on
+ *  an allow, so a request taken, unread or unanswered stops the push. */
+const hookCommand = (dir: string): string =>
+  `f() { { printf '%s\\n%s\\n' "$1" "$2"; cat; } | base64 | tr -d '\\n' | { b=$(cat); printf '{"push":"%s"}' "$b"; } | { o=$(${commandFor(dir, 'PreToolUse')}); [ "$o" = ${ALLOW} ]; }; }; f`;
+
+/** The card's reason: what is sent, and where. */
+export const pushSaid = (p: Push): string => {
+  const sent = p.refs.map((line) => { const [from = '', , to = ''] = line.split(' '); return `${from} to ${to}`; }).join(', ');
+  return `it publishes: git sends ${sent === '' ? 'its refs' : sent} to ${p.remote === p.url ? p.url : `${p.remote} (${p.url})`}`;
+};
+
+/** **Every push of one run, asked as git starts it**: `env` for the run, `close` once it has ended. A push after that is
+ *  refused at once: its request folder is gone. */
+export const pushAsks = (ask: (push: Push) => Promise<boolean>): { readonly env: Readonly<Record<string, string>>; readonly close: () => void } => {
+  const dir = join(mkdtempSync(join(tmpdir(), 'briefy-push-')), 'asks');
+  const watch = watchHooks(dir, async (hook) => {
+    const push = hook.hook_event_name === 'PreToolUse' ? PUSH.safeParse(hook.tool_input) : null;
+    // A card that cannot be raised, its turn over, is a no: never a push that goes on unasked.
+    return { permissionDecision: push?.success === true && (await ask(push.data).catch(() => false)) ? 'allow' : 'deny' };
+  }, 'pass', DIALECT);
+  const pairs = [['hook.briefy-push.event', 'pre-push'], ['hook.briefy-push.command', hookCommand(dir)]] as const;
+  return {
+    env: configEnv(pairs, Number(workerEnv()['GIT_CONFIG_COUNT'] ?? '0')),
+    close: () => {
+      watch.close();
+      for (const made of [dirname(dir), answersOf(dir)]) rmSync(made, { recursive: true, force: true });
+    },
+  };
+};

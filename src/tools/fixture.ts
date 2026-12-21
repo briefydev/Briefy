@@ -1,5 +1,5 @@
 // Test-only: a ToolContext every tool test needs (R7: one place for the boilerplate).
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createBus, type Stamped } from '../core/events.js';
@@ -7,6 +7,7 @@ import { noTasks } from '../harness/fixture.js';
 import { createCurator } from '../memory/curator.js';
 import { openStore } from '../memory/store.js';
 import { ok } from '../core/result.js';
+import { gitIn, tempDir } from '../workers/fixture.js';
 import type { ToolContext } from './types.js';
 
 export const toolCtx = (cwd: string = process.cwd(), existing?: Pick<ToolContext, 'store' | 'bus' | 'curator'>): ToolContext => {
@@ -25,3 +26,15 @@ export const watchedCtx = (name: string): { readonly dir: string; readonly ctx: 
   ctx.bus.subscribe((e) => events.push(e));
   return { dir, ctx, events };
 };
+
+/** A work repo with one commit and a bare remote beside it, named `origin`: a push's two ends. */
+export const remotePair = async (): Promise<{ readonly work: string; readonly remote: string }> => {
+  const dir = realpathSync(await tempDir()), work = join(dir, 'work'), remote = join(dir, 'remote.git');
+  gitIn(dir, ['init', '-q', '--bare', remote]);
+  gitIn(dir, ['init', '-q', work]);
+  gitIn(work, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'one']);
+  gitIn(work, ['remote', 'add', 'origin', remote]);
+  return { work, remote };
+};
+/** The branches a repo holds, one a line. */
+export const branchesIn = (repo: string): string => gitIn(repo, ['branch', '--format=%(refname:short)']);

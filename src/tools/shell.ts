@@ -13,7 +13,8 @@ import { measuring } from '../harness/made-here.js';
 import { scratchEnv, turnScratch } from '../harness/turn-scratch.js';
 import { settleSnap } from '../harness/snapshot.js';
 import { defineTool, toolOk, type ToolContext } from './types.js';
-import { namesOwnHome } from './hard-limit.js';
+import { namesOwnHome, PUBLISHING, UNREAD_LINE } from './hard-limit.js';
+import { pushAsks, pushSaid } from './push-ask.js';
 import { askedOf, skipped, weighed, type Snap } from './weighed.js';
 
 /** "run …", "please run: …": the words a person puts before the command they mean. */
@@ -50,9 +51,10 @@ export const shell = measuring(defineTool({
     const { why, snap } = await weighed({ kind: 'shell', command: input.command, ...(background ? { background } : {}) }, ctx, jail !== undefined);
     const no = typed ? null : await refused(input.command, why, ctx);
     if (no !== null) return err(no);
+    const pushes = pushesOf(input.command, ctx, { typed, why });
     // A line left running is settled a beat after its start: later, the copy would take the person's own edits back too.
-    if (background) return kept(await startedOn(input.command, ctx, jail), snap, input.command, ctx);
-    return kept(await ran(input.command, ctx, jail), snap, input.command, ctx);
+    if (background) return kept(await startedOn(input.command, ctx, jail, pushes), snap, input.command, ctx);
+    return kept(await ran(input.command, ctx, jail, pushes), snap, input.command, ctx);
   },
 }));
 
@@ -61,6 +63,13 @@ const wallFor = (command: string, cwd: string): Jail | undefined => {
   const wall = namesOwnHome(cwd, command) ? ownHomeWall() : null;
   return wall?.ok === true ? wall.value : undefined;
 };
+type Pushes = ReturnType<typeof pushAsks>;
+/** A line run here, foreground or left running, behind `jail` where one is given, its pushes asked by `pushes`. */
+type Run = (command: string, ctx: ToolContext, jail?: Jail, pushes?: Pushes) => Promise<Result<string, string>>;
+/** **A push nobody has answered for yet asks as git starts it**, wherever in the line it is: a script's, an alias's.
+ *  None where the person typed the line, or said yes to a card that named publishing. */
+const pushesOf = (command: string, ctx: ToolContext, { typed, why }: { readonly typed: boolean; readonly why: string | null }): Pushes | undefined =>
+  (typed || why === PUBLISHING || why === UNREAD_LINE ? undefined : pushAsks(async (push) => await ctx.ask(askedOf(command, pushSaid(push)), ['y', 'n']) === 'y'));
 /** Why a line that asks first does not run, or null: answered at once on full-auto at a look or a secret, else the card's no. */
 const refused = async (command: string, why: string | null, ctx: ToolContext): Promise<string | null> =>
   why === null ? null : skipped(why, ctx) ?? (await ctx.ask(askedOf(command, why), ['y', 'n']) === 'y' ? null : 'denied by user: shell');
@@ -88,11 +97,12 @@ const stopLeft = async (pid: number, cwd: string, signal: 'SIGTERM' | 'SIGKILL' 
   if (await endedIn(pid, STOP_WAIT_MS)) return toolOk(signal === 'SIGTERM' ? `stopped pid ${String(pid)} and what it started` : `killed pid ${String(pid)} and what it started: it did not end when told to stop`);
   return signal === 'SIGTERM' ? stopLeft(pid, cwd, 'SIGKILL') : err(`pid ${String(pid)} was told to stop, then killed, and has not ended yet — ask again, or stop it with a kill line`);
 };
-const startedOn = async (command: string, ctx: ToolContext, jail?: Jail): Promise<Result<string, string>> => {
-  // A program that ended by itself is forgotten at once: its number may be another program's later.
+const startedOn: Run = async (command, ctx, jail, pushes) => {
+  // A program that ended by itself is forgotten at once: its number may be another program's later. Its pushes ask
+  // while it runs.
   const run = { over: false };
-  const started = await startShell(ctx.cwd, command, jail, (pid) => { run.over = true; leftOn.delete(pid); });
-  if (!started.ok) return started;
+  const started = await startShell(ctx.cwd, command, jail, { ended: (pid) => { run.over = true; leftOn.delete(pid); pushes?.close(); }, ...(pushes === undefined ? {} : { env: pushes.env }) });
+  if (!started.ok) { pushes?.close(); return started; }
   if (!run.over) leftOn.set(started.value, ctx.cwd);
   const pid = String(started.value);
   // One beat first: a line that puts its own program in the background (`server &`) ends its shell at once, and Briefy
@@ -108,9 +118,10 @@ const WINDOWED: ReadonlySet<string> = new Set(['open', 'osascript']);
 
 /** The line, run once as the person, in this folder — behind `jail` where it names Briefy's own home. The turn's stop
  *  reaches it: Esc, the turn over, or the daemon closing the front stops its whole group. */
-const ran = async (command: string, ctx: ToolContext, jail?: Jail): Promise<Result<string, string>> => {
+const ran: Run = async (command, ctx, jail, pushes) => {
   const temp = await tempOf(ctx);
-  const run = answered(await runShell(ctx.cwd, command, jail, { ...(ctx.signal === undefined ? {} : { signal: ctx.signal }), env: temp === null ? {} : scratchEnv(temp) }));
+  const env = { ...(temp === null ? {} : scratchEnv(temp)), ...pushes?.env };
+  const run = answered(await runShell(ctx.cwd, command, jail, { ...(ctx.signal === undefined ? {} : { signal: ctx.signal }), env }).finally(() => pushes?.close()));
   return run.ok && WINDOWED.has(deskProgram(command) ?? '') ? toolOk(`${run.value}\n${SEEN}`) : run;
 };
 

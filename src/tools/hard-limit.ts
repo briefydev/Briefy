@@ -45,6 +45,7 @@ const own = (place: string): boolean => ownHome(place) && !ownLog(place);
 const PIECES = /[\s'"=@:,;|&()<>`]+/u;
 
 export const SPENDS = 'it spends money';
+export const PUBLISHING = 'it publishes';
 /** Said of a line the scan could not read whole: a quote, a group or a heredoc left open, so a push may be hidden in it. */
 export const UNREAD_LINE = 'it could not be read whole, and may publish';
 export const READS_SECRET = 'it reads a secret';
@@ -94,7 +95,7 @@ const publishes = (run: readonly string[]): boolean => run.some((_w, i) => {
 const stashLost = (run: readonly string[]): boolean => { const at = gitVerbAt(run); return run[at] === 'stash' && ['drop', 'clear'].includes(run[at + 1] ?? ''); };
 const RUN_LIMITS: readonly (readonly [(name: string, run: readonly string[]) => boolean, string])[] = [
   [(name) => ADMIN.has(name), 'it runs as the administrator'],
-  [(_name, run) => publishes(run), 'it publishes'],
+  [(_name, run) => publishes(run), PUBLISHING],
   [(name) => name === KEYCHAIN, READS_KEYCHAIN],
   [(name, run) => MACHINE.has(name) || (name === 'defaults' && DEFAULTS_WRITE.has(run[1] ?? '')), 'it reaches the machine’s settings or clipboard'],
   [(name, run) => NETWORK.has(name) || (name === 'rsync' && run.some((w) => AWAY.test(w))), 'it reaches another machine'],
