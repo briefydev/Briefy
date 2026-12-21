@@ -22,8 +22,9 @@ export const SPEND_RESERVATIONS_V66: readonly string[] = [
   "ALTER TABLE spend_reservations ADD COLUMN proof TEXT NOT NULL DEFAULT 'invocations' CHECK (proof IN ('invocations', 'ledger'))",
   'ALTER TABLE spend_reservations ADD COLUMN unknown INTEGER NOT NULL DEFAULT 0',
 ];
-/** Why a task's next leg waits: a call of its last leg has not ended, so its usage may still come (`harness/spend-reservations.ts`). */
-export const PRIOR_OPEN = 'a call of its last leg has not ended yet — /resume once it has, or after Briefy restarts';
+/** Why a task's next leg waits: its last dispatch, or a call under it, has not ended, so its usage may still come
+ *  (`harness/spend-reservations.ts`). */
+export const PRIOR_OPEN = 'its prior dispatch is still open — /resume once it has ended, or after Briefy restarts';
 export type SpendReservationStore = {
   /** `lost`: the claims closed as unknown, which no proof will settle and every balance still counts. */
   readonly reserveSpend: (ask: SpendIdentity & { readonly proof?: 'ledger' }, grant: (open: readonly SpendReservation[], current: SpendReservation | undefined, lost: readonly SpendReservation[]) => number | string) => Result<SpendReservation | string, Error>;

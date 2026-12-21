@@ -127,8 +127,9 @@ const closeUnknown = (store: Store, claim: SpendReservation): true => {
   return true;
 };
 
-/** A raw claim, settled where every call under it proved its usage after its dispatch ended; else unknown once no call
- *  under it is still open, or once the process that could prove one is gone. */
+/** A raw claim, settled where every call under it proved its usage after its dispatch ended; else unknown once its
+ *  dispatch ended with no call under it still open, or once the process that could prove one is gone. A dispatch not
+ *  ended may still begin a call, so it stays open and its task's replacement is refused. */
 const closeRaw = (store: Store, claim: SpendReservation, o: { readonly gone: boolean }): boolean => {
   const calls = claim.producer === null ? [] : sourceUsage(store, claim);
   if (claim.producer === 'raw-openai-invocation' && claim.endedAt !== null && calls.every(complete)) {
@@ -136,13 +137,13 @@ const closeRaw = (store: Store, claim: SpendReservation, o: { readonly gone: boo
     if (!closed.ok) throw closed.error;
     return closed.value === 1;
   }
-  return (o.gone || calls.every((row) => row.consumerOutcome !== null)) && closeUnknown(store, claim);
+  return (o.gone || (claim.endedAt !== null && calls.every((row) => row.consumerOutcome !== null))) && closeUnknown(store, claim);
 };
 
 /** A raw OpenAI producer is durably installed before any call and fenced closed before any refund. A ledger claim is
- *  closed by its leg's end, settled or as unknown (`closeLedger`). A raw claim no proof can settle any more — every
- *  call under it ended, one cut off without its usage, or none began — closes as unknown: true where it is no longer
- *  open. `gone`: the process that could prove it has stopped, so a call still open never will. */
+ *  closed by its leg's end, settled or as unknown (`closeLedger`). A raw claim no proof can settle any more — its
+ *  dispatch ended and every call under it ended, one cut off without its usage — closes as unknown: true where it is
+ *  no longer open. `gone`: the process that could prove it has stopped, so a call still open never will. */
 export const settleReservation = (store: Store, identity: SpendIdentity, o: { readonly gone?: boolean } = {}): boolean => {
   const settled = store.transaction(() => attempt(() => {
     const open = store.spendReservations();
