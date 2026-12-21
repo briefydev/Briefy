@@ -149,11 +149,15 @@ const eventOwner = z.object({ taskId: z.string().optional(), goalId: z.string().
 const completionHistory = (events: readonly RecordedRow[], kind: 'task' | 'goal', id: unknown): readonly unknown[] =>
   events.filter((event) => [`${kind}.done`, kind === 'task' ? 'task.started' : 'goal.resumed'].includes(String(event['type']))
     && eventOwner.parse(JSON.parse(String(event['body'])))[kind === 'task' ? 'taskId' : 'goalId'] === id).map((event) => event['seq']);
+/** The board's count of a task's branch (`row-news.ts`), read from git after the task reports. */
+const CHANGE_COUNTS = new Set(['change_added', 'change_removed', 'change_files']);
 const terminalFields = (row: RecordedRow, after: readonly RecordedRow[]): readonly string[] => {
   const current = after.find((r) => r['id'] === row['id']), path = row['worktree'];
   // results.ts clears a reclaimed checkout; the branch and every outcome field still have to survive.
   const reclaimed = typeof path === 'string' && path !== '' && current?.['worktree'] === '' && !existsSync(path);
-  return Object.keys(row).filter((key) => key !== 'updated_at' && !(key === 'worktree' && reclaimed));
+  // A kill as the task finishes can come before its count is read; the next boot may read it, never change one read.
+  const uncounted = (key: string): boolean => CHANGE_COUNTS.has(key) && row[key] === null;
+  return Object.keys(row).filter((key) => key !== 'updated_at' && !(key === 'worktree' && reclaimed) && !uncounted(key));
 };
 
 /** Committed outcomes cannot be reopened, rewritten or completed again by automatic recovery. */
