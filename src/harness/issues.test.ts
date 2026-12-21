@@ -1,10 +1,10 @@
 // Issues in, merged PRs out (`issues.ts`): an issue labelled `briefy` is filed as work once, answered on the issue, and
 // its PR closes it.
+import { describe, expect, it } from 'vitest';
+import { err, ok, type Result } from '../core/result.js';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { err, ok, type Result } from '../core/result.js';
 import type { Gh } from './gh.js';
 import { issueRef, takeIssues } from './issues.js';
 import { proofBody } from './pr-body.js';
