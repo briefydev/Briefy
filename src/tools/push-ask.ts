@@ -39,7 +39,7 @@ export const pushSaid = (p: Push): string => {
 
 /** **Every push of one run, asked as git starts it**: `env` for the run, `close` once it has ended. A push after that is
  *  refused at once: its request folder is gone. */
-export const pushAsks = async (ask: (push: Push) => Promise<boolean>): Promise<{ readonly env: Readonly<Record<string, string>>; readonly close: () => Promise<void> }> => {
+export const pushAsks = async (ask: (push: Push) => Promise<boolean>): Promise<{ readonly env: Readonly<Record<string, string>>; readonly pairs: readonly (readonly [string, string])[]; readonly close: () => Promise<void> }> => {
   const dir = join(await mkdtemp(join(tmpdir(), 'briefy-push-')), 'asks');
   const watch = watchHooks(dir, async (hook) => {
     const push = hook.hook_event_name === 'PreToolUse' ? PUSH.safeParse(hook.tool_input) : null;
@@ -49,6 +49,7 @@ export const pushAsks = async (ask: (push: Push) => Promise<boolean>): Promise<{
   const pairs = [['hook.briefy-push.event', 'pre-push'], ['hook.briefy-push.command', hookCommand(dir)]] as const;
   return {
     env: configEnv(pairs, Number(workerEnv()['GIT_CONFIG_COUNT'] ?? '0')),
+    pairs,
     close: async () => {
       watch.close();
       await Promise.all([dirname(dir), answersOf(dir)].map((made) => rm(made, { recursive: true, force: true })));

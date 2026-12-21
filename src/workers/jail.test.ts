@@ -179,6 +179,13 @@ describe('the jail', () => {
     expect(args[1]?.split('\n').slice(0, 3)).toEqual(['(version 1)', '(allow default)', `(deny file-write* (subpath "${real(paths.home)}"))`]);
   });
 
+  onHost('keeps a run’s git config pairs inside the wall, after its own', () => {
+    const wall = ownHomeWall([['hook.briefy-push.event', 'pre-push']]);
+    if (!wall.ok) return;
+    const { file, args } = wall.value.wrap('/bin/sh', ['-c', 'git config --get hook.briefy-push.event; git config --get gc.auto']);
+    expect(execFileSync(file, args, { encoding: 'utf8' })).toBe('pre-push\n0\n');
+  });
+
   it('limits worker sockets to private scratch', () => {
     expect(seatbeltProfile(spec({ net: 'loopback' }))).not.toContain('(local unix-socket');
     const worker = seatbeltProfile(spec({ scratch: '/worker/private' }));

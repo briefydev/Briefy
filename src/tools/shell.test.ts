@@ -516,7 +516,7 @@ describe('an undo snapshot instead of a card', () => {
     const dir = await folder(), at = watched(dir, 'full-auto');
     keepRule(at.ctx, 'ask me before you run terraform', at.ctx.repo);
     await at.gate.call('r', 'shell', { command: 'terraform plan' });
-    expect(at.asked).toEqual([expect.stringContaining('Your rule says to ask first: ask me before run terraform')]);
+    expect(at.asked).toEqual([expect.stringContaining('Your rule says to ask first: ask me before you run terraform')]);
   });
 
   it('reads a secret’s name in a search, and the example file, as no secret', async () => {
