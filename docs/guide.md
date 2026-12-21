@@ -395,7 +395,10 @@ this machine and shows how often it would have fired; then you choose whether it
 
 - **Your browser, signed in as you.** Ask, *"check that the pricing page lists three plans"*, and Briefy
   works out the clicks through its extension, a Chromium debug port, or a browser of its own (`/browser`). A risky
-  press like *Delete*, *Send* or *Pay* waits for you. `/login <site>` keeps a password sealed; the model never sees it.
+  press like *Delete*, *Send* or *Pay* waits for you. A worker's own browser also holds any press that submits a card
+  field (a form field marked for a card number, expiry, security code or payment amount, in the press's form or in a
+  payment provider's frame inside it) as a payment, whatever the button says; "never ask me" never lets a payment
+  through. `/login <site>` keeps a password sealed; the model never sees it.
   `/browser pair` writes one small helper file into your browsers' own folders, so the extension can find Briefy;
   nothing is written there before you ask.
   A run task whose worker leaves the app answering on the task's `$PORT` is checked in the paired browser when it

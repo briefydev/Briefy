@@ -18,7 +18,7 @@ import { failedKind, heal, repeatKey, whyLine, type Healing, type Obstacle, type
 import { filesUnasked, gated, outcomeOf, targetOf } from './gate.js';
 import { planSteps, stepSaid, type Before, type PlanStep, type RunStep } from './plan.js';
 import { inScope, isWrite, scopeOf, scopeSaid, siteOf, writesAfter, type Scope } from './scope.js';
-import { pressSaid } from './simulate.js';
+import { consequenceOf } from './simulate.js';
 import { removalUnasked, unaskedSaid } from './removal.js';
 import { given } from './addresses.js';
 import type { Ask, DriveDeps, Finding } from './drive.js';
@@ -299,15 +299,15 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
   /** The prediction and its permission outcome, shared by freshly planned and kept steps. */
   const pressAfterLook = async (step: RunStep, at: { readonly line: string; readonly origin: string }): Promise<Stop | null> => {
     const { line, origin } = at;
-    const seen = pressSaid(line);
+    const does = consequenceOf(line);
     // The worker's unsettled prediction reaches the same gate as its tools: ask, or park on full-auto.
-    if (!(await carded(step, `${stepSaid(step)} on ${line} at ${origin} — ${seen}`, origin))) return stop(`${d.profile() === 'full-auto' ? 'not pressed' : 'you refused'} ${stepSaid(step)}: ${seen}`);
+    if (!(await carded(step, `${stepSaid(step)} on ${line} at ${origin} — ${does.said}`, does.reach(origin)))) return stop(`${d.profile() === 'full-auto' ? 'not pressed' : 'you refused'} ${stepSaid(step)}: ${does.said}`);
     return cleared();
   };
-  /** One card on the step at hand: its words, the origin its reach is said by. */
+  /** One card on the step at hand: its words and its reach, which names the origin. */
   // The worker's request uses the same tool identity as its MCP/relay acts, so the existing gate reads its world
   // change reach. A bare "browser"/"device" is unknown to that gate and full-auto would allow it as local work.
-  const carded = (step: RunStep, what: string, origin: string): Promise<boolean> => d.card({ tool: `mcp__briefy__${d.words.hands}`, input: { goal: ask.goal, step: stepSaid(step) }, what: `${d.words.hands}: ${what}`, blastRadius: worldChangeReach(origin), reversible: false });
+  const carded = (step: RunStep, what: string, reach: string): Promise<boolean> => d.card({ tool: `mcp__briefy__${d.words.hands}`, input: { goal: ask.goal, step: stepSaid(step) }, what: `${d.words.hands}: ${what}`, blastRadius: reach, reversible: false });
   /** The step at hand read and let through: it runs at the head of the next batch. */
   const cleared = (): null => { s.simulated.add(s.at); return null; };
   /** Files the person's words never named and this goal never downloaded, into a page — where a page's words would
@@ -316,12 +316,12 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
   const filesIn = async (step: RunStep, files: readonly string[], origin: string): Promise<Stop | null> => {
     const what = `${stepSaid(step)} at ${origin} — ${files.join(', ')}: a file your words never named`;
     if (d.profile() === 'full-auto') return stop(`not put in: ${what}, and full-auto asks nobody — name it in your own line`);
-    return (await carded(step, what, origin)) ? cleared() : stop(`you refused ${what}`);
+    return (await carded(step, what, worldChangeReach(origin))) ? cleared() : stop(`you refused ${what}`);
   };
   /** A press that takes away what the person never asked to lose: one card, whatever the dial; refused, the goal stops. */
   const unaskedRemoval = async (step: RunStep, line: string, origin: string): Promise<Stop | null> => {
     const why = `${outcomeOf(step) || 'it removes something'}; ${unaskedSaid(ask)}`;
-    return (await carded(step, `${stepSaid(step)} on ${line} at ${origin} — ${why}`, origin)) ? cleared() : stop(`not pressed: ${stepSaid(step)} — ${why}`);
+    return (await carded(step, `${stepSaid(step)} on ${line} at ${origin} — ${why}`, worldChangeReach(origin))) ? cleared() : stop(`not pressed: ${stepSaid(step)} — ${why}`);
   };
   /** A settle that ran out: said, the page read as it is, and the plan goes on past the wait — a wait this driver
    *  added to a batch is nobody's step, and the plan's next step is not skipped for it. */

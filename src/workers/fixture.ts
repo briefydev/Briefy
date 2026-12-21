@@ -343,10 +343,11 @@ export const servePage = (html: string): Promise<{ readonly server: Server; read
   });
 const HTTP_OK = 200;
 
-/** A headless session faked on one page — where it is, what each selector's control says — recording what was
+/** A headless session faked on one page — where it is, what each selector's control says, which presses submit payment
+ *  fields — recording what was
  *  pressed, read and closed: for a test of what is done *with* a session; the session itself is opened for real
  *  in `browser.test.ts`. A press answers as the real one does, with the page's title and where it is. */
-export const fakeSession = (o: { readonly where?: string; readonly controls?: Readonly<Record<string, string>> } = {}): { readonly session: BrowserSession; readonly pressed: string[]; readonly read: string[]; readonly closed: string[] } => {
+export const fakeSession = (o: { readonly where?: string; readonly controls?: Readonly<Record<string, string>>; readonly paying?: readonly string[] } = {}): { readonly session: BrowserSession; readonly pressed: string[]; readonly read: string[]; readonly closed: string[] } => {
   const where = o.where ?? 'http://localhost:3000/';
   const pressed: string[] = [];
   const read: string[] = [];
@@ -357,7 +358,7 @@ export const fakeSession = (o: { readonly where?: string; readonly controls?: Re
     click: (selector) => { pressed.push(selector); return Promise.resolve(ok(`Todos — ${where}`)); },
     type: say('typed'), select: say('selected'),
     at: () => where,
-    control: (selector) => { read.push(selector); const c = o.controls?.[selector]; return Promise.resolve(c === undefined ? err(`no control at ${selector}`) : ok(c)); },
+    control: (selector) => { read.push(selector); const c = o.controls?.[selector]; return Promise.resolve(c === undefined ? err(`no control at ${selector}`) : ok({ line: c, pays: o.paying?.includes(selector) === true })); },
     text: say('text'), controls: say(''),
     screenshot: say('shot'),
     console: () => [],

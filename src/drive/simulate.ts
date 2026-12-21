@@ -3,6 +3,7 @@
 // look ahead first: every such press asks, or parks under full-auto. Money is named as money (§13).
 import { isLoopbackUrl } from '../core/hosts.js';
 import { movesMoney } from '../core/money.js';
+import { paymentReach, worldChangeReach } from '../workers/describe.js';
 import type { PlanStep } from './plan.js';
 
 /** Words on a control that mean the page changes the world: matched on the element's line in the tree. */
@@ -21,5 +22,11 @@ export const changesTheWorld = (where: string, line: string | null): boolean => 
 const PRESSES: ReadonlySet<PlanStep['step']> = new Set(['click', 'tap', 'key', 'pointer', 'keys']);
 export const irreversible = (s: PlanStep, line: string | null, where: string): boolean => PRESSES.has(s.step) && changesTheWorld(where, line);
 
-/** What the card says such a press does: money as money, anything else as a decision that is yours. */
-export const pressSaid = (line: string): string => (movesMoney(line) ? 'it pays, and nothing here prices that' : 'irreversible action needs your decision');
+/** What such a press does, as its card says it and as the gate reads it from the reach: money as money, anything else
+ *  as a decision that is yours. */
+export type Consequence = { readonly said: string; readonly reach: (origin: string) => string };
+const PAYS: Consequence = { said: 'it pays, and nothing here prices that', reach: paymentReach };
+const DECIDES: Consequence = { said: 'irreversible action needs your decision', reach: worldChangeReach };
+/** A press pays where what it submits holds a payment field, or where its own words say so: no page fact shows a
+ *  payment method an account already holds, as a one-click buy uses. */
+export const consequenceOf = (line: string, submitsPayment = false): Consequence => (submitsPayment || movesMoney(line) ? PAYS : DECIDES);
