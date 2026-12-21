@@ -64,6 +64,8 @@ const SHELL_REACH = 'shell in the worktree';
  *  `delete` in a selector, a `pay` in a goal's URL are addressing, not consequence (task #81, 2026-09-20). */
 const CHANGES = 'CHANGES ';
 export const worldChangeReach = (origin: string): string => `${CHANGES}${origin}, and whatever follows`;
+/** The same reach for a press that pays: what the gate holds as money, read from this word and never from a card's text. */
+export const paymentReach = (origin: string): string => `${CHANGES}${origin}, and pays there`;
 /** **A run outside the sandbox** (`outside.ts`): the reach its card carries, what the gate reads it by (`harness/modes.ts`,
  *  `judge.ts`), and the worker's tool that asks for one — named `mcp__briefy__outside` on an SDK worker's wire. */
 export const UNJAILED = 'runs as you, outside the sandbox';
@@ -73,6 +75,7 @@ export const OUTSIDE_TOOL_WIRE = `mcp__briefy__${OUTSIDE_TOOL}`;
 
 /** The origin a request's reach says it changes, or null for a request that changes nothing the gate need read. */
 export const changesTheWorldOn = (req: Pick<PermissionRequest, 'blastRadius'>): string | null => (req.blastRadius.startsWith(CHANGES) ? (req.blastRadius.slice(CHANGES.length).split(',')[0] ?? '') : null);
+export const paysOn = (req: Pick<PermissionRequest, 'blastRadius'>): boolean => req.blastRadius === paymentReach(changesTheWorldOn(req) ?? '');
 
 /** The one thing a tool call is about — the file it writes, the command it runs, the pattern it searches — or
  *  nothing, when the call carries no such field. Never the whole input object: `JSON.stringify` of a Write put

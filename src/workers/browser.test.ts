@@ -312,6 +312,29 @@ describe.skipIf(!(await browserInstalled()).ok)('the real headless shell, on a p
     }
   });
 
+  onHost('reads whether a press submits a payment field: in its form, in a frame of another origin inside it, or neither', async () => {
+    const provider = await servePage('<input autocomplete="section-card billing CC-CSC">');
+    const plain = await servePage('<input autocomplete="email">');
+    const elsewhere = (url: string): string => url.replace('127.0.0.1', 'localhost');
+    const shop = await servePage(`<form><input autocomplete="cc-number"><button>Continue</button></form>
+      <form><iframe src="${elsewhere(provider.url)}"></iframe><button>Place</button></form>
+      <form><iframe src="${elsewhere(plain.url)}"></iframe><button>Next</button></form>
+      <form><input autocomplete="email"><button>Buy now</button></form>`);
+    const opened = await openBrowserSession({ allow: () => false, lift: () => '', shots });
+    const session = opened.ok ? opened.value : expect.unreachable(opened.error);
+    try {
+      await session.open(shop.url);
+      const read = (name: string) => session.control(`role=button[name="${name}"s]`);
+      expect(await read('Continue')).toEqual(ok({ line: 'button "Continue"', pays: true }));
+      expect(await read('Place')).toEqual(ok({ line: 'button "Place"', pays: true }));
+      expect(await read('Next')).toEqual(ok({ line: 'button "Next"', pays: false }));
+      expect(await read('Buy now')).toEqual(ok({ line: 'button "Buy now"', pays: false }));
+    } finally {
+      await session.close();
+      for (const page of [shop, provider, plain]) page.server.close();
+    }
+  });
+
   onHost('opens, reads, clicks, types, screenshots, logs the console, and refuses the host the page reached for', async () => {
     const opened = await openBrowserSession({ allow: () => false, lift: (host) => `“${host} is fine” lets a page reach it`, shots });
     if (!opened.ok) throw new Error(opened.error);
@@ -336,11 +359,11 @@ describe.skipIf(!(await browserInstalled()).ok)('the real headless shell, on a p
     // #81): the selector is what the worker typed; "Delete "walk the dog"" is what the page says.
     expect(s.at()).toBe(served.url);
     const del = await s.control('li.todo button.delete');
-    expect(del.ok && del.value).toBe('button "Delete \\"walk the dog\\"": ×');
-    expect(await s.control('#b')).toEqual(ok('button "go"'));
+    expect(del.ok && del.value.line).toBe('button "Delete \\"walk the dog\\"": ×');
+    expect(await s.control('#b')).toEqual(ok({ line: 'button "go"', pays: false }));
     // A nameless icon is named by the look script's code name (T6 row 2): its test id.
     const icon = await s.control('.icon-trash');
-    expect(icon.ok && icon.value).toMatch(/^button "remove all"$/iu);
+    expect(icon.ok && icon.value.line).toMatch(/^button "remove all"$/iu);
     expect((await s.control('#nothing-here')).ok).toBe(false);
     await s.close();
   });

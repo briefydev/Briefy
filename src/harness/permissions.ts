@@ -8,7 +8,6 @@ import type { EventBus } from '../core/events.js';
 import { taskIn, type Store } from '../memory/store.js';
 import { UNANSWERED_CALL, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
 import { GRANT, WORKER } from '../core/budgets.js';
-import { movesMoney } from '../core/money.js';
 import { cardId, EDIT_PREFIX, NO_CLIENT, UNASKED, WITHDRAWN, type Asker } from './ask.js';
 import { browserChangesTheWorld, commandOf, paysByGoal, rulingUnder, shellGrantTarget, type Profile } from './modes.js';
 import { judgeOf, releaseHolds } from './judge.js';
@@ -16,7 +15,7 @@ import { oneSpaced } from './shell-line.js';
 import { liftsIn, openSite, PARK_MS, secretReadIn } from './floors.js';
 import { nobodyAskedFor, type Standing } from './never.js';
 import { AT_ONCE, lineLimit, READS_SECRET, runsLimited, SPENDS } from '../tools/hard-limit.js';
-import { changesTheWorldOn, isUnjailed, sessionReachOf } from '../workers/describe.js';
+import { changesTheWorldOn, isUnjailed, paysOn, sessionReachOf } from '../workers/describe.js';
 import { outsideTarget } from '../workers/outside.js';
 import { EVERY_REPO } from '../memory/grants.js';
 import { liftOf, memoryRef } from '../memory/rules.js';
@@ -188,7 +187,7 @@ const heldPage = (deps: Deps, req: PermissionRequest, tainted: string | null): H
   const origin = changesTheWorldOn(req), lifts = liftsIn(deps.store, deps.repo);
   const site = openSite(`${origin ?? ''} ${req.what} ${JSON.stringify(req.input)}`, tainted === null ? lifts : []);
   if (site === null) return null;
-  if (paysByGoal(req) || movesMoney(req.what)) return { because: 'money', why: `it would pay at ${site === '' ? 'a site Briefy cannot name' : site}`, lift: siteLift(site) };
+  if (paysByGoal(req) || paysOn(req)) return { because: 'money', why: `it would pay at ${site === '' ? 'a site Briefy cannot name' : site}`, lift: siteLift(site) };
   return origin === null ? null : { because: 'outward', why: `it changes ${origin}, and no rule of yours says ${site === '' ? 'that' : site} is fine`, lift: siteLift(site) };
 };
 

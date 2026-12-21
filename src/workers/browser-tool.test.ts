@@ -4,7 +4,7 @@ import { err, ok } from '../core/result.js';
 import type { PermissionRequest } from './adapter.js';
 import type { BrowserSession } from './browser.js';
 import { BROWSER_STOPPED, BROWSER_TOOL_WIRE, runBrowserAction, runBrowserTool, type BrowserAccess, type Gate } from './browser-tool.js';
-import { worldChangeReach } from './describe.js';
+import { paymentReach, worldChangeReach } from './describe.js';
 import { fakeSession } from './fixture.js';
 import { screenshotFixture } from './browser-fixture.js';
 
@@ -225,11 +225,21 @@ describe('a press, judged where the page is (task #81)', () => {
     expect([gate.cards.length, pressed]).toEqual([1, []]);
   });
 
-  it('money is named as money on its card', async () => {
+  it('money is named as money on its card, and its reach says it pays', async () => {
     const { session } = fakeSession({ where: 'https://shop.example/cart', controls: { '#pay': 'button "Pay now"', '#del': 'button "Remove item"' } });
     const money = gateThat({ refusal: 'parked because: money' });
     expect(await runBrowserAction(accessWith(session, money).access, { action: 'click', selector: '#pay' })).toContain('click button "Pay now" at https://shop.example — it pays, and nothing here prices that: not done — parked because: money');
-    expect(money.cards[0]?.blastRadius).toBe(worldChangeReach('https://shop.example'));
+    expect(money.cards[0]?.blastRadius).toBe(paymentReach('https://shop.example'));
+  });
+
+  it('a press that submits a payment field pays, whatever its words', async () => {
+    const { session, pressed } = fakeSession({ where: 'https://shop.example/checkout', controls: { '#next': 'button "Continue"', '#back': 'button "Continue"' }, paying: ['#next'] });
+    const money = gateThat({ refusal: 'parked because: money' });
+    const access = accessWith(session, money).access;
+    expect(await runBrowserAction(access, { action: 'click', selector: '#next' })).toBe('click button "Continue" at https://shop.example — it pays, and nothing here prices that: not done — parked because: money');
+    expect(await runBrowserAction(access, { action: 'click', selector: '#back' })).toBe('Todos — https://shop.example/checkout');
+    expect(money.cards.map((c) => c.blastRadius)).toEqual([paymentReach('https://shop.example')]);
+    expect(pressed).toEqual(['#back']);
   });
 
   it.each(['Delete account', 'Send message', 'Buy now', 'Publish post', 'Submit application'])('asks or parks %s, consulting no model', async (control) => {
