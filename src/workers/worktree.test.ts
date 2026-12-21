@@ -376,19 +376,21 @@ describe('the shared git store a jailed worker is handed', () => {
     execFileSync('git', ['-C', repo, 'worktree', 'add', '-q', '-b', 'briefy/task-1', wt]);
     // Not cut by Briefy in this process, so vouched for from its repo — what a restart does for the board's own.
     pinFromRepo(wt, repo);
-    const [gitdir, common = ''] = gitDirsOf(wt);
+    const [gitdir = '', common = ''] = gitDirsOf(wt);
     // A branch that has been packed away leaves neither of the two directories the worker writes behind, and
     // bubblewrap binds only what already exists: they are made when the boundary is drawn, not by a first commit.
     execFileSync('git', ['-C', repo, 'pack-refs', '--all']);
     for (const p of ['refs/heads/briefy', 'logs/refs/heads/briefy']) await rm(join(common, p), { recursive: true, force: true });
-    const { writable, guarded } = gitWritableOf(wt);
+    const { writable, guarded, store } = gitWritableOf(wt);
 
-    // What the task owns: its own gitdir, the objects a commit lands in, its `briefy/` branches and their
-    // reflogs, the tracking refs a fetch refreshes, and the lock every `git commit` takes for a moment.
+    // What the task owns: its own gitdir, with the object store its commits land in, its `briefy/` branches and
+    // their reflogs, the tracking refs a fetch refreshes, and the lock every `git commit` takes for a moment.
     expect(writable).toContain(gitdir);
-    for (const p of ['objects', 'refs/heads/briefy', 'logs/refs/heads/briefy', 'refs/remotes', 'logs/refs/remotes', 'packed-refs.lock']) expect(writable).toContain(join(common, p));
+    expect(store).toEqual({ own: join(gitdir, 'objects'), shared: join(common, 'objects') });
+    expect(existsSync(join(gitdir, 'objects', 'pack'))).toBe(true);
+    for (const p of ['refs/heads/briefy', 'logs/refs/heads/briefy', 'refs/remotes', 'logs/refs/remotes', 'packed-refs.lock']) expect(writable).toContain(join(common, p));
     // What the hole was: the whole ref store, the whole reflog and packed-refs, handed over wholesale.
-    for (const p of ['refs', 'logs', 'refs/heads', 'packed-refs']) expect(writable).not.toContain(join(common, p));
+    for (const p of ['refs', 'logs', 'refs/heads', 'packed-refs', 'objects']) expect(writable).not.toContain(join(common, p));
     for (const p of ['packed-refs', 'refs/tags', 'logs/HEAD', 'hooks', 'config']) expect(guarded).toContain(join(common, p));
 
     expect(existsSync(join(common, 'refs/heads/briefy'))).toBe(true);
