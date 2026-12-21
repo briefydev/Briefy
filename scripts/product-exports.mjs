@@ -50,7 +50,6 @@ const TEST_ONLY = {
   'src/evals/browser-fixture.ts': 'launches Chrome with the built extension for page-world and hand-acts tests; the product uses the person\'s browser or its own',
   'src/evals/browser-stand.ts': 'pairs that Chrome with a scripted daemon for the same tests; the product pairs through its real daemon',
   'src/evals/own-stand.ts': 'stands Briefy\'s own Chrome up for hand-acts tests; the product starts it from a live goal',
-  'src/evals/mined.ts': 'reads one recorded row for the learned-rule tests; the product learns from its own store',
   'src/evals/shared/browser-hands/cases.ts': 'the retired E150 cases that hand-acts.test.ts runs; the product acts on live pages',
   'src/evals/shared/browser-hands/pages.ts': 'the pages those cases open; the product never serves them',
   'src/evals/shared/page-read/cases.ts': 'the retired E97 cases that page-world.test.ts runs; the product reads live pages',

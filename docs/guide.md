@@ -394,6 +394,9 @@ this machine and shows how often it would have fired; then you choose whether it
   press like *Delete*, *Send* or *Pay* waits for you. `/login <site>` keeps a password sealed; the model never sees it.
   `/browser pair` writes one small helper file into your browsers' own folders, so the extension can find Briefy;
   nothing is written there before you ask.
+  A run task whose worker leaves the app answering on the task's `$PORT` is checked in the paired browser when it
+  reports, and one whose worker puts an app on a simulator or emulator is checked there. What the worker did starts
+  the check, never the words of the brief.
   When a target check detects a change before a press, recovery needs a fresh decision on the current page and follows your
   selected permission mode. An unfinished interaction can request another observation within the same goal's
   limits; that request never counts as proof that the goal is done.
