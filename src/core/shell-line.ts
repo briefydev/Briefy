@@ -126,6 +126,14 @@ export const ENV_ASSIGN = /^[A-Za-z_]\w*=\S*$/u;
 /** A segment's words with env assignments dropped — they carry no verb. */
 export const wordsOf = (segment: string): readonly string[] => segment.trim().split(/\s+/u).filter((t) => t !== '' && !ENV_ASSIGN.test(t));
 
+/** A line's words where any may name a path: split where a shell or a flag's `=` splits them, each without a leading
+ *  sigil — `@.env` is curl's way of saying "the contents of this file", the exact shape a leak takes. */
+export const pathWordsOf = (text: string): readonly string[] =>
+  text
+    .split(/[\s'"=,;|&()[\]{}<>]+/u)
+    .map((w) => w.replace(/^[^\w./~-]+/u, ''))
+    .filter((w) => w !== '');
+
 export const headOf = (words: readonly string[]): string => words[0]?.toLowerCase().split('/').at(-1) ?? '';
 
 /** What runs a program it is handed rather than one written on the line. `inline` is the flag that writes the
