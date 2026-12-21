@@ -270,8 +270,9 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
 - **Worker records stay with the task.** Research notes, plans, handoffs and deferred work belong in reports or
   follow-up tasks; commits adding those records are refused. Requested product docs and assets belong in the repo.
 - **A worker that answers in prose is still checked.** A worker on an API key or a local model that ends with
-  plain words instead of a report, even after being asked once more for one, has those words taken as its report:
-  its changed files are read from its commits, and the repo's checks decide, as for any report.
+  plain words instead of a report, even after being asked once more for one, has those words taken as its report
+  when it left work: its changed files are read from its commits, and the repo's checks decide, as for any report.
+  With no work left, it stops without a report.
 - **A silent start has a limit.** A worker with no activity at the start of a turn is
   interrupted after five minutes; a card waiting on you holds the clock. Before work has begun, Briefy allows at most
   two silent attempts across the available routes, then reports the failure and waits for you. For **Add rate limiting

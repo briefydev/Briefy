@@ -47,7 +47,7 @@ const afterRound = (history: ChatMessage[], round: { readonly calls: readonly To
 /** How a leg ends on its second round in a row with no output: what it said before and after the nudge. */
 const unreportedEnd = (said: readonly string[]): WorkerEvent => {
   const prose = proseReport(said);
-  return prose === null ? NO_REPORT_ERROR : { type: 'output', output: prose, source: 'final-message' };
+  return prose === null ? NO_REPORT_ERROR : { type: 'output', output: prose, source: 'prose' };
 };
 const prefixOf = (report: ReportContext | undefined): string => `${PREFIX}\n${report === undefined ? REPORT_RULE : FINAL_MESSAGE_RULE}`;
 

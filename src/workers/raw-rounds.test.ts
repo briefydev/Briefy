@@ -6,7 +6,7 @@ import { expect, it } from 'vitest';
 import { standInProvider } from '../harness/request-fixture.js';
 import type { ChatRequest, StreamEvent, ToolCall } from '../providers/types.js';
 import type { WorkerEvent } from './adapter.js';
-import { commitFiles, headSha, rawSpawn, tempDir, tempRepo } from './fixture.js';
+import { commitAll, headSha, rawSpawn, tempDir, tempRepo, writeTree } from './fixture.js';
 import { rawAdapter } from './raw.js';
 import { emptyCheckpoint, NO_REPORT_ERROR, reportingEvents } from './report.js';
 
@@ -58,16 +58,21 @@ it('is told once to carry on when a round hands back nothing, and a second such 
   const leg = await legOf((n) => (n === 2 ? LISTS : 'I will look at the files.'));
   const silent = await legOf(() => '');
   expect([leg.sent.length, silent.sent.length, silent.end]).toEqual([4, 2, NO_REPORT_ERROR]);
-  expect(leg.end).toMatchObject({ type: 'output', output: { kind: 'report', summary: 'I will look at the files.' } });
+  expect(leg.end).toMatchObject({ type: 'output', source: 'prose', output: { kind: 'report', summary: 'I will look at the files.' } });
 });
 
-// A local model finished in prose, never in the schema, and its committed work was thrown away as unreported.
-it('takes an answer in prose as the report: its words kept whole, its files read from git, no confidence claimed', async () => {
+// A local model finished in prose, never in the schema, and its work was judged as unreported, its words lost.
+it('takes an answer in prose as the report only on work left to judge: its words kept whole, its files read from git', async () => {
   const repo = await tempRepo();
   const tree = { path: repo, base: headSha(repo) };
-  await commitFiles(repo, { 'src/retry.ts': 'export const tries = 3;\n' }, 'retry');
-  const leg = await legOf((n) => (n === 1 ? 'Added retry handling. Three tries.' : 'It is done.'), tree);
+  const said = (n: number): string => (n === 1 ? 'Added retry handling. Three tries.' : 'It is done.');
+  // Nothing on disk: the leg ends unreported, as it did before.
+  expect((await legOf(said, tree)).end).toEqual(NO_REPORT_ERROR);
+  await writeTree(repo, { 'src/retry.ts': 'export const tries = 3;\n' });
+  expect((await legOf(said, tree)).end).toMatchObject({ type: 'output', output: { summary: 'Added retry handling.' } });
+  commitAll(repo, 'retry');
+  const leg = await legOf(said, tree);
   expect(leg.sent).toHaveLength(2);
-  expect(leg.end).toMatchObject({ type: 'output', source: 'final-message', output: { kind: 'report', summary: 'Added retry handling.', confidence: 0, changes: [{ path: 'src/retry.ts', kind: 'added', added: 1, removed: 0 }] } });
+  expect(leg.end).toMatchObject({ type: 'output', source: 'prose', output: { kind: 'report', summary: 'Added retry handling.', confidence: 0, changes: [{ path: 'src/retry.ts', kind: 'added', added: 1, removed: 0 }] } });
   expect(notesOf(leg.end).slice(0, 2)).toEqual(['Added retry handling. Three tries.', 'It is done.']);
 });
