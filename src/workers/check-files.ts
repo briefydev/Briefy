@@ -3,9 +3,9 @@
 // whose own files the task changed with those files as the landing branch has them, so a worker cannot pass it by
 // rewriting the check or weakening a spec, and the change itself is named on the verdict, on the merge line and to
 // the reviewer.
-import { lstatSync } from 'node:fs';
+import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
+import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { daemonGit } from './daemon-git.js';
 
 /** A glob as a pattern: `**` across folders, `*` and `?` inside one. */
@@ -42,7 +42,7 @@ const pinnedRun = async <T>(cwd: string, o: { readonly from: string; readonly pa
   if (!held.ok) return err(held.error.message);
   const atHead = held.value.split('\0').filter((p) => p !== ''), gone = o.paths.filter((p) => !atHead.includes(p));
   // A file HEAD lacks is cleaned away after the run: one already on disk there is not the commit's, and is left alone.
-  const kept = gone.filter((p) => attempt(() => lstatSync(join(cwd, p))).ok);
+  const kept = (await Promise.all(gone.map(async (p) => (await lstat(join(cwd, p)).then(() => [p], () => []))))).flat();
   if (kept.length > 0) return err(`${named(kept)} ${kept.length === 1 ? 'is' : 'are'} on disk but not committed`);
   const laid = await daemonGit(cwd, [LITERAL, 'restore', `--source=${o.from}`, '--worktree', '--', ...o.paths]);
   const ran = laid.ok ? await tryCatch(run) : err(laid.error);
