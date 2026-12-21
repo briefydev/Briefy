@@ -16,7 +16,7 @@ import { invocationProvider } from './invocation-stream.js';
 import { standInProvider, typedLine } from './request-fixture.js';
 import { callFit, callsToday, reconcileReservations, reserveDayTokens } from './spend-reservations.js';
 import { reservationIdentity } from './spend-reservation-fixture.js';
-import { dayAllowance } from './spend.js';
+import { dayHeld } from './spend.js';
 
 const USAGE = { input: 100, output: 20, cacheRead: 0, cacheWrite: 0 };
 const REQUEST: ChatRequest = { model: 'stand-in', prefix: 'You answer.', messages: [{ role: 'user', content: 'What is running?' }], tools: [], toolChoice: 'none', maxOutputTokens: 200, effort: 'low' };
@@ -51,7 +51,7 @@ describe('a call that can no longer report all it spent', () => {
   const cutWords = (held: number, more = ''): unknown => expect.stringMatching(new RegExp(`^a chat answer was cut off when Briefy stopped; ${humanTokens(held)} tokens it reserved and did not report are counted as used${more} \\(call [\\w-]+\\)$`, 'u'));
   const FOR_ITS_TRIES = `, for the ${String(TRIES)} tries it may have made`;
   /** What holds work that can bill a key today, read `later` than now; `plan`, as work on those adapters alone reads it. */
-  const dayLine = (store: OpenStore, later = 0, plan?: readonly string[]) => dayAllowance(store, BUDGET.perDayUsd, Date.now() + later, plan);
+  const dayLine = (store: OpenStore, later = 0, plan?: readonly string[]) => { const day = dayHeld(store, BUDGET.perDayUsd, Date.now() + later, plan); return day.ok ? ok(day.value.over) : day; };
 
   /** A store whose daemon died with one chat call open on each route, each `heard` events in, opened again by the next. */
   const diedOn = async (routes: readonly string[], o: { readonly heard?: readonly StreamEvent[]; readonly cost?: () => number } = {}) => {

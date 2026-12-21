@@ -228,8 +228,8 @@ export const spentToday = (store: Store, now: number, on?: readonly string[]): n
  *  against the tokens that billed a key (`key-spend.ts billedAKey`), never a plan's: the rule that scales it lifts it. */
 export const dayTokens = (dayUsd: number): number => Math.round((BUDGET.perDayTokens * dayUsd) / BUDGET.perDayUsd);
 
-/** Everything this daemon has run today, against the two ceilings a day has: dollars where a vendor prices
- *  them, tokens where nothing does. '' while both hold.
+/** Everything this daemon has run today, against the two ceilings a day has: dollars where a vendor prices them, tokens
+ *  where nothing does. `over`: '' while both hold; `needUsd`: what a ceiling must pass to let the work on.
  *
  *  **What each half bounds** (S115, the owner's day of 2026-10-15). The dollar half bounds money billed — a key, a
  *  metered endpoint, a plan's extra usage (`BUDGET.perDayUsd`, `core/budgets.ts`). The token half was written as
@@ -254,9 +254,8 @@ export const dayTokens = (dayUsd: number): number => Math.round((BUDGET.perDayTo
  *  **One owner** (R7): the spawn gate asks this before every worker starts (`harness/gate.ts`), and that is
  *  every task there is — a goal's tasks are filed through the same runner, so they meet it too. The gate is the
  *  only caller, which is the point: two readings of what a day costs is how they come to disagree. Until now
- *  nothing asked it at all —
- *  `BUDGET.perDayUsd` appeared nowhere outside its own definition (§25.26 row 10). */
-export const dayAllowance = (store: Store, dayUsd: number, now: number, plan?: readonly string[]): Result<string, Error> => {
+ *  nothing asked it at all — `BUDGET.perDayUsd` appeared nowhere outside its own definition (§25.26 row 10). */
+export const dayHeld = (store: Store, dayUsd: number, now: number, plan?: readonly string[]): Result<{ readonly over: string; readonly needUsd: number }, Error> => {
   const rows = store.usage({ since: dayStart(now) });
   if (!rows.ok) return rows;
   const mine = plan === undefined ? rows.value : rows.value.filter((r) => r.path === 'worker' && plan.includes(adapterOfRow(r)));
@@ -264,10 +263,9 @@ export const dayAllowance = (store: Store, dayUsd: number, now: number, plan?: r
   const held = attempt(() => (plan === undefined ? callsToday(store, now) : 0));
   if (!held.ok) return held;
   const usd = mine.reduce((sum, row) => sum + row.costUsd, 0);
-  if (usd > dayUsd) return ok(`$${usd.toFixed(USD_DECIMALS)} spent today, of a $${String(dayUsd)} daily ceiling`);
-  if (plan !== undefined) return ok('');
+  if (usd > dayUsd || plan !== undefined) return ok({ over: usd > dayUsd ? `$${usd.toFixed(USD_DECIMALS)} spent today, of a $${String(dayUsd)} daily ceiling` : '', needUsd: usd });
   const tokens = rows.value.filter(unpricedOnKey).reduce((sum, row) => sum + spentOf(row, cachedInputRatio(null)).weighted, held.value), ceiling = dayTokens(dayUsd);
-  return ok(tokens > ceiling ? `${thousands(tokens)} tokens on a key today, of a ${thousands(ceiling)} daily ceiling` : '');
+  return ok({ over: tokens > ceiling ? `${thousands(tokens)} tokens on a key today, of a ${thousands(ceiling)} daily ceiling` : '', needUsd: Math.max(usd, (tokens * BUDGET.perDayUsd) / BUDGET.perDayTokens) });
 };
 
 export { reserveDayTokens, settleReservation, reconcileReservations, type SpendDispatch } from './spend-reservations.js';

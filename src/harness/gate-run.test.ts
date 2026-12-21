@@ -1,7 +1,7 @@
 // What is under test first: in the usual order these lines repeated another test's header (jscpd, PR #227).
 import { existsSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { chmod, readFile, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { gateChecks, watchGate } from './gate-run.js';
 import { watchProgress } from './progress.js';
 import { verifyWorktree } from './verify.js';
@@ -117,5 +117,20 @@ describe('a declared check runs with its own files as the base has them', () => 
     expect((await gateChecks({ cwd: t.cwd, base: t.base, jail: unjailed(), signal: new AbortController().signal })).ran).toEqual([]);
     const alone = await worked({ 'types.txt': 'ok, still\n' });
     expect([alone.v.passed, alone.row?.ok, alone.row?.pinned, alone.row?.warning, pinnedNote(alone.v.checks)]).toEqual([true, true, undefined, undefined, '']);
+  });
+
+  // The script behind the typecheck is the program its command runs: the check's own though `own` lists nothing. It
+  // runs in a throwaway checkout, so a daemon that died mid-run leaves the task's checkout as the work made it.
+  it('holds the program a check runs to the base unlisted, and runs it outside the task’s checkout', async () => {
+    const cwd = await tempRepo();
+    await commitFiles(cwd, { '.briefy.json': JSON.stringify({ checks: [{ name: 'typecheck', run: './scripts/tsc.sh' }] }), 'scripts/tsc.sh': '#!/bin/sh\npwd\ngrep -q ok types.txt\n', 'types.txt': 'ok\n' }, 'the project');
+    await chmod(join(cwd, 'scripts/tsc.sh'), 0o755);
+    gitSync(cwd, ['commit', '-qam', 'runnable']);
+    const base = headSha(cwd);
+    await commitFiles(cwd, { 'scripts/tsc.sh': '#!/bin/sh\nexit 0\n', 'types.txt': 'bad\n' }, 'the work');
+    const v = await verifyWorktree({ cwd, base, mode: 'implement', jail: unjailed(), report: emptyReport({ summary: 'the work', changes: [{ path: 'scripts/tsc.sh', kind: 'modified', note: '' }, { path: 'types.txt', kind: 'modified', note: '' }] }) });
+    const row = v.checks.find((c) => c.name === 'typecheck');
+    expect([v.passed, row?.ok, row?.pinned, row?.evidence.includes(basename(cwd)), gitSync(cwd, ['status', '--porcelain'])]).toEqual([false, false, ['scripts/tsc.sh'], false, '']);
+    expect(row?.evidence).toContain('briefy-checkout-');
   });
 });

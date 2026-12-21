@@ -1,11 +1,10 @@
-// **A declared check's own files** (`.briefy.json` `own`): the scripts, config and specs that make the check what the
-// project approved. The project names them; Briefy never reads them out of a command. A task's verifier runs a check
-// whose own files the task changed with those files as the landing branch has them, so a worker cannot pass it by
-// rewriting the check or weakening a spec, and the change itself is named on the verdict, on the merge line and to
-// the reviewer.
-import { lstat } from 'node:fs/promises';
-import { join } from 'node:path';
-import { err, ok, tryCatch, type Result } from '../core/result.js';
+// **A declared check's own files**: the scripts, config and specs that make the check what the project approved —
+// the `own` globs `.briefy.json` lists, and the program its command runs where that is a file in the checkout, which
+// the shell names exactly. A check whose own files a task changed runs with them as the landing branch has them, in a
+// throwaway checkout, so a worker cannot pass it by rewriting the check or weakening a spec, and the change itself is
+// named on the verdict, on the merge line and to the reviewer.
+import { posix } from 'node:path';
+import { err, ok, type Result } from '../core/result.js';
 import { daemonGit } from './daemon-git.js';
 
 /** A glob as a pattern: `**` across folders, `*` and `?` inside one. */
@@ -14,43 +13,52 @@ export const globOf = (glob: string): RegExp => {
   return new RegExp(`^${source}$`, 'u');
 };
 
-/** The paths of `touched` that a check's `own` globs name: what a task changed of that check's own files. */
-export const ownOf = (own: readonly string[] | undefined, touched: readonly string[]): readonly string[] => {
-  const globs = (own ?? []).map(globOf);
-  return touched.filter((path) => globs.some((g) => g.test(path)));
+/** The repo path a command line runs as its program: its first word where the shell reads it as a file — a `/` in it,
+ *  never a name looked up on PATH — inside the checkout. None for anything else: a name, an assignment, a quote. */
+const programOf = (line: string | undefined): readonly string[] => {
+  const first = line?.trimStart().split(/\s/u, 1)[0] ?? '', path = posix.normalize(first);
+  return /^[\w./-]+$/u.test(first) && first.includes('/') && !path.startsWith('/') && !path.startsWith('..') && !path.endsWith('/') ? [path] : [];
 };
+
+/** What a check's own files are read from: its `own` globs and its command lines. */
+type Made = { readonly own?: readonly string[] | undefined; readonly run: string; readonly full?: string | undefined; readonly scoped?: string | undefined; readonly wider?: string | undefined; readonly select?: string | undefined };
+
+/** A check's own files, as globs: its `own`, and the program each of its command lines runs where that is a file in the
+ *  checkout — `scripts/tsc.sh --noEmit` owns `scripts/tsc.sh` though `own` does not list it. */
+export const ownGlobs = (c: Made): readonly string[] => [...(c.own ?? []), ...[c.run, c.full, c.scoped, c.wider, c.select].flatMap(programOf)];
+
+/** The paths of `touched` that are a check's own files: what a task changed of them. Null where git did not say what
+ *  changed, `touched` null, and the check has own files. */
+export const ownOf = (c: Made, touched: readonly string[] | null): readonly string[] | null => {
+  const globs = ownGlobs(c).map(globOf);
+  if (globs.length === 0) return [];
+  return touched === null ? null : touched.filter((path) => globs.some((g) => g.test(path)));
+};
+
+/** `ownOf`, git asked what changed only for a check that has own files. */
+export const ownChanged = async (c: Made, touched: () => Promise<readonly string[] | null>): Promise<readonly string[] | null> => (ownGlobs(c).length === 0 ? [] : ownOf(c, await touched()));
 
 /** The most paths of one check its words name; the rest are counted, and the verdict's row keeps every one. */
 const NAMED = 5;
 const named = (paths: readonly string[]): string => `${paths.slice(0, NAMED).join(', ')}${paths.length > NAMED ? ` and ${String(paths.length - NAMED)} more` : ''}`;
 
-/** A file's name is never read as a pathspec pattern. */
-const LITERAL = '--literal-pathspecs';
+/** A checkout made for one run and removed after (`harness/throwaway.ts checkoutAt`). */
+export type Throwaway = { readonly dir: string; readonly drop: () => Promise<void> };
 
-/** Each path back as HEAD has it; one HEAD lacks, laid only for the run, is cleaned away. */
-const putBack = async (cwd: string, atHead: readonly string[], gone: readonly string[]): Promise<Result<string, Error>> => {
-  const restored = atHead.length === 0 ? ok('') : await daemonGit(cwd, [LITERAL, 'restore', '--source=HEAD', '--worktree', '--', ...atHead]);
-  return !restored.ok || gone.length === 0 ? restored : daemonGit(cwd, [LITERAL, 'clean', '-fqx', '--', ...gone]);
-};
-
-/** **`run` with `paths` as the commit `from` has them**, then each put back as HEAD has it, whatever the run did. Only
- *  the checkout's files change, never its index or commits, and only through git, which writes nothing past a
- *  symbolic link: a path `from` lacks is gone for the run. Git's own words where it could not lay the files, and then
- *  nothing ran, or could not put them back. */
-const pinnedRun = async <T>(cwd: string, o: { readonly from: string; readonly paths: readonly string[] }, run: () => Promise<T>): Promise<Result<T, string>> => {
-  const held = await daemonGit(cwd, [LITERAL, 'ls-files', '-z', '--', ...o.paths], { raw: true });
-  if (!held.ok) return err(held.error.message);
-  const atHead = held.value.split('\0').filter((p) => p !== ''), gone = o.paths.filter((p) => !atHead.includes(p));
-  // A file HEAD lacks is cleaned away after the run: one already on disk there is not the commit's, and is left alone.
-  const kept = (await Promise.all(gone.map(async (p) => (await lstat(join(cwd, p)).then(() => [p], () => []))))).flat();
-  if (kept.length > 0) return err(`${named(kept)} ${kept.length === 1 ? 'is' : 'are'} on disk but not committed`);
-  const laid = await daemonGit(cwd, [LITERAL, 'restore', `--source=${o.from}`, '--worktree', '--', ...o.paths]);
-  const ran = laid.ok ? await tryCatch(run) : err(laid.error);
-  const put = await putBack(cwd, atHead, gone);
-  if (!laid.ok) return err(laid.error.message);
-  if (!put.ok) return err(`ran, but the files were not put back as the branch has them: ${put.error.message}`);
-  if (!ran.ok) throw ran.error;
-  return ok(ran.value);
+/** **`run` in a throwaway checkout, `cut`, with `paths` as the commit `from` has them**: laid there through git — a
+ *  path `from` lacks is gone for the run — then run, then dropped. No checkout anyone works in is written, so however
+ *  the run ends, the daemon dying in it too, none is left changed. Git's own words where it could not cut or lay the
+ *  files, and then nothing ran. */
+const pinnedRun = async <T>(cut: () => Promise<Result<Throwaway, string>>, o: { readonly from: string; readonly paths: readonly string[] }, run: (dir: string) => Promise<T>): Promise<Result<T, string>> => {
+  const out = await cut();
+  if (!out.ok) return out;
+  try {
+    // A file's name is never read as a pathspec pattern.
+    const laid = await daemonGit(out.value.dir, ['--literal-pathspecs', 'restore', `--source=${o.from}`, '--worktree', '--', ...o.paths]);
+    return laid.ok ? ok(await run(out.value.dir)) : err(laid.error.message);
+  } finally {
+    await out.value.drop();
+  }
 };
 
 type Row = { readonly name: string; readonly ok: boolean; readonly evidence: string };
@@ -67,11 +75,13 @@ const pinnedRow = <C extends Row>(ran: C, paths: readonly string[]): Pinned<C> =
   return { ...ran, pinned: paths, ...(ran.ok ? { warning: true as const, evidence: `warning: ${said}\n${ran.evidence}` } : { evidence: `${said}\n${ran.evidence}` }) };
 };
 
-/** **A check run with the own files a task changed, `paths`, as `from` has them**: its row, or why it could not be run
- *  so — null where git did not say what the task changed. */
-export const pinnedCheck = async <C extends Row>(cwd: string, o: { readonly name: string; readonly from: string; readonly paths: readonly string[] | null }, run: () => Promise<C>): Promise<Pinned<C> | Unlaid> => {
+/** **A check run with the own files a task changed, `paths`, as `from` has them**, in the throwaway checkout `cut`
+ *  makes of `ref` as `cwd` reads it: its row, or why it could not be run so — null where git did not say what the task
+ *  changed. */
+export const pinnedCheck = async <C extends Row>(o: { readonly name: string; readonly cwd: string; readonly ref: string; readonly from: string; readonly paths: readonly string[] | null; readonly cut: (sha: string) => Promise<Result<Throwaway, string>> }, run: (dir: string) => Promise<C>): Promise<Pinned<C> | Unlaid> => {
   if (o.paths === null) return unlaid(o.name, 'git did not say what the task changed');
-  const r = await pinnedRun(cwd, { from: o.from, paths: o.paths }, run);
+  const at = await daemonGit(o.cwd, ['rev-parse', '--verify', '--end-of-options', `${o.ref}^{commit}`]);
+  const r = at.ok ? await pinnedRun(() => o.cut(at.value), { from: o.from, paths: o.paths }, run) : err(at.error.message);
   return r.ok ? pinnedRow(r.value, o.paths) : unlaid(o.name, r.error);
 };
 

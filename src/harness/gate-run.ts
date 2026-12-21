@@ -1,17 +1,17 @@
-// **The gate's checks are read off the tree, never the report** (2026-11-16). Of a median 18 s Briefy spent on a task
-// (28 tasks, 2026-11-15/16), 69% was these checks, run only once the report came — while an agent worker spends 21 to
-// 91 s writing that report on a tree already final. On 19 of 23 agent legs the progress watch had passed the same
-// typecheck on the same tree 5 to 85 s before, and the verifier ran it again. So this is the part of the verification
-// that reads no report, one function for both: the verifier runs it after the report (`verify.ts verifyWorktree`), the
-// watch on a clean, committed tree while the report is written (`progress.ts`, `watchGate`). Each check goes through
-// the receipt book (`receipts.ts`), the one owner of "this exact tree passed this check", so a pass the watch kept, or
-// a run it has in flight, is what the verifier's identical request finds: no command started twice for one tree.
+// **The gate's checks are read off the tree, never the report**: they are most of a task's verification, and a worker
+// writes its report on a tree already final. So this is the part of the verification that reads no report, one
+// function for both: the verifier runs it after the report (`verify.ts verifyWorktree`), the watch on a clean, committed
+// tree while the report is written (`progress.ts`, `watchGate`). Each check goes through the receipt book
+// (`receipts.ts`), so a pass the watch kept, or a run it has in flight, is what the verifier's identical request finds:
+// no command started twice for one tree.
 import { KILL } from '../core/budgets.js';
 import { inSeries } from '../core/series.js';
 import type { TaskRow } from '../memory/store-tasks.js';
 import { keepDurations } from '../test-near.js';
 import { daemonGit } from '../workers/daemon-git.js';
-import { ownOf, pinnedCheck } from '../workers/check-files.js';
+import { ownGlobs, ownOf } from '../workers/check-files.js';
+import { pinnedWhole } from './merge-after.js';
+import { git } from '../core/git-output.js';
 import type { Jail } from '../workers/jail.js';
 import type { Worktree } from '../workers/worktree.js';
 import { checkLimitMs, newerSaid, takesTests, taskChecks, taskDiffBase, type DeclaredCheck } from './checks.js';
@@ -58,10 +58,9 @@ export const gateChecks = async ({ cwd, base, jail, ruleChecks = [], repo, full,
     const passes = { run: (line: string, ms?: number, timed?: true) => run(c, line, ms, timed), touched, wider: widerFor(c, scope, full), ms: checkLimitMs(c) };
     return receipt({ purpose: 'checked', declared: c, lines: [formOf(c, { cwd, scope, full })?.run ?? '', passes.wider?.run ?? ''], ms: checkLimitMs(c), changed, base }, async () => keeping(cwd, c, await scopedCheck(c, await planned(c, { cwd, scope, touched, full, select: selecting(c) }), passes), { probe: probeIn(gated, signal) }));
   };
-  // A declared check whose own files the task changed runs whole with them as the base has them (`own`), its `own` read
-  // on the landing branch. The watch leaves it to the verifier: its worker may still write in the checkout.
-  const diffed = base === '' || declared.every((c) => c.own === undefined) ? [] : touched ?? await touchedIn(cwd, `${base}..HEAD`), ownTouched = (c: DeclaredCheck): readonly string[] | null => (!declared.includes(c) ? [] : diffed === null && c.own !== undefined ? null : ownOf(c.own, diffed ?? []));
-  const pinnedOr = async (c: DeclaredCheck, otherwise: () => Promise<Check>): Promise<Check> => { const pins = ownTouched(c); return pins === null || pins.length > 0 ? pinnedCheck(cwd, { name: c.name, from: base, paths: pins }, () => wholeRun(cwd, gated, receipt, signal)(c)) : otherwise(); };
+  // A check whose own files the task changed runs as the base has them, by the verifier alone (`merge-after.ts pinnedWhole`).
+  const diffed = base === '' || declared.every((c) => ownGlobs(c).length === 0) ? [] : touched ?? await touchedIn(cwd, `${base}..HEAD`), ownTouched = (c: DeclaredCheck): readonly string[] | null => (!declared.includes(c) ? [] : ownOf(c, diffed));
+  const pinnedOr = async (c: DeclaredCheck, otherwise: () => Promise<Check>): Promise<Check> => { const paths = ownTouched(c); return paths?.length === 0 ? otherwise() : pinnedWhole(git, c, { cwd, ref: 'HEAD', from: base, paths }); };
   const remaining = async (c: DeclaredCheck, files: readonly string[]): Promise<Check> => scopedCheck(c, await planned(c, { cwd, scope: files, touched: files, select: selecting(c), goalTests: true }), { run: (line: string, ms?: number, timed?: true) => run(c, line, ms, timed), touched: files, wider: null, ms: checkLimitMs(c), once: true });
   const checked = async (c: DeclaredCheck): Promise<Check> => {
     // **A tree with no change still has a verdict, the tree's own** (E9, 2026-10-20): a claim of done that changed nothing
