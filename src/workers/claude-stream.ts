@@ -32,6 +32,7 @@ import { plainly } from './plainly.js';
 import { claudeSpeaker, unreadKind, type Kind } from '../providers/claude-plain.js';
 import { SESSION_ENDED } from '../core/fault.js';
 import type { ClaudeQuery } from '../providers/claude-protocol.js';
+import { guardRefusal } from './tool-calls.js';
 /** The vendor's own question tool: it exists to hand the screen to a developer, and there is no screen. The
  *  questions and their options come out of its input and go on a card of Briefy's, which is answered from
  *  memory, by the developer, or parked — and the answer is what the model reads back (P1 accept 2). */
@@ -419,7 +420,7 @@ export const forbidHook =
     const walled = o.jail === undefined || o.cwd === undefined ? null : walledCall(o.jail.rules, o.cwd, input.tool_name, input.tool_input);
     if (walled !== null) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: walled } };
     const reason = await o.forbid(input.tool_name, input.tool_input, input.tool_use_id);
-    if (reason !== null) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `forbidden by rule: ${reason}` } };
+    if (reason !== null) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: guardRefusal(reason) } };
     // The CLI's own fetch leaves outside the proxy: its host is asked here as the proxy would (`fetch-site.ts`).
     const unreached = await fetchRefusal(o, input.tool_name, input.tool_input);
     return unreached === null ? {} : { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: unreached } };

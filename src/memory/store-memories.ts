@@ -139,6 +139,9 @@ export type MemoryStore = {
   factsMark(): string;
   /** The facts' repos moved under them (`store-marks.ts rekeyRepo`): every list kept of them is read again. */
   factsMoved(): void;
+  /** What each rule compiled to while Briefy still enforced rules, by memory id: v17's `memory_ratchet`, written no
+   *  more and read only to tell the owner which rules held an act (`dialog-rules.ts`). */
+  targetsBefore(): Result<ReadonlyMap<number, string>, Error>;
 };
 
 /** Added after v12 (A7): FTS5 tables cannot be ALTERed, so a fact's repo lives beside it. */
@@ -296,6 +299,7 @@ export const memoryStore = (db: Db): MemoryStore => {
   const confirm = db.prepare('UPDATE memories SET confirmed = confirmed + 1, expires_at = ? WHERE rowid = ?');
   const expiry = db.prepare('UPDATE memories SET expires_at = ? WHERE rowid = ?');
   const retag = db.prepare('UPDATE memories SET tags = ? WHERE rowid = ?');
+  const targets = db.prepare('SELECT memory_id, target FROM memory_ratchet');
   const expired = db.prepare(`SELECT ${COLUMNS} ${FROM} WHERE m.expires_at IS NOT NULL AND m.expires_at <= ?`);
   const search = db.prepare(`SELECT ${COLUMNS} ${FROM} WHERE memories MATCH ? AND ${LIVE} AND ${SCOPED} AND ${GOAL_SCOPED} AND (? = 0 OR s.goal_id IS ?) ORDER BY bm25(memories) LIMIT ?`);
   // Oldest first, and in the order written within one millisecond: a later rule is the newer word (task row 75).
@@ -390,5 +394,6 @@ export const memoryStore = (db: Db): MemoryStore => {
     factsMoved: () => {
       writes += 1;
     },
+    targetsBefore: () => attempt(() => new Map(targets.all().map((row) => [Number(row['memory_id']), String(row['target'])]))),
   };
 };

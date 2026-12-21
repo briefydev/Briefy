@@ -81,7 +81,7 @@ const lineMoves = (root: string, command: string, from: string): boolean => {
   return false;
 };
 
-/** A worker's `forbid` with the HEAD guard behind it: the owner's rules answer first, then this checkout's HEAD — read
+/** A worker's `forbid` with the HEAD guard behind it: the `forbid` it wraps answers first, then this checkout's HEAD — read
  *  off every route's shell call (`tool-calls.ts commandOf`). */
 export const keepingHead = (root: string, forbid: Forbid): Forbid =>
   askedAfter(forbid, (tool, input) => {

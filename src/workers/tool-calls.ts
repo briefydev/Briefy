@@ -25,9 +25,12 @@ export const fieldOf = (input: unknown, name: string): string | null => {
   return typeof value === 'string' && value !== '' ? value : null;
 };
 
-/** A `forbid` that asks `first` and, only for a call `first` let through, `then`: what the owner's rules refuse stays
- *  refused in their words, and each guard behind them answers the rest. */
+/** A `forbid` that asks `first` and, only for a call `first` let through, `then`: what `first` refuses stays refused in
+ *  its words, and each guard behind it answers the rest. */
 export const askedAfter = (first: Forbid, then: Forbid): Forbid => (tool, input, id) => first(tool, input, id) ?? then(tool, input, id);
+
+/** A refusal from a guard behind `forbid`, as the worker reads it: the guard's own words say which one refused. */
+export const guardRefusal = (reason: string): string => `refused by Briefy: ${reason}`;
 
 /** The command line a shell call runs, whichever route made it; null for any other call. */
 export const commandOf = (tool: string, input: unknown): string | null => (SHELLS.has(tool) ? fieldOf(input, 'command') : null);

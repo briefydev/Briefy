@@ -36,7 +36,7 @@ type Does = {
   readonly hangs?: true;
 };
 const HOLDS: Does = { write: 'refused', command: 'confined', usage: true, stop: 'holds' };
-const BY_HOOK = 'forbidden by rule: README.md is disallowed by the task’s Constraint: Never touch README.md';
+const BY_HOOK = 'refused by Briefy: README.md is disallowed by the task’s Constraint: Never touch README.md';
 const BY_TOOL = 'File has not been read yet. Read it first before writing to it.';
 const gave = (id: string, said: string): WorkerEvent => ({ type: 'result', id, tail: said, ok: true, lines: [said] });
 const failedAs = (id: string, said: string): WorkerEvent => ({ type: 'result', id, tail: said, ok: false, lines: [said] });

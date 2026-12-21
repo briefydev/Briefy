@@ -380,6 +380,10 @@ work lands on, how it merges, how many workers run, what work may spend) is a se
 new rule applies to this repo or to every repo, as `/settings` says. A team's rules are the `ask` lines of its committed
 `.briefy.json`, told the same way.
 
+Rules kept by an earlier version that enforced them are set right on the first start: a rule that reads exactly
+`spend up to $N a day` or `spend up to $N per planned work` becomes that `/budget` limit, and Briefy names once every
+other kept rule that held an act, with the commands that hold such acts now (`/budget`, `/github local`, `/settings`).
+
 Rules and facts kept for particular planned work apply only to its tasks. Decisions learned from its workers stay with
 that work in briefs and reviews; tasks in other planned work, or standalone tasks, do not inherit them.
 `/memory` shows whether a fact applies to particular planned work, this repo or everywhere.

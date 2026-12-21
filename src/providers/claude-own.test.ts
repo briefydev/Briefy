@@ -57,7 +57,7 @@ describe('wholeHarness', () => {
   it('binds the never-rules on every call before it runs, and shows each in Briefy’s words but Briefy’s own', async () => {
     const { h, door } = heardDoor();
     const [forbid, , seen] = wholeHarness(door, '', '/repo').options.hooks?.PreToolUse?.[0]?.hooks ?? [];
-    expect(await run(forbid, pre('Read', { file_path: '/repo/.env' }, 'u1'))).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: 'forbidden by rule: never read .env' } });
+    expect(await run(forbid, pre('Read', { file_path: '/repo/.env' }, 'u1'))).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: 'refused by Briefy: never read .env' } });
     expect(await run(forbid, pre('Read', { file_path: '/repo/a.ts' }, 'u2'))).toEqual({});
     await run(seen, pre('Grep', { pattern: 'discount' }, 'u3'));
     await run(seen, pre('Bash', { command: 'git status' }, 'u4'));

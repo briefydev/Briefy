@@ -21,7 +21,7 @@ import type { SpawnOptions } from './adapter.js';
 import { roomHookCommand, watchHooks, type Hook, type HookAnswer } from './hooks.js';
 import { walledCall } from './jail-calls.js';
 import { writeMade } from './room-home.js';
-import { PATCH_TOOL, patchedFiles } from './tool-calls.js';
+import { guardRefusal, PATCH_TOOL, patchedFiles } from './tool-calls.js';
 
 /** What a Codex room hears (the reference's A14): its turn and its calls, and Interrupt where another CLI has a
  *  failed stop — Codex has no notification and no stop failure. */
@@ -98,7 +98,7 @@ export const UNHELD = 'Briefy cannot hold this Codex worker’s calls to your ne
 /** The trust as one `--config` line: its keys are paths, which a dotted override cannot spell. */
 const trustLine = (trust: HookTrust): string => `hooks={state = {${Object.entries(trust).map(([key, t]) => `${JSON.stringify(key)} = {trusted_hash = ${JSON.stringify(t.trusted_hash)}}`).join(', ')}}}`;
 
-/** One call as Briefy's rules read it: a tool's name as `forbid` knows it, and its input. */
+/** One call as Briefy's guards read it: a tool's name as `forbid` knows it, and its input. */
 export type HeldCall = readonly [string, unknown];
 /** What a call is held to: the jail's lines and `forbid`, in the worker's checkout. */
 export type CallHolder = Pick<SpawnOptions, 'forbid' | 'jail' | 'cwd'>;
@@ -118,7 +118,7 @@ export const heldRefusal = (o: CallHolder, calls: readonly HeldCall[], id?: stri
     const walled = walledCall(o.jail.rules, o.cwd, name, args);
     if (walled !== null) return walled;
     const rule = o.forbid(name, args, id);
-    if (rule !== null) return `forbidden by rule: ${rule}`;
+    if (rule !== null) return guardRefusal(rule);
   }
   return null;
 };

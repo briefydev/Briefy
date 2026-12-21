@@ -52,7 +52,7 @@ export type OwnDoor = {
   /** null: the call may run. Else why not, in the words the model reads back: the dial's card said no, a phone's
    *  turn runs no program here, nobody typed this turn. `signal`: the call's own cancel, which takes its card down. */
   readonly permit: (call: OwnCall, signal?: AbortSignal, /** The call's own id (task row 100): its card names it, so its row says it waits on you. */ callId?: string) => Promise<string | null>;
-  /** The never-rules (`harness/never.ts`), read off the call as its vendor names it: the rule that forbids it, or null. */
+  /** Why this call may not run from where its turn came (`tools/own.ts ownRefusal`), or null; `call` is what it reads. */
   readonly forbid: (tool: string, input: unknown, call?: OwnCall) => string | null | Promise<string | null>;
   /** Whether the person answers this call first, even where the CLI's own settings allow it (`tools/weighed.ts asksFirst`). */
   readonly asks?: (tool: string, input: unknown, call: OwnCall) => Promise<boolean>;

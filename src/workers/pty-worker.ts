@@ -23,6 +23,7 @@ import { openTerminal, type TerminalProgram } from './terminal-open.js';
 import { asMarkdown, type Render } from './render.js';
 import { NO_REPORT_ERROR, outputShapesFor, parseWorkerOutput, type ReportContext, type WorkerOutput } from './report.js';
 import { tailLog, type LogRecord, type LogTail } from './session-log.js';
+import { guardRefusal } from './tool-calls.js';
 
 export type PtyWorkerOptions = SpawnOptions &
   TerminalProgram & {
@@ -114,9 +115,9 @@ export const preToolVerdict = async (o: PreTool, hook: Extract<Hook, { hook_even
   // prompt never appears.
   if (o.present !== true && o.askTool !== undefined && hook.tool_name === o.askTool) return { permissionDecision: 'deny', permissionDecisionReason: await answersFor(o, hook.tool_input) };
   const forbidden = o.forbid(hook.tool_name, hook.tool_input);
-  if (forbidden !== null) return { permissionDecision: 'deny', permissionDecisionReason: `forbidden by rule: ${forbidden}` };
-  // Reporting is the contract, not an effect: it changes nothing a card could protect — but a rule still binds
-  // first, so the ratchet can refuse anything (R20 review).
+  if (forbidden !== null) return { permissionDecision: 'deny', permissionDecisionReason: guardRefusal(forbidden) };
+  // Reporting is the contract, not an effect: it changes nothing a card could protect — but a guard still answers
+  // first, so it can refuse anything (R20 review).
   if (o.reporting.has(hook.tool_name)) return { permissionDecision: 'allow' };
   // Allowing this is a fifteen-minute hang, not a question. The vendor draws its own prompt on the PTY, nothing
   // on this machine can type an answer into it, no stop hook ever fires, and the turn dies at `turnTimeoutMs`

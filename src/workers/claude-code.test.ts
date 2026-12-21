@@ -674,7 +674,7 @@ describe('own-calls plan workers on the shared persistent driver', () => {
       run.frame({ type: 'control_request', request_id: 'edit', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'git push' }, tool_use_id: 'shell-2' } });
       expect(await run.next('control_response')).toMatchObject({ response: { request_id: 'edit', response: { behavior: 'allow', updatedInput: { command: 'git status' }, toolUseID: 'shell-2' } } });
       run.frame({ type: 'control_request', request_id: 'forbid', request: { subtype: 'hook_callback', callback_id: 'worker-0-0', input: { hook_event_name: 'PreToolUse', session_id: SESSION_ID, transcript_path: '/transcript', cwd: '/worktree', tool_name: 'Agent', tool_input: {}, tool_use_id: 'agent' } } });
-      expect(await run.next('control_response')).toMatchObject({ response: { request_id: 'forbid', response: { hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: 'forbidden by rule: no subagents' } } } });
+      expect(await run.next('control_response')).toMatchObject({ response: { request_id: 'forbid', response: { hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: 'refused by Briefy: no subagents' } } } });
       expect(gate).toHaveBeenCalledTimes(2);
     } finally { await worker.close(); }
   });

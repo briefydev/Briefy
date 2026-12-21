@@ -31,8 +31,8 @@ export type Limits = {
   /** Sub-agents one worker may start. */
   readonly fanOut: number;
   /** A goal's own spend, where a vendor reports one. **Reported, not set here** (P12): the floors enforce it
-   *  and a `spend up to $N a goal` rule raises it, so `limitsSchema` does not accept it — a number in a file
-   *  that nothing holds a goal to is worse than no number. */
+   *  and `/budget <usd>` sets it, so `limitsSchema` does not accept it — a number in a file that nothing holds a
+   *  goal to is worse than no number. */
   readonly goalUsd: number;
   /** Everything this daemon runs in a day. */
   readonly dayUsd: number;
