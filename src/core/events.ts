@@ -480,7 +480,7 @@ const eventSchema = z.discriminatedUnion('type', [
   // line that does not hold it. Only what the person wrote is ever offered back to them as a lesson (row 79). `atCard`:
   // told while the task waited on a card (`tell-card.ts`) — said in answer to it, and never offered as one either (S9).
   // `atResume`: the words of a `/resume` (`boot.ts resume`) — a go-ahead for this run, "I authorise it", never a standing rule.
-  z.object({ type: z.literal('task.told'), taskId: z.string(), text: z.string(), by: z.literal('briefy').optional(), atCard: z.literal(true).optional(), atResume: z.literal(true).optional() }),
+  z.object({ type: z.literal('task.told'), taskId: z.string(), text: z.string(), by: z.literal('briefy').optional(), atCard: z.literal(true).optional(), atResume: z.literal(true).optional(), /** Kept for the next leg of a task not running (`tell-card.ts tellPaused`). */ queued: z.literal(true).optional() }),
   /** The complete owner words after an append was kept on this goal, including earlier feedback and settlements. */
   z.object({ type: z.literal('goal.owner'), goalId: z.string(), owner: z.string() }),
   /** An input could not be staged; the goal continues with its words intact. Kept and shown once per source. */

@@ -11,7 +11,7 @@ import type { EventBus } from '../core/events.js';
 import type { Plan } from '../core/goal.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { plural } from '../core/words.js';
-import type { TaskRow } from '../memory/store.js';
+import { taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { answersOnly, type Asker } from './ask.js';
 import { fromTheUser } from './early-ask.js';
 import type { TaskRunner } from './tasks.js';
@@ -97,6 +97,21 @@ const keptHere = (row: TaskRow | undefined, repo: string): boolean => {
   return (row.state === 'paused' || row.state === 'queued' || (row.state === 'done' && feedbackKept(row))) && (row.repo === '' || row.repo === repo);
 };
 
+/** How far back a task's tells and starts are read for the ones still kept. */
+const TOLD_READ = 500;
+/** **What a task not running was told and no leg has taken yet**, read back from the store as a runner starts, so a
+ *  restart loses none: each was saved `queued`, and the first leg after it begins with a `task.started`. */
+export const keptTells = (store: Pick<Store, 'tasks' | 'events'>, repo: string): Map<string, string[]> => {
+  const kept = new Map<string, string[]>();
+  for (const row of taskRows(store).filter((r) => keptHere(r, repo))) {
+    const seen = store.events(row.id, TOLD_READ, ['task.told', 'task.started']);
+    if (!seen.ok) throw seen.error;
+    const words = seen.value.slice(seen.value.findLastIndex((e) => e.type === 'task.started') + 1).flatMap((e) => (e.type === 'task.told' && e.queued === true ? [e.text] : []));
+    if (words.length > 0) kept.set(row.id, words);
+  }
+  return kept;
+};
+
 type IdleTeller = { readonly bus: EventBus; readonly kept: Map<string, string[]>; readonly row: TaskRow | undefined; readonly repo: string; readonly resumable?: TaskRunner['resumable'] };
 /** A completed session accepts feedback only where the existing resume door can take it up. */
 const invalidFeedback = (t: IdleTeller, taskId: string, text: string): Result<string, string> | null => {
@@ -116,7 +131,7 @@ export const tellPaused = (t: IdleTeller, taskId: string, text: string, by?: 'br
   if (!keptHere(t.row, t.repo)) return err(`task #${taskId} is not running`);
   const invalid = invalidFeedback(t, taskId, text);
   if (invalid !== null) return invalid;
-  const saved = saveTell(t.bus, { type: 'task.told', taskId, text, ...(by === undefined ? {} : { by }) });
+  const saved = saveTell(t.bus, { type: 'task.told', taskId, text, ...(by === undefined ? {} : { by }), queued: true });
   if (!saved.ok) return saved;
   t.kept.set(taskId, [...(t.kept.get(taskId) ?? []), text]);
   if (t.row?.state === 'done') return ok(`task #${taskId} keeps your message for its saved session; /resume ${taskId} continues it`);

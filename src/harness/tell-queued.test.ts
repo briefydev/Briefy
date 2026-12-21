@@ -12,7 +12,7 @@ import { SCRIPTED, reportWith, scriptedWorker } from '../evals/scripted.js';
 import { commitFiles, fixtureRepo, gitIn, until } from '../workers/fixture.js';
 import { board } from './task-fixture.js';
 import { err, ok } from '../core/result.js';
-import { tellSession } from './tell-card.js';
+import { keptTells, tellSession } from './tell-card.js';
 import { givenBack, reclaimSpent } from './reclaim.js';
 import { reviewOnRecord } from './findings.js';
 import { executedReviewCheck } from './review-fixture.js';
@@ -386,10 +386,16 @@ describe('a tell to a paused task (S46)', () => {
     await first;
     const told = [b.tasks.tell('1', 'use pnpm'), b.tasks.tell('1', 'and keep it short')];
     const parked = taskState(b, '1');
+    // What a runner started after a restart reads back from the store: the two words, until a leg has taken them.
+    const repo = taskRows(b.store).find((r) => r.id === '1')?.repo ?? '';
+    const afterRestart = keptTells(b.store, repo);
     const before = seen.inputs.length;
     await b.runner.resume('1');
+    const afterLeg = keptTells(b.store, repo);
     await b.stop();
 
+    expect([...afterRestart]).toEqual([['1', ['use pnpm', 'and keep it short']]]);
+    expect([...afterLeg]).toEqual([]);
     expect(parked).toBe('paused');
     const resumed = seen.inputs[before] ?? '';
     expect(resumed).toContain('## from the user\n- use pnpm\n- and keep it short');
