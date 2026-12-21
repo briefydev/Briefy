@@ -23,17 +23,9 @@ export type Sample<M> = {
   readonly metrics: M;
 };
 
-/** One JSON value per line, parsed and validated (R3, R7): every eval's fixtures — cases, specs, snapshots —
- *  are this same shape, so it lives once rather than once per file that reads one. */
-export const parseJsonl = async <T>(path: string, schema: z.ZodType<T>, pre: (line: string) => string = (line) => line): Promise<readonly T[]> => {
-  const text = await readFile(path, 'utf8');
-  return text
-    .split('\n')
-    .filter((line) => line.trim() !== '')
-    .map((line) => schema.parse(JSON.parse(pre(line))));
-};
-
-const loadCases = (path: string): Promise<readonly EvalCase[]> => parseJsonl(path, caseSchema);
+/** One case per line of a set, each validated. */
+const loadCases = async (path: string): Promise<readonly EvalCase[]> =>
+  (await readFile(path, 'utf8')).split('\n').filter((line) => line.trim() !== '').map((line) => caseSchema.parse(JSON.parse(line)));
 
 const writeSamples = async <M>(path: string, samples: readonly Sample<M>[]): Promise<void> => {
   await mkdir(dirname(path), { recursive: true });
