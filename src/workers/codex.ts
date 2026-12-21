@@ -160,8 +160,8 @@ export const finalTextOf = (ev: ThreadEvent | Relayed): string | null => {
   return ev.type === 'item.completed' && ev.item.type === 'agent_message' ? ev.item.text : null;
 };
 
-/** `model`: the one this worker was spawned on, when a role named it — Codex does not say which served the turn,
- *  so a chosen model is the only precise identity a review can be judged against (R20 review). */
+/** `model`: the one this worker was spawned on, when a role named it. The stream does not say which served the
+ *  turn; the metered path reads that from the session log (`codex-usage.ts`). */
 const fromEvent = (ev: ThreadEvent | Relayed, model: string | null): readonly WorkerEvent[] => {
   switch (ev.type) {
     case 'relayed':

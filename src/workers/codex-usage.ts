@@ -13,8 +13,10 @@ import type { Relayed } from './codex.js';
 const count = z.number().nonnegative();
 const counters = z.object({ input_tokens: count, output_tokens: count, cached_input_tokens: count, cache_write_input_tokens: count });
 const record = z.object({ type: z.string().optional(), payload: z.object({ type: z.string(), role: z.string().optional(), turn_id: z.string().optional(), info: z.object({ total_token_usage: z.unknown(), last_token_usage: z.unknown().optional() }).nullish() }) });
+/** The model the CLI served each turn on, recorded even when the spawn left the choice to the CLI. */
+const context = z.object({ type: z.literal('turn_context'), payload: z.object({ turn_id: z.string(), model: z.string().min(1) }) });
 const UNKNOWN = 'Codex usage is unknown for this turn; its spend must not be treated as zero.';
-type Reading = { readonly total: Usage; readonly initial: Usage | null; readonly turn: string; readonly current: boolean };
+type Reading = { readonly total: Usage; readonly initial: Usage | null; readonly turn: string; readonly current: boolean; readonly model: string | null };
 const fields = ['input', 'output', 'cacheRead', 'cacheWrite'] as const;
 const usageOf = (value: unknown): Usage | null => {
   const parsed = counters.safeParse(value);
@@ -42,25 +44,33 @@ const rollout = async (home: string | null, session: string | null): Promise<str
   return file !== null && (await lstat(file)).isFile() ? file : null;
 };
 
+type Scan = { total: Usage | null; initial: Usage | null; turn: string; seen: boolean; skipped: boolean; response: boolean; served: { readonly turn: string; readonly model: string } | null };
+/** A saved counter, read back from the newest: the first one seen is the session's total. */
+const counted = (state: Scan, info: z.infer<typeof record>['payload']['info']): void => {
+  if (info === undefined || info === null) return;
+  if (!state.seen) state.total = usageOf(info.total_token_usage);
+  state.seen = true; state.initial = initialOf(info); state.response = false;
+};
+
 const reading = async (home: string | null, session: string | null): Promise<Reading | null> => {
   const file = await rollout(home, session);
   if (file === null) return null;
-  const state: { total: Usage | null; initial: Usage | null; turn: string; seen: boolean; skipped: boolean; response: boolean } = { total: null, initial: null, turn: '', seen: false, skipped: false, response: false };
+  const state: Scan = { total: null, initial: null, turn: '', seen: false, skipped: false, response: false, served: null };
   await scanBack(file, (line) => {
-    const parsed = record.safeParse(recordOf(line));
+    const value = recordOf(line), served = context.safeParse(value);
+    if (served.success) { state.served = { turn: served.data.payload.turn_id, model: served.data.payload.model }; return undefined; }
+    const parsed = record.safeParse(value);
     if (!parsed.success) return undefined;
     const p = parsed.data.payload;
-    if (p.type === 'token_count' && p.info !== undefined && p.info !== null) {
-      if (!state.seen) state.total = usageOf(p.info.total_token_usage);
-      state.seen = true; state.initial = initialOf(p.info); state.response = false;
-    }
+    if (p.type === 'token_count') counted(state, p.info);
     if (responseItem(parsed.data)) state.response = true;
     if (p.type !== 'task_started') return undefined;
     if (!state.seen) { state.skipped = true; return undefined; }
     state.turn = p.turn_id ?? '';
     return true;
   });
-  return state.total === null || state.turn === '' ? null : { total: state.total, initial: state.response ? state.initial : null, turn: state.turn, current: !state.skipped };
+  const model = state.served?.turn === state.turn ? state.served.model : null;
+  return state.total === null || state.turn === '' ? null : { total: state.total, initial: state.response ? state.initial : null, turn: state.turn, current: !state.skipped, model };
 };
 
 const same = (a: Usage, b: Usage): boolean => fields.every((key) => a[key] === b[key]);
@@ -77,7 +87,7 @@ const completedUsage = (o: { readonly before: Reading | null; readonly after: Re
   // total minus last-request usage. That recovers this turn without inventing a cost for the interrupted one.
   const used = newlyUsed(before, after);
   if (used === null || !(same(reported, after.total) || same(reported, used))) return unknownUsage();
-  return { type: 'relayed', events: [{ type: 'usage', usage: used, sourceKey: JSON.stringify(['codex-exec-turn', o.session, after.turn]), contextTokens: null, costUsd: 0, window: null, model: o.model }] };
+  return { type: 'relayed', events: [{ type: 'usage', usage: used, sourceKey: JSON.stringify(['codex-exec-turn', o.session, after.turn]), contextTokens: null, costUsd: 0, window: null, model: after.model ?? o.model }] };
 };
 
 /** Missing/reset counters are a limitation, never a zero row. Receipts survive a replay or a new worker.
@@ -90,7 +100,7 @@ const failedUsage = (turn: Turn, message?: string): readonly Relayed[] => {
   return message === undefined ? unknown : [...unknown, { type: 'relayed', events: [{ type: 'error', message }] }];
 };
 export const codexTurnUsage = async (o: { readonly home: string | null; readonly session: string | null; readonly model: string | null }): Promise<(events: AsyncIterable<ThreadEvent>) => AsyncGenerator<ThreadEvent | Relayed>> => {
-  const before = o.session === null ? { total: EMPTY_USAGE, initial: EMPTY_USAGE, turn: '', current: true } : await reading(o.home, o.session);
+  const before = o.session === null ? { total: EMPTY_USAGE, initial: EMPTY_USAGE, turn: '', current: true, model: null } : await reading(o.home, o.session);
   return async function* (events) {
     let session = o.session;
     const turn: Turn = { completed: false, failed: false };

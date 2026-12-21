@@ -15,10 +15,11 @@ const total: Usage = { input_tokens: 360, output_tokens: 18, cached_input_tokens
 const session = 'test-session';
 const folder = (home: string): string => join(home, 'sessions', '2026', '11', '18');
 const file = (home: string): string => join(folder(home), `rollout-${session}.jsonl`);
-const saved = (home: string, turn: string, usage: unknown): void => {
+const saved = (home: string, turn: string, usage: unknown, served?: string): void => {
   mkdirSync(folder(home), { recursive: true });
   writeFileSync(file(home), [
     { type: 'event_msg', payload: { type: 'task_started', turn_id: turn } },
+    ...(served === undefined ? [] : [{ type: 'turn_context', payload: { turn_id: turn, model: served } }]),
     { type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: usage } } },
   ].map((line) => JSON.stringify(line)).join('\n'));
 };
@@ -39,7 +40,7 @@ const run = async (metered: ReturnType<typeof codexTurnUsage>, persist: () => vo
   for await (const event of (await metered)(events())) if (event.type === 'relayed') output.push(event);
   return output;
 };
-const metered = (home: string, id: string | null = session) => codexTurnUsage({ home, session: id, model: 'chosen-model' });
+const metered = (home: string, id: string | null = session, model: string | null = 'chosen-model') => codexTurnUsage({ home, session: id, model });
 
 describe('Codex exec usage across turns and recovery', () => {
   it.each(['session', 'turn'])('finds long-turn identity and baseline after recovery with %s counters', async (shape) => {
@@ -90,6 +91,14 @@ describe('Codex exec usage across turns and recovery', () => {
       { type: 'usage', usage: { input: 260, output: 11, cacheRead: 70, cacheWrite: 3 }, sourceKey: JSON.stringify(['codex-exec-turn', session, 'turn-2']) },
     ]);
     expect(events).toHaveLength(2);
+  });
+
+  it('names the model the CLI served when the spawn left the choice to it', async () => {
+    const home = await tempDir();
+    const one = await run(metered(home, null, null), () => { saved(home, 'turn-1', first, 'served-model'); }, first);
+    const two = await run(metered(home, session, null), () => { saved(home, 'turn-2', total); }, total);
+    // The second log names no model for its turn: the row says unknown rather than the earlier turn's model.
+    expect([...one, ...two].flatMap((event) => event.events)).toMatchObject([{ type: 'usage', model: 'served-model' }, { type: 'usage', model: null }]);
   });
 
   it.each(['baseline', 'counter', 'reset', 'mismatch', 'stale'])('keeps %s usage unknown instead of emitting a zero row', async (missing) => {
