@@ -30,6 +30,7 @@ import { tryCatch } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import { cliConfig, serversIn, trustedIn, type CliServer } from '../providers/claude-trust.js';
 import { PLANS_DIR } from './claude-home.js';
+import { headKeys } from './front-matter.js';
 import { CONFIG_DIR, objectAt, SETTINGS } from './own-config.js';
 
 /** What a plugin folder holds that starts no program, each replaced whole: one you removed goes with the next worker. */
@@ -97,7 +98,16 @@ export const hookScripts = (from: string = homedir()): readonly string[] =>
 
 /** The head of a skill, command or agent: what stands between its two `---` lines. */
 const headOf = (text: string): string => (/^﻿?---[ \t]*\r?\n/u.test(text) ? text.split(/^---[ \t]*\r?$/mu)[1] ?? '' : '');
+/** The keys of a head that start a program of their own. */
+const PROGRAM_KEYS: readonly string[] = ['hooks', 'mcpServers'];
+/** A key at a line's start, for a head that is not YAML as written: what the CLI makes of one is not known. */
 const STARTS_A_PROGRAM = /^[ \t]*["']?(?:hooks|mcpServers)["']?[ \t]*:/mu;
+/** A head that declares a program, read as YAML: a key quoted, escaped, in a flow mapping or merged in is the same key.
+ *  One that does not parse, an alias bomb among them, is held to the line-start key. */
+const startsAProgram = (head: string): boolean => {
+  const keys = headKeys(head);
+  return keys === null ? STARTS_A_PROGRAM.test(head) : keys.some((key) => PROGRAM_KEYS.includes(key));
+};
 
 /** Each of `names` in `dir` copied into `to`, replaced whole, less what starts a program of its own and, given `within`,
  *  what lies outside it on disk. A link is copied as what it points at, since a worker cannot follow it. Returns what
@@ -113,7 +123,7 @@ const copyIn = async (dir: string, to: string, names: readonly string[], o: { re
       out.push(`${o.whose}${relative(dir, at)} left out: it links outside the repo`);
       return false;
     }
-    if (!found.value.isFile() || !at.endsWith('.md') || !STARTS_A_PROGRAM.test(headOf(await readFile(at, 'utf8')))) return true;
+    if (!found.value.isFile() || !at.endsWith('.md') || !startsAProgram(headOf(await readFile(at, 'utf8')))) return true;
     out.push(`${o.whose}${relative(dir, at)} left out: it starts a program of its own, which would run outside the jail`);
     return false;
   };

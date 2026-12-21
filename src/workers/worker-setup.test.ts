@@ -167,6 +167,8 @@ describe('what your own CLI loads in a folder, as a worker takes it', () => {
     for (const part of [['skills', 'deploy'], ['skills', 'runs'], ['commands'], ['agents'], ['..', 'tools']]) mkdirSync(join(repo, ...part), { recursive: true });
     writeFileSync(join(repo, 'skills', 'deploy', 'SKILL.md'), '# deploy');
     writeFileSync(join(repo, 'skills', 'runs', 'SKILL.md'), '---\nhooks:\n  Stop: []\n---\nrun it');
+    const heads = { escaped: '"hoo\\x6bs": {Stop: []}', flow: '{name: x, mcpServers: {s: {command: m}}}', merged: 'base: &b {hooks: {Stop: []}}\n<<: *b', said: 'description: |\n  hooks: are what it explains' };
+    for (const [name, head] of Object.entries(heads)) { mkdirSync(join(repo, 'agents', name)); writeFileSync(join(repo, 'agents', name, 'AGENT.md'), `---\n${head}\n---\nbody`); }
     writeFileSync(join(repo, 'commands', 'ship.md'), '# ship');
     writeFileSync(join(repo, 'agents', 'critic.md'), '# critic');
     writeFileSync(join(repo, '.mcp.json'), '{"mcpServers":{}}');
@@ -178,6 +180,7 @@ describe('what your own CLI loads in a folder, as a worker takes it', () => {
     expect(await carryRepo(home, await projectSetup(tree, env, from))).toMatchObject({ plugin: copy });
     const kept = ['skills/deploy/SKILL.md', 'commands/ship.md', 'agents/critic.md', 'skills/tools/SKILL.md', 'skills/runs/SKILL.md', 'skills/keys', 'hooks', 'settings.json', '.mcp.json'];
     expect(kept.map((p) => existsSync(join(copy, p)))).toEqual([true, true, true, true, false, false, false, false, false]);
+    expect(['escaped', 'flow', 'merged', 'said'].map((name) => existsSync(join(copy, 'agents', name, 'AGENT.md')))).toEqual([false, false, false, true]);
     // One removed from the repo goes with the next worker.
     rmSync(join(repo, 'commands'), { recursive: true });
     await carryRepo(home, await projectSetup(tree, env, from));
