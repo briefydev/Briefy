@@ -47,8 +47,6 @@ const checkDue = (steps: readonly Step[], checks: readonly DeclaredCheck[]): Dec
   if (last === undefined || check === undefined) return null;
   return steps.slice(last.at + 1).some((s) => ranIt(s, check.run)) ? null : check;
 };
-/** The command of the check due (`checkDue`), or null. */
-export const testsDue = (steps: readonly Step[], checks: readonly DeclaredCheck[]): string | null => checkDue(steps, checks)?.run ?? null;
 
 /** Whether the check's exact command failed before the turn's first code change: a red that was there before. */
 const redBefore = (steps: readonly Step[], run: string): boolean => {
