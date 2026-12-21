@@ -1,7 +1,7 @@
 // **A push asks at git's own signal** (`githooks(5)`, pre-push): a hook added to the line's git by runtime config pairs
 // (`git help config`, hook.<name>.command), run beside the repository's own hooks, so a push from a script, an alias or
 // another program asks as a typed `git push` does. Asked over the workers' hook channel (`workers/hooks.ts`).
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
@@ -39,8 +39,8 @@ export const pushSaid = (p: Push): string => {
 
 /** **Every push of one run, asked as git starts it**: `env` for the run, `close` once it has ended. A push after that is
  *  refused at once: its request folder is gone. */
-export const pushAsks = (ask: (push: Push) => Promise<boolean>): { readonly env: Readonly<Record<string, string>>; readonly close: () => void } => {
-  const dir = join(mkdtempSync(join(tmpdir(), 'briefy-push-')), 'asks');
+export const pushAsks = async (ask: (push: Push) => Promise<boolean>): Promise<{ readonly env: Readonly<Record<string, string>>; readonly close: () => Promise<void> }> => {
+  const dir = join(await mkdtemp(join(tmpdir(), 'briefy-push-')), 'asks');
   const watch = watchHooks(dir, async (hook) => {
     const push = hook.hook_event_name === 'PreToolUse' ? PUSH.safeParse(hook.tool_input) : null;
     // A card that cannot be raised, its turn over, is a no: never a push that goes on unasked.
@@ -49,9 +49,9 @@ export const pushAsks = (ask: (push: Push) => Promise<boolean>): { readonly env:
   const pairs = [['hook.briefy-push.event', 'pre-push'], ['hook.briefy-push.command', hookCommand(dir)]] as const;
   return {
     env: configEnv(pairs, Number(workerEnv()['GIT_CONFIG_COUNT'] ?? '0')),
-    close: () => {
+    close: async () => {
       watch.close();
-      for (const made of [dirname(dir), answersOf(dir)]) rmSync(made, { recursive: true, force: true });
+      await Promise.all([dirname(dir), answersOf(dir)].map((made) => rm(made, { recursive: true, force: true })));
     },
   };
 };

@@ -17,7 +17,7 @@ describe('a push asked at git’s own signal', () => {
     writeFileSync(join(work, '.git', 'hooks', 'pre-push'), `#!/bin/sh\ntouch ${JSON.stringify(ownHook)}\n`);
     chmodSync(join(work, '.git', 'hooks', 'pre-push'), 0o755);
     const asked: Push[] = [], answers = [false, true];
-    const pushes = pushAsks((p) => { asked.push(p); return Promise.resolve(answers.shift() ?? false); });
+    const pushes = await pushAsks((p) => { asked.push(p); return Promise.resolve(answers.shift() ?? false); });
     try {
       expect(await went(work, ['-c', 'alias.ship=push', 'ship', 'origin', 'HEAD:main'], pushes.env)).toBe(false);
       expect(branchesIn(remote)).toBe('');
@@ -26,24 +26,24 @@ describe('a push asked at git’s own signal', () => {
       expect(asked).toEqual([0, 1].map(() => ({ remote: 'origin', url: remote, refs: [expect.stringMatching(/^HEAD [0-9a-f]{40} refs\/heads\/main [0-9a-f]{40}$/u)] })));
       expect(pushSaid(asked[0] ?? { remote: '', url: '', refs: [] })).toBe(`it publishes: git sends HEAD to refs/heads/main to origin (${remote})`);
       expect(existsSync(ownHook)).toBe(true);
-    } finally { pushes.close(); }
+    } finally { await pushes.close(); }
   });
 
   it('refuses a push once its run is over, at once and with no card', async () => {
     const { work, remote } = await remotePair();
     const asked: Push[] = [];
-    const pushes = pushAsks((p) => { asked.push(p); return Promise.resolve(true); });
-    pushes.close();
+    const pushes = await pushAsks((p) => { asked.push(p); return Promise.resolve(true); });
+    await pushes.close();
     expect(await went(work, ['push', 'origin', 'HEAD:main'], pushes.env)).toBe(false);
     expect([asked, branchesIn(remote)]).toEqual([[], '']);
   });
 
   it('refuses a push whose card could not be raised', async () => {
     const { work, remote } = await remotePair();
-    const pushes = pushAsks(() => Promise.reject(new Error('the turn is over')));
+    const pushes = await pushAsks(() => Promise.reject(new Error('the turn is over')));
     try {
       expect(await went(work, ['push', 'origin', 'HEAD:main'], pushes.env)).toBe(false);
       expect(branchesIn(remote)).toBe('');
-    } finally { pushes.close(); }
+    } finally { await pushes.close(); }
   });
 });
