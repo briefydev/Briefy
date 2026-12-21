@@ -14,9 +14,9 @@ export type Intent = {
   readonly mode: Mode;
 };
 
-const URL = /https?:\/\/\S+|\blocalhost(:\d+)?\b|\bin (the )?browser\b|\bopen (the )?(site|page|url|browser)\b/iu;
-/** Does this line reach past the machine — a page, a host, a browser? The light placement reads it to refuse one,
- *  because a worker running inside the daemon has no network of its own (`harness/light.ts`). */
+const URL = /https?:\/\/\S+|\blocalhost(:\d+)?\b/iu;
+/** Does this line name a URL or localhost? The light placement reads it to refuse one, because a worker running
+ *  inside the daemon has no network of its own (`harness/light.ts`). A browser is asked for by the `browse` mode. */
 export const reachesOutward = (line: string): boolean => URL.test(line);
 /** A label a brief leads with before its verb: the front writes "Goal: …", a plan document "Task: …". */
 const LABEL = /^\s*(?:please\s+)?(?:goal|task|objective)\s*:\s*/iu;

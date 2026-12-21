@@ -59,11 +59,10 @@ const recalled = (d: CompilerDeps, o: { readonly line: string; readonly mode: Mo
   const hits = d.store.recall(words.join(' '), RECALL, d.repo, { goalId: context.goalId ?? null });
   if (!hits.ok) throw hits.error;
   const found = hits.value;
-  // **The owner's corrections come first, by tag, not by wording** (part E item 2). `carriedFor` reads the mode
-  // and the paths a correction was filed under; the recall hits follow it, so a `feedback` row written before
-  // this item — untagged — still reaches a brief exactly as it did. Without the first list a correction reached
-  // the next task only if that task's line happened to share a word with it, and a standing correction for every
-  // task of a mode could not be reached at all.
+  // **The owner's standing corrections come first, by tag, not by wording** (part E item 2). `carriedFor` reads the
+  // mode a correction was filed under; the recall hits follow it, so an untagged or path-tagged `feedback` row
+  // reaches a brief by recall as it did. Without the first list a standing correction for every task of a mode
+  // could not be reached at all.
   // **Only the owner's own words are acceptance** (row 5): a `feedback` row a worker wrote — a report's lesson
   // curated under the wrong kind, a failure line — is a note like any lesson, never a SHALL the next task is
   // judged by. `carriedFor` reads the kept rows, which the loop writes with `user` provenance on the owner's `y`.

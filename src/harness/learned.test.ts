@@ -3,35 +3,20 @@
 //
 // The half that matters is the **second** one. A proposal the owner accepts and that then fails to reach the next
 // brief's omission list is P13's finding in a new place — the owner's words never reaching the thing that acts on
-// them — so the end-to-end test below files a task, takes the rejection, answers `y`, files the work again and
-// reads the **compiled brief**. Not the store.
-import { beforeAll, describe, expect, it } from 'vitest';
-import { z } from 'zod';
+// them — so the end-to-end test below files a task, undoes its merge, answers `y`, files the work again and reads the
+// **compiled brief**. Not the store.
+import { describe, expect, it } from 'vitest';
 import { digestText } from './digest.js';
 import { mergeTask, revertMerge } from './results.js';
 import { readyTask } from './task-fixture.js';
 import type { Stamped } from '../core/events.js';
 import { tempRepo } from '../workers/fixture.js';
 import { answering, bootHarness, recording, reportJson, settled, type TestHarness } from './fixture.js';
-import { candidateOf, carriedFor, createLoop, loopNumbers, pathTag, phrase, tagsFor } from './learned.js';
+import { candidateOf, carriedFor, createLoop, loopNumbers, tagsFor } from './learned.js';
 import { createCompiler } from './spec-expand.js';
 import { parseSpec } from './spec.js';
 import { SPEC } from '../core/budgets.js';
-import { parseJsonl } from '../evals/runner.js';
-import { minedRow } from '../evals/mined.js';
 import { rowWait } from './row-wait.js';
-
-// F-e81/6 ledger: each unchanged JSONL id maps to "carries $id through two deliveries, acceptance and the next brief".
-// input/said/mode/paths are its fixture, omission its exact predicate, voice/source/lineSource its dated evidence.
-// All 38 loop cases move here; asserting each one covers E81's ≥90% gate. The real source-note audit stays in E81.
-const corrections = await parseJsonl('src/evals/sets/e81.jsonl', minedRow.extend({
-  said: z.string(),
-  omission: z.string(),
-  mode: z.string(),
-  paths: z.array(z.string()),
-  voice: z.enum(['verbatim', 'recorded']),
-  lineSource: z.string(),
-}));
 
 /** A harness with the loop running on it and every card answered the same way. */
 const looped = (answer: string): TestHarness => {
@@ -40,26 +25,22 @@ const looped = (answer: string): TestHarness => {
   return h;
 };
 
-/** One delivered task, on the files it touched: the state every one of the four sources is read against. */
-const delivered = (h: TestHarness, paths: readonly string[] = ['src/ui/editor.ts']): TestHarness => {
-  h.store.ensureTask('1', 'add the composer', 'implement');
-  h.store.updateTask('1', { report: reportJson(paths) });
+/** One delivered task, on the files it touched: the state every source is read against. */
+const delivered = (h: TestHarness, paths: readonly string[] = ['src/ui/editor.ts'], taskId = '1'): TestHarness => {
+  h.store.ensureTask(taskId, 'add the composer', 'implement');
+  h.store.updateTask(taskId, { report: reportJson(paths) });
   return h;
 };
 
-/** …and the owner saying something about it mid-task, which is a `/tell`. */
-const told = async (h: TestHarness, text: string, taskId = '1'): Promise<TestHarness> => {
-  h.bus.emit({ type: 'task.told', taskId, text });
+/** …and the owner undoing its merge. */
+const reverted = async (h: TestHarness, taskId = '1'): Promise<TestHarness> => {
+  h.bus.emit({ type: 'task.reverted', taskId, branch: `briefy/task-${taskId}`, summary: 'the composer' });
   await settled();
   return h;
 };
 
-/** …and saying it again to #2, on the same files: a line for every task of a kind needs two tasks to say so (S9). */
-const toldTwice = async (h: TestHarness, text: string): Promise<TestHarness> => {
-  h.store.ensureTask('2', 'add the composer again', 'implement');
-  h.store.updateTask('2', { report: reportJson(['src/ui/editor.ts']) });
-  return told(await told(h, text), text, '2');
-};
+/** What the loop offers for #1's undone merge. */
+const UNDONE = 'not land the composer the way #1 did — its merge was undone';
 
 const kept = (h: TestHarness): readonly string[] => {
   const rows = h.store.byKind('feedback', h.repo);
@@ -75,51 +56,23 @@ const asked = (h: TestHarness): { text: string; options: readonly string[] } => 
   return card?.type === 'question.asked' ? { text: card.text, options: card.options } : { text: '', options: [] };
 };
 
-/** #1 reviewed with one blocker on the file it touched, and #3 filed to fix it. */
-const reviewFixed = (h: TestHarness): TestHarness => {
-  h.store.updateTask('1', { reviewFindings: JSON.stringify([{ path: 'src/ui/editor.ts', line: 4, severity: 'blocker', claim: 'the caret is off by one on a wide glyph' }]) });
-  h.store.ensureTask('3', 'fix what the review of #1 found', 'implement');
-  h.store.updateTask('3', { reviewOf: '1' });
+/** `reviewed` reviewed with one blocker on the file it touched, and `fix` filed to fix it. */
+const reviewFixed = (h: TestHarness, reviewed = '1', fix = '3'): TestHarness => {
+  h.store.updateTask(reviewed, { reviewFindings: JSON.stringify([{ path: 'src/ui/editor.ts', line: 4, severity: 'blocker', claim: 'the caret is off by one on a wide glyph' }]) });
+  h.store.ensureTask(fix, `fix what the review of #${reviewed} found`, 'implement');
+  h.store.updateTask(fix, { reviewOf: reviewed });
   return h;
 };
 
-describe('the owner’s words, phrased as an acceptance line (P13’s lesson, one layer up)', () => {
-  // The owner ends on the instruction and what came before it is why — across every drive in `notes/sessions/`.
-  it('takes the instruction and everything after it', () => {
-    expect(phrase('the composer is so small … remove this line')).toBe('remove this line');
-    expect(phrase('weird text; show meaningful info')).toBe('show meaningful info');
-    expect(phrase("doesn't make any sense, show something simpler")).toBe('show something simpler');
-    // A list after the instruction is part of it: cutting at the comma kept `with allow` and threw away the rest.
-    expect(phrase('midway it tells me to do things — it should prompt for permission with allow, deny, or type something else')).toBe('it should prompt for permission with allow, deny, or type something else');
-    // A negated instruction keeps its negation, or the brief carries the opposite of what was asked for.
-    expect(phrase('tell him to delete those rows… dont wait for my approval from now on')).toBe('tell him to delete those rows… dont wait for my approval from now on');
-  });
-
-  it('keeps a clause that is already a requirement exactly as written', () => {
-    expect(phrase('left and right handle should be resizable')).toBe('left and right handle should be resizable');
-    expect(phrase('keyboard controls … should be automatically inside the popup context')).toBe('should be automatically inside the popup context');
-  });
-
-  // **The honest reading, and it is the common one.** A defect report is not a requirement, and inventing one
-  // from it would be writing a sentence the owner did not — the over-reach P13 refused.
-  it('says plainly when the line is not a requirement, rather than inventing one', () => {
-    expect(phrase('i am unable to scroll panes independently')).toBe('honour that i am unable to scroll panes independently');
-    expect(phrase('icon in header is not working')).toBe('honour that icon in header is not working');
-  });
-});
-
-describe('the four things that mean the owner had to say something again', () => {
+describe('the things that mean the owner had to say something again', () => {
   const store = () => delivered(bootHarness()).store;
 
-  it('reads a /tell as the owner’s own requirement, on the files the task touched', () => {
-    const c = candidateOf(store(), { type: 'task.told', taskId: '1', text: 'the composer is so small … remove this line', seq: 1, at: 1 });
-    expect(c).toMatchObject({ source: 'tell', shall: 'remove this line', mode: 'implement', paths: ['src/ui/editor.ts'] });
-    expect(tagsFor(c ?? { shall: '', source: 'tell', taskId: '', mode: '', paths: [] })).toEqual(['mode:implement', 'path:src/ui/editor.ts']);
-  });
-
-  // A /resume's words are a go-ahead for that run (#279, 2026-10-15 16:44), never a requirement to learn.
-  it('reads nothing in the words of a /resume', () => {
-    expect(candidateOf(store(), { type: 'task.told', taskId: '1', text: 'Take your option (a), I authorise it', atResume: true, seq: 1, at: 1 })).toBe(null);
+  // What the owner told reaches the task it was told to, as written; nothing reads its words into a standing line.
+  it('reads nothing in a /tell, whoever said it and however it reads', () => {
+    for (const told of [{}, { by: 'briefy' as const }, { atCard: true as const }, { atResume: true as const }]) {
+      expect(candidateOf(store(), { type: 'task.told', taskId: '1', text: 'the composer is so small … remove this line', ...told, seq: 1, at: 1 })).toBe(null);
+      expect(candidateOf(store(), { type: 'task.told', taskId: '1', text: 'left and right handle should be resizable', ...told, seq: 1, at: 1 })).toBe(null);
+    }
   });
 
   // Task row 114: a refusal is a check holding a line that already stands — the repo's, a rule of yours, or Briefy's
@@ -136,7 +89,9 @@ describe('the four things that mean the owner had to say something again', () =>
   it('reads a review gap only once the owner merged the fix it asked for, never on the filing', () => {
     const h = reviewFixed(delivered(bootHarness()));
     const merged: Stamped = { type: 'task.merged', taskId: '3', branch: 'fix/caret', files: [], auto: false, seq: 3, at: 3 };
-    expect(candidateOf(h.store, merged)).toMatchObject({ source: 'review', taskId: '1', mode: 'implement', shall: 'not leave what the review found in src/ui/editor.ts: the caret is off by one on a wide glyph', paths: ['src/ui/editor.ts'] });
+    const c = candidateOf(h.store, merged);
+    expect(c).toMatchObject({ source: 'review', taskId: '1', mode: 'implement', shall: 'not leave what the review found in src/ui/editor.ts: the caret is off by one on a wide glyph', paths: ['src/ui/editor.ts'] });
+    expect(c === null ? [] : tagsFor(c)).toEqual(['mode:implement', 'path:src/ui/editor.ts']);
     // A merge Briefy decided, a merge of the reviewed task itself, and the filing are none of them the owner's word.
     expect(candidateOf(h.store, { ...merged, auto: true })).toBe(null);
     expect(candidateOf(h.store, { ...merged, taskId: '1' })).toBe(null);
@@ -146,33 +101,27 @@ describe('the four things that mean the owner had to say something again', () =>
   // Developer drive, 2026-12-10: a new feature in the same files came back as "#16: you changed its work after it landed".
   it('reads a merge the owner undid', () => {
     const c = candidateOf(store(), { type: 'task.reverted', taskId: '1', branch: 'briefy/task-1', summary: 'the composer', seq: 4, at: 4 });
-    expect(c).toMatchObject({ source: 'reversal', shall: 'not land the composer the way #1 did — its merge was undone' });
+    expect(c).toMatchObject({ source: 'reversal', shall: UNDONE });
   });
 
-  // Row 41's leftover, fixed in row 79: the chat's own wording of a tell, and Briefy's withdrawal of an answer, came back
-  // as "you had to say this mid-task" — a card built from words the owner never typed.
-  it('finds nothing in a tell whose words are Briefy’s', () => {
-    expect(candidateOf(store(), { type: 'task.told', taskId: '1', text: 'remove this line', by: 'briefy', seq: 1, at: 1 })).toBe(null);
-  });
-
-  it('finds nothing in an event that is not one of the four', () => {
+  it('finds nothing in an event that is not one of them', () => {
     expect(candidateOf(store(), { type: 'task.merged', taskId: '1', branch: 'b', files: [], auto: false, seq: 5, at: 5 })).toBe(null);
   });
 });
 
 describe('proposed once, and kept only on the owner’s y', () => {
   it('keeps the line on y, tagged with the mode and the paths', async () => {
-    const h = await toldTwice(delivered(looped('y')), 'show meaningful info');
-    expect(kept(h)).toEqual(['show meaningful info']);
+    const h = await reverted(delivered(looped('y')));
+    expect(kept(h)).toEqual([UNDONE]);
     // What the owner actually reads: where it came from, what it would cover, and the line itself.
-    expect(asked(h)).toEqual({ text: '#2: you had to say this mid-task. Keep it as a standing line for every implement task touching src/ui/editor.ts?\n  show meaningful info', options: ['y', 'n'] });
+    expect(asked(h)).toEqual({ text: `#1: you undid a merge briefy decided on. Keep it as a standing line for every implement task touching src/ui/editor.ts?\n  ${UNDONE}`, options: ['y', 'n'] });
     const rows = h.store.byKind('feedback', h.repo);
     expect(rows.ok && rows.value[0]?.tags).toEqual(['mode:implement', 'path:src/ui/editor.ts']);
   });
 
   // The one thing this item may not do. "Out of scope: auto-accepting a proposed rule; the owner says `y`."
   it('keeps nothing on anything that is not y', async () => {
-    const h = await toldTwice(delivered(looped('n')), 'show meaningful info');
+    const h = await reverted(delivered(looped('n')));
     expect(kept(h)).toEqual([]);
     // …and the proposal was still announced, so the digest can say it was put.
     expect(proposals(h)).toBe(1);
@@ -183,26 +132,29 @@ describe('proposed once, and kept only on the owner’s y', () => {
   it('is not answered by “never ask me”, which silences acts and not this', async () => {
     const h = delivered(looped(''));
     h.curator.propose({ text: 'never ask me', kind: 'rule', tags: [], source: 'test' });
-    await toldTwice(h, 'show meaningful info');
+    await reverted(h);
     expect(kept(h)).toEqual([]);
   });
 
-  it('puts no card up for words Briefy wrote, and still one for the owner’s own', async () => {
-    const h = delivered(looped('y'));
-    h.bus.emit({ type: 'task.told', taskId: '1', text: 'put the question in open_questions and carry on', by: 'briefy' });
+  // The owner's speed drive, 2026-09-25, and S9: a line told to a worker came back as "keep it as a standing line for
+  // every implement task?" and was refused every time. A /tell is an order to the task it was told to.
+  it('puts no card up for a /tell, told to one task or to two, and their y keeps nothing', async () => {
+    const h = delivered(delivered(looped('y')), ['src/ui/editor.ts'], '2');
+    for (const taskId of ['1', '2']) {
+      h.bus.emit({ type: 'task.told', taskId, text: 'show meaningful info' });
+      h.bus.emit({ type: 'task.told', taskId, text: 'put the question in open_questions and carry on', by: 'briefy' });
+    }
     await settled();
-    expect(proposals(h)).toBe(0);
-    await toldTwice(h, 'show meaningful info');
-    expect(kept(h)).toEqual(['show meaningful info']);
+    expect([proposals(h), kept(h)]).toEqual([0, []]);
   });
 
   it('proposes one line once, however many times the same thing happens', async () => {
     const h = delivered(looped('y'));
     for (const n of [0, 1, 2]) {
-      await toldTwice(h, 'show meaningful info');
+      await reverted(h);
       expect(n).toBeLessThan(3);
     }
-    expect(kept(h)).toEqual(['show meaningful info']);
+    expect(kept(h)).toEqual([UNDONE]);
     expect(proposals(h)).toBe(1);
   });
 });
@@ -215,22 +167,15 @@ describe('which corrections a later task carries, and which it does not', () => 
     { text: 'keep the goal branch clean', tags: ['mode:review'] },
   ];
 
-  it('carries the ones tagged for this mode and this file, and the standing ones', () => {
-    expect(carriedFor(rows, { mode: 'implement', line: 'widen the caret in src/ui/editor.ts' })).toEqual(['remove this line', 'render an empty state']);
+  // A path-tagged correction reaches a task by recall, which reads its tags; the task's line is not read for paths.
+  it('carries the standing ones tagged for this mode, and none tagged with a path', () => {
+    expect(carriedFor(rows, { mode: 'implement' })).toEqual(['render an empty state']);
+    expect(carriedFor(rows, { mode: 'review' })).toEqual(['keep the goal branch clean']);
   });
 
-  // The refusal is what the tag is for. A brief that put every correction ever made at the front of its omission
-  // list would spend the budget on other people's files.
-  it('does not put a correction about a file this task does not name at the front', () => {
-    expect(carriedFor(rows, { mode: 'implement', line: 'widen the caret' })).toEqual(['render an empty state']);
-    expect(carriedFor(rows, { mode: 'review', line: 'src/ui/editor.ts' })).toEqual(['keep the goal branch clean']);
-  });
-
-  // **The case only the tags can answer, and the common one.** A `/tell` at a running worker happens before any
-  // report exists, so the correction is tagged with the mode and no path at all — and the next task of that mode
-  // shares not one word with it. Plain recall cannot find it: the store's index covers a fact's text and its
-  // tags, so a *path* tag is findable by a line that names the path, and `mode:implement` is findable only by a
-  // line that happens to say "implement". This is what `carriedFor` is for, and reverting it turns this red.
+  // **The case only the tags can answer.** The store's index covers a fact's text and its tags, so a *path* tag is
+  // findable by a line that names the path, and `mode:implement` is findable only by a line that happens to say
+  // "implement". This is what `carriedFor` is for, and reverting it turns this red.
   it('carries a standing correction with no path into a later task that shares no word with it', async () => {
     const dir = await tempRepo();
     const h = bootHarness();
@@ -244,7 +189,6 @@ describe('which corrections a later task carries, and which it does not', () => 
 
 // ── the half that matters ────────────────────────────────────────────────────────────────────────────────────
 
-
 /** The Omission lines `compile` writes for `line` as task `taskId`: the owner's corrections alone, never over the cap. */
 const omissionsOf = async (compile: ReturnType<typeof createCompiler>, taskId: string, line: string, cwd: string): Promise<readonly string[]> => {
   const { brief } = await compile({ taskId, line, mode: 'implement', cwd, base: '' });
@@ -253,81 +197,24 @@ const omissionsOf = async (compile: ReturnType<typeof createCompiler>, taskId: s
   return omissions;
 };
 describe('a correction on one filing reaches the next filing’s brief (the item’s own Evidence)', () => {
-  it('carries the line two tasks’ /tells produced into the next task’s omission list', async () => {
+  it('carries the line the owner kept on y into the next task’s omission list', async () => {
     const dir = await tempRepo();
     const h = looped('y');
     const compile = createCompiler({ store: h.store, bus: h.bus, repo: dir });
-    const LINE = 'widen the caret in src/ui/editor.ts';
+    const LINE = 'widen the caret';
 
-    // The first filing, and the owner telling its worker what it left out: one task's note, not yet a lesson (S9).
-    h.store.ensureTask('1', LINE, 'implement');
-    h.store.updateTask('1', { report: reportJson(['src/ui/editor.ts']) });
-    const { brief: first } = await compile({ taskId: '1', line: LINE, mode: 'implement', cwd: dir, base: '' });
-    expect(parseSpec(first)?.omissions.map((o) => o.shall) ?? []).not.toContain('render an empty state, never a blank screen');
-    await told(h, 'render an empty state, never a blank screen');
-    expect(kept(h)).toEqual([]);
-
-    // The second filing left it out too, and the owner said it again.
-    h.store.ensureTask('2', LINE, 'implement');
-    h.store.updateTask('2', { report: reportJson(['src/ui/editor.ts']) });
-    await told(h, 'render an empty state, never a blank screen', '2');
+    // The first filing touched no file, so what it teaches stands for every task of its mode.
+    delivered(h, []);
+    expect(await omissionsOf(compile, '1', LINE, dir)).not.toContain(UNDONE);
+    await reverted(h);
 
     // The owner said `y` — and the very next filing of that work carries it, in its omission list, in the brief.
-    expect(kept(h)).toEqual(['render an empty state, never a blank screen']);
-    h.store.ensureTask('3', LINE, 'implement');
-    const { brief: third } = await compile({ taskId: '3', line: LINE, mode: 'implement', cwd: dir, base: '' });
-    expect(parseSpec(third)?.omissions.map((o) => o.shall) ?? []).toContain('render an empty state, never a blank screen');
+    expect(kept(h)).toEqual([UNDONE]);
+    h.store.ensureTask('2', LINE, 'implement');
+    expect(await omissionsOf(compile, '2', LINE, dir)).toContain(UNDONE);
+    const { brief } = await compile({ taskId: '2', line: LINE, mode: 'implement', cwd: dir, base: '' });
     // …and it is in the brief the worker reads, not only in the parsed spec.
-    expect(third).toContain('render an empty state, never a blank screen');
-  });
-
-  // The cap is real: six omission lines, the owner's corrections first. A correction about another file must not
-  // push a correction about this one out of the list.
-  it('ranks the corrections for this file above the standing ones, inside the cap', async () => {
-    const dir = await tempRepo();
-    const h = bootHarness();
-    for (let i = 0; i < SPEC.omissions + 2; i += 1) {
-      h.curator.propose({ text: `standing line ${String(i)}`, kind: 'feedback', tags: ['mode:implement'], source: 'test' });
-    }
-    h.curator.propose({ text: 'remove this line', kind: 'feedback', tags: ['mode:implement', 'path:src/ui/editor.ts'], source: 'test' });
-    const compile = createCompiler({ store: h.store, bus: h.bus, repo: dir });
-    h.store.ensureTask('1', 'x', 'implement');
-    // No template fills the list now: it holds the corrections carried, inside the cap, this file's first.
-    expect((await omissionsOf(compile, '1', 'widen the caret in src/ui/editor.ts', dir))[0]).toBe('remove this line');
-  });
-});
-
-// One store accumulates every correction and decoy, as E81 did. A fresh store per row would lose the contention.
-describe('the 38 mined corrections (E81), with S9 and the omission budget contested', { concurrent: false }, () => {
-  let h: TestHarness;
-  let dir: string;
-  let compile: ReturnType<typeof createCompiler>;
-  beforeAll(async () => {
-    dir = await tempRepo();
-    h = looped('y');
-    compile = createCompiler({ store: h.store, bus: h.bus, repo: dir });
-  });
-
-  it.each(corrections)('carries $id through two deliveries, acceptance and the next brief', async (r) => {
-    // Recall can find these by the next line's words, but their mode and file are both wrong.
-    for (let i = 0; i < SPEC.omissions; i += 1) {
-      h.curator.propose({ text: `decoy ${r.id}.${String(i)} about ${r.paths.join(' ')} and no task of this kind`, kind: 'feedback', tags: ['mode:review', pathTag('src/nowhere/else.ts')], source: 'e81', provenance: 'user', confidence: 1 });
-    }
-    for (const prefix of ['f', 's']) {
-      const id = `${prefix}${r.id}`;
-      h.store.ensureTask(id, `${r.input} — ${r.paths.join(' ')}`, r.mode);
-      h.store.updateTask(id, { report: reportJson(r.paths) });
-      await told(h, r.said, id);
-      if (prefix === 'f') expect(kept(h)).not.toContain(r.omission);
-    }
-    expect(kept(h)).toContain(r.omission);
-
-    // A different sentence leaves the tags and their ranking to carry the correction, rather than text recall.
-    const line = `the next change to ${r.paths.join(' ')}`;
-    const taskId = `a${r.id}`;
-    h.store.ensureTask(taskId, line, r.mode);
-    // The list holds the owner's corrections alone (no template fills it now), inside the cap.
-    expect(await omissionsOf(compile, taskId, line, dir)).toContain(r.omission);
+    expect(brief).toContain(UNDONE);
   });
 });
 
@@ -449,97 +336,33 @@ describe('a merge the owner undid finally says so (R29)', () => {
   });
 });
 
-// The owner's speed drive, 2026-09-25: an order told to one worker came back as "keep it as a standing line for every
-// implement task?". One task is never enough: a line needs a second task to say it.
-describe('what is never offered as a standing line', () => {
-  it('an answer told to one task is never put to the owner, and their y keeps nothing', async () => {
-    const h = await told(delivered(looped('y')), 'allow');
-    expect(proposals(h)).toBe(0);
-    expect(kept(h)).toEqual([]);
-  });
-});
+// S9: one task's merged fix is a note to that task; a second task of that mode producing the same finding is the
+// proof it holds, and the owner's y on the card is what keeps it.
+describe('a review’s finding needs two tasks before it is offered (S9)', () => {
+  /** #1 and #2 delivered on the same file, each reviewed with the same blocker, and #3 and #4 filed to fix them. */
+  const twoReviewed = (h: TestHarness): TestHarness => reviewFixed(reviewFixed(delivered(delivered(h), ['src/ui/editor.ts'], '2')), '2', '4');
+  const FOUND = 'not leave what the review found in src/ui/editor.ts: the caret is off by one on a wide glyph';
+  /** The owner merging #4, the second task's fix. */
+  const secondFixMerged = async (h: TestHarness): Promise<TestHarness> => {
+    h.bus.emit({ type: 'task.merged', taskId: '4', branch: 'fix/caret-2', files: [], auto: false });
+    await settled();
+    return h;
+  };
 
-/** A task still running: no report yet, so nothing it touched to scope a line to. */
-const running = (h: TestHarness, ...ids: readonly string[]): TestHarness => {
-  for (const id of ids) h.store.ensureTask(id, `task ${id}`, 'implement');
-  return h;
-};
-
-const tell = async (h: TestHarness, taskId: string, text: string, atCard?: true): Promise<void> => {
-  h.bus.emit({ type: 'task.told', taskId, text, ...(atCard === undefined ? {} : { atCard }) });
-  await settled();
-};
-
-// S9: in three days Briefy asked "Keep it as a standing line for every implement task?" after a /tell twelve times, and
-// was told no twelve times — each line an order to the one task it was said to. A second task is the proof a line holds;
-// no word list reads the line first, and the owner's y on the card is what keeps it.
-describe('a line told to two tasks is offered as a standing line (S9)', () => {
-  const NOTES = [
-    'report',
-    'say so with the output and change nothing in main-watch',
-    'name it in your report and stay on the landing message',
-    'fix that',
-    'keep # followed by a space or a word as the shortcut and test all three lines',
-    'honour that your last command card was rejected by a timeout while the machine was at load 80',
-  ];
-
-  // No word list refuses a line that names a file, a task or a card: told to two tasks, each is put to the owner once,
-  // and their y keeps it.
-  it('puts the card up for each, told to two running tasks, however much it reads like an order to one', async () => {
-    for (const note of NOTES) {
-      const fresh = running(looped('y'), '1', '2');
-      for (const id of ['1', '2']) await tell(fresh, id, note);
-      expect([note, proposals(fresh), kept(fresh)]).toEqual([note, 1, [phrase(note)]]);
-    }
-  });
-
-  it('never offers a line said while a card waited', async () => {
-    const h = running(looped('y'), '1', '2');
-    delivered(h);
-    for (const id of ['1', '2']) await tell(h, id, 'show meaningful info', true);
-    expect(proposals(h)).toBe(0);
-    expect(candidateOf(h.store, { type: 'task.told', taskId: '1', text: 'show meaningful info', atCard: true, seq: 1, at: 1 })).toBe(null);
-  });
-
-  it('waits for a second task before a line with no file in it becomes one for every task of the kind', async () => {
-    const h = running(looped('y'), '1', '2');
-    await tell(h, '1', 'use pnpm instead of npm');
-    expect(proposals(h)).toBe(0);
-    await tell(h, '2', 'use pnpm instead of npm');
-    expect(proposals(h)).toBe(1);
-    expect(asked(h).text).toBe('#2: you had to say this mid-task. Keep it as a standing line for every implement task?\n  use pnpm instead of npm');
-    const rows = h.store.byKind('feedback', h.repo);
-    expect(rows.ok ? rows.value.map((m) => [m.text, m.tags]) : []).toEqual([['use pnpm instead of npm', ['mode:implement']]]);
-  });
-
-  // The review of #253: told to a task with files, "stay on the landing message" was offered the first time — it is
-  // "show meaningful info" in shape, and no word list told the two apart. A second task does (`keeps the line on y`).
-  it('waits for a second task with a line told to a task that touched files, too', async () => {
-    const h = await told(delivered(looped('y')), 'stay on the landing message');
-    expect([proposals(h), kept(h)]).toEqual([0, []]);
-  });
-
-  it('offers a general line the old word list refused, as a standing line, once a second task was told it', async () => {
-    const h = running(looped('y'), '1', '2');
-    const LINE = phrase('run your tests before you say done');
-    for (const id of ['1', '2']) await tell(h, id, 'run your tests before you say done');
-    expect(asked(h).text).toBe(`#2: you had to say this mid-task. Keep it as a standing line for every implement task?\n  ${LINE}`);
-    const rows = h.store.byKind('feedback', h.repo);
-    expect(rows.ok ? rows.value.map((m) => [m.text, m.tags]) : []).toEqual([[LINE, ['mode:implement']]]);
-  });
-
-  it('counts a telling from before a restart as the first task', async () => {
-    const h = running(answering(bootHarness(), 'y'), '1', '2');
-    h.store.appendEvent({ type: 'task.told', taskId: '1', text: 'use pnpm instead of npm', seq: 1, at: Date.now(), repo: h.repo });
-    createLoop({ store: h.store, bus: h.bus, curator: h.curator, asker: h.asker, repo: h.repo });
-    await tell(h, '2', 'use pnpm instead of npm');
-    expect(kept(h)).toEqual(['use pnpm instead of npm']);
-  });
-
-  it('holds a review’s finding to the same rule: one task’s merged fix is not offered', async () => {
-    const h = reviewFixed(delivered(looped('y')));
+  it('holds one task’s merged fix back, and offers the finding once a second task’s fix is merged', async () => {
+    const h = twoReviewed(looped('y'));
     h.bus.emit({ type: 'task.merged', taskId: '3', branch: 'fix/caret', files: [], auto: false });
     await settled();
     expect(proposals(h)).toBe(0);
+    await secondFixMerged(h);
+    expect([proposals(h), kept(h)]).toEqual([1, [FOUND]]);
+    expect(asked(h).text).toBe(`#2: the review found this and you merged its fix. Keep it as a standing line for every implement task touching src/ui/editor.ts?\n  ${FOUND}`);
+  });
+
+  it('counts a merged fix from before a restart as the first task', async () => {
+    const h = twoReviewed(answering(bootHarness(), 'y'));
+    h.store.appendEvent({ type: 'task.merged', taskId: '3', branch: 'fix/caret', files: [], auto: false, seq: 1, at: Date.now(), repo: h.repo });
+    createLoop({ store: h.store, bus: h.bus, curator: h.curator, asker: h.asker, repo: h.repo });
+    expect(kept(await secondFixMerged(h))).toEqual([FOUND]);
   });
 });
