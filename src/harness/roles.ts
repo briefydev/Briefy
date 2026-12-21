@@ -37,7 +37,9 @@ const mustDiffer = (role: Role): boolean => INDEPENDENT[role] !== undefined;
 export const PRECEDENCE = ['pinned to this task', 'chosen for this role', 'pinned for this repo', 'follows the model you chose', 'measured in this repo', 'detected default'] as const;
 /** The rules that are your word, not Briefy's (task row 125): only these may put work on your API key. */
 export const YOURS: ReadonlySet<string> = new Set(PRECEDENCE.slice(0, PRECEDENCE.indexOf('measured in this repo')));
-type Decided = (typeof PRECEDENCE)[number] | 'fell back' | 'key off';
+type Decided = (typeof PRECEDENCE)[number] | 'fell back' | 'key off' | 'signed out';
+/** The rules that say your choice is not what runs, and why. */
+export const LOST_BY: ReadonlySet<string> = new Set<Decided>(['fell back', 'key off', 'signed out']);
 
 export type RoleRow = {
   readonly role: Role;
@@ -129,9 +131,7 @@ const chosenBare = (i: RoleInput, role: Role, id: string): boolean => {
 };
 
 /** **The worker model's line on one adapter** (`worker-model.ts`), and why — null where it does not reach: a role it
- *  does not set, an adapter that bills your key unless you chose that adapter for the role without a model (the
- *  setting moves work within what you chose, never onto a key by itself — the owner, 2026-10-18), or one that lists
- *  no model of that line. */
+ *  does not set, an adapter that bills your key unless you chose it for the role without a model, or one listing none. */
 const lineOn = (i: RoleInput, role: Role, id: string): { readonly model: string; readonly line: ModelLine; readonly why: string } | null => {
   const a = adapterOf(i, id);
   if ((role !== 'worker' && role !== 'reviewer') || a === undefined || (a.billed === true && !chosenBare(i, role, id))) return null;
@@ -174,8 +174,8 @@ const onWhy = (i: RoleInput, id: string): string =>
 /** Why a worker row names nothing on a machine whose every worker bills an API key. */
 const KEY_ONLY = 'none chosen, and an API key runs only a worker you choose — /role worker <model> chooses one';
 
-/** The worker: the strongest rule that names something installed. The family sits above what was measured: a
- *  measurement is what happened before you chose, and your choice is the newer word (the owner, 2026-09-02). */
+/** The worker: the strongest rule that names something installed. The family sits above what was measured: your
+ *  choice is newer than what happened before it. */
 const worker = (i: RoleInput): RoleRow => {
   const row = (model: string, by: Decided, why: string): RoleRow => ({ role: 'worker', model, by, why });
   if (i.repoPin !== '' && adapterOf(i, i.repoPin)) return row(named(i, i.repoPin), 'pinned for this repo', `the repo pin speaks for every worker — ${onWhy(i, i.repoPin)}`);
@@ -237,20 +237,23 @@ const decided = (i: RoleInput, role: Role, against: string): RoleRow => {
   }
 };
 
-/** One role, decided. The most specific word wins: a pin on *this task* outranks a repo-wide role choice, or
- *  `/pin` would promise a start the table refuses (R20 review). A choice is honoured when the machine still has
- *  it, and named as lost when it does not. */
+/** One role, decided. The most specific word wins: a pin on *this task* outranks a repo-wide role choice. A choice
+ *  is honoured when the machine still has it, and named as lost when it does not. */
 const rowFor = (i: RoleInput, role: Role, against: string): RoleRow => lined(i, ruled(i, role, against), against);
 
 const ruled = (i: RoleInput, role: Role, against: string): RoleRow => {
   if (role === 'worker' && i.taskPin !== '' && adapterOf(i, i.taskPin)) return { role, model: named(i, i.taskPin), by: 'pinned to this task', why: `you pinned this task — the most specific word wins, ${onWhy(i, i.taskPin)}` };
   const chosen = role === 'front' ? '' : (i.chosen[role] ?? '');
   if (chosen === '') return decided(i, role, against);
-  if (installed(i, role, chosen)) return { role, model: chosen, by: 'chosen for this role', why: `you chose it for ${role}` };
+  return installed(i, role, chosen) ? { role, model: chosen, by: 'chosen for this role', why: `you chose it for ${role}` } : { ...decided(i, role, against), ...lostAs(i, chosen) };
+};
+
+/** Why a choice the machine does not have now is not run: its key is off, it waits on a sign-in, or it is gone. */
+const lostAs = (i: RoleInput, chosen: string): Pick<RoleRow, 'by' | 'why'> => {
   const { adapter } = splitIdentity(chosen);
-  if ((i.parked ?? []).includes(adapter)) return { ...decided(i, role, against), by: 'key off', why: `${chosen} runs on your API key, which is switched off — /key on brings it back` };
   const out = (i.signedOut ?? []).find((s) => s.id === adapter);
-  return { ...decided(i, role, against), by: 'fell back', why: out === undefined ? `${chosen} is not installed any more` : `${chosen} is not signed in inside Briefy — ${out.signIn} signs it in` };
+  if ((i.parked ?? []).includes(adapter)) return { by: 'key off', why: `${chosen} runs on your API key, which is switched off — /key on brings it back` };
+  return out === undefined ? { by: 'fell back', why: `${chosen} is not installed any more` } : { by: 'signed out', why: `${chosen} is not signed in inside Briefy — ${out.signIn} signs it in` };
 };
 
 /** Every role, decided. `against` is the identity a review reads — the task's actual writer, model and all —
@@ -262,9 +265,8 @@ export const roleRows = (i: RoleInput, against?: string): readonly RoleRow[] => 
 };
 
 /** **Who writes where the worker row names nothing**: the first adapter that bills no key, on its line — where
- *  assignment sends such a task (`assign.ts normalRank`) — so the reviewer is kept apart from that
- *  writer, as a task's own review is. Asked against no writer, it read the family's first model and named one no
- *  review of a first task ran on (first-time walk, 2026-11-28). '' where every adapter bills a key. */
+ *  assignment sends such a task (`assign.ts normalRank`) — so the reviewer is kept apart from that writer. '' where
+ *  every adapter bills a key. */
 export const unnamedWriter = (i: RoleInput): string => {
   const a = i.adapters.find((x) => x.billed !== true);
   return a === undefined ? '' : identityOf(a.id, workerModelOn(i, a.id));
@@ -282,10 +284,8 @@ const unnamedWorker = (i: RoleInput, row: RoleRow): RoleRow => {
   return { ...row, model, why: NONE_CHOSEN, ...(line === undefined ? {} : { line }) };
 };
 
-/** **The table every surface reads** — the picker, `/model`, `/models`, `/role`, the doctor (walk 2, 2026-11-28): a worker
- *  row that names nothing is said as the writer its tasks go to (`unnamedWorker`). Left empty it read "nothing named —
- *  headroom decides among what is installed" on `/model`, lit no row on the picker's worker tab — so that tab listed no
- *  model at all — and the doctor alone named the model a task then ran on. Assignment reads `roleRows` itself: a row that
+/** **The table every surface reads** — the picker, `/model`, `/models`, `/role`, the doctor: a worker row that names
+ *  nothing is said as the writer its tasks go to (`unnamedWorker`). Assignment reads `roleRows` itself: a row that
  *  names nothing still lets headroom choose between that writer's route and a local model (`assign.ts normalRank`). */
 export const tableRows = (i: RoleInput, against?: string): readonly RoleRow[] =>
   roleRows(i, against).map((r) => (r.role === 'worker' && r.model === '' ? unnamedWorker(i, r) : r));
@@ -300,17 +300,15 @@ const nameOf = (model: string): string => {
 /** A row's model in everyday words. */
 export const modelSaid = (row: Pick<RoleRow, 'model'>): string => nameOf(row.model);
 
-/** The one reason a row runs what it runs, in a newcomer's words (walk 2, 2026-11-28: `/model` said "sonnet line —
- *  <adapter>:<vendor>-sonnet-5-5 · difference — it must not be the model it reviews — the same family's other model · auto:
- *  a review reads, so it runs on sonnet"). A fallback's own words already say what was lost and how to get it back. */
+/** The one reason a row runs what it runs, in a newcomer's words. A fallback's own words already say what was lost
+ *  and how to get it back. */
 const PLAIN_BY: Readonly<Record<string, string>> = { 'pinned to this task': 'you pinned this task to it', 'chosen for this role': 'you chose it', 'pinned for this repo': 'this repo is pinned to it', 'follows the model you chose': 'the same as your chat', 'measured in this repo': 'it has finished the most work here' };
 const APART: Readonly<Partial<Record<Role, string>>> = { reviewer: "never the writer's model" };
-/** The one reason, or '' where nothing was chosen and the row is simply what runs (walk 3: "— none chosen, so tasks go to
- *  the first worker signed in here" on every `/model`): a reason is said where it is yours, or where something was lost. */
+/** The one reason, or '' where nothing was chosen: a reason is said where it is yours, or where something was lost. */
 const reasonOf = (row: RoleRow, rows: readonly RoleRow[]): string => {
   const apart = APART[row.role];
   if (row.why === NONE_CHOSEN) return '';
-  if (row.by === 'fell back' || row.by === 'key off') return row.why;
+  if (LOST_BY.has(row.by)) return row.why;
   if (row.role === 'front') return '/use changes it';
   if (apart === undefined || row.by !== 'follows the model you chose') return PLAIN_BY[row.by] ?? row.why;
   return collapses(rows).includes(row.role) ? `this CLI has one model, so it ${INDEPENDENT[row.role] ?? ''} — /role ${row.role} <model> names another` : apart;

@@ -126,9 +126,9 @@ describe('a choice on a key switched off', () => {
 
   // A worker that is installed but waits on a sign-in inside Briefy was said to be "not installed any more".
   it('says a worker waiting on a sign-in is not signed in, and how to sign it in', () => {
-    const rows = (signedOut: RoleInput['signedOut']) => roleRows({ ...parked, signedOut }).find((r) => r.role === 'worker');
+    const rows = (signedOut: NonNullable<RoleInput['signedOut']>) => roleRows({ ...parked, signedOut }).find((r) => r.role === 'worker');
     const chosen = identityOf(TWO, 'model-k');
-    expect([rows([{ id: TWO, signIn: 'sign-in-two' }])?.by, rows([{ id: TWO, signIn: 'sign-in-two' }])?.why]).toEqual(['fell back', `${chosen} is not signed in inside Briefy — sign-in-two signs it in`]);
+    expect([rows([{ id: TWO, signIn: 'sign-in-two' }])?.by, rows([{ id: TWO, signIn: 'sign-in-two' }])?.why]).toEqual(['signed out', `${chosen} is not signed in inside Briefy — sign-in-two signs it in`]);
     expect(rows([{ id: ONE, signIn: 'sign-in-one' }])?.why).toBe(`${chosen} is not installed any more`);
   });
 });

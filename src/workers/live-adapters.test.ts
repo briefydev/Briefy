@@ -34,8 +34,8 @@ describe('the worker on your API key', () => {
   });
   // The role table says why a chosen Codex worker is absent: it waits on Briefy's own ChatGPT sign-in.
   it('names Codex as waiting on a sign-in exactly while it is not among the workers', () => {
-    const said = (codexLogin: boolean) => [ids({ ...NOTHING_SIGNED_IN, codexLogin }).includes('codex'), signedOutWorkers({ ...NOTHING_SIGNED_IN, codexLogin }).map((w) => w.id)];
-    expect([said(false), said(true)]).toEqual([[false, ['codex']], [true, []]]);
+    const said = (o: { readonly codexLogin: boolean }) => [ids({ ...NOTHING_SIGNED_IN, ...o }).includes('codex'), signedOutWorkers({ ...NOTHING_SIGNED_IN, ...o }).map((w) => w.id)];
+    expect([said({ codexLogin: false }), said({ codexLogin: true })]).toEqual([[false, ['codex']], [true, []]]);
   });
   it('comes with a key kept while the daemon runs, and goes when it is switched off', () => {
     ringOn();

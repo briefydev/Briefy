@@ -52,6 +52,9 @@ import { announceDone, turnRequest, inputResponded, progressAfterTurn, type Requ
 import { paidRequest } from '../memory/task-completion.js';
 import { nativeUsageFor } from './native-usage.js';
 import { cleanupOf } from '../workers/cleanup.js';
+import { declaredChecks } from './checks.js';
+import type { DeclaredCheck } from '../core/prefer.js';
+import type { ConfigPatch } from './choices.js';
 
 /** `holds`, `slowed` and `doors` are the gate's, which the runner is handed whole (`gate.ts`): what a queued row names
  *  when the machine, the plan's pace or the machine's load, or the door block is what holds it (P14). */
@@ -59,10 +62,10 @@ export type TaskRunnerOptions = Pick<GateOptions, 'holds' | 'slowed' | 'doors'> 
   /** The same per-role sign-in doctor, supplied by boot; synthetic workers need no host login. */
   readonly login?: (pick: Placement, role: Role) => Promise<LoginRow>;
   readonly loginEvents?: EventBus;
-  /** The same live config the compiler reads, for an enabled worker's no-change refusal. */
-  readonly config?: () => Partial<Pick<Config, 'modelFallback'>>;
-  /** Where the owner's model-fallback answer is kept (`capacity.ts`); absent — a test — it holds for this runner only. */
-  readonly save?: (patch: Pick<Config, 'modelFallback'>) => Promise<void>;
+  /** The live config: the owner's model-fallback answer (`capacity.ts`) and each folder's plan-move answer (`plan-move.ts`). */
+  readonly config?: () => Partial<Pick<Config, 'modelFallback' | 'planMoves'>>;
+  /** Where those answers are kept; absent — a test — they hold for this runner only. */
+  readonly save?: (patch: ConfigPatch) => Promise<void>;
   /** The daemon's WIP semaphore, shared by every repo it serves (§13). */
   readonly slots: Semaphore;
   readonly store: Store;
@@ -368,11 +371,13 @@ const TODO = 'For work of three or more steps, keep a short to-do list (3 to 7 i
 
 const contractFor = (mode: Mode): string => mode === 'review' ? REVIEW_PROMPT : REPORT_PROMPT;
 
-const generatedContext = async (o: TaskRunnerOptions, p: Progress): Promise<{ readonly siblings: readonly string[] }> => {
-  const { repo, base } = p.lease.worktree;
+const generatedContext = async (o: TaskRunnerOptions, p: Progress): Promise<{ readonly siblings: readonly string[]; readonly checks: readonly string[] }> => {
+  const { repo, base, path } = p.lease.worktree;
   await lapseChanged(o.store, { repo: o.repo, cwd: repo, base });
-  return { siblings: siblingsOf(o.store, p.taskId) };
+  return { siblings: siblingsOf(o.store, p.taskId), checks: (await declaredChecks(path, base)).checks.map(checkSaid) };
 };
+/** A declared check as the worker reads it: its command, and the files it covers where the repo says. */
+const checkSaid = (c: DeclaredCheck): string => `- ${c.name}: \`${c.run}\`${c.covers === undefined ? '' : ` · covers ${c.covers.join(', ')}`}`;
 
 /** The whole brief for a leg that starts a session: memory, siblings, handoff, the owner's word above the task (S97), the
  *  task, and the output contract for the mode. A fact about a file somebody changed since is lapsed first, in one git call (row 52, `file-facts.ts`).
@@ -390,19 +395,11 @@ export const briefFor = async (o: TaskRunnerOptions, p: Progress, queued: () => 
   // the same parser every other reader uses, so the intent the worker is given is the intent everyone else sees.
   const parts = split(sectionsOf(brief.text));
   const structured: StructuredBrief = {
-    // From the task's own line, not from the assembled text: `assembleBrief` writes a `## task` heading above
-    // it, and `parseBriefLine` reads line 0 as the task — so parsing the assembled form produced a brief whose
-    // task was the literal string "## task" and whose real ask had been dropped. `p.line` is the shape
-    // `parseBriefLine` exists for, and it is what the row holds.
-    // Without the spec on it: `buildBrief` has already given the spec its own segment, and `parseBriefLine`
-    // would otherwise read a spec line as more task text on a brief that carries no clauses of its own.
+    // From the task's own line, not the assembled text whose line 0 is the `## task` heading; without the spec,
+    // which `buildBrief` already gave its own segment.
     intent: brief.intent ?? { ...parseBriefLine(splitSpec(p.line).line), mode: p.mode },
     ...parts,
-    // **After** the task, never in front of it. The brief id is the one line in this brief that is different for
-    // every task, and the bytes in front of the ask are the ones a vendor's cache hits: putting it up with the
-    // rules dropped the shared head of a repo's second brief from the whole of it to 18% (E79, measured here
-    // before it ever ran on a vendor). The house rules stay where they are, because they are the same bytes for
-    // every task of this repo in this mode.
+    // After the task: the brief id differs for every task, and the bytes in front of the ask are what a vendor's cache hits.
     context: [...parts.context, ...(p.briefId === '' ? [] : [{ name: 'brief', text: briefLabel(p.briefId) }])],
     ...(brief.intent === undefined ? {
       rules: [...linesOfRules(brief.text), ...fanOutRule(o.limits().fanOut), NARRATE, TODO],

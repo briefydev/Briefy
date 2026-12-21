@@ -9,7 +9,8 @@ import { execFile } from 'node:child_process';
 import { access } from 'node:fs/promises';
 import { quoted } from '../core/shell.js';
 import { splitIdentity, workerOfFront } from '../workers/adapter.js';
-import { keyIn, keysOf, type AuthStatus } from './auth.js';
+import { keyIn, keysOf, ollamaServing, type AuthStatus } from './auth.js';
+import { windowSaid } from './local-window.js';
 import type { Config } from '../core/config.js';
 import { claudeLogin } from './claude-status.js';
 import { onPath, planInstallation } from './cli-bins.js';
@@ -96,6 +97,13 @@ const storeStatus = (auth: AuthStatus, plan: Plan): LoginRow => plan.held
   ? report({ ready: plan.signedIn, detail: `sealed ChatGPT plan · ${plan.signedIn ? 'signed in' : 'signed out or lapsed'}`, repair: 'briefy login chatgpt' })
   : report({ ready: keysOf(auth).codexLogin, detail: 'OpenAI API key', repair: 'briefy login chatgpt' });
 
+/** A local model needs no sign-in; what it needs is a window Briefy's chat fits in (`local-window.ts`). */
+const localLogin = async (auth: AuthStatus, model: string): Promise<LoginRow> => {
+  if (!auth.ollama || model === '') return { ready: auth.ollama, line: 'local model · no vendor sign-in' };
+  const window = windowSaid(await ollamaServing(model));
+  return { ready: window.fits, line: `local model · ${window.line}` };
+};
+
 /** One probe per distinct login, even when several roles share it. Unknown authentication fails closed.
  * Worker admission and recovery read fresh session facts from the installed binary, not boot's snapshot. */
 export const roleLogins = async (rows: readonly RoleRoute[], auth: AuthStatus, plan: Plan): Promise<readonly LoginRow[]> => {
@@ -103,21 +111,21 @@ export const roleLogins = async (rows: readonly RoleRoute[], auth: AuthStatus, p
   let installed: Promise<LoginRow> | undefined;
   let session: Promise<LoginRow> | undefined;
   const keys = keysOf(auth);
-  const byAdapter: Readonly<Record<string, () => LoginRow | Promise<LoginRow>>> = {
+  const byAdapter: Readonly<Record<string, (model: string) => LoginRow | Promise<LoginRow>>> = {
     'codex-native': () => native ??= privateStatus(),
     codex: () => storeStatus(auth, plan),
     'claude-code': () => session ??= installedSession(),
     'raw-openai': () => report({ ready: keys.responsesKey !== null, detail: 'OpenAI API key', repair: '/key openai' }),
     'raw-anthropic': () => report({ ready: keys.messagesKey !== null, detail: 'Claude API key', repair: '/key claude' }),
     'claude-code-key': () => report({ ready: keys.messagesKey !== null, detail: 'Claude API key', repair: '/key claude' }),
-    'raw-ollama': () => ({ ready: auth.ollama, line: 'local model · no vendor sign-in' }),
+    'raw-ollama': (model) => localLogin(auth, model),
   };
   const loginFor = async (model: string): Promise<LoginRow> => {
     if (model === 'codex-native-thread:cli') return installed ??= installedStatus();
     if (model === 'claude-binary:cli') return session ??= installedSession();
-    const adapter = splitIdentity(workerOfFront(model) ?? model).adapter;
+    const { adapter, model: named } = splitIdentity(workerOfFront(model) ?? model);
     const check = byAdapter[adapter];
-    if (check !== undefined) return check();
+    if (check !== undefined) return check(named);
     if (model.startsWith('openai-compat:')) return { ready: auth.endpoints.some((e) => model.startsWith(`openai-compat:${e.name}:`)), line: 'configured endpoint · its own authentication' };
     return { ready: false, line: model === '' || model === 'none:no-model' ? 'no route available' : 'installed CLI owns its sign-in · status unknown' };
   };
