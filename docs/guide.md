@@ -494,7 +494,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   about. At manual and plan every command that does more than look is a card; on Briefy's own news, so it is on every
   dial below full-auto. A line that may lose a project file is kept first where a copy can be made, and `^Z` puts the
   files back. Temp folders are free to write and delete in. This is a reading of the command's text: a script can do what its line does not say, and
-  a program written on the line runs as a script does. Never from a phone. On Cursor and Copilot the card comes only
+  a program written on the line runs as a script does. A git push is the exception on Briefy's own shell (a chat on an
+  API key or a local model): git asks at the push itself, so one from a script, an alias or another program takes the
+  card too, naming what it sends and where. Never from a phone. On Cursor and Copilot the card comes only
   for the calls their CLI asks about; what it allows by itself, Briefy shows and does not hold.
 - **The chat does not wait on its workers.** It hands work out and ends its answer. On full-auto, once all the work it
   handed out has ended, it takes one turn by itself: it goes on with what you asked, or says how the work ended. Below
