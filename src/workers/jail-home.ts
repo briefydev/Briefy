@@ -1,21 +1,36 @@
 // **Your home's dot-files and dot-folders are closed to a worker, but what its tools need.** A list of the logins the
 // jail knew left the rest readable: `.zshenv`, `.pgpass`, `.vault-token`, `.s3cfg`, Maven's and Gradle's settings. So
 // the line is drawn the other way: every dot entry of the home is closed, and only these stay open — what a package
-// manager caches, the settings git and a version manager read, and the folders your PATH runs programs from. The
-// home's other folders stay as they were. Read as the home stands when a jail is built.
+// manager caches, what a version manager installs and reads, git's settings, and the folders your PATH runs programs
+// from. The home's other folders stay as they were. It is a line, not a list: a dot entry made after a worker started
+// is closed to it too. Seatbelt denies every dot entry but the opened ones (`homeRule`); bubblewrap shows the home as a
+// fresh tmpfs with its other entries and the opened ones bound back read-only (`homeLayout`).
 import { spawnSync } from 'node:child_process';
-import { readdirSync, statSync } from 'node:fs';
+import { readdirSync, readlinkSync, statSync } from 'node:fs';
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { paths } from '../core/paths.js';
+import { NATIVE_PROFILES } from '../providers/login-homes.js';
+import { AGENT_HOMES } from './agent-homes.js';
 import type { JailSpec } from './jail.js';
-import { real } from './jail-paths.js';
+import { CONTAINER_HOMES } from './jail-containers.js';
+import { sbString } from './jail-net.js';
+import { foldersAbove, notLink, real, under } from './jail-paths.js';
 
 /** Open under the home, each as a path from it. One with a folder in it opens that much of its first folder alone:
- *  `.m2/repository` is Maven's downloads, and `.m2/settings.xml` beside it holds its logins. `.local` is where tools
- *  install themselves (`bin`, `lib`, `share`); the logins kept in it are closed by name (`jail.ts SECRET_DIRS`). */
-const OPEN: readonly string[] = ['.npm', '.cache', '.local', '.gitconfig', '.config/git', '.config/mise', '.tool-versions', '.rustup', '.jdks', '.m2/repository', '.gradle/caches', '.gradle/wrapper', '.nuget/packages', '.terminfo', '.CFUserTextEncoding'];
+ *  `.m2/repository` is Maven's downloads, and `.m2/settings.xml` beside it holds its logins. `.cache` is caches; the
+ *  logins kept in it are closed by name (`jail.ts SECRET_DIRS`). Of `.local`, what tools install and run: Python's
+ *  user packages, pnpm's store, mise's and uv's installs; its `bin` opens where it is on your PATH. A version
+ *  manager's installs, which its shims run, and Composer's packages, which its `vendor/bin` scripts include. */
+const OPEN: readonly string[] = [
+  '.npm', '.cache', '.gitconfig', '.config/git', '.config/mise', '.tool-versions', '.rustup', '.jdks', '.m2/repository', '.gradle/caches', '.gradle/wrapper', '.nuget/packages', '.terminfo', '.CFUserTextEncoding',
+  '.local/lib', '.local/share/pnpm', '.local/share/mise', '.local/share/uv/python', '.local/share/uv/tools',
+  '.nvm/versions', '.pyenv', '.rbenv', '.nodenv', '.goenv', '.asdf', '.volta', '.sdkman/candidates', '.config/composer/vendor', '.composer/vendor',
+];
 
 /** `a/b/c` → `a`, `a/b`. */
 const parentsOf = (rel: string): readonly string[] => rel.split(sep).slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join(sep));
+const within = (path: string, dir: string): boolean => path === dir || path.startsWith(`${dir}${sep}`);
+const unique = (list: readonly string[]): readonly string[] => [...new Set(list)];
 
 /** A path's place under `home`, or null for one outside it or not in a dot entry. */
 const inHome = (home: string, path: string): string | null => {
@@ -23,17 +38,13 @@ const inHome = (home: string, path: string): string | null => {
   return rel.startsWith('.') && !rel.startsWith(`..${sep}`) && rel !== '..' ? rel : null;
 };
 
-/** A folder on your PATH holds programs, and what they run lies beside them: its first folder under the home is opened,
- *  or deeper where that one is opened in part (`.config/composer`, never `.config`). */
-const onPath = (home: string, partial: ReadonlySet<string>): readonly string[] =>
-  (process.env['PATH'] ?? '').split(delimiter).filter((d) => isAbsolute(d)).flatMap((d) => {
-    const rel = inHome(home, d);
-    if (rel === null) return [];
-    const parts = rel.split(sep);
-    let depth = 1;
-    while (depth < parts.length && partial.has(parts.slice(0, depth).join(sep))) depth += 1;
-    return [parts.slice(0, depth).join(sep)];
-  });
+/** The entry of `rel` closed whole: its first folder, or deeper where that one is opened in part (`.m2/settings.xml`). */
+const entryOf = (rel: string, partial: ReadonlySet<string>): string => {
+  const parts = rel.split(sep);
+  let depth = 1;
+  while (depth < parts.length && partial.has(parts.slice(0, depth).join(sep))) depth += 1;
+  return parts.slice(0, depth).join(sep);
+};
 
 /** The keys whose value is a file git reads. One it cannot open as an include stops every git command (git's
  *  `access_or_die`); an excludes or attributes file it cannot open is a warning on each. */
@@ -74,27 +85,116 @@ const movedConfig = (home: string): string | null => {
 };
 
 /** The paths a jail reads or writes as its own. A folder a room shares is not one: it is opened after the secrets. */
-export const ownedBy = (s: JailSpec): readonly string[] => [s.worktree, ...s.writable, ...s.guarded, ...s.vendor, ...(s.readOnly === undefined ? [] : [s.readOnly.root]), ...(s.closed ?? []), ...(s.temps ?? []), ...[s.scratch, s.goalFiles, s.cache].filter((p) => p !== undefined)];
+const ownedBy = (s: JailSpec): readonly string[] => [s.worktree, ...s.writable, ...s.guarded, ...s.vendor, ...(s.readOnly === undefined ? [] : [s.readOnly.root]), ...(s.closed ?? []), ...(s.temps ?? []), ...[s.scratch, s.goalFiles, s.cache].filter((p) => p !== undefined)];
 
-/** **What a jail closes under `home`**: each dot entry there, and in a moved `.config`, but those `OPEN` names, those on
- *  your PATH, the files your git config reads, and one that is or holds an `owned` path, as written or resolved: a
- *  checkout in `~/.dotfiles` keeps that folder open. */
-export const closedInHome = (home: string, owned: readonly string[]): readonly string[] => {
-  const keep = [...new Set(owned.flatMap((p) => [p, real(p)]))];
-  const kept = (entry: string): boolean => [entry, real(entry)].some((at) => keep.some((p) => p === at || p.startsWith(`${at}${sep}`)));
+/** **The line a jail draws through the home**: every dot entry of `homes`, and every entry of a moved `.config`, closed
+ *  but `open` (each opened whole) and `through` (the folders above an opened one, listed and nothing more). Each path as
+ *  written and as resolved, so the kernel's spelling of one is in it. */
+export type HomeLine = { readonly homes: readonly string[]; readonly configs: readonly string[]; readonly open: readonly string[]; readonly through: readonly string[] };
+
+/** **What the line opens of `home`**: the `OPEN` names, the files your git config reads, the folders on your PATH and
+ *  what a link in one runs, and one entry that is or holds an `owned` path: a checkout in `~/.dotfiles` keeps that folder
+ *  open. */
+export const homeLine = (home: string, owned: readonly string[]): HomeLine => {
   const moved = movedConfig(home);
-  const placeOf = (file: string): string | null => {
-    const rel = moved === null ? '' : relative(moved, resolve(file));
-    return moved !== null && rel !== '' && !rel.startsWith('..') && !isAbsolute(rel) ? join('.config', rel) : inHome(home, file);
+  const homes = unique([home, real(home)]), configs = moved === null ? [] : unique([moved, real(moved)]);
+  const placeOf = (path: string): string | null => {
+    const at = resolve(path), config = configs.find((c) => at !== c && within(at, c));
+    return config === undefined ? homes.map((h) => inHome(h, at)).find((rel) => rel !== null) ?? null : join('.config', relative(config, at));
   };
+  const absolute = (rel: string): readonly string[] => [...homes.map((h) => join(h, rel)), ...(rel.startsWith(`.config${sep}`) ? configs.map((c) => join(c, rel.slice(`.config${sep}`.length))) : [])];
   const named = [...OPEN, ...gitReads(home).flatMap((f) => placeOf(f) ?? [])];
-  const open = [...named, ...onPath(home, new Set(named.flatMap(parentsOf)))];
-  const partial = new Set(open.flatMap(parentsOf));
-  const walk = (dir: string, rel: string): readonly string[] =>
-    entriesOf(dir).filter((name) => rel !== '' || name.startsWith('.')).flatMap((name) => {
-      const at = join(rel, name), path = join(dir, name);
-      if (open.includes(at) || kept(path)) return [];
-      return partial.has(at) && isDir(path) ? walk(path, at) : [path];
-    });
-  return [...walk(home, ''), ...(moved === null ? [] : walk(moved, '.config'))];
+  const partial = new Set(named.flatMap(parentsOf));
+  const kept = owned.flatMap((p) => [p, real(p)]).flatMap((p) => { const rel = placeOf(p); return rel === null ? [] : [entryOf(rel, partial)]; });
+  const deeper = (path: string): boolean => { const rel = placeOf(path); return rel !== null && rel !== entryOf(rel, partial); };
+  const open = unique([...[...named, ...kept].flatMap(absolute), ...ranFrom(deeper)].flatMap((p) => [p, real(p)]).filter((p) => placeOf(p) !== null));
+  return { homes, configs, open, through: unique(open.flatMap(foldersAbove).filter((p) => placeOf(p) !== null)) };
+};
+
+/** **A folder on your PATH is opened itself**, never the dot folder it lies in: `~/.fly/bin` opens, `~/.fly`'s settings
+ *  stay closed. A link in one runs what it names, and that lies with its package: the folder above the one it is in
+ *  (`lib/node_modules/npm` for nvm's `npm`, a pipx venv), or its own folder where that one is a whole closed entry. */
+const ranFrom = (deeper: (path: string) => boolean): readonly string[] =>
+  unique((process.env['PATH'] ?? '').split(delimiter).filter((d) => isAbsolute(d)).map((d) => resolve(d))).flatMap((dir) =>
+    [dir, ...(deeper(join(dir, '_')) ? entriesOf(dir).map((name) => join(dir, name)).filter((p) => !notLink(p)).flatMap((p) => {
+      const to = real(p);
+      return [[dirname(dirname(to)), dirname(to)].find(deeper) ?? to];
+    }) : [])]);
+
+/** Whether the line closes `path`, as the disk has it. */
+export const closedBy = (line: HomeLine) => (path: string): boolean => {
+  const at = resolve(path);
+  const inLine = line.homes.some((h) => inHome(h, at) !== null) || line.configs.some((c) => at !== c && within(at, c));
+  return inLine && !line.open.some((o) => within(at, o)) && !line.through.includes(at);
+};
+/** A closed entry itself, not a folder inside one: a room may share a folder inside, never the entry whole. */
+export const entryClosed = (line: HomeLine, path: string): boolean => closedBy(line)(path) && !closedBy(line)(dirname(resolve(path)));
+/** A folder a search from would meet a closed entry under: the home or one above it, a moved `.config`, a folder listed. */
+export const holdsClosed = (line: HomeLine, path: string): boolean => {
+  const at = resolve(path);
+  return [...line.homes, ...line.configs].some((r) => within(r, at)) || line.through.includes(at);
+};
+
+const sbRegex = (path: string): string => `#"^${path.replace(/[.^$*+?()[\]{}|\\"]/gu, '\\$&')}/`;
+/** **The line on seatbelt**: one rule, so a dot entry made after the spawn is closed as one there before. */
+export const homeRule = (line: HomeLine): readonly string[] => {
+  const roots = [...line.homes.map((h) => `(regex ${sbRegex(h)}\\.")`), ...line.configs.map((c) => `(regex ${sbRegex(c)}")`)];
+  const opened = [...line.open.map((o) => `(require-not (subpath ${sbString(o)}))`), ...line.through.map((t) => `(require-not (literal ${sbString(t)}))`)];
+  return [`(deny file-read* file-write* (require-all (require-any ${roots.join(' ')}) ${opened.join(' ')}))`];
+};
+
+/** **The line on bubblewrap**: the home a fresh tmpfs, its other entries and the opened ones bound back read-only, a link
+ *  made again as the link it is, parents before what is in them. Read as the home stands at the spawn: an entry made
+ *  later is not there, a dot entry or not. `sealed` goes after the last mount into the home: its tmpfs takes no new entry,
+ *  so a write to the home is refused as the root's read-only bind refused it, and the binds in it keep their own modes.
+ *  Not a read-only remount: bubblewrap refused that one on the runner ("Unable to remount destination"). */
+const homeLayout = (line: HomeLine): { readonly roots: readonly string[]; readonly mounts: readonly string[]; readonly sealed: readonly string[] } => {
+  const home = real(line.homes[0] ?? sep);
+  if (home === sep || !isDir(home)) return { roots: [], mounts: [], sealed: [] };
+  const configs = unique(line.configs.map(real)).filter((c) => isDir(c) && !within(home, c));
+  const inLine = (p: string): boolean => inHome(home, p) !== null || configs.some((c) => p !== c && within(p, c));
+  const show = (p: string): readonly string[] => {
+    if (!notLink(p)) return ['--symlink', readlinkSync(p), p];
+    const found = statSync(p, { throwIfNoEntry: false });
+    return found?.isDirectory() === true || found?.isFile() === true ? ['--ro-bind', p, p] : [];
+  };
+  const opened = [...line.open].filter(inLine).sort((a, b) => a.length - b.length).filter((p, i, all) => !all.slice(0, i).some((o) => within(p, o) && notLink(o)));
+  const others = entriesOf(home).filter((name) => !name.startsWith('.')).map((name) => join(home, name));
+  return { roots: [home, ...configs], mounts: ['--tmpfs', home, ...others.flatMap(show), ...configs.flatMap((c) => ['--tmpfs', c]), ...opened.flatMap(show)], sealed: [home, ...configs].flatMap((d) => ['--chmod', '0555', d]) };
+};
+
+/** Never readable by a worker, whatever the home's allow-list opens (`jail-home.ts`), and whether there yet or not: a
+ *  login, a key, a token, a shell rc that exports one — the vendor CLIs' shared
+ *  state too (a worker got its own private copy of the login; the other vendor's it must never see) — and
+ *  Briefy's own home, where the store and the socket live (a worker that can open the daemon's socket can drive
+ *  the daemon). The R20 review read `~/.codex/auth.json` and a planted key in `~/.zshrc` from inside.
+ *  On macOS the login keychain too: `security` and git's keychain helper hand its items to any process of the
+ *  developer's without a prompt — a jailed shell read the vendor login out of it (2026-09-25). The client reads
+ *  the file itself, so the file is what is denied; the services TLS verification asks stay open, and a vendor CLI
+ *  that finds no keychain keeps its login in its private home instead. Linux's keyring files likewise. */
+const SECRET_DIRS: readonly string[] = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.config/gh', '.config/gcloud', ...AGENT_HOMES, '.gem', '.terraform.d', '.cache/pre-commit', 'Library/Keychains', '.local/share/keyrings', NATIVE_PROFILES, ...CONTAINER_HOMES];
+/** `.config/git/credentials` is git's second credential store (`git help credential-store`), beside `.git-credentials`;
+ *  the rest of `.config/git` — its config and ignore file — stays readable to the worker's own git. */
+const SECRET_FILES: readonly string[] = ['.netrc', '.npmrc', '.pypirc', '.git-credentials', '.config/git/credentials', '.cargo/credentials.toml', '.cargo/credentials', '.zshrc', '.bashrc', '.bash_profile', '.profile', '.zprofile', '.claude.json'];
+/** Where the secrets above are: under the home, and — where `XDG_CONFIG_HOME` names another folder — the `.config`
+ *  ones under it too. git reads `$XDG_CONFIG_HOME/git/credentials` (`git help credential-store`) and gh its
+ *  `$XDG_CONFIG_HOME/gh` (`gh help environment`), so a login moved there was readable to every worker. Read off the
+ *  daemon's own environment, which is the developer's; unset, relative or the default adds nothing. `GH_CONFIG_DIR`
+ *  names gh's folder outright, ahead of both (`gh help environment`), so where it is absolute — and not the home or the root — that folder is hidden too. */
+export const secretsOf = (home: string): readonly string[] => {
+  const named = [...SECRET_DIRS, ...SECRET_FILES], moved = process.env['XDG_CONFIG_HOME'] ?? '', gh = process.env['GH_CONFIG_DIR'] ?? '';
+  return [...new Set([...under(home, named), ...(isAbsolute(moved) && resolve(moved) !== join(home, '.config') ? named.filter((n) => n.startsWith('.config/')).map((n) => join(moved, n.slice('.config/'.length))) : []), ...(isAbsolute(gh) && ![home, '/'].includes(resolve(gh)) ? [resolve(gh)] : [])])];
+};
+/** And every dot entry of the home the line leaves closed (`jail-home.ts`), but Briefy's own home, which has lines of its
+ *  own, and one that is or holds a path the jail names as its own (`ownedBy`): a checkout in `~/.dotfiles` stays open. */
+export const lineOf = (s: JailSpec): HomeLine => homeLine(s.home, [paths.home, ...ownedBy(s)]);
+
+/** The home's line as bubblewrap draws it, where the home is not closed whole: its mounts `before` the jail's writable
+ *  roots, or `after` them where one of those holds the home (a test's home in the runner's TMPDIR), with what of them lies
+ *  in the home bound again; its seal; and whether a path is there to be hidden at all. */
+export const homeOnBwrap = (s: JailSpec, own: readonly string[]): { readonly line: HomeLine; readonly before: readonly string[]; readonly after: readonly string[]; readonly sealed: readonly string[]; readonly there: (path: string) => boolean } => {
+  const line = lineOf(s), { roots, mounts, sealed } = s.closed === undefined ? homeLayout(line) : { roots: [], mounts: [], sealed: [] }, shut = closedBy(line);
+  const held = roots.some((r) => own.some((o) => within(r, o)));
+  const rebound = own.filter((o) => roots.some((r) => o !== r && within(o, r))).flatMap((o) => ['--bind', o, o]);
+  return { line, before: held ? [] : mounts, after: held ? [...mounts, ...rebound] : [], sealed, there: (path) => mounts.length === 0 || !shut(path) };
 };

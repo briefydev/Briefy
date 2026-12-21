@@ -14,10 +14,10 @@ const second: Usage = { input_tokens: 260, output_tokens: 11, cached_input_token
 const total: Usage = { input_tokens: 360, output_tokens: 18, cached_input_tokens: 100, cache_write_input_tokens: 5, reasoning_output_tokens: 0 };
 const session = 'test-session';
 const folder = (home: string): string => join(home, 'sessions', '2026', '11', '18');
-const file = (home: string): string => join(folder(home), `rollout-${session}.jsonl`);
-const saved = (home: string, turn: string, usage: unknown, served?: string): void => {
+const file = (home: string, id = session): string => join(folder(home), `rollout-${id}.jsonl`);
+const saved = (home: string, turn: string, usage: unknown, { served, id = session }: { readonly served?: string; readonly id?: string } = {}): void => {
   mkdirSync(folder(home), { recursive: true });
-  writeFileSync(file(home), [
+  writeFileSync(file(home, id), [
     { type: 'event_msg', payload: { type: 'task_started', turn_id: turn } },
     ...(served === undefined ? [] : [{ type: 'turn_context', payload: { turn_id: turn, model: served } }]),
     { type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: usage } } },
@@ -125,21 +125,23 @@ describe('Codex exec usage across turns and recovery', () => {
 
   it('names the model the CLI served when the spawn left the choice to it', async () => {
     const home = await tempDir();
-    const one = await run(metered(home, null, null), () => { saved(home, 'turn-1', first, 'served-model'); }, first);
+    const one = await run(metered(home, null, null), () => { saved(home, 'turn-1', first, { served: 'served-model' }); }, first);
     const two = await run(metered(home, session, null), () => { saved(home, 'turn-2', total); }, total);
     // The second log names no model for its turn: the row says unknown rather than the earlier turn's model.
     expect([...one, ...two].flatMap((event) => event.events)).toMatchObject([{ type: 'usage', model: 'served-model' }, { type: 'usage', model: null }]);
   });
 
-  it.each(['baseline', 'counter', 'reset', 'mismatch', 'stale'])('keeps %s usage unknown instead of emitting a zero row', async (missing) => {
+  // another: only a session whose id ends with this one's left a log.
+  it.each(['baseline', 'counter', 'reset', 'mismatch', 'stale', 'another'])('keeps %s usage unknown instead of emitting a zero row', async (missing) => {
     const home = await tempDir();
-    if (missing !== 'baseline') saved(home, 'before', first);
+    const id = missing === 'another' ? `grand${session}` : session;
+    if (missing !== 'baseline') saved(home, 'before', first, { id });
     const after = missing === 'reset' ? { ...first, input_tokens: 1 } : total;
     const reported = ['mismatch', 'stale'].includes(missing) ? first : after;
     const result = await run(metered(home), () => {
       // A new turn without a counter must not reuse the previous turn as measured zero consumption.
       if (missing === 'stale') appendFileSync(file(home), '\n' + JSON.stringify({ payload: { type: 'task_started', turn_id: 'missing-counter' } }));
-      else saved(home, 'after', missing === 'counter' ? { input_tokens: 360 } : after);
+      else saved(home, 'after', missing === 'counter' ? { input_tokens: 360 } : after, { id });
     }, reported);
     expect(result.flatMap((event) => event.events)).toEqual([{ type: 'error', message: 'Codex usage is unknown for this turn; its spend must not be treated as zero.' }]);
   });

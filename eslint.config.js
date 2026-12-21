@@ -123,6 +123,11 @@ export default tseslint.config(
     rules: { 'no-restricted-syntax': ['error', ...restrictedSyntax.filter((r) => r !== bunApi), sqliteNamed] },
   },
   {
+    // Bun's own YAML parser, where node has none: the one file allowed to reach for it, and the declaration it reads.
+    files: ['src/workers/front-matter.ts', 'src/workers/bun-yaml.d.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...restrictedSyntax.filter((r) => r !== bunApi), sqliteNamed] },
+  },
+  {
     files: ['src/harness/**/*.ts'],
     ignores: ['src/harness/task-row.ts', '**/*.test.ts', 'src/harness/*fixture*.ts'],
     rules: { 'no-restricted-syntax': ['error', ...restrictedSyntax, sqliteNamed, movesTask] },
