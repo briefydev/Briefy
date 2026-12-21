@@ -147,14 +147,15 @@ describe('PR facts refresh', () => {
     const gh = vi.fn<Gh>(() => Promise.resolve(ok('')));
     const check: PrCheck = { name: 'setup', state: 'fail', url: 'https://github.com/o/r/actions/runs/0/job/1' };
     expect(await readFailure(gh, ' ', check)).toEqual(err('reading a failed check needs a repo'));
-    expect(await readFailure(gh, '/r', check)).toEqual(ok({ tail: '', infrastructure: false, run: '' }));
+    expect(await readFailure(gh, '/r', check)).toEqual(ok({ tail: '', run: '' }));
     expect(gh).not.toHaveBeenCalled();
   });
 
   it.each([
-    { step: 'actions/checkout@v4', output: '##[error]HTTP response: 504', infrastructure: true },
-    { step: 'npm run typecheck\nshell: /usr/bin/bash -e {0}', output: '##[error]src/a.ts: error TS2322', infrastructure: false },
-  ])('retries unreadable job logs before caching evidence for $step', async ({ step, output, infrastructure }) => {
+    // A failure inside a uses: step is no outside-service verdict: the check stays red and its fix is filed.
+    { step: 'actions/checkout@v4', output: '##[error]HTTP response: 504' },
+    { step: 'npm run typecheck\nshell: /usr/bin/bash -e {0}', output: '##[error]src/a.ts: error TS2322' },
+  ])('retries unreadable job logs, then keeps $step red with its evidence', async ({ step, output }) => {
     const gh = vi.fn<Gh>();
     const checks: readonly PrCheck[] = [
       { name: 'test', state: 'fail', url: 'https://github.com/o/r/actions/runs/7/job/1' },
@@ -176,9 +177,8 @@ describe('PR facts refresh', () => {
     ]));
     expect(recovered.errors).toEqual([]);
     expect(recovered.checks[0]).toMatchObject({
-      state: infrastructure ? 'pending' : 'fail', failure: { tail: output, infrastructure, run: '7' },
+      state: 'fail', failure: { tail: output, run: '7' },
     });
-    expect(recovered.runs).toEqual(infrastructure ? [{ id: '7', pending: true }] : []);
     const cached = await readFailures(gh, '/r', checks, { pushed: 'head', seen: recovered.seen });
     expect(cached).toEqual(recovered);
     expect(gh).toHaveBeenCalledTimes(4);
@@ -1091,94 +1091,49 @@ describe('the PR watch, on full-auto', () => {
   });
 
   it.each([
-    { step: 'oven-sh/setup-bun@v2', output: '##[error]Error: Unexpected HTTP response: 504', shell: false, nextJob: '4' },
-    { step: 'actions/checkout@v4', output: '##[error]Service unavailable', shell: false, nextJob: '1' },
-    { step: 'curl https://example.test/tool', output: 'Downloading tool\n##[error]HTTP response: 503', shell: true, nextJob: '4' },
-    { step: 'npm ci', output: 'Downloading package\n##[error]Request timed out', shell: true, nextJob: '4' },
-    { step: 'wget https://example.test/tool', output: 'Downloading tool\n##[error]read ECONNRESET', shell: true, nextJob: '4' },
-  ])('waits and bounds failed-job reruns for $step: $output, then fixes repository failures', async ({ step, output, shell, nextJob }) => {
+    { step: 'oven-sh/setup-bun@v2', output: '##[error]Error: Unexpected HTTP response: 504', shell: false },
+    { step: 'actions/checkout@v4', output: '##[error]Service unavailable', shell: false },
+    { step: 'curl https://example.test/tool', output: 'Downloading tool\n##[error]HTTP response: 503', shell: true },
+    { step: 'npm ci', output: 'Downloading package\n##[error]Request timed out', shell: true },
+    { step: 'wget https://example.test/tool', output: 'Downloading tool\n##[error]read ECONNRESET', shell: true },
+  ])('keeps $step red on $output: no outside-service comment, no rerun, its fix filed with a rerun offered', async ({ step, output, shell }) => {
     const s = await stand();
-    let now = Date.now();
-    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
-    let watch = s.watch;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
     const logKey = 'api --allow-escape-sequences repos/{owner}/{repo}/actions/jobs/1/logs';
     s.h.checks = ['gates', 'near', 'other'].map((name, i) => ({
       name, state: name === 'other' ? 'pending' : 'fail', url: `https://github.com/o/r/actions/runs/7/job/${String(i + 1)}`,
     }));
-    s.h.logs[logKey] = ok([
-      `##[group]Run ${step}`, ...(shell ? ['shell: /usr/bin/bash -e {0}'] : []), '##[endgroup]', output,
-    ].join('\n'));
-    s.h.logs['api --allow-escape-sequences repos/{owner}/{repo}/actions/jobs/2/logs'] = s.h.logs[logKey];
+    const log = ok([`##[group]Run ${step}`, ...(shell ? ['shell: /usr/bin/bash -e {0}'] : []), '##[endgroup]', output].join('\n'));
     const reruns = () => s.h.calls.filter((c) => c[1] === 'rerun');
     const comments = () => s.h.calls.filter((c) => c[0] === 'pr' && c[1] === 'comment');
-    const unreadableLogs = async (): Promise<void> => {
-      const logs = { ...s.h.logs };
+    try {
       for (const error of ['HTTP 404: log not available yet', 'HTTP 504: gateway timeout', 'connection reset']) {
         s.h.logs[logKey] = err(error);
         s.h.logs['api --allow-escape-sequences repos/{owner}/{repo}/actions/jobs/2/logs'] = err(error);
-        await watch.tick();
+        await s.watch.tick();
         expect({ fixes: s.started, reruns: reruns(), comments: comments() }).toEqual({ fixes: [], reruns: [], comments: [] });
-        expect(kept(s)?.tries).toEqual({});
-        expect(kept(s)).toMatchObject({ fixing: '', facts: { checks: [
-          { name: 'gates', state: 'fail' }, { name: 'near', state: 'fail' }, { name: 'other', state: 'pending' },
-        ] } });
         expect(s.said.at(-1)).toContain(`could not read near failure — ${error}`);
       }
-      s.h.logs = logs;
-    };
-    try {
-      await unreadableLogs();
-      await watch.tick();
-      expect(s.started).toEqual([]);
-      expect(reruns()).toEqual([]);
-      expect(comments()).toEqual([['pr', 'comment', '12', '--body', expect.stringContaining('waiting on an outside service')]]);
-      now += 120_000;
-      await watch.tick();
-      expect(reruns()).toEqual([]);
-      expect(s.h.calls.filter((c) => c[1] === '--allow-escape-sequences')).toHaveLength(8);
-      s.h.checks[2] = { name: 'other', state: 'pass', url: 'https://github.com/o/r/actions/runs/7/job/3' };
-      void watch.stop();
-      watch = createPrWatch(s.deps);
-      for (let i = 0; i < 5; i++) {
-        now += 120_000;
-        await watch.tick();
-      }
-      expect(reruns()).toEqual(Array.from({ length: 3 }, () => ['run', 'rerun', '7', '--failed']));
-      expect(s.started).toEqual([]);
-      expect(comments()).toHaveLength(2);
-      expect(comments()[1]?.at(-1)).toContain('automatic retries exhausted');
-      expect(s.h.calls.filter((c) => c[1] === '--allow-escape-sequences')).toHaveLength(8);
-      expect(kept(s)?.tries['ci:gates']).toBeUndefined();
-      expect(kept(s)).toMatchObject({ facts: { checks: [{ name: 'gates', state: 'fail' }, { name: 'near', state: 'fail' }, { name: 'other', state: 'pass' }] } });
-      // A new job URL invalidates evidence; a pending observation also invalidates a reused URL.
-      if (nextJob === '1') {
-        s.h.checks[0] = { name: 'gates', state: 'pending', url: 'https://github.com/o/r/actions/runs/7/job/1' };
-        await watch.tick();
-        expect(s.started).toEqual([]);
-      }
-      s.h.checks[0] = { name: 'gates', state: 'fail', url: `https://github.com/o/r/actions/runs/7/job/${nextJob}` };
-      s.h.logs[`api --allow-escape-sequences repos/{owner}/{repo}/actions/jobs/${nextJob}/logs`] = ok('##[group]Run npm run typecheck\nshell: /usr/bin/bash -e {0}\n##[endgroup]\nsrc/a.ts: error TS2322\n##[error]Process completed with exit code 1.');
-      await watch.tick();
+      s.h.logs[logKey] = log;
+      s.h.logs['api --allow-escape-sequences repos/{owner}/{repo}/actions/jobs/2/logs'] = log;
+      await s.watch.tick();
+      expect({ reruns: reruns(), comments: comments() }).toEqual({ reruns: [], comments: [] });
       expect(s.started).toHaveLength(1);
-      const fix = s.store.task(s.started[0] ?? '');
-      if (!fix.ok || fix.value === null) throw new Error('no repository fix');
-      expect(fix.value.brief).toContain('src/a.ts: error TS2322');
-      expect(fix.value.brief).not.toContain('CI check `near` failed');
-      expect(s.h.calls.filter((c) => c[1] === '--allow-escape-sequences')).toHaveLength(9);
       expect(kept(s)?.tries['ci:gates']).toBe(1);
+      expect(kept(s)?.facts?.checks).toMatchObject([{ name: 'gates', state: 'fail' }, { name: 'near', state: 'fail' }, { name: 'other', state: 'pending' }]);
+      expect(s.said.filter((line) => line.includes('gates failed (to rerun it: gh run rerun 7 --failed)'))).toHaveLength(1);
     } finally {
       clock.mockRestore();
-      void watch.stop();
-      s.store.close();
+      closeStand(s);
     }
   });
 
-  it.each([0, 2, 3])('bounds unreadable job-log waits with %s outside-service attempts already spent', async (spent) => {
+  it.each([0, 2, 3])('bounds unreadable job-log waits with %s log reads already spent', async (spent) => {
     const s = await stand();
     const start = Date.now();
     const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
     let watch = s.watch;
-    const key = `${kept(s)?.pushed ?? ''}:infra:7`;
+    const key = `${kept(s)?.pushed ?? ''}:log:7`;
     const logKey = 'api --allow-escape-sequences repos/{owner}/{repo}/actions/jobs/1/logs';
     s.store.keepPr(s.id, { tries: { [key]: spent } });
     s.h.logs[logKey] = err('HTTP 404: job log unavailable');
@@ -1221,33 +1176,21 @@ describe('the PR watch, on full-auto', () => {
     }
   });
 
-  it.each(['comment', 'rerun', 'evidence'])('reports an outside-service %s failure without filing a fix', async (operation) => {
+  it('says a CI evidence save failure and still files the fix for a red check', async () => {
     const s = await stand();
-    const clock = vi.spyOn(Date, 'now');
     const keepPr = s.store.keepPr.bind(s.store);
     const save = vi.spyOn(s.store, 'keepPr').mockImplementation((id, patch) =>
-      operation === 'evidence' && patch.seen?.some((mark) => mark.includes(':failure:')) === true
-        ? err(new Error('outside-service request refused')) : keepPr(id, patch));
-    const failedCall = operation === 'comment'
-      ? `pr comment 12 --body CI run 9 is waiting on an outside service. Briefy waits one minute, then reruns only failed jobs, up to 3 times. ${OWN_MARK}`
-      : 'run rerun 9 --failed';
-    s.h.logs[failedCall] = err('outside-service request refused');
+      patch.seen?.some((mark) => mark.includes(':failure:')) === true ? err(new Error('evidence save refused')) : keepPr(id, patch));
     s.h.logs['api --allow-escape-sequences repos/{owner}/{repo}/actions/jobs/5/logs'] = ok('##[group]Run oven-sh/setup-bun@v2\n##[endgroup]\n##[error]Unexpected HTTP response: 504');
     s.h.checks = [{ name: 'install', state: 'fail', url: 'https://github.com/o/r/actions/runs/9/job/5' }];
     try {
       await s.watch.tick();
-      const later = Date.now() + 120_000;
-      clock.mockReturnValue(later);
-      await s.watch.tick();
-      expect(s.started).toEqual([]);
-      expect(s.said.at(-1)).toContain(operation === 'evidence' ? 'could not keep CI evidence' : operation === 'comment' ? 'could not post outside-service wait' : 'could not rerun failed jobs');
-      expect(s.said.at(-1)).toContain('outside-service request refused');
-      expect(s.h.calls.filter((c) => c[1] === 'rerun')).toHaveLength(operation === 'rerun' ? 1 : 0);
+      expect(s.said.filter((line) => line.includes('could not keep CI evidence — evidence save refused'))).toHaveLength(1);
+      expect(s.started).toHaveLength(1);
+      expect(s.h.calls.filter((c) => c[1] === 'rerun' || (c[0] === 'pr' && c[1] === 'comment'))).toEqual([]);
     } finally {
       save.mockRestore();
-      clock.mockRestore();
-      void s.watch.stop();
-      s.store.close();
+      closeStand(s);
     }
   });
 
@@ -1448,7 +1391,7 @@ describe('the PR watch, on full-auto', () => {
     const s = await lintRed();
     const configBefore = readFileSync(join(s.repo, '.briefy.json'), 'utf8');
     expect(s.started).toHaveLength(1);
-    expect(s.said.at(-1)).toContain('lint failed — fixing it in #');
+    expect(s.said.at(-1)).toContain('lint failed (to rerun it: gh run rerun 7 --failed) — fixing it in #');
     const fixId = s.started[0] ?? '';
     await fixLands(s, fixId, ['check lint: npm run lint']);
     expect(s.said.at(-1)).toContain('pushed fix');
@@ -1530,7 +1473,7 @@ describe('the PR watch, on full-auto', () => {
           await s.watch.tick();
           // Read again every tick, and said once while the PR stays as it was.
           expect(s.said.filter((line) => line.includes('could not read test failure — job log unavailable'))).toHaveLength(1);
-          expect(kept(s)?.seen.filter((key) => key.includes(':infra:7:after:'))).toHaveLength(1);
+          expect(kept(s)?.seen.filter((key) => key.includes(':log:7:after:'))).toHaveLength(1);
           check(round);
         }
         await s.watch.tick();

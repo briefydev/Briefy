@@ -94,8 +94,8 @@ Repeated red PR checks get up to the review loop's three repair rounds, carrying
 fresh job logs. Still red after the last one, the PR stops and is yours: its row says which checks fail and after how
 many repairs, and so does a comment on the PR. A repair that cannot be filed, or whose earlier fixes cannot be read,
 says why on the PR's row.
-Setup-action and download-service failures wait one minute and retry failed CI jobs at most three times per head and run, with PR comments; the watch persists retry counts in `tries` and wait deadlines in `seen`, separately from code fixes.
-CI failure evidence stays separate from local-check `tail` evidence so fixes still teach missing gate commands; `seen` caches successful reads per head, check name and job URL until the job's state or URL changes. Unreadable logs retry on later polls, with one-minute waits charged to the same three-attempt per-head/run budget as outside-service reruns; exhaustion files a fix explaining that the job log could not be read. GitHub facts stay red.
+A red CI check stays red whatever step failed: Briefy files its fix, posts nothing about an outage and reruns nothing, and the fix's line offers the run's `gh run rerun <id> --failed` for a cause outside the code only you can tell.
+CI failure evidence stays separate from local-check `tail` evidence so fixes still teach missing gate commands; `seen` caches successful reads per head, check name and job URL until the job's state or URL changes. Unreadable logs retry on later polls, one minute apart, at most three times per head and run (`tries`, deadlines in `seen`); exhaustion files a fix explaining that the job log could not be read. GitHub facts stay red.
 With the queue off, planned work that asks for a new GitHub repository offers to create it on a card when its first
 task finishes, on every dial including full-auto, where the folder has no origin and no rule refuses the push. Only a yes
 on the card, for exactly the name and visibility it shows, or a publish you ask for yourself (`/publish`) creates it; under

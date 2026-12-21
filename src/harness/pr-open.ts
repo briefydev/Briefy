@@ -21,7 +21,7 @@ import { oneAtATime } from '../core/serialize.js';
 import { repoKey } from '../core/same-path.js';
 import { titledText, titleOf } from '../ui/work-title.js';
 import { lifecycleState } from '../core/lifecycle.js';
-import { notOnGithub, publicationOf, pushPublication, type Publication } from './pr-publication.js';
+import { notOnGithub, publicationOf, pushPublication, verifiedTip, type Publication } from './pr-publication.js';
 import { publicationBody } from './pr-publication-evidence.js';
 import { findOpen, publicationRemote, publicationTarget, pushedOnly, type PublishedPr } from './pr-publication-remote.js';
 import type { PrPatch } from '../memory/store-prs.js';
@@ -155,8 +155,9 @@ const ready = async (d: PrDeps, repo: string, row: Branched, base: string): Prom
 /** A branch pushed where no PR can be opened, once the push is allowed: the push alone, and why there is no pull
  *  request, said plainly. */
 const pushOnly = async (d: PrDeps, repo: string, row: Branched, at: { readonly origin: string; readonly why: string }): Promise<Result<string, string>> => {
-  const head = row.named ?? row.branch;
-  const pushed = await git(repo, ['push', at.origin, `${row.branch}:refs/heads/${head}`]);
+  const head = row.named ?? row.branch, tip = await verifiedTip(d.store, repo, { workId: row.id, branch: row.branch });
+  if (!tip.ok) return tip;
+  const pushed = await git(repo, ['push', at.origin, `${tip.value.sha}:refs/heads/${head}`]);
   if (!pushed.ok) return err(`push failed: ${pushed.error}`);
   const said = pushedOnly(head, at);
   sayPr(d, row.id, said);

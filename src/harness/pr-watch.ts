@@ -15,7 +15,7 @@ import { decidePr, ranOn, refusedMark, waitsMark, type PrAct } from './pr-decide
 import { knowing, rememberCi, rowNow, stillReady, type Knowing, type PrKnownDeps } from './pr-known.js';
 import { fileFix } from './pr-fix.js';
 import { sayPr, sayPrState as savePrState } from './pr-open.js';
-import { OWN_MARK, readFailures, readPr, type InfrastructureRun, type PrView } from './pr-read.js';
+import { readFailures, readPr, type PrView } from './pr-read.js';
 import { err, mapErr, toError, type Result } from '../core/result.js';
 import { publicationEvidence } from './pr-publication-evidence.js';
 import { dispatchMerge, reconcileMerge, type Merged, type MergeRefusal, type MergeStop } from './pr-merge.js';
@@ -40,59 +40,27 @@ const EVERY_MS = 30_000;
 const MERGE_SUBJECT_CHARS = 60;
 /** How many PRs are read at once: a board with twenty open PRs must not fire twenty `gh` calls in one breath. */
 const AT_ONCE = 3;
-const INFRA_WAIT_MS = 60_000;
-const INFRA_ATTEMPTS = 3;
+/** A job log GitHub could not hand over is read again after this, up to LOG_READS times, before its check shows red. */
+const LOG_WAIT_MS = 60_000;
+const LOG_READS = 3;
 
 const n = (pr: PrRow): string => `PR #${String(pr.number)}`;
 
-const retryDue = (run: InfrastructureRun, deadline: number): boolean => !run.pending && Number.isSafeInteger(deadline) && Date.now() >= deadline;
-
-/** Unreadable-log waits share the outside-service budget, without rerunning jobs whose cause is unknown. */
-const waitForService = async (d: PrWatchDeps, pr: PrRow, run: InfrastructureRun, unreadable = false): Promise<PrRow> => {
-  let current = pr;
-  const key = `${pr.pushed}:infra:${run.id}`;
-  const after = `${key}:after:`;
-  const keep = (seen: readonly string[], tries = current.tries): boolean => {
-    const kept = d.store.keepPr(pr.workId, { seen, tries });
-    if (!kept.ok) {
-      sayPr(d, pr.workId, `${n(pr)}: could not keep outside-service retry — ${kept.error.message}`);
-      return false;
-    }
-    current = { ...current, seen, tries };
-    return true;
-  };
-  const postpone = (tries = current.tries): boolean =>
-    keep([...current.seen.filter((mark) => !mark.startsWith(after)), `${after}${String(Date.now() + INFRA_WAIT_MS)}`], tries);
-  const notice = async (mark: string, words: string): Promise<boolean> => {
-    if (unreadable || current.seen.includes(mark)) return true;
-    const posted = await d.gh(d.cwd, ['pr', 'comment', String(pr.number), '--body', `${words} ${OWN_MARK}`]);
-    if (!posted.ok) {
-      sayPr(d, pr.workId, `${n(pr)}: could not post outside-service wait — ${posted.error}`);
-      return false;
-    }
-    if (!keep([...current.seen, mark])) return false;
-    sayPr(d, pr.workId, `${n(pr)}: ${words} · ${pr.url}`);
-    return true;
-  };
-  const retry = async (): Promise<PrRow> => {
-    const attempts = current.tries[key] ?? 0;
-    if (attempts >= INFRA_ATTEMPTS) {
-      await notice(`${key}:limit`, `CI run ${run.id} is still waiting on an outside service; automatic retries exhausted (${String(INFRA_ATTEMPTS)} attempts).`);
-      return current;
-    }
-    // Reserve before the command: a crash or a refused rerun must never create an unbounded loop.
-    if (!postpone({ ...current.tries, [key]: attempts + 1 })) return current;
-    if (unreadable) return current;
-    const rerun = await d.gh(d.cwd, ['run', 'rerun', run.id, '--failed']);
-    sayPr(d, pr.workId, rerun.ok
-      ? `${n(pr)}: reran failed jobs in CI run ${run.id} (${String(attempts + 1)}/${String(INFRA_ATTEMPTS)}) · ${pr.url}`
-      : `${n(pr)}: could not rerun failed jobs in CI run ${run.id} — ${rerun.error}`);
-    return current;
-  };
-  const deadline = Number(current.seen.find((mark) => mark.startsWith(after))?.slice(after.length));
-  if (!Number.isSafeInteger(deadline) && !postpone()) return current;
-  if (!(await notice(`${key}:notice`, `CI run ${run.id} is waiting on an outside service. Briefy waits one minute, then reruns only failed jobs, up to ${String(INFRA_ATTEMPTS)} times.`))) return current;
-  return retryDue(run, deadline) ? retry() : current;
+/** One more wait for a run whose failed job log could not be read; nothing is rerun or posted, as its cause is unknown. */
+const waitForLog = (d: PrWatchDeps, pr: PrRow, run: string): PrRow => {
+  const key = `${pr.pushed}:log:${run}`, after = `${key}:after:`;
+  const deadline = Number(pr.seen.find((mark) => mark.startsWith(after))?.slice(after.length));
+  const attempts = pr.tries[key] ?? 0;
+  if (attempts >= LOG_READS || (Number.isSafeInteger(deadline) && Date.now() < deadline)) return pr;
+  const seen = [...pr.seen.filter((mark) => !mark.startsWith(after)), `${after}${String(Date.now() + LOG_WAIT_MS)}`];
+  // Counted before the next read: a crash or a lasting refusal must never wait without end.
+  const tries = Number.isSafeInteger(deadline) ? { ...pr.tries, [key]: attempts + 1 } : pr.tries;
+  const kept = d.store.keepPr(pr.workId, { seen, tries });
+  if (!kept.ok) {
+    sayPr(d, pr.workId, `${n(pr)}: could not keep the CI log wait — ${kept.error.message}`);
+    return pr;
+  }
+  return { ...pr, seen, tries };
 };
 
 const waitingFailures = async (d: PrWatchDeps, pr: PrRow, view: PrView): Promise<{ readonly pr: PrRow; readonly view: PrView }> => {
@@ -106,10 +74,9 @@ const waitingFailures = async (d: PrWatchDeps, pr: PrRow, view: PrView): Promise
     }
   }
   let current: PrRow = { ...pr, seen: failures.seen };
-  for (const run of failures.runs) current = await waitForService(d, current, run);
-  for (const id of new Set(failures.unreadable.map((c) => c.run))) current = await waitForService(d, current, { id, pending: false }, true);
+  for (const id of new Set(failures.unreadable.map((c) => c.run))) current = waitForLog(d, current, id);
   const checks = failures.checks.map((check) => failures.unreadable.find((c) =>
-    c.check.name === check.name && (current.tries[`${pr.pushed}:infra:${c.run}`] ?? 0) >= INFRA_ATTEMPTS)?.check ?? check);
+    c.check.name === check.name && (current.tries[`${pr.pushed}:log:${c.run}`] ?? 0) >= LOG_READS)?.check ?? check);
   return { pr: current, view: { ...view, checks } };
 };
 

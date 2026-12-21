@@ -84,6 +84,9 @@ const dayRoom = (store: Store, claims: Claims, at: Day): Room => {
 /** Every unresolved claim stays in the balance, irrespective of its age. Exact source receipts alone credit it. A claim
  *  closed as unknown stays in the day it was made. */
 export const reserveDayTokens = (store: Store, ask: Ask, dayUsd: number, now: number): Result<{ readonly held: string; readonly id: number | null }, Error> => {
+  // A claim this task's last leg left open is settled first, or closed as unknown where nothing can prove it any more.
+  const prior = store.spendReservations();
+  for (const row of prior.ok ? prior.value.filter((r) => r.taskId === ask.taskId && r.dispatchId !== ask.dispatchId) : []) settleReservation(store, row);
   const saved = store.reserveSpend(ask, (open, current, lost) => {
     const request = taskRequest(store, ask.taskId);
     if (!request.ok) throw request.error;
@@ -117,19 +120,38 @@ const closeLedger = (store: Store, claim: SpendReservation, how?: 'unknown'): 's
   return proven ? 'settled' : 'unknown';
 };
 
-/** A raw OpenAI producer is durably installed before any call and fenced closed before any refund. A ledger claim is
- *  closed by its leg's end, settled or as unknown (`closeLedger`): true either way, for it is no longer open. */
-export const settleReservation = (store: Store, identity: SpendIdentity): boolean => {
-  const settled = store.transaction(() => attempt(() => {
-    const open = store.spendReservations();
-    if (!open.ok) throw open.error;
-    const claim = open.value.find((row) => matches(row, identity));
-    if (claim?.proof === 'ledger') { closeLedger(store, claim); return true; }
-    if (claim?.producer !== 'raw-openai-invocation' || claim.endedAt === null) return false;
-    if (!sourceUsage(store, claim).every(complete)) return false;
+/** Close a claim as unknown: what it may have spent stays counted in its day, and its task may go on. */
+const closeUnknown = (store: Store, claim: SpendReservation): true => {
+  const closed = store.closeSpend(claim, 'unknown');
+  if (!closed.ok) throw closed.error;
+  return true;
+};
+
+/** A raw claim, settled where every call under it proved its usage after its dispatch ended; else unknown once its
+ *  dispatch ended with no call under it still open, or once the process that could prove one is gone. A dispatch not
+ *  ended may still begin a call, so it stays open and its task's replacement is refused. */
+const closeRaw = (store: Store, claim: SpendReservation, o: { readonly gone: boolean }): boolean => {
+  const calls = claim.producer === null ? [] : sourceUsage(store, claim);
+  if (claim.producer === 'raw-openai-invocation' && claim.endedAt !== null && calls.every(complete)) {
     const closed = store.settleSpend(claim);
     if (!closed.ok) throw closed.error;
     return closed.value === 1;
+  }
+  return (o.gone || (claim.endedAt !== null && calls.every((row) => row.consumerOutcome !== null))) && closeUnknown(store, claim);
+};
+
+/** A raw OpenAI producer is durably installed before any call and fenced closed before any refund. A ledger claim is
+ *  closed by its leg's end, settled or as unknown (`closeLedger`). A raw claim no proof can settle any more — its
+ *  dispatch ended and every call under it ended, one cut off without its usage — closes as unknown: true where it is
+ *  no longer open. `gone`: the process that could prove it has stopped, so a call still open never will. */
+export const settleReservation = (store: Store, identity: SpendIdentity, o: { readonly gone?: boolean } = {}): boolean => {
+  const settled = store.transaction(() => attempt(() => {
+    const open = store.spendReservations();
+    if (!open.ok) throw open.error;
+    const claim = open.value.find((row) => matches(row, identity)), gone = o.gone === true;
+    if (claim === undefined) return false;
+    if (claim.proof === 'ledger') { closeLedger(store, claim, gone ? 'unknown' : undefined); return true; }
+    return closeRaw(store, claim, { gone });
   }));
   return settled.ok && settled.value;
 };
@@ -159,12 +181,11 @@ const closeLostCalls = (store: Store, say: (line: string) => void): void => {
 };
 
 /** Recovery reads the same proof as runtime. Process-local absence and elapsed time grant no authority, and no refund: a
- *  ledger claim a leg left open is closed as unknown — no leg of this daemon can book under it again, and the rows it
- *  booked before the stop may not be all it spent — and stays counted. A call left open is closed the same way
- *  (`closeLostCalls`), `say` its line in the log. */
+ *  claim a leg left open is settled where its proof is whole, else closed as unknown — no leg of this daemon can spend
+ *  under it again, and what it reported before the stop may not be all it spent — and stays counted. A call left open
+ *  is closed the same way (`closeLostCalls`), `say` its line in the log. */
 export const reconcileReservations = (store: Store, say: (line: string) => void = log): readonly number[] => {
   closeLostCalls(store, say);
   const open = store.spendReservations();
-  const lost = (row: SpendReservation): boolean => store.transaction(() => attempt(() => closeLedger(store, row, 'unknown'))).ok;
-  return open.ok ? open.value.filter((row) => (row.proof === 'ledger' ? lost(row) : settleReservation(store, row))).map((row) => row.id) : [];
+  return open.ok ? open.value.filter((row) => settleReservation(store, row, { gone: true })).map((row) => row.id) : [];
 };
