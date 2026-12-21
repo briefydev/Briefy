@@ -12,10 +12,9 @@ import { tryAgain } from '../core/fault.js';
 
 const CONFIDENCE_MAX = 1;
 
-/** `added`/`removed` are the file's `+a −d`, the row the report face draws per file (the owner, 2026-10-15) — read from
- *  the commits (`committed.ts`), never counted by the worker, and its schema says so. */
-const COUNTED = 'leave out: Briefy reads line counts from your commits';
-const change = z.object({ path: z.string(), kind: z.enum(['added', 'modified', 'deleted']), note: z.string(), added: z.number().int().nonnegative().nullish().describe(COUNTED), removed: z.number().int().nonnegative().nullish().describe(COUNTED) });
+/** `added`/`removed` are the file's `+a −d`, the row the report face draws per file — read from the commits
+ *  (`committed.ts`), never counted by the worker, so the schema a worker is handed leaves them out. */
+const change = z.object({ path: z.string(), kind: z.enum(['added', 'modified', 'deleted']), note: z.string(), added: z.number().int().nonnegative().nullish(), removed: z.number().int().nonnegative().nullish() });
 /** `applies: false` is the third answer an acceptance line has (row 13): not proven, not failed — *does not apply
  *  to this change*, with why in `evidence`. Without it a worker had two words for "a plain-JS repo has no types" and
  *  picked the tick, so two lines read ✓ against their own evidence. Absent reads as `true`. */
@@ -242,7 +241,9 @@ export const cutToHeadline = (report: Report): Report =>
 export type Checkpoint = z.infer<typeof checkpointSchema>;
 export type WorkerOutput = z.infer<typeof workerOutputSchema>;
 
-export const workerOutputJsonSchema = toJsonSchema(wireSchema);
+/** What a worker is handed: the wire without the counts its commits supply. A stored report keeps them, so parsing
+ *  still reads them. */
+export const workerOutputJsonSchema = toJsonSchema(wireSchema.extend({ changes: z.array(change.omit({ added: true, removed: true })).nullish() }));
 
 /** The same shape, closed and null-tolerant, for vendors that enforce strict schemas (Codex/OpenAI). */
 export const workerOutputStrictSchema = strictJsonSchema(workerOutputJsonSchema);

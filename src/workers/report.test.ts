@@ -185,7 +185,9 @@ describe('worker output', () => {
     const out = parseWorkerOutput({ kind: 'report', summary: 's', changes: [{ path: 'a.ts', kind: 'modified', note: 'n', added: 12, removed: 3 }], done_when: [{ criterion: 'c', met: true, command: 'npm test', evidence: 'ok' }], risks: ['r'], notes: 'why' });
     expect(out?.kind === 'report' ? [out.changes[0]?.added, out.changes[0]?.removed, out.done_when[0]?.command, out.risks, out.notes] : null).toEqual([12, 3, 'npm test', ['r'], 'why']);
     expect(parseWorkerOutput({ kind: 'report', summary: 's', risks: null, notes: null })).not.toBeNull();
-    for (const field of ['"risks"', '"notes"', '"command"', '"removed"']) expect(JSON.stringify(workerOutputStrictSchema)).toContain(field);
+    for (const field of ['"risks"', '"notes"', '"command"']) expect(JSON.stringify(workerOutputStrictSchema)).toContain(field);
+    // A file's +a −d come from its commits: the worker is never asked for them, and a stored report keeps them.
+    expect(JSON.stringify(workerOutputStrictSchema)).not.toContain('"removed"');
     for (const said of [REPORT_PROMPT, OUTPUT_SHAPES]) for (const word of ['headline', 'notes']) expect(said).toContain(word);
     expect(REPORT_PROMPT).toContain('risks');
   });
