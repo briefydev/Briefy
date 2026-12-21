@@ -22,6 +22,8 @@ export const SPEND_RESERVATIONS_V66: readonly string[] = [
   "ALTER TABLE spend_reservations ADD COLUMN proof TEXT NOT NULL DEFAULT 'invocations' CHECK (proof IN ('invocations', 'ledger'))",
   'ALTER TABLE spend_reservations ADD COLUMN unknown INTEGER NOT NULL DEFAULT 0',
 ];
+/** Why a task's next leg waits: a call of its last leg has not ended, so its usage may still come (`harness/spend-reservations.ts`). */
+export const PRIOR_OPEN = 'a call of its last leg has not ended yet — /resume once it has, or after Briefy restarts';
 export type SpendReservationStore = {
   /** `lost`: the claims closed as unknown, which no proof will settle and every balance still counts. */
   readonly reserveSpend: (ask: SpendIdentity & { readonly proof?: 'ledger' }, grant: (open: readonly SpendReservation[], current: SpendReservation | undefined, lost: readonly SpendReservation[]) => number | string) => Result<SpendReservation | string, Error>;
@@ -29,7 +31,7 @@ export type SpendReservationStore = {
   readonly endSpendDispatch: (claim: SpendIdentity) => Result<void, Error>;
   readonly settleSpend: (claim: SpendReservation) => Result<number, Error>;
   readonly spendReservations: () => Result<readonly SpendReservation[], Error>;
-  /** Close an open claim settled by the ledger, settled or as unknown: 1 where it closed, 0 where it was not open. */
+  /** Close an open claim: settled by the ledger, or as unknown, whatever its proof. 1 where it closed, 0 where it was not open. */
   readonly closeSpend: (claim: SpendReservation, how: 'settled' | 'unknown') => Result<number, Error>;
   /** Raise an open claim whose leg is still running to what `grant` gives — asked as `reserveSpend` asks, in one
    *  transaction over every claim — for one call of a route that bounds each call (`harness/spend-reservations.ts
@@ -47,7 +49,7 @@ export const reservationStore = (db: Db, keep: <T>(write: () => T) => Result<T, 
   const begin = db.prepare("UPDATE spend_reservations SET producer = 'raw-openai-invocation' WHERE task_id = ? AND worker_id = ? AND dispatch_id = ? AND request_hash = ? AND ended_at IS NULL AND settled_at IS NULL AND producer IS NULL");
   const end = db.prepare("UPDATE spend_reservations SET ended_at = COALESCE(ended_at, ?) WHERE task_id = ? AND worker_id = ? AND dispatch_id = ? AND request_hash = ? AND producer = 'raw-openai-invocation'");
   const settle = db.prepare('UPDATE spend_reservations SET settled_at = ? WHERE id = ? AND task_id = ? AND worker_id = ? AND dispatch_id = ? AND request_hash = ? AND ended_at IS NOT NULL AND settled_at IS NULL');
-  const close = db.prepare("UPDATE spend_reservations SET ended_at = COALESCE(ended_at, ?), settled_at = ?, unknown = ? WHERE id = ? AND task_id = ? AND worker_id = ? AND dispatch_id = ? AND request_hash = ? AND proof = 'ledger' AND producer IS NULL AND settled_at IS NULL");
+  const close = db.prepare("UPDATE spend_reservations SET ended_at = COALESCE(ended_at, ?), settled_at = ?, unknown = ? WHERE id = ? AND task_id = ? AND worker_id = ? AND dispatch_id = ? AND request_hash = ? AND (? = 1 OR (proof = 'ledger' AND producer IS NULL)) AND settled_at IS NULL");
   const lostAll = db.prepare('SELECT * FROM spend_reservations WHERE unknown = 1 ORDER BY id ASC');
   const grow = db.prepare('UPDATE spend_reservations SET tokens = ? WHERE id = ? AND tokens < ? AND ended_at IS NULL AND settled_at IS NULL');
   const lost = (): SpendReservation[] => lostAll.all().map(reservation);
@@ -60,7 +62,7 @@ export const reservationStore = (db: Db, keep: <T>(write: () => T) => Result<T, 
     reserveSpend: (ask, grant) => admitted((held) => {
       if ([ask.taskId, ask.workerId, ask.dispatchId, ask.requestHash].some((part) => part === '')) throw new Error('spend admission has no immutable dispatch identity');
       const mine = held.find((row) => row.taskId === ask.taskId);
-      if (mine !== undefined && (mine.endedAt !== null || !matches(mine, ask))) return 'prior dispatch spending remains unresolved; reconcile its exact usage before another assignment';
+      if (mine !== undefined && (mine.endedAt !== null || !matches(mine, ask))) return PRIOR_OPEN;
       const granted = grant(held, mine, lost());
       if (typeof granted === 'string') return granted;
       if (!Number.isFinite(granted) || Math.floor(granted) <= 0) return 'no positive token allowance remains for this dispatch';
@@ -73,7 +75,7 @@ export const reservationStore = (db: Db, keep: <T>(write: () => T) => Result<T, 
     endSpendDispatch: (claim) => keep(() => { if (Number(end.run(Date.now(), claim.taskId, claim.workerId, claim.dispatchId, claim.requestHash).changes) === 0) throw new Error('spend dispatch identity changed before closure'); }),
     settleSpend: (claim) => keep(() => Number(settle.run(Date.now(), claim.id, claim.taskId, claim.workerId, claim.dispatchId, claim.requestHash).changes)),
     spendReservations: () => attempt(() => open.all().map(reservation)),
-    closeSpend: (claim, how) => keep(() => { const at = Date.now(); return Number(close.run(at, at, how === 'unknown' ? 1 : 0, claim.id, claim.taskId, claim.workerId, claim.dispatchId, claim.requestHash).changes); }),
+    closeSpend: (claim, how) => keep(() => { const at = Date.now(), unknown = how === 'unknown' ? 1 : 0; return Number(close.run(at, at, unknown, claim.id, claim.taskId, claim.workerId, claim.dispatchId, claim.requestHash, unknown).changes); }),
     unknownReservations: () => attempt(lost),
     growSpend: (ask, grant) => admitted((held) => {
       const mine = held.find((row) => matches(row, ask) && row.endedAt === null);

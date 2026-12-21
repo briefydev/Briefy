@@ -128,16 +128,16 @@ describe('a freed slot, by rank', () => {
       expect(keyed.gate.reserveToday(asked('1'), first.workerId, first)).toBe('');
       expect(keyed.gate.reserveToday(asked('2'), second.workerId, second)).toContain('200000 reserved');
       expect(open(keyed)).toEqual(['1']);
-      keyed.gate.settleSpend('1', first);
-      expect(open(keyed)).toEqual(['1']);
-      // An unsettled claim stays on the store's record and is never said: no row or reply carries it (the 17-job matrix).
-      expect(keyed.seen.seen.filter((e) => e.type === 'task.alert')).toEqual([]);
       closedProducer(keyed.store, first);
       keyed.gate.settleSpend('1', first);
       keyed.gate.settleSpend('1', first);
       expect(open(keyed)).toEqual([]);
       expect(keyed.gate.reserveToday(asked('2'), second.workerId, second)).toBe('');
       expect(open(keyed)).toEqual(['2']);
+      // A leg that ended before any call proves nothing: closed as unknown, said once and kept in the day, so its task
+      // is not refused for good.
+      keyed.gate.settleSpend('2', second);
+      expect([open(keyed), keyed.seen.seen.filter((e) => e.type === 'task.alert').length]).toEqual([[], 1]);
       // A plan bills nothing, so its work is never held and claims nothing (S115; 2026-12-15).
       const planned = { ...reservationIdentity(plan.store, '1'), adapter: 'codex', billed: false, proof: 'ledger' as const };
       expect(plan.gate.reserveToday(asked('1'), 'codex-1', planned)).toBe('');
