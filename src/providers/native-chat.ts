@@ -52,7 +52,8 @@ export const nativeStatus = async (): Promise<Result<NativeLoginStatus, string>>
   return ok({ ...base, ready: method === 'chatgpt', detail: method === 'chatgpt' ? 'signed in to ChatGPT' : method === 'apiKey' ? 'API key login; ChatGPT sign-in required' : method === 'signedOut' ? 'signed out' : 'status unavailable' });
 };
 
-export type LoginRow = { readonly ready: boolean; readonly line: string };
+/** `admits`: a task may start though the row is not ready, which only a note on it says (a local window too small). */
+export type LoginRow = { readonly ready: boolean; readonly line: string; readonly admits?: boolean };
 type RoleRoute = { readonly role: string; readonly model: string };
 type Plan = { readonly held: boolean; readonly signedIn: boolean };
 type HeldDoors = { readonly plan: boolean; readonly keys: ReadonlySet<string> };
@@ -97,11 +98,11 @@ const storeStatus = (auth: AuthStatus, plan: Plan): LoginRow => plan.held
   ? report({ ready: plan.signedIn, detail: `sealed ChatGPT plan · ${plan.signedIn ? 'signed in' : 'signed out or lapsed'}`, repair: 'briefy login chatgpt' })
   : report({ ready: keysOf(auth).codexLogin, detail: 'OpenAI API key', repair: 'briefy login chatgpt' });
 
-/** A local model needs no sign-in; what it needs is a window Briefy's chat fits in (`local-window.ts`). */
+/** A local model needs no sign-in; doctor marks a window Briefy's chat does not fit (`local-window.ts`), which holds no task. */
 const localLogin = async (auth: AuthStatus, model: string): Promise<LoginRow> => {
   if (!auth.ollama || model === '') return { ready: auth.ollama, line: 'local model · no vendor sign-in' };
   const window = windowSaid(await ollamaServing(model));
-  return { ready: window.fits, line: `local model · ${window.line}` };
+  return { ready: window.fits, admits: true, line: `local model · ${window.line}` };
 };
 
 /** One probe per distinct login, even when several roles share it. Unknown authentication fails closed.
@@ -131,7 +132,7 @@ export const roleLogins = async (rows: readonly RoleRoute[], auth: AuthStatus, p
   };
   return Promise.all(rows.map(async (row) => {
     const state = await loginFor(row.model);
-    return { ready: state.ready, line: `${row.role}: ${row.model || 'none'} — ${state.line}` };
+    return { ...state, line: `${row.role}: ${row.model || 'none'} — ${state.line}` };
   }));
 };
 
