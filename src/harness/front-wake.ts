@@ -143,6 +143,8 @@ const taskLine = (e: Stamped, gates: Gates, goalOf: GoalOf): string | null => {
 const interruption = (e: Extract<Stamped, { type: 'goal.dropped' }>): string => { const state = goalDropState(e); return `goal ${e.goalId} ${state === 'awaiting' ? 'waits' : state} — ${head(e.reason)}`; };
 
 const NO_GATES: Gates = new Map();
+/** A question nobody but Briefy's safe line answered: the chat answers it from what it knows (`front-follow.ts ANSWERS`). */
+const answeredLine = (e: Extract<Stamped, { type: 'task.answered' }>): string | null => (e.from === 'supervisor' && e.taskId !== '' ? `#${e.taskId} asked “${e.question}” and got Briefy's safe line, with nobody to ask — /tell ${e.taskId} <answer> answers it from what you know` : null);
 
 /** What one event says, in the words the front is woken with — or nothing, for an event that is not a landing.
  *  Each line names the next step in the product's own commands, so the front can offer it in the same breath. */
@@ -154,6 +156,7 @@ export const wakeLine = (e: Stamped, gates: Gates = NO_GATES, goalOf: GoalOf = N
   if (e.type === 'goal.merged') return goalMergedLine(e);
   if (e.type === 'goal.dropped') return interruption(e);
   if (e.type === 'goal.waiting') return waitingLine(e);
+  if (e.type === 'task.answered') return answeredLine(e);
   return taskLine(e, gates, goalOf);
 };
 /** A goal's wait. The user's own words ride along for the front (plan step 3): a side of a conflict they never wrote is
@@ -176,7 +179,7 @@ const routine = (e: Stamped): boolean => {
 };
 
 /** One line of the front's news, and whether it is routine (`routine`). */
-type News = { readonly line: string; readonly routine: boolean };
+type News = { readonly line: string; readonly routine: boolean; /** A worker's question waits on it. */ readonly asks?: boolean };
 
 /** A verdict, kept for the finish it lets through: one that ran no check, or the judge took over red, is said done. */
 const heardVerdict = (gates: Map<string, string>, e: Of<'task.verified'>): void => {
@@ -196,7 +199,7 @@ export type Wake = { readonly stop: () => void };
 /** `push` runs one turn on the front with the lines as its input and resolves when it is over; the wake never
  *  runs two at once, and lines that land during one wait for it. `routine`: every line of the batch is, so the front
  *  says it without its model (`routine`); one line that is not sends the whole batch to the model. */
-export type WakeOptions = { readonly bus: EventBus; readonly push: (input: string, routine: boolean) => Promise<void>; readonly taskOf?: TaskOf };
+export type WakeOptions = { readonly bus: EventBus; readonly push: (input: string, routine: boolean, asks: boolean) => Promise<void>; readonly taskOf?: TaskOf };
 
 /** A race's news: while it runs its rooms' checks and reviews are not news and no merge is offered (2026-09-30: "merge it
  *  with /merge 5" over a room still racing); as it settles, the winner. */
@@ -265,13 +268,13 @@ const reviewing = (late: (news: News) => void, taskOf: TaskOf): { readonly heard
 };
 
 /** A done line and what ended its wait for the review, as one report: routine only where both are. */
-const joined = (done: News, news: News | null): News => (news === null ? done : { line: `${done.line}\n${news.line}`, routine: done.routine && news.routine });
+const joined = (done: News, news: News | null): News => (news === null ? done : { line: `${done.line}\n${news.line}`, routine: done.routine && news.routine, asks: done.asks === true || news.asks === true });
 
 /** What one event says, and whether it is routine. A race's own word (`raced`) is never: it settles who won. */
 const newsOf = (e: Stamped, raced: string | null | undefined, gates: Gates, reads: { readonly goalOf: GoalOf }): News | null => {
   if (raced !== undefined) return raced === null ? null : { line: raced, routine: false };
   const line = wakeLine(e, gates, reads.goalOf);
-  return line === null ? null : { line, routine: routine(e) };
+  return line === null ? null : { line, routine: routine(e), asks: e.type === 'task.answered' };
 };
 
 export const createWake = (o: WakeOptions): Wake => {
@@ -284,7 +287,7 @@ export const createWake = (o: WakeOptions): Wake => {
     running = true;
     const batch = waiting.splice(0);
     try {
-      await o.push(`${EVENT_PREFIX}${batch.map((n) => n.line).join('\n')}`, batch.every((n) => n.routine));
+      await o.push(`${EVENT_PREFIX}${batch.map((n) => n.line).join('\n')}`, batch.every((n) => n.routine), batch.some((n) => n.asks === true));
     } finally {
       running = false;
     }
