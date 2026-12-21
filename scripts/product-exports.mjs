@@ -55,7 +55,6 @@ const TEST_ONLY = {
   'src/evals/shared/page-read/cases.ts': 'the retired E97 cases that page-world.test.ts runs; the product reads live pages',
   'src/evals/shared/page-read/pages.ts': 'the pages those cases open; the product never serves them',
   'src/evals/shared/capture-oracle.ts': 'compares a recorded room screen step by step for room-terminal.test.ts; the product draws live rooms',
-  'src/evals/shared/chat-cases.ts': 'the lines that name what each chat feature must answer, read by prefix-segments and E165 tests; the product is told the features, never the cases',
   'src/evals/shared/cockpit-stand.ts': 'mounts the cockpit for the anchor and chat-scroll tests; the product mounts it on a real terminal',
   'src/evals/shared/hook-contracts.ts': 'asks the installed CLI which hooks it trusts, for codex-hooks.test.ts; the product reads that answer as it starts a worker',
   'src/evals/shared/room-contracts.ts': 'asks each installed CLI for its version, help and config, for room-adapters.test.ts; the product opens rooms and never grades them',

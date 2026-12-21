@@ -77,8 +77,8 @@ CI_EVALS="e163 e6 e21 e58 e132 e9 e50"
 MORE_EVALS="e8 e11 e55 e56 e57 e134 e172"
 # An assert that is a clock (T31): the interrupt ending a leg (E72). Alone, on demand.
 TIMING_EVALS="e72"
-# A real login, and for E162 and E165 real money. E57 is in `more` too, where it runs the scripted adapter alone.
-VENDOR_EVALS="e57 e162 e165"
+# A real login and real money. E57 is in `more` too, where it runs the scripted adapter alone.
+VENDOR_EVALS="e57"
 # Evals red now and then on a tree that did not change: the full run says a red one without turning red
 # (`scripts/gate.sh`). None now. One put here goes back to the CI set when its cause is fixed.
 FLAKY_EVALS=""
@@ -88,7 +88,7 @@ single=""
 evals=""
 jobs=1
 # Several evals by name form a set of their own, one after another, each with its own home and a `failed:` foot.
-# One name and its args (`e165 --only hard`) stays single.
+# One name and its args stays single.
 named=""
 if [ $# -gt 1 ]; then
   named="$*"
@@ -143,15 +143,12 @@ eval_budget() {
   # 300 s where the runs are measured: E50, the CI set's longest, normally takes about a minute. A wedged eval must not
   # hold the machine's gate (`ci`, `flaky`, alone reruns).
   budget=300
-  # 10800 s (3 h) in the vendor set: real models and real minutes, unmeasured on this Mac. Its longest bounded eval
-  # is E165, 19 questions × a 300 s arm (95 min) plus its boots; three hours is about twice that.
+  # 10800 s (3 h) in the vendor set: real models and real minutes, unmeasured on this Mac.
   [ "${BRIEFY_EVAL_SET:-}" = vendor ] && budget=10800
   # Keyed on the set, as the evals' own real-model switch is: E57, in both the `more` and vendor lists, runs its real
   # adapters (240 s a turn each) only where BRIEFY_EVAL_SET is vendor (e57/run.ts:72). Elsewhere it runs the scripted
   # one alone: one row and 0-1 s in all 30 of its kept `ci`/`more` logs (2026-10-18..20), its one turn cut at 240 s.
-  # A longer eval declares its seconds in budget-seconds, digits only, so its why is here. E162 1814400
-  # (21 days): the history bank, 64 tasks × 3 runs × up to 123 min
-  # (a rival's 120, e162/arms.ts:52, and the 3 min oracle, e162/history.ts:29).
+  # A longer eval declares its seconds in budget-seconds, digits only.
   if [ -f "src/evals/$e/budget-seconds" ]; then
     budget=$(cat "src/evals/$e/budget-seconds")
   fi

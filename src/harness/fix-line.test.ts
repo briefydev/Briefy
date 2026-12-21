@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { fixLineOf, workOf } from './fix-line.js';
+import { fixLineOf } from './fix-line.js';
 import { filedTask, recordedHarness } from './fixture.js';
 import { commitFiles, fixtureRepo, gitSync, headSha } from '../workers/fixture.js';
 import { diffRead } from './branch-diff.js';
@@ -80,12 +80,4 @@ onHost('incremental reviews exclude imported main changes while retaining the fe
   expect(next.value.text).toContain('+export const flush = true;');
   expect(next.value.text).not.toContain('+export const saved = 1;');
   expect(next.value.text).not.toContain('main-only.ts');
-});
-
-it('finds a merged task at the commit it landed as, and an unmerged one on its branch', () => {
-  expect(workOf({ branch: 'feat/x', landed: '8da7fcae3e881f623f48a835f862cb442cb0a88c' })).toBe('8da7fcae3e881f623f48a835f862cb442cb0a88c');
-  expect(workOf({ branch: 'feat/x', landed: null })).toBe('feat/x');
-  expect(workOf({ branch: 'feat/x', landed: '' })).toBe('feat/x');
-  expect(workOf(null)).toBeNull();
-  expect(workOf(undefined)).toBeNull();
 });

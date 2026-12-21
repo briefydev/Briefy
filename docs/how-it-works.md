@@ -861,28 +861,6 @@ When you open a CLI yourself, more of it is yours:
   waits for active reviews and their feedback handling, and lets active PR reads and repair publication settle.
   It then finishes saving checkpoints and pending task and conversation records before closing storage.
   PR polling failures are logged after pending work settles, allowing shutdown to finish.
-- **Benchmark scores require model usage.** A harness benchmark arm whose tasks all report zero tokens exits
-  non-zero instead of printing a score. Its error points to the task errors and daemon log.
-  Partial usage totals show the known sum and the number of known and unknown runs. Per-pass and per-run token
-  figures use only runs with reported tokens, with the same coverage note; a passed run with unknown usage is
-  excluded from that cost denominator. Unknown usage is never counted as zero. Paired comparisons still require
-  complete measurements on both sides of each task.
-  E162 samples also retain each touched task’s existing six-part timing reading: queue, startup to first action,
-  worker, review, checks and waiting for the owner, plus unattributed time and total milliseconds. The runner
-  includes its task even when no events were recorded. These snapshots are captured before shutdown closes the
-  store; earlier and current chat sessions are labeled separately. Missing parts remain null and failed log
-  reads remain explicit. Old samples and routes without this capture report timing as unrecorded. Parent and
-  review-task intervals can overlap, so these readings are never summed into a request total. They do not measure
-  all chat or post-task delivery time, establish latency targets, or demonstrate a performance improvement.
-  E162 also captures worker route, task, worker and session provenance before shutdown. Native Codex runtime
-  version and SHA-256 come only from validated, event-referenced assignment receipts with observed startup;
-  startup intent alone records no runtime. Other worker versions, front runtimes and missing receipts remain
-  unknown. Host paths, owner tokens and launch identities are excluded from samples. Reported worker windows
-  retain their window-derived ceiling separately from the active checkpoint policy, which is null because
-  the current events do not expose activation. This does not observe provider
-  compaction or tool-output clearing. Old samples default this metadata to null. Runtime or checkpoint-policy
-  gaps keep comparisons and removal tests unconfirmed; one worker's version never becomes the whole tool's
-  version. This evidence does not establish equivalent native/CLI routes or a measured performance gain.
 - **Workers are peers.** Two agent CLIs (one runs its installed binary on your plan login, or its SDK on your key), plus Briefy's own loop on an API key from either of two vendors or a local model, all
   behind one adapter. One warm spare per adapter, in the repo that last had a task, hides the boot for a task that fits
   it. A spare a crashed daemon left unclaimed is removed at

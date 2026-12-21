@@ -258,10 +258,6 @@ export const addUsage = (a: Usage, b: Usage): Usage => ({
   ...(a.cacheKnown === false || b.cacheKnown === false ? { cacheKnown: false as const } : {}),
 });
 
-/** Where a path counts its cached tokens: **inside** `input` (the OpenAI APIs and Codex, whose `input` is the whole
- *  request) or **beside** it (Anthropic's, whose `input` is only what came after the last cache breakpoint). */
-export type CacheSide = 'inside' | 'beside';
-
 /** Tool arguments arrive as JSON text from every vendor; a bad payload is the model's error, not a crash. */
 export const parseToolInput = (json: string): unknown => {
   try {

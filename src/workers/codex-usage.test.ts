@@ -7,7 +7,6 @@ import { codexTurnUsage } from './codex-usage.js';
 import type { Relayed } from './codex.js';
 import { workerEvents } from './codex.js';
 import { modelCapacity } from '../providers/retry.js';
-import { routeUnavailable } from '../evals/e162/outcomes.js';
 
 const first: Usage = { input_tokens: 100, output_tokens: 7, cached_input_tokens: 30, cache_write_input_tokens: 2, reasoning_output_tokens: 0 };
 const second: Usage = { input_tokens: 260, output_tokens: 11, cached_input_tokens: 70, cache_write_input_tokens: 3, reasoning_output_tokens: 0 };
@@ -74,7 +73,6 @@ describe('Codex exec usage across turns and recovery', () => {
     ]);
     const last = seen.at(-1);
     expect(last?.type === 'error' && modelCapacity(last.message)).toBe(modelCapacity(reason));
-    expect(last?.type === 'error' && routeUnavailable(last.message)).toBe(routeUnavailable(reason));
     expect(seen.filter((event) => event.type === 'usage')).toHaveLength(0);
   });
 

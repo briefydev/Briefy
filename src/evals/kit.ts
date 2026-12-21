@@ -9,10 +9,6 @@ import { type Clock } from '../drive/clock.js';
 import { emptyEditor } from '../ui/editor.js';
 import { NO_KEYS, type KeyContext } from '../ui/keymap.js';
 import { attachRepo, type Booted, type BootOptions, type Shared } from '../harness/boot.js';
-import { createOffer } from '../harness/offer-init.js';
-import { nobodyAskedFor } from '../harness/never.js';
-import { folderState } from '../core/repo.js';
-import { homedir } from 'node:os';
 import type { EventBus } from '../core/events.js';
 import { createBus } from '../core/events.js';
 import type { Jail, Net } from '../workers/jail.js';
@@ -270,26 +266,6 @@ export const ranOne = async (adapter: WorkerAdapter, repo: string, line: string,
 
 /** The same, with the one adapter a scripted eval usually needs. */
 export const observe = (adapter: WorkerAdapter, cwd?: string): Promise<Observed> => observeMany([adapter], cwd);
-
-/** Real adapters (whatever is logged in), cold pool, on the given repo; the store defaults to memory. */
-export const bootReal = async (cwd: string, db = ':memory:', more: Pick<BootOptions, 'nativeCodex'> = {}): Promise<Booted> => {
-  const b = await mustBoot({ cwd, db, workers: 'cold', preferred: null, ...more });
-  await bareMadeRepo(b, cwd);
-  if (!b.runner) throw new Error('no worker available: log into a worker CLI first');
-  return b;
-};
-
-/** **A folder that is no repo yet is made one, as a line filed there on full-auto makes it** (`offer-init.ts`: no card
- *  where nobody is asked, and its refusals of home, system and synced folders stand). A bare folder has no workers until
- *  it is a repo, and the bank's plain-folder cases read that as "no worker available" (2026-12-05). */
-export const bareMadeRepo = async (b: Booted, cwd: string): Promise<void> => {
-  if (b.repo !== '') return;
-  const raised = await createOffer({ asker: b.asker, bus: b.bus, home: homedir(), stateOf: folderState })(cwd, { nobody: nobodyAskedFor('full-auto') });
-  const made = raised.ok ? await raised.value.settled : raised;
-  if (!made.ok) throw new Error(`${cwd} is not a git repo, and Briefy could not make it one: ${made.error}`);
-  const grown = await b.grow({ again: true });
-  if (!grown.ok) throw new Error(`${cwd} was made a repo, but its workers did not start: ${grown.error}`);
-};
 
 /** A goal's state on the board, '' when there is no such goal. */
 export const goalStateOf = (b: Booted, goalId: string): string => {

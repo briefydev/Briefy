@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBus } from '../core/events.js';
-import { bareMadeRepo, madeIn, observed, quietWorker, readyToMerge, untilEvent } from './kit.js';
-import { bootScripted } from './scripted.js';
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { madeIn, readyToMerge, untilEvent } from './kit.js';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { freshStore } from '../harness/fixture.js';
@@ -83,15 +82,3 @@ it('lists the files a run made in a folder that match, and none of git’s own',
   expect(madeIn(join(dir, 'none'), /\.mp4$/u)).toEqual([]);
 });
 
-// The bank run of 2026-12-05: in a plain folder the arm said "no worker available: log into a worker CLI first" with the
-// worker signed in. A bare folder has no workers until it is a repo; it is made one as a full-auto line makes it, no card.
-it('makes a plain folder a repo with no card, and its workers start', async () => {
-  const bare = mkdtempSync(join(tmpdir(), 'briefy-bare-'));
-  writeFileSync(join(bare, 'notes.txt'), 'a plain folder\n');
-  const { b, seen } = observed(await bootScripted(quietWorker(), bare));
-  try {
-    expect([b.repo, Boolean(b.runner)]).toEqual(['', false]);
-    await bareMadeRepo(b, bare);
-    expect([b.repo !== '', Boolean(b.runner), existsSync(join(bare, '.git')), seen.flatMap((e) => (e.type === 'question.asked' ? [e.text] : []))]).toEqual([true, true, true, []]);
-  } finally { await b.stop(); }
-});

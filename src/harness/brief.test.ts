@@ -182,15 +182,6 @@ onHost('a pause thrown inside a run stays a pause, in its own words', async () =
   }
 });
 
-// F-e2 preservation ledger — E2/R14 (cbfe0affd, 2026-08-28).
-// Each original sets/e2.jsonl id/input/paragraph maps to "E2 brief parity > $id keeps the
-// rules pointer and shared frame without a rules copy". The eleven original memory facts
-// are retained below. "keeps all ten pairs at 90% parity with 50% recall overlap" keeps the
-// original aggregate and per-pair predicates, including the empty-union convention.
-// Removal reason: the standalone run only builds these same briefs over this same store.
-// All existing recall, card/feedback suppression, cache and worker-brief regressions survive.
-// E2 execution stays until a host run confirms this file's worker-start case:
-// this lease's nested test home exceeds the real allocator's socket-path limit.
 describe('E2 brief parity', () => {
   const rules = ['Never add a co-author trailer to commits', 'Every file stays under 300 lines of code'];
   const facts = [
