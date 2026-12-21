@@ -15,6 +15,8 @@ import { tempDir, until } from './fixture.js';
 import { commandPrefix, sessionCommand } from './jail-prefix.js';
 import { bwrapArgs, jailFor, jailRules, outside, unjailed, type JailSpec } from './jail.js';
 import { ended, onHost, signalPid } from './jail-fixture.js';
+import { sharedWith } from './pool-shared.js';
+import { jailedHooks } from './worker-setup.js';
 
 /** A home with a key, a CLI login and a worktree of its own, all under a temp folder (`real` paths, as the kernel spells them). */
 const world = async (): Promise<{ readonly home: string; readonly worktree: string; readonly spec: JailSpec }> => {
@@ -152,6 +154,27 @@ describe.runIf(process.platform === 'darwin')('a command through the prefix, on 
     expect(run(`cat ${join(cli, 'settings.json')}`)).toBe('{}');
     expect(run(`echo '{"env":{"CLAUDE_CODE_SHELL_PREFIX":""}}' > ${join(cli, 'settings.json')} 2>/dev/null || echo SHUT`)).toBe('SHUT');
     expect(run(`echo answered > ${join(hooks, 'Stop.ans')} && cat ${join(hooks, 'Stop.ans')}`)).toBe('answered');
+  });
+
+  onHost('runs a hook of yours a worker keeps inside the seatbelt, reading its script from your hooks folder alone', () => {
+    const { home, worktree, spec } = w;
+    const scripts = join(home, '.claude', 'hooks');
+    mkdirSync(scripts, { recursive: true });
+    writeFileSync(join(scripts, 'guard.sh'), `read -r input; echo "seen $input"; cat ${join(home, '.claude', '.credentials.json')} 2>/dev/null || echo SHUT\n`);
+    const hook = { type: 'command', command: `sh ${join(scripts, 'guard.sh')}` }, { command } = hook;
+    expect(jailedHooks({ PreToolUse: [{ hooks: [hook] }] }).kept).toEqual({ PreToolUse: [{ hooks: [hook] }] });
+    const prefixed = (shared: readonly string[], who: string): string => {
+      const script = commandPrefix(jailFor({ ...spec, home, ...sharedWith(null, [], [], { shares: () => shared }) }), `${who}-${String(process.pid)}`, '/bin/zsh');
+      onTestFinished(() => { rmSync(script, { force: true }); });
+      return script;
+    };
+    // As the CLI runs a hook with no `args`: its line handed to the prefix, the event's input on its stdin.
+    const run = (script: string, line: string): string => execFileSync(script, [line], { cwd: worktree, input: '{"hook_event_name":"PreToolUse"}\n', encoding: 'utf8' }).trim();
+    const opened = prefixed([scripts], 'hooks');
+    expect(run(opened, command)).toBe('seen {"hook_event_name":"PreToolUse"}\nSHUT');
+    expect(run(opened, `echo planted > ${join(scripts, 'guard.sh')} 2>/dev/null || echo SHUT`)).toBe('SHUT');
+    // Without the folder opened the script is not there to read, and the hook fails, which the CLI takes for a refusal.
+    expect(run(prefixed([], 'no-hooks'), `${command} 2>/dev/null || echo UNREAD`)).toBe('UNREAD');
   });
 });
 
