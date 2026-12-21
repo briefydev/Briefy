@@ -67,7 +67,7 @@ describe('a rule binds only what its own clause names (row 53)', () => {
   });
 
   it('reads no condition out of the explanation', () => {
-    expect(compileRule('never deploy to prod — it fails when the tests are red')).toMatchObject({ target: 'judge', condition: null });
+    expect(compileRule('never deploy to prod — it fails when the tests are red')).toEqual({ target: 'judge', paths: [], check: null, rule: 'never deploy to prod — it fails when the tests are red' });
   });
 
   // A stop before anything else goes on naming the rule's own objects: a list, a file named like a word, a command.

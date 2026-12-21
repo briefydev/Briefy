@@ -11,7 +11,7 @@ import { GRANT, WORKER } from '../core/budgets.js';
 import { movesMoney } from '../core/money.js';
 import { cardId, EDIT_PREFIX, NO_CLIENT, UNASKED, WITHDRAWN, type Asker } from './ask.js';
 import { browserChangesTheWorld, commandOf, paysByGoal, rulingUnder, shellGrantTarget, type Profile } from './modes.js';
-import { clockOnly, judgeOf, releaseHolds, type Facts } from './judge.js';
+import { judgeOf, releaseHolds } from './judge.js';
 import { oneSpaced } from './shell-line.js';
 import { liftsIn, openSite, PARK_MS, secretReadIn } from './floors.js';
 import { nobodyAskedFor, type Standing } from './never.js';
@@ -248,28 +248,6 @@ const byGrant = (deps: Deps, seen: Seen, at: At): Promise<boolean> | boolean => 
   return target === UNJAILED ? heldOf(deps, at, seen.tainted).then((line) => line === null && covered()) : covered();
 };
 
-/** The **last mark** the row carries for the repo's own check — `test ✗✗✓` is green, `test ✗` is red, and an
- *  empty column is a task nothing has run a check on yet, which is not the same as red. */
-const checksOf = (line: string): Facts['checks'] => {
-  const last = line.trim().slice(-1);
-  if (last === '✓') return 'green';
-  return last === '✗' ? 'red' : '';
-};
-
-/** **What the judge settles a condition from, here** (P13). Every one of them is already on the board: the
- *  branch this task is working on, the row's own reading of the repo's declared check, the dial the gate is
- *  running under, and the clock. Nothing is fetched and nothing is asked — this is read only when a rule
- *  actually carries a condition (`judgeOf`).
- *
- *  A fact this gate does not have stays `''`, and an unknown fact makes the rule **ask**: a task with no branch
- *  yet raises a card for "never merge when on main" rather than guessing which side of it we are on. */
-const factsFor = (deps: Deps, taskId: string | null): Facts => {
-  const row = taskId === null ? undefined : taskIn(deps.store, taskId);
-  // The dial as the owner set it: "never … in full-auto" is about the position they see, and in shadow the position in
-  // force is auto-edits, so the rule refused in live and let the same act through in shadow (R20 review, round 2).
-  return { ...clockOnly(), branch: row?.branch ?? '', checks: checksOf(row?.checks ?? ''), mode: deps.dial?.() ?? deps.profile() };
-};
-
 /** **What taints a task** (item 3): the first secret-shaped thing any of its calls names, recorded whatever
  *  becomes of that call. A read of `.env` is usually allowed outright and returns long before any verdict, so
  *  the remembering has to happen on the way in, or the later outward call has nothing to remember. One entry per
@@ -334,7 +312,7 @@ export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionReq
     // **The rules table first, before the profile and before any grant** (P11): a rule outranks the mode. The
     // judge is the same one briefy's own merge, PR and push go through, so a rule holds on both sides of the
     // product or it is a suggestion (R7).
-    const standing = judgeOf(deps.store, () => factsFor(deps, ref.taskId), ref.taskId)({ tool: req.tool, input: req.input });
+    const standing = judgeOf(deps.store, ref.taskId)({ tool: req.tool, input: req.input });
     // The same framing the pre-tool hook gives the same rule (`workers/pty-worker.ts`): one class, one sentence.
     if (standing.kind === 'deny') return { refused: `forbidden by rule: ${standing.rule}` };
     const now = deps.now?.() ?? Date.now();

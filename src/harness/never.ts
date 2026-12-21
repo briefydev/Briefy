@@ -75,7 +75,7 @@ export const neverRules =
   (store: Store, taskOf?: () => string | null): Forbid =>
   (tool, input) => {
     // The task the call is for: an override it spent lets its later calls through (`judge.ts spendOverride`).
-    const ruling = judgeOf(store, undefined, taskOf?.())({ tool, input });
+    const ruling = judgeOf(store, taskOf?.())({ tool, input });
     return ruling.kind === 'deny' ? ruling.rule : null;
   };
 

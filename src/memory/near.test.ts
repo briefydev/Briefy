@@ -107,9 +107,9 @@ describe('a correction replaces, and every door says what it replaced (row 52)',
   it('says replaced for a rule its contradiction took the place of, at every door', () => {
     const h = neverMerge();
     const ack = keep(h.curator, { text: ASK_TO_MERGE, kind: 'rule', source: 'you' });
-    expect(ack).toMatch(/^replaced m1 “never merge to main” from \d{4}-\d{2}-\d{2} — kept everywhere: m2 ask me before merge to main \(a card every time\)\./u);
-    expect(room(h).at(-1)).toMatch(/^replaced m1 “never merge to main” from \d{4}-\d{2}-\d{2} with m2: ask me before merge to main$/u);
-    expect(texts(h, 'rule')).toEqual(['ask me before merge to main']);
+    expect(ack).toMatch(/^replaced m1 “never merge to main” from \d{4}-\d{2}-\d{2} with m2 everywhere: don't merge to main without my permission — the judge raises a card every time/u);
+    expect(room(h).at(-1)).toMatch(/^replaced m1 “never merge to main” from \d{4}-\d{2}-\d{2} with m2: don't merge to main without my permission$/u);
+    expect(texts(h, 'rule')).toEqual([ASK_TO_MERGE]);
   });
 
   // A contradiction took the place of a rule whatever its source, while a near-duplicate never replaces a row its source

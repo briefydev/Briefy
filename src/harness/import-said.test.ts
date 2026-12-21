@@ -88,7 +88,7 @@ describe('/import', () => {
     expect(s.cards.map((c) => c.options)).toEqual([['import', 'not now']]);
     const card = s.cards[0]?.text ?? '';
     // Each place says where its lines will hold: the repo's own file and the notes kept for it, here alone (row 53).
-    for (const line of ['~/r/app/AGENTS.md — kept for app', '  rule · Do not touch plan.md.', '      → never touch plan.md — the judge refuses it — a worker’s call and briefy’s own act alike', '  feedback · Tests need the database running first.', '~/.codex/AGENTS.md — kept everywhere', '  feedback · Answers stay short.', '~/.cli/memory — kept for app', '  user · The owner builds terminal UIs', '  reference · Bugs live in the INGEST issue tracker', 'left out: 3 project notes in ~/.cli/memory — work in flight, which goes stale', 'no file of yours is changed']) {
+    for (const line of ['~/r/app/AGENTS.md — kept for app', '  rule · Do not touch plan.md.', '      → Do not touch plan.md — the judge refuses it — a worker’s call and briefy’s own act alike', '  feedback · Tests need the database running first.', '~/.codex/AGENTS.md — kept everywhere', '  feedback · Answers stay short.', '~/.cli/memory — kept for app', '  user · The owner builds terminal UIs', '  reference · Bugs live in the INGEST issue tracker', 'left out: 3 project notes in ~/.cli/memory — work in flight, which goes stale', 'no file of yours is changed']) {
       expect(card, line).toContain(line);
     }
     // The same line taught in two places is one line to keep, shown once — and where your own file says it too, it is
@@ -108,7 +108,7 @@ describe('/import', () => {
     const of = (text: string): unknown => rows.find((m) => m.text === text);
     // The rule went through the owner's-own-words path: kept in its compiled form, the line itself as its why — from
     // your own file, which holds it everywhere.
-    expect(of('never touch plan.md')).toMatchObject({ kind: 'rule', why: 'Do not touch plan.md', provenance: 'user', source: 'import:~/.codex/AGENTS.md', repo: null, expiresAt: null });
+    expect(of('Do not touch plan.md')).toMatchObject({ kind: 'rule', why: '', provenance: 'user', source: 'import:~/.codex/AGENTS.md', repo: null, expiresAt: null });
     expect(of('Tests need the database running first')).toMatchObject({ kind: 'feedback', source: 'import:~/r/app/AGENTS.md', repo: REPO });
     expect(of('The owner builds terminal UIs')).toMatchObject({ kind: 'user', source: 'import:~/.cli/memory/role.md', repo: REPO });
     expect(of('Bugs live in the INGEST issue tracker')).toMatchObject({ kind: 'reference', source: 'import:~/.cli/memory/tracker.md', repo: REPO });
@@ -116,7 +116,7 @@ describe('/import', () => {
     const rule = rows.find((m) => m.kind === 'rule');
     expect(s.store.ratchetOf(rule?.id ?? 0)).toMatchObject({ ok: true, value: { target: 'judge' } });
     expect(said.split('\n').slice(0, 2)).toEqual(['imported what your CLIs were taught: 4 kept · 1 already known · 1 not kept — /memory lists them, /forget <id> takes one back', 'in a brief: 1 of 1 rules · 1 of 1 feedback lines · 1 of 1 lines about you']);
-    expect(said).toContain('  kept everywhere: m3 never touch plan.md (refused by the judge)');
+    expect(said).toContain('kept m3 everywhere: Do not touch plan.md — the judge refuses it');
     expect(said).toContain('kept m2 · feedback: Tests need the database running first.');
     expect(said).toContain('already known (m1): Answers stay short.');
     expect(said).toContain('not kept: !!! ??? — no letters or digits in that');
@@ -154,7 +154,7 @@ describe('/import', () => {
       const dir = await tempDir();
       expect((await writeRulesFiles(c, dir, 'app')).ok).toBe(true);
       const file = readFileSync(join(dir, 'AGENTS.md'), 'utf8');
-      expect([compiled.includes('never touch plan.md'), file.includes('never touch plan.md')], repo).toEqual([true, true]);
+      expect([compiled.includes('Do not touch plan.md'), file.includes('Do not touch plan.md')], repo).toEqual([true, true]);
       expect([compiled.includes('Tests need the database'), compiled.includes('The owner builds'), file.includes('Tests need the database'), brief.includes('Bugs live in')], repo).toEqual([carries, carries, carries, carries]);
     }
   });

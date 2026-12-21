@@ -124,7 +124,7 @@ describe('a rule the team took out of .briefy.json', () => {
 
   const MOVES: readonly (readonly [string, readonly (readonly string[])[], readonly string[], readonly string[]])[] = [
     ['a line edited in place leaves, and the line it became is held', [['never push to master', DEPLOY]], ['never push to master', DEPLOY], [gone(PUSH)]],
-    ['a line turned into its opposite leaves, and the opposite is held', [['ask me before pushing to main', DEPLOY]], ['ask me before push to main', DEPLOY], [gone(PUSH)]],
+    ['a line turned into its opposite leaves, and the opposite is held', [['ask me before pushing to main', DEPLOY]], ['ask me before pushing to main', DEPLOY], [gone(PUSH)]],
     ['a line removed and added back is held again', [[DEPLOY], [DEPLOY, PUSH]], [PUSH, DEPLOY], [gone(PUSH)]],
   ];
   it.each(MOVES)('%s', async (_name, files, texts, said) => {
@@ -137,16 +137,17 @@ describe('a rule the team took out of .briefy.json', () => {
     expect(stand[1]).toEqual(said);
   });
 
-  it('keeps the row of a line the team gave an end, or says another way', async () => {
+  it('keeps the row of a line the team gave an end', async () => {
     const t = await attached([PUSH, DEPLOY]);
-    for (const push of ['never push to main until friday', 'don’t push to main', 'Never push to main.']) expect(await t.after([push, DEPLOY])).toEqual([t.held, []]);
+    expect(await t.after(['never push to main until friday', DEPLOY])).toEqual([t.held, []]);
   });
 
-  it('keeps each clause of a longer line while the line stands, and takes them all when it goes', async () => {
-    const both = await attached(['never push to main and never merge into master']);
-    expect(both.held.map((m) => m.text)).toEqual([PUSH, 'never merge into master']);
+  it('keeps a longer line as the one row it is while the line stands, and takes it when it goes', async () => {
+    const LINE = 'never push to main and never merge into master';
+    const both = await attached([LINE]);
+    expect(both.held.map((m) => m.text)).toEqual([LINE]);
     expect(await both.again()).toEqual([both.held, []]);
-    expect(await both.after([])).toEqual([[], [gone(PUSH), gone('never merge into master')]]);
+    expect(await both.after([])).toEqual([[], [gone(LINE)]]);
   });
 
   // The independent read of this change: the file was read at HEAD alone, so a branch cut before the team added a line,

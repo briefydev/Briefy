@@ -9,7 +9,6 @@ import type { Db } from './db.js';
 import { attempt, type Result } from '../core/result.js';
 import { whereSaid } from '../core/words.js';
 import { asStrength, liftOf, matchersOf, neverAskOf, pasted, standingOf, type Strength } from './rules.js';
-import { splitCondition, type Condition } from './conditions.js';
 
 /** What a rule compiled to. `memory/rules.ts` owns the five words and what each one promises (R7); `ask` is
  *  P11's third target — a rule that forbids nothing and asks every time — and it is why this is no longer two
@@ -23,8 +22,6 @@ type Compiled = {
   /** `judge` and `ask`: what the judge matches a call against — the rule's own text, which the grammar in
    *  `memory/rules.ts` already understands. */
   readonly rule: string | null;
-  /** What the rule depends on, for the judge to settle from facts (P13); null for one that always binds. */
-  readonly condition: Condition | null;
 };
 
 const ALWAYS_RUN = /^(?:always\s+)?run\s+(\S(?:.*?\S)?)\s+(?:before|after|on)\s+(?:(?:every|each|a)\s*)?(?:commit|change|task|edit)\b/iu;
@@ -67,16 +64,16 @@ const supervisoryTarget = (rule: string): Strength | null => {
  *  "never touch ~/.ssh, ask me first" would name one — and denying it outright is not what was asked for. A
  *  rule that says *ask* must never be silently promoted to a rule that says *no*: the whole point of the third
  *  target is that the act still happens, with the owner in the loop. */
-const ADVICE: Compiled = { target: 'advice', paths: [], check: null, rule: null, condition: null };
+const ADVICE: Compiled = { target: 'advice', paths: [], check: null, rule: null };
 
 /** **A rule that binds nothing is advice, whatever its shape says** (P13). `matchersOf` is the same reading the
  *  judge's table is built from (R7), so the word the owner is told and the table that holds them cannot
  *  disagree — which is exactly how `never ask me` and `ask me before you deploy` both came to be announced as
  *  enforced by a judge that had never heard of them (§25). A jail path still counts as binding: the fence holds
  *  it even where no tool call ever names it. */
-const bound = (o: { readonly body: string; readonly target: Strength; readonly paths: readonly string[]; readonly rule: string; readonly condition: Condition | null }): Compiled => {
+const bound = (o: { readonly body: string; readonly target: Strength; readonly paths: readonly string[]; readonly rule: string }): Compiled => {
   if (o.paths.length === 0 && matchersOf(o.body).patterns.length === 0) return { ...ADVICE, rule: null };
-  return { target: o.target, paths: o.paths, check: null, rule: o.rule, condition: o.condition };
+  return { target: o.target, paths: o.paths, check: null, rule: o.rule };
 };
 
 /** The shapes that are decided before the negatives are even looked at: a paste, which is advice (`rules.ts
@@ -85,11 +82,11 @@ const bound = (o: { readonly body: string; readonly target: Strength; readonly p
 const declared = (rule: string): Compiled | null => {
   if (pasted(rule)) return ADVICE;
   const run = ALWAYS_RUN.exec(rule)?.[1] ?? null;
-  if (run !== null) return { target: 'check', paths: [], check: { name: run.split(/\s+/u).slice(0, NAME_WORDS).join(' '), run }, rule: null, condition: null };
+  if (run !== null) return { target: 'check', paths: [], check: { name: run.split(/\s+/u).slice(0, NAME_WORDS).join(' '), run }, rule: null };
   // "Keep the tests green" names what the verifier already runs: enforced by the declared checks, nothing to add.
-  if (KEEP_GREEN.test(rule)) return { target: 'check', paths: [], check: null, rule: null, condition: null };
+  if (KEEP_GREEN.test(rule)) return { target: 'check', paths: [], check: null, rule: null };
   const supervisory = supervisoryTarget(rule);
-  return supervisory === null ? null : { target: supervisory, paths: [], check: null, rule, condition: null };
+  return supervisory === null ? null : { target: supervisory, paths: [], check: null, rule };
 };
 
 export const compileRule = (text: string, root = ''): Compiled => {
@@ -99,14 +96,9 @@ export const compileRule = (text: string, root = ''): Compiled => {
   if (early !== null) return early;
   const standing = standingOf(rule);
   if (standing === null) return ADVICE;
-  const { body, condition } = splitCondition(standing.body);
-  // **An unevaluable condition makes the rule ask** (P13): a qualifier briefy cannot check must not become a
-  // silent allow, and it must not become a denial the owner never wrote either. The card is the honest answer.
-  const asking = standing.kind === 'ask' || condition?.kind === 'unknown';
-  // A conditional rule is **not a mount point**. The jail is a list of paths fixed at spawn and knows nothing of
-  // a clock or a branch, so "never touch /tmp/cache on fridays" denied as a path would deny it every day.
-  const paths = asking || condition !== null ? [] : pathsOf(body, root);
-  return bound({ body, target: asking ? 'ask' : paths.length > 0 ? 'jail' : 'judge', paths, rule, condition });
+  const asking = standing.kind === 'ask';
+  const paths = asking ? [] : pathsOf(standing.body, root);
+  return bound({ body: standing.body, target: asking ? 'ask' : paths.length > 0 ? 'jail' : 'judge', paths, rule });
 };
 
 export type Correction = { readonly at: number; readonly from: string };

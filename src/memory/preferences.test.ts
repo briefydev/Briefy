@@ -36,7 +36,7 @@ describe('the preferences in force for a repo (row 93)', () => {
     expect(here.ok && here.value.ack).toMatch(/^kept m\d+ for api: never push to main — /u);
     // A place the line names outranks the default.
     const everywhere = api.propose(said('never force push in every project'));
-    expect(everywhere.ok && everywhere.value.ack).toMatch(/^kept everywhere: m\d+ never force push \(refused by the judge\)\. Right\?/u);
+    expect(everywhere.ok && everywhere.value.ack).toMatch(/^kept m\d+ everywhere: never force push in every project — the judge refuses it/u);
     // An undo, an import and a second machine keep the place a row already had: only what you say is defaulted.
     const restored = api.propose({ text: 'never delete the cache', kind: 'rule', source: 'undo' });
     expect(restored.ok && restored.value.ack).toMatch(/^kept m\d+ everywhere: never delete the cache — /u);
@@ -107,7 +107,7 @@ describe('defaults, and a preference said again (row 97)', () => {
     createCurator(h.store, h.bus).propose(said('never add co-author lines in every project'));
     createCurator(h.store, h.bus, API).propose(said('allow co-author lines in this project'));
     expect(rules(API)).toEqual(['#2 allow co-author lines in this project']);
-    expect(rules(SITE)).toEqual(['#1 never add co-author lines']);
+    expect(rules(SITE)).toEqual(['#1 never add co-author lines in every project']);
   });
 
   // The owner, 2026-10-15: a repo or team's no always wins. The curator keeps the team's line beside yours, and newest-first

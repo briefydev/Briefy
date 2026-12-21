@@ -65,13 +65,11 @@ describe('a command inside the wall', () => {
     expect(await carded(room({ profile: 'manual' }), shell('npm ci'))).toBe('w1: run: npm ci');
   });
 
-  it('is still held to the person’s own rules, read on the dial they set', async () => {
+  it('is still held to the person’s own rules', async () => {
     const r = room(SHADOW);
     r.keep('never push to main');
-    r.keep('never run sed in full-auto');
     r.keep('ask me before you deploy');
     expect(await r.ask(shell('git push origin main'))).toEqual({ refused: 'forbidden by rule: never push to main' });
-    expect(denialOf(await r.ask(shell('sed -i s/a/b/ a.ts')))).toContain('forbidden by rule');
     expect(await parked(r, shell('npm run deploy'))).toMatch(/^parked because: your rule asks.*“\/override m\d+ <why>” lets it through$/u);
   });
 

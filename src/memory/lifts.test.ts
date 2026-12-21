@@ -86,26 +86,22 @@ const GRANTED: readonly (readonly [string, readonly string[]])[] = [
   ['*all* .env files are fine', ['.env']],
 ];
 
-/** Grants under the filler a person types, kept in their compiled form. */
+/** Grants in the words the owner is told to write, under filler `liftOf` already reads: kept in their one spelling. */
 const SAID: readonly (readonly [string, string])[] = [
-  ['please, .env may be read', '.env may be read'],
-  ['i said .env is fine', '.env is fine'],
-  ['the budget is $60 a goal', 'spend up to $60 per planned work'],
-  ['$100 a goal is fine', 'spend up to $100 per planned work'],
-  ['you can spend $50 a day', 'spend up to $50 a day'],
   ['spending up to $30 a goal is fine', 'spend up to $30 per planned work'],
-  ['you are allowed to spend $50 each planned work', 'spend up to $50 per planned work'],
-  ['the budget is $60 per planned work', 'spend up to $60 per planned work'],
-  ['$100 per planned work is fine', 'spend up to $100 per planned work'],
-  ['you may spend $50 per planned-work', 'spend up to $50 per planned work'],
-  ['the budget is $60 a planned-work', 'spend up to $60 per planned work'],
-  ['$100 each planned-work is plenty', 'spend up to $100 per planned work'],
   ['spending up to $30 per PLANNED WORK is fine', 'spend up to $30 per planned work'],
 ];
 
+/** Grants said in other words: nothing rewrites them into the told ones, so they are kept as typed and lift nothing. */
+const LOOSE: readonly string[] = [
+  'please, .env may be read', 'i said .env is fine', 'the budget is $60 a goal', '$100 a goal is fine', 'you can spend $50 a day',
+  'you are allowed to spend $50 each planned work', 'the budget is $60 per planned work', 'you may spend $50 per planned-work',
+  'the budget is $60 a planned-work', '$100 each planned-work is plenty',
+];
+
 describe('a lift is read only off a line that grants it whole (row 41)', () => {
-  it('keeps every line that denies, doubts, reports, asks or conditions a grant as typed, as advice, lifting nothing', () => {
-    for (const line of DENIED) expect([line, readings(line)]).toEqual([line, { kept: [`${line} [advice]`], lift: null }]);
+  it('keeps every line that denies, doubts, reports, asks, conditions or rewords a grant as typed, as advice, lifting nothing', () => {
+    for (const line of [...DENIED, ...LOOSE]) expect([line, readings(line)]).toEqual([line, { kept: [`${line} [advice]`], lift: null }]);
   });
 
   it('still reads every grant the owner is told to write', () => {
@@ -144,7 +140,7 @@ describe('the judge and the floors hold where nothing was granted', () => {
     keepRule(h, 'ask me before you touch .env', '');
     keepRule(h, 'never said .env is fine', '');
     const rules = h.store.byKind('rule');
-    expect(rules.ok ? rules.value.map((m) => m.text) : []).toContain('ask me before touch .env');
+    expect(rules.ok ? rules.value.map((m) => m.text) : []).toContain('ask me before you touch .env');
   });
 
   it('opens a site with the line that names it', () => {
