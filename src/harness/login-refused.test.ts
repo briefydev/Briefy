@@ -158,11 +158,11 @@ const heldRestart = async () => {
 };
 
 /** A selected route whose doctor can change while the sole slot is occupied. */
-const queuedOn = async (o: { readonly ready?: boolean }) => {
+const queuedOn = async (o: { readonly ready?: boolean; readonly admits?: boolean }) => {
   const h = recordedHarness();
   const f = answerRunner(h, answerLease(() => { throw new Error('held work must not send'); }));
   let ready = o.ready ?? false;
-  const runner = createTaskRunner({ ...f.options, ...(o.ready === undefined ? {} : { login: () => Promise.resolve({ ready, line: 'worker: selected route — signed out' }) }) });
+  const runner = createTaskRunner({ ...f.options, ...(o.ready === undefined ? {} : { login: () => Promise.resolve({ ready, line: 'worker: selected route — signed out', ...(o.admits === undefined ? {} : { admits: o.admits }) }) }) });
   f.compile.mockResolvedValue({ brief: 'inspect the failure', refused: 'recovered admission reached compilation' });
   await f.slots.take('occupied', f.options.repo);
   const runs: ReturnType<typeof runner.run>[] = [], ids: string[] = [];
@@ -286,6 +286,17 @@ describe('worker admission uses the sign-in doctor', () => {
       expect(h.runner.pause('2').ok).toBe(true);
       await runs;
       expect(h.slots.state()).toMatchObject({ taken: 1, waiting: 0 });
+    } finally { await h.close(); }
+  });
+
+  it('starts work on a route whose row only notes a problem, such as a local window too small for the chat', async () => {
+    const h = await queuedOn({ ready: false, admits: true });
+    const runs = h.start(['1']);
+    try {
+      await settled();
+      expect([routeRows(h.store).filter((r) => r.state === 'paused'), h.asker.pending()]).toEqual([[], []]);
+      expect(h.runner.pause('1').ok).toBe(true);
+      await runs;
     } finally { await h.close(); }
   });
 

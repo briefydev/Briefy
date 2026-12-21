@@ -90,6 +90,7 @@ describe('a local worker reads the window Ollama runs its model at', () => {
     const auth = { ...NOTHING_SIGNED_IN, ollama: true, ollamaModels: ['big', 'small', 'stock'] };
     const rows = await roleLogins(['big', 'small', 'stock'].map((m) => ({ role: 'front' as const, model: `ollama:${m}` })), auth, { held: false, signedIn: false });
     stand.close();
+    expect(rows.map((r) => r.admits)).toEqual([true, true, true]);
     expect(rows.map((r) => [r.ready, r.line])).toEqual([
       [true, 'front: ollama:big — local model · 32,768-token window'],
       [false, 'front: ollama:small — local model · 4,096-token window, too small for Briefy’s chat — start Ollama with OLLAMA_CONTEXT_LENGTH=32768 (or more)'],

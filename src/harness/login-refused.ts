@@ -269,7 +269,7 @@ export const createRouteRefusals = (o: HoldOptions): RouteRefusals => {
       if (refused !== null) return recordRefusal(placed, refused);
       if (last !== undefined || o.login === undefined) return null;
       return diagnose(pick, mode).then((diagnostic) => {
-        if (inactive(taskId) || diagnostic === undefined || diagnostic.ready) return null;
+        if (inactive(taskId) || diagnostic === undefined || diagnostic.ready || diagnostic.admits === true) return null;
         const outcome = pausedOutcome(`— ${diagnostic.line}`);
         hold(placed, outcome, diagnostic);
         return err(outcome);

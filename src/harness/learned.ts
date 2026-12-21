@@ -1,29 +1,14 @@
-// **The loop that ends re-explaining** (part E item 2). The owner's pain, in their words: *"I waste ten times
-// explaining what I want and it always leaves one or more thing out."*
+// **The loop that ends re-explaining** (part E item 2). Two things mean the owner had to say something a task left
+// out: a **review gap whose fix the owner merged**, and a **merge Briefy decided on that the owner then undid**. Each
+// becomes one candidate acceptance line, proposed once, and on `y` it is kept as `feedback`, tagged with the mode and
+// the paths it came from, so the next task of that mode carries it in its omission list (`harness/spec.ts`).
 //
-// Three things happen when a task leaves something out, and every one of them is the owner saying something they
-// should only ever have to say once: a **review gap** whose fix the owner merged, a **`/tell`** at a running worker,
-// and a **merge Briefy decided on that the owner then undid**. Each becomes one candidate acceptance line, proposed
-// once, and on `y` it is kept as `feedback` — tagged with the mode and the paths it came from, so the next task of
-// that shape carries it in its omission list (`harness/spec.ts`).
+// A `/tell` is not a source: what the owner told reaches the task it was told to, as written, and nothing reads its
+// words to make a standing requirement of them. A verifier's refusal is not one either (task row 114): every line it
+// offered was a check's own name, and the check already holds that line.
 //
-// **A verifier's refusal teaches nothing** (task row 114). It was the fourth source, and every line it ever offered was
-// a check's own name: "pass summary before reporting done", "pass committed …", "pass the tester’s tests …", "pass
-// accept: WHEN … SHALL …" — six of six on the owner's store, none of them their words. A refusal is a check holding a
-// line that already stands — the repo's own checks, a rule of yours (it rides every agent's rules), or Briefy's
-// contract, which every worker is told (`workers/report.ts`) — so a lesson off one only says it again in jargon:
-// "pass summary before reporting done" was a requirement in 34 task specs, after its check had stopped refusing.
-//
-// **Nothing here accepts a line on the owner's behalf.** That is the item's one explicit out-of-scope, and it is
-// a rule rather than an omission: a loop that taught itself what the owner meant would be a loop that learns its
-// own mistakes. The card is raised as a plain question with `y` and `n`, and it is deliberately **not** put
-// through the gate (`permissions.ts`) — `never ask me` silences acts, and this is not an act (`proposeOne` says so in one
-// line, and a test holds it).
-//
-// The reading goes the other way too: P13's lesson was that the owner's words never reached the thing that
-// enforces them. A candidate that cannot reach the next brief's omission list has the same defect in a new place,
-// so the proof of this module is the **second filing of a task carrying what the first one taught**, not that a
-// row was written (`learned.test.ts`, and E81 over the owner's own corrections).
+// **Nothing here accepts a line on the owner's behalf.** The card is a plain question with `y` and `n`, deliberately
+// not put through the gate (`permissions.ts`): `never ask me` silences acts, and this is not an act.
 import type { EventBus, Stamped } from '../core/events.js';
 import type { Asker } from './ask.js';
 import type { Curator } from '../memory/curator.js';
@@ -37,9 +22,8 @@ import { blockingIn, blockingOf } from './severity.js';
  *  is scoped to. `shall` is the SHALL half of an EARS line — `omissionsFor` supplies the WHEN. */
 export type Candidate = {
   readonly shall: string;
-  /** Where it came from. The word rides the proposal, because "the verifier refused this" and "you said this
-   *  yourself" are not equally strong and the owner reads the difference on the card. */
-  readonly source: 'review' | 'tell' | 'reversal';
+  /** Where it came from, said on the card: a review whose fix the owner merged, or a merge they undid. */
+  readonly source: 'review' | 'reversal';
   readonly taskId: string;
   readonly mode: string;
   readonly paths: readonly string[];
@@ -49,104 +33,18 @@ export type Candidate = {
  *  could otherwise be a path and `src/ui` a mode; the retrieval reads them back through the same two functions
  *  (R7), so a tag written one way and read another cannot happen. */
 const modeTag = (mode: string): string => `mode:${mode}`;
-export const pathTag = (path: string): string => `path:${path}`;
+const pathTag = (path: string): string => `path:${path}`;
 
 export const tagsFor = (c: Candidate): readonly string[] => [modeTag(c.mode), ...c.paths.map(pathTag)];
 
-/** A path a line names: a token with a separator or an extension in it. The same reading `memory/curator.ts`
- *  gives a path inside a fact, and for the same reason — a word that names a file is not a word. */
-const PATHLIKE = /(?:^|\s)((?:[\w~@-]*\/[\w~@./*-]+)|(?:[\w~@-]{2,}\.[a-z]\w{0,7}))/giu;
+/** **Which kept corrections this task carries: the ones tagged with its mode and no path** (part E item 2). The store's
+ *  index covers a fact's tags, so plain recall already finds a path-tagged correction for a line that names the path;
+ *  `mode:implement` it finds only for a line that happens to contain the word, and this is the case nothing else
+ *  reaches. Nothing here reads the task's line for paths. */
+export const carriedFor = (rows: readonly { readonly text: string; readonly tags: readonly string[] }[], o: { readonly mode: string }): readonly string[] =>
+  [...new Set(rows.filter((r) => r.tags.includes(modeTag(o.mode)) && !r.tags.some((t) => t.startsWith(pathTag('')))).map((r) => r.text))];
 
-// A path's closing marks go from the first of them: tried from each, a path of 20k stops cost the square of it (row 41).
-const pathsIn = (line: string): readonly string[] => [...line.matchAll(PATHLIKE)].map((m) => (m[1] ?? '').replace(/(?<![),.;:])[),.;:]+$/u, ''));
-
-/** **Which kept corrections this task carries, and why it is the tags that decide** (part E item 2).
- *
- *  A correction is about a *shape of work* and a *set of files*, which is what the owner means by "the next task
- *  with that mode and path". Relevance to the task's wording is not the same question and answers it badly: a
- *  correction about the composer is about the composer whether or not the next line happens to share a word
- *  with it, and "ranked against this line" is how the same omission came back three rounds running.
- *
- *  Three readings, strongest first, and the third is a refusal:
- *
- *   1. the mode matches **and** the line names a path the correction was tagged with — the owner correcting this
- *      exact shape of work on these exact files;
- *   2. the mode matches and the correction names no path at all — a standing correction for every task of this
- *      shape, which is what a `/tell` before any file was touched produces, and **the case nothing else can
- *      reach**: the store's index covers a fact's tags, so a *path* tag is already findable by a line naming that
- *      path, while `mode:implement` is findable only by a line that happens to contain the word;
- *   3. a correction tagged with paths the line names none of is **not put at the front**. Plain recall may still
- *      surface it behind these, and under `SPEC.omissions` that is what decides whether it displaces one of the
- *      owner's own — which is exactly the ranking this exists to fix. It is an ordering, not an exclusion, and
- *      claiming otherwise would be claiming a guarantee the next line does not make.
- */
-export const carriedFor = (rows: readonly { readonly text: string; readonly tags: readonly string[] }[], o: { readonly mode: string; readonly line: string }): readonly string[] => {
-  const named = pathsIn(o.line).map((p) => pathTag(p));
-  const mine = rows.filter((r) => r.tags.includes(modeTag(o.mode)));
-  const paths = (r: { readonly tags: readonly string[] }): readonly string[] => r.tags.filter((t) => t.startsWith('path:'));
-  const onThisFile = mine.filter((r) => paths(r).some((t) => named.includes(t)));
-  const everywhere = mine.filter((r) => paths(r).length === 0);
-  return [...new Set([...onThisFile, ...everywhere].map((r) => r.text))];
-};
-
-// ── phrasing it as an acceptance line ───────────────────────────────────────────────────────────────────────
-//
-// The item's *Scope* says "phrased as an acceptance line", and that is not decoration: the line is read back to
-// the owner on a card and then carried into a brief a worker has to act on, so `WHEN this task is done THE
-// SYSTEM SHALL the composer is so small` is a requirement nobody can satisfy.
-//
-// The transform is small and deliberately so. The owner usually *ends* on the instruction — "the composer is so
-// small … remove this line" — so the first clause that opens with an imperative is the requirement, and
-// everything before it was the reason. A line with no imperative in it is kept whole behind `honour that`,
-// because dropping words the owner wrote to make a sentence scan is how a correction becomes a different
-// correction.
-
-/** The verbs the owner actually opens an instruction with, across every drive in `notes/sessions/`. */
-const VERB =
-  'remove|show|hide|make|use|keep|put|draw|move|add|give|fix|stop|start|open|close|name|say|read|write|send|set|split|merge|rename|replace|drop|cut|pin|align|centre|center|render|report|validate|refuse|have|leave|carry|follow|support|allow|prevent|ensure|expire|scroll|resize|respect|update|let|apply|attach|answer|file|list|count|paint|truncate|wrap|wait|prompt|offer|ask|select|focus|repeat|tell|honour|honor';
-
-/** An instruction: a verb, or a negated one — "dont show him example" is as much an instruction as "show" is,
- *  and dropping the negation would keep the opposite of what was asked for. */
-const IMPERATIVE = new RegExp(`^(?:(?:don'?t|dont|do not|never|no)\\s+)?(?:${VERB})\\b`, 'iu');
-
-/** A clause that is **already** a requirement — "left and right handle should be resizable", "there should
- *  always be an option for …". Nothing is rephrased in these: the owner wrote the shape the brief wants. */
-const MODAL = /\b(?:should|must|shall)\b/iu;
-
-/** Where a clause starts: the owner's own punctuation and the ellipsis they use for "…, and what I want is". It reads
- *  `tidy`'s words alone, where no two blanks touch, so each `\s+` here is one blank (row 41). */
-const CLAUSE = /[;,]\s+|(?<!\s)\s+(?:…|\.\.\.|—|-)\s+/u;
-
-/** One blank between words, and the closing stops gone from the first of them: tried from each, 20k stops cost the
- *  square of them (row 41). */
-const tidy = (said: string): string => said.replace(/\s+/gu, ' ').trim().replace(/(?<![.!?])[.!?]+$/u, '');
-
-/** What the third reading puts before the owner's whole line. */
-const HONOUR = 'honour that ';
-
-/** The owner's words as a requirement, in three readings, strongest first: the last clause that **is** an
- *  instruction (they end on it, and what came before was why); a clause that already carries `should` or `must`;
- *  and otherwise the whole line behind `honour that`.
- *
- *  **The instruction runs to the end of the line**, never to the next comma. "it should prompt for permission
- *  with allow, deny, or type something else" is one requirement with a list in it, and cutting at the comma
- *  kept `with allow` and threw away two thirds of what was asked for.
- *
- *  **The third reading is the honest one and it is used often.** "i am unable to scroll panes independently" is a
- *  defect report, not a requirement, and turning it into one would be inventing a sentence the owner did not
- *  write — the same over-reach P13 refused when it kept an uncompilable rule as advice in their own words. A
- *  brief carrying `honour that i am unable to scroll panes independently` says exactly what happened. */
-export const phrase = (said: string): string => {
-  const whole = tidy(said);
-  const clauses = whole.split(CLAUSE).map((c) => c.trim()).filter((c) => c !== '');
-  const from = (test: RegExp): string | null => {
-    const at = clauses.reduce((found, c, i) => (test.test(c) ? i : found), -1);
-    return at < 0 ? null : clauses.slice(at).join(', ');
-  };
-  return from(IMPERATIVE) ?? from(MODAL) ?? `${HONOUR}${whole}`;
-};
-
-// ── the three sources ───────────────────────────────────────────────────────────────────────────────────────
+// ── the two sources ─────────────────────────────────────────────────────────────────────────────────────────
 
 /** What the task was doing and what it touched, read off the row: a correction is about a shape of work and a
  *  set of files, and those are the two things that decide which later task carries it. */
@@ -176,17 +74,9 @@ const fromReview = (store: Pick<Store, 'tasks' | 'task'>, e: Extract<Stamped, { 
   return { reviewed: reviewed.id, shall: `not leave what the review found in ${worst.path}: ${worst.claim}`, paths: [worst.path] };
 };
 
-/** Words told to a task that teach nothing past it: Briefy's own, an answer to a card, and a `/resume`'s words. */
-const toldOnce = (e: Extract<Stamped, { type: 'task.told' }>): boolean => e.by === 'briefy' || e.atCard === true || e.atResume === true;
-
 /** The candidate this event is worth, or null. Pure but for the row it reads the mode and paths off (R7: one
- *  place decides what each of the three is worth, and the test table is that place's table). */
+ *  place decides what each source is worth, and the test table is that place's table). */
 export const candidateOf = (store: Pick<Store, 'tasks' | 'task'>, e: Stamped): Candidate | null => {
-  if (e.type === 'task.told') {
-    if (toldOnce(e)) return null;
-    const work = workOf(store, e.taskId);
-    return { shall: phrase(e.text), source: 'tell', taskId: e.taskId, ...work };
-  }
   if (e.type === 'task.merged') {
     const found = fromReview(store, e);
     return found === null ? null : { shall: found.shall, source: 'review', taskId: found.reviewed, mode: workOf(store, found.reviewed).mode, paths: found.paths };
@@ -203,7 +93,6 @@ export const candidateOf = (store: Pick<Store, 'tasks' | 'task'>, e: Stamped): C
  *  the owner answers the two differently. */
 const SAYS: Readonly<Record<Candidate['source'], string>> = {
   review: 'the review found this and you merged its fix',
-  tell: 'you had to say this mid-task',
   reversal: 'you undid a merge briefy decided on',
 };
 
@@ -243,18 +132,12 @@ export type LoopDeps = {
 
 /** A lesson as two tasks would say it: the task it was said on is the one word that differs (a reversal's "#4"). */
 const gist = (c: Candidate): string => `${c.source}\n${c.mode}\n${c.shall.replaceAll(`#${c.taskId}`, '#')}`;
-/** The events a lesson that needs a second task is read back from: a tell, and the owner's merge of a fix. */
-const SAID = ['task.told', 'task.merged'];
+/** The events a lesson that needs a second task is read back from: the owner's merge of a fix. */
+const SAID = ['task.merged'];
 
-/** **A line for every task of a kind needs two tasks to say so** (S9). In three days a tell offered as a standing line
- *  was refused twelve times out of twelve — and an edit's subject four times, a review's finding three: "report", "fix
- *  that", "name it in your report and stay on the landing message". No word list tells every note from a lesson: "stay
- *  on the landing message" is "show meaningful info" in shape. What a lesson has and a one-time note never does is a
- *  second task: so every tell, an edit and a review's finding is put only once a second task of that mode produced it —
- *  a tell about files as much as one before any, which "stay on the landing message", told to a task with files, was
- *  offered on the first time. A note said out of habit to every task has a second task too: the owner's `y` on the card
- *  is what keeps a line, and no word list reads it first. `heard` is this process's record and the store the days before
- *  it, as in `already`. */
+/** **A review's finding needs two tasks to say so** (S9): one task's merged fix is a note to that task, and only a
+ *  second task of that mode producing the same finding makes it a line for every task of the kind. The owner's `y` on
+ *  the card is what keeps it. `heard` is this process's record and the store the days before it, as in `already`. */
 const twice = (store: Pick<Store, 'recent' | 'tasks' | 'task'>, repo: string, heard: Map<string, Set<string>>, c: Candidate): boolean => {
   const key = gist(c);
   const tasks = heard.get(key) ?? new Set<string>();
@@ -277,8 +160,8 @@ export const withdrawnIn = (events: readonly Stamped[]): ReadonlySet<string> => 
 
 export type Loop = { readonly stop: () => void };
 
-/** The loop itself: one subscriber over the bus, so nothing that emits a review, a `/tell` or a
- *  reversal has to know this exists (R16). A candidate is announced as `feedback.proposed` **before** the card
+/** The loop itself: one subscriber over the bus, so nothing that emits a merge or a reversal has to know this
+ *  exists (R16). A candidate is announced as `feedback.proposed` **before** the card
  *  goes up, so the digest carries it whether or not anybody was there to answer (R29 — the event is the fact).
  *
  *  **The card is a question, not a permission.** It never reaches the gate, so `never ask me` does not
@@ -287,7 +170,7 @@ export type Loop = { readonly stop: () => void };
 export const createLoop = (d: LoopDeps): Loop => {
   const put = new Set<string>();
   const heard = new Map<string, Set<string>>();
-  /** A lesson: the owner's words with a scope, said on two tasks — but an undone merge. */
+  /** A lesson: a review's finding with a scope, said on two tasks, or an undone merge. */
   const lesson = (c: Candidate | null): c is Candidate => c !== null && c.shall !== '' && c.mode !== '' && (c.source === 'reversal' || twice(d.store, d.repo, heard, c));
   const offer = async (c: Candidate): Promise<void> => {
     put.add(c.shall);

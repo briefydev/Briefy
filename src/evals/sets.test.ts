@@ -1,5 +1,5 @@
 // The eval sets ship with the repo, and some rows are a developer's own words pasted in on purpose (E1's routing
-// corpus, E80 and E81 mined from notes). A pasted line carries what is nobody's business — a number, a tax id, a
+// corpus). A pasted line carries what is nobody's business — a number, a tax id, a
 // shared link, a home folder, a mailbox — and those are caught here by their shape. A row keeps the shape with a
 // stand-in that is made up by construction. Names have no shape: a row is read for those before it lands.
 import { readdirSync, readFileSync } from 'node:fs';

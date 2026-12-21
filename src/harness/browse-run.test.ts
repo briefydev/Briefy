@@ -15,16 +15,19 @@ const listen = (): Promise<{ readonly port: number; readonly close: () => void }
   });
 
 describe('browseRun', () => {
-  onHost('checks nothing for a brief that asks for no test, and says why when there is no Chrome or nothing listening', async () => {
+  onHost('checks only when something answers on the task\'s port, whatever the brief says, and says why when there is no Chrome', async () => {
     const calls: string[] = [];
-    expect(await browseRun({ goals: goalsSaying(calls, []), brief: 'start the dev server', port: 1 })).toEqual([]);
-    expect(await browseRun({ goals: null, brief: 'run it and test the login', port: 1 })).toEqual([{ name: 'browser', ok: true, warning: true, evidence: 'warning: no paired Chrome on this daemon — nothing was checked in the browser; `briefy browser pair`' }]);
     const off = await listen();
     off.close();
     await new Promise((r) => setTimeout(r, 20));
-    const nobody = await browseRun({ goals: goalsSaying(calls, []), brief: 'run it and check the login', port: off.port });
-    expect(nobody).toEqual([{ name: 'browser', ok: true, warning: true, evidence: `warning: nothing listening on :${String(off.port)} when the report came — the app was not checked in the browser` }]);
+    expect(await browseRun({ goals: goalsSaying(calls, []), brief: 'run it and test the login', port: off.port })).toEqual([]);
+    expect(await browseRun({ goals: null, brief: 'run it and check the login', port: off.port })).toEqual([]);
     expect(calls).toEqual([]);
+    const up = await listen();
+    expect(await browseRun({ goals: null, brief: 'start the dev server', port: up.port })).toEqual([{ name: 'browser', ok: true, warning: true, evidence: 'warning: no paired Chrome on this daemon — nothing was checked in the browser; `briefy browser pair`' }]);
+    expect(await browseRun({ goals: goalsSaying(calls, [{ check: 'expect text Welcome', ok: true }]), brief: 'start the dev server', port: up.port })).toEqual([{ name: 'browser: expect text Welcome', ok: true, evidence: 'holds' }]);
+    up.close();
+    expect(calls).toEqual([`test the app at http://127.0.0.1:${String(up.port)}: start the dev server @ http://127.0.0.1:${String(up.port)}`]);
   });
 
   onHost('drives the brief as a test on the app\'s port and reports every finding as a check that never refuses (D9)', async () => {

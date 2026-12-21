@@ -169,8 +169,8 @@ describe('one browser per task, held by the pool', () => {
       const checking = await answerAsk(access, { hands: 'browser', kind: 'act', text: '{"action":"answer","decision":"1","text":"plan"}' });
       expect(checking).toContain('check the page');
       expect((await runBrowserTool(access, { action: 'answer', decision: '2', text: 'checked by this worker' })).content).toEqual([{ type: 'text', text: 'checked by this worker' }]);
-      // A run task whose brief asks for a look (`browsers.ts looksAt`), and the look itself is stood in below.
-      const wanted = vi.spyOn(browsing, 'wantsBrowse').mockReturnValue(true);
+      // A run task whose worker left something answering on its port (`browsers.ts looksAt`), and the look itself is stood in below.
+      const wanted = vi.spyOn(browsing, 'serving').mockResolvedValue(true);
       const looking = vi.spyOn(browsing, 'browseRun').mockImplementation(async (p) => {
         const done = await p.goals?.do(p.brief);
         return done?.ok === true ? [{ name: 'page', ok: done.value.done, evidence: done.value.line }] : [];
@@ -204,10 +204,10 @@ describe('one browser per task, held by the pool', () => {
         expect(await checks({ ...request, drive: ok(failedTurn) })).toEqual([{ name: 'browser/device', ok: false, evidence: 'the worker turn failed' }]);
         expect(failedTurn).toHaveBeenCalledTimes(1);
         expect(looking).toHaveBeenCalledTimes(3);
-        // Nothing to look at: no drive is asked for and nothing fails.
-        wanted.mockReturnValueOnce(false);
-        looking.mockResolvedValueOnce([]);
+        // Nothing to look at: no drive is asked for, no look runs and nothing fails.
+        wanted.mockResolvedValueOnce(false);
         expect(await checks(withoutTurn)).toEqual([]);
+        expect(looking).toHaveBeenCalledTimes(3);
       } finally { looking.mockRestore(); wanted.mockRestore(); }
     } finally { factory.mockRestore(); await browsers.closeAll(); }
   });

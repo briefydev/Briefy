@@ -60,13 +60,14 @@ describe('deviceRun', () => {
     } finally { store.close(); }
   });
 
-  it('checks nothing for a brief that asks for no test or put nothing on a phone; says so when the brief named the phone', async () => {
+  it('checks only an app the worker put on a phone, whatever the brief says, and says why when the task holds no phone', async () => {
     const calls: string[] = [];
-    expect(await deviceRun({ goals: goalsSaying(calls, []), brief: 'start the dev server', app: 'dev.x' })).toEqual([]);
     expect(await deviceRun({ goals: goalsSaying(calls, []), brief: 'run it and test the login', app: null })).toEqual([]);
-    expect(await deviceRun({ goals: goalsSaying(calls, []), brief: 'run it on the simulator and test the login', app: null })).toEqual([{ name: 'device', ok: true, warning: true, evidence: 'warning: the worker put no app on a simulator or an emulator — nothing was checked on the phone' }]);
-    expect(await deviceRun({ goals: null, brief: 'run it and test the login', app: 'dev.x' })).toEqual([{ name: 'device', ok: true, warning: true, evidence: 'warning: this task holds no phone — the app was not checked on it' }]);
+    expect(await deviceRun({ goals: goalsSaying(calls, []), brief: 'run it on the simulator and test the login', app: null })).toEqual([]);
+    expect(await deviceRun({ goals: null, brief: 'start the dev server', app: 'dev.x' })).toEqual([{ name: 'device', ok: true, warning: true, evidence: 'warning: this task holds no phone — the app was not checked on it' }]);
     expect(calls).toEqual([]);
+    expect(await deviceRun({ goals: goalsSaying(calls, [{ check: 'expect text Welcome', ok: true }]), brief: 'start the dev server', app: 'dev.x' })).toEqual([{ name: 'device: expect text Welcome', ok: true, evidence: 'holds' }]);
+    expect(calls).toEqual(['test the app on the phone: start the dev server @ dev.x']);
   });
 
   it('drives the brief as a test in the app the worker launched and reports every finding as a check that never refuses (D9)', async () => {

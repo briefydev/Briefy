@@ -16,7 +16,8 @@ import { oneSpaced } from './shell-line.js';
 import { liftsIn, openSite, PARK_MS, secretReadIn } from './floors.js';
 import { nobodyAskedFor, type Standing } from './never.js';
 import { AT_ONCE, lineLimit, READS_SECRET, runsLimited, SPENDS } from '../tools/hard-limit.js';
-import { changesTheWorldOn, isUnjailed, sessionReachOf, UNJAILED } from '../workers/describe.js';
+import { changesTheWorldOn, isUnjailed, sessionReachOf } from '../workers/describe.js';
+import { outsideTarget } from '../workers/outside.js';
 import { EVERY_REPO } from '../memory/grants.js';
 import { liftOf, memoryRef } from '../memory/rules.js';
 import { NO_WORDS, saysOnly, YES_WORDS } from '../core/words.js';
@@ -43,11 +44,11 @@ const ASK_OPTIONS: readonly string[] = ['allow', 'deny'];
 
 /** What a grant covers: for a shell tool the programs it runs, so an "always" actually holds for the next near-identical
  *  command (R27) — and the exact command where nothing fences it, or where it publishes or leaves this machine; the blast radius for
- *  anything else. Outside the sandbox it covers the exact command: a project-wide yes would cover scripts the worker writes. */
-const targetOf = (deps: Deps, req: PermissionRequest): string => {
+ *  anything else. Outside the sandbox it covers the exact command, and only while every file it names is unchanged. */
+const targetOf = (deps: Deps, req: PermissionRequest): Promise<string> | string => {
   if (!isShell(req)) return req.blastRadius;
   const command = commandOf(req);
-  if (isUnjailed(req)) return `${UNJAILED}: ${command}`;
+  if (isUnjailed(req)) return outsideTarget(command, req.input);
   return deps.unfenced?.() === true || runsLimited(command) ? oneSpaced(command) : shellGrantTarget(command);
 };
 const isShell = (req: PermissionRequest): boolean => req.tool === 'Bash' || req.tool === 'command';
@@ -128,12 +129,13 @@ const sayTaken = (deps: Deps, o: { readonly taskId: string; readonly now: number
  *
  *  On full-auto only a run outside the sandbox raises one. One already up when the dial gets there comes down where full-auto would have
  *  allowed the call (`dialTakes`), and is allowed and listed. */
-const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly taskId: string; readonly requestId: string; readonly now: number; readonly rule?: string; readonly takes: ReturnType<typeof dialTakes>; readonly signal: AbortSignal | undefined }, req: PermissionRequest): Promise<Decision> => {
+const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly taskId: string; readonly requestId: string; readonly now: number; readonly rule?: string; readonly takes: ReturnType<typeof dialTakes>; readonly signal: AbortSignal | undefined; readonly target: Promise<string> | string }, req: PermissionRequest): Promise<Decision> => {
+  // Read before the card goes up: an "always" holds to the files as they were then.
+  const target = typeof o.target === 'string' ? o.target : await o.target;
   deps.bus.emit({ type: 'permission.request', requestId: o.requestId, taskId: o.taskId, workerId: o.workerId, tool: req.tool, what: req.what, blastRadius: req.blastRadius, reversible: req.reversible, input: req.input });
   // A rule's own card names the row that sent it, in the owner's words: a question that appears in full-auto
   // with no reason given reads as briefy losing its nerve, not as the rule being obeyed (P11).
   const asks = o.rule === undefined ? `${o.workerId}: ${req.what}` : `${o.workerId}: ${req.what} — your rule: ${o.rule}`;
-  const target = targetOf(deps, req);
   // One card, one id: the request the clients render and the question that answers it are the same thing.
   const answered = deps.asker.ask(asks, o.rule === undefined ? OPTIONS : ASK_OPTIONS, { input: req.input, id: o.requestId, taskId: o.taskId, kind: 'permission', detail: { who: o.workerId, run: req.what, reach: req.blastRadius, reversible: req.reversible }, stopsWithTask: true, ...o.takes });
   const abandoned = downWhenAbandoned(deps, o.requestId, o.signal);
@@ -239,8 +241,9 @@ const underNever = async (deps: Deps, at: At, o: { readonly never: Standing; rea
 
 /** The last stop before a card: an "always" the developer gave on some earlier day, scoped to one repo and one exact target
  *  (M14.0), and said where it covered the call. */
-const byGrant = (deps: Deps, seen: Seen, at: At): Promise<boolean> | boolean => {
-  const target = targetOf(deps, at.req);
+const byGrant = (deps: Deps, seen: Seen, at: At, pinned = at.target()): Promise<boolean> | boolean => {
+  if (typeof pinned !== 'string') return pinned.then((read) => byGrant(deps, seen, at, read));
+  const target = pinned;
   const held = deps.store.matchGrant({ repo: deps.repo, tool: at.req.tool, target, now: at.now });
   const covered = (): boolean => { sayGranted(deps, seen.granted, at.ref.taskId, { what: at.req.what, target }); return true; };
   if (!held.ok || held.value === null) return false;
@@ -316,17 +319,20 @@ export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionReq
     // The same framing the pre-tool hook gives the same rule (`workers/pty-worker.ts`): one class, one sentence.
     if (standing.kind === 'deny') return { refused: `forbidden by rule: ${standing.rule}` };
     const now = deps.now?.() ?? Date.now();
+    // Read once a request: outside the sandbox the target holds what the files the line names hold.
+    let pinned: Promise<string> | string | undefined;
+    const target = (): Promise<string> | string => (pinned ??= targetOf(deps, req));
     const card = (rule?: string): Promise<Decision> => {
       // The developer is at the worker's own terminal (task row 7): the vendor asks them there, in the pane they are
       // typing into — a card of ours beside it would be the same question twice. Everything that decides without a
       // person — the rules above, a grant, the dial's allowance, full-auto's park — decides as it always has.
       if (req.present === true) return Promise.resolve('ask');
-      return askTheUser(deps, { workerId: ref.workerId, taskId: ref.taskId ?? '', requestId: cardId('p', ref.workerId), now, takes: dialTakes(deps, ref, req, rule), signal, ...(rule === undefined ? {} : { rule }) }, req);
+      return askTheUser(deps, { workerId: ref.workerId, taskId: ref.taskId ?? '', requestId: cardId('p', ref.workerId), now, takes: dialTakes(deps, ref, req, rule), signal, target: target(), ...(rule === undefined ? {} : { rule }) }, req);
     };
     // **Nobody asked outranks the card itself** (P12): a rule outranks the mode, and `never ask me` is about who
     // answers rather than about what may happen, so with it kept nothing below raises a card for this repo — and
     // nor does the dial at full-auto, which parks where the rule would have let the supervisor decide.
-    const at: At = { ref, id: ref.taskId ?? '', req, now, nobody: nobodyHere(deps), card };
+    const at: At = { ref, id: ref.taskId ?? '', req, now, nobody: nobodyHere(deps), card, target };
     // An `ask` rule asks **every time, in every mode below full-auto**, and never reaches a grant: an "always" given
     // to some other card must not answer a question the owner asked to be shown each time.
     return standing.kind === 'ask' ? askedByRule(deps, { granted, tainted }, at, standing) : byMode(deps, { granted, tainted }, at);
@@ -334,8 +340,8 @@ export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionReq
 };
 
 /** One request as the gate holds it past the rules table: who asked, for which task (`id`, `''` for none), what, when,
- *  who if anyone is asked here, and the card that asks them. */
-type At = { readonly ref: WorkerRef; readonly id: string; readonly req: PermissionRequest; readonly now: number; readonly nobody: Standing | null; readonly card: (rule?: string) => Promise<Decision> };
+ *  who if anyone is asked here, the card that asks them, and what an "always" there would cover. */
+type At = { readonly ref: WorkerRef; readonly id: string; readonly req: PermissionRequest; readonly now: number; readonly nobody: Standing | null; readonly card: (rule?: string) => Promise<Decision>; readonly target: () => Promise<string> | string };
 
 /** The owner's own `never ask me`, where that — not the dial — is why nobody is asked. */
 const neverOf = (at: At): Standing | null => (at.nobody?.rule === '' ? null : at.nobody);

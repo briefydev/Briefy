@@ -30,7 +30,7 @@ import { log } from '../core/log.js';
 import { pausedOutcome, queuedPaused } from './legs.js';
 import { waitFor } from '../core/wait.js';
 import { goalHeld, heldByTheDay, pastTheDay, pausedByOwner } from './park.js';
-import { allowanceUnavailable, dayAllowance, reserveDayTokens, settleReservation, type SpendDispatch } from './spend.js';
+import { allowanceUnavailable, dayHeld, reserveDayTokens, settleReservation, type SpendDispatch } from './spend.js';
 import { PRIOR_OPEN } from '../memory/spend-reservations.js';
 import { askOf, callFit } from './spend-reservations.js';
 import { board } from './task-row.js';
@@ -133,10 +133,9 @@ const rankOf = (store: Store, taskId: string, asked?: Rank): Rank => {
   return asked === 'review' || row.reviewOf !== null || isFixLine(row.brief) ? 'review' : 'build';
 };
 
-/** What the owner would write to lift the day, in P12's own lift grammar (`memory/rules.ts` `liftOf`) — the
- *  same shape `floors.ts` hands back for a goal's overspend, rounded up to a whole dollar so the rule lasts
- *  past the task that provoked it. */
-const dayRule = (dayUsd: number): string => `spend up to $${String(Math.ceil(dayUsd) + 1)} a day`;
+/** What the owner would write to lift the day, in P12's own lift grammar (`memory/rules.ts` `liftOf`), as `floors.ts`
+ *  says a goal's: a whole dollar past what the day already spent (`spend.ts dayHeld`), so it lets the held task on. */
+const dayRule = (needUsd: number): string => `spend up to $${String(Math.floor(needUsd) + 1)} a day`;
 
 /** What holds a task of a goal the owner paused (S197), or '': read at the take, so one launched or resumed while its
  *  goal is paused never slips through on a slot that is free. */
@@ -254,15 +253,15 @@ export const createGate = (o: GateOptions): Gate => {
     o.bus.emit({ type: 'wip.changed', ...all });
   };
   const todayFor = (task: AssignTask, plan: readonly string[] | undefined): string => {
-    const read = dayAllowance(o.store, o.limits().dayUsd, Date.now(), plan);
+    const read = dayHeld(o.store, o.limits().dayUsd, Date.now(), plan);
     if (!read.ok) return allowanceUnavailable(read.error);
-    return read.value === '' ? '' : parkedByDay(task, read.value);
+    return read.value.over === '' ? '' : parkedByDay(task, read.value.over, read.value.needUsd);
   };
   const overToday = (task: AssignTask): string => { const placed = o.assign.rank(task); return todayFor(task, placed.some((p) => p.billed === true) ? undefined : placed.map((p) => p.adapter)); };
-  const parkedByDay = (task: AssignTask, over: string): string => {
+  const parkedByDay = (task: AssignTask, over: string, needUsd = o.limits().dayUsd): string => {
       // A call still open is no day's ceiling: neither raising the day nor a day passing lets it go on.
       if (over === PRIOR_OPEN) return over;
-      const lift = dayRule(o.limits().dayUsd);
+      const lift = dayRule(needUsd);
       o.bus.emit({ type: 'supervisor.decided', taskId: task.taskId, what: pastTheDay(over), outcome: 'parked', rule: '', lift, until: 0, routine: false });
       return heldByTheDay(over, lift);
   };

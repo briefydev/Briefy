@@ -7,12 +7,15 @@ import { createBus, type Stamped } from '../core/events.js';
 import type { Store } from '../memory/store.js';
 import { denialOf, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
 import { describePermission, describeSession } from '../workers/describe.js';
+import { tempDir } from '../workers/fixture.js';
 import { outsideRequest } from '../workers/outside.js';
 import { createAsker, WITHDRAWN, type Asker } from './ask.js';
 import { freshStore, WRITE_REQUEST as WRITE } from './fixture.js';
 import { shellGrantTarget, type Profile } from './modes.js';
 import { permissionGate } from './permissions.js';
 import type { Grant } from '../memory/grants.js';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 /** One approval for a session that edits, as a CLI that asks once raises it. */
 const SESSION = describeSession('this worker', { tool: 'session', cwd: '/w/slot-1', readOnly: false });
@@ -126,6 +129,26 @@ describe('a yes for running outside the sandbox', () => {
     expect(await g.ask(ref, outsideRequest('git push origin main', '/w'))).toBe('always');
     expect(g.asked()).toHaveLength(4);
     expect(await gateFor('full-auto', 'deny', { store: g.store, repo: '/repos/b' }).ask(ref, outsideRequest('swift build', '/w'))).toBe('deny');
+    g.store.close();
+  });
+
+  it('covers a file the command names only while it holds what it held when the card went up', async () => {
+    const folder = await tempDir();
+    await Promise.all([writeFile(join(folder, 'build.sh'), 'swift build\n'), mkdir(join(folder, 'build'))]);
+    const g = gateFor('full-auto', 'always', { repo: '/repos/a' });
+    const asked = async (line: string): Promise<readonly [string, Decision, number]> => [line, await g.ask(ref, outsideRequest(line, folder)), g.asked().length];
+    expect(await asked('./build.sh')).toEqual(['./build.sh', 'always', 1]);
+    expect(await asked('./build.sh')).toEqual(['./build.sh', 'allow', 1]);
+    await writeFile(join(folder, 'build.sh'), 'swift build -c release\n');
+    expect(await asked('./build.sh')).toEqual(['./build.sh', 'always', 2]);
+    expect(await asked('./build.sh')).toEqual(['./build.sh', 'allow', 2]);
+    // Named through its interpreter, or past a flag's `=`, it is the same file.
+    expect(await asked('sh build.sh')).toEqual(['sh build.sh', 'always', 3]);
+    await writeFile(join(folder, 'build.sh'), 'swift test\n');
+    expect(await asked('sh build.sh')).toEqual(['sh build.sh', 'always', 4]);
+    // A program from outside the folder, whose words name only a folder there, keeps its exact-command yes.
+    expect(await asked('xcodebuild -scheme App build')).toEqual(['xcodebuild -scheme App build', 'always', 5]);
+    expect(await asked('xcodebuild -scheme App build')).toEqual(['xcodebuild -scheme App build', 'allow', 5]);
     g.store.close();
   });
 });
@@ -243,7 +266,8 @@ describe('a card the dial reaching full-auto takes, and one it leaves', () => {
   /** Manual asks for every write; the cards go up, the dial takes what is its, and what is left is answered by hand. */
   const dialMoved = async (g: Gate, reqs: readonly PermissionRequest[]): Promise<{ readonly taken: number; readonly left: readonly string[]; readonly told: readonly Decision[] }> => {
     const decisions = reqs.map((req) => g.ask(REF, req));
-    await new Promise((r) => setTimeout(r, 5));
+    // A card outside the sandbox goes up once the files its line names are read.
+    await vi.waitFor(() => { expect(g.asker.pending()).toHaveLength(reqs.length); });
     const taken = g.asker.unask();
     const left = g.asker.pending().map((q) => q.text);
     for (const q of g.asker.pending()) g.asker.answer(q.questionId, 'deny');

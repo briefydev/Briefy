@@ -46,7 +46,7 @@ export const gateMerge = async (git: Git, repo: string, pr: Pick<PrRow, 'base' |
     const contract = await declaredChecks(repo, base);
     if (contract.source === 'malformed') return [failed(stage, pr.base, contract.note)];
     if (contract.checks.length === 0) return [];
-    const ran = await ranIn(git, repo, { sha: made.value, checks: contract.checks });
+    const ran = await ranIn(git, repo, { sha: made.value, from: base, checks: contract.checks });
     if (ran.length === 0) return [failed(stage, pr.base, 'No declared checks ran')];
     return ran.filter((c) => !c.ok).map((c) => failed(c.name, pr.base, c.evidence));
   });

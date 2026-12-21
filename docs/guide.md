@@ -97,7 +97,8 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
    `/key`, run a local model on Ollama, or add a model server with `/model add`: each stands in `/model` beside your
    CLIs. With a ChatGPT plan in Briefy as your chat, your first line asks first whether to keep that chat. Each new
    folder asks once which model answers there; a model of your own you chose in another folder is offered first, and
-   the answer is kept for that folder.
+   the answer is kept for that folder. Under each reply, the chat names the model that answered it, as its vendor
+   reported it.
 4. **Watch it work.** Workers on the left, sorted by what needs you; the chat in the middle; the board on the right
    with **Needs you**, **Working**, **Landing**, **Pull requests** and **Done today**. Below
    full-auto, a card asks before most risky steps.
@@ -171,13 +172,17 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   planned work, or one with no landing branch, reads them at the commit it started from. Where that base declares
   none, the checks the task's own branch declares are run as its gate, three at most. The scripts a command calls are
   the worker's copy unless you name them: give a check `"own"`, the globs of the scripts, config and specs that make
-  it what you approved (`"own": ["scripts/tsc.sh", "tsconfig.json"]`, or a spec folder a proof checker reads). Where a
-  task changed one of them, its verifier runs that check whole with those files as the base has them, so the work is
-  held to the check you approved, not to the one it rewrote: a red there is red, and a pass is a note. The change is
-  named on the verdict, on the merge line and to the reviewer, so you read the check's change itself before you merge.
-  `"own"` is read on the landing branch, like the checks, and names only files that define the check: a file the task
-  must change to do its work, such as `package.json` for a new dependency, does not belong in it. Unnamed, a script
-  such as `package.json`'s `test` is the worker's copy, so read an edit to it before you merge.
+  it what you approved (`"own": ["tsconfig.json", "spec/**"]`, or a spec folder a proof checker reads). A command whose
+  first word is a path to a file in the repo, such as `scripts/tsc.sh --noEmit` or `./scripts/check.sh`, owns that
+  file without your naming it. Where a task changed one of a check's own files, its verifier runs that check whole
+  with those files as the base has them, in a throwaway checkout of the task's work, so the work is held to the check
+  you approved, not to the one it rewrote: a red there is red, and a pass is a note. The merge gate runs it the same
+  way on the merged tree, with the files as the branch it lands on has them, and the chat's check at the end of a
+  turn runs it with them as your last commit has them, without touching your checkout. The change is named on the
+  verdict, on the merge line and to the reviewer, so you read the check's change itself before you merge. `"own"` is
+  read on the landing branch, like the checks, and names only files that define the check: a file the task must
+  change to do its work, such as `package.json` for a new dependency, does not belong in it. Unnamed, a script such as
+  `package.json`'s `test` is the worker's copy, so read an edit to it before you merge.
   A repo that declares no checks has no gate, and the task says so: `no checks declared in .briefy.json — commit and
   summary are the gate; /checks ci has your agent declare them`. Nothing is written into your repo to hide that.
 - **A worker on your plan's own CLI is your own agent** (the one that reads `SKILL.md` skills). It starts with your instructions, skills, commands, agents, output
@@ -268,6 +273,10 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   interrupted by the stop stays visible on its task as `not delivered`.
 - **Worker records stay with the task.** Research notes, plans, handoffs and deferred work belong in reports or
   follow-up tasks; commits adding those records are refused. Requested product docs and assets belong in the repo.
+- **A worker that answers in prose is still checked.** A worker on an API key or a local model that ends with
+  plain words instead of a report, even after being asked once more for one, has those words taken as its report
+  when it left work: its changed files are read from its commits, and the repo's checks decide, as for any report.
+  With no work left, it stops without a report.
 - **A silent start has a limit.** A worker with no activity at the start of a turn is
   interrupted after five minutes; a card waiting on you holds the clock. Before work has begun, Briefy allows at most
   two silent attempts across the available routes, then reports the failure and waits for you. For **Add rate limiting
@@ -389,6 +398,9 @@ this machine and shows how often it would have fired; then you choose whether it
   press like *Delete*, *Send* or *Pay* waits for you. `/login <site>` keeps a password sealed; the model never sees it.
   `/browser pair` writes one small helper file into your browsers' own folders, so the extension can find Briefy;
   nothing is written there before you ask.
+  A run task whose worker leaves the app answering on the task's `$PORT` is checked in the paired browser when it
+  reports, and one whose worker puts an app on a simulator or emulator is checked there. What the worker did starts
+  the check, never the words of the brief.
   When a target check detects a change before a press, recovery needs a fresh decision on the current page and follows your
   selected permission mode. An unfinished interaction can request another observation within the same goal's
   limits; that request never counts as proof that the goal is done.
@@ -515,7 +527,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   about. At manual and plan every command that does more than look is a card; on Briefy's own news, so it is on every
   dial below full-auto. A line that may lose a project file is kept first where a copy can be made, and `^Z` puts the
   files back. Temp folders are free to write and delete in. A secret read is a secret's file the line opens, or a variable
-  holding a key Briefy holds; a word such as `token` on the line is none. This is a reading of the command's text: a script can do what its line does not say, and
+  whose value is a key Briefy holds or a credential in a known format (an API key, a GitHub, Slack or AWS access key, a
+  private key); a word such as `token` on the line is none, and a variable's name alone counts for nothing. Such
+  credentials pasted into what you tell Briefy are hidden before your words reach a brief or a review. This is a reading of the command's text: a script can do what its line does not say, and
   a program written on the line runs as a script does. A git push is the exception on Briefy's own shell (a chat on an
   API key or a local model): git asks at the push itself, so one from a script, an alias or another program takes the
   card too, naming what it sends and where. That needs a git that runs hooks set in its config (git 2.55 does, Apple's
@@ -533,8 +547,11 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   `xcodebuild`) can be run by a task's worker with `briefy outside "<command>"`: one command, in the task's own folder,
   as you, with no sandbox, for up to 10 minutes. It is your card on every dial, full-auto too, even for a command that only
   reads; "never ask me" lets one through, but never one that pays or reads a secret. An "always" on that card covers that
-  exact command outside the sandbox, never one that publishes, pays or reads a secret, and never one after the task read
-  a secret. An "always" you gave for a command in the sandbox never covers it outside. Docker, Podman and other
+  exact command outside the sandbox only while every file the command names (`./build.sh`, `sh scripts/ci.sh`) holds
+  what it held when the card went up: a changed file brings the card back. It never covers one that publishes, pays or
+  reads a secret, nor one after the task read a secret. A file the command does not name, such as one a named script
+  or build tool loads in turn, is not checked. An "always" you gave for a command in the sandbox never covers it
+  outside. Docker, Podman and other
   container runtimes are refused inside the sandbox, because their daemon runs with the whole machine's rights; the
   worker is told to run them this way instead.
 - **The gate's commands can't be edited by the work.** A worker that edits `.briefy.json` changes nothing it is checked

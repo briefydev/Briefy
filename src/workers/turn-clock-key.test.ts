@@ -138,7 +138,7 @@ const awaitCarry = async (s: Awaited<ReturnType<typeof started>>, carried: Promi
  *  The hold case below uses real admission, including invocation issues and unresolved reservations. */
 const isolateSpendForClock = async (work: () => Promise<void>): Promise<void> => {
   const watch = spending.taskWatch;
-  const day = vi.spyOn(spending, 'dayAllowance').mockReturnValue(ok(''));
+  const day = vi.spyOn(spending, 'dayHeld').mockReturnValue(ok({ over: '', needUsd: 0 }));
   const admission = vi.spyOn(spending, 'reserveDayTokens').mockReturnValue(ok({ held: '', id: null }));
   // Keep real recorded tokens and watch counters; suppress only the incomplete-invocation admission refusal.
   const watches = vi.spyOn(spending, 'taskWatch').mockImplementation((o, taskId) => watch({ ...o, store: { ...o.store, invocationIssues: () => ok([]) } }, taskId));

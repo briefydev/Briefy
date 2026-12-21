@@ -128,7 +128,7 @@ describe('with the rule kept, no card is ever raised', () => {
 // Accept 2 — the trap. Neither a card nor a quiet yes: a park, with a default, a deadline and its lifting rule.
 describe('the two floors park; they are never asked about and never done', () => {
   // `API_KEY` holds the key Briefy holds, so printing it is a read of a secret by where its value came from.
-  beforeEach(() => { vi.stubEnv('OPENAI_API_KEY', 'held-key-value-0123456789'); vi.stubEnv('API_KEY', 'held-key-value-0123456789'); });
+  beforeEach(() => { vi.stubEnv('OPENAI_API_KEY', 'sk-held-key-value-0123456789'); vi.stubEnv('API_KEY', 'sk-held-key-value-0123456789'); });
   afterEach(() => { vi.unstubAllEnvs(); });
   it('a secret leaving the jail parks, and the digest names the rule that lifts it', async () => {
     const r = room();
