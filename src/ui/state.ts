@@ -54,7 +54,7 @@ export type Line =
    *  long it took, what it spent and the clock — the working row's own three facts, settled. Only a turn that
    *  answered in words has one: a task line closes on its block's `╰ #N started`, and a command with a surface
    *  of its own is said there. */
-  | { readonly kind: 'ended'; readonly turnId: string; readonly ms: number; readonly tokens: number; readonly at: number; /** How much of the turn's time a card of the chat's waited on you (`card-queue.ts workedOf`), already taken out of `ms`; absent when none. */ readonly waited?: number; /** What Briefy checked of what the turn made (`turn.done` `receipt`). */ readonly receipt?: string }
+  | { readonly kind: 'ended'; readonly turnId: string; readonly ms: number; readonly tokens: number; readonly at: number; /** How much of the turn's time a card of the chat's waited on you (`card-queue.ts workedOf`), already taken out of `ms`; absent when none. */ readonly waited?: number; /** What Briefy checked of what the turn made (`turn.done` `receipt`). */ readonly receipt?: string; /** The model its vendor said served the turn (`turn.done` `model`); absent where none did. */ readonly model?: string }
   /** A caption of the dry run (task row 54): which stage of the loop just happened, from the daemon's own event. */
   | { readonly kind: 'step'; readonly n: number; readonly of: number; readonly text: string; readonly fail: boolean; /** The task a one-time tip is about: its line goes when that task merges (`news-said.ts`). */ readonly task?: string };
 
@@ -255,7 +255,7 @@ const finishReply = (s: Screen, turnId: string, o: { readonly whole: boolean }):
  *  replay that spans two holds an earlier `t1` long done — and a quiet command numbered `t1` in the later one drew
  *  an end under that old answer as if it were its own (task row 104, a `^Z` that put a chat back). */
 const ownWords = (s: Screen, turnId: string): boolean => s.lines.some((l) => l.kind === 'reply' && l.turnId === turnId && !l.done);
-const ended = (s: Screen, e: Extract<TurnEvent, { type: 'turn.done' }>): Screen => push(s, { kind: 'ended', turnId: e.turnId, ...workedOf(s.waits ?? [], e.totalMs, e.at), tokens: e.usage.input + e.usage.output, at: e.at, ...(e.receipt === undefined ? {} : { receipt: e.receipt }) });
+const ended = (s: Screen, e: Extract<TurnEvent, { type: 'turn.done' }>): Screen => push(s, { kind: 'ended', turnId: e.turnId, ...workedOf(s.waits ?? [], e.totalMs, e.at), tokens: e.usage.input + e.usage.output, at: e.at, ...(e.receipt === undefined ? {} : { receipt: e.receipt }), ...(e.model === undefined ? {} : { model: e.model }) });
 
 
 type TurnEvent = Extract<Stamped, { type: 'turn.started' | 'turn.delta' | 'turn.done' | 'turn.error' | 'turn.retry' | 'turn.doing' | 'turn.thinking' | 'turn.calling' | 'turn.steered' | 'turn.unmodeled' }>;

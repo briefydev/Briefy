@@ -10,7 +10,7 @@ import { addUsage, type ChatMessage, type ChatRequest, EMPTY_USAGE, type Provide
 import type { AdapterId, Capability, SpawnOptions, WorkerAdapter, WorkerEvent, SendOptions } from './adapter.js';
 import { callRawTool, RAW_TOOLS, REPORT_TOOL } from './raw-tools.js';
 import { shownTo } from './mask.js';
-import { NO_REPORT_ERROR, parseWorkerOutput, type ReportContext } from './report.js';
+import { NO_REPORT_ERROR, parseWorkerOutput, proseReport, type ReportContext } from './report.js';
 
 export type RawSpec = {
   readonly id: AdapterId;
@@ -33,9 +33,9 @@ const PREFIX = [
   'Read before you edit. Keep changes small and committed on the current branch. Run only the checks your brief allows: Briefy’s verifier is the one full pass.',
 ].join('\n');
 const REPORT_RULE = 'When the task is done, or when you have done a coherent chunk of a large task, call `report` exactly once with kind "report" or kind "checkpoint". Never answer in prose instead of calling `report`.';
-/** A round that called nothing and handed nothing back is told this once; a second in a row ends the leg as every route's
- *  does (`NO_REPORT_ERROR`). No count of rounds ends a leg, as none ends a plain agent's: each request is held to its
- *  task's money room before it is sent (`heldRound`). */
+/** A round that called nothing and handed nothing back is told this once; a second in a row ends the leg, its words in
+ *  prose taken as the report (`proseReport`), or with `NO_REPORT_ERROR` where it said none. No count of rounds ends a
+ *  leg, as none ends a plain agent's: each request is held to its task's money room before it is sent (`heldRound`). */
 const NUDGE = 'Continue with the tools, and call `report` when done.';
 /** After a round with no final output: whether the leg has now been told to carry on, or `end` on a second such round. */
 const afterRound = (history: ChatMessage[], round: { readonly calls: readonly ToolCall[]; readonly nudged: boolean }): boolean | 'end' => {
@@ -43,6 +43,11 @@ const afterRound = (history: ChatMessage[], round: { readonly calls: readonly To
   if (round.nudged) return 'end';
   history.push({ role: 'user', content: NUDGE });
   return true;
+};
+/** How a leg ends on its second round in a row with no output: what it said before and after the nudge. */
+const unreportedEnd = (said: readonly string[]): WorkerEvent => {
+  const prose = proseReport(said);
+  return prose === null ? NO_REPORT_ERROR : { type: 'output', output: prose, source: 'final-message' };
 };
 const prefixOf = (report: ReportContext | undefined): string => `${PREFIX}\n${report === undefined ? REPORT_RULE : FINAL_MESSAGE_RULE}`;
 
@@ -149,7 +154,7 @@ async function* leg({ spec, provider, o, history }: Session, input: string, sign
   const { report, invocation, room } = options;
   history.push({ role: 'user', content: input });
   let total = EMPTY_USAGE;
-  let nudged = false;
+  let nudged = false, unreported = '';
   for (;;) {
     // The round's words were said as they came (`liveOf`); its end says what it cost.
     const r = yield* heldRound(provider, spec.model, { shown: shownTo(provider, history, RAW.keepOutputs), signal, report, invocation, spec, room });
@@ -175,10 +180,11 @@ async function* leg({ spec, provider, o, history }: Session, input: string, sign
     }
     const next = afterRound(history, { calls: r.calls, nudged });
     if (next === 'end') {
-      yield NO_REPORT_ERROR;
+      yield unreportedEnd([unreported, r.text]);
       return;
     }
     nudged = next;
+    unreported = r.text;
   }
 }
 

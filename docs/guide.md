@@ -97,7 +97,8 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
    `/key`, run a local model on Ollama, or add a model server with `/model add`: each stands in `/model` beside your
    CLIs. With a ChatGPT plan in Briefy as your chat, your first line asks first whether to keep that chat. Each new
    folder asks once which model answers there; a model of your own you chose in another folder is offered first, and
-   the answer is kept for that folder.
+   the answer is kept for that folder. Under each reply, the chat names the model that answered it, as its vendor
+   reported it.
 4. **Watch it work.** Workers on the left, sorted by what needs you; the chat in the middle; the board on the right
    with **Needs you**, **Working**, **Landing**, **Pull requests** and **Done today**. Below
    full-auto, a card asks before most risky steps.
@@ -268,6 +269,9 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   interrupted by the stop stays visible on its task as `not delivered`.
 - **Worker records stay with the task.** Research notes, plans, handoffs and deferred work belong in reports or
   follow-up tasks; commits adding those records are refused. Requested product docs and assets belong in the repo.
+- **A worker that answers in prose is still checked.** A worker on an API key or a local model that ends with
+  plain words instead of a report, even after being asked once more for one, has those words taken as its report:
+  its changed files are read from its commits, and the repo's checks decide, as for any report.
 - **A silent start has a limit.** A worker with no activity at the start of a turn is
   interrupted after five minutes; a card waiting on you holds the clock. Before work has begun, Briefy allows at most
   two silent attempts across the available routes, then reports the failure and waits for you. For **Add rate limiting
