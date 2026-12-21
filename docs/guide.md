@@ -501,6 +501,10 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   command made it, and no login the worker sends is passed on. Briefy delivers the work itself.
   HTTP cards name the URL's host and port; approvals cover that port only, and the list covers HTTP 80 and HTTPS 443.
   Unreadable request authorities are refused without a permission card.
+- **Your MCP servers in the chat.** The chat on the Codex CLI you installed starts the MCP servers your own Codex
+  config names, outside the sandbox as your CLI does. Each of their tool calls goes to Briefy's rules and its card
+  first, as in the other chats, whatever approval your config gives that server or tool. The servers the folder's own
+  `.codex/config.toml` names stay off.
 - **Your logins, never Briefy's.** See [Your agents](#your-agents). Your own CLIs' login
   files are hidden inside the sandbox. A sign-in you make inside an agent's tab can stay in that agent's own home.
 - **Your home's dot-files are closed.** Every dot-file and dot-folder in your home is hidden from a worker, but package

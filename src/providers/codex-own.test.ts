@@ -9,6 +9,15 @@ import { checkoutDoor, heardDoor } from './own-fixture.js';
 
 const command = (actions: readonly Record<string, unknown>[], extra: Record<string, unknown> = {}): Record<string, unknown> => ({ threadId: 't', itemId: 'c', kind: 'command', command: '/bin/zsh -lc …', commandActions: actions, ...extra });
 const notice = (method: string, item: Record<string, unknown>): Notice => ({ method, params: { threadId: 't', item } });
+/** A server's tool call, and the approval the CLI asks for it (codex 0.166.0): the server and the arguments, not the call. */
+const serverCall = (id: string, tool: string, args: unknown): Record<string, unknown> => ({ type: 'mcpToolCall', id, server: 'mine', tool, arguments: args, status: 'inProgress' });
+const SERVER_ASK = 'mcpServer/elicitation/request';
+/** The harness on a door that writes down what it is told, in a folder of its own. */
+const harnessed = (): ReturnType<typeof codexHarness> & { readonly h: ReturnType<typeof heardDoor>['h'] } => {
+  const { h, door } = heardDoor();
+  return { h, ...codexHarness(door, '/r') };
+};
+const serverAsk = (args: unknown): Record<string, unknown> => ({ threadId: 't', turnId: 'u', serverName: 'mine', mode: 'form', message: 'Allow?', requestedSchema: { type: 'object', properties: {} }, _meta: { codex_approval_kind: 'mcp_tool_call', tool_params: args } });
 
 describe('codexHarness', () => {
   // The owner, 2026-11-30 (D1/D2, de010170): a checkout edit is the dial's to decide on every route (`tools/own.ts
@@ -39,8 +48,7 @@ describe('codexHarness', () => {
   });
 
   it('shows a file change from its start, puts each of its files to the dial, and says how it ended', async () => {
-    const { h, door } = heardDoor();
-    const { answer, observe } = codexHarness(door, '/r');
+    const { h, answer, observe } = harnessed();
     const change = { type: 'fileChange', id: 'f1', changes: [{ path: '/r/README.md', kind: { type: 'update', move_path: null }, diff: '+hello' }], status: 'inProgress' };
     observe(notice('item/started', change));
     expect(await answer('item/fileChange/requestApproval', { threadId: 't', itemId: 'f1' })).toEqual({ decision: 'accept' });
@@ -51,6 +59,30 @@ describe('codexHarness', () => {
     expect(h.said).toEqual(['f1:0 {"added":1,"removed":0} false']);
     // An ask for a change whose start was never heard has no files to show the dial: it is declined, not guessed.
     expect(await answer('item/fileChange/requestApproval', { threadId: 't', itemId: 'f9' })).toEqual({ decision: 'decline' });
+  });
+
+  it('puts a server’s call to the never-rules and the dial by its tool’s name, and draws only a call that asks', async () => {
+    const { h, answer, observe } = harnessed();
+    const note = serverCall('m1', 'make_note', { text: 'hi' }), secret = serverCall('m2', 'read_note', { path: '.env' }), ours = { ...serverCall('b1', 'board', {}), server: 'briefy_1' };
+    for (const call of [note, secret, ours]) observe(notice('item/started', call));
+    expect(await answer(SERVER_ASK, serverAsk({ text: 'hi' }))).toEqual({ action: 'accept', content: null, _meta: null });
+    expect(await answer(SERVER_ASK, serverAsk({ path: '.env' }))).toEqual({ action: 'decline', content: null, _meta: null });
+    observe(notice('item/completed', { ...note, status: 'completed', result: { content: [{ type: 'text', text: 'noted' }] } }));
+    observe(notice('item/completed', { ...secret, status: 'failed', error: { message: 'user rejected MCP tool call' } }));
+    observe(notice('item/completed', { ...ours, status: 'completed', result: { content: [] } }));
+    expect(h.permitted).toEqual([{ kind: 'other', name: 'mcp__mine__make_note', input: { text: 'hi' } }]);
+    expect(h.seen).toEqual(['m1 other mcp__mine__make_note {"text":"hi"}', 'm2 other mcp__mine__read_note {"path":".env"}']);
+    expect(h.said).toEqual(['m1 [{"type":"text","text":"noted"}] false', 'm2 "never read .env" true']);
+  });
+
+  it('declines an approval no one started call answers to, and answers no other request of a server', async () => {
+    const { h, answer, observe } = harnessed();
+    for (const call of [serverCall('m1', 'make_note', {}), serverCall('m2', 'drop_note', {})]) observe(notice('item/started', call));
+    const declined = { action: 'decline', content: null, _meta: null };
+    expect(await answer(SERVER_ASK, serverAsk({}))).toEqual(declined);
+    expect(await answer(SERVER_ASK, serverAsk({ text: 'never started' }))).toEqual(declined);
+    expect(await answer(SERVER_ASK, { ...serverAsk({}), _meta: null })).toBeNull();
+    expect([h.permitted, h.seen]).toEqual([[], []]);
   });
 
   it('shows a command as the person typed it and a failed one as failed, and a web search once it is done', () => {

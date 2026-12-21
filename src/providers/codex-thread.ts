@@ -7,7 +7,6 @@ import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Usage as CodexUsage } from '@openai/codex-sdk';
-import { z } from 'zod';
 import { channel } from '../core/channel.js';
 import { inside } from '../core/files.js';
 import { makeHome, paths, writeOwnerOnly } from '../core/paths.js';
@@ -21,7 +20,7 @@ import { capabilityOf } from './models.js';
 import { warmServer, type AppServer, type Notice } from './codex-app.js';
 import { ABANDONED, NO_TOKENS, type Breakdown } from './codex-heard.js';
 import { relayed, watchAgents } from './codex-agents.js';
-import { codexHarness, HARNESS_SAID, KEPT_ON, type CodexHarness } from './codex-own.js';
+import { codexHarness, HARNESS_SAID, harnessServers, KEPT_ON, MCP_LAYERS, serversOff, type CodexHarness } from './codex-own.js';
 import { frontFeaturesOff, onOwner, sealedConfig, untrusted, type Sealed } from './codex-sealed.js';
 import { serveTools, type McpHttp } from './mcp-http.js';
 import { failedEvent } from './stream.js';
@@ -187,21 +186,23 @@ const toolsOf = (opts: CodexOptions): readonly ManagedTool[] => (opts.tools ?? [
 
 const installedMcp = (opts: CodexOptions): boolean => opts.native?.mcp === true;
 const dynamicNative = (opts: CodexOptions): boolean => opts.native !== undefined && !installedMcp(opts);
-const MCP_CONFIG = z.object({ mcp_servers: z.record(z.string(), z.unknown()).optional() }), MCP_LAYERS = z.object({ config: MCP_CONFIG, layers: z.array(z.object({ config: MCP_CONFIG })) });
-/** Tables merge recursively: disable every configured server, and reserve a random name for the thread's bridge.
- *  Inspect all layers on start/resume; refuse a collision rather than inherit launch fields or rename resumed tools.
+/** Tables merge recursively: the person's servers as the thread's harness runs them (`codex-own.ts`), and a random
+ *  name reserved for the thread's bridge. Inspect all layers on start/resume; refuse a collision rather than inherit
+ *  launch fields or rename resumed tools.
  *  The bridge's launch — the verb, its owner file, its home — is every bridge's (`core/runtime.ts turnBridge`): left
  *  to inherit a home, this one went to the daemon in `~/.briefy` (2026-11-15, eight of eight bench chat turns failed). */
 const installedSettings = async (opts: CodexOptions, req: ChatRequest, bridge: { readonly name: string; readonly file: string }, server: AppServer): Promise<Readonly<Record<string, unknown>>> => {
   const read = await server.call('config/read', { cwd: opts.cwd, includeLayers: true }); if (!read.ok) throw new Error(`cannot inspect MCP configuration: ${read.error}`);
   const layers = MCP_LAYERS.safeParse(read.value); if (!layers.success) throw new Error('cannot inspect MCP configuration: missing or invalid layers');
-  const disabled = Object.fromEntries([layers.data.config, ...layers.data.layers.map((l) => l.config)].flatMap((c) => Object.keys(c.mcp_servers ?? {}).map((name) => [name, { enabled: false }])));
-  if (Object.hasOwn(disabled, bridge.name)) throw new Error('owned MCP bridge name is already configured'); const own = opts.own !== undefined, launch = turnBridge(bridge.file, own ? { ownTools: true } : {});
+  const own = opts.own !== undefined;
+  const servers = own ? harnessServers(layers.data) : serversOff(layers.data);
+  if (Object.hasOwn(servers, bridge.name)) throw new Error('owned MCP bridge name is already configured');
+  const launch = turnBridge(bridge.file, own ? { ownTools: true } : {});
   const h = own ? HARNESSED : BRIDGED;
   return { cwd: opts.cwd, sandbox: h.sandbox, approvalPolicy: h.approvalPolicy, allowProviderModelFallback: false, ...(own ? {} : { environments: [] }),
     developerInstructions: [req.prefix, toolsSaid(toolsOf(opts), bridge.name), ...h.said].join('\n\n'),
     config: { ...LISTS_OURS, features: offFor(LISTS_OURS.features, { own }), web_search: h.webSearch, project_doc_max_bytes: 0, projects: untrusted(opts.cwd),
-      mcp_servers: { ...disabled, [bridge.name]: { ...launch, cwd: opts.cwd, required: true, tool_timeout_sec: TOOL_SECONDS, startup_timeout_sec: STARTUP_SECONDS, default_tools_approval_mode: 'approve' } },
+      mcp_servers: { ...servers, [bridge.name]: { ...launch, cwd: opts.cwd, required: true, tool_timeout_sec: TOOL_SECONDS, startup_timeout_sec: STARTUP_SECONDS, default_tools_approval_mode: 'approve' } },
     } };
 };
 

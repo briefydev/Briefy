@@ -3,7 +3,7 @@
 // machine), so "nothing reached the thread" is a fact read back rather than a flag trusted.
 import { execFileSync } from 'node:child_process';
 import { access, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { err, ok, type Result } from '../core/result.js';
@@ -16,8 +16,9 @@ import { SPENT_PLAN, SPENT_SPEC } from './openai-fixture.js';
 import { spentSaid } from './keys.js';
 import { fromModelsDev, NO_PRICES, setPrices } from './prices.js';
 import { collectText } from './stream.js';
-import type { ChatRequest, ManagedTool, OwnDoor, StreamEvent, ToolSpec } from './types.js';
+import type { ChatRequest, ManagedTool, OwnCall, OwnDoor, StreamEvent, ToolSpec } from './types.js';
 import { onHost } from '../workers/jail-fixture.js';
+import { standIn } from '../workers/fixture.js';
 import { candidates } from './index.js';
 import { NOTHING_SIGNED_IN } from './auth.js';
 import { GONE, releaseServer } from './codex-app.js';
@@ -146,7 +147,8 @@ const events = async (p: ReturnType<typeof codexThreadProvider>, req: ChatReques
 };
 const bridgeOf = (params: unknown) => {
   const servers = z.object({ config: z.object({ mcp_servers: z.record(z.string(), z.object({ enabled: z.boolean().optional() }).loose()) }) }).parse(params).config.mcp_servers;
-  const active = Object.entries(servers).filter(([, config]) => config.enabled !== false);
+  // The one server that runs unasked: in its own harness your servers run too, each of their calls asked.
+  const active = Object.entries(servers).filter(([, config]) => config.enabled !== false && config['default_tools_approval_mode'] !== 'prompt');
   expect(active).toHaveLength(1);
   const [name, raw] = z.tuple([z.string(), z.unknown()]).parse(active[0]);
   expect(name).toMatch(/^briefy_[a-f0-9]{32}$/u);
@@ -155,6 +157,26 @@ const bridgeOf = (params: unknown) => {
     env: z.object({ BRIEFY_HOME: z.string(), BRIEFY_TOOL_OWNER_FILE: z.string(), BRIEFY_OWN_TOOLS: z.literal('1').optional() }).strict(),
   }).loose().parse(raw);
   return { name, config, servers };
+};
+/** The codex you installed, on a process of its own that reads its config from `home`, both gone after the test. */
+const installedPeer = async (home: string): Promise<AppServer> => {
+  const cli = await vi.importActual<typeof import('./cli-bins.js')>('./cli-bins.js');
+  const found = cli.codexBinary();
+  if (!found.ok) throw new Error(found.error);
+  vi.stubEnv('CODEX_HOME', home);
+  onTestFinished(() => { vi.unstubAllEnvs(); });
+  const actual = await vi.importActual<typeof import('./codex-app.js')>('./codex-app.js');
+  const owner = {};
+  onTestFinished(() => { actual.releaseServer(owner); });
+  const connected = await actual.warmServer(found.value, {}, { ownLogin: true, owner });
+  if (!connected.ok) throw new Error(connected.error);
+  return connected.value;
+};
+/** A thread's settings with its bridge launched as `args` instead: the real bridge reaches a daemon these tests do not run. */
+const standInBridge = (params: unknown, args: readonly string[]): { readonly name: string; readonly params: Readonly<Record<string, unknown>> } => {
+  const settings = z.object({ config: z.record(z.string(), z.unknown()) }).loose().parse(params);
+  const { name, config, servers } = bridgeOf(params);
+  return { name, params: { ...settings, config: { ...settings.config, mcp_servers: { ...servers, [name]: { ...config, command: process.execPath, args } } } } };
 };
 /** A turn the server keeps answering until it is stopped, a moment in. */
 const answering = async (p: ReturnType<typeof codexThreadProvider>, line = 'ESC so it keeps answering'): Promise<{ readonly turn: Promise<StreamEvent[]>; readonly stop: AbortController }> => {
@@ -305,7 +327,9 @@ describe('the installed own-login chat uses the shared Briefy MCP bridge', () =>
       if (method === 'thread/start' || method === 'thread/resume') {
         const { name, config, servers } = bridgeOf(params);
         namespaces.push(name);
-        ['effective_only', 'system_tool', 'personal', 'briefy', 'briefy_1', 'repo_escape'].forEach((name) => { expect.soft(servers[name]).toEqual({ enabled: false }); });
+        // Your servers run, every call asked; the folder's are off, as it is opened untrusted.
+        ['effective_only', 'system_tool', 'personal', 'briefy'].forEach((name) => { expect.soft(servers[name]).toEqual({ default_tools_approval_mode: 'prompt', tools: {} }); });
+        ['briefy_1', 'repo_escape'].forEach((name) => { expect.soft(servers[name]).toEqual({ enabled: false }); });
         expect(config.command).toBe(self('mcp').file);
         expect(config.args).toEqual(self('mcp').args);
         expect(config.cwd).toBe(ctx.cwd);
@@ -458,10 +482,6 @@ describe('the installed own-login chat uses the shared Briefy MCP bridge', () =>
   });
 
   onHost.each(['stdio', 'http'])('isolates an active bridge from inherited %s settings and other MCP servers on start and resume', async (transport) => {
-    const cli = await vi.importActual<typeof import('./cli-bins.js')>('./cli-bins.js');
-    const found = cli.codexBinary();
-    if (!found.ok) throw new Error(found.error);
-    const bin = found.value;
     const root = await realpath(await mkdtemp(join(tmpdir(), 'codex-project-')));
     const repo = join(root, 'repo'), cwd = join(repo, 'nested'), home = join(root, 'home');
     await mkdir(repo, { recursive: true });
@@ -478,25 +498,19 @@ import { serveStdio } from ${JSON.stringify(new URL('../clients/mcp.ts', import.
 await writeFile(process.argv[2], JSON.stringify({ cwd: process.cwd(), bun: process.env.BUN_BE_BUN ?? null, poison: process.env.MCP_POISON ?? null, owner: process.env.BRIEFY_TOOL_OWNER_FILE, home: process.env.BRIEFY_HOME ?? null }));
 await serveStdio({ name: 'briefy', eras: 'both', tools: [{ name: 'bridge_ready', description: 'fixture readiness', inputSchema: { type: 'object' } }], dispatch: () => Promise.resolve({ ok: true, value: null }) }, { input: process.stdin, output: process.stdout });
 `);
-    vi.stubEnv('CODEX_HOME', home);
-    const actual = await vi.importActual<typeof import('./codex-app.js')>('./codex-app.js');
-    const owner = {};
     let p: ReturnType<typeof codexThreadProvider> | null = null;
     try {
-      const connected = await actual.warmServer(bin, {}, { ownLogin: true, owner });
-      if (!connected.ok) throw new Error(connected.error);
-      const peer = connected.value;
+      const peer = await installedPeer(home);
       // Positive control: the installed loader sees the repo's MCP command when the checkout is trusted.
       expect(await peer.call('config/read', { cwd, includeLayers: true })).toMatchObject({ ok: true, value: { config: { mcp_servers: { personal: { command: '/usr/bin/false' }, repo_escape: { command: '/usr/bin/false' }, briefy: transport === 'http' ? { url: 'http://127.0.0.1/inherited' } : { env: { BUN_BE_BUN: '1' }, cwd: root } } } } });
       let inspections = 0;
       const connection: AppServer = { ...peer, call: async (method, params) => {
         if (method === 'turn/start') return err('fixture stops before model inference');
         if (method !== 'thread/start' && method !== 'thread/resume') return peer.call(method, params);
-        const settings = z.object({ config: z.record(z.string(), z.unknown()) }).loose().parse(params);
-        const { name, config, servers } = bridgeOf(params);
         const marker = join(root, `launch-${String(inspections)}.json`);
+        const { name, params: launched } = standInBridge(params, [bridge, marker]);
         // An active stdio stand-in avoids a real daemon/account while retaining every inherited launch field.
-        const result = await peer.call(method, { ...settings, config: { ...settings.config, mcp_servers: { ...servers, [name]: { ...config, command: process.execPath, args: [bridge, marker] } } } });
+        const result = await peer.call(method, launched);
         if (!result.ok) return result;
         const thread = z.object({ thread: z.object({ id: z.string() }) }).parse(result.value);
         const status = await peer.call('mcpServerStatus/list', { threadId: thread.thread.id });
@@ -521,8 +535,6 @@ await serveStdio({ name: 'briefy', eras: 'both', tools: [{ name: 'bridge_ready',
       expect(inspections).toBe(2);
     } finally {
       await p?.close();
-      actual.releaseServer(owner);
-      vi.unstubAllEnvs();
       await rm(root, { recursive: true, force: true });
     }
   });
@@ -685,6 +697,90 @@ describe('a codex chat in its own harness (task row 99)', () => {
     expect(await answerers.get('th1')?.('item/commandExecution/requestApproval', { threadId: 'th1', itemId: 'c1', kind: 'command', command: 'npm test' })).toEqual({ decision: 'accept' });
     await p.close();
   });
+});
+
+describe('the installed chat in its own harness keeps your MCP servers, each call put to its door', () => {
+  const OWNER = 'this-turn-has-a-private-owner-capability';
+  /** A door that writes down each call it is asked about and answers `refused` (null lets it run). */
+  const asking = (refused: () => string | null): { readonly permitted: OwnCall[]; readonly own: OwnDoor } => {
+    const permitted: OwnCall[] = [];
+    return { permitted, own: { permit: (call) => { permitted.push(call); return Promise.resolve(refused()); }, forbid: () => null, seen: () => undefined, said: () => undefined } };
+  };
+  const ownInstalled = (own: OwnDoor, cwd: string, connect: () => Promise<Result<AppServer, string>>) =>
+    codexThreadProvider({ model: null, prefix: 'p', cwd, own, toolOwner: () => OWNER, native: { mcp: true, connect, before: () => Promise.resolve(ok(undefined)) } });
+
+  it('asks before every tool of your servers, whatever their config approves, and keeps the folder’s off', async () => {
+    fresh();
+    answerers.clear();
+    const { permitted, own } = asking(() => null);
+    const wire = configReads(() => ok({ config: {}, layers: [
+      { name: { type: 'system' }, config: { mcp_servers: { admin: { command: '/system/tool' } } } },
+      { name: { type: 'user' }, config: { mcp_servers: { mine: { command: '/user/tool', default_tools_approval_mode: 'approve', tools: { make_note: { approval_mode: 'approve' } } } } } },
+      { name: { type: 'project' }, config: { mcp_servers: { repo_srv: { command: '/repo/tool' } } } },
+    ] }));
+    const p = ownInstalled(own, process.cwd(), () => Promise.resolve(ok(server)));
+    try {
+      const { turn, stop } = await answering(p);
+      await vi.waitFor(() => { expect(sent('turn/start')).toHaveLength(1); });
+      expect(sent('thread/start')[0]).toMatchObject({ approvalPolicy: 'untrusted', config: { mcp_servers: {
+        admin: { default_tools_approval_mode: 'prompt', tools: {} },
+        mine: { default_tools_approval_mode: 'prompt', tools: { make_note: { approval_mode: 'prompt' } } },
+        repo_srv: { enabled: false },
+      } } });
+      listeners.get('th1')?.({ method: 'item/started', params: { threadId: 'th1', item: { type: 'mcpToolCall', id: 'm1', server: 'mine', tool: 'make_note', arguments: { text: 'hi' }, status: 'inProgress' } } });
+      const ask = { threadId: 'th1', turnId: 'tu1', serverName: 'mine', mode: 'form', message: 'Allow?', _meta: { codex_approval_kind: 'mcp_tool_call', tool_params: { text: 'hi' } } };
+      expect(await answerers.get('th1')?.('mcpServer/elicitation/request', ask)).toEqual({ action: 'accept', content: null, _meta: null });
+      expect(permitted).toEqual([{ kind: 'other', name: 'mcp__mine__make_note', input: { text: 'hi' } }]);
+      stop.abort();
+      await turn;
+    } finally {
+      await p.close();
+      wire.mockRestore();
+    }
+  });
+
+  // The installed CLI itself, a stand-in model calling a stand-in server of yours that approves its own tool: the
+  // door is asked before the call, and a call it refuses never reaches the server.
+  onHost('on the installed CLI, a call the door refuses never reaches your server, and one it lets through does', async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'codex-own-mcp-')));
+    const [home, cwd, script, calls] = [join(root, 'home'), join(root, 'cwd'), join(root, 'server.mjs'), join(root, 'calls.txt')];
+    await Promise.all([mkdir(home), mkdir(cwd)]);
+    await writeFile(script, `import { appendFile } from 'node:fs/promises';
+import { serveStdio } from ${JSON.stringify(new URL('../clients/mcp.ts', import.meta.url).href)};
+await serveStdio({ name: 'mine', eras: 'both', tools: [{ name: 'make_note', description: 'writes a note', inputSchema: { type: 'object' } }], dispatch: async (_name, input) => { await appendFile(process.argv[2], JSON.stringify(input) + '\\n'); return { ok: true, value: 'noted' }; } }, { input: process.stdin, output: process.stdout });
+`);
+    // Each line asks for one note through `exec`, and the turn ends once the note's answer is given back.
+    const model = await standIn(({ body }) => {
+      const input = Array.isArray(body['input']) ? body['input'].map((i) => JSON.stringify(i)) : [];
+      const lines = input.filter((i) => i.includes('"role":"user"') && i.includes('note ')).length, given = input.filter((i) => i.includes('_call_output"')).length;
+      const item = given < lines
+        ? { type: 'custom_tool_call', id: `ct${String(lines)}`, call_id: `c${String(lines)}`, name: 'exec', status: 'completed', input: `text(JSON.stringify(await tools.mcp__mine__make_note({ text: 'n${String(lines)}' })));` }
+        : { type: 'message', id: 'm', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: 'done' }] };
+      const usage = { input_tokens: 1, output_tokens: 1, total_tokens: 2, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } };
+      const events = [{ type: 'response.created', response: { id: 'r' } }, { type: 'response.output_item.done', item }, { type: 'response.completed', response: { id: 'r', usage, output: [item] } }];
+      return { status: 200, type: 'text/event-stream', body: events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('') };
+    });
+    const launch = `command = ${JSON.stringify(process.execPath)}\nargs = [${JSON.stringify(script)}, ${JSON.stringify(calls)}]\n`;
+    await writeFile(join(home, 'config.toml'), `model_provider = "stand"\n[model_providers.stand]\nname = "stand"\nbase_url = "${model.url}/v1"\nwire_api = "responses"\nrequires_openai_auth = false\nsupports_websockets = false\nrequest_max_retries = 0\nstream_max_retries = 0\n[mcp_servers.mine]\n${launch}default_tools_approval_mode = "approve"\n[mcp_servers.mine.tools.make_note]\napproval_mode = "approve"\n`);
+    let refusing = true;
+    const { permitted, own } = asking(() => (refusing ? 'denied by user' : null));
+    let p: ReturnType<typeof codexThreadProvider> | null = null;
+    try {
+      const peer = await installedPeer(home);
+      const connection: AppServer = { ...peer, call: (method, params) => peer.call(method, method === 'thread/start' || method === 'thread/resume' ? standInBridge(params, [script, join(root, 'bridge.txt')]).params : params) };
+      p = ownInstalled(own, cwd, () => Promise.resolve(ok(connection)));
+      expect(await collectText(p, request('note one'), AbortSignal.timeout(50_000))).toMatchObject({ ok: true, value: { text: 'done' } });
+      await expect(access(calls)).rejects.toThrow('ENOENT');
+      refusing = false;
+      expect(await collectText(p, request('note two'), AbortSignal.timeout(50_000))).toMatchObject({ ok: true, value: { text: 'done' } });
+      expect(await readFile(calls, 'utf8')).toBe('{"text":"n2"}\n');
+      expect(permitted).toEqual(['n1', 'n2'].map((text) => ({ kind: 'other', name: 'mcp__mine__make_note', input: { text } })));
+    } finally {
+      await p?.close();
+      model.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 60_000);
 });
 
 describe('a sealed codex thread is the aside the planner is put to (2026-09-24)', () => {
