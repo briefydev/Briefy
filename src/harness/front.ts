@@ -4,7 +4,7 @@ import { cliLoginStatuses, type CliLogin } from '../providers/keys.js';
 import { randomUUID } from 'node:crypto';
 import type { TabContext } from '../browser/protocol.js';
 import type { Door } from '../core/relay.js';
-import type { TurnKind, WaitingLine } from '../core/events.js';
+import type { NewsAbout, TurnKind, WaitingLine } from '../core/events.js';
 import { assemblePrefix } from '../core/prefix.js';
 import { cancellationSignal, withinStop, withoutCancellation } from '../core/abort.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
@@ -36,7 +36,7 @@ import { createActions, createLater, endedNews, forcedKind, holds, isAction, lat
 import { filingIn } from './turn-filed.js'; import { createLane, type Caller, type Filing, type Own } from './front-lane.js';
 import { keptLines } from './turn-join.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
-import { FOLLOWS, handedOut } from './front-follow.js';
+import { ANSWERS, FOLLOWS, handedOut } from './front-follow.js';
 import { frontRequestAnswer, frontRequestValue } from './front-request.js';
 import { log } from '../core/log.js'; import { steering } from './front-steer.js'; import { pictured } from './front-images.js'; import { showing } from '../providers/picture.js';
 import { local, saidIn, answeredHere, doorOf } from './front-local.js';
@@ -81,7 +81,7 @@ export type Front = FrontTools & Pick<Taken, 'again'> & {
    *  and a line typed meanwhile queues behind it: one turn at a time, in the order things happened. Resolves when
    *  the report is over. The bus wakes it (`front-wake.ts`); it is on the type so a test can wake it by hand.
    *  `routine` (task row 62): news the wake read as routine is said as it landed, with no model on the path. */
-  readonly wake: (input: string, how?: { readonly routine?: boolean; readonly turnId?: string }) => Promise<void>;
+  readonly wake: (input: string, how?: { readonly routine?: boolean; readonly turnId?: string; readonly news?: readonly NewsAbout[]; /** A worker's question waits on the chat. */ readonly asks?: boolean }) => Promise<void>;
   /** A task filed with its fields as fields — the delegate tool's door, opened to the daemon itself (T8: the
    *  sites repo's module tasks). No model on the path; the ack line back. */
   readonly file: (line: string, said?: Said) => Promise<string>;
@@ -276,7 +276,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     turnId = `t${String(n += 1)}`;
     [turnKind, turnLine, turnDoor, toolOwner, turnFrom] = [kind, line, door, by.owner ?? randomUUID(), by.from === undefined ? {} : { from: by.from }];
   };
-  const wake = createWake({ bus: o.bus, push: (input, routine) => front.wake(input, { routine }), taskOf: (id) => taskIn(o.store, id) ?? null });
+  const wake = createWake({ bus: o.bus, push: (input, routine, news, asks) => front.wake(input, { routine, news, asks }), taskOf: (id) => taskIn(o.store, id) ?? null });
   const handed = handedOut({ store: { task: (id) => o.store.task(id), goal: (id) => o.store.goal(id) } });
   /** A turn on the model, and its own again once the work it handed out has come to rest (`front-follow.ts`), off the first one's stop. */
   const answered = async (caller: Parameters<typeof lane.line>[0], said: Parameters<typeof lane.line>[2], turn: () => Promise<Result<TurnResult, string>>): Promise<Result<TurnResult & Filing, string>> => {
@@ -285,12 +285,13 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     return r;
   };
   const alone = (): boolean => !closed && !held() && session.provider.toolMode !== 'none' && inForce(o.tasks.profile(), o.tasks.shadow().state) === 'full-auto';
-  const follow = (): void => {
+  // A worker's question is answered while the work runs; anything else waits until it has come to rest.
+  const follow = (asks = false): void => {
     if (!handed.any() || !alone()) return;
     void withoutCancellation(() => answered(undefined, undefined, () => {
-      if (!alone() || unheard(session.provider).length === 0 || !handed.rested()) return Promise.resolve(err('nothing to go on with'));
+      if (!alone() || unheard(session.provider).length === 0 || !(asks || handed.rested())) return Promise.resolve(err('nothing to go on with'));
       begin('event', '', 'here');
-      return onModel('event', `${EVENT_PREFIX}${FOLLOWS}`);
+      return onModel('event', `${EVENT_PREFIX}${asks ? ANSWERS : FOLLOWS}`);
     })).catch((e: unknown) => { log(`the chat could not go on by itself: ${e instanceof Error ? e.message : String(e)}`); });
   };
   const requests = keptLines({ get store() { return o.store; }, get repo() { return o.repo; } }, frontRequestAnswer, frontRequestValue);
@@ -335,7 +336,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     // carries it in its state, and on full-auto the end of the chat's own work is a turn of its own (`front-follow.ts`).
     wake: (input, how) => {
       news = digested(news, { lines: input.slice(EVENT_PREFIX.length).split('\n'), routine: how?.routine === true });
-      return local(o, how?.turnId ?? `t${String(n += 1)}`, { kind: 'event', input, answer: () => shownNews(input.slice(EVENT_PREFIX.length)) }).then((r) => { follow(); if (!r.ok) throw new Error(r.error); });
+      return local(o, how?.turnId ?? `t${String(n += 1)}`, { kind: 'event', input, ...(how?.news === undefined ? {} : { news: how.news }), answer: () => shownNews(input.slice(EVENT_PREFIX.length)) }).then((r) => { follow(how?.asks === true); if (!r.ok) throw new Error(r.error); });
     },
     file: (line, said) => delegated(growingDoor(() => ({ ...o }), o.growth), line, said ?? {}), again: taken.again,
     chooseRole: async (role, model) => {

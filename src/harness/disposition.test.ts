@@ -553,6 +553,14 @@ describe('a verdict no check ran', () => {
     expect(await takenClear(s, id)).toEqual(['ungated — none of the project’s checks ran on it', []]);
   });
 
+  // A worker that rewrote the script behind a declared check: the check ran on the base's script, and the merge names the change.
+  it('names check files the task changed, which its checks ran as the base has them, as a note on the merge', async () => {
+    const s = await fullAuto({ name: 'typecheck', run: 'sh scripts/tsc.sh' });
+    const id = filedTask(s.h, 'the work, its check script rewritten', { state: 'done', branch: 'briefy/task-pinned', adapter: 'codex', model: 'm1' });
+    s.h.bus.emit({ type: 'task.verified', taskId: id, passed: true, checks: [{ name: 'typecheck', ok: true, warning: true, pinned: ['scripts/tsc.sh'], evidence: 'warning: ran with the base’s script', rule: '' }] });
+    expect(await takenClear(s, id)).toEqual(['this task changed files its declared checks run, and they ran as the base has them — typecheck: scripts/tsc.sh', []]);
+  });
+
   // Step 4 (#179): full-auto merged a task whose `test` read ✗, because the judge had taken its report. And front-door E5:
   // on 2026-10-27 58 tasks were accepted with their full test run only timed out, each waiting for a person's /merge —
   // where the merge queue takes the merge, its whole-suite run vouches for them; a check that failed still holds.

@@ -5,6 +5,9 @@
 // Taken is on GitHub itself — Briefy's own comment on the issue — so a restart or a second daemon never takes it twice.
 import { z } from 'zod';
 import { attempt } from '../core/result.js';
+import { featureOn, heldConfig } from '../core/config.js';
+import { paths } from '../core/paths.js';
+import { repoKey } from '../core/same-path.js';
 import type { Gh } from './gh.js';
 import { OWN_MARK } from './pr-read.js';
 import { everyLook, type Away, type Looks } from './looks.js';
@@ -48,11 +51,15 @@ const lineOf = (i: Issue): string => [i.title, '', i.body.slice(0, BODY_CHARS), 
 
 export type IssueTaker = Looks;
 
-/** `file` is the front's door, in words it answers with (`→ implement #7 …`); absent — no front up — nothing is taken. */
-export const takeIssues = (d: { readonly gh: Gh; readonly cwd: string; readonly file: (() => ((line: string) => Promise<string>) | null); readonly everyMs?: number }): IssueTaker => {
+/** Whether the intake runs here: `/settings issues off` stops it everywhere, the folder in `issuesOff` here alone. */
+const intakeOn = async (path: string, folder: string): Promise<boolean> => { const config = await heldConfig(path); return featureOn(config, 'issues') && !config.issuesOff.includes(folder); };
+
+/** `file` is the front's door, in words it answers with (`→ implement #7 …`); absent — no front up — nothing is taken.
+ *  The config is read at each look, so turning the intake off counts at the next one. */
+export const takeIssues = (d: { readonly gh: Gh; readonly cwd: string; readonly file: (() => ((line: string) => Promise<string>) | null); readonly everyMs?: number; readonly config?: string }): IssueTaker => {
   const look = async (away: Away): Promise<void> => {
     const file = d.file();
-    if (file === null) return;
+    if (file === null || !(await away(intakeOn(d.config ?? paths.config, repoKey(d.cwd))))) return;
     let took = 0;
     for (const issue of await away(openIssues(d.gh, d.cwd))) {
       if (took >= AT_A_LOOK) return;

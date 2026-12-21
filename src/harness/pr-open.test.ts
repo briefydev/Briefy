@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createBus } from '../core/events.js';
 import { err, ok } from '../core/result.js';
 import { answering, bareOrigin, branchOf, commitMore, git, readyTask, type Ready } from './task-fixture.js';
-import { PR_DROPPED, prTask, rearmWaitingPrs } from './pr-open.js';
+import { PR_DROPPED, prTask, rearmWaitingPrs, sayPr } from './pr-open.js';
 import { PR_WAITS } from './pr-offline.js';
 import { tempDir, until } from '../workers/fixture.js';
 import { freshStore } from './fixture.js';
@@ -516,5 +516,19 @@ describe('/pr', () => {
     expect(updated.ok ? updated.value : updated.error).toContain('updated PR #7');
     expect(calls.filter((c) => c[1] === 'create')).toHaveLength(1);
     expect(r.store.prOf(r.id)).toMatchObject({ ok: true, value: { pushed: git(r.path, ['rev-parse', 'HEAD']).trim() } });
+  });
+
+  it('says each PR notice once until the PR changes, however often the watch reads it', () => {
+    const store = freshStore(), bus = createBus(), said: string[] = [];
+    bus.subscribe((e) => { if (e.type === 'task.alert' && e.kind === 'pr') said.push(e.detail); });
+    const id = store.addTask('add a file', 'implement');
+    if (!id.ok) throw id.error;
+    store.keepPr(id.value, { repo: '/r', number: 7, url: URL, branch: 'b', base: 'main', state: 'open', pushed: 'a'.repeat(40) });
+    for (let tick = 0; tick < 52; tick += 1) sayPr({ store, bus }, id.value, 'PR #7: could not keep CI evidence');
+    sayPr({ store, bus }, id.value, 'PR #7: GitHub status updated');
+    sayPr({ store, bus }, id.value, 'PR #7: could not keep CI evidence');
+    store.keepPr(id.value, { pushed: 'b'.repeat(40) });
+    sayPr({ store, bus }, id.value, 'PR #7: could not keep CI evidence');
+    expect(said).toEqual(['PR #7: could not keep CI evidence', 'PR #7: GitHub status updated', 'PR #7: could not keep CI evidence']);
   });
 });

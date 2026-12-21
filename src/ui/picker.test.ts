@@ -76,6 +76,17 @@ describe('what the picker’s tick means', () => {
     expect(tab('supervisor')).toBe(-1);
   });
 
+  it('draws a local model’s window on its row, and says when Briefy’s chat does not fit in it', () => {
+    const base = list();
+    const local: FrontListResult['fronts'][number] = { id: 'ollama:m', model: 'm', short: 'm', mark: '', quota: 'local', priced: false, selected: false };
+    const drawn = (window?: number | null): string => opts(picker(0, { ...base, fronts: [...base.fronts, window === undefined ? local : { ...local, window }] })).at(-1) ?? '';
+    expect([drawn(32_768), drawn(4096), drawn(null), drawn()].map((row) => row.replace(/^\s*\d+\.\s+m\s*/u, ''))).toEqual(['32,768-token window', '4,096-token window, too small', 'window not fixed', '']);
+  });
+
+  it('a worker waiting on a sign-in inside Briefy says so, never that it is not installed', () => {
+    expect(opts(picker(tab('worker'), frontList({ worker: 'v:big', by: 'signed out' })))[1]).toMatch(/✔\s+not signed in here$/u);
+  });
+
   // First-time walk, 2026-11-28: the reviewer tab said "follows you" on a model chosen to differ from the worker's.
   it('says why a worker runs its model, and why a reviewer differs, in words a first day reads', () => {
     const base = frontList({ worker: 'v:big', by: 'measured in this repo' });

@@ -20,6 +20,7 @@ import { ASIDE, spentOnTask } from './spend.js';
 import { LAND_MARKER } from './land-fix.js';
 import { newestVerdict } from './nothing-ran.js';
 import { testsSaid } from './test-files.js';
+import { pinnedNote } from '../workers/check-files.js';
 import { FINDING_CHECK_ASK } from '../workers/review-check.js';
 import { ownsWork } from './work-owner.js';
 import { pausedBy } from './legs.js';
@@ -40,10 +41,11 @@ const clausesOf = (asked: ReturnType<typeof parseBriefLine>, spec: string): read
   ...(spec !== '' || asked.doneWhen.length === 0 ? [] : [`It had to satisfy: ${asked.doneWhen.join(' · ')}`]),
 ];
 /** `suite`: what the verifier said of the tests the change cut (`test-files.ts testsSaid`). */
-export type ReviewAt = { readonly owner?: string; readonly suite?: string; /** What the task's checks kept of its result, and where its sheet is (`kept-shown.ts`). */ readonly kept?: string; readonly previous?: { readonly tip: string; readonly findings: readonly { readonly path: string; readonly line: number; readonly severity: string; readonly claim: string }[] } };
+export type ReviewAt = { readonly owner?: string; readonly suite?: string; /** What the verifier said of check files the task changed (`workers/check-files.ts pinnedNote`). */ readonly pins?: string; /** What the task's checks kept of its result, and where its sheet is (`kept-shown.ts`). */ readonly kept?: string; readonly previous?: { readonly tip: string; readonly findings: readonly { readonly path: string; readonly line: number; readonly severity: string; readonly claim: string }[] } };
 
 /** What the verifier said of the tests the change cut, for a review that is not handed the whole verdict. */
 export const verifiedTests = (store: Pick<Store, 'events'>, row: Pick<TaskRow, 'id'>): string => testsSaid(newestVerdict(store, row.id)?.checks ?? []);
+export const verifiedPins = (store: Pick<Store, 'events'>, row: Pick<TaskRow, 'id'>): string => pinnedNote(newestVerdict(store, row.id)?.checks ?? []);
 
 const reviewRange = (row: Pick<TaskRow, 'brief' | 'base'>, at: ReviewAt): string => {
   const resolution = row.brief.startsWith(LAND_MARKER);
@@ -56,6 +58,8 @@ const earlierReview = (at: ReviewAt): readonly string[] => at.previous === undef
   `Earlier findings:\n${JSON.stringify(at.previous.findings)}`,
   'Review changes since that tip and verify each earlier finding against the current files. Keep any earlier finding that still stands. Exclude changes merely imported from the landing branch. This incremental scope never waives data loss, security holes or broken Done-when requirements on old lines; report those with evidence.',
 ];
+/** What the verifier saw that the reviewer reads in the diff: tests cut, and files of a declared check the task changed. */
+const verifierSaw = (at: ReviewAt): readonly string[] => [...(at.suite === undefined || at.suite === '' ? [] : [`The verifier saw tests cut — ${at.suite}. Read that part of the diff and say whether the request asked for it.`]), ...(at.pins === undefined || at.pins === '' ? [] : [`The verifier saw that ${at.pins}. Read that part of the diff and say whether the request asked for it and whether the check still holds the work to what it held before.`])];
 /** Preserve the full review's brief verbatim; short jobs attach their evidence instead of reading git. */
 export const reviewLineOf = (row: Pick<TaskRow, 'id' | 'brief' | 'base'>, diff: 'git' | 'attached' = 'git', at: ReviewAt = {}): string => {
   const { line, spec } = splitSpec(row.brief);
@@ -73,7 +77,7 @@ export const reviewLineOf = (row: Pick<TaskRow, 'id' | 'brief' | 'base'>, diff: 
     ...(spec === '' ? [] : [reviewedSpec(spec, asked.doneWhen), REVIEW_HEAD]),
     ...(resolution ? ['Review only the conflict resolutions and subsequent edits this task made; main’s incoming changes and earlier branch work are already reviewed. An empty remerge diff means there are no conflict resolution changes to review.'] : []),
     diff === 'attached' ? 'Its diff follows.' : reviewRange(row, at),
-    ...(at.suite === undefined || at.suite === '' ? [] : [`The verifier saw tests cut — ${at.suite}. Read that part of the diff and say whether the request asked for it.`]),
+    ...verifierSaw(at),
     ...earlierReview(at),
     ...ASKS,
     FINDING_CHECK_ASK,

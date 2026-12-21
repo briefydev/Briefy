@@ -2,8 +2,9 @@
 // sandbox: they start one of their own, and a sandbox cannot be nested. A plain agent CLI asks the person to run such
 // a command outside its sandbox (Claude Code's sandbox escape, Codex's escalated shell). A worker here asks the same
 // way — its `outside` tool, or `briefy outside "<command>"` from its shell — and the daemon answers. The worker's own
-// permission gate decides (`harness/permissions.ts`): the person's card, on every dial, full-auto too. A yes runs that one command in
-// the task's folder, as the person, with no jail.
+// permission gate decides (`harness/permissions.ts`): the person's card, on every dial, full-auto too, and one "always" there
+// covers the project's runs outside but a line a guard holds. A yes runs that one command in the task's folder, as the
+// person, with no jail.
 import type { ChildProcess } from 'node:child_process';
 import { z } from 'zod';
 import { RAW } from '../core/budgets.js';
@@ -15,9 +16,9 @@ import { OUTSIDE_TOOL, UNJAILED } from './describe.js';
 import { unjailed } from './jail.js';
 import { runCommand, type Owned } from './raw-tools.js';
 
-const OUTSIDE_DESCRIPTION = 'Run one shell command outside the sandbox, in this task’s folder, as the person. Use it only for a tool that refuses to run inside the sandbox (SwiftPM, Bazel, xcodebuild and the like), never to get past a refusal of what the command does. The person approves it on a card, on full-auto too, and may say “always” for that exact command.';
+const OUTSIDE_DESCRIPTION = 'Run one shell command outside the sandbox, in this task’s folder, as the person. Use it only for a tool that refuses to run inside the sandbox (SwiftPM, Bazel, xcodebuild and the like), never to get past a refusal of what the command does. Docker, Podman and other container runtimes are refused inside the sandbox, because their daemon runs with the whole machine’s rights: run such a command with this tool. The person approves it on a card, on full-auto too, and one “always” covers this project’s commands outside the sandbox, except one that publishes, pays or reads a secret.';
 /** What a CLI worker with no tool list is told, in the instructions Briefy writes into its home (`codex-checkout.ts`). */
-export const OUTSIDE_NOTE = 'A tool that refuses to run inside the sandbox (SwiftPM, Bazel, xcodebuild and the like) runs with `briefy outside "<command>"`: one command, in this task’s folder, outside the sandbox, once the person allows it. It exits 1 when refused or failed. Never use it to get past a refusal of what the command does.';
+export const OUTSIDE_NOTE = 'A tool that refuses to run inside the sandbox (SwiftPM, Bazel, xcodebuild and the like) runs with `briefy outside "<command>"`: one command, in this task’s folder, outside the sandbox, once the person allows it. So does Docker, Podman or another container runtime: the sandbox refuses them, because their daemon runs with the whole machine’s rights. It exits 1 when refused or failed. Never use it to get past a refusal of what the command does.';
 const outsideShape = { command: z.string().min(1).describe('the exact shell command, run with /bin/sh -c in the task’s folder') };
 /** The tool as each worker's list holds it (`context-servers.ts`, `claude-code.ts`): its name, words and input. */
 export const OUTSIDE_SPEC = { name: OUTSIDE_TOOL, description: OUTSIDE_DESCRIPTION, shape: outsideShape };

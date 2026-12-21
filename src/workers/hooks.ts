@@ -151,7 +151,7 @@ const waiting = (dir: string, event: Hook['hook_event_name'], poll: string, o: {
 
 const timeoutFor = (event: HookEvent): number => (ANSWERED.has(event) ? Math.ceil(WORKER.askTimeoutMs / MS_PER_S) + PTY.hookSlackS : PTY.hookPlainS);
 
-const commandFor = (dir: string, event: HookEvent): string => (ANSWERED.has(event) ? waiting(dir, event, POLL_S, { timeoutS: timeoutFor(event) }) : writing(dir, event));
+export const commandFor = (dir: string, event: HookEvent): string => (ANSWERED.has(event) ? waiting(dir, event, POLL_S, { timeoutS: timeoutFor(event) }) : writing(dir, event));
 
 /** A hook handler as a CLI's settings carry one. */
 type Handler = Readonly<Record<string, unknown>>;

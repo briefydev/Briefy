@@ -17,6 +17,7 @@ import { useKeyRing } from '../providers/keys.js';
 import { textOnlyReach } from './claude-reach.js';
 import { attachArgs, claudeCodeAdapter, claudeCodeKeyAdapter } from './claude-code.js';
 import { claudeKeyReady } from './claude-key.js';
+import { hookScripts } from './worker-setup.js';
 import { blankScreen, rawSpawn, tempDir } from './fixture.js';
 import { eyeDriveFixture, screenshotFixture } from './browser-fixture.js';
 import type { BrowserAccess, BrowserInput } from './browser-tool.js';
@@ -223,8 +224,10 @@ describe('a Claude worker reads the repo’s instructions and none of its settin
     // `project` was the repo's settings.json with the instructions: its allow rules, its hooks, its env.
     expect(options['settingSources']).toEqual(['user']);
     expect(options['plugins']).toBeUndefined();
-    // No hook from a settings file or a plugin runs: one written with `args` would run outside the jail.
-    expect(options['settings']).toEqual({ disableAllHooks: true });
+    // No hook is switched off: those of yours that run inside the jail are all its home's settings hold
+    // (`worker-setup.ts jailedHooks`), and their scripts are read there.
+    expect(options['settings']).toBeUndefined();
+    expect([claudeCodeAdapter.shares, claudeCodeKeyAdapter.shares]).toEqual([hookScripts, hookScripts]);
     expect(options['additionalDirectories']).toEqual([cwd]);
     expect(options['env']).toMatchObject({ CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1' });
     // …which is why its brief does not send it to read them again (decision 26, `brief.ts RULES_REFERENCE`), either way.
@@ -548,7 +551,7 @@ describe('own-calls plan workers on the shared persistent driver', () => {
         '--tools', 'default', '--exclude-dynamic-system-prompt-sections', '--disallowedTools', 'Workflow,ScheduleWakeup,ListAgents',
         '--setting-sources', 'user', '--include-partial-messages', '--strict-mcp-config',
         '--json-schema', '--model', 'opus', '--resume', SESSION_ID,
-        '--settings', '{"disableAllHooks":true,"fastMode":true}', '--allowedTools', 'mcp__docs',
+        '--settings', '{"fastMode":true}', '--allowedTools', 'mcp__docs',
       ]));
       // The repo's packs, each as a plugin folder of Briefy's own, then the plugins the developer enabled for themselves.
       expect(run.args.slice(-4)).toEqual(['--plugin-dir', '/briefy/packs/video', '--plugin-dir', '/briefy/packs/sheet']);

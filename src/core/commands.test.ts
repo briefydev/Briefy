@@ -132,8 +132,9 @@ describe('the words a command declares (S22)', () => {
 describe('a name that is not a command', () => {
   it('goes to the chat model, and a slash line no handler takes answers in one line', () => {
     for (const line of ['/health is down', '/tmp is full', 'turn off ultracode', 'Turn off the feature flag in settings.ts']) expect(route(line), line).toEqual({ kind: 'chat', rule: 'default' });
-    // A typo of a name in the table, or a cut name, is still a command, for `noSuchCommand` to answer.
-    for (const line of ['/hlep', '/mrege 3', '/board']) expect(route(line), line).toEqual({ kind: 'command', rule: 'slash' });
+    // Only an exact name is a command: a cut one, for `noSuchCommand` to answer. A near miss is a chat line.
+    for (const line of ['/board', '/quit']) expect(route(line), line).toEqual({ kind: 'command', rule: 'slash' });
+    for (const line of ['/hlep', '/mrege 3', '/boadr', '/marge the two lists']) expect(route(line), line).toEqual({ kind: 'chat', rule: 'default' });
     expect(helpText('all').split('\n').length).toBeGreaterThan(MENU_COMMANDS.length);
     expect(helpText('all')).toContain('/diff <id> — Show what a task changed on its branch');
     expect(COMMANDS.flatMap((c) => [c.args, c.help]).join('\n')).not.toMatch(/\bgoal\b|\bgN\b/u);
@@ -150,10 +151,9 @@ describe('a name that is not a command', () => {
     expect(route('/settings plan-chat on').kind).toBe('command');
   });
 
-  it('names the command that was meant when it is one edit away, and keeps what was typed', () => {
-    expect(noSuchCommand('/hlep')).toBe('no such command: /hlep — did you mean /help?');
-    expect(noSuchCommand('/mrege 3')).toBe('no such command: /mrege — did you mean /merge 3?');
-    // A near miss on a name that was cut must not suggest it.
+  it('says where a cut name went, and guesses no command for any other', () => {
+    expect(noSuchCommand('/hlep')).toBe('no such command: /hlep — /help all lists every command');
+    expect(noSuchCommand('/mrege 3')).toBe('no such command: /mrege — /help all lists every command');
     expect(noSuchCommand('/boadr')).toBe('no such command: /boadr — /help all lists every command');
     expect(noSuchCommand('/board')).toBe('no such command: /board — the sidebar is the board; /status says what is running');
     expect(noSuchCommand('/usage')).toBe('no such command: /usage — /help all lists every command');

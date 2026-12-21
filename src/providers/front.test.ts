@@ -267,27 +267,38 @@ describe('remembering keep or move', () => {
       else process.env[CLAUDE.env] = shell;
     });
 
-    // Your key runs only what you put on it: the one chat that starts on a key unasked is the one you chose before.
+    // Your key runs only what you put on it: a new folder asks, the chat you chose before offered first, never started unasked.
     const IN_MODEL = 'Your other models are in /model.';
     const BILLS = 'A model on your API key bills that key.';
     it.each([
-      { said: 'asks nothing where the chat you chose is one of them: it is kept as this repo’s choice', answer: '', clis: true, lent: false, on: 'key', card: null },
-      { said: 'asks which CLI after “move”, of the CLIs alone, and says where the key’s models are', answer: 'move', clis: true, lent: false, on: 'cli', card: IN_MODEL },
-      { said: 'asks which CLI where that model was only lent to the chat: a loan is no choice to write down', answer: '', clis: true, lent: true, on: 'cli', card: IN_MODEL },
-      { said: 'asks which of the key’s models where no installed CLI can chat here, and says it bills the key', answer: 'move', clis: false, lent: false, on: 'key', card: BILLS },
-    ])('$said', async ({ answer, clis, lent, on, card }) => {
+      { said: 'asks in a new folder, the chat you chose before first, and keeps the answer as this repo’s choice', answer: '', clis: true, lent: false, on: 'key', card: [IN_MODEL, BILLS], offered: ['key', 'cli'] },
+      { said: 'asks which CLI after “move”, of the CLIs alone, and says where the key’s models are', answer: 'move', clis: true, lent: false, on: 'cli', card: [IN_MODEL], offered: ['cli'] },
+      { said: 'asks which CLI where that model was only lent to the chat: a loan is no choice to write down', answer: '', clis: true, lent: true, on: 'cli', card: [IN_MODEL], offered: ['cli'] },
+      { said: 'asks which of the key’s models where no installed CLI can chat here, and says it bills the key', answer: 'move', clis: false, lent: false, on: 'key', card: [BILLS], offered: ['key'] },
+    ])('$said', async ({ answer, clis, lent, on, card, offered }) => {
       const f = chatSelection(answer);
       f.state.rows = clis ? [f.cli, f.legacy] : [f.legacy];
       f.state.lent = lent ? f.legacy.id : null;
       const chosen = on === 'key' ? f.legacy : f.cli;
       expect([await f.choice(), f.state.saved, f.state.current, f.save.mock.calls.length]).toEqual([ok(undefined), chosen.id, chosen.id, 0]);
       // The one card there is: its options the rows asked of, and what it says of the key.
-      expect(f.ask.mock.calls.map(([text, options]) => [[IN_MODEL, BILLS].filter((words) => text.includes(words)), options])).toEqual(card === null ? [] : [[[card], [chosen.short]]]);
+      const row = (k: string): string => (k === 'key' ? f.legacy : f.cli).short;
+      expect(f.ask.mock.calls.map(([text, options]) => [[IN_MODEL, BILLS].filter((words) => text.includes(words)), options])).toEqual([[card, offered.map(row)]]);
     });
 
-    // A local model and a model server you added stand in the same list (2026-11-27): asked of like a key's, with no
-    // word of a bill, and kept where one was the chat you chose.
-    it('asks which of your own models where a local one is all that can chat, and keeps one you chose before', async () => {
+    it('names a row by its id on the card where another row shares its short name', async () => {
+      const f = chatSelection();
+      const twin = { ...f.legacy, short: f.cli.short };
+      f.state.rows = [f.cli, twin];
+      f.state.legacy = [twin];
+      f.state.preferred = twin.id;
+      f.ask.mockImplementation((_text, options) => Promise.resolve(options[1] ?? ''));
+      expect([await f.choice(), f.state.saved, f.ask.mock.calls.map(([, options]) => options)]).toEqual([ok(undefined), f.cli.id, [[twin.id, f.cli.id]]]);
+    });
+
+    // A local model and a model server you added stand in the same list: asked of like a key's, with no word of a bill.
+    // The chat you chose before is offered first in a new folder, and named on the card.
+    it('asks which of your own models where a local one is all that can chat, and offers one you chose before first', async () => {
       const local: Candidate = { ...c('ollama:local'), quota: 'local' };
       const asked = chatSelection('move');
       asked.state.rows = [local];
@@ -297,7 +308,7 @@ describe('remembering keep or move', () => {
       kept.state.rows = [kept.cli, local];
       kept.state.legacy = [local];
       kept.state.preferred = local.id;
-      expect([await kept.choice(), kept.state.saved, kept.ask.mock.calls.length]).toEqual([ok(undefined), local.id, 0]);
+      expect([await kept.choice(), kept.state.saved, kept.ask.mock.calls.map(([text, options]) => [text.includes(`${local.short} is the one you chose before.`), options])]).toEqual([ok(undefined), local.id, [[true, [local.short, kept.cli.short]]]]);
     });
 
     // `/key off` says "every role on it is back on your plan": the chat too, on that vendor's installed CLI, and the

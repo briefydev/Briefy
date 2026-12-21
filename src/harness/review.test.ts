@@ -747,6 +747,10 @@ describe('the reviewer’s request', () => {
     const quiet = await briefsAfter('briefy/task-2', [{ name: TESTS_CUT, ok: true, evidence: 'no test file cut', rule: '' }]);
     expect(quiet).toHaveLength(1);
     expect(quiet[0]).not.toContain('The verifier saw tests cut');
+    expect(quiet[0]).not.toContain('The verifier saw that');
+    // A declared check's own files the task changed: the reviewer reads that part of the diff too.
+    const pinned = await briefsAfter('briefy/task-3', [{ name: 'typecheck', ok: true, warning: true, pinned: ['scripts/tsc.sh'], evidence: 'warning: ran with the base’s script', rule: '' }]);
+    expect(pinned[0]).toContain('The verifier saw that this task changed files its declared checks run, and they ran as the base has them — typecheck: scripts/tsc.sh. Read that part of the diff');
   });
 
   // S98: review #220 of task #215 asked again what the owner had settled on #215's cards at 04:51, 05:12, 05:16 and

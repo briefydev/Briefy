@@ -11,6 +11,7 @@ import { inSeries } from '../core/series.js';
 import type { TaskRow } from '../memory/store-tasks.js';
 import { keepDurations } from '../test-near.js';
 import { daemonGit } from '../workers/daemon-git.js';
+import { ownOf, pinnedCheck } from '../workers/check-files.js';
 import type { Jail } from '../workers/jail.js';
 import type { Worktree } from '../workers/worktree.js';
 import { checkLimitMs, newerSaid, takesTests, taskChecks, taskDiffBase, type DeclaredCheck } from './checks.js';
@@ -57,6 +58,10 @@ export const gateChecks = async ({ cwd, base, jail, ruleChecks = [], repo, full,
     const passes = { run: (line: string, ms?: number, timed?: true) => run(c, line, ms, timed), touched, wider: widerFor(c, scope, full), ms: checkLimitMs(c) };
     return receipt({ purpose: 'checked', declared: c, lines: [formOf(c, { cwd, scope, full })?.run ?? '', passes.wider?.run ?? ''], ms: checkLimitMs(c), changed, base }, async () => keeping(cwd, c, await scopedCheck(c, await planned(c, { cwd, scope, touched, full, select: selecting(c) }), passes), { probe: probeIn(gated, signal) }));
   };
+  // A declared check whose own files the task changed runs whole with them as the base has them (`own`), its `own` read
+  // on the landing branch. The watch leaves it to the verifier: its worker may still write in the checkout.
+  const diffed = base === '' || declared.every((c) => c.own === undefined) ? [] : touched ?? await touchedIn(cwd, `${base}..HEAD`), ownTouched = (c: DeclaredCheck): readonly string[] | null => (!declared.includes(c) ? [] : diffed === null && c.own !== undefined ? null : ownOf(c.own, diffed ?? []));
+  const pinnedOr = async (c: DeclaredCheck, otherwise: () => Promise<Check>): Promise<Check> => { const pins = ownTouched(c); return pins === null || pins.length > 0 ? pinnedCheck(cwd, { name: c.name, from: base, paths: pins }, () => wholeRun(cwd, gated, receipt, signal)(c)) : otherwise(); };
   const remaining = async (c: DeclaredCheck, files: readonly string[]): Promise<Check> => scopedCheck(c, await planned(c, { cwd, scope: files, touched: files, select: selecting(c), goalTests: true }), { run: (line: string, ms?: number, timed?: true) => run(c, line, ms, timed), touched: files, wider: null, ms: checkLimitMs(c), once: true });
   const checked = async (c: DeclaredCheck): Promise<Check> => {
     // **A tree with no change still has a verdict, the tree's own** (E9, 2026-10-20): a claim of done that changed nothing
@@ -66,14 +71,14 @@ export const gateChecks = async ({ cwd, base, jail, ruleChecks = [], repo, full,
     // goal's tests; other checks still see the whole goal change.
     // A check that keeps files is no suite to narrow: narrowed, or covered and not run, it would pass and keep nothing.
     const whole = c.keeps === undefined, suite = whole && takesTests(c);
-    const ran = suite && goalTests !== undefined ? goalTests.length === 0 ? { name: c.name, ok: true, evidence: GOAL_UNCHANGED } : await remaining(c, goalTests) : whole && touched?.length === 0 ? await wholeRun(cwd, gated, receipt, signal)(c) : await scoped(c);
+    const ran = await pinnedOr(c, async () => (suite && goalTests !== undefined ? goalTests.length === 0 ? { name: c.name, ok: true, evidence: GOAL_UNCHANGED } : await remaining(c, goalTests) : whole && touched?.length === 0 ? await wholeRun(cwd, gated, receipt, signal)(c) : await scoped(c)));
     return { ...(await newerSaid({ cwd, base, checksRef }, ran)), ...(takesTests(c) && ran.unrun !== true ? { tests: true } : {}) };
   };
   // One after another, as `repoChecks` runs them: side by side they starved each other past their time (`core/series.ts`).
   // The project's, then the checks the branch added, each run the same way and kept apart, so none of them is ever read
   // as the project's (`verify.ts Verification.own`), then the rules'. A rule's check, like any check, runs only where the
   // task changed a file (`ruleUncovered`). A rule's check is Briefy's, compiled from memory: its red is a note (`noted`).
-  const project = (await inSeries(gate.filter((c) => !added.includes(c)), checked)).map((c) => ({ ...c, declared: true as const })), own = (await inSeries(added, checked)).map((c) => ({ ...c, declared: true as const }));
+  const project = (await inSeries(gate.filter((c) => !added.includes(c) && (signal === undefined || ownTouched(c)?.length === 0)), checked)).map((c) => ({ ...c, declared: true as const })), own = (await inSeries(added, checked)).map((c) => ({ ...c, declared: true as const }));
   const ran = [...project, ...(await inSeries(ruleChecks, async (c) => ruleUncovered(c, touched) ?? noted(await receipt({ purpose: 'run', declared: c, lines: [c.run], ms: KILL.verifyTimeoutMs, changed: null, base }, async () => saidTimedOut(await command(cwd, c.name, gated.wrap('/bin/sh', ['-c', c.run]), { rule: c.rule, ...stop }))), RULE_NOTE)))];
   return { contract, ran, own, keep };
 };

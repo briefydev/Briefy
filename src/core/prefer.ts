@@ -60,7 +60,15 @@ const checkSchema = z.object({
   scoped: z.string().min(1).refine((s) => s.includes(FILES) || s.includes(TESTS), { error: `a scoped form needs ${FILES} or ${TESTS} where the changed files go` }).optional(),
   wider: z.string().min(1).refine((s) => s.includes(FILES), { error: `a wider form needs ${FILES} where the changed files go` }).optional(),
   of: z.array(z.string().min(1)).min(1).optional(),
+  /** The repo-relative globs (`*` inside a folder, `**` across them) of every file the check's result depends on — the
+   *  sources it reads, the config and scripts it runs. A task that changed none of them runs no such check; absent, the
+   *  check covers every file, so only a task that changed nothing skips it (`harness/checks.ts covered`). `of` is another
+   *  thing: it filters the paths a scoped form is handed, and cannot say a config or a deleted file is read by the check. */
   covers: z.array(z.string().min(1)).min(1).optional(),
+  /** **The check's own files** (`workers/check-files.ts`): globs, as `covers` writes them, of the scripts, config and
+   *  specs that make the check what the project approved. A task that changed one is checked with them as its landing
+   *  branch has them, and the change is named to you and to the reviewer. */
+  own: z.array(z.string().min(1)).min(1).optional(),
   select: z.string().min(1).refine((s) => s.includes(FILES), { error: `a selection needs ${FILES} where the changed files go` }).optional(),
   /** **The files this check makes, kept** (`harness/kept.ts`): paths in the checkout a green run must leave there — a
    *  rendered video, a built workbook, a deck. Briefy copies each into its own store under the SHA-256 of its bytes and

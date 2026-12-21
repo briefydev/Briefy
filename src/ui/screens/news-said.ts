@@ -247,12 +247,12 @@ export const newsPlan = (lines: readonly Keyed[], plan: CardPlan): NewsPlan => {
 };
 
 /** The old heading identifies its work even inside a model's free reply. */
-export const LEGACY_WORK_FAILED_NOTICE = /^(?:event: )?goal g\d+ failed\b/imu;
+const LEGACY_WORK_FAILED_NOTICE = /^(?:event: )?goal g\d+ failed\b/imu;
 /** Titles can contain separators; another notice verb ends the heading before its summary can say `failed —`.
- *  Shared with merge offers, which know which input came from the daemon. **A count is no verb** (the repeat walk,
+ *  **A count is no verb** (the repeat walk,
  *  2026-11-28): a clean goal's news ends its tally on `0 failed — /merge g1 lands it` (`core/events.ts goalTally`), and
  *  was marked a failure — a red ✕ on `done · 5 done · 0 failed`, and no merge offered under it. */
-export const WORK_FAILED_NOTICE = new RegExp(`${LEGACY_WORK_FAILED_NOTICE.source}|^(?:event: )?(?:(?! (?:done|merged|dropped|waits(?: on #\\d+)?) — ).)+(?<!\\d) failed(?= — )`, LEGACY_WORK_FAILED_NOTICE.flags);
+const WORK_FAILED_NOTICE = new RegExp(`${LEGACY_WORK_FAILED_NOTICE.source}|^(?:event: )?(?:(?! (?:done|merged|dropped|waits(?: on #\\d+)?) — ).)+(?<!\\d) failed(?= — )`, LEGACY_WORK_FAILED_NOTICE.flags);
 
 /** What a notice's mark is, read off the daemon's own words for the landing (`harness/front-wake.ts wakeLine`): the first
  *  that matches, else the tool's dot. */

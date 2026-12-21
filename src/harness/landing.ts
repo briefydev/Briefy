@@ -57,6 +57,8 @@ export type LandingOptions = {
    *  never titles a landing (`merge-way.ts messageFor`, its `beyond`). It is where the goal would land now, not
    *  necessarily the branch the fix merged in; '' — a checkout on no branch — leaves nothing more out. */
   readonly landsOn?: () => Promise<string>;
+  /** Nobody is asked here (`never.ts nobodyAskedFor`): a fix that conflicts in turn is fixed once more before it is anyone's. */
+  readonly alone?: () => boolean;
 };
 
 export type Landing = {
@@ -151,9 +153,10 @@ export const createLanding = (o: LandingOptions): Landing => {
     if (!waitedFor(goalId, row, landed.value.files)) fixed(goalId, row, landed.value.files);
   };
 
-  /** One fix loop, never a chain and never a second one: a conflict that a fix task already owns, or a fix task that
-   *  conflicts in turn, is the developer's to resolve (R21, E29 caught the duplicate). */
+  /** One fix loop, never a chain: a conflict that a fix task already owns, or a fix task that conflicts in turn, is the
+   *  developer's to resolve (R21, E29 caught the duplicate) — with nobody to ask, after one more fix of that fix. */
   const owns = (goalId: string, row: TaskRow): boolean => row.brief.includes(FIX_MARKER) || fixOwned(o.rowsOf(goalId), row.id);
+  const fixAgain = (goalId: string, row: TaskRow): boolean => o.alone?.() === true && row.brief.includes(FIX_MARKER) && !fixOwned(o.rowsOf(goalId), row.id) && !o.rowsOf(goalId).some((r) => idsOf(row.dependsOn).includes(r.id) && r.brief.includes(FIX_MARKER));
   /** …and never two at once on the same files: each would start from the tip the other moves (g166, 2026-10-28: three
    *  fixes of soak.ts from one tip, and the first to land left the others conflicting for good). This one waits, said
    *  once, and the next landing tries it again on the tip that fix leaves. True where it waits. */
@@ -166,7 +169,8 @@ export const createLanding = (o: LandingOptions): Landing => {
     return true;
   };
   const fixed = (goalId: string, row: TaskRow & { readonly branch: string }, files: readonly string[]): void => {
-    const filed = owns(goalId, row) ? null : o.fileTask(goalId, fixBrief({ goalId, taskId: row.id, branch: row.branch, files, intent: askedOf(row), was: row.brief }), 'implement', [row.id]);
+    const again = fixAgain(goalId, row), intent = again ? `${askedOf(row)} (that fix conflicted in turn with the goal branch; this is its one retry)` : askedOf(row);
+    const filed = owns(goalId, row) && !again ? null : o.fileTask(goalId, fixBrief({ goalId, taskId: row.id, branch: row.branch, files, intent, was: row.brief }), 'implement', [row.id]);
     // A fix refused (a goal dropped mid-landing, `goals.ts fileTask`) says why no fix is coming.
     o.bus.emit({ type: 'goal.landed', goalId, taskId: row.id, outcome: 'conflict', detail: filed?.ok === false ? `${files.join(', ')} — no fix filed: ${filed.error}` : files.join(', '), fixTaskId: filed?.ok === true ? filed.value : '' });
   };
