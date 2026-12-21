@@ -6,12 +6,8 @@ import { protectedBriefScope } from './goal-requirements.js';
 // at spawn (and again when a warm slot is claimed), every worker reads its own copy, and carrying them here too
 // paid for the same bytes twice on every task. The brief names the file instead — E2 proves they never come
 // back, E2c proves the file is now the propagation path, E3 proves a rotation keeps it.
-// The project card stays, on the owner's word alone: cutting it was measured, not assumed. E19 first read 1
-// exploratory call before the first edit with the card in the prompt against 5 with it only in the file
-// (2026-08-27, one sample per arm). The ablation of 2026-09-21 (T28, three runs per arm, the tester's leg first)
-// read 2.0 (0–4) with the whole brief against 1.0 (0–2) without the card, 2.3 without the task rules, 3.0 without
-// the siblings, 3.0 (0–6) without the handoff — every gap inside the full brief's own spread, so E19 names all four
-// dead weight on its fixture and moves no cap: `core/budgets.ts BRIEF` changes only as a decision of the owner's.
+// The project card stays on the owner's word: its ablation (E19) found every gap inside the full brief's own spread,
+// and `core/budgets.ts BRIEF` changes only as a decision of the owner's.
 import { assembleBrief, OWNERS_SEGMENT, REVIEW_SEGMENT, type Assembled, type SegmentSpec } from '../core/brief.js';
 import { BRIEF, WORKER } from '../core/budgets.js';
 import type { Intent, Mode } from '../core/intent.js';
@@ -26,16 +22,12 @@ import { JAILED } from '../workers/jail-backend.js';
 import type { JailBackend, Net } from '../workers/jail.js';
 import type { Leased } from '../workers/pool.js';
 
-/** Every worker runs in its own checkout; a brief that names another path would send it out of the sandbox. And any
- *  server it starts listens on the one port the task was given (`workers/env.ts freePort`): a worker served its build
- *  on 5000, which macOS AirPlay holds, and read AirTunes' 403 as its own (#74, 2026-09-16). Said as `$PORT`, so the
- *  bytes are the same for every task and stay in front of the cache key (M17 E6). */
-/** "Commit where HEAD is": a checkout may be detached on purpose — Briefy moves the task's branch to its commits — and a
- *  worker told "your own branch" checked one out by name, and its merge commit was refused (proof run 10, 2026-09-26). */
+/** Every worker runs in its own checkout, and any server it starts listens on the task's port (`workers/env.ts
+ *  freePort`), said as `$PORT` so the bytes stay the same for every task. HEAD stays where it is: a checkout may be
+ *  detached on purpose, as Briefy moves the task's branch to its commits. */
 const WORKTREE_RULE = 'Work only inside the current directory: it is your own git worktree. Never cd elsewhere, never touch other checkouts. Keep HEAD where it is, even when detached. Briefy commits your work when you report and moves your branch to it; never check out, create or switch a branch. Any server you start listens on $PORT, the free port this task was given — never a port of your own choosing.';
-/** A reviewer reads the same checkout; telling it to commit there would contradict its own contract (A3). Nor does it
- *  run the checks again: the verifier already ran them on this tree, and a pass there is kept for it (`receipts.ts`).
- *  "Run its checks" made the review one more pass over the same tree (owner, 2026-10-20). */
+/** A reviewer reads the same checkout and commits nothing. Nor does it run the checks again: the verifier already ran
+ *  them on this tree, and a pass there is kept for it (`receipts.ts`). */
 const REVIEW_RULE = 'Work only inside the current directory: it is a checkout of the branch you are reviewing. Read it, change nothing and commit nothing. Briefy already ran its checks on this tree: never run them again; run one test only to prove a finding.';
 /** Where the rules and the feedback are: one file per vendor name in this worktree. A worker whose harness
  *  loads its own rules file already has them, and is not told this (`Capability.rulesLoaded`): on the 16 November bench
@@ -165,7 +157,7 @@ const taskRules = (store: Store, line: string, context: MemoryContext): { items:
  *  `queued`: its tells the next leg hands over instead (`answers.ts ownersWord`). `host`: the machine and jail the
  *  worker runs on, told it in the house rules; without one it is told to read them itself. `rulesLoaded`: the worker's
  *  route loads the rules file as its CLI's own instructions (`Capability.rulesLoaded`), so the brief does not point at it. */
-export type BriefInput = { readonly line: string; readonly handoff?: string; readonly siblings?: readonly string[]; readonly mode?: Mode; readonly repo?: string; readonly taskId?: string; readonly queued?: readonly string[]; readonly host?: HostEvidence; readonly rulesLoaded?: boolean };
+export type BriefInput = { readonly line: string; readonly handoff?: string; readonly siblings?: readonly string[]; /** The repo's declared checks, one line each: how and where its tests run. */ readonly checks?: readonly string[]; readonly mode?: Mode; readonly repo?: string; readonly taskId?: string; readonly queued?: readonly string[]; readonly host?: HostEvidence; readonly rulesLoaded?: boolean };
 
 /** **The owner's word above the brief** (S97): a worker resumed or handed over read the owner's card answers and
  *  `/resume` words below the brief's literal line, kept to the line, and undid what they had decided — task #215's
@@ -184,12 +176,9 @@ const ownersWordOf = (store: Store, taskId: string | undefined, queued: readonly
  *  task's: the card and the rules above it are the bytes a vendor caches between tasks, and the spec is the part
  *  that changes every time — and a segment is what lets it be capped, named and read back by `contextOf`. */
 const SPEC_PRIORITY = 900;
-/** **The owner's words, the task and its spec are never cut, and a brief is never failed for its size** (the owner,
- *  2026-12-05). A goal's words over `BRIEF.total` threw "protected goal requirements exceed the worker brief budget" and
- *  failed the task or its review (g305's #4887, 2026-12-04; the third walk, 2026-11-28), and the spec's own cap dropped
- *  lines from its end, the owner's Done-when among them, without a word. These segments carry no budget cap now; what
- *  gives way is the context, each cut said at the brief's end (`cutForSize`). One hard limit stays, half a 200k-token
- *  window: a pasted log past it would fail on the vendor's "prompt too long" as if the worker had. */
+/** **The owner's words, the task and its spec are never cut, and a brief is never failed for its size**: what gives way
+ *  is the context, each cut said at the brief's end (`cutForSize`). One hard limit stays, half a 200k-token window: a
+ *  pasted log past it would fail on the vendor's "prompt too long" as if the worker had. */
 const WHOLE = 100_000;
 const WHOLE_CHARS = WHOLE * CHARS_PER_TOKEN;
 /** Room left under the limit for the cut's own line. */
@@ -231,6 +220,7 @@ export const buildBrief = (store: Store, input: BriefInput): Brief => {
     // load-bearing one (R7).
     { name: 'rules', cap: BRIEF.rules, items: houseRules(input), stable: true },
     { name: 'project card', cap: BRIEF.card, items: lines(compileMemory(store, repo, { cite: true, goalId: context.goalId ?? null }).card, RECALL_LIMIT), stable: true },
+    { name: 'checks', cap: WHOLE, items: (input.checks ?? []).map((text, i) => ({ text, priority: TASK_PRIORITY - i })), stable: true },
     // Before the task; protected from global shrinking, with whole-item overflow reported in `droppedItems`.
     { name: OWNERS_SEGMENT, cap: WHOLE, items: ownersWordOf(forRepo(store, repo), input.taskId, input.queued, { goal: scope.words, carried }) },
     { name: 'task', cap: WHOLE, items: [{ text: keptWhole(line), priority: TASK_PRIORITY }] },

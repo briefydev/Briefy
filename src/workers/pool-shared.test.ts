@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { jailFor } from './jail.js';
 import { packsAt, sharedWith } from './pool-shared.js';
 
@@ -12,6 +14,10 @@ describe('what a worker’s jail is handed to read in a hidden folder', () => {
     // cards read a look into them as no reach past its checkout (`describe.ts`).
     expect(sharedWith(null, ['/b/packs/video'], ['/b/artifacts/ab/abcd'])).toEqual({ shared: ['/b/packs/video', '/b/artifacts/ab/abcd'], shown: ['/b/artifacts/ab/abcd'] });
     expect(sharedWith(null, [], undefined)).toEqual({});
+    // The scripts your hooks run, for an adapter that declares them (`WorkerAdapter.shares`), and nothing for one that does not.
+    const shares = (home: string): readonly string[] => [join(home, '.claude', 'hooks')];
+    expect(sharedWith('/home/.cli/memory', ['/b/packs/video'], undefined, { shares })).toEqual({ shared: ['/home/.cli/memory', join(homedir(), '.claude', 'hooks'), '/b/packs/video'] });
+    expect(sharedWith(null, [], [], {})).toEqual({});
   });
 
   it('shows a worker no kept folders, and carries a reviewer’s onto the jail its cards read', () => {

@@ -600,6 +600,19 @@ describe('buildBrief', () => {
     });
   });
 
+  // A local worker was not told where the repo's tests live: the brief now carries the declared checks.
+  it('tells the worker the repo’s declared checks, read from its checkout at the base, with the files each covers', async () => {
+    const repo = await fixtureRepo({ 'a.txt': 'a\n', '.briefy.json': JSON.stringify({ checks: [{ name: 'test', run: 'npm test', covers: ['src/**'] }, { name: 'lint', run: 'npx eslint .' }] }) }, 'declare checks');
+    const h = bootHarness('/r');
+    const held = answerLease(async function* () { yield await Promise.resolve(reportEvent('unused')); });
+    const lease = { ...held, mode: 'implement' as const, worktree: { ...held.worktree, path: repo, base: 'HEAD' } };
+    await withLegReads(h, async () => {
+      const brief = await briefFor(answerRunner(h, lease).options, { ...legProgress('1', lease), line: 'add a route' });
+      expect(brief).toContain('- test: `npm test` · covers src/**\n- lint: `npx eslint .`');
+      expect(brief.indexOf('- test: `npm test`')).toBeLessThan(brief.indexOf('add a route'));
+    });
+  });
+
   it('tells a browse task, and no other, that its page closes with it and to report the address instead', () => {
     const store = seedStore([]);
     const told = (mode: 'browse' | 'implement' | 'investigate' | 'review' | 'run'): boolean => buildBrief(store, { line: 'find the article and leave it open', mode }).text.includes('Never report a page as left open; give its final address in your report instead.');

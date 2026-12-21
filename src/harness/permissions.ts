@@ -43,11 +43,11 @@ const ASK_OPTIONS: readonly string[] = ['allow', 'deny'];
 
 /** What a grant covers: for a shell tool the programs it runs, so an "always" actually holds for the next near-identical
  *  command (R27) — and the exact command where nothing fences it, or where it publishes or leaves this machine; the blast radius for
- *  anything else. */
+ *  anything else. Outside the sandbox one "always" covers the project (Xcode builds one way), but never a line a guard holds. */
 const targetOf = (deps: Deps, req: PermissionRequest): string => {
   if (!isShell(req)) return req.blastRadius;
   const command = commandOf(req);
-  if (isUnjailed(req)) return `${UNJAILED}: ${command}`;
+  if (isUnjailed(req)) return runsLimited(command) ? `${UNJAILED}: ${command}` : UNJAILED;
   return deps.unfenced?.() === true || runsLimited(command) ? oneSpaced(command) : shellGrantTarget(command);
 };
 const isShell = (req: PermissionRequest): boolean => req.tool === 'Bash' || req.tool === 'command';
@@ -239,12 +239,13 @@ const underNever = async (deps: Deps, at: At, o: { readonly never: Standing; rea
 
 /** The last stop before a card: an "always" the developer gave on some earlier day, scoped to one repo and one exact target
  *  (M14.0), and said where it covered the call. */
-const byGrant = (deps: Deps, granted: Set<string>, at: At): boolean => {
+const byGrant = (deps: Deps, seen: Seen, at: At): Promise<boolean> | boolean => {
   const target = targetOf(deps, at.req);
   const held = deps.store.matchGrant({ repo: deps.repo, tool: at.req.tool, target, now: at.now });
-  const covered = held.ok && held.value !== null;
-  if (covered) sayGranted(deps, granted, at.ref.taskId, { what: at.req.what, target });
-  return covered;
+  const covered = (): boolean => { sayGranted(deps, seen.granted, at.ref.taskId, { what: at.req.what, target }); return true; };
+  if (!held.ok || held.value === null) return false;
+  // The project's one yes never covers a line a guard holds, nor one after a secret was read.
+  return target === UNJAILED ? heldOf(deps, at, seen.tainted).then((line) => line === null && covered()) : covered();
 };
 
 /** **What taints a task** (item 3): the first secret-shaped thing any of its calls names, recorded whatever
@@ -378,7 +379,8 @@ const byMode = async (deps: Deps, seen: Seen, at: At): Promise<Decision> => {
 const unsettled = async (deps: Deps, seen: Seen, at: At): Promise<Decision> => {
   const never = neverOf(at);
   if (never !== null) return underNever(deps, at, { never, also: '', tainted: seen.tainted });
-  if (byGrant(deps, seen.granted, at)) return 'allow';
+  const granted = byGrant(deps, seen, at);
+  if (granted === true || (granted !== false && (await granted))) return 'allow';
   if (at.nobody === null || isUnjailed(at.req)) return at.card();
   const held = await heldOf(deps, at, seen.tainted);
   return held === null ? allowUnasked(deps, at, { rule: '', also: '' }) : park(deps, at, held);

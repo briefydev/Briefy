@@ -6,7 +6,7 @@ import type { CompletionRef } from '../core/completion.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import type { Store } from '../memory/store.js';
 import type { Gh } from './gh.js';
-import { publicationEvidence } from './pr-publication-evidence.js';
+import { publicationEvidence, type PublicationProof } from './pr-publication-evidence.js';
 import { originPlace } from './pr-publication-remote.js';
 import { git } from './results.js';
 
@@ -65,12 +65,18 @@ export const publicationOf = async (d: { readonly store: Store }, gh: Gh, repo: 
   if (!identity.ok) return err(`GitHub did not say which repo origin is: ${identity.error}`);
   const target = attempt(() => targetIdentity(identity.value));
   if (!target.ok) return err(target.error.message);
+  const words = wordsOf(d.store, at.workId);
+  if (!words.ok) return words;
+  const tip = await verifiedTip(d.store, repo, at);
+  if (!tip.ok) return tip;
+  return ok({ workId: at.workId, transport: transport.value, target: target.value, head: at.head, base: at.base, sha: tip.value.sha, ...words.value, evidence: tip.value.key, evidenceDisposition: tip.value.disposition });
+};
+/** The branch's commit with the evidence that verified it, on every remote: a running or failed task has none. */
+export const verifiedTip = async (store: Store, repo: string, at: { readonly workId: string; readonly branch: string }): Promise<Result<PublicationProof & { readonly sha: string }, string>> => {
   const tip = await git(repo, ['rev-parse', '--verify', '--end-of-options', `${at.branch}^{commit}`]);
   if (!tip.ok) return tip;
-  const sha = tip.value.trim(), words = wordsOf(d.store, at.workId), evidence = publicationEvidence(d.store, at.workId, sha);
-  if (!words.ok) return words;
-  if (!evidence.ok) return err(evidence.error.message);
-  return ok({ workId: at.workId, transport: transport.value, target: target.value, head: at.head, base: at.base, sha, ...words.value, evidence: evidence.value.key, evidenceDisposition: evidence.value.disposition });
+  const sha = tip.value.trim(), evidence = publicationEvidence(store, at.workId, sha);
+  return evidence.ok ? ok({ ...evidence.value, sha }) : err(evidence.error.message);
 };
 /** The commit its evidence verified, never whatever the branch moved to meanwhile. The repo's own pre-push hook runs. */
 export const pushPublication = async (repo: string, p: Publication): Promise<Result<void, string>> => {

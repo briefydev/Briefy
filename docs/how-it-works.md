@@ -94,8 +94,8 @@ Repeated red PR checks get up to the review loop's three repair rounds, carrying
 fresh job logs. Still red after the last one, the PR stops and is yours: its row says which checks fail and after how
 many repairs, and so does a comment on the PR. A repair that cannot be filed, or whose earlier fixes cannot be read,
 says why on the PR's row.
-Setup-action and download-service failures wait one minute and retry failed CI jobs at most three times per head and run, with PR comments; the watch persists retry counts in `tries` and wait deadlines in `seen`, separately from code fixes.
-CI failure evidence stays separate from local-check `tail` evidence so fixes still teach missing gate commands; `seen` caches successful reads per head, check name and job URL until the job's state or URL changes. Unreadable logs retry on later polls, with one-minute waits charged to the same three-attempt per-head/run budget as outside-service reruns; exhaustion files a fix explaining that the job log could not be read. GitHub facts stay red.
+A red CI check stays red whatever step failed: Briefy files its fix, posts nothing about an outage and reruns nothing, and the fix's line offers the run's `gh run rerun <id> --failed` for a cause outside the code only you can tell.
+CI failure evidence stays separate from local-check `tail` evidence so fixes still teach missing gate commands; `seen` caches successful reads per head, check name and job URL until the job's state or URL changes. Unreadable logs retry on later polls, one minute apart, at most three times per head and run (`tries`, deadlines in `seen`); exhaustion files a fix explaining that the job log could not be read. GitHub facts stay red.
 With the queue off, planned work that asks for a new GitHub repository offers to create it on a card when its first
 task finishes, on every dial including full-auto, where the folder has no origin and no rule refuses the push. Only a yes
 on the card, for exactly the name and visibility it shows, or a publish you ask for yourself (`/publish`) creates it; under
@@ -118,8 +118,8 @@ the branch the task lands on, even with both tips where they were.
 ## Reports
 
 At an implement task's report, Briefy first commits its uncommitted work under the repository's Git identity and the
-owner's attribution preferences. Files with secret-looking names are left out, and the report is refused while they
-stay uncommitted. It runs no checkout hooks. Worker-created commits still work; a clean tree adds no commit.
+owner's attribution preferences. A file is never left out for its name: one that holds a key Briefy holds stops the
+save with the file named, and the report is held until the key is taken out. It runs no checkout hooks. Worker-created commits still work; a clean tree adds no commit.
 Review, answer, run, investigate and browse tasks do not save changes. A failed save leaves the files in the worktree and holds
 the report; staged excluded files must be resolved before saving. Generated rules stay out while edits to the
 repository's own rules text are kept. Checkpoints and interrupted turns retain their worktree; cap/watch salvage is unchanged.
@@ -192,8 +192,8 @@ folder that holds nothing else is taken back, so the next line gets its name aga
 project; before it, a drop under home is mentioned as `~/…`. In a folder git has never seen that would become its own
 repo, a file inside it keeps its short name. At full-auto both are done without a card.
 
-A login or a key is never copied: what the jail keeps from every worker (`~/.ssh`, `~/.config/gh`, `~/.npmrc`, the
-keychains) and what a first commit would name a secret (`credentials.json`, a `.pem`). The line is refused with the
+A login or a key is never copied: what the jail keeps from every worker (your home's dot-files but what tools need,
+`~/.ssh` and `~/.npmrc` among them, and the keychains) and what a first commit would name a secret (`credentials.json`, a `.pem`). The line is refused with the
 file's name, and nothing is copied.
 
 Not there yet: a dropped folder is left as written, not copied; the phone does not follow a project made for its own
@@ -302,6 +302,13 @@ passed on the same committed tree before is not run again, and still says what t
   contract line says so: `.briefy.json: render · the branch added render-short, run beside the project's checks`. A
   check under one of the project's names is the project's, however the task rewrote or removed it, and a
   `.briefy.json` that does not read adds nothing.
+- A check's own files are the project's too, where it names them: `"own"` lists the globs of the scripts, config and
+  specs that make the check (`"own": ["scripts/**", "tsconfig.json"]`), read on the landing branch. Where a task
+  changed one, the verifier lays those files as the task's base has them, a file the task added taken away and one it
+  deleted put back, runs the check whole, and then puts the task's own versions back through git. A red is red; a pass
+  is a note that names the files, so it is never kept as proof of the tree as committed. The progress watch leaves
+  such a check to the verifier, because its worker may still be writing in the checkout. The merge line and the
+  reviewer are told which files changed, and the reviewer reads that part of the diff.
 - A task adds three checks at most, the first three it declares, and each runs no longer than the longest of the
   project's own checks may (its `minutes`, or five where it gives none). The line says how many more were not run:
   `; it declared 2 more, not run: a task adds 3 checks at most`. It says each name on one line, 40 characters at most.
@@ -771,10 +778,10 @@ CLIs.
 
 | Route | Plan mode | Slash commands and skills | MCP servers | Images | Session resume | Hooks | Sub-agents |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Codex worker | no | unknown | passes through | no | works | unknown | no |
+| Codex worker | no | unknown | passes through | no | works | unknown | works |
 | Codex worker, native session | no | no | works | no | works | no | no |
-| The other vendor's CLI worker, on its plan | works | Briefy's packs | works | no | works | no | no |
-| The other vendor's CLI worker, on your key | works | no | works | no | works | no | no |
+| The other vendor's CLI worker, on its plan | works | Briefy's packs | works | no | works | works | no |
+| The other vendor's CLI worker, on your key | works | no | works | no | works | works | no |
 | Key and local model workers | no | no | no | no | no | no | no |
 | The fourteen CLIs that open only as yours | unknown | passes through | no for most | unknown | works for thirteen | no | unknown |
 
@@ -809,14 +816,18 @@ CLIs.
 - **Session resume**: a paused or restarted task reopens its own session on both Codex routes and on the other
   vendor's CLI. Key and local model workers keep their history in memory only, so a restart starts them fresh. One
   of the fourteen CLIs has no session a room can name.
-- **Hooks**: your own hooks do not run in a worker. The other vendor's CLI worker reads no settings and runs only
-  Briefy's own check before each tool call; the native Codex session has hooks switched off. The Codex worker runs
-  only Briefy's own check before each call, from a hook written into its private home; your hook files are not
-  copied there.
+- **Hooks**: the other vendor's CLI worker runs your own hooks inside the sandbox, beside Briefy's own check before
+  each tool call. It keeps each command hook its CLI runs through its shell, which is how a command enters the
+  sandbox, and each prompt hook, which starts no program; their scripts in the `hooks` folder of your CLI's config
+  folder are opened to the sandbox to read. A hook with `args`, a PowerShell, http, agent or MCP tool hook would run outside the sandbox, so it
+  is left out, and so are the repo's own hooks; the log and `briefy doctor` name each one. The native Codex session
+  has hooks switched off. The Codex worker runs only Briefy's own check before each call, from a hook written into
+  its private home; your hook files are not copied there.
 - **Sub-agents**: the other vendor's CLI worker starts its own when its work asks for them; each runs inside the worker,
   in its jail, and every call it makes meets the same rules. `fanOut` in your limits sets a lower count, 0 for none. The
-  native Codex session has them switched off. On the Codex worker a start is refused: what it spends would not reach
-  Briefy's ledger.
+  Codex worker starts its own the same way; what each spends is read from its own session log and booked to the task,
+  and one still at work when the turn ends is said as usage unknown, never zero. The native Codex session has them
+  switched off.
 
 When you open a CLI yourself, more of it is yours:
 
@@ -1036,6 +1047,8 @@ When you open a CLI yourself, more of it is yours:
   unless you set it) at each of ten looks a minute apart says once on its row what ran and how much it held, and goes on:
   `/pause` or `/kill` is yours. Only processes over half a core count. A task you drive yourself — a room, or a worker
   whose terminal you opened — is not said. These worker readings do not feed start admission.
+- **The machine sets how many run at once.** Unless a setting, a rule or the repo names a number, the daemon runs as
+  many workers as this machine holds: the smaller of what its memory share holds and its cores less one.
 - **A worker limit you say in chat holds.** *Run at most 2 workers globally and at most 2 workers in this repo* is
   kept as a rule and caps new starts from the next one, across restarts too. A rule kept for one repo sets the count
   for all, higher or lower, only where your own words say the number is for every repo: *globally*, as above, *in

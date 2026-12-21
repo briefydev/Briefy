@@ -105,6 +105,12 @@ export const loginMasksReady = async (plan: Parameters<typeof useOpenaiToken>[0]
  *  yours is needed for it. */
 const onYourKey = (auth: AuthStatus): WorkerAdapter[] => (keysOf(auth).messagesKey === null ? [] : [claudeCodeKeyAdapter]);
 
+/** A worker this machine runs once Briefy holds its sign-in, and the command that signs it in. */
+export type SignedOut = { readonly id: string; readonly signIn: string };
+/** The workers waiting on a sign-in inside Briefy, beside the ones `adaptersFor` lists: Codex runs on Briefy's own
+ *  ChatGPT sign-in, never on Codex's `auth.json`. */
+export const signedOutWorkers = (auth: AuthStatus): readonly SignedOut[] => (keysOf(auth).codexLogin ? [] : [{ id: 'codex', signIn: 'briefy login chatgpt' }]);
+
 /** The plan's worker needs an installed CLI, whose login it owns. */
 export const adaptersFor = (auth: AuthStatus, cli: { readonly planInstalled?: boolean } = {}): WorkerAdapter[] => [...(cli.planInstalled === true ? [claudeCodeAdapter] : []), ...onYourKey(auth), ...(keysOf(auth).codexLogin ? [codexAdapterFor(auth.codexModel)] : []), ...rawAdapters(auth), ...(auth.nativeCodex !== undefined ? [codexNativeAdapterFor(null)] : [])];
 

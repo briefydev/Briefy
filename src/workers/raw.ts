@@ -136,7 +136,11 @@ const reported = (raw: unknown, report: ReportContext | undefined, finalMessage 
 const finalOutput = (r: Round, report: ReportContext | undefined): WorkerEvent | null => {
   const call = r.calls.find((c) => c.name === REPORT_TOOL.name);
   if (call !== undefined) return reported(call.input, report);
-  return report !== undefined && r.calls.length === 0 ? reported(r.text, report, true) : null;
+  if (r.calls.length > 0) return null;
+  if (report !== undefined) return reported(r.text, report, true);
+  // A report written as JSON in the answer instead of through `report`: the same schema holds it, and nothing else passes.
+  const output = parseWorkerOutput(r.text);
+  return output === null ? null : { type: 'output', output, source: 'final-message' };
 };
 
 type Session = { readonly spec: RawSpec; readonly provider: Provider; readonly o: SpawnOptions; readonly history: ChatMessage[] };

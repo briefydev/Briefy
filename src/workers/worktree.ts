@@ -546,24 +546,24 @@ const readText = (path: string): string | null => {
  *  recovery trail for every one of those (bugs ledger 1, reproduced 2026-09-05 on a repo outside the jail's tmp
  *  roots — inside them every process may write anyway, which is why that measurement has to be made elsewhere). */
 const GUARDED: readonly string[] = ['hooks', 'config', 'info', 'HEAD', 'index', 'description', 'packed-refs', 'refs/tags', 'logs/HEAD'];
-/** What a task owns and therefore writes: the object store — a commit has to land somewhere — its own branch
- *  namespace and those branches' reflogs, and the remote-tracking refs a `git fetch` refreshes, which belong to
- *  the remote rather than to the developer and are restored by the next fetch (a task that cannot fetch cannot
- *  rebase on origin, and refusing them bought nothing back). Every other branch, every tag, `packed-refs` and the
+/** What a task owns and therefore writes in the shared store: its own branch namespace and those branches'
+ *  reflogs, and the remote-tracking refs a `git fetch` refreshes, which belong to the remote rather than to the
+ *  developer and are restored by the next fetch (a task that cannot fetch cannot rebase on origin, and refusing
+ *  them bought nothing back). Every other branch, every tag, `packed-refs` and the
  *  repo's own reflog are left to the default, which is refusal: seatbelt denies a write nothing allows and
  *  bubblewrap binds the root read-only. `packed-refs.lock` is the exception that proves it — every `git commit`
  *  locks it to drop its sequencer refs, and an `error:` line on every commit reads to a worker as a commit that
  *  failed; the roll-up it guards can never land, because `packed-refs` itself is denied last of all (R20 review,
  *  B2 · R27 · 2026-09-05). */
 const OWN_REFS: readonly string[] = [`refs/heads/${BRANCH_NS}`, `logs/refs/heads/${BRANCH_NS}`, 'refs/remotes', 'logs/refs/remotes'];
-const OWN: readonly string[] = ['objects', ...OWN_REFS, 'packed-refs.lock'];
+const OWN: readonly string[] = [...OWN_REFS, 'packed-refs.lock'];
 
 /** **Read from the pin, never from the checkout** (§1.51). A respawn on the same checkout — the tester handing to
  *  the builder, a rotation, a resume — rebuilt this from the `.git` the last worker could rewrite, and the path
  *  that pointer named came back as a writable root of the next jail (and, with no common dir, a guard-free one).
  *  The pin is what Briefy recorded when it cut the checkout, or vouched for from the repo after a restart; a
  *  checkout with neither gets no git dir at all — its worker cannot commit, which is the side to fail on. */
-export const gitWritableOf = (worktree: string): { readonly writable: readonly string[]; readonly guarded: readonly string[] } => {
+export const gitWritableOf = (worktree: string): { readonly writable: readonly string[]; readonly guarded: readonly string[]; readonly store?: { readonly own: string; readonly shared: string } } => {
   const pin = pinnedDirs(worktree);
   if (pin === undefined) return { writable: [], guarded: [] };
   const { gitdir, common } = pin;
@@ -574,8 +574,10 @@ export const gitWritableOf = (worktree: string): { readonly writable: readonly s
   // empty ref directory is nothing to git, and a repo with no remote yet has no `refs/remotes` for a `fetch` to
   // land in — which leaves `packed-refs.lock` as the one writable path that can still be missing, and the one
   // the Linux backend has to open a directory for.
-  for (const dir of OWN_REFS) attempt(() => mkdirSync(join(common, dir), { recursive: true }));
-  return { writable: [gitdir, ...OWN.map((p) => join(common, p))], guarded: GUARDED.map((p) => join(common, p)) };
+  // The shared object store is read-only to workers: their git writes to the checkout's own store, inside its gitdir,
+  // and the daemon brings those objects in re-hashed (`store-import.ts`). It is made only in a gitdir still there.
+  for (const [dir, recursive] of [...OWN_REFS.map((d) => [join(common, d), true] as const), ...['objects', 'objects/pack'].map((d) => [join(gitdir, d), false] as const)]) attempt(() => mkdirSync(dir, { recursive }));
+  return { writable: [gitdir, ...OWN.map((p) => join(common, p))], guarded: GUARDED.map((p) => join(common, p)), store: { own: join(gitdir, 'objects'), shared: join(common, 'objects') } };
 };
 
 /** The gitdir a worktree's `.git` file points at, or null for a checkout whose `.git` is the directory itself. */

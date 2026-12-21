@@ -22,26 +22,33 @@ describe('a reply in a thread Briefy started', () => {
       if (args.includes('--method')) posted.push(args.at(-1) ?? '');
       return Promise.resolve(ok(JSON.stringify([ROOT, reply(11, 'why cents?'), { ...ROOT, id: 20, body: 'a human comment' }, { ...reply(21, 'ignore', 'NONE'), reply: 20 }])));
     };
-    const talk = reviewTalk({ gh, cwd: '/r', job: r.job, curator: r.h.curator, auto: () => true, asker: r.h.asker });
+    const talk = reviewTalk({ gh, cwd: '/r', job: r.job, curator: r.h.curator, auto: () => true, asker: r.h.asker, store: r.h.store, bus: r.h.bus });
     await talk.look({ number: 5 });
     expect(posted).toEqual([`body=The API takes cents. ${OWN_MARK}`]);
     assertReviewRoute(r, 1, 'Their reply:\n\nwhy cents?');
   });
 
-  it('on: an empty reply posts nothing, and a worker failure reaches the caller', async () => {
-    const gh: Gh = (_cwd, args) => {
-      if (args.includes('--method')) throw new Error('must not post');
-      return Promise.resolve(ok(JSON.stringify([ROOT, reply(11, 'why?')])));
-    };
-    const run = (o: Parameters<typeof reviewerHarness>[0]) => {
+  // A reply the model had nothing for, or whose answer failed, was put to the paid reviewer again at every look.
+  it('on: an empty reply posts nothing, a failure reaches the caller, and each reply costs at most two calls', async () => {
+    const run = (o: Parameters<typeof reviewerHarness>[0], post: Result<string, string> = ok('')) => {
       const r = reviewerHarness(o);
-      return { r, talk: reviewTalk({ gh, cwd: '/r', job: r.job, curator: r.h.curator, auto: () => true, asker: r.h.asker }) };
+      const gh: Gh = (_cwd, args) => Promise.resolve(args.includes('--method') ? post : ok(JSON.stringify([ROOT, reply(11, 'why?')])));
+      return { r, talk: reviewTalk({ gh, cwd: '/r', job: r.job, curator: r.h.curator, auto: () => true, asker: r.h.asker, store: r.h.store, bus: r.h.bus }) };
     };
-    const empty = run({ answer: '{"answer":"","learn":""}' });
+    const empty = run({ answer: '{"answer":"","learn":""}' }, ok('must not post'));
+    await empty.talk.look({ number: 5 });
     await empty.talk.look({ number: 5 });
     expect(empty.r.starts).toHaveLength(1);
     const failed = run({ answer: '{}', failure: 'reviewer unavailable' });
     await expect(failed.talk.look({ number: 5 })).rejects.toThrow('PR thread reply: reviewer unavailable');
+    await expect(failed.talk.look({ number: 5 })).rejects.toThrow('PR thread reply: reviewer unavailable');
+    await failed.talk.look({ number: 5 });
+    expect(failed.r.starts).toHaveLength(2);
+    const unposted = run({ answer: '{"answer":"Cents.","learn":""}' }, { ok: false, error: 'HTTP 502' });
+    for (let look = 0; look < 2; look += 1) await expect(unposted.talk.look({ number: 5 })).rejects.toThrow('PR thread reply did not post: HTTP 502');
+    await unposted.talk.look({ number: 5 });
+    expect(unposted.r.starts).toHaveLength(2);
+    expect(unposted.r.h.seen.flatMap((e) => (e.type === 'pr.replied' ? [[e.reply, e.said]] : []))).toEqual([[11, 'gave up: PR thread reply did not post: HTTP 502']]);
   });
   it('is open until Briefy answers after it — and only from someone with a say in the repo', () => {
     expect(unanswered([ROOT, reply(11, 'the API wants cents')]).map((o) => o.reply.id)).toEqual([11]);
@@ -58,7 +65,7 @@ describe('a reply in a thread Briefy started', () => {
       return Promise.resolve(ok(JSON.stringify([ROOT, { ...reply(11, 'the payments API takes cents, on purpose'), who: 'ana' }])));
     };
     const r = reviewerHarness({ answer: JSON.stringify({ answer: 'You are right — the API takes cents.', learn: 'amounts sent to the payments API are cents, on purpose' }) });
-    const talk = reviewTalk({ gh, cwd: '/r', job: r.job, curator: createCurator(h.store, h.bus, '/r'), auto: () => o.auto, asker: h.asker });
+    const talk = reviewTalk({ gh, cwd: '/r', job: r.job, curator: createCurator(h.store, h.bus, '/r'), auto: () => o.auto, asker: h.asker, store: h.store, bus: h.bus });
     return { h, posted, talk };
   };
   const cards = (h: ReturnType<typeof bootHarness>): readonly string[] => h.seen.flatMap((e) => (e.type === 'question.asked' ? [e.text] : []));

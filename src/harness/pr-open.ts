@@ -21,7 +21,7 @@ import { oneAtATime } from '../core/serialize.js';
 import { repoKey } from '../core/same-path.js';
 import { titledText, titleOf } from '../ui/work-title.js';
 import { lifecycleState } from '../core/lifecycle.js';
-import { notOnGithub, publicationOf, pushPublication, type Publication } from './pr-publication.js';
+import { notOnGithub, publicationOf, pushPublication, verifiedTip, type Publication } from './pr-publication.js';
 import { publicationBody } from './pr-publication-evidence.js';
 import { findOpen, publicationRemote, publicationTarget, pushedOnly, type PublishedPr } from './pr-publication-remote.js';
 import type { PrPatch } from '../memory/store-prs.js';
@@ -50,8 +50,19 @@ const baseFor = async (store: PrDeps['store'], repo: string, row: Pick<Branched,
   return base === branch ? err(`${branch} is its own base — switch your checkout to the branch it should merge into, then /pr ${id}`) : ok(base);
 };
 
+/** The notices said of each work's PR since it last changed (the watch's own marks aside): the watch reads every PR each
+ *  tick, so a notice is said once, until the PR changes. */
+const standing = new WeakMap<EventBus, Map<string, { readonly pr: string; readonly said: Set<string> }>>(), WATCHS_OWN: ReadonlySet<string> = new Set(['seen', 'tries', 'updatedAt']);
+const changed = (d: Pick<PrDeps, 'store' | 'bus'>, id: string, detail: string): boolean => {
+  const read = d.store.prOf(id), pr = JSON.stringify(read.ok ? read.value : null, (key, value: unknown) => (WATCHS_OWN.has(key) ? undefined : value));
+  const all = standing.get(d.bus) ?? new Map<string, { readonly pr: string; readonly said: Set<string> }>(), was = all.get(id);
+  const now = was?.pr === pr ? was : { pr, said: new Set<string>() }; standing.set(d.bus, all.set(id, now));
+  return !now.said.has(detail) && now.said.add(detail).size > 0;
+};
+
 /** Say it where the owner is looking, and on the row's own line. */
 export const sayPr = (d: Pick<PrDeps, 'store' | 'bus'>, id: string, detail: string): void => {
+  if (!changed(d, id, detail)) return;
   if (!id.startsWith('g')) d.store.updateTask(id, { lastAction: detail });
   d.bus.emit({ type: 'task.alert', taskId: id, kind: 'pr', detail });
 };
@@ -64,6 +75,7 @@ export const sayPrState = (d: Pick<PrDeps, 'store' | 'bus'>, pr: PrRow, patch: P
     d.bus.inject,
   );
   if (!saved.ok) return saved;
+  changed(d, pr.workId, detail);
   return pr.workId.startsWith('g') ? ok(undefined) : d.store.updateTask(pr.workId, { lastAction: detail });
 });
 
@@ -143,8 +155,9 @@ const ready = async (d: PrDeps, repo: string, row: Branched, base: string): Prom
 /** A branch pushed where no PR can be opened, once the push is allowed: the push alone, and why there is no pull
  *  request, said plainly. */
 const pushOnly = async (d: PrDeps, repo: string, row: Branched, at: { readonly origin: string; readonly why: string }): Promise<Result<string, string>> => {
-  const head = row.named ?? row.branch;
-  const pushed = await git(repo, ['push', at.origin, `${row.branch}:refs/heads/${head}`]);
+  const head = row.named ?? row.branch, tip = await verifiedTip(d.store, repo, { workId: row.id, branch: row.branch });
+  if (!tip.ok) return tip;
+  const pushed = await git(repo, ['push', at.origin, `${tip.value.sha}:refs/heads/${head}`]);
   if (!pushed.ok) return err(`push failed: ${pushed.error}`);
   const said = pushedOnly(head, at);
   sayPr(d, row.id, said);

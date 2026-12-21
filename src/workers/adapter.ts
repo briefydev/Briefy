@@ -647,6 +647,9 @@ export type WorkerAdapter = {
   /** **A worker's own hook files, where its CLI reads them** (2026-11-16): held in its jail as a room's are
    *  (`RoomDoor.held`) — the Codex exec worker's call hook, which every call of its is asked through. */
   readonly held?: (home: string) => readonly HeldHook[];
+  /** Folders of yours its CLI's commands read in the jail though a hidden folder holds them, and never write (`jail.ts
+   *  shared`): the scripts your Claude Code hooks run (`worker-setup.ts hookScripts`). Absent for every other adapter. */
+  readonly shares?: (home: string) => readonly string[];
   /** Sessions the vendor's own tool left behind for this directory, newest first — what adoption can take over. */
   sessions?(dir: string): Promise<readonly SessionInfo[]>;
   /** Absent where the vendor's CLI cannot host a room yet. */

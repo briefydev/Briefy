@@ -84,32 +84,35 @@ const withControls = async (s: BrowserSession, error: string): Promise<Result<ne
   const controls = await s.controls();
   return err(controls.ok && controls.value ? `${error}\n${controls.value}` : error);
 };
-/** A press whose own words change the world. Typing and choosing do not: the press that sends them is judged, and the page
- *  reaches only the sites the task or the person's rules name (`browsers.ts allowFor`). */
-const worldChangeOf = async (s: BrowserSession, act: Act): Promise<Result<{ readonly line: string; readonly where: string } | null, string>> => {
+/** The control an act addresses, by its own words — '' on this machine, where nothing is read, or when they cannot
+ *  be read — and whether its press changes the world. Typing and choosing do not: the press that sends them is
+ *  judged, and the page reaches only the sites the task or the person's rules name (`browsers.ts allowFor`). */
+type Press = { readonly line: string; readonly where: string; readonly changes: boolean };
+const pressOf = async (s: BrowserSession, act: Act): Promise<Result<Press, string>> => {
   const where = s.at();
-  if (isLoopbackUrl(where)) return ok(null);
+  if (isLoopbackUrl(where)) return ok({ line: '', where, changes: false });
   const control = await s.control(act.selector);
   if (!control.ok && typeof control.error !== 'string') {
     return withControls(s, `${act.action} failed: ${control.error.missing}`);
   }
-  return ok(act.action === 'click' && control.ok && changesTheWorld(where, control.value) ? { line: control.value, where } : null);
+  const line = control.ok ? control.value : '';
+  return ok({ line, where, changes: act.action === 'click' && control.ok && changesTheWorld(where, line) });
 };
 /** **A press, judged where the page is** (task #81; the owner, 2026-09-20): the reading above, then a card that names
  *  the origin and what the press does. The card is the gate's, on the worker's own channels, so full-auto parks it with the origin named and
- *  the refusal is the gate's own words — never "cannot name where to". Ok carries the note the result starts with. */
+ *  the refusal is the gate's own words — never "cannot name where to". Ok carries the control's words. */
 const pressJudged = async (s: BrowserSession, gate: Gate | null, act: Act, { clock, signal }: ActionContext): Promise<Result<string, string>> => {
-  const target = await clock.time('pageMs', () => worldChangeOf(s, act));
+  const target = await clock.time('pageMs', () => pressOf(s, act));
   if (stopped(signal)) return err(BROWSER_STOPPED);
   if (!target.ok) return target;
   const at = target.value;
-  if (at === null) return ok('');
+  if (!at.changes) return ok(at.line);
   const origin = siteOf(at.where), step = `click ${at.line}`;
   if (gate === null) return err(`${step} at ${origin}: not done — this worker holds no task to ask for`);
   const what = `${step} at ${origin} — ${pressSaid(at.line)}`;
   const refused = await clock.time('permissionMs', () => gate.card({ tool: BROWSER_TOOL_WIRE, input: act, what, blastRadius: worldChangeReach(origin), reversible: false }));
   if (stopped(signal)) return err(BROWSER_STOPPED);
-  return refused === null ? ok('') : err(`${what}: not done — ${refused}`);
+  return refused === null ? ok(at.line) : err(`${what}: not done — ${refused}`);
 };
 const judgedAct = (input: BrowserInput): Act | null => {
   if (input.action === 'click') return { action: 'click', selector: input.selector ?? '' };
@@ -130,13 +133,13 @@ const unsupportedTaskAction = (input: BrowserInput): string | null => {
 
 type PageAction = keyof typeof ACTS;
 type PageInput = BrowserInput & { readonly action: PageAction };
-const dispatch = async (page: BrowserSession, input: PageInput, prefix: string, signal?: AbortSignal): Promise<Result<string, string>> => {
+const dispatch = async (page: BrowserSession, input: PageInput, signal?: AbortSignal): Promise<Result<string, string>> => {
   const done = await ACTS[input.action](page, input);
   if (!done.ok) {
     const error = `${input.action} failed: ${done.error}`;
     return judgedAct(input) !== null && !stopped(signal) ? withControls(page, error) : err(error);
   }
-  const result = await actionReceipt(page, prefix + done.value, input, signal);
+  const result = await actionReceipt(page, done.value, input, signal);
   if (result.ok && (input.action === 'text' || (input.action === 'open' && input.readAfter))) observeWrites(page);
   return result;
 };
@@ -148,8 +151,9 @@ const onPage = async (page: BrowserSession, input: PageInput, gate: Gate | null,
   if (!judged.ok) return judged;
   if (stopped(ctx.signal)) return err(BROWSER_STOPPED);
   if (act !== null && page.at() !== before) return err('The page changed while checking the control. Read the current page before acting.');
-  const run = () => dispatch(page, input, judged.value, ctx.signal);
-  return ctx.clock.time('pageMs', () => act === null ? run() : writeOnce(page, act.action, act.selector, run));
+  const run = () => dispatch(page, input, ctx.signal);
+  // The same press is the same control by its words; a selector stands for it where none were read.
+  return ctx.clock.time('pageMs', () => act === null ? run() : writeOnce(page, act.action, judged.value === '' ? act.selector : judged.value, run));
 };
 
 /** One browser act, retaining failure separately so image delivery cannot mistake an error for a filename. */

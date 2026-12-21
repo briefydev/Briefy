@@ -1,6 +1,6 @@
 // The front wakes when something lands (tasks 2026-09-17 row 1), and a pause is said as a pause (row 8).
 import { describe, expect, it, vi } from 'vitest';
-import { createBus, stampedSchema, type Stamped } from '../core/events.js';
+import { createBus, stampedSchema, type NewsAbout, type Stamped } from '../core/events.js';
 import { until } from '../workers/fixture.js';
 import { offlineFront } from './fixture.js';
 import { EVENT_PREFIX } from './front-state.js';
@@ -16,12 +16,13 @@ import { REPLAYED_EVENTS } from '../core/rpc.js';
 const WAIT_MS = 5_000;
 const stamped = (e: Record<string, unknown>): Stamped => stampedSchema.parse({ seq: 1, at: 1, repo: '', ...e });
 
-/** A wake on a bus of the test's, what it pushed, and whether each push was routine. */
-const woken = (taskOf?: Parameters<typeof createWake>[0]['taskOf']): { readonly bus: ReturnType<typeof createBus>; readonly pushed: string[]; readonly routine: boolean[]; readonly wake: ReturnType<typeof createWake> } => {
+/** A wake on a bus of the test's, what it pushed, whether each push was routine, and what each line was about. */
+const woken = (taskOf?: Parameters<typeof createWake>[0]['taskOf']): { readonly bus: ReturnType<typeof createBus>; readonly pushed: string[]; readonly routine: boolean[]; readonly about: NewsAbout[]; readonly wake: ReturnType<typeof createWake> } => {
   const bus = createBus();
   const pushed: string[] = [];
   const routine: boolean[] = [];
-  return { bus, pushed, routine, wake: createWake({ bus, push: (input, r) => { pushed.push(input); routine.push(r); return Promise.resolve(); }, ...(taskOf === undefined ? {} : { taskOf }) }) };
+  const about: NewsAbout[] = [];
+  return { bus, pushed, routine, about, wake: createWake({ bus, push: (input, r, news) => { pushed.push(input); routine.push(r); about.push(...news); return Promise.resolve(); }, ...(taskOf === undefined ? {} : { taskOf }) }) };
 };
 const done = { type: 'task.done', taskId: '1', summary: 'added split', confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch: 'feat/split', firstDone: false, reviewOf: null } as const;
 
@@ -109,6 +110,17 @@ describe('what the daemon wakes the front with', () => {
     expect(wakeLine(stamped({ type: 'task.started', taskId: '5', workerId: 'w', adapter: 'a', cwd: '', rulesHash: '', cardHash: '', reason: '', light: false }))).toBeNull();
     // A PR's word stays on its row.
     expect(wakeLine(stamped({ type: 'task.alert', taskId: '1', kind: 'pr', detail: 'updated PR #7' }))).toBeNull();
+  });
+
+  // The chips learn a news line's task and outcome from what the push carries, never from the line's words.
+  it('carries each line’s task and whether the work failed beside the words', async () => {
+    const { bus, pushed, about, wake } = woken();
+    bus.emit({ ...done, taskId: '3', branch: '' });
+    bus.emit({ type: 'task.failed', taskId: '4', message: 'its checks are red' });
+    await until(() => about.length === 2, WAIT_MS);
+    wake.stop();
+    expect(pushed).toHaveLength(1);
+    expect(about).toEqual([{ taskId: '3' }, { taskId: '4', failed: true }]);
   });
 
   // Row 41 (2026-10-01): the row said `ungated` and the front, told only "done", reported a pass.

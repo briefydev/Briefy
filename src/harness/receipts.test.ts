@@ -1020,6 +1020,7 @@ describe('durable task completion evidence', () => {
   ] as const)('hands over $kind owner history with secret values hidden, leaving Briefy history marked $by out of a fresh turn', async ({ kind, by }) => {
     const h = await completionWork();
     const secret = 'sk-never0replay0this0value';
+    vi.stubEnv('OPENAI_API_KEY', secret);
     const text = kind === 'private' ? `token: ${secret}` : 'requirement '.repeat(40).trim();
     try {
       expect(h.bus.emit({ type: 'task.told', taskId: h.id, text, ...(by === undefined ? {} : { by }) })).not.toBeNull();

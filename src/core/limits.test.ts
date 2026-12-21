@@ -121,10 +121,15 @@ describe('a line that says several limits (S198)', () => {
 
 const THREE = 3;
 const EIGHT = 8;
+/** A laptop: eight cores, and enough RAM that cores are what binds — the machine the addendum describes. */
+const LAPTOP: Machine = { totalBytes: 16 * GB, cores: 9 };
 
 describe('where a limit comes from', () => {
-  it('is the default until something says otherwise', () => {
-    expect(resolveLimits({ global: {}, repo: {}, rules: {}, machine: ROOMY })).toEqual(DEFAULT_LIMITS);
+  it('is the default until something says otherwise, with as many workers as the machine holds', () => {
+    expect(resolveLimits({ global: {}, repo: {}, rules: {}, machine: ROOMY })).toEqual({ ...DEFAULT_LIMITS, workers: machineHolds(ROOMY), here: machineHolds(ROOMY) });
+    expect(machineHolds(ROOMY)).toBeGreaterThan(DEFAULT_LIMITS.workers);
+    expect(resolveLimits({ global: {}, repo: {}, rules: {}, machine: LAPTOP })).toMatchObject({ workers: EIGHT, here: EIGHT });
+    expect(resolveLimits({ global: {}, repo: {}, rules: {}, machine: { totalBytes: 64 * GB, cores: 3 } })).toMatchObject({ workers: 2, here: 2 });
   });
 
   it('takes the owner’s rule over the config, and the repo’s own declaration over both', () => {
@@ -157,8 +162,6 @@ describe('where a limit comes from', () => {
 });
 
 const TWENTY = 20;
-/** A laptop: eight cores, and enough RAM that cores are what binds — the machine the addendum describes. */
-const LAPTOP: Machine = { totalBytes: 16 * GB, cores: 9 };
 /** A box with cores to spare and almost no memory: the other bound, so neither is decoration. */
 const THIN: Machine = { totalBytes: 2 * GB, cores: 32 };
 
@@ -262,11 +265,11 @@ describe('the count by memory (scale step 5)', () => {
   it('holds what the bytes hold, whatever the cores, and the fixed count as before', () => {
     expect([machineHolds(MAC, { count: 'memory' }), machineHolds(MAC), machineHolds({ ...MAC, totalBytes: MB }, { count: 'memory' })]).toEqual([32, 1, 1]);
   });
-  it('makes that the default, under any number asked for', () => {
+  it('makes that the default, under any number asked for, as the fixed count makes memory and cores−1 its own', () => {
     const none = resolveLimits({ global: {}, repo: {}, rules: {}, machine: MAC, count: 'memory' });
     const asked = resolveLimits({ global: { workers: 4 }, repo: {}, rules: {}, machine: MAC, count: 'memory' });
     const fixed = resolveLimits({ global: {}, repo: {}, rules: {}, machine: { ...MAC, cores: 32 } });
-    expect([none.workers, none.here, asked.workers, fixed.workers]).toEqual([32, 32, 4, DEFAULT_LIMITS.workers]);
+    expect([none.workers, none.here, asked.workers, fixed.workers]).toEqual([32, 32, 4, 31]);
   });
 });
 

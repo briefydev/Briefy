@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createBus } from '../core/events.js';
 import { err, ok } from '../core/result.js';
 import { answering, bareOrigin, branchOf, commitMore, git, readyTask, type Ready } from './task-fixture.js';
-import { PR_DROPPED, prTask, rearmWaitingPrs } from './pr-open.js';
+import { PR_DROPPED, prTask, rearmWaitingPrs, sayPr } from './pr-open.js';
 import { PR_WAITS } from './pr-offline.js';
 import { tempDir, until } from '../workers/fixture.js';
 import { freshStore } from './fixture.js';
@@ -31,6 +31,19 @@ const withOrigin = async (): Promise<Ready> => {
 };
 
 /** A fixture that rewrites the task's commit has it verified again, as a worker's own later commit is. */
+/** The worker commits again, and its branch moves past the commit its evidence verified. */
+const movedPast = (r: Ready): void => {
+  commitMore(r.path);
+  git(r.repo, ['update-ref', `refs/heads/${branchOf(r)}`, git(r.path, ['rev-parse', 'HEAD']).trim()]);
+};
+/** `/pr` of a branch moved past the commit its evidence verified: refused, origin's branch as it was. */
+const refusedPastEvidence = async (r: Ready, gh: Gh): Promise<void> => {
+  const held = git(r.repo, ['ls-remote', 'origin', `refs/heads/${branchOf(r)}`]), was = git(r.repo, ['rev-parse', branchOf(r)]).trim();
+  movedPast(r);
+  const said = await prTask({ store: r.store, bus: createBus(), gh }, r.repo, r.id);
+  expect([said.ok ? '' : said.error, git(r.repo, ['ls-remote', 'origin', `refs/heads/${branchOf(r)}`])]).toEqual([expect.stringContaining('not the commit its completion evidence verified'), held]);
+  git(r.repo, ['update-ref', `refs/heads/${branchOf(r)}`, was]);
+};
 const reverified = (r: Ready, summary?: string): void => {
   expect(fakeDone(r.store, r.id, summary === undefined ? {} : { summary }).ok).toBe(true);
   const task = r.store.task(r.id);
@@ -143,8 +156,7 @@ describe('/pr', () => {
     const unverified = await prTask(d, r.repo, open.value);
     expect(unverified.ok ? '' : unverified.error).toContain('completion evidence is missing');
     expect(calls.filter((c) => c[1] === 'create')).toHaveLength(0);
-    commitMore(r.path);
-    git(r.repo, ['update-ref', `refs/heads/${branchOf(r)}`, git(r.path, ['rev-parse', 'HEAD']).trim()]);
+    movedPast(r);
     const stale = await prTask(d, r.repo, r.id);
     expect(stale.ok ? '' : stale.error).toContain('not the commit its completion evidence verified');
     expect([calls.filter((c) => c[1] === 'create').length, git(r.repo, ['ls-remote', 'origin', `refs/heads/${branchOf(r)}`])]).toEqual([0, '']);
@@ -467,10 +479,12 @@ describe('/pr', () => {
     const calls: string[][] = [];
     const gh: Gh = (_cwd, args) => { calls.push([...args]); return Promise.resolve(err('none of the git remotes configured for this repository point to a known GitHub host')); };
     const origin = git(r.repo, ['remote', 'get-url', '--push', 'origin']).trim();
+    // Work its evidence did not verify is not pushed here either: the same check as GitHub's.
+    await refusedPastEvidence(r, gh);
     const said = await prTask({ store: r.store, bus: createBus(), gh }, r.repo, r.id);
     expect(said).toEqual(ok(`pushed ${branchOf(r)} to origin (${origin}) — no pull request: origin is a folder on this computer, not a GitHub repository`));
     expect(git(r.repo, ['ls-remote', 'origin', `refs/heads/${branchOf(r)}`]).split(/\s/u)[0]).toBe(git(r.repo, ['rev-parse', branchOf(r)]).trim());
-    expect([calls.filter((c) => c[0] === 'repo').length, calls.filter((c) => c[1] === 'create').length, r.store.prOf(r.id)]).toEqual([1, 0, ok(null)]);
+    expect([calls.filter((c) => c[0] === 'repo').length, calls.filter((c) => c[1] === 'create').length, r.store.prOf(r.id)]).toEqual([2, 0, ok(null)]);
     // What the act's own row says of it, read off the same answer: the push, never "Opened the pull request".
     expect(said.ok && pushedOnlyHeadline(said.value)).toBe(`pushed ${branchOf(r)} to origin; no pull request: origin is a folder on this computer`);
   });
@@ -516,5 +530,19 @@ describe('/pr', () => {
     expect(updated.ok ? updated.value : updated.error).toContain('updated PR #7');
     expect(calls.filter((c) => c[1] === 'create')).toHaveLength(1);
     expect(r.store.prOf(r.id)).toMatchObject({ ok: true, value: { pushed: git(r.path, ['rev-parse', 'HEAD']).trim() } });
+  });
+
+  it('says each PR notice once until the PR changes, however often the watch reads it', () => {
+    const store = freshStore(), bus = createBus(), said: string[] = [];
+    bus.subscribe((e) => { if (e.type === 'task.alert' && e.kind === 'pr') said.push(e.detail); });
+    const id = store.addTask('add a file', 'implement');
+    if (!id.ok) throw id.error;
+    store.keepPr(id.value, { repo: '/r', number: 7, url: URL, branch: 'b', base: 'main', state: 'open', pushed: 'a'.repeat(40) });
+    for (let tick = 0; tick < 52; tick += 1) sayPr({ store, bus }, id.value, 'PR #7: could not keep CI evidence');
+    sayPr({ store, bus }, id.value, 'PR #7: GitHub status updated');
+    sayPr({ store, bus }, id.value, 'PR #7: could not keep CI evidence');
+    store.keepPr(id.value, { pushed: 'b'.repeat(40) });
+    sayPr({ store, bus }, id.value, 'PR #7: could not keep CI evidence');
+    expect(said).toEqual(['PR #7: could not keep CI evidence', 'PR #7: GitHub status updated', 'PR #7: could not keep CI evidence']);
   });
 });

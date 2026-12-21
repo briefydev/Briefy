@@ -57,9 +57,10 @@ export type Assign = {
   /** Eligible routes, best first: another login or subscription is never a fallback for a refused route. */
   readonly rank: (task: AssignTask) => readonly Placement[];
   /** Waited for before `rank`, and only where this task's row would fall back for a pick the kept list lacks: the
-   *  daemon's one ask of the sign-ins about that pick (`discovery.ts fitDiscovered`), once and bounded by its ceilings.
-   *  A goal resumed at boot was placed before the boot's ask went out, and ran off its pin (2026-11-16). */
+   *  daemon's one ask of the sign-ins about that pick (`discovery.ts fitDiscovered`), once and bounded by its ceilings. */
   readonly fitted: (task: AssignTask) => Promise<void>;
+  /** This task's role row where it lost your choice and names another model to run on, else null (`plan-move.ts`). */
+  readonly lost?: (task: AssignTask) => RoleRow | null;
   /** A filed session's original source, including exclusions that must survive a restart. */
   readonly filed?: (taskId: string) => { readonly from?: string | undefined; readonly against?: string | undefined } | undefined;
   /** Model overrides, including capacity recovery and live switches, obey the same assignment constraint. */
@@ -85,6 +86,8 @@ export type RoleReads = {
   readonly front: () => string;
   readonly fronts: () => readonly string[];
   readonly workerModel?: () => WorkerModel;
+  /** The workers waiting on a sign-in inside Briefy (`roles.ts RoleInput.signedOut`). */
+  readonly signedOut?: () => RoleInput['signedOut'];
 };
 
 export type AssignOptions = RoleReads & {
@@ -118,8 +121,7 @@ const compare = (a: readonly number[], b: readonly number[]): number => {
 };
 
 /** An adapter's success here, smoothed (Laplace: one success and one failure assumed before the first task): two of
- *  two is not read as better than nine of ten, and a count that only grows never outranks a rate (the learning plan,
- *  step 3, 2026-10-06 — it ranked by finished count, so the adapter run most stayed first however often it failed). */
+ *  two is not read as better than nine of ten, and a count that only grows never outranks a rate. */
 export const successRate = (seen: { readonly done: number; readonly failed: number }): number => (seen.done + PRIOR) / (seen.done + seen.failed + PRIOR + PRIOR);
 /** The one success and one failure assumed before the first task. */
 const PRIOR = 1;
@@ -133,10 +135,10 @@ const measuredOrder = (outcomes: Outcomes): readonly string[] =>
     .map(([id]) => id);
 
 /** The role table's inputs, shared by live assignment and read-only diagnostics. */
-export const assignmentInput = (o: Pick<AssignOptions, 'chosen' | 'front' | 'fronts' | 'workerModel' | 'outcomes' | 'adapters'>, taskPin = '', repoPin = '', parked: readonly string[] = parkedWorkers()): RoleInput => ({
+export const assignmentInput = (o: Pick<AssignOptions, 'chosen' | 'front' | 'fronts' | 'workerModel' | 'outcomes' | 'adapters' | 'signedOut'>, taskPin = '', repoPin = '', parked: readonly string[] = parkedWorkers()): RoleInput => ({
   chosen: o.chosen(), taskPin, repoPin, measured: measuredOrder(o.outcomes()),
   adapters: listOf(o.adapters).map((a) => ({ id: a.capability.id, models: a.capability.models, ...(a.capability.quota === 'api' ? { billed: true } : {}) })),
-  fronts: o.fronts(), front: o.front(), parked,
+  fronts: o.fronts(), front: o.front(), parked, signedOut: o.signedOut?.() ?? [],
   ...(o.workerModel === undefined ? {} : { workerModel: o.workerModel() }),
 });
 
@@ -264,6 +266,10 @@ export const createAssign = (o: AssignOptions): Assign => {
     fitted: async (task) => {
       const lost = fallsBack(task);
       if (lost !== null) await fitDiscovered([lost]);
+    },
+    lost: (task) => {
+      const want = wantOf(task);
+      return want.model !== '' && (want.by === 'fell back' || want.by === 'signed out') ? want : null;
     },
     reason: (id, task) => {
       const want = wantOf(task);

@@ -1,4 +1,4 @@
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Mode } from '../core/intent.js';
@@ -195,15 +195,17 @@ it('carries only the attribution and identity the owner selected', async () => {
 });
 
 it('holds a failed save and preserves staged secrets and the task files', async () => {
+  vi.stubEnv('OPENAI_API_KEY', 'held-key-value-0123456789');
+  onTestFinished(() => { vi.unstubAllEnvs(); });
   const t = await reportedTask();
-  writeFileSync(join(t.w.path, '.env'), 'SECRET=fixture\n');
+  writeFileSync(join(t.w.path, '.env'), 'SECRET=held-key-value-0123456789\n');
   gitIn(t.w.path, ['add', '.env']);
   writeFileSync(join(t.w.path, 'a.txt'), 'still here\n');
   const ran = await t.send();
   expect(ran.output).toBeNull();
-  expect(ran.error).toContain('excluded files are staged');
+  expect(ran.error).toContain('.env holds a key Briefy holds, so nothing is committed');
   expect(headSha(t.w.path)).toBe(t.w.base);
-  expect(gitIn(t.w.path, ['show', ':.env'])).toBe('SECRET=fixture');
+  expect(gitIn(t.w.path, ['show', ':.env'])).toBe('SECRET=held-key-value-0123456789');
   expect(readFileSync(join(t.w.path, 'a.txt'), 'utf8')).toBe('still here\n');
 });
 

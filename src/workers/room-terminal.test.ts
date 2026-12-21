@@ -31,6 +31,8 @@ const WAIT_MS = 10_000;
 const LEFT_BEFORE_MS = 1000;
 /** The dots a still-drawing program draws before it goes still: half a second of them, at one each 40 ms. */
 const DOTS = 12;
+/** How often a wait for words on the screen looks again. */
+const DRAWN_MS = 25;
 
 /** What a room tells, kept as it comes, and a wait that settles the moment what it has told holds: never a poll. */
 type Listening = { readonly news: RoomNews[]; readonly told: (n: RoomNews) => undefined; readonly heard: (holds: (news: readonly RoomNews[]) => boolean) => Promise<void> };
@@ -105,6 +107,17 @@ const bareRoom = async (program: (heard: string) => string, o: Pick<RoomTerminal
 
 const states = (news: readonly RoomNews[]): readonly string[] => news.flatMap((n) => (n.kind === 'reading' ? [n.state] : []));
 
+/** Whether `text` reaches the screen in time. The title that reads idle and the words after it are two writes, which
+ *  a pseudo-terminal can hand over in two reads (Linux does): idle is told before the words are drawn. */
+const shows = async (screen: WorkerScreen, text: string): Promise<boolean> => {
+  const by = Date.now() + WAIT_MS;
+  while (!(await screenText(screen)).includes(text)) {
+    if (Date.now() > by) return false;
+    await new Promise((resolve) => setTimeout(resolve, DRAWN_MS));
+  }
+  return true;
+};
+
 /** A fresh room, once its CLI waits for you. */
 const idleRoom = async (): Promise<Opened> => {
   const opened = await openRoom({ resume: false });
@@ -163,10 +176,9 @@ describe('a room', () => {
     await room.close();
   });
 
-  // Off: red on the Linux CI machines and green on macOS, for a cause not found yet.
-  it.skip('owns its session, and its row follows the hooks and the title through a turn', async () => {
+  onHost('owns its session, and its row follows the hooks and the title through a turn', async () => {
     const { news, heard, room, screen } = await idleRoom();
-    expect(await screenText(screen)).toContain('stand-in · session the-session · no agent view');
+    expect(await shows(screen, 'stand-in · session the-session · no agent view')).toBe(true);
     screen.type(Buffer.from('npm test\r'));
     await heard((told) => told.some((n) => n.kind === 'claimed'));
     expect(news.filter((n) => n.kind === 'asked' || n.kind === 'claimed')).toEqual([{ kind: 'asked', prompt: 'npm test' }, { kind: 'claimed', text: 'did: npm test' }]);

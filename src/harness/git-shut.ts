@@ -42,12 +42,11 @@ export const SHUT: readonly string[] = [...CLOSED, ...NESTED_SHUT];
 export const SHUT_PAST_CLOSED: readonly string[] = NESTED_SHUT;
 
 /** **The same settings for a program that starts git itself** (`gh pr create --fill`): git reads `GIT_CONFIG_COUNT`,
- *  `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>` as if each were a `-c` (`git help config`, ENVIRONMENT). */
-export const shutEnv = (): Readonly<Record<string, string>> => {
-  const pairs = SHUT.filter((a) => a !== '-c').map((kv) => [kv.slice(0, kv.indexOf('=')), kv.slice(kv.indexOf('=') + 1)] as const);
-  const entries: [string, string][] = [['GIT_CONFIG_COUNT', String(pairs.length)], ...pairs.flatMap(([key, value], n): [string, string][] => [[`GIT_CONFIG_KEY_${String(n)}`, key], [`GIT_CONFIG_VALUE_${String(n)}`, value]])];
-  return Object.fromEntries(entries);
-};
+ *  `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>` as if each were a `-c` (`git help config`, ENVIRONMENT). `from`: the
+ *  pairs the environment already holds, which these follow. */
+export const configEnv = (pairs: readonly (readonly [string, string])[], from = 0): Readonly<Record<string, string>> => Object.fromEntries([
+  ['GIT_CONFIG_COUNT', String(from + pairs.length)], ...pairs.flatMap(([key, value], n): [string, string][] => [[`GIT_CONFIG_KEY_${String(from + n)}`, key], [`GIT_CONFIG_VALUE_${String(from + n)}`, value]])]);
+export const shutEnv = (): Readonly<Record<string, string>> => configEnv(SHUT.filter((a) => a !== '-c').map((kv) => [kv.slice(0, kv.indexOf('=')), kv.slice(kv.indexOf('=') + 1)] as const));
 
 /** A flag that would send git into a nested repo anyway: `--recurse-submodules`, a weaker `--ignore-submodules`, or a
  *  submodule's change shown inline (`--submodule=diff`, `=log`, bare `--submodule`): git diffs inside it, with the

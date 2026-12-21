@@ -2,7 +2,7 @@
 // `browser_read` on the user's own paired Chrome, and `device_do`, `device_check`, `device_read` on the phone
 // simulator booted on this machine — the same specs for the raw worker's tool list and for the SDK worker's
 // in-process server, so the two never drift (R7). Each answers in words the report can quote: the one line,
-// the findings, and never the steps (D12). A goal is a write for the gate — the driver raises its own cards on
+// the findings, the screen's words where it ended, and never the steps (D12). A goal is a write for the gate — the driver raises its own cards on
 // this worker's channels where D7 says — and a read is a read.
 import { z } from 'zod';
 import type { Page } from '../browser/read.js';
@@ -27,7 +27,8 @@ export const NO_GOALS = 'no paired Chrome on this daemon: `briefy browser pair` 
 /** …and one whose task holds no phone: the daemon drives the simulator for tasks that may, or nobody does. */
 const NO_DEVICE = 'this task holds no phone: the daemon drives the booted simulator or emulator for tasks that may — report what could not be checked; never drive the simulator yourself';
 
-const said = (o: Outcome): string => [o.line, ...(o.at === undefined ? [] : [`ended at ${o.at}`]), ...o.findings.map((f) => `- ${f.ok ? 'ok' : 'not ok'}: ${f.check}${f.why === undefined ? '' : ` — ${f.why}`}`)].join('\n');
+/** The line, where it ended, the findings, and the screen's words there — what the worker answers from. */
+const said = (o: Outcome): string => [o.line, ...(o.at === undefined ? [] : [`ended at ${o.at}`]), ...o.findings.map((f) => `- ${f.ok ? 'ok' : 'not ok'}: ${f.check}${f.why === undefined ? '' : ` — ${f.why}`}`), ...(o.said === undefined || o.said.length === 0 ? [] : ['the screen said:', ...o.said])].join('\n');
 /** A page whole, or one part of it headed by where it stands and where the rest starts. */
 const pageSaid = (p: Page): string => {
   const whole = p.from === 1 && p.next === undefined;
@@ -104,7 +105,7 @@ const deviceRead = async (access: BrowserAccess, input: GoalInput, signal?: Abor
 export const GOAL_SPECS: readonly GoalSpec[] = [
   {
     name: 'browser_do',
-    description: 'Reach a goal on a site in the user’s own Chrome, signed in as they are — “log in and open billing”, “add a todo and mark it done”. Answers one line and findings, never the steps. Use it to run a flow in the app or on a site the brief names; never drive a browser of your own.',
+    description: 'Reach a goal on a site in the user’s own Chrome, signed in as they are — “log in and open billing”, “add a todo and mark it done”. Answers one line, findings and the screen’s words where it ended, never the steps. Use it to run a flow in the app or on a site the brief names; never drive a browser of your own.',
     shape: goalShape,
     permission: (input) => card('browser_do', 'do', input),
     run: doGoal,
@@ -125,7 +126,7 @@ export const GOAL_SPECS: readonly GoalSpec[] = [
   },
   {
     name: 'device_do',
-    description: 'Reach a goal in an app on the phone simulator or emulator booted on this machine — “add a row named Ada and save”, “open settings and turn on dark mode”. Answers one line and findings, never the taps. Use it to run a flow in the app the brief builds for the phone; never drive the simulator yourself.',
+    description: 'Reach a goal in an app on the phone simulator or emulator booted on this machine — “add a row named Ada and save”, “open settings and turn on dark mode”. Answers one line, findings and the screen’s words where it ended, never the taps. Use it to run a flow in the app the brief builds for the phone; never drive the simulator yourself.',
     shape: deviceGoalShape,
     permission: (input) => card('device_do', 'do', input, PHONE),
     run: deviceDo,

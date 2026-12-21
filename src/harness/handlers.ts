@@ -25,6 +25,7 @@ import { MEMORY, WORKER } from '../core/budgets.js';
 import { paths } from '../core/paths.js';
 import { withSentPictures } from './sent-pictures.js';
 import { nativeUsage } from '../providers/native-control.js';
+import { ollamaWindows } from '../providers/auth.js';
 import { realDirIn } from '../core/files.js';
 import { readPreview } from './preview.js'; import { imageHandlers } from './task-image.js';
 import { buildStamp } from './install.js';
@@ -111,8 +112,8 @@ const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]
   handlers.set('turn.steer', steerHandler(front.steer)); handlers.set('turn.unsteer', steerHandler(front.unsteer));
   // The picker row that stands for a role's model: the candidate itself for the roles that call from the daemon,
   // the row that runs it for the roles that spawn (`rowOfWorker`); '' when no row does.
-  handlers.set('front.list', async () => { const [config, usage] = await Promise.all([readConfig(paths.config), nativeUsage()]); const fronts = front.list(), known = logins();
-    return ok({ notice: nativePickerNotice(b.auth, { enabled: config.nativeCodex.enabled }, fronts), chosen: rolesIn(config, b.folder)['front'] !== undefined, fronts: fronts.map((f) => ({ ...f, paid: frontPaid(f), ...frontAllowance(f), ...(known[f.id] !== undefined ? { login: known[f.id] } : {}) })), roles: b.tasks.roles().map((r) => ({ ...r, front: spawns(r.role) ? rowOfWorker(fronts, r.model) : r.model })), keys: withSpend(keyRows(), store), ...tasksHere({ assign: b.assign }), workers: workerFaces().map(({ id, name, mark, paid }) => ({ id, name, mark, paid })), nativeUsage: usage }); });
+  handlers.set('front.list', async () => { const [config, usage] = await Promise.all([readConfig(paths.config), nativeUsage()]); const fronts = front.list(), known = logins(), windows = await ollamaWindows(fronts);
+    return ok({ notice: nativePickerNotice(b.auth, { enabled: config.nativeCodex.enabled }, fronts), chosen: rolesIn(config, b.folder)['front'] !== undefined, fronts: fronts.map((f) => ({ ...f, paid: frontPaid(f), ...frontAllowance(f), ...(known[f.id] !== undefined ? { login: known[f.id] } : {}), ...(windows.has(f.id) ? { window: windows.get(f.id) ?? null } : {}) })), roles: b.tasks.roles().map((r) => ({ ...r, front: spawns(r.role) ? rowOfWorker(fronts, r.model) : r.model })), keys: withSpend(keyRows(), store), ...tasksHere({ assign: b.assign }), workers: workerFaces().map(({ id, name, mark, paid }) => ({ id, name, mark, paid })), nativeUsage: usage }); });
   handlers.set('role.set', roleSet(b, front));
   handlers.set('front.select', taking(frontParams, 'front.select needs {id}', (p) => front.select(p.id, { fresh: p.fresh === true })));
   // The board beside the Briefy tab reads this repo's pull requests (2026-09-24); read-only, the watch's own rows.

@@ -37,6 +37,16 @@ it('runs past forty rounds, never told a last one, and what it hands back is its
   expect(leg.end).toMatchObject({ type: 'output', output: { kind: 'checkpoint', done: ['all of it'] } });
 });
 
+// A local model wrote its report as JSON in its answer, and the leg ended with no report.
+it('takes a report written as JSON in the answer, bare or fenced, and holds it to the same schema', async () => {
+  const report = { kind: 'report', summary: 'did it', changes: [], decisions: [], open_questions: [], lessons: [], confidence: 1, done_when: [], findings: [] };
+  const bare = await legOf(() => JSON.stringify(report));
+  const fenced = await legOf(() => `\`\`\`json\n${JSON.stringify(report)}\n\`\`\``);
+  const loose = await legOf((n) => (n === 1 ? JSON.stringify({ summary: 'did it' }) : 'done'));
+  for (const leg of [bare, fenced]) expect(leg.end).toMatchObject({ type: 'output', output: { kind: 'report', summary: 'did it' } });
+  expect([bare.sent.length, loose.end]).toEqual([1, NO_REPORT_ERROR]);
+});
+
 it('is told once to carry on when a round hands back nothing, and a second such round in a row ends it', async () => {
   const leg = await legOf((n) => (n === 2 ? LISTS : 'I will look at the files.'));
   expect(leg.sent).toHaveLength(4);

@@ -170,8 +170,8 @@ describe('/settings as text, for a client with no dialogs', () => {
   it('says each feature and its switch on the last line, and refuses a word a switch does not take', async () => {
     const b = await offlineFront();
     try {
-      expect(turnText(await b.front.run('/settings')).split('\n').at(-1)).toBe('features · the phone link on · made files on · /settings phone|files on|off');
-      expect(turnText(await b.front.run('/settings files maybe'))).toBe('usage: /settings phone|files on|off');
+      expect(turnText(await b.front.run('/settings')).split('\n').at(-1)).toBe('features · the phone link on · made files on · GitHub issue intake on · /settings phone|files|issues on|off');
+      expect(turnText(await b.front.run('/settings files maybe'))).toBe('usage: /settings phone|files|issues on|off');
     } finally { await b.stop(); }
   });
 });
@@ -322,8 +322,10 @@ describe('a ceiling moved from the dialog is a rule, and the reading moves with 
       const kept = await set?.({ line });
       said.push(kept?.ok === true ? String(kept.value) : `not kept: ${kept?.error ?? 'no settings.set'}`);
     }
-    expect(b.front.settings.fleet().view.limits).toMatchObject({ goalUsd: 8, dayUsd: 30, here: 3, workers: DEFAULT_LIMITS.workers });
-    expect(turnText(await b.front.run('/settings'))).toContain(`limits · $8 per planned work · $30 a day · ${String(DEFAULT_LIMITS.workers)} tasks at once`);
+    // Nothing named the daemon's count, so it is what this machine holds.
+    const { holds } = b.front.settings.fleet().view;
+    expect(b.front.settings.fleet().view.limits).toMatchObject({ goalUsd: 8, dayUsd: 30, here: 3, workers: holds });
+    expect(turnText(await b.front.run('/settings'))).toContain(`limits · $8 per planned work · $30 a day · ${String(holds)} tasks at once`);
     // A worker count is advice to the compiler and a number to the fleet: the ack says the number, never "nothing
     // can enforce it" while the dialog shows it in force.
     expect(said[2]).toMatch(/— the fleet holds it: at most 3 workers at once, from the next task; \/why explains it$/u);

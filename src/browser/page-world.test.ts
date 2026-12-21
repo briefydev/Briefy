@@ -181,6 +181,41 @@ onHost('descendant names preserve content order, composed children and stale-cli
   expect(groups.flatMap((g) => g.samples.map((sample) => [sample.caseId, sample.ok]))).toEqual([['content-names', true]]);
 }, 120_000);
 
+const savePage = fixturePage('Save', `<main>
+<button id="template">Save as template</button> <button id="draft">Save draft</button> <button id="exact" hidden>Save</button>
+<button id="under">Send</button>
+<div id="note" role="dialog" aria-label="Note" style="position:fixed;inset:0;background:white" hidden><textarea aria-label="Note text"></textarea></div>
+</main>`, `window.pressed = [];
+for (const el of document.querySelectorAll('button')) el.addEventListener('click', () => { window.pressed.push(el.id); });
+window.keys = [];
+document.addEventListener('keydown', (e) => { window.keys.push(e.key); }, true);`);
+
+/** Name-only steps and a covering dialog on one page: what is pressed, what keys reach it, what the dialog keeps. */
+const saveNames = async (opened: Awaited<ReturnType<typeof openedFixture>>, chrome: Parameters<typeof attachTab>[0]) => {
+  const { tab, page } = opened;
+  const several = await tab.run([{ step: 'click', role: 'button', name: 'Save' }]);
+  expect(several).toMatchObject({ ok: true, value: { done: 0 } });
+  expect(ranError(several)).toMatch(/^step 1 click: button "Save" could be any of 2, none by exactly these words: button "Save as template" \[e\d+\] · button "Save draft" \[e\d+\] — name one by its ref$/u);
+  await evaluate(chrome, page, `document.querySelector('#exact').hidden = false`);
+  expect(ranError(await tab.run([{ step: 'click', role: 'button', name: 'Save' }]))).toBe('');
+  expect(await evaluate(chrome, page, 'window.pressed')).toEqual(['exact']);
+  await evaluate(chrome, page, `document.querySelector('#note').hidden = false; document.querySelector('textarea').value = 'unsaved words'`);
+  const covered = await tab.run([{ step: 'click', role: 'button', name: 'Send' }]);
+  expect(ranError(covered)).toMatch(/^step 1 click: button "Send" is covered by dialog "Note" \[e\d+\]$/u);
+  expect(await evaluate(chrome, page, `({ pressed: window.pressed, keys: window.keys, open: !document.querySelector('#note').hidden, text: document.querySelector('textarea').value })`)).toEqual({ pressed: ['exact'], keys: [], open: true, text: 'unsaved words' });
+  return held([['only the exact name is pressed, and a covering dialog stays open', true]]);
+};
+
+onHost('a step by a name takes only those words, and a dialog over a button is said and left open', async () => {
+  const groups = await onStand('page-save-names', () => serveApp({ routes: { '/': savePage } }), (s, chrome, f) => [
+    ['save-names', async () => {
+      const opened = await openedFixture(s, chrome, f.origin, 'save');
+      try { return await saveNames(opened, chrome); } finally { opened.tab.close(); }
+    }],
+  ]);
+  expect(groups.flatMap((g) => g.samples)).toMatchObject([{ caseId: 'save-names', ok: true }]);
+}, 120_000);
+
 const comboboxRow = (look: Look, name: string): { readonly ref: string; readonly line: string } => {
   const found = look.kept.refs.find((ref) => ref.role === 'combobox' && ref.name === name);
   if (found === undefined) throw new Error(`The snapshot omitted ${name}.`);
@@ -430,7 +465,7 @@ describe('the runner types a kept secret only where it was kept', () => {
 const OPTION_NAME = 'Zurich Airport (ZRH)';
 const optionClick = { step: 'click', role: 'option', name: OPTION_NAME };
 /** A suggestion list whose page can publish an option after the click request has arrived. */
-const suggestionPage = async () => {
+const suggestionPage = async (world: Record<string, unknown> = {}) => {
   vi.useFakeTimers();
   const observers = new Set<() => void>();
   const clicked = vi.fn();
@@ -468,6 +503,7 @@ const suggestionPage = async () => {
       coverOf: () => cover,
       changed: () => 'the option changed',
     },
+    ...world,
   });
   return {
     page, clicked, events,
@@ -542,6 +578,15 @@ describe('the runner clicks a suggestion when the page supplies it', () => {
     const p = await waitingOption(250);
     p.reveal(state);
     expect(await p.running).toEqual({ of: 'run', done: 0, error: `step 1 click: option "${OPTION_NAME}" ${error}`, facts: [] });
+    untouched(p);
+  });
+
+  it('leaves a dialog over the option as it is and says what is in the way, pressing no key', async () => {
+    const keys = vi.fn(() => null);
+    const p = await suggestionPage({ __briefyTyping: { text: () => undefined, key: keys, inDialog: () => null, keysGo: (el: unknown) => el } });
+    p.reveal({ cover: 'dialog "Note" [e3]' });
+    expect(await p.page.ask({ type: 'run', steps: [optionClick] })).toEqual({ of: 'run', done: 0, error: `step 1 click: option "${OPTION_NAME}" is covered by dialog "Note" [e3]`, facts: [] });
+    expect(keys).not.toHaveBeenCalled();
     untouched(p);
   });
 

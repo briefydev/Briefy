@@ -149,8 +149,7 @@ const LOOK_ENV: Readonly<Record<string, string>> = { npm_config_offline: 'true' 
 
 /** **Programs that reach the person's desk, which a look cannot try** (measured 2026-11-30 in this jail): `open` failed
  *  to open Finder, `pgrep` got no process list, `say` and `afplay` had no sound, `pbpaste` read an empty clipboard, and
- *  `osascript` could not reach System Events. None says so in words the look reads as turned away (`shell-look.ts REFUSED`), so its
- *  answer would come back as the truth. Each goes to the card first, and runs free on the yes (`tools/shell.ts`). */
+ *  `osascript` could not reach System Events. None says it was turned away, so its answer would come back as the truth. Each goes to the card first, and runs free on the yes (`tools/shell.ts`). */
 const DESK: ReadonlySet<string> = new Set(['open', 'osascript', 'pgrep', 'say', 'afplay', 'pbpaste']);
 export const deskProgram = (command: string): string | undefined => segmentsOf(command).map((one) => headOf(wordsOf(one))).find((head) => DESK.has(head));
 
@@ -214,13 +213,10 @@ export const segmentLoses = async (cwd: string, all: readonly string[]): Promise
   const loses = LOSES_BY[programOf(words[0] ?? '')];
   return loses === undefined ? false : loses(cwd, words.slice(1));
 };
-/** A look: the run, and what it needs past a look — null where nothing was turned away. */
-export type Look = { readonly run: ShellRun; readonly needs: string | null };
-
 /** A command run in the read-only jail: the project's own check, after the chat's change. */
-export const lookFirst = async (cwd: string, command: string): Promise<Look> => {
+export const lookFirst = async (cwd: string, command: string): Promise<ShellRun> => {
   const jail = await shellJail(cwd);
-  if (!jail.ok) return { run: { command, output: jail.error, ok: false }, needs: null };
+  if (!jail.ok) return { command, output: jail.error, ok: false };
   return lookOf(command, await runCommand(cwd, command, jail.value, { env: { ...workerEnv(), ...LOOK_ENV } }));
 };
 
@@ -231,14 +227,14 @@ export const shellSaid = (ran: ShellRun): string => (ran.output === '' ? `exit $
  *  its own and no pipe back to the daemon, so it outlives this turn and the daemon alike, and the call answers at
  *  once with its pid. `runShell` would hold the turn until `RAW.toolTimeoutMs` and then kill it. It carries the mark
  *  the daemon was launched with, not the daemon's own, so the daemon's sweep leaves it be (`workers/owned.ts`). */
-export const startShell = (cwd: string, command: string, jail = unjailed(), ended?: (pid: number) => void): Promise<Result<number, string>> => new Promise((ready) => {
+export const startShell = (cwd: string, command: string, jail = unjailed(), o: { readonly ended?: (pid: number) => void; readonly env?: Readonly<Record<string, string>> } = {}): Promise<Result<number, string>> => new Promise((ready) => {
   // Answer only once the shell is running (inside a jail where one is given): a backend failing to start must reach the caller.
   const wrapped = jail.wrap('/bin/sh', ['-c', 'printf "started\\n"; exec /bin/sh -c "$1" >/dev/null 2>&1', 'briefy-shell', command]);
-  const child = spawn(wrapped.file, [...wrapped.args], { cwd, env: asLaunched(workerEnv()), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(wrapped.file, [...wrapped.args], { cwd, env: asLaunched({ ...workerEnv(), ...o.env }), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let error = '';
   child.stderr.on('data', (chunk: Buffer) => { error += chunk.toString(); });
   child.once('error', (e) => { ready(err(e.message)); });
-  child.once('close', () => { if (child.pid !== undefined) ended?.(child.pid); ready(err(error.trim() || `nothing started in ${cwd}`)); });
+  child.once('close', () => { if (child.pid !== undefined) o.ended?.(child.pid); ready(err(error.trim() || `nothing started in ${cwd}`)); });
   child.stdout.once('data', () => {
     child.stdout.destroy();
     child.stderr.destroy();

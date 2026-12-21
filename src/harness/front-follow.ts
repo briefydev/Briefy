@@ -8,6 +8,7 @@ const GOING: ReadonlySet<string> = new Set(['planning', 'queued', 'running', 'wa
 
 /** The line that turn answers: drawn as news until its answer stands in its place (`ui/screens/news-said.ts`). */
 export const FOLLOWS = 'the work you handed out has ended: go on with what the user asked for, or say in a few lines how it ended';
+/** …and the turn a worker's question takes while it runs: the chat knows the request, Briefy's safe line does not. */ export const ANSWERS = 'a worker of the work you handed out asked what nobody was there to answer: tell it your answer from what you know of the request (/tell), or that you do not know';
 
 export type Handed = { readonly add: (ids: readonly string[]) => void; readonly any: () => boolean; /** True once, when all of it has come to rest. */ readonly rested: () => boolean; readonly drop: () => void };
 export const handedOut = (o: { readonly store: Pick<Store, 'task' | 'goal'> }): Handed => {

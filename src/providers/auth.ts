@@ -89,11 +89,12 @@ const readSessionLogin = async (): Promise<{ login: boolean; how: string | null 
 
 const ollamaTags = z.object({ models: z.array(z.object({ name: z.string() })).optional() });
 const ollamaPs = z.object({ models: z.array(z.object({ name: z.string(), context_length: z.number().optional() })).optional() });
+const ollamaShow = z.object({ serving_context_length: z.number().optional() });
 
 /** One of Ollama's own doors, asked under the probe's ceiling: null when nothing answered, else what it said in
  *  `shape` — null inside when it said something else. */
-const askOllama = async <T>(path: string, shape: z.ZodType<T>): Promise<{ readonly said: T | null } | null> => {
-  const res = await tryCatch(() => fetch(`${ollamaOrigin()}${path}`, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) }));
+const askOllama = async <T>(path: string, shape: z.ZodType<T>, sent?: unknown): Promise<{ readonly said: T | null } | null> => {
+  const res = await tryCatch(() => fetch(`${ollamaOrigin()}${path}`, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS), ...(sent === undefined ? {} : { method: 'POST', body: JSON.stringify(sent) }) }));
   if (!res.ok || !res.value.ok) return null;
   const body = await tryCatch(() => res.value.json());
   const parsed = body.ok ? shape.safeParse(body.value) : null;
@@ -126,6 +127,18 @@ export const ollamaWindow = async (model: string): Promise<number | null> => {
   if (said !== undefined && said > 0) windows.set(name, said);
   return windows.get(name) ?? null;
 };
+
+/** **The window Ollama will serve `model` at, before it loads it**: `/api/show`'s `serving_context_length`, said where
+ *  the model's own `num_ctx` or `OLLAMA_CONTEXT_LENGTH` fixes one (ollama server/routes.go `localServingContextLength`),
+ *  else the loaded runner's (`ollamaWindow`). Null where Ollama picks it only as it loads the model. */
+export const ollamaServing = async (model: string): Promise<number | null> => {
+  const fixed = (await askOllama('/api/show', ollamaShow, { model: tagged(model) }))?.said?.serving_context_length ?? 0;
+  return fixed > 0 ? fixed : ollamaWindow(model);
+};
+
+/** Each local chat row's window (`ollamaServing`), by the row's id: what the picker says beside it. */
+export const ollamaWindows = async (rows: readonly { readonly id: string; readonly model: string }[]): Promise<ReadonlyMap<string, number | null>> =>
+  new Map(await Promise.all(rows.filter((r) => r.id.startsWith('ollama:')).map(async (r) => [r.id, await ollamaServing(r.model)] as const)));
 
 /** The last probe, and when. Ollama is the one part of detection that changes *while the daemon runs* — a
  *  developer pulls a model and expects Briefy to know (A8). Everything else here is a login, which changes
