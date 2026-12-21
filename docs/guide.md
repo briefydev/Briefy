@@ -496,6 +496,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 - **The proxy.** A worker's sandboxed commands reach the web only through Briefy's proxy; the chat's own commands
   reach the web directly. A host passes if it is on a short
   list (model APIs, package registries, git hosts), allowed for this repo, or allowed on a card you answered.
+  On the git hosts and the registries a package is published to (npm, PyPI's upload hosts, crates.io, RubyGems), a
+  worker only reads: a push, a publish, a package taken down or any other write is refused at the request, whatever
+  command made it, and no login the worker sends is passed on. Briefy delivers the work itself.
   HTTP cards name the URL's host and port; approvals cover that port only, and the list covers HTTP 80 and HTTPS 443.
   Unreadable request authorities are refused without a permission card.
 - **Your MCP servers in the chat.** The chat on the Codex CLI you installed starts the MCP servers your own Codex
