@@ -14,10 +14,10 @@ const second: Usage = { input_tokens: 260, output_tokens: 11, cached_input_token
 const total: Usage = { input_tokens: 360, output_tokens: 18, cached_input_tokens: 100, cache_write_input_tokens: 5, reasoning_output_tokens: 0 };
 const session = 'test-session';
 const folder = (home: string): string => join(home, 'sessions', '2026', '11', '18');
-const file = (home: string): string => join(folder(home), `rollout-${session}.jsonl`);
-const saved = (home: string, turn: string, usage: unknown, served?: string): void => {
+const file = (home: string, id = session): string => join(folder(home), `rollout-${id}.jsonl`);
+const saved = (home: string, turn: string, usage: unknown, served?: string, id = session): void => {
   mkdirSync(folder(home), { recursive: true });
-  writeFileSync(file(home), [
+  writeFileSync(file(home, id), [
     { type: 'event_msg', payload: { type: 'task_started', turn_id: turn } },
     ...(served === undefined ? [] : [{ type: 'turn_context', payload: { turn_id: turn, model: served } }]),
     { type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: usage } } },
@@ -141,6 +141,14 @@ describe('Codex exec usage across turns and recovery', () => {
       if (missing === 'stale') appendFileSync(file(home), '\n' + JSON.stringify({ payload: { type: 'task_started', turn_id: 'missing-counter' } }));
       else saved(home, 'after', missing === 'counter' ? { input_tokens: 360 } : after);
     }, reported);
+    expect(result.flatMap((event) => event.events)).toEqual([{ type: 'error', message: 'Codex usage is unknown for this turn; its spend must not be treated as zero.' }]);
+  });
+
+  it('never reads another session whose id ends with this one', async () => {
+    const home = await tempDir();
+    const other = `grand${session}`;
+    saved(home, 'before', first, undefined, other);
+    const result = await run(metered(home), () => { saved(home, 'after', total, undefined, other); }, total);
     expect(result.flatMap((event) => event.events)).toEqual([{ type: 'error', message: 'Codex usage is unknown for this turn; its spend must not be treated as zero.' }]);
   });
 

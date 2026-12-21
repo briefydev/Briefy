@@ -42,7 +42,7 @@ const responseItem = (line: z.infer<typeof record>): boolean => line.type === 'r
 const rollout = async (home: string | null, session: string | null): Promise<string | null> => {
   if (home === null || session === null) return null;
   const entries = await readdir(join(home, 'sessions'), { recursive: true, withFileTypes: true }).catch(() => []);
-  const found = entries.find((entry) => entry.isFile() && entry.name.endsWith(`${session}.jsonl`));
+  const found = entries.find((entry) => entry.isFile() && entry.name.endsWith(`-${session}.jsonl`));
   const file = found === undefined ? null : join(found.parentPath, found.name);
   return file !== null && (await lstat(file)).isFile() ? file : null;
 };
