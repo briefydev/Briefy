@@ -188,11 +188,11 @@ const REPO_SAY: RepoSay = { files: ['.mcp.json', '.github/copilot/settings.json'
 const hookFileIn = (home: string): string => join(home, 'hooks', 'briefy-room.json');
 
 export const copilotRoom = roomDoor({
-  held: heldFile(hookFileIn, { owned: true }),
-  guarded: REPO_SAY,
   cli: CLI,
   versions: ROOM_VERSIONS,
   update: 'npm i -g @github/copilot',
+  held: heldFile(hookFileIn, { owned: true }),
+  guarded: REPO_SAY,
   home: copilotHome,
   args: (r) => roomArgs(r),
   titles: null,

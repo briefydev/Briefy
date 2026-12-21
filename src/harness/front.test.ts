@@ -705,7 +705,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     const id = 'codex-native-thread:cli';
     callingOnce(id, 'git', { args: ['init'] });
     const heard: unknown[] = [];
-    const offer: FrontOptions['offer'] = (_folder, _nobody, by) => { heard.push(by); return Promise.resolve(ok({ asked: false, settled: Promise.resolve(ok('')) })); };
+    const offer: FrontOptions['offer'] = (_folder, by) => { heard.push(by); return Promise.resolve(ok({ asked: false, settled: Promise.resolve(ok('')) })); };
     const { front } = chat(liveConfig({ ...DEFAULT_CONFIG, roles: { '': { front: id } } }, () => Promise.resolve()), '', tools(), { more: { cwd: await tempDir(), offer } });
     await front.run('commit this work');
     const named: unknown = expect.any(String);

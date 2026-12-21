@@ -82,7 +82,7 @@ const resumeFix = async (d: PrFixDeps, pr: PrRow, fix: PrRepair, sha: string): P
   return planned.ok ? ok({ sha: planned.value, published: false }) : planned;
 };
 
-const mayPush = async (d: PrFixDeps, pr: PrRow): Promise<Result<void, string>> => {
+const mayPush = (d: PrFixDeps, pr: PrRow): Result<void, string> => {
   // On full-auto the fix was filed and pushed unasked (`pr-fix.ts`); on any other dial you said yes to it first.
   const allowed = mayBriefy(unattendedIf({}, { auto: d.auto() }), 'push');
   // …and a yes that comes after its PR was stopped or closed is a yes to nothing.
@@ -93,7 +93,7 @@ const mayPush = async (d: PrFixDeps, pr: PrRow): Promise<Result<void, string>> =
 
 /** The fix merged with the PR's head, pushed without force — judged like every push of Briefy's. */
 export const pushFix = async (d: PrFixDeps, pr: PrRow, fix: PrRepair): Promise<Result<string, string>> => {
-  const allowed = await mayPush(d, pr);
+  const allowed = mayPush(d, pr);
   if (!allowed.ok) return allowed;
   const pending = pr.seen.find((key) => key.startsWith(`publishing:${fix.id}:`));
   const planned = pending === undefined ? await planFix(d, pr, fix) : ok(pending.split(':')[3] ?? '');

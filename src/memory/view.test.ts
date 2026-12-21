@@ -107,6 +107,13 @@ describe('a rule’s row', () => {
     store.close();
   });
 
+  /** A rule kept the way a typed line keeps one, and its id. */
+  const keptRule = (): { readonly store: ReturnType<typeof fresh>['store']; readonly id: number } => {
+    const { store } = fresh();
+    const kept = createCurator(store, createBus(), '/repos/api').propose({ text: 'never run git push', kind: 'rule', tags: [], source: 'turn:t1' });
+    return { store, id: kept.ok ? kept.value.id : 0 };
+  };
+
   // `/why` is the rule's answer: when it was kept and where it came from, read back from what the curator wrote.
   it('/why names its birth and source', () => {
     const KEPT = new Date(2026, 9, 20, 9, 5).getTime();
@@ -114,18 +121,14 @@ describe('a rule’s row', () => {
     onTestFinished(() => {
       vi.useRealTimers();
     });
-    const { store } = fresh();
-    const kept = createCurator(store, createBus(), '/repos/api').propose({ text: 'never run git push', kind: 'rule', tags: [], source: 'turn:t1' });
-    const id = kept.ok ? kept.value.id : 0;
+    const { store, id } = keptRule();
     expect(whyText(store, `m${String(id)}`, '/repos/api').split('\n')).toEqual([`m${String(id)} rule: never run git push`, `born ${localMinute(KEPT)} · from turn:t1 (user)`]);
     store.close();
   });
 
   // The id as Briefy says it, `m17` in either case; a bare `17` or `#17` is a task's, so it names no memory row.
   it('/why reads a memory id in either case, and never a task’s', () => {
-    const { store } = fresh();
-    const kept = createCurator(store, createBus(), '/repos/api').propose({ text: 'never run git push', kind: 'rule', tags: [], source: 'turn:t1' });
-    const id = kept.ok ? kept.value.id : 0;
+    const { store, id } = keptRule();
     expect(whyText(store, `M${String(id)}`, '/repos/api')).toBe(whyText(store, `m${String(id)}`, '/repos/api'));
     expect([String(id), `#${String(id)}`].map((q) => whyText(store, q, '/repos/api'))).toEqual([`nothing kept matches "${String(id)}"`, `nothing kept matches "#${String(id)}"`]);
     store.close();

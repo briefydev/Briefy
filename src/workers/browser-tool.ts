@@ -6,13 +6,12 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { objectIn } from '../core/json.js';
 import type { Goals } from '../browser/goals.js';
 import type { DeviceGoals } from '../device/goals.js';
-import { changesTheWorld, pressSaid } from '../drive/simulate.js';
+import { changesTheWorld, consequenceOf, type Consequence } from '../drive/simulate.js';
 import { siteOf } from '../drive/scope.js';
 import type { Outside } from './outside.js';
 import { isLoopbackUrl } from '../core/hosts.js';
 import type { PermissionRequest } from './adapter.js';
 import type { BrowserSession } from './browser.js';
-import { worldChangeReach } from './describe.js';
 import type { WorkerDrive } from '../drive/worker.js';
 import type { Image } from '../providers/types.js';
 import { browserReplySchema, type BrowserInput, type BrowserReply } from './browser-schema.js';
@@ -85,18 +84,19 @@ const withControls = async (s: BrowserSession, error: string): Promise<Result<ne
   return err(controls.ok && controls.value ? `${error}\n${controls.value}` : error);
 };
 /** The control an act addresses, by its own words — '' on this machine, where nothing is read, or when they cannot
- *  be read — and whether its press changes the world. Typing and choosing do not: the press that sends them is
- *  judged, and the page reaches only the sites the task or the person's rules name (`browsers.ts allowFor`). */
-type Press = { readonly line: string; readonly where: string; readonly changes: boolean };
+ *  be read — and what its press does where it changes the world, else null. Typing and choosing do not: the press
+ *  that sends them is judged, and the page reaches only the sites the task or the person's rules name (`browsers.ts allowFor`). */
+type Press = { readonly line: string; readonly where: string; readonly does: Consequence | null };
 const pressOf = async (s: BrowserSession, act: Act): Promise<Result<Press, string>> => {
   const where = s.at();
-  if (isLoopbackUrl(where)) return ok({ line: '', where, changes: false });
+  if (isLoopbackUrl(where)) return ok({ line: '', where, does: null });
   const control = await s.control(act.selector);
   if (!control.ok && typeof control.error !== 'string') {
     return withControls(s, `${act.action} failed: ${control.error.missing}`);
   }
-  const line = control.ok ? control.value : '';
-  return ok({ line, where, changes: act.action === 'click' && control.ok && changesTheWorld(where, line) });
+  if (!control.ok || act.action !== 'click') return ok({ line: control.ok ? control.value.line : '', where, does: null });
+  const { line, pays } = control.value;
+  return ok({ line, where, does: pays || changesTheWorld(where, line) ? consequenceOf(line, pays) : null });
 };
 /** **A press, judged where the page is** (task #81; the owner, 2026-09-20): the reading above, then a card that names
  *  the origin and what the press does. The card is the gate's, on the worker's own channels, so full-auto parks it with the origin named and
@@ -105,14 +105,14 @@ const pressJudged = async (s: BrowserSession, gate: Gate | null, act: Act, { clo
   const target = await clock.time('pageMs', () => pressOf(s, act));
   if (stopped(signal)) return err(BROWSER_STOPPED);
   if (!target.ok) return target;
-  const at = target.value;
-  if (!at.changes) return ok(at.line);
-  const origin = siteOf(at.where), step = `click ${at.line}`;
+  const { line, where, does } = target.value;
+  if (does === null) return ok(line);
+  const origin = siteOf(where), step = `click ${line}`;
   if (gate === null) return err(`${step} at ${origin}: not done — this worker holds no task to ask for`);
-  const what = `${step} at ${origin} — ${pressSaid(at.line)}`;
-  const refused = await clock.time('permissionMs', () => gate.card({ tool: BROWSER_TOOL_WIRE, input: act, what, blastRadius: worldChangeReach(origin), reversible: false }));
+  const what = `${step} at ${origin} — ${does.said}`;
+  const refused = await clock.time('permissionMs', () => gate.card({ tool: BROWSER_TOOL_WIRE, input: act, what, blastRadius: does.reach(origin), reversible: false }));
   if (stopped(signal)) return err(BROWSER_STOPPED);
-  return refused === null ? ok(at.line) : err(`${what}: not done — ${refused}`);
+  return refused === null ? ok(line) : err(`${what}: not done — ${refused}`);
 };
 const judgedAct = (input: BrowserInput): Act | null => {
   if (input.action === 'click') return { action: 'click', selector: input.selector ?? '' };

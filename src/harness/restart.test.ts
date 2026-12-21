@@ -509,6 +509,23 @@ it('permits a terminal checkout pointer to clear only after the checkout is gone
   } finally { store.close(); }
 });
 
+it('permits a terminal change count to be read only where none was read before the kill', async () => {
+  const path = join(await tempDir(), 'counted.sqlite'), store = freshStore(path);
+  try {
+    const id = filed(store, 'finished fake work', { state: 'done' });
+    const uncounted = snapshot(path);
+    expect(store.updateTask(id, { change: { added: 0, removed: 0, files: 0 } }).ok).toBe(true);
+    const first = countsOf();
+    preservedAfterBoot(uncounted, snapshot(path), first);
+    expect(first).toMatchObject({ terminalStateChecks: 1, lostRecordedStates: 0, completionEvidenceViolations: 0 });
+    const counted = snapshot(path);
+    expect(store.updateTask(id, { change: { added: 2, removed: 1, files: 1 } }).ok).toBe(true);
+    const changed = countsOf();
+    preservedAfterBoot(counted, snapshot(path), changed);
+    expect(changed.lostRecordedStates).toBe(3);
+  } finally { store.close(); }
+});
+
 onHost('completes exactly 100 seeded owned-daemon kill/restarts with zero invariant violations', async () => {
   const proof = await proveRestarts(await tempDir());
   expect(proof.completedRestarts).toBe(100);

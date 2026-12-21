@@ -197,7 +197,7 @@ describe('a line naming a file outside its project', () => {
     expect(await delegated(f.o, `cut a reel from @${clip}`, {})).toMatch(/^→ /u);
     expect(f.asked).toEqual([]);
     const by: unknown[] = [];
-    const away: Filing = { ...f.o, repo: '', offer: (_folder, _nobody, asked) => { by.push({ words: asked?.words, from: asked?.from, told: typeof asked?.made }); return Promise.resolve(err('refused')); } };
+    const away: Filing = { ...f.o, repo: '', offer: (_folder, asked) => { by.push({ words: asked?.words, from: asked?.from, told: typeof asked?.made }); return Promise.resolve(err('refused')); } };
     await delegated(away, 'make a reel @~/Downloads/a.mov', { person: true, from: 'your phone' });
     await delegated(away, 'summarise ~/Documents/notes.md', {});
     expect(by).toEqual([{ words: ['make a reel @~/Downloads/a.mov'], from: 'your phone', told: 'function' }, { told: 'undefined' }]);
@@ -342,7 +342,7 @@ describe('a line its delegate names a project for', () => {
   const named = async (): Promise<{ readonly o: Filing; readonly offered: unknown[]; readonly names: unknown[]; readonly filed: string[]; readonly stop: () => Promise<void> }> => {
     const f = await repoFiling();
     const [offered, names, filed]: [unknown[], unknown[], string[]] = [[], [], []];
-    const offer: Offer = (_folder, _nobody, by) => {
+    const offer: Offer = (_folder, by) => {
       offered.push(by?.anew);
       names.push(by?.name);
       by?.made?.({ folder: '/Users/someone/Briefy/Rosie', place: 'Briefy › Rosie', takeBack: () => Promise.resolve('taken back') });
@@ -397,7 +397,7 @@ describe('a line a project was made for', () => {
     const f = await repoFiling();
     const [filed, back, chosen]: [string[], number[], unknown[]] = [[], [], []];
     f.o.bus.subscribe((e) => { if (e.type === 'repo.chosen') chosen.push(e); });
-    const offer: Offer = (_folder, _nobody, by) => {
+    const offer: Offer = (_folder, by) => {
       by?.made?.({ folder: PROJECT, place: 'Briefy › Spring Sale', takeBack: () => { back.push(1); return Promise.resolve('Briefy took back the folder it made'); } });
       return Promise.resolve(ok({ asked: false, settled: Promise.resolve(ok('Briefy › Spring Sale is a new project')) }));
     };

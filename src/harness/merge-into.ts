@@ -17,7 +17,6 @@
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { MergeWay } from '../core/prefer.js';
 import { settingIn } from '../core/setting.js';
-import type { Store } from '../memory/store.js';
 import { ensureCommitIdentity } from '../workers/worktree.js';
 import { carriedOf } from '../workers/coauthor.js';
 import { DECLARATION, declaredChecks } from './checks.js';

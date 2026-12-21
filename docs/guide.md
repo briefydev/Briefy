@@ -393,7 +393,10 @@ Briefy hands a task no past lessons: put what every task should know in the repo
 
 - **Your browser, signed in as you.** Ask, *"check that the pricing page lists three plans"*, and Briefy
   works out the clicks through its extension, a Chromium debug port, or a browser of its own (`/browser`). A risky
-  press like *Delete*, *Send* or *Pay* waits for you. `/login <site>` keeps a password sealed; the model never sees it.
+  press like *Delete*, *Send* or *Pay* waits for you. A worker's own browser also holds any press that submits a card
+  field (a form field marked for a card number, expiry, security code or payment amount, in the press's form or in a
+  payment provider's frame inside it) as a payment, whatever the button says; full-auto never lets a payment
+  through. `/login <site>` keeps a password sealed; the model never sees it.
   `/browser pair` writes one small helper file into your browsers' own folders, so the extension can find Briefy;
   nothing is written there before you ask.
   A run task whose worker leaves the app answering on the task's `$PORT` is checked in the paired browser when it
@@ -494,8 +497,15 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 - **The proxy.** A worker's sandboxed commands reach the web only through Briefy's proxy; the chat's own commands
   reach the web directly. A host passes if it is on a short
   list (model APIs, package registries, git hosts), allowed for this repo, or allowed on a card you answered.
+  On the git hosts and the registries a package is published to (npm, PyPI's upload hosts, crates.io, RubyGems), a
+  worker only reads: a push, a publish, a package taken down or any other write is refused at the request, whatever
+  command made it, and no login the worker sends is passed on. Briefy delivers the work itself.
   HTTP cards name the URL's host and port; approvals cover that port only, and the list covers HTTP 80 and HTTPS 443.
   Unreadable request authorities are refused without a permission card.
+- **Your MCP servers in the chat.** The chat on the Codex CLI you installed starts the MCP servers your own Codex
+  config names, outside the sandbox as your CLI does. Each of their tool calls goes to Briefy's permission gate and its card
+  first, as in the other chats, whatever approval your config gives that server or tool. The servers the folder's own
+  `.codex/config.toml` names stay off.
 - **Your logins, never Briefy's.** See [Your agents](#your-agents). Your own CLIs' login
   files are hidden inside the sandbox. A sign-in you make inside an agent's tab can stay in that agent's own home.
 - **Your home's dot-files are closed.** Every dot-file and dot-folder in your home is hidden from a worker, but package

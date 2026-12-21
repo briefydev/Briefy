@@ -122,10 +122,9 @@ export type Raised = {
   readonly settled: Promise<Result<string, string>>;
 };
 
-/** `nobody`: nobody is asked here, as `never.ts nobodyAskedFor` reads it for the folder's dial — false where somebody
- *  is, which is what a caller with no dial (`/init` on a machine-wide asker, the evals) leaves it at. The offer is the machine's and has no dial of its
- *  own; the attachment that raises it hands its reading in (`boot.ts`). */
-export type Offer = (folder: string, nobody?: boolean, o?: Asked) => Promise<Result<Raised, string>>;
+/** The offer is the machine's and has no dial of its own: the attachment that raises it hands its reading in as
+ *  `Asked.nobody` (`boot.ts`). */
+export type Offer = (folder: string, o?: Asked) => Promise<Result<Raised, string>>;
 /** The front's call the card holds up, when a call filed the line (task row 100): its row says it waits on you, never
  *  that it runs, while the card is up (`ui/screens/call-rows.ts`). `words`: what the work was asked in, the owner's line
  *  first (`delegated.ts`) — where no project lives, they ask for a new one. `progress` hears how far a long copy is. `from`: who
@@ -134,7 +133,7 @@ export type Offer = (folder: string, nobody?: boolean, o?: Asked) => Promise<Res
 /** Why the offer is raised, which is what its card asks: `work` (the default), a line about to go to workers; `git`, git
  *  asked for itself — `/init` typed, or run by the chat for "commit this" — with no worker coming. */
 type Why = 'work' | 'git';
-export type Asked = { /** Why it is raised (`Why`); absent is `work`. */ readonly why?: Why; /** A project of its own for the line, even where one lives (the delegate's `project: "new"`). */ readonly anew?: true; /** The new project's name, as the chat gave it (`project: "new: <name>"`); absent or empty, it is named by the day. */ readonly name?: string; readonly callId?: string; readonly words?: readonly string[]; readonly progress?: (text: string) => void; readonly from?: string; readonly more?: string; /** The key of the line you sent (`delegated.ts Said.line`): one project per line, found by it (`OfferDeps.lineMade`). */ readonly line?: string; /** **Where the line goes, told to the filing that asked** (the owner, 2026-11-30): a project made for it, or one made before that it was taken to. The filing files the line there itself, in the same call (`delegated.ts`); `takeBack` is for a call stopped before it filed. */ readonly made?: (at: MadeAt) => void };
+export type Asked = { /** Nobody is asked here, as `never.ts nobodyAskedFor` reads the folder's dial; absent where somebody is, as a caller with no dial (`/init` on a machine-wide asker, the evals) leaves it. */ readonly nobody?: boolean; /** Why it is raised (`Why`); absent is `work`. */ readonly why?: Why; /** A project of its own for the line, even where one lives (the delegate's `project: "new"`). */ readonly anew?: true; /** The new project's name, as the chat gave it (`project: "new: <name>"`); absent or empty, it is named by the day. */ readonly name?: string; readonly callId?: string; readonly words?: readonly string[]; readonly progress?: (text: string) => void; readonly from?: string; readonly more?: string; /** The key of the line you sent (`delegated.ts Said.line`): one project per line, found by it (`OfferDeps.lineMade`). */ readonly line?: string; /** **Where the line goes, told to the filing that asked** (the owner, 2026-11-30): a project made for it, or one made before that it was taken to. The filing files the line there itself, in the same call (`delegated.ts`); `takeBack` is for a call stopped before it filed. */ readonly made?: (at: MadeAt) => void };
 /** A project the line goes to: the folder, where it is in Finder's words, and how what was made for it is taken back. */
 export type MadeAt = { readonly folder: string; readonly place: string; readonly takeBack: () => Promise<string> };
 /** How a folder is born: its state, who was not asked and why (`unaskedBy`), and — for a folder Briefy made for a line —
@@ -192,7 +191,7 @@ const MS_PER_SECOND = 1000;
  *  the outcome (`/init`). The attach handler deliberately does not: it has a reply to send now, and only needs
  *  to know whether a card went up. */
 export const settled = async (offer: Offer, folder: string, by: Asked = {}): Promise<Result<string, string>> => {
-  const raised = await offer(folder, false, by);
+  const raised = await offer(folder, by);
   return raised.ok ? raised.value.settled : raised;
 };
 
@@ -322,7 +321,7 @@ export const createOffer = (d: OfferDeps): SharedOffer => {
   /** The project the line asks for, made by this offer's own birth (`made-project.ts`). */
   const projects = createMade({ ...d, born, probed, unread: saidOf });
 
-  const raise = async (folder: string, nobody: boolean, by: Asked): Promise<Result<Raised, string>> => {
+  const raise = async (folder: string, by: Asked): Promise<Result<Raised, string>> => {
     if (by.anew === true) return projects.anew(folder, by);
     // A folder that is already a repo has nothing to be asked, and saying so is not a failure. A folder git could
     // not answer about is not asked about either: "set it up" over a project git was merely slow on is the one
@@ -359,7 +358,7 @@ export const createOffer = (d: OfferDeps): SharedOffer => {
     // exception on every dial: a secret the ignore file would not keep out is the one thing nobody may commit for you
     // (bugs.md row 4), so the ⚠ card stands whatever the dial says.
     const risky = what.risky.length > 0;
-    const unasked = risky ? null : await unaskedFor(folder, { state, what, nobody, by });
+    const unasked = risky ? null : await unaskedFor(folder, { state, what, nobody: by.nobody === true, by });
     if (unasked !== null) return unasked;
     const card = cardFor(shorten(folder, d.home), what, state, by.why);
     // The card goes up here, and this resolves *now* — the caller learns a card exists without waiting for
@@ -398,7 +397,7 @@ export const createOffer = (d: OfferDeps): SharedOffer => {
   // `/path` and `/path/` would otherwise be two keys — two cards, and two `git init` races that `born.ts`'s own
   // memo (keyed the same way) would not catch either. The same spelling rides on `repo.initialised.folder`, so
   // the attachment map and the client's `born` handling compare like with like.
-  const offer: Offer = async (folder, nobody = false, by = {}) => {
+  const offer: Offer = async (folder, by = {}) => {
     const key = repoKey(folder);
     const joined = keyOf(key, by);
     const up = open.get(joined);
@@ -409,7 +408,7 @@ export const createOffer = (d: OfferDeps): SharedOffer => {
     const entry: Open = { told: new Set(), at: null, raising: Promise.resolve(err('')) };
     told(entry, by);
     const fanned: Asked = { ...by, made: (at) => { entry.at = at; for (const each of entry.told) each(at); } };
-    entry.raising = kept(joined, raise(key, nobody, fanned));
+    entry.raising = kept(joined, raise(key, fanned));
     open.set(joined, entry);
     return entry.raising;
   };
@@ -429,12 +428,12 @@ export const heldOffer = (offer: Offer, turn: () => string): Offer => {
   let held = { turn: '', folders: new Set<string>() };
   // The call it holds up goes on with it: dropped here, the delegate's row read `running 1m49s` under the git card it
   // waited on (the first-time walk, 2026-11-28).
-  return async (folder, nobody, by) => {
+  return async (folder, by) => {
     const key = repoKey(folder);
     if (held.turn !== turn()) held = { turn: turn(), folders: new Set<string>() };
     const { folders } = held;
     if (folders.has(key)) return ok({ asked: false, settled: Promise.resolve(err(ANSWERED_THIS_TURN)) });
-    const raised = await offer(folder, nobody, by);
+    const raised = await offer(folder, by);
     if (raised.ok && raised.value.asked) {
       void raised.value.settled.then((r) => {
         if (!r.ok) folders.add(key);

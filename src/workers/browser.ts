@@ -12,7 +12,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import type { Browser, BrowserContext, Page } from 'playwright-core';
+import type { Browser, BrowserContext, FrameLocator, Locator, Page } from 'playwright-core';
 import { BROWSER } from '../core/budgets.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { lookScript } from '../browser/page-scripts.js';
@@ -32,9 +32,8 @@ export type BrowserSession = {
   readonly controls: () => Promise<Result<string, string>>;
   /** Where the page is now: what decides whether a press can change anything beyond this machine. */
   readonly at: () => string;
-  /** The control a selector addresses, by its own words: the browser's accessible name (`ariaSnapshot`), else the
-   *  code name the look script gives a nameless icon (T6 row 2), else ''. Read before a press, never the selector. */
-  readonly control: (selector: string) => Promise<Result<string, string | { readonly missing: string }>>;
+  /** The control a selector addresses, read before a press and never from the selector. */
+  readonly control: (selector: string) => Promise<Result<Control, string | { readonly missing: string }>>;
   /** The page as text: its title, its URL, and the body's inner text, clipped. */
   readonly text: () => Promise<Result<string, string>>;
   /** A PNG written under `shots`, and its path: what a report shows. */
@@ -43,6 +42,10 @@ export type BrowserSession = {
   readonly network: () => readonly Line[];
   readonly close: () => Promise<void>;
 };
+
+/** A control by its own words — the browser's accessible name (`ariaSnapshot`), else the code name the look script
+ *  gives a nameless icon (T6 row 2), else '' — and whether the part of the page its press submits holds a payment field. */
+type Control = { readonly line: string; readonly pays: boolean };
 
 export type SessionOptions = {
   /** Whether a host may be reached from this task's page: loopback, the brief's hosts, the owner's permits. */
@@ -138,6 +141,26 @@ const onlyAllowed = async (context: BrowserContext, o: SessionOptions, network: 
   await context.routeWebSocket(/./u, (socket) => { if (open('WS', socket.url())) socket.connectToServer(); else void socket.close(); });
 };
 
+/** The autofill field names the HTML standard gives a payment's fields, each matched as a whole token. */
+const PAYMENT_FIELD = ['cc-name', 'cc-given-name', 'cc-additional-name', 'cc-family-name', 'cc-number', 'cc-exp', 'cc-exp-month', 'cc-exp-year', 'cc-csc', 'cc-type', 'transaction-currency', 'transaction-amount']
+  .map((name) => `[autocomplete~="${name}" i]`).join(', ');
+
+/** Whether a part of a page, or a frame inside it at any depth and of any origin, holds a payment field. */
+const holdsPaymentField = async (scope: Locator | FrameLocator): Promise<boolean> => {
+  if (await scope.locator(PAYMENT_FIELD).count() > 0) return true;
+  for (const frame of await scope.locator('iframe, frame').all()) {
+    if (await holdsPaymentField(frame.contentFrame())) return true;
+  }
+  return false;
+};
+
+/** What a press submits: the control's form, else its whole page — a pay button outside a form submits the card
+ *  fields its script collects, often in a payment provider's frame. */
+const submittedBy = async (page: Page, control: Locator): Promise<Locator> => {
+  const form = control.locator('xpath=ancestor::form[1]');
+  return await form.count() > 0 ? form : page.locator(':root');
+};
+
 /** One session: one browser, one ephemeral context, one page. Opened on the first act, closed with the task. */
 export const openBrowserSession = async (o: SessionOptions): Promise<Result<BrowserSession, string>> => {
   const installed = await browserInstalled();
@@ -190,7 +213,10 @@ export const openBrowserSession = async (o: SessionOptions): Promise<Result<Brow
       // A name that cannot be read still goes through the ordinary permission check.
       // An absent target already had its full wait. A count is an immediate check.
       if (!named.ok && await el.count().catch(() => undefined) === 0) return err({ missing: named.error });
-      return named;
+      if (!named.ok) return named;
+      // A press whose page cannot be read for payment fields is held as one that pays: nothing shows it does not.
+      const pays = await tryCatch(async () => holdsPaymentField(await submittedBy(page, el)));
+      return ok({ line: named.value, pays: !pays.ok || pays.value });
     },
     type: (selector, text) => said(async () => {
       await page.fill(selector, text, { timeout: BROWSER.actMs, strict: selector.startsWith('role=') });

@@ -8,9 +8,15 @@
 // is written only once accepted. So a command made only of reads runs silently, a plain git read too (`tools/own.ts`),
 // the never-rules bind on every call, and a file is kept as it was before the change is let through.
 //
+// Your own MCP servers are on, every call of theirs asked: on codex 0.166.0 a server in `prompt` mode asks before each
+// call (`mcpServer/elicitation/request`, its kind `mcp_tool_call`), after its item started; a declined call never
+// reaches the server.
+//
 // What stays off: what acts where no ask reaches (apps and plugins, whose tools ask nothing of the client), the CLI's
 // own agents, browser, computer use, pictures and goals, its auto-reviewer (it would answer asks in Briefy's place), its
 // hooks, and anything a newer CLI adds until it is read here (R23).
+import { isDeepStrictEqual } from 'node:util';
+import { z } from 'zod';
 import { isObject } from '../core/schema.js';
 import type { Answerer, Notice } from './codex-app.js';
 import { actionsOf, commandOf, deltaOf, list, onlyReads, pathOfAction, pathsOf } from './command-actions.js';
@@ -49,8 +55,22 @@ type Item = Readonly<Record<string, unknown>>;
 /** Whether the item failed: anything but completed — declined, failed, stopped. */
 const failedOf = (item: Item): boolean => item['status'] !== 'completed';
 
+/** Server tool calls from their start to their end, and those drawn: only a call that asks is, since Briefy's own
+ *  tools never ask and their dispatcher draws them. */
+type ServerCalls = { readonly started: Map<string, Item>; readonly drawn: Set<string> };
+
+/** What a server's call gave back: its error, else its content. */
+const outcomeOf = (item: Item): unknown => (isObject(item['error']) ? item['error']['message'] : isObject(item['result']) ? item['result']['content'] : undefined);
+
+/** The started, undrawn call an approval is about. Its ask names the server and the arguments, not the call, so where
+ *  calls of different tools could be it, it is none. */
+const askedCall = (calls: ServerCalls, server: string, args: unknown): [string, Item] | null => {
+  const could = [...calls.started].filter(([id, item]) => !calls.drawn.has(id) && item['server'] === server && isDeepStrictEqual(item['arguments'], args));
+  return new Set(could.map(([, item]) => item['tool'])).size === 1 ? could[0] ?? null : null;
+};
+
 /** What each kind of item the CLI runs puts in the chat pane, at its start and at its end. */
-const SHOWN: Readonly<Record<string, (own: OwnDoor, item: Item, o: { readonly done: boolean; readonly refused: string; readonly changes: Map<string, readonly string[]>; readonly cwd: string }) => void>> = {
+const SHOWN: Readonly<Record<string, (own: OwnDoor, item: Item, o: { readonly done: boolean; readonly refused: string; readonly changes: Map<string, readonly string[]>; readonly calls: ServerCalls; readonly cwd: string }) => void>> = {
   commandExecution: (own, item, { done, refused }) => {
     const id = text(item['id']);
     if (!done) own.seen(id, { kind: 'shell', command: commandOf(item) }, { name: 'shell', input: { command: commandOf(item) } });
@@ -67,6 +87,13 @@ const SHOWN: Readonly<Record<string, (own: OwnDoor, item: Item, o: { readonly do
       else own.seen(`${id}:${String(i)}`, { kind: 'edit', path }, { name: 'edit', input: { path: shownPath(cwd, path) } });
     });
   },
+  // Drawn when it asks (`serverAnswer`); said at its end only where it was drawn.
+  mcpToolCall: (own, item, { done, refused, calls }) => {
+    const id = text(item['id']);
+    if (!done) { calls.started.set(id, item); return; }
+    calls.started.delete(id);
+    if (calls.drawn.delete(id)) own.said(id, refused || outcomeOf(item), failedOf(item));
+  },
   // Its query is known only once it is done.
   webSearch: (own, item, { done }) => {
     if (!done) return;
@@ -77,7 +104,7 @@ const SHOWN: Readonly<Record<string, (own: OwnDoor, item: Item, o: { readonly do
 
 /** Items the chat reads elsewhere: its words and thought (`codex-heard.ts`), your line, Briefy's tools' calls, and
  *  its sub-agents (`codex-agents.ts`). */
-const READ_ITEMS: ReadonlySet<string> = new Set(['agentMessage', 'reasoning', 'userMessage', 'dynamicToolCall', 'mcpToolCall', 'subAgentActivity']);
+const READ_ITEMS: ReadonlySet<string> = new Set(['agentMessage', 'reasoning', 'userMessage', 'dynamicToolCall', 'subAgentActivity']);
 /** An item the chat neither shows nor reads, said plainly once it is done. */
 export const unreadItem = (n: Notice): readonly StreamEvent[] => {
   const type = typeIn(n.params['item']);
@@ -87,9 +114,39 @@ export const unreadItem = (n: Notice): readonly StreamEvent[] => {
 /** The chat's thread, in its own harness: what answers its asks, and what reads its notices into the chat pane. */
 export type CodexHarness = { readonly answer: Answerer; readonly observe: (n: Notice) => void };
 
+const MCP_CONFIG = z.object({ mcp_servers: z.record(z.string(), z.object({ tools: z.record(z.string(), z.unknown()).optional() }).loose()).optional() });
+export const MCP_LAYERS = z.object({ config: MCP_CONFIG, layers: z.array(z.object({ name: z.object({ type: z.string() }).loose(), config: MCP_CONFIG })) });
+type McpLayers = z.infer<typeof MCP_LAYERS>;
+type McpConfig = z.infer<typeof MCP_CONFIG>;
+const configsOf = (read: McpLayers): readonly McpConfig[] => [read.config, ...read.layers.map((l) => l.config)];
+const namesIn = (configs: readonly McpConfig[]): readonly string[] => configs.flatMap((c) => Object.keys(c.mcp_servers ?? {}));
+type Servers = Readonly<Record<string, unknown>>;
+const off = (names: readonly string[]): Servers => Object.fromEntries(names.map((name) => [name, { enabled: false }]));
+/** The folder's own servers: the installed chat opens it untrusted, and a server named without its launch is refused. */
+const folderServers = (read: McpLayers): readonly string[] => namesIn(read.layers.filter((l) => l.name.type === 'project').map((l) => l.config));
+/** Every configured server, each tool of it asking before every call. Measured on 0.166.0: a tool's own
+ *  `approval_mode` outranks its server's default, so each tool any layer names is set too; and the ask needs a policy
+ *  other than `never`. */
+const askingServers = (read: McpLayers): Servers => {
+  const configs = configsOf(read);
+  const named = (server: string): readonly string[] => configs.flatMap((c) => Object.keys(c.mcp_servers?.[server]?.tools ?? {}));
+  const asking = (server: string) => ({ default_tools_approval_mode: 'prompt', tools: Object.fromEntries(named(server).map((tool) => [tool, { approval_mode: 'prompt' }])) });
+  return Object.fromEntries(namesIn(configs).map((server) => [server, asking(server)]));
+};
+/** The person's servers as a thread in its own harness runs them (`codex-thread.ts installedSettings`): on, every call
+ *  asked, but the folder's. */
+export const harnessServers = (read: McpLayers): Servers => ({ ...askingServers(read), ...off(folderServers(read)) });
+/** Every server off, where Briefy's tools are all a thread holds: nobody answers its asks. */
+export const serversOff = (read: McpLayers): Servers => off(namesIn(configsOf(read)));
+
+/** The approval a server's call asks for, and the answers that let it run or not. */
+const SERVER_ASK = 'mcpServer/elicitation/request';
+const serverReply = (refused: string | null) => ({ action: refused === null ? 'accept' : 'decline', content: null, _meta: null });
+
 export const codexHarness = (own: OwnDoor, cwd: string): CodexHarness => {
   /** Each file change's paths, by its item, from its start until its ask is answered. */
   const changes = new Map<string, readonly string[]>();
+  const calls: ServerCalls = { started: new Map(), drawn: new Set() };
   /** Why each refused item was refused, until its end is read: the CLI's own notice of it carries no words. */
   const refusals = new Map<string, string>();
   const decide = async (method: string, p: Readonly<Record<string, unknown>>): Promise<string | null> => {
@@ -102,8 +159,24 @@ export const codexHarness = (own: OwnDoor, cwd: string): CodexHarness => {
     if (paths.length === 0) return 'Briefy could not read which file this changes';
     return refusalOf(own, paths.map((path) => ['Edit', { file_path: path }] as const), paths.map((path, i) => [{ kind: 'edit', path }, `${item}:${String(i)}`] as const));
   };
+  /** A server's call, drawn and put to the never-rules and the dial by the name every other route gives it. Any other
+   *  request of a server (a form of its own) is refused by the process's own answer. */
+  const serverAnswer = async (p: Readonly<Record<string, unknown>>): Promise<Readonly<Record<string, unknown>> | null> => {
+    const meta = isObject(p['_meta']) ? p['_meta'] : {};
+    if (meta['codex_approval_kind'] !== 'mcp_tool_call') return null;
+    const server = text(p['serverName']), asked = askedCall(calls, server, meta['tool_params']);
+    if (asked === null) return serverReply('Briefy could not read which tool this call runs');
+    const [id, item] = asked;
+    const call: OwnCall = { kind: 'other', name: `mcp__${server}__${text(item['tool'])}`, input: item['arguments'] };
+    own.seen(id, call, { name: call.name, input: call.input });
+    calls.drawn.add(id);
+    const refused = await refusalOf(own, [[call.name, call.input]], [[call, id]]);
+    if (refused !== null) refusals.set(id, refused);
+    return serverReply(refused);
+  };
   return {
     answer: async (method, p) => {
+      if (method === SERVER_ASK) return serverAnswer(p);
       if (method !== 'item/commandExecution/requestApproval' && method !== 'item/fileChange/requestApproval') return null;
       const refused = await decide(method, p);
       if (refused !== null) refusals.set(text(p['itemId']), refused);
@@ -113,7 +186,7 @@ export const codexHarness = (own: OwnDoor, cwd: string): CodexHarness => {
       const item = n.params['item'];
       if (!isObject(item) || (n.method !== 'item/started' && n.method !== 'item/completed')) return;
       const id = text(item['id']), done = n.method === 'item/completed';
-      SHOWN[text(item['type'])]?.(own, item, { done, refused: refusals.get(id) ?? '', changes, cwd });
+      SHOWN[text(item['type'])]?.(own, item, { done, refused: refusals.get(id) ?? '', changes, calls, cwd });
       if (done) refusals.delete(id);
     },
   };

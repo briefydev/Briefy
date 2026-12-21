@@ -238,7 +238,7 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<
   // asked"). The offer is the machine's and has no dial of its own; this attachment hands it the one reading every
   // card a task can reach is decided by (`never.ts nobodyAskedFor`) — the folder's dial as asked for, live — so
   // `/init`, the composer's line and a task with no pool all ask, or do not, by the same word.
-  const offer: Offer = (at, _nobody, by) => shared.offer(at, nobodyAskedFor(dial.profile), by);
+  const offer: Offer = (at, by) => shared.offer(at, { ...by, nobody: nobodyAskedFor(dial.profile) });
   const told = tellsFrom({ store: shared.store, tellers: shared.tellers, repo }, workers);
   const tasks = taskControls(workers, {
     repo, folder, setProfile,

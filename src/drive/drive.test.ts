@@ -7,7 +7,7 @@ import { createCalls } from '../browser/calls.js';
 import { openTab, type Secrets } from '../browser/execute.js';
 import type { Answer, Asked, Fact, Ref, Step } from '../browser/protocol.js';
 import { BROWSER_WORDS } from '../browser/words.js';
-import { worldChangeReach } from '../workers/describe.js';
+import { paymentReach, worldChangeReach } from '../workers/describe.js';
 import { driveGoal, type Ask, type DriveDeps, type Outcome, type Replayed } from './drive.js';
 import type { Flows, Kept } from './flows.js';
 import { createFlows, cancelBrowserWait, finishCancelledTurn, scriptedBrowser, withGoalClock } from './fixture.js';
@@ -1602,6 +1602,7 @@ describe('driveGoal', () => {
     const held = await outcomeOf(r, ask({ goal: 'order more filters' }));
     expect(held.why).toMatch(/^not pressed click "Place order": it pays/u);
     expect(r.cards.map((c) => c.what)).toEqual(['browser: click "Place order" on button "Place order" [e4] at https://app.example — it pays, and nothing here prices that']);
+    expect(r.cards.map((c) => c.blastRadius)).toEqual([paymentReach('https://app.example')]);
     expect(r.runs).toEqual([]);
   });
 

@@ -157,7 +157,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   // …and a tell in its own words is said to be Briefy's, never offered back to the person as theirs (row 79).
   // …and a goal it files carries the line the owner typed this turn as their words: a news turn's line is '' (`begin`).
   // Taken per call: what the attachment hands (`boot.ts`) is read through to the body its folder has now.
-  const heldOn = heldOffer((folder, nobody, by) => o.offer(folder, nobody, by), () => turnId);
+  const heldOn = heldOffer((folder, by) => o.offer(folder, by), () => turnId);
   const doors = (): FrontOptions => ({ ...o, offer: heldOn, tasks: ownedPlans(markedTells(o.tasks, () => turnLine), () => turnLine) });
   const filed = filingIn({ task: (id) => o.store.task(id) });
   // **One turn at a time, in the order things happened** (`front-lane.ts`): a typed line and the daemon's news alike.
@@ -169,7 +169,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
    *  `/resume` resumes are that turn's, and its line names them (`front-lane.ts own`). Bound when the door is taken;
    *  what the daemon sets going on its own while the turn runs is never the line's. */
   /** A command run by a call: every card it raises — through the asker or the git offer — names that call (`dispatch.ts forCall`). */
-  const calledBy = (via: FrontOptions, callId: string | undefined): FrontOptions => (callId === undefined ? via : { ...via, asker: { ...via.asker, ask: (text, options, extra) => via.asker.ask(text, options, { ...extra, callId }) }, offer: (folder, nobody, by) => via.offer(folder, nobody, { ...by, callId }) });
+  const calledBy = (via: FrontOptions, callId: string | undefined): FrontOptions => (callId === undefined ? via : { ...via, asker: { ...via.asker, ask: (text, options, extra) => via.asker.ask(text, options, { ...extra, callId }) }, offer: (folder, by) => via.offer(folder, { ...by, callId }) });
   const owned = (via: FrontOptions, own: Own = lane.own(), parent = via.parentRequest): FrontOptions => ({ ...via, ...(parent === undefined ? {} : { parentRequest: parent }), bus: { ...via.bus, emit: (e) => own(() => via.bus.emit(e)) }, tasks: { ...via.tasks, resume: (id, settled, by, ownerResume) => own(() => via.tasks.resume(id, settled, by, ownerResume)), join: (goalId, brief, mode, after) => own(() => via.tasks.join(goalId, brief, mode, after)) } });
   const context = (parent?: RequestIdentity): ToolContext => {
     const signals = [cancellationSignal(), toolStop?.signal].filter((signal) => signal !== undefined);

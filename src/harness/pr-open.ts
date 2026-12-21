@@ -165,9 +165,6 @@ const sayingSo = async (d: PrDeps, row: Branched, opening: () => Promise<Result<
   return made;
 };
 const initial = async (d: PrDeps, repo: string, row: Branched): Promise<Result<string, string>> => {
-  // Opening one pushes first, so the push is what an unattended hold names.
-  const may = mayBriefy(d, 'push');
-  if (!may.ok) return may;
   const plain = await notOnGithub(ghOf(d), repo);
   if (plain !== null) return pushOnly(d, repo, row, plain);
   const base = await baseFor(d.store, repo, row);
@@ -186,8 +183,6 @@ const rewritten = async (d: PrDeps, repo: string, p: Publication, at: { readonly
 };
 /** A second `/pr`: its branch pushed as it is now and the PR's text made this work's, its videos kept. */
 const again = async (d: PrDeps, repo: string, row: Branched, pr: PrRow): Promise<Result<string, string>> => {
-  const may = mayBriefy(d, 'push');
-  if (!may.ok) return may;
   const target = publicationTarget(pr.url, pr.number);
   if (!target.ok) return target;
   const remote = await publicationRemote(ghOf(d), repo, { target: target.value, head: pr.branch, base: pr.base }, pr.number);
@@ -216,6 +211,9 @@ const prOnce = (d: PrDeps, repo: string, id: string): Promise<Result<string, str
     if (row.kind === 'task' && row.goalId !== null && row.goalId !== undefined) return err(`${titleOf(row.id, d.store) || 'This task'} belongs to ${titleOf(row.goalId, d.store) || 'planned work'} — /pr ${row.goalId} publishes its branch`);
     const live = liveOf(d, row);
     if (!live.ok) return live;
+    // Opening a PR or updating one pushes first, so the push is what an unattended hold names.
+    const may = mayBriefy(d, 'push');
+    if (!may.ok) return may;
     return live.value === null ? initial(d, repo, row) : again(d, repo, row, live.value);
   })).then((r) => r.ok ? r : err(r.error.replace(/^(?:no )?(?:goal g\d+|task #\d+)/u, (ref) => titledText(ref, (workId) => titleOf(workId, d.store)).text)));
 

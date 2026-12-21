@@ -15,7 +15,7 @@ import { oneSpaced } from './shell-line.js';
 import { openSite, PARK_MS, secretReadIn } from './floors.js';
 import { nobodyAskedFor } from './never.js';
 import { AT_ONCE, lineLimit, runsLimited, SPENDS } from '../tools/hard-limit.js';
-import { changesTheWorldOn, isUnjailed, sessionReachOf } from '../workers/describe.js';
+import { changesTheWorldOn, isUnjailed, paysOn, sessionReachOf } from '../workers/describe.js';
 import { outsideTarget } from '../workers/outside.js';
 import { EVERY_REPO } from '../memory/grants.js';
 import { NO_WORDS, saysOnly, YES_WORDS } from '../core/words.js';
@@ -178,7 +178,7 @@ const heldPage = (req: PermissionRequest): Held | null => {
   const origin = changesTheWorldOn(req);
   const site = openSite(`${origin ?? ''} ${req.what} ${JSON.stringify(req.input)}`);
   if (site === null) return null;
-  if (paysByGoal(req) || movesMoney(req.what)) return { because: 'money', why: `it would pay at ${site === '' ? 'a site Briefy cannot name' : site}`, lift: OFF_THE_DIAL };
+  if (paysByGoal(req) || paysOn(req) || movesMoney(req.what)) return { because: 'money', why: `it would pay at ${site === '' ? 'a site Briefy cannot name' : site}`, lift: OFF_THE_DIAL };
   return origin === null ? null : { because: 'outward', why: `it changes ${origin}`, lift: OFF_THE_DIAL };
 };
 

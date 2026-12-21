@@ -43,7 +43,7 @@ export type ViewDeps = {
 };
 
 /** Where a setting holds, as the dialog says it: this repo, or every repo. */
-const whereOf = (here: boolean): 'here' | 'everywhere' => (here ? 'here' : 'everywhere');
+const whereOf = (h: { readonly here: boolean }): 'here' | 'everywhere' => (h.here ? 'here' : 'everywhere');
 const RULE_KINDS = ['fresh', 'coauthor', 'into', 'way'] as const;
 
 /** Your settings that set how Briefy works, each with where it holds (`core/setting.ts`). */
@@ -52,7 +52,7 @@ const rulesOf = (repo: string | undefined): SettingsView['rules'] => ({
   here: repo !== '',
   held: RULE_KINDS.flatMap((kind) => {
     const h = settingIn(kind, repo ?? '');
-    return h === null ? [] : [{ kind, value: h.value, where: whereOf(h.here) }];
+    return h === null ? [] : [{ kind, value: h.value, where: whereOf(h) }];
   }),
 });
 
