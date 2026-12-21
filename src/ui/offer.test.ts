@@ -54,8 +54,8 @@ describe('the next move as a chip (T19 row 2)', () => {
   it('shows the take under its own reply once, under three later plain replies not at all, and once after a restart', () => {
     const ask = 'Your film is ready — 30.0 s · sound — saved as a draft: Exports/Drafts/a.mp4. Keep it as final?';
     const tasks = [row('1', 'merged'), { ...row('6', 'done'), ask }];
-    const shown = (i: { readonly reply: string; readonly reopened?: boolean; readonly said?: string }): number => offersOf({ said: 'it looks cartoonic', tasks, selected: null, ...i }).filter((c) => c.label === ask).length;
-    expect(shown({ reply: 'Task 6 made your film.', said: 'event: task #6 done — your film' })).toBe(1);
+    const shown = (i: { readonly reply: string; readonly reopened?: boolean; readonly said?: string; readonly news?: readonly { readonly taskId: string }[] }): number => offersOf({ said: 'it looks cartoonic', tasks, selected: null, ...i }).filter((c) => c.label === ask).length;
+    expect(shown({ reply: 'Task 6 made your film.', said: 'event: task #6 done — your film', news: [{ taskId: '6' }] })).toBe(1);
     const later = ['It is 30 seconds long.', 'Yes, it has sound.', 'Say /drop 6 to discard it.'];
     expect(later.map((reply) => shown({ reply })).reduce((a, b) => a + b, 0)).toBe(0);
     // A restart lost the offer (#547): the last reply read back carries it once; the next one heard live does not.
@@ -93,7 +93,7 @@ describe('the next move as a chip (T19 row 2)', () => {
   // landed by itself. Chips come off the row's typed fields: its goal, and what its review counted.
   it('offers no fix for a number in the words and no merge for a goal’s task', () => {
     const news = 'task #2188 done — Board pane P1 audit: comparison table, 14 findings and 5 Board-only build tasks · on branch chore/audit-board-rows: it lands with goal g176 · /report 2188 has the details';
-    expect(offersOf({ reply: news, said: `event: ${news}`, tasks: [{ ...row('2188', 'done'), goal: 'g176' }], selected: null })).toEqual([{ key: 'd', label: 'Diff', line: '/review 2188' }]);
+    expect(offersOf({ reply: news, said: `event: ${news}`, news: [{ taskId: '2188' }], tasks: [{ ...row('2188', 'done'), goal: 'g176' }], selected: null })).toEqual([{ key: 'd', label: 'Diff', line: '/review 2188' }]);
     expect(offersOf({ reply: 'it found 3 issues in the plan', said: '', tasks: [row('5', 'done')], selected: '5' }).map((c) => c.key)).toEqual(['m', 'd']);
     const inGoal = offersOf({ reply: 'its notes are on the row', said: 'how did it go', tasks: [{ ...reviewed('6', 0, 3), goal: 'g1' }], selected: '6' });
     expect(inGoal.map((c) => c.line)).toEqual(['/review 6']);
@@ -104,49 +104,24 @@ describe('the next move as a chip (T19 row 2)', () => {
     const tasks = [row('3', 'done'), row('4', 'running')];
     expect(offersOf({ reply: 'The review is clean', said: '', tasks: [{ ...reviewed('3', 3, 0), fixedBy: '4' }, row('4', 'running')], selected: '3' }).map((c) => c.key)).toEqual(['d']);
     expect(offersOf({ reply: 'the 2 blockers are fixed', said: '', tasks: [reviewed('3', 0, 0)], selected: '3' }).map((c) => c.key)).toEqual(['m', 'd']);
-    // Task row 105: a failed branch's news, in either wording, cannot offer to merge a finished task.
-    const legacyFailures = [
-      'Goal g1 failed. All 4 tasks finished, but tests fail on the combined branch.',
-      'Goal g1 failed: the branch checks are red.',
-      'goal g1 failed — its branch fails its own checks: test ✗ (…)',
-    ];
-    for (const failed of [
-      ...legacyFailures,
-      'Keep failed jobs visible failed — its branch fails its own checks: test ✗ (…)',
-      'Keep failed jobs visible (g1) failed — its branch fails its own checks: test ✗ (…)',
-      'planned work failed — its branch fails its own checks: test ✗ (…)',
-      'Fix parser — drops tokens failed — checks red',
-      'Fix parser — drops tokens — preserve whitespace (g1) failed — its branch fails its own checks: test ✗ (…)',
-    ]) {
-      expect(offersOf({ reply: `${failed}\nTask #3 added that test.`, said: `event: ${failed}`, tasks, selected: '3' }), failed).toEqual([{ key: 'd', label: 'Diff', line: '/review 3' }]);
-      expect(offersOf({ reply: 'Task #3 added that test; see /why g1.', said: `event: ${failed}`, tasks, selected: '3' }), failed).toEqual([{ key: 'd', label: 'Diff', line: '/review 3' }]);
+    // Task row 105: a failed branch's news cannot offer to merge a finished task.
+    // What the news is about comes with it, as the daemon sent it: its words are never read for a task or a failure.
+    const failed = 'goal g1 failed — its branch fails its own checks: test ✗ (…)';
+    for (const reply of [`${failed}\nTask #3 added that test.`, 'Task #3 added that test; see /why g1.']) {
+      expect(offersOf({ reply, said: `event: ${failed}`, news: [{ failed: true }], tasks, selected: '3' }), reply).toEqual([{ key: 'd', label: 'Diff', line: '/review 3' }]);
     }
-    for (const success of [
-      'Goal g1 is done: all 4 tasks landed.',
-      'Keep failed jobs visible done — checks passed.',
-      'Explain why goal g1 failed done — checks passed.',
-      'Keep failed, done and waits words in titles',
-      'The earlier run failed — a rerun fixed it.',
-      'The rerun passed.\nThe earlier run failed — a rerun fixed it.',
-    ]) {
-      for (const said of [
-        '',
-        'how did #3 go',
-        'event: task #3 done — checks passed',
-        'event: task #3 done — Fixed the test that failed — now stable · on branch feat/stable: /merge 3 lands it',
-        'event: goal g1 done — Fixed the test that failed — now stable',
-        'event: Keep failed jobs visible done — Fixed the test that failed — now stable',
-        'event: Fix parser — drops tokens done — Fixed the test that failed — now stable',
-        'event: Fix parser — drops tokens merged — Fixed the test that failed — now stable',
-        'event: Fix parser — drops tokens dropped — checks failed — stopped by you',
-        'event: Fix parser — drops tokens waits — checks failed — needs your answer',
-        'event: Fix parser — drops tokens waits on #4 — checks failed — needs your answer',
-      ]) {
-        expect(offersOf({ reply: `${success}\nTask #3 added the test.`, said, tasks, selected: '3' }), success).toEqual([
-          { key: 'm', label: 'Merge?', line: '/merge 3' },
-          { key: 'd', label: 'Diff', line: '/review 3' },
-        ]);
-      }
+    for (const [said, news] of [
+      ['', undefined],
+      ['how did #3 go', undefined],
+      ['event: task #3 done — checks passed', [{ taskId: '3' }]],
+      ['event: goal g1 done — Fixed the test that failed — now stable', [{}]],
+      [`event: ${failed}`, undefined],
+      ['event: Fix parser — drops tokens failed — checks red', [{ taskId: '3' }]],
+    ] as const) {
+      expect(offersOf({ reply: 'Task #3 added the test.', said, ...(news === undefined ? {} : { news }), tasks, selected: '3' }), said).toEqual([
+        { key: 'm', label: 'Merge?', line: '/merge 3' },
+        { key: 'd', label: 'Diff', line: '/review 3' },
+      ]);
     }
   });
   it('reads the task off Briefy\'s own news or the selection, never off a reply\'s or a person\'s words', () => {

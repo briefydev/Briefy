@@ -1693,7 +1693,7 @@ describe('spend reservations a restart finds', () => {
   };
   const open = (store: Store): readonly string[] => { const rows = store.spendReservations(); if (!rows.ok) throw rows.error; return rows.value.map((r) => r.taskId); };
 
-  it('releases only exact closed producer evidence, retaining unknown and live claims', () => {
+  it('settles only exact closed producer evidence, and closes every other claim it finds as unknown, still counted', () => {
     const store = freshStore(), { bus } = recording();
     try {
       claimed(store, 'lost'); claimed(store, 'unaccounted'); claimed(store, 'live'); claimed(store, 'gone');
@@ -1701,12 +1701,10 @@ describe('spend reservations a restart finds', () => {
       const settle = vi.spyOn(store, 'settleSpend');
       for (let boot = 0; boot < 2; boot += 1) {
         afterRestart(store, bus, REPO, undefined);
-        expect(open(store)).toEqual(['unaccounted', 'live', 'gone']);
+        const unknown = store.unknownReservations();
+        expect([open(store), unknown.ok && unknown.value.map((r) => r.taskId)]).toEqual([[], ['unaccounted', 'live', 'gone']]);
         expect(settle).toHaveBeenCalledTimes(1);
       }
-      closedProducer(store, reservationIdentity(store, 'unaccounted'));
-      afterRestart(store, bus, REPO, undefined);
-      expect(open(store)).toEqual(['live', 'gone']);
     } finally { store.close(); }
   });
 });

@@ -37,7 +37,7 @@ import { feedbackOwed } from './kept-session.js';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 import type { Asker } from './ask.js';
 import { reviewWarnings } from './review-warnings.js';
-import { billedReview, fileReviewTask, reportOf, reviewable, reviewerUnavailable, reviewFindings, reviewLineOf, shortReview, refusedReview, verifiedTests, type ReviewAt, type ReviewerJob } from './review-session.js';
+import { billedReview, fileReviewTask, reportOf, reviewable, reviewerUnavailable, reviewFindings, reviewLineOf, shortReview, refusedReview, verifiedPins, verifiedTests, type ReviewAt, type ReviewerJob } from './review-session.js';
 export { independentReviewAssignments } from './review-session.js';
 
 /** on: every task you asked for is reviewed when it finishes · off: only `/review <task>` does. */
@@ -105,7 +105,7 @@ export const createReview = (o: ReviewOptions): Review => {
   // One row by its key: the loop hears every task's end, and a listing of the board per event held the loop (scale step 1).
   const rowOf = (taskId: string): TaskRow | null => taskIn(o.store, taskId) ?? null;
   /** The ask's settings for this row, read now: one place, so the three ways a review is bought ask the same thing (R7). */
-  const at = (row: TaskRow, previous = reviewBefore(o.store, row)): ReviewAt => ({ owner: ownerSaid(o.store, row.id), suite: verifiedTests(o.store, row), kept: keptForReview(o.store, row.id), ...(previous.review?.state === 'reviewed' && previous.review.upTo !== '' ? { previous: { tip: previous.review.upTo, findings: storedFindings(o.store, previous.id) } } : {}) });
+  const at = (row: TaskRow, previous = reviewBefore(o.store, row)): ReviewAt => ({ owner: ownerSaid(o.store, row.id), suite: verifiedTests(o.store, row), pins: verifiedPins(o.store, row), kept: keptForReview(o.store, row.id), ...(previous.review?.state === 'reviewed' && previous.review.upTo !== '' ? { previous: { tip: previous.review.upTo, findings: storedFindings(o.store, previous.id) } } : {}) });
 
   /** A review filed, said on the task it reads: what it is expected to cost, where that is known. */
   const priced = (taskId: string, reviewTaskId: string, price = { ms: 0, costUsd: 0, tokens: 0 }): void => {

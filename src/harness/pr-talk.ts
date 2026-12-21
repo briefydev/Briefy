@@ -9,6 +9,7 @@
 // steers every later review of the repo unread.
 import { z } from 'zod';
 import { attempt, err, ok, type Result } from '../core/result.js';
+import type { EventBus } from '../core/events.js';
 import type { Curator } from '../memory/curator.js';
 import type { Store } from '../memory/store.js';
 import type { Gh } from './gh.js';
@@ -24,6 +25,7 @@ const HUNK_CHARS = 3000;
 const NOTE_HEAD = 'Reviewing ';
 const NOTES_READ = 30;
 const DISMISSALS_READ = 10;
+const REPLIED_READ = 500;
 
 const lineComment = z.object({ id: z.number(), body: z.string().default(''), path: z.string().default(''), line: z.number().nullable().default(null), reply: z.number().nullable().default(null), assoc: z.string().default(''), hunk: z.string().default(''), who: z.string().default('') });
 type LineComment = z.infer<typeof lineComment>;
@@ -68,39 +70,58 @@ export const reviewNotes = (store: Pick<Store, 'byKind'>, repo: string): readonl
   return [...dismissals, ...team.slice(Math.max(0, team.length - NOTES_READ + dismissals.length))];
 };
 
-type TalkDeps = KeepDeps & { readonly gh: Gh; readonly cwd: string; readonly curator: Pick<Curator, 'propose'>; readonly job?: ReviewerJob };
+type TalkDeps = KeepDeps & { readonly gh: Gh; readonly cwd: string; readonly curator: Pick<Curator, 'propose'>; readonly job?: ReviewerJob; readonly store: Pick<Store, 'recent'>; readonly bus: Pick<EventBus, 'emit'> };
 
 /** What the reply tells the teammate about their lesson: kept now on full-auto, or once the owner says yes. */
 const NOTED = { kept: ' Noted for every review of this repo from now on.', asked: ' Noted — it applies to every review of this repo once approved.' } as const;
 
 /** One reply, read with its code and its comment, answered in its thread — and, where it teaches, kept or put to the
  *  owner. The card is never waited on here: a look goes on to the next reply while it is up. */
-const answerOne = async (d: TalkDeps, o: { readonly n: number; readonly root: LineComment; readonly reply: LineComment }): Promise<void> => {
+const answerOne = async (d: TalkDeps, o: { readonly n: number; readonly root: LineComment; readonly reply: LineComment }): Promise<string> => {
   const { root, reply } = o;
   const got = await reviewerAsk(namedJob(d.job, `Reply on PR #${String(o.n)}`, root.path), [ASK, `File ${root.path}, line ${String(root.line ?? 0)}:`, root.hunk.slice(-HUNK_CHARS), 'Your comment:', root.body.replace(OWN_MARK, '').trim(), 'Their reply:', reply.body.trim()].join('\n\n'), TOKENS);
   const workers = d.job !== undefined;
   const schema = workers ? said.extend({ answer: z.string(), learn: z.string() }) : said;
   const read = reviewerOutput(got, schema, { strict: workers, invalid: 'PR thread reply: the reviewer left no usable reply', failedPrefix: 'PR thread reply: ' });
-  if (read === null || read.answer.trim() === '') return;
+  if (read === null || read.answer.trim() === '') return 'nothing to say';
   const learn = read.learn.trim();
   const note = `${NOTE_HEAD}${root.path}: ${learn}`;
   const by = reply.who === '' ? 'a teammate' : `@${reply.who}`;
   const noted = learn === '' ? '' : NOTED[d.auto() ? 'kept' : 'asked'];
-  await d.gh(d.cwd, ['api', '--method', 'POST', `repos/{owner}/{repo}/pulls/${String(o.n)}/comments/${String(root.id)}/replies`, '-f', `body=${read.answer.trim()}${noted} ${OWN_MARK}`]);
-  if (learn === '') return;
+  const posted = await d.gh(d.cwd, ['api', '--method', 'POST', `repos/{owner}/{repo}/pulls/${String(o.n)}/comments/${String(root.id)}/replies`, '-f', `body=${read.answer.trim()}${noted} ${OWN_MARK}`]);
+  if (!posted.ok) throw new Error(`PR thread reply did not post: ${posted.error}`);
+  if (learn === '') return 'answered';
   const keep = (): Promise<Result<string, string>> => {
     const kept = d.curator.propose({ text: note, kind: 'project', tags: ['review'], source: `github:pr#${String(o.n)} ${by}` });
     return Promise.resolve(kept.ok ? ok(`kept for every review here: ${note}`) : err(kept.error));
   };
   void keepOrAsk(d, { question: `PR #${String(o.n)}: ${by} taught this in a review thread. Hold every review of this repo to it?\n  ${note}` }, keep);
+  return 'answered';
 };
 
 export type Talk = { readonly look: (pr: { readonly number: number }) => Promise<void> };
 
-/** Replies read on each look; each answered in its thread, and what it teaches kept for this repo. */
-export const reviewTalk = (d: TalkDeps): Talk => ({
-  look: async (pr) => {
-    if (d.job === undefined) return;
-    for (const open of unanswered(await commentsOn(d.gh, d.cwd, pr.number))) await answerOne(d, { n: pr.number, ...open });
-  },
-});
+/** Replies read on each look; each answered in its thread, and what it teaches kept for this repo. A reply is a paid
+ *  call: once done with — answered, nothing to say, or failed twice — the store remembers it, so no look asks again. */
+export const reviewTalk = (d: TalkDeps): Talk => {
+  const failed = new Set<number>();
+  const handled = (): ReadonlySet<number> => {
+    const rows = d.store.recent(['pr.replied'], REPLIED_READ);
+    return new Set((rows.ok ? rows.value : []).flatMap((e) => (e.type === 'pr.replied' ? [e.reply] : [])));
+  };
+  return {
+    look: async (pr) => {
+      if (d.job === undefined) return;
+      const done = handled();
+      for (const open of unanswered(await commentsOn(d.gh, d.cwd, pr.number)).filter((o) => !done.has(o.reply.id))) {
+        const said = await answerOne(d, { n: pr.number, ...open }).catch((error: unknown) => {
+          // One retry at a later look, with the reason said by the caller each time.
+          if (failed.has(open.reply.id)) d.bus.emit({ type: 'pr.replied', number: pr.number, reply: open.reply.id, said: `gave up: ${error instanceof Error ? error.message : String(error)}` });
+          failed.add(open.reply.id);
+          throw error;
+        });
+        d.bus.emit({ type: 'pr.replied', number: pr.number, reply: open.reply.id, said });
+      }
+    },
+  };
+};

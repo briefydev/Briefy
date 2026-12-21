@@ -193,16 +193,9 @@ const fromUser = (held: Held, ref: Ref, signal?: AbortSignal, late?: (answer: st
 /** What the supervisor is handed: the question and what it offered. */
 const askFor = (o: Ref): Ask => ({ question: o.question, options: o.options });
 
-/** **What answers a question memory could not** (P12, and the supervisor since part E item 3): the supervisor
- *  itself wherever nobody is asked — `never ask me` kept, or the dial at full-auto, shadow or live — and a card
- *  otherwise. The decision is written down at the moment it is made — a supervisor that answers in silence is
- *  indistinguishable from one that did nothing — and the record carries the question, the answer and the reason,
- *  because a line nobody can take back is a log and not a decision. It names the owner's rule, or none where the
- *  dial is why.
- *
- *  **It cannot wait.** `supervisorOver` gives up at five seconds and anything that is not a clean answer is
- *  `null`, so the safe line stands and the worker carries on. That is what lets this sit on a path whose whole
- *  promise is that no card is ever raised. `null` back means somebody is asked. */
+/** Where nobody is asked — `never ask me` kept, or the dial at full-auto — Briefy's safe line answers at once, written
+ *  down with the question, the reason and the owner's rule ('' where the dial is why), and the chat answers on top
+ *  (`front-follow.ts ANSWERS`). `null` back means somebody is asked. */
 const supervised = async (deps: Deps, o: Ref): Promise<string | null> => {
   const nobody = nobodyAskedFor(deps.store, deps.repo, deps.dial?.() ?? BELOW_FULL_AUTO);
   return nobody === null ? null : decidedBy(deps, o, { rule: nobody.rule, note: '' });
@@ -212,11 +205,8 @@ const supervised = async (deps: Deps, o: Ref): Promise<string | null> => {
  *  supervisor's own reason: that the card had been up, and the dial took it. */
 type By = { readonly rule: string; readonly note: string };
 
-/** **The supervisor answers**, on the merits where it has a model and with the safe line where it has none, and the
- *  decision is written down as it is made. Reached two ways: nobody is asked when the question arrives (`supervised`),
- *  or the card was already up when the dial reached full-auto and came down as nobody's (`UNASKED`, the owner,
- *  2026-09-16, #70) — where the dial is not read again, because the card was taken on the position the owner chose,
- *  and a dial moved back a moment later does not put the question back on them. */
+/** The safe line, written down: nobody is asked as the question arrives, or the card was up when the dial reached
+ *  full-auto (`UNASKED`), where the dial is not read again. */
 const decidedBy = async (deps: Deps, o: Ref, by: By): Promise<string> => {
   const would = (await deps.supervisor?.(askFor(o))) ?? null;
   return decide(deps, o, would, by).text;
@@ -225,10 +215,7 @@ const decidedBy = async (deps: Deps, o: Ref, by: By): Promise<string> => {
 /** The one thing the digest adds to the supervisor's reason for a card the dial took: when. */
 const WHEN_THE_DIAL_MOVED = 'answered by the supervisor when you moved to full-auto';
 
-/** The answer the worker is actually given, written down as it is given. **One event, not two**: P12 emitted
- *  `supervisor.decided` here to say briefy had decided rather than asked, and `decision.made` says that *and*
- *  what it decided, why, and until when it can be taken back — so emitting both would print one decision twice
- *  in the digest and leave `^Z` reading one of them (R7). */
+/** The answer the worker is given, written down as one `decision.made`: what, why, and until when `^Z` takes it back. */
 const decide = (deps: Deps, o: { readonly taskId: string; readonly question: string }, would: Answer | null, by: By): { readonly text: string; readonly made: Stamped | null } => {
   const chosen = would ?? SUPERVISED;
   const answer = by.note === '' ? chosen : { ...chosen, reason: `${by.note}: ${chosen.reason}` };

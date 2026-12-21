@@ -14,6 +14,7 @@ import { attempt, err, tryCatch, type Result } from '../core/result.js';
 import { ADAPTER_IDS, collide, identityOf, splitIdentity } from '../workers/adapter.js';
 import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { vouchingFor } from './checks.js';
+import { pinnedNote } from '../workers/check-files.js';
 import { goalDisposition, takeNoted } from './dispose-goal.js';
 import { watchStuck } from './stuck.js';
 import type { StartTask } from '../tools/types.js';
@@ -292,7 +293,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
   };
   /** The policy's verdict on `row` as `e` reviewed it, with the holds the policy's inputs do not carry. */
   const verdictOn = async (row: TaskRow, e: Reviewed): Promise<Verdict> => {
-    const { declared: vouching, added } = await vouchingFor(o.cwd, row.branch), ran = verdictGate(newestVerdict(o.store, row.id), onBaseOf(o.store, row.id));
+    const { declared: vouching, added } = await vouchingFor(o.cwd, row.branch), newest = newestVerdict(o.store, row.id), ran = verdictGate(newest, onBaseOf(o.store, row.id));
     const hold = gateHold(o.store, row.id, { queued: await queueTakes(row.id) }), unread = unreadNote(row), wroteIt = ranOn(o.store, row);
     const input = {
       profile: o.profile(),
@@ -301,7 +302,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
       wroteIt,
       reviewedBy: reviewerIdentity(o.store, e.reviewTaskId, e.adapter),
       soleModel: soleModels(wroteIt, o.reviewerFor),
-      declaredChecks: vouching, ...notesOf([vouching === 0 || ran === null ? '' : saysUngated(ran) ? `${ran} on it` : ran, unread ?? '', added.length === 0 ? '' : `checks this task added itself, not counted as declared: ${added.join(', ')}`]),
+      declaredChecks: vouching, ...notesOf([vouching === 0 || ran === null ? '' : saysUngated(ran) ? `${ran} on it` : ran, unread ?? '', added.length === 0 ? '' : `checks this task added itself, not counted as declared: ${added.join(', ')}`, pinnedNote(newest?.checks ?? [])]),
     };
     if (row.goalId !== null) wouldTake.set(row.id, heldOn(disposeOf({ ...input, goalId: null }), hold));
     return { ...heldOn(disposeOf({ ...input, goalId: row.goalId }), hold), over: input.over };

@@ -35,7 +35,7 @@ import { claudeCodeWindow, CLAUDE_CODE_MODELS } from './roles.js';
 import { discovered, mergeModels, newestOf, type Family } from '../providers/catalog.js';
 import { claudeExecutable, onPath } from '../providers/cli-bins.js';
 import { mcpConfigFile, seedOwnConfig, type McpFile } from './own-config.js';
-import { carrySetup, NO_FILE_HOOKS, projectSetup, stillAsks, workerSettings, type ProjectSetup } from './worker-setup.js';
+import { carryRepo, carrySetup, hookScripts, projectSetup, stillAsks, workerSettings, type ProjectSetup } from './worker-setup.js';
 import { claudeRoom } from './claude-room.js';
 import { cacheLife, CLIENT_APP, HEADLESS_SHELL, INSTRUCTIONS_ONLY, NO_MARKETPLACE, NO_MEMORY, QUIET_CLI, seededHome, SESSIONS, WORKER_TOOLS_OFF } from './claude-home.js';
 import { takenUp } from './session-carry.js';
@@ -296,11 +296,11 @@ const workerFeatures = (o: SpawnOptions, { binary }: { readonly binary: boolean 
   ...(binary ? { allowedTools: contextForClaude(o.context ?? []).allowedTools } : {}),
   ...(o.model === undefined ? {} : { model: o.model }),
   ...(o.resume === undefined ? {} : { resume: o.resume }),
-  settings: { ...NO_FILE_HOOKS, ...(o.fast === true ? { fastMode: true } : {}) },
+  ...(o.fast === true ? { settings: { fastMode: true } } : {}),
 });
 
-/** The last of these are the repo's packs (`workers/packs.ts`), each a plugin folder of Briefy's own, shipped with it and
- *  never fetched: no plugin of yours or the repo's reaches a worker (`worker-setup.ts`). */
+/** The last of these are the repo's packs (`workers/packs.ts`), Briefy's own plugin folders, never fetched, then the copy
+ *  of the repo's skills, commands and agents: no plugin of yours reaches a worker (`worker-setup.ts`). */
 const workerArguments = (options: SdkOptions, mcp: { readonly own: Readonly<Record<string, unknown>>; readonly file: McpFile }, session: string | null, packs: readonly string[]): readonly string[] => [
   '--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json',
   '--include-partial-messages', '--permission-prompt-tool', 'stdio',
@@ -330,7 +330,8 @@ const projectSessions = async (dir: string) => {
 };
 
 const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
-  capability: pay.capability,
+  // Your hooks run in its jail, so the jail reads their scripts.
+  capability: pay.capability, shares: hookScripts,
   // Your own CLI in a room of its own (rooms P1b, task row 4): `claude-room.ts` — on your plan's sign-in alone.
   ...(pay.room ? { room: claudeRoom(CAPABILITY) } : {}),
   sessions: async (dir) => pay.capability.quota === 'plan'
@@ -411,7 +412,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
     // The CLI starts only once your setup, and a kept session's transcript, are in its home: copied off the loop, awaited.
     let servers = mcpConfigFile(null); const opened = (setup: Setup): ClaudeQuery => (binary ? binaryQuery(o, options, inbox, setup) : sdkClaudeQuery(inbox, (sdk) => ({ ...options, ...workerServers(o, sdk, setup) })));
     // …and the servers its CLI starts itself, yours here and the context ones, in their file.
-    const q = lazyClaudeQuery(async () => { await carried; const [, project] = await Promise.all([carrySetup(home), o.textOnly === true ? { plugin: null, servers: {} } : projectSetup(o.cwd)]); servers = mcpConfigFile(o.textOnly === true ? null : { ...project.servers, ...contextForClaude(o.context ?? []).mcpServers }); return opened({ project, servers }); });
+    const q = lazyClaudeQuery(async () => { await carried; const [, project] = await Promise.all([carrySetup(home), o.textOnly === true ? { plugin: null, servers: {} } : projectSetup(o.cwd).then((found) => carryRepo(home, found))]); servers = mcpConfigFile(o.textOnly === true ? null : { ...project.servers, ...contextForClaude(o.context ?? []).mcpServers }); return opened({ project, servers }); });
     // The session is persisted into the worker's own home on purpose: `--resume` is what opens a real terminal
     // on it, and a session that was never written cannot be resumed at all (the SDK's own note).
     // A resumed one's running total starts from what its transcript saved, which is not this worker's to bill (S161).

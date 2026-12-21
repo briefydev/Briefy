@@ -31,6 +31,7 @@ import { pausedOutcome, queuedPaused } from './legs.js';
 import { waitFor } from '../core/wait.js';
 import { goalHeld, heldByTheDay, pastTheDay, pausedByOwner } from './park.js';
 import { allowanceUnavailable, dayAllowance, reserveDayTokens, settleReservation, type SpendDispatch } from './spend.js';
+import { PRIOR_OPEN } from '../memory/spend-reservations.js';
 import { askOf, callFit } from './spend-reservations.js';
 import { board } from './task-row.js';
 
@@ -259,6 +260,8 @@ export const createGate = (o: GateOptions): Gate => {
   };
   const overToday = (task: AssignTask): string => { const placed = o.assign.rank(task); return todayFor(task, placed.some((p) => p.billed === true) ? undefined : placed.map((p) => p.adapter)); };
   const parkedByDay = (task: AssignTask, over: string): string => {
+      // A call still open is no day's ceiling: neither raising the day nor a day passing lets it go on.
+      if (over === PRIOR_OPEN) return over;
       const lift = dayRule(o.limits().dayUsd);
       o.bus.emit({ type: 'supervisor.decided', taskId: task.taskId, what: pastTheDay(over), outcome: 'parked', rule: '', lift, until: 0, routine: false });
       return heldByTheDay(over, lift);

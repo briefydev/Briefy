@@ -78,9 +78,10 @@ const fixBrief = (pr: PrRow, fix: Fix, tails: ReadonlyMap<string, string>, previ
   return briefLine({ task: lines.join('\n'), constraints: ['change only what these findings require'], doneWhen: ['the change is committed where HEAD is', 'existing tests still pass'], mode: 'implement' });
 };
 
-/** Why the fix was filed, in one line for the room: `test failed · 2 comments`. */
+/** Why the fix was filed, in one line for the room: `test failed · 2 comments`. A red CI run is offered its rerun, for
+ *  a cause outside the code that only the owner can tell. */
 const whyLine = (fix: Fix): string =>
-  [...fix.checks.map((c) => `${c.name} failed`), ...(fix.said.length === 0 ? [] : [`${String(fix.said.length)} comment${fix.said.length === 1 ? '' : 's'}`]), ...(fix.conflict ? ['a conflict'] : [])].join(' · ');
+  [...fix.checks.map((c) => `${c.name} failed${(c.failure?.run ?? '') === '' ? '' : ` (to rerun it: gh run rerun ${c.failure?.run ?? ''} --failed)`}`), ...(fix.said.length === 0 ? [] : [`${String(fix.said.length)} comment${fix.said.length === 1 ? '' : 's'}`]), ...(fix.conflict ? ['a conflict'] : [])].join(' · ');
 
 /** Every key counted once more; CI repairs share the review-fix round limit. */
 const tried = (pr: PrRow, keys: readonly string[]): Readonly<Record<string, number>> =>

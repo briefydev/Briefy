@@ -11,7 +11,7 @@
 //   nothing there (`JailSpec.blanks`): the folders down to it made first, so they are there to pin. Bubblewrap leaves the
 //   mount point in your checkout as an empty folder, which git never sees, and binds it as it is at the next start.
 import { existsSync, mkdirSync } from 'node:fs';
-import { basename, dirname, join, relative, sep } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { paths } from '../core/paths.js';
 import { attempt } from '../core/result.js';
 import { existing, notLink, real, realBeside, selfMounts } from './jail-paths.js';
@@ -110,12 +110,5 @@ export const guardPinMounts = (s: JailSpec): readonly string[] => selfMounts([..
 /** Each blank to hold, an empty folder bound read-only where it would be. */
 export const blankMounts = (s: JailSpec): readonly string[] => blanksToHold(s).flatMap((b) => ['--ro-bind', emptyFolder(), realBeside(b)]);
 
-const asPattern = (path: string): string => path.replace(/[.*+?^$()|[\]{}\\]/gu, '\\$&');
-/** A shared git store (beside a guarded HEAD) is append-only: only git's temporaries and locks go, and folders take a shared repo's mode. */
-export const storeRules = (s: JailSpec): readonly string[] => {
-  const stores = s.writable.filter((p) => basename(p) === 'objects' && s.guarded.includes(join(dirname(p), 'HEAD'))).map(real);
-  if (stores.length === 0) return [];
-  const kept = `(require-any ${stores.map((d) => `(subpath ${sbString(d)})`).join(' ')})`;
-  const passing = `(require-not (require-any ${stores.map((d) => `(regex ${sbString(`^${asPattern(d)}/(.*/)?(tmp_|\\.tmp-)`)})`).join(' ')} (regex ${sbString('\\.(lock|keep)$')})))`;
-  return [`(deny file-write-unlink (require-all ${kept} ${passing}))`, `(deny file-write-data file-write-mode (require-all ${kept} ${passing} (require-not (vnode-type DIRECTORY))))`];
-};
+/** A checkout's git writes objects to its own store, never the shared one, which stays behind it to read. */
+export const storeEnv = (store: JailSpec['store']): readonly (readonly [string, string])[] => (store === undefined ? [] : [['GIT_OBJECT_DIRECTORY', store.own], ['GIT_ALTERNATE_OBJECT_DIRECTORIES', store.shared]]);

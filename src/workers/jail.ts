@@ -14,7 +14,7 @@ import { WORKER } from '../core/budgets.js';
 import { paths, toolHome } from '../core/paths.js';
 import { err, ok, type Result } from '../core/result.js';
 import { existing, foldersAbove, notLink, onDiskSoFar, placeOnDisk, real, realBeside, reals, selfMounts, under } from './jail-paths.js';
-import { blankMounts, guardFolders, guardPinMounts, homeMounts, readyBlanks, readOnlyMounts, readOnlyParents, readOnlyRules, storeRules } from './jail-guards.js';
+import { blankMounts, guardFolders, guardPinMounts, homeMounts, readyBlanks, readOnlyMounts, readOnlyParents, readOnlyRules, storeEnv } from './jail-guards.js';
 export { real, realBeside, detectJailBackend };
 import { BE_BUN } from '../core/runtime.js';
 import { detectJailBackend, JAILED } from './jail-backend.js';
@@ -24,6 +24,7 @@ import { AGENT_HOMES } from './agent-homes.js'; import { NATIVE_PROFILES } from 
 import { pinnedDirs } from './daemon-git.js';
 import { inScratch, jailTemps } from './scratch.js';
 import { sbNet, sbString } from './jail-net.js';
+import { closedInHome, ownedBy } from './jail-home.js';
 
 export type JailBackend = 'seatbelt' | 'bwrap' | 'off';
 
@@ -46,6 +47,8 @@ export type JailSpec = {
   /** Writable beyond the worktree: for a linked worktree, its own gitdir and the corner of the shared git store
    *  its own branches live in — never the whole store (`gitWritableOf`). */
   readonly writable: readonly string[];
+  /** Where the checkout's git writes objects, and the shared store it reads behind them (`gitWritableOf`). */
+  readonly store?: { readonly own: string; readonly shared: string };
   /** Chat commands keep this checkout read-only, with only ignored build folders writable. */
   readonly readOnly?: { readonly root: string; readonly writable: readonly string[] };
   readonly net: Net;
@@ -173,8 +176,8 @@ const SEATBELT = '/usr/bin/sandbox-exec';
  *  the jail, keeps them. */
 const NO_GIT_UPKEEP: readonly (readonly [string, string])[] = [['GIT_CONFIG_COUNT', '3'], ['GIT_CONFIG_KEY_0', 'gc.auto'], ['GIT_CONFIG_VALUE_0', '0'], ['GIT_CONFIG_KEY_1', 'maintenance.auto'], ['GIT_CONFIG_VALUE_1', 'false'], ['GIT_CONFIG_KEY_2', 'repack.updateServerInfo'], ['GIT_CONFIG_VALUE_2', 'false']];
 /** The jail's mark on what it runs (`jail-backend.ts JAILED`): sandbox-exec passes no variable, so env(1) sets it inside,
- *  with git's upkeep off. */
-const MARKED: readonly string[] = ['/usr/bin/env', `${JAILED}=seatbelt`, ...NO_GIT_UPKEEP.map(([name, value]) => `${name}=${value}`)];
+ *  with git's variables. */
+const marked = (store?: JailSpec['store']): readonly string[] => ['/usr/bin/env', `${JAILED}=seatbelt`, ...[...NO_GIT_UPKEEP, ...storeEnv(store)].map(([name, value]) => `${name}=${value}`)];
 /** bubblewrap's own session for the confined process: no controlling terminal, so nothing it runs can type into one. */
 const NEW_SESSION = '--new-session';
 /** Stands in the profile for the worker's own tty until the wrapper learns it (`tty(1)`) and writes it in. */
@@ -182,15 +185,16 @@ const TTY_MARK = '/dev/__briefy_tty__';
 /** Reaching the process's own controlling terminal by name: the same tty, under the name every process has for it. */
 const OWN_TTY = '/dev/tty';
 
-/** Never readable by a worker: a login, a key, a token, a shell rc that exports one — the vendor CLIs' shared
+/** Never readable by a worker, whatever the home's allow-list opens (`jail-home.ts`), and whether there yet or not: a
+ *  login, a key, a token, a shell rc that exports one — the vendor CLIs' shared
  *  state too (a worker got its own private copy of the login; the other vendor's it must never see) — and
  *  Briefy's own home, where the store and the socket live (a worker that can open the daemon's socket can drive
  *  the daemon). The R20 review read `~/.codex/auth.json` and a planted key in `~/.zshrc` from inside.
  *  On macOS the login keychain too: `security` and git's keychain helper hand its items to any process of the
  *  developer's without a prompt — a jailed shell read the vendor login out of it (2026-09-25). The client reads
  *  the file itself, so the file is what is denied; the services TLS verification asks stay open, and a vendor CLI
- *  that finds no keychain keeps its login in its private home instead. */
-const SECRET_DIRS: readonly string[] = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.config/gh', '.config/gcloud', ...AGENT_HOMES, '.gem', '.terraform.d', '.cache/pre-commit', 'Library/Keychains', NATIVE_PROFILES, ...CONTAINER_HOMES];
+ *  that finds no keychain keeps its login in its private home instead. Linux's keyring files likewise. */
+const SECRET_DIRS: readonly string[] = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.config/gh', '.config/gcloud', ...AGENT_HOMES, '.gem', '.terraform.d', '.cache/pre-commit', 'Library/Keychains', '.local/share/keyrings', NATIVE_PROFILES, ...CONTAINER_HOMES];
 /** `.config/git/credentials` is git's second credential store (`git help credential-store`), beside `.git-credentials`;
  *  the rest of `.config/git` — its config and ignore file — stays readable to the worker's own git. */
 const SECRET_FILES: readonly string[] = ['.netrc', '.npmrc', '.pypirc', '.git-credentials', '.config/git/credentials', '.cargo/credentials.toml', '.cargo/credentials', '.zshrc', '.bashrc', '.bash_profile', '.profile', '.zprofile', '.claude.json'];
@@ -198,10 +202,12 @@ const SECRET_FILES: readonly string[] = ['.netrc', '.npmrc', '.pypirc', '.git-cr
  *  ones under it too. git reads `$XDG_CONFIG_HOME/git/credentials` (`git help credential-store`) and gh its
  *  `$XDG_CONFIG_HOME/gh` (`gh help environment`), so a login moved there was readable to every worker. Read off the
  *  daemon's own environment, which is the developer's; unset, relative or the default adds nothing. `GH_CONFIG_DIR`
- *  names gh's folder outright, ahead of both (`gh help environment`), so where it is absolute — and not the home or the root — that folder is hidden too. */
-const secretsOf = (home: string): readonly string[] => {
+ *  names gh's folder outright, ahead of both (`gh help environment`), so where it is absolute — and not the home or the root — that folder is hidden too.
+ *  And every dot entry of the home the allow-list leaves closed (`jail-home.ts`), but Briefy's own home, which has lines of
+ *  its own, and one that is or holds a path the jail names as its own (`ownedBy`): a checkout in `~/.dotfiles` stays open. */
+const secretsOf = (home: string, owned: readonly string[] = []): readonly string[] => {
   const named = [...SECRET_DIRS, ...SECRET_FILES], moved = process.env['XDG_CONFIG_HOME'] ?? '', gh = process.env['GH_CONFIG_DIR'] ?? '';
-  return [...new Set([...under(home, named), ...(isAbsolute(moved) && resolve(moved) !== join(home, '.config') ? named.filter((n) => n.startsWith('.config/')).map((n) => join(moved, n.slice('.config/'.length))) : []), ...(isAbsolute(gh) && ![home, '/'].includes(resolve(gh)) ? [resolve(gh)] : [])])];
+  return [...new Set([...under(home, named), ...(isAbsolute(moved) && resolve(moved) !== join(home, '.config') ? named.filter((n) => n.startsWith('.config/')).map((n) => join(moved, n.slice('.config/'.length))) : []), ...(isAbsolute(gh) && ![home, '/'].includes(resolve(gh)) ? [resolve(gh)] : []), ...closedInHome(home, [paths.home, ...owned])])];
 };
 /** Writable under home: the package managers' caches — a worker that cannot write its npm cache cannot run the
  *  repo's own checks. Not `~/.cache` wholesale: pre-commit's cache there runs unjailed at the developer's next
@@ -246,7 +252,7 @@ export const ownHomeWall = (): Result<Jail, string> => {
   if (!backend.ok || backend.value !== 'seatbelt') return err('this machine has nothing to keep Briefy’s own folder read-only with');
   const open = reals(existing([paths.worktrees, paths.goalFiles, ...dropsIn()]));
   const profile = ['(version 1)', '(allow default)', `(deny file-write* ${subpaths([real(paths.home)])})`, ...(open.length === 0 ? [] : [`(allow file-write* ${subpaths(open)})`])].join('\n');
-  const wrap = (file: string, args: readonly string[]): Jailed => ({ file: SEATBELT, args: ['-p', profile, ...MARKED, file, ...args] });
+  const wrap = (file: string, args: readonly string[]): Jailed => ({ file: SEATBELT, args: ['-p', profile, ...marked(), file, ...args] });
   return ok({ ...unjailed(), wrap, wrapWorker: wrap, wrapOnTty: wrap });
 };
 
@@ -274,7 +280,7 @@ const subpaths = (dirs: readonly string[]): string => dirs.map((d) => `(subpath 
 /** The paths a jail draws its lines by: the secrets hidden (as written, and as the disk has them), the worker's own paths, and
  *  the scratch every process writes — the profile's and `jailRules`' alike. */
 const linesOf = (s: JailSpec): { readonly hidden: readonly string[]; readonly secrets: readonly string[]; readonly own: readonly string[]; readonly kept: readonly string[]; readonly scratch: readonly string[] } => {
-  const hidden = [...secretsOf(s.home), paths.toolOwners, ...s.denied];
+  const hidden = [...secretsOf(s.home, ownedBy(s)), paths.toolOwners, ...s.denied];
   // A CLI outside the jail keeps its home to read, and only the folders it names in it to write (`cliOutside`).
   const homes = s.cliOutside === undefined ? { own: s.vendor, kept: [] } : { own: s.cliOutside.open, kept: s.vendor };
   return { hidden, secrets: reals(hidden), own: [s.worktree, ...s.writable, ...homes.own, ...toolHomeOf(s)].map(realBeside), kept: [...homes.kept, ...answersIn(s), ...dropsIn()].map(realBeside), scratch: reals([...(s.temps ?? scratchDirs()), '/dev', ...jailTemps(s, () => existing(under(s.home, VENDOR_DIRS))).vendor]) };
@@ -328,7 +334,6 @@ export const seatbeltProfile = (s: JailSpec): string => {
     // reflog, which stayed writable through the shared store until 2026-09-05 (bugs ledger 1).
     ...(neverWritten(s).length === 0 ? [] : [`(deny file-write* ${subpaths(neverWritten(s))})`]),
     ...readOnlyRules(s),
-    ...storeRules(s),
     // A pinned folder's own path, never what is in it: a rename, a removal or a link in its place is a write to the folder.
     ...(pinnedIn(s).length === 0 ? [] : [`(deny file-write* ${pinnedIn(s).map((d) => `(literal ${sbString(d)})`).join(' ')})`]),
     ...sbNet(s.net, s.doors),
@@ -447,7 +452,7 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: Bri
   const runtime = [`/run/user/${String(process.getuid?.() ?? 0)}`, process.env['XDG_RUNTIME_DIR'] ?? ''].filter((d) => d !== '');
   // …and a container runtime's sockets and clients, each made /dev/null: a socket a network namespace does not cut.
   const containers = containerPaths(real, s.home);
-  const hidden = existing([...secretsOf(s.home), paths.toolOwners, ...s.denied, ...temp.hidden, ...runtime, ...containers.sockets, ...containers.clients]);
+  const hidden = existing([...secretsOf(s.home, ownedBy(s)), paths.toolOwners, ...s.denied, ...temp.hidden, ...runtime, ...containers.sockets, ...containers.clients]);
   const dirs = reals([...existing([paths.home]), ...hidden.filter((p) => statSync(p).isDirectory())]);
   const files = reals(hidden.filter((p) => !statSync(p).isDirectory()));
   const hideFiles = files.flatMap((f) => ['--ro-bind', '/dev/null', f]);
@@ -528,7 +533,7 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: Bri
     ...tmpfs(reals(existing([paths.toolOwners]))),
     ...isolated,
     '--setenv', JAILED, 'bwrap',
-    ...NO_GIT_UPKEEP.flatMap(([name, value]) => ['--setenv', name, value]),
+    ...[...NO_GIT_UPKEEP, ...storeEnv(s.store)].flatMap(([name, value]) => ['--setenv', name, value]),
     '--',
   ];
 };
@@ -599,8 +604,8 @@ const confinement = (s: JailSpec): Confined => {
   switch (s.backend) {
     case 'seatbelt': {
       const profile = seatbeltProfile(s);
-      const wrap = (file: string, args: readonly string[]): Jailed => ({ file: SEATBELT, args: ['-p', profile, ...MARKED, file, ...args] });
-      return { backend: s.backend, net: s.net, bridge: null, wrap, wrapWorker: wrap, wrapOnTty: (file, args) => onOwnTty(profile, file, args) };
+      const wrap = (file: string, args: readonly string[]): Jailed => ({ file: SEATBELT, args: ['-p', profile, ...marked(s.store), file, ...args] });
+      return { backend: s.backend, net: s.net, bridge: null, wrap, wrapWorker: wrap, wrapOnTty: (file, args) => onOwnTty(profile, marked(s.store), file, args) };
     }
     case 'bwrap':
       return bubblewrapped(s);
@@ -618,10 +623,10 @@ const ZSH = '/bin/zsh';
  *  stands, then execs the sandbox — and runs nothing where it is on no tty. zsh names its tty itself and swaps it in
  *  with no other process: 2.8 ms where sh, `tty(1)` and sed took 8.5 (task row 128); the mark comes as an argument, so it
  *  is matched as it is spelled. Where there is no zsh, sh asks `tty(1)` and sed swaps it (the profile carries no `|`). */
-const onOwnTty = (profile: string, file: string, args: readonly string[]): Jailed =>
+const onOwnTty = (profile: string, mark: readonly string[], file: string, args: readonly string[]): Jailed =>
   existsSync(ZSH)
-    ? { file: ZSH, args: ['-fc', `[[ -n $TTY ]] && exec ${SEATBELT} -p "\${0//$1/$TTY}" "\${@:2}"`, profile, TTY_MARK, ...MARKED, file, ...args] }
-    : { file: '/bin/sh', args: ['-c', `t=$(tty) && p=$(printf '%s' "$0" | sed "s|${TTY_MARK}|$t|g") && exec ${SEATBELT} -p "$p" "$@"`, profile, ...MARKED, file, ...args] };
+    ? { file: ZSH, args: ['-fc', `[[ -n $TTY ]] && exec ${SEATBELT} -p "\${0//$1/$TTY}" "\${@:2}"`, profile, TTY_MARK, ...mark, file, ...args] }
+    : { file: '/bin/sh', args: ['-c', `t=$(tty) && p=$(printf '%s' "$0" | sed "s|${TTY_MARK}|$t|g") && exec ${SEATBELT} -p "$p" "$@"`, profile, ...mark, file, ...args] };
 
 /** The jail this machine can build for `spec`, or why it cannot — what an eval that confines a process asks. */
 export const detectedJail = (spec: Omit<JailSpec, 'backend'>): Result<Jail, string> => {
@@ -633,5 +638,5 @@ export const detectedJail = (spec: Omit<JailSpec, 'backend'>): Result<Jail, stri
 export const unjailed = (): Jail => ({ backend: 'off', net: 'https', bridge: null, wrap: (file, args) => ({ file, args }), wrapWorker: (file, args) => ({ file, args }), wrapOnTty: (file, args) => ({ file, args }), forChecks: unjailed, rules: OPEN, forCli: () => unjailed() });
 
 /** A jail for a checkout the daemon verifies itself — a goal's integrated branch: same boundary, nothing extra. */
-export const jailForCheckout = (backend: JailBackend, worktree: string, git: { readonly writable: readonly string[]; readonly guarded: readonly string[]; readonly closed?: readonly string[] }): Jail =>
-  jailFor({ backend, worktree, writable: git.writable, net: 'none', home: homedir(), denied: [], guarded: git.guarded, vendor: [], cache: tmpdir(), ...(git.closed === undefined ? {} : { closed: git.closed }) });
+export const jailForCheckout = (backend: JailBackend, worktree: string, git: { readonly writable: readonly string[]; readonly guarded: readonly string[]; readonly closed?: readonly string[]; readonly store?: JailSpec['store'] }): Jail =>
+  jailFor({ backend, worktree, writable: git.writable, net: 'none', home: homedir(), denied: [], guarded: git.guarded, vendor: [], cache: tmpdir(), ...(git.closed === undefined ? {} : { closed: git.closed }), ...(git.store === undefined ? {} : { store: git.store }) });

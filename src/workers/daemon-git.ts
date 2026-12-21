@@ -33,6 +33,7 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { real, realBeside } from './jail.js';
 import { execOff } from './spawn-off.js';
 import { pins, type Pin } from './git-pins.js';
+import { storeTakenIn } from './store-import.js';
 export { pinnedGitdir, pinnedDirs } from './git-pins.js';
 
 /** No hook or fsmonitor program at an in-tree path. Command-line `-c` wins over every config file, `config.worktree` too. */
@@ -127,6 +128,8 @@ export const daemonGit = async (path: string, args: readonly string[], io: Io = 
   if (pin === undefined) return runIn(['-C', at, ...WORKER_CLOSED, ...args], {}, io);
   const moved = signpostMoved(at, pin);
   if (moved !== null) return err(new Error(`${SIGNPOST_MOVED}: ${moved}`));
+  const taken = await storeTakenIn(at, pin, WORKER_CLOSED);
+  if (!taken.ok) return taken;
   return runIn([...WORKER_CLOSED, ...args], { cwd: at, env: { GIT_DIR: pin.gitdir, GIT_COMMON_DIR: pin.common, GIT_WORK_TREE: at } }, io);
 };
 

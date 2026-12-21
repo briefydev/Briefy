@@ -12,10 +12,9 @@ import { tryAgain } from '../core/fault.js';
 
 const CONFIDENCE_MAX = 1;
 
-/** `added`/`removed` are the file's `+a −d`, the row the report face draws per file (the owner, 2026-10-15) — read from
- *  the commits (`committed.ts`), never counted by the worker, and its schema says so. */
-const COUNTED = 'leave out: Briefy reads line counts from your commits';
-const change = z.object({ path: z.string(), kind: z.enum(['added', 'modified', 'deleted']), note: z.string(), added: z.number().int().nonnegative().nullish().describe(COUNTED), removed: z.number().int().nonnegative().nullish().describe(COUNTED) });
+/** `added`/`removed` are the file's `+a −d`, the row the report face draws per file — read from the commits
+ *  (`committed.ts`), never counted by the worker, so the schema a worker is handed leaves them out. */
+const change = z.object({ path: z.string(), kind: z.enum(['added', 'modified', 'deleted']), note: z.string(), added: z.number().int().nonnegative().nullish(), removed: z.number().int().nonnegative().nullish() });
 /** `applies: false` is the third answer an acceptance line has (row 13): not proven, not failed — *does not apply
  *  to this change*, with why in `evidence`. Without it a worker had two words for "a plain-JS repo has no types" and
  *  picked the tick, so two lines read ✓ against their own evidence. Absent reads as `true`. */
@@ -242,7 +241,9 @@ export const cutToHeadline = (report: Report): Report =>
 export type Checkpoint = z.infer<typeof checkpointSchema>;
 export type WorkerOutput = z.infer<typeof workerOutputSchema>;
 
-export const workerOutputJsonSchema = toJsonSchema(wireSchema);
+/** What a worker is handed: the wire without the counts its commits supply. A stored report keeps them, so parsing
+ *  still reads them. */
+export const workerOutputJsonSchema = toJsonSchema(wireSchema.extend({ changes: z.array(change.omit({ added: true, removed: true })).nullish() }));
 
 /** The same shape, closed and null-tolerant, for vendors that enforce strict schemas (Codex/OpenAI). */
 export const workerOutputStrictSchema = strictJsonSchema(workerOutputJsonSchema);
@@ -307,8 +308,10 @@ const finalSource = (raw: unknown, context: ReportContext | undefined): unknown 
   if (typeof raw !== 'string') return raw;
   const text = raw.trim();
   const json = parseJson(text);
-  if (json !== null || context === undefined) return json;
-  if (context.checkpoint === true || text.startsWith('```')) return objectIn(text);
+  if (json !== null) return json;
+  if (text.startsWith('```')) return objectIn(text);
+  if (context === undefined) return null;
+  if (context.checkpoint === true) return objectIn(text);
   if (text === '' || text === 'null' || text.startsWith('{') || text.startsWith('[')) return null;
   return { kind: 'report', summary: headlineOf(text), notes: text };
 };
@@ -340,6 +343,31 @@ const unheldIn = (source: unknown): { readonly unheld?: string[] } => {
   return paths.length === 0 ? {} : { unheld: paths };
 };
 
+/** The value without each part an issue names: the item of a list an issue is inside, else the whole field. `kind`
+ *  is never dropped: without it nothing says what the output is. */
+const without = (value: Record<string, unknown>, issues: readonly z.core.$ZodIssue[]): Record<string, unknown> => {
+  const items = new Set(issues.flatMap(({ path: [key, at] }) => (typeof key === 'string' && typeof at === 'number' && Array.isArray(value[key]) ? [`${key}:${String(at)}`] : [])));
+  const fields = new Set(issues.flatMap(({ path: [key, at] }) => (typeof key === 'string' && key !== 'kind' && !(typeof at === 'number' && Array.isArray(value[key])) ? [key] : [])));
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !fields.has(key)).map(([key, v]) => [key, Array.isArray(v) ? v.filter((_, i) => !items.has(`${key}:${String(i)}`)) : v]));
+};
+/** **One bad field is not the whole report**: a confidence of 85, a change without its note or a list given as text
+ *  was refused with everything else the worker said. Each part the schema refuses is dropped and named, the rest kept;
+ *  null only where nothing is left to drop. */
+const salvaged = <T>(schema: z.ZodType<T>, value: Record<string, unknown>): { readonly data: T; readonly dropped: readonly string[] } | null => {
+  const dropped: string[] = [];
+  for (let current = value; ;) {
+    const read = schema.safeParse(current);
+    if (read.success) return { data: read.data, dropped };
+    const next = without(current, read.error.issues);
+    if (JSON.stringify(next) === JSON.stringify(current)) return null;
+    dropped.push(...read.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`));
+    current = next;
+  }
+};
+/** What was dropped, kept in the report's notes, so the trace says why a field the worker wrote is not there. */
+const noted = (output: WorkerOutput, dropped: readonly string[]): WorkerOutput =>
+  dropped.length === 0 || output.kind !== 'report' ? output : { ...output, notes: [output.notes ?? '', `Briefy dropped what the report schema refused — ${dropped.join('; ')}`].filter((n) => n !== '').join('\n\n') };
+
 /** Structured SDK output keeps its schema. Only a report context lets a worker finish with prose; no runner path supplies one since the lean loop was removed. */
 export const parseWorkerOutput = (raw: unknown, context?: ReportContext): WorkerOutput | null => {
   const source = withChecks(contextualSource(raw, context));
@@ -347,10 +375,10 @@ export const parseWorkerOutput = (raw: unknown, context?: ReportContext): Worker
     && source['findings'].every((item: unknown) => findingSchema.safeParse(item).success)
     && source['findingsSourceValid'] !== false;
   const value: unknown = withFacts(withFindings(withKinds(source)));
-  const wire = wireSchema.safeParse(value);
-  if (!wire.success) return null;
-  const parsed = workerOutputSchema.safeParse({ ...defined(wire.data), ...(wire.data.kind === 'report' && !findingsValid ? { findingsSourceValid: false } : {}), ...unheldIn(source) });
-  return parsed.success ? contextualOutput(parsed.data, context) : null;
+  const wire = isObject(value) ? salvaged(wireSchema, value) : null;
+  if (wire === null) return null;
+  const parsed = salvaged(workerOutputSchema, { ...defined(wire.data), ...(wire.data.kind === 'report' && !findingsValid ? { findingsSourceValid: false } : {}), ...unheldIn(source) });
+  return parsed === null ? null : contextualOutput(noted(parsed.data, [...wire.dropped, ...parsed.dropped]), context);
 };
 
 // The worker owns its words; the daemon supplies the committed file list (`committed.ts`).

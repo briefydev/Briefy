@@ -209,7 +209,8 @@ export const MEMORY = {
 
 /** Limits on how much runs at once, and for how long (pain 6/9). */
 export const KILL = {
-  // wipLimit: tasks running at once; the rest wait as queued (review bandwidth is the real limit). queued: starts that
+  // wipLimit: tasks running at once where no machine is read (a daemon's own count is what its machine holds,
+  // `core/limits.ts resolveLimits`); the rest wait as queued. queued: starts that
   // may wait for a slot at once, every repo's together (`core/semaphore.ts`): no bound worth meeting, since waiting is
   // what a queue is for; a person's own lower limit holds.
   wipLimit: 6, queued: 1_000_000,

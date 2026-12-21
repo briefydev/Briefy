@@ -155,22 +155,10 @@ const runOf = (url: string): string => /\/actions\/runs\/([1-9]\d*)(?:\/|$)/u.ex
 
 const LOG_LINES = 20;
 
-type CheckFailure = { readonly tail: string; readonly infrastructure: boolean; readonly run: string };
-
-const infrastructureStep = (lines: readonly string[], step: number, start: number, error: number): boolean => {
-  if (error < 0) return false;
-  // The runner prints the uses: reference in an action's Run group, and shell: in a run: group's header.
-  // An action after repository commands began is not setup evidence by itself.
-  const setup = /^##\[group\]Run (?:[^\s@]+@\S+|\.\/\S+|docker:\/\/\S+)$/u.test(lines[step] ?? '')
-    && !lines.slice(0, start).some((line) => /^\s*shell:/u.test(line));
-  const message = lines[error] ?? '';
-  const download = /\b(?:download(?:ing|ed)?|curl|wget)\b/iu.test(lines.slice(Math.max(0, step), error + 1).join('\n'));
-  return setup || /\bHTTP\b.*\b5\d{2}\b/iu.test(message)
-    || (download && /\b(?:time[ -]?out|timed out|ETIMEDOUT|ECONNRESET|connection reset)\b/iu.test(message));
-};
+type CheckFailure = { readonly tail: string; readonly run: string };
 
 /** A job's failed step, through its first error, without timestamps, colour or later cleanup output. */
-const failedStep = (log: string): Omit<CheckFailure, 'run'> => {
+const failedStep = (log: string): string => {
   const lines = stripVTControlCharacters(log).trimEnd().split(/\r?\n/u)
     .map((line) => line.replace(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z[ \t]?/u, ''));
   const error = lines.findIndex((line) => line.startsWith('##[error]'));
@@ -178,24 +166,23 @@ const failedStep = (log: string): Omit<CheckFailure, 'run'> => {
   const step = lines.slice(0, end).findLastIndex((line) => line.startsWith('##[group]Run '));
   const headerEnd = step < 0 ? -1 : lines.indexOf('##[endgroup]', step);
   const start = headerEnd >= 0 && headerEnd < end ? headerEnd + 1 : step + 1;
-  return { tail: lines.slice(Math.max(start, end - LOG_LINES), end).join('\n'), infrastructure: infrastructureStep(lines, step, start, error) };
+  return lines.slice(Math.max(start, end - LOG_LINES), end).join('\n');
 };
 
-/** Read attribution alongside the existing per-job evidence; unreadable evidence is not an infrastructure verdict. */
+/** A red check's own evidence and the run it belongs to; a log that cannot be read is an error, never a verdict. */
 export const readFailure = async (gh: Gh, repo: string, check: PrCheck): Promise<Result<CheckFailure, string>> => {
-  if (check.tail !== undefined) return ok({ tail: check.tail, infrastructure: false, run: '' });
+  if (check.tail !== undefined) return ok({ tail: check.tail, run: '' });
   if (check.failure !== undefined) return ok(check.failure);
   if (repo.trim() === '') return err('reading a failed check needs a repo');
   const run = runOf(check.url);
-  if (run === '') return ok({ tail: '', infrastructure: false, run: '' });
+  if (run === '') return ok({ tail: '', run: '' });
   const job = /\/actions\/runs\/\d+\/job\/([1-9]\d*)(?:\/|$)/u.exec(check.url)?.[1];
   if (job !== undefined) {
     const log = await gh(repo, ['api', '--allow-escape-sequences', `repos/{owner}/{repo}/actions/jobs/${job}/logs`]);
-    return log.ok ? ok({ ...failedStep(log.value), run }) : log;
+    return log.ok ? ok({ tail: failedStep(log.value), run }) : log;
   }
   const log = await gh(repo, ['run', 'view', run, '--log-failed']);
-  // A combined run log cannot prove that every failed job is infrastructure.
-  return log.ok ? ok({ tail: log.value.trimEnd().split('\n').slice(-LOG_LINES).join('\n'), infrastructure: false, run }) : log;
+  return log.ok ? ok({ tail: log.value.trimEnd().split('\n').slice(-LOG_LINES).join('\n'), run }) : log;
 };
 
 /** Up to 20 lines of a red check's own failed step, available before its sibling jobs finish.
@@ -205,11 +192,9 @@ export const logTail = async (gh: Gh, repo: string, check: PrCheck): Promise<str
   return failure.ok ? failure.value.tail : '';
 };
 
-export type InfrastructureRun = { readonly id: string; readonly pending: boolean };
 type FailureMemory = { readonly pushed: string; readonly seen: readonly string[] };
 type Failures = {
   readonly checks: readonly PrCheck[];
-  readonly runs: readonly InfrastructureRun[];
   readonly unreadable: readonly { readonly check: PrCheck; readonly run: string }[];
   readonly errors: readonly string[];
   readonly seen: readonly string[];
@@ -217,11 +202,10 @@ type Failures = {
 
 const failureMark = z.object({
   name: z.string(), url: z.string(),
-  failure: z.object({ tail: z.string(), infrastructure: z.boolean(), run: z.string() }),
+  failure: z.object({ tail: z.string(), run: z.string() }),
 });
 
-/** Keep raw GitHub facts red; only the watch's decision sees infrastructure or unreadable failures as waiting.
- *  Rerunning a run is safe only when all its red jobs are infrastructure and its siblings have finished.
+/** A red check stays red with its evidence; only one whose log could not be read waits, as pending.
  *  Reuse successful reads in seen until the head, job URL or state changes, including across daemon restarts. */
 export const readFailures = async (gh: Gh, repo: string, checks: readonly PrCheck[], memory: FailureMemory): Promise<Failures> => {
   const errors: string[] = [];
@@ -238,8 +222,6 @@ export const readFailures = async (gh: Gh, repo: string, checks: readonly PrChec
       ...check, ...cached.find((c) => c.name === check.name && c.url === check.url),
     }),
   })));
-  const infrastructure = new Set<string>();
-  const runs = new Set<string>();
   const evidence = new Map<string, CheckFailure>();
   const unreadable: Failures['unreadable'][number][] = [];
   for (const { check, failure } of reads) {
@@ -247,25 +229,16 @@ export const readFailures = async (gh: Gh, repo: string, checks: readonly PrChec
       errors.push(`could not read ${check.name} failure — ${failure.error}`);
       const run = runOf(check.url);
       unreadable.push({
-        run, check: { ...check, failure: { tail: `Job log could not be read: ${failure.error}`, infrastructure: false, run } },
+        run, check: { ...check, failure: { tail: `Job log could not be read: ${failure.error}`, run } },
       });
       continue;
     }
     evidence.set(check.name, failure.value);
-    if (failure.value.infrastructure) {
-      infrastructure.add(check.name);
-      runs.add(failure.value.run);
-    }
   }
-  const retryable = [...runs].flatMap((run) => {
-    const jobs = checks.filter((c) => runOf(c.url) === run);
-    return jobs.filter((c) => c.state === 'fail').every((c) => infrastructure.has(c.name))
-      ? [{ id: run, pending: jobs.some((c) => c.state === 'pending') }] : [];
-  });
   const attributed = checks.map((c): PrCheck => {
     const failure = evidence.get(c.name);
     if (failure === undefined) return c.state === 'fail' ? { ...c, state: 'pending' } : c;
-    return { ...c, failure, state: infrastructure.has(c.name) ? 'pending' : c.state };
+    return { ...c, failure };
   });
   const seen = [
     ...memory.seen.filter((mark) => !mark.startsWith(prefix)),
@@ -273,5 +246,5 @@ export const readFailures = async (gh: Gh, repo: string, checks: readonly PrChec
       `${prefix}${JSON.stringify({ name: c.name, url: c.url, failure: c.failure })}`,
     ]),
   ];
-  return { errors, runs: retryable, unreadable, checks: attributed, seen };
+  return { errors, unreadable, checks: attributed, seen };
 };

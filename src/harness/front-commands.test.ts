@@ -230,14 +230,14 @@ describe('the same lines through the real turn (R29)', () => {
   });
 });
 
-// A typo or a cut name is answered in one line that names it and keeps what was typed, never with the whole list.
+// A cut name is answered in one line that says where it went, never with the whole list. A near miss is no command: a
+// chat line that starts one edit from a name is the model's, which can ask whether a command was meant.
 describe('a name this front does not have (bugs.md, 2026-09-05)', () => {
-  it('names it, suggests the nearest, and keeps the arguments', async () => {
+  it('says where a cut one went, and hands a near miss to the chat model', async () => {
     const b = await offlineFront();
-    const typo = await b.front.run('/mrege 3');
-    expect(typo.ok && typo.value.text).toBe('no such command: /mrege — did you mean /merge 3?');
+    expect(text(await b.front.run('/mrege 3'))).toContain(OFFLINE);
     expect(text(await b.front.run('/board'))).toBe('no such command: /board — the sidebar is the board; /status says what is running');
-    // Another tool's command, with no name here near it, is the chat model's to answer.
+    // Another tool's command is the chat model's to answer too.
     expect(text(await b.front.run('/compact'))).toContain(OFFLINE);
     // `/help` is the one name with no handler of its own, and its answer really is the list.
     const help = await b.front.run('/help all');

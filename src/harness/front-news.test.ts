@@ -8,7 +8,7 @@ import { chatOn } from './chat-fixture.js';
 import { listeningModel, onlyModel } from './model-fixture.js';
 import type { Provider, StreamEvent } from '../providers/types.js';
 import { EMPTY_USAGE } from '../providers/types.js';
-import { FOLLOWS } from './front-follow.js';
+import { ANSWERS, FOLLOWS } from './front-follow.js';
 import { withRetryOwner } from './retry-fixture.js';
 import { keepRefusals } from './retry-limits.js';
 
@@ -72,7 +72,9 @@ describe('the front on a model, woken by news', () => {
     await b.stop();
   });
 
-  it('takes one turn of its own once the work it handed out has ended, on full-auto alone', async () => {
+  /** On full-auto and on manual: the front hands out one job, now running; `news` lands on its bus — first what must not
+   *  wake it, then what may — and `said` is checked against what the model was sent after, on full-auto alone. */
+  const onBothDials = async (news: (b: Awaited<ReturnType<typeof chatOn>>, id: string) => { readonly quiet: () => void; readonly landed: () => void }, said: (line: string, id: string) => boolean): Promise<void> => {
     handsOut = true;
     for (const dial of ['full-auto', 'manual'] as const) {
       const b = await chatOn(await tempRepo(), MODEL);
@@ -82,17 +84,33 @@ describe('the front on a model, woken by news', () => {
       if (dial === 'manual') await b.front.run('/mode manual');
       const before = sent.length, id = (ran.ok ? ran.value.filed[0] : undefined) ?? '';
       b.store.updateTask(id, { state: 'running' });
-      // Another task's news is not the end of this one.
-      b.bus.emit({ type: 'task.failed', taskId: '99', message: 'verifier: test failed' });
+      const lands = news(b, id);
+      lands.quiet();
       await b.front.idle();
       expect(sent).toHaveLength(before);
-      b.store.updateTask(id, { state: 'failed', summary: 'verifier: test failed' });
-      b.bus.emit({ type: 'task.failed', taskId: id, message: 'verifier: test failed' });
+      lands.landed();
       if (dial === 'full-auto') await until(() => sent.length > before, WAIT_MS);
       await b.front.idle();
-      expect(sent.slice(before).map((line) => line.includes(FOLLOWS) && line.includes(`task #${id} failed`))).toEqual(dial === 'full-auto' ? [true] : []);
+      expect(sent.slice(before).map((line) => said(line, id))).toEqual(dial === 'full-auto' ? [true] : []);
       await b.stop();
     }
     handsOut = false;
+  };
+
+  it('takes one turn of its own once the work it handed out has ended, on full-auto alone', async () => {
+    await onBothDials((b, id) => ({
+      // Another task's news is not the end of this one.
+      quiet: () => { b.bus.emit({ type: 'task.failed', taskId: '99', message: 'verifier: test failed' }); },
+      landed: () => {
+        b.store.updateTask(id, { state: 'failed', summary: 'verifier: test failed' });
+        b.bus.emit({ type: 'task.failed', taskId: id, message: 'verifier: test failed' });
+      },
+    }), (line, id) => line.includes(FOLLOWS) && line.includes(`task #${id} failed`));
+  });
+
+  it('answers a worker’s question that only Briefy’s safe line met, while the work runs, on full-auto alone', async () => {
+    const asked = (from: 'user' | 'supervisor', b: Awaited<ReturnType<typeof chatOn>>, id: string): void => { b.bus.emit({ type: 'task.answered', taskId: id, question: 'split on commas or tabs?', answer: 'take the option…', from }); };
+    await onBothDials((b, id) => ({ quiet: () => { asked('user', b, id); }, landed: () => { asked('supervisor', b, id); } }),
+      (line, id) => line.includes(ANSWERS) && line.includes(`#${id} asked “split on commas or tabs?”`) && line.includes(`/tell ${id}`));
   });
 });

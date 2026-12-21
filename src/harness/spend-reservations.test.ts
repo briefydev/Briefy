@@ -5,6 +5,7 @@ import { BUDGET } from '../core/budgets.js';
 import { err, ok } from '../core/result.js';
 import { reservationIdentity, closedProducer } from './spend-reservation-fixture.js';
 import { closedUnknown, reconcileReservations, reserveDayTokens, settleReservation } from './spend-reservations.js';
+import { PRIOR_OPEN } from '../memory/spend-reservations.js';
 import type { Store, SpendIdentity } from '../memory/store.js';
 import { join } from 'node:path';
 import { tempDir } from '../workers/fixture.js';
@@ -47,20 +48,37 @@ describe('reservation settlement source proof', () => {
       const id = observedDispatch(store, identity, coverage);
       expect(store.endInvocation(id, { outcome: 'success' }).ok).toBe(true);
       expect(store.endSpendDispatch(identity).ok).toBe(true);
-      expect(settleReservation(store, identity)).toBe(coverage !== undefined);
+      // Without its coverage the call proves nothing, and nothing more will come: unknown, never refunded.
+      expect([settleReservation(store, identity), closedUnknown(store, identity)]).toEqual([true, coverage === undefined]);
     });
   });
 
-  it('leaves a leg’s pending call under its open claim as it was at the next start', async () => {
+  // One cut-off call on a key held its task for good: the claim never closed, so every retry and /resume was refused.
+  it('closes a claim whose call was cut off as unknown, and the next leg goes on; a call still open waits for its end', () => {
+    withReservation((store, identity) => {
+      const next = { ...identity, dispatchId: 'dispatch-1-next' };
+      expect(store.beginSpendDispatch(identity).ok).toBe(true);
+      const cut = invocation(store, identity);
+      expect([store.endSpendDispatch(identity).ok, settleReservation(store, identity)]).toEqual([true, false]);
+      expect(reserveDayTokens(store, next, BUDGET.perDayUsd, Date.now())).toEqual(ok({ held: PRIOR_OPEN, id: null }));
+      expect(store.endInvocation(cut, { outcome: 'error' }).ok).toBe(true);
+      expect(reserveDayTokens(store, next, BUDGET.perDayUsd, Date.now())).toMatchObject({ ok: true, value: { held: '' } });
+      expect(closedUnknown(store, identity)).toBe(true);
+      const open = store.spendReservations();
+      expect(open.ok && open.value.map((row) => row.dispatchId)).toEqual([next.dispatchId]);
+    });
+  });
+
+  it('closes a claim a restart finds with a call still open as unknown, and leaves the call as it was', async () => {
     const path = join(await tempDir(), 'claimed.sqlite'), before = freshStore(path), identity = reserve(before);
     expect(before.beginSpendDispatch(identity).ok).toBe(true);
     const id = invocation(before, identity);
     before.close();
     const store = freshStore(path), said: string[] = [];
     try {
-      expect(reconcileReservations(store, (line) => { said.push(line); })).toEqual([]);
+      expect(reconcileReservations(store, (line) => { said.push(line); })).toHaveLength(1);
       expect(store.invocation(id)).toMatchObject({ ok: true, value: { consumerOutcome: null, usageState: 'pending' } });
-      expect(store.spendReservations()).toMatchObject({ ok: true, value: [{ dispatchId: identity.dispatchId }] });
+      expect([store.spendReservations(), closedUnknown(store, identity)]).toEqual([ok([]), true]);
       expect([store.usage({ taskId: identity.taskId }), said]).toEqual([ok([]), []]);
     } finally { store.close(); }
   });
@@ -81,7 +99,7 @@ describe('reservation settlement source proof', () => {
       expect(store.endInvocation(first, { outcome: 'success' }).ok).toBe(true);
       invocation(store, identity);
       expect(store.endSpendDispatch(identity).ok).toBe(true);
-      expect(reconcileReservations(store)).toEqual([]);
+      expect([settleReservation(store, identity), reconcileReservations(store).length, closedUnknown(store, identity)]).toEqual([false, 1, true]);
     });
   });
 
@@ -196,10 +214,10 @@ describe('a claim the ledger settles', () => {
     const invoked = reservationIdentity(store, '3');
     expect(reserveDayTokens(store, invoked, BUDGET.perDayUsd, Date.now())).toMatchObject({ ok: true, value: { held: '' } });
     booked(store, first, 50_000);
-    for (let boot = 0; boot < 2; boot += 1) expect(reconcileReservations(store).length).toBe(boot === 0 ? 1 : 0);
-    // The invocation claim waits for its exact proof, as before; the ledger claim is unknown, 200k of it still counted,
-    // beside the 80k the day had left for it: another task finds none.
-    expect([isOpen(store), closedUnknown(store, first)]).toEqual([[invoked.dispatchId], true]);
+    for (let boot = 0; boot < 2; boot += 1) expect(reconcileReservations(store).length).toBe(boot === 0 ? 2 : 0);
+    // Both are unknown, as no stopped process proves them: the ledger claim's 200k still counted beside the 80k the
+    // invocation claim held, so another task finds none.
+    expect([isOpen(store), closedUnknown(store, first), closedUnknown(store, invoked)]).toEqual([[], true, true]);
     expect(sibling(store)).toContain('280000 reserved by unresolved dispatches');
   }); });
 });

@@ -79,12 +79,18 @@ const schema = z.object({
    *  `move` · `wait` · '' while never asked. Whether a task may go to the next model of the same login is theirs to
    *  say — once, for every repo; a word this build does not know is never asked. */
   modelFallback: z.string().default(''),
+  /** Each folder's answer to the card asked before work moves off the worker you chose (`harness/plan-move.ts`):
+   *  `move` · `wait`; a folder never asked is absent. */
+  planMoves: z.record(z.string(), z.string()).default({}),
   /** The owner's one answer to keeping today's API or ChatGPT chat: '' while never asked.
    *  Kept separately from the model-fallback answer so neither choice overwrites the other. */
   keepChat: z.string().default(''),
   /** **Repos whose every PR Briefy reviews** (`harness/pr-review.ts`), by folder: `/review prs on` adds one. Reviews
    *  are posted on GitHub, so the list is the owner's standing word for it — absent, only `/review pr <n>` reviews. */
   prReviews: z.array(z.string()).default([]),
+  /** **Repos whose issues labelled `briefy` are not work** (`harness/issues.ts`), by folder. `/settings issues off`
+   *  stops the intake in every repo. */
+  issuesOff: z.array(z.string()).default([]),
   /** **Linear teams whose issues are work** (`harness/linear.ts`, plan step 2c), by folder: `/linear team ENG` binds
    *  one. The key is not here — it is sealed in the store (`/linear connect`); absent a team, Linear is never asked. */
   linearTeams: z.record(z.string(), z.string()).default({}),
@@ -369,6 +375,7 @@ const FEATURE_USAGE = `usage: /settings ${FEATURES.join('|')} on|off`;
 const OFF_MEANS: Readonly<Record<Feature, string>> = {
   phone: 'this machine stops dialing the relay, and `briefy pair` pairs no phone',
   files: 'a check keeps no files, and a chat line’s files are not measured',
+  issues: 'open GitHub issues labelled briefy are no longer taken as tasks, in any repo',
 };
 const standing = (config: Pick<Config, 'off'>, name: Feature): string => `${FEATURE_NAMES[name]} ${featureOn(config, name) ? 'on' : 'off'}`;
 
@@ -378,7 +385,7 @@ export const featuresSaid = async (path: string = paths.config): Promise<string>
   return `features · ${FEATURES.map((name) => standing(config, name)).join(' · ')} · /settings ${FEATURES.join('|')} on|off`;
 };
 
-/** `/settings phone|files [on|off]`: the word kept in `off`, or taken out of it; bare, where it stands. Null
+/** `/settings phone|files|issues [on|off]`: the word kept in `off`, or taken out of it; bare, where it stands. Null
  *  where the first word names no feature: the line is some other setting's. */
 export const featureSaid = async (rest: readonly string[], path: string = paths.config): Promise<Result<string, string> | null> => {
   const [name, how, ...more] = rest;

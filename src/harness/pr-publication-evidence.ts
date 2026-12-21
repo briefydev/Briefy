@@ -11,7 +11,7 @@ import type { CompletionRef } from '../core/completion.js';
 
 /** A resume runs the finished task's worker and its checks again, recording new evidence. */
 const reverify = (workId: string): string => ` — /resume ${workId} has it verified again, then /pr ${workId}`;
-type PublicationProof = { readonly key: string; readonly disposition: CompletionRef['disposition'] };
+export type PublicationProof = { readonly key: string; readonly disposition: CompletionRef['disposition'] };
 type Verified = PublicationProof & { readonly head: string; readonly current: boolean };
 /** The newest completion a task committed: the receipt its `task.done` names, the commit it verified, and whether the request it answered is still the task's. */
 const verifiedAt = (store: Store, row: TaskRow, expectedHead?: string): Verified | null => {
