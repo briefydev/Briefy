@@ -302,13 +302,18 @@ passed on the same committed tree before is not run again, and still says what t
   contract line says so: `.briefy.json: render · the branch added render-short, run beside the project's checks`. A
   check under one of the project's names is the project's, however the task rewrote or removed it, and a
   `.briefy.json` that does not read adds nothing.
-- A check's own files are the project's too, where it names them: `"own"` lists the globs of the scripts, config and
-  specs that make the check (`"own": ["scripts/**", "tsconfig.json"]`), read on the landing branch. Where a task
-  changed one, the verifier lays those files as the task's base has them, a file the task added taken away and one it
-  deleted put back, runs the check whole, and then puts the task's own versions back through git. A red is red; a pass
-  is a note that names the files, so it is never kept as proof of the tree as committed. The progress watch leaves
-  such a check to the verifier, because its worker may still be writing in the checkout. The merge line and the
-  reviewer are told which files changed, and the reviewer reads that part of the diff.
+- A check's own files are the project's too: `"own"` lists the globs of the scripts, config and specs that make the
+  check (`"own": ["scripts/**", "tsconfig.json"]`), read on the landing branch, and a command whose first word is a
+  path to a file in the repo (`scripts/tsc.sh`, `./scripts/check.sh`) owns that file unlisted; a word the shell looks
+  up on `PATH`, an interpreter's argument or a package script is not read. Where a task changed one, the verifier cuts
+  a throwaway checkout of the task's commit, lays those files there as the task's base has them, a file the task
+  added taken away and one it deleted put back, runs the check whole in it, and removes it. The task's own checkout is
+  never written, so a daemon that stops mid-run leaves nothing in it to be saved as the task's work. A red is red; a
+  pass is a note that names the files, so it is never kept as proof of the tree as committed. The progress watch
+  leaves such a check to the verifier. The merge gate does the same on the merged tree, with the files as the commit
+  it lands on has them, and the chat's turn-end check runs in a throwaway of your checkout as it stands, those files
+  as `HEAD` has them. The merge line and the reviewer are told which files changed, and the reviewer reads that part
+  of the diff.
 - A task adds three checks at most, the first three it declares, and each runs no longer than the longest of the
   project's own checks may (its `minutes`, or five where it gives none). The line says how many more were not run:
   `; it declared 2 more, not run: a task adds 3 checks at most`. It says each name on one line, 40 characters at most.
@@ -668,7 +673,8 @@ control a route lacks is stated here rather than silently doing nothing.
   byte of its input plus its output maximum must fit what the day has left, or the call is not sent and the task pauses
   with its work kept. `advisory` means the day's limit stops new work once reported usage reaches it, and a turn already
   running can pass it. Dollar ceilings are advisory on every route. On a plan with nothing billed, no count of tokens
-  stops anything.
+  stops anything. A task the day's limit pauses says the rule that lifts it: a whole dollar past what the day already
+  spent, its tokens counted in dollars as the rule scales them, so keeping that rule lets the task go on.
 
 Headless workers keep missing cache counts marked as unknown, including when a turn is interrupted. Reports
 show those totals as partial. Missing

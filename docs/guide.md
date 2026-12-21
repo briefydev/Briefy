@@ -171,13 +171,17 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   planned work, or one with no landing branch, reads them at the commit it started from. Where that base declares
   none, the checks the task's own branch declares are run as its gate, three at most. The scripts a command calls are
   the worker's copy unless you name them: give a check `"own"`, the globs of the scripts, config and specs that make
-  it what you approved (`"own": ["scripts/tsc.sh", "tsconfig.json"]`, or a spec folder a proof checker reads). Where a
-  task changed one of them, its verifier runs that check whole with those files as the base has them, so the work is
-  held to the check you approved, not to the one it rewrote: a red there is red, and a pass is a note. The change is
-  named on the verdict, on the merge line and to the reviewer, so you read the check's change itself before you merge.
-  `"own"` is read on the landing branch, like the checks, and names only files that define the check: a file the task
-  must change to do its work, such as `package.json` for a new dependency, does not belong in it. Unnamed, a script
-  such as `package.json`'s `test` is the worker's copy, so read an edit to it before you merge.
+  it what you approved (`"own": ["tsconfig.json", "spec/**"]`, or a spec folder a proof checker reads). A command whose
+  first word is a path to a file in the repo, such as `scripts/tsc.sh --noEmit` or `./scripts/check.sh`, owns that
+  file without your naming it. Where a task changed one of a check's own files, its verifier runs that check whole
+  with those files as the base has them, in a throwaway checkout of the task's work, so the work is held to the check
+  you approved, not to the one it rewrote: a red there is red, and a pass is a note. The merge gate runs it the same
+  way on the merged tree, with the files as the branch it lands on has them, and the chat's check at the end of a
+  turn runs it with them as your last commit has them, without touching your checkout. The change is named on the
+  verdict, on the merge line and to the reviewer, so you read the check's change itself before you merge. `"own"` is
+  read on the landing branch, like the checks, and names only files that define the check: a file the task must
+  change to do its work, such as `package.json` for a new dependency, does not belong in it. Unnamed, a script such as
+  `package.json`'s `test` is the worker's copy, so read an edit to it before you merge.
   A repo that declares no checks has no gate, and the task says so: `no checks declared in .briefy.json — commit and
   summary are the gate; /checks ci has your agent declare them`. Nothing is written into your repo to hide that.
 - **A worker on your plan's own CLI is your own agent** (the one that reads `SKILL.md` skills). It starts with your instructions, skills, commands, agents, output

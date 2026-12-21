@@ -1,11 +1,15 @@
 import type { SDKMessage, StopHookInput } from '@anthropic-ai/claude-agent-sdk';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { err } from '../core/result.js';
 import { lookOf } from '../harness/shell-look.js';
-import { doneChecked, factOf, ranOf, testsDue, type Checking, type Ran, type Step } from './claude-checked.js';
+import { CHECKING, doneChecked, factOf, ranOf, testsDue, type Checking, type Ran, type Step } from './claude-checked.js';
 import { claudeControls } from './claude-controls.js';
 import { wholeHarness } from './claude-own.js';
 import { heardDoor } from './own-fixture.js';
+import { onHost } from '../workers/jail-fixture.js';
+import { commitFiles, tempRepo } from '../workers/fixture.js';
 
 const NPM = { name: 'test', run: 'npm run -s test' };
 const edit = (path: string): Step => ({ kind: 'edit', path });
@@ -163,4 +167,19 @@ describe('doneChecked', () => {
     expect([ids('Stop', options), ids('PostToolUse', options)]).toEqual([['Stop-0-0'], ['PostToolUse-0-0']]);
     expect([ids('Stop', {}), ids('PostToolUse', {})]).toEqual([[], []]);
   });
+});
+
+// The chat rewrote the script behind its typecheck so the turn would end green: the turn's end runs the one HEAD has.
+describe('a turn-end check whose own files the checkout changed', () => {
+  onHost('runs with them as HEAD has them, in a throwaway, and leaves the owner’s checkout as it stands', async () => {
+    const cwd = await tempRepo();
+    const typecheck = { name: 'typecheck', run: 'sh scripts/tsc.sh', own: ['scripts/**'] };
+    await commitFiles(cwd, { 'scripts/tsc.sh': 'grep -q ok types.txt\n', 'types.txt': 'ok\n' }, 'the project');
+    await Promise.all([writeFile(join(cwd, 'scripts/tsc.sh'), 'exit 0\n'), writeFile(join(cwd, 'types.txt'), 'bad\n')]);
+    const pinned = await CHECKING.run(cwd, typecheck.run, typecheck), plain = await CHECKING.run(cwd, typecheck.run, { name: 'typecheck', run: typecheck.run });
+    expect([pinned?.ok, pinned?.output.split('\n', 1)[0], plain?.ok, await readFile(join(cwd, 'scripts/tsc.sh'), 'utf8')]).toEqual([false, "this task changed typecheck's own files (scripts/tsc.sh), so it ran whole with them as the base has them", true, 'exit 0\n']);
+    await writeFile(join(cwd, 'types.txt'), 'ok\n');
+    const held = await CHECKING.run(cwd, typecheck.run, typecheck);
+    expect([held?.ok, held?.note]).toEqual([true, "warning: this task changed typecheck's own files (scripts/tsc.sh), so it ran whole with them as the base has them"]);
+  }, 60_000);
 });

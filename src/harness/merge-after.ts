@@ -38,7 +38,8 @@ import { gitWritableOf } from '../workers/worktree.js';
 import { mayBriefy, type OwnDeps } from './judge.js';
 import type { Store } from '../memory/store.js';
 import { checkoutAt } from './throwaway.js';
-import { clean, command, type Check } from './verify.js';
+import { clean, command, touchedIn, type Check } from './verify.js';
+import { ownChanged, pinnedCheck } from '../workers/check-files.js';
 import { keeping } from './kept.js';
 import { probeIn } from './kept-probe.js';
 import { gateRecorder, receiptsFor, type GateProof } from './receipts.js';
@@ -98,7 +99,7 @@ type Timed = (name: string, run: CheckRun) => void;
 
 /** Run the repo's declared checks on the merge, jailed in a checkout of its own. A merge that cannot be checked out
  *  or jailed is not vouched for: that is a red check, and the merge is held back rather than landing unchecked. */
-export const ranIn = (git: Git, repo: string, o: { readonly sha: string; readonly checks: readonly DeclaredCheck[]; readonly timed?: Timed }): Promise<readonly Check[]> => mergeChecks(async () => {
+export const ranIn = (git: Git, repo: string, o: { readonly sha: string; readonly from: string; readonly checks: readonly DeclaredCheck[]; readonly timed?: Timed }): Promise<readonly Check[]> => mergeChecks(async () => {
   const { ran: first, scope } = await ranOnce(git, repo, o, { receipted: true });
   const red = new Set(first.filter((c) => !c.ok).map((c) => c.name));
   if (red.size === 0) return first;
@@ -117,7 +118,7 @@ const secondOf = (red: Check, next: Check | undefined): Check => {
   return next.ok ? flakyOf(red, next) : next;
 };
 
-const ranOnce = async (git: Git, repo: string, o: { readonly sha: string; readonly checks: readonly DeclaredCheck[]; readonly timed?: Timed }, how: { readonly receipted?: true; readonly scope?: MergeScope | null }): Promise<{ readonly ran: readonly Check[]; readonly scope: MergeScope | null }> => {
+const ranOnce = async (git: Git, repo: string, o: { readonly sha: string; readonly from: string; readonly checks: readonly DeclaredCheck[]; readonly timed?: Timed }, how: { readonly receipted?: true; readonly scope?: MergeScope | null }): Promise<{ readonly ran: readonly Check[]; readonly scope: MergeScope | null }> => {
   const out = await checkoutAt(git, repo, o.sha);
   if (!out.ok) return { ran: [{ name: 'checkout', ok: false, evidence: out.error }], scope: null };
   try {
@@ -129,7 +130,7 @@ const ranOnce = async (git: Git, repo: string, o: { readonly sha: string; readon
     const keep = await gateRecorder({ ...where, kind: scope === null ? 'full' : 'merge', ...(scope === null ? {} : { baseline: scope }) });
     const run = runnerIn(dir, { ...how, scope, ...(o.timed === undefined ? {} : { timed: o.timed }) });
     // One after another, each in the time its repo gives it (`core/series.ts`): side by side, main read red on a loaded machine.
-    const ran = run.ok ? await inSeries(o.checks, run.value) : [{ name: 'jail', ok: false, evidence: run.error }];
+    const ran = run.ok ? await inSeries(o.checks, async (c) => { const paths = await ownChanged(c, () => touchedIn(repo, `${o.from}..${o.sha}`)); return paths?.length === 0 ? run.value(c) : pinnedWhole(git, c, { cwd: repo, ref: o.sha, from: o.from, paths }); }) : [{ name: 'jail', ok: false, evidence: run.error }];
     const proof = how.receipted === true ? await keep(ran) : null;
     return { ran: ran.map((c) => (proof?.proof === undefined ? c : { ...c, proof: proof.proof })), scope };
   } finally {
@@ -173,6 +174,9 @@ export const runnerIn = (dir: string, o: { readonly whole?: true; readonly recei
     return o.receipted !== true ? run() : receipt({ purpose: 'run', declared: c, lines: [c.run], ms: checkLimitMs(c), changed: files, base: scope?.sha ?? '' }, run);
   });
 };
+
+/** A check run whole with its own files the work changed as `from` has them, in a throwaway of `ref` (`pinnedCheck`). */
+export const pinnedWhole = (git: Git, c: DeclaredCheck, o: Omit<Parameters<typeof pinnedCheck>[0], 'name' | 'cut'>): Promise<Check> => pinnedCheck({ ...o, name: c.name, cut: (sha) => checkoutAt(git, o.cwd, sha) }, async (dir) => { const run = runnerIn(dir, { whole: true }); return run.ok ? run.value(c) : { name: c.name, ok: false, evidence: run.error }; });
 
 /** Selection stays inside the receipted run too: reusing a completed request runs no selector. */
 const scopedIn = async (c: DeclaredCheck, o: { readonly dir: string; readonly files: readonly string[] | null; readonly one: (c: DeclaredCheck, line: string, whole?: boolean) => Promise<Check> }): Promise<Check> => {

@@ -5,9 +5,10 @@
 // itself, in the chat shell's read-only look jail (`harness/shell.ts lookFirst`), bounded by the shell's own time.
 // Passed: the turn ends, with the run drawn as one shell row and its fact. Failed: the stop is blocked once, with the
 // failing output, so the model fixes it; `stop_hook_active` keeps it to once. Failed the same way before the turn's first
-// change too: drawn, not sent back. No declared check, or a change to docs, media or data alone: nothing runs.
+// change too: drawn, not sent back. No declared check, or a change to docs, media or data alone: nothing runs. A check
+// whose own files the checkout changed runs with them as HEAD has them, in a throwaway (`workers/check-files.ts`).
 import { randomUUID } from 'node:crypto';
-import { isAbsolute, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { HookCallback, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { isObject } from '../core/schema.js';
 import { covered, declaredChecks, takesTests, type DeclaredCheck } from '../harness/checks.js';
@@ -15,6 +16,12 @@ import { lookFirst, shellJail, type ShellRun } from '../harness/shell.js';
 import { NO_JAIL_STARTED } from '../harness/shell-look.js';
 import { CHECKED_ID, isCode } from '../harness/turn-checked.js';
 import { RAW } from '../core/budgets.js';
+import { git } from '../core/git-output.js';
+import { err, type Result } from '../core/result.js';
+import { checkoutAt } from '../harness/throwaway.js';
+import { treeNow } from '../harness/work-now.js';
+import { ownOf, pinnedCheck, type Throwaway } from '../workers/check-files.js';
+import { daemonGit } from '../workers/daemon-git.js';
 import { TIMED_OUT } from '../workers/raw-tools.js';
 import type { OwnDoor } from './types.js';
 
@@ -31,15 +38,17 @@ const checkFor = (checks: readonly DeclaredCheck[], paths: readonly string[]): D
   return fit.find(takesTests) ?? fit.find((c) => c.covers !== undefined) ?? fit[0];
 };
 
-/** **Whether the turn's end needs a check run**: its command, or null — no declared check covers the changed code, no
+/** **Whether the turn's end needs a check run**: the check, or null — no declared check covers the changed code, no
  *  code changed, or a shell line after the last code change already ran that check's exact command. */
-export const testsDue = (steps: readonly Step[], checks: readonly DeclaredCheck[]): string | null => {
+const checkDue = (steps: readonly Step[], checks: readonly DeclaredCheck[]): DeclaredCheck | null => {
   const code = steps.flatMap((s, at) => (s.kind === 'edit' && isCode(s.path) ? [{ at, path: s.path }] : []));
   const last = code.at(-1);
   const check = last === undefined ? undefined : checkFor(checks, code.map((c) => c.path));
   if (last === undefined || check === undefined) return null;
-  return steps.slice(last.at + 1).some((s) => ranIt(s, check.run)) ? null : check.run;
+  return steps.slice(last.at + 1).some((s) => ranIt(s, check.run)) ? null : check;
 };
+/** The command of the check due (`checkDue`), or null. */
+export const testsDue = (steps: readonly Step[], checks: readonly DeclaredCheck[]): string | null => checkDue(steps, checks)?.run ?? null;
 
 /** Whether the check's exact command failed before the turn's first code change: a red that was there before. */
 const redBefore = (steps: readonly Step[], run: string): boolean => {
@@ -47,9 +56,10 @@ const redBefore = (steps: readonly Step[], run: string): boolean => {
   return steps.slice(0, Math.max(first, 0)).some((s) => ranIt(s, run) && s.failed === true);
 };
 
-/** A run's end: passed or not, and what it printed. Null where it could not say: no jail here, or the jail did not start. */
-export type Ran = { readonly ok: boolean; readonly output: string };
-export type Checking = { readonly known: (cwd: string) => Promise<readonly DeclaredCheck[]>; readonly run: (cwd: string, command: string) => Promise<Ran | null> };
+/** A run's end: passed or not, what it printed, and what a pass says beside its count. Null where it could not say: no
+ *  jail here, or the jail did not start. */
+export type Ran = { readonly ok: boolean; readonly output: string; readonly note?: string };
+export type Checking = { readonly known: (cwd: string) => Promise<readonly DeclaredCheck[]>; readonly run: (cwd: string, command: string, check?: DeclaredCheck) => Promise<Ran | null> };
 
 const knownChecks = async (cwd: string): Promise<readonly DeclaredCheck[]> => (await declaredChecks(cwd, 'HEAD')).checks;
 
@@ -59,9 +69,47 @@ export const ranOf = (run: ShellRun): Ran | null => {
   if (!run.ok && (run.output.startsWith(NO_JAIL_STARTED) || run.output.trimEnd().endsWith(TIMED_OUT))) return null;
   return { ok: run.ok, output: run.output };
 };
-const jailedRun = async (cwd: string, command: string): Promise<Ran | null> => ((await shellJail(cwd)).ok ? ranOf(await lookFirst(cwd, command)) : null);
 
-const CHECKING: Checking = { known: knownChecks, run: jailedRun };
+/** A throwaway checkout of `cwd` as it stands: `head`, with every file `git add -A` takes laid over it, read without
+ *  writing `cwd` or its index (`harness/work-now.ts treeNow`). */
+const asItStands = async (cwd: string, head: string): Promise<Result<Throwaway, string>> => {
+  const tree = await treeNow(cwd, []);
+  if (!tree.ok) return tree;
+  const out = await checkoutAt(git, cwd, head);
+  if (!out.ok) return out;
+  const laid = await daemonGit(out.value.dir, ['restore', `--source=${tree.value.trim()}`, '--worktree', '--', '.']);
+  if (laid.ok) return out;
+  await out.value.drop();
+  return err(laid.error.message);
+};
+
+/** **The check with its own files as HEAD has them**, where the checkout changed one (`workers/check-files.ts`): run in a
+ *  throwaway of the checkout as it stands, those files laid back as HEAD has them; the owner's checkout is never
+ *  written. A pass says it ran so; a red is the check's own, said the same way. */
+const pinnedLook = async (cwd: string, command: string, c: DeclaredCheck, paths: readonly string[] | null): Promise<Ran | null> => {
+  const prefix = await daemonGit(cwd, ['rev-parse', '--show-prefix']);
+  const row = await pinnedCheck({ name: c.name, cwd, ref: 'HEAD', from: 'HEAD', paths, cut: (head) => asItStands(cwd, head) }, async (dir) => {
+    const ran = ranOf(await lookFirst(join(dir, prefix.ok ? prefix.value : ''), command));
+    return { name: c.name, ok: ran?.ok === true, evidence: ran?.output ?? '', said: ran !== null };
+  });
+  if ('said' in row && !row.said) return null;
+  return row.ok ? { ok: true, output: row.evidence, note: row.evidence.split('\n', 1).join('') } : { ok: false, output: row.evidence };
+};
+
+/** The paths the checkout changed of what HEAD tracks, from the repo's top; null where git could not say. */
+const changedNow = async (cwd: string): Promise<readonly string[] | null> => {
+  const r = await daemonGit(cwd, ['diff', '-z', '--name-only', '--no-renames', 'HEAD'], { raw: true });
+  return r.ok ? r.value.split('\0').filter((p) => p !== '') : null;
+};
+
+const jailedRun = async (cwd: string, command: string, check?: DeclaredCheck): Promise<Ran | null> => {
+  if (!(await shellJail(cwd)).ok) return null;
+  const paths = check === undefined ? [] : ownOf(check, await changedNow(cwd));
+  return check === undefined || paths?.length === 0 ? ranOf(await lookFirst(cwd, command)) : pinnedLook(cwd, command, check, paths);
+};
+
+/** The turn's end as it runs for real: the repo's declared checks, run in the look jail. */
+export const CHECKING: Checking = { known: knownChecks, run: jailedRun };
 
 /** The last of a long output, from a line's start: what a failing run's reason carries. */
 const TAIL_CHARS = 4000;
@@ -87,7 +135,7 @@ const failedReason = (command: string, output: string): string =>
 const drawn = (own: OwnDoor, command: string, ran: Ran): void => {
   const id = `${CHECKED_ID}${randomUUID()}`;
   own.seen(id, { kind: 'shell', command }, { name: 'shell', input: { command } });
-  own.said(id, ran.ok ? factOf(command, ran) : `${factOf(command, ran)}\n${tailOf(ran.output)}`, !ran.ok);
+  own.said(id, ran.ok ? [factOf(command, ran), ...(ran.note === undefined ? [] : [ran.note])].join('\n') : `${factOf(command, ran)}\n${tailOf(ran.output)}`, !ran.ok);
 };
 
 /** **The turn's tests, where due**: run, drawn, and a failure's reason, at most once a turn (null: nothing to fix). */
@@ -95,9 +143,10 @@ const settled = async (own: OwnDoor, checking: Checking, turn: Turn, cwd: string
   const steps = turn.steps;
   turn.steps = [];
   const checks = steps.some((s) => s.kind === 'edit' && isCode(s.path)) ? await checking.known(cwd) : [];
-  const command = testsDue(steps, checks);
-  const ran = command === null ? null : await checking.run(cwd, command);
-  if (command === null || ran === null) return null;
+  const check = checkDue(steps, checks);
+  const ran = check === null ? null : await checking.run(cwd, check.run, check);
+  if (check === null || ran === null) return null;
+  const command = check.run;
   const before = !ran.ok && redBefore(steps, command);
   drawn(own, command, before ? { ...ran, output: `${ran.output}\n· it failed before this turn’s change too, so it is not sent back` } : ran);
   if (ran.ok || turn.sentBack || before) return null;

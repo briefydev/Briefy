@@ -337,7 +337,7 @@ describe('the gate on the merged tree', () => {
       // With no validated baseline, covers and scoped forms cannot skip the whole gate.
       useReceipts();
       const fullAt = runs().length;
-      expect((await ranIn(git, repo, { sha: main.trim(), checks })).map((c) => c.ok)).toEqual([true, true, true, true]);
+      expect((await ranIn(git, repo, { sha: main.trim(), from: main.trim(), checks })).map((c) => c.ok)).toEqual([true, true, true, true]);
       expect(runs().slice(fullAt)).toEqual(['whole:test', 'whole:lint', 'whole:types', 'whole:docs']);
     } finally {
       useReceipts();
@@ -423,7 +423,7 @@ describe('the gate’s record of the commit it passed', () => {
   // A merge that cannot be checked out or jailed is red (`ranIn`), and a red gate vouches for nothing.
   it('is none where the checkout or the jail failed', async () => {
     const { repo, sha } = await repoAt();
-    const ran = await ranIn(git, repo, { sha: 'f'.repeat(40), checks: [{ name: 'guard', run: 'exit 0' }] });
+    const ran = await ranIn(git, repo, { sha: 'f'.repeat(40), from: 'f'.repeat(40), checks: [{ name: 'guard', run: 'exit 0' }] });
     expect(ran.map((c) => [c.name, c.ok])).toEqual([['checkout', false]]);
     expect(await gatedRecord(git, repo, { sha, contractAt: sha, ran })).toBeUndefined();
     expect(await gatedRecord(git, repo, { sha, contractAt: sha, ran: [{ name: 'jail', ok: false, evidence: 'no jail here' }] })).toBeUndefined();
@@ -456,7 +456,7 @@ describe('a check run in a throwaway checkout', () => {
     const repo = await tempRepo();
     const marker = join(mkdtempSync(join(tmpdir(), 'briefy-flaky-')), 'ran-once');
     const sha = gitIn(repo, ['rev-parse', 'HEAD']).trim();
-    const ran = await ranIn(git, repo, { sha, checks: [
+    const ran = await ranIn(git, repo, { sha, from: sha, checks: [
       { name: 'flaky', run: `test -f ${marker} || { touch ${marker}; exit 1; }` },
       { name: 'broken', run: 'exit 1' },
     ] });
@@ -497,15 +497,31 @@ describe('a check run in a throwaway checkout', () => {
       // A merge commit over an unmoved main: a new commit, the same tree.
       gitIn(repo, ['commit', '-q', '--allow-empty', '-m', 'Merge task #1']);
       const sha = gitIn(repo, ['rev-parse', 'HEAD']).trim();
-      const first = await ranIn(git, repo, { sha, checks });
+      const first = await ranIn(git, repo, { sha, from: sha, checks });
       expect(first.map((c) => [c.name, c.ok, c.reused === true, isFlaky(c)])).toEqual([['steady', true, true, false], ['broken', false, false, false], ['flaky', true, false, true]]);
       expect(timesRan()).toEqual([1, 2, 2]);
       // The flaky check's green second run kept no receipt, so the next merge runs it; a red is run twice again.
-      await ranIn(git, repo, { sha, checks });
+      await ranIn(git, repo, { sha, from: sha, checks });
       expect(timesRan()).toEqual([1, 4, 3]);
     } finally {
       useReceipts();
       vi.unstubAllEnvs();
     }
+  }, 60_000);
+});
+
+// A worker rewrote the script behind the typecheck to pass; the merge's gate runs the one the branch it lands on has.
+describe('the merge gate and a check’s own files', () => {
+  onHost('runs a check with its own files as the landing commit has them, never as the work brought them', async () => {
+    const repo = await tempRepo();
+    await mkdir(join(repo, 'scripts'), { recursive: true });
+    await Promise.all([writeFile(join(repo, 'scripts/tsc.sh'), 'grep -q ok types.txt\n'), writeFile(join(repo, 'types.txt'), 'ok\n')]);
+    commitAll(repo, 'the project');
+    const from = gitIn(repo, ['rev-parse', 'HEAD']);
+    await Promise.all([writeFile(join(repo, 'scripts/tsc.sh'), 'exit 0\n'), writeFile(join(repo, 'types.txt'), 'bad\n')]);
+    commitAll(repo, 'the work');
+    const sha = gitIn(repo, ['rev-parse', 'HEAD']), checks = [{ name: 'typecheck', run: 'sh scripts/tsc.sh', own: ['scripts/*.sh'] }];
+    const held = await ranIn(git, repo, { sha, from, checks }), alone = await ranIn(git, repo, { sha, from: sha, checks });
+    expect([held.map((c) => [c.ok, c.pinned]), alone.map((c) => [c.ok, c.pinned]), gitIn(repo, ['worktree', 'list']).split('\n').length]).toEqual([[[false, ['scripts/tsc.sh']]], [[true, undefined]], 1]);
   }, 60_000);
 });
