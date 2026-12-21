@@ -10,7 +10,7 @@ import { commitAll, tempDir } from './fixture.js';
 import { egressBridgeFor } from './forward.js';
 import { bwrapArgs, detectJailBackend, guardedForReview, jailFor, jailRules, keptFromWorkers, netFor, ownHome, ownHomeWall, real, seatbeltProfile, secretPlace, unjailed, type Jail, type JailBackend, type JailSpec } from './jail.js';
 import { gitWritableOf } from './worktree.js';
-import { pinFromRepo, pinnedDirs } from './daemon-git.js';
+import { daemonGit, pinFromRepo, pinnedDirs } from './daemon-git.js';
 import { insideJail, onHost } from './jail-fixture.js';
 import { BLOCK, osShuts, shutIn } from './jail-net-fixture.js';
 import { createScratches, dropGoalFiles, goalFilesOf, makeGoalFiles } from './scratch.js';
@@ -721,7 +721,7 @@ const jailedCheckout = (before: (repo: string) => void) => {
   inRepo(repo, ['worktree', 'add', '-q', '-b', 'briefy/task-1', wt]);
   pinFromRepo(wt, repo);
   const git = gitWritableOf(wt);
-  const jail = jailFor(spec({ worktree: wt, writable: git.writable, guarded: git.guarded, home: homedir() }));
+  const jail = jailFor(spec({ worktree: wt, writable: git.writable, ...(git.store === undefined ? {} : { store: git.store }), guarded: git.guarded, home: homedir() }));
   // HOME is the throwaway root, so the developer's own git config cannot decide whether this passes.
   const inJail = (command: string, boundary = jail): { readonly status: number | null; readonly text: string } => {
     const w = boundary.wrap('/bin/sh', ['-c', command]);
@@ -813,7 +813,7 @@ describe.skipIf(process.platform !== 'darwin')('what the operating system refuse
     const vendor = join(root, 'vendor');
     mkdirSync(vendor);
     const scratch = mkdtempSync(join(tmpdir(), 'review-scratch-'));
-    const review = jailFor(spec({ worktree: wt, writable: git.writable, guarded: [...git.guarded, ...guardedForReview({ review: true, worktree: wt })], vendor: [vendor], home: root }));
+    const review = jailFor(spec({ worktree: wt, writable: git.writable, ...(git.store === undefined ? {} : { store: git.store }), guarded: [...git.guarded, ...guardedForReview({ review: true, worktree: wt })], vendor: [vendor], home: root }));
     const read = inJail('cat a.txt && git diff HEAD^ HEAD -- b.txt', review);
     expect(read.status, read.text).toBe(0);
     expect(read.text).toContain('+b');
@@ -829,25 +829,26 @@ describe.skipIf(process.platform !== 'darwin')('what the operating system refuse
     rmSync(root, { recursive: true, force: true });
   });
 
-  onHost('lets a builder add objects to the shared store, but never remove or replace one', () => {
-    const { root, repo, wt, inJail } = jailedCheckout((at) => {
-      // A shared repository sets the mode of each folder git makes.
-      inRepo(at, ['config', 'core.sharedRepository', 'group']);
+  onHost('keeps the shared store read-only to a builder, whose objects land in its own store and come in re-hashed', async () => {
+    const { root, repo, wt, git, inJail } = jailedCheckout((at) => {
       inRepo(at, ['repack', '-q']);
       writeFileSync(join(at, 'b.txt'), 'b');
       commitAll(at, 'loose');
     });
     const objects = join(repo, '.git', 'objects');
+    const own = git.store?.own ?? '';
     const loose = inRepo(repo, ['rev-parse', 'HEAD:b.txt']);
+    const packed = inRepo(repo, ['rev-parse', 'HEAD^:a.txt']);
     const [fanOut, pack] = [join(objects, loose.slice(0, 2)), join(objects, 'pack')];
     const looseFile = join(fanOut, loose.slice(2));
     const aside = mkdtempSync(join(tmpdir(), 'store-aside-'));
     const held = (): string => inRepo(repo, ['cat-file', '--batch-all-objects', '--batch-check']);
     const before = held();
-    for (const command of [`rm -f ${looseFile}`, `chmod 644 ${looseFile}`, `rm -f ${pack}/pack-*.pack`, `rm -rf ${objects}`, `mv ${fanOut} ${fanOut}x`, `mv ${pack} ${pack}x`, `mv ${fanOut} ${aside}`, `mv ${objects} ${aside}`, `ln ${looseFile} ${join(fanOut, 'tmp_obj_x')}`, `echo x >> ${join(objects, 'info', 'packs')}`]) expect([command, inJail(command).status]).not.toEqual([command, 0]);
+    // Adding is refused as well as removing: a new file under a packed object's name would be read in its place.
+    const planted = `mkdir -p ${join(objects, packed.slice(0, 2))} && cp ${looseFile} ${join(objects, packed.slice(0, 2), packed.slice(2))}`;
+    for (const command of [`rm -f ${looseFile}`, `chmod 644 ${looseFile}`, `rm -f ${pack}/pack-*.pack`, `rm -rf ${objects}`, `mv ${fanOut} ${aside}`, `mv ${objects} ${aside}`, planted, `cp ${pack}/pack-*.pack ${pack}/pack-new.pack`, `echo ${aside} > ${join(objects, 'info', 'alternates')}`]) expect([command, inJail(command).status]).not.toEqual([command, 0]);
     expect(held()).toBe(before);
-    expect(inRepo(repo, ['fsck', '--no-progress'])).toBe('');
-    // A fetch big enough to keep its pack drops its own `.keep` afterwards.
+    // A fetch big enough to keep its pack, a commit and a repack all work, in the checkout's own store.
     const up = join(root, 'up');
     execFileSync('git', ['init', '-q', '-b', 'main', up]);
     for (let n = 0; n < 120; n += 1) writeFileSync(join(up, `f${String(n)}`), String(n));
@@ -855,8 +856,11 @@ describe.skipIf(process.platform !== 'darwin')('what the operating system refuse
     inRepo(repo, ['remote', 'add', 'up', up]);
     const worked = inJail('echo c > c.txt && git add c.txt && git -c user.email=t@t -c user.name=t commit -qm inside && git fetch -q up && git repack -q');
     expect(worked).toEqual({ status: 0, text: '' });
-    expect(inRepo(wt, ['cat-file', '-t', 'HEAD:c.txt'])).toBe('blob');
-    expect(readdirSync(pack).filter((name) => name.endsWith('.keep'))).toEqual([]);
+    expect(held()).toBe(before);
+    expect(readdirSync(join(own, 'pack')).filter((name) => name.endsWith('.keep'))).toEqual([]);
+    // The daemon's first read of the checkout brings them in, and your repo reads whole again.
+    expect((await daemonGit(wt, ['cat-file', '-t', 'HEAD:c.txt']))).toEqual({ ok: true, value: 'blob' });
+    expect(inRepo(repo, ['cat-file', '-t', inRepo(wt, ['rev-parse', 'HEAD:c.txt'])])).toBe('blob');
     expect(inRepo(repo, ['fsck', '--no-progress'])).toBe('');
     for (const dir of [aside, root]) rmSync(dir, { recursive: true, force: true });
   });

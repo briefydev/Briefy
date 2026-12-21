@@ -14,7 +14,7 @@ import { WORKER } from '../core/budgets.js';
 import { paths, toolHome } from '../core/paths.js';
 import { err, ok, type Result } from '../core/result.js';
 import { existing, foldersAbove, notLink, onDiskSoFar, placeOnDisk, real, realBeside, reals, selfMounts, under } from './jail-paths.js';
-import { blankMounts, guardFolders, guardPinMounts, homeMounts, readyBlanks, readOnlyMounts, readOnlyParents, readOnlyRules, storeRules } from './jail-guards.js';
+import { blankMounts, guardFolders, guardPinMounts, homeMounts, readyBlanks, readOnlyMounts, readOnlyParents, readOnlyRules, storeEnv } from './jail-guards.js';
 export { real, realBeside, detectJailBackend };
 import { BE_BUN } from '../core/runtime.js';
 import { detectJailBackend, JAILED } from './jail-backend.js';
@@ -47,6 +47,8 @@ export type JailSpec = {
   /** Writable beyond the worktree: for a linked worktree, its own gitdir and the corner of the shared git store
    *  its own branches live in — never the whole store (`gitWritableOf`). */
   readonly writable: readonly string[];
+  /** Where the checkout's git writes objects, and the shared store it reads behind them (`gitWritableOf`). */
+  readonly store?: { readonly own: string; readonly shared: string };
   /** Chat commands keep this checkout read-only, with only ignored build folders writable. */
   readonly readOnly?: { readonly root: string; readonly writable: readonly string[] };
   readonly net: Net;
@@ -174,8 +176,8 @@ const SEATBELT = '/usr/bin/sandbox-exec';
  *  the jail, keeps them. */
 const NO_GIT_UPKEEP: readonly (readonly [string, string])[] = [['GIT_CONFIG_COUNT', '3'], ['GIT_CONFIG_KEY_0', 'gc.auto'], ['GIT_CONFIG_VALUE_0', '0'], ['GIT_CONFIG_KEY_1', 'maintenance.auto'], ['GIT_CONFIG_VALUE_1', 'false'], ['GIT_CONFIG_KEY_2', 'repack.updateServerInfo'], ['GIT_CONFIG_VALUE_2', 'false']];
 /** The jail's mark on what it runs (`jail-backend.ts JAILED`): sandbox-exec passes no variable, so env(1) sets it inside,
- *  with git's upkeep off. */
-const MARKED: readonly string[] = ['/usr/bin/env', `${JAILED}=seatbelt`, ...NO_GIT_UPKEEP.map(([name, value]) => `${name}=${value}`)];
+ *  with git's variables. */
+const marked = (store?: JailSpec['store']): readonly string[] => ['/usr/bin/env', `${JAILED}=seatbelt`, ...[...NO_GIT_UPKEEP, ...storeEnv(store)].map(([name, value]) => `${name}=${value}`)];
 /** bubblewrap's own session for the confined process: no controlling terminal, so nothing it runs can type into one. */
 const NEW_SESSION = '--new-session';
 /** Stands in the profile for the worker's own tty until the wrapper learns it (`tty(1)`) and writes it in. */
@@ -250,7 +252,7 @@ export const ownHomeWall = (): Result<Jail, string> => {
   if (!backend.ok || backend.value !== 'seatbelt') return err('this machine has nothing to keep Briefy’s own folder read-only with');
   const open = reals(existing([paths.worktrees, paths.goalFiles, ...dropsIn()]));
   const profile = ['(version 1)', '(allow default)', `(deny file-write* ${subpaths([real(paths.home)])})`, ...(open.length === 0 ? [] : [`(allow file-write* ${subpaths(open)})`])].join('\n');
-  const wrap = (file: string, args: readonly string[]): Jailed => ({ file: SEATBELT, args: ['-p', profile, ...MARKED, file, ...args] });
+  const wrap = (file: string, args: readonly string[]): Jailed => ({ file: SEATBELT, args: ['-p', profile, ...marked(), file, ...args] });
   return ok({ ...unjailed(), wrap, wrapWorker: wrap, wrapOnTty: wrap });
 };
 
@@ -332,7 +334,6 @@ export const seatbeltProfile = (s: JailSpec): string => {
     // reflog, which stayed writable through the shared store until 2026-09-05 (bugs ledger 1).
     ...(neverWritten(s).length === 0 ? [] : [`(deny file-write* ${subpaths(neverWritten(s))})`]),
     ...readOnlyRules(s),
-    ...storeRules(s),
     // A pinned folder's own path, never what is in it: a rename, a removal or a link in its place is a write to the folder.
     ...(pinnedIn(s).length === 0 ? [] : [`(deny file-write* ${pinnedIn(s).map((d) => `(literal ${sbString(d)})`).join(' ')})`]),
     ...sbNet(s.net, s.doors),
@@ -532,7 +533,7 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: Bri
     ...tmpfs(reals(existing([paths.toolOwners]))),
     ...isolated,
     '--setenv', JAILED, 'bwrap',
-    ...NO_GIT_UPKEEP.flatMap(([name, value]) => ['--setenv', name, value]),
+    ...[...NO_GIT_UPKEEP, ...storeEnv(s.store)].flatMap(([name, value]) => ['--setenv', name, value]),
     '--',
   ];
 };
@@ -603,8 +604,8 @@ const confinement = (s: JailSpec): Confined => {
   switch (s.backend) {
     case 'seatbelt': {
       const profile = seatbeltProfile(s);
-      const wrap = (file: string, args: readonly string[]): Jailed => ({ file: SEATBELT, args: ['-p', profile, ...MARKED, file, ...args] });
-      return { backend: s.backend, net: s.net, bridge: null, wrap, wrapWorker: wrap, wrapOnTty: (file, args) => onOwnTty(profile, file, args) };
+      const wrap = (file: string, args: readonly string[]): Jailed => ({ file: SEATBELT, args: ['-p', profile, ...marked(s.store), file, ...args] });
+      return { backend: s.backend, net: s.net, bridge: null, wrap, wrapWorker: wrap, wrapOnTty: (file, args) => onOwnTty(profile, marked(s.store), file, args) };
     }
     case 'bwrap':
       return bubblewrapped(s);
@@ -622,10 +623,10 @@ const ZSH = '/bin/zsh';
  *  stands, then execs the sandbox — and runs nothing where it is on no tty. zsh names its tty itself and swaps it in
  *  with no other process: 2.8 ms where sh, `tty(1)` and sed took 8.5 (task row 128); the mark comes as an argument, so it
  *  is matched as it is spelled. Where there is no zsh, sh asks `tty(1)` and sed swaps it (the profile carries no `|`). */
-const onOwnTty = (profile: string, file: string, args: readonly string[]): Jailed =>
+const onOwnTty = (profile: string, mark: readonly string[], file: string, args: readonly string[]): Jailed =>
   existsSync(ZSH)
-    ? { file: ZSH, args: ['-fc', `[[ -n $TTY ]] && exec ${SEATBELT} -p "\${0//$1/$TTY}" "\${@:2}"`, profile, TTY_MARK, ...MARKED, file, ...args] }
-    : { file: '/bin/sh', args: ['-c', `t=$(tty) && p=$(printf '%s' "$0" | sed "s|${TTY_MARK}|$t|g") && exec ${SEATBELT} -p "$p" "$@"`, profile, ...MARKED, file, ...args] };
+    ? { file: ZSH, args: ['-fc', `[[ -n $TTY ]] && exec ${SEATBELT} -p "\${0//$1/$TTY}" "\${@:2}"`, profile, TTY_MARK, ...mark, file, ...args] }
+    : { file: '/bin/sh', args: ['-c', `t=$(tty) && p=$(printf '%s' "$0" | sed "s|${TTY_MARK}|$t|g") && exec ${SEATBELT} -p "$p" "$@"`, profile, ...mark, file, ...args] };
 
 /** The jail this machine can build for `spec`, or why it cannot — what an eval that confines a process asks. */
 export const detectedJail = (spec: Omit<JailSpec, 'backend'>): Result<Jail, string> => {
@@ -637,5 +638,5 @@ export const detectedJail = (spec: Omit<JailSpec, 'backend'>): Result<Jail, stri
 export const unjailed = (): Jail => ({ backend: 'off', net: 'https', bridge: null, wrap: (file, args) => ({ file, args }), wrapWorker: (file, args) => ({ file, args }), wrapOnTty: (file, args) => ({ file, args }), forChecks: unjailed, rules: OPEN, forCli: () => unjailed() });
 
 /** A jail for a checkout the daemon verifies itself — a goal's integrated branch: same boundary, nothing extra. */
-export const jailForCheckout = (backend: JailBackend, worktree: string, git: { readonly writable: readonly string[]; readonly guarded: readonly string[]; readonly closed?: readonly string[] }): Jail =>
-  jailFor({ backend, worktree, writable: git.writable, net: 'none', home: homedir(), denied: [], guarded: git.guarded, vendor: [], cache: tmpdir(), ...(git.closed === undefined ? {} : { closed: git.closed }) });
+export const jailForCheckout = (backend: JailBackend, worktree: string, git: { readonly writable: readonly string[]; readonly guarded: readonly string[]; readonly closed?: readonly string[]; readonly store?: JailSpec['store'] }): Jail =>
+  jailFor({ backend, worktree, writable: git.writable, net: 'none', home: homedir(), denied: [], guarded: git.guarded, vendor: [], cache: tmpdir(), ...(git.closed === undefined ? {} : { closed: git.closed }), ...(git.store === undefined ? {} : { store: git.store }) });
