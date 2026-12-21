@@ -85,6 +85,8 @@ export type RoleReads = {
   readonly front: () => string;
   readonly fronts: () => readonly string[];
   readonly workerModel?: () => WorkerModel;
+  /** The workers waiting on a sign-in inside Briefy (`roles.ts RoleInput.signedOut`). */
+  readonly signedOut?: () => RoleInput['signedOut'];
 };
 
 export type AssignOptions = RoleReads & {
@@ -133,10 +135,10 @@ const measuredOrder = (outcomes: Outcomes): readonly string[] =>
     .map(([id]) => id);
 
 /** The role table's inputs, shared by live assignment and read-only diagnostics. */
-export const assignmentInput = (o: Pick<AssignOptions, 'chosen' | 'front' | 'fronts' | 'workerModel' | 'outcomes' | 'adapters'>, taskPin = '', repoPin = '', parked: readonly string[] = parkedWorkers()): RoleInput => ({
+export const assignmentInput = (o: Pick<AssignOptions, 'chosen' | 'front' | 'fronts' | 'workerModel' | 'outcomes' | 'adapters' | 'signedOut'>, taskPin = '', repoPin = '', parked: readonly string[] = parkedWorkers()): RoleInput => ({
   chosen: o.chosen(), taskPin, repoPin, measured: measuredOrder(o.outcomes()),
   adapters: listOf(o.adapters).map((a) => ({ id: a.capability.id, models: a.capability.models, ...(a.capability.quota === 'api' ? { billed: true } : {}) })),
-  fronts: o.fronts(), front: o.front(), parked,
+  fronts: o.fronts(), front: o.front(), parked, signedOut: o.signedOut?.() ?? [],
   ...(o.workerModel === undefined ? {} : { workerModel: o.workerModel() }),
 });
 

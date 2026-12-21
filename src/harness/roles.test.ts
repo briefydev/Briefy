@@ -123,6 +123,14 @@ describe('a choice on a key switched off', () => {
   it('still says fell back where no key parked it', () => {
     expect(roleRows(parked).find((r) => r.role === 'worker')?.by).toBe('fell back');
   });
+
+  // A worker that is installed but waits on a sign-in inside Briefy was said to be "not installed any more".
+  it('says a worker waiting on a sign-in is not signed in, and how to sign it in', () => {
+    const rows = (signedOut: RoleInput['signedOut']) => roleRows({ ...parked, signedOut }).find((r) => r.role === 'worker');
+    const chosen = identityOf(TWO, 'model-k');
+    expect([rows([{ id: TWO, signIn: 'sign-in-two' }])?.by, rows([{ id: TWO, signIn: 'sign-in-two' }])?.why]).toEqual(['fell back', `${chosen} is not signed in inside Briefy — sign-in-two signs it in`]);
+    expect(rows([{ id: ONE, signIn: 'sign-in-one' }])?.why).toBe(`${chosen} is not installed any more`);
+  });
 });
 
 // The worker model: `auto` by default, where a worker runs on your own model and a review on the middle line — on your

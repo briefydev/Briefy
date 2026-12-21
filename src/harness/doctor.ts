@@ -41,7 +41,7 @@ import { assignmentInput, type Outcomes } from './assign.js';
 import { candidates } from '../providers/index.js';
 import { cliInstallation, planInstallation, startingFront, unchosenSaid } from '../providers/front.js';
 import { acpInstallation } from '../providers/acp.js';
-import { adaptersFor } from '../workers/index.js';
+import { adaptersFor, signedOutWorkers } from '../workers/index.js';
 import { pinFor } from './choices.js';
 import { tableRows, type RoleRow } from './roles.js';
 import { workerModelOf } from './worker-model.js';
@@ -147,7 +147,7 @@ const doctorRoles = async (config: Config, auth: AuthStatus, place: { readonly c
   const parked = KEYS.filter((k) => config.keys[k.vendor] === 'off').flatMap((k) => [k.worker, ...(k.cli === undefined ? [] : [k.cli])]);
   const input = assignmentInput({
     chosen: () => rolesIn(config, folder), front: () => front, fronts: () => available.map((c) => c.id),
-    workerModel: () => workerModelOf(config, folder), adapters, outcomes: () => outcomes,
+    workerModel: () => workerModelOf(config, folder), adapters, outcomes: () => outcomes, signedOut: () => signedOutWorkers(auth),
   }, '', pinFor(config, repo), parked);
   // **A worker row that names nothing is not a missing route** (first-run walk, 2026-11-16): the task goes to the
   // installed adapter assignment sends it to, so that one's sign-in is what is checked, on the model it runs at each

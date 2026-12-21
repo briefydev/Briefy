@@ -18,6 +18,7 @@ import { resumeOn } from './goal-waits.js';
 import { resumeWithWords } from './task-stop.js';
 import { reviewRead } from './findings.js';
 import { tableRows, type RoleRow } from './roles.js';
+import { assignmentInput } from './assign.js';
 import type { Goals } from './goals.js';
 import type { Review } from './review.js';
 import type { Disposition } from './disposition.js';
@@ -40,11 +41,8 @@ export const UNDER_PLAN = 'the dial is on plan, so it runs read only: its edits 
 
 export const taskControls = (workers: Workers, d: TaskDeps): TaskControls => {
   const { store, bus, dial, noPool } = d;
-  // Without a pool the table still answers, **from the adapters the machine has**. It was answered from none: a
-  // pick for a spawning role in a bare folder came back `fell back — not installed any more`, with no model on
-  // the row and nothing lit in the picker (the owner's V_test, 2026-09-21) — a pool the folder cannot boot read
-  // as a machine with nothing on it. The one fact that is missing here is the pool, and `start` says so.
-  const bare = (against?: string): readonly RoleRow[] => tableRows({ chosen: d.roles.chosen(), taskPin: '', repoPin: '', measured: [], adapters: d.installed().map((a) => ({ id: a.capability.id, models: a.capability.models, ...(a.capability.quota === 'api' ? { billed: true } : {}) })), fronts: d.roles.fronts(), front: d.roles.front(), workerModel: d.roles.workerModel() }, against);
+  // Without a pool the table still answers from the adapters the machine has: the one fact missing is the pool.
+  const bare = (against?: string): readonly RoleRow[] => tableRows(assignmentInput({ ...d.roles, adapters: d.installed, outcomes: () => new Map() }), against);
   return {
   roles: (against) => workers?.assign.roles(against) ?? bare(against),
   // `/tell g1 …` keeps your words on the goal (`tell-anywhere.ts tellGoal`); `/tell 3 …` reaches the task wherever it runs.

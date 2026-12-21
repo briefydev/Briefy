@@ -1,11 +1,6 @@
-// A model per role (M16 16.5). Four things in this system talk to a model, and this table is the one place
-// that decides which model each one is: assignment ranks by it, the review files against it, the supervisor's
-// call opens on it. It was a table nobody read once — `/models` printed five sensible rows while assignment kept
-// its own rule and every review of a task on the chosen vendor went to the other one (the owner, 2026-09-02, plan.md 25.18).
-//
-// The point is not that every role must be configured. It is that every role must be *answerable*: a machine
-// where nothing has been set still gets four sensible rows, each saying which rule decided it, and one rule
-// when nothing is chosen — everything follows the model you chose. A second vendor is crossed only by choice.
+// A model per role: the one place that decides which model each role is. Assignment ranks by it, the review files
+// against it, the supervisor's call opens on it. Every role is answerable: with nothing set, each row says which rule
+// decided it, and everything follows the model you chose. A second vendor is crossed only by choice.
 import { ROLE_LABEL, ROLES, type Role } from '../core/roles.js';
 import { collide, identityOf, sameModel, splitIdentity, workerOfFront, type Identity } from '../workers/adapter.js';
 import { shortOfIdentity } from '../providers/models.js';
@@ -72,9 +67,10 @@ export type RoleInput = {
   readonly fronts: readonly string[];
   /** Who is answering the developer right now — the front's own candidate; '' when nobody is signed in. */
   readonly front: string;
-  /** The workers whose API key you switched off (task row 109, `providers/keys.ts parkedWorkers`): a choice on one waits for
-   *  `/key on`, and the row says that rather than "not installed". */
+  /** The workers whose API key you switched off (`providers/keys.ts parkedWorkers`): a choice on one waits for `/key on`. */
   readonly parked?: readonly string[];
+  /** The workers waiting on a sign-in inside Briefy (`workers/index.ts signedOutWorkers`), absent from `adapters`. */
+  readonly signedOut?: readonly { readonly id: string; readonly signIn: string }[];
   /** The repo's worker model (`worker-model.ts`), absent read as `auto`. */
   readonly workerModel?: WorkerModel;
 };
@@ -251,8 +247,10 @@ const ruled = (i: RoleInput, role: Role, against: string): RoleRow => {
   const chosen = role === 'front' ? '' : (i.chosen[role] ?? '');
   if (chosen === '') return decided(i, role, against);
   if (installed(i, role, chosen)) return { role, model: chosen, by: 'chosen for this role', why: `you chose it for ${role}` };
-  if ((i.parked ?? []).includes(splitIdentity(chosen).adapter)) return { ...decided(i, role, against), by: 'key off', why: `${chosen} runs on your API key, which is switched off — /key on brings it back` };
-  return { ...decided(i, role, against), by: 'fell back', why: `${chosen} is not installed any more` };
+  const { adapter } = splitIdentity(chosen);
+  if ((i.parked ?? []).includes(adapter)) return { ...decided(i, role, against), by: 'key off', why: `${chosen} runs on your API key, which is switched off — /key on brings it back` };
+  const out = (i.signedOut ?? []).find((s) => s.id === adapter);
+  return { ...decided(i, role, against), by: 'fell back', why: out === undefined ? `${chosen} is not installed any more` : `${chosen} is not signed in inside Briefy — ${out.signIn} signs it in` };
 };
 
 /** Every role, decided. `against` is the identity a review reads — the task's actual writer, model and all —

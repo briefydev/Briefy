@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NOTHING_SIGNED_IN, type AuthStatus } from '../providers/auth.js';
 import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
 import { useKeyRing, type KeyVendor } from '../providers/keys.js';
-import { adaptersFor } from './index.js';
+import { adaptersFor, signedOutWorkers } from './index.js';
 
 const CLAUDE_KEY = 'sk-ant-api03-kept-in-briefy-0123456789';
 const LIVE: AuthStatus = { ...NOTHING_SIGNED_IN, live: true };
@@ -31,6 +31,11 @@ describe('the worker on your API key', () => {
       adaptersFor({ ...NOTHING_SIGNED_IN, sessionLogin, messagesKey: CLAUDE_KEY }, { planInstalled }).map((a) => a.capability.id);
     expect(routes({ sessionLogin: false, planInstalled: true })).toEqual(['claude-code', 'claude-code-key', 'raw-anthropic']);
     expect(routes({ sessionLogin: true, planInstalled: false })).toEqual(['claude-code-key', 'raw-anthropic']);
+  });
+  // The role table says why a chosen Codex worker is absent: it waits on Briefy's own ChatGPT sign-in.
+  it('names Codex as waiting on a sign-in exactly while it is not among the workers', () => {
+    const said = (codexLogin: boolean) => [ids({ ...NOTHING_SIGNED_IN, codexLogin }).includes('codex'), signedOutWorkers({ ...NOTHING_SIGNED_IN, codexLogin }).map((w) => w.id)];
+    expect([said(false), said(true)]).toEqual([[false, ['codex']], [true, []]]);
   });
   it('comes with a key kept while the daemon runs, and goes when it is switched off', () => {
     ringOn();

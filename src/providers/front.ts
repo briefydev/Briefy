@@ -181,12 +181,17 @@ const onTwin = (saved: string, current: string): boolean => {
   return spec !== undefined && current.startsWith(`${spec.plan.installed.family}:`);
 };
 
+type Asked = { readonly others: boolean; readonly noCli: boolean; /** The model you chose before, offered first. */ readonly before?: Candidate | undefined };
 /** The words of the card that asks what chats: its question, and what it says of the rows it does not list. */
-const asked = (rows: readonly Candidate[], said: { readonly others: boolean; readonly noCli: boolean }): { readonly asks: string; readonly more: string } => {
-  if (!said.noCli) return { asks: 'Which installed CLI should provide chat for this repo?', more: said.others ? '\nYour other models are in /model.' : '' };
+const asked = (rows: readonly Candidate[], said: Asked): { readonly asks: string; readonly more: string } => {
+  const more = said.others ? '\nYour other models are in /model.' : '';
+  if (!said.noCli && said.before === undefined) return { asks: 'Which installed CLI should provide chat for this repo?', more };
   const bills = rows.some((c) => keyOfRow(c.id) !== undefined) ? ' A model on your API key bills that key.' : '';
-  return { asks: `No installed CLI can chat here. Which model should provide chat for this repo?${bills}`, more: '' };
+  const before = said.before === undefined ? '' : ` ${said.before.short} is the one you chose before.`;
+  return { asks: `${said.noCli ? 'No installed CLI can chat here. ' : ''}Which model should provide chat for this repo?${before}${bills}`, more: said.noCli ? '' : more };
 };
+/** A row's option on the card: its short name, or its id where another row shares that name. */
+const labelOf = (c: Candidate, rows: readonly Candidate[]): string => (rows.some((r) => r !== c && r.short === c.short) ? c.id : c.short);
 
 type ChatConsent = {
   readonly answer: () => string;
@@ -293,32 +298,24 @@ export const cliChoice = (o: Selection & {
     chatConsents.set(chat.save, question);
     return question;
   };
-  /** **The one chat that starts on a model of your own with no card: the one you chose before** — on a key, on this
-   *  machine or on a server of yours. It was once asked for, "keep or move", while those had no row beside the CLIs.
-   *  Not after you answered `move`, and never a model only lent to the chat (`key-door.ts lend`: "until 5 pm" is no
-   *  choice to write down). Any other is yours to name on the card: your key runs only what you put on it. */
+  /** The model of your own you chose before — on a key, this machine or a server of yours — offered first on a new
+   *  folder's card, never started unasked. Not after `move`, and never a model only lent to the chat (`key-door.ts lend`). */
   const chosenBefore = (available: readonly Candidate[]): Candidate | undefined => {
     const before = o.chat?.answer() === 'move' || o.lent?.() === o.preferred() ? null : o.preferred();
     return before === null ? undefined : available.find((c) => c.id === before && ownModel(c.id));
   };
-  /** Kept as this repo's choice before it opens, as a pick is (`selectingFront`). */
-  const keptOn = async (next: Candidate, reason: string): Promise<Result<void, string>> => {
-    const kept = await durably(o, next.id);
-    if (!kept.ok || o.current() === next.id) return kept;
-    return apply(next, reason);
-  };
   /** The card that asks what chats. Of the CLIs alone where one is here: a key lists many models, and one of them can
    *  share its short name with a CLI's row — your own models are said to be in `/model`, where each stands under its
    *  heading. Where your own models are all there is, of them, and the card says what a key's model bills. */
-  const askWhich = async (rows: readonly Candidate[], said: { readonly others: boolean; readonly noCli: boolean }): Promise<Result<void, string>> => {
+  const askWhich = async (rows: readonly Candidate[], said: Asked): Promise<Result<void, string>> => {
     const clis = rows;
     const { asks, more } = asked(rows, said);
-    const answer = await o.ask(`${asks}\n${await unavailableCliChats(said.noCli ? [] : clis.map((c) => c.id))}${more}`, clis.map((c) => c.short));
+    const answer = await o.ask(`${asks}\n${await unavailableCliChats(said.noCli ? [] : clis.filter((c) => !ownModel(c.id)).map((c) => c.id))}${more}`, clis.map((c) => labelOf(c, clis)));
     // `keep` said while this card stood (`/settings chat keep` runs at once): the pick would be written as the kept
     // chat's own choice, over the one it had. The line is sent again, and acts on the word.
     const problem = choiceProblem(o) ?? (o.chat?.answer() === 'keep' ? 'Your chat choice changed while choosing; send your line again.' : null);
     if (problem !== null) return err(problem);
-    const id = clis.find((c) => c.short === answer || c.id === answer)?.id ?? answer;
+    const id = clis.find((c) => labelOf(c, clis) === answer || c.id === answer)?.id ?? answer;
     const selected = await select(id);
     if (selected.ok && choiceProblem(o) === null) answered = selected;
     return selectedReady(selected);
@@ -330,9 +327,9 @@ export const cliChoice = (o: Selection & {
     const available = o.available();
     if (available.length === 0) return err(await noChat());
     const clis = available.filter((c) => !ownModel(c.id));
-    const chosen = chosenBefore(available);
-    if (chosen !== undefined) return keptOn(chosen, 'the chat model you chose');
-    return askWhich(clis.length > 0 ? clis : available, { others: clis.length < available.length, noCli: clis.length === 0 });
+    const rows = clis.length > 0 ? clis : available;
+    const before = chosenBefore(available);
+    return askWhich(before === undefined ? rows : [before, ...rows.filter((c) => c !== before)], { others: clis.length < available.length, noCli: clis.length === 0, before });
   };
   const interrupted = (): Promise<Result<void, string>> | null => {
     return o.cancelled?.() === true ? Promise.resolve(err('Chat choice cancelled')) : null;
