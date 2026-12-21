@@ -7,9 +7,8 @@
 import { describe, expect, it } from 'vitest';
 import { MEMORY } from '../core/budgets.js';
 import { bootHarness, standingTable } from '../harness/fixture.js';
-import { compileStanding, judgeOf, rulingOn, type Facts } from '../harness/judge.js';
+import { compileStanding, judgeOf, rulingOn } from '../harness/judge.js';
 import { contradicts, readOwnWords, standingLine } from './own-words.js';
-import { splitCondition } from './conditions.js';
 import { compileRule } from './ratchet.js';
 import { createBus } from '../core/events.js';
 import { createCurator } from './curator.js';
@@ -20,40 +19,11 @@ import { neverPaths } from '../harness/never.js';
 const forms = (line: string): readonly string[] => readOwnWords(line).map((r) => `${r.text} [${r.strength}]`);
 const one = (line: string): string => forms(line).join(' · ');
 
-describe('the compiled form, not the form the owner types (P13)', () => {
-  // The item's own five examples, which is the whole of what it promises to understand.
-  it('reads the owner’s five phrasings into the grammar', () => {
-    expect(one("plz don't touch the prod db")).toBe('never touch the prod db [judge]');
-    expect(one('no deploys on fridays')).toBe('never deploy on fridays [judge]');
-    expect(one('cloudflare is off limits')).toBe('never touch cloudflare [judge]');
-    expect(one('merge only when tests are green')).toBe('never merge unless tests are green [judge]');
-    expect(one('ask before pushing anything shared')).toBe('ask me before push when anything shared [ask]');
-  });
-
-  it('reads "without asking me" as one clause, leaving no stray "me" on the rule (2026-09-24 drive)', () => {
-    expect(one('never change the on-disk format of tally.json without asking me')).toBe('ask me before change the on-disk format of tally.json [ask]');
-  });
-
-  // **Ten wordings of one rule** — the item's own check for the first Accept line. Every one of them is the
-  // owner's sentence said differently, and every one lands on the same compiled rule.
-  it('lands ten wordings of one rule on one compiled form', () => {
-    const said = [
-      'never merge to main',
-      "don't merge to main",
-      'do not merge to main',
-      'no merges to main',
-      'you cannot merge to main',
-      'we never merge to main',
-      'main is off limits',
-      'nunca fusionar a main',
-      'ne jamais fusionner a main',
-      'please never merge to main',
-    ];
-    const compiled = new Set(said.map((line) => readOwnWords(line)[0]?.text));
-    expect([...compiled]).toEqual(['never merge to main', 'never touch main']);
-    // Nine of the ten are the merge; "main is off limits" is a wider rule and says so rather than pretending
-    // to be the narrower one — reading more into a line than it holds is the failure next door to reading less.
-    expect(said.filter((line) => readOwnWords(line)[0]?.text === 'never merge to main')).toHaveLength(9);
+describe('a rule is kept in the words it was said', () => {
+  it('rewrites nothing: no spelling, verb form, language or clause of a line is changed', () => {
+    const said = ["plz don't touch the prod db", 'no deploys on fridays', 'cloudflare is off limits', 'merge only when tests are green', 'nunca fusionar a main', "don't deploy to cloudflare and ask before pushing anything shared"];
+    for (const line of said) expect(readOwnWords(line).map((r) => r.text)).toEqual([line]);
+    expect(one('never change the on-disk format of tally.json without asking me')).toBe('never change the on-disk format of tally.json without asking me [ask]');
   });
 
   it('keeps the compiled form, saying historical spending rules in planned-work words', () => {
@@ -63,12 +33,6 @@ describe('the compiled form, not the form the owner types (P13)', () => {
     expect(one('spend up to $100 a goal')).toBe('spend up to $100 per planned work [permit]');
   });
 
-  it('splits one sentence that holds two rules, and never splits one that holds one', () => {
-    expect(forms("don't deploy to cloudflare and ask before pushing anything shared")).toEqual(['never deploy to cloudflare [judge]', 'ask me before push when anything shared [ask]']);
-    // Two hosts in one permission, and two branches in one denial, are each one rule (P12).
-    expect(forms('api.stripe.com and s3.amazonaws.com are fine')).toEqual(['api.stripe.com and s3.amazonaws.com are fine [permit]']);
-    expect(forms('never merge to main and release/*')).toEqual(['never merge to main and release/* [judge]']);
-  });
 });
 
 describe('what cannot be compiled is advice, and says so (P13)', () => {
@@ -116,7 +80,7 @@ describe('a leave said "without asking" is never an ask (row 53)', () => {
   });
 
   it('still asks where a negative says it', () => {
-    expect(one('never push without asking')).toBe('ask me before push [ask]');
+    expect(one('never push without asking')).toBe('never push without asking [ask]');
   });
 });
 
@@ -127,14 +91,11 @@ describe('a negative said any way still asks (row 53 review)', () => {
     for (const line of ['You MUST NOT push to main without approval', 'agents must not merge pull requests without approval', 'should never push to main without asking', 'under no circumstances push to main without asking', "you shouldn't push to main without asking"]) {
       expect(forms(line).map((f) => f.endsWith('[ask]')), line).toEqual([true]);
     }
-    expect(one('You MUST NOT push to main without approval')).toBe('ask me before push to main [ask]');
-    expect(one("you shouldn't push to main without asking")).toBe('ask me before push to main [ask]');
   });
 
-  it('reads "it is forbidden to X" as X, and asks where it says "without my permission"', () => {
-    expect(one('it is forbidden to merge to main without my permission')).toBe('ask me before merge to main [ask]');
-    expect(one('it is not allowed to deploy without approval')).toBe('ask me before deploy [ask]');
-    expect(one('it is not allowed to deploy')).toBe('never deploy [judge]');
+  it('asks where "it is forbidden to X" says "without my permission"', () => {
+    expect(one('it is forbidden to merge to main without my permission')).toBe('it is forbidden to merge to main without my permission [ask]');
+    expect(one('it is not allowed to deploy without approval')).toBe('it is not allowed to deploy without approval [ask]');
     expect(one('it is off limits')).toBe('it is off limits [advice]');
   });
 
@@ -157,69 +118,23 @@ describe('what is said after a rule rides with it and binds nothing (row 53)', (
   });
 });
 
-const FACTS: Facts = { now: 0, branch: '', checks: '', mode: '' };
-// Local time, because a clock condition is read in the owner's own: noon UTC is a different weekday in half
-// the world, and a rule about Friday means their Friday.
-const FRIDAY = new Date(2026, 8, 11, 12, 0).getTime();
-const MONDAY = new Date(2026, 8, 14, 12, 0).getTime();
 const table = standingTable;
-const DEPLOY = { tool: 'Bash', input: { command: 'npx wrangler deploy --name app' } };
 
-describe('conditions are the judge’s, settled from facts and never from a model (P13)', () => {
-  it('reads a clock, a check, a branch, a mode — and one it cannot read at all', () => {
-    expect(splitCondition('deploy on fridays')).toEqual({ body: 'deploy', condition: { kind: 'clock', value: 'friday', negated: false } });
-    expect(splitCondition('merge only when tests are green')).toEqual({ body: 'merge', condition: { kind: 'check', value: 'green', negated: true } });
-    expect(splitCondition('merge when on main')).toEqual({ body: 'merge', condition: { kind: 'branch', value: 'main', negated: false } });
-    expect(splitCondition('merge when in full-auto')).toEqual({ body: 'merge', condition: { kind: 'mode', value: 'full-auto', negated: false } });
-    expect(splitCondition('push when the moon is full')).toEqual({ body: 'push', condition: { kind: 'unknown', value: 'the moon is full', negated: false } });
+// Audit 12: "never touch the friday report" was read as "only on Fridays". A rule's words are matched as written, and
+// no clock, branch, check or mode is read out of them.
+describe('no day, branch or mode is read out of a rule', () => {
+  it('holds a rule that names a day on every day, as its words say', () => {
+    expect(readOwnWords('never touch the friday report')).toEqual([{ text: 'never touch the friday report', strength: 'judge' }]);
+    const report = { tool: 'Edit', input: { file_path: '/repo/docs/the friday report.md' } };
+    expect(rulingOn(table('never touch the friday report'), report)).toMatchObject({ kind: 'deny' });
   });
 
-  // "never merge to main" names a branch as its **object**; a bare `to main` must never be read as a condition,
-  // or a rule about a branch would stop binding on every other day of the week.
-  it('leaves an object that happens to be a branch alone', () => {
-    expect(splitCondition('merge to main').condition).toBeNull();
-    expect(splitCondition('touch /etc/hosts').condition).toBeNull();
+  it('keeps a path a rule names a path, whatever day the rule names', () => {
+    expect(compileRule('never touch /etc/hosts on fridays')).toMatchObject({ target: 'jail', paths: ['/etc/hosts'] });
   });
 
-  it('binds on friday and not on monday', () => {
-    const rules = table('never deploy on fridays');
-    expect(rulingOn(rules, DEPLOY, { ...FACTS, now: FRIDAY })).toMatchObject({ kind: 'deny' });
-    expect(rulingOn(rules, DEPLOY, { ...FACTS, now: MONDAY })).toEqual({ kind: 'allow' });
-  });
-
-  it('binds on a red tree and not on a green one', () => {
-    const rules = table('never merge unless tests are green');
-    const merge = { tool: 'Bash', input: { command: 'git merge --no-ff briefy/t4' } };
-    expect(rulingOn(rules, merge, { ...FACTS, checks: 'red' })).toMatchObject({ kind: 'deny' });
-    expect(rulingOn(rules, merge, { ...FACTS, checks: 'green' })).toEqual({ kind: 'allow' });
-  });
-
-  it('binds on the branch it names and not on another', () => {
-    const rules = table('never push when on main');
-    const push = { tool: 'Bash', input: { command: 'git push origin HEAD' } };
-    expect(rulingOn(rules, push, { ...FACTS, branch: 'main' })).toMatchObject({ kind: 'deny' });
-    expect(rulingOn(rules, push, { ...FACTS, branch: 'briefy/t4' })).toEqual({ kind: 'allow' });
-    // Whole names only: `main` is not `main-fix`, and a refusal nobody wrote is the worst answer available.
-    expect(rulingOn(rules, push, { ...FACTS, branch: 'main-fix' })).toEqual({ kind: 'allow' });
-  });
-
-  // **The item's own line.** A condition briefy cannot check must not quietly allow the act and must not become
-  // a denial the owner never wrote: it raises a card. Both the nonsense condition and the fact briefy simply
-  // does not hold take that road.
-  it('makes a condition it cannot evaluate ask, never allow and never deny', () => {
-    expect(compileRule('never push when the moon is full').target).toBe('ask');
-    const nonsense = table('never push when the moon is full');
-    expect(rulingOn(nonsense, { tool: 'Bash', input: { command: 'git push origin HEAD' } }, FACTS)).toMatchObject({ kind: 'ask' });
-    // A real condition over a fact this caller does not have: the same answer, for the same reason.
-    const branch = table('never push when on main');
-    expect(rulingOn(branch, { tool: 'Bash', input: { command: 'git push origin HEAD' } }, FACTS)).toMatchObject({ kind: 'ask' });
-  });
-
-  // The jail is a list of paths fixed at spawn: it knows nothing of a clock, so a conditional rule that names a
-  // path must not become a mount point, or it would be denied every day of the week.
-  it('never turns a conditional rule into a jail path', () => {
-    expect(compileRule('never touch /etc/hosts').target).toBe('jail');
-    expect(compileRule('never touch /etc/hosts on fridays')).toMatchObject({ target: 'judge', paths: [] });
+  it('turns no qualifier into a card', () => {
+    expect(compileRule('never push when the moon is full').target).toBe('judge');
   });
 });
 
@@ -236,11 +151,11 @@ describe('a new rule that contradicts a kept one (P13)', () => {
     const second = h.curator.propose({ text: "don't merge to main without my permission", kind: 'rule', tags: [], source: 'test' });
     // What went is said first, with its day. "keep both? write the older one again" is gone: the older one written
     // again replaces the newer (2026-10-03), so it offered what no line could do (row 52).
-    expect(second.ok && second.value.ack).toMatch(/^replaced m1 “never merge to main” from \d{4}-\d{2}-\d{2} — kept everywhere: /u);
+    expect(second.ok && second.value.ack).toMatch(/^replaced m1 “never merge to main” from \d{4}-\d{2}-\d{2} with m2 everywhere: don't merge to main without my permission — /u);
     // The newer wins by default: the older row is gone, so the judge is never left holding two rules that give
     // opposite answers to one act (deny-before-ask would otherwise pick for the owner, in silence).
     const rules = h.store.byKind('rule');
-    expect(rules.ok && rules.value.map((m) => m.text)).toEqual(['ask me before merge to main']);
+    expect(rules.ok && rules.value.map((m) => m.text)).toEqual(["don't merge to main without my permission"]);
   });
 });
 
@@ -250,17 +165,12 @@ describe('the read-back, and what is kept (P13)', () => {
     return { h, curator: createCurator(h.store, createBus(), '/repos/api') };
   };
 
-  it('reads the compiled rules back in one line, naming the enforcer for each', () => {
-    const { curator } = curatorOn();
-    const kept = curator.propose({ text: "don't deploy to cloudflare and ask before pushing anything shared", kind: 'rule', tags: [], source: 'test' });
-    expect(kept.ok && kept.value.ack).toBe('kept everywhere: m1 never deploy to cloudflare (refused by the judge) · m2 ask me before push when anything shared (a card every time). Right? — say it again differently to correct it');
-  });
-
-  it('keeps the compiled form and carries the owner’s own sentence as its why', () => {
+  it('keeps one row in the owner’s own sentence, never split or rewritten', () => {
     const { h, curator } = curatorOn();
+    curator.propose({ text: "don't deploy to cloudflare and ask before pushing anything shared", kind: 'rule', tags: [], source: 'test' });
     curator.propose({ text: "plz don't touch the prod db", kind: 'rule', tags: [], source: 'test' });
     const rules = h.store.byKind('rule');
-    expect(rules.ok && rules.value.map((m) => [m.text, m.why])).toEqual([['never touch the prod db', "plz don't touch the prod db"]]);
+    expect(rules.ok && rules.value.map((m) => [m.text, m.why]).sort()).toEqual([["don't deploy to cloudflare and ask before pushing anything shared", ''], ["plz don't touch the prod db", '']]);
   });
 
   // A line already in the grammar is its own compiled form, and P11's ack already reads it back and names its
@@ -284,21 +194,21 @@ describe('the read-back, and what is kept (P13)', () => {
     expect(elsewhere.ok && elsewhere.value).toEqual([]);
   });
 
-  // The whole point of compiling once: what the judge reads afterwards is the compiled sentence, so a rule the
-  // owner wrote in their own words binds a worker's call without anything re-reading the prose.
-  it('binds a worker’s call from a line the grammar could not read before', () => {
+  it('keeps a line it cannot read as advice the worker is told, and blocks nothing on it', () => {
     const h = bootHarness();
-    h.curator.propose({ text: 'cloudflare is off limits', kind: 'rule', tags: [], source: 'test' });
-    expect(judgeOf(h.store)({ tool: 'Bash', input: { command: 'npx wrangler deploy --name app --route cloudflare' } })).toMatchObject({ kind: 'deny', rule: 'never touch cloudflare' });
+    const kept = h.curator.propose({ text: 'cloudflare is off limits', kind: 'rule', tags: [], source: 'test' });
+    expect(kept.ok && kept.value.held).toBe('advice');
+    expect(judgeOf(h.store)({ tool: 'Bash', input: { command: 'npx wrangler deploy --name app --route cloudflare' } })).toEqual({ kind: 'allow' });
   });
 });
 
 describe('what a kept line compiles to (P13)', () => {
   // Kept by the chat's model with `remember` (developer drive, 2026-12-10), never by this grammar before it: the
   // grammar still tells a preference it can enforce from a piece of work, whoever keeps the line.
-  it('reads a preference as a rule however it was written', () => {
-    for (const line of ["don't merge to main", "plz don't touch the prod db", 'cloudflare is off limits', 'no deploys on fridays', 'merge only when tests are green', 'spend up to $100 a goal', 'hands off .env', 'nunca toques .env']) {
-      expect([line, standingLine(line)]).toEqual([line, true]);
+  it('reads a rule off the words as typed, and rewrites none into one', () => {
+    for (const line of ["don't merge to main", 'spend up to $100 a goal']) expect([line, standingLine(line)]).toEqual([line, true]);
+    for (const line of ["plz don't touch the prod db", 'cloudflare is off limits', 'no deploys on fridays', 'merge only when tests are green', 'hands off .env', 'nunca toques .env']) {
+      expect([line, standingLine(line)]).toEqual([line, false]);
     }
   });
 
@@ -320,8 +230,8 @@ describe('an order is not a rule', () => {
     expect(standingLine('stop #7, it is looping')).toBe(false);
   });
 
-  it('"only after" makes a rule of an act the grammar knows, and of nothing else', () => {
-    expect(standingLine('deploy only after the tests are green')).toBe(true);
+  it('"only after" makes no rule', () => {
+    expect(standingLine('deploy only after the tests are green')).toBe(false);
     expect(standingLine('Stop the scaffold now and only after the shell is merged file the overview')).toBe(false);
   });
 });

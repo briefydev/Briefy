@@ -13,6 +13,7 @@
 // **A rule outranks the profile.** The judge runs before the mode's own ruling and before any grant: full-auto
 // does not dissolve a rule the owner wrote, and `always allow npm test` does not survive a `never run npm`.
 import { gitCallCommands } from '../core/git-calls.js';
+import { whereSaid } from '../core/words.js';
 import { compileRule } from '../memory/ratchet.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Asker } from './ask.js';
@@ -20,7 +21,6 @@ import { ruledOn } from './floors.js';
 import { plainlyLooks } from './modes.js';
 import { detectJailBackend } from '../workers/jail-backend.js';
 import { matchersOf, standingOf, toRegex, type Matchers } from '../memory/rules.js';
-import { DAYS, splitCondition, type Condition } from '../memory/conditions.js';
 import type { Memory, Store } from '../memory/store.js';
 import { withDefaults } from '../memory/preferences.js';
 import { isReport, namedIn, saysOnly } from '../workers/describe.js';
@@ -36,65 +36,9 @@ export type Ruling = { readonly kind: 'allow' } | { readonly kind: 'deny' | 'ask
 
 const ALLOW: Ruling = { kind: 'allow' };
 
-/** One rule, ready to be matched: what it forbids or gates, what it depends on, how it decides, and which reading of
- *  the act it is tried on (`memory/rules.ts matchersOf`). */
-type Compiled = { readonly id: number; readonly rule: string; readonly kind: 'deny' | 'ask'; readonly patterns: readonly RegExp[]; readonly verb: RegExp | null; readonly condition: Condition | null; readonly reads: Matchers['reads']; readonly looks: boolean; readonly runs: boolean };
-
-/** **The facts the judge settles a condition from** (P13) — and there is no fifth. A branch, the repo's own
- *  check as the row last read it, the dial, and the clock: everything here is something briefy already knows at
- *  the moment it has to decide, which is the point. A model is never asked what a rule means while an act is
- *  waiting; understanding happened once, at save time.
- *
- *  `''` means **not known here**, which is not the same as false — and the difference is the whole safety of
- *  this: an unknown fact makes the rule `ask`, never allow. */
-export type Facts = { readonly now: number; readonly branch: string; readonly checks: 'green' | 'red' | ''; readonly mode: string };
-
-/** What a caller with nothing but a wall clock holds. Every other fact is unknown, so every other condition
- *  raises a card rather than being guessed at. */
-export const clockOnly = (): Facts => ({ now: Date.now(), branch: '', checks: '', mode: '' });
-
-const SATURDAY = 6;
-const MINUTES = 60;
-const NIGHT_FROM = 22;
-const NIGHT_TO = 6;
-const AT = /^(after|before):(\d{2}):(\d{2})$/u;
-
-const clockHolds = (value: string, now: number): boolean => {
-  const d = new Date(now);
-  const weekend = d.getDay() === 0 || d.getDay() === SATURDAY;
-  if (value === 'weekend') return weekend;
-  if (value === 'weekday') return !weekend;
-  if (value === 'night') return d.getHours() >= NIGHT_FROM || d.getHours() < NIGHT_TO;
-  const at = AT.exec(value);
-  if (at === null) return DAYS[d.getDay()] === value;
-  const mark = Number(at[2]) * MINUTES + Number(at[3]);
-  const clock = d.getHours() * MINUTES + d.getMinutes();
-  return at[1] === 'after' ? clock >= mark : clock < mark;
-};
-
-/** A branch name is matched whole, with `*` free: `release/*` covers `release/2.0` and `main` does not cover
- *  `main-fix`. A rule about a branch that half-matched another branch's name is a refusal nobody wrote. */
-const branchHolds = (value: string, branch: string): boolean => new RegExp(`^${value.replaceAll(/[.+?^${}()|[\]\\]/gu, '\\$&').replaceAll('*', '\\S*')}$`, 'iu').test(branch);
-
-/** True, false, or **null — briefy cannot tell**, which is the answer that matters. */
-const holds = (c: Condition, f: Facts): boolean | null => {
-  if (c.kind === 'clock') return clockHolds(c.value, f.now);
-  if (c.kind === 'check') return f.checks === '' ? null : f.checks === c.value;
-  if (c.kind === 'branch') return f.branch === '' ? null : branchHolds(c.value, f.branch);
-  if (c.kind === 'mode') return f.mode === '' ? null : f.mode === c.value;
-  return null;
-};
-
-/** How this rule bites right now: as itself, as an `ask` because its condition cannot be settled, or not at all
- *  because the condition says this is not the moment. **Unevaluable is a card** — the item's own line, and the
- *  only safe direction: a condition briefy cannot check must not quietly allow the act, and must not invent a
- *  refusal the owner did not write either. */
-const bindsAs = (c: Compiled, f: Facts): 'deny' | 'ask' | null => {
-  if (c.condition === null) return c.kind;
-  const held = holds(c.condition, f);
-  if (held === null) return 'ask';
-  return held === !c.condition.negated ? c.kind : null;
-};
+/** One rule, ready to be matched: what it forbids or gates, how it decides, and which reading of the act it is tried
+ *  on (`memory/rules.ts matchersOf`). A rule binds whenever it matches: no day, branch or mode is read out of its words. */
+type Compiled = { readonly id: number; readonly rule: string; readonly kind: 'deny' | 'ask'; readonly patterns: readonly RegExp[]; readonly verb: RegExp | null; readonly reads: Matchers['reads']; readonly looks: boolean; readonly runs: boolean };
 
 /** The tools whose input is a shell line. */
 const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'command']);
@@ -124,15 +68,15 @@ const textOf = (act: Act): Readonly<Record<Matchers['reads'], string>> => {
  *  that holds them disagreed, and a rule announced as held by the judge was never in it (§25). */
 export const compileStanding = (rules: readonly { readonly id: number; readonly text: string }[]): readonly Compiled[] =>
   rules.flatMap((row) => {
-    const standing = standingOf(row.text);
+    // What a rule forbids, never where it holds: a row's place is its repo, as in `ratchet.ts compileRule`.
+    const standing = standingOf(whereSaid(row.text).line);
     if (standing === null) return [];
     const compiled = compileRule(row.text);
     if (compiled.target !== 'judge' && compiled.target !== 'ask' && compiled.target !== 'jail') return [];
-    const { body, condition } = splitCondition(standing.body);
-    const { patterns, verb, reads, looks, runs } = matchersOf(body);
+    const { patterns, verb, reads, looks, runs } = matchersOf(standing.body);
     if (patterns.length === 0) return [];
     const kind = standing.kind === 'ask' || compiled.target === 'ask' ? ('ask' as const) : ('deny' as const);
-    return [{ id: row.id, rule: row.text, kind, patterns: patterns.map(toRegex), verb: verb === null ? null : toRegex(verb), condition, reads, looks, runs }];
+    return [{ id: row.id, rule: row.text, kind, patterns: patterns.map(toRegex), verb: verb === null ? null : toRegex(verb), reads, looks, runs }];
   });
 
 /** **Deny before ask.** Where two rules cover one act, the stricter one is the one the owner meant to be obeyed. */
@@ -158,22 +102,18 @@ const looksOnly = (act: Act): boolean => {
  *  exactly what the product does.
  *
  *  **A report is words about acts, not an act** (S95): the acts it tells of met this table when they ran. */
-export const rulingOn = (table: readonly Compiled[], act: Act, facts: Facts = clockOnly()): Ruling => {
+export const rulingOn = (table: readonly Compiled[], act: Act): Ruling => {
   // …and so is every call whose input is a message — a brief, a question, a note, the turn's bookkeeping: it quotes
   // words and touches nothing they name (`describe.ts saysOnly`).
   if (isReport(act.tool) || saysOnly(act.tool)) return ALLOW;
   const text = textOf(act);
   if (text.act === '') return ALLOW;
-  const live = table.flatMap((c) => {
-    const kind = bindsAs(c, facts);
-    return kind === null ? [] : [{ c, kind }];
-  });
   // A rule about changing a thing is not asked of a call that only looks at it (`rules.ts matchersOf`).
   const looking = looksOnly(act);
   const saidTo = (c: Compiled): string => (c.reads === 'act' && SHELL_TOOLS.has(act.tool) ? ruledOn(text.act, c) : text[c.reads]);
   const matches = (c: Compiled): boolean => (c.looks || !looking) && c.patterns.some((p) => p.test(saidTo(c))) && (c.verb === null || c.verb.test(`${act.tool} ${saidTo(c)}`));
-  const hit = ORDER.flatMap((kind) => live.filter((l) => l.kind === kind)).find(({ c }) => matches(c));
-  return hit === undefined ? ALLOW : { kind: hit.kind, rule: hit.c.rule, id: hit.c.id };
+  const hit = ORDER.flatMap((kind) => table.filter((c) => c.kind === kind)).find(matches);
+  return hit === undefined ? ALLOW : { kind: hit.kind, rule: hit.rule, id: hit.id };
 };
 
 /** One of briefy's own acts, as the judge reads it: the verb, and the sentence that says what it would do. The
@@ -204,10 +144,7 @@ const unconfinedHold = (deps: OwnDeps, verb: OwnVerb): string | null => {
   return jail.value === 'off' ? `nothing was ${PAST[verb]} on its own: the jail is off (BRIEFY_JAIL=off), so this daemon's workers run unconfined — the same command typed yourself still runs` : null;
 };
 
-const ruleRuling = (rules: readonly Memory[], act: Act, facts: () => Facts = clockOnly): Ruling => {
-  const table = compileStanding(withDefaults(rules).map((m) => ({ id: m.id, text: m.text })));
-  return rulingOn(table, act, table.some((c) => c.condition !== null) ? facts() : clockOnly());
-};
+const ruleRuling = (rules: readonly Memory[], act: Act): Ruling => rulingOn(compileStanding(withDefaults(rules).map((m) => ({ id: m.id, text: m.text }))), act);
 /** Who holds a spent override, per store, by rule and task. `whole`: one act of Briefy's own, whose every check
  *  is that act's, held until its call ends. Otherwise a plain `/override`, spent by one call of that task: "the next action it
  *  refuses, once" — so that call's other checks pass and nothing after. One call meets the hook and then the gate
@@ -334,11 +271,11 @@ export const mayBriefy = async (deps: OwnDeps, verb: OwnVerb, what: string): Pro
  *  is not `allow` is counted on that rule's ratchet (M12), and a pending `/override` lets this one act through
  *  and is spent — the same bargain a deny has always had, now extended to an ask. */
 export const judgeOf =
-  (store: Store, facts: () => Facts = clockOnly, task?: string | null) =>
+  (store: Store, task?: string | null) =>
   (act: Act): Ruling => {
     const rules = store.byKind('rule');
     if (!rules.ok) return ALLOW;
-    return spendOverride(store, ruleRuling(rules.value, act, facts), act, task);
+    return spendOverride(store, ruleRuling(rules.value, act), act, task);
   };
 
 /** **The rules on a call of Briefy's own tools, at the one door every route's calls pass** (`dispatch.ts`): the rule that

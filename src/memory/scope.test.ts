@@ -150,9 +150,9 @@ describe('a line taught for one repo (row 53)', () => {
     expect(one.ok && one.value.ack).toMatch(/^kept m1 for api: never touch plan\.md — /u);
     const yours = api.propose({ text: 'never touch schema.sql', kind: 'rule', source: 'import:~/.codex/AGENTS.md' });
     expect(yours.ok && yours.value.ack).toMatch(/^kept m2 everywhere: never touch schema\.sql — /u);
-    // One line, two rules, the first already held everywhere: each is said where it truly holds.
+    // One line is one row, in the words it was said, held where it was said.
     const two = taught(api, "don't touch schema.sql and ask before pushing anything shared", 'rule');
-    expect(two.ok && two.value.ack).toBe('kept everywhere: m2 never touch schema.sql (refused by the judge) · kept for api: m3 ask me before push when anything shared (a card every time). Right? — say it again differently to correct it');
+    expect(two.ok && two.value.ack).toMatch(/^kept m3 for api: don't touch schema\.sql and ask before pushing anything shared — /u);
     const lines = memoryLines(listMemories(h.store, { repo: API, kind: 'rule' }), Date.now());
     const here = (id: number): boolean | undefined => lines.find((l) => l.startsWith(`m${String(id)} `))?.includes(' · this repo · ');
     expect([here(1), here(2), here(3)]).toEqual([true, false, true]);
@@ -177,17 +177,17 @@ describe('a line said for this project (row 91)', () => {
     const h = bootHarness();
     const api = createCurator(h.store, h.bus, API);
     const ends = api.propose({ text: 'never merge into master in this repo', kind: 'rule', source: 'turn:t1' });
-    expect(ends.ok && ends.value.ack).toMatch(/^kept for api: m1 never merge into master \(refused by the judge\)\. Right\?/u);
+    expect(ends.ok && ends.value.ack).toMatch(/^kept m1 for api: never merge into master in this repo — the judge refuses it/u);
     expect(repoOf(h, idOf(ends))).toBe(API);
     expect(inApiAlone(h)).toEqual(['deny', 'allow']);
     const leads = api.propose({ text: 'for this project: never push to main', kind: 'rule', source: 'turn:t1' });
-    expect(leads.ok && leads.value.ack).toMatch(/^kept for api: m2 never push to main \(refused by the judge\)/u);
+    expect(leads.ok && leads.value.ack).toMatch(/^kept m2 for api: for this project: never push to main — the judge refuses it/u);
   });
 
   it('reads a line that leads with where it holds as the rule it is, through the door a typed line takes', () => {
     const h = bootHarness();
     const said = keep(createCurator(h.store, h.bus, API), { text: "for this repo: don't merge to master", source: 'turn:t1' });
-    expect(said).toMatch(/^kept for api: m1 never merge to master \(refused by the judge\)/u);
+    expect(said).toMatch(/^kept m1 for api: for this repo: don't merge to master — the judge refuses it/u);
     expect(inApiAlone(h)).toEqual(['deny', 'allow']);
   });
 

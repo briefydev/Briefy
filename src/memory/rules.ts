@@ -375,8 +375,7 @@ export const literalVerbOf = (body: string): string | null => LITERAL_VERB.exec(
  *  the advice it is instead of being announced as enforced (§25).
  *
  *  A rule whose object cannot be read but whose **verb** is a literal word in the act — merge, deploy, push —
- *  matches on that verb alone. "no deploys on fridays" names no object and means every deploy; the narrowing it
- *  does carry is the Friday, and that is a condition, not a target. */
+ *  matches on that verb alone. */
 /** `reads`: what the patterns are tried on — the act as it runs, or the act **and what it writes into the history**. A rule
  *  judges the action as the shell runs it, not words inside a message (decided 2026-11-16), so a rule on a command never
  *  reads a commit's message; the co-author trailer is no such word but what the commit adds, so its rule reads it. */

@@ -226,9 +226,8 @@ describe('briefy’s own acts go through the judge (P11 gap 3)', () => {
     const yes = await mayBriefy({ store, asker: asker('allow') }, 'merge', 'briefy/t4 into main');
     expect(yes.ok).toBe(true);
     expect(asked[0]).toContain('briefy is about to merge briefy/t4 into main');
-    // P13: what is kept, and therefore what the card names, is the **compiled form** — the line the owner was
-    // read back before it was enforced. The sentence they typed rides on the row as its `why`.
-    expect(asked[0]).toContain('ask me before merge to main');
+    // The card names the rule in the words it was said.
+    expect(asked[0]).toContain("your rule: don't merge to main without my permission");
     const no = await mayBriefy({ store, asker: asker('deny') }, 'merge', 'briefy/t4 into main');
     expect(no.ok).toBe(false);
     expect(no.ok ? '' : no.error).toContain('nothing was merged');
@@ -384,13 +383,13 @@ describe('an override is for one piece of work, not one check', () => {
       expect([judgeOf(store)(readPkg).kind, judgeOf(store)(readPkg).kind]).toEqual(['allow', 'allow']);
       // The task's first call spends it at its hook — on the light route as `write_file {path}` — and its gate, later and
       // as `Write {file_path}`, passes too. "Once" means once: the same act again, or any other, is refused.
-      const task = judgeOf(store, undefined, '22');
+      const task = judgeOf(store, '22');
       expect(task({ tool: 'write_file', input: { path: '/repo/package.json', content: 'x' } }).kind).toBe('allow');
       await Promise.resolve();
       const gate = { tool: 'Write', input: { file_path: '/repo/package.json' } };
       expect([task(gate).kind, task(gate).kind, task(editPkg).kind]).toEqual(['allow', 'deny', 'deny']);
       // Another task, and the chat once it is spent, meet the rule again.
-      expect([judgeOf(store, undefined, '23')(editPkg).kind, judgeOf(store)(readPkg).kind]).toEqual(['deny', 'deny']);
+      expect([judgeOf(store, '23')(editPkg).kind, judgeOf(store)(readPkg).kind]).toEqual(['deny', 'deny']);
       const after = store.ratchetOf(id);
       expect(after.ok && after.value !== null ? [after.value.pending, after.value.lastOverride?.why] : null).toEqual([false, 'add the stats script']);
       expect(whyText(store, `m${String(id)}`, '/repo')).toContain('last overridden');
@@ -410,7 +409,7 @@ describe('an override is for one piece of work, not one check', () => {
     try {
     store.overridden(ruleId(store), 1, 'one patch');
     // A Codex patch is checked file by file in one go: one call.
-    const task = judgeOf(store, undefined, '22');
+    const task = judgeOf(store, '22');
     const lock = { tool: 'Edit', input: { file_path: '/repo/sub/package.json' } };
     expect([task(editPkg).kind, task(lock).kind]).toEqual(['allow', 'allow']);
     await Promise.resolve();

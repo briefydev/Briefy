@@ -2,19 +2,18 @@
 // writes a `valid_to` when a line says "for this week" or "as of yesterday"). "staging is frozen until friday" and
 // "skip the e2e suite this week" were kept for good — a person's word never expires (`curator.ts expiryFor`) — so
 // both rode every brief long after that Friday. A rule's day word was worse: it was read as the rule's condition,
-// and "never merge to main until friday" was kept as "never merge to main until on fridays", refused on Fridays
-// alone, the opposite of what was typed (`conditions.ts` DAY, proven 2026-10-06).
+// and "never merge to main until friday" was refused on Fridays alone, the opposite of what was typed.
 //
 // The end a line names is read here, by code, once, at save time: a closed vocabulary of the ways a person bounds a
 // fact in time. "until the release", "for now" or "until it is fixed" name no day, and keep no end. A span is only a
 // forward one — "for the next 3 days" — because "the token is valid for 7 days" describes the token, not the fact.
 import { localDay } from '../core/time.js';
-import { DAYS } from './conditions.js';
 
 /** `at`: the first instant the fact no longer holds. `words`: what said so. `rest`: the line without them. */
 export type End = { readonly at: number; readonly words: string; readonly rest: string };
 
 const DAY_MS = 86_400_000;
+const DAYS: readonly string[] = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const WEEK_DAYS = 7;
 const MONTH_CHARS = 3;
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
