@@ -26,7 +26,7 @@ import { cliSession } from '../evals/e162/arm-cli.js';
 import { roomArgs } from './codex-room.js';
 import { join } from 'node:path';
 import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
-import { CALLS_DIR, hookHash, hooksFileIn, UNHELD, UNMETERED } from './codex-hooks.js';
+import { CALLS_DIR, hookHash, hooksFileIn, UNHELD } from './codex-hooks.js';
 import { z } from 'zod';
 import { HEAD_REFUSAL, keepingHead } from './head-guard.js';
 import { taskConstraints } from './task-constraints.js';
@@ -601,13 +601,16 @@ describe('a codex worker asks Briefy before every call', () => {
     expect(said === '' ? null : JSON.parse(said)).toEqual(reason === null ? null : refusedWith(`forbidden by rule: ${reason}`));
   });
 
-  // 2026-11-16, CLI 0.166.0 on a stand-in: a parent and its sub-agent made 5 requests, and the turn's totals said 3.
-  it('refuses its own sub-agent the budget let through, since its spend would go unread, and gives its unit back', async () => {
-    const { home, cwd, ended, worker } = await heldWorker();
+  // Its spend is read from the sub-agent's own session log (`codex-usage.ts`), so the budget's word is the only one.
+  it('lets its own sub-agent start where the rules let it, and keeps the unit the budget lent', async () => {
+    const forbid = vi.fn<SpawnOptions['forbid']>().mockReturnValue(null);
+    const { home, cwd, ended, worker } = await heldWorker({ forbid });
     try {
-      const said = await fireHook(String(callHook(home).handler['command']), codexCall(cwd, 'collaborationspawn_agent', { message: 'look around', task_name: 'probe' }));
-      expect(JSON.parse(said)).toEqual(refusedWith(UNMETERED));
-      expect(ended).toEqual(['exec-1']);
+      const input = { message: 'look around', task_name: 'probe' };
+      const said = await fireHook(String(callHook(home).handler['command']), codexCall(cwd, 'collaborationspawn_agent', input));
+      expect(said).toBe('');
+      expect(forbid).toHaveBeenCalledExactlyOnceWith('collaborationspawn_agent', input, 'exec-1');
+      expect(ended).toEqual([]);
     } finally { await worker.close(); }
   });
 

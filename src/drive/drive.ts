@@ -273,14 +273,17 @@ const REPLAY_CALLS = 1;
 const replayed = async (d: DriveDeps, ask: Ask, kept: Kept, began: number): Promise<Outcome | null> => {
   if (d.replay === null || d.profile() === 'plan') return null;
   const r = await d.replay(kept);
-  if (r.held) {
+  // An answer hands back what the site said; answers with no words are none, and the page is read instead.
+  const said = r.held ? saidOf(r.words ?? '') : [];
+  if (r.held && said.length > 0) {
     d.flows.ran(kept.id);
     d.log(`${d.words.hands}: a known flow, replayed — ${String(kept.requests.length)} requests answered as before, no tab`);
     const ms = Date.now() - began;
     const clock: Clock = { modelMs: 0, handsMs: ms, calls: REPLAY_CALLS };
-    return outcomeOf({ done: true, line: `${HEAD[ask.kind].done}: ${ask.goal} · ${counted({ steps: 0, turns: 0, ms, clock, hands: d.words.hands })} · replayed`, findings: kept.steps.filter((x) => x.step === 'expect').map((x) => ({ check: stepSaid(x), ok: true })), turns: 0, usd: 0, ms, why: '', clock });
+    return { ...outcomeOf({ done: true, line: `${HEAD[ask.kind].done}: ${ask.goal} · ${counted({ steps: 0, turns: 0, ms, clock, hands: d.words.hands })} · replayed`, findings: kept.steps.filter((x) => x.step === 'expect').map((x) => ({ check: stepSaid(x), ok: true })), turns: 0, usd: 0, ms, why: '', clock }), said };
   }
-  if (r.why !== null) d.log(`${d.words.hands}: the replay fell — ${r.why}; the page instead`);
+  const why = r.held ? 'the site\'s answers had no words' : r.why;
+  if (why !== null) d.log(`${d.words.hands}: the replay fell — ${why}; the page instead`);
   return null;
 };
 
@@ -397,7 +400,7 @@ export const driveGoal = async (d: DriveDeps, ask: Ask): Promise<Result<Outcome,
     const r = driver(timed, ask, hands, { first: first.value, kept });
     const filled = routinesMay(d, kept) ? await routineFor(ask.goal, d.flows.onSite(d.words.hands, siteOf(ask.start)), timed.cheap) : null;
     const ready = filled === null ? await planned(timed, r, ask, kept) : ran(timed, r, filled);
-    if (!ready.ok) return ok(outcomeOf({ done: false, line: `not done: ${ready.error}`, findings: [], turns: r.s.turns, usd: usd(), ms: r.elapsed(), why: ready.error, clock: clock.read() }));
+    if (!ready.ok) return ok({ ...outcomeOf({ done: false, line: `not done: ${ready.error}`, findings: [], turns: r.s.turns, usd: usd(), ms: r.elapsed(), why: ready.error, clock: clock.read() }), said: saidOf(r.s.look.text), at: hands.where() });
     if (d.profile() === 'plan') return ok(outcomeOf({ done: false, line: `plan: ${String(r.s.steps.length)} steps for “${ask.goal}” — nothing run, the dial is on plan`, table: r.s.steps.map((x, i) => [String(i + 1), stepSaid(x)]), findings: [], turns: r.s.turns, usd: usd(), ms: r.elapsed(), why: '', clock: clock.read() }));
     return ok(await carried({ d: timed, r, ask, hands, filled: filled !== null && !filled.proven }, usd, clock.read));
   } finally {

@@ -1567,9 +1567,10 @@ describe('driveGoal', () => {
     const flows = createFlows();
     const key = { hands: 'browser', origin: 'https://app.example', goal: 'the list has milk' };
     flows.put(key, { start: 'https://app.example/list', steps: [{ step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }], prints: [null, null], requests: [{ method: 'GET', url: 'https://app.example/list', type: 'html' }] });
-    const held = rig({ page: page(), plans: [], flows, replay: () => Promise.resolve({ held: true }) });
+    const held = rig({ page: page(), plans: [], flows, replay: () => Promise.resolve({ held: true, words: 'List milk eggs' }) });
     const holds = await outcomeOf(held, ask({ kind: 'check', goal: 'the list has milk' }));
     expect(holds.line).toMatch(/^holds: the list has milk · 0 steps · 0 turns · [\d.]+ s \(model 0\.0 · browser [\d.]+\) · 1 call · replayed$/u);
+    expect(holds.said).toEqual(['List milk eggs']);
     expect(holds.calls).toBe(1);
     expect(holds.modelMs).toBe(0);
     expect(holds.handsMs).toBe(holds.thoughtMs);
@@ -1585,6 +1586,12 @@ describe('driveGoal', () => {
     const planned = rig({ page: page(), plans: [], flows, profile: () => 'plan', replay: () => Promise.resolve({ held: true }) });
     const plan = await outcomeOf(planned, ask({ kind: 'check', goal: 'the list has milk' }));
     expect(plan.line).toMatch(/^plan: 2 steps/u);
+    // Answers with no words are no answer: the page is read, and its words come back.
+    const wordless = rig({ page: page(), plans: [], flows, replay: () => Promise.resolve({ held: true, words: ' ' }) });
+    const read = await outcomeOf(wordless, ask({ kind: 'check', goal: 'the list has milk' }));
+    expect(wordless.logged[0]).toBe('browser: the replay fell — the site\'s answers had no words; the page instead');
+    expect(wordless.asked.some((c) => c.type === 'navigate')).toBe(true);
+    expect(read.said).toEqual(['List', 'nothing yet']);
   });
 
   it('a kept flow\'s press by its words is read like any other: "Place order" is the money card on every dial (security pass 2026-09-25)', async () => {

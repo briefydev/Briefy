@@ -1,14 +1,14 @@
 // One command on this machine, as the user (task row 84), for a model with no shell of its own: run once, as the person,
 // a card first only for what the one reading names (`hard-limit.ts`) or the dial keeps — and never from a phone.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { describe, expect, it, vi } from 'vitest';
 import { paths } from '../core/paths.js';
 import { askingPermits, createDispatcher, type Dispatcher } from '../harness/dispatch.js';
 import { fixtureRepo, tempDir } from '../workers/fixture.js';
-import { toolCtx, watchedCtx } from './fixture.js';
+import { branchesIn, remotePair, toolCtx, watchedCtx } from './fixture.js';
 import { createRegistry } from './registry.js';
 import { shell } from './shell.js';
 import type { ToolContext } from './types.js';
@@ -93,7 +93,7 @@ describe('the shell tool', () => {
   });
 
   it('promises no stop where the line’s own shell ended at once, as one that backgrounds its program does', async () => {
-    vi.spyOn(runner, 'startShell').mockImplementation((_cwd, _command, _jail, ended) => { ended?.(456); return Promise.resolve(ok(456)); });
+    vi.spyOn(runner, 'startShell').mockImplementation((_cwd, _command, _jail, o) => { o?.ended?.(456); return Promise.resolve(ok(456)); });
     try {
       const ctx = toolCtx();
       expect(await shell.invoke({ command: 'sleep 30 &', background: true }, { ...ctx, turnLine: 'sleep 30 &' })).toEqual({ ok: true, value: 'pid 456, this line\'s own shell, ended at once: what it left running is not Briefy\'s to stop — a kill line stops it' });
@@ -103,7 +103,7 @@ describe('the shell tool', () => {
 
   onHost('tells its starter when a program left running ends by itself', async () => {
     const ended = vi.fn();
-    const started = await runner.startShell(await folder(), 'true', undefined, ended);
+    const started = await runner.startShell(await folder(), 'true', undefined, { ended });
     await vi.waitFor(() => { expect(ended.mock.calls).toEqual([[started.ok ? started.value : 0]]); });
   });
 
@@ -131,7 +131,7 @@ describe('the shell tool', () => {
       expect(run.mock.calls.map(([, command, jail]) => [command, jail])).toEqual([['npm test', undefined], ['npm publish', undefined]]);
       expect(await shell.invoke({ command: 'npm run dev', background: true }, ctx)).toEqual({ ok: true, value: 'running on, pid 123: shell with stop: 123 stops it' });
       // It ended by itself: forgotten, so the number is never signalled once the system gives it to another program.
-      start.mock.calls.at(-1)?.[3]?.(123);
+      start.mock.calls.at(-1)?.[3]?.ended?.(123);
       const ended = await shell.invoke({ command: 'kill 123', stop: 123 }, ctx);
       expect(ended.ok ? '' : ended.error).toContain('or it has ended');
       // A desk command's answer says nothing here sees its window; one that reads (pgrep) does not.
@@ -207,6 +207,23 @@ describe('the shell tool', () => {
         expect(look.value.rules.writes(join(cwd, 'new-file.txt'))).toBe(false);
       }
     } finally { vi.restoreAllMocks(); }
+  });
+});
+
+describe('a push in a line, asked as git starts it', () => {
+  it('asks at a push the line’s words do not show, and once at one they do', async () => {
+    const { work, remote } = await remotePair();
+    writeFileSync(join(work, 'ship.sh'), '#!/bin/sh\ngit push -q origin HEAD:main\n');
+    chmodSync(join(work, 'ship.sh'), 0o755);
+    const asked: string[] = [], answers = ['n', 'y'];
+    const ctx: ToolContext = { ...toolCtx(work), ...dialAt('auto-edits'), ask: (text) => { asked.push(text); return Promise.resolve(answers.shift() ?? 'n'); } };
+    try {
+      const refused = await shell.invoke({ command: './ship.sh' }, ctx);
+      expect([refused.ok, branchesIn(remote)]).toEqual([false, '']);
+      expect(asked).toEqual([askedOf('./ship.sh', `it publishes: git sends HEAD to refs/heads/main to origin (${remote})`)]);
+      expect((await shell.invoke({ command: 'git push -q origin HEAD:main' }, ctx)).ok).toBe(true);
+      expect([asked.length, branchesIn(remote)]).toEqual([2, 'main']);
+    } finally { await endTurn(work, 't1'); }
   });
 });
 

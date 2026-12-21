@@ -381,9 +381,14 @@ this machine and shows how often it would have fired; then you choose whether it
   Controls marked “select by exact value” can select a requested value from their explicitly linked listbox.
   An already-open listbox can be selected without pressing or editing its hidden or covered opener.
   Duplicate matches, changed targets and unsupported popup styles stop for a fresh decision.
+  A step that names a control takes the control with exactly that name; when several only contain the name, it lists
+  them instead of pressing one. A pop-up over the control is named and left open, never closed for you.
   Pages already open before this feature was installed need a reload to load its browser helpers.
   Saved browser flows need checks of the final page's content to finish without another model check.
   Reaching a URL alone is not proof of success, including when a flow worked before.
+  Every answer, a saved flow's included, brings back the words the page showed, to the chat and to agents.
+  In an agent's own browser, a click whose result is unknown holds back only a repeat of that click until the page is
+  read again.
 - **Your phone.** `briefy pair` shows a QR. The board and every card that needs you reach your phone sealed end to end
   (AES-256-GCM), under a key the relay never sees. `briefy relay` runs the relay on your own network instead.
 - **Another machine.** `briefy --host you@workstation` opens the cockpit here on that machine's daemon, over your own
@@ -466,6 +471,11 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   Unreadable request authorities are refused without a permission card.
 - **Your logins, never Briefy's.** See [Your agents](#your-agents). Your own CLIs' login
   files are hidden inside the sandbox. A sign-in you make inside an agent's tab can stay in that agent's own home.
+- **Your home's dot-files are closed.** Every dot-file and dot-folder in your home is hidden from a worker, but package
+  caches (`.npm`, `.cache`, Maven's and Gradle's downloads), `.local`, git's settings and the files they include, version
+  managers' settings, and each folder on your `PATH` with the toolchain it lies in. Known logins stay hidden inside
+  those too. Your home's other folders stay readable. The line is drawn when the worker starts, so a dot-file made after
+  that is not hidden from it.
 - **What Briefy itself calls out to, and how to stop it.** No telemetry. Beside the models and CLIs you chose (a key
   you gave is asked for its vendor's model list): each time you open a window, and every hour, it asks `briefy.sh` whether a newer release is out, and an
   install made with the one-line installer then updates itself between agent turns; and once a day it fetches a public
@@ -487,7 +497,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   about. At manual and plan every command that does more than look is a card; on Briefy's own news, so it is on every
   dial below full-auto. A line that may lose a project file is kept first where a copy can be made, and `^Z` puts the
   files back. Temp folders are free to write and delete in. This is a reading of the command's text: a script can do what its line does not say, and
-  a program written on the line runs as a script does. Never from a phone. On Cursor and Copilot the card comes only
+  a program written on the line runs as a script does. A git push is the exception on Briefy's own shell (a chat on an
+  API key or a local model): git asks at the push itself, so one from a script, an alias or another program takes the
+  card too, naming what it sends and where. Never from a phone. On Cursor and Copilot the card comes only
   for the calls their CLI asks about; what it allows by itself, Briefy shows and does not hold.
 - **The chat does not wait on its workers.** It hands work out and ends its answer. On full-auto, once all the work it
   handed out has ended, it takes one turn by itself: it goes on with what you asked, or says how the work ended. Below
