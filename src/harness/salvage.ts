@@ -5,12 +5,12 @@
 // verifier as a report the harness writes from git — every changed path, a summary that says what happened, and no
 // confidence — and the repo's own checks decide, exactly as they would for a report the worker wrote. A leg with
 // nothing committed stays the failure it was: there is nothing to judge.
-import { lstat } from 'node:fs/promises';
+import { lstat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { err, mapErr, ok, tryCatch, type Result } from '../core/result.js';
 import { refRootOf } from '../core/branch.js';
 import { wholeSubject } from '../core/phrase.js';
-import { riskOf } from '../core/secrets.js';
+import { keysHeld } from '../providers/keys.js';
 import { taskTrace } from '../workers/coauthor.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { emptyReport, NO_REPORT, type Report } from '../workers/report.js';
@@ -245,20 +245,36 @@ const KEPT_AS: Readonly<Record<Ended, { readonly subject: string; readonly why: 
   died: { subject: 'Work in progress: kept when its worker stopped', why: 'The worker ended before it reported, with this uncommitted; nothing checked it. Kept so a correction or a person can take it up.' },
 };
 
+/** The changed paths to keep, past those `omitted`: null where none is left, or why none is — git's refusal, or a file
+ *  whose bytes hold a key Briefy holds (`keys.ts keysHeld`), each named. A file is a secret for what it holds, never its name. */
+const toKeep = async (cwd: string, omitted: readonly string[]): Promise<Result<readonly string[] | null, string>> => {
+  const status = await daemonGit(cwd, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], { raw: true });
+  if (!status.ok) return err(status.error.message);
+  const paths = named(status.value, true).filter((p) => !omitted.includes(p));
+  const keys = keysHeld();
+  const held = keys.length === 0 ? [] : await Promise.all(paths.map(async (p) => {
+    const body = await readFile(join(cwd, p)).catch(() => null);
+    return body !== null && keys.some((key) => body.includes(key));
+  }));
+  const keyed = paths.filter((_p, i) => held[i] === true);
+  if (keyed.length > 0) return err(`${keyed.join(', ')} ${keyed.length === 1 ? 'holds' : 'hold'} a key Briefy holds, so nothing is committed: take the key out and read it from the environment`);
+  return ok(paths.length === 0 ? null : paths);
+};
+
 /** **Work left uncommitted is not lost to a cap** (S110, with S61). #250 was stopped at a cap with twelve files
  *  changed and nothing committed, so its branch held nothing to merge or review. A task the budget or the watch stops
  *  keeps what its worktree holds as one commit on the detached HEAD its branch follows (`head.ts`) — never main's,
  *  never the landing branch's — with none of the checkout's hooks run. An ignored file never shows in the
- *  status, and a secret (`riskOf`) is left out even where the worker staged it: `commit --only` takes the paths named.
+ *  status. A file that holds a key Briefy holds keeps nothing back silently: the keep stops and names it.
  *  The kept commit's sha, null where nothing was left to keep, or why it could not be kept. */
 export const keep = async (cwd: string, taskId: string, reported?: { readonly message: string }, ended: Ended = 'stopped'): Promise<Result<string | null, string>> => {
   if (cwd === '' || taskId === '') return err('no worktree or task to keep work from');
   const tracked = reported === undefined ? [] : await keepRulesOut(cwd);
   const omitted = reported === undefined ? [] : (await ownPaths(cwd)).filter((p) => !tracked.includes(p));
-  const status = await daemonGit(cwd, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], { raw: true });
-  if (!status.ok) return err(status.error.message);
-  const paths = named(status.value, true).filter((p) => riskOf(p) !== 'secret' && !omitted.includes(p));
-  if (paths.length === 0) return ok(null);
+  const kept = await toKeep(cwd, omitted);
+  if (!kept.ok) return kept;
+  const paths = kept.value;
+  if (paths === null) return ok(null);
   const identity = await ensureCommitIdentity(cwd);
   if (!identity.ok) return err(`${IDENTITY_FAILED}: ${identity.error.message}`);
   if (reported !== undefined) return reportCommit(cwd, paths, reported);

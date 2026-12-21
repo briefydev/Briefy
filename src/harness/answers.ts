@@ -18,6 +18,7 @@ import { decided, tellAnswers, SUPERVISED, type Answer, type Ask, type Superviso
 import type { Result } from '../core/result.js';
 import { filedWord } from './filed-word.js';
 import { clip } from './landing.js';
+import { keysHeld } from '../providers/keys.js';
 
 export type Answerer = {
   /** Retry card answers once the runner has finished testing or acquired the worker for a resumed task. */
@@ -246,10 +247,9 @@ const answered = (bus: EventBus, ref: Pick<Ref, 'taskId' | 'question'>, o: Param
 const OWNERS_LINES = 6;
 const OWNERS_CHARS = 240;
 export const OWNERS_READ = 200;
-/** A value that is a secret by its own shape — a vendor key, a token, a private key — hidden where the person's words are
- *  carried; the words around it stay. */
-const SECRET_VALUE = /\b(?:sk-[\w-]{12,}|gh[opsur]_\w{20,}|xox[abeoprs]-[\w-]{10,}|AKIA[0-9A-Z]{16})|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/gu;
-export const secretsHidden = (text: string): string => text.replace(SECRET_VALUE, '[secret hidden]');
+/** A key Briefy holds (`keys.ts keysHeld`), hidden where the person's words are carried; the words around it stay, and
+ *  a value is never judged a secret by its look. */
+export const secretsHidden = (text: string): string => keysHeld().reduce((said, key) => said.replaceAll(key, '[secret hidden]'), text);
 const oneLine = (text: string): string => secretsHidden(text).replace(/\s+/gu, ' ').trim();
 const flat = (text: string): string => clip(oneLine(text), OWNERS_CHARS);
 

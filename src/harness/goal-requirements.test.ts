@@ -105,10 +105,11 @@ describe('protected goal requirements', () => {
   });
 
   // The owner, 2026-12-05: oversized owner requirements are carried whole, never failed or dropped.
-  it('carries requirements that name secrets with only real secret values hidden, and oversized ones whole', () => {
+  it('carries requirements that name secrets with only a key Briefy holds hidden, and oversized ones whole', () => {
     const f = fixture();
     try {
       const key = `sk-${'a'.repeat(20)}`;
+      vi.stubEnv('OPENAI_API_KEY', key);
       expect(f.store.updateGoal(f.goal.id, { owner: `login: redirect loop · read the database URL from .env · rename GITHUB_TOKEN · key ${key}` }).ok).toBe(true);
       const words = protectedTaskGoal(f.store, f.taskId);
       expect([words.includes('login: redirect loop · read the database URL from .env · rename GITHUB_TOKEN · key [secret hidden]'), words.includes(key)]).toEqual([true, false]);
@@ -117,7 +118,7 @@ describe('protected goal requirements', () => {
       const brief = buildBrief(f.store, { repo: '/protected-goal', taskId: f.taskId, line: 'Build import' });
       expect(brief.text).toContain(owner.trim());
       expect(brief.droppedItems[OWNERS_SEGMENT]).toEqual([]);
-    } finally { f.store.close(); }
+    } finally { f.store.close(); vi.unstubAllEnvs(); }
   });
 
   it('holds unreadable or replaced original references instead of trusting a checkpoint', () => {
