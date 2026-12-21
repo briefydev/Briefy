@@ -40,7 +40,7 @@ export const elsewhereOf = async (git: Git, store: Pick<Store, 'byKind'>, repo: 
   const here = await git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
   if (here.ok && here.value.trim() === into.value) return ok(null);
   const known = await git(repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${into.value}`]);
-  return known.ok ? ok(into.value) : err(`your rule says merge into ${into.value}, and this repo has no branch ${into.value} — make it, or /forget ${memoryRef(into.id)}`);
+  return known.ok ? ok(into.value) : err(`your ${into.id === 0 ? 'setting' : 'rule'} says merge into ${into.value}, and this repo has no branch ${into.value} — make it, or ${into.id === 0 ? 'change the target branch in /settings' : `/forget ${memoryRef(into.id)}`}`);
 };
 
 /** What holds the merge back now, asked once the gate is green and before the branch moves (`merge-wait.ts stillClear`):

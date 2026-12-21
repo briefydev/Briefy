@@ -34,6 +34,7 @@ import * as throwaway from './throwaway.js';
 import * as diffBase from './diff-base.js';
 import { evidenceBriefOf } from './merge-queue.js';
 import { cleanReviewRecord, recordCleanVerdict } from './review-fixture.js';
+import { holdSettings } from '../core/setting.js';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
@@ -223,6 +224,13 @@ describe('work lands on the branch your rule names, past your checkout (row 93)'
     keepRule({ store: r.store }, 'always merge into staging', r.repo);
     const said = await elsewhereOf(git, r.store, r.repo);
     expect(said.ok ? '' : said.error).toMatch(/^your rule says merge into staging, and this repo has no branch staging — make it, or \/forget m\d+$/u);
+    // A branch kept as a setting is taken back in the settings, not forgotten.
+    holdSettings({ [r.repo]: { into: 'qa' } });
+    try {
+      expect(await elsewhereOf(git, r.store, r.repo)).toEqual({ ok: false, error: 'your setting says merge into qa, and this repo has no branch qa — make it, or change the target branch in /settings' });
+    } finally {
+      holdSettings({});
+    }
   });
 });
 
