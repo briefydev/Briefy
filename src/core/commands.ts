@@ -1,6 +1,5 @@
 // Slash commands (R7): one list feeds the front's /help and the client's completion menu.
 // Its argument hints and descriptions belong to client help's wording, even though the catalog is shared.
-import { withinOneEdit } from './tokens.js';
 
 /** What a command acts on. The menu stops helping after the command name when forty-three of them arrive as one
  *  flat list (the surface list, 2.1c iii): a developer looking for "how do I undo that merge" is scanning a wall
@@ -97,8 +96,7 @@ export const COMMANDS: readonly Command[] = [
   { name: '/help', args: '[topic]', help: 'Show commands', more: '/help <command>: one command.\n/help <group>: a group of commands.\n/help all: every command.' , group: 'system' },
   // Typed, and off the menu (`menu: false`). The relay and a script have no dialogs, so the typed form stays a
   // handler for every one of them; what the menu does not list is a choice about the **menu**, which is a list of things
-  // to do and not a list of everything that answers. `noSuchCommand` still knows them, so a near miss suggests
-  // one and `/help` does not offer one.
+  // to do and not a list of everything that answers. `/help all` still lists them, and `/help` does not offer one.
   { name: '/use', args: '<id>', help: 'Switch the chat model and keep it' , group: 'model', menu: false },
   { name: '/role', args: '<role> [model|clear]', help: 'Choose the model for a role', more: '/role <role>: show the choice.\n/role <role> <model>: set it. The worker also takes opus, sonnet or haiku.\n/role <role> clear: clear it, for example /role reviewer clear.' , group: 'model', menu: false },
   { name: '/models', args: '', help: 'List every model and what a turn costs', more: 'Also each role’s model, with the rule that chose it.' , group: 'model', menu: false },
@@ -208,17 +206,12 @@ const WENT: Readonly<Record<string, string>> = {
   '/quit': '/exit leaves briefy; the daemon keeps running',
 };
 
-const nearName = (name: string): string | undefined => COMMANDS.find((c) => withinOneEdit(c.name, name))?.name;
+/** Whether a slash name the table lacks is one that was cut: the only other exact name a line runs as a command by. A
+ *  near miss is no command: the line is the chat model's, which can ask whether a command was meant. */
+export const wasCut = (name: string): boolean => WENT[name] !== undefined;
 
-/** Whether a slash name the table lacks still meant a command: a cut name, or one edit from a name in the table. */
-export const meantCommand = (name: string): boolean => WENT[name] !== undefined || nearName(name) !== undefined;
-
-/** What a slash line no handler takes is answered with: where a cut command went, or the one it is a keystroke from. */
+/** What a slash line no handler takes is answered with: where a cut command went, or where every command is listed. */
 export const noSuchCommand = (said: string): string => {
-  const line = said.trim();
-  const [first = ''] = line.split(/\s+/u);
-  const went = WENT[first];
-  if (went !== undefined) return `no such command: ${first} — ${went}`;
-  const near = nearName(first);
-  return `no such command: ${first}${near === undefined ? ' — /help all lists every command' : ` — did you mean ${near}${line.slice(first.length)}?`}`;
+  const [first = ''] = said.trim().split(/\s+/u);
+  return `no such command: ${first} — ${WENT[first] ?? '/help all lists every command'}`;
 };
