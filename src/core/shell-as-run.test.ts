@@ -1,7 +1,7 @@
 // What a line does is read off the line as it runs: the messages git and `gh` only keep taken out (task 8, 2026-11-15),
 // and each plain word as the shell hands it (PR #229 follow-up). Everything a program runs, expands or reaches stays.
 import { describe, expect, it } from 'vitest';
-import { asRun, keptBy } from './shell-as-run.js';
+import { asRun } from './shell-as-run.js';
 
 const cases = (rows: readonly (readonly [string, string])[]): void => {
   for (const [line, own] of rows) expect([line, asRun(line)]).toEqual([line, own]);
@@ -45,19 +45,6 @@ describe('a message git or gh only keeps is taken out of the line', () => {
       'echo "git push" | sh',
       'watch "git push"',
     ]) expect(asRun(line)).toBe(line);
-  });
-});
-
-// The co-author rule reads what a commit writes (task rows 93 and 97): the messages taken out above, handed back.
-describe('what a line keeps is handed back as its program receives it', () => {
-  it('gives each message taken out, a body’s and a -c program’s too, and nothing where none is kept', () => {
-    for (const [line, kept] of [
-      ['git commit -qm \'feat: x\' -m "Signed-off-by: A <a@b>"', 'feat: x\nSigned-off-by: A <a@b>'],
-      ["git commit -F - <<'EOF'\nfeat: x\n\nSigned-off-by: A <a@b>\nEOF", 'feat: x\n\nSigned-off-by: A <a@b>\n'],
-      ["/bin/zsh -lc 'git add a && git commit -m \"Signed-off-by: A <a@b>\"'", 'Signed-off-by: A <a@b>'],
-      ['git commit -m "$(git push)" && grep -r Signed-off-by .', ''],
-    ] as const) expect([line, keptBy(line)]).toEqual([line, kept]);
-    expect(keptBy("git commit -m \"$(cat <<'EOF'\nfeat: x\n\nSigned-off-by: A <a@b>\nEOF\n)\"")).toContain('\n\nSigned-off-by: A <a@b>\n');
   });
 });
 

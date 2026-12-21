@@ -131,7 +131,7 @@ it('preserves a committed stop before native dispatch while allowing authoritati
     const claim = assignment(s);
     const row = rowOf(s);
     expect(requestTaskStop(s, row, 'stop now').ok).toBe(true);
-    expect(nativeSessionAuthority(s.store, '/r', s.id).ok).toBe(false);
+    expect(nativeSessionAuthority(s.store, s.id).ok).toBe(false);
     claim.retired();
     return Promise.resolve(ok(undefined));
   });

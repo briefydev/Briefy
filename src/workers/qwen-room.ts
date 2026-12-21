@@ -11,10 +11,10 @@
 //   writes; held): the first CLI's event names, payload and answer (`PreToolUseHookOutput`). In the room's own settings,
 //   which its agent writes, an agent's edit took them out the moment you opened `/hooks` (0.25.0 reads them all again
 //   there, measured 2026-10-10, task row 121); an extension it added, with hooks of its own, goes at every start. Qwen asks its own permission first and runs `PreToolUse` once you allow, so a
-//   never-rule is put to you again as its own question, the rule's words in it (`permissionDecision: "ask"`). Its title
+//   call the gate asks about is put to you again as its own question, its reason in it (`permissionDecision: "ask"`). Its title
 //   says it works (◐) or waits on you (✳) — the rung that sees an interrupt, which no hook says. Proven with a turn
 //   against a stand-in API (2026-10-03): SessionStart on the room's session, the prompt, the permission request and
-//   its notification, `PreToolUse` after the allow — asked again in the rule's words, refused when denied — the turn's
+//   its notification, `PreToolUse` after the allow — asked again with its reason, refused when denied — the turn's
 //   Stop with its answer, both titles; the repo's own hook never ran.
 // - **A session the room owns**: `--session-id` up front, `--resume` to take it up again, `-i` for a first prompt. That
 //   words `/tell` gave reach the session taken up again is proven on Gemini, not on Qwen.
@@ -38,7 +38,7 @@ import type { RoomVersions } from './room-cli.js';
 import { asGiven, doorLogin, roomDoor, type Readied } from './room-door.js';
 import type { Titles } from './room-signals.js';
 import { roomArgs } from './gemini-room.js';
-import { endsOf, type EventMap, heldFile, hooksFor, objectIn, sameNames, writeInstructionsTo, writeMade } from './room-home.js';
+import { type EventMap, heldFile, hooksFor, objectIn, sameNames, writeInstructionsTo, writeMade } from './room-home.js';
 
 const CLI = 'qwen';
 const KEY = 'OPENAI_API_KEY';
@@ -116,7 +116,6 @@ export const qwenHome = (o: Pick<Readied, 'home' | 'facts' | 'cwd' | 'masked'>):
 };
 
 export const qwenRoom = roomDoor({
-  ends: endsOf(EVENTS),
   held: heldFile(systemIn, { owned: true }),
   cli: CLI,
   versions: ROOM_VERSIONS,

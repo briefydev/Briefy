@@ -301,7 +301,7 @@ const sessionSaid = (r: Reopen, lease: Leased): string => {
 };
 /** **A worker with no jail, said on its task** (plan S1): with `BRIEFY_JAIL=off` the boot alert names no task, so each
  *  start says it on the row's worker line, where the task is read — not only in the daemon log. The daemon's own
- *  setting, read as the delivery hold reads it (`judge.ts unconfinedHold`). */
+ *  setting, read as the delivery hold reads it (`own-delivery.ts mayBriefy`). */
 export const UNCONFINED = 'no jail (BRIEFY_JAIL=off): this worker runs unconfined';
 const unconfined = (): boolean => { const jail = detectJailBackend(); return jail.ok && jail.value === 'off'; };
 /** And a checkout holding files git could not write as its commit has them says which, the same way (`unfaithful.ts`). */

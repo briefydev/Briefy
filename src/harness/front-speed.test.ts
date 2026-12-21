@@ -1,6 +1,6 @@
 // **Every reader of a raw line costs time in proportion to it** (2026-10-01). One 200 KB chat line held the daemon's
 // loop for 89 s, and every client of every repo read "disconnected": `front.ts run()` offers each line to readers
-// that run before any model — the router, the own-words grammar, the self-answer filter, then the memory, task or
+// that run before any model — the router, the self-answer filter, then the memory, task or
 // chat turn's own — and one regex among them cost the square of the line. A paste is a line too, so each reader is
 // weighed here on the shapes that broke one: a long word, many short ones, a run of spaces, the words a regex looks for.
 import { describe, expect, it } from 'vitest';
@@ -21,7 +21,7 @@ const READERS: Readonly<Record<string, () => Read>> = {
   'phoneRefusal (a command from a phone)': () => phoneRefusal,
   'keep (a memory turn)': () => {
     const h = bootHarness();
-    return (line) => keep(h.curator, { text: line, source: 'turn:t1' });
+    return (line) => keep(h.curator, { text: line, kind: 'feedback', source: 'turn:t1' });
   },
   'compileIntent (a task turn)': () => compileIntent,
   'needsBrowser (a task turn)': () => needsBrowser,
@@ -29,7 +29,7 @@ const READERS: Readonly<Record<string, () => Read>> = {
 
 /** The shapes, and what each one caught on 2026-10-01. */
 const SHAPES: Readonly<Record<string, (chars: number) => string>> = {
-  'one long word': (n) => fill('a', n), // own-words: `(\w+)\s*(.*?)` traded the word's letters
+  'one long word': (n) => fill('a', n), // a grammar's `(\w+)\s*(.*?)` traded the word's letters
   'many short words': (n) => fill('ab ', n),
   'a run of spaces': (n) => `a${fill(' ', n)}b`, // the intent compiler's clause split: cubic
   'a run of newlines': (n) => `a${fill('\n', n)}b`, // a goal's list test

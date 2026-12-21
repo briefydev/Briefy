@@ -28,7 +28,7 @@ if ((process.env['BRIEFY_HOME'] ?? '') === '') throw new Error('test fixtures ne
 
 /** Compiled rules with nothing in them: what a worktree test wants when the rules are not its subject (R7 —
  *  four test files had written this literal out, and each new field on `Compiled` had to be added to all four). */
-export const NO_RULES: Compiled = { rules: '', card: '', feedback: '', profile: '', settings: '', dropped: {} };
+export const NO_RULES: Compiled = { rules: '', card: '', feedback: '', profile: '', dropped: {} };
 
 /** Every folder `tempDir` made, removed as the process exits (task row 83). Inside the runners' own roots (`vitest.config.ts`,
  *  `scripts/evals.sh`) the root goes anyway; an eval or a trace started by hand writes into the developer's own temp dir,

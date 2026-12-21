@@ -510,15 +510,6 @@ describe('/pr', () => {
     expect(edited?.[edited.indexOf('--body') + 1]).toContain(`Updated ${kind === 'goal' ? 'ship the whole change' : 'add a file'}; the goal branch checks pass.`);
   });
 
-  it.each(['never push', 'never open a pull request', 'ask me before open a pull request'])('a rule saying "%s" blocks a new PR without a client', async (text) => {
-    const r = await withOrigin();
-    r.store.insertMemory({ kind: 'rule', text, source: 'test' });
-    const { gh, calls } = fakeGh();
-    const said = await prTask({ store: r.store, bus: createBus(), gh }, r.repo, r.id);
-    expect(said.ok).toBe(false);
-    expect(calls).toHaveLength(0);
-  });
-
   it('updates an existing standalone PR under a rule that forbids opening new PRs', async () => {
     const { r, d, calls } = await publisher();
     const opened = await prTask(d, r.repo, r.id);

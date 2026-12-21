@@ -6,7 +6,6 @@ import { EVENTS_BY_REPO, EVENTS_V32, eventLog, parseRows, SCOPES, type EventLog,
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { GOALS_HIGH_V70, GOALS_V10, GOALS_V14, GOALS_V15, GOALS_V28, GOALS_V36, GOALS_V39, GOALS_V9, goalStore, type GoalStore } from './store-goals.js';
 import { MEMORIES_SCHEMA, MEMORY_HIGH_V40, MEMORY_SCOPE_V13, MEMORY_SCOPE_V55, MEMORY_SCOPE_V56, memoryStore, type Memory, type MemoryContext, type MemoryStore } from './store-memories.js';
-import { RATCHET_V17, ratchetStore, type RatchetStore } from './ratchet.js';
 import { GRANTS_V18, grantStore, type GrantStore } from './grants.js';
 import { MARKS_V21, markStore, type MarkStore } from './store-marks.js';
 import { FLOWS_V23, FLOWS_V31, flowStore, type FlowStore } from './store-flows.js';
@@ -37,7 +36,6 @@ import { NATIVE_USAGE_V59, type NativeUsageStore } from './native-usage.js';
 export type Store = ReturnType<typeof taskTransactions> & UsageAccess & TaskRetryStore & MemoryStore &
   TaskStore &
   GoalStore &
-  RatchetStore &
   GrantStore &
   MarkStore &
   FlowStore &
@@ -123,6 +121,11 @@ export const USAGE_V29: readonly string[] = ["ALTER TABLE usage ADD COLUMN role 
 export const USAGE_V41: readonly string[] = ["ALTER TABLE usage ADD COLUMN model TEXT NOT NULL DEFAULT ''", 'ALTER TABLE usage ADD COLUMN tool_calls INTEGER'];
 export const BASE_VERSION = 7;
 /** What this build knows how to read; a file stamped higher belongs to a newer Briefy. */
+/** v17's table, created in order so an older store migrates step by step; nothing writes it now. */
+const RATCHET_V17: readonly string[] = [
+  'CREATE TABLE IF NOT EXISTS memory_ratchet (memory_id INTEGER PRIMARY KEY, target TEXT NOT NULL, fired INTEGER NOT NULL DEFAULT 0, last_fired_at INTEGER, overrides INTEGER NOT NULL DEFAULT 0, pending_override INTEGER NOT NULL DEFAULT 0, last_override TEXT NOT NULL DEFAULT \'\', corrections TEXT NOT NULL DEFAULT \'[]\')',
+];
+
 export const SCHEMA_VERSION = 70;
 /** A store with no file: the tests' and the evals'. */
 const MEMORY = ':memory:';
@@ -312,7 +315,7 @@ export const openStore = (path: string, onLost: (line: string) => void = () => u
     const recentIn = (order: 'ASC' | 'DESC', scope: Scope) => db.prepare(`SELECT body FROM (SELECT seq, body FROM events WHERE type IN (SELECT value FROM json_each(?)) AND ${SCOPES[scope]} AND seq >= ? AND seq < ? AND at >= ? AND at < ? AND (? = '[]' OR NOT EXISTS (SELECT 1 FROM json_each(?) w WHERE COALESCE(json_extract(body, '$.input'), json_extract(body, '$.text'), '') NOT LIKE w.value ESCAPE '\\')) AND (? = '[]' OR json_extract(body, '$.turnId') IN (SELECT value FROM json_each(?))) AND (? = '' OR json_extract(body, '$.goalId') = ?) ORDER BY seq ${order} LIMIT ?) ORDER BY seq ASC`);
     const scoped = (order: 'ASC' | 'DESC'): Readonly<Record<Scope, ReturnType<typeof recentIn>>> => ({ all: recentIn(order, 'all'), repo: recentIn(order, 'repo'), unstamped: recentIn(order, 'unstamped') });
     const selectRecent = { newest: scoped('DESC'), oldest: scoped('ASC') };
-    const memories = memoryStore(db), ratchets = ratchetStore(db);
+    const memories = memoryStore(db);
     const { rekeyTasks, removeTask, ...tasks } = taskStore(db, close); const goals = goalStore(db), prs = prStore(db), receipts = receiptStore(db);
     const keep = outageKeep(db, path, { onLost, onBack: o.onBack ?? (() => undefined) });
     const ledger = usageStore(db, keep), invocations = invocationStore(db, keep);
@@ -324,7 +327,7 @@ export const openStore = (path: string, onLost: (line: string) => void = () => u
       return attempt(() => parseRows(select.all(JSON.stringify(types), ...(scope === 'repo' ? [repo ?? ''] : []), ...boundsOf(from), limit)));
     };
     return {
-      ...events, ...memories, ...tasks, ...goals, ...ratchets,
+      ...events, ...memories, ...tasks, ...goals,
       ...taskTransactions(db), ...taskRetryStore(db, { ...tasks, ...events, close }),
       ...rowEventStore(db, { ...tasks, ...goals, ...prs, ...events }, taskCompletionPolicy({ ...receipts, ...events }, goalCompletionPolicy({ ...receipts, ...events, ...tasks, ...requests, ...workRequests, recent }, o.completionPolicy))),
       // Completion may enter only through the evidence-checked row/event transaction, including deferred writes.
@@ -339,21 +342,6 @@ export const openStore = (path: string, onLost: (line: string) => void = () => u
       ...receipts, ...requests, ...invocations, ...workRequests,
       // The login key lives beside the store's file (T43); a store with no file keeps one for its own life.
       ...secretStore(db, path === MEMORY ? null : join(dirname(path), SECRETS_KEY)),
-      // A fact's ratchet is part of the fact (A5). Nothing removed it when the fact went, and SQLite reused a
-      // rowid before v40, so the next rule filed could inherit a dead rule's fired count, overrides and corrections — which
-      // is exactly what `/why` was reporting back. Composed here rather than inside either store because the
-      // memory row and its ratchet live in two tables, owned by two modules.
-      deleteMemory: (id) => {
-        const gone = memories.deleteMemory(id);
-        // Only when the fact actually went: dropping the ratchet of a row that is still there would strip a live
-        // rule of its history (R20 review). A failure to drop is returned, not swallowed (R8).
-        return gone.ok ? ratchets.dropRatchet(id) : gone;
-      },
-      expireMemories: (now) => {
-        const gone = memories.expireMemories(now);
-        if (gone.ok) for (const m of gone.value) ratchets.dropRatchet(m.id);
-        return gone;
-      },
       nextSeq: (event, o) => {
         // Reserving a seq alone, or a live event's, is no proof that writes land again.
         const seq = keep(() => events.nextSeq(event, o), { proves: event !== undefined && o?.persist !== false && !LIVE_EVENTS.has(event.type) });

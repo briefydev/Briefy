@@ -16,7 +16,7 @@ import { parseBriefLine } from '../core/intent.js';
 import { log } from '../core/log.js';
 import { tryCatch } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
-import { preferencesFor } from '../memory/preferences.js';
+import { settingIn } from '../core/setting.js';
 import { taskIn, taskRows, type Store } from '../memory/store.js';
 import type { TaskControls } from '../tools/types.js';
 import { fixBrief } from './integrate.js';
@@ -92,7 +92,7 @@ export const refusedLanding = async (deps: { readonly store: Store; readonly bus
   const work = workOf(deps.store, row.id);
   if (work === null || !tipBound(files, said)) return said;
   // What is left naming no path is a merge git aborted: yours.
-  const yours = files.length === 0 || (await wayFor(repo, row, preferencesFor(deps.store, repo).way?.value ?? null)) === 'rebase';
+  const yours = files.length === 0 || (await wayFor(repo, row, settingIn('way', repo)?.value ?? null)) === 'rebase';
   const [tip, from] = await Promise.all([tipOf(repo, onto), tipOf(repo, row.branch)]);
   // Kept on a rebase too: a boot with both tips unchanged waits on it, never merging and saying it again.
   deps.bus.emit({ type: 'merge.conflicted', workId: row.id, into: onto, files: [...files], tip, from, ...(yours ? { yours: true as const } : {}) });

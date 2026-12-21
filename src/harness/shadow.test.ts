@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Stamped } from '../core/events.js';
 import { ok } from '../core/result.js';
 import { createAnswerer } from './answers.js';
-import { bootHarness, keepRule } from './fixture.js';
+import { bootHarness } from './fixture.js';
 import { agreementIn, agreementLine, DEFAULT_PROFILE, dialledIn, inForce, mayConfirm, shadowDigestLine, shadowState, shadowStatus, switchedOn, type Agreement, type ShadowState, type ShadowStatus } from './shadow.js';
 import { digestText } from './digest.js';
 import { bootShared, type Booted, type Shared } from './boot.js';
@@ -102,9 +102,8 @@ describe('the state machine: full-auto asked for is not full-auto in force', () 
 // The owner, 2026-09-14. Shadow raised a card here with the supervisor's would-be answer on it; it raises none now, and
 // the one thing this file owns about that is that no comparison is written for an answer nobody was asked for.
 describe('shadow asks nobody, so nothing is compared', () => {
-  it('answers a worker’s question in shadow — even under “never ask me” — and writes the decision, never a comparison', async () => {
+  it('answers a worker’s question in shadow and writes the decision, never a comparison', async () => {
     const h = bootHarness();
-    keepRule(h, 'never ask me', REPO);
     const answerer = createAnswerer({ store: h.store, asker: h.asker, bus: h.bus, repo: REPO, dial: () => 'full-auto', supervisor: () => Promise.resolve({ text: FIRST, reason: 'the API is rate limited' }) });
     expect(await answerer.ask('7', 'should the retry back off exponentially?', [FIRST, SECOND])).toContain('briefy answered this for you');
     expect(h.seen.filter((e) => e.type === 'question.asked' || e.type === 'shadow.compared')).toEqual([]);

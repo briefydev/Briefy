@@ -29,9 +29,8 @@ const own = <T extends { readonly repo: string | null }>(row: Result<T | null, E
 export const forRepo = (store: Store, repo: string, stamp: string = repo): Store => {
   // `from` passes through: a view that dropped it read "this week" as all time (found on the owner's store, 2026-09-25).
   const recent: Store['recent'] = (types, limit, _repo, from) => store.recent(types, limit, stamp, from);
-  // **A memory list names its repo, or reads this one's** (row 53): this repo's facts and the global ones. The judge
-  // and the verifier's rule checks list rules naming none (`judge.ts`, `tasks.ts`, `room-done.ts`), and read every
-  // repo's, so a rule `/import` kept for one repo held every repo's workers. A search still names its own scope.
+  // **A memory list names its repo, or reads this one's** (row 53): this repo's facts and the global ones, so a rule
+  // `/import` kept for one repo reaches that repo's workers alone. A search still names its own scope.
   const byKind: Store['byKind'] = (kind, of, goalId) => store.byKind(kind, of ?? repo, goalId);
   // **A bare folder lists no task and no goal** (2026-10-01). Nothing is filed there (`delegated.ts beforeFiling`),
   // and `''` is every bare folder at once: read as this folder's, one folder's failed goal sat on the board of every

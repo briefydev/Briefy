@@ -284,7 +284,7 @@ export const bootReal = async (cwd: string, db = ':memory:', more: Pick<BootOpti
  *  it is a repo, and the bank's plain-folder cases read that as "no worker available" (2026-12-05). */
 export const bareMadeRepo = async (b: Booted, cwd: string): Promise<void> => {
   if (b.repo !== '') return;
-  const raised = await createOffer({ asker: b.asker, bus: b.bus, home: homedir(), stateOf: folderState })(cwd, nobodyAskedFor(b.store, '', 'full-auto'));
+  const raised = await createOffer({ asker: b.asker, bus: b.bus, home: homedir(), stateOf: folderState })(cwd, { nobody: nobodyAskedFor('full-auto') });
   const made = raised.ok ? await raised.value.settled : raised;
   if (!made.ok) throw new Error(`${cwd} is not a git repo, and Briefy could not make it one: ${made.error}`);
   const grown = await b.grow({ again: true });

@@ -13,7 +13,7 @@ import { REVERSE_MS, reverseDecision, SUPERVISED, SUPERVISOR } from './answerer.
 import { createAnswerer } from './answers.js';
 import { createAsker, type Asker } from './ask.js';
 import { digestLines, digestText } from './digest.js';
-import { bootHarness, filedTask, keepRule } from './fixture.js';
+import { bootHarness, filedTask } from './fixture.js';
 import { turnWatch } from './silence.js';
 import { tellPaused, tellRunning } from './tell-card.js';
 import type { Profile } from './modes.js';
@@ -45,7 +45,7 @@ type Room = {
 };
 
 /** The answerer over one store with the real supervisor, Briefy's rule. */
-const room = (o: { readonly rule?: boolean; readonly taskless?: boolean; readonly dial?: Profile } = {}): Room => {
+const room = (o: { readonly taskless?: boolean; readonly dial?: Profile } = {}): Room => {
   const h = bootHarness();
   const asker = createAsker(h.bus.forRepo(REPO));
   const told: { taskId: string; text: string; by: 'briefy' }[] = [];
@@ -61,7 +61,6 @@ const room = (o: { readonly rule?: boolean; readonly taskless?: boolean; readonl
   };
   const task = o.taskless === true ? '' : filedTask(h, BRIEF, { repo: REPO });
   const answerer = createAnswerer({ store: h.store, asker, bus: h.bus.forRepo(REPO), repo: REPO, supervisor: SUPERVISOR, dial: () => o.dial ?? 'auto-edits', now: () => NOW, tell });
-  if (o.rule !== false) keepRule(h, 'never ask me', REPO);
   return {
     told,
     asker,
@@ -82,13 +81,13 @@ const room = (o: { readonly rule?: boolean; readonly taskless?: boolean; readonl
 
 /** The same room under timers the caller has faked: its question asked, and its clock run out. */
 const timedOut = async (): Promise<Room> => {
-  const r = room({ rule: false });
+  const r = room();
   await r.ask();
   await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
   return r;
 };
 
-/** A room with no “never ask me” whose one question was put on the owner's card and nobody answered it, so Briefy's
+/** A room below full-auto whose one question was put on the owner's card and nobody answered it, so Briefy's
  *  default stands. Every block below starts from one, and writing it out at the top of each is what jscpd is a gate against. */
 const asked = async (): Promise<Room> => {
   vi.useFakeTimers({ now: NOW });
@@ -105,31 +104,29 @@ const withdrawn = async (): Promise<Room> => {
 };
 
 describe('the supervisor answers where nobody is asked, and the answer is the worker’s', () => {
-  it.each([
-    { by: 'rule', taskless: true }, { by: 'full-auto', taskless: true }, { by: 'rule', taskless: false }, { by: 'full-auto', taskless: false },
-  ] as const)('answers a worker by its rule, before anybody is asked, when $by prevents asking (taskless $taskless)', async ({ by, taskless }) => {
-    const r = room({ taskless, rule: by === 'rule', dial: by === 'full-auto' ? 'full-auto' : 'auto-edits' });
+  it.each([true, false])('answers a worker by its rule, before anybody is asked, on full-auto (taskless %s)', async (taskless) => {
+    const r = room({ taskless, dial: 'full-auto' });
     const reason = "Briefy's rule is to finish the task with the least that cannot be undone";
     expect(await r.ask()).toBe(`briefy answered this for you: ${SUPERVISED.text} (${reason})`);
     expect({ cards: r.cards(), from: r.from(), reasons: r.made().map((decision) => decision.reason) }).toEqual({ cards: [], from: ['supervisor'], reasons: [reason] });
   });
 
   it('records one decision carrying everything needed to take it back', async () => {
-    const r = room();
+    const r = room({ dial: 'full-auto' });
     await r.ask();
     expect(r.made()).toHaveLength(1);
     expect(r.made()[0]).toMatchObject({
       taskId: '1',
       question: QUESTION,
       answer: SUPERVISED.text,
-      rule: 'never ask me',
+      rule: '',
       // The window `^Z` has, from the moment it was made — not a flag saying it is reversible, the moment it stops being.
       until: NOW + REVERSE_MS,
     });
   });
 
-  it.each([false, true])('without the rule it is still a card (taskless %s)', async (taskless) => {
-    const r = room({ rule: false, taskless });
+  it.each([false, true])('below full-auto it is still a card (taskless %s)', async (taskless) => {
+    const r = room({ taskless });
     let returned: string | null = null;
     const pending = r.ask().then((answer) => { returned = answer; return answer; });
     await new Promise((resolve) => setTimeout(resolve, 5));
@@ -151,7 +148,7 @@ describe('a worker’s question goes to a person before its default', () => {
   afterEach(() => { vi.useRealTimers(); });
 
   it('raises one card before any decision, with the default first', async () => {
-    const r = room({ rule: false });
+    const r = room();
     const notice = await r.ask();
     expect(notice).toContain('owner is being asked');
     expect(notice).toContain('carry on with what does not depend on it');
@@ -163,7 +160,7 @@ describe('a worker’s question goes to a person before its default', () => {
   });
 
   it('delivers the card answer to the worker without making a default decision', async () => {
-    const r = room({ rule: false });
+    const r = room();
     await r.ask();
     expect(r.reply('use a fixed delay for this endpoint')).toBe(true);
     await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
@@ -173,7 +170,7 @@ describe('a worker’s question goes to a person before its default', () => {
   });
 
   it('applies the default once after the existing wait and records how long nobody answered', async () => {
-    const r = room({ rule: false });
+    const r = room();
     await r.ask();
     expect(r.made()).toEqual([]);
     await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
@@ -207,7 +204,7 @@ describe('a worker’s question goes to a person before its default', () => {
   });
 
   it.each(['human', 'timeout'] as const)('retains a refused %s answer until the runner can receive it', async (source) => {
-    const r = room({ rule: false });
+    const r = room();
     r.refuse('the tester is writing the checks');
     await r.ask();
     if (source === 'human') r.reply('use a fixed delay');
@@ -223,7 +220,7 @@ describe('a worker’s question goes to a person before its default', () => {
   });
 
   it('returns a retained answer on the next ask if the task could not accept a tell', async () => {
-    const r = room({ rule: false });
+    const r = room();
     await r.ask();
     r.refuse('is not running');
     r.reply('use a fixed delay');
@@ -236,7 +233,7 @@ describe('a worker’s question goes to a person before its default', () => {
   });
 
   it('keeps the silence watchdog and interrupting tells active while the card stays open after timeout', async () => {
-    const r = room({ rule: false });
+    const r = room();
     const quiet = turnWatch({}, WORKER.askTimeoutMs, () => r.asker.waitedOn('1').length > 0, vi.fn());
     try {
       await r.ask();

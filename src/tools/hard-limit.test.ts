@@ -4,8 +4,6 @@ import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { paths } from '../core/paths.js';
-import { keepRule } from '../harness/fixture.js';
-import { rulesSay } from '../harness/judge.js';
 import { fixtureRepo } from '../workers/fixture.js';
 import { toolCtx } from './fixture.js';
 import { hardLimit, namesOwnHome, UNREAD_LINE } from './hard-limit.js';
@@ -75,14 +73,6 @@ describe('the one reading of which commands ask first', () => {
     expect(await unasked(theirs)).toEqual([]);
   });
 
-  it('holds a kept rule against a line that does the thing, never one that only shows its words', async () => {
-    const ctx = toolCtx(await fixtureRepo({ 'a.md': 'x\n' }, 'base'));
-    for (const rule of ['never push to main', 'never read .env', 'ask me before you run npm version', 'never deploy to cloudflare']) keepRule(ctx, rule, ctx.repo);
-    const said = (command: string): string => rulesSay(ctx.store, { tool: 'Bash', input: { command } }).kind;
-    expect(['grep -rn "git push origin main" src', 'echo .env >> .gitignore', 'ls -la .env', 'grep -rn "npm version" docs', 'cat src/deploy-cloudflare.md'].map(said)).toEqual(Array(5).fill('allow'));
-    expect(['git push origin main', 'cat .env', 'bash -c "git push origin main"', 'npm version patch'].map(said)).toEqual(['deny', 'deny', 'deny', 'ask']);
-  });
-
   it('says which of them it is: a secret, a folder where keys are kept, or Briefy’s own home', async () => {
     const ctx = toolCtx(await fixtureRepo({ '.env': 'API_KEY=x\n' }, 'base'));
     expect(await hardLimit('cat .env', ctx, null)).toBe('it reads a secret');
@@ -94,12 +84,6 @@ describe('the one reading of which commands ask first', () => {
     // What runs behind the wall: a line that names that home anywhere in its text, a program's own text too.
     const inText = [`python3 -c "open('${join(paths.home, 'note.txt')}','w').write('x')"`, `python3 - <<'E'\nopen('${join(paths.home, 'note.txt')}', 'w')\nE`];
     expect([own, `sh -c "ls ${paths.home}"`, ...inText, `tail -5 ${paths.log}`, `ls ${join(paths.worktrees, 'app')}`, 'ls ~/Documents'].map((line) => namesOwnHome(ctx.cwd, line))).toEqual([true, true, true, true, false, false, false]);
-  });
-
-  it('lets the person’s own rule lift the read of a secret, for good', async () => {
-    const ctx = toolCtx(await fixtureRepo({ '.env': 'API_KEY=x\n', '.env.production': 'API_KEY=y\n' }, 'base'));
-    keepRule(ctx, '.env may be read', ctx.repo);
-    expect([await hardLimit('cat .env', ctx, null), await hardLimit('cat .env.production', ctx, null)]).toEqual([null, 'it reads a secret']);
   });
 
   it('asks before a line deletes or replaces a file of yours past the project', async () => {

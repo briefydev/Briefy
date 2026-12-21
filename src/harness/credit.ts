@@ -1,12 +1,12 @@
-// Briefy's co-author line on the commits made for you (the owner, 2026-10-15): one read of whether it goes in — your rule
-// on the line and the repo's `attribution`, weighed once by `core/prefer.ts creditsBriefy` — and one way of putting it in.
+// Briefy's co-author line on the commits made for you (the owner, 2026-10-15): one read of whether it goes in — your
+// `coauthor` setting and the repo's `attribution`, weighed once by `core/prefer.ts creditsBriefy` — and one way of putting it in.
 // The worker's brief, a room's leftover commit, a `/merge` and a goal's own landings all ask here, so none reads the two
 // settings its own way. A repo's commit-msg hook that refuses the line has the last word: a landing then goes in short
 // (`merge-way.ts worded`), and a goal's landing, which runs no hook of the repo's, asks it first (`creditedWhereTaken`).
 import type { EventBus } from '../core/events.js';
 import { creditsBriefy } from '../core/prefer.js';
 import { withCredit } from '../core/commit-trailers.js';
-import { preferencesFor } from '../memory/preferences.js';
+import { settingIn } from '../core/setting.js';
 import type { Store } from '../memory/store.js';
 import { declaredIdentity, type Attribution } from './checks.js';
 import { hookRefusal, type Gits } from './merge-way.js';
@@ -19,11 +19,11 @@ export { withCredit, withParagraph, withTrailers } from '../core/commit-trailers
  *  `refused` why it stays out where the credit allowed it but the named identity cannot be carried. */
 export type Credit = { readonly attribution: Attribution; readonly coauthor: boolean; readonly line?: string; readonly refused?: string };
 
-/** The credit for `repo`'s commits: your rules as `repo` sees them, and the declaration read at `at` — a checkout's own
- *  HEAD where a room commits what it left, the repo's otherwise. */
-export const creditOf = async (store: Pick<Store, 'byKind'>, repo: string, at: string = repo): Promise<Credit> => {
+/** The credit for `repo`'s commits: your `coauthor` setting for `repo`, and the declaration read at `at` — a checkout's
+ *  own HEAD where a room commits what it left, the repo's otherwise. */
+export const creditOf = async (repo: string, at: string = repo): Promise<Credit> => {
   const { attribution, stated, coauthor } = await declaredIdentity(at);
-  if (!creditsBriefy(preferencesFor(store, repo).coauthor?.value ?? null, stated ? attribution : null)) return { attribution, coauthor: false };
+  if (!creditsBriefy(settingIn('coauthor', repo)?.value ?? null, stated ? attribution : null)) return { attribution, coauthor: false };
   return coauthor.ok ? { attribution, coauthor: true, line: coauthor.value } : { attribution, coauthor: false, refused: coauthor.error };
 };
 
@@ -33,8 +33,8 @@ export const uncredited = (credit: Pick<Credit, 'refused'>): string => (credit.r
 /** The credit a worker is leased with — a task's, a room's, a tester's — and, where the repo's identity kept Briefy's line
  *  out, that said on `taskId`'s row (`uncredited`): the worker is told to add no line, so the owner hears why from here
  *  (the review of task #319: `refused` rode into the lease, and nothing read it). */
-export const leasedCredit = async (o: { readonly store: Pick<Store, 'byKind'>; readonly bus: EventBus; readonly repo: string }, taskId: string): Promise<Omit<Credit, 'refused'>> => {
-  const { refused, ...credit } = await creditOf(o.store, o.repo);
+export const leasedCredit = async (o: { readonly bus: EventBus; readonly repo: string }, taskId: string): Promise<Omit<Credit, 'refused'>> => {
+  const { refused, ...credit } = await creditOf(o.repo);
   if (refused !== undefined) o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail: uncredited({ refused }) });
   return credit;
 };
@@ -58,7 +58,7 @@ const wordsRefused = async (o: Taken, message: string): Promise<boolean> => {
  *  short (`merge-way.ts worded`), as a goal's landing does; a room's commit has no short form, so there a refusal drops
  *  the line whatever else the hook refused (the review of task #328). */
 export const creditedWhereTaken = async (o: Taken, message: string): Promise<{ readonly message: string; readonly omitted: string }> => {
-  const credit = await creditOf(o.store, o.repo, o.at ?? o.repo);
+  const credit = await creditOf(o.repo, o.at ?? o.repo);
   if (!credit.coauthor) return { message, omitted: uncredited(credit) };
   const credited = withCredit(message, credit);
   const why = await hookRefusal(o.git, o.repo, credited);

@@ -53,7 +53,7 @@ describe('the state at a turn', () => {
     const began = segments('/nowhere', b.store, '');
     expect(at(began)).not.toContain('since this conversation began');
     const kept = typedRule(b.store, 'never change package.json');
-    // Each with its number, which `/override` and `/forget` take (walk 3: the chat said "run /memory to see the number").
+    // Each with its number, which `/forget` takes (walk 3: the chat said "run /memory to see the number").
     expect(at(began)).toContain(`rules kept since this conversation began — they are in force now, as the ones above are:\n- rule m${String(kept)}: never change package.json`);
     // A session that began with the rule says nothing of it, and says so when it is let go.
     const later = segments('/nowhere', b.store, '');

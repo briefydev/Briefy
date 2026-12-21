@@ -52,6 +52,6 @@ const tell = async (event, body) => {
 };
 const refusal = (answer) => {
   const said = answer === '' ? null : JSON.parse(answer).hookSpecificOutput;
-  return said?.permissionDecision === 'deny' ? said.permissionDecisionReason || 'refused by a rule of yours' : null;
+  return said?.permissionDecision === 'deny' ? said.permissionDecisionReason || 'refused by Briefy' : null;
 };
 `;

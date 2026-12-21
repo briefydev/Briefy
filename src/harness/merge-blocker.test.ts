@@ -9,10 +9,8 @@ import { describe, expect, it } from 'vitest';
 import { createAsker } from './ask.js';
 import { createBus } from '../core/events.js';
 import { fixLineOf } from './fix-line.js';
-import { keepRule } from './fixture.js';
 import { dialStill, stillClear, type MergeBy } from './merge-wait.js';
 import { shortHash } from './identity.js';
-import type { Profile } from './modes.js';
 import type { Result } from '../core/result.js';
 import { clearCarried, mergeTask } from './results.js';
 import { board, readyTask, branchOf, commitMore, git, landsByRebase, type Ready } from './task-fixture.js';
@@ -162,7 +160,6 @@ describe('/merge never asks about a must-fix its own fix has landed (S215)', () 
 describe('the decision is read again before the branch moves (S117)', () => {
   it.each([
     { pending: 'none', unread: false, questions: [], answer: 'allow', refusal: 'not reviewed' },
-    { pending: 'permission', unread: false, questions: ['briefy is about to merge'], answer: 'allow', refusal: 'not reviewed' },
     { pending: 'unread review', unread: true, questions: ['is not reviewed'], answer: 'merge anyway', refusal: 'found a must-fix while it was checked' },
   ])('refuses a clear chain whose newest fix advances, pending: $pending', async (o) => {
     const { r, first } = await fixedOnce('found');
@@ -171,7 +168,6 @@ describe('the decision is read again before the branch moves (S117)', () => {
     const clearFix = (): void => { r.store.updateTask(first, { reviewFindings: '[]', review: { state: 'reviewed', blocking: 0, other: 0, confidence: 1, upTo: head } }); };
     if (!o.unread) clearFix();
     if (o.pending === 'none') commitMore(r.path);
-    if (o.pending === 'permission') keepRule({ store: r.store }, 'ask me before merge to main', r.repo);
     const bus = createBus();
     const asker = createAsker(bus);
     const asked: string[] = [];
@@ -226,17 +222,16 @@ describe('the decision is read again before the branch moves (S117)', () => {
     expect(await still()).toBeNull();
   });
 
-  /** A merge whose rule card stands while `meanwhile` happens, answered allow — what it said, what reached the checkout,
-   *  and `again`: the owner's own `/merge` of it after. */
-  const askedWhile = async (meanwhile: (r: Ready) => void, by: (r: Ready) => MergeBy = () => ({}), before?: (repo: string) => void): Promise<{ readonly r: Ready; readonly said: Result<string, string>; readonly landed: readonly boolean[]; readonly again: () => Promise<Result<string, string>> }> => {
+  /** A merge whose must-fix card stands while `meanwhile` happens, answered merge anyway: what it said, and what reached
+   *  the checkout. */
+  const askedWhile = async (meanwhile: (r: Ready) => void, before?: (repo: string) => void): Promise<{ readonly r: Ready; readonly said: Result<string, string>; readonly landed: readonly boolean[] }> => {
     const bus = createBus();
     const asker = createAsker(bus);
     const r = await readyTask(before === undefined ? {} : { before });
-    keepRule({ store: r.store }, 'ask me before merge to main', r.repo);
-    bus.subscribe((e) => { if (e.type === 'question.asked') { meanwhile(r); asker.answer(e.questionId, 'allow'); } });
-    const merge = (o: MergeBy): Promise<Result<string, string>> => mergeTask({ store: r.store, bus, asker }, r.repo, r.id, o);
-    const said = await merge(by(r));
-    return { r, said, landed: [existsSync(join(r.repo, 'WORK.md')), existsSync(join(r.repo, 'MORE.md'))], again: () => merge({}) };
+    r.store.updateTask(r.id, { reviewFindings: JSON.stringify(MUST_FIX) });
+    bus.subscribe((e) => { if (e.type === 'question.asked') { meanwhile(r); asker.answer(e.questionId, 'merge anyway'); } });
+    const said = await mergeTask({ store: r.store, bus, asker }, r.repo, r.id);
+    return { r, said, landed: [existsSync(join(r.repo, 'WORK.md')), existsSync(join(r.repo, 'MORE.md'))] };
   };
 
   // Front-door E4: resumed and done again while the merge waited, the row read `done` as before and the merge landed the
@@ -251,19 +246,20 @@ describe('the decision is read again before the branch moves (S117)', () => {
       commitMore(ready.path);
       expect(fakeDone(ready.store, ready.id).ok).toBe(true);
       tips.push(git(ready.repo, ['rev-parse', branchOf(ready)]).trim());
-    }, undefined, way === 'rebase' ? landsByRebase() : undefined);
+    }, way === 'rebase' ? landsByRebase() : undefined);
     const [began, now] = tips.map(shortHash);
     expect(said).toEqual({ ok: false, error: `task #${r.id} did not merge: task #${r.id}'s branch is at ${now ?? ''} now, not the ${began ?? ''} this merge checked — /merge ${r.id} checks the work there now; nothing landed` });
     expect([...landed, board(r.store, r.id)?.state]).toEqual([false, false, 'done']);
   });
 
   // Front-door E4: an automatic merge read the dial once, before minutes of checks; turned off meanwhile, it still landed.
-  it('lands no automatic merge whose dial was turned off while it was asked about, and leaves /merge to the owner', async () => {
-    let dial: Profile = 'full-auto';
-    const { r, said, landed, again } = await askedWhile(() => { dial = 'auto-edits'; }, (ready) => ({ auto: true, dial: dialStill(() => dial, ready.id) }));
+  it('lands no automatic merge whose dial was turned off before the branch moved, and leaves /merge to the owner', async () => {
+    const r = await readyTask();
+    const merge = (by: MergeBy): Promise<Result<string, string>> => mergeTask({ store: r.store, bus: createBus() }, r.repo, r.id, by);
+    const said = await merge({ auto: true, dial: dialStill(() => 'auto-edits', r.id) });
     expect(said).toEqual({ ok: false, error: `task #${r.id} did not merge: the dial is auto-edits now, not the full-auto this merge was taken on — /merge ${r.id} lands it; nothing landed` });
-    expect([...landed, board(r.store, r.id)?.state]).toEqual([false, false, 'done']);
-    const owners = await again();
+    expect([existsSync(join(r.repo, 'WORK.md')), board(r.store, r.id)?.state]).toEqual([false, 'done']);
+    const owners = await merge({});
     expect([owners.ok, existsSync(join(r.repo, 'WORK.md')), board(r.store, r.id)?.state]).toEqual([true, true, 'merged']);
   });
 

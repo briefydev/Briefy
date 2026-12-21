@@ -61,15 +61,12 @@ describe('memory ids', () => {
     expect(store.deleteMemory(newest).ok).toBe(true);
     const next = kept(store, 'always cite the rule');
     expect(next).toBeGreaterThan(newest);
-    store.setRatchet(next, 'judge', [{ at: 1, from: 'always cite the rule' }]);
     // A card or a `/forget` still naming the old id finds nothing, and takes nothing with it.
     expect(store.memoryById(newest)).toEqual({ ok: true, value: null });
     expect(store.deleteMemory(newest).ok).toBe(true);
     expect(store.deleteMemory(newest).ok).toBe(true);
     const still = store.memoryById(next);
     expect(still.ok && still.value?.text).toBe('always cite the rule');
-    const ratchet = store.ratchetOf(next);
-    expect(ratchet.ok && ratchet.value?.target).toBe('judge');
     store.close();
   });
 

@@ -36,7 +36,7 @@ import { oneHostDoor } from './login-mask.js';
 import type { RepoSay } from './adapter.js';
 import type { RoomVersions } from './room-cli.js';
 import { asGiven, bundleLogin, roomDoor, type Opening, type Readied } from './room-door.js';
-import { heldFile, asRoom, endsOf, type EventMap, hooksFor, roomWord, writeMade } from './room-home.js';
+import { heldFile, asRoom, type EventMap, hooksFor, roomWord, writeMade } from './room-home.js';
 
 const CLI = 'grok';
 const KEY = 'XAI_API_KEY';
@@ -83,7 +83,6 @@ const REPO_SAY: RepoSay = { files: ['.grok/config.toml', '.grok/settings.json', 
 export const grokRoom = roomDoor({
   held: heldFile(hookFileIn, { owned: true }),
   guarded: REPO_SAY,
-  ends: endsOf(EVENTS),
   cli: CLI,
   versions: ROOM_VERSIONS,
   update: `${CLI} update`,

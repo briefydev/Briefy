@@ -66,8 +66,8 @@ const CHANGES = 'CHANGES ';
 export const worldChangeReach = (origin: string): string => `${CHANGES}${origin}, and whatever follows`;
 /** The same reach for a press that pays: what the gate holds as money, read from this word and never from a card's text. */
 export const paymentReach = (origin: string): string => `${CHANGES}${origin}, and pays there`;
-/** **A run outside the sandbox** (`outside.ts`): the reach its card carries, what the gate reads it by (`harness/modes.ts`,
- *  `judge.ts`), and the worker's tool that asks for one — named `mcp__briefy__outside` on an SDK worker's wire. */
+/** **A run outside the sandbox** (`outside.ts`): the reach its card carries, what the gate reads it by (`harness/modes.ts`),
+ *  and the worker's tool that asks for one — named `mcp__briefy__outside` on an SDK worker's wire. */
 export const UNJAILED = 'runs as you, outside the sandbox';
 export const isUnjailed = (req: Pick<PermissionRequest, 'blastRadius'>): boolean => req.blastRadius.startsWith(UNJAILED);
 export const OUTSIDE_TOOL = 'outside';
@@ -118,17 +118,6 @@ export const inBackground = (input: unknown): boolean => typeof input === 'objec
  *  back through a `report` call (`workers/raw-tools.ts REPORT_TOOL`): it drew as `⏺ Repor` (2026-10-13). A report
  *  does nothing, so the judge reads it as nothing done (S95): one reading for the screen and the rules (R7). */
 export const isReport = (name: string): boolean => name === 'report' || name.toLowerCase().startsWith('structured');
-
-/** **A call whose input is words for a reader is no act on what those words name** (decision 11: a rule judges the
- *  action, not words inside a message). Two walks, 2026-11-28, under `never change package.json`: first the chat's
- *  ledger entry quoting the owner's line was refused ("the same rule also refused the ledger entry"); then, with only
- *  the record tools let through, a brief telling a worker to LEAVE package.json alone was refused as a change to it,
- *  and so was the card that would have asked the owner which one holds ("the rule stopped that card too"). A brief is
- *  read by a worker, a question by the owner, a note by memory: what comes of them is judged when it acts — a worker's
- *  write at its own hook, in its jail. The tools the registry marks so (`tools/types.ts message`), by name, bare or
- *  through the door that hosts them (`mcp__briefy__…`). */
-const MESSAGES: ReadonlySet<string> = new Set(['delegate', 'ask_user', 'remember', 'recall']);
-export const saysOnly = (name: string): boolean => MESSAGES.has(name.replace(/^mcp__[\w-]+__/u, ''));
 
 export const targetOf = (input: unknown): string => inWorktree((namedIn(input)[0] ?? '').replace(/\s+/gu, ' '));
 

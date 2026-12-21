@@ -60,7 +60,7 @@ const retried = (o: Pick<TaskRunnerOptions, 'asker' | 'store' | 'bus'>, p: Pick<
 };
 const sidesCard = async (o: Pick<TaskRunnerOptions, 'asker' | 'store' | 'bus'>, p: Pick<Progress, 'taskId' | 'line' | 'request' | 'stopRevision'>, { conflict, sides = [] }: Named, l: Refusals): Promise<Next> => {
   const ended: Next = { outcome: err(`${CONFLICT}: ${conflict}`) };
-  const text = `the worker stopped: the task contradicts itself — ${conflict}\nSay which one holds and it goes on, or stop it. Your own rule still holds until /override lifts it.`;
+  const text = `the worker stopped: the task contradicts itself — ${conflict}\nSay which one holds and it goes on, or stop it.`;
   const does = { ...Object.fromEntries(sides.map((s) => [s, HOLDS])), ...STOP };
   const said = await cardSaid(o, p, { id: `conflict-${p.taskId}-${String(l.retries)}`, text, choices: [...sides, ...Object.keys(STOP)], does });
   if (said === 'kill' || said === UNASKED || unanswered(said)) return ended;

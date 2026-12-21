@@ -1,16 +1,9 @@
 // The two floors (P12): the acts that are neither asked about nor done.
 //
-// `never ask me` takes every card away, and the owner's own two exceptions were payments and sensitive data.
-// Under the rule those do **not** come back as questions — a rule that turned itself off for the interesting
-// cases would not be a rule. They become **silent refusals**: money past the budget the owner set, and a secret
-// or a person's data on its way out of the jail, are not done, the task parks with a default and a deadline,
-// and the digest says in one line which standing rule would have let it through.
-//
-// So the floors are never lifted by a card, only by another rule — `spend up to $100 a goal`, `.env may be
-// read`, `api.stripe.com is fine`. That is the whole shape of the item: Briefy is never asking, it is either
-// deciding or declining, and every decline names its lifting rule.
+// Where nobody is asked, payments and secrets do not come back as questions: money past the budget the owner set, and a
+// secret on its way out of the jail, are not done; the task parks with a default and a deadline, and the digest says in
+// one line what lifts it — the `/budget` setting for money, a dial below full-auto for the rest.
 import { BUDGET, WORKER } from '../core/budgets.js';
-import { liftOf, toRegex, type Lift } from '../memory/rules.js';
 import { namedIn } from '../workers/describe.js';
 import { hostsIn, isLoopback } from '../core/hosts.js';
 import { movesMoney } from '../core/money.js';
@@ -20,49 +13,29 @@ import { asRun } from '../core/shell-as-run.js';
 import { ENV_ASSIGN, gitVerbAt, masked, pathWordsOf, stagesOf } from './shell-line.js';
 import { keyVariables } from '../providers/keys.js';
 import { riskOf } from '../core/secrets.js';
-import type { Store } from '../memory/store.js';
 import { settingIn } from '../core/setting.js';
 
-/** A floor that fired: what would have happened, and the rule that would have let it happen. Both halves are
- *  said out loud — a refusal whose way out is not written down is the rule you will fight (P11). */
+/** A floor that fired: what would have happened, and the command that would have let it happen. */
 export type Floor = { readonly kind: 'money'; readonly would: string; readonly lift: string };
 
-/** How long a parked task waits before the park is the answer. It is the **same** wait a card had (§pain 7):
- *  nothing about the delay changed, only who is expected to end it — a standing rule now, rather than a person
- *  at a card. One number for one wait (R7/R8), taken from the one place numbers live. */
+/** How long a parked task waits before the park is the answer: the same wait a card has. */
 export const PARK_MS = WORKER.askTimeoutMs;
-
-/** The lifting rules in force here: this repo's and the global ones, in the same grammar as every other rule. In the
- *  order a later one overrides an earlier (task row 75): the global ones, then this repo's, each oldest first. */
-export const liftsIn = (store: Store, repo: string): readonly Lift[] => {
-  const rows = store.byKind('rule', repo);
-  const ordered = rows.ok ? [...rows.value].sort((a, b) => Number(a.repo !== null) - Number(b.repo !== null)) : [];
-  return ordered.flatMap((m) => { const lift = liftOf(m.text); return lift === null ? [] : [lift]; });
-};
 
 const USD_DECIMALS = 2;
 const usd = (n: number): string => `$${n.toFixed(USD_DECIMALS)}`;
 
-/** **The owner's own number for a window: the last `spend up to $N` rule for it**, or null where none says one (task
- *  row 75). It was the largest of them, over the default, so a rule could only ever raise: the settings row took
- *  "$3", kept the rule and changed nothing, and once $10 was said no number under it could be. The newest rule is the
- *  owner's word, up or down, the way a newer worker count is (`core/limits.ts limitsOfRules`); this repo's over the
- *  global ones (`liftsIn`). Lowering asks for nothing; raising still takes the owner's own rule, never a card. */
-export const spendSaid = (lifts: readonly Lift[], per: 'goal' | 'day'): number | null =>
-  lifts.flatMap((l) => (l.kind === 'spend' && l.per === per ? [l.usd] : [])).at(-1) ?? null;
-
-/** The ceiling a goal may spend: the owner's setting (`/budget`), else their rule, else the default. The day's ceiling
- *  is not this one: it bounds a different window. */
-export const goalCeiling = (lifts: readonly Lift[], repo: string): number => settingIn('goalUsd', repo)?.value ?? spendSaid(lifts, 'goal') ?? BUDGET.perGoalUsd;
+/** The ceiling a goal may spend: the owner's setting (`/budget`), else the default. The day's ceiling is not this one:
+ *  it bounds a different window. */
+export const goalCeiling = (repo: string): number => settingIn('goalUsd', repo)?.value ?? BUDGET.perGoalUsd;
 
 /** The command that lifts this spend, rounded **up** to a whole dollar: a ceiling at the exact overspend lifts this
  *  goal and nothing after it. */
 const spendLift = (spentUsd: number): string => `/budget ${String(Math.ceil(spentUsd))}`;
 
-/** **The money floor.** A goal past its ceiling used to stop and ask; under `never ask me` it parks instead,
- *  with the number it reached, the number it was given, and the sentence that raises the second. */
-export const moneyFloor = (spentUsd: number, lifts: readonly Lift[], repo: string): Floor | null => {
-  const ceiling = goalCeiling(lifts, repo);
+/** **The money floor**: a goal past its ceiling, with the number it reached, the number it was given, and the command
+ *  that raises the second. */
+export const moneyFloor = (spentUsd: number, repo: string): Floor | null => {
+  const ceiling = goalCeiling(repo);
   if (spentUsd <= ceiling) return null;
   return { kind: 'money', would: `would have paid ${usd(spentUsd)}, budget is ${usd(ceiling)}`, lift: spendLift(spentUsd) };
 };
@@ -124,24 +97,14 @@ export const secretReadIn = (req: Named, there: (path: string) => boolean): stri
 /** `/proc/…/environ` where a line reads it, never as a search's pattern: told by where the word stands, not its quotes. */
 const readsEnviron = (text: string): boolean => ENVIRON.test(masked(text)) && ENVIRON.test(masked(withoutPatterns(text)));
 
-/** Does a permit the owner wrote name this thing? Read in a never-rule's grammar — a host, a path, a glob, a quoted
- *  fragment — but **over the whole of it, or the whole of a tail after a `.` or a `/`**: `stripe.com is fine` covers
- *  `api.stripe.com` and `.env may be read` covers `config/.env`. A never-rule finds its object anywhere in a command;
- *  a permit matched that way let `api.stripe.com is fine` cover `api.stripe.com.attacker.io`, a host anyone can
- *  register, and `.env` cover `.env.production` (R20 review, round 2). This is the network allowlist as well
- *  (item 3): there is no second list of hosts, and a built-in one would be a policy the owner never wrote. */
-export const permits = (lifts: readonly Lift[], what: string): boolean =>
-  lifts.some((l) => l.kind === 'permit' && l.names.some((n) => new RegExp(String.raw`^(?:\S*[./])?(?:${toRegex(n).source})$`, 'iu').test(what)));
-
-/** The site a text names that no permit covers, `''` where it names none, and null where each is this machine's own or
- *  one the owner permits. */
-export const openSite = (text: string, lifts: readonly Lift[]): string | null => {
+/** The first site past this machine a text names, `''` where it names none, and null where each is this machine's own. */
+export const openSite = (text: string): string | null => {
   const hosts = hostsIn(text);
-  return hosts.length === 0 ? '' : (hosts.find((h) => !isLoopback(h) && !permits(lifts, h)) ?? null);
+  return hosts.length === 0 ? '' : (hosts.find((h) => !isLoopback(h)) ?? null);
 };
 /** The site a shell line pays at: a word that names one and a payment both, never a word that only talks of money. */
-export const paysAt = (line: string, lifts: readonly Lift[]): string | null =>
-  asRun(line).split(/\s+/u).filter(movesMoney).map((w) => openSite(w, lifts)).find((h) => h !== null && h !== '') ?? null;
+export const paysAt = (line: string): string | null =>
+  asRun(line).split(/\s+/u).filter(movesMoney).map(openSite).find((h) => h !== null && h !== '') ?? null;
 
 
 /** The programs that take a pattern before their paths. */
@@ -195,10 +158,3 @@ const blanked = (line: string, pick: (words: readonly Piece[]) => readonly Piece
 /** **A search's pattern blanked, its paths kept** (#2188): `grep -E "…(.*\.key)…" src/ui` reads no key file. */
 const withoutPatterns = (line: string): string => blanked(line, patternsIn);
 export const opened = (line: string): string => (HANDS_ON.test(line) ? line : blanked(line, namesIn, '>'));
-/** **The line a kept rule is read against**: without the words of what only lists, or, for a rule about an act, only shows
- *  (2026-12-16: "never push" refused `grep "git push"`). What it writes to is kept. */
-const LISTERS: ReadonlySet<string> = new Set(LISTS), SHOWERS: ReadonlySet<string> = new Set([...LISTS, ...SEARCHERS, 'cat', 'head', 'tail', 'wc', 'git log', 'git show', 'git diff']);
-export const ruledOn = (line: string, rule: { readonly runs: boolean }): string => {
-  const left = rule.runs ? SHOWERS : LISTERS;
-  return HANDS_ON.test(line) ? line : blanked(line, (words) => (left.has(calledAs(words)[0]) ? calledAs(words)[1] : []));
-};

@@ -154,14 +154,6 @@ describe('a yes for running outside the sandbox', () => {
 });
 
 describe('a refusal names what refused it', () => {
-  it('a never rule is quoted to the worker word for word', async () => {
-    const g = gateFor('full-auto', 'deny');
-    g.store.insertMemory({ kind: 'rule', text: 'never touch .env', source: 'test' });
-    const decision = await g.ask(REF, { ...WRITE, input: { file_path: '.env' }, what: 'Write .env' });
-    // The framing the pre-tool hook gives the same rule, so one class of refusal reads one way.
-    expect(denialOf(decision)).toBe('forbidden by rule: never touch .env');
-  });
-
   it('a mode that is the point of the task refuses in its own words, on any dial', async () => {
     for (const dial of ['manual', 'full-auto'] as const) {
       const decision = await gateFor(dial, 'allow').ask({ ...REF, mode: 'review' });
@@ -297,14 +289,6 @@ describe('a card the dial reaching full-auto takes, and one it leaves', () => {
     const { taken, told } = await dialMoved(g, [describePermission('Bash', { command: 'git push' }, '/repo')]);
     expect([taken, told]).toEqual([0, ['deny']]);
   });
-
-  it('leaves a card a rule of the owner’s raised: “ask me” means every time', async () => {
-    const g = gateFor('auto-edits', null);
-    g.store.insertMemory({ kind: 'rule', text: "don't merge to main without my permission", source: 'test' });
-    const merge: PermissionRequest = { tool: 'Bash', input: { command: 'git merge --no-ff briefy/t40 into main' }, what: 'run: git merge', blastRadius: 'shell in the worktree', reversible: false };
-    const { taken, left } = await dialMoved(g, [merge]);
-    expect([taken, left]).toEqual([0, [expect.stringContaining("don't merge to main without my permission")]]);
-  });
 });
 
 describe('a session opened for a task filed to read', () => {
@@ -333,47 +317,20 @@ describe('a session opened for a task filed to read', () => {
 
 });
 
-// P11 — a rule outranks the profile, and a rule may say *ask me*. The owner's own sentence, "don't merge to
-// main without my permission", had nowhere to go before this: every compiled rule was a deny or a sentence, so
-// the one thing it asked for — a question — was the one thing a rule could not produce.
-describe('a standing rule outranks the mode it runs under', () => {
+// A kept rule is text the workers are told: the mode and its grants decide, and the gate reads none of its words.
+describe('a kept rule at the gate', () => {
   const MERGE: PermissionRequest = { tool: 'Bash', input: { command: 'git merge --no-ff briefy/t4 into main' }, what: 'run: git merge', blastRadius: 'shell in the worktree', reversible: false };
   const TEST: PermissionRequest = { tool: 'Bash', input: { command: 'npm test' }, what: 'run: npm test', blastRadius: 'shell in the worktree', reversible: false };
 
-  it('raises a card in auto-edits, where nothing else would have asked, and names the rule that sent it', async () => {
+  it('raises no card in auto-edits for a rule that says to ask', async () => {
     const g = gateFor('auto-edits', 'allow');
     g.store.insertMemory({ kind: 'rule', text: "don't merge to main without my permission", source: 'test' });
-    expect(await g.ask(REF, MERGE)).toBe('allow');
-    expect(g.asked()).toHaveLength(1);
-    expect(g.asked()[0] ?? '').toContain("don't merge to main without my permission");
-    // The same call under the same profile with no such rule is the silent allow auto-edits gives every other
-    // shell command — so the card is the rule's doing and nothing else's.
-    const without = gateFor('auto-edits', 'allow');
-    await without.ask(REF, MERGE);
-    expect(without.asked()).toEqual([]);
+    expect([await g.ask(REF, MERGE), g.asked()]).toEqual(['allow', []]);
   });
 
-  // The owner, 2026-09-14: full-auto asks nobody. The rule still outranks the mode — the merge is not done — and the
-  // one thing that lets it through with the dial where it is, the override its ratchet honours, is named.
-  it('parks in full-auto instead, naming the rule and what lets one through', async () => {
-    const g = gateFor('full-auto', 'allow');
-    g.store.insertMemory({ kind: 'rule', text: "don't merge to main without my permission", source: 'test' });
-    const refused = denialOf(await g.ask(REF, MERGE)) ?? '(allowed)';
-    expect([g.asked(), refused.includes("don't merge to main without my permission"), /“\/override m\d+ <why>” lets it through$/u.test(refused)]).toEqual([[], true, true]);
-  });
-
-  it('denies in full-auto where the rule says never, without asking anybody', async () => {
-    const g = gateFor('full-auto', 'allow');
-    g.store.insertMemory({ kind: 'rule', text: 'never push to main', source: 'test' });
-    const push: PermissionRequest = { ...MERGE, input: { command: 'git push origin main' }, what: 'run: git push' };
-    expect(denialOf(await g.ask(REF, push))).toContain('never push to main');
-  });
-
-  // The other half of "a rule outranks the profile": manual is the strictest mode, and a rule that says nothing
-  // about `npm test` leaves manual to do exactly what it always did — including the "always" the developer gave.
-  it('leaves a call no rule names to the mode and to the grant it already had', async () => {
+  it('leaves a call to the mode and to the grant it already had, whatever a rule says of it', async () => {
     const g = gateFor('manual', null);
-    g.store.insertMemory({ kind: 'rule', text: 'never push to main', source: 'test' });
+    g.store.insertMemory({ kind: 'rule', text: 'never run npm test', source: 'test' });
     g.store.grant({ repo: '/repo', tool: 'Bash', target: grantOf('npm test'), createdAt: 0, expiresAt: 2, source: 'test' });
     expect(await g.ask({ ...REF, mode: 'run' }, TEST)).toBe('allow');
     expect(g.asked()).toEqual([]);
@@ -386,24 +343,6 @@ describe('a standing rule outranks the mode it runs under', () => {
     const outside = outsideRequest('swift build', '/w/slot-1');
     expect([await g.ask(REF, outside), g.asked().length]).toEqual(['always', 1]);
     expect([await g.ask(REF, outside), g.asked().length]).toEqual(['allow', 1]);
-  });
-
-  // …and the rule beats the grant. An "always" is the developer's convenience; a rule is their instruction, and
-  // a convenience that quietly outlives an instruction is the whole failure this item is about.
-  it('refuses even what an “always” already covers, when a rule names it', async () => {
-    const g = gateFor('full-auto', 'allow');
-    g.store.insertMemory({ kind: 'rule', text: 'never run npm test', source: 'test' });
-    g.store.grant({ repo: '/repo', tool: 'Bash', target: grantOf('npm test'), createdAt: 0, expiresAt: 2, source: 'test' });
-    expect(denialOf(await g.ask({ ...REF, mode: 'run' }, TEST))).toContain('never run npm test');
-  });
-
-  // An "always" is a grant, and a grant must never answer a question the owner asked to be shown every time.
-  it('asks again on the second call, and offers no “always” to stop it', async () => {
-    const g = gateFor('auto-edits', 'allow');
-    g.store.insertMemory({ kind: 'rule', text: 'ask me before merge to main', source: 'test' });
-    expect(await g.ask(REF, MERGE)).toBe('allow');
-    expect(await g.ask(REF, MERGE)).toBe('allow');
-    expect(g.options()).toEqual([['allow', 'deny'], ['allow', 'deny']]);
   });
 });
 
@@ -422,12 +361,6 @@ describe('with the developer at the worker’s own terminal', () => {
     const away = gateFor('manual', 'allow');
     expect(await away.ask(REF, AWAY)).toBe('allow');
     expect(away.asked()).toHaveLength(1);
-  });
-
-  it('still refuses by a never rule, without asking the vendor or anyone', async () => {
-    const g = gateFor('manual', 'allow');
-    g.store.insertMemory({ kind: 'rule', text: 'never touch .env', source: 'test' });
-    expect(denialOf(await g.ask(REF, { ...WRITE, input: { file_path: '.env' }, what: 'Write .env', present: true }))).toBe('forbidden by rule: never touch .env');
   });
 
   it('is a refusal on any path that has no vendor prompt to show', () => {

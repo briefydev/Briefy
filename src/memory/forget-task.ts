@@ -46,7 +46,7 @@ const restore = (d: Deps, r: Replaced, o: Back): boolean => {
   const scope = was.repo === null ? {} : { repo: was.repo, here: true };
   const kept = d.store.insertMemory({ text: r.text, kind: was.kind, tags: was.tags, source: was.source, provenance: was.provenance, confidence: was.confidence, expiresAt: was.expiresAt, why: was.why, at: r.at, ...scope });
   if (!kept.ok) return false;
-  d.bus.emit({ type: 'memory.written', id: kept.value, kind: was.kind, text: r.text, source: was.source, supersedes: null, replaced: [], held: null, back: true });
+  d.bus.emit({ type: 'memory.written', id: kept.value, kind: was.kind, text: r.text, source: was.source, supersedes: null, replaced: [], back: true });
   return true;
 };
 

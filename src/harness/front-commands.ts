@@ -9,7 +9,7 @@ import { asTheme, THEMES } from '../core/theme.js';
 import { paths } from '../core/paths.js';
 import { taskWord as stateWord } from '../core/words.js';
 import { notFromAPhone, RELAY_COMMANDS } from '../core/relay.js';
-import { overrideText, whyOf, whyText } from './why.js';
+import { whyOf, whyText } from './why.js';
 import { dismissSaid } from './dismiss.js';
 import { argSlots, commandNamed, endpointOf, helpText, noSuchCommand, requiredArgs, taskSlot, usageOf, type Command as Spec } from '../core/commands.js';
 import { namedTask } from '../core/task-name.js';
@@ -18,7 +18,7 @@ import { err, orError, type Result } from '../core/result.js';
 import { MEMORY } from '../core/budgets.js';
 import { compileMemory } from '../memory/compile.js';
 import { memoryIdOf } from '../memory/rules.js';
-import { asKind, ledgerText, listMemories, memoryHelp, memoryLines, overCapLines, strengthsIn } from '../memory/view.js';
+import { asKind, ledgerText, listMemories, memoryHelp, memoryLines, overCapLines } from '../memory/view.js';
 import { roleCommand } from './role-command.js';
 import { asProfile, PROFILES, type Profile } from './modes.js';
 import { phoneDialRefusal } from './phone-dial.js';
@@ -178,7 +178,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     const kind = asKind(rest[0] ?? '');
     if (rest.length > 0 && kind === null) return `no such kind: ${rest[0] ?? ''} · ${memoryHelp()}`;
     const rows = listMemories(o.store, { repo: o.repo, ...(kind === null ? {} : { kind }) });
-    const lines = memoryLines(rows, Date.now(), strengthsIn(o.store));
+    const lines = memoryLines(rows, Date.now());
     const shown = lines.slice(0, MEMORY.listPageSize);
     const more = lines.length - shown.length;
     // Which rules and feedback do not currently fit the brief's cap — what a worker is never told (A3, row 53). Asked of
@@ -206,14 +206,13 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   },
   // Briefy's own ChatGPT plan (task row 106): whose, where its usage is managed, how it is signed in and out — never a token.
   '/chatgpt': (o) => chatgptLine(o.store, o.tasks.roles(), o.auth),
-  // The other half of "never ask me" (P12): no card was ever raised, so this is the only place the owner sees
-  // what was decided in their name — and which parks are still waiting on a rule being written.
+  // At full-auto (P12) no card was raised, so this is the only place the owner sees what was decided in their name —
+  // and which parks still wait on them.
   // …and, while full-auto is still in shadow, the rate that says whether briefy is ready to be trusted with it
   // (part E item 3, split 3) — the same sentence the dial dialog offers the switch with, off the same number.
   // …under the repo's own ledger (T27): what was decided with numbers, newest first, before what briefy decided.
   '/decisions': (o) => `${ledgerText(o.store, o.repo)}\n\n${digestText(o.store, o.repo, Date.now(), shadowDigestLine(o.store, o.repo, o.tasks.shadow().state))}`,
   // Typed, off the menu: the card that was to carry it does not exist yet (`core/commands.ts`).
-  '/override': (o, _front, rest) => overrideText(o.store, o.curator, memoryIdOf(rest[0] ?? '') ?? 0, rest.slice(1).join(' ')),
   // Typed, off the menu (S155): `x` in the review pane, for the chat, `briefy say` and an MCP host, which have no pane.
   '/dismiss': (o, _front, rest) => dismissSaid({ store: o.store, curator: o.curator }, rest),
   '/forget': (o, _front, rest) => {
@@ -264,16 +263,14 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     const record = whyOf(o.store, rest.join(' '), o.repo);
     if (record !== null) {
       const { repo: scope, ...rest } = record;
-      o.bus.emit({ type: 'memory.why', ...rest, scope, corrections: [...record.corrections] });
+      o.bus.emit({ type: 'memory.why', ...rest, scope });
     }
     return whyText(o.store, rest.join(' '), o.repo);
   },
   // `write` is the same move the first task makes on its own (front.ts `contracted`): detect, write, commit.
   '/diff': async (o, _front, rest) => asDiff(await diffOf(o.store, o.cwd, rest[0] ?? '', 'shown')),
-  // The asker is what turns a dirty checkout into a card instead of a refusal (pass 4 §1) — and what lets a
-  // standing rule about merging ask rather than refuse (`judge.ts`). `task.merge` has passed one since P11; the
-  // typed command never did, so the same merge behaved differently depending on whether you typed it or took it
-  // from the row's menu.
+  // The asker is what turns a dirty checkout into a card instead of a refusal (pass 4 §1), typed or taken from the
+  // row's menu alike.
   '/merge': (o, _front, rest) => mergeTask({ store: o.store, bus: o.bus, asker: o.asker, reviewing: o.tasks.reviewing }, o.cwd, rest[0] ?? '', { auto: o.unasked === true }),
   '/every': (o, _front, rest) => scheduleCommand(folderKey(o.cwd, o.repo), rest, Date.now(), repoKey(o.cwd)),
   '/context': (o, _front, rest) => contextSaid(o.context, rest),
@@ -282,7 +279,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     return r.ok ? r.value : r.error;
   },
   '/pr': (o, _front, rest) => prTask({ store: o.store, asker: o.asker, bus: o.bus }, o.cwd, rest[0] ?? ''),
-  '/publish': (o, _front, rest) => publishRepo({ store: o.store, asker: o.asker }, o.cwd, rest),
+  '/publish': (o, _front, rest) => publishRepo({}, o.cwd, rest),
   '/report': (o, _front, rest) => reportOf(o.store, rest[0] ?? ''),
   '/done': (o, _front, rest) => o.tasks.done(taskWord(rest[0])),
   // A room's turn ledger (task row 6): a turn is its number, after the room's task; none is the one room open.

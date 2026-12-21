@@ -6,7 +6,7 @@ import { sayPr, sayPrState as savePrState } from './pr-open.js';
 import { goalTasksMerged, taskFixesMerged } from './goal-tasks.js';
 import { git } from './results.js';
 import { syncBase } from './base-sync.js';
-import { checkOwnPermission } from './judge.js';
+import { mayBriefy } from './own-delivery.js';
 import { publicationEvidence } from './pr-publication-evidence.js';
 import { moveTask, rowSaved } from './task-row.js'; import { heldNames } from '../workers/branch-names.js';
 
@@ -71,7 +71,7 @@ export const recordMergedPr = async (d: PrWatchDeps, pr: PrRow, by: Landing): Pr
   else if (work) await taskFixesMerged(d.store, git, d.cwd, { id: pr.workId, head: pr.pushed });
   if (by.target !== undefined) await dropHead(d, pr, by.target.split('/'));
   // The owner's `main` follows (2026-09-25): the next PR's "before" and the owner's own checkout both read it.
-  const why = await syncBase(d.cwd, pr.base, { mayMerge: d.auto(), guard: () => checkOwnPermission({ store: d.store, unattended: true }, 'merge', `origin/${pr.base} into ${pr.base}`) });
+  const why = await syncBase(d.cwd, pr.base, { mayMerge: d.auto(), guard: () => mayBriefy({ unattended: true }, 'merge') });
   if (why !== '') sayPr(d, pr.workId, why);
   return true;
 };

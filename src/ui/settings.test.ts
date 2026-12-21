@@ -284,15 +284,12 @@ describe('a branch and a server: typed in the row, never left in the composer', 
     expect(press({ at: { ...into, input: '' }, input: 'dev' })).toEqual([settled({ ...into, input: 'dev' })]);
     expect(press({ at: { ...into, input: 'dev' }, input: ' ' })).toEqual([]);
     expect(press({ at: { ...into, input: 'dev' }, key: { return: true } })).toEqual([{ type: 'settings-keep', row: 'rules-into', keep: { setting: { into: 'dev' }, here: true } }]);
-    const here: SettingsInput = { ...SETTINGS_DEMO, view: SETTINGS_DEMO.view === null ? null : { ...SETTINGS_DEMO.view, rules: { ...SETTINGS_DEMO.view.rules, held: [{ kind: 'into', value: 'main', id: 7, where: 'here' }] } } };
+    const here: SettingsInput = { ...SETTINGS_DEMO, view: SETTINGS_DEMO.view === null ? null : { ...SETTINGS_DEMO.view, rules: { ...SETTINGS_DEMO.view.rules, held: [{ kind: 'into', value: 'main', where: 'here' }] } } };
     expect(press({ at: { ...into, input: 'dev' }, key: { return: true }, s: here })).toEqual([{ type: 'settings-keep', row: 'rules-into', keep: { setting: { into: 'dev' }, here: true } }]);
     expect(lines(SETTINGS_DEMO, { ...into, input: 'dev' })).toContain('↵ keeps “dev”');
-    // Blank with no rule lets the typing go; blank with one takes it back, so the checkout's branch is used again.
+    // Blank with no setting lets the typing go; blank with one takes it back, so the checkout's branch is used again.
     expect(press({ at: { ...into, input: '' }, key: { return: true } })).toEqual([settled({ ...into, input: null })]);
-    expect(press({ at: { ...into, input: '' }, key: { return: true }, s: here })).toEqual([{ type: 'settings-keep', row: 'rules-into', keep: { line: '/forget m7' } }]);
-    // A branch kept as a setting is taken back as one.
-    const set: SettingsInput = { ...here, view: here.view === null ? null : { ...here.view, rules: { ...here.view.rules, held: [{ kind: 'into', value: 'main', id: 0, where: 'here' }] } } };
-    expect(press({ at: { ...into, input: '' }, key: { return: true }, s: set })).toEqual([{ type: 'settings-keep', row: 'rules-into', keep: { setting: { into: null }, here: true } }]);
+    expect(press({ at: { ...into, input: '' }, key: { return: true }, s: here })).toEqual([{ type: 'settings-keep', row: 'rules-into', keep: { setting: { into: null }, here: true } }]);
   });
 
   it('model servers: ↵ waits until the words are a server, saying what it wants; then adds it quietly', () => {

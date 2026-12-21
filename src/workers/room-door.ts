@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { rootCertificates } from 'node:tls';
 import { onPath } from '../providers/cli-bins.js';
 import { specOf } from '../providers/keys.js';
-import type { Capability, RoomDoor, RoomSpawn, TurnEnd } from './adapter.js';
+import type { Capability, RoomDoor, RoomSpawn } from './adapter.js';
 import type { HookDialect } from './hooks.js';
 import { spawnEnv } from './env.js';
 import { sourceOf, type Forwarder, type Masked, type RealToken } from './login-mask.js';
@@ -104,8 +104,6 @@ export type DoorSpec = {
   readonly toldOnResume?: RoomDoor['toldOnResume'];
   readonly takesFirst?: RoomDoor['takesFirst'];
   readonly ownWord?: RoomDoor['ownWord'];
-  /** The turn ends its hooks tell (`room-home.ts endsOf`): where a when-rule can fire (task row 87). */
-  readonly ends: readonly TurnEnd[];
   /** Briefy's hook files in the home, held from the jail (`RoomDoor.held`, task row 119). */
   readonly held?: RoomDoor['held'];
   /** The checkout's own files the CLI reads as your say, guarded from the jail (`RoomDoor.guarded`, task row 124). */
@@ -126,7 +124,6 @@ export const roomDoor =
   (capability: Capability): RoomDoor => ({
     resident: true,
     ...(s.masked === undefined ? {} : { prepare: () => s.masked?.masks.ready() ?? Promise.resolve() }),
-    ends: s.ends,
     ready: async () => {
       await s.masked?.masks.ready();
       return readyCli({ cli: s.cli, file: fileOf(s), versions: s.versions, update: s.update });

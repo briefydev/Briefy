@@ -283,15 +283,12 @@ const eventSchema = z.discriminatedUnion('type', [
    *  latch is already set and cannot say it twice. The transcript and the cost ledger are incomplete from here
    *  (bugs.md open 10, R29, 2026-09-05). */
   z.object({ type: z.literal('store.degraded'), detail: z.string(), /** The store takes writes again. */ over: z.literal(true).optional() }),
-  /** `held`: for a rule, which enforcer actually holds it (P11) — `check`, `jail`, `judge`, `ask` or `advice`.
-   *  Null for every other kind: a fact is enforced by nothing, and an ack calling one `advice` would read as a
-   *  rule that failed to compile. It rides the event (R29) so every client says the same word about the same
-   *  rule rather than each re-reading the text and reaching its own verdict. `replaced`: every row this one took the
+  /** `replaced`: every row this one took the
    *  place of, with its words and its day, so the room and the phone say "replaced" over a fact that went — the store
    *  gives the new row the id of the one just deleted, and "kept #N" with that id read as nothing lost (row 52). Each
    *  carries the rest of its row, `was`, so a task's work taken back puts back what it replaced (task row 76,
    *  `forget-task.ts`); `back` is that row written again. */
-  z.object({ type: z.literal('memory.written'), id: z.number(), kind: memoryKind, text: z.string(), source: z.string(), supersedes: z.number().nullable(), replaced: z.array(replacedRow).default([]), held: z.string().nullable().default(null), back: z.boolean().default(false) }),
+  z.object({ type: z.literal('memory.written'), id: z.number(), kind: memoryKind, text: z.string(), source: z.string(), supersedes: z.number().nullable(), replaced: z.array(replacedRow).default([]), back: z.boolean().default(false) }),
   z.object({ type: z.literal('memory.duplicate'), id: z.number(), text: z.string(), /** Who proposed it again: the room says nothing of a quiet source's reconfirmation (T9). */ source: z.string().default('') }),
   z.object({ type: z.literal('memory.expired'), id: z.number(), text: z.string() }),
   /** A task that passed found a fact its brief showed to be wrong (row 52, `memory/use.ts`). A worker's own fact is
@@ -303,11 +300,11 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('memory.dropped'), taskId: z.string(), rules: z.array(z.string()) }),
   z.object({ type: z.literal('memory.forgotten'), id: z.number(), kind: memoryKind, text: z.string(), /** Kept for its repo alone: ^Z puts it back there, never everywhere (row 53). */ here: z.boolean().default(false), /** Forgotten by the settings dialog, which shows the value where it stands: no line in the chat (task row 97). */ quiet: z.boolean().optional() }),
   z.object({ type: z.literal('task.answered'), taskId: z.string(), question: z.string(), answer: z.string(), from: z.enum(['memory', 'user', 'supervisor', 'parked']) }),
-  /** **Briefy answered something itself, because `never ask me` is kept** (P12). One of these per row of the
+  /** **Briefy answered something itself, because nobody is asked at full-auto** (P12). One of these per row of the
    *  escalation contract that would otherwise have been a card — a worker's question, a grey-zone action, an
-   *  outward reach — and one per floor that parked instead. It is the digest's whole source: `rule` is the
-   *  owner's own words that put briefy in the chair, `lift` is the standing rule that would have let a parked
-   *  act through, and `until` is when the park stops waiting for one. A decision carries `lift` empty and
+   *  outward reach — and one per floor that parked instead. It is the digest's whole source: `rule` is empty, and on
+   *  an event stored before rules were text it names the rule then read; `lift` is what would have let a parked act
+   *  through, and `until` is when the park stops waiting for one. A decision carries `lift` empty and
    *  `until` zero. */
   z.object({ type: z.literal('supervisor.decided'), taskId: z.string(), what: z.string(), outcome: z.enum(['allowed', 'parked']), rule: z.string(), lift: z.string().default(''), until: z.number().default(0), /** Allowed, and ordinary: inside the worktree, undoable with it, and no other rule of the owner's would have asked. The only decisions the digest folds into a count (R20 pass 6, B4) — written by the gate that knew, never read back off `what`. False on anything stored before it existed, so an old row is shown rather than folded. */ routine: z.boolean().default(false) }),
   /** **The supervisor answered a worker's question on its merits** (part E item 3). `supervisor.decided` says
@@ -408,7 +405,7 @@ const eventSchema = z.discriminatedUnion('type', [
   /** A proposal taken back before anybody answered it: made from a commit that was Briefy's own, not the owner's
    *  correction. The digest no longer shows it waiting on a `y`. */
   z.object({ type: z.literal('feedback.withdrawn'), taskId: z.string(), shall: z.string(), why: z.string() }),
-  z.object({ type: z.literal('memory.why'), id: z.number(), kind: z.string(), text: z.string(), bornAt: z.number(), source: z.string(), provenance: z.string(), why: z.string(), corrections: z.array(z.object({ at: z.number(), from: z.string() })), target: z.string(), targetDetail: z.string(), fired: z.number(), lastFiredAt: z.number().nullable(), overrides: z.number(), /** The last override given, kept when a later refusal breaks the run. */ lastOverride: z.object({ at: z.number(), why: z.string() }).nullable().optional(), /** The repo the fact belongs to — `scope`, because `repo` is the envelope's stamp. */ scope: z.string().nullable() }),
+  z.object({ type: z.literal('memory.why'), id: z.number(), kind: z.string(), text: z.string(), bornAt: z.number(), source: z.string(), provenance: z.string(), why: z.string(), /** The repo the fact belongs to — `scope`, because `repo` is the envelope's stamp. */ scope: z.string().nullable() }),
   z.object({ type: z.literal('task.progress'), taskId: z.string(), check: z.string(), ok: z.boolean(), /** The run had no test in it (`harness/nothing-ran.ts`): no failure, and said as itself, never a pass. */ ungated: z.boolean().optional(), /** The run was killed at its time cap: neither a pass nor the work's failure. */ timedOut: z.boolean().optional(), ms: z.number(), runs: z.number(), /** What a red run said, bounded (`progress.ts` `excerpt`): the failing tests, else its first lines. Absent on a green one. */ excerpt: z.string().optional() }),
   /** A PR Briefy did not open, reviewed on GitHub at this head (`harness/pr-review.ts`): a head reviewed is never reviewed again. */
   z.object({ type: z.literal('pr.reviewed'), number: z.number(), head: z.string(), said: z.string() }),

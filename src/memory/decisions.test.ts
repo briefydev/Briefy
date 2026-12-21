@@ -1,13 +1,12 @@
-// A decision carries its numbers (T27 row 1): one shape, a because or it is a project fact, and a typed
-// `remember: X over Y because Z` is kept as one — filed by the tool, the composer and a worker's report alike.
+// A decision carries its numbers (T27 row 1): one shape, a because or it is a project fact — filed by the remember
+// tool and a worker's report alike.
 import { describe, expect, it } from 'vitest';
 import { bootHarness } from '../harness/fixture.js';
 import { landedTask } from './fixture.js';
 import { toolCtx } from '../tools/fixture.js';
 import { remember } from '../tools/remember.js';
 import { emptyReport } from '../workers/report.js';
-import { keep, kindOf } from './keep.js';
-import { DECISION_SHAPE, readsAsDecision, splitWhy } from './kinds.js';
+import { DECISION_SHAPE, splitWhy } from './kinds.js';
 import { ledgerLines, ledgerText, listMemories } from './view.js';
 import { compileMemory } from './compile.js';
 
@@ -15,14 +14,8 @@ const REASONED = 'ROW_GAP = 1 over ROW_GAP = 0 because pitch 2 fails 22 of 27 he
 const BARE = 'ROW_GAP = 1 over ROW_GAP = 0';
 
 describe('the shape', () => {
-  it('splits the choice from its because, and reads a typed line as a decision only with both halves', () => {
+  it('splits the choice from its because', () => {
     expect(splitWhy(REASONED)).toEqual({ text: BARE, why: 'pitch 2 fails 22 of 27 herdr captures on E44, 27 captures (E44, 2026-09-17)' });
-    expect(readsAsDecision(REASONED)).toBe(true);
-    expect(readsAsDecision(BARE)).toBe(false);
-    expect(readsAsDecision('CI runs on node 24 because the runner has it')).toBe(false);
-    expect(kindOf(`remember: ${REASONED}`)).toBe('decision');
-    expect(kindOf(`remember ${BARE}`)).toBe('project');
-    expect(kindOf('remember my editor is vim because it is')).toBe('user');
   });
 });
 
@@ -39,13 +32,13 @@ describe('a decision without its because', () => {
     expect(again.ok && { kept: again.value.kept, id: again.value.id }).toEqual({ kept: false, id: 1 });
   });
 
-  it('through the remember tool, the composer’s line and a worker’s report alike', async () => {
+  it('through the remember tool and a worker’s report alike', async () => {
     const ctx = toolCtx();
     const tool = await remember.invoke({ text: BARE, kind: 'decision' }, ctx);
     expect(tool.ok && tool.value).toContain('as a project fact, not a decision');
     expect(remember.description).toContain(DECISION_SHAPE);
-    const typed = keep(ctx.curator, { text: `remember: ${REASONED}`, source: 'turn:1' });
-    expect(typed).toBe('kept m2');
+    const typed = await remember.invoke({ text: `remember: ${REASONED}`, kind: 'decision' }, ctx);
+    expect(typed.ok && typed.value).toBe('kept m2');
     const kept = ctx.curator.ingest('7', emptyReport({ decisions: ['use sqlite for the store', 'zod over ajv because the vendors reject bare unions on E2, 3 runs (E2, 2026-09-01)'], confidence: 0.8 }));
     // A worker's choice with no numbers stays on its own report (T68 row 1): neither a decision nor a project fact.
     expect(kept).toEqual({ facts: 0, decisions: 1 });

@@ -85,7 +85,7 @@ export type TaskRow = RowHead &
   /** **Your name for it** (task row 66): a word of yours the sidebar, its tab and every command read beside its number —
    *  '' until you give one, and on every row filed before v35. Never the brief, which the checks and the review read. */
   readonly name: string;
-  /** **The branch this work lands on** (task row 123): your rule's, else the branch your checkout was on, kept when the
+  /** **The branch this work lands on** (task row 123): your `into` setting's, else the branch your checkout was on, kept when the
    *  work opens and changed only by you (`/into`) — what every screen names and what `/merge`, `/pr` and an undo act on.
    *  Null on a row filed before v37, which lands as it always did; '' where the work opened with your checkout on none. */
   readonly landsOn: string | null;

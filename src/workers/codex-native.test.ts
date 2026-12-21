@@ -37,6 +37,7 @@ import { answerRunner } from '../harness/model-fixture.js';
 import { NATIVE_REFUSED } from '../core/words.js';
 import { nativeTokens } from './native-usage-fixture.js';
 import { nativeSessionAuthority } from '../harness/native-authority.js';
+import { requestTaskStop } from '../harness/task-stop.js';
 import { askThroughDir, FACTS_DIR } from './browser-asks.js';
 import type { BrowserAccess } from './browser-tool.js';
 const watches = vi.hoisted(() => new Set<(notice: Notice) => void>());
@@ -82,23 +83,22 @@ const accountedNativeRefusal = (events: readonly WorkerEvent[], text: string): v
 };
 
 const nativeWorker = (over: Partial<SpawnOptions> = {}) => codexNativeAdapterFor(null).spawn({ ...rawSpawn({ cwd: '/task', onPermission: () => Promise.resolve('allow') }), ...over });
-const policyWorker = (store: Store, permission: SpawnOptions['onPermission'], over: Partial<SpawnOptions> = {}) => nativeWorker({ onPermission: permission, sessionAuthority: () => nativeSessionAuthority(store, '/repo', null), ...over });
+const policyWorker = (store: Store, permission: SpawnOptions['onPermission'], over: Partial<SpawnOptions> = {}) => nativeWorker({ onPermission: permission, sessionAuthority: () => nativeSessionAuthority(store, null), ...over });
 const nativeCounts = () => ({ turns: vi.mocked(openTurn).mock.calls.length, slots: vi.mocked(nativeSlot).mock.calls.length });
 const noExecutorCalls = (slots: number): void => { expect(nativeSlot).toHaveBeenCalledTimes(slots); expect(calls).toHaveLength(0); };
 
-it.each(['fresh', 'resume', 'kept'] as const)('starts no native work when current action authority is unsupported (%s)', async (via) => {
+it.each(['fresh', 'resume', 'kept'] as const)('starts no native work for a task it cannot read (%s)', async (via) => {
   const store = freshStore();
   calls.length = 0;
   const slots = vi.mocked(nativeSlot).mock.calls.length;
   const sessions = vi.mocked(nativeSession).mock.calls.length;
   const permission = vi.fn(() => Promise.resolve('allow' as const));
-  const saved = store.insertMemory({ text: 'ask me before deploy', kind: 'rule', source: 'user', repo: '/repo' });
-  if (!saved.ok) throw saved.error;
   const worker = policyWorker(store, permission, {
+    sessionAuthority: () => nativeSessionAuthority(store, 'missing'),
     ...(via === 'resume' ? { resume: 'saved-thread' } : via === 'kept' ? { kept: { session: 'saved-thread', home: '/private/profile', cwd: '/task' } } : {}),
   });
   try {
-    nativeRefusal(await collected(worker.send('do ordinary work')), 'ask me before deploy');
+    nativeRefusal(await collected(worker.send('do ordinary work')), 'cannot read the native Codex task');
     expect(permission).not.toHaveBeenCalled();
     expect(nativeSession).toHaveBeenCalledTimes(sessions);
     noExecutorCalls(slots);
@@ -116,20 +116,21 @@ it('reports executor authority refusal without poisoning the shared native login
   } finally { turnErrors.length = 0; await worker.close(); }
 });
 
-it('keeps ordinary native turns and rechecks policy after session consent was cached', async () => {
+it('keeps ordinary native turns and rechecks the task after session consent was cached', async () => {
   const store = freshStore();
   calls.length = 0;
   const permission = vi.fn(() => Promise.resolve('allow' as const));
-  const worker = policyWorker(store, permission);
+  expect(store.ensureTask('1', 'ordinary work', 'implement').ok).toBe(true);
+  const worker = policyWorker(store, permission, { sessionAuthority: () => nativeSessionAuthority(store, '1') });
   try {
     expect(await collected(worker.send('ordinary work'))).toEqual([{ type: 'text', text: 'completed' }]);
     expect(permission).toHaveBeenCalledTimes(1);
     expect(calls.filter((c) => c.method === 'thread/start')).toHaveLength(1);
     const { turns, slots } = nativeCounts();
-    // A refusing rule is held at each act (`native-asks.ts`); one that asks first has no card per act on this route.
-    const saved = store.insertMemory({ text: 'ask me before git push', kind: 'rule', source: 'user', repo: '/repo' });
-    if (!saved.ok) throw saved.error;
-    nativeRefusal(await collected(worker.send('continue ordinary work')), 'ask me before git push');
+    const row = store.task('1');
+    if (!row.ok || row.value === null) throw new Error('no task');
+    expect(requestTaskStop({ store, bus: createBus() }, row.value, 'enough').ok).toBe(true);
+    nativeRefusal(await collected(worker.send('continue ordinary work')), 'stopped by you: enough');
     expect(permission).toHaveBeenCalledTimes(1);
     expect(openTurn).toHaveBeenCalledTimes(turns);
     expect(nativeSlot).toHaveBeenCalledTimes(slots);

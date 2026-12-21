@@ -2,7 +2,6 @@
 // it honest: a worker said done, Briefy ran the checks, and a constraint that cannot name the correction that
 // created it is a bug. Evidence sits on the sunken surface because it is machine output, not prose.
 import { build, padEnd } from '../paint/lay.js';
-import { held } from '../paint/meters.js';
 import { c, p, row, type Cell, type Row, type Screen } from '../paint/model.js';
 import { GLYPHS, keysFooter, rightAt, RIGHT, type Hint } from './parts.js';
 import { GLYPH } from '../../core/glyphs.js';
@@ -79,26 +78,15 @@ export type Why = {
   readonly count: string;
   readonly statement: string;
   readonly born: { readonly date: string; readonly note: string };
-  readonly said: readonly string[];
-  readonly had: string;
   readonly enforcement: readonly Enforcement[];
-  readonly applied: { readonly held: number; readonly note: string };
   readonly scope: readonly Cell[];
   readonly keys: readonly Hint[];
 };
 
 const field = (surface: 'base' | 'sink', label: string, cells: readonly Cell[]): Row => row(surface, [p('   '), c('t3', padEnd(label, LABEL_WIDTH - 1)), ...cells]);
 
-/** Born, what you said, what it had done: the correction is the constraint's provenance, kept verbatim. */
-const bornRows = (v: Why): readonly Row[] => [
-  build('base').pad(BODY_AT).put('t4', GLYPHS.turnOpen).put('plain', ' ').put('t3', 'born').at(FIELD_AT).put('t2', v.born.date).put('plain', '  ').put('t3', `· ${v.born.note}`).row(),
-  ...v.said.map((text, i) =>
-    i === 0
-      ? build('base').pad(BODY_AT).put('t4', GLYPHS.turnMid).put('plain', ' ').put('t3', 'you said').at(FIELD_AT).put('warn', `"${text}`).row()
-      : build('base').pad(BODY_AT).put('t4', GLYPHS.turnMid).at(FIELD_AT + 1).put('warn', `${text}"`).row(),
-  ),
-  build('base').pad(BODY_AT).put('t4', GLYPHS.turnClose).put('plain', ' ').put('t3', 'it had').at(FIELD_AT).put('t2', v.had).row(),
-];
+/** When it was born, and from where. */
+const bornRow = (v: Why): Row => build('base').pad(BODY_AT).put('t4', GLYPHS.turnOpen).put('plain', ' ').put('t3', 'born').at(FIELD_AT).put('t2', v.born.date).put('plain', '  ').put('t3', `· ${v.born.note}`).row();
 
 export const whyScreen = (v: Why): Screen => ({
   id: 'S3',
@@ -108,19 +96,16 @@ export const whyScreen = (v: Why): Screen => ({
     row('base', [p(' ')]),
     row('base', [p('   '), c('t1', v.statement)]),
     row('base', [p(' ')]),
-    ...bornRows(v),
+    bornRow(v),
     row('base', [p(' ')]),
     ...v.enforcement.map((e) => field('sink', e.label, [c('t2', e.text)])),
     row('base', [p(' ')]),
-    field('base', 'applied', [c('ok', held(v.applied.held)), p('   '), c('t2', `${String(v.applied.held)} held`), p('  '), c('t3', v.applied.note)]),
     field('base', 'scope', v.scope),
     ...keysFooter(v.keys),
   ],
 });
 
 /** The spec's own scenario (§4a S2, S3). */
-const HELD = 19;
-
 export const GATE_DEMO: Gate = {
   id: '12',
   elapsed: '2m11s',
@@ -148,14 +133,7 @@ export const WHY_DEMO: Why = {
   count: 'constraint 7 of 4',
   statement: 'every handler needs a table-driven test',
   born: { date: '14 Aug 2026', note: 'your correction in task #7' },
-  said: ['no, not like that — table driven, one case per row,', 'like the others'],
-  had: 'written three separate it() blocks',
-  enforcement: [
-    { label: 'pinned', text: '47 tokens, byte-identical, in every brief since' },
-    { label: 'check', text: 'test file exports a `cases` array and one it.each' },
-    { label: 'hook', text: 'PreToolUse on Write to **/*.test.ts' },
-  ],
-  applied: { held: HELD, note: '· 0 violated · 0 overridden' },
+  enforcement: [{ label: 'rule', text: 'a line in every brief, byte-identical' }],
   scope: [c('t2', 'this repo'), p(' '), c('t4', '·'), p(' '), c('t2', 'src/routes/**')],
   keys: [
     { key: 'e', label: 'edit' },

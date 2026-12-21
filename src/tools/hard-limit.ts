@@ -8,8 +8,7 @@ import { basename, resolve } from 'node:path';
 import { bodiesRun, bodiless, gitVerbAt } from '../core/shell-line.js';
 import { piecesOf, runsIn } from '../core/shell-pieces.js';
 import { scan } from '../core/shell-scan.js';
-import { liftsIn, opened, paysAt, permits, secretReadIn } from '../harness/floors.js';
-import { rulesSay } from '../harness/judge.js';
+import { opened, paysAt, secretReadIn } from '../harness/floors.js';
 import { shellWords } from '../harness/shell.js';
 import { turnBegan } from '../harness/turn-scratch.js';
 import { sends } from '../harness/typed-reach.js';
@@ -48,13 +47,13 @@ export const SPENDS = 'it spends money';
 export const PUBLISHING = 'it publishes';
 /** Said of a line the scan could not read whole: a quote, a group or a heredoc left open, so a push may be hidden in it. */
 export const UNREAD_LINE = 'it could not be read whole, and may publish';
-export const READS_SECRET = 'it reads a secret';
+const READS_SECRET = 'it reads a secret';
 const KEYS = 'it opens a folder where keys and logins are kept', READS_KEYCHAIN = 'it reads the keychain';
 /** Said of a line that names Briefy's own home where nothing walls it (`jail.ts ownHomeWall`). */
 const OWN_HOME = 'it opens Briefy’s own settings and records';
 /** A look or a secret is never a card that waits on full-auto: answered at once, with how to go on (`weighed.ts skipped`). */
 export const AT_ONCE: Readonly<Record<string, string>> = {
-  [READS_SECRET]: 'The user can run it themselves, or keep a rule that names the secret, as “.env may be read” does.',
+  [READS_SECRET]: 'The user can run it themselves.',
   [KEYS]: 'The user can run it themselves.',
   [READS_KEYCHAIN]: 'The user can run it themselves.',
   [OWN_HOME]: 'Look there with read_file or Briefy’s own tools instead; a change there is the user’s to make.',
@@ -67,10 +66,8 @@ type At = { readonly ctx: Place; readonly there: (path: string) => boolean };
 type Limit = (command: string, at: At) => string | undefined;
 const secretOrMoney: Limit = (command, { ctx, there }) => {
   const req = describePermission('Bash', { command }, ctx.cwd);
-  const lifts = liftsIn(ctx.store, ctx.repo);
-  if (paysAt(command, lifts) !== null) return SPENDS;
-  const read = secretReadIn(req, there);
-  if (read !== null && !permits(lifts, read)) return READS_SECRET;
+  if (paysAt(command) !== null) return SPENDS;
+  if (secretReadIn(req, there) !== null) return READS_SECRET;
   // A file the line opens in a folder of keys, never one it only names (`floors.ts opened`): `ls ~/.ssh` asks nothing.
   return placesOf(ctx.cwd, opened(command)).some((p) => secretPlace(p) && !agentShared(p)) ? KEYS : undefined;
 };
@@ -153,8 +150,6 @@ export const lineLimit = async (command: string, ctx: Place, o: { readonly temp:
   return null;
 };
 
-/** **Why a line of the chat's asks first**, or null: the person's own "ask me first", then `lineLimit`. */
-export const hardLimit = async (command: string, ctx: ToolContext, temp: string | null, walled = false): Promise<string | null> => {
-  const rule = rulesSay(ctx.store, { tool: 'Bash', input: { command } });
-  return rule.kind === 'ask' ? `your rule says to ask first: ${rule.rule}` : lineLimit(command, ctx, { temp, since: turnBegan(ctx.cwd, ctx.turnId), walled });
-};
+/** **Why a line of the chat's asks first**, or null (`lineLimit`). */
+export const hardLimit = (command: string, ctx: ToolContext, temp: string | null, walled = false): Promise<string | null> =>
+  lineLimit(command, ctx, { temp, since: turnBegan(ctx.cwd, ctx.turnId), walled });

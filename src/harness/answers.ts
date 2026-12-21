@@ -1,8 +1,7 @@
 // A worker's question is answered from memory first, then by a card, and parks after a timeout (pain 7):
 // the developer is asked only what nobody has answered before, and never has to notice a stuck worker.
 //
-// …and where nobody is asked — `never ask me` kept (P12), or the dial at full-auto, shadow or live (the owner,
-// 2026-09-14) — the card step is gone: memory still answers what it can, and what it cannot the supervisor answers
+// …and where nobody is asked — the dial at full-auto, shadow or live (the owner, 2026-09-14) — the card step is gone: memory still answers what it can, and what it cannot the supervisor answers
 // itself, one line in the digest each. Below that a task's question is a card while the worker carries on: its
 // clock applies the rule's default, and the dial reaching full-auto under it applies the rule's answer.
 import { WORKER } from '../core/budgets.js';
@@ -193,17 +192,15 @@ const fromUser = (held: Held, ref: Ref, signal?: AbortSignal, late?: (answer: st
 /** What the supervisor is handed: the question and what it offered. */
 const askFor = (o: Ref): Ask => ({ question: o.question, options: o.options });
 
-/** Where nobody is asked — `never ask me` kept, or the dial at full-auto — Briefy's safe line answers at once, written
- *  down with the question, the reason and the owner's rule ('' where the dial is why), and the chat answers on top
+/** Where nobody is asked, Briefy's safe line answers at once, written down with the question and the reason, and the
+ *  chat answers on top
  *  (`front-follow.ts ANSWERS`). `null` back means somebody is asked. */
 const supervised = async (deps: Deps, o: Ref): Promise<string | null> => {
-  const nobody = nobodyAskedFor(deps.store, deps.repo, deps.dial?.() ?? BELOW_FULL_AUTO);
-  return nobody === null ? null : decidedBy(deps, o, { rule: nobody.rule, note: '' });
+  return nobodyAskedFor(deps.dial?.() ?? BELOW_FULL_AUTO) ? decidedBy(deps, o, { note: '' }) : null;
 };
 
-/** Who put briefy in the chair — the owner's rule, or `''` for the dial — and the one thing worth adding to the
- *  supervisor's own reason: that the card had been up, and the dial took it. */
-type By = { readonly rule: string; readonly note: string };
+/** The one thing worth adding to the supervisor's own reason: that the card had been up, and the dial took it. */
+type By = { readonly note: string };
 
 /** The safe line, written down: nobody is asked as the question arrives, or the card was up when the dial reached
  *  full-auto (`UNASKED`), where the dial is not read again. */
@@ -219,7 +216,7 @@ const WHEN_THE_DIAL_MOVED = 'answered by the supervisor when you moved to full-a
 const decide = (deps: Deps, o: { readonly taskId: string; readonly question: string }, would: Answer | null, by: By): { readonly text: string; readonly made: Stamped | null } => {
   const chosen = would ?? SUPERVISED;
   const answer = by.note === '' ? chosen : { ...chosen, reason: `${by.note}: ${chosen.reason}` };
-  const made = decided(deps.bus, { taskId: o.taskId, question: o.question, answer, rule: by.rule, now: deps.now?.() ?? Date.now() });
+  const made = decided(deps.bus, { taskId: o.taskId, question: o.question, answer, now: deps.now?.() ?? Date.now() });
   return { text: said(answer), made };
 };
 
@@ -341,7 +338,7 @@ export const createAnswerer = (deps: Deps): Answerer => {
     }).then(async (given) => {
       if (given === WITHDRAWN || given === UNASKED) {
         // The dial took the card on its way to full-auto: the rule answers as full-auto would have, and the worker is told.
-        if (given === UNASKED) delivery.send({ taskId: asked.taskId, question: asked.question, answer: await decidedBy(deps, asked, { rule: '', note: WHEN_THE_DIAL_MOVED }), from: 'supervisor' });
+        if (given === UNASKED) delivery.send({ taskId: asked.taskId, question: asked.question, answer: await decidedBy(deps, asked, { note: WHEN_THE_DIAL_MOVED }), from: 'supervisor' });
         ownerFirst.delete(key);
         held.cards.settle(asked.taskId, (question) => question === asked.question);
         return;
@@ -350,8 +347,7 @@ export const createAnswerer = (deps: Deps): Answerer => {
         deliver(given, 'user');
         return;
       }
-      const rule = nobodyAskedFor(deps.store, deps.repo, deps.dial?.() ?? BELOW_FULL_AUTO)?.rule ?? '';
-      const answer = decide(deps, asked, { ...SUPERVISED, reason: `nobody answered in ${String(WORKER.askTimeoutMs / MS_PER_MINUTE)} min` }, { rule, note: '' });
+      const answer = decide(deps, asked, { ...SUPERVISED, reason: `nobody answered in ${String(WORKER.askTimeoutMs / MS_PER_MINUTE)} min` }, { note: '' });
       defaultMade = answer.made;
       deliver(answer.text, 'supervisor');
     });
@@ -361,7 +357,7 @@ export const createAnswerer = (deps: Deps): Answerer => {
   const fromCard = async (asked: Ref, signal?: AbortSignal): Promise<{ readonly decided: string | null; readonly answer: string | null }> => {
     const given = await fromUser(held, asked, signal);
     if (given !== UNASKED) return { decided: null, answer: given };
-    const late = await decidedBy(deps, asked, { rule: '', note: WHEN_THE_DIAL_MOVED });
+    const late = await decidedBy(deps, asked, { note: WHEN_THE_DIAL_MOVED });
     return { decided: late, answer: late };
   };
   const one = async (taskId: string, question: string, options: readonly string[], signal?: AbortSignal): Promise<string | null> => {
@@ -378,7 +374,7 @@ export const createAnswerer = (deps: Deps): Answerer => {
     const got = settled === null ? await fromCard(asked, signal) : { decided: decidedText, answer: settled };
     // Answered any way but the clock — a late answer, the supervisor, or the card itself, which is closed
     // already — the task's own card for these words has nothing left to be answered for (`createCards`). The
-    // supervisor was missing from this list, and under “never ask me” its card stayed up (the lane's second R20 review).
+    // supervisor was missing from this list, and at full-auto its card stayed up (the lane's second R20 review).
     // A worker that stopped waiting has nothing left to read an answer with either (row 41).
     if (got.answer !== null) held.cards.settle(taskId, (q) => q === question);
     return answered(deps.bus, { taskId, question }, { decided: got.decided, answer: got.answer });

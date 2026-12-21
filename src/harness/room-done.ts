@@ -20,7 +20,7 @@ import { changedIn, type Changed } from './changes.js';
 import { lineOf } from './landing.js';
 import { wholeSubject } from '../core/phrase.js';
 import { SUBJECT_MAX } from '../workers/subject-style.js';
-import { declaredIdentity, ruleChecks, taskDiffBase } from './checks.js';
+import { declaredIdentity, taskDiffBase } from './checks.js';
 import { creditedWhereTaken } from './credit.js';
 import type { Asker } from './ask.js';
 import { prTask } from './pr-open.js';
@@ -161,8 +161,7 @@ const verifyRoom = async (store: Store, l: Leased, row: TaskRow, work: { readonl
   const before = await beforeCompletion(store, row.id, l.worktree.path);
   if (!before.ok) return before;
   if (before.value.row.workerId !== l.worker.id) return err('the room no longer owns this task');
-  const rules = store.byKind('rule');
-  const v = await verifyWorktree({ cwd: l.worktree.path, repo: l.worktree.repo, base, mode: 'implement', report, sentBack: () => true, jail: l.jail, brief: row.brief, ruleChecks: ruleChecks(rules.ok ? rules.value.map((m) => m.text) : []) });
+  const v = await verifyWorktree({ cwd: l.worktree.path, repo: l.worktree.repo, base, mode: 'implement', report, sentBack: () => true, jail: l.jail, brief: row.brief });
   if (!v.passed) return ok({ passed: false, checks: v.checks, ...(v.own === undefined ? {} : { own: v.own }), report, changed });
   const completion = await recordCompletion({ store, cwd: l.worktree.path, at: before.value }, report, v);
   return completion.ok ? ok({ passed: true, checks: v.checks, ...(v.own === undefined ? {} : { own: v.own }), report, changed, completion: completion.value }) : completion;

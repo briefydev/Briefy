@@ -43,8 +43,7 @@ export const DECISION_SHAPE = '<X> over <Y> because <Z> on <metric>, <N> runs (<
  *  on the wire before it (row 41, R7). */
 export const ONE_FACT = 'a memory is one fact, not a file; keep the file in the repo and remember where it is';
 
-/** Read from the first space of a run only: `kindOf` asks it of the raw line, and tried from inside a run of spaces
- *  it cost the square of the run (2026-10-01). */
+/** Read from the first space of a run only: tried from inside a run of spaces it cost the square of the run. */
 const WHY = /(?<!\s)\s+(?:because|since|so that)\s+/iu;
 
 /** "use X because Y" → decision "use X", why "Y"; a text with no because keeps its why empty. */
@@ -66,13 +65,6 @@ export const taskLocal = (text: string): boolean => TASK_LOCAL.test(text.trim())
 /** A worker's decision is kept only with numbers in its because — the `/decisions` shape (`DECISION_SHAPE`).
  *  One without them is a choice this task made, and it stays on this task's own report, never in the next brief. */
 export const measured = (why: string): boolean => /\d/u.test(why);
-
-/** A line filed in the decision's shape: a choice over another, with its because. `kindOf` reads a typed
- *  `remember:` line by it, so a decision typed in the chat is kept as one and not as a project fact. */
-export const readsAsDecision = (text: string): boolean => {
-  const { text: choice, why } = splitWhy(text);
-  return why !== '' && /\bover\b/iu.test(choice);
-};
 
 /** A repo's own facts (A7 step 7): what this codebase is and what was decided in it. Rules, feedback and who the
  *  developer is are theirs, not the repo's, and stay global. */

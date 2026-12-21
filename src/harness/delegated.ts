@@ -182,8 +182,8 @@ const wordsOf = (input: string, said: Said): readonly string[] => (said.owner ==
 const callOf = (said: Said): { readonly callId?: string; readonly progress?: (text: string) => void; readonly from?: string } => ({ ...(said.callId === undefined ? {} : { callId: said.callId }), ...(said.progress === undefined ? {} : { progress: said.progress }), ...(said.from === undefined ? {} : { from: said.from }) });
 
 /** What the offer for this folder settled on, or why it could not be raised. */
-const offerSettled = async (o: Filing, how: Parameters<Offer>[2]): Promise<Result<string, string>> => {
-  const raised = await o.offer(o.cwd, null, how);
+const offerSettled = async (o: Filing, how: Parameters<Offer>[1]): Promise<Result<string, string>> => {
+  const raised = await o.offer(o.cwd, how);
   return raised.ok ? raised.value.settled : raised;
 };
 

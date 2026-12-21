@@ -18,10 +18,6 @@
 //
 // A shell's `-c` program and a body a shell runs are read the same way, each as a line of its own: the Codex CLI hands
 // every command as `zsh -c '…'`.
-//
-// **What a line keeps is read off the same reading** (`keptBy`): a co-author trailer is no word inside a message but what
-// the commit adds to the history, so the rule on it reads the messages this takes out (task rows 93 and 97; refused
-// again after PR #244 first took the message away from every rule, 2026-11-16).
 import { SHELL_LINE } from './budgets.js';
 import { commandsOf, nameOf, OPENS, optionsOf, plainSpelling, type Command, type Piece } from './shell-pieces.js';
 import { scan, spliced, type Scanned } from './shell-scan.js';
@@ -79,11 +75,8 @@ const catsOf = (line: string): readonly (readonly [number, number])[] =>
 /** The line with each `$(cat <<'TAG' … TAG)` blanked to its length, so its body's quotes cut no word. */
 const catsBlanked = (line: string): string => spliced(line, catsOf(line), (from, to) => '_'.repeat(to - from));
 
-/** A replacement: `[from, to)` of the line, what stands there instead, and the messages it takes out ('' where none). */
-type Swap = readonly [number, number, string, string];
-/** A line as it runs, and the messages its programs keep, one to a line ('' where it keeps none). */
-type Read = { readonly run: string; readonly kept: string };
-const asTyped = (line: string): Read => ({ run: line, kept: '' });
+/** A replacement: `[from, to)` of the line, and what stands there instead. */
+type Swap = readonly [number, number, string];
 type Heredoc = Scanned['heredocs'][number];
 /** How one line is read: as typed, with its cats blanked, how deep in lines handed on it stands, the bodies a shell
  *  runs, and each command's bodies by where it starts. Each worked out once per line, never once per command. */
@@ -107,8 +100,8 @@ const bodiesOf = (r: Reading, command: Command): readonly Heredoc[] => r.bodies.
 
 /** The bodies and here-strings a command's stdin is, where each is literal. */
 const stdinOf = (r: Reading, command: Command): readonly Swap[] => [
-  ...bodiesOf(r, command).filter((h) => h.quote !== '' || literal(r.read.slice(h.body, h.close))).map((h): Swap => [h.body + 1, h.close, '', r.line.slice(h.body + 1, h.close)]),
-  ...command.targets.filter(([w, operator]) => operator === '<<<' && literal(r.read.slice(w.from, w.to))).map(([w]): Swap => [w.from, w.to, NOTHING, wordText(r.line, w.from, w.to)]),
+  ...bodiesOf(r, command).filter((h) => h.quote !== '' || literal(r.read.slice(h.body, h.close))).map((h): Swap => [h.body + 1, h.close, '']),
+  ...command.targets.filter(([w, operator]) => operator === '<<<' && literal(r.read.slice(w.from, w.to))).map(([w]): Swap => [w.from, w.to, NOTHING]),
 ];
 
 /** What one command keeps as a message, as the swaps that take it out — or, for a shell's `-c` program, the program
@@ -121,7 +114,7 @@ const keptIn = (r: Reading, command: Command): readonly Swap[] => {
   const verb = verbAt(nameOf(args[0]), args.map((w) => w.said));
   if (!keeps.verbs.has(args[verb]?.said ?? '')) return [];
   const found = messagesIn(keeps, args.slice(verb + 1));
-  const words = found.words.filter((w) => literal(r.read.slice(w.from, w.to))).map((w): Swap => [w.from, w.to, NOTHING, wordText(r.line, w.from, w.to)]);
+  const words = found.words.filter((w) => literal(r.read.slice(w.from, w.to))).map((w): Swap => [w.from, w.to, NOTHING]);
   return [...words, ...(found.stdin ? stdinOf(r, command) : [])];
 };
 
@@ -130,22 +123,22 @@ const inlineSwaps = (r: Reading, command: Command): readonly Swap[] => {
   if (program === null) return [];
   const operand = command.words.find((w, i) => i > 0 && wordText(r.line, w.from, w.to) === program);
   const own = readAt(program, r.nested + 1);
-  return operand === undefined || own.run === program ? [] : [[operand.from, operand.to, `'${own.run.replaceAll("'", String.raw`'\''`)}'`, own.kept]];
+  return operand === undefined || own === program ? [] : [[operand.from, operand.to, `'${own.replaceAll("'", String.raw`'\''`)}'`]];
 };
 
 /** Each body a shell runs, read as a line of its own: it is a script, and its words are a script's. */
 const runSwaps = (r: Reading, command: Command): readonly Swap[] =>
   bodiesOf(r, command).flatMap((h): Swap[] => {
     const body = r.line.slice(h.body + 1, h.close);
-    const own = r.run.has(body) ? readAt(body, r.nested + 1) : asTyped(body);
-    return own.run === body ? [] : [[h.body + 1, h.close, own.run, own.kept]];
+    const own = r.run.has(body) ? readAt(body, r.nested + 1) : body;
+    return own === body ? [] : [[h.body + 1, h.close, own]];
   });
 
 /** One command as it runs: its messages out, its program handed on, and each plain word as the shell spells it. */
 const swapsIn = (r: Reading, command: Command): readonly Swap[] => {
   const spelled = command.words.flatMap((w): Swap[] => {
     const said = plainSpelling(r.line, w);
-    return said === null ? [] : [[w.from, w.to, said, '']];
+    return said === null ? [] : [[w.from, w.to, said]];
   });
   return [...keptIn(r, command), ...runSwaps(r, command), ...spelled];
 };
@@ -153,8 +146,8 @@ const swapsIn = (r: Reading, command: Command): readonly Swap[] => {
 /** Only a line with a quote, an escape or a message in it reads any differently as it runs. */
 const MAY_DIFFER = /["'\\]|\bgh\b|\bgit\b/u;
 
-const readAt = (line: string, nested: number): Read => {
-  if (nested > SHELL_LINE.nesting || !MAY_DIFFER.test(line)) return asTyped(line);
+const readAt = (line: string, nested: number): string => {
+  if (nested > SHELL_LINE.nesting || !MAY_DIFFER.test(line)) return line;
   const read = catsBlanked(line);
   const commands = commandsOf(read);
   const { heredocs } = scan(read);
@@ -162,30 +155,21 @@ const readAt = (line: string, nested: number): Read => {
   const by = new Map<number, Swap>();
   for (const swap of commands.flatMap((command) => swapsIn(r, command))) if (!by.has(swap[0])) by.set(swap[0], swap);
   const swaps = [...by.values()].sort((a, b) => a[0] - b[0]);
-  const kept = swaps.map((s) => s[3]).filter((k) => k !== '').join('\n');
-  return swaps.length === 0 ? asTyped(line) : { run: spliced(line, swaps.map(([from, to]) => [from, to] as const), (from) => by.get(from)?.[2] ?? ''), kept };
+  return swaps.length === 0 ? line : spliced(line, swaps.map(([from, to]) => [from, to] as const), (from) => by.get(from)?.[2] ?? '');
 };
 
 /** The last few lines read: the floors and the outward reading each ask this of the same two strings of one call — its
  *  command and its card's sentence — and the reading is pure, as `shell-scan.ts scan` is. */
-const recent = new Map<string, Read>();
+const recent = new Map<string, string>();
 const REMEMBERED = 8;
-
-const readOf = (line: string): Read => {
-  const known = recent.get(line);
-  if (known !== undefined) return known;
-  const own = readAt(line, 0);
-  if (recent.size >= REMEMBERED) recent.delete(recent.keys().next().value ?? '');
-  recent.set(line, own);
-  return own;
-};
 
 /** **The line as its programs act on it**: every literal message git or `gh` only keeps taken out, and every plain word
  *  as the shell hands it. What a line does is read off this; the line as typed is what the card shows. */
-export const asRun = (line: string): string => readOf(line).run;
-
-/** **What the line's programs keep**: each word or body that carries a message `asRun` takes out, as its program
- *  receives it, one to a line — what a commit, a tag or a PR will carry. Read for a rule's words, not to the byte: the
- *  `$(cat <<'EOF' … EOF)` idiom comes back as that text, its body inside it. A message the shell builds as it runs
- *  (`-m "$(…)"`) is never taken out, so it is still read in `asRun`'s line. */
-export const keptBy = (line: string): string => readOf(line).kept;
+export const asRun = (line: string): string => {
+  const known = recent.get(line);
+  if (known !== undefined) return known;
+  const run = readAt(line, 0);
+  if (recent.size >= REMEMBERED) recent.delete(recent.keys().next().value ?? '');
+  recent.set(line, run);
+  return run;
+};

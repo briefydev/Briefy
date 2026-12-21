@@ -204,8 +204,8 @@ describe('a press, judged where the page is (task #81)', () => {
 
   it('a Delete on a real site is a card that names the origin and what the press does; the gate’s own words come back on a refusal', async () => {
     const { session, pressed } = fakeSession({ where: 'https://github.com/x/y/settings', controls: { '#del': 'button "Delete this repository"' } });
-    const parked = gateThat({ refusal: 'parked because: outward — this leaves the machine, and no rule of yours says github.com is fine' });
-    expect(await runBrowserAction(accessWith(session, parked).access, { action: 'click', selector: '#del' })).toBe('click button "Delete this repository" at https://github.com — irreversible action needs your decision: not done — parked because: outward — this leaves the machine, and no rule of yours says github.com is fine');
+    const parked = gateThat({ refusal: 'parked because: outward — it changes https://github.com' });
+    expect(await runBrowserAction(accessWith(session, parked).access, { action: 'click', selector: '#del' })).toBe('click button "Delete this repository" at https://github.com — irreversible action needs your decision: not done — parked because: outward — it changes https://github.com');
     expect(pressed).toEqual([]);
     expect(parked.cards).toEqual([{ tool: BROWSER_TOOL_WIRE, input: { action: 'click', selector: '#del' }, what: 'click button "Delete this repository" at https://github.com — irreversible action needs your decision', blastRadius: worldChangeReach('https://github.com'), reversible: false }]);
     // Allowed at the card — a person said yes — and the press runs.

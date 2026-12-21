@@ -14,7 +14,7 @@ import { route } from '../core/router.js';
 import { forcedKind, isAction } from './front-actions.js';
 import { NO_AUTH } from '../evals/scripted.js';
 import { createFront, type Front, type FrontOptions } from './front.js';
-import { bootHarness, recordedHarness, noTasks, turnText, keepRule, reportDone } from './fixture.js';
+import { bootHarness, recordedHarness, noTasks, turnText, reportDone } from './fixture.js';
 import { chatChoice, liveConfig, roleChooser } from './choices.js';
 import { DEFAULT_CONFIG, readConfig, writeConfig } from '../core/config.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
@@ -84,7 +84,7 @@ describe('the repo’s explicit CLI chat choice', () => {
       theme: () => DEFAULT_THEME, chooseTheme: () => Promise.resolve(0),
       offer: () => Promise.resolve(err('not offered')), context: { servers: () => [], keep: () => Promise.resolve() },
       elsewhere: createElsewhere({ ...settings, store: h.store }), addEndpoint: () => Promise.resolve(err('not added')),
-      fleet: () => ({ wip: { taken: 0, waiting: 0, limit: 1 }, view: { limits: DEFAULT_LIMITS, asked: 1, holds: 1, note: '', rules: {} }, quota: '' }),
+      fleet: () => ({ wip: { taken: 0, waiting: 0, limit: 1 }, view: { limits: DEFAULT_LIMITS, asked: 1, holds: 1, note: '', settings: {} }, quota: '' }),
       ...more,
     });
     if (!made.ok) throw new Error(made.error);
@@ -452,9 +452,8 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(await gate({ taskId: '1', workerId: 'w1', mode: 'implement' }, { tool: 'Write', input: { file_path: '/a/parser.ts' }, what: 'write parser.ts', blastRadius: 'one file', reversible: true })).toBe('allow');
     expect(permission).toHaveBeenCalledTimes(1);
     permission.mockRestore();
-    keepRule(h, 'never ask me', '/a');
-    const answerer = createAnswerer({ ...h, repo: '/a', supervisor: SUPERVISOR });
-    // Under “never ask me” the rule answers before anybody is asked (`answers.ts one`).
+    const answerer = createAnswerer({ ...h, repo: '/a', supervisor: SUPERVISOR, dial: () => 'full-auto' });
+    // On full-auto Briefy's rule answers before anybody is asked (`answers.ts one`).
     expect(await answerer.ask('1', 'keep the existing format?', ['keep', 'replace'])).toContain(`briefy answered this for you: ${SUPERVISED.text}`);
     const judge = arbiterOn();
     expect((await judge.recourse({ repeated: false, retries: 0, canAsk: true })).kind).toBe('retry');
@@ -706,7 +705,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     const id = 'codex-native-thread:cli';
     callingOnce(id, 'git', { args: ['init'] });
     const heard: unknown[] = [];
-    const offer: FrontOptions['offer'] = (_folder, _nobody, by) => { heard.push(by); return Promise.resolve(ok({ asked: false, settled: Promise.resolve(ok('')) })); };
+    const offer: FrontOptions['offer'] = (_folder, by) => { heard.push(by); return Promise.resolve(ok({ asked: false, settled: Promise.resolve(ok('')) })); };
     const { front } = chat(liveConfig({ ...DEFAULT_CONFIG, roles: { '': { front: id } } }, () => Promise.resolve()), '', tools(), { more: { cwd: await tempDir(), offer } });
     await front.run('commit this work');
     const named: unknown = expect.any(String);

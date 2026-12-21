@@ -4,8 +4,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { toolCtx } from '../tools/fixture.js';
-import { typedRule } from '../memory/fixture.js';
-import { mayBriefy } from './judge.js';
 import { defineTool, toolOk, type Permission, type ToolContext } from '../tools/types.js';
 import type { ShadowStatus } from './shadow.js';
 import { askingPermits, createDispatcher, forCall, PLANNED, type UndoableEdit } from './dispatch.js';
@@ -14,7 +12,7 @@ import { createRegistry } from '../tools/registry.js';
 import { act } from '../tools/act.js';
 import { git } from '../tools/git.js';
 import { cancellationSignal } from '../core/abort.js';
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok } from '../core/result.js';
 import { createAsker } from './ask.js';
 import { managedDoor } from './front-session.js';
 
@@ -27,41 +25,6 @@ const SHADOW: ShadowStatus = { state: 'shadow', line: '3 of 4 agreed', mayConfir
 const OFF: ShadowStatus = { state: 'off', line: '', mayConfirm: false };
 
 const refusal = (d: Awaited<ReturnType<typeof askingPermits>>): string => (d === 'allow' ? '' : d.refused);
-
-describe('the person’s "never" rules on Briefy’s own tools', () => {
-  /** A dispatcher whose tools answer `ran`, its `push` one reading the rules again as it pushes. */
-  const ruledBy = (rule: string) => {
-    const base = toolCtx();
-    const id = typedRule(base.store, rule);
-    base.store.setRatchet(id, 'judge', []);
-    const named = (name: string, handler: (ctx: ToolContext) => Promise<Result<string, string>>): ReturnType<typeof defineTool> => defineTool({ name, description: '', schema: z.object({}).loose(), permission: 'read', cost: 'free', handler: (_input, ctx) => handler(ctx) });
-    const ran = (): Promise<Result<string, string>> => Promise.resolve(toolOk('ran'));
-    const pushes = async (ctx: ToolContext): Promise<Result<string, string>> => { const may = await mayBriefy({ store: ctx.store, call: ctx.callId }, 'push', 'fix to origin'); return may.ok ? toolOk('pushed') : err(may.error); };
-    const registry = createRegistry([named('shell', ran), named('read_file', ran), named('edit_file', ran), named('delegate', ran), named('git', pushes)]);
-    return { id, store: base.store, call: createDispatcher({ registry, bus: base.bus, permits: askingPermits, context: () => base }).call };
-  };
-
-  it('refuses a call a rule names, and lets words about it and other work through', async () => {
-    const { call, store } = ruledBy('never read .env');
-    for (const [name, input] of [['shell', { command: 'cat .env' }], ['read_file', { path: '.env' }]] as const) {
-      const r = await call(name, name, input);
-      expect(r.ok ? '' : r.error, name).toContain('your rule refuses this: never read .env');
-    }
-    for (const [name, input] of [['shell', { command: 'npm test' }], ['read_file', { path: 'src/a.ts' }], ['delegate', { task: 'fix it, and never read .env' }]] as const) expect(await call(name, name, input), name).toEqual({ ok: true, value: 'ran' });
-    store.close();
-  });
-
-  // One `/override` was spent at the door, and the push behind it refused under the same rule.
-  it('lets one override through a whole push, and the rule holds again after it', async () => {
-    const { id, call, store } = ruledBy('never push');
-    const push = { args: ['push', '-u', 'origin', 'fix'] };
-    expect((await call('a', 'git', push)).ok).toBe(false);
-    expect(store.overridden(id, Date.now(), 'just this one').ok).toBe(true);
-    expect(await call('b', 'git', push)).toEqual({ ok: true, value: 'pushed' });
-    expect((await call('c', 'git', push)).ok).toBe(false);
-    store.close();
-  });
-});
 
 describe('cancelled tool calls', () => {
   it('does not request permission or invoke an already stopped call', async () => {

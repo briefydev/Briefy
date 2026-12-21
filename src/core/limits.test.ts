@@ -1,124 +1,11 @@
-// The six limits: what a written one reads as, how the four sources fold, and the ceiling the machine keeps
-// whatever the owner asks for (P14).
+// The six limits: how the four sources fold, and the ceiling the machine keeps whatever the owner asks for.
 import { describe, expect, it } from 'vitest';
 import { KILL } from './budgets.js';
-import { asLimitPatch, DEFAULT_LIMITS, fleetCountOf, fleetLine, fleetWorkersOf, holdsNote, limitLines, limitMeant, limitOfRule, limitSaid, limitsOfRules, checkLanes, firstLine, machineBytes, machineHolds, queuedLine, startBytes, resolveLimits, type LimitPatch, type Machine } from './limits.js';
+import { asLimitPatch, DEFAULT_LIMITS, fleetLine, holdsNote, limitLines, checkLanes, firstLine, machineBytes, machineHolds, queuedLine, startBytes, resolveLimits, type Machine } from './limits.js';
 
 const GB = 1024 * 1024 * 1024;
 /** A machine no ceiling binds on: enough RAM and cores for anything these cases ask for. */
 const ROOMY: Machine = { totalBytes: 64 * GB, cores: 64 };
-
-/** Each line reads as no limit, said with the line so a failure names it. */
-const readsNone = (lines: readonly string[]): void => {
-  for (const line of lines) expect([line, limitOfRule(line)]).toEqual([line, null]);
-};
-
-describe('a limit the owner wrote', () => {
-  it('reads the three forms the owner actually types', () => {
-    expect(limitOfRule('run at most 3 workers here')).toEqual({ here: 3 });
-    expect(limitOfRule('up to 8 in parallel')).toEqual({ workers: 8 });
-    expect(limitOfRule('one at a time on this project')).toEqual({ here: 1 });
-  });
-
-  it('leaves money to the one grammar that already parses it', () => {
-    // `spend up to $100 a goal` is P12's lift (`memory/rules.ts` liftOf), enforced by the floors. A second
-    // reading of one sentence is how two surfaces come to disagree about one ceiling (R7).
-    expect(limitOfRule('spend up to $100 a goal')).toBeNull();
-    expect(limitOfRule('at most $10 a day')).toBeNull();
-  });
-
-  // Row 41: read anywhere in a row, "up to N … workers" made a note a limit — "the bot ran up to 9 workers at once" set
-  // the fleet to 9. A limit is an order or a leave about the fleet, said whole; a statement about the past or about
-  // someone else never is one.
-  it('reads a limit off an order or a leave, never off a statement', () => {
-    const SET: Readonly<Record<string, LimitPatch>> = {
-      'run up to 9 workers at once': { workers: 9 },
-      'you may run 9 workers': { workers: 9 },
-      'limit workers to 4': { workers: 4 },
-      'Run at most 3 workers here.': { here: 3 },
-      'no more than 3 tasks at once': { workers: 3 },
-      'at most 3 workers': { workers: 3 },
-      'only 2 agents in parallel on this project': { here: 2 },
-      'one task at a time': { workers: 1 },
-    };
-    for (const [line, limit] of Object.entries(SET)) expect([line, limitOfRule(line)]).toEqual([line, limit]);
-    readsNone(['the bot ran up to 9 workers at once', 'we ran up to 9 workers', 'CI runs up to 9 workers in parallel', 'up to 9 workers ran at once yesterday', 'they run at most 3 workers here', 'run at most 3 workers here?', 'split the goal into at most 3 tasks']);
-  });
-
-  it('is not a limit just because it has a number in it', () => {
-    // Every one of these is a real rule of some other kind: the grammar must not claim them.
-    for (const line of ['never merge to main', 'always run npm test before every commit', 'at most 3 retries', 'ask me before deploy to production']) {
-      expect(limitOfRule(line)).toBeNull();
-    }
-  });
-
-  it('reads back as the sentence the ack puts after "kept for F_0:"', () => {
-    expect(limitSaid({ here: 3 })).toBe('at most 3 workers at once');
-    expect(limitSaid({ workers: 1 })).toBe('at most 1 worker at once');
-    expect(limitSaid({ dayUsd: 40, goalUsd: 5 })).toBe('at most $5 a goal · at most $40 a day');
-    expect(limitSaid({})).toBe('');
-  });
-
-  it('lets the newest rule win over an older one', () => {
-    expect(limitsOfRules(['up to 8 in parallel', 'up to 2 in parallel'])).toEqual({ workers: 2 });
-  });
-});
-
-/** Rule #1212, word for word as the owner's chat stored it (S198). */
-const RULE_1212 = 'Until the owner says otherwise, run at most 2 workers globally and at most 2 workers in this repo: workers 2, here 2';
-
-describe('a line that says several limits (S198)', () => {
-  it('reads rule #1212 as two workers across the daemon and two in this repo', () => {
-    expect(limitOfRule(RULE_1212)).toEqual({ workers: 2, here: 2 });
-  });
-
-  it('reads the owner’s short form and a count said globally', () => {
-    expect([limitOfRule('workers 2'), limitOfRule('here 2'), limitOfRule('run at most 2 workers globally')]).toEqual([{ workers: 2 }, { here: 2 }, { workers: 2 }]);
-  });
-
-  it('sets nothing when its clauses give one field two numbers, or when any clause is no limit', () => {
-    readsNone(['workers 2, workers 3', 'never merge to main, and run at most 3 workers', 'run at most 2 workers here and the bot ran up to 9 workers']);
-  });
-
-  it('takes the daemon’s count from a rule kept everywhere, or one that says globally or beside its own here', () => {
-    expect([
-      fleetCountOf({ text: 'run at most 2 workers at once', everywhere: true, own: true }),
-      fleetCountOf({ text: 'run at most 2 workers at once', everywhere: false, own: true }),
-      fleetCountOf({ text: 'run at most 2 workers globally', everywhere: false, own: true }),
-      fleetCountOf({ text: RULE_1212, everywhere: false, own: true }),
-      fleetCountOf({ text: 'run at most 3 workers here', everywhere: true, own: true }),
-    ]).toEqual([2, null, 2, 2, null]);
-  });
-
-  it('takes no daemon count from a line the owner did not say, kept anywhere', () => {
-    expect([fleetCountOf({ text: 'run at most 2 workers globally', everywhere: false, own: false }), fleetCountOf({ text: 'run at most 2 workers at once', everywhere: true, own: false })]).toEqual([null, null]);
-  });
-
-  // Scale step 5: the owner's "Run at most 9 workers globally" (#1625), kept for one repo, could only lower the count — a
-  // rule's own "globally" is every repo's now, wherever it was kept; any other count kept for one repo only lowers it.
-  it('lets a rule that says globally set the daemon’s count wherever it was kept, and any other one-repo count only lower it', () => {
-    const repo = (text: string): { text: string; everywhere: boolean; own: boolean } => ({ text, everywhere: false, own: true });
-    expect([
-      fleetWorkersOf([repo('run at most 2 workers globally')], 6),
-      fleetWorkersOf([repo('run at most 9 workers globally')], 6),
-      fleetWorkersOf([{ text: 'run at most 4 workers at once', everywhere: true, own: true }, repo('run at most 9 workers globally')], 6),
-      fleetWorkersOf([repo('run at most 3 workers globally'), { text: 'run at most 8 workers at once', everywhere: true, own: true }], 6),
-      fleetWorkersOf([repo('run at most 3 workers here')], 6),
-    ]).toEqual([{ workers: 2 }, { workers: 9 }, { workers: 9 }, { workers: 8 }, {}]);
-    expect(fleetWorkersOf([repo('Run at most 9 workers globally and at most 9 workers in this repo: workers 9, here 9')], 6)).toEqual({ workers: 9 });
-    expect(fleetWorkersOf([repo('run at most 9 workers here: workers 9, here 9')], 6)).toEqual({ workers: 6 });
-  });
-
-  it('knows a line that means a worker limit from one that asks, names none, or only counts workers', () => {
-    expect([limitMeant('run at most 3 workers, and never merge to main'), limitMeant('workers 2'), limitMeant('can we run 2 workers?'), limitMeant('never merge to main')]).toEqual([true, true, false, false]);
-    expect(['keep 2 workers busy', 'use 2 agents for every review', 'run vitest with 4 workers', 'split big goals across 2 workers', 'the bot ran up to 9 workers at once'].map(limitMeant)).toEqual([false, false, false, false, false]);
-  });
-
-  it('says both back, the repo’s with where it holds', () => {
-    expect(limitSaid({ workers: 2, here: 2 })).toBe('at most 2 workers at once · at most 2 workers here');
-  });
-});
-
 const THREE = 3;
 const EIGHT = 8;
 /** A laptop: eight cores, and enough RAM that cores are what binds — the machine the addendum describes. */
@@ -126,29 +13,27 @@ const LAPTOP: Machine = { totalBytes: 16 * GB, cores: 9 };
 
 describe('where a limit comes from', () => {
   it('is the default until something says otherwise, with as many workers as the machine holds', () => {
-    expect(resolveLimits({ global: {}, repo: {}, rules: {}, machine: ROOMY })).toEqual({ ...DEFAULT_LIMITS, workers: machineHolds(ROOMY), here: machineHolds(ROOMY) });
+    expect(resolveLimits({ global: {}, repo: {}, settings: {}, machine: ROOMY })).toEqual({ ...DEFAULT_LIMITS, workers: machineHolds(ROOMY), here: machineHolds(ROOMY) });
     expect(machineHolds(ROOMY)).toBeGreaterThan(DEFAULT_LIMITS.workers);
-    expect(resolveLimits({ global: {}, repo: {}, rules: {}, machine: LAPTOP })).toMatchObject({ workers: EIGHT, here: EIGHT });
-    expect(resolveLimits({ global: {}, repo: {}, rules: {}, machine: { totalBytes: 64 * GB, cores: 3 } })).toMatchObject({ workers: 2, here: 2 });
+    expect(resolveLimits({ global: {}, repo: {}, settings: {}, machine: LAPTOP })).toMatchObject({ workers: EIGHT, here: EIGHT });
+    expect(resolveLimits({ global: {}, repo: {}, settings: {}, machine: { totalBytes: 64 * GB, cores: 3 } })).toMatchObject({ workers: 2, here: 2 });
   });
 
-  it('takes the owner’s rule over the config, and the repo’s own declaration over both', () => {
-    // A rule is global memory (A7), so it is the standing word wherever a repo has not said otherwise; a
-    // declaration is about one repo and nothing else, so it wins there.
-    const folded = resolveLimits({ global: { workers: EIGHT, here: EIGHT }, repo: { here: THREE }, rules: { here: 4 }, machine: ROOMY });
+  it('takes the owner’s setting over the config, and the repo’s own declaration over both', () => {
+    const folded = resolveLimits({ global: { workers: EIGHT, here: EIGHT }, repo: { here: THREE }, settings: { here: 4 }, machine: ROOMY });
     expect(folded.here).toBe(THREE);
     expect(folded.workers).toBe(EIGHT);
-    expect(resolveLimits({ global: { here: EIGHT }, repo: {}, rules: { here: 4 }, machine: ROOMY }).here).toBe(4);
+    expect(resolveLimits({ global: { here: EIGHT }, repo: {}, settings: { here: 4 }, machine: ROOMY }).here).toBe(4);
   });
 
   it('lets a repo lower the person’s daily money ceiling, never raise it', () => {
-    const day = (repo: number): number => resolveLimits({ global: { dayUsd: 20 }, repo: { dayUsd: repo }, rules: {}, machine: ROOMY }).dayUsd;
+    const day = (repo: number): number => resolveLimits({ global: { dayUsd: 20 }, repo: { dayUsd: repo }, settings: {}, machine: ROOMY }).dayUsd;
     expect([day(5), day(500)]).toEqual([5, 20]);
   });
 
   it('follows the daemon’s number with the repo’s when nothing named one', () => {
     // Raising the daemon to eight must not leave every repo silently capped at the old six.
-    expect(resolveLimits({ global: { workers: EIGHT }, repo: {}, rules: {}, machine: ROOMY }).here).toBe(EIGHT);
+    expect(resolveLimits({ global: { workers: EIGHT }, repo: {}, settings: {}, machine: ROOMY }).here).toBe(EIGHT);
   });
 
   it('drops a field a file did not write rather than carrying it as nothing', () => {
@@ -174,7 +59,7 @@ describe('the ceiling the machine keeps', () => {
   });
 
   it('keeps its own number when the owner asks for more, and says both', () => {
-    const folded = resolveLimits({ global: { workers: TWENTY }, repo: {}, rules: {}, machine: LAPTOP });
+    const folded = resolveLimits({ global: { workers: TWENTY }, repo: {}, settings: {}, machine: LAPTOP });
     expect(folded.workers).toBe(EIGHT);
     expect(folded.here).toBe(EIGHT);
     expect(holdsNote(TWENTY, machineHolds(LAPTOP))).toBe('you asked for 20; this machine holds about 8 at once — the rest queue');
@@ -249,16 +134,16 @@ describe('what the rows and the bar say', () => {
     expect(fleetLine({ taken: 6, waiting: THREE, limit: EIGHT })).toBe('6/8 running · 3 queued');
   });
 
-  it('says every limit on /status, and where a rule set one', () => {
-    const lines = limitLines({ limits: { ...DEFAULT_LIMITS, here: THREE, fanOut: 0 }, note: 'you asked for 20; this machine holds about 8 at once — the rest queue', rules: { here: THREE } });
+  it('says every limit on /status, and where a setting set one', () => {
+    const lines = limitLines({ limits: { ...DEFAULT_LIMITS, here: THREE, fanOut: 0 }, note: 'you asked for 20; this machine holds about 8 at once — the rest queue', settings: { here: THREE } });
     expect(lines[0]).toBe(`limits · ${String(KILL.wipLimit)} workers at once · 3 workers in this repo · 1 warm spare · no sub-agents`);
     expect(lines[1]).toContain('$20 a goal · $50 a day');
-    expect(lines[2]).toBe('kept from your rules: at most 3 workers at once');
+    expect(lines[2]).toBe('set by you: at most 3 workers at once');
   });
 });
 
 // Scale step 5 (`scale.countFollowsMemory`): the count is the byte budget over one worker,
-// with no fixed six and no cores−1; a number the config, a rule or the repo asks for still holds.
+// with no fixed six and no cores−1; a number the config, a setting or the repo asks for still holds.
 describe('the count by memory (scale step 5)', () => {
   const MB = 1_048_576;
   const MAC = { totalBytes: 16 * 1024 * MB, cores: 2, workerBytes: 250 * MB };
@@ -266,9 +151,9 @@ describe('the count by memory (scale step 5)', () => {
     expect([machineHolds(MAC, { count: 'memory' }), machineHolds(MAC), machineHolds({ ...MAC, totalBytes: MB }, { count: 'memory' })]).toEqual([32, 1, 1]);
   });
   it('makes that the default, under any number asked for, as the fixed count makes memory and cores−1 its own', () => {
-    const none = resolveLimits({ global: {}, repo: {}, rules: {}, machine: MAC, count: 'memory' });
-    const asked = resolveLimits({ global: { workers: 4 }, repo: {}, rules: {}, machine: MAC, count: 'memory' });
-    const fixed = resolveLimits({ global: {}, repo: {}, rules: {}, machine: { ...MAC, cores: 32 } });
+    const none = resolveLimits({ global: {}, repo: {}, settings: {}, machine: MAC, count: 'memory' });
+    const asked = resolveLimits({ global: { workers: 4 }, repo: {}, settings: {}, machine: MAC, count: 'memory' });
+    const fixed = resolveLimits({ global: {}, repo: {}, settings: {}, machine: { ...MAC, cores: 32 } });
     expect([none.workers, none.here, asked.workers, fixed.workers]).toEqual([32, 32, 4, 31]);
   });
 });

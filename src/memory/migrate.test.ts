@@ -282,8 +282,6 @@ describe('migrations forever', () => {
     const holding = s.factsHolding(['web'], '/r');
     expect(holding.ok && [holding.value.facts, holding.value.each.get('web')]).toEqual([3, 1]);
     expect(s.factsUnder('/r')).toEqual({ ok: true, value: 1 });
-    const ratchet = s.ratchetOf(2);
-    expect(ratchet.ok && ratchet.value?.target).toBe('judge');
     expect(s.insertMemory({ text: 'the docs build with mkdocs', kind: 'project', source: 't' })).toEqual({ ok: true, value: 6 });
     s.close();
   });

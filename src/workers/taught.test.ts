@@ -48,11 +48,11 @@ describe('what you taught your CLIs, as it sits on this machine', () => {
     const found = taughtFor(repo, { home, env: {} });
     // The repo's own files are taught for it alone; yours in each CLI's home, for every repo (row 53).
     expect(found.taught).toEqual([
-      { place: '~/code/app/AGENTS.md', file: '~/code/app/AGENTS.md', text: 'Use pnpm here, never npm.', kind: null, here: true },
-      { place: '~/code/app/CLAUDE.md', file: '~/code/app/CLAUDE.md', text: '# Notes\n\nTests need Docker running.', kind: null, here: true },
-      { place: '~/code/app/CLAUDE.local.md', file: '~/code/app/CLAUDE.local.md', text: 'My database listens on port 5433.', kind: null, here: true },
-      { place: '~/.claude/CLAUDE.md', file: '~/.claude/CLAUDE.md', text: 'Keep answers short.', kind: null, here: false },
-      { place: '~/.codex/AGENTS.override.md', file: '~/.codex/AGENTS.override.md', text: 'Explain in plain English.', kind: null, here: false },
+      { place: '~/code/app/AGENTS.md', file: '~/code/app/AGENTS.md', text: 'Use pnpm here, never npm.', kind: 'rule', here: true },
+      { place: '~/code/app/CLAUDE.md', file: '~/code/app/CLAUDE.md', text: '# Notes\n\nTests need Docker running.', kind: 'rule', here: true },
+      { place: '~/code/app/CLAUDE.local.md', file: '~/code/app/CLAUDE.local.md', text: 'My database listens on port 5433.', kind: 'rule', here: true },
+      { place: '~/.claude/CLAUDE.md', file: '~/.claude/CLAUDE.md', text: 'Keep answers short.', kind: 'rule', here: false },
+      { place: '~/.codex/AGENTS.override.md', file: '~/.codex/AGENTS.override.md', text: 'Explain in plain English.', kind: 'rule', here: false },
     ]);
     expect(found.left).toEqual([]);
     expect(snapshot(home)).toEqual(before);

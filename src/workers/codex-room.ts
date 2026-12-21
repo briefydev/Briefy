@@ -37,7 +37,7 @@ import { isObject } from '../core/schema.js';
 import { attempt, ok } from '../core/result.js';
 import type { Capability, RoomDoor, RoomSignIn, SpawnOptions } from './adapter.js';
 import { tomlChosen, type ChosenSources } from './room-chosen.js';
-import { CODEX_EVENTS, hooksFileIn, writeRoomHooks, type HookTrust } from './codex-hooks.js';
+import { hooksFileIn, writeRoomHooks, type HookTrust } from './codex-hooks.js';
 import { codexBilling, codexOnToken, configFlags, hasOpenaiToken, NO_PLAN_SEEN, openaiMasks } from './openai-plan.js';
 import { self } from '../core/runtime.js';
 import { skillsOff, unrunnable } from './codex-skills.js';
@@ -47,7 +47,7 @@ import type { Titles } from './room-signals.js';
 import { roomTerminal } from './room-terminal.js';
 import { codexMeter, newestRollout } from './codex-meter.js';
 import { lastOf } from './session-log.js';
-import { heldFile, endsOf, roomHome, sameNames, textIn, writeInstructionsTo, writeMade } from './room-home.js';
+import { heldFile, roomHome, textIn, writeInstructionsTo, writeMade } from './room-home.js';
 import { readRoomCatalog, roomCatalogFile } from './codex-room-catalog.js';
 import { codexChat } from './room-chat.js';
 import { chosenFlags, firstPrompt, readyCli, type Chosen } from './room-cli.js';
@@ -184,8 +184,6 @@ const KEY_LOGIN = { env: specOf('openai').env, asks: 'an OpenAI API key', make: 
 
 export const codexRoom = (capability: Capability): RoomDoor => ({
     resident: true,
-  // Its hooks say a turn's end and no API error (`codex-hooks.ts`).
-  ends: endsOf(sameNames([...CODEX_EVENTS])),
   // Their trust rides the command line; the hooks themselves, a file in the home, are held (task row 119).
   held: heldFile(hooksFileIn),
   release: { file: () => onPath(CLI), update: `${CLI} update`, pkg: '@openai/codex' },

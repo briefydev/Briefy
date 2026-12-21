@@ -68,9 +68,8 @@ type CardOptions = {
   readonly store: Store;
   readonly bus: EventBus;
   readonly asker: Asker;
-  /** The dial as asked for. At full-auto the card is not raised: the owner, 2026-09-14, "if i am running in fully
-   *  auto mode why is it asking me". A kept `never ask me` on another dial still raises it, as P12 left it: approving
-   *  runs the crew unattended, which moves the dial, and a rule about who answers is not a yes to that. */
+  /** The dial as asked for: at full-auto the card is not raised, and on any other dial it is, since approving runs
+   *  the crew unattended. */
   readonly dial: () => Profile;
   readonly stopped?: () => boolean;
 };

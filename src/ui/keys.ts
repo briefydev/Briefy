@@ -96,7 +96,7 @@ export const KEY = {
    *  no diff to open: one letter for "the destructive one on the row you are on", which is what the reference's
    *  own lists spend `d` on. */
   forget: 'd',
-  /** `w` on a memory opens `/why` on it — where it came from, what it compiled to, when it last held. */
+  /** `w` on a memory opens `/why` on it: when it was kept, from where, and why. */
   why: 'w',
   /** Back to the live end of the region the keys are in — where the rows you have not read are (T62 row 2). */
   liveEnd: 'ctrl+end',

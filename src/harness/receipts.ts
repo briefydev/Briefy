@@ -39,7 +39,7 @@ const MS_PER_HOUR = 3_600_000;
  *  `run`, its one command. `lines`: every command line it may run. `changed` and `base`: what its forms were chosen on. */
 export type ReceiptRequest = {
   readonly purpose: 'checked' | 'run' | 'gate';
-  readonly declared: DeclaredCheck | { readonly name: string; readonly run: string; readonly rule: string };
+  readonly declared: DeclaredCheck;
   readonly lines: readonly string[];
   readonly ms: number;
   readonly changed: readonly string[] | null;
@@ -81,7 +81,7 @@ const gateProof = z.object({
 });
 /** A gate's proof distinguishes a checked tip, a whole gate and a merge proved from a validated baseline. */
 export type GateProof = z.infer<typeof gateProof>;
-const passed = z.object({ name: z.string(), ok: z.literal(true), evidence: z.string(), rule: z.string().optional(), scoped: z.literal(true).optional(), tests: z.literal(true).optional(), picked: z.array(z.string()).optional(), execution: checkExecution.optional(), proof: gateProof.optional(), kept: z.array(keptFile).optional() });
+const passed = z.object({ name: z.string(), ok: z.literal(true), evidence: z.string(), scoped: z.literal(true).optional(), tests: z.literal(true).optional(), picked: z.array(z.string()).optional(), execution: checkExecution.optional(), proof: gateProof.optional(), kept: z.array(keptFile).optional() });
 
 type Snapshot = { readonly common: string; readonly tree: string; readonly head: string };
 
@@ -106,7 +106,6 @@ const reusedFrom = (b: z.infer<typeof passed>, tree: string, at: number): Check 
   ok: true,
   reused: true,
   evidence: `${b.evidence}\n· reused: passed on tree ${tree.slice(0, SHORT)} at ${new Date(at).toISOString()}, not run again`,
-  ...(b.rule === undefined ? {} : { rule: b.rule }),
   ...(b.scoped === true ? { scoped: true } : {}),
   ...(b.tests === true ? { tests: true } : {}),
   ...(b.picked === undefined ? {} : { picked: b.picked }),

@@ -11,11 +11,10 @@ import { spill } from './spill.js';
 import { themeOf } from '../core/theme.js';
 import { groundOf } from '../ui/paint/paint.js';
 import type { EventBus } from '../core/events.js';
-import { repoLimitsOf, ruleTextsFor } from './limits.js';
 import { err, ok, toError, type Result } from '../core/result.js';
 import { compileMemory } from '../memory/compile.js';
-import { createCurator, type Curator } from '../memory/curator.js';
-import type { Store } from '../memory/store.js';
+import { createCurator, normalise, type Curator } from '../memory/curator.js';
+import type { Memory, Store } from '../memory/store.js';
 import { forRepo } from '../memory/store-repo.js';
 import type { AuthStatus } from '../providers/auth.js';
 import type { TaskControls } from '../tools/types.js';
@@ -34,18 +33,17 @@ import { renewRepo } from './renew.js';
 import { afterRestart, goOn, pausedForUpdate, queueAfterRestart, writerFence } from './restart.js';
 import { announceSavedAdapter, pinFor } from './choices.js';
 import type { KeyDoor } from './front-refit.js';
-import { declaredPacks, declaredSelf } from './checks.js'; import { repoPacks } from '../workers/packs.js'; import { keptFoldersFor } from './kept-shown.js'; import { teamRulesAt } from './team-rule.js';
+import { DECLARATION, declaredPacks, declaredRule, declaredSelf } from './checks.js'; import { repoPacks } from '../workers/packs.js'; import { keptFoldersFor } from './kept-shown.js';
 import type { Goals } from './goals.js';
 import { asReviewMode, createReview, independentReviewAssignments, type Review, type ReviewOptions } from './review.js';
 import { createDisposition } from './disposition.js';
 import { createLoop } from './learned.js';
-import { createWhenPreview } from './when-preview.js';
 import { createPrRoad, type PrRoad } from './pr-auto.js';
 import { effortSetter, fastOn, fastSetter } from './effort-dial.js';
 import type { SuggestMode } from './suggest-mode.js';
 import { heldRuns, landings, namedCheckouts } from './reclaim.js'; import { heldNames } from '../workers/branch-names.js';
 import { createCompiler } from './spec-expand.js';
-import { publishingDoor } from '../core/config.js'; import { dialMovedTo, neverGuards, neverHides, neverRules, nobodyAskedFor } from './never.js'; import { folderGuards, folderRules } from './folder-rules.js';
+import { publishingDoor } from '../core/config.js'; import { dialMovedTo, nobodyAskedFor } from './never.js';
 import type { Profile } from './modes.js';
 import { egressOn, egressRulesOf, permissionGate } from './permissions.js';
 import { segments } from './prefix-segments.js';
@@ -63,6 +61,28 @@ import { goalFilesOfTask } from './goal-waits.js';
 import { chatBrowseOption, type BrowseWorkers } from './chat-browse.js'; import { planInstallation } from '../providers/cli-bins.js';
 import { taskControls, type Dial } from './task-controls.js';
 import type { Shared } from './boot.js';
+
+/** One spelling for a line and a row's words, as the curator's exact match reads them. */
+const spelt = (text: string): string => normalise(text).toLowerCase();
+
+type Team = Pick<WorkerDeps, 'store' | 'curator' | 'bus'> & { readonly repo: string };
+type TeamFile = { readonly ask: readonly string[]; readonly listed: readonly string[] | null; readonly landsOn: string };
+
+/** This repo's rows from the team's file whose line the file no longer holds; none where the file was not read. */
+const leftTheFile = (team: Team, listed: readonly string[] | null): readonly Memory[] => {
+  const rows = listed === null || team.repo === '' ? null : team.store.byKind('rule', team.repo);
+  const held = new Set((listed ?? []).map(spelt));
+  return (rows?.ok === true ? rows.value : []).filter((m) => m.source === DECLARATION && m.repo === team.repo && !held.has(spelt(m.text)));
+};
+
+/** **The team's rules as its file holds them now**: a row whose line left the file is forgotten, then every line it
+ *  holds is proposed — one still there finds its own row and keeps it. */
+const teamRulesAt = (team: Team, file: TeamFile): void => {
+  for (const m of leftTheFile(team, file.listed)) {
+    if (team.curator.forget(m.id, { quiet: true }).ok) team.bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: `the team’s ${DECLARATION} no longer holds this rule, here or on ${file.landsOn}: “${m.text}” — it no longer applies` });
+  }
+  for (const line of file.ask) team.curator.propose(declaredRule(line));
+};
 
 /** The jail this machine confines a worker in, and the one alert where it confines none. */
 const jailOn = (bus: EventBus): ReturnType<typeof detectJailBackend> => {
@@ -92,16 +112,10 @@ const bootWorkers = async (o: BootOptions, auth: AuthStatus, deps: WorkerDeps & 
     // is where the repo itself is settled: the file is a commit, not a setting, so it changes when the checkout
     // does and a daemon that outlives a commit to it is answering for the checkout it was started on.
     // …and with it, in the same read, the rules this repo ships and the limits it holds itself to (P11, P14).
-    // This repo's own limits join the fold before anything can spawn: what it committed, and its rules read live
-    // so one the owner writes this minute holds from the next spawn (P14).
-    deps.limits.attach(deps.repo, repoLimitsOf(deps.store, deps.repo, declared.limits));
-    // **The repo's own standing rules join the one table** (P11). `.briefy.json`'s `ask` list is what the team
-    // committed, and a rule a repo ships must hold exactly as hard as one the owner typed into the composer — so
-    // it is proposed as a rule of this repo rather than kept in a second list nothing else reads (R7). Each then
-    // has an id, a ratchet, a strength and a `/memory` row like any other, and the curator's own duplicate path
-    // means the next boot reconfirms them instead of doubling them. `user` provenance because a person committed
-    // it: a rule the team wrote must not decay for never having fired. Kept for this repo alone (task row 91).
-    // A line the team took out of the file takes its row with it — where the file was read (`team-rule.ts`, 2026-11-25).
+    // This repo's own limits join the fold before anything can spawn.
+    deps.limits.attach(deps.repo, declared.limits);
+    // The repo's own rules, `.briefy.json`'s `ask` list, are kept as rules of this repo: every worker and the chat are
+    // told them like the owner's own, and a line the team took out of the file takes its row with it.
     teamRulesAt(deps, declared);
     const assign = independentReviewAssignments(createAssign({ store: deps.store, adapters, quota, outcomes, saved: deps.saved, save: deps.save, repoPolicy: () => declared.policy, ...deps.roles }), deps.store);
     // **One answerer**, for both the questions a checkpoint carries and the ones a worker raises mid-turn (P1):
@@ -120,7 +134,7 @@ const bootWorkers = async (o: BootOptions, auth: AuthStatus, deps: WorkerDeps & 
     // no provider of its own. Whether anyone is asked is the dial as asked for, read once here for the compiler's card
     // and the judge's `ask` alike (R7).
     const judge = arbiterOn();
-    const nobodyAsked = (): boolean => nobodyAskedFor(deps.store, deps.repo, deps.profile()) !== null;
+    const nobodyAsked = (): boolean => nobodyAskedFor(deps.profile());
     const gate = permissionGate({ store: deps.store, bus: deps.bus, asker: deps.asker, repo: deps.repo, profile: acting, dial: deps.profile, unfenced: () => process.env['BRIEFY_JAIL'] === 'off' });
     // **The daemon's browser, one per task** (row 2): a page a worker drives from inside its jail, on the hosts its
     // brief names and the owner's permits. Offered only where an adapter can host the tool in this process: the SDK
@@ -128,7 +142,7 @@ const bootWorkers = async (o: BootOptions, auth: AuthStatus, deps: WorkerDeps & 
     const browsers = browsersOn(deps, acting); void heldNames(deps.repo, deps.store);
     // Your own CLIs that open only in a room join the pool and the rooms, and nothing else (rooms P3): each list is made
     // where it is used — a room-only adapter holds nothing, so the pool's and the rooms' are the same doors.
-    const pool = createPool({ usageSeen: deps.store.workerUsageSeen, onExecutorExit: (ref, exit) => { recordExecutorExit({ store: deps.store, bus: deps.bus }, ref, exit); }, browsers, repo: deps.repo, nobodyAsked, adapters: () => roomAdapters(adapters()), rules: () => compileMemory(deps.store, deps.repo), size: () => deps.limits.of(deps.repo).spares, fanOut: () => deps.limits.of(deps.repo).fanOut, bus: deps.bus, onPermission: gate, onAsk: (ref, question, options, signal) => answerer.ask(ref.taskId ?? '', question, options, signal), forbid: neverRules(deps.store), forbidFor: (taskOf) => neverRules(deps.store, taskOf), nativeOwner: (ref, start) => claimNativeAssignment({ store: deps.store, bus: deps.bus }, ref.taskId, start), sessionAuthority: (ref) => nativeSessionRevision(deps.store, deps.repo, ref.taskId), ephemeral: o.db === ':memory:', ...(deps.keepRooms === undefined ? {} : { keepRooms: deps.keepRooms }), jail: jail.value, denied: (worktree) => neverHides(ruleTextsFor(deps.store, deps.repo), worktree), guards: (worktree) => [...neverGuards(ruleTextsFor(deps.store, deps.repo), worktree), ...folderGuards(deps.store, deps.repo, worktree)], forbidAt: (root, taskOf) => folderRules(deps.store, deps.repo, root, taskOf), goalFiles: (taskId) => goalFilesOfTask(deps.store, taskId), spareModel: assign.modelOn, profile: acting, fast: deps.fast, context: deps.context, packs, shown: keptFoldersFor(deps.store), ground: deps.ground, warmth: deps.warmth, weigh: { afterMs: WORKER.weighAfterMs, into: deps.limits.weigh }, fleet: deps.slots, parkAfterMs: o.parkAfterMs ?? WORKER.parkAfterMs, egress: egressOn({ store: deps.store, asker: deps.asker, bus: deps.bus, repo: deps.repo, ...(deps.egress === undefined ? {} : { rules: deps.egress }) }), named: () => namedCheckouts(deps.store), fence: (checkout) => writerFence(checkout, o.fence), sweeper: o.sweeper });
+    const pool = createPool({ usageSeen: deps.store.workerUsageSeen, onExecutorExit: (ref, exit) => { recordExecutorExit({ store: deps.store, bus: deps.bus }, ref, exit); }, browsers, repo: deps.repo, nobodyAsked, adapters: () => roomAdapters(adapters()), rules: () => compileMemory(deps.store, deps.repo), size: () => deps.limits.of(deps.repo).spares, fanOut: () => deps.limits.of(deps.repo).fanOut, bus: deps.bus, onPermission: gate, onAsk: (ref, question, options, signal) => answerer.ask(ref.taskId ?? '', question, options, signal), forbid: () => null, nativeOwner: (ref, start) => claimNativeAssignment({ store: deps.store, bus: deps.bus }, ref.taskId, start), sessionAuthority: (ref) => nativeSessionRevision(deps.store, ref.taskId), ephemeral: o.db === ':memory:', ...(deps.keepRooms === undefined ? {} : { keepRooms: deps.keepRooms }), jail: jail.value, goalFiles: (taskId) => goalFilesOfTask(deps.store, taskId), spareModel: assign.modelOn, profile: acting, fast: deps.fast, context: deps.context, packs, shown: keptFoldersFor(deps.store), ground: deps.ground, warmth: deps.warmth, weigh: { afterMs: WORKER.weighAfterMs, into: deps.limits.weigh }, fleet: deps.slots, parkAfterMs: o.parkAfterMs ?? WORKER.parkAfterMs, egress: egressOn({ store: deps.store, asker: deps.asker, bus: deps.bus, repo: deps.repo, ...(deps.egress === undefined ? {} : { rules: deps.egress }) }), named: () => namedCheckouts(deps.store), fence: (checkout) => writerFence(checkout, o.fence), sweeper: o.sweeper });
     // The socket must answer before the CLIs have booted (R1): warming runs behind the first turn, never before it.
     if ((o.workers ?? 'none') === 'warm') void pool.warm();
     const runner = createTaskRunner({ ...workerLoginCheck(o, auth, deps), config: deps.config, save: deps.keep, slots: deps.slots, store: deps.store, bus: deps.bus, pool, asker: deps.asker, answerer, curator: deps.curator, assign, quota, repo: deps.repo, limits: () => deps.limits.of(deps.repo), holds: deps.limits.holds, slowed: deps.limits.slowed, judge, nobodyAsked, commandsUnasked: () => deps.profile() !== 'manual' || nobodyAsked(), effort: deps.effort, turnMs: o.turnMs, net: o.net, doors: o.doors, compile: createCompiler({ store: deps.store, bus: deps.bus, repo: deps.repo }), browse: browseChecksOn(browsers, (ref) => ({ onPermission: (req) => gate(ref, req), onAsk: (question, options) => answerer.ask(ref.taskId ?? '', question, options) }), deps.repo) });
@@ -217,14 +231,14 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<
     dialled.set(p);
     // A card up when the dial reaches full-auto is nobody's to answer any more (the owner, 2026-09-16, #70). After the
     // dial is written and said, so a raiser that answers for it reads the position the owner just chose.
-    dialMovedTo({ store, repo, dial: p, asker });
+    dialMovedTo({ dial: p, asker });
     void shared.save((now) => ({ dials: { ...now.dials, [folder]: p } })).catch((e: unknown) => { process.stderr.write(`could not save the dial for ${folder}: ${e instanceof Error ? e.message : String(e)}\n`); });
   };
   // **The git card is the dial's** (row 12, the owner 2026-09-16: "ask — but in fully auto mode nothing should be
   // asked"). The offer is the machine's and has no dial of its own; this attachment hands it the one reading every
-  // card a task can reach is decided by (`never.ts nobodyAskedFor`, R7) — the folder's dial as asked for, live, and
-  // the kept rules — so `/init`, the composer's line and a task with no pool all ask, or do not, by the same word.
-  const offer: Offer = (at, _nobody, by) => shared.offer(at, nobodyAskedFor(store, repo, dial.profile), by);
+  // card a task can reach is decided by (`never.ts nobodyAskedFor`) — the folder's dial as asked for, live — so
+  // `/init`, the composer's line and a task with no pool all ask, or do not, by the same word.
+  const offer: Offer = (at, by) => shared.offer(at, { ...by, nobody: nobodyAskedFor(dial.profile) });
   const told = tellsFrom({ store: shared.store, tellers: shared.tellers, repo }, workers);
   const tasks = taskControls(workers, {
     repo, folder, setProfile,
@@ -293,11 +307,9 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<
     dial.disposition = disposition;
     // **The loop that ends re-explaining** (part E item 2): one subscriber, so nothing that emits a rejection, a
     // review, a `/tell` or a reversal has to know it exists (R16). It proposes; the owner's `y` keeps.
-    const loop = createLoop({ store, bus, curator, asker, repo, quiet: () => nobodyAskedFor(store, repo, dial.profile) !== null });
+    const loop = createLoop({ store, bus, curator, asker, repo, quiet: () => nobodyAskedFor(dial.profile) });
     dial.loop = loop;
-    // A when-rule you type gets its card: tried on your past, then drafted, sent or dropped on your word (task row 87).
-    const whens = createWhenPreview({ bus, asker, store, curator });
-    late = { restarting, review, goals, road, loops: [goals, review, disposition, loop, road, dialled, giveBack, told, whens, spilled] };
+    late = { restarting, review, goals, road, loops: [goals, review, disposition, loop, road, dialled, giveBack, told, spilled] };
     return Object.assign(body, { goals, prs: road });
   };
   const body: Body = { repo, mark, store, asker, curator, workers, tasks, offer, segments: segments(o.cwd, store, repo), chatDrive: chat.chatDrive, finish, quiet, stop };

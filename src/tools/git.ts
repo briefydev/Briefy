@@ -8,7 +8,6 @@ import { defineTool, toolOk, type Permission, type ToolContext } from './types.j
 import type { UndoableEdit } from '../harness/dispatch.js';
 import { quoted } from '../core/shell.js';
 import { checkoutLine } from '../harness/checkout-now.js';
-import { mayBriefy } from '../harness/judge.js';
 import { nobodyAskedFor } from '../harness/never.js';
 import { settleSnap, takeSnap } from '../harness/snapshot.js';
 import { gh, type Gh } from '../harness/gh.js';
@@ -175,24 +174,11 @@ const prPush = (args: readonly string[]): string | null => {
   return plain && branch !== undefined && ownBranch(branch) ? branch : null;
 };
 
-type Ruled = Pick<Parameters<typeof mayBriefy>[0], 'store' | 'call'> & { readonly ask: (text: string, options: readonly string[]) => Promise<string> };
-/** **The person's rules, read for an act their line asked for** (`judge.ts mayBriefy`, as a task's push reads them): a
- *  rule that refuses it refuses it, one that says ask first is asked here, on this turn. Null where it may go on. */
-const ruled = async (o: Ruled, verb: 'push' | 'pr', what: string): Promise<string | null> => {
-  const may = await mayBriefy({ store: o.store, call: o.call }, verb, what);
-  if (may.ok) return null;
-  const asks = /^your rule says to ask first: (.*) — and there is no client attached/su.exec(may.error);
-  if (asks === null) return may.error;
-  return (await o.ask(`${verb} ${what}? your rule asks first: ${asks[1] ?? ''}`, ['y', 'n'])) === 'y' ? null : `not done: your rule asked first, and the answer was no (${asks[1] ?? ''})`;
-};
-
 /** **The PR the line asked for, after its push** (`pr-open.ts pushOnly` says the same of a task's): where origin is a
  *  folder or a host that is no GitHub, the push alone and why there is no PR; on GitHub, the PR opened as the person. */
-const prAfter = async (o: Ruled & { readonly repo: string; readonly branch: string; readonly gh: Gh }): Promise<string> => {
+const prAfter = async (o: { readonly repo: string; readonly branch: string; readonly gh: Gh }): Promise<string> => {
   const plain = await notOnGithub(o.gh, o.repo);
   if (plain !== null) return pushedOnly(o.branch, plain);
-  const refused = await ruled(o, 'pr', `a pull request for ${o.branch}`);
-  if (refused !== null) return `pushed ${o.branch} to origin — no pull request: ${refused}`;
   // `--fill` reads the commits through a git gh starts, as the person: with the git tool's own settings (`git-shut.ts`).
   const made = await o.gh(o.repo, ['pr', 'create', '--head', o.branch, '--fill'], { env: shutEnv() });
   return made.ok ? `pushed ${o.branch} to origin and opened its pull request: ${made.value.trim()}` : `pushed ${o.branch} to origin — the pull request was not opened: ${made.error}`;
@@ -271,13 +257,9 @@ const ranSaid = async (repo: string, args: readonly string[], more?: () => Promi
   const then = ran.ok && more !== undefined ? `\n${await more()}` : '';
   return `${said}${then}\n${await afterIt(repo)}`;
 };
-/** A push with its PR, after its card: the person's rules first, as a task's push reads them (`pr-open.ts mayPublish`),
- *  then the push, then the PR or why there is none. */
-const pushedForPr = async (ctx: ToolContext, args: readonly string[], o: { readonly branch: string; readonly gh: Gh }): Promise<string> => {
-  const rules: Ruled = { store: ctx.store, call: ctx.callId, ask: (t, options) => ctx.ask(t, options) };
-  const refused = await ruled(rules, 'push', `${o.branch} to origin`);
-  return refused ?? ranSaid(ctx.repo, args, () => prAfter({ ...rules, repo: ctx.repo, branch: o.branch, gh: o.gh }));
-};
+/** A push with its PR, after its card: the push, then the PR or why there is none. */
+const pushedForPr = (ctx: ToolContext, args: readonly string[], o: { readonly branch: string; readonly gh: Gh }): Promise<string> =>
+  ranSaid(ctx.repo, args, () => prAfter({ repo: ctx.repo, branch: o.branch, gh: o.gh }));
 
 /** The verbs that can throw away work nobody committed. */
 const DISCARDS: ReadonlySet<string> = new Set(['clean', 'reset', 'restore', 'checkout', 'checkout-index', 'switch', 'rm', 'stash']);
@@ -300,7 +282,7 @@ const keptRun = async (ctx: ToolContext, commands: readonly (readonly string[])[
   const line = commands.map((args) => `git ${args.join(' ')}`).join(' && ');
   const snap = await takeSnap(ctx.cwd);
   const unkept = commands.some((args) => verbOf(args).verb === 'clean') || (snap === null && commands.some(discards) && !(await allCommitted(ctx.repo)));
-  if (unkept && nobodyAskedFor(ctx.store, ctx.repo, ctx.tasks.profile()) !== null && (await ctx.ask(`run “${line}”? ^Z cannot take all of it back.`, ['y', 'n'])) !== 'y') return err('denied by user: git');
+  if (unkept && nobodyAskedFor(ctx.tasks.profile()) && (await ctx.ask(`run “${line}”? ^Z cannot take all of it back.`, ['y', 'n'])) !== 'y') return err('denied by user: git');
   const said = await run();
   const changed = snap === null ? 0 : await settleSnap(snap, line, ctx.bus, ctx.turnId);
   return toolOk(changed === 0 ? said : `${said}\n^Z takes it back: ${String(changed)} kept as they were`);

@@ -1,17 +1,15 @@
-// `/import` (task row 52): what you already taught your own CLIs, kept as Briefy's memory — once, on your word. The
-// readers (`workers/taught.ts`) find what you taught; this splits it into lines, shows every one of them on a card
-// before anything is kept, and then hands each line to the curator, the one writer (R16), through the same door a
-// line typed into the composer takes (`memory/keep.ts`): a rule goes through your-own-words and compiles to the
-// enforcer that holds it, a line already known is reconfirmed rather than doubled, and the kept ones carry the file
+// `/import`: what you already taught your own CLIs, kept as Briefy's memory — once, on your word. The readers
+// (`workers/taught.ts`) find what you taught; this splits it into lines, shows every one of them on a card before
+// anything is kept, and then hands each line to the curator, the one writer, through the same door the `remember` tool
+// takes (`memory/keep.ts`): a line already known is reconfirmed rather than doubled, and the kept ones carry the file
 // they came from. Not one file it reads is written. A line the repo taught — its own files, a CLI's notes for it — is
 // kept for this repo alone; one of yours in a CLI's home, for every repo (row 53).
 import { basename } from 'node:path';
 import { importedReach, type Reach } from '../memory/compile.js';
 import { normalise, type Curator } from '../memory/curator.js';
-import { IMPORTED, kindOf, proposeLine } from '../memory/keep.js';
+import { IMPORTED, proposeLine } from '../memory/keep.js';
 import type { MemoryKind } from '../memory/kinds.js';
-import { readOwnWords } from '../memory/own-words.js';
-import { heldBy, heldWhere, memoryRef } from '../memory/rules.js';
+import { heldWhere, memoryRef } from '../memory/rules.js';
 import type { Store } from '../memory/store.js';
 import { plural } from '../core/words.js';
 import type { Taught, TaughtHere } from '../workers/taught.js';
@@ -104,15 +102,14 @@ const linesOf = (taught: readonly Taught[]): readonly Line[] => {
     for (const text of taughtLines(t.text)) {
       const key = normalise(text).toLowerCase();
       if (lines.get(key)?.here === true && !t.here) lines.delete(key);
-      if (!lines.has(key)) lines.set(key, { place: t.place, file: t.file, text, kind: t.kind ?? kindOf(text), here: t.here });
+      if (!lines.has(key)) lines.set(key, { place: t.place, file: t.file, text, kind: t.kind, here: t.here });
     }
   }
   return [...lines.values()];
 };
 
-/** A line as the card shows it; a rule with what it compiles to and what will hold it — read here, written by nothing,
- *  and read again by the curator as it keeps it — so the enforcer is seen before it is installed (P13's read-back). */
-const shown = (l: Line): readonly string[] => [`  ${l.kind} · ${l.text}`, ...(l.kind === 'rule' ? readOwnWords(l.text).map((r) => `      → ${r.text} — ${heldBy(r.strength, r.text)}`) : [])];
+/** A line as the card shows it. */
+const shown = (l: Line): string => `  ${l.kind} · ${l.text}`;
 
 /** A place as the card heads it, with where its lines will hold — the ack's own words (`rules.ts heldWhere`). Every
  *  line of one place holds in the same place: a file is the repo's or yours, and the notes are the repo's. */
@@ -121,7 +118,7 @@ const placeLine = (repo: string, at: Line): string => `${at.place} — kept ${he
 const cardText = (repo: string, lines: readonly Line[], left: readonly string[]): string =>
   [
     `keep what your CLIs were taught for ${basename(repo)} as memory? each line below becomes one:`,
-    ...[...new Map(lines.map((l) => [l.place, l])).values()].flatMap((at) => ['', placeLine(repo, at), ...lines.filter((l) => l.place === at.place).flatMap(shown)]),
+    ...[...new Map(lines.map((l) => [l.place, l])).values()].flatMap((at) => ['', placeLine(repo, at), ...lines.filter((l) => l.place === at.place).map(shown)]),
     '',
     ...left.map((why) => `left out: ${why}`),
     'no file of yours is changed · /forget <id> takes back any line kept',
@@ -129,8 +126,8 @@ const cardText = (repo: string, lines: readonly Line[], left: readonly string[])
 
 type Came = { readonly line: Line; readonly result: ReturnType<Curator['propose']> };
 
-/** A kept line in the curator's own ack (R7): a rule's names the enforcer that holds it; any other's is its id, so
- *  the line goes beside it — and what it replaced, since an import's lines are not said one memo each. */
+/** A kept line in the curator's own ack: a rule's says its text; any other's is its id, so the line goes beside it —
+ *  and what it replaced, since an import's lines are not said one memo each. */
 const keptLine = (c: Came, kept: { readonly supersedes: number | null; readonly ack: string }): string =>
   `  ${kept.ack}${c.line.kind === 'rule' ? '' : ` · ${c.line.kind}: ${c.line.text}`}${kept.supersedes === null ? '' : ` (replaces ${memoryRef(kept.supersedes)})`}`;
 

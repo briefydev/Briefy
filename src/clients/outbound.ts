@@ -5,7 +5,7 @@
 import { CARD_IN_WORDS, CARD_SECRET } from '../core/card-words.js';
 import { pausedLine } from '../core/words.js';
 import type { Stamped } from '../core/events.js';
-import { asStrength, heldBy, writtenLine } from '../memory/rules.js';
+import { writtenLine } from '../memory/rules.js';
 import type { Client } from '../ui/client.js';
 import { clipWords } from '../ui/paint/lay.js';
 import { faultOf } from '../harness/fault.js';
@@ -52,10 +52,8 @@ export const outbound = (e: Stamped): Outbound | null => {
   if (e.type === 'task.done') return { text: doneText(e) };
   if (e.type === 'task.failed') return { text: failedText(e) };
   if (e.type === 'task.paused') return { text: `task #${e.taskId} ${pausedLine(e.why, e.lift)}` };
-  // A rule says which enforcer holds it (P11), and what it does past that (row 41): the phone is where the owner is
-  // least able to check for themselves, so "kept" over a line nothing can enforce misleads hardest here — and so does
-  // "kept" over a fact that took another's place (row 52).
-  if (e.type === 'memory.written') return { text: `${writtenLine(e)}${e.held === null ? '' : ` — ${heldBy(asStrength(e.held), e.text)}`}` };
+  // "Kept" over a fact that took another's place says which: the phone is where the owner can least check for themselves.
+  if (e.type === 'memory.written') return { text: writtenLine(e) };
   return null;
 };
 

@@ -5,16 +5,16 @@
 // kept on the task (`prs`), and a second `/pr` pushes and says "updated PR #N".
 //
 // Both acts run as the developer, outside the jail (13.8): the push is to the owner's own remote and `gh` reads
-// the owner's own login. Each is put to the judge in its own words first (P11), so "never push" still stops it.
+// the owner's own login. One taken up unasked is held while the jail is off (`own-delivery.ts mayBriefy`).
 import { err, ok, type Result } from '../core/result.js';
 import type { EventBus } from '../core/events.js';
 import { taskIn, taskRows, type PrRow } from '../memory/store.js';
-import { mayBriefy, type OwnDeps } from './judge.js';
+import { mayBriefy, type OwnDeps } from './own-delivery.js';
 import { gh as realGh, type Gh } from './gh.js';
 import { git, withBranch } from './results.js';
 import { prTitle, proofBody, videoIn } from './pr-body.js';
 import { remoteBase } from './base-sync.js';
-import { ruleInto } from './lands-on.js';
+import { intoSet } from './lands-on.js';
 import type { Net } from './offline.js';
 import { PR_WAITS, prOffline, whenGithubAnswers } from './pr-offline.js';
 import { oneAtATime } from '../core/serialize.js';
@@ -29,21 +29,21 @@ import type { PrPatch } from '../memory/store-prs.js';
 export type PrDeps = OwnDeps & { readonly bus: EventBus; readonly gh?: Gh; /** Asked while a PR waits for GitHub (`pr-offline.ts`); a test's own. */ readonly net?: Net };
 const SHORT = 8;
 
-/** The base a row names: the branch it lands on — or, for an older row, its own `branch.<name>.base`, else your rule's. */
-const namedBase = async (store: PrDeps['store'], repo: string, row: Pick<Branched, 'branch' | 'landsOn'>): Promise<string> => {
+/** The base a row names: the branch it lands on — or, for an older row, its own `branch.<name>.base`, else your setting's. */
+const namedBase = async (repo: string, row: Pick<Branched, 'branch' | 'landsOn'>): Promise<string> => {
   if (row.landsOn !== null && row.landsOn !== undefined) return row.landsOn;
   const set = await git(repo, ['config', '--get', `branch.${row.branch}.base`]);
-  return set.ok ? set.value.trim() : (ruleInto(store, repo) ?? '');
+  return set.ok ? set.value.trim() : (intoSet(repo) ?? '');
 };
 
 /** **Step 1: the right base.** The branch the work lands on (task row 123, `lands-on.ts`), so the pull request and `/merge`
  *  never name two branches; for a row filed before that was kept, the branch's own `branch.<name>.base` where the owner (or
- *  a tool) set one, else your rule's for this repo (`always merge into dev`, task row 93), else the one checked out. A
+ *  a tool) set one, else your `into` setting for this repo (task row 93), else the one checked out. A
  *  detached checkout names no branch, and a branch that is its own base has nothing to be merged into. */
 const baseFor = async (store: PrDeps['store'], repo: string, row: Pick<Branched, 'branch' | 'id' | 'landsOn'>): Promise<Result<string, string>> => {
   const { branch, id } = row;
   if (row.landsOn === '') return err(`${titleOf(id, store) || 'This work'} lands on no branch — your checkout was on none when it opened — /into ${id} <branch> names one, then /pr ${id}`);
-  const named = await namedBase(store, repo, row);
+  const named = await namedBase(repo, row);
   const onto = named === '' ? await git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']) : ok(named);
   if (!onto.ok) return err(`your checkout is on no branch, so a PR has nothing to target — \`git switch <branch>\`, then /pr ${id}`);
   const base = onto.value.trim();
@@ -142,14 +142,6 @@ const liveOf = (d: PrDeps, row: Branched): Result<PrRow | null, string> => {
   return had === null ? ok(had) : takesMore(d, had);
 };
 
-/** Two acts, two rulings (P11): a rule may name either — "never push to origin", "ask me before you open a PR".
- *  An update opens nothing, so only its push is asked. */
-const mayPublish = async (d: PrDeps, branch: string, o: { readonly opening: boolean }): Promise<Result<void, string>> => {
-  const push = await mayBriefy(d, 'push', `${branch} to origin`);
-  if (!push.ok || !o.opening) return push;
-  return mayBriefy(d, 'pr', `a pull request for ${branch}`);
-};
-
 const ready = async (d: PrDeps, repo: string, row: Branched, base: string): Promise<Result<Publication, string>> =>
   publicationOf(d, ghOf(d), repo, { workId: row.id, branch: row.branch, head: row.named ?? row.branch, base });
 /** A branch pushed where no PR can be opened, once the push is allowed: the push alone, and why there is no pull
@@ -173,8 +165,6 @@ const sayingSo = async (d: PrDeps, row: Branched, opening: () => Promise<Result<
   return made;
 };
 const initial = async (d: PrDeps, repo: string, row: Branched): Promise<Result<string, string>> => {
-  const may = await mayPublish(d, row.named ?? row.branch, { opening: true });
-  if (!may.ok) return may;
   const plain = await notOnGithub(ghOf(d), repo);
   if (plain !== null) return pushOnly(d, repo, row, plain);
   const base = await baseFor(d.store, repo, row);
@@ -193,8 +183,6 @@ const rewritten = async (d: PrDeps, repo: string, p: Publication, at: { readonly
 };
 /** A second `/pr`: its branch pushed as it is now and the PR's text made this work's, its videos kept. */
 const again = async (d: PrDeps, repo: string, row: Branched, pr: PrRow): Promise<Result<string, string>> => {
-  const may = await mayPublish(d, row.branch, { opening: false });
-  if (!may.ok) return may;
   const target = publicationTarget(pr.url, pr.number);
   if (!target.ok) return target;
   const remote = await publicationRemote(ghOf(d), repo, { target: target.value, head: pr.branch, base: pr.base }, pr.number);
@@ -223,6 +211,9 @@ const prOnce = (d: PrDeps, repo: string, id: string): Promise<Result<string, str
     if (row.kind === 'task' && row.goalId !== null && row.goalId !== undefined) return err(`${titleOf(row.id, d.store) || 'This task'} belongs to ${titleOf(row.goalId, d.store) || 'planned work'} — /pr ${row.goalId} publishes its branch`);
     const live = liveOf(d, row);
     if (!live.ok) return live;
+    // Opening a PR or updating one pushes first, so the push is what an unattended hold names.
+    const may = mayBriefy(d, 'push');
+    if (!may.ok) return may;
     return live.value === null ? initial(d, repo, row) : again(d, repo, row, live.value);
   })).then((r) => r.ok ? r : err(r.error.replace(/^(?:no )?(?:goal g\d+|task #\d+)/u, (ref) => titledText(ref, (workId) => titleOf(workId, d.store)).text)));
 
@@ -249,7 +240,7 @@ export const rearmWaitingPrs = (d: PrDeps, repo: string, o: { readonly dial: str
     return r.goalId === null && (r.lastAction === PR_WAITS || r.lastAction === PR_OPENING) && kept.ok && kept.value === null;
   });
   for (const { id, lastAction } of rows) {
-    // Taken up unasked, so a refusal — the jail off among them (`judge.ts mayBriefy`) — or a throw is said where the wait was.
+    // Taken up unasked, so a refusal — the jail off among them (`own-delivery.ts mayBriefy`) — or a throw is said where the wait was.
     if (o.dial === 'full-auto') void prTask({ ...d, unattended: true }, repo, id).then((r) => { if (!r.ok) sayPr(d, id, `not published — ${r.error}`); }, (error: unknown) => { sayPr(d, id, `not published — ${String(error)}`); });
     else sayPr(d, id, `${lastAction === PR_WAITS ? PR_DROPPED : PR_CUT} — /pr ${id} opens it`);
   }

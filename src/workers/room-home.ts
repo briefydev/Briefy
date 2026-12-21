@@ -9,7 +9,7 @@ import { attempt } from '../core/result.js';
 import { paths } from '../core/paths.js';
 import { roomHookCommand, type Hook, type HookAnswer, type HookDialect } from './hooks.js';
 import { FACTS_DIR, ROOM_BROWSER_NOTE } from './browser-asks.js';
-import type { HeldHook, SpawnOptions, TurnEnd } from './adapter.js';
+import type { HeldHook, SpawnOptions } from './adapter.js';
 import { carriedRules, NO_FOLLOW, regularText } from './rules-files.js';
 import { putAway, realFolders } from './jail-paths.js';
 
@@ -144,13 +144,6 @@ export const heldFile = (file: (home: string) => string, o: { readonly owned?: t
 
 /** A CLI's events, each the room's own name for it: `vendor` → the room's event its hook reports as. */
 export type EventMap = Readonly<Record<string, Hook['hook_event_name']>>;
-
-/** The turn ends a CLI's hooks tell a room, read off the events they are installed for (task row 87). */
-const ENDS: readonly (readonly [Hook['hook_event_name'], TurnEnd])[] = [['Stop', 'done'], ['StopFailure', 'failed']];
-export const endsOf = (events: EventMap): readonly TurnEnd[] => {
-  const told = new Set(Object.values(events));
-  return ENDS.filter(([event]) => told.has(event)).map(([, end]) => end);
-};
 
 /** The events of a CLI that names them as the first CLI does, each its own name. */
 export const sameNames = (names: readonly Hook['hook_event_name'][]): EventMap => Object.fromEntries(names.map((name) => [name, name]));

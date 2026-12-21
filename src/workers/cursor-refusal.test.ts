@@ -137,7 +137,7 @@ describe('a room whose login hears its vendor', () => {
     await masks.ready();
     // The door's own: a program that waits, and the masked login it hands the room — a CLI would be told it in its env.
     const given: { masked: Masked | null } = { masked: null };
-    const door = roomDoor({ ends: [], cli: 'node', versions: { oldest: '0', proven: '0' }, update: '', home: (r) => { given.masked = r.masked; return {}; }, args: () => ['-e', 'setTimeout(()=>{},20000)'], titles: null, floor: 'deny', masked: { masks, real: () => () => Promise.resolve('the-real-token') } })(claudeCodeAdapter.capability);
+    const door = roomDoor({ cli: 'node', versions: { oldest: '0', proven: '0' }, update: '', home: (r) => { given.masked = r.masked; return {}; }, args: () => ['-e', 'setTimeout(()=>{},20000)'], titles: null, floor: 'deny', masked: { masks, real: () => () => Promise.resolve('the-real-token') } })(claudeCodeAdapter.capability);
     const cwd = await tempDir();
     const news: RoomNews[] = [];
     const room = door.open({ ...rawSpawn({ cwd, onPermission: () => Promise.resolve('allow') }), vendorHome: await tempDir(), jail: jailedAt(cwd) }, { session: '', resume: false, cli: { file: process.execPath, version: '0', note: '' }, told: (n) => { news.push(n); return undefined; }, token: 'sealed' });

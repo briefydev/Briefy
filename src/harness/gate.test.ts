@@ -1,14 +1,14 @@
 // The gate files each waiting task in its rank (S58): the load fix every other task waited on sat `2nd for a slot` while
 // two new builds took the slots it wanted. Read off the row as the semaphore sees it — a heal, a review, a fix, a build
 // — with the owner's `/first` over all of them, and each row says the rank it waits in.
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { doorBlock, doorsFull } from '../workers/env.js';
 import { createSemaphore } from '../core/semaphore.js';
 import { bootHarness, filedTask, freshStore, gateOverLedger, NO_QUOTA, recording } from './fixture.js';
 import type { AssignTask } from './assign.js';
 import { createGate, type DoorLook, type Gate, type GateOptions } from './gate.js';
 import { createFleet } from './limits.js';
-import { liftOf } from '../memory/rules.js';
+import { holdSettings } from '../core/setting.js';
 import { err, ok } from '../core/result.js';
 import { queuedPaused, leg } from './legs.js';
 import { legProgress } from './task-fixture.js';
@@ -205,9 +205,10 @@ describe('a freed slot, by rank', () => {
       const reason = gate.overToday(asked('1'));
       expect(reason).toBe('— held by the day’s ceiling: $10000.00 spent today, of a $50 daily ceiling, on work that bills money (“/budget day 10001” raises it, or /resume once a day has passed)');
       expect(seen.seen.filter((e) => e.type === 'supervisor.decided')).toMatchObject([{ taskId: '1', outcome: 'parked', lift: '/budget day 10001' }]);
-      const lift = liftOf('spend up to $10001 a day');
+      holdSettings({ '': { dayUsd: 10_001 } });
+      onTestFinished(() => { holdSettings({}); });
       const fleet = createFleet({ global: () => ({ workers: 1 }), machine: { totalBytes: 2 ** 34, cores: 32 } });
-      fleet.attach(REPO, { declared: {}, rules: () => [], lifts: () => (lift === null ? [] : [lift]) });
+      fleet.attach(REPO, {});
       const lifted = createGate({ store, bus: recording().bus, slots: createSemaphore(fleet.caps), quota: NO_QUOTA, repo: REPO, limits: () => fleet.of(REPO), holds: fleet.holds, assign: { rank: billed }, doors: DOORS });
       expect([fleet.of(REPO).dayUsd, lifted.overToday(asked('1'))]).toEqual([10_001, '']);
     } finally { store.close(); }

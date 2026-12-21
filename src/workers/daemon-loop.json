@@ -30,7 +30,6 @@
   "src/workers/opencode-room.ts": {"fs": 1},
   "src/workers/own-config.ts": {"fs": 4},
   "src/workers/own-plugins.ts": {"fs": 8},
-  "src/workers/past-turns.ts": {"fs": 2},
   "src/workers/pi-room.ts": {"fs": 1},
   "src/workers/pool.ts": {"fs": 1},
   "src/workers/pty-worker.ts": {"fs": 4},

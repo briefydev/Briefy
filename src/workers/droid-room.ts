@@ -38,7 +38,7 @@ import type { RoomVersions } from './room-cli.js';
 import type { RepoSay } from './adapter.js';
 import { createLoginMask } from './egress-link.js';
 import { doorOnly } from './login-mask.js';
-import { endsOf, type EventMap, hooksFor, sameNames, writeInstructionsTo, writeMade } from './room-home.js';
+import { type EventMap, hooksFor, sameNames, writeInstructionsTo, writeMade } from './room-home.js';
 import { PTY } from '../core/budgets.js';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
@@ -110,7 +110,6 @@ export const droidHome = (o: Pick<Readied, 'home' | 'facts' | 'cwd' | 'masked'>)
 const runtimeIn = (home: string): string => join(home, 'droid-held', 'settings.json');
 
 export const droidRoom = roomDoor({
-  ends: endsOf(EVENTS),
   // The room's hooks, and its own `.factory` files, held; the checkout's guarded (task rows 121 and 124).
   held: (home) => [{ file: runtimeIn(home), owns: dirname(runtimeIn(home)) }, ...Object.keys(KEPT).map((name) => ({ file: join(home, FACTORY, name) }))],
   guarded: SAID,

@@ -3,12 +3,12 @@
 // its runs on this machine, 2026-10-03):
 //
 // - **Its one hook**: Crush's hooks say one event, `PreToolUse` (`docs/hooks/README.md`), stdin the first CLI's fields
-//   and the answer a top-level `decision`, which has no ask — so a never-rule is refused there, and a call is the room's
+//   and the answer a top-level `decision`, which has no ask — so a call the gate would ask about is refused there, and a call is the room's
 //   one word that it works. No hook says a turn's end and its title is "crush" and the folder always, so the room goes
 //   quiet after a call until it is told more. It notifies only a terminal that reports its focus
 //   (`shouldSendNotification`); the bell is its way where it does (`options.notifications`). Proven with a turn
 //   against a stand-in API (2026-10-03): the hook ran through Crush's own shell with the call on its stdin, the call
-//   was refused in the rule's words and never ran, and its database stayed out of the worktree.
+//   was refused with its reason and never ran, and its database stayed out of the worktree.
 // - **Its config and data are the room's**: XDG's folders in the room's home (`GlobalConfig`, `GlobalConfigData`), and
 //   its per-project database out of the worktree (`--data-dir`, which outranks every config) — the change `/done` checks
 //   never holds it. A reopened room takes up the room's latest session there (`--continue`).
@@ -83,8 +83,6 @@ export const crushHome = (o: Pick<Readied, 'home' | 'facts' | 'cwd' | 'masked'>)
 };
 
 export const crushRoom = roomDoor({
-  // Its one hook is the tool call's: no turn's end is told.
-  ends: [],
   guarded: REPO_SAY,
   // No first words on its command line: a switch's hand-over goes into its prompt instead (task row 113).
   takesFirst: false,

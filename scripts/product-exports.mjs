@@ -128,9 +128,6 @@ const KNOWN = [
   'src/providers/models.ts#pricedIds',
   // The dated default, named once so the test that proves it is honoured carries no second copy (R7, R23).
   'src/workers/index.ts#OLLAMA_MODEL',
-  // The pure matcher over rule *texts*, which `harness/judge.test.ts` builds its `Forbid` from. Deleting it
-  // rewrites the setup of a live test over the permission gate, which is not a deletion pass's business.
-  'src/harness/never.ts#compileNever',
   // Each of these had an eval as its one caller beside tests, until the evals were cut to seventeen (2026-12-16). Live
   // tests still drive the product through them: the terminal interpreter, the voice's filler and path words, the trace
   // reader, the plan document read back, the relay's answer and its shape, the endpoints a test puts in place

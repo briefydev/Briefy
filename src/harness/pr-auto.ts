@@ -1,16 +1,14 @@
 // **Full-auto on a GitHub repo** (row 1, 2026-09-24; asked first since 2026-12-11): before a repo's first push it asks
 // once how finished work goes out — PRs you merge, PRs merged on GitHub's own green, or merged here — and the watch
 // (`pr-watch.ts`) takes a PR on, fixing red CI, comments and conflicts. Briefy publishes, never a worker (`modes.ts
-// OUTWARD`), and your words win: "never push" keeps it here; "never merge PRs to main" stops it at the open PR.
+// OUTWARD`), and `/github local` keeps it on this machine.
 import { err } from '../core/result.js';
 import { PUBLISHING_ANSWERS, PUBLISHING_ASK, PUBLISHING_SAID, type Publishing, type PublishingDoor } from '../core/config.js'; import type { Asker } from './ask.js';
-import { ownAct, rulesSay } from './judge.js';
 import { gh as realGh, type Gh } from './gh.js';
 import { prTask, rearmWaitingPrs, type PrDeps } from './pr-open.js';
 import { git, mergeTask } from './results.js';
 import type { AutoMerge } from './merge-wait.js';
 import { reofferDeclared } from './declared-offer.js';
-import { heldPushes } from './merge-push.js';
 import { createPrWatch, type PrWatch, type PrWatchDeps } from './pr-watch.js';
 import type { Front } from './front.js';
 import { createPrReviews } from './pr-review.js';
@@ -24,13 +22,10 @@ import type { Profile } from './modes.js';
 
 const ON_GITHUB = /github\.com[:/]/u;
 
-/** Does this repo publish? An `origin` on GitHub, a `gh` that is logged in, and no rule of the owner's that
- *  refuses a push. Asked each time: a rule written a minute ago counts now. */
+/** Does this repo publish? An `origin` on GitHub and a `gh` that is logged in. */
 const publishes = async (d: Pick<PrDeps, 'store' | 'gh'>, cwd: string): Promise<boolean> => {
   const origin = await git(cwd, ['config', '--get', 'remote.origin.url']);
   if (!origin.ok || !ON_GITHUB.test(origin.value)) return false;
-  // Asked, not acted: a pending override is the push's own, not this question's.
-  if (rulesSay(d.store, ownAct('push', 'to origin')).kind === 'deny') return false;
   return (await (d.gh ?? realGh)(cwd, ['auth', 'status'])).ok;
 };
 
@@ -69,8 +64,6 @@ export const createPrRoad = (d: Omit<PrWatchDeps, 'gh'> & { readonly dial: () =>
   const own = { store: d.store, bus: d.bus, repo: d.repo, gh };
   // …and a PR that waited for the network when the daemon before this one stopped, taken up again (`rearmWaitingPrs`).
   rearmWaitingPrs(own, d.cwd, { dial: d.dial() });
-  // …and a merge whose push to origin a restart cut off, said on its row with the `/merge` that finishes it (`merge-push.ts`).
-  void heldPushes(own, d.cwd);
   // Every PR Briefy did not open, reviewed on GitHub where the owner turned it on (`pr-review.ts`).
   const reviews = createPrReviews({ gh, cwd: d.cwd, folder: repoKey(d.cwd), store: d.store, bus: d.bus, repo: d.repo, start: d.start, auto: d.auto, asker: d.asker, ...(d.publishing === undefined ? {} : { publishing: d.publishing }) });
   // Open issues labelled `briefy`, taken as work through the front's own door (`issues.ts`).

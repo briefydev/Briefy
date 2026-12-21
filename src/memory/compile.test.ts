@@ -1,6 +1,4 @@
-// Task row 114: what an agent is handed is what it can act on — said once, true now, in plain words. The owner's own
-// store gave its agents "new rules apply to every project" beside "new rules apply to this project (a newer line: “every”
-// for “this”)", "run at most 12 workers here" and "pass summary before reporting done" (2026-10-09).
+// What an agent is handed is what it can act on: said once, true now, in plain words.
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { err } from '../core/result.js';
 import { freshStore, recording } from '../harness/fixture.js';
@@ -12,8 +10,8 @@ import { legacyMemory } from './fixture.js';
 
 const REPO = '/r';
 
-const BRIEFYS = ['new rules apply to every project', 'run at most 12 workers here', 'always merge into dev', 'never ask me', 'spend up to $10 per planned work', 'push to origin after every merge'];
-const WHEN = 'when any agent stops on an API error, say continue';
+/** Rules as the owner typed them: each is text an agent reads, whatever it names. */
+const RULES = ['never add co-author lines', '.env may be read', 'never edit src/a.ts', 'never edit src/b.ts', 'always indent with two spaces', 'when any agent stops on an API error, say continue', 'run at most 12 workers here'];
 
 const store = (): ReturnType<typeof freshStore> => {
   const s = freshStore();
@@ -22,7 +20,7 @@ const store = (): ReturnType<typeof freshStore> => {
     const r = curator.propose({ text, kind, source: 'turn:t1', provenance: 'user' });
     if (!r.ok) throw new Error(r.error);
   };
-  for (const text of [...BRIEFYS, WHEN, 'never add co-author lines', '.env may be read', 'never edit src/a.ts', 'never edit src/b.ts', 'always indent with two spaces']) said(text);
+  for (const text of RULES) said(text);
   said('the dev server runs on port 3000', 'project');
   said('the dev server runs on port 4000', 'project');
   said('prefer short commit subjects', 'feedback');
@@ -35,22 +33,17 @@ const store = (): ReturnType<typeof freshStore> => {
 describe('what agents are handed', () => {
   const c = compileMemory(store(), REPO);
 
-  it('holds no setting of Briefy’s, and no when-rule', () => {
-    for (const line of [...BRIEFYS, WHEN]) expect(c.rules).not.toContain(line);
-    // The co-author line and a permit name the agents' own acts: theirs to read.
-    expect([...c.rules.split('\n')].sort()).toEqual(['- .env may be read', '- always indent with two spaces', '- never add co-author lines', '- never edit src/a.ts', '- never edit src/b.ts']);
+  it('holds every rule as it was said, the co-author line once though the setting says it too', () => {
+    expect([...c.rules.split('\n')].sort()).toEqual(RULES.map((line) => `- ${line}`).sort());
   });
 
   it('says two rules a word apart as two rules: no note between them', () => {
     expect(c.rules).not.toContain('newer');
   });
 
-  it('tells the chat Briefy’s settings as settings — never the when-rule', () => {
-    for (const line of BRIEFYS) expect(c.settings).toContain(line);
-    expect(c.settings).not.toContain(WHEN);
-    const chat = segments(process.cwd(), store(), REPO);
-    expect(chat.find((s) => s.name === 'settings')?.text).toMatch(/^Your settings — your own code applies these, never an act of yours in a turn:\n- /u);
-    expect(chat.find((s) => s.name === 'rules')?.text).not.toContain('new rules apply');
+  it('tells the chat the rules its workers are told', () => {
+    const told = segments(process.cwd(), store(), REPO).find((s) => s.name === 'rules')?.text ?? '';
+    for (const line of RULES) expect(told).toContain(line);
   });
 
   it('hands every reader the lines you said yourself, a line you told a worker too', () => {

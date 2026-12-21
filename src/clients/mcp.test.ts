@@ -243,7 +243,7 @@ describe('briefy mcp, on stdio', () => {
 /** The daemon's fleet as a fresh one reads, on the default limits. Every chat call is held to its request's room since
  *  2026-11-16 (#264, `call-room.ts`), and that room is read off the fleet: a fleet that threw ended each turn as it
  *  began, so the chat had no turn to serve and an ACP case waited for a prompt that never came. */
-const FLEET: FrontOptions['fleet'] = () => ({ wip: { taken: 0, waiting: 0, limit: 1 }, view: { limits: DEFAULT_LIMITS, asked: 1, holds: 1, note: '', rules: {} }, quota: '' });
+const FLEET: FrontOptions['fleet'] = () => ({ wip: { taken: 0, waiting: 0, limit: 1 }, view: { limits: DEFAULT_LIMITS, asked: 1, holds: 1, note: '', settings: {} }, quota: '' });
 
 /** A real front and dispatcher, with a saved repo choice, a held model stream and no process, network or account. */
 const chatRoom = (cwd: string, empty = false, options: { readonly open?: (ctx: CandidateContext) => Provider; readonly front?: Partial<FrontOptions> } = {}) => {

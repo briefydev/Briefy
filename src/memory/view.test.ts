@@ -4,11 +4,8 @@ import { localMinute } from '../core/time.js';
 import { compileMemory } from './compile.js';
 import { createCurator } from './curator.js';
 import { openStore, type Store } from './store.js';
-import { listMemories, memoryLines, strengthsIn } from './view.js';
+import { listMemories, memoryLines } from './view.js';
 import { reachableFrom } from './store-memories.js';
-import { HELD } from './rules.js';
-import { judgeOf } from '../harness/judge.js';
-import { neverRules } from '../harness/never.js';
 import { whyText } from '../harness/why.js';
 import { legacyMemory } from './fixture.js';
 
@@ -35,7 +32,7 @@ describe('memory a developer can see', () => {
     });
     onTestFinished(() => { store.close(); });
     const [line = ''] = memoryLines(listMemories(store), Date.now());
-    expect(line).toContain(` · ${scope}${kind === 'rule' ? ' · fired 0×' : ''}`);
+    expect(line.endsWith(` · ${scope}`)).toBe(true);
     if (tags.length > 0) expect(line).not.toContain(' · everywhere');
   });
 
@@ -101,82 +98,39 @@ describe('memory a developer can see', () => {
   });
 });
 
-// P11 — every rule shows its strength, its scope and how often it fired. A listing where the advice sits among
-// the denials reading exactly like them is how "followed strictly" stops being true without anybody noticing.
-describe('a rule’s row says what will actually hold it', () => {
-  const ruleLine = (text: string): string => {
+describe('a rule’s row', () => {
+  it('ends with where it holds', () => {
     const { store } = fresh();
-    createCurator(store, createBus(), '/repos/api').propose({ text, kind: 'rule', source: 'turn:t1' });
-    const [line = ''] = memoryLines(listMemories(store, { kind: 'rule', repo: '/repos/api' }), Date.now(), strengthsIn(store));
+    createCurator(store, createBus(), '/repos/api').propose({ text: 'never deploy to cloudflare', kind: 'rule', source: 'turn:t1' });
+    const [line = ''] = memoryLines(listMemories(store, { kind: 'rule', repo: '/repos/api' }), Date.now());
+    expect(line.endsWith(' · this repo')).toBe(true);
     store.close();
-    return line;
+  });
+
+  /** A rule kept the way a typed line keeps one, and its id. */
+  const keptRule = (): { readonly store: ReturnType<typeof fresh>['store']; readonly id: number } => {
+    const { store } = fresh();
+    const kept = createCurator(store, createBus(), '/repos/api').propose({ text: 'never run git push', kind: 'rule', tags: [], source: 'turn:t1' });
+    return { store, id: kept.ok ? kept.value.id : 0 };
   };
 
-  it('names the enforcer, and never the same word for two different strengths', () => {
-    expect(ruleLine('never deploy to cloudflare')).toContain(`judge: ${HELD.judge}`);
-    expect(ruleLine("don't merge to main without my permission")).toContain(`ask: ${HELD.ask}`);
-    expect(ruleLine('never touch /etc/hosts')).toContain(`jail: ${HELD.jail}`);
-    expect(ruleLine('always run npm test before every commit')).toContain(`check: ${HELD.check}`);
-    expect(ruleLine('keep functions short')).toContain(`advice: ${HELD.advice}`);
-  });
-
-  it('says where it holds and how often it has fired', () => {
-    // A rule said with no place stays in its project (task row 97), so its scope reads `this repo`; one said for every
-    // project reads `everywhere`; its counter starts at 0.
-    const line = ruleLine('never deploy to cloudflare');
-    expect(line).toContain('this repo');
-    expect(ruleLine('never deploy to cloudflare in every project')).toContain('everywhere');
-    expect(line).toContain('fired 0×');
-  });
-
-  it('counts a fire, so the row is a measurement and not a label', () => {
-    const { store } = fresh();
-    const kept = createCurator(store, createBus(), '/repos/api').propose({ text: 'never deploy to cloudflare', kind: 'rule', source: 'turn:t1' });
-    judgeOf(store)({ tool: 'Bash', input: { command: 'deploy to cloudflare' } });
-    expect(kept.ok && kept.value.held).toBe('judge');
-    const [line = ''] = memoryLines(listMemories(store, { kind: 'rule', repo: '/repos/api' }), Date.now(), strengthsIn(store));
-    expect(line).toContain('fired 1×');
-    store.close();
-  });
-
-  // E49 (M12.3, plan §0f): the row is a count; `/why` is the rule's answer. Kept at one minute and refused at the hook
-  // at another, it names its birth and source, the form it compiled to, and how often and when it last bound — each
-  // read back from what the curator and the gate wrote, no model.
-  it('e49-01 — /why names birth, target and firing', () => {
+  // `/why` is the rule's answer: when it was kept and where it came from, read back from what the curator wrote.
+  it('/why names its birth and source', () => {
     const KEPT = new Date(2026, 9, 20, 9, 5).getTime();
-    const FIRED = new Date(2026, 9, 20, 11, 42).getTime();
     vi.useFakeTimers({ now: KEPT, toFake: ['Date'] });
     onTestFinished(() => {
       vi.useRealTimers();
     });
-    const { store } = fresh();
-    const kept = createCurator(store, createBus(), '/repos/api').propose({ text: 'never run git push', kind: 'rule', tags: [], source: 'turn:t1' });
-    const id = kept.ok ? kept.value.id : 0;
-    vi.setSystemTime(FIRED);
-    expect(neverRules(store)('Bash', { command: 'git push origin main' })).toBe('never run git push');
-    const row = store.memoryById(id);
-    const ratchet = store.ratchetOf(id);
-    const bornAt = row.ok ? (row.value?.at ?? 0) : 0;
-    const firedAt = ratchet.ok ? (ratchet.value?.lastFiredAt ?? 0) : 0;
-    expect([bornAt, firedAt]).toEqual([KEPT, FIRED]);
-    expect(whyText(store, `m${String(id)}`, '/repos/api').split('\n')).toEqual([
-      `m${String(id)} rule: never run git push`,
-      `born ${localMinute(bornAt)} · from turn:t1 (user)`,
-      'compiled to: judge',
-      `fired 1 time · last ${localMinute(firedAt)}`,
-    ]);
-    // The id as Briefy says it, `m17` in either case; a bare `17` or `#17` is a task's (walk 7, 2026-11-29: `/forget 1`,
-    // meant for task #1, forgot memory m1), so it names no memory row.
-    expect(whyText(store, `M${String(id)}`, '/repos/api')).toBe(whyText(store, `m${String(id)}`, '/repos/api'));
-    expect([String(id), `#${String(id)}`].map((q) => whyText(store, q, '/repos/api'))).toEqual([`nothing kept matches "${String(id)}"`, `nothing kept matches "#${String(id)}"`]);
+    const { store, id } = keptRule();
+    expect(whyText(store, `m${String(id)}`, '/repos/api').split('\n')).toEqual([`m${String(id)} rule: never run git push`, `born ${localMinute(KEPT)} · from turn:t1 (user)`]);
     store.close();
   });
 
-  it('says nothing extra about a fact, which no enforcer holds', () => {
-    const { store } = fresh();
-    createCurator(store, createBus(), '/repos/api').propose({ text: 'the api boots with npm start', kind: 'project', source: 'scan' });
-    const [line = ''] = memoryLines(listMemories(store, { kind: 'project', repo: '/repos/api' }), Date.now(), strengthsIn(store));
-    for (const word of ['judge', 'advice', 'fired']) expect(line, word).not.toContain(word);
+  // The id as Briefy says it, `m17` in either case; a bare `17` or `#17` is a task's, so it names no memory row.
+  it('/why reads a memory id in either case, and never a task’s', () => {
+    const { store, id } = keptRule();
+    expect(whyText(store, `M${String(id)}`, '/repos/api')).toBe(whyText(store, `m${String(id)}`, '/repos/api'));
+    expect([String(id), `#${String(id)}`].map((q) => whyText(store, q, '/repos/api'))).toEqual([`nothing kept matches "${String(id)}"`, `nothing kept matches "#${String(id)}"`]);
     store.close();
   });
 });

@@ -65,14 +65,6 @@ describe('a command inside the wall', () => {
     expect(await carded(room({ profile: 'manual' }), shell('npm ci'))).toBe('w1: run: npm ci');
   });
 
-  it('is still held to the person’s own rules', async () => {
-    const r = room(SHADOW);
-    r.keep('never push to main');
-    r.keep('ask me before you deploy');
-    expect(await r.ask(shell('git push origin main'))).toEqual({ refused: 'forbidden by rule: never push to main' });
-    expect(await parked(r, shell('npm run deploy'))).toMatch(/^parked because: your rule asks.*“\/override m\d+ <why>” lets it through$/u);
-  });
-
   it('lets a whole session start, in shadow as in live, with no line in the digest', async () => {
     for (const at of [SHADOW, LIVE]) {
       const r = room(at);
@@ -91,14 +83,11 @@ describe('a run outside the sandbox', () => {
 });
 
 describe('a page’s act that changes the world', () => {
-  it('is held on full-auto until the person’s rule names the site, and after a secret whatever the rule says', async () => {
+  it('is held on full-auto, a kept rule naming the site or not', async () => {
     const r = room();
-    expect(await parked(r, PRESS)).toMatch(/^parked because: outward.*“feeds\.example\.com is fine” lets it through$/u);
-    expect(await parked(r, BUY)).toContain('parked because: money — it would pay at feeds.example.com');
     r.keep('feeds.example.com is fine');
-    expect([await r.ask(PRESS), await r.ask(BUY)]).toEqual(['allow', 'allow']);
-    r.ran('Read', { file_path: '.env' });
     expect(await parked(r, PRESS)).toContain('parked because: outward');
+    expect(await parked(r, BUY)).toContain('parked because: money — it would pay at feeds.example.com');
   });
 
   it('is nothing on this machine’s own page', async () => {

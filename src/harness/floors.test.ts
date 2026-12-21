@@ -1,12 +1,10 @@
-// The money floor and the rules that lift it, what counts as a secret read, and the site a call names.
+// The money floor and the setting that lifts it, what counts as a secret read, and the site a call names.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUDGET } from '../core/budgets.js';
-import { goalCeiling, liftsIn, moneyFloor, openSite, paysAt, secretReadIn } from './floors.js';
+import { goalCeiling, moneyFloor, openSite, paysAt, secretReadIn } from './floors.js';
 import { hostsIn } from '../core/hosts.js';
 import { SHELL_KEYS } from '../providers/shell-keys.js';
-import { liftOf, type Lift } from '../memory/rules.js';
 import { holdSettings } from '../core/setting.js';
-import { seedStore } from '../memory/fixture.js';
 import { weighed } from './speed-fixture.js';
 
 /** A crafted line must be read in bounded time, whatever a worker writes: weighed in reads, never timed (rule 3). Four
@@ -16,92 +14,32 @@ const boundedIn = (read: (repeats: number) => unknown): void => {
   expect(weighed(() => read(4 * REPEATS))).toBeLessThan(8 * weighed(() => read(REPEATS)));
 };
 
-const lifts = (...rules: readonly string[]): readonly Lift[] => rules.flatMap((r) => { const l = liftOf(r); return l === null ? [] : [l]; });
-
-describe('the grammar that lifts a floor', () => {
-  it('reads the three shapes the owner was promised, and nothing that only looks like them', () => {
-    expect(liftOf('you may spend up to $100 a goal')).toEqual({ kind: 'spend', usd: 100, per: 'goal' });
-    expect(liftOf('spend up to $20 per day')).toEqual({ kind: 'spend', usd: 20, per: 'day' });
-    expect(liftOf('.env may be read')).toEqual({ kind: 'permit', names: ['.env'] });
-    expect(liftOf('api.stripe.com and s3.amazonaws.com are fine')).toEqual({ kind: 'permit', names: ['api.stripe.com', 's3.amazonaws.com'] });
-    // A permit that names nothing permits nothing, and says so rather than reading as kept.
-    expect(liftOf('these hosts are fine')).toBeNull();
-    // A refusal that happens to contain the shape of a permission is still a refusal.
-    expect(liftOf('never spend up to $100 a goal')).toBeNull();
-    expect(liftOf('the tests are fine')).toBeNull();
-  });
-
-  // Row 41: a lift is said, never asked or mentioned. Read anywhere in a line, the spend shape raised a goal's ceiling
-  // off a question, a story and a refusal, and a question let a host through — each kept as `permit`, read by the floors.
-  it('reads no lift off a question, or off a line that only mentions one', () => {
-    for (const line of ['why did it spend up to $400 a goal?', 'the bot tried to spend up to $500 a goal on ads', 'it must never spend up to $500 a goal', 'spending up to $500 a goal is not ok', 'api.stripe.com is fine?', 'who said .env may be read?']) {
-      expect([line, liftOf(line)]).toEqual([line, null]);
-    }
-    for (const line of ['spending up to $30 a goal is fine', 'ok to spend up to $30 a goal', 'spend up to $30.50 a goal.']) {
-      expect([line, liftOf(line)?.kind]).toEqual([line, 'spend']);
-    }
-  });
-
-  it('takes the lifting rules off the store like any other rule', () => {
-    const store = seedStore([{ text: 'spend up to $100 a goal', kind: 'rule' }, { text: 'keep functions short', kind: 'rule' }]);
-    expect(liftsIn(store, '')).toEqual([{ kind: 'spend', usd: 100, per: 'goal' }]);
-  });
-});
-
 describe('the money floor', () => {
   afterEach(() => {
     holdSettings({});
   });
 
   it('fires past the owner’s ceiling, and names the command that raises it', () => {
-    expect(moneyFloor(BUDGET.perGoalUsd, [], '')).toBeNull();
-    const floor = moneyFloor(39.25, [], '');
+    expect(moneyFloor(BUDGET.perGoalUsd, '')).toBeNull();
+    const floor = moneyFloor(39.25, '');
     expect(floor).toMatchObject({ kind: 'money', would: `would have paid $39.25, budget is $${BUDGET.perGoalUsd.toFixed(2)}` });
     // Rounded up: a ceiling at the overspend to the cent would lift this goal and nothing after it.
     if (floor === null) throw new Error('the overspend must raise a floor');
     expect(floor.lift).toBe('/budget 40');
     // The setting `/budget 40` keeps lifts it.
     holdSettings({ '': { goalUsd: 40 } });
-    expect(moneyFloor(40, [], '')).toBeNull();
-    expect(moneyFloor(40.5, [], '')).toMatchObject({ would: 'would have paid $40.50, budget is $40.00', lift: '/budget 41' });
+    expect(moneyFloor(40, '')).toBeNull();
+    expect(moneyFloor(40.5, '')).toMatchObject({ would: 'would have paid $40.50, budget is $40.00', lift: '/budget 41' });
   });
 
-  it('reads the setting over a rule, and this repo’s setting over every project’s', () => {
+  it('reads this repo’s setting over every project’s', () => {
     holdSettings({ '': { goalUsd: 8 }, '/work/alpha': { goalUsd: 40 } });
-    expect([goalCeiling(lifts('spend up to $100 a goal'), '/work/beta'), goalCeiling([], '/work/alpha')]).toEqual([8, 40]);
+    expect([goalCeiling('/work/beta'), goalCeiling('/work/alpha')]).toEqual([8, 40]);
   });
-
-  // The third *Accept* line: with the lifting rule kept, the act proceeds.
-  it('does not fire at all when a standing rule raised the ceiling', () => {
-    expect(goalCeiling(lifts('you may spend up to $100 a goal'), '')).toBe(100);
-    expect(moneyFloor(40, lifts('you may spend up to $100 a goal'), '')).toBeNull();
-    // …and a daily allowance never answers a per-goal question.
-    expect(moneyFloor(40, lifts('spend up to $100 a day'), '')).not.toBeNull();
-  });
-
-  // Task row 75: it was the largest rule over the default, so the settings row took "$3", kept the rule and changed
-  // nothing, and once $10 was said no lower number could be.
-  it('takes the owner’s newest number for a goal, under the default or over it', () => {
-    expect(goalCeiling(lifts('spend up to $3 a goal'), '')).toBe(3);
-    expect(moneyFloor(4, lifts('spend up to $3 a goal'), '')).toMatchObject({ would: 'would have paid $4.00, budget is $3.00', lift: '/budget 4' });
-    expect(goalCeiling(lifts('spend up to $100 a goal', 'spend up to $8 a goal'), '')).toBe(8);
-    expect(goalCeiling(lifts('spend up to $8 a goal', 'spend up to $100 a goal'), '')).toBe(100);
-    expect(goalCeiling(lifts('spend up to $8 a day'), '')).toBe(BUDGET.perGoalUsd);
-  });
-
-  it('hears this repo’s own number over one said for every repo, whichever came last', () => {
-    const store = seedStore([]);
-    store.insertMemory({ text: 'spend up to $40 a goal', kind: 'rule', repo: '/work/alpha', here: true });
-    store.insertMemory({ text: 'spend up to $8 a goal', kind: 'rule' });
-    expect([goalCeiling(liftsIn(store, '/work/alpha'), '/work/alpha'), goalCeiling(liftsIn(store, '/work/beta'), '/work/beta')]).toEqual([40, 8]);
-  });
-
 });
 
-// A host is read only where a call addresses one (the lane that ended the "notes.txt is fine" lift): after a scheme,
-// after a user's name and `@`, before a port, or a bare lower-case name ending in a top-level domain. A file, a method
-// and a path segment are none of those, so a card quoting one as a host would hand the owner a rule that permits
-// nothing they meant.
+// A host is read only where a call addresses one: after a scheme, after a user's name and `@`, before a port, or a bare
+// lower-case name ending in a top-level domain. A file, a method and a path segment are none of those.
 describe('the host a call addresses', () => {
   const at = (command: string): string => hostsIn(command)[0] ?? '';
 
@@ -139,15 +77,14 @@ describe('the host a call addresses', () => {
     for (const command of none) expect([command, at(command)]).toEqual([command, '']);
   });
 
-  it('is open until the person’s rule names it, and this machine’s own never is', () => {
-    const open = (text: string): string | null => openSite(text, lifts('api.stripe.com is fine'));
-    expect([open('https://api.stripe.com/v1'), open('http://localhost:3000'), open('https://api.stripe.com https://evil.example.com'), open('no site here')]).toEqual([null, null, 'evil.example.com', '']);
+  it('is open past this machine, and this machine’s own never is', () => {
+    expect([openSite('https://api.stripe.com/v1'), openSite('http://localhost:3000'), openSite('http://localhost:3000 https://evil.example.com'), openSite('no site here')]).toEqual(['api.stripe.com', null, 'evil.example.com', '']);
   });
 
   it('is paid at only where one word names the site and the payment', () => {
     const line = 'curl -d amount=4 https://pay.example.com/v1/charge';
-    expect([paysAt(line, []), paysAt(line, lifts('pay.example.com is fine'))]).toEqual(['pay.example.com', null]);
-    expect(['curl https://docs.example.com/a -o checkout.html', 'git commit -m "pay at https://pay.example.com/charge"', 'curl http://localhost:3000/checkout'].map((c) => paysAt(c, []))).toEqual([null, null, null]);
+    expect(paysAt(line)).toBe('pay.example.com');
+    expect(['curl https://docs.example.com/a -o checkout.html', 'git commit -m "pay at https://pay.example.com/charge"', 'curl http://localhost:3000/checkout'].map(paysAt)).toEqual([null, null, null]);
   });
 
 });

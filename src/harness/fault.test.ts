@@ -88,7 +88,7 @@ describe('an error in one shape (task row 117)', () => {
     expect(faultOf('#4 failed · worker threw: spawn /usr/bin/vim ENOENT').next).toBe('');
     expect(stepCommands('/resume 3, or /switch 3 to another model, not /Users/x or /usr/bin')).toEqual(['/resume 3', '/switch 3']);
     // A kept line is `m2` (walk 6): its command is read whole, and is the fix.
-    expect(faultOf('your rule says merge into staging, and this repo has no branch staging — make it, or /forget m2').fix).toEqual({ line: '/forget m2' });
+    expect(faultOf('that rule no longer holds for this repo — /forget m2').fix).toEqual({ line: '/forget m2' });
     // A vendor the command takes stays with it; a word that names no vendor does not.
     expect(stepCommands('move it with /key openai, or /key gpt. Not /key nope')).toEqual(['/key openai', '/key gpt', '/key']);
     // The keep-or-move answer is said in two words more (`settings-said.ts chatSaid`): a bare `/settings` opens the dialog.

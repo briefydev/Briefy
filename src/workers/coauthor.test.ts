@@ -1,71 +1,11 @@
-// **The co-author line stays out where a rule says so** (task row 93). The agents' CLIs add the trailer themselves —
-// Claude Code `Co-Authored-By: <model> <noreply@anthropic.com>` by default, Codex `Co-authored-by: Codex` where the account
-// asks — so a rule that turns it off has to hold on the commit the CLI writes: the judge refuses it, in either spelling,
-// and the agent is told why and commits again without it. A commit with no such line goes through.
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { bootHarness } from '../harness/fixture.js';
-import { compileStanding, judgeOf, rulingOn } from '../harness/judge.js';
-import { createCurator } from '../memory/curator.js';
 import { BRIEFY_COAUTHOR, carriedOf, coauthorLine } from './coauthor.js';
 import { commitFiles, gitIn, tempDir, tempRepo } from './fixture.js';
 import { insideJail } from './jail-fixture.js';
 
-describe('a rule that turns the co-author line off (row 93)', () => {
-  it('refuses the commit that carries it, as either CLI spells it, and lets every other commit through', () => {
-    const h = bootHarness();
-    createCurator(h.store, h.bus).propose({ text: "don't co-author", kind: 'rule', source: 'turn:t1' });
-    const rows = h.store.byKind('rule');
-    const table = compileStanding([...(rows.ok ? rows.value : []).map((m) => ({ id: m.id, text: m.text })), { id: 99, text: 'never deploy' }]);
-    const ruled = (command: string): string => rulingOn(table, { tool: 'Bash', input: { command } }).kind;
-    const commit = (message: string): string => ruled(`git commit -m "${message}"`);
-    expect(commit('feat: x\n\nCo-Authored-By: Claude Opus 5 <noreply@anthropic.com>')).toBe('deny');
-    expect(commit('feat: x\n\nCo-authored-by: Codex <noreply@openai.com>')).toBe('deny');
-    expect(commit('feat: x')).toBe('allow');
-    // The trailer is what the commit writes, so it is read wherever the message stands, as each CLI hands it — while a
-    // rule on a command still never reads the message (2026-11-16: "never deploy" passes "prepare deploy").
-    for (const command of [
-      `git commit -m "$(cat <<'EOF'\nfeat: x\n\nCo-Authored-By: Claude Opus 5 <noreply@anthropic.com>\nEOF\n)"`,
-      `/bin/zsh -lc 'git commit -m "feat: x\n\nCo-authored-by: Codex <noreply@openai.com>"'`,
-      "git commit -F - <<'EOF'\nfeat: x\n\nCo-authored-by: Codex <noreply@openai.com>\nEOF",
-    ]) expect([command, ruled(command)]).toEqual([command, 'deny']);
-    expect(commit('prepare deploy')).toBe('allow');
-  });
-});
-
-describe('the co-author line with no rule (row 97)', () => {
-  it('is off: the live judge refuses it until a rule turns it on, and refuses it again once one turns it off', () => {
-    const h = bootHarness();
-    const curator = createCurator(h.store, h.bus);
-    const commit = (message: string): string => judgeOf(h.store)({ tool: 'Bash', input: { command: `git commit -m "${message}"` } }).kind;
-    const trailer = 'feat: x\n\nCo-Authored-By: Claude Opus 5 <noreply@anthropic.com>';
-    expect(commit(trailer)).toBe('deny');
-    expect(commit('feat: x')).toBe('allow');
-    curator.propose({ text: 'allow co-author lines', kind: 'rule', source: 'turn:t1' });
-    expect(commit(trailer)).toBe('allow');
-    curator.propose({ text: 'never add co-author lines', kind: 'rule', source: 'turn:t2' });
-    expect(commit(trailer)).toBe('deny');
-  });
-});
-
-// The owner, 2026-10-15: Briefy's own line is a co-author line like any other — off is off, and the team's no wins.
-describe('Briefy’s co-author line before the judge', () => {
-  it('is refused with your rule off or no rule at all, allowed with it on, and refused again where the team says never', () => {
-    const h = bootHarness();
-    const commit = (message: string): string => judgeOf(h.store)({ tool: 'Bash', input: { command: `git commit -m "${message}"` } }).kind;
-    const briefy = `feat: x\n\nBriefy-Task: 7\n${BRIEFY_COAUTHOR}`;
-    expect(commit(briefy)).toBe('deny');
-    createCurator(h.store, h.bus).propose({ text: 'allow co-author lines', kind: 'rule', source: 'turn:t1' });
-    expect(commit(briefy)).toBe('allow');
-    createCurator(h.store, h.bus, '/r/api').propose({ text: 'never add co-author lines', kind: 'rule', source: '.briefy.json', provenance: 'user', here: true });
-    createCurator(h.store, h.bus).propose({ text: 'allow co-author lines in every project', kind: 'rule', source: 'turn:t2' });
-    expect(commit(briefy)).toBe('deny');
-  });
-});
-
-/** A GitHub App's bot as Briefy's identity, and the line that carries it. */
 const BOT = 'briefy[bot] <123456+briefy[bot]@users.noreply.github.com>';
 const BOT_LINE = `Co-authored-by: ${BOT}`;
 const DEFAULT_LINES = [

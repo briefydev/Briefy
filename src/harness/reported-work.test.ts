@@ -12,7 +12,8 @@ import { emptyCheckpoint, emptyReport, NO_REPORT, type WorkerOutput } from '../w
 import type { Capability, WorkerEvent } from '../workers/adapter.js';
 import { keepReported, salvaged } from './salvage.js';
 import { leg } from './legs.js';
-import { bootHarness, keepRule } from './fixture.js';
+import { holdSettings } from '../core/setting.js';
+import { bootHarness } from './fixture.js';
 import { legProgress } from './task-fixture.js';
 
 /** A real detached task checkout and leg, with only the worker's stream scripted. No helper commits its report. */
@@ -186,7 +187,8 @@ it('saves the work a worker left without a report, so the rescue has it to judge
 
 it('carries only the attribution and identity the owner selected', async () => {
   const t = await reportedTask({ attribution: 'model' });
-  keepRule(t.h, 'allow co-author lines', t.repo);
+  holdSettings({ [t.repo]: { coauthor: 'on' } });
+  onTestFinished(() => { holdSettings({}); });
   writeFileSync(join(t.w.path, 'a.txt'), 'credited\n');
   expect((await t.send()).error).toBeNull();
   const body = gitIn(t.w.path, ['log', '-1', '--format=%B']);

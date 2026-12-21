@@ -56,7 +56,7 @@ describe('a command in the model’s own harness', () => {
   it('answers at once on full-auto for a secret, a file where keys are kept and Briefy’s own home, with no card', async () => {
     const { dir, door, cards } = at('full-auto');
     writeFileSync(join(dir, '.env'), 'KEY=1\n');
-    expect(await door.permit(line('cat .env'))).toBe('not run: it reads a secret, and on full-auto nobody is asked. The user can run it themselves, or keep a rule that names the secret, as “.env may be read” does. Say so once in your answer and carry on with the rest.');
+    expect(await door.permit(line('cat .env'))).toBe('not run: it reads a secret, and on full-auto nobody is asked. The user can run it themselves. Say so once in your answer and carry on with the rest.');
     expect(await door.permit(line('cat ~/.zshrc'))).toContain('not run: it opens a folder where keys and logins are kept, and on full-auto nobody is asked. The user can run it themselves.');
     expect(await door.permit(line(`ls ${paths.home}`))).toContain('not run: it opens Briefy’s own settings and records, and on full-auto nobody is asked. Look there with read_file or Briefy’s own tools instead');
     expect(await door.permit({ kind: 'read', path: join(homedir(), '.ssh', 'id_rsa') })).toContain('holds secrets, and on full-auto nobody is asked');

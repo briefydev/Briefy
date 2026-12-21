@@ -82,11 +82,6 @@ const notApplicable = (c: DeclaredCheck, touched: readonly string[] | null): Che
   return { name: c.name, ok: true, ungated: true, evidence: `${NOT_APPLICABLE}${why}; the merge gate runs \`${c.run}\`` };
 };
 
-/** **A rule's check (M12) is not run where the task changed no file**: it declares no `covers`, so it covers every file
- *  (`checks.ts covered`), and like any check vouches for nothing unrun. No merge gate runs a rule. Null where it runs. */
-export const ruleUncovered = (c: DeclaredCheck & { readonly rule: string }, touched: readonly string[] | null): Check | null =>
-  covered(c, touched) ? null : { name: c.name, ok: true, ungated: true, evidence: `${NOT_APPLICABLE}${UNCOVERED}`, ...(c.rule === '' ? {} : { rule: c.rule }) };
-
 /** Its scoped form's files, said after what the check printed — never before it: a flaky check's evidence begins with its own words (`steady.ts`). */
 const scopedTo = (c: Check, files: readonly string[]): Check => (files.length === 0 ? c : { ...c, scoped: true, evidence: `${c.evidence}\n· scoped to ${String(files.length)} changed file${files.length === 1 ? '' : 's'}` });
 

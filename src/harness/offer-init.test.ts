@@ -148,12 +148,12 @@ describe('the offer to make a folder a repo', () => {
     expect(readdirSync(root).sort()).toEqual(['.git']);
   });
 
-  // The reference CLI's rule: the permission mode decides who is asked. Where nobody is — the dial at full-auto,
-  // or a kept `never ask me` (`never.ts nobodyAskedFor`, one reading) — the folder is set up and the line says so.
+  // The reference CLI's rule: the permission mode decides who is asked. Where nobody is — the dial at full-auto
+  // (`never.ts nobodyAskedFor`) — the folder is set up and the line says so.
   it('sets a folder up with no card where nobody is asked, and says why in the one line', async () => {
     const empty = mkdtempSync(join(tmpdir(), 'briefy-offer-unasked-'));
     const { offer, cards, seen } = withAnswer('n');
-    const dial = await settled((folder) => offer(folder, { rule: '' }), empty);
+    const dial = await settled(offer, empty, { nobody: true });
     expect(cards).toHaveLength(0);
     expect(dial.ok ? dial.value : '').toContain('is a repo now');
     expect(dial.ok ? dial.value : '').toContain('set up without asking: the dial is at full-auto');
@@ -162,9 +162,9 @@ describe('the offer to make a folder a repo', () => {
     // A folder with files in it is the same question, and full-auto answers it the same way — the ignore file
     // still keeps the secrets it recognises out of the commit.
     const root = fixture();
-    const rule = await settled((folder) => offer(folder, { rule: 'never ask me' }), root);
+    const again = await settled(offer, root, { nobody: true });
     expect(cards).toHaveLength(0);
-    expect(rule.ok ? rule.value : '').toContain('your rule “never ask me”');
+    expect(again.ok ? again.value : '').toContain('set up without asking: the dial is at full-auto');
     expect(gitLog(root)).toContain('package.json');
     expect(gitLog(root)).not.toContain('.env');
   });
@@ -176,7 +176,7 @@ describe('the offer to make a folder a repo', () => {
     writeFileSync(join(root, '.gitignore'), 'dist/\n');
     writeFileSync(join(root, '.env'), 'SECRET=live\n');
     const { offer, cards } = withAnswer('not now');
-    const said = await settled((folder) => offer(folder, { rule: '' }), root);
+    const said = await settled(offer, root, { nobody: true });
     expect(cards).toHaveLength(1);
     expect(cards[0]?.type === 'question.asked' ? cards[0].text : '').toContain('⚠ 1 secret');
     expect(said.ok).toBe(false);
@@ -283,7 +283,7 @@ describe('the offer to make a folder a repo', () => {
   it('asks for git in its own words when git itself is asked for, and names no worker or line', async () => {
     const asks = async (folder: string, state: FolderState): Promise<Extract<Stamped, { type: 'question.asked' }>> => {
       const { offer, cards } = withAnswer('not now', { state });
-      await offer(folder, null, { why: 'git' });
+      await offer(folder, { why: 'git' });
       return firstCard(cards);
     };
     const [fresh, unborn, empty] = [await asks(fixture(), 'fresh'), await asks(fixture(), 'unborn'), await asks(mkdtempSync(join(tmpdir(), 'briefy-offer-')), 'fresh')];
@@ -294,7 +294,7 @@ describe('the offer to make a folder a repo', () => {
 
   it('names the front call it holds up on its card, when a call filed the line (2026-10-14)', async () => {
     const { offer, cards } = withAnswer('not now');
-    await offer(fixture(), null, { callId: 'm4' });
+    await offer(fixture(), { callId: 'm4' });
     expect(firstCard(cards).callId).toBe('m4');
   });
 
@@ -451,7 +451,7 @@ describe('a birth that fails', () => {
   it.skipIf(isRoot)('is one line where nobody is asked — the reason and the way out in it, and no card', async () => {
     const root = readOnly();
     const { offer, cards } = answering([]);
-    const said = await settled((folder) => offer(folder, { rule: '' }), root);
+    const said = await settled(offer, root, { nobody: true });
     expect(cards).toHaveLength(0);
     expect(said.ok ? '' : said.error).toContain(`it is not writable by you. make it writable — \`chmod u+w ${asRead(root)}\``);
     chmodSync(root, 0o755);
@@ -465,7 +465,7 @@ describe('Briefy’s own setup for a line', () => {
   const on = (kind: 'local' | 'network' | 'ask', o: { readonly state?: FolderState; readonly undone?: boolean } = {}) => {
     const r = withAnswer('n', { state: o.state ?? 'fresh' });
     const offer = createOffer({ asker: r.asker, bus: createBus(), home, stateOf: () => Promise.resolve(ok(o.state ?? 'fresh')), disk: () => Promise.resolve(kind), undoneIn: () => o.undone === true });
-    return { ...r, file: (root: string) => settled((f) => offer(f, null, { words: ['add a README'], line: 'r1:t1' }), root) };
+    return { ...r, file: (root: string) => settled((f) => offer(f, { words: ['add a README'], line: 'r1:t1' }), root) };
   };
 
   it('sets up a plain local folder with no card for a line, and says so', async () => {
@@ -494,7 +494,7 @@ describe('Briefy’s own setup for a line', () => {
       const root = plainFolder();
       if (state === 'unborn') execFileSync('git', ['init', '-q', root]);
       const r = withAnswer('n', { state });
-      await settled((f) => r.offer(f, { rule: '' }, { words: ['add a README'], line: 'r1:t1' }), root);
+      await settled((f) => r.offer(f, { nobody: true, words: ['add a README'], line: 'r1:t1' }), root);
       return r.seen.flatMap((e) => (e.type === 'repo.initialised' ? [e.setup !== undefined] : []));
     };
     expect([await births('fresh'), await births('unborn')]).toEqual([[true], [false]]);
@@ -529,7 +529,7 @@ describe('a no holds for the turn it was said in', () => {
     const root = mkdtempSync(join(tmpdir(), 'briefy-offer-call-'));
     const { offer, cards } = withAnswer('n');
     const held = heldOffer(offer, () => 't1');
-    expect(errorOf(await settled((folder) => held(folder, null, { callId: 'm2' }), root))).toBe(OFF);
+    expect(errorOf(await settled((folder) => held(folder, { callId: 'm2' }), root))).toBe(OFF);
     expect(cards).toHaveLength(1);
     expect(cards[0]).toMatchObject({ type: 'question.asked', callId: 'm2' });
   });
@@ -548,7 +548,7 @@ describe('work asked for where no project lives', () => {
     writeFileSync(join(at, 'Downloads', 'a.mov'), 'clip a');
     return at;
   };
-  const asked = (offer: ReturnType<typeof withAnswer>['offer'], folder: string, words: readonly string[] = [LINE], name = 'Spring Sale'): Promise<Result<string, string>> => settled((f) => offer(f, null, { words, name }), folder);
+  const asked = (offer: ReturnType<typeof withAnswer>['offer'], folder: string, words: readonly string[] = [LINE], name = 'Spring Sale'): Promise<Result<string, string>> => settled((f) => offer(f, { words, name }), folder);
   /** A home of its own (`place`), and an offer there whose cards are answered `answer`. */
   const homeAnswering = (answer: string | readonly string[] | null) => {
     const at = place();
@@ -600,7 +600,7 @@ describe('work asked for where no project lives', () => {
     const at = place();
     writeFileSync(join(at, 'Downloads', 'q3.xlsx'), 'sheet');
     const { offer, cards } = withAnswer('n', { home: at });
-    const made = await settled((f) => offer(f, { rule: '' }, { words: ['tidy my budget @~/Downloads/q3.xlsx'], name: 'Budget' }), join(at, 'Downloads'));
+    const made = await settled((f) => offer(f, { nobody: true, words: ['tidy my budget @~/Downloads/q3.xlsx'], name: 'Budget' }), join(at, 'Downloads'));
     expect([cards.length, orError(made)]).toEqual([0, 'Made the folder Budget in Briefy and copied your 1 file (1 KB) into its Files folder. Your originals stay where they are. ^Z there takes it all back.']);
     expect(readFileSync(join(at, 'Briefy', 'Budget', 'Files', 'q3.xlsx'), 'utf8')).toBe('sheet');
   });
@@ -610,7 +610,7 @@ describe('work asked for where no project lives', () => {
     const at = place();
     writeFileSync(join(at, 'Downloads', 'wedding.mp4'), 'clip a');
     const { offer } = withAnswer('n', { home: at });
-    const made = await settled((f) => offer(f, null, { anew: true, name: 'Wedding film', words: ['cut a wedding film from @~/Downloads/wedding.mp4'] }), at);
+    const made = await settled((f) => offer(f, { anew: true, name: 'Wedding film', words: ['cut a wedding film from @~/Downloads/wedding.mp4'] }), at);
     expect(orError(made)).toBe('Made the folder Wedding film in Briefy and copied your 1 file (1 KB) into its Files folder. Your originals stay where they are. ^Z there takes it all back.');
     expect([readFileSync(join(at, 'Briefy', 'Wedding film', 'Files', 'wedding.mp4'), 'utf8'), existsSync(join(at, 'Movies')), existsSync(join(at, 'Briefy', 'Wedding film', 'Footage'))]).toEqual(['clip a', false, false]);
   });
@@ -630,7 +630,7 @@ describe('work asked for where no project lives', () => {
     const at = place();
     writeFileSync(join(at, 'Downloads', 'app.log'), 'the crash');
     const { offer } = withAnswer('n', { home: at });
-    expect(orError(await settled((f) => offer(f, null, { words: ['find the crash in @~/Downloads/app.log'], from: 'your phone' }), at))).toMatch(/^Made the folder Project \d{4}-\d{2}-\d{2} in Briefy /u);
+    expect(orError(await settled((f) => offer(f, { words: ['find the crash in @~/Downloads/app.log'], from: 'your phone' }), at))).toMatch(/^Made the folder Project \d{4}-\d{2}-\d{2} in Briefy /u);
     const [made = ''] = readdirSync(join(at, 'Briefy'));
     expect(gitLog(join(at, 'Briefy', made))).toContain('Files/app.log');
   });
@@ -675,7 +675,7 @@ describe('work asked for where no project lives', () => {
     const lineMade = (key: string): Promise<string | null> => Promise.resolve(births.seen.flatMap((e) => (e.type === 'repo.initialised' && e.made?.key === key ? [e.folder] : []))[0] ?? null);
     const { offer, seen } = withAnswer(null, { home: at, lineMade });
     births.seen = seen;
-    const call = (line: string): Promise<Result<string, string>> => settled((f) => offer(f, { rule: '' }, { words: [LINE], name: 'Spring Sale', line, made: (m) => { told.push(m.folder); } }), at);
+    const call = (line: string): Promise<Result<string, string>> => settled((f) => offer(f, { nobody: true, words: [LINE], name: 'Spring Sale', line, made: (m) => { told.push(m.folder); } }), at);
     await Promise.all([call('r1:t1'), call('r1:t1')]);
     await call('r1:t1');
     await call('r1:t2');

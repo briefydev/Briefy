@@ -130,10 +130,9 @@ export const mayConfirm = (repo: string): boolean => repo !== NO_REPO;
 
 /** **Only a worker's questions are compared, and the line says so** (R20 pass 6, filed). The rate is
  *  the owner's answers set beside the supervisor's would-be ones, and only a worker's question is raised with one on
- *  it (`answers.ts`). A permission card in shadow carries none: "never ask me" is kept out of the gate there as it is
- *  kept out of the answerer, and under the dial in force the gate asks its judge for no verdict (R20 pass 6, third
- *  review; `boot-wires.test.ts` pins the one reading both are handed). So the rate says nothing of how the supervisor
- *  would decide a permission request once the switch is on, and the line says so rather than let it stand for that. */
+ *  it (`answers.ts`). A permission card in shadow carries none: under the dial in force the gate asks its judge for no
+ *  verdict (`boot-wires.test.ts`). So the rate says nothing of how the supervisor would decide a permission request
+ *  once the switch is on, and the line says so rather than let it stand for that. */
 const NOT_PERMISSIONS = 'permissions not counted';
 
 /** What comes next. The dialog's own button says the same thing (`↵ switch full-auto on`), and it may run past

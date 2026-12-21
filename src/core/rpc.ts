@@ -415,7 +415,7 @@ export const settingsView = z.object({
   /** The one answer to the fast-mode card: '' while never asked, `yes`, `no`. */
   fast: z.string(),
   marks: z.string(),
-  /** The ceilings as they stand — defaults, the config, your rules, the repo's `.briefy.json` — and how many workers
+  /** The ceilings as they stand — defaults, the config, your settings, the repo's `.briefy.json` — and how many workers
    *  this machine will actually hold of the ones asked for. */
   limits: z.object({ goalUsd: z.number(), dayUsd: z.number(), workers: z.number(), here: z.number(), holds: z.number() }),
   /** The browser door kept by `/browser always`: '' while a card asks each time. */
@@ -439,13 +439,13 @@ export const settingsView = z.object({
   nativeCodex: z.object({ enabled: z.boolean(), stopAt: z.number().nullable(), noticeChoice: z.string(), command: z.string(), usage: nativeUsageSchema.nullable() }).optional(),
   /** Your own API keys (task row 109): name, on or off, and where each comes from — never a key. Absent from an older daemon. */
   keys: z.array(keyRow).optional(),
-  /** **Your rules that set how Briefy works** (task row 93, `core/prefer.ts`): where a rule said with no place holds, and
-   *  each preference in force with the rule that says it — its id for `/forget`, and where it holds. A daemon that
+  /** **Your settings that set how Briefy works** (`core/setting.ts`): where a new rule holds, and each setting in force
+   *  with where it holds. A daemon that
    *  predates them says nothing, which reads as no rule. */
   rules: z
     .object({
       fresh: z.enum(['here', 'everywhere']).catch('everywhere'),
-      held: eachOf(z.object({ kind: z.enum(['fresh', 'coauthor', 'into', 'way']), value: z.string(), id: z.number(), where: z.enum(['here', 'everywhere', 'team']) })),
+      held: eachOf(z.object({ kind: z.enum(['fresh', 'coauthor', 'into', 'way']), value: z.string(), where: z.enum(['here', 'everywhere']) })),
       /** Whether this folder can keep a rule for itself (task row 97): a folder git has never seen keeps every rule everywhere. */
       here: z.boolean().default(true),
     })

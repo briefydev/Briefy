@@ -5,7 +5,7 @@
 //   106: yours carries your sign-in's account). The folder is yours to trust, on Cursor's own screen — the room never
 //   answers for you.
 // - **Hooks that watch**, in a plugin of the room's own (`--plugin-dir`): Cursor reads `hooks/hooks.json` from it. Its
-//   tool hook cannot ask — only `deny` stops a call — so a never-rule is refused there, as the second CLI's is.
+//   tool hook cannot ask — only `deny` stops a call — so a call the gate would ask about is refused there, as the second CLI's is.
 // - **Its own sandbox off** (`--sandbox disabled`): macOS cannot nest one in the jail.
 // - **The repo's say is the repo's** (task row 124, read from 2026.09.28-64d2043, 2026-10-10): Cursor reads the repo's
 //   `.cursor/cli.json` permissions, its `hooks.json`, `mcp.json` and `sandbox.json` — and the first CLI's hooks in its
@@ -24,7 +24,7 @@ import { join } from 'node:path';
 import type { RepoSay } from './adapter.js';
 import type { HookDialect } from './hooks.js';
 import { firstPrompt, type RoomVersions } from './room-cli.js';
-import { heldFile, asRoom, endsOf, type EventMap, hooksFor, keptIn, reasonOf, textField, withoutSay, writeAboveWorktree, writeMade } from './room-home.js';
+import { heldFile, asRoom, type EventMap, hooksFor, keptIn, reasonOf, textField, withoutSay, writeAboveWorktree, writeMade } from './room-home.js';
 import { roomDoor, type Readied } from './room-door.js';
 
 /** Its name as the installer links it; `cursor-agent` is its older one, which `/room` takes too. */
@@ -102,7 +102,6 @@ const REPO_SAY: RepoSay = { files: [...['cli.json', 'hooks.json', 'mcp.json', 's
 export const cursorRoom = roomDoor({
   held: heldFile(hookFileIn),
   guarded: REPO_SAY,
-  ends: endsOf(EVENTS),
   cli: CLI,
   also: [OLDER],
   versions: ROOM_VERSIONS,

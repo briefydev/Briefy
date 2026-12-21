@@ -1,15 +1,14 @@
 // A goal's ceiling (§12 phase 2, P12): the one place that decides whether a goal may spend on.
 //
-// **Money is the one ceiling** (the owner, 2026-12-05: a time guess never stops work). With `never ask me` kept there
-// is nobody to ask, so a goal past the **money** floor parks with a default, a deadline and the standing rule that
-// lifts it. Two paths, one reading of "how much has this cost" (R7).
+// **Money is the one ceiling** (the owner, 2026-12-05: a time guess never stops work). At full-auto there is nobody to
+// ask, so a goal past the **money** floor parks with a default, a deadline and the `/budget` line that lifts it. Two paths, one reading of "how much has this cost" (R7).
 //
 // A goal's **tokens** are not asked here, or anywhere: they are not money (2026-12-15).
 import { BUDGET } from '../core/budgets.js';
 import type { EventBus } from '../core/events.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import { UNASKED, type Asker } from './ask.js';
-import { goalCeiling, liftsIn, moneyFloor, PARK_MS, type Floor } from './floors.js';
+import { goalCeiling, moneyFloor, PARK_MS, type Floor } from './floors.js';
 import type { OwnerPause } from './goal-pause.js';
 import type { Profile } from './modes.js';
 import { nobodyAskedFor } from './never.js';
@@ -31,17 +30,16 @@ const USD_DECIMALS = 2;
 
 const usd = (n: number): string => `$${n.toFixed(USD_DECIMALS)}`;
 
-/** The **money floor** this goal has reached, or null. A goal spending under a ceiling a standing rule raised goes
- *  through and is **listed**, because an allowance spent invisibly is an allowance nobody can review. */
+/** The **money floor** this goal has reached, or null. A goal spending under a ceiling `/budget` raised goes through and
+ *  is **listed**, because an allowance spent invisibly is an allowance nobody can review. */
 const spending = (deps: Dialled, goalId: string, rows: readonly TaskRow[], listed: Set<string>): Reached | null => {
   const spentUsd = rows.reduce((n, r) => n + r.costUsd, 0);
-  const lifts = liftsIn(deps.store, deps.repo);
-  const floor = moneyFloor(spentUsd, lifts, deps.repo);
-  const ceiling = goalCeiling(lifts, deps.repo);
+  const floor = moneyFloor(spentUsd, deps.repo);
+  const ceiling = goalCeiling(deps.repo);
   if (floor !== null) return { floor, over: `${usd(spentUsd)} of a ${usd(ceiling)} ceiling` };
   if (spentUsd > BUDGET.perGoalUsd && !listed.has(goalId)) {
     listed.add(goalId);
-    deps.bus.emit({ type: 'supervisor.decided', taskId: goalId, what: `paid ${usd(spentUsd)} against a ${usd(ceiling)} budget`, outcome: 'allowed', rule: `your rule raised the ceiling to ${usd(ceiling)} a goal`, lift: '', until: 0, routine: false });
+    deps.bus.emit({ type: 'supervisor.decided', taskId: goalId, what: `paid ${usd(spentUsd)} against a ${usd(ceiling)} budget`, outcome: 'allowed', rule: `/budget raised the ceiling to ${usd(ceiling)} a goal`, lift: '', until: 0, routine: false });
   }
   // **The day is not asked here** —
   // it is the daemon's rather than this goal's, and P14 moved it to the one place every worker passes through,
@@ -59,15 +57,12 @@ const park = (deps: Dialled, goalId: string, reason: string): void => {
   ));
 };
 
-/** Who decided in the owner's stead — their rule, or `''` for the dial. */
-type By = { readonly rule: string };
 type Reached = { readonly floor: Floor; readonly over: string };
 
-/** The floor reached where nobody is asked — `never ask me` kept, or the dial at full-auto: no card, ever. It
- *  **parks** — with the default (nothing more is spent), a deadline, and the digest line naming the rule that lifts
- *  it. `rule` is `''` where the dial is why. */
-const unattended = (deps: Dialled, goalId: string, by: By, o: Reached): boolean => {
-  deps.bus.emit({ type: 'supervisor.decided', taskId: goalId, what: o.floor.would, outcome: 'parked', rule: by.rule, lift: o.floor.lift, until: Date.now() + PARK_MS, routine: false });
+/** The floor reached where nobody is asked: no card, ever. It **parks**, with the default (nothing more is spent), a
+ *  deadline, and the digest line naming the command that lifts it. */
+const unattended = (deps: Dialled, goalId: string, o: Reached): boolean => {
+  deps.bus.emit({ type: 'supervisor.decided', taskId: goalId, what: o.floor.would, outcome: 'parked', rule: '', lift: o.floor.lift, until: Date.now() + PARK_MS, routine: false });
   park(deps, goalId, `${o.floor.would} — nobody was asked; “${o.floor.lift}” lets it through`);
   return false;
 };
@@ -82,7 +77,7 @@ const workSaid = (store: Store, goalId: string): string => {
  *  park is a refusal, and the owner at the dial can still say `y` to the card they can see. */
 const carryOn = async (deps: Dialled, goalId: string, reached: Reached): Promise<boolean> => {
   const answer = await deps.asker.ask(`${workSaid(deps.store, goalId)} has spent ${reached.over}. Carry on?`, ['y', 'n'], { kind: 'question' });
-  if (answer === UNASKED) return unattended(deps, goalId, { rule: '' }, reached);
+  if (answer === UNASKED) return unattended(deps, goalId, reached);
   if (answer === 'y' || answer === 'allow') return true;
   park(deps, goalId, `${reached.over} — /resume a task to carry on`);
   return false;
@@ -101,6 +96,5 @@ export const withinCeiling = async (deps: Ceiled, goalId: string, rows: readonly
   const reached = spending(deps, goalId, rows, seen.listed);
   if (reached === null || seen.asked.has(goalId)) return true;
   seen.asked.add(goalId);
-  const nobody = nobodyAskedFor(deps.store, deps.repo, deps.dial());
-  return nobody === null ? carryOn(deps, goalId, reached) : unattended(deps, goalId, { rule: nobody.rule }, reached);
+  return nobodyAskedFor(deps.dial()) ? unattended(deps, goalId, reached) : carryOn(deps, goalId, reached);
 };

@@ -16,10 +16,8 @@ import { promisify } from 'node:util';
 import { asLimitPatch, type LimitPatch } from '../core/limits.js';
 import { KILL } from '../core/budgets.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
-import { compileRule } from '../memory/ratchet.js';
 import type { ProposalInput } from '../memory/kinds.js';
-import { standingOf } from '../memory/rules.js';
-import { DECLARATION, declarationOf, FILES, MERGE_WAYS, MINUTES_MAX, namesRemovedLoop, preferenceOf, REUSE_HOURS_MAX, TESTS, type Declaration, type DeclaredCheck, type DeclaredSlowCheck, type MergeWay } from '../core/prefer.js';
+import { DECLARATION, declarationOf, FILES, MERGE_WAYS, MINUTES_MAX, namesRemovedLoop, REUSE_HOURS_MAX, TESTS, type Declaration, type DeclaredCheck, type DeclaredSlowCheck, type MergeWay } from '../core/prefer.js';
 import { ensureCommitIdentity, IDENTITY_FAILED } from '../workers/worktree.js';
 import { BRIEFY_COAUTHOR, coauthorLine } from '../workers/coauthor.js';
 import { isObject } from '../core/schema.js';
@@ -56,10 +54,9 @@ export { declarationOf, type Declaration, type DeclaredCheck, type DeclaredSlowC
 /** `policy` is P16's: how heavy a worker this repo wants (`harness/light.ts`). It is optional and read apart
  *  from the checks — a repo that declares one and a repo that does not are both fully declared.
  *
- *  `ask` is P11's: the standing rules the **team** ships with the repo, written in the same grammar the owner
- *  types into briefy — `"never merge to main"`, `"ask me before deploy to production"`. They are committed, so
- *  a second developer inherits them without being told, and they meet the same judge a rule in memory does.
- *  One table, and this is how a repo puts rows into it (R7). */
+ *  `ask` is P11's: the rules the **team** ships with the repo, in words like the owner's own — `"never merge to
+ *  main"`, `"ask me before deploy to production"`. They are committed, so a second developer inherits them without
+ *  being told, and every worker is told them as it is told a rule in memory (`attach-body.ts teamRulesAt`). */
 /** `limits` is P14's: what this repo may run at once and what it may spend, committed beside the checks so a
  *  second developer inherits them. A repo speaks for itself — the daemon-wide `workers` count and the day's
  *  ceiling stay the owner's (`harness/limits.ts`).
@@ -392,32 +389,24 @@ export const declaredIdentity = async (cwd: string): Promise<{ readonly merge: M
   };
 };
 
-/** The standing rules this repo ships with (P11). A line the grammar cannot read is dropped rather than
- *  refused, for the same reason a bad `policy` is: a typo in a rule must not stop work the checks still gate,
- *  and `/memory` is where the owner sees which of their lines actually compiled to something. */
 /** **Everything a repo declares about itself, in one read** (P14): how heavy a worker it wants (P16), the
  *  standing rules it ships (P11), and what it may run at once. The three used to be two `declaredAt` calls and
  *  would have been three — two git invocations each, on the boot path, all answering out of the same file. One
  *  read, so a malformed declaration cannot be read three ways and the boot pays for it once (R7, R1). */
 /** `listed` tells "read, and the team's file holds these lines" from "not read" (`teamHolds`): `ask`, HEAD's own, is
- *  empty for both, and a rule the file no longer holds goes only on the first (`team-rule.ts teamRulesAt`). */
+ *  empty for both, and a rule the file no longer holds goes only on the first (`attach-body.ts teamRulesAt`). */
 export const declaredSelf = async (cwd: string): Promise<{ readonly policy: RepoPolicy; readonly ask: readonly string[]; readonly listed: readonly string[] | null; readonly landsOn: string; readonly limits: LimitPatch }> => {
   const { decl, listed } = await readAt(cwd, 'HEAD');
   return {
     policy: asRepoPolicy(decl?.policy ?? '') ?? DEFAULT_REPO_POLICY,
-    ask: (decl?.ask ?? []).filter(teamTakes),
+    ask: decl?.ask ?? [],
     ...(await teamHolds(cwd, listed)),
     limits: asLimitPatch(decl?.limits),
   };
 };
 
-/** **What the team's file takes** (P11, task row 93): a rule the judge can hold — `never …`, `ask me before …` — or a
- *  preference, which binds no act and sets how work lands (`always squash merges`, `core/prefer.ts`). Prose is dropped:
- *  nothing can enforce it, so it is not a rule this list can contribute. */
-const teamTakes = (line: string): boolean => standingOf(line) !== null || preferenceOf(line) !== null;
-
-/** **A rule the repo ships is a rule of that repo alone** (task row 91): proposed with `here`, so it is kept for the repo
- *  that committed it. Kept by its kind it held everywhere — repo A's "never merge into master" refused repo B's merge. */
+/** **A rule the repo ships is a rule of that repo alone**: proposed with `here`, so it is kept for the repo that
+ *  committed it and told to no other repo's agents. */
 export const declaredRule = (text: string): ProposalInput => ({ text, kind: 'rule', tags: [], source: DECLARATION, provenance: 'user', confidence: 1, why: 'declared by this repo', here: true });
 
 
@@ -454,14 +443,6 @@ export const commitOnly = async (cwd: string, paths: readonly string[], message:
   });
   return committed.ok ? ok(committed.value) : err(gitSaid(committed.error.message));
 };
-
-/** The checks the rules compile to (M12.1): "always run X before every commit" is a check, not a sentence. */
-export type RuleCheck = DeclaredCheck & { readonly rule: string };
-
-export const ruleChecks = (rules: readonly string[]): readonly RuleCheck[] => rules.flatMap((r) => {
-  const c = compileRule(r).check;
-  return c === null ? [] : [{ ...c, rule: r }];
-});
 
 /** **A check GitHub taught** (row 1, step 5): red CI named a check this repo's local gate was missing, and the
  *  fix named the command that reproduces it here. Added to the declaration and committed; a name already declared is

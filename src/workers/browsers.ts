@@ -1,7 +1,7 @@
 // One browser per task that holds the capability (tasks 2026-09-17 row 2), kept by the pool: opened on the first
 // act, never before — a task that reads code and never asks for a page costs no Chromium — and closed with the
-// task's lease, whatever became of it. What a task may reach is decided here, once, from its brief and the
-// owner's permits; the session only asks.
+// task's lease, whatever became of it. What a task may reach is decided here, once, from its brief alone; the
+// session only asks.
 import { backendFor } from '../browser/backend.js';
 import { goalsFor as goalsOnBackend, type storeSeed, type GoalDeps, type Goals } from '../browser/goals.js';
 import { deviceGoalsOn, type DeviceGoals } from '../device/goals.js';
@@ -9,7 +9,6 @@ import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { appLaunched } from './app-launched.js';
 import { hostsIn, isLoopback } from '../core/hosts.js';
-import { toRegex, type Lift } from '../memory/rules.js';
 import { denialOf, type SpawnOptions } from './adapter.js';
 import { browserInstalled, openBrowserSession, type BrowserSession } from './browser.js';
 import { BROWSER_STOPPED, type BrowserAccess, type Gate } from './browser-tool.js';
@@ -39,8 +38,6 @@ export type BrowsersOptions = {
   readonly bus?: Pick<EventBus, 'subscribe'> & Partial<Pick<EventBus, 'emit'>>;
   /** The brief the task holds, and the mode it was filed in: what decides the hosts and whether a browser at all. */
   readonly taskOf: (taskId: string) => { readonly brief: string; readonly mode: string } | null;
-  /** The owner's permits in force here (`floors.ts liftsIn`): `example.com is fine` reaches from a page too. */
-  readonly lifts: () => readonly Lift[];
   /** Where a task's screenshots go. */
   readonly shotsFor: (taskId: string) => string;
   /** The disk, as a seam: a test says a browser is installed without one. */
@@ -72,13 +69,10 @@ export type GoalSeed = Pick<GoalDeps, 'profile' | 'flows' | 'looks' | 'sites' | 
 /** The modes that hold a browser (the design's table): every one but review, which reads a diff and nothing else. */
 const HOLDS: ReadonlySet<string> = new Set(['investigate', 'implement', 'browse', 'run']);
 
-const permitted = (lifts: readonly Lift[], host: string): boolean =>
-  lifts.some((l) => l.kind === 'permit' && l.names.some((n) => new RegExp(String.raw`^(?:\S*[./])?(?:${toRegex(n).source})$`, 'iu').test(host)));
-
-/** The hosts one task may reach from its page: loopback, what its brief names, and what a permit names. */
-export const allowFor = (brief: string, lifts: () => readonly Lift[]): ((host: string) => boolean) => {
+/** The hosts one task may reach from its page: loopback, and what its brief names. */
+export const allowFor = (brief: string): ((host: string) => boolean) => {
   const named = new Set(hostsIn(brief).map((h) => h.toLowerCase()));
-  return (host) => isLoopback(host) || named.has(host.toLowerCase()) || permitted(lifts(), host);
+  return (host) => isLoopback(host) || named.has(host.toLowerCase());
 };
 
 export const createBrowsers = (o: BrowsersOptions): Browsers => {
@@ -121,7 +115,7 @@ export const createBrowsers = (o: BrowsersOptions): Browsers => {
       // Read after the wait: two acts at once share the first one's opening, never a second browser.
       const kept = sessions.get(taskId);
       if (kept !== undefined) return kept;
-      const opening = open({ allow: allowFor(task.brief, o.lifts), lift: (host) => `“${host} is fine” as a rule of yours lets a page reach it`, shots: o.shotsFor(taskId) }).catch((e: unknown) => err(e instanceof Error ? e.message : String(e)));
+      const opening = open({ allow: allowFor(task.brief), lift: (host) => `a task whose brief names ${host} lets its page reach it`, shots: o.shotsFor(taskId) }).catch((e: unknown) => err(e instanceof Error ? e.message : String(e)));
       sessions.set(taskId, opening);
       return opening;
   };

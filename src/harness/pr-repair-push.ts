@@ -2,7 +2,7 @@
 import { err, ok, type Result } from '../core/result.js';
 import type { PrRow } from '../memory/store.js';
 import type { PrFixDeps, PrRepair } from './pr-fix.js';
-import { mayBriefy, unattendedIf } from './judge.js';
+import { mayBriefy, unattendedIf } from './own-delivery.js';
 import { prSnapshot, sayPrState } from './pr-open.js';
 import { WATCHED } from './pr-outside.js';
 import { git } from './results.js';
@@ -23,7 +23,7 @@ const commitRepair = async (d: PrFixDeps, tree: string, merge: RepairMerge): Pro
   const { base, sha, fix } = merge;
   const identity = await ensureCommitIdentity(d.cwd);
   if (!identity.ok) return err(identity.error.message);
-  const message = withCredit(landingMessage(fix.id, fix.brief, fix.summary), await creditOf(d.store, d.cwd));
+  const message = withCredit(landingMessage(fix.id, fix.brief, fix.summary), await creditOf(d.cwd));
   const words = await worded(git, d.cwd, { message, from: base, branch: sha });
   if (!words.ok) return err(words.error.said);
   const made = await git(d.cwd, ['commit-tree', tree.trim().split('\n')[0] ?? '', '-p', base, '-p', sha, '-m', words.value.message]);
@@ -82,9 +82,9 @@ const resumeFix = async (d: PrFixDeps, pr: PrRow, fix: PrRepair, sha: string): P
   return planned.ok ? ok({ sha: planned.value, published: false }) : planned;
 };
 
-const mayPush = async (d: PrFixDeps, pr: PrRow, fix: PrRepair): Promise<Result<void, string>> => {
+const mayPush = (d: PrFixDeps, pr: PrRow): Result<void, string> => {
   // On full-auto the fix was filed and pushed unasked (`pr-fix.ts`); on any other dial you said yes to it first.
-  const allowed = await mayBriefy(unattendedIf({ store: d.store, asker: d.asker }, { auto: d.auto() }), 'push', `the fix #${fix.id} to ${pr.branch} on origin`);
+  const allowed = mayBriefy(unattendedIf({}, { auto: d.auto() }), 'push');
   // …and a yes that comes after its PR was stopped or closed is a yes to nothing.
   const { state } = prSnapshot(d.store, pr.workId);
   if (allowed.ok && state !== pr.state && !WATCHED.has(state)) throw new RepairRefused(`the PR was ${state} before its repair was pushed`);
@@ -93,7 +93,7 @@ const mayPush = async (d: PrFixDeps, pr: PrRow, fix: PrRepair): Promise<Result<v
 
 /** The fix merged with the PR's head, pushed without force — judged like every push of Briefy's. */
 export const pushFix = async (d: PrFixDeps, pr: PrRow, fix: PrRepair): Promise<Result<string, string>> => {
-  const allowed = await mayPush(d, pr, fix);
+  const allowed = mayPush(d, pr);
   if (!allowed.ok) return allowed;
   const pending = pr.seen.find((key) => key.startsWith(`publishing:${fix.id}:`));
   const planned = pending === undefined ? await planFix(d, pr, fix) : ok(pending.split(':')[3] ?? '');

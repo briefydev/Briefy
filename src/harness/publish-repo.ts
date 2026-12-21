@@ -2,16 +2,13 @@
 // a repo on github"). The chat said "my github tool is read-only … run `gh repo create` yourself", and the plan had
 // already promised the step to a worker whose sandbox cannot read `gh`'s config at all. It is Briefy's own act, as
 // the developer, outside the jail: a private repo by default, named after the folder unless named, the checkout's
-// branch pushed as its first. Judged as a push — "never push" stops it, as it stops every push of Briefy's.
+// branch pushed as its first.
 import { basename } from 'node:path';
 import { err, ok, type Result } from '../core/result.js';
-import type { Asker } from './ask.js';
 import { gh as realGh, type Gh } from './gh.js';
 import { originOf, whilePublishing } from './goal-publish.js';
-import { captureOwnPermission, type OwnPermission } from './judge.js';
-import type { Store } from '../memory/store.js';
 
-type PublishDeps = { readonly store: Store; readonly asker?: Asker; readonly gh?: Gh };
+type PublishDeps = { readonly gh?: Gh };
 
 /** `/publish <name> [public]`: the words after the command, read as a name and a visibility; null with no name. **A
  *  bare `/publish` makes nothing** — an act that leaves the machine is never the default of a word typed alone (and
@@ -23,20 +20,14 @@ export const publishArgs = (rest: readonly string[]): { readonly name: string; r
   return name === undefined ? null : { name, visibility };
 };
 
-/** What the rules are asked about: one sentence, so a rule read before the card is the rule `/publish` is held to. */
-const repoAct = (name: string, visibility: string): string => `a new ${visibility} GitHub repository ${name}`;
 
 const already = (origin: string): Result<string, string> => ok(`already published — origin is ${origin}`);
 
-/** The folder's one making of a repo, its origin read again inside: of two yeses at once, the second finds the first's.
- *  `allowed`: the yes it was given, good only under the rules it was given under — its turn may come long after, and a
- *  "never push" said meanwhile was passed. */
-const made = async (d: PublishDeps, cwd: string, { name, visibility }: NonNullable<ReturnType<typeof publishArgs>>, allowed: OwnPermission): Promise<Result<string, string>> => {
+/** The folder's one making of a repo, its origin read again inside: of two yeses at once, the second finds the first's. */
+const made = async (d: PublishDeps, cwd: string, { name, visibility }: NonNullable<ReturnType<typeof publishArgs>>): Promise<Result<string, string>> => {
   const origin = await originOf(cwd);
   if (!origin.ok) return err(`no repo was made: this folder's origin could not be read: ${origin.error}`);
   if (origin.value !== '') return already(origin.value);
-  const still = allowed.current();
-  if (!still.ok) return err(`no repo was made: ${still.error}`);
   const said = await (d.gh ?? realGh)(cwd, ['repo', 'create', name, `--${visibility}`, '--source', cwd, '--remote', 'origin', '--push']);
   if (!said.ok) {
     const now = await originOf(cwd);
@@ -51,7 +42,5 @@ export const publishRepo = async (d: PublishDeps, cwd: string, rest: readonly st
   if (origin.ok && origin.value !== '') return already(origin.value);
   const asked = publishArgs(rest);
   if (asked === null) return ok(`/publish ${basename(cwd)} makes a private GitHub repository of this folder and pushes this branch — add public for a public one`);
-  // Outside the turn: a rule's own card may stand for days, and a landing waits for the turn to end.
-  const allowed = await captureOwnPermission({ store: d.store, ...(d.asker === undefined ? {} : { asker: d.asker }) }, 'push', repoAct(asked.name, asked.visibility));
-  return allowed.ok ? whilePublishing(cwd, () => made(d, cwd, asked, allowed.value)) : allowed;
+  return whilePublishing(cwd, () => made(d, cwd, asked));
 };

@@ -3,7 +3,7 @@
 // sandbox: "Built-in file and web tools … follow permission rules instead" (code.claude.com/docs/en/sandboxing). So
 // every such call is asked here, before it runs, against the same lines the kernel draws for the commands (`jail.ts
 // jailRules`): a read of a login, a key or Briefy's own home is refused, and so is a write outside the worktree, its git
-// corners, its own home and the scratch — whatever the dial or a rule of yours says, as the jail refused them before.
+// corners, its own home and the scratch — whatever the dial says, as the jail refused them before.
 // Claude's own `Read` rules reach Grep and Glob only "best-effort" (code.claude.com/docs/en/permissions), so a search is
 // held here too: from a folder that holds anything closed, it is refused whole.
 import { isAbsolute, resolve } from 'node:path';

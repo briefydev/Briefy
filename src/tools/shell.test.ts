@@ -21,7 +21,7 @@ import * as repos from '../core/repo.js';
 import * as worktree from '../workers/worktree.js';
 import * as boundary from '../workers/jail.js';
 import { SEEN } from '../harness/show-file.js';
-import { keepRule, recording } from '../harness/fixture.js';
+import { recording } from '../harness/fixture.js';
 import { askedOf, asksFirst } from './weighed.js';
 import * as snapshots from '../harness/snapshot.js';
 import type { Stamped } from '../core/events.js';
@@ -300,7 +300,7 @@ describe('the shell on the dial', () => {
   });
 
   // The owner, 2026-12-16: "On full-auto at a real secret: skip that step, say so once, carry on. Never sit waiting."
-  it('skips a secret on full-auto with no card, asks for it below, and runs it once the person’s rule lifts it', async () => {
+  it('skips a secret on full-auto with no card, asks for it below, and runs it where the person typed it', async () => {
     const dir = await folder();
     writeFileSync(join(dir, '.env'), 'KEY=1\n');
     const run = vi.spyOn(runner, 'runShell').mockImplementation((_cwd, command) => Promise.resolve({ command, ok: true, output: 'done' }));
@@ -311,8 +311,6 @@ describe('the shell on the dial', () => {
       const auto = behindTheGate(dir, 'n', dialAt('auto-edits'));
       expect(await auto.gate.call('s', 'shell', { command: 'cat .env' })).toEqual({ ok: false, error: 'denied by user: shell' });
       expect([full.asked.length, auto.asked.length, run.mock.calls.length]).toEqual([0, 1, 0]);
-      keepRule(full.ctx, '.env may be read', full.ctx.repo);
-      expect(await full.gate.call('s2', 'shell', { command: 'cat .env' })).toEqual({ ok: true, value: 'done' });
       // The line typed is the command: it runs as the person's own.
       const typed = behindTheGate(dir, 'n', { ...dialAt('full-auto'), turnLine: 'cat .env' });
       expect(await typed.gate.call('t', 'shell', { command: 'cat .env' })).toEqual({ ok: true, value: 'done' });
@@ -512,20 +510,13 @@ describe('an undo snapshot instead of a card', () => {
     expect(await cardsFor(dir, 'full-auto', { command: 'git stash drop' })).toBe(1);
   });
 
-  it('asks before a command your own rule says to ask about, whatever the dial', async () => {
-    const dir = await folder(), at = watched(dir, 'full-auto');
-    keepRule(at.ctx, 'ask me before you run terraform', at.ctx.repo);
-    await at.gate.call('r', 'shell', { command: 'terraform plan' });
-    expect(at.asked).toEqual([expect.stringContaining('Your rule says to ask first: ask me before you run terraform')]);
-  });
-
   it('reads a secret’s name in a search, and the example file, as no secret', async () => {
     const dir = await folder();
     for (const [name, text] of [['.env', 'KEY=1'], ['.env.example', 'KEY=']] as const) writeFileSync(join(dir, name), text);
     const ctx = { ...toolCtx(dir), ...dialAt('full-auto') };
-    const asks = (command: string): Promise<boolean> => asksFirst({ tool: 'Bash', input: { command } }, { kind: 'shell', command }, ctx);
+    const asks = (command: string): Promise<boolean> => asksFirst({ kind: 'shell', command }, ctx);
     expect(await Promise.all(['grep -rn process.env.OPENAI_API_KEY src', 'cat .env.example', 'cat .env', 'gh repo create x --public'].map(asks))).toEqual([false, false, true, true]);
-    expect(await asksFirst({ tool: 'Read', input: {} }, { kind: 'read', path: '.env' }, ctx)).toBe(true);
+    expect(await asksFirst({ kind: 'read', path: '.env' }, ctx)).toBe(true);
   });
 
   onHost('asks nothing past the cap, and once for a delete past the project and for someone else’s line', async () => {

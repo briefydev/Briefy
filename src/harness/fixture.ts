@@ -20,7 +20,6 @@ import { parsePlan, singlePlan, type Plan } from '../core/goal.js';
 import { ok } from '../core/result.js';
 import { unjailed } from '../workers/jail.js';
 import { NO_RULES } from '../workers/fixture.js';
-import { compileStanding } from './judge.js';
 import type { Arbiter, Recourse } from './arbiter.js';
 import { bootFront, type BootOptions, type Booted } from './boot.js';
 import type { Result } from '../core/result.js';
@@ -170,12 +169,8 @@ export const settled = async (): Promise<void> => {
   await turn();
 };
 
-/** The judge's table from a handful of rule texts, ids in the order given: what a test asserting on `rulingOn`
- *  needs, written once (R7). */
-export const standingTable = (...rules: readonly string[]): ReturnType<typeof compileStanding> => compileStanding(rules.map((text, id) => ({ id, text })));
-
 /** The ordinary grey-zone call every gate test is written around: one file, inside the worktree, reversible —
- *  allowed on `auto-edits`, a card on `manual`, and the thing a rule has to be able to stop. */
+ *  allowed on `auto-edits`, a card on `manual`. */
 export const WRITE_REQUEST: PermissionRequest = { tool: 'Write', input: { file_path: 'src/config.ts' }, what: 'Write src/config.ts', blastRadius: 'one file in the worktree', reversible: true };
 
 /** The same write past the worktree: a card on every dial (`modes.ts ruleFor`), and so the one card the dial reaching

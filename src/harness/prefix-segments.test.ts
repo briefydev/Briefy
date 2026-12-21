@@ -24,7 +24,7 @@ describe('the front prefix', () => {
   it('ends with the repo’s own notes, under their file names, after the project card', async () => {
     const dir = await fixtureRepo({ 'AGENTS.md': '# plan\nThe draft is ready at line 732.\n' }, 'notes');
     const parts = segments(dir, store(), dir);
-    expect(parts.map((s) => s.name)).toEqual(['profile', 'rules', 'settings', 'feedback', 'project', 'notes']);
+    expect(parts.map((s) => s.name)).toEqual(['profile', 'rules', 'feedback', 'project', 'notes']);
     expect(parts.at(-1)?.text).toMatch(/^The project's own notes[\s\S]*\n\n## AGENTS\.md\n# plan\nThe draft is ready at line 732\.$/u);
   });
 
@@ -38,7 +38,7 @@ describe('the front prefix', () => {
   });
 
   // Walk 3, 2026-11-28: refusing a clashing task, the chat said "run /memory to see the rule's number".
-  it('gives each rule the number /override and /forget take, and Briefy’s own default none', async () => {
+  it('gives each rule the number /forget takes, and Briefy’s own default none', async () => {
     const s = store();
     const kept = typedRule(s, 'never change package.json');
     const rules = segments(await tempDir(), s).find((x) => x.name === 'rules')?.text.split('\n') ?? [];
@@ -47,7 +47,7 @@ describe('the front prefix', () => {
   });
 
   // 2026-12-16: "(none yet)" under three headings, and "keeps no notes", told the agent of nothing on every turn.
-  it('says nothing of a part with nothing in it, nor how to lift a rule where there is none', async () => {
+  it('says nothing of a part with nothing in it, nor how to drop a rule where there is none', async () => {
     const s = store();
     const parts = segments(await tempDir(), s);
     const names = (of: readonly { readonly name: string; readonly text: string }[]): readonly string[] => of.filter((x) => x.text !== '').map((x) => x.name);
@@ -55,7 +55,7 @@ describe('the front prefix', () => {
     expect(names(parts)).not.toContain('notes');
     expect(told).not.toMatch(/none yet|no notes|\n{3}/u);
     typedRule(s, 'never change package.json');
-    expect(segments(await tempDir(), s).find((x) => x.name === 'rules')?.text).toContain('/override m<number>');
+    expect(segments(await tempDir(), s).find((x) => x.name === 'rules')?.text).toContain('/forget m<number>');
   });
 
   // 1,200 words stood here, each sentence the mend of one fault, and the agents did what they said where nobody had asked:

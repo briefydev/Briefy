@@ -1,7 +1,7 @@
-// **Work lands where your rule says** (task row 93): `always merge into dev` lands on dev past a checkout on main — the
+// **Work lands where your setting says** (task row 93): a target branch of dev lands on dev past a checkout on main — the
 // checkout never touched, the merge held to the gate before dev moves — and says what only your checkout can do. The
 // repo sits beside the run's temp dir, never in it: the jail the gate runs in makes every temp dir scratch.
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { MergeWay } from '../core/prefer.js';
 import { createBus } from '../core/events.js';
 import { createAsker } from './ask.js';
@@ -10,7 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { commitAll, tempRepo } from '../workers/fixture.js';
 import { declarationText } from './checks.js';
-import { bootHarness, goalRunnerOn, keepRule, recording, reportDone, settled } from './fixture.js';
+import { bootHarness, goalRunnerOn, recording, reportDone, settled } from './fixture.js';
 import { elsewhereOf, landElsewhere, landWhere, type Landing } from './merge-into.js';
 import { git, mergeTask } from './results.js';
 import { board, git as sh, readyTask, type Ready } from './task-fixture.js';
@@ -67,7 +67,7 @@ onHost('lands evidence its brief named through the trial commit hook, and refuse
   writeFileSync(join(hooks, 'pre-commit'), `#!/bin/sh\nexec bun ${JSON.stringify(resolve('scripts/evidence.mts'))} --staged\n`);
   chmodSync(join(hooks, 'pre-commit'), 0o755);
   sh(repo, ['config', 'core.hooksPath', hooks]);
-  const land = (brief?: string): ReturnType<typeof landWhere> => landWhere({ store: { byKind: () => ok([]) }, gits: { repo: git, checkout: results.inCheckout }, repo, into: null, message: 'Merge task #1: the work', still: () => null }, { branch: 'feat/x', id: '1', label: 'task #1', kind: 'task', worktree: null, ...(brief === undefined ? {} : { brief }) });
+  const land = (brief?: string): ReturnType<typeof landWhere> => landWhere({ gits: { repo: git, checkout: results.inCheckout }, repo, into: null, message: 'Merge task #1: the work', still: () => null }, { branch: 'feat/x', id: '1', label: 'task #1', kind: 'task', worktree: null, ...(brief === undefined ? {} : { brief }) });
   const refused = await land();
   expect(refused.ok ? '' : refused.error).toContain('Blocked evidence: "worker.log"');
   expect(sh(repo, ['ls-tree', '--name-only', 'main'])).not.toContain('worker.log');
@@ -147,7 +147,7 @@ it('lets a goal with an owner-killed task finish, reported as stopped by you, an
   }
 });
 
-describe('work lands on the branch your rule names, past your checkout (row 93)', () => {
+describe('work lands on the branch your setting names, past your checkout (row 93)', () => {
   onHost('lands a squash on dev — one commit, dev its parent — while main and the checkout stay as they were', async () => {
     const repo = await repoWith({ 'y.txt': 'y\n' });
     const [main, dev] = [tip(repo, 'main'), tip(repo, 'dev')];
@@ -205,10 +205,11 @@ describe('work lands on the branch your rule names, past your checkout (row 93)'
     expect(await landElsewhere(git, gate, landing())).toEqual({ ok: false, error: `task #1 did not merge into dev: feat/x changes .briefy.json, the team's gate — ${back}, where that change is weighed` });
   });
 
-  it('end to end: /merge under "always merge into dev" lands on dev, the row merged, your checkout untouched', async () => {
+  it('end to end: /merge with dev as the target branch lands on dev, the row merged, your checkout untouched', async () => {
     // A test repo declares no checks from its first commit (`tempRepo`): the gate here is nothing to run.
     const r = await readyTask({ before: (repo) => sh(repo, ['branch', 'dev']) });
-    keepRule({ store: r.store }, 'always merge into dev', r.repo);
+    holdSettings({ [r.repo]: { into: 'dev' } });
+    onTestFinished(() => { holdSettings({}); });
     const main = tip(r.repo, 'main');
     const said = await mergeTask({ bus: createBus(), store: r.store }, r.repo, r.id);
     expect(said.ok ? said.value : said.error).toMatch(/^merged task #\d+ \(feat\/task-\d+\) into dev/u);
@@ -219,18 +220,11 @@ describe('work lands on the branch your rule names, past your checkout (row 93)'
 
   it('lands as it always did where your checkout is on that branch, and says a branch the repo does not have', async () => {
     const r = await readyTask();
-    keepRule({ store: r.store }, 'always merge into main', r.repo);
-    expect(await elsewhereOf(git, r.store, r.repo)).toEqual({ ok: true, value: null });
-    keepRule({ store: r.store }, 'always merge into staging', r.repo);
-    const said = await elsewhereOf(git, r.store, r.repo);
-    expect(said.ok ? '' : said.error).toMatch(/^your rule says merge into staging, and this repo has no branch staging — make it, or \/forget m\d+$/u);
-    // A branch kept as a setting is taken back in the settings, not forgotten.
+    onTestFinished(() => { holdSettings({}); });
+    holdSettings({ [r.repo]: { into: 'main' } });
+    expect(await elsewhereOf(git, r.repo)).toEqual({ ok: true, value: null });
     holdSettings({ [r.repo]: { into: 'qa' } });
-    try {
-      expect(await elsewhereOf(git, r.store, r.repo)).toEqual({ ok: false, error: 'your setting says merge into qa, and this repo has no branch qa — make it, or change the target branch in /settings' });
-    } finally {
-      holdSettings({});
-    }
+    expect(await elsewhereOf(git, r.repo)).toEqual({ ok: false, error: 'your setting says merge into qa, and this repo has no branch qa — make it, or change the target branch in /settings' });
   });
 });
 

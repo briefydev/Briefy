@@ -66,7 +66,7 @@ const crashAt = (store: Store, path: string, o: { readonly crashAfter: (n: numbe
 
 /** A bare origin that logs every ref update it accepts (`post-receive`), and refuses all pushes once `refuse` is called:
  *  a crashed pusher reaches nothing. `received` are the `<old> <new> <ref>` lines, one per ref update. */
-export const countedOrigin = (bare: string): { readonly received: (ref?: string) => readonly string[]; readonly refuse: () => void; readonly accept: () => void } => {
+const countedOrigin = (bare: string): { readonly received: (ref?: string) => readonly string[]; readonly refuse: () => void; readonly accept: () => void } => {
   const log = join(bare, 'received.log'), gone = join(bare, 'pusher-gone');
   writeFileSync(join(bare, 'hooks', 'pre-receive'), `#!/bin/sh\ncat > /dev/null\n[ -e '${gone}' ] && exit 1\nexit 0\n`, { mode: 0o755 });
   writeFileSync(join(bare, 'hooks', 'post-receive'), `#!/bin/sh\ncat >> '${log}'\n`, { mode: 0o755 });
@@ -83,7 +83,7 @@ const gone = (gh: Gh, crashed: () => boolean): Gh => (cwd, args, how) => (crashe
 
 type Row = NonNullable<ReturnType<typeof board>>;
 /** The ready task filed again in a store on disk at `path`, settled by `done` from its row: what a restart reopens. */
-export const onDisk = (r: Ready, path: string, done: (store: Store, row: Row) => Result<void, Error>): { readonly store: Store; readonly row: Row } => {
+const onDisk = (r: Ready, path: string, done: (store: Store, row: Row) => Result<void, Error>): { readonly store: Store; readonly row: Row } => {
   const row = board(r.store, r.id);
   if (row === undefined) throw new Error(`no task #${r.id}`);
   const store = freshStore(path);
@@ -118,7 +118,7 @@ export const rebooted = (w: World): { readonly store: Store; readonly bus: Event
 type Flow<W extends World> = (w: W, store: Store) => Promise<unknown>;
 
 /** `flow` run in `w` until `crashAfter` says so, and the crashed handle let go: the file as that crash leaves it. */
-export const crashedAt = async <W extends World>(w: W, flow: Flow<W>, crashAfter: (n: number) => boolean): Promise<void> => {
+const crashedAt = async <W extends World>(w: W, flow: Flow<W>, crashAfter: (n: number) => boolean): Promise<void> => {
   const crash = crashAt(w.store, w.path, { crashAfter, onCrash: w.refuse });
   await flow(w, crash.store).catch((cause: unknown) => { if (!crash.crashed()) throw cause; });
   if (!crash.crashed()) throw new Error('the crash point was never reached');

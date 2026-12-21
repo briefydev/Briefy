@@ -25,8 +25,8 @@ export const whyAction = (c: KeyContext): Command[] | null => {
   if (view?.kind !== 'why') return null;
   // The screen's count is the row's id as `memoryRef` says it (`m17`): the form takes it as it is.
   const id = view.why.count;
-  if (memoryIdOf(id) === null || !['o', 'd', '/override', '/forget'].includes(c.input)) return null;
-  const spec = specFor(c.input === 'o' || c.input === '/override' ? '/override' : '/forget');
+  if (memoryIdOf(id) === null || !['d', '/forget'].includes(c.input)) return null;
+  const spec = specFor('/forget');
   if (spec === null) return null;
   const form = commandForm(spec, c.now);
   return [{ type: 'patch', patch: { commandReturn: { screen: view, surface: c.ui.surface }, screen: null, surface: null, commandForm: { ...form, values: { ...form.values, memory: id }, known: { memory: [{ value: id, label: view.why.statement, description: view.why.born.note }] }, at: 1 }, modalScroll: 0 } }];

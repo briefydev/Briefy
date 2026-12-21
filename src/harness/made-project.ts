@@ -16,7 +16,6 @@ import type { Store } from '../memory/store.js';
 import { copiedInto, emptied } from './copied-in.js';
 import { droppedIn, type Named } from './dropped.js';
 import type { Inspection } from './inspect.js';
-import type { Standing } from './never.js';
 import type { Asked, Birth, OfferDeps, Raised } from './offer-init.js';
 import { freeFolder, freeName, inProject, namedDrops, placedIn, roomFor, secretLine, sizeAsk, sizeOf, whatOf, withMore, type Placed } from './project-files.js';
 
@@ -35,10 +34,9 @@ const BIRTHS_READ = 200;
 /** Why nobody was asked, for the one line the transcript gets: the dial, a rule of the owner's, or the dial arriving
  *  under an open card (`ask.ts UNASKED`). The reference CLI's rule is that the mode decides who is asked, and a
  *  line that does not say the mode decided reads as a repo made behind the owner's back. */
-export const unaskedBy = (by: Standing | 'moved' | 'line'): string => {
+export const unaskedBy = (by: 'dial' | 'moved' | 'line'): string => {
   if (by === 'line') return 'it is Briefy’s own setup for your line';
-  if (by === 'moved') return 'you moved to full-auto';
-  return by.rule === '' ? 'the dial is at full-auto' : `your rule “${by.rule}”`;
+  return by === 'moved' ? 'you moved to full-auto' : 'the dial is at full-auto';
 };
 
 /** The front's call a card holds up, where a call filed the line. */

@@ -4,7 +4,7 @@
 // what it may run at once (`limits`), how heavy a worker it wants, how branches land and whether commits name a
 // model. A task's own gate reads it at the task's base, so a worker's edit is inert for that task — but the merge
 // carried the edit into the developer's branch without a word (`verify.ts changedIn` hides the file), and from then
-// on it governed every task after: a check removed, a "never merge to main" dropped, a limit raised.
+// on it governed every task after: a check removed, a rule dropped, a limit raised.
 //
 // So a merge reads which way the branch moved it since it forked (`ratchetOf`, the one comparison — R7). Tighter — a
 // check or a rule added, a limit lowered — lands with the merge, and the merge line names it. Anything else still
@@ -12,7 +12,6 @@
 // (`putBack`, in `merge-way.ts`) and the worker's version becomes a card (`declared-offer.ts`).
 import { DEFAULT_LIMITS, WRITABLE } from '../core/limits.js';
 import type { Result } from '../core/result.js';
-import { liftOf, neverAskOf, standingOf } from '../memory/rules.js';
 import { DECLARATION, declarationOf, type Declaration } from './checks.js';
 
 type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
@@ -49,17 +48,12 @@ const checksMoved = <C extends NamedCheck>(was: readonly C[], now: readonly C[],
   };
 };
 
-/** A rule added holds work back only where the grammar reads a refusal or a question, and it is not the one line
- *  that takes the person away: the `ask` list joins the owner's own rules at boot (`boot.ts`), and `never ask me`
- *  there would stop every card (P12). A lift holds nothing back either. */
-const holdsBack = (line: string): boolean => standingOf(line) !== null && neverAskOf(line) === null && liftOf(line) === null;
-
+/** A rule added tells every agent more; one removed tells them less. Neither is read for what it says. */
 const askMoved = (was: readonly string[], now: readonly string[]): Ratchet => {
   const [had, has] = [new Set(was), new Set(now)];
-  const added = now.filter((line) => !had.has(line));
   return {
-    tighter: added.filter(holdsBack).map((line) => `adds the rule '${line}'`),
-    looser: [...was.filter((line) => !has.has(line)).map((line) => `removes the rule '${line}'`), ...added.filter((line) => !holdsBack(line)).map((line) => `adds '${line}', which holds nothing back`)],
+    tighter: now.filter((line) => !had.has(line)).map((line) => `adds the rule '${line}'`),
+    looser: was.filter((line) => !has.has(line)).map((line) => `removes the rule '${line}'`),
   };
 };
 

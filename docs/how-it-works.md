@@ -72,13 +72,12 @@ read once more right before a merge is sent. A merged PR, by Briefy or by anyone
 merged only where GitHub merged the head Briefy pushed and the work has not changed since. A composed repair commit needs its own complete
 matching evidence before unattended merge;
 CI green or an earlier fix's completion alone cannot certify another commit. Reverify that artifact first.
-An allowed GitHub merge also captures the current rule table, effective ruling, jail state and automation dial.
-The trusted dispatcher rechecks that basis after awaited checks and remote reads, immediately before starting the
-merge. Changed or unreadable policy holds the action; the recheck does not spend a one-shot override again.
-Recording an already observed remote merge remains independent of local checkout synchronization. That separate
-follow-up requires current standing permission before each fetch or merge mutation, including after intervening
-awaits. A deny, ask rule, unavailable policy or jail-off state leaves an explicit local-sync hold while preserving
-the remote merged fact. It does not raise a new approval card or consume another override for the follow-up.
+An allowed GitHub merge also captures the jail state and automation dial. The trusted dispatcher rechecks that
+basis after awaited checks and remote reads, immediately before starting the merge; a changed or unreadable basis
+holds the action. Recording an already observed remote merge remains independent of local checkout synchronization.
+That separate follow-up rechecks the same basis before each fetch or merge mutation, including after intervening
+awaits. A moved dial or a jail-off state leaves an explicit local-sync hold while preserving the remote merged fact.
+It does not raise a new approval card for the follow-up.
 The captured base SHA is an observation, not an atomic expected-base condition at GitHub; the base can advance
 between checks and merge. Repair publication, repository creation, deployment and multi-service delivery retain
 their separate guarantees.
@@ -97,9 +96,8 @@ says why on the PR's row.
 A red CI check stays red whatever step failed: Briefy files its fix, posts nothing about an outage and reruns nothing, and the fix's line offers the run's `gh run rerun <id> --failed` for a cause outside the code only you can tell.
 CI failure evidence stays separate from local-check `tail` evidence so fixes still teach missing gate commands; `seen` caches successful reads per head, check name and job URL until the job's state or URL changes. Unreadable logs retry on later polls, one minute apart, at most three times per head and run (`tries`, deadlines in `seen`); exhaustion files a fix explaining that the job log could not be read. GitHub facts stay red.
 With the queue off, planned work that asks for a new GitHub repository offers to create it on a card when its first
-task finishes, on every dial including full-auto, where the folder has no origin and no rule refuses the push. Only a yes
-on the card, for exactly the name and visibility it shows, or a publish you ask for yourself (`/publish`) creates it; under
-"never ask me" no card goes up. While there is no repository, or GitHub cannot be reached or `gh` is signed out, full-auto
+task finishes, on every dial including full-auto, where the folder has no origin. Only a yes on the card, for exactly
+the name and visibility it shows, or a publish you ask for yourself (`/publish`) creates it. While there is no repository, or GitHub cannot be reached or `gh` is signed out, full-auto
 holds the finished work off main, naming `/publish` and `/merge`. A repository made through Briefy, or Briefy's next start,
 has work held this way judged again; only full-auto then opens its pull request, and a lower dial leaves it held. A restart
 keeps a no and asks an unanswered card again.
@@ -654,7 +652,7 @@ control a route lacks is stated here rather than silently doing nothing.
 - **Steer**: `mid-turn` means what you tell a running task goes into the turn it is running, as a line typed into
   that CLI while it works does. Where it cannot — the CLI is too old to cancel a waiting line, the task is between
   turns or waits on a card, or a stop cancels the line — it reaches the next turn, as it does on every `none` route.
-- **Permissions**: `per-call` means every tool call passes Briefy's rules and cards; `at-spawn` means one approval
+- **Permissions**: `per-call` means every tool call passes Briefy's permission gate and cards; `at-spawn` means one approval
   covers the whole session. On `manual` that approval is one card. On `auto-edits` and `full-auto` the dial grants it
   with no card and says so once, for a build task and for a task filed to investigate, browse or run alike; a review is
   never given an editing session. A task filed to investigate, browse or run that leaves tracked files changed says so
@@ -675,8 +673,8 @@ control a route lacks is stated here rather than silently doing nothing.
   byte of its input plus its output maximum must fit what the day has left, or the call is not sent and the task pauses
   with its work kept. `advisory` means the day's limit stops new work once reported usage reaches it, and a turn already
   running can pass it. Dollar ceilings are advisory on every route. On a plan with nothing billed, no count of tokens
-  stops anything. A task the day's limit pauses says the rule that lifts it: a whole dollar past what the day already
-  spent, its tokens counted in dollars as the rule scales them, so keeping that rule lets the task go on.
+  stops anything. A task the day's limit pauses says the command that lifts it: `/budget day` with a whole dollar past
+  what the day already spent, its tokens counted in dollars as Briefy scales them.
 
 Headless workers keep missing cache counts marked as unknown, including when a turn is interrupted. Reports
 show those totals as partial. Missing
@@ -765,13 +763,13 @@ measured.
 | Tool | Adds | Asked before the third |
 | --- | --- | --- |
 | The checkout | private data | — |
-| Browser `open`, `text`, `console`, `network`, `screenshot` on a page not on this machine | untrusted input | The page can only be loopback, a host the brief names, or a host you permitted |
-| Browser `click` on a page not on this machine | a change outside | Judged by the control's own words, with no look ahead: such a press, a submit among them, asks on a card; full-auto refuses it, and "never ask me" may let it through and lists it |
-| Browser `type` or `select` on a page not on this machine | a way out (a page can send as you type) | Judged before it acts, as a press is: it asks on a card; full-auto refuses it, and "never ask me" may let it through and lists it |
+| Browser `open`, `text`, `console`, `network`, `screenshot` on a page not on this machine | untrusted input | The page can only be loopback or a host the brief names |
+| Browser `click` on a page not on this machine | a change outside | Judged by the control's own words, with no look ahead: such a press, a submit among them, asks on a card; full-auto refuses it |
+| Browser `type` or `select` on a page not on this machine | a way out (a page can send as you type) | Judged before it acts, as a press is: it asks on a card; full-auto refuses it |
 | Web fetch | untrusted input and a way out (the URL carries data) | Codex worker: the proxy's card. The other vendor's CLI worker, headless: the same egress policy is asked in its hook (the list, a grant for this repo, or a card). Its attach terminal: you are at it, and the CLI's own prompts are yours |
 | Context servers (`/context add`) | untrusted input and a way out (its queries reach its server) | Allowed without a card. A server started by command runs in the jail on every route (on the other vendor's CLI through its command prefix, `jail-prefix.ts`), so a new site is the proxy's card. A server named by URL is reached at that URL alone, which you chose when you added it; on the other vendor's CLI routes that call leaves outside the proxy |
 | Hosts on the egress list, and hosts allowed always for this repo | a way out | The list is never asked: model APIs, package registries and code hosts are on it. An "always for this repo" answer lasts 7 days, then the host is asked again |
-| Any other host, on every dial, full-auto too | a way out | A card: allow once, always for this repo, or no. Moving the dial to full-auto leaves a card up, and "never ask me" does not let a new host through. A host's card nobody answers for 3 minutes while it heads the queue closes as not answered: the worker goes on without that host, nothing pauses, the row says so, and the task's next resume asks again |
+| Any other host, on every dial, full-auto too | a way out | A card: allow once, always for this repo, or no. Moving the dial to full-auto leaves a card up. A host's card nobody answers for 3 minutes while it heads the queue closes as not answered: the worker goes on without that host, nothing pauses, the row says so, and the task's next resume asks again |
 
 ## What each route keeps of the CLI you know
 
@@ -795,7 +793,7 @@ CLIs.
 
 - **Plan mode**: on the other vendor's CLI the plan setting of Briefy's dial becomes the CLI's own plan mode, fixed
   when the worker starts; the worker cannot switch it. Neither Codex route has a plan mode to set. A key or local
-  model worker has no CLI mode, and Briefy's own rules judge each of its tool calls instead.
+  model worker has no CLI mode, and Briefy's permission gate reads each of its tool calls instead.
 - **Slash commands and skills**: a worker receives Briefy's brief as plain text, so nothing you type is read as the
   CLI's command. The other vendor's CLI worker loads none of your settings, skills or commands; on its plan login it is handed
   Briefy's own packs, all of them or those the repo names ([Packs](#packs)). The native Codex
@@ -927,18 +925,14 @@ When you open a CLI yourself, more of it is yours:
   5 minutes. Then the row says `quota wait ended — carrying on` and the same start or turn runs again; `/kill`
   ends the wait.
 - **The native weekly heads-up keeps your answer through reset-time corrections and restarts.** Its saved week identity follows the nearest provider week; the meter and reopening time still show the latest reported reset.
-- **Native workers ask Briefy before each command, file change and context tool.** Each one is checked against your
-  never-rules and Briefy's rule against moving the checkout's HEAD, and a refused one does not run; the model is told
+- **Native workers ask Briefy before each command, file change and context tool.** Each one is checked against Briefy's
+  rule against moving the checkout's HEAD, and a refused one does not run; the model is told
   it was rejected and the turn goes on. A browser or device goal is a command, so it
   is checked the same way. Not checked per action: Codex's own web search, which runs on the vendor's side, and
   `view_image`, which only reads; sub-agents are switched off on this route, and typed input reaches no running
   command. A command's own child processes are not checked one by one, on any route.
-- **Native workers check explicit standing action restrictions before each turn.** The current project's global,
-  project and planned-work rules are read again on continuation and resume. A stored ask-first action rule holds the
-  native session, because the route raises one permission card for its session and none per action. A deny rule
-  does not hold it: each action is checked against it instead. Whole-session consent does not override the
-  restriction. Ordinary sessions with advice, checks and supervisor preferences continue on the selected model and
-  login. Missing task or policy state also
+- **Native workers check their task before each turn.** On continuation and resume a session goes on only while its
+  task is there and not stopped; kept rules reach it as text in its brief, never as a hold. Missing task state
   prevents a new turn. Browser and device file requests start only after admission and recheck current policy
   before dispatch; already-dispatched browser or device work is not cancelled by this check. A policy refusal
   during startup retires the opened executor. The private executor also rechecks that policy after configuration
@@ -1055,19 +1049,12 @@ When you open a CLI yourself, more of it is yours:
   unless you set it) at each of ten looks a minute apart says once on its row what ran and how much it held, and goes on:
   `/pause` or `/kill` is yours. Only processes over half a core count. A task you drive yourself — a room, or a worker
   whose terminal you opened — is not said. These worker readings do not feed start admission.
-- **The machine sets how many run at once.** Unless a setting, a rule or the repo names a number, the daemon runs as
+- **The machine sets how many run at once.** Unless a setting or the repo names a number, the daemon runs as
   many workers as this machine holds: the smaller of what its memory share holds and its cores less one.
 - **Settings are keys, not sentences.** The settings dialog keeps its choices — the co-author line, how and where
   work merges, where a new rule is kept, the worker counts and the two spend limits — under `prefer` in
-  `~/.briefy/config.json`, by project (`""` for every project). A setting holds over a rule that says the same thing.
-  The dialog once kept these as rule lines; each such line it wrote moves to its setting once, at the next start.
-- **A worker limit you say in chat holds.** *Run at most 2 workers globally and at most 2 workers in this repo* is
-  kept as a rule and caps new starts from the next one, across restarts too. A rule kept for one repo sets the count
-  for all, higher or lower, only where your own words say the number is for every repo: *globally*, as above, *in
-  total*, *overall* or *across all repos*. The newest rule for every repo wins, never past what this machine holds.
-  Any other rule kept for one repo never raises that count: *workers 2, here 2* may lower it, and a plain *run at most
-  2 workers* counts for that repo alone. A line that means a limit but does not read as one is refused out loud, not
-  kept as advice.
+  `~/.briefy/config.json`, by project (`""` for every project). A rule that names one of these is
+  told to agents as text and sets nothing. The dialog once kept these as rule lines; each such line it wrote moves to its setting once, at the next start.
 - **The queue goes by need.** Of the waiting tasks that can start now, a freed slot goes first to one you put ahead
   with `/first`, then to a review or a review's fix, filed as its own task or sent back into the task's own session,
   then to build work.

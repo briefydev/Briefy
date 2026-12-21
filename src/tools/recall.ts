@@ -127,7 +127,6 @@ export const recall = defineTool({
   }),
   permission: 'read',
   cost: 'io',
-  message: true,
   // Scoped to the repo the front serves: another repo's decisions are not an answer about this one (A8).
   handler: (input, ctx): Promise<Result<readonly Memory[] | readonly Said[], string>> => {
     if (input.in === 'conversation') return Promise.resolve(conversation(input, ctx));

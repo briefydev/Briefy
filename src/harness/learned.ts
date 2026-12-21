@@ -8,7 +8,7 @@
 // offered was a check's own name, and the check already holds that line.
 //
 // **Nothing here accepts a line on the owner's behalf.** The card is a plain question with `y` and `n`, deliberately
-// not put through the gate (`permissions.ts`): `never ask me` silences acts, and this is not an act.
+// not put through the gate (`permissions.ts`): full-auto silences acts, and this is not an act.
 import type { EventBus, Stamped } from '../core/events.js';
 import type { Asker } from './ask.js';
 import type { Curator } from '../memory/curator.js';
@@ -125,8 +125,8 @@ export type LoopDeps = {
   readonly curator: Curator;
   readonly asker: Asker;
   readonly repo: string;
-  /** Nobody is asked here — full-auto, or `never ask me` kept (2026-09-25, the owner: "why does it keep asking in
-   *  fully auto mode"): the proposal is still announced, so the digest carries it, and no card goes up. */
+  /** Nobody is asked here — full-auto: the proposal is still announced, so the digest carries it, and no card goes
+   *  up. */
   readonly quiet?: () => boolean;
 };
 
@@ -164,8 +164,8 @@ export type Loop = { readonly stop: () => void };
  *  exists (R16). A candidate is announced as `feedback.proposed` **before** the card
  *  goes up, so the digest carries it whether or not anybody was there to answer (R29 — the event is the fact).
  *
- *  **The card is a question, not a permission.** It never reaches the gate, so `never ask me` does not
- *  answer it: the owner says `y` or the line is not kept, which is the item's one out-of-scope turned into the
+ *  **The card is a question, not a permission.** It never reaches the gate, so full-auto does not answer
+ *  it: the owner says `y` or the line is not kept, which is the item's one out-of-scope turned into the
  *  only path there is. */
 export const createLoop = (d: LoopDeps): Loop => {
   const put = new Set<string>();

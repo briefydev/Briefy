@@ -28,7 +28,7 @@ describe('slash menu and mentions', () => {
   // off the menu" means, and a name the menu cannot complete at all is a name nobody finds (pass 4 §1).
   it('lists none of the five typed-only names, and still completes each in full', () => {
     const listed = new Set(slashItems('/').map((i) => i.label));
-    for (const name of ['/use', '/role', '/pin', '/theme', '/relay', '/decisions', '/override', '/export']) {
+    for (const name of ['/use', '/role', '/pin', '/theme', '/relay', '/decisions', '/export']) {
       expect(listed.has(name), name).toBe(false);
       expect(slashItems(name).map((i) => i.label), name).toEqual([name]);
     }

@@ -10,7 +10,10 @@
 import { declaredIdentity } from './checks.js'; import type { PublishingDoor } from '../core/config.js';
 import type { PrPatch } from '../memory/store-prs.js';
 import type { PrRow } from '../memory/store.js';
-import { captureOwnPermission, type OwnPermission } from './judge.js';
+import { mayBriefy, type OwnDeps } from './own-delivery.js';
+
+/** A yes to a merge that is read again just before it is sent. */
+type OwnPermission = { readonly current: () => Result<void, string> };
 import { decidePr, ranOn, refusedMark, waitsMark, type PrAct } from './pr-decide.js';
 import { knowing, rememberCi, rowNow, stillReady, type Knowing, type PrKnownDeps } from './pr-known.js';
 import { fileFix } from './pr-fix.js';
@@ -184,12 +187,13 @@ const ready = async (d: Watching, pr: PrRow, view: PrView): Promise<boolean> => 
     return sayPrState(d, pr, { state: 'stopped', fromStates: ['open', 'waiting', 'stopped'] }, `${n(pr)} ${standing(view)} — not merged: the merge queue is on, so ${pr.base} moves only through it · ${pr.url}`);
   }
   if (!(await mergeApproved(d, pr, { automatic, view }))) return true;
-  const allowed = await captureOwnPermission(automatic ? { store: d.store, unattended: true } : { store: d.store, asker: d.asker }, 'merge', `PR #${String(pr.number)} into ${pr.base}`);
+  const by: Pick<OwnDeps, 'unattended'> = automatic ? { unattended: true } : {};
+  const allowed = mayBriefy(by, 'merge');
   if (!allowed.ok) {
     sayPr(d, pr.workId, `${n(pr)} ${standing(view)} — not merged: ${allowed.error} · ${pr.url}`);
     return true;
   }
-  const permission: OwnPermission = { current: () => d.auto() === automatic ? allowed.value.current() : err('delivery authorization changed: the automation dial moved') };
+  const permission: OwnPermission = { current: () => (d.auto() === automatic ? mayBriefy(by, 'merge') : err('delivery authorization changed: the automation dial moved')) };
   if (!(await greenTogether(d, pr))) return false;
   return sendMerge(d, pr, permission);
 };

@@ -38,7 +38,7 @@ it('keeps committed stop through reopening and excludes it from automatic restar
     const recovery = goOn(found, { store: reopened, bus: s.bus, resume: resumed, updated: [] });
     recovery.stop();
     expect(resumed).not.toHaveBeenCalled();
-    expect(nativeSessionAuthority(reopened, '/r', s.id).ok).toBe(false);
+    expect(nativeSessionAuthority(reopened, s.id).ok).toBe(false);
     expect(resumeTaskRow({ store: reopened, bus: s.bus }, s.id).ok).toBe(false);
   } finally { reopened.close(); }
 });
@@ -81,7 +81,7 @@ it('rolls a failed stop event back with its row and denies starts through anothe
   expect(s.row().stopReason).toBeUndefined();
   expect(s.seen).toHaveLength(0);
   expect(taskStopReason(s.store, s.id)).toContain('stop could not be saved');
-  expect(nativeSessionAuthority(view, '/r', s.id).ok).toBe(false);
+  expect(nativeSessionAuthority(view, s.id).ok).toBe(false);
   expect(resumeTaskRow(s, s.id).ok).toBe(false);
   raw.exec('DROP TRIGGER reject_stop');
   raw.close();
