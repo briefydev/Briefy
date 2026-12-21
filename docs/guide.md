@@ -175,11 +175,14 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
 - **A worker on your plan's own CLI is your own agent** (the one that reads `SKILL.md` skills). It starts with your instructions, skills, commands, agents, output
   styles and deny and ask rules, and never the repo's settings. It also gets the MCP servers your CLI starts in that
   folder: yours, and where you trusted the folder in your own CLI, the folder's own and the `.mcp.json` servers you
-  approved there, each started inside the sandbox. In a trusted folder it gets the repo's skills, commands and agents
-  too, each name led by the repo's config folder. Left out: every hook, yours and the repo's (`briefy doctor` lists them), your plugins,
-  and a skill, command or agent that declares hooks or MCP servers of its own, since those would run outside the
-  sandbox with nobody there; and your `env` values and allow rules, since every command and edit is still Briefy's to
-  rule on. `/context add` names one more server for every worker.
+  approved there, each started inside the sandbox. In a trusted folder it gets a copy of the repo's skills, commands and
+  agents too, each name led by the repo's config folder. Your hooks run inside the sandbox: each command hook run by
+  bash and each prompt hook in your settings. Keep their scripts in the `hooks` folder of your CLI's config folder,
+  which the sandbox can read; the rest of that folder it cannot. Left out, since they would run outside the sandbox with nobody there: a hook with
+  `args`, a PowerShell, http, agent or MCP tool hook, the repo's own hooks (`briefy doctor` lists every one), your
+  plugins, a skill, command or agent that declares hooks or MCP servers of its own, and one the repo links in from
+  outside its checkout. Your `env` values and allow rules are left out too, since every command and edit is still
+  Briefy's to rule on. `/context add` names one more server for every worker.
 - **Packs hand a worker the know-how its work needs.** You may have no skill for a film, a workbook or a deck. Every
   worker started on that same CLI gets Briefy's packs (`video`, `excel`, `presentations`) as that CLI's own skills, with no setup. A repo narrows them (`"packs": ["video"]` in
   `.briefy.json`) or turns them off (`"packs": []`). Packs are Briefy's own, shipped with it and never fetched. [The detail](how-it-works.md#packs).

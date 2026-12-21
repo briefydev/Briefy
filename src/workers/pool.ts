@@ -244,9 +244,10 @@ export const createPool = (o: PoolOptions): Pool => {
     // worker's HEAD is detached, so its commits land in this worktree's gitdir and the daemon moves the branch from
     // out here (`head.ts`). The vendor CLI gets a private home with only its login in it; the shared one is a secret
     // to every worker (R20 review, B2 and B3) — but the one folder of it a room shares: your own CLI's memory for the
-    // repo, opened to read alone (task rows 52 and 53, `pool-room.ts memoryOf`).
+    // repo, opened to read alone (task rows 52 and 53, `pool-room.ts memoryOf`), and the scripts your hooks run, for
+    // an adapter that declares them (`WorkerAdapter.shares`).
     const git = gitWritableOf(worktree.path), vendor = vendorHomeFor(workerId, adapter.capability.id, assignmentHome(room, leg)), memory = memoryOf(room, worktree.path), held = heldOf(room, vendor, worktree, adapter), net = throughEgress(o.egress, netFor(adapter.capability.network, mode));
-    const jail = jailFor({ backend: o.jail, worktree: worktree.path, ...held, writable: [...git.writable, tmp], scratch: tmp, ...shellsOf(prepared), ...goalFilesIn(o.goalFiles, taskId), pinned: [...held.pinned, tmp], guarded: [...git.guarded, ...guardedForReview({ review: mode === 'review' || answer === true, worktree: worktree.path }), ...o.guards(worktree.path), ...held.guarded], vendor: vendor === null ? [] : [vendor], ...answersFor(vendor), net, home: homedir(), denied: o.denied(worktree.path), port, ...proxyOf(o.egress, net, workerId), ...sharedWith(memory, packs, o.shown?.(taskId)) });
+    const jail = jailFor({ backend: o.jail, worktree: worktree.path, ...held, writable: [...git.writable, tmp], scratch: tmp, ...shellsOf(prepared), ...goalFilesIn(o.goalFiles, taskId), pinned: [...held.pinned, tmp], guarded: [...git.guarded, ...guardedForReview({ review: mode === 'review' || answer === true, worktree: worktree.path }), ...o.guards(worktree.path), ...held.guarded], vendor: vendor === null ? [] : [vendor], ...answersFor(vendor), net, home: homedir(), denied: o.denied(worktree.path), port, ...proxyOf(o.egress, net, workerId), ...sharedWith(memory, packs, o.shown?.(taskId), adapter) });
     forwards.open(workerId, jail.bridge);
     // The browser is the task's, read at the call: a spare spawned warm is leased to its task later, and a rotation
     // keeps the page the last session opened (row 2).

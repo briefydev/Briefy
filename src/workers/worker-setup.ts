@@ -3,24 +3,27 @@
 // them, so the same request met a lesser agent here than in your own terminal. Never the repo's: those sources stay
 // closed (`claude-home.ts INSTRUCTIONS_ONLY`).
 //
-// **Nothing of yours that starts a program comes along.** The CLI itself runs outside the jail, and only a command it
-// starts through its shell prefix goes in: a hook written with `args` skips the prefix, as a plugin's language server
-// does, and a hook inside the jail cannot read its own script, which the CLI takes for a refusal. So your hooks and your
-// plugins stay in your rooms (`claude-room.ts`), a plugin kept in your skills folder comes as plain skills, and a skill,
-// command or agent that declares `hooks` or `mcpServers` of its own stays out and is said. Of your settings only `KEPT` is read: the rest can hold a key, name a helper to run,
-// answer a permission for you, or turn Briefy's hooks or jail off. Your deny and ask rules come along. A skill can allow
-// its own commands, so `stillAsks` sends every command and edit to Briefy's gate whatever the CLI would have let through, and a command
-// written into its text, which the CLI runs past that gate, is not run (`disableSkillShellExecution`).
+// **Your hooks run in the jail.** The CLI itself runs outside it, and only a command it starts through its shell prefix
+// goes in: a bash command hook with no `args` (`inJail`). One with `args` or run by PowerShell is started directly, and
+// an http, agent or MCP tool hook runs from the CLI's own process, so those stay out and are said. Their scripts in
+// `~/.claude/hooks` are opened to the jail to read (`hookScripts`). Your plugins stay in your rooms (`claude-room.ts`),
+// a plugin kept in your skills folder comes as plain skills, and a skill, command or agent that declares `hooks` or
+// `mcpServers` of its own stays out and is said. Of your other settings only `KEPT` is read: the rest can hold a key,
+// name a helper to run, answer a permission for you, or turn Briefy's hooks or jail off. Your deny and ask rules come
+// along. A skill can allow its own commands, so `stillAsks` sends every command and edit to Briefy's gate whatever the
+// CLI would have let through, and a command written into its text, which the CLI runs past that gate, is not run
+// (`disableSkillShellExecution`).
 //
-// **In a folder you trusted your CLI in, the repo's own setup comes too**, through the SDK's options: its skills, commands
-// and agents as a plugin, which reads none of the repo's settings, and the MCP servers your CLI starts there. Every hook
-// from a file stays off (`NO_FILE_HOOKS`), so neither yours nor the repo's runs; `briefy doctor` names them. The CLI starts
-// each server through its shell prefix, inside the jail (`jail-prefix.ts`).
+// **In a folder you trusted your CLI in, the repo's own setup comes too**: a copy of its skills, commands and agents,
+// loaded as a plugin (`carryRepo`), and the MCP servers your CLI starts there. The folder itself is never the plugin: its
+// hooks, servers and language servers would start outside the jail, and the repo's settings are never read, so none of
+// the repo's hooks runs; `briefy doctor` names them. The CLI starts each server through its shell prefix, inside the
+// jail (`jail-prefix.ts`).
 import type { HookCallback } from '@anthropic-ai/claude-agent-sdk';
 import { constants } from 'node:fs';
-import { cp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { log } from '../core/log.js';
 import { OWNER_ONLY } from '../core/paths.js';
 import { tryCatch } from '../core/result.js';
@@ -29,50 +32,117 @@ import { cliConfig, serversIn, trustedIn, type CliServer } from '../providers/cl
 import { PLANS_DIR } from './claude-home.js';
 import { CONFIG_DIR, objectAt, SETTINGS } from './own-config.js';
 
-/** What you wrote for your own agent, each replaced whole: one you removed goes with the next worker. */
-const CARRIED: readonly string[] = ['CLAUDE.md', 'skills', 'commands', 'agents', 'output-styles'];
-/** The settings a worker reads, none of which runs a program, holds a key or answers a permission. */
+/** What a plugin folder holds that starts no program, each replaced whole: one you removed goes with the next worker. */
+const PARTS: readonly string[] = ['skills', 'commands', 'agents', 'output-styles'];
+/** What you wrote for your own agent. */
+const CARRIED: readonly string[] = ['CLAUDE.md', ...PARTS];
+/** The settings a worker reads as they are, none of which runs a program, holds a key or answers a permission. */
 const KEPT: ReadonlySet<string> = new Set(['model', 'outputStyle', 'language', 'attribution', 'includeCoAuthoredBy', 'respectGitignore', 'theme', 'editorMode']);
-
-/** Your settings as a worker reads them (see the file comment). */
-export const workerSettings = (own: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> => {
-  const { deny, ask } = isObject(own['permissions']) ? own['permissions'] : {};
-  return {
-    ...Object.fromEntries(Object.entries(own).filter(([key]) => KEPT.has(key))),
-    disableSkillShellExecution: true,
-    permissions: { ...(deny === undefined ? {} : { deny }), ...(ask === undefined ? {} : { ask }) },
-  };
-};
-
-/** The head of a skill, command or agent: what stands between its two `---` lines. */
-const headOf = (text: string): string => (/^﻿?---[ \t]*\r?\n/u.test(text) ? text.split(/^---[ \t]*\r?$/mu)[1] ?? '' : '');
-const STARTS_A_PROGRAM = /^[ \t]*["']?(?:hooks|mcpServers)["']?[ \t]*:/mu;
-
-/** Your setup copied into a worker's `home`. Nothing here stops a worker: what could not be copied, and what stays out, is
- *  said in the log, and it starts without it. A link is copied as what it points at, since a worker cannot follow it. */
-export const carrySetup = async (home: string, from: string = homedir()): Promise<void> => {
-  const dir = join(from, CONFIG_DIR), out: string[] = [];
-  const rides = async (at: string): Promise<boolean> => {
-    const found = await tryCatch(() => stat(at));
-    // The CLI switches on any folder here that holds one, with its hooks and servers.
-    if (!found.ok || basename(at) === '.claude-plugin') return false;
-    if (!found.value.isFile() || !at.endsWith('.md') || !STARTS_A_PROGRAM.test(headOf(await readFile(at, 'utf8')))) return true;
-    out.push(`${relative(dir, at)} left out: it starts a program of its own, which would run outside the jail`);
-    return false;
-  };
-  const carried = await Promise.all(CARRIED.map(async (name) => {
-    await rm(join(home, name), { recursive: true, force: true });
-    const copied = await tryCatch(() => cp(join(dir, name), join(home, name), { recursive: true, dereference: true, mode: constants.COPYFILE_FICLONE, filter: rides }));
-    return copied.ok || ('code' in copied.error && copied.error.code === 'ENOENT') ? '' : `${name}: ${copied.error.message}`;
-  }));
-  const settings = await tryCatch(() => writeFile(join(home, SETTINGS), JSON.stringify(workerSettings(objectAt(join(dir, SETTINGS)) ?? {})), { mode: OWNER_ONLY }));
-  said([...carried, ...out, settings.ok ? '' : settings.error.message]);
-};
+/** The repo's copy in a worker's home, in a folder named as the one it came from: the CLI names a plugin by its folder,
+ *  so the repo's skills keep their names. */
+const REPO_COPY = join('repo', CONFIG_DIR);
 
 /** Each line once while the daemon runs: every worker would say the same one again. */
 const told = new Set<string>();
 const said = (lines: readonly string[]): void => {
   for (const line of lines.filter((l) => l !== '' && !told.has(l))) { told.add(line); log(`your setup, in a worker: ${line}`); }
+};
+
+/** Why the CLI would run this hook outside the jail, or null where it runs inside: only a bash command with no `args`
+ *  goes through its shell prefix, and a prompt hook starts no program. */
+const inJail = (h: unknown): string | null => {
+  if (!isObject(h)) return 'it is not a hook';
+  if (h['type'] === 'prompt') return null;
+  if (h['type'] !== 'command') return `a hook of type ${JSON.stringify(h['type'] ?? null)} runs from the CLI itself, outside the jail`;
+  if ('args' in h) return 'a command with `args` is started directly, outside the jail';
+  return (h['shell'] ?? 'bash') === 'bash' ? null : 'a PowerShell command is started outside the jail';
+};
+
+/** Your hooks a worker runs, by event, and a line for each one left out. */
+export const jailedHooks = (hooks: unknown): { readonly kept: Readonly<Record<string, unknown>>; readonly out: readonly string[] } => {
+  const out: string[] = [];
+  const kept = Object.entries(isObject(hooks) ? hooks : {}).flatMap(([event, groups]) => {
+    const left = (Array.isArray(groups) ? groups : []).flatMap((group: unknown) => {
+      const all: readonly unknown[] = isObject(group) && Array.isArray(group['hooks']) ? group['hooks'] : [];
+      const runs = all.filter((h) => {
+        const why = inJail(h);
+        if (why !== null) out.push(`your ${event} hook ${JSON.stringify(isObject(h) ? h['command'] ?? h['url'] ?? h['prompt'] ?? h : h)} left out: ${why}`);
+        return why === null;
+      });
+      return runs.length === 0 || !isObject(group) ? [] : [{ ...group, hooks: runs }];
+    });
+    return left.length === 0 ? [] : [[event, left] as const];
+  });
+  return { kept: Object.fromEntries(kept), out };
+};
+
+/** Your settings as a worker reads them (see the file comment). */
+export const workerSettings = (own: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> => {
+  const { deny, ask } = isObject(own['permissions']) ? own['permissions'] : {};
+  const hooks = jailedHooks(own['hooks']);
+  said(hooks.out);
+  return {
+    ...Object.fromEntries(Object.entries(own).filter(([key]) => KEPT.has(key))),
+    ...(Object.keys(hooks.kept).length === 0 ? {} : { hooks: hooks.kept }),
+    disableSkillShellExecution: true,
+    permissions: { ...(deny === undefined ? {} : { deny }), ...(ask === undefined ? {} : { ask }) },
+  };
+};
+
+/** The folder your hooks' scripts are kept in, for the jail to read (`WorkerAdapter.shares`): none where no hook of yours
+ *  runs in a worker. A hook inside the jail that cannot read its script fails, which the CLI takes for a refusal of the
+ *  call it guards. */
+export const hookScripts = (from: string = homedir()): readonly string[] =>
+  (Object.keys(jailedHooks(objectAt(join(from, CONFIG_DIR, SETTINGS))?.['hooks']).kept).length > 0 ? [join(from, CONFIG_DIR, 'hooks')] : []);
+
+/** The head of a skill, command or agent: what stands between its two `---` lines. */
+const headOf = (text: string): string => (/^﻿?---[ \t]*\r?\n/u.test(text) ? text.split(/^---[ \t]*\r?$/mu)[1] ?? '' : '');
+const STARTS_A_PROGRAM = /^[ \t]*["']?(?:hooks|mcpServers)["']?[ \t]*:/mu;
+
+/** Each of `names` in `dir` copied into `to`, replaced whole, less what starts a program of its own and, given `within`,
+ *  what lies outside it on disk. A link is copied as what it points at, since a worker cannot follow it. Returns what
+ *  could not be copied, and what stays out. */
+const copyIn = async (dir: string, to: string, names: readonly string[], o: { readonly whose: string; readonly within?: string }): Promise<readonly string[]> => {
+  const out: string[] = [];
+  const rides = async (at: string): Promise<boolean> => {
+    const found = await tryCatch(() => stat(at));
+    // The CLI switches on any folder here that holds one, with its hooks and servers.
+    if (!found.ok || basename(at) === '.claude-plugin') return false;
+    const real = o.within === undefined ? '' : await realpath(at);
+    if (o.within !== undefined && real !== o.within && !real.startsWith(`${o.within}${sep}`)) {
+      out.push(`${o.whose}${relative(dir, at)} left out: it links outside the repo`);
+      return false;
+    }
+    if (!found.value.isFile() || !at.endsWith('.md') || !STARTS_A_PROGRAM.test(headOf(await readFile(at, 'utf8')))) return true;
+    out.push(`${o.whose}${relative(dir, at)} left out: it starts a program of its own, which would run outside the jail`);
+    return false;
+  };
+  const failed = await Promise.all(names.map(async (name) => {
+    await rm(join(to, name), { recursive: true, force: true });
+    const copied = await tryCatch(() => cp(join(dir, name), join(to, name), { recursive: true, dereference: true, mode: constants.COPYFILE_FICLONE, filter: rides }));
+    return copied.ok || ('code' in copied.error && copied.error.code === 'ENOENT') ? '' : `${o.whose}${name}: ${copied.error.message}`;
+  }));
+  return [...failed, ...out];
+};
+
+/** Your setup copied into a worker's `home`. Nothing here stops a worker: what could not be copied, and what stays out, is
+ *  said in the log, and it starts without it. */
+export const carrySetup = async (home: string, from: string = homedir()): Promise<void> => {
+  const dir = join(from, CONFIG_DIR);
+  const lines = await copyIn(dir, home, CARRIED, { whose: '' });
+  const settings = await tryCatch(() => writeFile(join(home, SETTINGS), JSON.stringify(workerSettings(objectAt(join(dir, SETTINGS)) ?? {})), { mode: OWNER_ONLY }));
+  said([...lines, settings.ok ? '' : settings.error.message]);
+};
+
+/** The repo's skills, commands and agents copied into a worker's `home`: the plugin its CLI loads in place of the repo's
+ *  folder (see the file comment). A link out of the checkout stays out, since the copy is read inside the jail. */
+export const carryRepo = async (home: string, project: ProjectSetup): Promise<ProjectSetup> => {
+  if (project.plugin === null) return project;
+  const from = project.plugin, to = join(home, REPO_COPY);
+  const ready = await tryCatch(async () => { await mkdir(to, { recursive: true }); return realpath(dirname(from)); });
+  if (!ready.ok) { said([`the repo’s skills, commands and agents left out: ${ready.error.message}`]); return { ...project, plugin: null }; }
+  said(await copyIn(from, to, PARTS, { whose: 'the repo’s ', within: ready.value }));
+  return { ...project, plugin: to };
 };
 
 /** The tools that change something from inside the CLI: Briefy's gate rules on each, whatever a skill of yours allows. */
@@ -87,9 +157,6 @@ const ownPlan = (home: string, tool: string, input: unknown): boolean => {
  *  allow, as the chat's session does (`claude-own.ts asksHook`). */
 export const stillAsks = (home: string): HookCallback => (input) =>
   Promise.resolve(input.hook_event_name === 'PreToolUse' && RULED_ON.has(input.tool_name) && !ownPlan(home, input.tool_name, input.tool_input) ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } } : {});
-
-/** Hooks from settings files and plugins off; Briefy's own, given to the session in code, still run. */
-export const NO_FILE_HOOKS = { disableAllHooks: true } as const;
 
 export type ProjectSetup = { readonly plugin: string | null; readonly servers: Readonly<Record<string, CliServer>> };
 
@@ -123,15 +190,16 @@ export const projectSetup = async (cwd: string, env: NodeJS.ProcessEnv = process
 
 const hooksIn = async (file: string): Promise<readonly string[]> => { const hooks = (await jsonAt(file))['hooks']; return isObject(hooks) ? Object.keys(hooks) : []; };
 
-/** Doctor's row: what a worker here takes of your setup, and the hooks that stay off, with why. */
+/** Doctor's row: what a worker here takes of your setup, and the hooks left out, with why. */
 export const workerSetupCheck = async (cwd: string, env: NodeJS.ProcessEnv = process.env, from: string = homedir()): Promise<{ readonly name: string; readonly ok: boolean; readonly detail: string; readonly more?: readonly string[] }> => {
   const setup = await projectSetup(cwd, env, from);
   const repo = setup.plugin === null ? [] : (await Promise.all([SETTINGS, 'settings.local.json', join('hooks', 'hooks.json')].map((f) => hooksIn(join(setup.plugin ?? '', f))))).flat();
-  const off = [...(await hooksIn(join(from, CONFIG_DIR, SETTINGS))).map((e) => `your ${e}`), ...repo.map((e) => `the repo's ${e}`)];
+  const own = jailedHooks((await jsonAt(join(from, CONFIG_DIR, SETTINGS)))['hooks']);
   const servers = Object.keys(setup.servers);
+  const more = [...(Object.keys(own.kept).length === 0 ? [] : ['your hooks run in the sandbox']), ...own.out, ...(repo.length === 0 ? [] : [`the repo’s hooks stay off in workers: ${repo.join(', ')}`])];
   return {
     name: 'workers', ok: true,
     detail: `your skills and instructions${setup.plugin === null ? '' : ', this repo’s skills, commands and agents'}, ${servers.length === 0 ? 'no MCP servers' : `MCP servers ${servers.join(', ')}`}`,
-    ...(off.length === 0 ? {} : { more: [`hooks off in workers, since one can run outside Briefy’s jail: ${off.join(', ')}`] }),
+    ...(more.length === 0 ? {} : { more }),
   };
 };
