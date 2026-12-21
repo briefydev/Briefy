@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { objectIn, parsed as parseJson } from '../core/json.js';
 import { isObject, strictJsonSchema, toJsonSchema } from '../core/schema.js';
 import { clipWords } from '../ui/paint/lay.js';
-import { keptWithCommits } from './committed.js';
+import { keptWithCommits, workLeft } from './committed.js';
 import type { Worker, WorkerEvent, SendOptions } from './adapter.js';
 import { findingCheckSchema, REVIEW_CHECK_EXAMPLE } from './review-check.js';
 import type { Mode } from '../core/intent.js';
@@ -304,6 +304,9 @@ const REPORT_REFUSED = 'worker report did not match the current task identity or
 export const reportRefused = (error: string | null): boolean =>
   error?.startsWith(REPORT_REFUSED) === true || error === 'report did not match the schema';
 
+/** Words that answer, as opposed to a structured report that failed its schema. */
+const isProse = (text: string): boolean => text !== '' && text !== 'null' && !['{', '[', '```'].some((start) => text.startsWith(start));
+
 const finalSource = (raw: unknown, context: ReportContext | undefined): unknown => {
   if (typeof raw !== 'string') return raw;
   const text = raw.trim();
@@ -312,8 +315,7 @@ const finalSource = (raw: unknown, context: ReportContext | undefined): unknown 
   if (text.startsWith('```')) return objectIn(text);
   if (context === undefined) return null;
   if (context.checkpoint === true) return objectIn(text);
-  if (text === '' || text === 'null' || text.startsWith('{') || text.startsWith('[')) return null;
-  return { kind: 'report', summary: headlineOf(text), notes: text };
+  return isProse(text) ? { kind: 'report', summary: headlineOf(text), notes: text } : null;
 };
 
 const answersContext = (source: Record<string, unknown>, context: ReportContext): boolean => {
@@ -388,6 +390,7 @@ type Tree = { readonly path: string; readonly base: string };
  *  report names read from its commits (`committed.ts`). */
 type ReportSave = { readonly beforeReport?: (report: Report) => Promise<Result<unknown, string>> };
 const normalized = async (event: Extract<WorkerEvent, { type: 'output' }>, o: { readonly tree: Tree } & ReportSave): Promise<WorkerEvent> => {
+  if (event.source === 'prose' && !await workLeft(o.tree)) return NO_REPORT_ERROR;
   const kept = event.output.kind === 'report' ? await o.beforeReport?.(event.output) : undefined;
   if (kept !== undefined && !kept.ok) return { type: 'error', message: `reported work was not committed: ${kept.error}` };
   return { ...event, output: await keptWithCommits(event.output, o.tree) };
@@ -456,6 +459,17 @@ export const NO_REPORT = 'worker returned no report or checkpoint';
 export const NO_REPORT_ERROR: Extract<WorkerEvent, { type: 'error' }> = { type: 'error', message: NO_REPORT, fault: tryAgain('The agent stopped without a report', 'It never said what it did, so its work could not be checked.') };
 
 export const emptyReport = (over: Partial<Report> = {}): Report => ({ kind: 'report', summary: '', changes: [], decisions: [], open_questions: [], lessons: [], confidence: 1, done_when: [], findings: [], ...over });
+
+const PROSE_NOTE = 'Briefy read this report from the worker’s answer in prose: it gave none in the report schema.';
+/** **A worker's last words in prose, as its report**: a model that answers without the schema, even when asked again,
+ *  may still have done the work. The words are kept whole in notes; at the report boundary it stands only on work left
+ *  to judge, and its files are read from its commits (`committed.ts`). Confidence 0, as a report written from git has: the repo's checks judge it, and a review given in
+ *  prose never passes as a clean one (`harness/reviewed.ts`). Null where none of it is prose. */
+export const proseReport = (said: readonly string[]): Report | null => {
+  const texts = said.map((t) => t.trim()).filter((t) => t !== '');
+  const prose = texts.find(isProse);
+  return prose === undefined ? null : emptyReport({ summary: headlineOf(prose), notes: [...texts, PROSE_NOTE].join('\n\n'), confidence: 0 });
+};
 
 /** The two shapes, written out for a worker that has no schema enforced on it — a CLI on a terminal (M17 17.2):
  *  the first real drive wrote `changes` as sentences and the turn ended with no report. Typed, so the example
