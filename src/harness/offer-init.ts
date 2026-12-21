@@ -24,7 +24,6 @@ import { plainly } from '../core/sentences.js';
 import type { EventBus } from '../core/events.js';
 import { UNASKED, type Asker } from './ask.js';
 import { hashOf } from '../core/prefix.js';
-import type { Standing } from './never.js';
 import { countFiles, inspect, type Inspection } from './inspect.js';
 import { log } from '../core/log.js';
 import { initRepo } from './init-repo.js';
@@ -123,11 +122,10 @@ export type Raised = {
   readonly settled: Promise<Result<string, string>>;
 };
 
-/** `nobody`: who is asked here, as `never.ts nobodyAskedFor` reads it for the folder's dial and the kept rules
- *  (R7, one reading for every card a task can reach) — null where somebody is, which is what a caller with no dial
- *  (`/init` on a machine-wide asker, the evals) leaves it at. The offer is the machine's and has no dial of its
+/** `nobody`: nobody is asked here, as `never.ts nobodyAskedFor` reads it for the folder's dial — false where somebody
+ *  is, which is what a caller with no dial (`/init` on a machine-wide asker, the evals) leaves it at. The offer is the machine's and has no dial of its
  *  own; the attachment that raises it hands its reading in (`boot.ts`). */
-export type Offer = (folder: string, nobody?: Standing | null, o?: Asked) => Promise<Result<Raised, string>>;
+export type Offer = (folder: string, nobody?: boolean, o?: Asked) => Promise<Result<Raised, string>>;
 /** The front's call the card holds up, when a call filed the line (task row 100): its row says it waits on you, never
  *  that it runs, while the card is up (`ui/screens/call-rows.ts`). `words`: what the work was asked in, the owner's line
  *  first (`delegated.ts`) — where no project lives, they ask for a new one. `progress` hears how far a long copy is. `from`: who
@@ -143,7 +141,7 @@ export type MadeAt = { readonly folder: string; readonly place: string; readonly
  *  where it is and that line as it goes there (`repo.initialised.made`), the files dropped in for it, each in its first
  *  commit whatever the ignore file says (`init-repo.ts`), and the folder the line was typed in (`from`), whose settings it
  *  keeps (`OfferDeps.carry`). */
-export type Birth = { readonly state: FolderState; /** `line`: Briefy's own setup for your line, on every dial (the owner, 2026-11-30). */ readonly unasked: Standing | 'moved' | 'line' | null; readonly made?: { readonly place: string; readonly line: string; readonly asked: string; readonly key?: string; readonly copies?: { readonly at: string; readonly source: string; readonly bytes: number }[]; readonly ignore?: string }; readonly drops?: readonly string[]; readonly from?: string; /** The line Briefy set the folder up for with no card: on the birth, for `^Z`. */ readonly key?: string };
+export type Birth = { readonly state: FolderState; /** `line`: Briefy's own setup for your line, on every dial (the owner, 2026-11-30). */ readonly unasked: 'dial' | 'moved' | 'line' | null; readonly made?: { readonly place: string; readonly line: string; readonly asked: string; readonly key?: string; readonly copies?: { readonly at: string; readonly source: string; readonly bytes: number }[]; readonly ignore?: string }; readonly drops?: readonly string[]; readonly from?: string; /** The line Briefy set the folder up for with no card: on the birth, for `^Z`. */ readonly key?: string };
 
 /** The daemon's one offer, and which folders it is making a repo of right now. `git init` and the first commit
  *  are two git calls with a gap between them, and a daemon that reads `.git` in that gap (`serve.ts`, T32) must
@@ -194,7 +192,7 @@ const MS_PER_SECOND = 1000;
  *  the outcome (`/init`). The attach handler deliberately does not: it has a reply to send now, and only needs
  *  to know whether a card went up. */
 export const settled = async (offer: Offer, folder: string, by: Asked = {}): Promise<Result<string, string>> => {
-  const raised = await offer(folder, null, by);
+  const raised = await offer(folder, false, by);
   return raised.ok ? raised.value.settled : raised;
 };
 
@@ -270,7 +268,7 @@ export const createOffer = (d: OfferDeps): SharedOffer => {
     try {
       // An empty folder gets `.git` and nothing else — no ignore file over nothing — as `born.ts` has always made one.
       const made = await initRepo(folder, isEmpty(what) ? { ...what, ignore: '' } : what, b.state, { drops: b.drops });
-      // Nobody was asked (full-auto, `never ask me`): nobody is asked now either — the one line, with the way out.
+      // Nobody was asked (full-auto): nobody is asked now either — the one line, with the way out.
       // A failed first commit is one line with the fix (the owner, 2026-11-30): no card to try again on.
       if (!made.ok) return err(failedLine(folder, made.error, b));
       if (b.from !== undefined) await d.carry?.(b.from, folder);
@@ -314,8 +312,8 @@ export const createOffer = (d: OfferDeps): SharedOffer => {
   };
 
   /** A folder set up with no card — nobody is asked, or it is Briefy's own setup — or refused in words; null: the card. */
-  const unaskedFor = async (folder: string, o: { readonly state: FolderState; readonly what: Inspection; readonly nobody: Standing | null; readonly by: Asked }): Promise<Result<Raised, string> | null> => {
-    if (o.nobody !== null) return settledNow(await born(folder, o.what, { state: o.state, unasked: o.nobody, ...keyOn(o.by, o.state) }));
+  const unaskedFor = async (folder: string, o: { readonly state: FolderState; readonly what: Inspection; readonly nobody: boolean; readonly by: Asked }): Promise<Result<Raised, string> | null> => {
+    if (o.nobody) return settledNow(await born(folder, o.what, { state: o.state, unasked: 'dial', ...keyOn(o.by, o.state) }));
     const own = await ownSetup(folder, o.state, o.what, o.by);
     if (own === 'network') return err(`${shorten(folder, d.home)} is on a network share: Briefy sets up no safety net there, as two machines writing one .git corrupt it — nothing was written`);
     return own === 'local' ? settledNow(await born(folder, o.what, { state: o.state, unasked: 'line', ...keyOn(o.by, o.state) })) : null;
@@ -324,7 +322,7 @@ export const createOffer = (d: OfferDeps): SharedOffer => {
   /** The project the line asks for, made by this offer's own birth (`made-project.ts`). */
   const projects = createMade({ ...d, born, probed, unread: saidOf });
 
-  const raise = async (folder: string, nobody: Standing | null, by: Asked): Promise<Result<Raised, string>> => {
+  const raise = async (folder: string, nobody: boolean, by: Asked): Promise<Result<Raised, string>> => {
     if (by.anew === true) return projects.anew(folder, by);
     // A folder that is already a repo has nothing to be asked, and saying so is not a failure. A folder git could
     // not answer about is not asked about either: "set it up" over a project git was merely slow on is the one
@@ -401,7 +399,7 @@ export const createOffer = (d: OfferDeps): SharedOffer => {
   // `/path` and `/path/` would otherwise be two keys — two cards, and two `git init` races that `born.ts`'s own
   // memo (keyed the same way) would not catch either. The same spelling rides on `repo.initialised.folder`, so
   // the attachment map and the client's `born` handling compare like with like.
-  const offer: Offer = async (folder, nobody = null, by = {}) => {
+  const offer: Offer = async (folder, nobody = false, by = {}) => {
     const key = repoKey(folder);
     const joined = keyOf(key, by);
     const up = open.get(joined);

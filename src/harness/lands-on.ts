@@ -7,27 +7,26 @@
 // "landed outside Briefy", an undo and every screen read it here.
 import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
-import { preferencesFor } from '../memory/preferences.js';
+import { settingIn } from '../core/setting.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
 import { titleOf } from '../ui/work-title.js';
 import { writeBranchFile } from '../workers/own-files.js';
 import { checkoutBranch, git as repoGit } from './landed.js';
 import { originPlace } from './pr-publication-remote.js';
 
-/** Your rule's branch for this repo (`always merge into dev`, task row 93): its own rule first, then one held everywhere —
- *  never another project's. Null where none names one. */
-export const ruleInto = (store: Pick<Store, 'byKind'>, repo: string): string | null => preferencesFor(store, repo).into?.value ?? null;
+/** The branch your setting lands this repo's work on: its own first, then one held everywhere. Null where none is set. */
+export const intoSet = (repo: string): string | null => settingIn('into', repo)?.value ?? null;
 
-/** Where work that opens now lands: your rule's branch, else the one your checkout is on — '' on none. */
-export const landingNow = async (store: Pick<Store, 'byKind'>, repo: string): Promise<string> => ruleInto(store, repo) ?? (await checkoutBranch(repo));
+/** Where work that opens now lands: your setting's branch, else the one your checkout is on — '' on none. */
+export const landingNow = async (repo: string): Promise<string> => intoSet(repo) ?? (await checkoutBranch(repo));
 
 /** Where this work lands: the branch kept with it — or, for a goal and a row filed before it was kept, where work
  *  lands now. */
-const landsOnOf = async (store: Pick<Store, 'byKind'>, repo: string, row: { readonly landsOn?: string | null }): Promise<string> => row.landsOn ?? (await landingNow(store, repo));
+const landsOnOf = async (repo: string, row: { readonly landsOn?: string | null }): Promise<string> => row.landsOn ?? (await landingNow(repo));
 
 /** The branch a merge lands on, checked before anything is asked: one this repo has. `fix`: the way to name another. */
 export const landingOf = async (o: { readonly store: Pick<Store, 'byKind' | 'task' | 'tasks' | 'goal'>; readonly repo: string }, row: { readonly id: string; readonly kind: 'task' | 'goal'; readonly landsOn?: string | null }): Promise<Result<string, string>> => {
-  const landing = await landsOnOf(o.store, o.repo, row);
+  const landing = await landsOnOf(o.repo, row);
   const fix = row.kind === 'task' ? `/into ${row.id} <branch>` : '`git switch <branch>`';
   const title = titleOf(row.id, o.store) || 'planned work';
   if (landing === '') return err(`${title} lands on no branch — your checkout was on none — ${fix} names one`);
@@ -62,7 +61,7 @@ const landsAlone = (row: TaskRow): boolean => row.goalId === null && row.mode !=
 export const sayLanding = async (d: Says, taskId: string, at: { readonly path: string; readonly branch: string }): Promise<void> => {
   const row = taskIn(d.store, taskId);
   if (row === undefined || !landsAlone(row) || at.branch === '') return;
-  const landsOn = row.landsOn ?? (await landingNow(d.store, d.repo));
+  const landsOn = row.landsOn ?? (await landingNow(d.repo));
   if (row.landsOn === null) d.store.updateTask(taskId, { landsOn });
   if (row.room !== '' && at.path !== '') await writeBranchFile(at.path, { branch: at.branch, landsOn });
   const origin = await repoGit(d.repo, ['remote', 'get-url', '--push', 'origin']);
@@ -153,7 +152,7 @@ export const intoSaid = async (d: Titled, words: readonly string[]): Promise<Res
   if ((words[1] ?? '') !== '') return landOn(d, taskId, words[1] ?? '');
   const row = taskIn(d.store, taskId);
   if (row === undefined) return err(`no planned work found for /into ${taskId}`);
-  const landing = await landsOnOf(d.store, d.repo, row);
+  const landing = await landsOnOf(d.repo, row);
   return ok(`${titleOf(taskId, d.store) || 'planned work'} lands on ${landing === '' ? 'no branch yet' : landing} · /into ${taskId} <branch> lands it elsewhere`);
 };
 

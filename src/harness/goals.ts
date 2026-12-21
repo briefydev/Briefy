@@ -132,7 +132,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
 
   const block = (row: TaskRow, on: readonly TaskRow[], why: string): void => { started.add(row.id); blockBehind({ store: o.store, bus: o.bus }, row, on, why); };
 
-  const landing = createLanding({ bus: o.bus, rowsOf, stateOf, fileTask, alone: () => nobodyAskedFor(o.store, o.repo, o.profile()) !== null, credit: (message) => creditedWhereTaken({ git, store: o.store, repo: o.repo, inShort: true }, message), worded: (message, at) => worded(git, o.repo, { message, ...at }), landsOn: () => landingNow(o.store, o.repo) });
+  const landing = createLanding({ bus: o.bus, rowsOf, stateOf, fileTask, alone: () => nobodyAskedFor(o.profile()), credit: (message) => creditedWhereTaken({ git, store: o.store, repo: o.repo, inShort: true }, message), worded: (message, at) => worded(git, o.repo, { message, ...at }), landsOn: () => landingNow(o.repo) });
 
   type Ready = { readonly rows: readonly TaskRow[]; readonly from: string | null; readonly landed: ReadonlySet<string> };
   

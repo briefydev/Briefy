@@ -49,12 +49,12 @@ describe('where new work lands (task row 123)', () => {
     // A rule said in one project and kept for it: before row 123 it steered every repo's merges (read with no repo).
     const ruled = async (where: string): Promise<string> => {
       keepRule({ store: here.store }, 'always merge into dev in this project', where);
-      return landingNow(here.store, here.repo);
+      return landingNow(here.repo);
     };
-    expect([await landingNow(here.store, here.repo), await ruled(there), await ruled(here.repo)]).toEqual(['main', 'main', 'dev']);
+    expect([await landingNow(here.repo), await ruled(there), await ruled(here.repo)]).toEqual(['main', 'main', 'dev']);
     sh(detached, ['commit', '-q', '--allow-empty', '-m', 'first']);
     sh(detached, ['checkout', '-q', '--detach']);
-    expect(await landingNow(here.store, detached)).toBe('');
+    expect(await landingNow(detached)).toBe('');
   });
 
   it('is kept the first time it is said: your checkout moving later changes nothing, and every client hears it', async () => {

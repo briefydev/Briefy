@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { declaredRule } from '../harness/checks.js';
 import { bootHarness, type TestHarness } from '../harness/fixture.js';
-import { compileStanding, ownAct, rulingOn } from '../harness/judge.js';
+import { compileStanding, ownAct, rulingOn } from '../harness/own-delivery.js';
 import { createCurator, type Curator } from './curator.js';
 import { liftsIn } from '../harness/floors.js';
 import { keep, kindOf } from './keep.js';

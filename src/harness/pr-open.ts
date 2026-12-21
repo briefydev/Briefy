@@ -9,12 +9,12 @@
 import { err, ok, type Result } from '../core/result.js';
 import type { EventBus } from '../core/events.js';
 import { taskIn, taskRows, type PrRow } from '../memory/store.js';
-import { mayBriefy, type OwnDeps } from './judge.js';
+import { mayBriefy, type OwnDeps } from './own-delivery.js';
 import { gh as realGh, type Gh } from './gh.js';
 import { git, withBranch } from './results.js';
 import { prTitle, proofBody, videoIn } from './pr-body.js';
 import { remoteBase } from './base-sync.js';
-import { ruleInto } from './lands-on.js';
+import { intoSet } from './lands-on.js';
 import type { Net } from './offline.js';
 import { PR_WAITS, prOffline, whenGithubAnswers } from './pr-offline.js';
 import { oneAtATime } from '../core/serialize.js';
@@ -30,10 +30,10 @@ export type PrDeps = OwnDeps & { readonly bus: EventBus; readonly gh?: Gh; /** A
 const SHORT = 8;
 
 /** The base a row names: the branch it lands on — or, for an older row, its own `branch.<name>.base`, else your rule's. */
-const namedBase = async (store: PrDeps['store'], repo: string, row: Pick<Branched, 'branch' | 'landsOn'>): Promise<string> => {
+const namedBase = async (repo: string, row: Pick<Branched, 'branch' | 'landsOn'>): Promise<string> => {
   if (row.landsOn !== null && row.landsOn !== undefined) return row.landsOn;
   const set = await git(repo, ['config', '--get', `branch.${row.branch}.base`]);
-  return set.ok ? set.value.trim() : (ruleInto(store, repo) ?? '');
+  return set.ok ? set.value.trim() : (intoSet(repo) ?? '');
 };
 
 /** **Step 1: the right base.** The branch the work lands on (task row 123, `lands-on.ts`), so the pull request and `/merge`
@@ -43,7 +43,7 @@ const namedBase = async (store: PrDeps['store'], repo: string, row: Pick<Branche
 const baseFor = async (store: PrDeps['store'], repo: string, row: Pick<Branched, 'branch' | 'id' | 'landsOn'>): Promise<Result<string, string>> => {
   const { branch, id } = row;
   if (row.landsOn === '') return err(`${titleOf(id, store) || 'This work'} lands on no branch — your checkout was on none when it opened — /into ${id} <branch> names one, then /pr ${id}`);
-  const named = await namedBase(store, repo, row);
+  const named = await namedBase(repo, row);
   const onto = named === '' ? await git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']) : ok(named);
   if (!onto.ok) return err(`your checkout is on no branch, so a PR has nothing to target — \`git switch <branch>\`, then /pr ${id}`);
   const base = onto.value.trim();
@@ -142,13 +142,6 @@ const liveOf = (d: PrDeps, row: Branched): Result<PrRow | null, string> => {
   return had === null ? ok(had) : takesMore(d, had);
 };
 
-/** Two acts, two rulings (P11): a rule may name either — "never push to origin", "ask me before you open a PR".
- *  An update opens nothing, so only its push is asked. */
-const mayPublish = async (d: PrDeps, branch: string, o: { readonly opening: boolean }): Promise<Result<void, string>> => {
-  const push = await mayBriefy(d, 'push', `${branch} to origin`);
-  if (!push.ok || !o.opening) return push;
-  return mayBriefy(d, 'pr', `a pull request for ${branch}`);
-};
 
 const ready = async (d: PrDeps, repo: string, row: Branched, base: string): Promise<Result<Publication, string>> =>
   publicationOf(d, ghOf(d), repo, { workId: row.id, branch: row.branch, head: row.named ?? row.branch, base });
@@ -173,7 +166,7 @@ const sayingSo = async (d: PrDeps, row: Branched, opening: () => Promise<Result<
   return made;
 };
 const initial = async (d: PrDeps, repo: string, row: Branched): Promise<Result<string, string>> => {
-  const may = await mayPublish(d, row.named ?? row.branch, { opening: true });
+  const may = mayBriefy(d, 'pr');
   if (!may.ok) return may;
   const plain = await notOnGithub(ghOf(d), repo);
   if (plain !== null) return pushOnly(d, repo, row, plain);
@@ -193,7 +186,7 @@ const rewritten = async (d: PrDeps, repo: string, p: Publication, at: { readonly
 };
 /** A second `/pr`: its branch pushed as it is now and the PR's text made this work's, its videos kept. */
 const again = async (d: PrDeps, repo: string, row: Branched, pr: PrRow): Promise<Result<string, string>> => {
-  const may = await mayPublish(d, row.branch, { opening: false });
+  const may = mayBriefy(d, 'push');
   if (!may.ok) return may;
   const target = publicationTarget(pr.url, pr.number);
   if (!target.ok) return target;

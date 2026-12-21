@@ -439,13 +439,13 @@ export const settingsView = z.object({
   nativeCodex: z.object({ enabled: z.boolean(), stopAt: z.number().nullable(), noticeChoice: z.string(), command: z.string(), usage: nativeUsageSchema.nullable() }).optional(),
   /** Your own API keys (task row 109): name, on or off, and where each comes from — never a key. Absent from an older daemon. */
   keys: z.array(keyRow).optional(),
-  /** **Your rules that set how Briefy works** (task row 93, `core/prefer.ts`): where a rule said with no place holds, and
-   *  each preference in force with the rule that says it — its id for `/forget`, and where it holds. A daemon that
+  /** **Your settings that set how Briefy works** (`core/setting.ts`): where a new rule holds, and each setting in force
+   *  with where it holds. A daemon that
    *  predates them says nothing, which reads as no rule. */
   rules: z
     .object({
       fresh: z.enum(['here', 'everywhere']).catch('everywhere'),
-      held: eachOf(z.object({ kind: z.enum(['fresh', 'coauthor', 'into', 'way']), value: z.string(), id: z.number(), where: z.enum(['here', 'everywhere', 'team']) })),
+      held: eachOf(z.object({ kind: z.enum(['fresh', 'coauthor', 'into', 'way']), value: z.string(), where: z.enum(['here', 'everywhere']) })),
       /** Whether this folder can keep a rule for itself (task row 97): a folder git has never seen keeps every rule everywhere. */
       here: z.boolean().default(true),
     })

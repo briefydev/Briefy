@@ -10,7 +10,7 @@
 import type { EventBus } from '../core/events.js';
 import { isGoalId } from '../core/goal.js';
 import { attempt, err, mapErr, ok, tryCatch, type Result } from '../core/result.js';
-import { preferencesFor } from '../memory/preferences.js';
+import { settingIn } from '../core/setting.js';
 import { latestCompletion } from '../memory/task-completion.js';
 import { taskIn, taskRows, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
 import { daemonGit } from '../workers/daemon-git.js';
@@ -83,8 +83,8 @@ export const reconcileMerged = async (deps: { readonly store: Store; readonly bu
 
 /** The branch a merge lands on now: your rule's (`always merge into dev`), else the one your checkout stands on — '' where
  *  it stands on none. */
-const ontoOf = async (store: Pick<Store, 'byKind'>, repo: string): Promise<string> => {
-  const into = await elsewhereOf(git, store, repo);
+const ontoOf = async (repo: string): Promise<string> => {
+  const into = await elsewhereOf(git, repo);
   return into.ok && into.value !== null ? into.value : checkoutBranch(repo);
 };
 
@@ -94,10 +94,10 @@ export const checkoutBranch = async (repo: string): Promise<string> => {
   return here.ok ? here.value.trim() : '';
 };
 
-/** **Your landing branch**: your rule's, else the repo's default — `origin`'s, else `main` or `master`. '' where it has none. */
-const homeOf = async (store: Pick<Store, 'byKind'>, repo: string): Promise<string> => {
-  const rule = preferencesFor(store, repo).into;
-  if (rule !== null) return rule.value;
+/** **Your landing branch**: your setting's, else the repo's default — `origin`'s, else `main` or `master`. '' where it has none. */
+const homeOf = async (repo: string): Promise<string> => {
+  const set = settingIn('into', repo);
+  if (set !== null) return set.value;
   const origin = await git(repo, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);
   if (origin.ok && origin.value.trim() !== '') return origin.value.trim().replace(/^origin\//u, '');
   for (const name of ['main', 'master']) if ((await git(repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${name}`])).ok) return name;
@@ -191,7 +191,7 @@ const mayCount = (row: Outside, onto: string, home: string): boolean =>
 export const landedOutside = async (deps: { readonly store: Store; readonly bus: EventBus }, repo: string, row: Outside, onto: string): Promise<Result<boolean, Error>> => {
   const base = row.base ?? '';
   // The branch the work lands on is its landing branch (task row 123): kept with it, it is the one meant, whichever it is.
-  const home = row.landsOn ?? (await homeOf(deps.store, repo));
+  const home = row.landsOn ?? (await homeOf(repo));
   if (!mayCount(row, onto, home) || !(await inHistory(repo, { branch: row.branch, base }, onto))) return ok(false);
   const own = await holdsOwn(deps.store, repo, { ...row, base });
   if (!own.ok || !own.value) return own.ok ? ok(false) : own;
@@ -205,7 +205,7 @@ export const landedOutside = async (deps: { readonly store: Store; readonly bus:
 export const judgedInHome = async (deps: { readonly store: Store; readonly bus: EventBus; readonly repo: string }, goalId: string): Promise<boolean> => {
   const work = workOf(deps.store, goalId);
   if (work === null) return false;
-  const saved = await landedOutside(deps, deps.repo, { ...work, vouched: true }, work.landsOn ?? (await homeOf(deps.store, deps.repo)));
+  const saved = await landedOutside(deps, deps.repo, { ...work, vouched: true }, work.landsOn ?? (await homeOf(deps.repo)));
   if (!saved.ok) throw saved.error;
   return saved.value;
 };
@@ -269,7 +269,7 @@ const finished = (store: Store): readonly Work[] => {
  *  branch it lands on (task row 123) — one kept with it, else yours — and `seen` is those branches' tips as last read.
  *  A row that cannot be read stops the sweep with its error, and the tips stay unseen so the next turn reads them again. */
 export const sweptOnto = async (deps: { readonly store: Store; readonly bus: EventBus; readonly repo: string }, seen: string): Promise<Result<string, Error>> => {
-  const onto = await ontoOf(deps.store, deps.repo);
+  const onto = await ontoOf(deps.repo);
   const rows = finished(deps.store).map((row) => ({ row, onto: row.landsOn ?? onto }));
   const branches = [...new Set([onto, ...rows.map((r) => r.onto)])].filter((b) => b !== '');
   const tips = await Promise.all(branches.map(async (b) => `${b}@${await tipOf(deps.repo, b)}`));
@@ -280,7 +280,7 @@ export const sweptOnto = async (deps: { readonly store: Store; readonly bus: Eve
   const moved = new Set(branches.filter((_, i) => !was.has(tips[i] ?? '')));
   // Where a row names no branch of its own its home is yours, read once for the sweep and not once per row (task row 123).
   let home: Promise<string> | undefined;
-  const homeOnce = (): Promise<string> => (home ??= homeOf(deps.store, deps.repo));
+  const homeOnce = (): Promise<string> => (home ??= homeOf(deps.repo));
   // Its checkout is given back as any merged row's is (`reclaim.ts reclaimOnMerge`).
   for (const r of rows) {
     if (!moved.has(r.onto)) continue;

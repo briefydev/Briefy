@@ -5,8 +5,7 @@ import { filesOf } from './anchors.js';
 import type { Compiled } from './compile.js';
 import { plural } from '../core/words.js';
 import { DECISION_SHAPE, KIND_HELP, type MemoryKind } from './kinds.js';
-import { compileRule } from './ratchet.js';
-import { heldBy, memoryRef, type Strength } from './rules.js';
+import { memoryRef } from './rules.js';
 import { newerNote, newerOf } from './newer.js';
 import { memoryScopeOf } from './store-memories.js';
 
@@ -33,15 +32,6 @@ const expiry = (m: Memory, now: number): string => {
   return `expires in ${String(days)}d`;
 };
 
-/** What a **rule** row adds (P11): how strongly it is held, where it holds, and how often it has actually
- *  stopped something. A list where the advice sits among the denials reading exactly like them is how
- *  "followed strictly" stops being true without anybody noticing.
- *
- *  The strength comes from the ratchet, which is where the compiler put it when the rule was written; a rule
- *  with no ratchet row is read from its own text, so a store written before the ratchet still says something
- *  true rather than nothing. */
-export type Strengths = (m: Memory) => { readonly strength: Strength; readonly fired: number } | null;
-
 const scopeOf = (m: Memory): string => {
   const scope = memoryScopeOf(m);
   if (!scope.ok) return `scope error: ${scope.error}`;
@@ -49,31 +39,17 @@ const scopeOf = (m: Memory): string => {
   return scope.value.kind === 'global' ? 'everywhere' : 'this repo';
 };
 
-const strengthLine = (m: Memory, at: Strengths): string => {
-  if (m.kind !== 'rule') return ` · ${scopeOf(m)}`;
-  const held = at(m) ?? { strength: compileRule(m.text).target, fired: 0 };
-  return ` · ${held.strength}: ${heldBy(held.strength, m.text)} · ${scopeOf(m)} · fired ${String(held.fired)}×`;
-};
-
-/** One line per fact: id, kind, the fact, its source, expiry and applicability — and, for a rule, what will
- *  actually hold it; on a fact a later one says otherwise, which (task row 76), so `/forget` can settle it. */
-export const memoryLines = (rows: readonly Memory[], now: number, at: Strengths = () => null): readonly string[] => {
+/** One line per fact: id, kind, the fact, its source, expiry and where it holds; on a fact a later one says otherwise,
+ *  which, so `/forget` can settle it. */
+export const memoryLines = (rows: readonly Memory[], now: number): readonly string[] => {
   const newer = newerOf(rows);
   return rows.map((m) => {
     const why = m.why === '' ? '' : ` — why: ${m.why}`;
     const sure = m.provenance === 'user' ? '' : ` · ${String(Math.round(m.confidence * PERCENT))}% sure`;
     const n = newer.get(m.id);
     const later = n === undefined ? '' : ` · ${newerNote(n, { cite: memoryRef })}`;
-    return `${memoryRef(m.id)} ${m.kind}: ${m.text}${why} · from ${m.source} (${m.provenance})${sure} · ${expiry(m, now)}${strengthLine(m, at)}${later}`;
+    return `${memoryRef(m.id)} ${m.kind}: ${m.text}${why} · from ${m.source} (${m.provenance})${sure} · ${expiry(m, now)} · ${scopeOf(m)}${later}`;
   });
-};
-
-/** The ratchet as a listing wants it, off a store. Kept here rather than at the call site so `/memory`, the
- *  phone and anything else that lists rules read the same two facts the same way (R7). */
-export const strengthsIn = (store: Pick<Store, 'ratchetOf'>): Strengths => (m) => {
-  const row = store.ratchetOf(m.id);
-  const held = row.ok ? row.value : null;
-  return held === null ? null : { strength: held.target, fired: held.fired };
 };
 
 /** The day a fact was filed, as the ledger dates it. */

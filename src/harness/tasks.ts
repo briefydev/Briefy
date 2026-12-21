@@ -20,7 +20,7 @@ import { STARTUP_HOLD, startupFailure } from './silence.js'; import { loadedRefu
 import { createGate } from './gate.js'; import { quotaWaiting, retryQuota } from './quota.js';
 import { createParking, SHELVED, type Checkpointed } from './parking.js';
 import { afterRefusal, onto, type Next as Judged, type Refusals } from './recourse.js';
-import { verifyWorktree } from './verify.js'; import { heardBy, verifiedRows, rulesOf } from './verified-check.js'; import { withCheckWaiting } from './check-lane.js'; import { watchGate } from './gate-run.js';
+import { verifyWorktree } from './verify.js'; import { heardBy, verifiedRows } from './verified-check.js'; import { withCheckWaiting } from './check-lane.js'; import { watchGate } from './gate-run.js';
 import { readied } from './readied.js'; import { inputBasis, preparedProgress, projectionAfterMetadata, projectionLine, needsFreshInput, type RequestBasis } from './task-completion.js'; import { createCompletions } from './completion-run.js';
 import { keptTells, queuedTells, tellPaused, tellRunning } from './tell-card.js';
 import { earlyStep, fromTheUser, taken, type Step } from './early-ask.js';
@@ -177,7 +177,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
       taskId,
       cwd: lease.worktree.path, base: lease.worktree.base,
       // On a clean, committed tree the watch runs the verifier's own gate, as the verifier reads it (`gate-run.ts`).
-      jail: lease.jail, busy: () => holds.busy(taskId), gate: watchGate({ lease, row: () => rowOf(taskId), rules: () => rulesOf(o) }),
+      jail: lease.jail, busy: () => holds.busy(taskId), gate: watchGate({ lease, row: () => rowOf(taskId) }),
       check: check ?? null,
       bus: o.bus,
       onRow: bindTaskOwner((line, excerpt) => { board(o, taskId, { checks: line, excerpt }); }, lease.ownerCheck),
@@ -198,11 +198,11 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   const verify = async (p: Progress, r: Leg, l: Loop): Promise<Judged> => {
     const ready = await readReport(p, r, l); if (!('report' in ready)) return ready;
     const checking = board(o, p.taskId, { state: 'verifying', fromStates: ['running'] }); if (!checking.ok) return { outcome: err(checking.error.message) }; leaving.checking(p.taskId, ready.report, p.request ?? '');
-    const ruled = rulesOf(o); const at = await completions.before(p); if (!at.ok) { leaving.checked(p.taskId); return completions.refused(p, at.error); } let swapped = false; const watchedAgain = async (n: Judged): Promise<Judged> => (swapped && 'retry' in n ? { ...n, p: { ...(n.p ?? p), progress: await progressFor(p.taskId, p.lease) } } : n);
+    const at = await completions.before(p); if (!at.ok) { leaving.checked(p.taskId); return completions.refused(p, at.error); } let swapped = false; const watchedAgain = async (n: Judged): Promise<Judged> => (swapped && 'retry' in n ? { ...n, p: { ...(n.p ?? p), progress: await progressFor(p.taskId, p.lease) } } : n);
     // The gate on screen (fix 5): the row says which checks are running while they run. Only implement mode runs any. The
     // watch stops before its checkout's packages are swapped (`verify.ts ownInstall`): its run would read the swap as red.
-    o.bus.emit({ type: 'task.verifying', taskId: p.taskId, checks: p.mode === 'implement' ? [...ready.checks.checks, ...ruled].map((c) => c.name) : [] });
-    const v = await withCheckWaiting((line) => { waiting(o, p.taskId, line); }, () => verifyWorktree({ cwd: p.lease.worktree.path, repo: p.lease.worktree.repo, base: ready.base, mode: p.mode, report: ready.report, jail: p.lease.jail, brief: requestLine(p), briefId: p.briefId, ruleChecks: ruled, sentBack: heardBy(o.store, p.taskId, l.refused.retries), checksRef: ready.checks.ref, ownInstall: { before: () => { swapped = true; p.progress.stop(); } }, ...(o.browse === undefined ? {} : { browse: browseOnTask(o, p, { alert: onAlert(p), held: (next) => { p = next; active.set(p.taskId, p.lease); }, stopped: (next) => parking.killed(next.taskId) }) }) }));
+    o.bus.emit({ type: 'task.verifying', taskId: p.taskId, checks: p.mode === 'implement' ? ready.checks.checks.map((c) => c.name) : [] });
+    const v = await withCheckWaiting((line) => { waiting(o, p.taskId, line); }, () => verifyWorktree({ cwd: p.lease.worktree.path, repo: p.lease.worktree.repo, base: ready.base, mode: p.mode, report: ready.report, jail: p.lease.jail, brief: requestLine(p), briefId: p.briefId, sentBack: heardBy(o.store, p.taskId, l.refused.retries), checksRef: ready.checks.ref, ownInstall: { before: () => { swapped = true; p.progress.stop(); } }, ...(o.browse === undefined ? {} : { browse: browseOnTask(o, p, { alert: onAlert(p), held: (next) => { p = next; active.set(p.taskId, p.lease); }, stopped: (next) => parking.killed(next.taskId) }) }) }));
     leaving.checked(p.taskId); o.bus.emit({ type: 'task.verified', taskId: p.taskId, passed: v.passed, ungated: v.ungated === true, ...verifiedRows(v) });
     if (v.passed) { clearRefusal(o, p, l.refused); return watchedAgain(await completions.checked(p, { at: at.value, v }, { outcome: ok(ready.report) })); }
     const retrying = board(o, p.taskId, { state: 'running', fromStates: ['verifying'] }); if (!retrying.ok) return { outcome: err(retrying.error.message) };

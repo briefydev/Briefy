@@ -2,7 +2,6 @@
 // model that has none (`shell.ts`). One reading (`hard-limit.ts hardLimit`): a line that publishes, spends, reads a
 // secret or deletes past the project is a card. Every other line but a plain look is kept first, for `^Z`.
 import { resolve } from 'node:path';
-import { rulesSay } from '../harness/judge.js';
 import { nobodyAskedFor } from '../harness/never.js';
 import { inForce } from '../harness/shadow.js';
 import { onlyLooks, plainlyLooks } from '../harness/modes.js';
@@ -38,9 +37,8 @@ export const weighed = async (call: Command, ctx: ToolContext, walled = false): 
 };
 
 /** **Whether a call is the person's to answer, whatever the CLI's own settings allow** (2026-12-16): a folder's allow list
- *  let `gh repo create --public` and `cat .env` run with no card. A hard limit, a secret, or their own "ask me first". */
-export const asksFirst = async (act: { readonly tool: string; readonly input: unknown }, call: OwnCall, ctx: ToolContext): Promise<boolean> => {
-  if (rulesSay(ctx.store, act).kind === 'ask') return true;
+ *  let `gh repo create --public` and `cat .env` run with no card. A hard limit, or a secret. */
+export const asksFirst = async (call: OwnCall, ctx: ToolContext): Promise<boolean> => {
   if (call.kind === 'shell') return (await hardLimit(call.command, ctx, await turnScratch(ctx.cwd, ctx.turnId))) !== null;
   return call.kind === 'read' && secretRead(resolve(ctx.cwd, call.path));
 };
@@ -49,11 +47,11 @@ export const asksFirst = async (act: { readonly tool: string; readonly input: un
  *  waiting"): what the call is answered at once, or null where a card is the way (`hard-limit.ts AT_ONCE`). */
 export const skipped = (why: string | null, ctx: ToolContext): string | null => {
   const how = why === null ? undefined : AT_ONCE[why];
-  return how === undefined || nobodyAskedFor(ctx.store, ctx.repo, ctx.tasks.profile()) === null ? null : `not run: ${why ?? ''}, and on full-auto nobody is asked. ${how} Say so once in your answer and carry on with the rest.`;
+  return how === undefined || !nobodyAskedFor(ctx.tasks.profile()) ? null : `not run: ${why ?? ''}, and on full-auto nobody is asked. ${how} Say so once in your answer and carry on with the rest.`;
 };
 /** The same for a file of secrets the model's own harness would read (`own.ts secretRead`). */
 export const skippedRead = (path: string, ctx: ToolContext): string | null =>
-  secretRead(resolve(ctx.cwd, path)) && nobodyAskedFor(ctx.store, ctx.repo, ctx.tasks.profile()) !== null ? `not read: ${path} holds secrets, and on full-auto nobody is asked. The user can open it themselves. Say so once in your answer and carry on with the rest.` : null;
+  secretRead(resolve(ctx.cwd, path)) && nobodyAskedFor(ctx.tasks.profile()) ? `not read: ${path} holds secrets, and on full-auto nobody is asked. The user can open it themselves. Say so once in your answer and carry on with the rest.` : null;
 
 const SHOWN_CHARS = 160;
 /** The card's question: why it asks, then the command, shortened — a long one filled the card and cut its reason off. */

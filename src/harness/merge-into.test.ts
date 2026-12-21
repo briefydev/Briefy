@@ -220,14 +220,14 @@ describe('work lands on the branch your rule names, past your checkout (row 93)'
   it('lands as it always did where your checkout is on that branch, and says a branch the repo does not have', async () => {
     const r = await readyTask();
     keepRule({ store: r.store }, 'always merge into main', r.repo);
-    expect(await elsewhereOf(git, r.store, r.repo)).toEqual({ ok: true, value: null });
+    expect(await elsewhereOf(git, r.repo)).toEqual({ ok: true, value: null });
     keepRule({ store: r.store }, 'always merge into staging', r.repo);
-    const said = await elsewhereOf(git, r.store, r.repo);
+    const said = await elsewhereOf(git, r.repo);
     expect(said.ok ? '' : said.error).toMatch(/^your rule says merge into staging, and this repo has no branch staging — make it, or \/forget m\d+$/u);
     // A branch kept as a setting is taken back in the settings, not forgotten.
     holdSettings({ [r.repo]: { into: 'qa' } });
     try {
-      expect(await elsewhereOf(git, r.store, r.repo)).toEqual({ ok: false, error: 'your setting says merge into qa, and this repo has no branch qa — make it, or change the target branch in /settings' });
+      expect(await elsewhereOf(git, r.repo)).toEqual({ ok: false, error: 'your setting says merge into qa, and this repo has no branch qa — make it, or change the target branch in /settings' });
     } finally {
       holdSettings({});
     }

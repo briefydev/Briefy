@@ -14,7 +14,6 @@ import type { WorkerDeps } from './booted.js';
 import { browseRun, serving } from './browse-run.js';
 import { deviceRun } from './device-run.js';
 import { leg, type Progress, type TaskRunnerOptions } from './legs.js';
-import { liftsIn } from './floors.js';
 import { needsBrowser } from './delegated.js';
 import type { Effort } from './effort.js';
 import { driveInSession, type DriveTurn } from '../drive/worker.js';
@@ -91,7 +90,6 @@ export const browsersOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'bus' | 'curat
       const task = d.store.task(taskId);
       return task.ok ? task.value : null;
     },
-    lifts: () => liftsIn(d.store, d.repo),
     shotsFor: (taskId) => {
       const dir = join(paths.home, 'shots', taskId);
       mkdirSync(dir, { recursive: true });

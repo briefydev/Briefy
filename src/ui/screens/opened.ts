@@ -51,7 +51,7 @@ export const walkOf = (v: Viewed, width?: number): readonly (number | null)[] =>
 export const keysOf = (v: Viewed): readonly Hint[] => {
   if (v.kind === 'report') return [...v.report.keys, { key: 'r', label: 'reading tab' }];
   if (v.kind === 'memory') return v.memory.keys.map((k) => k.key === 'd' ? { ...k, label: rowAt(v.memory)?.kind === 'grant' ? 'revoke grant' : 'forget memory' } : k);
-  return v.kind === 'why' ? v.why.keys.map((k) => k.key === '/override' ? { key: 'o', label: 'override once' } : k.key === '/forget' ? { key: 'd', label: 'forget memory' } : k) : v.kind === 'gate' ? v.gate.keys : [];
+  return v.kind === 'why' ? v.why.keys.map((k) => k.key === '/forget' ? { key: 'd', label: 'forget memory' } : k) : v.kind === 'gate' ? v.gate.keys : [];
 };
 
 /** `width` is the room the view is laid out to — a dialog's, less its indent; the report is the one that reads it.

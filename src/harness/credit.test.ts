@@ -96,14 +96,14 @@ describe('the credit a repo’s commits carry', () => {
     ['no rule at all, the repo declaring no attribution', '', undefined, false],
   ] as const)('%s', async (_, rule, attribution, coauthor) => {
     const r = await landable({ attribution, rule });
-    expect((await creditOf(r.store, r.repo)).coauthor).toBe(coauthor);
+    expect((await creditOf(r.repo)).coauthor).toBe(coauthor);
   });
 
   it('is none where the team’s .briefy.json says never, whatever you said after it', async () => {
     const r = await readyTask({ before: declaring('briefy') });
     createCurator(r.store, createBus(), r.repo).propose({ text: 'never add co-author lines', kind: 'rule', source: '.briefy.json', provenance: 'user', here: true });
     createCurator(r.store, createBus()).propose({ text: 'allow co-author lines in every project', kind: 'rule', source: 'settings' });
-    expect(await creditOf(r.store, r.repo)).toEqual({ attribution: 'briefy', coauthor: false });
+    expect(await creditOf(r.repo)).toEqual({ attribution: 'briefy', coauthor: false });
   });
 
   it('where nothing falls back to a short form, asks the repo’s hook first: refused, the line is left out and said why', async () => {
@@ -371,7 +371,7 @@ describe('Briefy’s identity', () => {
 
   it('uses Briefy’s App address where the repo names none', async () => {
     const r = await credited(undefined);
-    expect(await creditOf(r.store, r.repo)).toEqual({ attribution: 'briefy', coauthor: true, line: BRIEFY_COAUTHOR });
+    expect(await creditOf(r.repo)).toEqual({ attribution: 'briefy', coauthor: true, line: BRIEFY_COAUTHOR });
     expect(await leasedTold(r)).toEqual({ credit: { attribution: 'briefy', coauthor: true, line: BRIEFY_COAUTHOR }, said: [] });
     // GitHub can show the App's logo with its bot address; the old address belonged to no GitHub account.
     await merged(r);
@@ -380,14 +380,14 @@ describe('Briefy’s identity', () => {
 
   it('is the one the repo’s .briefy.json names — a GitHub App’s bot address too — on every landing', async () => {
     const r = await credited(BOT);
-    expect(await creditOf(r.store, r.repo)).toEqual({ attribution: 'briefy', coauthor: true, line: BOT_LINE });
+    expect(await creditOf(r.repo)).toEqual({ attribution: 'briefy', coauthor: true, line: BOT_LINE });
     await merged(r);
     expect(coauthorsIn(lastMessage(r.repo))).toEqual([`${COAUTHOR_WORD} ${BOT}`]);
   });
 
   it.each(['Briefy', '<briefy@briefy.sh>', 'Briefy <briefy.sh>', 'Briefy <a@b>\nSigned-off-by: x <x@y>'])('refuses %j: no line goes in, and the caller is told why', async (identity) => {
     const r = await credited(identity);
-    const credit = await creditOf(r.store, r.repo);
+    const credit = await creditOf(r.repo);
     expect([credit.coauthor, credit.line, credit.refused]).toEqual([false, undefined, `.briefy.json identity ${JSON.stringify(identity)} is not one a co-author line can carry — write it as Name <address>`]);
     expect((await creditedWhereTaken({ git: inRepo, store: r.store, repo: r.repo }, 'Land task #7')).omitted).toBe(`without Briefy’s co-author line: ${credit.refused ?? ''}`);
     expect(await leasedTold(r)).toEqual({ credit: { attribution: 'briefy', coauthor: false }, said: [`#7 declared: without Briefy’s co-author line: ${credit.refused ?? ''}`] });

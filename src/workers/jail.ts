@@ -53,7 +53,7 @@ export type JailSpec = {
   readonly net: Net;
   /** The home whose secrets are hidden and whose vendor state directories stay writable. */
   readonly home: string;
-  /** Paths a never-rule names (M11.2): denied here, so the rule holds on a worker that has no pre-tool hook. */
+  /** Paths hidden from the worker, read and write, whatever hook its CLI does or does not have. */
   readonly denied: readonly string[];
   /** Readable but never writable, last: the main repo's hooks, config, HEAD and index (R20 review, B2), and the
    *  tags, `packed-refs` and reflog a worker was found rewriting through the shared store (bugs ledger 1). */

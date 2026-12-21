@@ -15,10 +15,8 @@ import { folderKey, repoKey } from '../core/same-path.js';
 import { marksOf } from '../core/theme.js';
 import type { SettingsView } from '../core/rpc.js';
 import type { SecretStore } from '../memory/store-secrets.js';
-import type { Store } from '../memory/store.js';
-import { preferencesFor, type Held, type Preferences } from '../memory/preferences.js';
 import { DEFAULT_FRESH } from '../core/prefer.js';
-import { DECLARATION } from './checks.js';
+import { settingIn } from '../core/setting.js';
 import type { TaskControls } from '../tools/types.js';
 import { detectJailBackend } from '../workers/jail.js';
 import { everyLease } from '../workers/egress-link.js';
@@ -35,7 +33,7 @@ import { BOOT_AT } from './up-marks.js';
 export type ViewDeps = {
   /** The folder the attachment stands for: what the per-folder fields are keyed by, as their writers key them. */
   readonly cwd: string;
-  readonly store: Pick<SecretStore, 'hasDoor' | 'loginOrigins'> & Pick<Store, 'byKind'>;
+  readonly store: Pick<SecretStore, 'hasDoor' | 'loginOrigins'>;
   readonly tasks: Pick<TaskControls, 'effort' | 'reviewMode' | 'suggestMode' | 'roomClis'>;
   readonly fleet: () => FleetStatus;
   /** The repo the attachment serves, '' for a folder git has never seen: where a rule can be kept for this folder alone. */
@@ -44,17 +42,17 @@ export type ViewDeps = {
   readonly config?: string;
 };
 
-/** Where a preference holds, as the dialog says it: the team's file, this repo, or every repo (task row 93). */
-const whereOf = (h: Held<unknown>): 'here' | 'everywhere' | 'team' => (h.source === DECLARATION ? 'team' : h.repo === null ? 'everywhere' : 'here');
+/** Where a setting holds, as the dialog says it: this repo, or every repo. */
+const whereOf = (here: boolean): 'here' | 'everywhere' => (here ? 'here' : 'everywhere');
 const RULE_KINDS = ['fresh', 'coauthor', 'into', 'way'] as const;
 
-/** Your rules that set how Briefy works, each with the rule that says it (`memory/preferences.ts`). */
-const rulesOf = (p: Preferences, repo: string | undefined): SettingsView['rules'] => ({
-  fresh: p.fresh?.value ?? DEFAULT_FRESH,
+/** Your settings that set how Briefy works, each with where it holds (`core/setting.ts`). */
+const rulesOf = (repo: string): SettingsView['rules'] => ({
+  fresh: settingIn('fresh', repo)?.value ?? DEFAULT_FRESH,
   here: repo !== '',
   held: RULE_KINDS.flatMap((kind) => {
-    const h = p[kind];
-    return h === null ? [] : [{ kind, value: h.value, id: h.id, where: whereOf(h) }];
+    const h = settingIn(kind, repo);
+    return h === null ? [] : [{ kind, value: h.value, where: whereOf(h.here) }];
   }),
 });
 
@@ -88,7 +86,7 @@ export const readSettings = async (d: ViewDeps): Promise<SettingsView> => {
     chatgpt: holdsPlan(d.store),
     nativeCodex: { ...config.nativeCodex, command: await nativeLoginCommand(), usage: await nativeUsage() },
     keys: [...keyRows()],
-    rules: rulesOf(preferencesFor(d.store, d.repo ?? ''), d.repo),
+    rules: rulesOf(d.repo ?? ''),
     drives: ((await d.tasks.roomClis?.()) ?? []).map((c) => ({ name: c.name ?? c.id, login: c.login ?? 'ready', ...(c.signIn?.plan === undefined ? {} : { plan: c.signIn.plan }) })),
     about: { version: runningVersion() ?? '', build: buildStamp(), bootAt: BOOT_AT, home: paths.home, jail: jailWord(), latest: config.update.latest, checkedAt: config.update.checkedAt, checks: config.update.check, auto: config.update.auto, skipped: [...unreadFields(config)] },
   };

@@ -22,11 +22,11 @@ const consequences = (f: Freshness, work: string): Readonly<Record<string, strin
 });
 
 /** What full-auto takes, and says: the upstream where it holds all the checkout has, else the checkout. */
-const decided = (d: Deps, goalId: string, f: Freshness, o: { readonly work: string; readonly rule: string; readonly when: string }): string | undefined => {
+const decided = (d: Deps, goalId: string, f: Freshness, o: { readonly work: string; readonly when: string }): string | undefined => {
   const from = f.ahead === 0 ? f.at : undefined;
   const { work } = o;
   const what = from === undefined ? `cut the branch for ${work} from your ${f.branch}, ${plural(f.behind, 'commit')} behind ${f.upstream} — \`git pull\` brings them in` : `cut the branch for ${work} from ${f.upstream} — your ${f.branch} is ${plural(f.behind, 'commit')} behind it`;
-  d.bus.emit({ type: 'supervisor.decided', taskId: goalId, what: `${what}${o.when}`, outcome: 'allowed', rule: o.rule, lift: '', until: 0, routine: false });
+  d.bus.emit({ type: 'supervisor.decided', taskId: goalId, what: `${what}${o.when}`, outcome: 'allowed', rule: '', lift: '', until: 0, routine: false });
   return from;
 };
 
@@ -35,11 +35,10 @@ export const goalBase = async (d: Deps, goalId: string): Promise<string | undefi
   const f = await freshness(d.repo);
   if (f === null || f.behind === 0) return undefined;
   const work = workNamed(goalId, '', d.store);
-  const nobody = nobodyAskedFor(d.store, d.repo, d.dial());
-  if (nobody !== null) return decided(d, goalId, f, { work, rule: nobody.rule, when: '' });
+  if (nobodyAskedFor(d.dial())) return decided(d, goalId, f, { work, when: '' });
   const answer = await d.asker.ask(question(f, work), [f.upstream, yours(f)], { kind: 'question', dialTakes: true, consequences: consequences(f, work) });
   if (answer === f.upstream) return f.at;
   if (answer === yours(f)) return undefined;
   // Nobody there to answer, or the dial moved to full-auto under the card: as full-auto would, and said so.
-  return decided(d, goalId, f, { work, rule: '', when: ' — nobody answered the card' });
+  return decided(d, goalId, f, { work, when: ' — nobody answered the card' });
 };

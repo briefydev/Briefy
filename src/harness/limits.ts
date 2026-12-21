@@ -4,14 +4,8 @@
 //   1. the defaults in `core/budgets.ts`;
 //   2. `limits` in `~/.briefy/config.json` — the daemon's own, live, so a number changed there is in force from
 //      the next spawn without a restart;
-//   3. the owner's settings (`core/setting.ts`), then their standing rules — "run at most 3 workers here" — both
-//      live for the same reason;
+//   3. the owner's settings (`core/setting.ts`), live for the same reason;
 //   4. `limits` in a repo's committed `.briefy.json`, which wins where it speaks.
-//
-// **A rule sits under the declaration**, which is not the obvious order. A rule is global memory (A7: rules,
-// feedback and who you are are not one repo's), so one typed while attached to repo B is stored with no repo at
-// all and would otherwise override a number repo A had committed *about itself*. So: a rule is the owner's
-// standing word wherever a repo has not said otherwise, and a declaration is about one repo and wins there.
 //
 // **Money is the settings' (`/budget`).** The **goal's** dollars are enforced by the floors (`floors.ts goalCeiling`),
 // so this only *reports* that number. The **day** is P14's: a file may set it, and the owner's setting sets it over
@@ -23,23 +17,16 @@
 // is settable from anywhere, because the spend a ceiling is compared against is the whole daemon's day either way
 // (`spend.ts`).
 import { cpus, totalmem } from 'node:os';
-import { DEFAULT_LIMITS, fleetWorkersOf, holdsNote, limitsOfRules, machineBytes, machineCores, machineHolds, resolveLimits, startBytes, type Count, type FleetRule, type LimitName, type LimitPatch, type Limits, type Machine } from '../core/limits.js';
+import { holdsNote, machineBytes, machineCores, machineHolds, resolveLimits, startBytes, type Count, type LimitName, type LimitPatch, type Limits, type Machine } from '../core/limits.js';
 import type { Admission, Start } from '../core/pressure.js';
 import type { SlotCaps } from '../core/semaphore.js';
-import { ownSource } from '../memory/curator.js';
-import type { Store } from '../memory/store.js';
-import { goalCeiling, liftsIn, spendSaid } from './floors.js';
-import type { Lift } from '../memory/rules.js';
+import { goalCeiling } from './floors.js';
 import { countsSet, settingIn } from '../core/setting.js';
 
-/** What a repo contributes, recorded when it attaches: its declaration read once from the checkout, and its
- *  rules read live — a rule written this minute holds from the next spawn. `lifts` is the money half of the
- *  same rules, already parsed by P12's grammar. */
-type RepoLimits = { readonly declared: LimitPatch; readonly rules: () => readonly string[]; readonly lifts: () => readonly Lift[] };
 
 /** Every limit as it stands, with the one thing a number alone cannot say: what was asked for, and what this
  *  machine will actually hold (the addendum). */
-type LimitView = { readonly limits: Limits; readonly asked: number; readonly holds: number; readonly note: string; /** What the owner's own rules set — read back on `/status` (P14). */ readonly rules: LimitPatch };
+type LimitView = { readonly limits: Limits; readonly asked: number; readonly holds: number; readonly note: string; /** What the owner's settings set — read back on `/status`. */ readonly settings: LimitPatch };
 
 /** What `/status` is asked for, and what the bar's right side needs (P14): the live queue, the limits behind it, the
  *  one line a shut vendor window is worth, and why fewer run than the limit (`slowed`: `plan 96% used`, or ''). */
@@ -55,14 +42,14 @@ export type Fleet = {
   /** This repo's limits — '' for the daemon's own, which is what a bare folder and the semaphore's global cap read. */
   readonly of: (repo: string) => Limits;
   readonly view: (repo: string) => LimitView;
-  /** A repo attached: its declaration and its rules join the fold from now on. */
-  readonly attach: (repo: string, src: RepoLimits) => void;
+  /** A repo attached: what its checkout declared joins the fold from now on. */
+  readonly attach: (repo: string, declared: LimitPatch) => void;
   /** What the WIP semaphore asks at every decision (`core/semaphore.ts`): the daemon's cap under the plan's pace when it
    *  presses (`core/pressure.ts`) — only for a start placed on that plan; the machine's load cuts no count. */
   readonly caps: SlotCaps;
   /** Why a start placed as `start` is slowed right now — `plan 82% used, memory 12% free` — or '' when nothing presses it. */
   readonly slowed: (start?: Start) => string;
-  /** How many workers this machine holds at once, with no repo's rules read: what a queued row names (P14). */
+  /** How many workers this machine holds at once, with no repo's limits read: what a queued row names (P14). */
   readonly holds: () => number;
   /** A booted spare of this adapter weighs this much here (P15): the ceiling divides by the heaviest one weighed. */
   readonly weigh: (adapter: string, bytes: number) => void;
@@ -91,21 +78,16 @@ const thisMachine = (): Machine => ({ totalBytes: totalmem(), cores: cpus().leng
 /** No pressure at all: the cap is the owner's number under the machine's ceiling, and nothing else. */
 const UNPRESSED = (cap: number): Admission => ({ cap, why: '' });
 
-const NO_RULES = (): readonly FleetRule[] => [];
-
 /** How many of the latest checks weighed a check lane's booking reads the heaviest of. */
 const RECENT_CHECKS = 10;
 
 /** `pressure` slows starts by the plan's pace (`harness/pressure.ts`); it only ever lowers the
- *  daemon's cap, so `of`, `view` and `/status` still read the owner's own numbers. `rules`: every repo's rules, read live,
- *  for the count a rule sets across all of them (S198) — the daemon's cap read no rule at all before, so "workers 2"
- *  held no slot and the default six ran after a restart. `budget`: the bytes free memory leaves of the machine's share
+ *  daemon's cap, so `of`, `view` and `/status` still read the owner's own numbers. `budget`: the bytes free memory leaves of the machine's share
  *  (`harness/pressure.ts`); without it, memory holds nothing back. `login`: the sessions one login holds at once
  *  (`core/pressure.ts loginCap`); without it, a login holds as many as the daemon's cap. */
-export const createFleet = (o: { readonly global: () => LimitPatch; readonly machine?: Machine; readonly pressure?: (cap: number, start?: Start) => Admission; readonly login?: (start?: Start) => Admission | null; readonly budget?: (ceiling: number) => number | null; readonly cpuBudget?: (ceiling: number) => number; readonly rules?: () => readonly FleetRule[]; /** How the count is made (`core/limits.ts Count`), read live: `scale.countFollowsMemory`. */ readonly count?: () => Count }): Fleet => {
+export const createFleet = (o: { readonly global: () => LimitPatch; readonly machine?: Machine; readonly pressure?: (cap: number, start?: Start) => Admission; readonly login?: (start?: Start) => Admission | null; readonly budget?: (ceiling: number) => number | null; readonly cpuBudget?: (ceiling: number) => number; /** How the count is made (`core/limits.ts Count`), read live: `scale.countFollowsMemory`. */ readonly count?: () => Count }): Fleet => {
   const pressed = o.pressure ?? UNPRESSED;
-  const fleetRules = o.rules ?? NO_RULES;
-  const repos = new Map<string, RepoLimits>();
+  const repos = new Map<string, LimitPatch>();
   const host = o.machine ?? thisMachine();
   const weights = new Map<string, number>();
   const cpu = new Map<string, number>();
@@ -122,22 +104,11 @@ export const createFleet = (o: { readonly global: () => LimitPatch; readonly mac
   /** Only this adapter's worker, else the heaviest weighed, else the measured constant.
    *  A waiting worker holds no check bytes; the check lane books those when it runs. */
   const costOf = (start?: Start): number => startBytes((start === undefined ? undefined : weights.get(start.adapter)) ?? heaviest());
-  const liftsOf = (repo: string): readonly Lift[] => repos.get(repo)?.lifts() ?? [];
-
-  /** What the owner's rules ask for here: the daemon's own count, then this repo's — the worker counts `core/limits.ts`
-   *  reads out of a rule. Money is not here: the owner's spend rules are said over the folded answer, below. */
-  const rulesIn = (repo: string): LimitPatch => {
-    const src = repos.get(repo);
-    return { ...fleetWorkersOf(fleetRules(), o.global().workers ?? DEFAULT_LIMITS.workers), ...(src === undefined ? {} : repoScoped(limitsOfRules(src.rules()))), ...countsSet(repo) };
-  };
 
   const of = (repo: string): Limits => {
-    const lifts = liftsOf(repo);
-    const folded = resolveLimits({ global: o.global(), repo: repoScoped(repos.get(repo)?.declared ?? {}), rules: rulesIn(repo), machine: machineNow(), ...count() });
-    // The day is the files' until the owner says a number: their newest `spend up to $N a day` is the day, over any
-    // file, up or down (task row 75). **The goal's dollars are not ours at all** — the floors enforce `goalCeiling`,
-    // and a second number here would be a ceiling `/status` reports and nothing holds anyone to (R7).
-    return { ...folded, dayUsd: settingIn('dayUsd', repo)?.value ?? spendSaid(lifts, 'day') ?? folded.dayUsd, goalUsd: goalCeiling(lifts, repo) };
+    const folded = resolveLimits({ global: o.global(), repo: repoScoped(repos.get(repo) ?? {}), settings: countsSet(repo), machine: machineNow(), ...count() });
+    // The day is the files' until the owner sets one with `/budget day`; the goal's dollars are the floors' own.
+    return { ...folded, dayUsd: settingIn('dayUsd', repo)?.value ?? folded.dayUsd, goalUsd: goalCeiling(repo) };
   };
   return {
     of,
@@ -145,10 +116,10 @@ export const createFleet = (o: { readonly global: () => LimitPatch; readonly mac
       const limits = of(repo);
       const asked = o.global().workers ?? limits.workers;
       const holds = machineHolds(machineNow(), count());
-      return { limits, asked, holds, note: holdsNote(asked, holds), rules: rulesIn(repo) };
+      return { limits, asked, holds, note: holdsNote(asked, holds), settings: countsSet(repo) };
     },
-    attach: (repo, src) => {
-      repos.set(repo, src);
+    attach: (repo, declared) => {
+      repos.set(repo, declared);
     },
     caps: {
       all: (start) => pressed(of('').workers, start).cap,
@@ -181,24 +152,3 @@ export const createFleet = (o: { readonly global: () => LimitPatch; readonly mac
     checkBytes: () => checkPeak() ?? null,
   };
 };
-
-/** The rule texts this repo is held to, as the fleet reads them: the owner's global rules and this repo's own.
- *  The same read `harness/never.ts` makes — one store, one kind, no second table (R7). */
-export const ruleTextsFor = (store: Store, repo: string): readonly string[] => {
-  const rules = store.byKind('rule', repo);
-  return rules.ok ? rules.value.map((m) => m.text) : [];
-};
-
-/** Every rule the daemon keeps, every repo's, as its own cap reads them (S198): with where each holds and who said it,
- *  since only the owner's own words set the daemon's count, and one repo's may only lower it (`fleetWorkersOf`). */
-export const fleetRulesOf = (store: Store) => (): readonly FleetRule[] => {
-  const rules = store.byKind('rule');
-  return rules.ok ? rules.value.map((m) => ({ text: m.text, everywhere: m.repo === null, own: ownSource(m.source) })) : [];
-};
-
-/** Everything a repo contributes, from the one store: what it declared, its rules, and the lifts in them. */
-export const repoLimitsOf = (store: Store, repo: string, declared: LimitPatch): RepoLimits => ({
-  declared,
-  rules: () => ruleTextsFor(store, repo),
-  lifts: () => liftsIn(store, repo),
-});

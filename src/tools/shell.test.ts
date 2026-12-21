@@ -523,9 +523,9 @@ describe('an undo snapshot instead of a card', () => {
     const dir = await folder();
     for (const [name, text] of [['.env', 'KEY=1'], ['.env.example', 'KEY=']] as const) writeFileSync(join(dir, name), text);
     const ctx = { ...toolCtx(dir), ...dialAt('full-auto') };
-    const asks = (command: string): Promise<boolean> => asksFirst({ tool: 'Bash', input: { command } }, { kind: 'shell', command }, ctx);
+    const asks = (command: string): Promise<boolean> => asksFirst({ kind: 'shell', command }, ctx);
     expect(await Promise.all(['grep -rn process.env.OPENAI_API_KEY src', 'cat .env.example', 'cat .env', 'gh repo create x --public'].map(asks))).toEqual([false, false, true, true]);
-    expect(await asksFirst({ tool: 'Read', input: {} }, { kind: 'read', path: '.env' }, ctx)).toBe(true);
+    expect(await asksFirst({ kind: 'read', path: '.env' }, ctx)).toBe(true);
   });
 
   onHost('asks nothing past the cap, and once for a delete past the project and for someone else’s line', async () => {

@@ -4,18 +4,14 @@ import { assembleBrief, type Assembled, type Item, type SegmentSpec } from '../c
 import { BRIEF } from '../core/budgets.js';
 import { dismissed, type MemoryKind } from './kinds.js';
 import { IMPORTED } from './keep.js';
-import { briefysOwn } from './rules.js';
 import { taskMemoryContext, type Memory, type Store } from './store.js';
 import { newerNote, newerOf, type Newer } from './newer.js';
-import { isWhen } from './when.js';
-import { withDefaults } from './preferences.js';
+import { COAUTHOR_OFF } from '../core/prefer.js';
+import { settingIn } from '../core/setting.js';
 import { applicableMemory, memoryGoalOf, type MemoryContext } from './store-memories.js';
 
 export type Compiled = {
   readonly rules: string;
-  /** What Briefy itself acts on (task row 114, `rules.ts briefysOwn`): told to the chat — which is Briefy — as settings,
-   *  and to no agent. */
-  readonly settings: string;
   readonly card: string;
   readonly feedback: string;
   readonly profile: string;
@@ -90,22 +86,22 @@ const unproven = (store: Store, repo: string): ReadonlySet<number> => {
   return new Set(decided.value.filter((m) => m.provenance === 'worker').map((m) => m.id));
 };
 
+/** The co-author setting, said to every agent: off until the owner turns it on. Id 0 is no row, so nothing to `/forget`. */
+const COAUTHOR_OFF_ROW: Memory = { id: 0, at: 0, kind: 'rule', text: COAUTHOR_OFF, tags: [], source: 'setting', provenance: 'user', confidence: 1, expiresAt: null, why: 'your co-author setting', confirmed: 0, repo: null };
+const coauthorRule = (repo: string): readonly Memory[] => (settingIn('coauthor', repo)?.value === 'on' ? [] : [COAUTHOR_OFF_ROW]);
+
 /** The four prefix segments from memory, each within its R14 cap; nothing is truncated mid-rule. `repo` keeps another
  *  repo's facts out of this one's (A7): its project facts and decisions, and since row 53 a line taught for it. */
 const partsOf = (store: Store, repo: string, say: Say, o: { readonly seen?: Memory[]; readonly held?: ReadonlySet<number> } = {}): readonly Part[] => {
   const seen = o.seen ?? [];
   const held = o.held ?? unproven(store, repo);
   const context: MemoryContext = { repo, goalId: say.goalId ?? null, taskGoalOf: (id) => taskMemoryContext(store, repo, id).goalId ?? null };
-  const rules = withDefaults(read(store, 'rule', context, seen), repo);
+  const rules = [...read(store, 'rule', context, seen), ...coauthorRule(repo)];
   // A worker's project facts — its lessons, kept until 2026-12-13 — are not the card's (row 52), nor handed at all now.
   // Worker decisions are candidates, not settled instructions (`unproven`).
   const card = [...read(store, 'project', context, seen).filter((m) => m.provenance !== 'worker'), ...read(store, 'decision', context, seen).filter((m) => m.provenance !== 'worker' && !held.has(m.id))];
   return [
-    // An agent reads the rules it can act on (task row 114): Briefy's own settings are Briefy's to act on.
-    segment('rules', BRIEF.rules, rules.filter((m) => !briefysOwn(m.text))),
-    // A when-rule is briefy's to act on, never a model's to read (task row 87): "say continue" in a worker's brief is an
-    // order nobody gave it — and that holds for the chat too.
-    segment('settings', BRIEF.rules, rules.filter((m) => briefysOwn(m.text) && !isWhen(m.text))),
+    segment('rules', BRIEF.rules, rules),
     segment('card', BRIEF.card, card, { say, newer: newerOf(card) }),
     segment('feedback', BRIEF.feedback, read(store, 'feedback', context, seen)),
     segment('profile', BRIEF.profile, read(store, 'user', context, seen)),
@@ -136,7 +132,6 @@ export const compileMemory =(store: Store, repo: string, say: Say = {}): Compile
   const text = (name: string): string => parts.find((p) => p.spec.name === name)?.made.text.replace(/^## \w+\n/u, '') ?? '';
   const compiled: Compiled = {
     rules: text('rules'),
-    settings: text('settings'),
     card: text('card'),
     feedback: text('feedback'),
     profile: text('profile'),

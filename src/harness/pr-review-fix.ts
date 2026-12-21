@@ -17,7 +17,7 @@ import { OWN_MARK } from './pr-read.js';
 import { PROOF_HEADING } from './prove.js';
 import { commentBodies } from './issues.js';
 import { git } from './results.js';
-import { mayBriefy } from './judge.js';
+import { mayBriefy } from './own-delivery.js';
 import { sayPr } from './pr-open.js';
 
 const MENTION = /@briefy\s+fix\b/iu;
@@ -101,9 +101,8 @@ export const reviewFixes = (d: { readonly gh: Gh; readonly cwd: string; readonly
     return said === 'allow' ? null : 'you kept it here';
   };
   const landed = async (row: TaskRow, pr: Askable): Promise<void> => {
-    // A teammate's comment is no permission: the push meets the owner's rules and the jail's word, then asks on a card
-    // unless a standing word covers it. A refusal is said on the task; the PR is told only that the fix is held.
-    const allowed = await mayBriefy({ store: d.store, unattended: true }, 'push', `the fix #${row.id} to ${pr.branch} on origin`);
+    // A teammate's comment is no permission: the push meets the jail's word, then asks on a card. A refusal is said on the task; the PR is told only that the fix is held.
+    const allowed = mayBriefy({ unattended: true }, 'push');
     const held = allowed.ok ? await heldBack(row, pr) : allowed.error;
     if (held !== null) {
       sayPr(d, row.id, `PR #${String(pr.number)}: fix #${row.id} did not push — ${held} · stopped here, it is yours`);

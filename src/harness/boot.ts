@@ -13,7 +13,7 @@ import { createSemaphore, type Semaphore } from '../core/semaphore.js';
 import { checkQueue } from './check-lane.js'; import { receiptsIn } from './receipts.js';
 import { checkpointsOff } from './checkpoints.js';
 import { asLimitPatch } from '../core/limits.js';
-import { createFleet, fleetRulesOf, type Fleet } from './limits.js';
+import { createFleet, type Fleet } from './limits.js';
 import { CALM_LOAD, createPressure, type Pressure } from './pressure.js';
 import { err, ok, toError, type Result } from '../core/result.js'; import { paths } from '../core/paths.js';
 import { withoutCancellation } from '../core/abort.js'; import { log } from '../core/log.js';
@@ -136,7 +136,7 @@ export const bootShared = async (o: BootOptions): Promise<Result<Shared, string>
   const pressure = createPressure({ bus, load: o.load ?? (() => CALM_LOAD), ...(o.memory === undefined ? {} : { memory: o.memory }) });
   // The owner's rules are read for the daemon's own cap too, live and from the store, so a count said in chat holds
   // from the next start and again after a restart (S198).
-  const limits = createFleet({ global: () => asLimitPatch(config().limits), count: () => (config().scale.countFollowsMemory ? 'memory' : 'fixed'), ...(o.machine === undefined ? {} : { machine: o.machine }), pressure: pressure.admission, login: pressure.login, budget: pressure.budget, cpuBudget: pressure.cpuBudget, rules: fleetRulesOf(store.value) });
+  const limits = createFleet({ global: () => asLimitPatch(config().limits), count: () => (config().scale.countFollowsMemory ? 'memory' : 'fixed'), ...(o.machine === undefined ? {} : { machine: o.machine }), pressure: pressure.admission, login: pressure.login, budget: pressure.budget, cpuBudget: pressure.cpuBudget });
   const slots = createSemaphore(limits.caps);
   // Every row change said to the clients that read rows (scale step 6b, `row-news.ts`), and each row's change and plan
   // counted when it moves, every repo's off its own row (board data, 2026-10-24).

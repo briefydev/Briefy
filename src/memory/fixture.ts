@@ -8,7 +8,7 @@ import { BASE_VERSION, openStore, SCHEMA_VERSION, STEPS, type Store } from './st
 import { fakeDone } from '../harness/completion-fixture.js';
 
 /** One rule, and the card that names the repo: the rules a test of the rules' own files writes. */
-export const ONE_RULE: Compiled = { rules: '- one', card: '- repo: x', feedback: '', profile: '', settings: '', dropped: {} };
+export const ONE_RULE: Compiled = { rules: '- one', card: '- repo: x', feedback: '', profile: '', dropped: {} };
 
 export type Seed = { readonly text: string; readonly kind: MemoryKind };
 

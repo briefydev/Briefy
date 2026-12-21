@@ -9,7 +9,7 @@ import { asTheme, THEMES } from '../core/theme.js';
 import { paths } from '../core/paths.js';
 import { taskWord as stateWord } from '../core/words.js';
 import { notFromAPhone, RELAY_COMMANDS } from '../core/relay.js';
-import { overrideText, whyOf, whyText } from './why.js';
+import { whyOf, whyText } from './why.js';
 import { dismissSaid } from './dismiss.js';
 import { argSlots, commandNamed, endpointOf, helpText, noSuchCommand, requiredArgs, taskSlot, usageOf, type Command as Spec } from '../core/commands.js';
 import { namedTask } from '../core/task-name.js';
@@ -18,7 +18,7 @@ import { err, orError, type Result } from '../core/result.js';
 import { MEMORY } from '../core/budgets.js';
 import { compileMemory } from '../memory/compile.js';
 import { memoryIdOf } from '../memory/rules.js';
-import { asKind, ledgerText, listMemories, memoryHelp, memoryLines, overCapLines, strengthsIn } from '../memory/view.js';
+import { asKind, ledgerText, listMemories, memoryHelp, memoryLines, overCapLines } from '../memory/view.js';
 import { roleCommand } from './role-command.js';
 import { asProfile, PROFILES, type Profile } from './modes.js';
 import { phoneDialRefusal } from './phone-dial.js';
@@ -178,7 +178,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     const kind = asKind(rest[0] ?? '');
     if (rest.length > 0 && kind === null) return `no such kind: ${rest[0] ?? ''} · ${memoryHelp()}`;
     const rows = listMemories(o.store, { repo: o.repo, ...(kind === null ? {} : { kind }) });
-    const lines = memoryLines(rows, Date.now(), strengthsIn(o.store));
+    const lines = memoryLines(rows, Date.now());
     const shown = lines.slice(0, MEMORY.listPageSize);
     const more = lines.length - shown.length;
     // Which rules and feedback do not currently fit the brief's cap — what a worker is never told (A3, row 53). Asked of
@@ -213,7 +213,6 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   // …under the repo's own ledger (T27): what was decided with numbers, newest first, before what briefy decided.
   '/decisions': (o) => `${ledgerText(o.store, o.repo)}\n\n${digestText(o.store, o.repo, Date.now(), shadowDigestLine(o.store, o.repo, o.tasks.shadow().state))}`,
   // Typed, off the menu: the card that was to carry it does not exist yet (`core/commands.ts`).
-  '/override': (o, _front, rest) => overrideText(o.store, o.curator, memoryIdOf(rest[0] ?? '') ?? 0, rest.slice(1).join(' ')),
   // Typed, off the menu (S155): `x` in the review pane, for the chat, `briefy say` and an MCP host, which have no pane.
   '/dismiss': (o, _front, rest) => dismissSaid({ store: o.store, curator: o.curator }, rest),
   '/forget': (o, _front, rest) => {
@@ -264,7 +263,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     const record = whyOf(o.store, rest.join(' '), o.repo);
     if (record !== null) {
       const { repo: scope, ...rest } = record;
-      o.bus.emit({ type: 'memory.why', ...rest, scope, corrections: [...record.corrections] });
+      o.bus.emit({ type: 'memory.why', ...rest, scope });
     }
     return whyText(o.store, rest.join(' '), o.repo);
   },

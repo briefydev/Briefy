@@ -6,7 +6,7 @@
 import type { EventBus } from '../core/events.js';
 import { creditsBriefy } from '../core/prefer.js';
 import { withCredit } from '../core/commit-trailers.js';
-import { preferencesFor } from '../memory/preferences.js';
+import { settingIn } from '../core/setting.js';
 import type { Store } from '../memory/store.js';
 import { declaredIdentity, type Attribution } from './checks.js';
 import { hookRefusal, type Gits } from './merge-way.js';
@@ -21,9 +21,9 @@ export type Credit = { readonly attribution: Attribution; readonly coauthor: boo
 
 /** The credit for `repo`'s commits: your rules as `repo` sees them, and the declaration read at `at` — a checkout's own
  *  HEAD where a room commits what it left, the repo's otherwise. */
-export const creditOf = async (store: Pick<Store, 'byKind'>, repo: string, at: string = repo): Promise<Credit> => {
+export const creditOf = async (repo: string, at: string = repo): Promise<Credit> => {
   const { attribution, stated, coauthor } = await declaredIdentity(at);
-  if (!creditsBriefy(preferencesFor(store, repo).coauthor?.value ?? null, stated ? attribution : null)) return { attribution, coauthor: false };
+  if (!creditsBriefy(settingIn('coauthor', repo)?.value ?? null, stated ? attribution : null)) return { attribution, coauthor: false };
   return coauthor.ok ? { attribution, coauthor: true, line: coauthor.value } : { attribution, coauthor: false, refused: coauthor.error };
 };
 
@@ -34,7 +34,7 @@ export const uncredited = (credit: Pick<Credit, 'refused'>): string => (credit.r
  *  out, that said on `taskId`'s row (`uncredited`): the worker is told to add no line, so the owner hears why from here
  *  (the review of task #319: `refused` rode into the lease, and nothing read it). */
 export const leasedCredit = async (o: { readonly store: Pick<Store, 'byKind'>; readonly bus: EventBus; readonly repo: string }, taskId: string): Promise<Omit<Credit, 'refused'>> => {
-  const { refused, ...credit } = await creditOf(o.store, o.repo);
+  const { refused, ...credit } = await creditOf(o.repo);
   if (refused !== undefined) o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail: uncredited({ refused }) });
   return credit;
 };
@@ -58,7 +58,7 @@ const wordsRefused = async (o: Taken, message: string): Promise<boolean> => {
  *  short (`merge-way.ts worded`), as a goal's landing does; a room's commit has no short form, so there a refusal drops
  *  the line whatever else the hook refused (the review of task #328). */
 export const creditedWhereTaken = async (o: Taken, message: string): Promise<{ readonly message: string; readonly omitted: string }> => {
-  const credit = await creditOf(o.store, o.repo, o.at ?? o.repo);
+  const credit = await creditOf(o.repo, o.at ?? o.repo);
   if (!credit.coauthor) return { message, omitted: uncredited(credit) };
   const credited = withCredit(message, credit);
   const why = await hookRefusal(o.git, o.repo, credited);

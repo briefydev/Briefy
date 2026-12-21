@@ -17,5 +17,5 @@ export const askUser = defineTool({
   cost: 'free',
   message: true,
   // A question, not a permission: the card carries the words under `briefy asks`, never a `run` label (2026-09-02).
-  handler: async (input, ctx) => toolOk({ answer: nobodyAskedFor(ctx.store, ctx.repo, ctx.tasks.profile()) === null ? await ctx.ask(input.text, input.options, { kind: 'question' }) : ALONE }),
+  handler: async (input, ctx) => toolOk({ answer: !nobodyAskedFor(ctx.tasks.profile()) ? await ctx.ask(input.text, input.options, { kind: 'question' }) : ALONE }),
 });

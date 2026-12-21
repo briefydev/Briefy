@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { toolCtx } from '../tools/fixture.js';
 import { typedRule } from '../memory/fixture.js';
-import { mayBriefy } from './judge.js';
+import { mayBriefy } from './own-delivery.js';
 import { defineTool, toolOk, type Permission, type ToolContext } from '../tools/types.js';
 import type { ShadowStatus } from './shadow.js';
 import { askingPermits, createDispatcher, forCall, PLANNED, type UndoableEdit } from './dispatch.js';

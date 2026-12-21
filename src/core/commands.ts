@@ -121,7 +121,6 @@ export const COMMANDS: readonly Command[] = [
   //    worktree at spawn, and `exportManagedSection` writes the **developer's** AGENTS.md in their own checkout,
   //    which `rules-files.ts` says in as many words is deliberately not the same path. Nothing else does it.
   { name: '/decisions', args: '', help: 'Show this repo’s decisions', more: 'Numbered, newest first. Then what Briefy decided for you under a “never ask me” rule, and what it set aside instead, each with the rule that would release it.' , group: 'memory', menu: false },
-  { name: '/override', args: '<memory> <why>', help: 'Let a rule’s next refusal through, once', more: 'Needs a reason. Overriding twice in a row demotes the rule.' , group: 'memory', menu: false },
   { name: '/export', args: '', help: 'Write Briefy’s rules into this checkout', more: 'Writes the managed rules section, so your own tools read the rules too.' , group: 'repo', menu: false },
   // `/dismiss` came back typed (S155): its cut sent you to `x` in the review pane, and the chat, `briefy say` and an
   // MCP host have no pane. It runs the pane's own operation (`harness/dismiss.ts`), and the menu still offers the pane.

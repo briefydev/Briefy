@@ -69,7 +69,7 @@ it('blocks native authority on abort and releases only after its assignment reti
   const result = await ownedChatBrowse(s, s.id, { ...s.turn, signal: stop.signal }, () => {
     const claim = claimed(s);
     stop.abort();
-    expect(nativeSessionAuthority(s.store, s.repo, s.id).ok).toBe(false);
+    expect(nativeSessionAuthority(s.store, s.id).ok).toBe(false);
     expect(requiredTask(s.store, s.id).stopReason).not.toBe('');
     claim.retired();
     return Promise.resolve(ok('late success'));
@@ -138,5 +138,5 @@ it('retains the native owner token when the final stop cannot be saved', async (
   if (result.ok) throw new Error('failed stop unexpectedly succeeded');
   expect(result.error).toContain('stop failed');
   expect(requiredTask(s.store, s.id).ownerToken ?? '').toMatch(OWNER_TOKEN);
-  expect(nativeSessionAuthority(store, s.repo, s.id).ok).toBe(false);
+  expect(nativeSessionAuthority(store, s.id).ok).toBe(false);
 });

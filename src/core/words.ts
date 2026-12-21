@@ -13,37 +13,6 @@ const ASKING = /[?？؟]|\b(?:whether|not\s+sure|unsure|unclear|undecided)\b/iu;
 const ASKS_FIRST = /^[^\p{L}]*(?:who|whom|whose|what|when|where|which|why|how|confirm|clarify|decide|choose|(?:should|shall|can|could|would|will|do|does|did|is|are|was|were|may|might|must|has|have|had)\s+(?:i|we|you|they|it|he|she|there|this|that|these|those|the|a|an|any|our|my|your|their|its))\b/iu;
 export const asks = (line: string): boolean => ASKING.test(line) || ASKS_FIRST.test(line);
 
-/** **Where a line says it holds** (task rows 91, 93): this project, every project, or the team — the words leading it
- *  ("in this project, never …", "for the team: …") or ending it ("never … in this repo", "… in every project").
- *  `this` is required for here: "in the repo" names what a rule is about as often as where it holds. One reading for
- *  the router, which must see a rule past the lead; for the grammar, which matches the rule without the tail ("master in
- *  this" matched no merge); for the curator, which keeps the line where it was said to hold; and for the hint under the
- *  composer, which says it before Enter. Each tail opens on one character, so no position is scanned twice. */
-export type Where = 'here' | 'everywhere' | 'team';
-const HERE = String.raw`(?:in|for|on)\s+this\s+(?:repo|repository|project)`;
-const EVERY = String.raw`(?:(?:in|for|on|across)\s+(?:every|all(?:\s+(?:of\s+)?my)?)\s+(?:repos?|repositories|projects?)|everywhere)`;
-const TEAM = String.raw`for\s+(?:the|my|our)\s+(?:whole\s+)?team`;
-const leads = (place: string): RegExp => new RegExp(String.raw`^${place}(?:\s*[,:;—–-]\s*|\s+)`, 'iu');
-const ends = (place: string): RegExp => new RegExp(String.raw`(?:^|[\s,;:—–-])${place}[\s.!]*$`, 'iu');
-const PLACES: readonly { readonly where: Where; readonly lead: RegExp; readonly end: RegExp }[] = [
-  { where: 'here', lead: leads(String.raw`(?:only\s+)?${HERE}`), end: ends(String.raw`(?:only\s+)?${HERE}(?:\s+only)?`) },
-  { where: 'everywhere', lead: leads(EVERY), end: ends(EVERY) },
-  { where: 'team', lead: leads(TEAM), end: ends(TEAM) },
-];
-const STOP_ENDS = /[,:;—–-]$/u;
-
-/** A line without the words that say where it holds, and where they said; `where` is null when it said nowhere. */
-export const whereSaid = (text: string): { readonly line: string; readonly where: Where | null } => {
-  const said = text.trim();
-  for (const place of PLACES) {
-    const led = said.replace(place.lead, '');
-    const end = place.end.exec(led);
-    const line = end === null ? led : led.slice(0, end.index).trimEnd().replace(STOP_ENDS, '').trimEnd();
-    if (line !== said) return { line, where: place.where };
-  }
-  return { line: said, where: null };
-};
-
 /** `1 file` · `3 files`. The number is stringified here so a caller never has to, and so the two surfaces that
  *  count things cannot drift apart on how they say it. */
 export const plural = (n: number, one: string): string => `${String(n)} ${one}${n === 1 ? '' : 's'}`;

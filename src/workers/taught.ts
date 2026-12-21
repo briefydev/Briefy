@@ -23,12 +23,12 @@ import { real } from './jail.js';
 import { textIn } from './room-home.js';
 import { ownPart, RULES_FILES } from './rules-files.js';
 
-/** One thing taught: an instruction file's own text, whose lines are kinded the way a typed line is (`kind: null`),
- *  or a note a CLI kept — its one-line description, with the kind it was filed under. `place` is where it was read,
+/** One thing taught: an instruction file's own text, whose lines are rules for agents, or a note a CLI kept — its
+ *  one-line description, with the kind it was filed under. `place` is where it was read,
  *  as `/import`'s card groups it; `file` is the file itself, which the memory is kept as coming from. `here`: taught
  *  for this repo alone — its own instruction files and the notes a CLI kept for it — where yours in a CLI's home
  *  holds for every repo (task row 53). */
-export type Taught = { readonly place: string; readonly file: string; readonly text: string; readonly kind: MemoryKind | null; readonly here: boolean };
+export type Taught = { readonly place: string; readonly file: string; readonly text: string; readonly kind: MemoryKind; readonly here: boolean };
 
 /** A thing taught as read, before it is said whose it is. */
 type Read = Omit<Taught, 'here'>;
@@ -52,7 +52,7 @@ const globalFiles = (h: Homes): readonly (readonly string[])[] => [
 const fileTaught = (path: string, h: Homes): Read | null => {
   const text = ownPart(textIn(path) ?? '');
   const file = underHome(path, h.home);
-  return text === '' ? null : { place: file, file, text, kind: null };
+  return text === '' ? null : { place: file, file, text, kind: 'rule' };
 };
 
 const firstTaught = (paths: readonly string[], h: Homes): Read | null => {
@@ -111,11 +111,11 @@ const notesTaught = (root: string, h: Homes): TaughtHere => {
   const names = attempt(() => readdirSync(dir));
   const notes = (names.ok ? names.value : []).filter((name) => name.endsWith('.md')).sort().flatMap((name) => noteIn(dir, name) ?? []);
   const place = underHome(dir, h.home);
-  const kept = notes.filter((n) => KEPT_AS.has(n.type));
+  const kept = notes.flatMap((n) => { const kind = KEPT_AS.get(n.type); return kind === undefined ? [] : [{ ...n, kind }]; });
   const project = notes.filter((n) => n.type === 'project').length;
   const blank = kept.filter((n) => n.text === '').length;
   return {
-    taught: kept.filter((n) => n.text !== '').map((n) => ({ place, file: `${place}/${n.name}`, text: n.text, kind: KEPT_AS.get(n.type) ?? null, here: true })),
+    taught: kept.filter((n) => n.text !== '').map((n) => ({ place, file: `${place}/${n.name}`, text: n.text, kind: n.kind, here: true })),
     left: [...(project === 0 ? [] : [`${plural(project, 'project note')} in ${place} — work in flight, which goes stale`]), ...(blank === 0 ? [] : [`${plural(blank, 'note')} there with no one-line description`])],
   };
 };

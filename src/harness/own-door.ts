@@ -11,13 +11,12 @@ import { paths } from '../core/paths.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { putEach } from '../core/undo.js';
 import type { OwnCall, OwnDoor } from '../providers/types.js';
-import { inFolder, inScratch, ownRefusal, ownTool, ruled } from '../tools/own.js';
+import { inFolder, inScratch, ownRefusal, ownTool } from '../tools/own.js';
 import { nativeCommand } from '../tools/own-shell.js';
 import { asksFirst, skipped, skippedRead, type Snap } from '../tools/weighed.js';
 import type { ToolContext } from '../tools/types.js';
 import { forCall, type Permits } from './dispatch.js';
 import { editMeasured } from './made-here.js';
-import { neverRules } from './never.js';
 import { EDITS, settleSnap } from './snapshot.js';
 
 const editsDir = (): string => join(paths.home, EDITS);
@@ -86,7 +85,7 @@ export const createOwnDoor = (o: OwnDoorOptions): OwnDoor => {
   };
   const edited = (call: Extract<OwnCall, { readonly kind: 'edit' }>, ctx: ToolContext): Promise<string | null> => {
     const scratch = !inFolder(ctx.cwd, call.path) && inScratch(resolve(ctx.cwd, call.path));
-    return dialled(ruled(ownTool(call, ctx.cwd, { scratch }), call, ctx), ctx);
+    return dialled(ownTool(call, ctx.cwd, { scratch }), ctx);
   };
   return {
     measured: async (id) => {
@@ -100,15 +99,10 @@ export const createOwnDoor = (o: OwnDoorOptions): OwnDoor => {
     permit: async (call, _signal, callId) => {
       const ctx = callId === undefined ? o.context() : forCall(o.context(), callId);
       if (call.kind === 'shell') return ownRefusal(call, { remote: ctx.turnDoor === 'remote' }) ?? command(call, ctx, callId);
-      return call.kind === 'edit' ? edited(call, ctx) : (call.kind === 'read' ? skippedRead(call.path, ctx) : null) ?? dialled(ruled(ownTool(call, ctx.cwd), call, ctx), ctx);
+      return call.kind === 'edit' ? edited(call, ctx) : (call.kind === 'read' ? skippedRead(call.path, ctx) : null) ?? dialled(ownTool(call, ctx.cwd), ctx);
     },
-    asks: async (tool, input, call) => !tool.startsWith('mcp__briefy__') && asksFirst({ tool, input }, call, o.context()),
-    forbid: (tool, input, call) => {
-      // Briefy's own tools meet the rules where every route's calls of them arrive (`dispatch.ts`).
-      if (tool.startsWith('mcp__briefy__')) return null;
-      const ctx = o.context();
-      return (call === undefined ? null : ownRefusal(call, { remote: ctx.turnDoor === 'remote' })) ?? neverRules(ctx.store)(tool, input);
-    },
+    asks: async (tool, _input, call) => !tool.startsWith('mcp__briefy__') && asksFirst(call, o.context()),
+    forbid: (tool, _input, call) => (tool.startsWith('mcp__briefy__') || call === undefined ? null : ownRefusal(call, { remote: o.context().turnDoor === 'remote' })),
     seen: (id, call, shown) => {
       const ctx = o.context();
       // Turns run one at a time (`front-lane.ts`): a call of an earlier turn that never heard its answer (the turn

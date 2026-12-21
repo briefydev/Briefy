@@ -30,9 +30,9 @@ const PROFILE = [
   ['What the board, the model, the limits and the cost are now is the board tool\'s to say.'],
 ].map((part) => part.join(' ')).join('\n\n');
 
-/** How a kept rule is lifted, said beside the rules and only where there are some (walk, 2026-11-28: the chat could not
- *  say how). Never `#17`: the screen draws that as task 17. */
-const LIFTED = 'The user lifts one with `/override m<number> <why>`, once, or `/forget m<number>`, for good. Where one says "ask me before …", start the act and a card asks.';
+/** How a kept rule is dropped, said beside the rules and only where there are some. Never `#17`: the screen draws that
+ *  as task 17. */
+const LIFTED = 'The user drops one with `/forget m<number>`.';
 
 const RULES_HEAD = 'Rules (must follow):';
 /** A part with nothing in it is not said. */
@@ -97,9 +97,6 @@ export const segments = (cwd: string, store: Store, repo = ''): Segment[] => {
   return [
     { name: 'profile', text: c.profile === '' ? PROFILE : `${PROFILE}\nAbout the user:\n${c.profile}` },
     { name: 'rules', text: rulesOf(numberedRules(store, repo)) },
-    // Briefy's own settings, said as what they are (task row 114): the chat answers about them; nothing here asks it to
-    // carry them out in a turn — Briefy's code does, and no agent is told them.
-    { name: 'settings', text: said('Your settings — your own code applies these, never an act of yours in a turn:', c.settings) },
     { name: 'feedback', text: said('How the user likes things:', c.feedback) },
     { name: 'project', text: `Project: ${basename(cwd)} at ${cwd}.${c.card === '' ? '' : `\n${c.card}`}` },
     { name: 'notes', text: notesOf(cwd, repo) },

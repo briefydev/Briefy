@@ -183,7 +183,7 @@ const callOf = (said: Said): { readonly callId?: string; readonly progress?: (te
 
 /** What the offer for this folder settled on, or why it could not be raised. */
 const offerSettled = async (o: Filing, how: Parameters<Offer>[2]): Promise<Result<string, string>> => {
-  const raised = await o.offer(o.cwd, null, how);
+  const raised = await o.offer(o.cwd, false, how);
   return raised.ok ? raised.value.settled : raised;
 };
 

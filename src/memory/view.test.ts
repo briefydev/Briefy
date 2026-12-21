@@ -7,7 +7,7 @@ import { openStore, type Store } from './store.js';
 import { listMemories, memoryLines, strengthsIn } from './view.js';
 import { reachableFrom } from './store-memories.js';
 import { HELD } from './rules.js';
-import { judgeOf } from '../harness/judge.js';
+import { judgeOf } from '../harness/own-delivery.js';
 import { neverRules } from '../harness/never.js';
 import { whyText } from '../harness/why.js';
 import { legacyMemory } from './fixture.js';

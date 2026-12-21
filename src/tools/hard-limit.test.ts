@@ -5,7 +5,7 @@ import { basename, dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { paths } from '../core/paths.js';
 import { keepRule } from '../harness/fixture.js';
-import { rulesSay } from '../harness/judge.js';
+import { rulesSay } from '../harness/own-delivery.js';
 import { fixtureRepo } from '../workers/fixture.js';
 import { toolCtx } from './fixture.js';
 import { hardLimit, namesOwnHome, UNREAD_LINE } from './hard-limit.js';

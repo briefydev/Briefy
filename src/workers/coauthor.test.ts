@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { bootHarness } from '../harness/fixture.js';
-import { compileStanding, judgeOf, rulingOn } from '../harness/judge.js';
+import { compileStanding, judgeOf, rulingOn } from '../harness/own-delivery.js';
 import { createCurator } from '../memory/curator.js';
 import { BRIEFY_COAUTHOR, carriedOf, coauthorLine } from './coauthor.js';
 import { commitFiles, gitIn, tempDir, tempRepo } from './fixture.js';

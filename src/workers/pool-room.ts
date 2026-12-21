@@ -4,7 +4,6 @@ export { nativeOwner, type NativeOwner } from './native-owner.js';
 // private home, and the session in it, are the same after a crash or a restart. Its calls are the developer's own
 // agent's: no fan-out budget of Briefy's is spent on them, and a never-rule reaches them only as the CLI's own
 // question (`room-terminal.ts`).
-import { askedAfter } from './tool-calls.js';
 import { NATIVE_REFUSED } from '../core/words.js';
 import { basename, join } from 'node:path';
 import type { Mode } from '../core/intent.js';
@@ -74,17 +73,11 @@ export const spawnedAs = (
 /** What a spawn is named beyond its checkout: the model the role chose, and the room it opens. */
 export const namedOf = (model: string | undefined, room: RoomClaim | undefined): { readonly model?: string; readonly room?: RoomClaim } => ({ ...(model === undefined ? {} : { model }), ...(room === undefined ? {} : { room }) });
 
-/** What a spawn's calls are held to: a worker's, the fan-out budget over the never-rules; a room's, the rules alone. */
-export const forbidOf = (room: RoomClaim | undefined, rules: Forbid, budgeted: () => Forbid): Forbid => (room === undefined ? budgeted() : rules);
+/** What a spawn's calls are held to: a worker's, the fan-out budget over the base; a room's, the base alone. */
+export const forbidOf = (room: RoomClaim | undefined, base: Forbid, budgeted: () => Forbid): Forbid => (room === undefined ? budgeted() : base);
 
 /** The task a worker's call is for, read at the call: a spare is leased to its task after it spawns. */
 export const taskReaderOf = (tasks: ReadonlyMap<string, { readonly taskId: string }>, workerId: string) => (): string | null => tasks.get(workerId)?.taskId ?? null;
-/** The rules a worker's calls meet, told its task where they ask (`harness/judge.ts spendOverride`). */
-export const ruleCheckOf = (o: { readonly forbid: Forbid; readonly forbidFor?: (taskOf: () => string | null) => Forbid }, taskOf: () => string | null): Forbid => o.forbidFor?.(taskOf) ?? o.forbid;
-
-/** The never-rules that need the worker's own checkout, behind the ones that do not. */
-export const askedAt = (at: ((root: string, taskOf?: () => string | null) => Forbid) | undefined, root: string, forbid: Forbid, taskOf?: () => string | null): Forbid => (at === undefined ? forbid : askedAfter(forbid, at(root, taskOf)));
-
 /** The folder of yours a room shares (task row 52): its door's — your own CLI's memory for the repo — which every jail
  *  opens to read alone, bubblewrap's too (task row 53); null for a worker and a door that shares none. */
 export const memoryOf = (room: RoomClaim | undefined, checkout: string): string | null => (room?.door.memory === undefined ? null : room.door.memory(checkout, room.spawn.cli));

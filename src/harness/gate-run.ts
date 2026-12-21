@@ -4,7 +4,6 @@
 // tree while the report is written (`progress.ts`, `watchGate`). Each check goes through the receipt book
 // (`receipts.ts`), so a pass the watch kept, or a run it has in flight, is what the verifier's identical request finds:
 // no command started twice for one tree.
-import { KILL } from '../core/budgets.js';
 import { inSeries } from '../core/series.js';
 import type { TaskRow } from '../memory/store-tasks.js';
 import { keepDurations } from '../test-near.js';
@@ -18,13 +17,12 @@ import { checkLimitMs, newerSaid, takesTests, taskChecks, taskDiffBase, type Dec
 import { keeping } from './kept.js';
 import { probeIn } from './kept-probe.js';
 import { gateRecorder, receiptsFor } from './receipts.js';
-import { noted } from './steady.js';
-import { formOf, GOAL_UNCHANGED, planned, ruleUncovered, saidTimedOut, scopedCheck, scopeOf, touchedOf, widerFor } from './verify-scope.js';
+import { formOf, GOAL_UNCHANGED, planned, scopedCheck, scopeOf, touchedOf, widerFor } from './verify-scope.js';
 import { changedIn, clean, command, gateOf, touchedIn, wholeRun, type Check, type VerifyInput } from './verify.js';
 
 /** What the gate reads: the checkout and where its work starts, never the report. `signal`: the watch's life — a run
  *  it started stops with it, in a worktree about to be removed (`progress.ts stop`). */
-type GateInput =Pick<VerifyInput, 'cwd' | 'base' | 'jail'> & { readonly [K in 'ruleChecks' | 'repo' | 'full' | 'goalTests' | 'checksRef']?: VerifyInput[K] | undefined } & { readonly signal?: AbortSignal };
+type GateInput =Pick<VerifyInput, 'cwd' | 'base' | 'jail'> & { readonly [K in 'repo' | 'full' | 'goalTests' | 'checksRef']?: VerifyInput[K] | undefined } & { readonly signal?: AbortSignal };
 
 /** What the gate ran, and what the verifier reads beside it. `ran`: the project's checks and the rules'; `own`: the
  *  checks the task's own `.briefy.json` added, apart (`verify.ts Verification.own`). */
@@ -33,11 +31,10 @@ type GateRun = {
 };
 
 /** A rule check is Briefy's own, not the project's declared check: its red never blocks. */
-const RULE_NOTE = 'a rule check Briefy compiled went red; a note, not a block';
 
 /** The checks of a task's gate on its tree, each through its receipt, and what the verifier reads beside them: the
  *  contract, and the gate's recorder, made before any check runs (`receipts.ts gateRecorder`). */
-export const gateChecks = async ({ cwd, base, jail, ruleChecks = [], repo, full, goalTests, checksRef, signal }: GateInput): Promise<GateRun> => {
+export const gateChecks = async ({ cwd, base, jail, repo, full, goalTests, checksRef, signal }: GateInput): Promise<GateRun> => {
   const { contract, gate, declared, added } = await gateOf(cwd, base, checksRef);
   // The verifier's own boundary: the worker's, with the loopback a test suite serves itself on (`forChecks`).
   const gated = jail.forChecks(); const keep = await gateRecorder({ cwd, boundary: gated, tidy: () => clean(cwd, repo), checks: declared, kind: 'checked' });
@@ -75,11 +72,9 @@ export const gateChecks = async ({ cwd, base, jail, ruleChecks = [], repo, full,
   };
   // One after another, as `repoChecks` runs them: side by side they starved each other past their time (`core/series.ts`).
   // The project's, then the checks the branch added, each run the same way and kept apart, so none of them is ever read
-  // as the project's (`verify.ts Verification.own`), then the rules'. A rule's check, like any check, runs only where the
-  // task changed a file (`ruleUncovered`). A rule's check is Briefy's, compiled from memory: its red is a note (`noted`).
+  // as the project's (`verify.ts Verification.own`).
   const project = (await inSeries(gate.filter((c) => !added.includes(c) && (signal === undefined || ownTouched(c)?.length === 0)), checked)).map((c) => ({ ...c, declared: true as const })), own = (await inSeries(added, checked)).map((c) => ({ ...c, declared: true as const }));
-  const ran = [...project, ...(await inSeries(ruleChecks, async (c) => ruleUncovered(c, touched) ?? noted(await receipt({ purpose: 'run', declared: c, lines: [c.run], ms: KILL.verifyTimeoutMs, changed: null, base }, async () => saidTimedOut(await command(cwd, c.name, gated.wrap('/bin/sh', ['-c', c.run]), { rule: c.rule, ...stop }))), RULE_NOTE)))];
-  return { contract, ran, own, keep };
+  return { contract, ran: project, own, keep };
 };
 
 /** Something committed since `from` and nothing left uncommitted, in the verifier's own reading (`verify.ts clean`). A
@@ -93,12 +88,11 @@ const committedClean = async (o: { readonly cwd: string; readonly repo: string |
 type Watched = {
   readonly lease: { readonly worktree: Pick<Worktree, 'path' | 'base' | 'repo'>; readonly jail: Jail; readonly mode: string; readonly answer?: true };
   readonly row: () => Pick<TaskRow, 'landsOn' | 'base'> | undefined;
-  readonly rules: () => NonNullable<VerifyInput['ruleChecks']>;
 };
 
 /** **What the progress watch runs on a clean, committed tree**: the gate the verifier runs on it, its inputs read as the
  *  task's verifier reads them (`tasks.ts verify`), so each pass it keeps is the receipt of the verifier's own request —
- *  the task's own checks' too, though the rows it hands the watch are the project's and the rules' (`gateChecks`).
+ *  the task's own checks' too, though the rows it hands the watch are the project's (`gateChecks`).
  *  Null — the watch measures as it always has — where the tree is not clean and committed, where the task's report is
  *  not verified by its checks (an answer, a review), or where git could not say where its diff starts. */
 export const watchGate = (o: Watched) => async (signal: AbortSignal): Promise<readonly Check[] | null> => {
@@ -106,6 +100,6 @@ export const watchGate = (o: Watched) => async (signal: AbortSignal): Promise<re
   if (o.lease.mode !== 'implement' || o.lease.answer === true) return null;
   const [base, checks] = await Promise.all([taskDiffBase(o.lease, row), taskChecks(o.lease, row)]);
   if (!base.ok || !checks.ok) return null;
-  const input = { cwd: o.lease.worktree.path, repo: o.lease.worktree.repo, base: base.value, checksRef: checks.value.ref, jail: o.lease.jail, ruleChecks: o.rules() };
+  const input = { cwd: o.lease.worktree.path, repo: o.lease.worktree.repo, base: base.value, checksRef: checks.value.ref, jail: o.lease.jail };
   return (await committedClean({ ...input, from: base.value })) ? (await gateChecks({ ...input, signal })).ran : null;
 };

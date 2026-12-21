@@ -19,27 +19,16 @@ type WhyEvent = Extract<Stamped, { type: 'memory.why' }>;
 type VerifiedEvent = Extract<Stamped, { type: 'task.verified' }>;
 type PlannedEvent = Extract<Stamped, { type: 'goal.planned' }>;
 
-/** Overrides in a row, or when the last one was given once a refusal has broken the run: never "0" after one was. */
-const overriddenNote = (e: WhyEvent): string => {
-  const last = e.lastOverride ?? null;
-  if (e.overrides > 0 || last === null) return `${String(e.overrides)} overridden`;
-  return `last overridden ${localDate(last.at)}`;
-};
-
-/** S3 — `/why`: birth, what each correction replaced, the compiled form, how often it held. */
+/** S3 — `/why`: what was kept, when, from where, and where it holds. */
 const whyModel = (e: WhyEvent): Why => ({
   name: nameOf(e.text),
   count: memoryRef(e.id),
   statement: e.text,
   born: { date: localDate(e.bornAt), note: `${e.source} (${e.provenance})${e.why === '' ? '' : ` — ${e.why}`}` },
-  said: e.corrections.map((k) => `was: ${k.from}`),
-  had: e.corrections.length === 0 ? 'no correction yet' : `${String(e.corrections.length)} correction${e.corrections.length === 1 ? '' : 's'}`,
-  enforcement: [{ label: e.target === '' ? e.kind : e.target, text: e.targetDetail === '' ? 'a line in every brief, byte-identical' : e.targetDetail }],
-  applied: { held: e.fired, note: `· last ${e.lastFiredAt === null ? 'never' : localDate(e.lastFiredAt)} · ${overriddenNote(e)}` },
+  enforcement: [{ label: e.kind, text: 'a line in every brief, byte-identical' }],
   scope: [c('t2', e.scope ?? 'every repo')],
   keys: [
     { key: 'esc', label: 'back' },
-    { key: '/override', label: 'let one through' },
     { key: '/forget', label: 'retire' },
   ],
 });

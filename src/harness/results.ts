@@ -9,8 +9,7 @@ import { taskIn, type Store } from '../memory/store.js';
 import { creditUndone, tookBack } from '../memory/undo-credit.js';
 import { existsSync } from 'node:fs';
 import { droppedLine, messageFor } from './merge-way.js';
-import { landedLine, pushLanded, said } from './merge-after.js';
-import { pushedAgain } from './merge-push.js';
+import { landedLine, said } from './merge-after.js';
 import { landWhere, type Landed2 } from './merge-into.js';
 import { caughtUp, evidenceBriefOf, fromQueue, markQueued, queueFor, queueRef } from './merge-queue.js';
 import { landingOf, pastCheckout } from './lands-on.js';
@@ -21,7 +20,7 @@ import { advanceBranch } from '../workers/head.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { oneAtATime } from '../core/serialize.js';
 import { isGoalRef } from '../core/goal.js';
-import { mayBriefy, unattendedIf, type OwnDeps } from './judge.js';
+import { mayBriefy, unattendedIf, type OwnDeps } from './own-delivery.js';
 import { findingsOf } from './findings.js';
 import { clearForMerge, clearHooks, NOTHING_CLEARED, type Cleared } from './merge-card.js';
 import { putAsideBack, stashCheckout, withRecoveredCheckout } from './merge-stash.js';
@@ -221,7 +220,7 @@ const clearedToMerge = async (deps: MergeDeps, repo: string, row: Work & { reado
   if (!onto.ok) return onto;
   // Asked *after* the branch is known and before anything is written: a rule about `main` needs to know the
   // merge is into `main`, and the answer must arrive while nothing has happened yet.
-  const allowed = await mayBriefy(unattendedIf(deps, how), 'merge', `${row.branch} into ${onto.value}`);
+  const allowed = mayBriefy(unattendedIf(deps, how), 'merge');
   if (!allowed.ok) return err(allowed.error);
   // **Hooks the branch changed wait for you on every dial** (the owner, 2026-09-25): the one card the unattended
   // merge still raises, so it is asked on the asker there is, not on `asker`.
@@ -249,7 +248,7 @@ type MergeDeps = OwnDeps & { readonly reviewing?: (taskId: string) => boolean };
 /** A take's notes, and what the owner's /merge says of a review still running on the work (`merge-wait.ts reviewingNote`). */
 const mergeNote = (deps: MergeDeps, id: string, by: MergeBy): string => [by.note ?? '', by.auto === true ? '' : reviewingNote(deps.store, id, deps.reviewing)].filter((n) => n !== '').join(' · ');
 export const mergeTask = (deps: MergeDeps & { readonly bus: EventBus }, repo: string, id: string, by: MergeBy = {}): Promise<Result<string, string>> =>
-  whileMerging(id, () => oneAtATime(repo, () => withBranch(deps.store, id, (row) => pushedAgain(deps, repo, row) ?? withRecoveredCheckout(git, repo, label(row), async () => {
+  whileMerging(id, () => oneAtATime(repo, () => withBranch(deps.store, id, (row) => withRecoveredCheckout(git, repo, label(row), async () => {
     const onWord = (reply: Result<string, string>): Result<string, string> => reply.ok ? ok(`${ownerMergeWord(row, by)}${reply.value}`) : reply;
     // **Where it lands is the work's own** (task row 123, `lands-on.ts`): the branch kept when it opened — your rule's, else
     // the one your checkout was on — never the one your checkout happens to stand on now. Off your checkout's branch it
@@ -319,15 +318,11 @@ const mergedSaid = async (deps: MergedDeps, repo: string, row: Landing, was: Was
   // **The files its checks kept, into your project's Exports/** (`kept-saved.ts`), still inside the merge's lock: the line
   // ends on where they went, or why not, and the merge stands either way.
   const exported = await saveFinal(deps, repo, row, { tip: was.tip });
-  // **And out, where a rule says so** (T73). A push that does not happen says nothing; one that fails says so
-  // on the end of the merge's own line, because the merge itself did land and the row is right either way. What it
-  // pushes is the commit this merge's gate passed, its record handed over here and from nowhere else (S4).
-  const pushed = await pushLanded(deps, git, repo, { onto: was.onto, gated: landed.gated });
   // **The worker's declaration**: a tightening is named on this line — and, on full-auto, where the room draws it.
   const declared = declaredLine(landed.moved);
   await offerTheirs(deps, repo, row, landed);
   if (was.auto && declared !== '') deps.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'declared', detail: declared });
-  return ok(`merged ${label(row)} (${row.branch}) into ${was.onto}${landedLine(landed.files)}${was.auto ? '' : said(was.note ?? '')}${was.said.map((part) => said(part)).join('')}${said(landed.line)}${said(pushed.ok ? pushed.value : pushed.error)}${said(declared)}${said(droppedLine(landed))}${said(landed.omitted)}${said(exported)}`);
+  return ok(`merged ${label(row)} (${row.branch}) into ${was.onto}${landedLine(landed.files)}${was.auto ? '' : said(was.note ?? '')}${was.said.map((part) => said(part)).join('')}${said(landed.line)}${said(declared)}${said(droppedLine(landed))}${said(landed.omitted)}${said(exported)}`);
 };
 
 /** One read of your checkout, for everything that has to know about it (R7): an undo needs it clean, a commit

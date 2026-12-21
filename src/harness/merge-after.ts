@@ -21,22 +21,12 @@
 // nothing leaves the machine — not even a name looked up, which `loopback` let out. A check is capped by `KILL.verifyTimeoutMs` like every other, so a repo whose tests hang costs one
 // timeout and not the checkout's lock for ever.
 //
-// **The push.** A merge that lands only on the owner's disk is work that dies with the disk, and full-auto was
-// asked for so the owner could leave. But pushing is outward, and outward is the one thing the dial never buys
-// (`modes.ts`: full-auto means a worker may act on your code, never that it may publish it). So it happens only
-// where a standing rule of the owner's own says so — `push task branches to origin`, `pushing to origin is fine` —
-// read off the same table every other rule is, and judged by the same `mayBriefy` a typed `/pr` is. No rule, no
-// push, and nothing to undo. A `never push to main` rule still refuses it, because the judge is asked either way.
-// And what goes is the one commit the gate passed (S4, `pushLanded`): never whatever the branch holds by then.
 import { plural } from '../core/words.js'; import { isLockFile, lockSaid } from '../core/changes.js';
 import { homedir } from 'node:os';
 import { checkLimitMs, covered, type DeclaredCheck } from './checks.js';
 import { err, ok, type Result } from '../core/result.js';
-import { pushLeaveOf } from '../memory/rules.js';
 import { detectJailBackend, jailFor } from '../workers/jail.js';
 import { gitWritableOf } from '../workers/worktree.js';
-import { mayBriefy, type OwnDeps } from './judge.js';
-import type { Store } from '../memory/store.js';
 import { checkoutAt } from './throwaway.js';
 import { clean, command, touchedIn, type Check } from './verify.js';
 import { ownChanged, pinnedCheck } from '../workers/check-files.js';
@@ -204,66 +194,3 @@ export const landedLine = (all: readonly string[]): string => {
  *  without leaving a dangling separator when it is empty. */
 export const said = (part: string): string => (part === '' ? '' : ` · ${part}`);
 
-/** **The rules that let the work leave the machine** (T73): an order or a leave to push — `push task branches to
- *  origin`, `pushing to origin is fine`, `push to origin main after a green gate` — and with none nothing is pushed,
- *  which is how this falls closed. Read in the owner's grammar and nowhere else (R7, `rules.ts pushLeaveOf`), and never
- *  off a line that only names a push: "the staging push needs a vpn token", a note filed with `#`, pushed main (row 41). */
-export const pushRules = (store: Pick<Store, 'byKind'>, repo: string): readonly { readonly text: string; readonly branch: string | null }[] => {
-  const rows = store.byKind('rule', repo);
-  return (rows.ok ? rows.value : []).flatMap((m) => {
-    const leave = pushLeaveOf(m.text);
-    return leave === null ? [] : [{ text: m.text, branch: leave.branch }];
-  });
-};
-
-/** What a push is of: the branch the merge landed on, and the gate's record of the commit it made (S2) — the daemon's
- *  own, handed over by the merge that made it, never read back from a file or anything a task wrote. */
-export type Pushing = { readonly onto: string; readonly gated: Gated | undefined };
-
-/** The gate's record, where it vouches for a push to `onto`; else why not: a name git cannot push to, no record, no
- *  checks in it, one that did not pass, or no whole commit and tree. */
-const vouched = async (git: Git, repo: string, p: Pushing): Promise<Result<Gated, string>> => {
-  const named = await git(repo, ['check-ref-format', `refs/heads/${p.onto}`]);
-  if (!named.ok) return err(`${p.onto} is not a branch name git can push to`);
-  const { gated } = p;
-  if (gated === undefined) return err('no green gate vouched for this merge');
-  if (gated.checks.length === 0) return err('the gate declared no checks');
-  const red = gated.checks.filter((c) => c.verdict !== 'pass').map((c) => c.name);
-  if (red.length > 0) return err(`the gate did not pass ${red.join(', ')}`);
-  return FULL_SHA.test(gated.sha) && FULL_SHA.test(gated.tree) ? ok(gated) : err("the gate's record names no whole commit");
-};
-
-/** Why the branch is not what the gate passed, read off the repo just before the push: it moved since, or its commit's
- *  tree is not the one the gate ran on. Null where both are the record's. */
-const unlike = async (git: Git, repo: string, onto: string, gated: Gated): Promise<string | null> => {
-  const at = await git(repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${onto}^{commit}`]);
-  if (!at.ok || at.value.trim() !== gated.sha) return `${onto} is no longer at ${gated.sha.slice(0, SHORT)}, the commit the gate passed`;
-  const tree = await git(repo, ['rev-parse', '--verify', '--quiet', `${gated.sha}^{tree}`]);
-  return tree.ok && tree.value.trim() === gated.tree ? null : `the tree of ${gated.sha.slice(0, SHORT)} is not the one the gate passed`;
-};
-
-const SHORT = 8;
-
-/** **Push only the commit the gate passed, where the owner's rule names its branch** (S4). Every rule waits on the gate,
- *  said with one or not: a leave whose branch is this one, or none; a record of a gate that declared checks and passed
- *  them all; the judge's yes — so a `never push to main` rule refuses this exactly as it refuses `/pr`'s push (P11) —
- *  and, read last, the branch still at the record's commit with the record's tree. Then that commit, and nothing else,
- *  goes to the branch on origin: `<sha>:refs/heads/<onto>`, with no force and the repo's own pre-push hook. With no rule
- *  nothing is said; any other refusal says why, on the end of the merge's own line, and origin is left as it was. */
-export const pushLanded = async (deps: OwnDeps, git: Git, repo: string, p: Pushing): Promise<Result<string, string>> => {
-  const leaves = pushRules(deps.store, repo);
-  if (leaves.length === 0) return ok('');
-  const kept = (why: string): Result<string, string> => err(`not pushed to origin: ${why}`);
-  const rule = leaves.find((l) => l.branch === null || l.branch === p.onto);
-  if (rule === undefined) return kept(`your rule names ${[...new Set(leaves.map((l) => l.branch))].join(', ')}, not ${p.onto} (your rule: ${leaves[0]?.text ?? ''})`);
-  const theirs = ` (your rule: ${rule.text})`;
-  const gated = await vouched(git, repo, p);
-  if (!gated.ok) return kept(`${gated.error}${theirs}`);
-  const allowed = await mayBriefy(deps, 'push', `${p.onto} to origin`);
-  if (!allowed.ok) return kept(allowed.error);
-  const { sha } = gated.value;
-  const moved = await unlike(git, repo, p.onto, gated.value);
-  if (moved !== null) return kept(`${moved}${theirs}`);
-  const pushed = await git(repo, ['push', 'origin', `${sha}:refs/heads/${p.onto}`]);
-  return pushed.ok ? ok(`pushed ${p.onto} to origin at ${sha.slice(0, SHORT)}, the commit the gate passed${theirs}`) : err(`${p.onto} did not push: ${pushed.error}`);
-};

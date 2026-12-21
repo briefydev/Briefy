@@ -11,7 +11,7 @@ import type { WorkerRef } from '../workers/adapter.js';
 import { tempDir } from '../workers/fixture.js';
 import { createAsker, repoAsker, type Answers } from './ask.js';
 import { freshStore, shellReq } from './fixture.js';
-import { mayBriefy } from './judge.js';
+import { mayBriefy } from './own-delivery.js';
 import { permissionGate } from './permissions.js';
 
 const store = async (name: string): Promise<{ readonly path: string; readonly open: () => ReturnType<typeof freshStore> }> => {

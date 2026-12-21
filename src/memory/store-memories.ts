@@ -3,7 +3,7 @@ import { transact, type Db } from './db.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { contentWords } from '../core/tokens.js';
 import { memoryKind, provenance, SCOPED_KINDS, type MemoryKind, type Provenance } from './kinds.js';
-import { memoryRef, scopedRule } from './rules.js';
+import { memoryRef } from './rules.js';
 
 export type Memory = {
   readonly id: number;
@@ -211,14 +211,10 @@ const GOAL_SCOPED = '(? = 1 OR s.goal_id IS NULL OR s.goal_id = ?)';
 const FROM = 'FROM memories m LEFT JOIN memory_scope s ON s.memory_id = m.rowid';
 
 /** Whose fact this is. A repo's own facts are its project notes and its decisions; rules, feedback and who the
- *  developer is are the developer's and stay global (`kinds.ts`) — **except** the one rule that says otherwise
- *  in its own words, "never ask me in this repo" (P12). A rule that names its repo and is then filed globally
- *  would silence every other repo's cards, which is the opposite of what was written.
- *
- *  **And except a line taught for the repo** (row 53): `/import` read the repo's own AGENTS.md and a CLI's notes for
- *  it, and kept each line global by its kind, so it reached every other repo's briefs. The curator asks the same
+ *  developer is are the developer's and stay global (`kinds.ts`) — except a line kept for this repo (`here`): one
+ *  `/import` read off the repo's own files, or one the owner's `fresh` setting places here. The curator asks the same
  *  question before a write (`near.ts replaceableBy`), so what may be replaced and where a row lands are one reading. */
-export const belongsToRepo = (m: Pick<Memory, 'kind' | 'text'> & Pick<Scope, 'here'>): boolean => m.here === true || SCOPED_KINDS.has(m.kind) || (m.kind === 'rule' && scopedRule(m.text));
+export const belongsToRepo = (m: Pick<Memory, 'kind'> & Pick<Scope, 'here'>): boolean => m.here === true || SCOPED_KINDS.has(m.kind);
 
 const memoryRow = (row: Record<string, unknown>): Memory => ({
   id: Number(row['id']),

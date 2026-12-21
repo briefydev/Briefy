@@ -22,7 +22,6 @@ import { roomQuiet, type RoomQuiet } from './room-checks.js';
 import { roomKey, roomLogins, roomRefused } from './room-login.js';
 import { createRoomMarks } from './room-study.js';
 import { roomRefusals, type RefusalDeps } from './room-quota.js';
-import { roomWhens } from './room-when.js';
 import { leasedCredit } from './credit.js';
 import { identify } from './identity.js';
 import { dropEmpty, named, namesRoom, roomCut, titleOf } from './room-branch.js';
@@ -345,7 +344,7 @@ export const createRooms = (o: RoomsOptions): Rooms => {
   const race = createRoomRace({ bus: o.bus, base: () => repoHead(o.repo), open, done: verdicts.done, card: verdicts.card, say, pick: (text, options) => o.asker.ask(text, options, { dialTakes: true }) });
   // A room out of quota is offered to another CLI through the hand-over `/switch` makes, on these same rooms.
   // A room's news, as its quota hears it and as your when-rules do (task row 87).
-  const hearers = [roomRefusals({ ...o, say, doorOf, rooms: () => self }), roomWhens({ ...o, say, rooms: () => self })];
+  const hearers = [roomRefusals({ ...o, say, doorOf, rooms: () => self })];
 
   const self: Rooms = {
     open,
