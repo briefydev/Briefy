@@ -406,6 +406,9 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('task.progress'), taskId: z.string(), check: z.string(), ok: z.boolean(), /** The run had no test in it (`harness/nothing-ran.ts`): no failure, and said as itself, never a pass. */ ungated: z.boolean().optional(), /** The run was killed at its time cap: neither a pass nor the work's failure. */ timedOut: z.boolean().optional(), ms: z.number(), runs: z.number(), /** What a red run said, bounded (`progress.ts` `excerpt`): the failing tests, else its first lines. Absent on a green one. */ excerpt: z.string().optional() }),
   /** A PR Briefy did not open, reviewed on GitHub at this head (`harness/pr-review.ts`): a head reviewed is never reviewed again. */
   z.object({ type: z.literal('pr.reviewed'), number: z.number(), head: z.string(), said: z.string() }),
+  /** A teammate's reply in a Briefy review thread, done with (`harness/pr-talk.ts`): answered, nothing to say, or given
+   *  up after a retry. A reply done with is never put to the reviewer again. */
+  z.object({ type: z.literal('pr.replied'), number: z.number(), reply: z.number(), said: z.string() }),
   z.object({ type: z.literal('review.priced'), inputReceipt: z.string().optional(), taskId: z.string(), reviewTaskId: z.string(), ms: z.number(), costUsd: z.number(), tokens: z.number() }),
   /** What a room did while you were away, said to the client that came back to it (rooms P2, task row 6): what you
    *  asked, what changed, what it waits on now — above the composer, gone at the first key. */
