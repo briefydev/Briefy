@@ -18,7 +18,7 @@ import { decided, tellAnswers, SUPERVISED, type Answer, type Ask, type Superviso
 import type { Result } from '../core/result.js';
 import { filedWord } from './filed-word.js';
 import { clip } from './landing.js';
-import { keysHeld } from '../providers/keys.js';
+import { secretsHidden } from '../providers/keys.js';
 
 export type Answerer = {
   /** Retry card answers once the runner has finished testing or acquired the worker for a resumed task. */
@@ -247,9 +247,6 @@ const answered = (bus: EventBus, ref: Pick<Ref, 'taskId' | 'question'>, o: Param
 const OWNERS_LINES = 6;
 const OWNERS_CHARS = 240;
 export const OWNERS_READ = 200;
-/** A key Briefy holds (`keys.ts keysHeld`), hidden where the person's words are carried; the words around it stay, and
- *  a value is never judged a secret by its look. */
-export const secretsHidden = (text: string): string => keysHeld().reduce((said, key) => said.replaceAll(key, '[secret hidden]'), text);
 const oneLine = (text: string): string => secretsHidden(text).replace(/\s+/gu, ' ').trim();
 const flat = (text: string): string => clip(oneLine(text), OWNERS_CHARS);
 

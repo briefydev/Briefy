@@ -119,10 +119,10 @@ const wordsOf = (text: string): readonly string[] =>
     .map((w) => w.replace(SIGIL, ''))
     .filter((w) => w !== '');
 
-/** **What a line has read that is a secret**: a variable that holds a key Briefy holds (`keys.ts keyVariables`), read
- *  where it stands for its value or printed with the whole environment, or a secret's file that is there (`there`) and
- *  that the line opens, never one it only names (`opened`). A word `there` cannot settle — a glob — counts, the side to
- *  fail on. What a variable is called says nothing: `bun test token` reads no token. */
+/** **What a line has read that is a secret**: a variable whose value is a key Briefy holds or a credential by its format
+ *  (`keys.ts keyVariables`), read where it stands for its value or printed with the whole environment, or a secret's
+ *  file that is there (`there`) and that the line opens, never one it only names (`opened`). A word `there` cannot
+ *  settle — a glob — counts, the side to fail on. What a variable is called says nothing: `bun test token` reads none. */
 export const secretReadIn = (req: Named, there: (path: string) => boolean): string | null => {
   const text = textOf(req), searched = withoutPatterns(text);
   const commands = stagesOf(text).flatMap((s) => commandsIn(s).map((c) => ({ stage: s, c })));

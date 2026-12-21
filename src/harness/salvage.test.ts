@@ -51,7 +51,7 @@ const leftWith = async (files: Readonly<Record<string, string>>): Promise<{ read
 describe('keep', () => {
   it('names the report save when its worker dies on a now-clean tree', async () => {
     const { cwd } = await leftWith({ 'a.txt': 'saved at report\n' });
-    const kept = await keep(cwd, '7', { message: 'Keep the reported change' });
+    const kept = await keep(cwd, '7', { message: 'Keep the reported change', told: () => undefined });
     if (!kept.ok || kept.value === null) throw new Error('the report did not save its work');
     const stopped = await keptOn(err('exit 143'), { cwd, taskId: '7', died: true, byYou: new Map(), reported: kept.value });
     expect(stopped).toEqual(err(`exit 143${keptLine(kept)}`));
@@ -111,9 +111,9 @@ describe('keep', () => {
     expect(gitIn(cwd, ['show', '--name-only', '--format=', 'HEAD'])).toBe('a.txt');
     expect(gitIn(cwd, ['log', '-1', '--format=%B'])).toContain('Left in the worktree as secrets by their names: .env, server.key, test-credentials.json.');
     expect(gitIn(cwd, ['show', ':.env'])).toBe('PORT=1');
-    vi.stubEnv('OPENAI_API_KEY', 'held-key-value-0123456789');
+    vi.stubEnv('OPENAI_API_KEY', 'sk-held-key-value-0123456789');
     try {
-      const held = await leftWith({ 'a.txt': 'a2\n', 'config.txt': 'key=held-key-value-0123456789\n' });
+      const held = await leftWith({ 'a.txt': 'a2\n', 'config.txt': 'key=sk-held-key-value-0123456789\n' });
       const kept = await keep(held.cwd, '7');
       expect([kept, headSha(held.cwd)]).toEqual([err('config.txt holds a key Briefy holds, so nothing is committed: take the key out and read it from the environment'), held.base]);
       expect(keptLine(kept)).toContain('config.txt holds a key Briefy holds');

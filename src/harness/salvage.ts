@@ -23,7 +23,7 @@ import { taskIn, type Store } from '../memory/store.js';
 import type { Leg, Progress } from './legs.js';
 import { named } from './progress.js';
 import { pausedBy } from './legs.js';
-import { leasedCredit, withCredit, withTrailers } from './credit.js';
+import { leasedCredit, withCredit, withParagraph, withTrailers } from './credit.js';
 import type { EventBus } from '../core/events.js';
 import { plural } from '../core/words.js';
 import { filedNotToChange } from './modes.js';
@@ -127,7 +127,8 @@ const reportCommit = async (cwd: string, paths: readonly string[], reported: { r
   // staged addition or edit outside the chosen paths still holds the save.
   const staged = await daemonGit(cwd, ['diff', '--cached', '--no-renames', '--name-only', '--diff-filter=d', '-z'], { raw: true });
   if (!staged.ok) return err(staged.error.message);
-  if (staged.value.split('\0').some((p) => p !== '' && !paths.includes(p))) return err('excluded files are staged; reported work stays in its worktree');
+  const excluded = staged.value.split('\0').filter((p) => p !== '' && !paths.includes(p));
+  if (excluded.length > 0) return err(`excluded files are staged (${excluded.join(', ')}); reported work stays in its worktree`);
   const committed = await daemonGit(cwd, ['commit', '-q', '-m', reported.message]);
   if (!committed.ok) return err(committed.error.message);
   return mapErr(await daemonGit(cwd, ['rev-parse', 'HEAD']), (error) => error.message);
@@ -235,7 +236,7 @@ export const keepReported = async (o: { readonly store: Pick<Store, 'byKind' | '
   const allowed = p.lease.ownerCheck?.();
   if (allowed !== undefined && !allowed.ok) return allowed;
   if (signal.aborted) return err('reported work stays in its worktree: the turn stopped');
-  return keep(p.lease.worktree.path, p.taskId, { message });
+  return keep(p.lease.worktree.path, p.taskId, { message, told: (said) => { if (said !== '') o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: said }); } });
 };
 
 /** How the work's session ended: stopped by a cap or the watch, or its worker died (an exit, a signal, a silence). */
@@ -246,9 +247,9 @@ const KEPT_AS: Readonly<Record<Ended, { readonly subject: string; readonly why: 
   died: { subject: 'Work in progress: kept when its worker stopped', why: 'The worker ended before it reported, with this uncommitted; nothing checked it. Kept so a correction or a person can take it up.' },
 };
 
-/** The changed paths to keep past those `omitted`, with secret-named ones (`riskOf`) left out and named; null where none
- *  is left, or why none is: git's refusal, or a file of any name whose bytes hold a key Briefy holds (`keys.ts keysHeld`). */
-const toKeep = async (cwd: string, omitted: readonly string[]): Promise<Result<{ readonly paths: readonly string[]; readonly unkept: string } | null, string>> => {
+/** The changed paths to keep past those `omitted`, and the secret-named ones (`riskOf`) left out, named; or why none is:
+ *  git's refusal, or a file of any name whose bytes hold a key Briefy holds (`keys.ts keysHeld`). */
+const toKeep = async (cwd: string, omitted: readonly string[]): Promise<Result<{ readonly paths: readonly string[]; readonly unkept: string }, string>> => {
   const status = await daemonGit(cwd, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], { raw: true });
   if (!status.ok) return err(status.error.message);
   const changed = named(status.value, true).filter((p) => !omitted.includes(p));
@@ -260,7 +261,7 @@ const toKeep = async (cwd: string, omitted: readonly string[]): Promise<Result<{
   }));
   const keyed = paths.filter((_p, i) => held[i] === true);
   if (keyed.length > 0) return err(`${keyed.join(', ')} ${keyed.length === 1 ? 'holds' : 'hold'} a key Briefy holds, so nothing is committed: take the key out and read it from the environment`);
-  return ok(paths.length === 0 ? null : { paths, unkept: left.length === 0 ? '' : ` Left in the worktree as secrets by their names: ${left.join(', ')}.` });
+  return ok({ paths, unkept: left.length === 0 ? '' : ` Left in the worktree as secrets by their names: ${left.join(', ')}.` });
 };
 
 /** **Work left uncommitted is not lost to a cap** (S110, with S61). #250 was stopped at a cap with twelve files
@@ -269,17 +270,18 @@ const toKeep = async (cwd: string, omitted: readonly string[]): Promise<Result<{
  *  never the landing branch's — with none of the checkout's hooks run. An ignored file never shows in the
  *  status, a secret's file (`riskOf`) is left out and named even where staged, and a key Briefy holds stops the keep.
  *  The kept commit's sha, null where nothing was left to keep, or why it could not be kept. */
-export const keep = async (cwd: string, taskId: string, reported?: { readonly message: string }, ended: Ended = 'stopped'): Promise<Result<string | null, string>> => {
+export const keep = async (cwd: string, taskId: string, reported?: { readonly message: string; readonly told: (said: string) => void }, ended: Ended = 'stopped'): Promise<Result<string | null, string>> => {
   if (cwd === '' || taskId === '') return err('no worktree or task to keep work from');
-  const tracked = reported === undefined ? [] : await keepRulesOut(cwd);
-  const omitted = reported === undefined ? [] : (await ownPaths(cwd)).filter((p) => !tracked.includes(p));
+  // A report leaves out Briefy's own files, past the rules text git keeps (`keepRulesOut`), read first.
+  const omitted = reported === undefined ? [] : await keepRulesOut(cwd).then(async (tracked) => (await ownPaths(cwd)).filter((p) => !tracked.includes(p)));
   const kept = await toKeep(cwd, omitted);
   if (!kept.ok) return kept;
-  if (kept.value === null) return ok(null);
   const { paths, unkept } = kept.value;
+  reported?.told(unkept.trim());
+  if (paths.length === 0) return ok(null);
   const identity = await ensureCommitIdentity(cwd);
   if (!identity.ok) return err(`${IDENTITY_FAILED}: ${identity.error.message}`);
-  if (reported !== undefined) return reportCommit(cwd, paths, reported);
+  if (reported !== undefined) return reportCommit(cwd, paths, { message: withParagraph(reported.message, unkept.trim()) });
   // The repo's hooks read this like any message: a plain subject, and a body citing a rule and the milestone it serves.
   // Which work it was is its trace, as every commit of a task's carries it — never a number in the subject (2026-10-29).
   const { subject, why } = KEPT_AS[ended];

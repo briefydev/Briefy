@@ -2,7 +2,8 @@
 import { sameKey } from '../core/same-path.js';
 import type { Store } from '../memory/store.js';
 import { goalMemberTask, taskGoalRequirements } from '../memory/goal-requirements.js';
-import { ownersWord, secretsHidden } from './answers.js';
+import { ownersWord } from './answers.js';
+import { secretsHidden } from '../providers/keys.js';
 
 export const protectedTaskGoal = (store: Store, taskId: string | undefined, o: { readonly review?: true } = {}): string => {
   return secretsHidden(taskGoalRequirements(store, taskId, o));

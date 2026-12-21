@@ -641,7 +641,7 @@ describe('ownersWord', () => {
     expect(ownersWord(store, taskId)).toBe('- 2026-10-15 11:00 you said: Keep the safe local decision');
   });
 
-  it.each([['read .env', 'read .env'], ['API_KEY=abc123', 'API_KEY=abc123'], [`use ${HELD_KEY}`, 'use [secret hidden]'], [`use sk-${'b'.repeat(20)}`, `use sk-${'b'.repeat(20)}`]])('carries goal words that name a secret, a held key hidden: %s', (owner, carried) => {
+  it.each([['read .env', 'read .env'], ['API_KEY=abc123', 'API_KEY=abc123'], [`use ${HELD_KEY}`, 'use [secret hidden]'], [`use ghp_${'b'.repeat(36)}`, 'use [secret hidden]'], ['use ollama for it', 'use ollama for it']])('carries goal words that name a secret, a held key or a pasted credential hidden: %s', (owner, carried) => {
     holdKey();
     const store = seedStore([]);
     const { taskId } = inGoal(store, owner);

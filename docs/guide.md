@@ -513,7 +513,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   about. At manual and plan every command that does more than look is a card; on Briefy's own news, so it is on every
   dial below full-auto. A line that may lose a project file is kept first where a copy can be made, and `^Z` puts the
   files back. Temp folders are free to write and delete in. A secret read is a secret's file the line opens, or a variable
-  holding a key Briefy holds; a word such as `token` on the line is none. This is a reading of the command's text: a script can do what its line does not say, and
+  whose value is a key Briefy holds or a credential in a known format (an API key, a GitHub, Slack or AWS access key, a
+  private key); a word such as `token` on the line is none, and a variable's name alone counts for nothing. Such
+  credentials pasted into what you tell Briefy are hidden before your words reach a brief or a review. This is a reading of the command's text: a script can do what its line does not say, and
   a program written on the line runs as a script does. A git push is the exception on Briefy's own shell (a chat on an
   API key or a local model): git asks at the push itself, so one from a script, an alias or another program takes the
   card too, naming what it sends and where. That needs a git that runs hooks set in its config (git 2.55 does, Apple's
