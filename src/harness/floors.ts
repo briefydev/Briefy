@@ -17,7 +17,7 @@ import { movesMoney } from '../core/money.js';
 import { spliced } from './shell-scan.js';
 import { OPENS, optionsOf, piecesOf, type Piece } from '../core/shell-pieces.js';
 import { asRun } from '../core/shell-as-run.js';
-import { ENV_ASSIGN, gitVerbAt, masked, stagesOf } from './shell-line.js';
+import { ENV_ASSIGN, gitVerbAt, masked, pathWordsOf, stagesOf } from './shell-line.js';
 import { keyVariables } from '../providers/keys.js';
 import { riskOf } from '../core/secrets.js';
 import type { Store } from '../memory/store.js';
@@ -107,18 +107,6 @@ const textOf = (req: Named): string => {
  *  by both without either of them pretending to be the other. */
 type Named = { readonly input: unknown; readonly what: string };
 
-const WORDS = /[\s'"=,;|&()[\]{}<>]+/u;
-/** What a shell puts in front of a path and a path list does not know about: `@.env` is curl's way of saying
- *  "the contents of this file", and it is the exact shape a leak takes. */
-const SIGIL = /^[^\w./~-]+/u;
-
-/** A line's words, split where a shell splits them, each without a leading sigil. */
-const wordsOf = (text: string): readonly string[] =>
-  text
-    .split(WORDS)
-    .map((w) => w.replace(SIGIL, ''))
-    .filter((w) => w !== '');
-
 /** **What a line has read that is a secret**: a variable that holds a key Briefy holds (`keys.ts keyVariables`), read
  *  where it stands for its value or printed with the whole environment, or a secret's file that is there (`there`) and
  *  that the line opens, never one it only names (`opened`). A word `there` cannot settle — a glob — counts, the side to
@@ -130,7 +118,7 @@ export const secretReadIn = (req: Named, there: (path: string) => boolean): stri
   const named = keyVariables([...VALUE_READS.flatMap((re) => [...searched.matchAll(re)].flatMap((m) => m[1] ?? [])), ...printed]).at(0);
   const whole = commands.filter(({ stage, c }) => PRINTS_ENV.test(c) || (c === stage && ENVIRON.test(stage) && !SEARCH.test(stage)));
   const all = whole.length > 0 || readsEnviron(text) ? keyVariables().at(0) : undefined;
-  return named ?? all ?? wordsOf(opened(searched)).find((w) => riskOf(w) === 'secret' && there(w)) ?? null;
+  return named ?? all ?? pathWordsOf(opened(searched)).find((w) => riskOf(w) === 'secret' && there(w)) ?? null;
 };
 
 /** `/proc/…/environ` where a line reads it, never as a search's pattern: told by where the word stands, not its quotes. */
