@@ -7,6 +7,7 @@
 import { numstatOf } from '../core/changes.js';
 import { err, ok, type Result } from '../core/result.js';
 import { daemonGit } from './daemon-git.js';
+import { uncommittedWork } from './worktree.js';
 import type { Report, WorkerOutput } from './report.js';
 
 type Tree = { readonly path: string; readonly base: string };
@@ -73,4 +74,14 @@ export const keptWithCommits = async (output: WorkerOutput, tree: Tree): Promise
   if (output.kind !== 'report' || tree.base === '') return output;
   const filled = await withCommits(output, tree);
   return filled.ok ? filled.value : output;
+};
+
+/** **Whether a leg left work to judge**: commits past its base, or the worker's own uncommitted edits. A report written
+ *  from a worker's words stands only on work, as one written from git does (`harness/salvage.ts`): with none there is
+ *  nothing to judge, and the leg ends unreported, as it did before. */
+export const workLeft = async (tree: Tree): Promise<boolean> => {
+  const edits = await uncommittedWork(tree.path);
+  if (edits.ok && edits.value.trim() !== '') return true;
+  const count = tree.base === '' ? null : await daemonGit(tree.path, ['rev-list', '--count', `${tree.base}..HEAD`]);
+  return count?.ok === true && Number(count.value) > 0;
 };

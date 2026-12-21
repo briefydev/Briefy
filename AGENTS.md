@@ -80,6 +80,8 @@ bun scripts/blocks.mts     # stops Briefy itself causes; include in every PR
   evals, benchmarks or comparison runs unless a maintainer asks for that run.
 - Measure a real baseline before a performance change, and compare equivalent workloads.
 - A bug fix extends the nearest regression test.
+- Do not remove a safeguard until its replacement covers the cases it covered. What a pull request leaves undone is
+  stated under what is left; it never explains a weaker safeguard.
 - Do not wait on or poll CI. Fix a red check in the same pull request; never merge past one.
 - Keep hooks, required checks and branch protection enabled. Never use `--no-verify`.
 - Inspect the rendered screen for UI changes, including focus and resize.

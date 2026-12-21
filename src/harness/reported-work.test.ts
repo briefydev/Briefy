@@ -196,10 +196,10 @@ it('carries only the attribution and identity the owner selected', async () => {
 
 // A secret's name holds the save where it is staged, and a key Briefy holds does in a file of any name.
 it.each([
-  ['.env', 'SECRET=fixture', 'excluded files are staged'],
-  ['config.txt', 'key=held-key-value-0123456789', 'config.txt holds a key Briefy holds, so nothing is committed'],
+  ['.env', 'SECRET=fixture', 'excluded files are staged (.env)'],
+  ['config.txt', 'key=sk-held-key-value-0123456789', 'config.txt holds a key Briefy holds, so nothing is committed'],
 ])('holds a failed save with %s staged, and preserves it and the task files', async (path, body, error) => {
-  vi.stubEnv('OPENAI_API_KEY', 'held-key-value-0123456789');
+  vi.stubEnv('OPENAI_API_KEY', 'sk-held-key-value-0123456789');
   onTestFinished(() => { vi.unstubAllEnvs(); });
   const t = await reportedTask();
   writeFileSync(join(t.w.path, path), `${body}\n`);
@@ -211,6 +211,21 @@ it.each([
   expect(headSha(t.w.path)).toBe(t.w.base);
   expect(gitIn(t.w.path, ['show', `:${path}`])).toBe(body);
   expect(readFileSync(join(t.w.path, 'a.txt'), 'utf8')).toBe('still here\n');
+});
+
+// A secret-named file the worker left unstaged stays out of the report's commit, named in its body and on the task.
+it('names a secret-named file it leaves out of a report save, in the commit body and on the task', async () => {
+  const t = await reportedTask({ attribution: 'model' });
+  const said: string[] = [];
+  t.h.bus.subscribe((e) => { if (e.type === 'task.alert' && e.kind === 'declared') said.push(e.detail); });
+  writeFileSync(join(t.w.path, '.env'), 'PORT=1\n');
+  writeFileSync(join(t.w.path, 'a.txt'), 'kept\n');
+  expect((await t.send()).error).toBeNull();
+  const unkept = 'Left in the worktree as secrets by their names: .env.';
+  expect([gitIn(t.w.path, ['show', '--name-only', '--format=', 'HEAD']), said]).toEqual(['a.txt', [unkept]]);
+  const body = gitIn(t.w.path, ['log', '-1', '--format=%B']);
+  // Before the trailer block, which git still reads as one.
+  expect([body.includes(`\n\n${unkept}\n\nBriefy-Task: 7`), gitIn(t.w.path, ['log', '-1', '--format=%(trailers:key=Briefy-Brief,valueonly)']).trim()]).toEqual([true, 'signed-brief']);
 });
 
 it('does not save for an aborted turn or a replaced owner', async () => {

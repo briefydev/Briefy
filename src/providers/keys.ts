@@ -12,6 +12,7 @@
 // (code.claude.com/docs/en/legal-and-compliance). OpenAI: "store them in a secure location" (developers.openai.com/api/docs/
 // guides/production-best-practices). Never a key Briefy ships; never one person's key for another.
 import { createKeyLimits } from './key-limits.js';
+import { credentialsHidden, isCredential } from '../core/secrets.js';
 import type { AdapterId } from '../workers/adapter.js';
 import { z } from 'zod';
 import { attempt, err, ok, type Result } from '../core/result.js';
@@ -213,14 +214,21 @@ export const keyNow = (vendor: KeyVendor): string | null => {
 /** The kept key alone, for a shell whose own variable is another server's (`OPENAI_BASE_URL`, `auth.ts`). */
 export const keptKeyNow = (vendor: KeyVendor): string | null => (keyOff(vendor) ? null : sealedOf(specOf(vendor)));
 
-/** **Every key Briefy holds**, sealed or from a shell, switched on or not: a secret by where it came from, never by its look. */
-export const keysHeld = (): readonly string[] => [...new Set(KEYS.flatMap((spec) => [fromEnv(spec), sealedOf(spec)]).filter((k): k is string => k !== null))];
+/** **Every key Briefy holds**, sealed or from a shell, switched on or not. A shell's value is a key only in its vendor's
+ *  format (`shape`), the check a pasted one passes before it is sealed: `OPENAI_API_KEY=ollama` for a local server is none. */
+const shellKey = (spec: KeySpec): string | null => { const k = fromEnv(spec); return k !== null && spec.shape.test(k) ? k : null; };
+export const keysHeld = (): readonly string[] => [...new Set(KEYS.flatMap((spec) => [shellKey(spec), sealedOf(spec)]).filter((k): k is string => k !== null))];
 
-/** The variables named here that hold a key Briefy holds, in this daemon's environment or a shell's hand-over; with none
- *  named, every variable there. */
+/** A key Briefy holds or a pasted credential by its format, hidden where the person's words are carried (a brief, a
+ *  review); the words around it stay. */
+export const secretsHidden = (text: string): string => credentialsHidden(text, keysHeld());
+
+/** The variables named here whose value, in this daemon's environment or a shell's hand-over, is a key Briefy holds or a
+ *  credential by its format (`core/secrets.ts isCredential`), the held ones first; with none named, every variable there. */
 export const keyVariables = (names?: readonly string[]): readonly string[] => {
   const held = new Set(keysHeld());
-  return (names ?? [...new Set([...Object.keys(process.env), ...handed.keys()])]).filter((name) => held.has(handed.get(name) ?? process.env[name] ?? ''));
+  const valued = (names ?? [...new Set([...Object.keys(process.env), ...handed.keys()])]).map((name) => ({ name, value: handed.get(name) ?? process.env[name] ?? '' }));
+  return [...valued.filter((v) => held.has(v.value)), ...valued.filter((v) => !held.has(v.value) && isCredential(v.value))].map((v) => v.name);
 };
 
 /** Whether Briefy holds a ChatGPT plan now — the ring's word; false before the boot set one. */
