@@ -24,6 +24,7 @@ import { constants } from 'node:fs';
 import { cp, mkdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { parseDocument } from 'yaml';
 import { log } from '../core/log.js';
 import { OWNER_ONLY } from '../core/paths.js';
 import { tryCatch } from '../core/result.js';
@@ -97,7 +98,21 @@ export const hookScripts = (from: string = homedir()): readonly string[] =>
 
 /** The head of a skill, command or agent: what stands between its two `---` lines. */
 const headOf = (text: string): string => (/^﻿?---[ \t]*\r?\n/u.test(text) ? text.split(/^---[ \t]*\r?$/mu)[1] ?? '' : '');
+/** The keys of a head that start a program of their own. */
+const PROGRAM_KEYS: readonly string[] = ['hooks', 'mcpServers'];
+/** A key at a line's start, for a head that is not YAML as written: what the CLI makes of one is not known. */
 const STARTS_A_PROGRAM = /^[ \t]*["']?(?:hooks|mcpServers)["']?[ \t]*:/mu;
+/** The top keys of a head read as YAML, or null where it cannot be read whole. */
+const keysOf = (doc: ReturnType<typeof parseDocument>): readonly string[] | null => {
+  try { const read: unknown = doc.toJS(); return isObject(read) ? Object.keys(read) : []; } catch { return null; }
+};
+/** A head that declares a program, read as YAML: a key quoted, escaped, in a flow mapping or merged in is the same key.
+ *  One that does not parse is held to the line-start key as well, and one too big to read is left out. */
+const startsAProgram = (head: string): boolean => {
+  const doc = parseDocument(head, { merge: true, uniqueKeys: false });
+  const keys = keysOf(doc);
+  return keys === null || keys.some((key) => PROGRAM_KEYS.includes(key)) || (doc.errors.length > 0 && STARTS_A_PROGRAM.test(head));
+};
 
 /** Each of `names` in `dir` copied into `to`, replaced whole, less what starts a program of its own and, given `within`,
  *  what lies outside it on disk. A link is copied as what it points at, since a worker cannot follow it. Returns what
@@ -113,7 +128,7 @@ const copyIn = async (dir: string, to: string, names: readonly string[], o: { re
       out.push(`${o.whose}${relative(dir, at)} left out: it links outside the repo`);
       return false;
     }
-    if (!found.value.isFile() || !at.endsWith('.md') || !STARTS_A_PROGRAM.test(headOf(await readFile(at, 'utf8')))) return true;
+    if (!found.value.isFile() || !at.endsWith('.md') || !startsAProgram(headOf(await readFile(at, 'utf8')))) return true;
     out.push(`${o.whose}${relative(dir, at)} left out: it starts a program of its own, which would run outside the jail`);
     return false;
   };

@@ -979,17 +979,20 @@ describe('the package managers’ homes a jail opens', () => {
 });
 
 // The home is closed by dot entry and opened by what tools need: a login list missed `.zshenv`, `.pgpass` and the rest.
+// A folder on PATH opens itself, never the dot folder it lies in, whose settings can hold a token.
 describe("the home's dot entries", () => {
-  const LOGINS = ['.zshenv', '.zlogin', '.bash_login', '.pgpass', '.vault-token', '.s3cfg', '.config/hub', '.m2/settings.xml', '.gradle/gradle.properties', '.zsh_history'];
-  const TOOLS = ['.gitconfig', '.gitconfig.local', '.config/git/config', '.m2/repository/a.jar', '.gradle/caches/x', '.npm/_cacache/x', '.cache/x', '.local/bin/tool', '.mytool/lib/x', '.config/composer/vendor/bin/x', 'code/readme'];
+  const LOGINS = ['.zshenv', '.zlogin', '.bash_login', '.pgpass', '.vault-token', '.s3cfg', '.config/hub', '.m2/settings.xml', '.gradle/gradle.properties', '.zsh_history', '.mytool/config.yml', '.mytool/lib/x', '.local/share/app/data', '.local/state/x', '.nodeish/settings'];
+  const TOOLS = ['.gitconfig', '.gitconfig.local', '.config/git/config', '.m2/repository/a.jar', '.gradle/caches/x', '.npm/_cacache/x', '.cache/x', '.local/bin/tool', '.local/lib/python3/site.py', '.local/share/pnpm/x', '.mytool/bin/tool', '.nodeish/v1/lib/node_modules/npm/bin/cli.js', '.nodeish/v1/lib/node_modules/npm/lib/x', '.config/composer/vendor/bin/x', 'code/readme'];
   const homeWith = async (): Promise<string> => {
     const home = realpathSync(await tempDir());
     for (const file of [...LOGINS, ...TOOLS, '.other/x']) { mkdirSync(dirname(join(home, file)), { recursive: true }); writeFileSync(join(home, file), 'x'); }
     writeFileSync(join(home, '.gitconfig'), '[include]\n\tpath = ~/.gitconfig.local\n');
     writeFileSync(join(home, '.gitconfig.local'), '[user]\n\tname = Dev\n');
+    mkdirSync(join(home, '.nodeish', 'v1', 'bin'));
+    symlinkSync('../lib/node_modules/npm/bin/cli.js', join(home, '.nodeish', 'v1', 'bin', 'npm'));
     return home;
   };
-  const onPath = (home: string): void => { vi.stubEnv('PATH', [join(home, '.mytool', 'bin'), join(home, '.config', 'composer', 'vendor', 'bin'), process.env['PATH'] ?? ''].join(delimiter)); };
+  const onPath = (home: string): void => { vi.stubEnv('PATH', [...['.mytool/bin', '.config/composer/vendor/bin', '.local/bin', '.nodeish/v1/bin'].map((d) => join(home, d)), process.env['PATH'] ?? ''].join(delimiter)); };
 
   it('closes every dot entry but caches, git’s settings and what your PATH runs, on both backends', async () => {
     const home = await homeWith();
@@ -1003,10 +1006,17 @@ describe("the home's dot entries", () => {
       expect(rules.reads(join(home, '.other/x'))).toBe(false);
       for (const file of TOOLS) expect(rules.reads(join(home, file)), file).toBe(true);
       const args = bwrapArgs({ ...spec({ home }), backend: 'bwrap' }).join(' ');
-      expect(args).toContain(`--ro-bind /dev/null ${join(home, '.pgpass')}`);
-      expect(args).toContain(`--tmpfs ${join(home, '.other')}`);
-      expect(args).not.toContain(`/dev/null ${join(home, '.gitconfig')} `);
+      expect(args).toContain(`--tmpfs ${home} `);
+      for (const open of ['code', '.gitconfig', '.cache', '.mytool/bin', '.local/bin', '.nodeish/v1/lib/node_modules/npm']) expect(args, open).toContain(`--ro-bind ${join(home, open)} ${join(home, open)}`);
+      for (const closed of ['.pgpass', '.other', '.mytool/config.yml', '.mytool/lib', '.local/share/app', '.nodeish/settings']) expect(args, closed).not.toContain(join(home, closed));
     } finally { vi.unstubAllEnvs(); }
+  });
+
+  it('closes a dot entry made after the jail drew its lines', async () => {
+    const home = await homeWith();
+    const rules = jailRules(spec({ home }));
+    for (const file of ['.later', '.local/share/later/x', '.m2/later.xml']) { mkdirSync(dirname(join(home, file)), { recursive: true }); writeFileSync(join(home, file), 'x'); }
+    expect(['.later', '.local/share/later/x', '.m2/later.xml', '.cache/later'].map((file) => rules.reads(join(home, file)))).toEqual([false, false, false, true]);
   });
 
   it('leaves a dot folder open that holds the jail’s own checkout', async () => {
@@ -1018,10 +1028,18 @@ describe("the home's dot entries", () => {
   onHost('lets git read its config and the file it includes, and nothing else of the home, inside the jail', async () => {
     const backend = hostBackend();
     const home = await homeWith(), worktree = await tempDir();
-    const jail = jailFor(spec({ backend, home, worktree, writable: [] }));
-    const run = (file: string, args: readonly string[]) => { const w = jail.wrap(file, args); return spawnSync(w.file, [...w.args], { cwd: worktree, encoding: 'utf8', env: { ...process.env, HOME: home }, timeout: RUN_MS }); };
-    const git = run('git', ['config', '--global', '--includes', 'user.name']); expect(git.stdout.trim(), git.stderr).toBe('Dev');
-    expect(run('/bin/cat', [join(home, '.pgpass')]).stdout).toBe('');
-    expect(run('/bin/cat', [join(home, 'code', 'readme')]).stdout).toBe('x');
+    onPath(home);
+    try {
+      const jail = jailFor(spec({ backend, home, worktree, writable: [] }));
+      const wrapped = (file: string, args: readonly string[]) => jail.wrap(file, args);
+      const spawn = (w: ReturnType<typeof wrapped>) => spawnSync(w.file, [...w.args], { cwd: worktree, encoding: 'utf8', env: { ...process.env, HOME: home }, timeout: RUN_MS });
+      const run = (file: string, args: readonly string[]) => spawn(wrapped(file, args));
+      const git = run('git', ['config', '--global', '--includes', 'user.name']); expect(git.stdout.trim(), git.stderr).toBe('Dev');
+      for (const file of ['.pgpass', '.mytool/config.yml', '.local/share/app/data']) expect(run('/bin/cat', [join(home, file)]).stdout, file).toBe('');
+      for (const file of ['code/readme', '.mytool/bin/tool', '.local/bin/tool', '.nodeish/v1/bin/npm']) expect(run('/bin/cat', [join(home, file)]).stdout, file).toBe('x');
+      const later = wrapped('/bin/cat', [join(home, '.later')]);
+      writeFileSync(join(home, '.later'), 'x');
+      expect(spawn(later).stdout).toBe('');
+    } finally { vi.unstubAllEnvs(); }
   });
 });
