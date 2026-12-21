@@ -430,7 +430,9 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: Bri
   const runtime = [`/run/user/${String(process.getuid?.() ?? 0)}`, process.env['XDG_RUNTIME_DIR'] ?? ''].filter((d) => d !== '');
   // …and a container runtime's sockets and clients, each made /dev/null: a socket a network namespace does not cut.
   const containers = containerPaths(real, s.home);
-  const home = homeOnBwrap(s);
+  const roots = existing([s.worktree, ...s.writable, ...toolHomeOf(s)]).filter(notLink).map(realBeside);
+  const ownPaths = [...roots, ...reals(existing(temp.own)).filter((d) => d !== TMP && !roots.some((r) => d === r || d.startsWith(`${r}${sep}`)))];
+  const home = homeOnBwrap(s, ownPaths);
   const hidden = existing([...secretsOf(s.home), paths.toolOwners, ...s.denied, ...temp.hidden, ...runtime, ...containers.sockets, ...containers.clients]).filter(home.there);
   const dirs = reals([...existing([paths.home]), ...hidden.filter((p) => statSync(p).isDirectory())]);
   const files = reals(hidden.filter((p) => !statSync(p).isDirectory()));
@@ -452,8 +454,6 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: Bri
   // A temp place inside a root already bound is open through that bind, and is not bound again: a file the turn made
   // in a project under /tmp, bound as a mount of its own, could not be removed ("Device or resource busy"), and the
   // line after the `rm` read it as still there (CI near, ubuntu, 2026-12-01).
-  const roots = existing([s.worktree, ...s.writable, ...toolHomeOf(s)]).filter(notLink).map(realBeside);
-  const ownPaths = [...roots, ...reals(existing(temp.own)).filter((d) => d !== TMP && !roots.some((r) => d === r || d.startsWith(`${r}${sep}`)))];
   // The one writable path that is a *name*, not a file: `packed-refs.lock`, which no repo has until a ref is
   // written and which git creates with O_EXCL, so it can never be bound — and without it `git branch -D` and
   // every `git commit` die on "Read-only file system" in the developer's store (CI, ubuntu; seatbelt's subpath
@@ -488,17 +488,18 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: Bri
   // No `--remount-ro` on the hidden directories: the root is already bound read-only, so the only writable
   // places are the binds above and these tmpfs mounts, and a write into a throwaway tmpfs reaches nothing. The
   // remount was also the one operation bubblewrap refused on the runner ("Unable to remount destination with
-  // correct flags"), which took every Linux worker down with it (CI, ubuntu). The home's own tmpfs is the one
-  // remounted (`home.sealed`), last: a write to the home is refused, as the root's bind refused it.
+  // correct flags"), which took every Linux worker down with it (CI, ubuntu). The home's own tmpfs is sealed last
+  // instead (`home.sealed`): a write to the home is refused, as the root's bind refused it.
   return [
     '--die-with-parent', NEW_SESSION,
     '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--tmpfs', TMP,
     // A closed home is hidden whole, and only its reads come back, read-only, before anything is bound into it.
     ...(s.closed === undefined ? [] : ['--tmpfs', real(s.home), ...reals(existing(s.closed)).flatMap((p) => ['--ro-bind', p, p])]),
-    ...home.layout,
+    ...home.before,
     ...tmpfs(dirs.filter((d) => !within(d))),
     ...opened,
     ...ownPaths.flatMap((d) => ['--bind', d, d]),
+    ...home.after,
     ...readOnlyMounts(s, ownPaths),
     ...guardPinMounts(s),
     ...tmpfs(dirs.filter(within)),

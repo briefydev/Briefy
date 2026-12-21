@@ -24,13 +24,13 @@ import { constants } from 'node:fs';
 import { cp, mkdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { parseDocument } from 'yaml';
 import { log } from '../core/log.js';
 import { OWNER_ONLY } from '../core/paths.js';
 import { tryCatch } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import { cliConfig, serversIn, trustedIn, type CliServer } from '../providers/claude-trust.js';
 import { PLANS_DIR } from './claude-home.js';
+import { headKeys } from './front-matter.js';
 import { CONFIG_DIR, objectAt, SETTINGS } from './own-config.js';
 
 /** What a plugin folder holds that starts no program, each replaced whole: one you removed goes with the next worker. */
@@ -102,16 +102,11 @@ const headOf = (text: string): string => (/^﻿?---[ \t]*\r?\n/u.test(text) ? te
 const PROGRAM_KEYS: readonly string[] = ['hooks', 'mcpServers'];
 /** A key at a line's start, for a head that is not YAML as written: what the CLI makes of one is not known. */
 const STARTS_A_PROGRAM = /^[ \t]*["']?(?:hooks|mcpServers)["']?[ \t]*:/mu;
-/** The top keys of a head read as YAML, or null where it cannot be read whole. */
-const keysOf = (doc: ReturnType<typeof parseDocument>): readonly string[] | null => {
-  try { const read: unknown = doc.toJS(); return isObject(read) ? Object.keys(read) : []; } catch { return null; }
-};
 /** A head that declares a program, read as YAML: a key quoted, escaped, in a flow mapping or merged in is the same key.
- *  One that does not parse is held to the line-start key as well, and one too big to read is left out. */
+ *  One that does not parse, an alias bomb among them, is held to the line-start key. */
 const startsAProgram = (head: string): boolean => {
-  const doc = parseDocument(head, { merge: true, uniqueKeys: false });
-  const keys = keysOf(doc);
-  return keys === null || keys.some((key) => PROGRAM_KEYS.includes(key)) || (doc.errors.length > 0 && STARTS_A_PROGRAM.test(head));
+  const keys = headKeys(head);
+  return keys === null ? STARTS_A_PROGRAM.test(head) : keys.some((key) => PROGRAM_KEYS.includes(key));
 };
 
 /** Each of `names` in `dir` copied into `to`, replaced whole, less what starts a program of its own and, given `within`,

@@ -1007,8 +1007,10 @@ describe("the home's dot entries", () => {
       for (const file of TOOLS) expect(rules.reads(join(home, file)), file).toBe(true);
       const list = bwrapArgs({ ...spec({ home }), backend: 'bwrap' }), args = list.join(' ');
       expect(args).toContain(`--tmpfs ${home} `);
-      // The home's tmpfs is read-only once every mount into it is made: a write to the home is refused.
-      const sealed = list.findIndex((a, i) => a === '--remount-ro' && list[i + 1] === home);
+      // The home's tmpfs takes no new entry once every mount into it is made, and lies over any root that holds it.
+      const sealed = list.findIndex((a, i) => a === '--chmod' && list[i + 1] === '0555' && list[i + 2] === home);
+      const laid = list.findIndex((a, i) => a === home && list[i - 1] === '--tmpfs');
+      expect(list.flatMap((a, i) => (a === '--bind' && `${home}/`.startsWith(`${list[i + 1] ?? ''}/`) ? [i] : [])).every((i) => i < laid)).toBe(true);
       const into = (a: string, i: number): boolean => a.startsWith(`${home}/`) && (['--ro-bind', '--bind', '--symlink'].includes(list[i - 2] ?? '') || list[i - 1] === '--tmpfs');
       expect(list.findLastIndex(into)).toBeGreaterThan(0);
       expect(sealed).toBeGreaterThan(list.findLastIndex(into));

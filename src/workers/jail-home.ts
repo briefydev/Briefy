@@ -145,12 +145,12 @@ export const homeRule = (line: HomeLine): readonly string[] => {
 
 /** **The line on bubblewrap**: the home a fresh tmpfs, its other entries and the opened ones bound back read-only, a link
  *  made again as the link it is, parents before what is in them. Read as the home stands at the spawn: an entry made
- *  later is not there, a dot entry or not. The mounts go before every other mount into the home; `sealed` after the
- *  last, so a write to the home is refused as the root's read-only bind refused it, and the writable binds in it stay
- *  writable (bubblewrap's `--remount-ro` is the one mount, never those under it). */
-const homeLayout = (line: HomeLine): { readonly mounts: readonly string[]; readonly sealed: readonly string[] } => {
+ *  later is not there, a dot entry or not. `sealed` goes after the last mount into the home: its tmpfs takes no new entry,
+ *  so a write to the home is refused as the root's read-only bind refused it, and the binds in it keep their own modes.
+ *  Not a read-only remount: bubblewrap refused that one on the runner ("Unable to remount destination"). */
+const homeLayout = (line: HomeLine): { readonly roots: readonly string[]; readonly mounts: readonly string[]; readonly sealed: readonly string[] } => {
   const home = real(line.homes[0] ?? sep);
-  if (home === sep || !isDir(home)) return { mounts: [], sealed: [] };
+  if (home === sep || !isDir(home)) return { roots: [], mounts: [], sealed: [] };
   const configs = unique(line.configs.map(real)).filter((c) => isDir(c) && !within(home, c));
   const inLine = (p: string): boolean => inHome(home, p) !== null || configs.some((c) => p !== c && within(p, c));
   const show = (p: string): readonly string[] => {
@@ -160,7 +160,7 @@ const homeLayout = (line: HomeLine): { readonly mounts: readonly string[]; reado
   };
   const opened = [...line.open].filter(inLine).sort((a, b) => a.length - b.length).filter((p, i, all) => !all.slice(0, i).some((o) => within(p, o) && notLink(o)));
   const others = entriesOf(home).filter((name) => !name.startsWith('.')).map((name) => join(home, name));
-  return { mounts: ['--tmpfs', home, ...others.flatMap(show), ...configs.flatMap((c) => ['--tmpfs', c]), ...opened.flatMap(show)], sealed: [home, ...configs].flatMap((d) => ['--remount-ro', d]) };
+  return { roots: [home, ...configs], mounts: ['--tmpfs', home, ...others.flatMap(show), ...configs.flatMap((c) => ['--tmpfs', c]), ...opened.flatMap(show)], sealed: [home, ...configs].flatMap((d) => ['--chmod', '0555', d]) };
 };
 
 /** Never readable by a worker, whatever the home's allow-list opens (`jail-home.ts`), and whether there yet or not: a
@@ -189,9 +189,12 @@ export const secretsOf = (home: string): readonly string[] => {
  *  own, and one that is or holds a path the jail names as its own (`ownedBy`): a checkout in `~/.dotfiles` stays open. */
 export const lineOf = (s: JailSpec): HomeLine => homeLine(s.home, [paths.home, ...ownedBy(s)]);
 
-/** The home's line as bubblewrap draws it, where the home is not closed whole: its mounts, and whether a path is there to
- *  be hidden at all. */
-export const homeOnBwrap = (s: JailSpec): { readonly line: HomeLine; readonly layout: readonly string[]; readonly sealed: readonly string[]; readonly there: (path: string) => boolean } => {
-  const line = lineOf(s), { mounts, sealed } = s.closed === undefined ? homeLayout(line) : { mounts: [], sealed: [] }, shut = closedBy(line);
-  return { line, layout: mounts, sealed, there: (path) => mounts.length === 0 || !shut(path) };
+/** The home's line as bubblewrap draws it, where the home is not closed whole: its mounts `before` the jail's writable
+ *  roots, or `after` them where one of those holds the home (a test's home in the runner's TMPDIR), with what of them lies
+ *  in the home bound again; its seal; and whether a path is there to be hidden at all. */
+export const homeOnBwrap = (s: JailSpec, own: readonly string[]): { readonly line: HomeLine; readonly before: readonly string[]; readonly after: readonly string[]; readonly sealed: readonly string[]; readonly there: (path: string) => boolean } => {
+  const line = lineOf(s), { roots, mounts, sealed } = s.closed === undefined ? homeLayout(line) : { roots: [], mounts: [], sealed: [] }, shut = closedBy(line);
+  const held = roots.some((r) => own.some((o) => within(r, o)));
+  const rebound = own.filter((o) => roots.some((r) => o !== r && within(o, r))).flatMap((o) => ['--bind', o, o]);
+  return { line, before: held ? [] : mounts, after: held ? [...mounts, ...rebound] : [], sealed, there: (path) => mounts.length === 0 || !shut(path) };
 };
