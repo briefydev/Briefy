@@ -21,7 +21,6 @@ import type { SpawnOptions } from './adapter.js';
 import { roomHookCommand, watchHooks, type Hook, type HookAnswer } from './hooks.js';
 import { walledCall } from './jail-calls.js';
 import { writeMade } from './room-home.js';
-import { startsSubagent } from './subagents.js';
 import { PATCH_TOOL, patchedFiles } from './tool-calls.js';
 
 /** What a Codex room hears (the reference's A14): its turn and its calls, and Interrupt where another CLI has a
@@ -124,13 +123,6 @@ export const heldRefusal = (o: CallHolder, calls: readonly HeldCall[], id?: stri
   return null;
 };
 
-/** **Codex's own sub-agents do not start on this route** (2026-11-16). Their start is asked, and counted against the
- *  fan-out budget like any route's (`subagents.ts`, whose default is none). But what they spend does not reach Briefy:
- *  measured on CLI 0.166.0 with a stand-in model, a parent and its sub-agent made 5 requests and the turn's totals said 3.
- *  A spend nobody can read would be booked as no spend, so one the budget lets through is refused here, its unit given
- *  straight back. */
-export const UNMETERED = 'this route does not start Codex’s own sub-agents: what they spend would not reach Briefy’s ledger. Do this part yourself.';
-
 type PreToolUse = Extract<Hook, { hook_event_name: 'PreToolUse' }>;
 
 /** **A call Briefy's hook refused, told to the turn it was refused in** (2026-12-12), named as the worker's own items name
@@ -139,18 +131,15 @@ type PreToolUse = Extract<Hook, { hook_event_name: 'PreToolUse' }>;
  *  (`event_processor_with_jsonl_output.rs`). Untold, a refused write showed nowhere: not in the pane, and not to Briefy's
  *  check of the hook (`harness/controls-check.ts`), which proved nothing on any Codex version. */
 type Refused = { readonly id: string; readonly name: string; readonly input: unknown; readonly why: string };
-type Holder = CallHolder & Pick<SpawnOptions, 'ended'> & { readonly refused?: (call: Refused) => void };
+type Holder = CallHolder & { readonly refused?: (call: Refused) => void };
 
-/** Why one hooked call is refused, null to let it run; a patch that names no file it writes is refused, and so is a
- *  sub-agent start the rules let through (a sub-agent's call is one call, never a patch). */
+/** Why one hooked call is refused, null to let it run; a patch that names no file it writes is refused. Codex's own
+ *  sub-agents start where the rules and the fan-out budget let them (`subagents.ts`): what they spend is read from their
+ *  own session logs (`codex-usage.ts`). */
 const refusalOf = (o: Holder, hook: PreToolUse): string | null => {
   const calls = briefyCalls(hook.tool_name, hook.tool_input, o.cwd);
   if (calls.length === 0) return 'briefy could not read which files this patch writes, so it was not applied';
-  const refused = heldRefusal(o, calls, hook.tool_use_id);
-  if (refused !== null) return refused;
-  if (!calls.some(([name]) => startsSubagent(name))) return null;
-  if (hook.tool_use_id !== undefined) o.ended?.(hook.tool_use_id);
-  return UNMETERED;
+  return heldRefusal(o, calls, hook.tool_use_id);
 };
 
 /** One hooked call's verdict, a refusal told to its turn (`Refused`). */
