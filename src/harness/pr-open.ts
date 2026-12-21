@@ -5,7 +5,7 @@
 // kept on the task (`prs`), and a second `/pr` pushes and says "updated PR #N".
 //
 // Both acts run as the developer, outside the jail (13.8): the push is to the owner's own remote and `gh` reads
-// the owner's own login. Each is put to the judge in its own words first (P11), so "never push" still stops it.
+// the owner's own login. One taken up unasked is held while the jail is off (`own-delivery.ts mayBriefy`).
 import { err, ok, type Result } from '../core/result.js';
 import type { EventBus } from '../core/events.js';
 import { taskIn, taskRows, type PrRow } from '../memory/store.js';

@@ -259,7 +259,7 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   opens pull requests that you merge, `merge` also merges them on GitHub once GitHub's own CI is green (never with no CI,
   and never past branch protection; once merged, its branch is deleted on GitHub, never the repo's default or a
   protected one, and a delete that fails is a note), and `local` merges only on your machine. `/github pr|merge|local` or Settings → Work → Send to GitHub changes it,
-  `/github ask` asks again before the next push, and `briefy doctor` shows it; say `never push` and it merges only on your machine.
+  `/github ask` asks again before the next push, and `briefy doctor` shows it.
   `/effort low…max` trades speed for care. `/review off` skips the review.
 - **Steer while it runs.** For **Add rate limiting to the upload route** (#3), use `/tell 3 <words>`, `/pause 3`,
   `/resume 3`, `/kill 3`; `/switch 3 <model>` moves a running task to another model.
@@ -377,7 +377,7 @@ The chat's model keeps a rule when you ask it to, in your words. Every rule is p
 it applies to and into the chat's own instructions. Briefy never reads a rule's words to refuse, hold or allow
 anything. What must hold is a check declared in `.briefy.json`, which the gate runs. What Briefy itself does (the branch
 work lands on, how it merges, how many workers run, what work may spend) is a setting in `/settings` and `/budget`. A
-new rule holds for this repo or for every repo as `/settings` says. A team's rules are the `ask` lines of its committed
+new rule applies to this repo or to every repo, as `/settings` says. A team's rules are the `ask` lines of its committed
 `.briefy.json`, told the same way.
 
 Rules and facts kept for particular planned work apply only to its tasks. Decisions learned from its workers stay with

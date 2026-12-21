@@ -5,7 +5,7 @@
 //   its login file and its sessions live in the room's home — the jail hides `~/.pi`, and nothing of it is copied.
 // - **An extension that watches**: Pi has no hook commands; it loads extensions (`docs/extensions.md`). The room's,
 //   given by `-e` with discovery off (`--no-extensions`: an explicit `-e` still loads), tells the room each event, and
-//   a never-rule blocks the call (`tool_call` may return `{ block, reason }`, `extensions/runner.js emitToolCall`). The
+//   Briefy's answer may block the call (`tool_call` may return `{ block, reason }`, `extensions/runner.js emitToolCall`). The
 //   repo's own extensions are never discovered.
 // - **Nothing leaves the room** (`PI_OFFLINE`, `main.js`): no version check, no install report to pi.dev, no package
 //   installed or updated at start — a repo's `.pi/settings.json` would otherwise install its packages — and no tool

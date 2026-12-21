@@ -1,7 +1,7 @@
 // **Full-auto on a GitHub repo** (row 1, 2026-09-24; asked first since 2026-12-11): before a repo's first push it asks
 // once how finished work goes out — PRs you merge, PRs merged on GitHub's own green, or merged here — and the watch
 // (`pr-watch.ts`) takes a PR on, fixing red CI, comments and conflicts. Briefy publishes, never a worker (`modes.ts
-// OUTWARD`), and your words win: "never push" keeps it here; "never merge PRs to main" stops it at the open PR.
+// OUTWARD`), and `/github local` keeps it on this machine.
 import { err } from '../core/result.js';
 import { PUBLISHING_ANSWERS, PUBLISHING_ASK, PUBLISHING_SAID, type Publishing, type PublishingDoor } from '../core/config.js'; import type { Asker } from './ask.js';
 import { gh as realGh, type Gh } from './gh.js';
