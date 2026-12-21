@@ -194,18 +194,22 @@ it('carries only the attribution and identity the owner selected', async () => {
   expect(body).toContain(`${BRIEFY_COAUTHOR.slice(0, BRIEFY_COAUTHOR.indexOf(':'))}: Project Helper <helper@example.test>`);
 });
 
-it('holds a failed save and preserves staged secrets and the task files', async () => {
+// A secret's name holds the save where it is staged, and a key Briefy holds does in a file of any name.
+it.each([
+  ['.env', 'SECRET=fixture', 'excluded files are staged'],
+  ['config.txt', 'key=held-key-value-0123456789', 'config.txt holds a key Briefy holds, so nothing is committed'],
+])('holds a failed save with %s staged, and preserves it and the task files', async (path, body, error) => {
   vi.stubEnv('OPENAI_API_KEY', 'held-key-value-0123456789');
   onTestFinished(() => { vi.unstubAllEnvs(); });
   const t = await reportedTask();
-  writeFileSync(join(t.w.path, '.env'), 'SECRET=held-key-value-0123456789\n');
-  gitIn(t.w.path, ['add', '.env']);
+  writeFileSync(join(t.w.path, path), `${body}\n`);
+  gitIn(t.w.path, ['add', path]);
   writeFileSync(join(t.w.path, 'a.txt'), 'still here\n');
   const ran = await t.send();
   expect(ran.output).toBeNull();
-  expect(ran.error).toContain('.env holds a key Briefy holds, so nothing is committed');
+  expect(ran.error).toContain(error);
   expect(headSha(t.w.path)).toBe(t.w.base);
-  expect(gitIn(t.w.path, ['show', ':.env'])).toBe('SECRET=held-key-value-0123456789');
+  expect(gitIn(t.w.path, ['show', `:${path}`])).toBe(body);
   expect(readFileSync(join(t.w.path, 'a.txt'), 'utf8')).toBe('still here\n');
 });
 

@@ -85,8 +85,6 @@ const PRINTS_ENV = new RegExp(String.raw`${START}(?:printenv|env|set|export|decl
 const PRINTS_NAMED = new RegExp(String.raw`${START}printenv((?:\s+${VARIABLE})+)`, 'u');
 const ENVIRON = /\/proc\/[^\s/]+\/environ\b/u;
 const SEARCH = new RegExp(String.raw`${START}(?:grep|egrep|fgrep|rg|ag|ack|echo|printf|sed|awk|jq|yq|find|fd|log|diff|blame)(?:\s|$)`, 'u');
-/** A variable taken out of the environment a printer prints: env's `-u NAME` and `--unset=NAME`, the shell's `unset`. */
-const REMOVED = new RegExp(String.raw`(?:(?:^|\s)(?:-[iv0]*u\s*|--unset(?:=|\s+))|\bunset(?:\s+-[fnv]+)*\s+)(${VARIABLE})`, 'gu');
 
 /** Where a command starts on a stage the shell's own grammar cut (`stagesOf`, never inside a quote): the stage's start,
  *  and each substitution in it, which runs inside double quotes too. A `|` or `;` in a quoted pattern starts nothing —
@@ -131,8 +129,7 @@ export const secretReadIn = (req: Named, there: (path: string) => boolean): stri
   const printed = commands.flatMap(({ c }) => PRINTS_NAMED.exec(c)?.[1]?.trim().split(/\s+/u) ?? []);
   const named = keyVariables([...VALUE_READS.flatMap((re) => [...searched.matchAll(re)].flatMap((m) => m[1] ?? [])), ...printed]).at(0);
   const whole = commands.filter(({ stage, c }) => PRINTS_ENV.test(c) || (c === stage && ENVIRON.test(stage) && !SEARCH.test(stage)));
-  const removed = new Set([...text.matchAll(REMOVED)].flatMap((m) => m[1] ?? []));
-  const all = whole.length > 0 || readsEnviron(text) ? keyVariables().find((v) => !removed.has(v)) : undefined;
+  const all = whole.length > 0 || readsEnviron(text) ? keyVariables().at(0) : undefined;
   return named ?? all ?? wordsOf(opened(searched)).find((w) => riskOf(w) === 'secret' && there(w)) ?? null;
 };
 
