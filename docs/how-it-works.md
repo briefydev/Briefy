@@ -1037,6 +1037,8 @@ When you open a CLI yourself, more of it is yours:
   unless you set it) at each of ten looks a minute apart says once on its row what ran and how much it held, and goes on:
   `/pause` or `/kill` is yours. Only processes over half a core count. A task you drive yourself — a room, or a worker
   whose terminal you opened — is not said. These worker readings do not feed start admission.
+- **The machine sets how many run at once.** Unless a setting, a rule or the repo names a number, the daemon runs as
+  many workers as this machine holds: the smaller of what its memory share holds and its cores less one.
 - **A worker limit you say in chat holds.** *Run at most 2 workers globally and at most 2 workers in this repo* is
   kept as a rule and caps new starts from the next one, across restarts too. A rule kept for one repo sets the count
   for all, higher or lower, only where your own words say the number is for every repo: *globally*, as above, *in

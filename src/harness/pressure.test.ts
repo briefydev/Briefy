@@ -5,7 +5,7 @@ import { platform } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { PRESSURE, QUOTA } from '../core/budgets.js';
 import { createBus, type EventBus } from '../core/events.js';
-import type { Machine } from '../core/limits.js';
+import { machineHolds, type Machine } from '../core/limits.js';
 import type { Load } from '../core/pressure.js';
 import { createSemaphore } from '../core/semaphore.js';
 import { NO_AUTH } from '../evals/scripted.js';
@@ -373,14 +373,15 @@ describe('the load a boot reads', () => {
     return said;
   };
 
+  // Nothing names a count here, so a start meets what the stated machine holds.
   it('slows no start on the load a boot states, nor on the box it runs on', async () => {
-    expect(await bootedWith()).toEqual({ cap: CAP, slowed: '' });
-    expect(await bootedWith(() => BUSY)).toEqual({ cap: CAP, slowed: '' });
+    expect(await bootedWith()).toEqual({ cap: machineHolds(ROOMY), slowed: '' });
+    expect(await bootedWith(() => BUSY)).toEqual({ cap: machineHolds(ROOMY), slowed: '' });
   });
 
   it('slows starts on the free memory a boot states, and reads none of the box’s own otherwise (S196)', async () => {
-    // Memory is held in bytes (goal brief 4): the count stays the owner's six, and the reason still says memory.
-    expect(await bootedWith(undefined, () => 0.1)).toEqual({ cap: CAP, slowed: 'memory 10% free' });
+    // Memory is held in bytes (goal brief 4): the count stays what the machine holds, and the reason still says memory.
+    expect(await bootedWith(undefined, () => 0.1)).toEqual({ cap: machineHolds(ROOMY), slowed: 'memory 10% free' });
   });
 });
 
