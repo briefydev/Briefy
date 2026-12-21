@@ -80,7 +80,7 @@ export type Gate = {
   /** Why this task is held, if the day is over its ceiling — '' every ordinary moment: the spend, in the words the
    *  runner pauses the task with (`park.ts heldByTheDay`), since a hold is not a failure (S115). A task held
    *  here is a decision nobody was asked about, so it is said where P12's decisions are read (`digest.ts`),
-   *  with the standing rule that lifts it. **The day of the work this task could run on** (S115): one that can
+   *  with the `/budget` line that lifts it. **The day of the work this task could run on** (S115): one that can
    *  bill a key meets the whole day as it always has; one on plans alone meets only what its own workers billed,
    *  and never a key's earlier spend nor a token line a dollar rule scales (`spend.ts overDay`). */
   readonly overToday: (task: AssignTask) => string;

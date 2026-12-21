@@ -448,7 +448,7 @@ const mergeOnGreen = async (s: Stand): Promise<readonly string[]> => {
   return s.h.calls.find((call) => call[1] === 'merge') ?? [];
 };
 
-const stand = async (o: { readonly auto?: boolean; readonly rule?: string; readonly answer?: string; readonly workflows?: boolean; readonly publishing?: PrWatchDeps['publishing']; readonly beforePr?: (r: Ready) => void } = {}): Promise<Stand & { readonly cards: readonly { readonly text: string }[] }> => {
+const stand = async (o: { readonly auto?: boolean; readonly answer?: string; readonly workflows?: boolean; readonly publishing?: PrWatchDeps['publishing']; readonly beforePr?: (r: Ready) => void } = {}): Promise<Stand & { readonly cards: readonly { readonly text: string }[] }> => {
   const r = await readyTask();
   o.beforePr?.(r);
   const origin = bareOrigin(r.repo);
@@ -465,7 +465,6 @@ const stand = async (o: { readonly auto?: boolean; readonly rule?: string; reado
   const card = answering(o.answer ?? 'n');
   const bus = card.bus;
   const said = prLines(bus);
-  if (o.rule !== undefined) r.store.insertMemory({ kind: 'rule', text: o.rule, source: 'test' });
   expect((await prTask({ store: r.store, bus, gh }, r.repo, r.id)).ok).toBe(true);
   const started: string[] = [];
   const deps: PrWatchDeps = { store: r.store, bus, asker: card.asker, curator: createCurator(r.store, bus, r.repo), cwd: r.repo, repo: r.repo, auto: () => o.auto ?? true, start: (id) => { started.push(id); }, gh, everyMs: 3_600_000, ...(o.publishing === undefined ? {} : { publishing: o.publishing }) };
@@ -1674,14 +1673,6 @@ describe('the PR watch, on full-auto', () => {
     void s.watch.stop();
   });
 
-  it('the owner’s "never merge to main" stops it at the open PR', async () => {
-    const s = await stand({ rule: 'never merge to main' });
-    await s.watch.tick();
-    expect(s.h.calls.some((c) => c[1] === 'merge')).toBe(false);
-    expect(s.said.at(-1)).toContain('not merged');
-    void s.watch.stop();
-  });
-
   // With the jail off the workers ran unconfined: full-auto's own merge on GitHub stops at the open PR, and says why.
   it('holds its merge on GitHub at the open PR while the jail is off', async () => {
     const s = await stand();
@@ -1837,44 +1828,25 @@ describe('a PR card nobody answers', () => {
   });
 
   /** A finished repair whose landing waits on that card. */
-  const repairCard = async (kind: string) => {
+  const repairCard = async () => {
     const s = await redOnce({ auto: false, answer: 'fix' });
     const id = s.started[0] ?? '';
     await s.watch.stop();
-    if (kind === 'push permission') {
-      const rule = s.store.insertMemory({ kind: 'rule', text: 'ask me before you push', source: 'the owner' });
-      if (!rule.ok) throw rule.error;
-      expect(s.store.setRatchet(rule.value, 'ask', []).ok).toBe(true);
-    }
     fixReady(s, id, ['check lint: `npm run lint`']);
     s.h.checks = [{ name: 'test', state: 'pending', url: '' }];
     return { s, id, c: await unanswered(s) };
   };
 
-  it.each(['stopped', 'closed'] as const)('a push allowed after its PR is %s sends nothing', async (state) => {
-    const { s, id, c } = await repairCard('push permission');
-    const { spy, ran } = failingGit('push', BAD_GATEWAY);
-    try {
-      readBeside(c, `push the fix #${id}`);
-      expect(s.store.keepPr(s.id, { state, fromStates: ['open'] }).ok).toBe(true);
-      c.answer('allow');
-      await c.watch.tick();
-      await c.watch.stop();
-      expect([ran(), prState(s)]).toEqual([0, state]);
-    } finally { spy.mockRestore(); await closeWatch(c.watch, s); }
-  });
-
-  it.each(['lesson', 'push permission'])('a repair’s %s card holds up no other PR and no stop', async (kind) => {
-    const { s, id, c } = await repairCard(kind);
+  it('a repair’s lesson card holds up no other PR and no stop', async () => {
+    const { s, c } = await repairCard();
     let watch = c.watch;
     try {
-      const pushed = kind === 'lesson';
-      readBeside(c, pushed ? 'was missing from the local gate' : `push the fix #${id}`);
+      readBeside(c, 'was missing from the local gate');
       await watch.stop();
       expect(c.up()).toEqual([]);
       watch = await restartWatch(watch, c.deps);
-      expect(kept(s)).toMatchObject({ state: 'open', fixing: pushed ? '' : `landing:${id}` });
-      expect(c.up()).toHaveLength(pushed ? 0 : 1);
+      expect(kept(s)).toMatchObject({ state: 'open', fixing: '' });
+      expect(c.up()).toHaveLength(0);
     } finally { await closeWatch(watch, s); }
   });
 });
@@ -2077,14 +2049,13 @@ describe('a merge made outside Briefy', () => {
 });
 
 describe('delivery authority after awaited checks', () => {
-  it.each(['new deny', 'jail off', 'dial changed'] as const)('starts no GitHub merge when %s arrives during the merged-tree gate', async (change) => {
+  it.each(['jail off', 'dial changed'] as const)('starts no GitHub merge when %s arrives during the merged-tree gate', async (change) => {
     const dial = { auto: true }, s = await stand(dial);
     const { entered, release, gate } = pausedMergeGate();
     const ticking = s.watch.tick();
     try {
       await entered.promise;
-      if (change === 'new deny') expect(s.store.insertMemory({ kind: 'rule', text: 'never merge to main', source: 'the owner' }).ok).toBe(true);
-      else if (change === 'dial changed') dial.auto = false;
+      if (change === 'dial changed') dial.auto = false;
       else vi.stubEnv('BRIEFY_JAIL', 'off');
       release.resolve([]);
       await ticking;
@@ -2095,14 +2066,13 @@ describe('delivery authority after awaited checks', () => {
     } finally { release.resolve([]); await ticking; gate.mockRestore(); vi.unstubAllEnvs(); await closeWatch(s.watch, s); }
   });
 
-  it.each(['new deny', 'jail off'] as const)('records a remote merge while holding local sync under %s', async (change) => {
+  it('records a remote merge while holding local sync with the jail off', async () => {
     const s = await stand();
     s.h.queued = true;
     try {
       await s.watch.tick();
       const before = git(s.repo, ['rev-parse', 'HEAD']).trim();
-      if (change === 'new deny') expect(s.store.insertMemory({ kind: 'rule', text: 'never merge to main', source: 'the owner' }).ok).toBe(true);
-      else vi.stubEnv('BRIEFY_JAIL', 'off');
+      vi.stubEnv('BRIEFY_JAIL', 'off');
       s.h.state = 'MERGED';
       await s.watch.tick();
       expect({ pr: prState(s), task: s.store.task(s.id) }).toMatchObject({ pr: 'merged', task: { ok: true, value: { state: 'merged' } } });
@@ -2113,30 +2083,13 @@ describe('delivery authority after awaited checks', () => {
   });
 });
 
-it('spends a captured one-shot merge approval once across dispatch checks and the local follow-up', async () => {
-  const s = await stand({ rule: 'ask me before merge to main' });
-  const rules = s.store.byKind('rule');
-  const rule = rules.ok ? rules.value.find((row) => row.text === 'ask me before merge to main') : undefined;
-  if (rule === undefined) throw new Error('missing approval rule');
-  expect(s.store.setRatchet(rule.id, 'ask', []).ok).toBe(true);
-  expect(s.store.overridden(rule.id, 1, 'approve this captured merge')).toEqual({ ok: true, value: 1 });
-  const consume = vi.spyOn(s.store, 'consumeOverride');
-  try {
-    await s.watch.tick();
-    expect(s.h.calls.filter((call) => call[1] === 'merge')).toHaveLength(1);
-    expect(prState(s)).toBe('merged');
-    expect(consume).toHaveBeenCalledTimes(1);
-    expect(s.said.at(-1)).toContain('local sync held');
-  } finally { consume.mockRestore(); await closeWatch(s.watch, s); }
-});
-
-it('starts no merge if authorization changes as its mark is kept, right before it is sent', async () => {
-  const s = await stand(), keep = s.store.keepPr.bind(s.store);
+it('starts no merge if the dial changes as its mark is kept, right before it is sent', async () => {
+  const dial = { auto: true }, s = await stand(dial), keep = s.store.keepPr.bind(s.store);
   let changed = false;
   const read = vi.spyOn(s.store, 'keepPr').mockImplementation((id, patch) => {
     if (!changed && patch.seen?.some((mark) => mark.includes(':merge-sent:')) === true) {
       changed = true;
-      expect(s.store.insertMemory({ kind: 'rule', text: 'never merge to main', source: 'the owner' }).ok).toBe(true);
+      dial.auto = false;
     }
     return keep(id, patch);
   });
@@ -2145,7 +2098,7 @@ it('starts no merge if authorization changes as its mark is kept, right before i
     expect(changed).toBe(true);
     expect(s.h.calls.filter((call) => call[1] === 'merge')).toHaveLength(0);
     expect(prState(s)).toBe('open');
-    // Nothing was sent, so no attempt is left to settle: the PR is read again, and the rule still stops it.
+    // Nothing was sent, so no attempt is left to settle: the PR is read again, and the dial still stops it.
     expect(mergeSent(s)).toBe(false);
     await s.watch.tick();
     expect(s.h.calls.filter((call) => call[1] === 'merge')).toHaveLength(0);

@@ -47,8 +47,8 @@ export type LimitName = keyof Limits;
 
 export type LimitPatch = Partial<Limits>;
 
-/** The fields a **file** may write. `goalUsd` is not one of them: the floors enforce it and a rule raises it
- *  (P12), so a number here would be a ceiling nothing holds a goal to. A file that still names a removed cap (`legs`,
+/** The fields a **file** may write. `goalUsd` is not one of them: the floors read it from the `goalUsd` setting
+ *  (`/budget`), so a number here would be a ceiling nothing holds a goal to. A file that still names a removed cap (`legs`,
  *  2026-12-13; `taskRequestTokens` and `goalRequestTokens`, 2026-12-15) reads as any other: the schema below leaves the
  *  word out, with no note, and the next write of `config.json` drops it. */
 export const WRITABLE: readonly Exclude<LimitName, 'goalUsd'>[] = ['workers', 'here', 'spares', 'fanOut', 'dayUsd', 'workerCores', 'queued'];

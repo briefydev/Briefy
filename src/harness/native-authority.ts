@@ -22,7 +22,6 @@ export const nativeSessionAuthority = (store: Pick<Store, 'task' | 'close'>, tas
   return stopped === '' ? ok(undefined) : refused(`New native work is held: ${stopped}.`);
 };
 
-
 /** The pool binds this generation to one spawned worker callback; absence of a task cannot grant it. */
 export const nativeSessionRevision = (store: Pick<Store, 'task' | 'close'>, taskId: string | null): Result<number, string> => {
   if (taskId === null) return refused('Native worker holds no task.');

@@ -57,7 +57,7 @@ export const COMMANDS: readonly Command[] = [
   { name: '/trace', args: '<task>', help: 'Show a task’s recent events', more: 'What it did, what it was asked and what it was told.' , group: 'task' },
   { name: '/rename', args: '<task> [name]', help: 'Name a worker', more: 'Your name for a worker, Briefy’s own or an agent of yours, shows on its row, its tab and the board, and every command that takes a task accepts it. With no name, it shows the name or offers one. The worker’s own number gives the number back.' , group: 'task' },
   // memory
-  { name: '/why', args: '<memory|words>', help: 'Show where a rule came from', more: 'What corrected it, what it compiled to and when it last applied.' , group: 'memory' },
+  { name: '/why', args: '<memory|words>', help: 'Show where a rule came from', more: 'When it was kept, from where, and why.' , group: 'memory' },
   { name: '/memory', args: '[kind]', help: 'Show what Briefy remembers for you', more: 'Rules, feedback, project facts, decisions and the permissions under them.' , group: 'memory' },
   { name: '/forget', args: '<id>', help: 'Remove one fact from memory' , group: 'memory' },
   { name: '/import', args: '', help: 'Import what your agent CLIs already know here', more: 'Reads this repo’s instruction files, yours in each CLI’s home folder, and the notes they kept for this repo that still hold. A card shows them first. Each is then kept as memory, and a rule as if you had typed it. No file of theirs changes.' , group: 'memory' },
@@ -109,18 +109,16 @@ export const COMMANDS: readonly Command[] = [
   { name: '/relay', args: '', help: 'Show the phone relay', more: 'The relay this machine connects to, or how to set one up; `briefy pair` shows your phone\'s link in your terminal.' , group: 'system', menu: false },
   { name: '/chatgpt', args: '[sign in]', help: 'Show or sign in to your ChatGPT plan for Codex', more: 'Shows whether Briefy holds your ChatGPT plan, whose it is, and where to manage usage.\nsign in: sign in here, in your browser.' , group: 'system', menu: false },
   { name: '/codex-login', args: '[native|sharing|stop off|percent|keep-going]', help: 'Choose the Codex login Briefy uses', more: 'native: Briefy’s own Codex login for workers and chat. It shows the one sign-in command.\nsharing: share your ChatGPT sign-in.\nstop off|<percent>: an optional weekly stop, off by default.\nkeep-going: continue after a stop.\nAgent CLIs you drive keep their current login.', group: 'model', menu: false },
-  // **Three more, typed rather than cut, because their replacement is not there.** The pass cuts a command by
+  // **Two more, typed rather than cut, because their replacement is not there.** The pass cuts a command by
   // moving what it does somewhere better; a cut whose destination does not exist is not a cut, it is a capability
   // deleted — and `no such command: /export — automatic, when a task starts` would be a sentence that is not
   // true. Each is off the menu, each still runs, and plan.md section 26 carries the row and what would close it.
   //
   //  · `/decisions` landed after the audit (P12) and is named in neither of its lists. It answers with a read.
-  //  · `/override`'s destination is "an answer on the card that refused". A `deny` ruling is a sentence, not a
-  //    card, and the override itself lives in the ratchet — so there is no card to put the answer on yet.
   //  · `/export`'s is "automatic, when a task starts". It is not: `writeRulesFiles` writes the worker's own
   //    worktree at spawn, and `exportManagedSection` writes the **developer's** AGENTS.md in their own checkout,
   //    which `rules-files.ts` says in as many words is deliberately not the same path. Nothing else does it.
-  { name: '/decisions', args: '', help: 'Show this repo’s decisions', more: 'Numbered, newest first. Then what Briefy decided for you under a “never ask me” rule, and what it set aside instead, each with the rule that would release it.' , group: 'memory', menu: false },
+  { name: '/decisions', args: '', help: 'Show this repo’s decisions', more: 'Numbered, newest first. Then what Briefy decided for you at full-auto, and what it set aside instead, each with what would release it.' , group: 'memory', menu: false },
   { name: '/export', args: '', help: 'Write Briefy’s rules into this checkout', more: 'Writes the managed rules section, so your own tools read the rules too.' , group: 'repo', menu: false },
   // `/dismiss` came back typed (S155): its cut sent you to `x` in the review pane, and the chat, `briefy say` and an
   // MCP host have no pane. It runs the pane's own operation (`harness/dismiss.ts`), and the menu still offers the pane.

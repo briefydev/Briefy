@@ -24,14 +24,14 @@ import { EFFORT_SAID, effortLine, fastWordOf } from './effort.js';
 import { offlineFront, turnText } from './fixture.js';
 import type { Config } from '../core/config.js';
 
-const FLEET: FleetStatus = { wip: { taken: 0, waiting: 0, limit: DEFAULT_LIMITS.workers }, view: { limits: DEFAULT_LIMITS, asked: DEFAULT_LIMITS.workers, holds: 8, note: '', rules: {} }, quota: '' };
+const FLEET: FleetStatus = { wip: { taken: 0, waiting: 0, limit: DEFAULT_LIMITS.workers }, view: { limits: DEFAULT_LIMITS, asked: DEFAULT_LIMITS.workers, holds: 8, note: '', settings: {} }, quota: '' };
 
 /** A config file written with these fields, and the deps a view is read with. */
 const viewOn = async (fields: Record<string, unknown>, doors: readonly string[] = []): Promise<ViewDeps & { readonly config: string }> => {
   const dir = await tempDir();
   const config = join(dir, 'config.json');
   await writeFile(config, JSON.stringify(fields));
-  return { cwd: dir, config, store: { hasDoor: (name) => doors.includes(name), loginOrigins: () => ['https://shop.example'], byKind: () => ok([]) }, tasks: { effort: () => 'low', reviewMode: () => 'off', suggestMode: () => 'on' }, fleet: () => FLEET };
+  return { cwd: dir, config, store: { hasDoor: (name) => doors.includes(name), loginOrigins: () => ['https://shop.example'] }, tasks: { effort: () => 'low', reviewMode: () => 'off', suggestMode: () => 'on' }, fleet: () => FLEET };
 };
 
 describe('settings.get — every setting the client does not hold, for its folder', () => {
@@ -287,7 +287,7 @@ describe('the dialog\'s door — the command table, no turn, and the event every
     const { set, rules } = await rulesOn();
     expect(await rules()).toMatchObject({ fresh: 'here', held: [] });
     expect((await set?.({ setting: { fresh: 'everywhere' } }))?.ok).toBe(true);
-    expect(await rules()).toMatchObject({ fresh: 'everywhere', held: [{ kind: 'fresh', value: 'everywhere', id: 0, where: 'everywhere' }] });
+    expect(await rules()).toMatchObject({ fresh: 'everywhere', held: [{ kind: 'fresh', value: 'everywhere', where: 'everywhere' }] });
     expect((await set?.({ setting: { fresh: null } }))?.ok).toBe(true);
     expect(await rules()).toMatchObject({ fresh: 'here', held: [] });
   });
@@ -295,7 +295,7 @@ describe('the dialog\'s door — the command table, no turn, and the event every
   it.each(['squash', 'merge', 'rebase'] as const)('keeps the %s way as a setting, takes it back, and refuses any rule-shaped line', async (word) => {
     const { set, view, rules } = await rulesOn();
     expect((await set?.({ setting: { way: word } }))?.ok).toBe(true);
-    expect((await rules()).held.find((h) => h.kind === 'way')).toMatchObject({ value: word, id: 0, where: 'everywhere' });
+    expect((await rules()).held.find((h) => h.kind === 'way')).toMatchObject({ value: word, where: 'everywhere' });
     expect(settingsText(await view(), { folder: '/work/shop', mode: 'auto-edits', theme: 'clay' })).toContain(`work lands ${word}\n`);
     expect((await set?.({ setting: { way: null } }))?.ok).toBe(true);
     expect((await rules()).held).toEqual([]);

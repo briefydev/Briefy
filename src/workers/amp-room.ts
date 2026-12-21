@@ -52,8 +52,6 @@ export const ampHome = (o: Pick<Readied, 'home' | 'masked' | 'cwd'>): Readonly<R
 const REPO_SAY: RepoSay = { files: [join('.amp', 'settings.json'), join('.amp', 'settings.jsonc')] };
 
 export const ampRoom = roomDoor({
-  // No hooks a room can install: no turn's end is told.
-  ends: [],
   guarded: REPO_SAY,
   // No first words on its command line: a switch's hand-over goes into its prompt instead (task row 113).
   takesFirst: false,

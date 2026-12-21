@@ -54,10 +54,9 @@ export { declarationOf, type Declaration, type DeclaredCheck, type DeclaredSlowC
 /** `policy` is P16's: how heavy a worker this repo wants (`harness/light.ts`). It is optional and read apart
  *  from the checks — a repo that declares one and a repo that does not are both fully declared.
  *
- *  `ask` is P11's: the standing rules the **team** ships with the repo, written in the same grammar the owner
- *  types into briefy — `"never merge to main"`, `"ask me before deploy to production"`. They are committed, so
- *  a second developer inherits them without being told, and they meet the same judge a rule in memory does.
- *  One table, and this is how a repo puts rows into it (R7). */
+ *  `ask` is P11's: the rules the **team** ships with the repo, in words like the owner's own — `"never merge to
+ *  main"`, `"ask me before deploy to production"`. They are committed, so a second developer inherits them without
+ *  being told, and every worker is told them as it is told a rule in memory (`attach-body.ts teamRulesAt`). */
 /** `limits` is P14's: what this repo may run at once and what it may spend, committed beside the checks so a
  *  second developer inherits them. A repo speaks for itself — the daemon-wide `workers` count and the day's
  *  ceiling stay the owner's (`harness/limits.ts`).

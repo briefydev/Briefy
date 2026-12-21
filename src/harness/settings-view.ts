@@ -47,11 +47,11 @@ const whereOf = (here: boolean): 'here' | 'everywhere' => (here ? 'here' : 'ever
 const RULE_KINDS = ['fresh', 'coauthor', 'into', 'way'] as const;
 
 /** Your settings that set how Briefy works, each with where it holds (`core/setting.ts`). */
-const rulesOf = (repo: string): SettingsView['rules'] => ({
-  fresh: settingIn('fresh', repo)?.value ?? DEFAULT_FRESH,
+const rulesOf = (repo: string | undefined): SettingsView['rules'] => ({
+  fresh: settingIn('fresh', repo ?? '')?.value ?? DEFAULT_FRESH,
   here: repo !== '',
   held: RULE_KINDS.flatMap((kind) => {
-    const h = settingIn(kind, repo);
+    const h = settingIn(kind, repo ?? '');
     return h === null ? [] : [{ kind, value: h.value, where: whereOf(h.here) }];
   }),
 });
@@ -86,7 +86,7 @@ export const readSettings = async (d: ViewDeps): Promise<SettingsView> => {
     chatgpt: holdsPlan(d.store),
     nativeCodex: { ...config.nativeCodex, command: await nativeLoginCommand(), usage: await nativeUsage() },
     keys: [...keyRows()],
-    rules: rulesOf(d.repo ?? ''),
+    rules: rulesOf(d.repo),
     drives: ((await d.tasks.roomClis?.()) ?? []).map((c) => ({ name: c.name ?? c.id, login: c.login ?? 'ready', ...(c.signIn?.plan === undefined ? {} : { plan: c.signIn.plan }) })),
     about: { version: runningVersion() ?? '', build: buildStamp(), bootAt: BOOT_AT, home: paths.home, jail: jailWord(), latest: config.update.latest, checkedAt: config.update.checkedAt, checks: config.update.check, auto: config.update.auto, skipped: [...unreadFields(config)] },
   };

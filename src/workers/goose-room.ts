@@ -8,9 +8,9 @@
 // - **Hooks that watch**, in a plugin of the room's own (`hooks/hooks.json` in its plugins folder — every folder there
 //   is a plugin, on unless switched off, `plugins/discovery.rs`): the first CLI's event names, a payload of its own
 //   (`hooks/mod.rs HookContext`: `event`, `session_id`, `tool_name`, the prompt as `message`), and a refusal is
-//   `decision: "block"` — no ask — so a never-rule is refused there; a hook that answers nothing lets the call go.
+//   `decision: "block"` — no ask — so a call the gate would ask about is refused there; a hook that answers nothing lets the call go.
 //   Proven with a turn against a stand-in API (2026-10-03): SessionStart, the prompt, `PreToolUse` with the shell call —
-//   refused in the rule's words, the command never ran — and Stop with the answer. A repo's own plugins
+//   refused with its reason, the command never ran — and Stop with the answer. A repo's own plugins
 //   (`.agents/plugins`) load as Goose loads them for you; the jail is their floor.
 // - **A session the room names**: `--name` with the room's session, and the same name taken up again with
 //   `--resume`. Its first hook says Goose's own id for it, which the room keeps out, so the name stays the room's.
@@ -32,7 +32,7 @@ import { createLoginMask } from './egress-link.js';
 import { anthropicKeyForwarder } from './login-mask.js';
 import type { RoomVersions } from './room-cli.js';
 import { ANTHROPIC_KEY_LOGIN, asGiven, roomDoor, type Opening, type Readied } from './room-door.js';
-import { asRoom, endsOf, type EventMap, hooksFor, reasonOf, roomWord, sameNames, textField, textIn, writeMade } from './room-home.js';
+import { asRoom, type EventMap, hooksFor, reasonOf, roomWord, sameNames, textField, textIn, writeMade } from './room-home.js';
 
 const CLI = 'goose';
 const PROVIDER = 'anthropic';
@@ -81,7 +81,6 @@ const hookFileIn = (home: string): string => join(home, CLI, ...PLUGINS, 'briefy
 
 export const gooseRoom = roomDoor({
   held: (home) => [{ file: hookFileIn(home), owns: join(home, CLI, ...PLUGINS) }],
-  ends: endsOf(EVENTS),
   // No first words on its command line: a switch's hand-over goes into its prompt instead (task row 113).
   takesFirst: false,
   cli: CLI,

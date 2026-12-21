@@ -95,8 +95,6 @@ export const piRoom = roomDoor({
   // Its extension is its hooks: held (task row 119).
   held: heldFile((home) => join(home, EXTENSION)),
   guarded: { files: [join('.pi', 'settings.json')] },
-  // Its extension tells a turn's end on `agent_end`, and no failure (`extensionSource`).
-  ends: ['done'],
   cli: CLI,
   versions: ROOM_VERSIONS,
   update: 'npm i -g @mariozechner/pi-coding-agent',

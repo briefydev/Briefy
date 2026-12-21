@@ -507,17 +507,15 @@ export type Worker = {
  *  own shell. The first is what a bare `/room` opens. */
 const ROOM_WORDS: Readonly<Record<string, AdapterId>> = { claude: 'claude-code', codex: 'codex', 'cursor-agent': 'cursor' };
 export const roomAdapterOf = (word: string): AdapterId | null => ROOM_WORDS[word === '' ? 'claude' : word] ?? asAdapterId(word);
-/** The other way: the word you type for a CLI — `claude` for the first CLI's adapter — or its id where they are one. */
-export const roomWordOf = (id: AdapterId): string => Object.keys(ROOM_WORDS).find((word) => ROOM_WORDS[word] === id) ?? id;
 
 /** What a room hears (rooms P1b, task row 4), told as it happens: its reading (`room-signals.ts`), the session id a
  *  CLI names for itself in its own hook, what the developer asked it, what it said it did at the end of a turn — the
  *  claim `/done` holds against the checks — its CLI saying it is out of quota, in its own words (task row 52,
  *  `room-refusal.ts`), its CLI showing its own login screen (`room-signed-out.ts`), the model you chose inside it
  *  (`room-chosen.ts`), its program ending — and, in its own hook's word, that a turn ended: done, or failed on an API
- *  error (task row 87's when-rules; a turn its quota ended is `refused`). */
+ *  error (a turn its quota ended is `refused`). */
 /** How a turn ended, in its CLI's own hook's word: done (`Stop`), or failed on an API error (`StopFailure`). */
-export type TurnEnd = 'done' | 'failed';
+type TurnEnd = 'done' | 'failed';
 
 export type RoomNews =
   | { readonly kind: 'reading'; readonly state: RoomState; readonly line: string }
@@ -582,8 +580,6 @@ export type RoomDoor = {
   /** Its terminal can be held outside the daemon; custom and embedded doors stay in their caller. */
   readonly resident?: true;
   readonly prepare?: () => Promise<void>;
-  /** The turn ends its CLI's own hooks tell a room (task row 87): what a when-rule can fire on there; absent, none. */
-  readonly ends?: readonly TurnEnd[];
   readonly ready: () => Promise<Result<RoomCli, string>>;
   /** Where your own copy of the CLI is, and how it is updated: what the update notice reads (`providers/cli-news.ts`). */
   readonly release?: Omit<CliRelease, 'name'>;

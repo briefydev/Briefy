@@ -30,7 +30,7 @@ import { channel } from '../core/channel.js';
 import * as binaryLookup from '../providers/cli-bins.js';
 import type { SpawnOptions, Worker, WorkerEvent } from './adapter.js';
 import { createToolBridge, type ToolLease } from '../providers/mcp-rpc.js';
-import * as transcripts from './past-turns.js';
+import * as transcripts from './claude-sessions.js';
 import * as worktrees from './worktree.js';
 import * as pids from '../pid.js';
 

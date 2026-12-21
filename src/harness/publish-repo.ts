@@ -2,15 +2,13 @@
 // a repo on github"). The chat said "my github tool is read-only … run `gh repo create` yourself", and the plan had
 // already promised the step to a worker whose sandbox cannot read `gh`'s config at all. It is Briefy's own act, as
 // the developer, outside the jail: a private repo by default, named after the folder unless named, the checkout's
-// branch pushed as its first. Judged as a push — "never push" stops it, as it stops every push of Briefy's.
+// branch pushed as its first.
 import { basename } from 'node:path';
 import { err, ok, type Result } from '../core/result.js';
-import type { Asker } from './ask.js';
 import { gh as realGh, type Gh } from './gh.js';
 import { originOf, whilePublishing } from './goal-publish.js';
-import type { Store } from '../memory/store.js';
 
-type PublishDeps = { readonly store: Store; readonly asker?: Asker; readonly gh?: Gh };
+type PublishDeps = { readonly gh?: Gh };
 
 /** `/publish <name> [public]`: the words after the command, read as a name and a visibility; null with no name. **A
  *  bare `/publish` makes nothing** — an act that leaves the machine is never the default of a word typed alone (and

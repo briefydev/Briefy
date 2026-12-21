@@ -116,7 +116,6 @@ describe('a short status with details on request', () => {
       const ref = keep('never push to main');
       expect(ref).toMatch(/^m\d+$/u);
       expect(text(await b.front.run(`/why ${ref}`)).split('\n')[0]).toBe(`${ref} rule: never push to main`);
-      expect(text(await b.front.run(`/override ${ref} this one push is the release`))).toBe(`${ref} will let the next action it refuses through, once — "this one push is the release" is on the record. Ask again and it goes through`);
       expect(text(await b.front.run(`/forget ${ref}`))).toBe(`forgot ${ref} (rule): never push to main`);
       const again = keep('never deploy to cloudflare');
       const n = again.slice(1);
@@ -339,23 +338,19 @@ describe('/budget', () => {
     // S115: the day's token line is only for work that can bill a key, so a plan's day is never told a dollar rule.
     expect(bare[1]).toContain('on a plan with nothing billed, nothing stops for what it used');
     expect(text(await b.front.run('/budget lots'))).toContain('"lots" is not an amount');
-    // Read historical saved wording directly, without normalizing it through a new chat turn.
-    for (const line of ['spend up to $7 a goal', 'spend up to $25 a day']) {
-      const kept = b.store.insertMemory({ text: line, kind: 'rule' });
-      if (!kept.ok) throw kept.error;
-    }
-    const saved = text(await b.front.run('/budget')).split('\n');
-    expect(saved[1]).toMatch(/^Limits: \$7\.00 per planned work · \$25\.00 a day/u);
-    // A goal's own token line is retired (2026-11-16): its request's allowance, said on the next line, holds it.
-    expect(saved[1]).toContain('on a plan with nothing billed, nothing stops for what it used');
-    expect(saved[1]).not.toContain('tokens per planned work is the line');
-    expect(saved[1]).toContain(`${humanTokens(dayTokens(25))} tokens a day, which rises with the dollar limit`);
-    // A ceiling `/budget` keeps is a setting, over the rule, and the lift a hold names is this command.
+    // A kept rule that names an amount is told to agents and sets no ceiling.
+    expect(b.store.insertMemory({ text: 'spend up to $7 a goal', kind: 'rule' }).ok).toBe(true);
+    expect(text(await b.front.run('/budget')).split('\n')[1]).toBe(bare[1]);
+    // A ceiling `/budget` keeps is a setting, and the lift a hold names is this command.
     const asked = text(await b.front.run('/budget 10'));
-    expect(asked.split('\n')[1]).toMatch(/^Limits: \$10\.00 per planned work · \$25\.00 a day/u);
+    expect(asked.split('\n')[1]).toMatch(/^Limits: \$10\.00 per planned work · \$\d+\.\d\d a day/u);
     expect(asked).not.toMatch(/\bgoal\b/u);
     expect(asked).not.toContain('set for this repo');
-    expect(text(await b.front.run('/budget day 40')).split('\n')[1]).toMatch(/^Limits: \$10\.00 per planned work · \$40\.00 a day/u);
+    const day = text(await b.front.run('/budget day 40')).split('\n')[1];
+    expect(day).toMatch(/^Limits: \$10\.00 per planned work · \$40\.00 a day/u);
+    // A goal's own token line is retired (2026-11-16): its request's allowance, said on the next line, holds it.
+    expect(day).not.toContain('tokens per planned work is the line');
+    expect(day).toContain(`${humanTokens(dayTokens(40))} tokens a day, which rises with the dollar limit`);
     expect(settingIn('goalUsd', '')?.value).toBe(10);
     expect((await keepSetting(EVERY, { goalUsd: null, dayUsd: null })).ok).toBe(true);
     await b.stop();

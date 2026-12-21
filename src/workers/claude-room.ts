@@ -36,8 +36,8 @@ import { settingsChosen, type ChosenSources } from './room-chosen.js';
 import { ROOM_BROWSER_NOTE } from './browser-asks.js';
 import { INSTRUCTIONS_ONLY, QUIET_CLI, seededHome } from './claude-home.js';
 import { spawnEnv } from './env.js';
-import { ROOM_EVENTS, roomHookSettings } from './hooks.js';
-import { endsOf, roomWord, sameNames } from './room-home.js';
+import { roomHookSettings } from './hooks.js';
+import { roomWord } from './room-home.js';
 import { claudeChat } from './room-chat.js';
 import { sharedMemoryOf } from './claude-memory.js';
 import { sharedLogin } from '../providers/login-homes.js';
@@ -143,8 +143,6 @@ const chosenIn = (home: string, log: string): ChosenSources => ({ file: { path: 
 
 export const claudeRoom = (capability: Capability): RoomDoor => ({
     resident: true,
-  // Its hooks are every room event (`hooks.ts ROOM_EVENTS`): a turn's end and an API error's both.
-  ends: endsOf(sameNames([...ROOM_EVENTS])),
   ready,
   release: { file: () => onPath(CLI), update: `${CLI} update`, pkg: '@anthropic-ai/claude-code' },
   signIn: SIGN_IN,

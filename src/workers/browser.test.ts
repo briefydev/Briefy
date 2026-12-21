@@ -27,8 +27,8 @@ import { landed, screenshotOf } from '../browser/read.js';
 
 const PAGE = '<html><head><title>Hello</title></head><body><h1 id="h">hi</h1><button id="b" onclick="document.getElementById(\'h\').textContent=\'clicked\'">go</button><input id="i"><ul><li class="todo"><span>walk the dog</span><button class="delete" aria-label="Delete &quot;walk the dog&quot;">×</button></li></ul><button class="icon-trash" data-testid="remove-all"><svg></svg></button><script>console.log("page says hi"); fetch("https://evil.example.com/x").catch(() => {});</script></body></html>';
 
-/** An installed browser with no permits or screenshot directory needed by its scripted session. */
-const installedBrowser = { lifts: () => [], shotsFor: () => '', installed: () => Promise.resolve(true) };
+/** An installed browser with no screenshot directory needed by its scripted session. */
+const installedBrowser = { shotsFor: () => '', installed: () => Promise.resolve(true) };
 
 const ALLOWS = { onPermission: () => Promise.resolve('allow' as const), onAsk: () => Promise.resolve('') };
 /** The daemon's own browsers over a fresh harness, at one effort. */
@@ -75,13 +75,9 @@ describe('the browser installer', () => {
 });
 
 describe('the hosts a task may reach from its page', () => {
-  it('is loopback, what the brief names, and what a permit of the owner’s names — and nothing else', () => {
-    const allow = allowFor('read the cart page on https://shop.example.com/cart and report', () => [{ kind: 'permit', names: ['api.stripe.com'] }]);
-    expect(allow('localhost')).toBe(true);
-    expect(allow('127.0.0.1')).toBe(true);
-    expect(allow('shop.example.com')).toBe(true);
-    expect(allow('api.stripe.com')).toBe(true);
-    expect(allow('evil.example.com')).toBe(false);
+  it('is loopback and what the brief names — and nothing else', () => {
+    const allow = allowFor('read the cart page on https://shop.example.com/cart and report');
+    expect(['localhost', '127.0.0.1', 'shop.example.com', 'api.stripe.com', 'evil.example.com'].map(allow)).toEqual([true, true, true, false, false]);
   });
 });
 
@@ -238,7 +234,7 @@ describe('one browser per task, held by the pool', () => {
   });
 
   it('offers nothing on a machine with no browser installed', async () => {
-    const browsers = createBrowsers({ taskOf: () => ({ brief: 'x', mode: 'browse' }), lifts: () => [], shotsFor: () => '', installed: () => Promise.resolve(false) });
+    const browsers = createBrowsers({ taskOf: () => ({ brief: 'x', mode: 'browse' }),  shotsFor: () => '', installed: () => Promise.resolve(false) });
     expect(await browsers.offered()).toBe(false);
     expect(await browsers.forTask('1')).toBeNull();
   });

@@ -1,14 +1,10 @@
-// Six limits nobody could see or set (P14). The numbers existed — six tasks at once for the whole daemon, one
-// warm spare, three sub-agents, twelve legs, five dollars a goal, twenty-five a day — and no command, no config
-// field and no rule reached any of them; the daily one was enforced nowhere at all.
+// Six limits the owner can see and set: tasks at once for the whole daemon, warm spares, sub-agents, legs, dollars a goal
+// and a day — from the config, the owner's settings or the repo's own file.
 //
 // These are the `WHEN … SHALL …` lines of the item, each against the thing it names: two repos with caps of
 // their own, a task held back saying which limit holds it, a boot the row admits to, the day's ceiling before a
 // spawn, and a vendor's shut window queued behind rather than failed into.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { adapterOf, attachTo, observe, oneStepWorker, quietWorker, reportWith, slowWorker, toolEvent, type Observed, type WorkerEvent } from '../evals/kit.js';
 import { err, type Result } from '../core/result.js';
 import type { Booted } from './boot.js';
@@ -21,8 +17,7 @@ import { isStartingRow } from '../core/words.js';
 import { fixtureRepo, tempRepo, until } from '../workers/fixture.js';
 import { WARMING } from '../workers/pool.js';
 import { DECLARATION } from './checks.js';
-import { DEFAULT_LIMITS, limitSaid, type Machine } from '../core/limits.js';
-import { liftOf, type Lift } from '../memory/rules.js';
+import { limitSaid, type Machine } from '../core/limits.js';
 import { digestLines, digestText } from './digest.js';
 import { settled, turnText } from './fixture.js';
 import { createSemaphore } from '../core/semaphore.js';
@@ -80,15 +75,15 @@ describe('a limit the owner writes', () => {
     const { shared, a, b } = await twoRepos(JSON.stringify({ checks: [], limits: { here: 1 } }));
     const repoA = await attachTo(shared, a, [slowWorker(LEG_MS)]);
     const repoB = await attachTo(shared, b, [slowWorker(LEG_MS)]);
-    // repo B says nothing in its file and writes a rule instead — the other half of "as a rule or in .briefy.json".
-    repoB.curator.propose({ text: 'run at most 2 workers here', kind: 'rule', tags: [], source: 'test', provenance: 'user', confidence: 1 });
+    // repo B says nothing in its file and keeps a setting instead — the other half of "as a setting or in .briefy.json".
+    holdSettings({ [repoB.repo]: { here: 2 } });
+    onTestFinished(() => { holdSettings({}); });
 
     expect(shared.limits.of(repoA.repo).here).toBe(1);
     expect(shared.limits.of(repoB.repo).here).toBe(2);
     // The daemon's own count is not a repo's to raise: both are still under the one WIP limit (§13).
     expect(shared.limits.of('').workers).toBe(shared.limits.of(repoA.repo).workers);
-    // Read back, in the words the ack puts after "kept for F_0:".
-    expect(limitSaid(shared.limits.view(repoB.repo).rules)).toBe('at most 2 workers at once');
+    expect(limitSaid(shared.limits.view(repoB.repo).settings)).toBe('at most 2 workers at once');
 
     // Applied on the next spawn: repo A runs one at a time, and the second task says so rather than looking stuck.
     if (!repoA.runner) throw new Error('no runner');
@@ -102,72 +97,13 @@ describe('a limit the owner writes', () => {
   });
 });
 
-/** Rule #1212 as the owner's chat stored it (S198). */
-const RULE_1212 = 'Until the owner says otherwise, run at most 2 workers globally and at most 2 workers in this repo: workers 2, here 2';
-
-describe('a limit the owner says in chat (S198)', () => {
-  it('holds the daemon’s own cap from a rule kept for one repo that says its count globally', () => {
-    const fleet = createFleet({ global: () => ({}), machine: ROOMY, rules: () => [{ text: RULE_1212, everywhere: false, own: true }] });
-    fleet.attach('/a', { declared: {}, rules: () => [RULE_1212], lifts: () => [] });
-    expect([fleet.of('').workers, fleet.caps.all(), fleet.of('/a').here, fleet.caps.here('/a')]).toEqual([2, 2, 2, 2]);
-    expect(limitSaid(fleet.view('/a').rules)).toBe('at most 2 workers at once · at most 2 workers here');
-  });
-
-  it('reads the counts and the day’s ceiling the settings keep over a rule’s', () => {
+describe('a limit the owner sets', () => {
+  it('reads the counts and the day’s ceiling the settings keep', () => {
     holdSettings({ '': { workers: 3, dayUsd: 70 }, '/a': { here: 1 } });
-    try {
-      const fleet = createFleet({ global: () => ({}), machine: ROOMY, rules: () => [{ text: RULE_1212, everywhere: false, own: true }] });
-      fleet.attach('/a', { declared: {}, rules: () => [RULE_1212], lifts: () => [{ kind: 'spend', usd: 9, per: 'day' }] });
-      expect([fleet.of('').workers, fleet.caps.all(), fleet.of('/a').here, fleet.of('/a').dayUsd, fleet.of('/b').here]).toEqual([3, 3, 1, 70, 3]);
-    } finally {
-      holdSettings({});
-    }
-  });
-
-  it('takes a plain count kept everywhere as the daemon’s, and a plain one kept for a repo as that repo’s alone', () => {
-    const everywhere = createFleet({ global: () => ({}), machine: ROOMY, rules: () => [{ text: 'run at most 2 workers at once', everywhere: true, own: true }] });
-    expect(everywhere.caps.all()).toBe(2);
-    const oneRepo = createFleet({ global: () => ({}), machine: ROOMY, rules: () => [{ text: 'run at most 2 workers at once', everywhere: false, own: true }] });
-    oneRepo.attach('/a', { declared: {}, rules: () => ['run at most 2 workers at once'], lifts: () => [] });
-    expect([oneRepo.caps.all(), oneRepo.of('/a').here]).toEqual([DEFAULT_LIMITS.workers, 2]);
-  });
-
-  // Scale step 5: a rule's own "globally" sets the daemon's cap wherever it was kept (the owner's #1625 held nothing).
-  it('lets a rule that says globally set the daemon’s cap wherever it was kept, never a line the owner did not say', () => {
-    const raised = createFleet({ global: () => ({ workers: 3 }), machine: { ...ROOMY, totalBytes: 8 * ROOMY.totalBytes }, rules: () => [{ text: 'run at most 9 workers globally', everywhere: false, own: true }] });
-    expect([raised.of('').workers, raised.caps.all()]).toEqual([9, 9]);
-    const imported = createFleet({ global: () => ({}), machine: ROOMY, rules: () => [{ text: 'run at most 2 workers globally', everywhere: false, own: false }] });
-    expect(imported.caps.all()).toBe(DEFAULT_LIMITS.workers);
-  });
-
-  it('says both back, holds them for the next start, and holds them again after a restart', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'briefy-s198-'));
-    const repo = await tempRepo();
-    const db = join(dir, 'briefy.db');
-    const boot = async (): Promise<Shared> => {
-      const shared = await bootShared({ cwd: repo, db, auth: NO_AUTH, workers: 'cold', preferred: null, machine: ROOMY });
-      if (!shared.ok) throw new Error(shared.error);
-      return shared.value;
-    };
-    const first = await boot();
-    const before = await attachTo(first, repo, [quietWorker()]);
-    expect(first.slots.state().limit).toBe(DEFAULT_LIMITS.workers);
-    const kept = before.curator.propose({ text: RULE_1212, kind: 'rule', tags: [], source: 'turn:t1', provenance: 'user', confidence: 1 });
-    expect(kept.ok && kept.value.ack).toContain('the fleet holds it: at most 2 workers at once · at most 2 workers here');
-    expect(first.slots.state().limit).toBe(2);
-    await before.stop();
-    await first.close();
-
-    const second = await boot();
-    const after = await attachTo(second, repo, [quietWorker()]);
-    expect([second.limits.of('').workers, second.limits.of(after.repo).here, second.slots.state().limit]).toEqual([2, 2, 2]);
-    // Two run, and a third waits for one of them: the default six no longer hold after a restart.
-    await second.slots.take('r1');
-    await second.slots.take('r2');
-    void second.slots.take('r3');
-    expect(second.slots.state()).toEqual({ taken: 2, waiting: 1, limit: 2 });
-    await after.stop();
-    await second.close();
+    onTestFinished(() => { holdSettings({}); });
+    const fleet = createFleet({ global: () => ({}), machine: ROOMY });
+    fleet.attach('/a', {});
+    expect([fleet.of('').workers, fleet.caps.all(), fleet.of('/a').here, fleet.of('/a').dayUsd, fleet.of('/b').here]).toEqual([3, 3, 1, 70, 3]);
   });
 });
 
@@ -318,8 +254,10 @@ const started = (b: Booted): Promise<Result<unknown, string>> => {
 };
 
 /** The owner's rule that raises the day past what was spent. */
-const liftTheDay = (b: Booted): void => {
-  b.curator.propose({ text: 'spend up to $50 a day', kind: 'rule', tags: [], source: 'test', provenance: 'user', confidence: 1 });
+/** The owner's `/budget day 50`, kept as the setting it is. */
+const liftTheDay = (): void => {
+  holdSettings({ '': { dayUsd: 50 } });
+  onTestFinished(() => { holdSettings({}); });
 };
 
 /** Task 1 started past the day's ceiling, and held there. */
@@ -373,9 +311,9 @@ describe('the day’s ceiling', () => {
     await b.stop();
   });
 
-  it('is raised by the owner’s own lift rule, in the grammar that already lifts a goal’s', async () => {
+  it('is raised by the owner’s day setting', async () => {
     const { b } = await aDollarSpent();
-    liftTheDay(b);
+    liftTheDay();
     expect((await started(b)).ok).toBe(true);
     await b.stop();
   });
@@ -391,7 +329,7 @@ describe('the day’s ceiling', () => {
 
   it('is not hoisted once its task has run after all: a hold that was lifted is no reason nothing starts', async () => {
     const b = await heldByTheDay();
-    liftTheDay(b);
+    liftTheDay();
     expect((await started(b)).ok).toBe(true);
     decidedOnAnotherTask(b, BUSY_HOUR);
     expect(digestAt(b)[0]).not.toContain('spent today');
@@ -541,21 +479,19 @@ describe('what one worker costs, once the machine has weighed one', () => {
 });
 
 // Task row 75: a lift only ever raised the day, so a lower number said in the settings was kept and changed nothing.
-describe('the day the owner says', () => {
-  const said = (...rules: readonly string[]): readonly Lift[] => rules.flatMap((r) => { const l = liftOf(r); return l === null ? [] : [l]; });
-  const dayOf = (lifts: readonly Lift[]): { readonly dayUsd: number; readonly goalUsd: number } => {
-    const fleet = createFleet({ global: () => ({ dayUsd: 40 }), machine: ROOMY });
-    fleet.attach('/work/alpha', { declared: {}, rules: () => [], lifts: () => lifts });
-    const { dayUsd, goalUsd } = fleet.of('/work/alpha');
-    return { dayUsd, goalUsd };
-  };
-
-  it('is the newest spend rule for a day, over the config file, lower or higher', () => {
-    expect(dayOf([]).dayUsd).toBe(40);
-    expect(dayOf(said('spend up to $10 a day')).dayUsd).toBe(10);
-    expect(dayOf(said('spend up to $10 a day', 'spend up to $90 a day')).dayUsd).toBe(90);
-    expect(dayOf(said('spend up to $90 a day', 'spend up to $10 a day')).dayUsd).toBe(10);
-    // …and a goal's number answers a goal, never the day.
-    expect(dayOf(said('spend up to $3 a goal'))).toEqual({ dayUsd: 40, goalUsd: 3 });
+describe('the day the owner sets', () => {
+  it('is the day setting, over the config file, lower or higher', () => {
+    const dayOf = (): number => {
+      const fleet = createFleet({ global: () => ({ dayUsd: 40 }), machine: ROOMY });
+      fleet.attach('/work/alpha', {});
+      return fleet.of('/work/alpha').dayUsd;
+    };
+    onTestFinished(() => { holdSettings({}); });
+    const days = [dayOf()];
+    for (const dayUsd of [10, 90]) {
+      holdSettings({ '/work/alpha': { dayUsd } });
+      days.push(dayOf());
+    }
+    expect(days).toEqual([40, 10, 90]);
   });
 });

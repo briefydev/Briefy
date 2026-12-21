@@ -59,8 +59,6 @@ export const aiderHome = (o: Pick<Readied, 'home' | 'masked'>): Readonly<Record<
 };
 
 export const aiderRoom = roomDoor({
-  // No hooks a room can install: no turn's end is told.
-  ends: [],
   guarded: { files: ['.aider.conf.yml'] },
   // No first words on its command line: a switch's hand-over goes into its prompt instead (task row 113).
   takesFirst: false,

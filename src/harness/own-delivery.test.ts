@@ -4,9 +4,9 @@ import { mayBriefy } from './own-delivery.js';
 afterEach(() => { vi.unstubAllEnvs(); });
 
 describe('Briefy delivering on its own', () => {
-  it('holds an unattended merge, PR, push or deploy while the jail is off', () => {
+  it('holds an unattended merge or push while the jail is off', () => {
     vi.stubEnv('BRIEFY_JAIL', 'off');
-    for (const verb of ['merge', 'pr', 'push', 'deploy'] as const) {
+    for (const verb of ['merge', 'push'] as const) {
       const held = mayBriefy({ unattended: true }, verb);
       expect(held.ok ? '' : held.error, verb).toContain('the jail is off (BRIEFY_JAIL=off)');
     }

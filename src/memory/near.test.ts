@@ -24,13 +24,6 @@ const room = (h: TestHarness): readonly string[] => h.seen.flatMap((e) => {
 });
 const phone = (h: TestHarness): readonly string[] => h.seen.flatMap((e) => outbound(e)?.text ?? []);
 
-/** The developer's rule against merging to main, kept; and the line that says the opposite of it. */
-const neverMerge = (): TestHarness => {
-  const h = bootHarness();
-  keep(h.curator, { text: 'never merge to main', kind: 'rule', source: 'you' });
-  return h;
-};
-const ASK_TO_MERGE = "don't merge to main without my permission";
 
 describe('two facts that differ by a word that names something', () => {
   // The three proven on 2026-10-03, and a value swapped for another — kept apart the way a port number already is
@@ -96,43 +89,12 @@ describe('a correction replaces, and every door says what it replaced (row 52)',
     expect(phone(h)).toEqual([`kept m1: ${OLD}`, `${replaced}: ${NEW}`]);
   });
 
-  it('says replaced for a rule corrected the same way, and names the enforcer after it', () => {
+  it('says replaced for a rule corrected the same way, and that every worker is told the new one', () => {
     const h = bootHarness();
     keep(h.curator, { text: 'never run git push', kind: 'rule', source: 'you' });
     const ack = keep(h.curator, { text: 'never run git push --force', kind: 'rule', source: 'you' });
-    expect(ack).toMatch(/^replaced m1 “never run git push” from \d{4}-\d{2}-\d{2} with m2 everywhere: never run git push --force — the judge refuses it/u);
-    expect(phone(h).at(-1)).toMatch(/^replaced m1 “never run git push” from \d{4}-\d{2}-\d{2} with m2: never run git push --force — the judge refuses it/u);
-  });
-
-  it('says replaced for a rule its contradiction took the place of, at every door', () => {
-    const h = neverMerge();
-    const ack = keep(h.curator, { text: ASK_TO_MERGE, kind: 'rule', source: 'you' });
-    expect(ack).toMatch(/^replaced m1 “never merge to main” from \d{4}-\d{2}-\d{2} with m2 everywhere: don't merge to main without my permission — the judge raises a card every time/u);
-    expect(room(h).at(-1)).toMatch(/^replaced m1 “never merge to main” from \d{4}-\d{2}-\d{2} with m2: don't merge to main without my permission$/u);
-    expect(texts(h, 'rule')).toEqual([ASK_TO_MERGE]);
-  });
-
-  // A contradiction took the place of a rule whatever its source, while a near-duplicate never replaces a row its source
-  // does not outrank (A1): a worker's "ask me before merge to main" deleted the developer's "never merge to main" (R20
-  // review of row 52, proven). The developer's rule stands, and the worker's is turned away, said as what is held.
-  it('never lets a less trusted rule take the place of the one it contradicts', () => {
-    const h = neverMerge();
-    const said = h.curator.propose({ text: ASK_TO_MERGE, kind: 'rule', source: 'task:9', provenance: 'worker', confidence: 0.9 });
-    expect(said.ok && said.value).toMatchObject({ kept: false, replaced: [] });
-    expect(texts(h, 'rule')).toEqual(['never merge to main']);
-  });
-
-  // `/why` answers a rule's history from its lineage, and the lineage was read after the replaced row — and with it
-  // its ratchet (A5) — was gone: a rule corrected twice remembered only the last correction (2026-10-03).
-  it('keeps every correction a rule went through, not only the last', () => {
-    const h = bootHarness();
-    const lines = ['never run git push from the laptop to the shared origin remote', 'never run git push --force from the laptop to the shared origin remote', 'never run git push --force from the laptop to the shared origin remote branch'];
-    for (const text of lines) keep(h.curator, { text, kind: 'rule', source: 'you' });
-    const rows = h.store.byKind('rule');
-    const last = rows.ok ? rows.value.at(-1) : undefined;
-    const ratchet = h.store.ratchetOf(last?.id ?? 0);
-    expect(rows.ok && rows.value.length).toBe(1);
-    expect(ratchet.ok ? ratchet.value?.corrections.map((c) => c.from) : []).toEqual(lines.slice(0, 2));
+    expect(ack).toMatch(/^replaced m1 “never run git push” from \d{4}-\d{2}-\d{2} with m2 everywhere: never run git push --force — every worker and the chat are told it$/u);
+    expect(phone(h).at(-1)).toMatch(/^replaced m1 “never run git push” from \d{4}-\d{2}-\d{2} with m2: never run git push --force/u);
   });
 
   // `^Z` after `/forget` proposes the text again, and a fact written since that it corrects went with nothing said:

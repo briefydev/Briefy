@@ -16,7 +16,7 @@ const attachment: Attachment = { repo: '/home/dev/p-map', candidate: 'fake:one',
 const booted = () => createSession({ client: fakeClient(() => null).client, caps: TEST_CAPS, windowTokens: 1, ...attachment } satisfies ClientProps, { cols: 100, rows: 30 });
 
 /** One `/why` record as the daemon puts it on the bus, named by its own text. */
-const why = (text: string): Stamped => ({ type: 'memory.why', id: 7, kind: 'rule', text, bornAt: 0, source: 'turn:t1', provenance: 'user', why: '', corrections: [], target: 'hook', targetDetail: 'the pre-tool hook refuses the command', fired: 3, lastFiredAt: 0, overrides: 0, scope: null, seq: 1, at: 1 });
+const why = (text: string): Stamped => ({ type: 'memory.why', id: 7, kind: 'rule', text, bornAt: 0, source: 'turn:t1', provenance: 'user', why: '', scope: null, seq: 1, at: 1 });
 
 const scenarios: readonly { readonly name: string; readonly first: Partial<Ui>; readonly next: readonly Partial<Ui>[] }[] = [
   { name: 'reports', first: { screen: screenFromEvent(why('never run git push')) }, next: [{ screen: screenFromEvent(why('always run the tests first')) }] },

@@ -142,7 +142,6 @@ const liveOf = (d: PrDeps, row: Branched): Result<PrRow | null, string> => {
   return had === null ? ok(had) : takesMore(d, had);
 };
 
-
 const ready = async (d: PrDeps, repo: string, row: Branched, base: string): Promise<Result<Publication, string>> =>
   publicationOf(d, ghOf(d), repo, { workId: row.id, branch: row.branch, head: row.named ?? row.branch, base });
 /** A branch pushed where no PR can be opened, once the push is allowed: the push alone, and why there is no pull
@@ -166,7 +165,8 @@ const sayingSo = async (d: PrDeps, row: Branched, opening: () => Promise<Result<
   return made;
 };
 const initial = async (d: PrDeps, repo: string, row: Branched): Promise<Result<string, string>> => {
-  const may = mayBriefy(d, 'pr');
+  // Opening one pushes first, so the push is what an unattended hold names.
+  const may = mayBriefy(d, 'push');
   if (!may.ok) return may;
   const plain = await notOnGithub(ghOf(d), repo);
   if (plain !== null) return pushOnly(d, repo, row, plain);
@@ -242,7 +242,7 @@ export const rearmWaitingPrs = (d: PrDeps, repo: string, o: { readonly dial: str
     return r.goalId === null && (r.lastAction === PR_WAITS || r.lastAction === PR_OPENING) && kept.ok && kept.value === null;
   });
   for (const { id, lastAction } of rows) {
-    // Taken up unasked, so a refusal — the jail off among them (`judge.ts mayBriefy`) — or a throw is said where the wait was.
+    // Taken up unasked, so a refusal — the jail off among them (`own-delivery.ts mayBriefy`) — or a throw is said where the wait was.
     if (o.dial === 'full-auto') void prTask({ ...d, unattended: true }, repo, id).then((r) => { if (!r.ok) sayPr(d, id, `not published — ${r.error}`); }, (error: unknown) => { sayPr(d, id, `not published — ${String(error)}`); });
     else sayPr(d, id, `${lastAction === PR_WAITS ? PR_DROPPED : PR_CUT} — /pr ${id} opens it`);
   }

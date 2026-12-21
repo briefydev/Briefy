@@ -624,50 +624,13 @@ describe('/merge, /drop and /pr say what git actually did', () => {
   });
 });
 
-// P11 gap 3 — **briefy's own merge goes through the rules table too.** A rule that stops a worker running
-// `git merge` but does not stop briefy merging is not a rule, it is a suggestion. Both paths into `mergeTask`
-// are here: the typed `/merge`, and the disposition merge that runs unattended under full-auto (`by.auto`).
-describe('a standing rule holds on briefy’s own merge', () => {
-  const ruled = async (text: string): Promise<Ready> => {
-    const r = await readyTask();
-    r.store.insertMemory({ kind: 'rule', text, source: 'test' });
-    return r;
-  };
-
-  it('refuses a typed /merge in the owner’s own words, and the branch does not land', async () => {
-    const { repo, store, id } = await ruled('never merge to main');
-    const head = git(repo, ['rev-parse', 'HEAD']).trim();
-    const merged = await mergeTask({ store, bus: createBus() }, repo, id);
-    expect(merged.ok).toBe(false);
-    expect(merged.ok ? '' : merged.error).toContain('never merge to main');
-    // Nothing moved: the refusal is before the merge, not a revert after it.
-    expect(git(repo, ['rev-parse', 'HEAD']).trim()).toBe(head);
-    expect(board(store, id)?.state).toBe('done');
-  });
-
-  it('refuses the disposition’s unattended merge the same way, under full-auto', async () => {
-    const { repo, store, id } = await ruled('never merge to main');
-    const auto = await mergeTask({ store, bus: createBus() }, repo, id, { auto: true });
-    expect(auto.ok).toBe(false);
-    expect(auto.ok ? '' : auto.error).toContain('never merge to main');
-  });
-
-  // The owner's own sentence. An `ask` rule does not forbid the merge — it makes briefy ask first, every time.
-  it('raises a card for an “ask me” rule and merges only on yes', async () => {
-    const asked: string[] = [];
-    const asker = (answer: string) => ({ ask: (text: string) => { asked.push(text); return Promise.resolve(answer); }, answer: () => true, pending: () => [], denyAll: () => 0, withdraw: () => 0, waitedOn: () => [], unask: () => 0, closed: () => undefined });
-    const no = await ruled("don't merge to main without my permission");
-    const refused = await mergeTask({ store: no.store, bus: createBus(), asker: asker('deny') }, no.repo, no.id);
-    expect(refused.ok).toBe(false);
-    expect(asked[0] ?? '').toContain('briefy is about to merge');
-    expect(asked[0] ?? '').toContain("don't merge to main without my permission");
-    const yes = await ruled("don't merge to main without my permission");
-    expect((await mergeTask({ store: yes.store, bus: createBus(), asker: asker('allow') }, yes.repo, yes.id)).ok).toBe(true);
-  });
-
-  it('says nothing and merges as before when no rule names the act', async () => {
-    const { repo, store, id } = await ruled('never deploy to cloudflare');
+// A kept rule is text the workers and the chat are told; Briefy's own merge reads none of its words.
+describe('a kept rule on Briefy’s own merge', () => {
+  it('holds nothing: a typed /merge under “never merge to main” lands', async () => {
+    const { repo, store, id } = await readyTask();
+    store.insertMemory({ kind: 'rule', text: 'never merge to main', source: 'test' });
     expect((await mergeTask({ store, bus: createBus() }, repo, id)).ok).toBe(true);
+    expect(board(store, id)?.state).toBe('merged');
   });
 });
 

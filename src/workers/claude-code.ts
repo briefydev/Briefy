@@ -47,7 +47,7 @@ import { wallHook } from './wall-hook.js';
 import { claudeBinaryDriver, claudeWorkerTransport } from '../providers/claude-binary.js';
 import { claudeWorkerQuery, lazyClaudeQuery, loadClaudeSdk, sdkClaudeQuery, type ClaudeQuery } from '../providers/claude-protocol.js';
 import { claudeControls } from '../providers/claude-controls.js';
-import { claudeSessions } from './past-turns.js';
+import { claudeSessions } from './claude-sessions.js';
 import { gitIn } from './worktree.js';
 import { checkoutsIn } from './slots.js';
 

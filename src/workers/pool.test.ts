@@ -163,7 +163,7 @@ const poolOn = async (o: { readonly spareModel: () => string | null; readonly ad
   const pool = createPool({
     repo: await repoForPool(o.on),
     adapters: adaptersForPool(adapter, o.alsoNative),
-    browsers: createBrowsers({ taskOf: () => null, lifts: () => [], shotsFor: () => '', installed: () => Promise.resolve(false) }),
+    browsers: createBrowsers({ taskOf: () => null, shotsFor: () => '', installed: () => Promise.resolve(false) }),
     rules: () => ({ rules: '', card: '', feedback: '', profile: '', settings: '', dropped: {} }),
     profile: () => o.profile ?? 'auto-edits',
     size: o.size ?? (() => 1),
@@ -175,8 +175,6 @@ const poolOn = async (o: { readonly spareModel: () => string | null; readonly ad
     ephemeral: o.ephemeral !== false,
     keepRooms: () => o.keepRooms === true,
     jail: o.jail ?? 'off',
-    denied: () => [],
-    guards: () => [],
     spareModel: o.spareModel,
     ...(o.context === undefined ? {} : { context: o.context }),
     warmth: o.warmth ?? createWarmth({ idleMs: WORKER.idleSpareMs }),

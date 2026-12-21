@@ -190,8 +190,6 @@ const hookFileIn = (home: string): string => join(home, 'hooks', 'briefy-room.js
 export const copilotRoom = roomDoor({
   held: heldFile(hookFileIn, { owned: true }),
   guarded: REPO_SAY,
-  // Its one failed stop is its quota (`COPILOT_DIALECT` reads no other), the hand-over's and never a when-rule's.
-  ends: ['done'],
   cli: CLI,
   versions: ROOM_VERSIONS,
   update: 'npm i -g @github/copilot',

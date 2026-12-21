@@ -12,8 +12,7 @@
 // and it runs on no other, the card comes down, what waited on it is refused, and no answer is a grant. Nobody said
 // no: nothing is kept, and a task waiting behind the card is asked on its own. A pause, a hand-over and a restart end nothing.
 // **The card comes on every dial, full-auto too** (the owner, 2026-12-16, in place of their 2026-11-29 choice): a command
-// runs with no word of it read, so the site it reaches is where a deploy or a post is met. "never ask me" lets no site
-// through either: who typed it is not kept on its row yet, and an agent's or a script's line must never open the network.
+// runs with no word of it read, so the site it reaches is where a deploy or a post is met.
 import { GRANT } from '../core/budgets.js';
 import type { Config } from '../core/config.js';
 import type { EventBus, Stamped } from '../core/events.js';

@@ -88,7 +88,9 @@ const unproven = (store: Store, repo: string): ReadonlySet<number> => {
 
 /** The co-author setting, said to every agent: off until the owner turns it on. Id 0 is no row, so nothing to `/forget`. */
 const COAUTHOR_OFF_ROW: Memory = { id: 0, at: 0, kind: 'rule', text: COAUTHOR_OFF, tags: [], source: 'setting', provenance: 'user', confidence: 1, expiresAt: null, why: 'your co-author setting', confirmed: 0, repo: null };
-const coauthorRule = (repo: string): readonly Memory[] => (settingIn('coauthor', repo)?.value === 'on' ? [] : [COAUTHOR_OFF_ROW]);
+/** The co-author setting as a rule, unless it is on or the owner said the same line. */
+const coauthorRule = (repo: string, said: readonly Memory[]): readonly Memory[] =>
+  settingIn('coauthor', repo)?.value === 'on' || said.some((m) => m.text === COAUTHOR_OFF) ? [] : [COAUTHOR_OFF_ROW];
 
 /** The four prefix segments from memory, each within its R14 cap; nothing is truncated mid-rule. `repo` keeps another
  *  repo's facts out of this one's (A7): its project facts and decisions, and since row 53 a line taught for it. */
@@ -96,7 +98,8 @@ const partsOf = (store: Store, repo: string, say: Say, o: { readonly seen?: Memo
   const seen = o.seen ?? [];
   const held = o.held ?? unproven(store, repo);
   const context: MemoryContext = { repo, goalId: say.goalId ?? null, taskGoalOf: (id) => taskMemoryContext(store, repo, id).goalId ?? null };
-  const rules = [...read(store, 'rule', context, seen), ...coauthorRule(repo)];
+  const said = read(store, 'rule', context, seen);
+  const rules = [...said, ...coauthorRule(repo, said)];
   // A worker's project facts — its lessons, kept until 2026-12-13 — are not the card's (row 52), nor handed at all now.
   // Worker decisions are candidates, not settled instructions (`unproven`).
   const card = [...read(store, 'project', context, seen).filter((m) => m.provenance !== 'worker'), ...read(store, 'decision', context, seen).filter((m) => m.provenance !== 'worker' && !held.has(m.id))];

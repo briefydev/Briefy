@@ -25,7 +25,7 @@ import { PATCH_TOOL, patchedFiles } from './tool-calls.js';
 
 /** What a Codex room hears (the reference's A14): its turn and its calls, and Interrupt where another CLI has a
  *  failed stop — Codex has no notification and no stop failure. */
-export const CODEX_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'Stop', 'SessionEnd', 'Interrupt'] as const;
+const CODEX_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'Stop', 'SessionEnd', 'Interrupt'] as const;
 type CodexEvent = (typeof CODEX_EVENTS)[number];
 
 /** Codex's own ceiling, in seconds, for the two hooks that run while a session ends or a turn is stopped. */

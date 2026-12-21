@@ -26,7 +26,6 @@ import { emptyEditor, reduceEditor } from '../ui/editor.js';
 import { blocksOf } from '../ui/screens/blocks.js';
 import { marked } from '../ui/screens/dialog-mark.js';
 import { approvalFor, FOLDER_ACCESS } from '../workers/codex-room.js';
-import { neverAskOf, standingOf } from '../memory/rules.js';
 import { causeOf } from './cause.js';
 import { declarationOf } from './checks.js';
 import { ratchetOf } from './declared-ratchet.js';
@@ -69,8 +68,6 @@ const declared = (n: number, key: string, item: (i: number) => string): string =
 
 /** Each reader, by what it reads, and the runs it is timed on. */
 const READERS: Readonly<Record<string, readonly [Read, Shapes]>> = {
-  'standingOf (a rule row, on every tool call)': [standingOf, { 'never, blanks, a break': (n) => `never${fill(' ', n)}\nx\ny`, 'ask me before, blanks, a break': (n) => `ask me before${fill(' ', n)}\nx\ny` }],
-  'neverAskOf (a rule row)': [neverAskOf, { 'never ask, blanks, a break': (n) => `never ask${fill(' ', n)}\nx\ny` }],
   'goalKey (a goal line)': [goalKey, { 'a run of stops': (n) => `a${fill('.', n)}b` }],
   'hostsIn (a worker command)': [hostsIn, { 'a run of backslashes': (n) => `curl ${fill('\\', n)} x` }],
   'onlyLooks (a worker command on manual)': [(command) => onlyLooks(bash(command)), { 'a long flag of letters': (n) => `git branch -${fill('d', n)}1`, 'quotes that never close': (n) => `cat ${fill('"\\', n)}` }],

@@ -116,9 +116,6 @@ export const codexHome = (env: Env = process.env, home: string = homedir()): str
 /** Claude Code's home. */
 export const claudeHome = (env: Env = process.env, home: string = homedir()): string => named(env, 'CLAUDE_CONFIG_DIR') ?? join(home, '.claude');
 
-/** Every installed CLI's own home, as each reads it. */
-export const cliHomes = (): readonly string[] => [codexHome(), claudeHome()];
-
 /** Claude Code's switch that keeps its login where it is while its settings and sessions move (2.1.289 to 2.1.295, read
  *  from the binary: `O$` names the Keychain item by it, `Pw` the `.credentials.json` folder). */
 const SECURE_STORAGE = 'CLAUDE_SECURESTORAGE_CONFIG_DIR';

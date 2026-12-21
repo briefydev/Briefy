@@ -119,7 +119,7 @@ describe('E61 chord groups', () => {
     ['e61-panes / ^Q detaches', at({ ...ctrl('q'), focus: 'pty', ui: { ...keyContext().ui, focus: 'pty', selected: '3', attached: '3' } }), ['patch'], (c) => c.some((x) => x.type === 'patch' && x.patch.focus === 'input')],
     ['e61-sigils / # is typed, and routed as a correction', at({ input: '#' }), ['edit'], editing('insert')],
     ['e61-modes / ⇧⇥ moves the dial', at({ key: { ...NO_KEYS, tab: true, shift: true } }), ['patch'], (c) => c.some((x) => x.type === 'patch' && x.patch.dial === true && x.patch.dialPick === 'full-auto') && c.every((x) => x.type !== 'call')],
-    ['e61-full-screen / Esc closes a full screen', at({ key: { ...NO_KEYS, escape: true }, ui: { ...keyContext().ui, screen: { kind: 'why', why: { name: '', count: '', statement: '', born: { date: '', note: '' }, said: [], had: '', enforcement: [], applied: { held: 0, note: '' }, scope: [], keys: [] } } } }), ['patch'], (c) => c.some((x) => x.type === 'patch' && x.patch.screen === null)],
+    ['e61-full-screen / Esc closes a full screen', at({ key: { ...NO_KEYS, escape: true }, ui: { ...keyContext().ui, screen: { kind: 'why', why: { name: '', count: '', statement: '', born: { date: '', note: '' }, enforcement: [], scope: [], keys: [] } } } }), ['patch'], (c) => c.some((x) => x.type === 'patch' && x.patch.screen === null)],
   ];
   it.each(presses.map(([keys, context, expected, holds]) => ({ keys, context, expected, holds })))('$keys delivers its promised command', ({ keys, context, expected, holds }) => {
     if (expected.length === 0) throw new Error(`${keys} promises nothing`);

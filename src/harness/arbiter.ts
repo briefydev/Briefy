@@ -3,11 +3,8 @@
 //
 //   (a) a report the verifier refused → `retry(note)` · `accept` · `ask` · `kill`: the loop's own retry until it is
 //       spent, and **the same check failing twice with the same output never runs a third time** — that is the
-//       owner's rule. A spent loop asks where somebody can be asked (not full-auto, no `never ask me`).
+//       owner's rule. A spent loop asks where somebody can be asked (not full-auto).
 //   (c) a task done → `none` · `one-call` · `session`: the review the task's size alone earns (`review.ts`).
-//
-// `harness/judge.ts` is P11's judge: the owner's standing rules against one act, a table that refuses. This is the
-// pipeline's. Two judges, two questions, and the names say which.
 import { KILL } from '../core/budgets.js';
 import { testRunOf } from '../core/check-words.js';
 
@@ -28,7 +25,7 @@ type RecourseAsk = {
   readonly repeated: boolean;
   /** Reports sent back so far this run. */
   readonly retries: number;
-  /** Somebody can be asked: the dial is below full-auto and no `never ask me` is kept. */
+  /** Somebody can be asked: the dial is below full-auto. */
   readonly canAsk: boolean;
 };
 

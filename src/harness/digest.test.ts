@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { asStamped, type Stamped } from '../core/events.js';
 import type { Store } from '../memory/store.js';
 import { lastUndo } from '../core/undo.js';
-import { digestBody, digestText } from './digest.js';
+import { decisionLine, digestBody, digestText } from './digest.js';
 import { reportOf } from './results.js';
 import { bootHarness, tasksSeenAs } from './fixture.js';
 import { heldByTheDay, pastTheDay } from './park.js';
@@ -136,5 +136,11 @@ describe('the day’s parks that still hold tasks, in the digest', () => {
     const named = lines.filter((line) => line.includes('that day’s ceiling'));
     expect(named.map((line) => line.split(' ')[0]).toSorted()).toEqual(ids.slice(-BUDGET.heldListed).map((id) => `#${id}`));
     expect(lines).toContain(`${String(over)} more tasks still held by a day’s ceiling · /resume each`);
+  });
+});
+
+describe('a decision line', () => {
+  it('says nothing about an event that is not a decision', () => {
+    expect(decisionLine({ type: 'task.failed', taskId: '1', message: 'x', seq: 1, at: 1 })).toBeNull();
   });
 });

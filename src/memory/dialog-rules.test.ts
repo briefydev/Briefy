@@ -5,8 +5,6 @@ import { tempDir } from '../workers/fixture.js';
 import { readConfig } from '../core/config.js';
 import { holdSettings, settingIn } from '../core/setting.js';
 import { bootHarness } from '../harness/fixture.js';
-import { createCurator } from './curator.js';
-import { proposeLine } from './keep.js';
 import { dialogSettings, moveDialogRules } from './dialog-rules.js';
 
 const API = '/r/api';
@@ -15,13 +13,13 @@ afterEach(() => {
   holdSettings({});
 });
 
-/** A store holding each line as the dialog kept it (source `settings`), through the curator of the `api` repo. */
-const kept = (lines: readonly string[], source = 'settings'): ReturnType<typeof bootHarness> => {
+/** A store holding each row as the dialog kept it (source `settings`): its text, and the repo it held for (`null`:
+ *  every repo). */
+const kept = (rows: readonly (readonly [string, string | null])[], source = 'settings'): ReturnType<typeof bootHarness> => {
   const h = bootHarness();
-  const api = createCurator(h.store, h.bus, API);
-  for (const text of lines) {
-    const r = proposeLine(api, { text, source });
-    if (!r.ok) throw new Error(r.error);
+  for (const [text, repo] of rows) {
+    const r = h.store.insertMemory({ text, kind: 'rule', source, ...(repo === null ? {} : { repo, here: true }) });
+    if (!r.ok) throw r.error;
   }
   return h;
 };
@@ -29,9 +27,9 @@ const kept = (lines: readonly string[], source = 'settings'): ReturnType<typeof 
 describe('the dialog’s rule rows, moved to settings', () => {
   it('reads each line the dialog wrote as its setting, where the row held it, the newest of each kind last', () => {
     const h = kept([
-      '# never add co-author lines', '# always squash merges', '# always rebase merges in this project', 'always merge into dev in this project',
-      '# new rules apply to every project', '# run at most 3 workers in this project', '# run at most 4 workers globally',
-      'spend up to $12.5 per planned work', 'spend up to $40 a day', '# allow co-author lines',
+      ['never add co-author lines', null], ['always squash merges', null], ['always rebase merges in this project', API], ['always merge into dev in this project', API],
+      ['new rules apply to every project', null], ['run at most 3 workers in this project', API], ['run at most 4 workers globally', null],
+      ['spend up to $12.5 per planned work', null], ['spend up to $40 a day', null], ['allow co-author lines', null],
     ]);
     expect(dialogSettings(h.store)).toMatchObject({
       settings: {
@@ -39,12 +37,11 @@ describe('the dialog’s rule rows, moved to settings', () => {
         [API]: { way: 'rebase', into: 'dev', here: 3 },
       },
     });
-    // The dialog's allow took its never's place when it was kept, so nine rows remain.
-    expect(dialogSettings(h.store).ids).toHaveLength(9);
+    expect(dialogSettings(h.store).ids).toHaveLength(10);
   });
 
   it('leaves the same words said in the chat, and any other wording, as rules', () => {
-    const chat = kept(['never add co-author lines', 'spend up to $40 a day'], 'turn:t1');
+    const chat = kept([['never add co-author lines', null], ['spend up to $40 a day', null]], 'turn:t1');
     expect(dialogSettings(chat.store)).toEqual({ settings: {}, ids: [] });
     const other = bootHarness();
     for (const text of ['never add co-author lines please', 'spend up to $40 per day', 'run at most 0 workers globally', 'always merge into dev']) other.store.insertMemory({ text, kind: 'rule', source: 'settings' });
@@ -52,7 +49,7 @@ describe('the dialog’s rule rows, moved to settings', () => {
   });
 
   it('keeps the settings in the file, holds them, and forgets the rows they came from', async () => {
-    const h = kept(['# always squash merges', 'spend up to $30 a day', 'always merge into dev in this project']);
+    const h = kept([['always squash merges', null], ['spend up to $30 a day', null], ['always merge into dev in this project', API]]);
     const path = join(await tempDir(), 'config.json');
     // Moved once: the second start finds no row, and the file says the same.
     for (const start of [1, 2]) {

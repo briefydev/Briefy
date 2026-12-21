@@ -22,8 +22,8 @@ const OTHER = '/r/site';
  *  the repo. The repo's file and the notes are taught for it alone (`here`); yours holds everywhere (row 53). */
 const FOUND: TaughtHere = {
   taught: [
-    { place: '~/r/app/AGENTS.md', file: '~/r/app/AGENTS.md', text: '# How we work\n\nDo not touch plan.md.\n\n- Tests need the database\n  running first.\n- !!! ???', kind: null, here: true },
-    { place: '~/.codex/AGENTS.md', file: '~/.codex/AGENTS.md', text: 'Answers stay short.\n\nDo not touch plan.md.', kind: null, here: false },
+    { place: '~/r/app/AGENTS.md', file: '~/r/app/AGENTS.md', text: '# How we work\n\nDo not touch plan.md.\n\n- Tests need the database\n  running first.\n- !!! ???', kind: 'rule', here: true },
+    { place: '~/.codex/AGENTS.md', file: '~/.codex/AGENTS.md', text: 'Answers stay short.\n\nDo not touch plan.md.', kind: 'rule', here: false },
     { place: '~/.cli/memory', file: '~/.cli/memory/role.md', text: 'The owner builds terminal UIs', kind: 'user', here: true },
     { place: '~/.cli/memory', file: '~/.cli/memory/tracker.md', text: 'Bugs live in the INGEST issue tracker', kind: 'reference', here: true },
   ],
@@ -80,15 +80,13 @@ describe('the lines a file teaches', () => {
 });
 
 describe('/import', () => {
-  // A rule is shown as what it will be held as, read now and written by nothing: the enforcer is seen before it is
-  // installed, not only read back after (P13).
-  it('shows every line on a card first, a rule with what it becomes, and keeps nothing when the answer is no', async () => {
+  it('shows every line on a card first with the kind it is kept as, and keeps nothing when the answer is no', async () => {
     const s = standing('not now');
     const said = await importSaid({ repo: REPO, store: s.store, curator: s.curator, asker: { ask: s.ask }, taught: () => FOUND });
     expect(s.cards.map((c) => c.options)).toEqual([['import', 'not now']]);
     const card = s.cards[0]?.text ?? '';
     // Each place says where its lines will hold: the repo's own file and the notes kept for it, here alone (row 53).
-    for (const line of ['~/r/app/AGENTS.md — kept for app', '  rule · Do not touch plan.md.', '      → Do not touch plan.md — the judge refuses it — a worker’s call and briefy’s own act alike', '  feedback · Tests need the database running first.', '~/.codex/AGENTS.md — kept everywhere', '  feedback · Answers stay short.', '~/.cli/memory — kept for app', '  user · The owner builds terminal UIs', '  reference · Bugs live in the INGEST issue tracker', 'left out: 3 project notes in ~/.cli/memory — work in flight, which goes stale', 'no file of yours is changed']) {
+    for (const line of ['~/r/app/AGENTS.md — kept for app', '  rule · Tests need the database running first.', '~/.codex/AGENTS.md — kept everywhere', '  rule · Answers stay short.', '  rule · Do not touch plan.md.', '~/.cli/memory — kept for app', '  user · The owner builds terminal UIs', '  reference · Bugs live in the INGEST issue tracker', 'left out: 3 project notes in ~/.cli/memory — work in flight, which goes stale', 'no file of yours is changed']) {
       expect(card, line).toContain(line);
     }
     // The same line taught in two places is one line to keep, shown once — and where your own file says it too, it is
@@ -99,25 +97,22 @@ describe('/import', () => {
     expect(said).toBe('nothing was kept — what you taught stays only where you wrote it');
   });
 
-  it('keeps each line through the curator, a rule compiled as a typed one is, and says what came of each', async () => {
+  it('keeps each line through the curator and says what came of each', async () => {
     const s = standing('import');
-    const typed = s.curator.propose({ text: 'Answers stay short.', kind: 'feedback', source: 'turn:t1' });
+    const typed = s.curator.propose({ text: 'Answers stay short.', kind: 'rule', source: 'turn:t1' });
     expect(typed.ok && typed.value.id).toBe(1);
     const said = await importSaid({ repo: REPO, store: s.store, curator: s.curator, asker: { ask: s.ask }, taught: () => FOUND });
     const rows = listMemories(s.store);
     const of = (text: string): unknown => rows.find((m) => m.text === text);
-    // The rule went through the owner's-own-words path: kept in its compiled form, the line itself as its why — from
-    // your own file, which holds it everywhere.
+    // A line of your own file holds everywhere; one of the repo's file, for the repo alone.
     expect(of('Do not touch plan.md')).toMatchObject({ kind: 'rule', why: '', provenance: 'user', source: 'import:~/.codex/AGENTS.md', repo: null, expiresAt: null });
-    expect(of('Tests need the database running first')).toMatchObject({ kind: 'feedback', source: 'import:~/r/app/AGENTS.md', repo: REPO });
+    expect(of('Tests need the database running first')).toMatchObject({ kind: 'rule', source: 'import:~/r/app/AGENTS.md', repo: REPO });
     expect(of('The owner builds terminal UIs')).toMatchObject({ kind: 'user', source: 'import:~/.cli/memory/role.md', repo: REPO });
     expect(of('Bugs live in the INGEST issue tracker')).toMatchObject({ kind: 'reference', source: 'import:~/.cli/memory/tracker.md', repo: REPO });
     expect(rows).toHaveLength(5);
-    const rule = rows.find((m) => m.kind === 'rule');
-    expect(s.store.ratchetOf(rule?.id ?? 0)).toMatchObject({ ok: true, value: { target: 'judge' } });
-    expect(said.split('\n').slice(0, 2)).toEqual(['imported what your CLIs were taught: 4 kept · 1 already known · 1 not kept — /memory lists them, /forget <id> takes one back', 'in a brief: 1 of 1 rules · 1 of 1 feedback lines · 1 of 1 lines about you']);
-    expect(said).toContain('kept m3 everywhere: Do not touch plan.md — the judge refuses it');
-    expect(said).toContain('kept m2 · feedback: Tests need the database running first.');
+    expect(said.split('\n').slice(0, 2)).toEqual(['imported what your CLIs were taught: 4 kept · 1 already known · 1 not kept — /memory lists them, /forget <id> takes one back', 'in a brief: 2 of 2 rules · 1 of 1 lines about you']);
+    expect(said).toContain('kept m3 everywhere: Do not touch plan.md — every worker and the chat are told it');
+    expect(said).toContain('kept m2 for app: Tests need the database running first — every worker and the chat are told it');
     expect(said).toContain('already known (m1): Answers stay short.');
     expect(said).toContain('not kept: !!! ??? — no letters or digits in that');
   });

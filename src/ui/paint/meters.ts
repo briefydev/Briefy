@@ -13,7 +13,6 @@ const GAUGE_OFF = '▱';
 const LINE = '━';
 const ASCII_ON = '█';
 const ASCII_OFF = '─';
-const HELD = '▪';
 const BAR_ON = '█';
 const BAR_OFF = '░';
 const PERCENT = 100;
@@ -55,9 +54,6 @@ export const bar = (fraction: number, cells: number): string => {
   const lit = Math.min(cells, fraction <= 0 ? 0 : Math.max(1, Math.round(fraction * cells)));
   return BAR_ON.repeat(lit) + BAR_OFF.repeat(cells - lit);
 };
-
-/** One mark per time the constraint was applied and held. */
-export const held = (n: number): string => HELD.repeat(Math.max(0, n));
 
 /** Context is floored, never rounded up: a window at 18.75% is 18% used, and saying 19% would be borrowing
  *  room that is not there. Two tasks can therefore read 18% and light a different number of segments. */

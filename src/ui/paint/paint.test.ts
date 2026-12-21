@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { burn, burnBlocks, gauge, gaugeBlocks, held, levels, percent } from './meters.js';
+import { burn, burnBlocks, gauge, gaugeBlocks, levels, percent } from './meters.js';
 import { build, clipWords } from './lay.js';
 import { paintRow, surfaceBackground } from './paint.js';
 import { highlight } from './code.js';
@@ -52,11 +52,6 @@ describe('meters', () => {
   test('a burn history is one digit per sample in either ramp', () => {
     expect(burn(levels('013456'))).toBe('⣀⣄⣦⣶⣷⣿');
     expect(burnBlocks(levels('013456'))).toBe('▁▂▃▅▆█');
-  });
-
-  test('held marks count what held', () => {
-    expect(held(3)).toBe('▪▪▪');
-    expect(held(0)).toBe('');
   });
 });
 

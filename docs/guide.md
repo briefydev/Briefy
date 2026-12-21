@@ -218,7 +218,7 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
 - **Failures go to the right repair.** Briefy distinguishes outside-service waits, failures proven already red on
   the base or main, and regressions caused by the change. Worker retries carry the regressions. Failures proven
   already red get their own repair only on full-auto, in a repo whose `origin` is on github.com, with `gh` signed in
-  and no rule that refuses a push; on any other dial, the default one included, or in any other repo, Briefy names
+  and the sandbox on; on any other dial, the default one included, or in any other repo, Briefy names
   them and files no repair. Verification, branch watches and PR repair reuse matching work, with one repair per
   incident, even across affected files and daemon restarts. Independent causes in the same run stay separate;
   matching error text alone does not combine them.
@@ -232,7 +232,7 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   task to close that gap, and if they are still red it ends with the gap said in its summary. A request of one piece
   runs as a plain task, with no goal. For **Improve uploads** (g1), use `/diff g1`, `/merge g1`, `/pr g1`. Once it is
   done, `/merge g1` lands it or `/pr g1` opens one pull request from that branch; nothing goes out until you say so. Only
-  full-auto, switched on for a repo with checks, acts unasked, within your rules and once every task's review is clean
+  full-auto, switched on for a repo with checks, acts unasked, once every task's review is clean
   too: one pull request if the repo is on GitHub, `gh` is signed in and the merge queue is off, otherwise a merge. Its
   tasks never go out as their own pull requests.
   Tasks filed through chat keep that order too: “A, then B using A” queues B until A has landed on the shared branch.
@@ -369,15 +369,16 @@ it does not enable a login or copy another instance's settings automatically.
 ## Rules that stick
 
 ```
-remember: never touch the legacy folder
-from now on, when codex finishes a turn, tell it to run the tests and fix what fails
+remember: prefer small commits, one change each
+remember: answer in plain words and say the result first
 ```
 
-The chat's model keeps a rule when you ask it to, in your words. A rule Briefy can match is compiled into something that holds, a check the gate runs or a hook that refuses the call or
-asks you. Any other is kept as advice, and the reply says so. Both are pinned into every applicable brief after. `in every project` widens one. A team's rules are the `ask` lines of its committed `.briefy.json`.
-
-A rule judges what is done, not what is said. An edit or a command that touches what the rule names is refused; a
-brief, a question or a note that only mentions it is not. `/override m<number> <why>` (the rule's id as `/memory` lists it, `m17`) lets one act through once.
+The chat's model keeps a rule when you ask it to, in your words. Every rule is pinned, as you wrote it, into each brief
+it applies to and into the chat's own instructions. Briefy never reads a rule's words to refuse, hold or allow
+anything. What must hold is a check declared in `.briefy.json`, which the gate runs. What Briefy itself does (the branch
+work lands on, how it merges, how many workers run, what work may spend) is a setting in `/settings` and `/budget`. A
+new rule holds for this repo or for every repo as `/settings` says. A team's rules are the `ask` lines of its committed
+`.briefy.json`, told the same way.
 
 Rules and facts kept for particular planned work apply only to its tasks. Decisions learned from its workers stay with
 that work in briefs and reviews; tasks in other planned work, or standalone tasks, do not inherit them.
@@ -386,9 +387,6 @@ that work in briefs and reviews; tasks in other planned work, or standalone task
 An instruction or reference kept for particular planned work reaches only its plan, implement, fix and review tasks,
 even when their wording differs. Instructions kept without that scope still follow topic recall.
 Briefy hands a task no past lessons: put what every task should know in the repo's AGENTS.md.
-
-A **when-rule** acts when an agent's turn ends. On your yes, Briefy first tries it on your agents' past sessions on
-this machine and shows how often it would have fired; then you choose whether it drafts the words or sends them.
 `/memory` lists what Briefy keeps, `/why` says where a rule came from, `/forget` drops one.
 
 ## Beyond the terminal
@@ -524,8 +522,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 - **The chat's own commands run as you, with no sandbox.** They run once, with your full reach, as a terminal agent
   runs them; only tasks' workers are in the sandbox. A card comes first, on every dial, for a command Briefy reads as
   one that publishes, spends, reads a secret, deletes or replaces a file past the project, runs as the
-  administrator, changes the machine's settings or reaches another machine, and for one a rule of yours says to ask
-  about. At manual and plan every command that does more than look is a card; on Briefy's own news, so it is on every
+  administrator, changes the machine's settings or reaches another machine. At manual and plan every command that does more than look is a card; on Briefy's own news, so it is on every
   dial below full-auto. A line that may lose a project file is kept first where a copy can be made, and `^Z` puts the
   files back. Temp folders are free to write and delete in. A secret read is a secret's file the line opens, or a variable
   whose value is a key Briefy holds or a credential in a known format (an API key, a GitHub, Slack or AWS access key, a
@@ -547,7 +544,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 - **A task's one command outside the sandbox.** A tool that refuses to run inside any sandbox (SwiftPM, Bazel,
   `xcodebuild`) can be run by a task's worker with `briefy outside "<command>"`: one command, in the task's own folder,
   as you, with no sandbox, for up to 10 minutes. It is your card on every dial, full-auto too, even for a command that only
-  reads; "never ask me" lets one through, but never one that pays or reads a secret. An "always" on that card covers that
+  reads. An "always" on that card covers that
   exact command outside the sandbox only while every file the command names (`./build.sh`, `sh scripts/ci.sh`) holds
   what it held when the card went up: a changed file brings the card back. It never covers one that publishes, pays or
   reads a secret, nor one after the task read a secret. A file the command does not name, such as one a named script

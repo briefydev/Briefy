@@ -99,7 +99,7 @@ describe('a chat drive on the browse lease', () => {
       const owned = claimNativeAssignment({ store: r.store, bus: r.env.bus }, id);
       if (!owned.ok) return owned;
       assignment = owned.value;
-      expect(nativeSessionRevision(r.store, '/repo', id)).toEqual(ok(0));
+      expect(nativeSessionRevision(r.store, id)).toEqual(ok(0));
       const acquired = await r.env.pool.acquire(claim);
       return acquired.ok ? ok({ ...acquired.value, worker: { ...acquired.value.worker, send, tune } }) : acquired;
     });

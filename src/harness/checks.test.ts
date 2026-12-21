@@ -8,7 +8,6 @@ import { addDeclaredCheck, checkLimitMs, contractHolds, covered, DECLARATION, de
 import { repoChecks } from './verify.js';
 import { unjailed } from '../workers/jail.js';
 import { onHost } from '../workers/jail-fixture.js';
-import { compileRule } from '../memory/ratchet.js';
 
 const head = (cwd: string): string => execFileSync('git', ['-C', cwd, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 /** A check a test adds to a declaration, to commit one. */
@@ -260,10 +259,9 @@ describe('the repo\'s worker policy', () => {
 // types into briefy. They are committed, so a second developer inherits them without being told, and they meet
 // the same judge a rule in memory does: there is one table, and this is a repo putting rows into it.
 describe('the repo\'s own standing rules', () => {
-  it('reads the declared lines, and drops one the grammar cannot read rather than refusing the file', async () => {
+  it('reads every declared line as it was written', async () => {
     const cwd = await fixtureRepo({ [DECLARATION]: '{"checks":[],"ask":["never merge to main","ask me before deploy to production","keep functions short"]}' }, 'ask-declared');
-    // The third is prose: nothing can enforce it, so it is not a rule this list can contribute.
-    expect((await declaredSelf(cwd)).ask).toEqual(['never merge to main', 'ask me before deploy to production']);
+    expect((await declaredSelf(cwd)).ask).toEqual(['never merge to main', 'ask me before deploy to production', 'keep functions short']);
     // …and the checks beside them are declared exactly as they were.
     expect(await declaredChecks(cwd, 'HEAD')).toMatchObject({ source: 'declared' });
   });
@@ -273,12 +271,6 @@ describe('the repo\'s own standing rules', () => {
     expect((await declaredSelf(await fixtureRepo({ [DECLARATION]: '{"checks":[],"ask":[]}' }, 'ask-empty'))).ask).toEqual([]);
     expect((await declaredSelf(await fixtureRepo({ [DECLARATION]: 'not json at all' }, 'ask-bad'))).ask).toEqual([]);
     expect((await declaredSelf(await fixtureRepo({ 'package.json': '{}' }, 'ask-none'))).ask).toEqual([]);
-  });
-
-  it('a declared line reaches the judge with the strength its own words earn', () => {
-    for (const [line, strength] of [['never merge to main', 'judge'], ['ask me before deploy to production', 'ask']] as const) {
-      expect(compileRule(line).target, line).toBe(strength);
-    }
   });
 });
 

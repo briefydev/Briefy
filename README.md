@@ -113,13 +113,15 @@ While a task runs, `/tell 3 <words>` steers it, `/pause 3` and `/resume 3` hold 
 Say a rule once, in the chat:
 
 ```
-remember: never touch the legacy folder
-from now on, when codex finishes a turn, tell it to run the tests and fix what fails
+remember: prefer small commits, one change each
+remember: answer in plain words and say the result first
 ```
 
-The chat's model keeps a rule when you ask it to, in your words. A rule Briefy can match becomes a check the gate runs, or a hook that refuses the call or asks you. Any other rule is
-kept as advice, and the reply says so. Both are pinned into every brief they apply to. `/memory` lists what
-Briefy keeps, `/why` says where a rule came from, and `/forget` drops one.
+The chat's model keeps a rule when you ask it to, in your words, and every worker and the chat it applies to is told
+it as you wrote it. Briefy never reads a rule's words to refuse, hold or allow anything: what must hold is a check
+declared in `.briefy.json`, and what Briefy itself does (where work lands, how it merges, how many workers run, what work
+may spend) is a setting in `/settings` and `/budget`. `/memory` lists what Briefy keeps, `/why` says where a rule came
+from, and `/forget` drops one.
 
 ## Drive an agent yourself
 

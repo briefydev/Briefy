@@ -8,7 +8,7 @@
 //   (`KILO_DISABLE_PROJECT_CONFIG`).
 // - **OpenCode's plugin, as it is**: Kilo loads `{plugin,plugins}/*.{ts,js}` from every config folder and triggers the
 //   same hooks with the same shapes (`tool.execute.before` with `{tool, sessionID, callID}` and `{args}`, `chat.message`,
-//   the `session.idle` event), so a never-rule is refused there by a throw.
+//   the `session.idle` event), so a call the gate refuses is refused there by a throw.
 // - **Nothing leaves the room**: no update (`KILO_DISABLE_AUTOUPDATE`), no sharing, no session upload to Kilo's cloud
 //   (`KILO_DISABLE_SESSION_INGEST`), no PostHog (`KILO_TELEMETRY_LEVEL` other than `all` turns it off), and none of the
 //   first CLI's files read (`KILO_DISABLE_CLAUDE_CODE`).
@@ -26,7 +26,7 @@ import type { RoomVersions } from './room-cli.js';
 import { asGiven, doorLogin, roomDoor, type Readied } from './room-door.js';
 import { createLoginMask } from './egress-link.js';
 import { oneHostDoor } from './login-mask.js';
-import { FORK_DOOR, forkConfig, OPENCODE_ENDS } from './opencode-room.js';
+import { FORK_DOOR, forkConfig } from './opencode-room.js';
 import { xdgRoom } from './room-home.js';
 
 const CLI = 'kilo';
@@ -53,7 +53,6 @@ export const kiloHome = ({ home, facts, cwd, masked = null }: Pick<Readied, 'hom
 });
 
 export const kiloRoom = roomDoor({
-  ends: OPENCODE_ENDS,
   cli: CLI,
   also: ['kilocode'],
   versions: ROOM_VERSIONS,

@@ -218,7 +218,7 @@ const answerPushCard = async (h: ReturnType<typeof bootHarness>, card: 'allow' |
 /** A teammate's `@briefy fix` on their own branch, filed on its head and landed — under the owner's `rule`, and the jail
  *  off as the fix lands where `jail` says so, its push card answered `card` (null: no card comes): what Briefy said on
  *  the PR, the branch's tip on origin, and the fix's row. */
-const fixLanded = async (o: { readonly rule?: string; readonly jail?: 'off'; readonly card?: 'allow' | 'deny' | null; readonly publishing?: 'pr' } = {}) => {
+const fixLanded = async (o: { readonly jail?: 'off'; readonly card?: 'allow' | 'deny' | null; readonly publishing?: 'pr' } = {}) => {
   const repo = await fixtureRepo({ 'a.ts': 'const a = 1;\n' }, 'base');
   const origin = bareOrigin(repo);
   gitSync(repo, ['checkout', '-q', '-b', 'teammate/x']);
@@ -228,7 +228,6 @@ const fixLanded = async (o: { readonly rule?: string; readonly jail?: 'off'; rea
   const said: string[] = [];
   const gh = askedOn(head, [{ id: 1, body: '@briefy fix please', assoc: 'OWNER' }], said);
   const h = bootHarness();
-  if (o.rule !== undefined) h.curator.propose({ text: o.rule, kind: 'rule', tags: [], source: 'turn:t1' });
   const started: { id: string; from: string }[] = [];
   const reviews = await lookedTwice({ gh, cwd: repo, h, start: (id, _line, _mode, s) => started.push({ id, from: s?.from ?? '' }), publishing: o.publishing });
   expect(started).toEqual([{ id: '1', from: head }]);
@@ -255,17 +254,12 @@ describe('a teammate asking Briefy to fix their PR', () => {
     expect(said[0]).toContain('On it');
   });
 
-  // A comment is no permission: the push meets the owner's rules, as every push Briefy takes up on its own does.
-  it.each([
-    ['as before under a rule that names another act', { rule: 'never deploy to cloudflare' }],
-    ['with no card on full-auto where the folder’s /github word pushes', { card: null, publishing: 'pr' }],
-  ] as const)('pushes %s', async (_name, o) => {
-    const { said, fix, tip } = await fixLanded(o);
+  it('pushes with no card on full-auto where the folder’s /github word pushes', async () => {
+    const { said, fix, tip } = await fixLanded({ card: null, publishing: 'pr' });
     expect([tip, said.at(-1)]).toEqual([fix, expect.stringContaining(`Fixed in ${fix.slice(0, 8)}`)]);
   });
 
   it.each([
-    ['the owner’s rule refuses the push', { rule: 'never push to origin', card: null }, 'your rule refuses this: '],
     ['the jail is off', { jail: 'off', card: null }, 'nothing was pushed on its own: the jail is off (BRIEFY_JAIL=off)'],
     ['the person says no on its card', { card: 'deny' }, 'you kept it here'],
   ] as const)('pushes nothing when %s, says why on the fix’s row, and tells the PR only that it is held', async (_why, o, reason) => {

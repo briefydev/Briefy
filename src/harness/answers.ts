@@ -1,8 +1,7 @@
 // A worker's question is answered from memory first, then by a card, and parks after a timeout (pain 7):
 // the developer is asked only what nobody has answered before, and never has to notice a stuck worker.
 //
-// …and where nobody is asked — `never ask me` kept (P12), or the dial at full-auto, shadow or live (the owner,
-// 2026-09-14) — the card step is gone: memory still answers what it can, and what it cannot the supervisor answers
+// …and where nobody is asked — the dial at full-auto, shadow or live (the owner, 2026-09-14) — the card step is gone: memory still answers what it can, and what it cannot the supervisor answers
 // itself, one line in the digest each. Below that a task's question is a card while the worker carries on: its
 // clock applies the rule's default, and the dial reaching full-auto under it applies the rule's answer.
 import { WORKER } from '../core/budgets.js';
@@ -217,7 +216,7 @@ const WHEN_THE_DIAL_MOVED = 'answered by the supervisor when you moved to full-a
 const decide = (deps: Deps, o: { readonly taskId: string; readonly question: string }, would: Answer | null, by: By): { readonly text: string; readonly made: Stamped | null } => {
   const chosen = would ?? SUPERVISED;
   const answer = by.note === '' ? chosen : { ...chosen, reason: `${by.note}: ${chosen.reason}` };
-  const made = decided(deps.bus, { taskId: o.taskId, question: o.question, answer, rule: '', now: deps.now?.() ?? Date.now() });
+  const made = decided(deps.bus, { taskId: o.taskId, question: o.question, answer, now: deps.now?.() ?? Date.now() });
   return { text: said(answer), made };
 };
 
@@ -375,7 +374,7 @@ export const createAnswerer = (deps: Deps): Answerer => {
     const got = settled === null ? await fromCard(asked, signal) : { decided: decidedText, answer: settled };
     // Answered any way but the clock — a late answer, the supervisor, or the card itself, which is closed
     // already — the task's own card for these words has nothing left to be answered for (`createCards`). The
-    // supervisor was missing from this list, and under “never ask me” its card stayed up (the lane's second R20 review).
+    // supervisor was missing from this list, and at full-auto its card stayed up (the lane's second R20 review).
     // A worker that stopped waiting has nothing left to read an answer with either (row 41).
     if (got.answer !== null) held.cards.settle(taskId, (q) => q === question);
     return answered(deps.bus, { taskId, question }, { decided: got.decided, answer: got.answer });

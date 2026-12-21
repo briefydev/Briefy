@@ -1,9 +1,8 @@
 // The digest (P12): what Briefy decided while nobody was asked.
 //
-// Under `never ask me` no card is ever raised, so the one place the owner would have seen a question is gone —
-// and a supervisor that decides in silence is indistinguishable from one that does nothing. This is the other
-// half of the bargain: **one line per decision**, and one per decline naming the standing rule that would have
-// lifted it. Nothing here is a summary or an opinion; every line comes off a `supervisor.decided` event that a
+// At full-auto no card is raised, so the one place the owner would have seen a question is gone — and a supervisor
+// that decides in silence is indistinguishable from one that does nothing. So: **one line per decision**, and one
+// per park naming what lets it through. Nothing here is a summary or an opinion; every line comes off a `supervisor.decided` event that a
 // gate emitted at the moment it decided, so the digest cannot say something the daemon did not do.
 //
 // It is deliberately not a screen. The room's away line (`ui/away.ts`) is another lane's, and what it needs from
@@ -32,7 +31,7 @@ export const decisionLine = (e: Stamped): string | null => {
   if (e.type !== 'supervisor.decided') return null;
   const who = e.taskId === '' ? '' : `#${e.taskId} `;
   if (e.outcome === 'parked') return `${who}parked: ${e.what} — “${e.lift}” lets it through`;
-  // No rule named is the dial at full-auto deciding (`never.ts nobodyAskedFor`), and the line says that instead.
+  // A decision stored before rules were text names its rule; any other is the dial at full-auto deciding.
   return `${who}decided: ${e.what} — ${e.rule === '' ? 'full-auto' : `your rule: ${e.rule}`}`;
 };
 
@@ -54,8 +53,8 @@ export const digestLines = (tail: readonly Stamped[]): readonly string[] => tail
   return line === null ? [] : [line];
 });
 
-/** A decision that was routine **and** under a standing rule of yours: it was allowed, and a rule you wrote is
- *  the reason. Twenty of those are not twenty things to read — they are the rule working — so they fold into
+/** A decision that was routine **and** names a rule, as one stored before rules were text does: it was allowed,
+ *  and that rule was the reason. Twenty of those are not twenty things to read — they are the rule working — so they fold into
  *  one clause per rule, printed with the rule's own words, which is what keeps the count reviewable rather
  *  than merely short. A **park** never folds, whatever rule is named beside it: a park is the half of the
  *  bargain that is still waiting for you.

@@ -15,7 +15,6 @@ export const askUser = defineTool({
   schema: z.object({ text: z.string().min(1), options: z.array(z.string()).max(FRONT.askMaxOptions).default([]) }),
   permission: 'ask',
   cost: 'free',
-  message: true,
   // A question, not a permission: the card carries the words under `briefy asks`, never a `run` label (2026-09-02).
   handler: async (input, ctx) => toolOk({ answer: !nobodyAskedFor(ctx.tasks.profile()) ? await ctx.ask(input.text, input.options, { kind: 'question' }) : ALONE }),
 });

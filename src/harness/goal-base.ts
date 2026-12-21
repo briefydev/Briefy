@@ -2,7 +2,7 @@
 // from the HEAD of the owner's checkout — a `dev` 162 commits behind `origin/dev` — and its workers hunted for code only
 // origin had. Now, before it is cut, the branch the checkout is on is read against its upstream (`base-sync.ts
 // freshness`): level with it, or with none, it is cut as before. Behind, a card asks where to cut it. Where nobody is
-// asked — full-auto, a kept `never ask me` — it is decided and said (the owner's pick): behind only, from the upstream,
+// asked — full-auto — it is decided and said (the owner's pick): behind only, from the upstream,
 // which holds everything the checkout has; with commits of its own too, from the checkout, which keeps them.
 import { plural } from '../core/words.js';
 import { freshness, type Freshness } from './base-sync.js';

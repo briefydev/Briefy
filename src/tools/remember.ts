@@ -16,7 +16,6 @@ export const remember = defineTool({
   }),
   permission: 'write',
   cost: 'io',
-  message: true,
   // The curator's ack, as the composer's memory line gets it — one door (`memory/keep.ts`), and a tool row that
   // reads `kept m3 as a rule …` rather than the result's keys.
   handler: (input, ctx) => {

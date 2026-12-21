@@ -52,19 +52,18 @@ describe('memory travels to a second machine', () => {
   });
 });
 
-// R20 review of row 53: a row the second machine's curator turns away — a repo's own rule against one held everywhere
-// there — stopped the import where it stood, the rows before it written and the rows after it never read.
+// R20 review of row 53: a row the second machine's curator turns away stopped the import where it stood, the rows
+// before it written and the rows after it never read.
 describe('a row the curator turns away', () => {
   it('is said with why, and every row after it is still imported', async () => {
     const here = await fresh();
-    const curator = createCurator(here, createBus(), '/repos/a');
-    expect(curator.propose({ text: "don't merge to main without my permission", kind: 'rule', source: 'import:AGENTS.md', here: true }).ok).toBe(true);
-    expect(curator.propose({ text: 'the api lives under src/routes', kind: 'project', source: 'scan', provenance: 'scan', confidence: 0.8 }).ok).toBe(true);
+    // Written past the curator, as an older Briefy could: words nothing can search for.
+    expect(here.insertMemory({ text: '— …', kind: 'rule', source: 'turn:1', repo: '/repos/a' }).ok).toBe(true);
+    expect(createCurator(here, createBus(), '/repos/a').propose({ text: 'the api lives under src/routes', kind: 'project', source: 'scan', provenance: 'scan', confidence: 0.8 }).ok).toBe(true);
     const there = await fresh();
-    expect(createCurator(there, createBus(), '').propose({ text: 'never merge to main', kind: 'rule', source: 'turn:1' }).ok).toBe(true);
     const done = importMemories(there, createBus(), exportMemories(here));
     expect(done.ok && done.value).toMatchObject({ kept: 1, skipped: 0, bad: 0 });
-    expect(done.ok ? done.value.refused : []).toEqual([expect.stringContaining('holds everywhere and says the opposite')]);
+    expect(done.ok ? done.value.refused : []).toEqual([expect.stringContaining('no letters or digits')]);
     expect(listMemories(there).map((m) => m.text)).toContain('the api lives under src/routes');
     here.close();
     there.close();

@@ -11,7 +11,7 @@ import type { Result } from '../core/result.js';
 import { defineTool, toolOk, type Permission, type ToolContext } from './types.js';
 
 /** The verbs, each the command it becomes. `merge` and `pr` keep the cards their commands already raise — a dirty
- *  checkout, a standing rule about merging — and `pr` is outward, so it is a card on every dial (§13). */
+ *  checkout — and `pr` is outward, so it is a card on every dial (§13). */
 const VERBS = ['kill', 'pause', 'resume', 'drop', 'merge', 'pr', 'publish', 'tell', 'mode', 'review', 'report', 'diff', 'trace', 'race', 'every', 'audit', 'show', 'undo'] as const;
 type Verb = (typeof VERBS)[number];
 

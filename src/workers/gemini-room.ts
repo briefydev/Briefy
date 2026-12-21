@@ -27,7 +27,7 @@ import type { RoomVersions } from './room-cli.js';
 import { firstArg, roomDoor, sessionArgs, type Opening, type Readied } from './room-door.js';
 import type { Titles } from './room-signals.js';
 import type { Refusal } from './room-refusal.js';
-import { asRoom, endsOf, type EventMap, hooksFor, objectIn, reasonOf, textField, writeInstructionsTo, writeMade } from './room-home.js';
+import { asRoom, type EventMap, hooksFor, objectIn, reasonOf, textField, writeInstructionsTo, writeMade } from './room-home.js';
 
 const CLI = 'gemini';
 
@@ -121,7 +121,6 @@ export const geminiHome = (o: Readied): Readonly<Record<string, string>> => {
 export const roomArgs = (r: Opening): readonly string[] => [...sessionArgs(r), ...firstArg('--prompt-interactive', r)];
 
 export const geminiRoom = roomDoor({
-  ends: endsOf(EVENTS),
   // Its hooks and manifest held, and the extensions folder Briefy's: another extension, or an enablement file switching
   // this one off, is gone at the next start (task row 119).
   held: (home) => [hooksIn(extensionIn(home)), manifestIn(extensionIn(home))].map((file) => ({ file, owns: dirname(extensionIn(home)) })),

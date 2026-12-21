@@ -8,13 +8,10 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { ok, type Result } from '../core/result.js';
-import { keep } from '../memory/keep.js';
-import { openStore } from '../memory/store.js';
 import { commitAll, gitIn, tempDir, tempRepo } from '../workers/fixture.js';
-import { bootHarness, freshStore } from './fixture.js';
+import { freshStore } from './fixture.js';
 import { createBus } from '../core/events.js';
-import { checksLine, gatedRecord, pushLanded, ranIn, runnerIn, verdictSaid, type Gated } from './merge-after.js';
+import { checksLine, gatedRecord, ranIn, runnerIn, verdictSaid } from './merge-after.js';
 import { landWhere } from './merge-into.js';
 import { markMerged } from './landed.js';
 import { git, inCheckout } from './results.js';
@@ -29,8 +26,6 @@ import { isFlaky } from './steady.js';
 import { fakeDone } from './completion-fixture.js';
 import { restoreTaskCompletion } from './task-completion.js';
 // onHost cases (from main's #523) need a real nested check, which a jail refuses (S168): they skip inside the jail and run on the host.
-
-const REPO = '/repo';
 
 it('names the failing file, test and assertion before counts on task and goal checks', () => {
   const name = 'FAIL src/harness/front-wake.test.ts > the news a goal wakes with > names the goal that waits';
@@ -62,181 +57,6 @@ it('keeps the failing file a cut run had named in the words of a verdict that ti
 /** When the gate's record was made: a time, whichever. */
 const AT: unknown = expect.any(Number);
 
-const store = (rules: readonly string[]) => {
-  const opened = openStore(':memory:');
-  if (!opened.ok) throw new Error('no store');
-  for (const text of rules) opened.value.insertMemory({ kind: 'rule', text, source: 'test', repo: REPO });
-  return opened.value;
-};
-
-/** The commit the gate passed, and its tree: what the recording git says `main` stands on. */
-const SHA = 'a'.repeat(40);
-const TREE = 'b'.repeat(40);
-const GREEN_RECORD: Gated = { sha: SHA, tree: TREE, contractAt: SHA, checks: [{ name: 'guard', verdict: 'pass' }], at: 0 };
-
-/** A git whose `main` is at the gate's commit, with the gate's tree, that records each push it was asked to run and
- *  always succeeds. */
-const recording = (): { readonly git: (cwd: string, args: readonly string[]) => Promise<Result<string, string>>; readonly ran: string[] } => {
-  const ran: string[] = [];
-  return {
-    ran,
-    git: (_cwd, args) => {
-      if (args[0] === 'push') ran.push(args.join(' '));
-      const asked = args.at(-1) ?? '';
-      return Promise.resolve(ok(asked.endsWith('^{tree}') ? `${TREE}\n` : asked.endsWith('^{commit}') ? `${SHA}\n` : ''));
-    },
-  };
-};
-
-const PUSHED = `push origin ${SHA}:refs/heads/main`;
-
-const pushWith = async (rules: readonly string[]): Promise<{ readonly said: string; readonly ran: readonly string[] }> => {
-  const { git, ran } = recording();
-  const out = await pushLanded({ store: store(rules) }, git, REPO, { onto: 'main', gated: GREEN_RECORD });
-  return { said: out.ok ? out.value : out.error, ran };
-};
-
-describe('the work leaves the machine only where a rule says so', () => {
-  it('pushes nothing, and says nothing, where the owner has written no such rule', async () => {
-    const { said, ran } = await pushWith([]);
-    expect([said, ran]).toEqual(['', []]);
-  });
-
-  it('pushes nothing on a repo whose only rules are about other things', async () => {
-    const { ran } = await pushWith(['never delete a migration', 'always run npm test before every commit']);
-    expect(ran).toEqual([]);
-  });
-
-  // Row 41: a note filed with `#` — "the staging push needs a vpn token" — is kept as a rule, as advice, and its first
-  // literal verb is `push`: that alone opted the repo into pushing main to origin. Leave is an order or a leave for
-  // this push — to origin, or after a merge — and a line that only mentions a push is neither.
-  // "…without asking" is leave said another way, never an ask (row 53): it was kept as "ask me before push to origin".
-  const LEAVE = ['push task branches to origin', 'push to origin is fine', 'push merged work to origin', 'always push after a merge', 'pushing to origin is fine', 'merged work may be pushed', 'Push to the remote once the merge is green.', 'push to origin without asking'];
-  const MENTIONS = ['the staging push needs a vpn token', 'the push failed yesterday', 'who pushed this?', 'pushes are slow here', 'push notifications need the apns key', 'push to origin failed yesterday', 'push to origin?', 'push to staging after every merge'];
-
-  it('pushes on an order or a leave to push, in the owner’s words', async () => {
-    for (const rule of LEAVE) {
-      const { said, ran } = await pushWith([rule]);
-      expect([rule, ran]).toEqual([rule, [PUSHED]]);
-      expect(said).toContain(rule);
-    }
-  });
-
-  it('never pushes on a line that only mentions a push', async () => {
-    for (const rule of MENTIONS) {
-      const { said, ran } = await pushWith([rule]);
-      expect([rule, said, ran]).toEqual([rule, '', []]);
-    }
-  });
-
-  // …and the owner is told so when it is kept (row 41): an opt-in was acked "nothing can enforce it … and that is all".
-  it('says it pushes when it is kept, and only where it does', () => {
-    const acked = (rule: string): string => keep(bootHarness().curator, { text: rule, kind: 'rule', source: 'turn:t1' });
-    for (const rule of LEAVE) expect([rule, acked(rule)]).toEqual([rule, expect.stringContaining('it lets briefy push landed work to origin after every merge')]);
-    for (const rule of MENTIONS) expect([rule, acked(rule)]).toEqual([rule, expect.not.stringContaining('push landed work')]);
-  });
-
-  it('never pushes on a note filed with the `#` sigil', async () => {
-    const h = bootHarness();
-    expect(keep(h.curator, { text: '# the staging push needs a vpn token', source: 'turn:t1' })).toContain('as advice');
-    const { git, ran } = recording();
-    expect([await pushLanded({ store: h.store }, git, h.repo, { onto: 'main', gated: GREEN_RECORD }), ran]).toEqual([ok(''), []]);
-  });
-
-  // Row 41: leave is said whole. Read past its first words, "nothing may be pushed to origin" pushed main; read on past
-  // its last, so did a leave taken back, and one waiting on a word nothing here can check.
-  const TAKEN_BACK = ['nothing may be pushed to origin', 'nothing merged may be pushed', 'none of it may be pushed to origin', 'not even main may be pushed to origin', 'nobody said merged work may be pushed', 'i doubt merged work may be pushed', 'nobody said to push to origin', 'pushing to origin is fine, said nobody', 'always push after a merge, said nobody', 'push to origin when i say so', 'push to origin if you dare'];
-
-  // A refusal contains the shape of a permission, and a question is not an answer: neither is an opt-in.
-  it('never reads a refusal or a question as permission', async () => {
-    // …a pasted one too (row 41): a rule past a sentence is advice to every enforcer, never permission here.
-    // …nor a branch said bare after origin, which was never leave (S3).
-    for (const rule of ['never push to origin', 'ask me before you push to origin', "don't push anything", `never push to origin ${'src/a.ts '.repeat(60)}`, ...TAKEN_BACK, 'push to origin main']) {
-      const { ran } = await pushWith([rule]);
-      expect([rule, ran]).toEqual([rule, []]);
-    }
-  });
-
-  // S4: a leave that waits on a green gate pushes once the gate this merge ran is green — every push waits on one.
-  it('pushes on a leave that waits on a green gate, for the branch it names or for any', async () => {
-    for (const rule of ['push to origin after a green gate', 'push to origin main after a green gate', 'push main to origin after a green gate']) {
-      const { said, ran } = await pushWith([rule]);
-      expect([rule, ran, said]).toEqual([rule, [PUSHED], expect.stringContaining(rule)]);
-    }
-  });
-
-  // P11: the same table judges briefy's own act. An opt-in for origin and a refusal for this branch is the
-  // owner having said both things, and the stricter one is the one they meant.
-  it('a rule that refuses this branch still stops the push the opt-in asked for', async () => {
-    const { said, ran } = await pushWith(['push task branches to origin', 'never push to main']);
-    expect(ran).toEqual([]);
-    expect(said).toContain('never push to main');
-  });
-});
-
-// S4, against a real bare origin: what goes is the commit the gate passed, to the branch the owner's rule names, through the
-// repo's own pre-push hook — and anything short of that leaves origin as it was and says why on the merge's line.
-describe('the push of the commit the gate passed', () => {
-  const GATE_RULE = 'push to origin main after a green gate';
-
-  /** A checkout on `branch` with an origin that has no branches yet, a pre-push hook that leaves a marker, and the gate's
-   *  record of the branch's commit. */
-  const pushable = async (branch = 'main'): Promise<{ readonly repo: string; readonly origin: string; readonly marker: string; readonly record: Gated }> => {
-    const repo = await tempRepo();
-    if (branch !== 'main') gitIn(repo, ['checkout', '-q', '-b', branch]);
-    const origin = join(await tempDir(), 'origin.git');
-    gitIn(dirname(origin), ['init', '-q', '--bare', origin]);
-    gitIn(repo, ['remote', 'add', 'origin', origin]);
-    const hooks = join(await tempDir(), 'hooks');
-    const marker = join(hooks, 'pre-push-ran');
-    await mkdir(hooks);
-    await writeFile(join(hooks, 'pre-push'), `#!/bin/sh\ncat > ${JSON.stringify(marker)}\n`, { mode: 0o755 });
-    gitIn(repo, ['config', 'core.hooksPath', hooks]);
-    const sha = gitIn(repo, ['rev-parse', 'HEAD']);
-    const record = await gatedRecord(git, repo, { sha, contractAt: sha, ran: [{ name: 'guard', ok: true, evidence: '' }] });
-    if (record === undefined) throw new Error('no record');
-    return { repo, origin, marker, record };
-  };
-
-  const globally = (rules: readonly string[]) => {
-    const s = store([]);
-    for (const text of rules) s.insertMemory({ kind: 'rule', text, source: 'the owner', repo: '' });
-    return s;
-  };
-
-  const heads = (origin: string): string => gitIn(origin, ['for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads']);
-
-  it('updates origin’s branch to the gated commit, through the repo’s own pre-push hook', async () => {
-    const { repo, origin, marker, record } = await pushable();
-    const out = await pushLanded({ store: globally([GATE_RULE]) }, git, repo, { onto: 'main', gated: record });
-    expect(out).toEqual(ok(`pushed main to origin at ${record.sha.slice(0, 8)}, the commit the gate passed (your rule: ${GATE_RULE})`));
-    expect(heads(origin)).toBe(`refs/heads/main ${record.sha}`);
-    expect(readFileSync(marker, 'utf8')).toContain(`${record.sha} refs/heads/main`);
-  });
-
-  /** Each way short of the gate's commit on a branch the rule names, and the reason the merge's line gives for it. */
-  const REFUSED: readonly { readonly why: string; readonly rules: readonly string[]; readonly branch?: string; readonly record?: (r: Gated, repo: string) => Gated | undefined; readonly said: string | RegExp }[] = [
-    { why: 'no rule', rules: [], said: '' },
-    { why: 'a main-only rule, landing on dev', rules: [GATE_RULE], branch: 'dev', said: `not pushed to origin: your rule names main, not dev (your rule: ${GATE_RULE})` },
-    { why: 'no gate record', rules: [GATE_RULE], record: () => undefined, said: `not pushed to origin: no green gate vouched for this merge (your rule: ${GATE_RULE})` },
-    { why: 'a failed check', rules: [GATE_RULE], record: (r) => ({ ...r, checks: [...r.checks, { name: 'lint', verdict: 'fail' }] }), said: `not pushed to origin: the gate did not pass lint (your rule: ${GATE_RULE})` },
-    { why: 'no declared checks', rules: ['push to origin'], record: (r) => ({ ...r, checks: [] }), said: 'not pushed to origin: the gate declared no checks (your rule: push to origin)' },
-    { why: 'a moved branch', rules: [GATE_RULE], record: (r, repo) => { gitIn(repo, ['commit', '-q', '--allow-empty', '-m', 'after the gate']); return r; }, said: /^not pushed to origin: main is no longer at [0-9a-f]{8}, the commit the gate passed/u },
-    { why: 'a mismatched tree', rules: [GATE_RULE], record: (r, repo) => ({ ...r, tree: gitIn(repo, ['hash-object', '-t', 'tree', '/dev/null']) }), said: /^not pushed to origin: the tree of [0-9a-f]{8} is not the one the gate passed/u },
-    { why: 'a never-push rule', rules: [GATE_RULE, 'never push to main'], said: /^not pushed to origin: your rule refuses this: never push to main/u },
-  ];
-
-  it('leaves origin as it was, and says why, wherever the gate’s commit is not pushable to a branch the rule names', async () => {
-    for (const c of REFUSED) {
-      const { repo, origin, marker, record } = await pushable(c.branch);
-      const gated = c.record === undefined ? record : c.record(record, repo);
-      const out = await pushLanded({ store: globally(c.rules) }, git, repo, { onto: c.branch ?? 'main', gated });
-      expect([c.why, out.ok ? out.value : out.error]).toEqual([c.why, c.said instanceof RegExp ? expect.stringMatching(c.said) : c.said]);
-      expect([c.why, heads(origin), existsSync(marker)]).toEqual([c.why, '', false]);
-    }
-  });
-});
-
 // T72's gate runs the merged tree — the worker's tests and scripts as much as the developer's — on full-auto with
 // nobody having read it, and (S121) on a trial of the merge, before the developer's branch moves. The repo sits beside
 // the run's temp dir, never in it: the jail makes every temp dir scratch.
@@ -260,7 +80,7 @@ describe('the gate on the merged tree', () => {
 
   /** `/merge 1`'s landing into the checkout: a task squashes, a goal keeps its merge commit (`merge-way.ts wayFor`). */
   const landed = (repo: string, kind: 'task' | 'goal', read = git): ReturnType<typeof landWhere> =>
-    landWhere({ store: store([]), gits: { repo: read, checkout: inCheckout }, repo, into: null, message: 'Merge task #1', still: () => null }, { branch: 'briefy/task-1', worktree: null, kind, label: 'task #1', id: '1' });
+    landWhere({ store: freshStore(), gits: { repo: read, checkout: inCheckout }, repo, into: null, message: 'Merge task #1', still: () => null }, { branch: 'briefy/task-1', worktree: null, kind, label: 'task #1', id: '1' });
 
   it('reuses a checked tip, checks only the target-side difference, and holds a scoped red twice', async () => {
     vi.stubEnv('BRIEFY_JAIL', 'off');
@@ -432,7 +252,7 @@ describe('the gate’s record of the commit it passed', () => {
   it('is kept on the merged task’s and goal’s row in Briefy’s own store, and read back whole', async () => {
     const { repo, sha } = await repoAt();
     const record = await gatedRecord(git, repo, { sha, contractAt: sha, ran: [GREEN] });
-    const s = store([]);
+    const s = freshStore();
     s.ensureTask('1', 'the work', 'implement');
     expect(fakeDone(s, '1', { branch: 'b' }).ok).toBe(true);
     const goal = s.addGoal('the goal');

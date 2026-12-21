@@ -21,7 +21,7 @@ const READERS: Readonly<Record<string, () => Read>> = {
   'phoneRefusal (a command from a phone)': () => phoneRefusal,
   'keep (a memory turn)': () => {
     const h = bootHarness();
-    return (line) => keep(h.curator, { text: line, source: 'turn:t1' });
+    return (line) => keep(h.curator, { text: line, kind: 'feedback', source: 'turn:t1' });
   },
   'compileIntent (a task turn)': () => compileIntent,
   'needsBrowser (a task turn)': () => needsBrowser,

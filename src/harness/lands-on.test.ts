@@ -2,13 +2,13 @@ import { fakeDone } from './completion-fixture.js';
 // **Where work lands, said one way everywhere** (task row 123): kept when the work opens — this repo's rule, else the branch
 // your checkout is on — never moved by your checkout after that, changed only by you, and the merge, the undo and the CLI
 // all read the one value.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createBus, type Stamped } from '../core/events.js';
 import { BRANCH_FILE } from '../workers/rules-files.js';
 import { tempDir, tempRepo } from '../workers/fixture.js';
-import { keepRule } from './fixture.js';
+import { holdSettings } from '../core/setting.js';
 import { intoSaid, landingNow, landingOf, landOn, sayLanding, sayPublished, toldOf } from './lands-on.js';
 import { mergeTask, revertMerge } from './results.js';
 import { whileMerging } from './landed.js';
@@ -44,14 +44,14 @@ const mergedFrom = async (r: Ready, from: string): Promise<string> => {
 };
 
 describe('where new work lands (task row 123)', () => {
-  it('is your checkout’s branch, your rule’s for this repo — never another project’s — and none on a detached checkout', async () => {
+  it('is your checkout’s branch, your target branch for this repo — never another project’s — and none on a detached checkout', async () => {
     const [here, there, detached] = await Promise.all([readyTask({ before: (repo) => sh(repo, ['branch', 'dev']) }), tempRepo(), tempRepo()]);
-    // A rule said in one project and kept for it: before row 123 it steered every repo's merges (read with no repo).
-    const ruled = async (where: string): Promise<string> => {
-      keepRule({ store: here.store }, 'always merge into dev in this project', where);
+    onTestFinished(() => { holdSettings({}); });
+    const setFor = async (where: string): Promise<string> => {
+      holdSettings({ [where]: { into: 'dev' } });
       return landingNow(here.repo);
     };
-    expect([await landingNow(here.repo), await ruled(there), await ruled(here.repo)]).toEqual(['main', 'main', 'dev']);
+    expect([await landingNow(here.repo), await setFor(there), await setFor(here.repo)]).toEqual(['main', 'main', 'dev']);
     sh(detached, ['commit', '-q', '--allow-empty', '-m', 'first']);
     sh(detached, ['checkout', '-q', '--detach']);
     expect(await landingNow(detached)).toBe('');

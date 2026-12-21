@@ -256,10 +256,6 @@ export type ToolDef<S extends z.ZodRawShape, O> = {
    *  Absent, `permission` stands for every call. */
   readonly permissionOf?: (input: z.output<z.ZodObject<S>>, place?: Pick<ToolContext, 'cwd'>) => Permission | Promise<Permission>;
   readonly cost: Cost;
-  /** **Its input is words for a reader** — a brief for a worker, a question for the owner, a note for memory: the
-   *  call touches nothing those words name, so no rule reads them (decision 11; `workers/describe.ts saysOnly`, which
-   *  a test holds to this). */
-  readonly message?: boolean;
   /** **The card's sentence for this call**, in words (the owner's run, 2026-09-26: the publish card read
    *  `act {"verb":"publish","id":"","text":"admin-dashboard-3"}`). Absent, the tool's name and its input. */
   readonly asked?: (input: z.output<z.ZodObject<S>>, place?: Pick<ToolContext, 'repo'>) => string | Promise<string>;
@@ -293,8 +289,6 @@ export type Tool = {
   readonly shape: z.ZodRawShape;
   readonly permission: Permission;
   readonly cost: Cost;
-  /** Its input is words for a reader, never read by a rule (`ToolDef.message`). */
-  readonly message: boolean;
   /** What this call needs: the input read, or `permission` where the tool is one thing for every call. An input
    *  the schema refuses is read as the tool's own permission, and the handler then refuses it in words.
    *  The dispatcher awaits this answer before deciding whether to raise a card. */
@@ -349,7 +343,6 @@ export const defineTool = <S extends z.ZodRawShape, O>(def: ToolDef<S, O>): Tool
     return parsed?.success === true && def.permissionOf !== undefined ? def.permissionOf(parsed.data, place) : def.permission;
   },
   cost: def.cost,
-  message: def.message ?? false,
   askedOf: (raw, place) => {
     const parsed = def.asked === undefined ? null : def.schema.safeParse(raw);
     return parsed?.success === true && def.asked !== undefined ? def.asked(parsed.data, place) : calledAs(def.name, raw);

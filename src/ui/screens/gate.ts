@@ -106,7 +106,6 @@ export const whyScreen = (v: Why): Screen => ({
 });
 
 /** The spec's own scenario (§4a S2, S3). */
-
 export const GATE_DEMO: Gate = {
   id: '12',
   elapsed: '2m11s',

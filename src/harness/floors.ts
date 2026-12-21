@@ -158,10 +158,3 @@ const blanked = (line: string, pick: (words: readonly Piece[]) => readonly Piece
 /** **A search's pattern blanked, its paths kept** (#2188): `grep -E "…(.*\.key)…" src/ui` reads no key file. */
 const withoutPatterns = (line: string): string => blanked(line, patternsIn);
 export const opened = (line: string): string => (HANDS_ON.test(line) ? line : blanked(line, namesIn, '>'));
-/** **The line a kept rule is read against**: without the words of what only lists, or, for a rule about an act, only shows
- *  (2026-12-16: "never push" refused `grep "git push"`). What it writes to is kept. */
-const LISTERS: ReadonlySet<string> = new Set(LISTS), SHOWERS: ReadonlySet<string> = new Set([...LISTS, ...SEARCHERS, 'cat', 'head', 'tail', 'wc', 'git log', 'git show', 'git diff']);
-export const ruledOn = (line: string, rule: { readonly runs: boolean }): string => {
-  const left = rule.runs ? SHOWERS : LISTERS;
-  return HANDS_ON.test(line) ? line : blanked(line, (words) => (left.has(calledAs(words)[0]) ? calledAs(words)[1] : []));
-};

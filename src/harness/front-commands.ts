@@ -206,8 +206,8 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   },
   // Briefy's own ChatGPT plan (task row 106): whose, where its usage is managed, how it is signed in and out — never a token.
   '/chatgpt': (o) => chatgptLine(o.store, o.tasks.roles(), o.auth),
-  // The other half of "never ask me" (P12): no card was ever raised, so this is the only place the owner sees
-  // what was decided in their name — and which parks are still waiting on a rule being written.
+  // At full-auto (P12) no card was raised, so this is the only place the owner sees what was decided in their name —
+  // and which parks still wait on them.
   // …and, while full-auto is still in shadow, the rate that says whether briefy is ready to be trusted with it
   // (part E item 3, split 3) — the same sentence the dial dialog offers the switch with, off the same number.
   // …under the repo's own ledger (T27): what was decided with numbers, newest first, before what briefy decided.
@@ -269,10 +269,8 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   },
   // `write` is the same move the first task makes on its own (front.ts `contracted`): detect, write, commit.
   '/diff': async (o, _front, rest) => asDiff(await diffOf(o.store, o.cwd, rest[0] ?? '', 'shown')),
-  // The asker is what turns a dirty checkout into a card instead of a refusal (pass 4 §1) — and what lets a
-  // standing rule about merging ask rather than refuse (`judge.ts`). `task.merge` has passed one since P11; the
-  // typed command never did, so the same merge behaved differently depending on whether you typed it or took it
-  // from the row's menu.
+  // The asker is what turns a dirty checkout into a card instead of a refusal (pass 4 §1), typed or taken from the
+  // row's menu alike.
   '/merge': (o, _front, rest) => mergeTask({ store: o.store, bus: o.bus, asker: o.asker, reviewing: o.tasks.reviewing }, o.cwd, rest[0] ?? '', { auto: o.unasked === true }),
   '/every': (o, _front, rest) => scheduleCommand(folderKey(o.cwd, o.repo), rest, Date.now(), repoKey(o.cwd)),
   '/context': (o, _front, rest) => contextSaid(o.context, rest),
@@ -281,7 +279,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     return r.ok ? r.value : r.error;
   },
   '/pr': (o, _front, rest) => prTask({ store: o.store, asker: o.asker, bus: o.bus }, o.cwd, rest[0] ?? ''),
-  '/publish': (o, _front, rest) => publishRepo({ store: o.store, asker: o.asker }, o.cwd, rest),
+  '/publish': (o, _front, rest) => publishRepo({}, o.cwd, rest),
   '/report': (o, _front, rest) => reportOf(o.store, rest[0] ?? ''),
   '/done': (o, _front, rest) => o.tasks.done(taskWord(rest[0])),
   // A room's turn ledger (task row 6): a turn is its number, after the room's task; none is the one room open.

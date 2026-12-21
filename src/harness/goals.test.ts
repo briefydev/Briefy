@@ -1,7 +1,8 @@
 import { fakeDone, fakeGoalDone } from './completion-fixture.js';
 import { requestTaskStop } from './task-stop.js';
 import { finishAcceptedParts, startedAre } from './accepted-goal-fixture.js';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { holdSettings } from '../core/setting.js';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import { join } from 'node:path';
@@ -1218,64 +1219,45 @@ describe('a task the day’s ceiling held', () => {
 // P12 — the money floor. A goal past the ceiling used to stop and **ask**; with `never ask me` kept there is
 // nobody to ask, so it parks with a default and a deadline and the digest names the rule that lifts it. The
 // trap this proves it does not fall into: the overspend must not become a card, and must not quietly carry on.
-describe('the ceiling under “never ask me”', () => {
-  /** A goal whose first task has already spent `usd`, with `rules` kept before anything runs. */
-  const overspending = async (usd: number, ...rules: readonly string[]): Promise<GoalSession> => overspendingAt('auto-edits', usd, ...rules);
-  const overspendingAt = async (profile: Profile, usd: number, ...rules: readonly string[]): Promise<GoalSession> => {
+describe('the ceiling at full-auto', () => {
+  /** A goal whose first task has already spent `usd`, at `profile`. */
+  const overspendingAt = async (profile: Profile, usd: number): Promise<GoalSession> => {
     const s = session('y', profile);
-    for (const text of rules) s.h.store.insertMemory({ kind: 'rule', text, source: 'test' });
     await firstTwoStarted(s);
     s.h.store.updateTask('1', { costUsd: usd });
     reportDone(s.h, '1');
     return s;
   };
 
-  /** Until the goal's ceiling has parked it. */
-  const parkedAtCeiling = (s: GoalSession): Promise<void> =>
-    vi.waitFor(() => {
+  // The owner, 2026-09-14: full-auto asks nobody, in shadow as much as live. The goal runner is handed the dial as
+  // asked for, which is what shadow is.
+  it('parks, raises no ceiling card, and says the budget that would let it spend on', async () => {
+    const s = await overspendingAt('full-auto', 40);
+    await vi.waitFor(() => {
       expect(s.h.seen.some((e) => e.type === 'supervisor.decided' && e.outcome === 'parked')).toBe(true);
     }, WAIT);
-
-  it('parks, raises no card, and says which rule would have let it spend on', async () => {
-    const s = await overspending(40, 'never ask me');
-    await parkedAtCeiling(s);
-    const parked = s.h.seen.find((e) => e.type === 'supervisor.decided');
-    expect(parked).toMatchObject({ what: 'would have paid $40.00, budget is $20.00', lift: '/budget 40' });
-    const rows = s.h.store.goals();
-    expect(rows.ok && rows.value[0]?.state).toBe('awaiting');
+    expect(s.h.seen.find((e) => e.type === 'supervisor.decided' && e.outcome === 'parked')).toMatchObject({ what: 'would have paid $40.00, budget is $20.00', lift: '/budget 40', rule: '' });
+    expect(s.h.seen.some((e) => e.type === 'question.asked' && e.text.includes('has spent'))).toBe(false);
     const interruption = s.h.seen.find((e) => e.type === 'goal.dropped');
     expect(interruption).toMatchObject({ state: 'awaiting' });
     if (interruption !== undefined) expect(formOf(interruption)).toMatchObject({ subject: 'waits', ink: 'accent' });
-    // The plan card is the only question this goal ever asked; the ceiling asked nothing.
-    expect(s.h.seen.filter((e) => e.type === 'question.asked')).toHaveLength(1);
-    s.goals.stop();
-  });
-
-  // Accept 3: the lifting rule exists, so the spend goes through — and is listed rather than done in silence.
-  it('spends on when a standing rule raised the ceiling, and lists that it did', async () => {
-    const s = await overspending(40, 'never ask me', 'you may spend up to $100 a goal');
-    await vi.waitFor(() => {
-      expect(s.h.seen.some((e) => e.type === 'supervisor.decided')).toBe(true);
-    }, WAIT);
-    expect(s.h.seen.find((e) => e.type === 'supervisor.decided')).toMatchObject({ outcome: 'allowed', what: 'paid $40.00 against a $100.00 budget' });
-    const rows = s.h.store.goals();
-    expect(rows.ok && rows.value[0]?.state).toBe('running');
-    s.goals.stop();
-  });
-
-  // The owner, 2026-09-14: full-auto asks nobody, in shadow as much as live. The goal runner is handed the dial as
-  // asked for, which is what shadow is; the ceiling is read off it rather than off the rule alone.
-  it('with the dial at full-auto and no rule kept, parks the same way and raises no ceiling card', async () => {
-    const s = await overspendingAt('full-auto', 40);
-    await parkedAtCeiling(s);
-    expect(s.h.seen.find((e) => e.type === 'supervisor.decided' && e.outcome === 'parked')).toMatchObject({ what: 'would have paid $40.00, budget is $20.00', lift: '/budget 40', rule: '' });
-    expect(s.h.seen.some((e) => e.type === 'question.asked' && e.text.includes('has spent'))).toBe(false);
     expect(goalOf(s.h)?.state).toBe('awaiting');
     s.goals.stop();
   });
 
-  it('without the rule the ceiling is still a card, exactly as it was', async () => {
-    const s = await overspending(40);
+  it('spends on where the goal budget set is higher, and lists that it did', async () => {
+    holdSettings({ '': { goalUsd: 100 } });
+    onTestFinished(() => { holdSettings({}); });
+    const s = await overspendingAt('full-auto', 40);
+    const spent = (): Stamped | undefined => s.h.seen.find((e) => e.type === 'supervisor.decided' && e.what.includes('budget'));
+    await vi.waitFor(() => { expect(spent()).toBeDefined(); }, WAIT);
+    expect(spent()).toMatchObject({ outcome: 'allowed', what: 'paid $40.00 against a $100.00 budget' });
+    expect(goalOf(s.h)?.state).toBe('running');
+    s.goals.stop();
+  });
+
+  it('below full-auto is still a card', async () => {
+    const s = await overspendingAt('auto-edits', 40);
     await vi.waitFor(() => {
       expect(s.h.seen.some((e) => e.type === 'question.asked' && e.text.includes('has spent'))).toBe(true);
     }, WAIT);

@@ -7,7 +7,8 @@ import type { Stamped } from '../core/events.js';
 import { seedStore } from '../memory/fixture.js';
 import { forRepo } from '../memory/store-repo.js';
 import { err, ok, type Result } from '../core/result.js';
-import { bootHarness, filedTask, keepRule, workerStarted } from './fixture.js';
+import { bootHarness, filedTask, workerStarted } from './fixture.js';
+import type { Profile } from './modes.js';
 
 const QUESTION = 'should the endpoint be versioned?';
 /** What a task's worker hears the moment it asks: it carries on while the owner reads the card. */
@@ -493,14 +494,17 @@ describe('a question nobody answered in time', () => {
     expect(b.asker.pending().map((q) => q.taskId)).toEqual(['3']);
   });
 
-  // …and the supervisor is another way (the lane's second R20 review, nit): once “never ask me” is kept, the checkpoint
-  // carrying those words is answered by briefy, and the card the rule's own words say will never be put to the owner
-  // stayed up in front of them.
-  it('comes down when its task is answered those words by the supervisor, once “never ask me” is kept', async () => {
-    const { b, answerer, said } = midTurnTimed();
+  // …and the supervisor is another way (the lane's second R20 review, nit): once the dial is at full-auto, the checkpoint
+  // carrying those words is answered by briefy, and the card full-auto will never put to the owner stayed up in front
+  // of them.
+  it('comes down when its task is answered those words by the supervisor, once the dial is at full-auto', async () => {
+    vi.useFakeTimers();
+    const b = boot();
+    let dial: Profile = 'auto-edits';
+    const { answerer, said } = midTurn(b, { dial: () => dial });
     await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
     expect(await said).toMatch(OWNER_ASKED);
-    keepRule(b, 'never ask me', b.repo);
+    dial = 'full-auto';
     expect(await answerer.answer('3', [QUESTION])).toContain('A: briefy answered this for you');
     expect(b.asker.pending()).toEqual([]);
     expect(sources(b)).toEqual(['supervisor', 'supervisor']);

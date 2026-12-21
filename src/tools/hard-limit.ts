@@ -47,13 +47,13 @@ export const SPENDS = 'it spends money';
 export const PUBLISHING = 'it publishes';
 /** Said of a line the scan could not read whole: a quote, a group or a heredoc left open, so a push may be hidden in it. */
 export const UNREAD_LINE = 'it could not be read whole, and may publish';
-export const READS_SECRET = 'it reads a secret';
+const READS_SECRET = 'it reads a secret';
 const KEYS = 'it opens a folder where keys and logins are kept', READS_KEYCHAIN = 'it reads the keychain';
 /** Said of a line that names Briefy's own home where nothing walls it (`jail.ts ownHomeWall`). */
 const OWN_HOME = 'it opens Briefy’s own settings and records';
 /** A look or a secret is never a card that waits on full-auto: answered at once, with how to go on (`weighed.ts skipped`). */
 export const AT_ONCE: Readonly<Record<string, string>> = {
-  [READS_SECRET]: 'The user can run it themselves, or keep a rule that names the secret, as “.env may be read” does.',
+  [READS_SECRET]: 'The user can run it themselves.',
   [KEYS]: 'The user can run it themselves.',
   [READS_KEYCHAIN]: 'The user can run it themselves.',
   [OWN_HOME]: 'Look there with read_file or Briefy’s own tools instead; a change there is the user’s to make.',

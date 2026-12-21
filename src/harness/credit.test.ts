@@ -1,8 +1,8 @@
 import { fakeDone } from './completion-fixture.js';
-// Briefy's co-author line (the owner, 2026-10-15, for the public launch): one reading of your rule and the repo's
+// Briefy's co-author line (the owner, 2026-10-15, for the public launch): one reading of your setting and the repo's
 // `attribution` (`credit.ts creditOf`), one way of putting the line in (`withCredit`), and every landing honouring a repo
 // hook that refuses it — in short, said once, one commit.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createBus } from '../core/events.js';
@@ -10,7 +10,7 @@ import { err } from '../core/result.js';
 import { BRIEFY_COAUTHOR } from '../workers/coauthor.js';
 import { headSha, NO_RULES, tempRepo } from '../workers/fixture.js';
 import { createWorktree } from '../workers/worktree.js';
-import { createCurator } from '../memory/curator.js';
+import { holdSettings } from '../core/setting.js';
 import { seedStore } from '../memory/fixture.js';
 import { taskRows, type Store } from '../memory/store.js';
 import { creditedWhereTaken, creditOf, leasedCredit, withCredit } from './credit.js';
@@ -53,11 +53,18 @@ const writeHook = (repo: string, script: string): void => {
   chmodSync(hook, 0o755);
 };
 
-/** A task ready to land in a repo declaring `attribution`, your rule on the line said as the settings dialog says it
- *  ('' for none), and the repo's hook refusing co-author lines where `refused`. */
-const landable = async (o: { readonly attribution: string | undefined; readonly rule: string; readonly refused?: true; readonly identity?: string | undefined }): Promise<Awaited<ReturnType<typeof readyTask>>> => {
+/** Your co-author setting for every project, as the settings dialog keeps it (`null`: never set), for this test. */
+type Coauthor = 'on' | 'off' | null;
+const coauthorSet = (value: Coauthor): void => {
+  holdSettings(value === null ? {} : { '': { coauthor: value } });
+  onTestFinished(() => { holdSettings({}); });
+};
+
+/** A task ready to land in a repo declaring `attribution`, with your co-author setting, and the repo's hook refusing
+ *  co-author lines where `refused`. */
+const landable = async (o: { readonly attribution: string | undefined; readonly coauthor: Coauthor; readonly refused?: true; readonly identity?: string | undefined }): Promise<Awaited<ReturnType<typeof readyTask>>> => {
   const r = await readyTask({ before: declaring(o.attribution, o.identity) });
-  if (o.rule !== '') createCurator(r.store, createBus()).propose({ text: o.rule, kind: 'rule', source: 'settings' });
+  coauthorSet(o.coauthor);
   if (o.refused === true) refusingCoauthor(r.repo);
   return r;
 };
@@ -86,28 +93,21 @@ describe('Briefy’s co-author line in a message', () => {
 
 describe('the credit a repo’s commits carry', () => {
   it.each([
-    ['your rule on, the repo asking for Briefy’s lines', 'allow co-author lines', 'briefy', true],
-    ['your rule on, the repo asking for the model too', 'allow co-author lines', 'model', true],
-    ['your rule on, the repo declaring no attribution — your rule decides', 'allow co-author lines', undefined, true],
-    ['your rule on, the repo declaring none — its no wins', 'allow co-author lines', 'none', false],
-    ['your rule on, the repo declaring a word nothing reads — no ask', 'allow co-author lines', 'everything', false],
-    ['your rule off', 'never add co-author lines', 'briefy', false],
-    ['your rule off, the repo declaring no attribution', 'never add co-author lines', undefined, false],
-    ['no rule at all, the repo declaring no attribution', '', undefined, false],
-  ] as const)('%s', async (_, rule, attribution, coauthor) => {
-    const r = await landable({ attribution, rule });
-    expect((await creditOf(r.repo)).coauthor).toBe(coauthor);
-  });
-
-  it('is none where the team’s .briefy.json says never, whatever you said after it', async () => {
-    const r = await readyTask({ before: declaring('briefy') });
-    createCurator(r.store, createBus(), r.repo).propose({ text: 'never add co-author lines', kind: 'rule', source: '.briefy.json', provenance: 'user', here: true });
-    createCurator(r.store, createBus()).propose({ text: 'allow co-author lines in every project', kind: 'rule', source: 'settings' });
-    expect(await creditOf(r.repo)).toEqual({ attribution: 'briefy', coauthor: false });
+    ['your setting on, the repo asking for Briefy’s lines', 'on', 'briefy', true],
+    ['your setting on, the repo asking for the model too', 'on', 'model', true],
+    ['your setting on, the repo declaring no attribution — your setting decides', 'on', undefined, true],
+    ['your setting on, the repo declaring none — its no wins', 'on', 'none', false],
+    ['your setting on, the repo declaring a word nothing reads — no ask', 'on', 'everything', false],
+    ['your setting off', 'off', 'briefy', false],
+    ['your setting off, the repo declaring no attribution', 'off', undefined, false],
+    ['no setting at all, the repo declaring no attribution', null, undefined, false],
+  ] as const)('%s', async (_, coauthor, attribution, credited) => {
+    const r = await landable({ attribution, coauthor });
+    expect((await creditOf(r.repo)).coauthor).toBe(credited);
   });
 
   it('where nothing falls back to a short form, asks the repo’s hook first: refused, the line is left out and said why', async () => {
-    const r = await landable({ attribution: 'briefy', rule: 'allow co-author lines' });
+    const r = await landable({ attribution: 'briefy', coauthor: 'on' });
     const o = { git: inRepo, store: r.store, repo: r.repo };
     expect(await creditedWhereTaken(o, 'Land task #7 on goal/x')).toEqual({ message: `Land task #7 on goal/x\n\n${BRIEFY_COAUTHOR}`, omitted: '' });
     refusingCoauthor(r.repo);
@@ -117,7 +117,7 @@ describe('the credit a repo’s commits carry', () => {
 
   // The review of task #328: refused without the line too, it was kept for a room's commit, which has no short form.
   it('refused with the line and without it, keeps the line only for a caller that lands in short', async () => {
-    const r = await landable({ attribution: 'briefy', rule: 'allow co-author lines' });
+    const r = await landable({ attribution: 'briefy', coauthor: 'on' });
     refusingCoauthor(r.repo, 'goal/x');
     const o = { git: inRepo, store: r.store, repo: r.repo };
     expect(await creditedWhereTaken(o, 'Land task #7 on goal/x')).toEqual({ message: 'Land task #7 on goal/x', omitted: "without Briefy’s co-author line: the repo's commit-msg hook refused it (no goal/x here)" });
@@ -126,24 +126,24 @@ describe('the credit a repo’s commits carry', () => {
 });
 
 describe('a /merge with Briefy’s co-author line', () => {
-  it.each([['asked for Briefy’s lines', 'briefy'], ['declares no attribution', undefined]] as const)('lands it once where your rule is on and the repo %s', async (_, attribution) => {
-    const r = await landable({ attribution, rule: 'allow co-author lines' });
+  it.each([['asked for Briefy’s lines', 'briefy'], ['declares no attribution', undefined]] as const)('lands it once where your setting is on and the repo %s', async (_, attribution) => {
+    const r = await landable({ attribution, coauthor: 'on' });
     expect(await merged(r)).not.toContain('co-author line');
     expect(times(lastMessage(r.repo), BRIEFY_COAUTHOR)).toBe(1);
   });
 
   it.each([
-    ['your rule off', 'never add co-author lines', 'briefy'],
-    ['no rule at all', '', 'briefy'],
-    ['a repo declaring none', 'allow co-author lines', 'none'],
-  ] as const)('adds no co-author line with %s', async (_, rule, attribution) => {
-    const r = await landable({ attribution, rule });
+    ['your setting off', 'off', 'briefy'],
+    ['no setting at all', null, 'briefy'],
+    ['a repo declaring none', 'on', 'none'],
+  ] as const)('adds no co-author line with %s', async (_, coauthor, attribution) => {
+    const r = await landable({ attribution, coauthor });
     await merged(r);
     expect(coauthored(lastMessage(r.repo))).toBe(false);
   });
 
   it('lands once, in short, without it where the repo’s hook refuses it — and says so once', async () => {
-    const r = await landable({ attribution: 'briefy', rule: 'allow co-author lines', refused: true });
+    const r = await landable({ attribution: 'briefy', coauthor: 'on', refused: true });
     const before = commits(r.repo);
     const said = await merged(r);
     expect(commits(r.repo)).toBe(before + 1);
@@ -155,19 +155,19 @@ describe('a /merge with Briefy’s co-author line', () => {
 
 /** `own`: this repo's own commit-msg hook in the repo, each task's brief naming the vendor it refuses and each commit
  *  citing the IDs that hook asks for. `refusing`: a word of the brief the refusing hook refuses too. */
-type Setting = { readonly attribution: string | undefined; readonly rule: string; readonly refused?: true; readonly refusing?: string; readonly own?: true };
+type Setting = { readonly attribution: string | undefined; readonly coauthor: Coauthor; readonly refused?: true; readonly refusing?: string; readonly own?: true };
 
 /** This repo's own commit-msg hook, and the first vendor its R18 refuses, read off it: the pre-commit hook keeps the word
  *  itself out of this file (R18). */
 const OWN_HOOK = readFileSync(new URL('../../.githooks/commit-msg', import.meta.url), 'utf8');
 const VENDOR = /grep -qiE '([a-z]+)\|/u.exec(OWN_HOOK)?.[1] ?? '';
 
-/** A fresh repo declaring `attribution`, with your rule said as the settings dialog says it ('' for none). */
+/** A fresh repo declaring `attribution`, with your co-author setting. */
 const settled = async (o: Setting): Promise<{ readonly repo: string; readonly store: Store }> => {
   const repo = await tempRepo();
   declaring(o.attribution)(repo);
   const store = seedStore([]);
-  if (o.rule !== '') createCurator(store, createBus()).propose({ text: o.rule, kind: 'rule', source: 'settings' });
+  coauthorSet(o.coauthor);
   return { repo, store };
 };
 
@@ -209,17 +209,17 @@ const goalLanded = async (o: Setting): Promise<{ readonly messages: readonly str
   return { messages, said, repo, branch: goal.value.branch };
 };
 
-const ON = 'allow co-author lines';
-const OFF = 'never add co-author lines';
+const ON = 'on';
+const OFF = 'off';
 
 describe('a goal’s landings with Briefy’s co-author line', () => {
   it.each([
-    ['carry it once each with your rule on and a repo declaring no attribution', { attribution: undefined, rule: ON }, [1, 0, 0]],
-    ['carry it once each with your rule on and a repo asking for Briefy’s lines', { attribution: 'briefy', rule: ON }, [1, 0, 0]],
-    ['carry no co-author line with your rule off', { attribution: undefined, rule: OFF }, [0, 0, 0]],
-    ['carry no co-author line in a repo declaring none', { attribution: 'none', rule: ON }, [0, 0, 0]],
+    ['carry it once each with your setting on and a repo declaring no attribution', { attribution: undefined, coauthor: ON }, [1, 0, 0]],
+    ['carry it once each with your setting on and a repo asking for Briefy’s lines', { attribution: 'briefy', coauthor: ON }, [1, 0, 0]],
+    ['carry no co-author line with your setting off', { attribution: undefined, coauthor: OFF }, [0, 0, 0]],
+    ['carry no co-author line in a repo declaring none', { attribution: 'none', coauthor: ON }, [0, 0, 0]],
     // Asked of the line once, with it and without; then each landing's own message, as it goes in (S126).
-    ['land without it where the repo’s hook refuses it — asked of the line once, the goal saying so once', { attribution: undefined, rule: ON, refused: true }, [0, 1, 4]],
+    ['land without it where the repo’s hook refuses it — asked of the line once, the goal saying so once', { attribution: undefined, coauthor: ON, refused: true }, [0, 1, 4]],
   ] as const)('%s', async (_, setting: Setting, [each, notices, asked]) => {
     const g = await goalLanded(setting);
     expect(g.said.map((s) => s.split(':')[0])).toEqual(['landed', 'landed']);
@@ -232,10 +232,10 @@ describe('a goal’s landings with Briefy’s co-author line', () => {
   // S126: task #319's landing on its goal branch quoted its brief, a vendor's name in it, past the repo's hook. The short
   // form it lands in keeps Briefy's line where the credit put it in, and the hook takes it (R19).
   it.each([
-    ['keeping Briefy’s line with your rule on', ON, `\n${BRIEFY_COAUTHOR}`],
-    ['with no co-author line with your rule off', OFF, ''],
-  ] as const)('land in short under the repo’s own hook where the work’s commit names a vendor, %s: no vendor in the message, said why', async (_, rule, line) => {
-    const g = await goalLanded({ attribution: undefined, rule, own: true });
+    ['keeping Briefy’s line with your setting on', ON, `\n${BRIEFY_COAUTHOR}`],
+    ['with no co-author line with your setting off', OFF, ''],
+  ] as const)('land in short under the repo’s own hook where the work’s commit names a vendor, %s: no vendor in the message, said why', async (_, coauthor, line) => {
+    const g = await goalLanded({ attribution: undefined, coauthor, own: true });
     // Every form that says what changed names the vendor, so it lands as what it does alone, its trace saying which
     // work it was: a subject names no id (`merge-way.ts`).
     expect(g.messages).toEqual(['2', '1'].map((n) => `Land the task's work\n\nR19. M11.\n\nBriefy-Task: ${n}${line}`));
@@ -253,8 +253,8 @@ const ownHook = (repo: string): void => {
 /** `/merge` of a task whose brief is `brief`, summed up as `summary`, under this repo's own hook — run with no UTF-8
  *  locale, as a daemon started with none runs it, so its R20 counts a subject's bytes — and the message it landed with,
  *  what it said, and how many times the hook was asked. */
-const mergedUnderOwnHook = async (rule: string, task: { readonly work: string; readonly brief: string; readonly summary: string; readonly cites?: string }): Promise<{ readonly message: string; readonly said: string; readonly asked: number }> => {
-  const r = await landable({ attribution: undefined, rule });
+const mergedUnderOwnHook = async (coauthor: Coauthor, task: { readonly work: string; readonly brief: string; readonly summary: string; readonly cites?: string }): Promise<{ readonly message: string; readonly said: string; readonly asked: number }> => {
+  const r = await landable({ attribution: undefined, coauthor });
   // A branch of two commits, the work's then a leg's: the landing is titled by the work's (`merge-way.ts workSubject`),
   // never by the leg after it or the report.
   git(r.path, ['commit', '-q', '--amend', '-m', task.work]);
@@ -276,11 +276,11 @@ const mergedUnderOwnHook = async (rule: string, task: { readonly work: string; r
 describe('a /merge under this repo’s own hook', () => {
   // A subject cut at git's 72 was refused R20 (max 60) on every long brief, and the landing went in short.
   it.each([
-    ['carries Briefy’s line once with your rule on', ON, 1],
-    ['carries no co-author line with your rule off', OFF, 0],
-  ] as const)('lands a title over 60 columns whole on the first attempt, and %s', async (_, rule, lines) => {
+    ['carries Briefy’s line once with your setting on', ON, 1],
+    ['carries no co-author line with your setting off', OFF, 0],
+  ] as const)('lands a title over 60 columns whole on the first attempt, and %s', async (_, coauthor, lines) => {
     const said = 'Held every landing to the hook of the repo it lands in, and kept the owner’s credit on it';
-    const m = await mergedUnderOwnHook(rule, { work: said, brief: 'Hold every landing to the hook.', summary: 'Held it; the review was wrong', cites: 'R7, M11.' });
+    const m = await mergedUnderOwnHook(coauthor, { work: said, brief: 'Hold every landing to the hook.', summary: 'Held it; the review was wrong', cites: 'R7, M11.' });
     const [subject = ''] = m.message.split('\n');
     expect([subject, m.message.includes(said), m.said.includes('landed in short'), m.asked]).toEqual(['Held every landing to the hook of the repo it lands in', true, false, 1]);
     expect([times(m.message, BRIEFY_COAUTHOR), coauthored(m.message)]).toEqual([lines, lines > 0]);
@@ -288,10 +288,10 @@ describe('a /merge under this repo’s own hook', () => {
 
   // Its short form dropped every trailer, Briefy's line with them, though the hook takes that line (R19).
   it.each([
-    ['keeps Briefy’s line, last, with your rule on', ON, `\n${BRIEFY_COAUTHOR}`],
-    ['carries no co-author line with your rule off', OFF, ''],
-  ] as const)('lands in short where the hook refuses its words, and the short form %s', async (_, rule, line) => {
-    const m = await mergedUnderOwnHook(rule, { work: `Held every landing to the owner’s own plan and credit, as ${VENDOR} logs in`, brief: 'Hold every landing to the plan. Write WORK.md.', summary: 'Held it', cites: 'R19. M11.' });
+    ['keeps Briefy’s line, last, with your setting on', ON, `\n${BRIEFY_COAUTHOR}`],
+    ['carries no co-author line with your setting off', OFF, ''],
+  ] as const)('lands in short where the hook refuses its words, and the short form %s', async (_, coauthor, line) => {
+    const m = await mergedUnderOwnHook(coauthor, { work: `Held every landing to the owner’s own plan and credit, as ${VENDOR} logs in`, brief: 'Hold every landing to the plan. Write WORK.md.', summary: 'Held it', cites: 'R19. M11.' });
     // Asked 5 times: the refused commit, the full message, the full message with the IDs its commits cite (refused for
     // its words too, `merge-way.ts worded`), the short form, and the commit that lands it.
     // Compare the trailer literally: the App's address contains regex syntax (`+` and brackets).
@@ -304,12 +304,12 @@ const LEFT_WITHOUT = 'committed what the CLI left without Briefy’s co-author l
 
 describe('a room’s /done committing what its CLI left', () => {
   it.each([
-    ['carries it once with your rule on and a repo declaring no attribution', { attribution: undefined, rule: ON }, 1, []],
-    ['carries no co-author line, and says nothing of it, with your rule off', { attribution: undefined, rule: OFF }, 0, []],
-    ['carries no co-author line, and says nothing of it, in a repo declaring none', { attribution: 'none', rule: ON }, 0, []],
-    ['commits without it where the repo’s hook refuses it, and says so once', { attribution: undefined, rule: ON, refused: true }, 0, [`${LEFT_WITHOUT} the repo's commit-msg hook refused it (no co-author lines here)`]],
+    ['carries it once with your setting on and a repo declaring no attribution', { attribution: undefined, coauthor: ON }, 1, []],
+    ['carries no co-author line, and says nothing of it, with your setting off', { attribution: undefined, coauthor: OFF }, 0, []],
+    ['carries no co-author line, and says nothing of it, in a repo declaring none', { attribution: 'none', coauthor: ON }, 0, []],
+    ['commits without it where the repo’s hook refuses it, and says so once', { attribution: undefined, coauthor: ON, refused: true }, 0, [`${LEFT_WITHOUT} the repo's commit-msg hook refused it (no co-author lines here)`]],
     // The review of task #328: refused without the line too, it went in all the same, through a git that runs no hook.
-    ['commits without it where the repo’s hook refuses its words too, and says so once', { attribution: undefined, rule: ON, refused: true, refusing: 'LEFT' }, 0, [`${LEFT_WITHOUT} the repo's commit-msg hook refused it (no LEFT here)`]],
+    ['commits without it where the repo’s hook refuses its words too, and says so once', { attribution: undefined, coauthor: ON, refused: true, refusing: 'LEFT' }, 0, [`${LEFT_WITHOUT} the repo's commit-msg hook refused it (no LEFT here)`]],
   ] as const)('%s', async (_, setting: Setting, lines, notices) => {
     const { repo, store } = await settled(setting);
     git(repo, ['checkout', '-qb', 'fix/room']);
@@ -367,7 +367,7 @@ const leasedTold = async (r: Ready): Promise<{ readonly credit: object; readonly
 };
 
 describe('Briefy’s identity', () => {
-  const credited = async (identity: string | undefined): Promise<Ready> => landable({ attribution: 'briefy', rule: ON, identity });
+  const credited = async (identity: string | undefined): Promise<Ready> => landable({ attribution: 'briefy', coauthor: ON, identity });
 
   it('uses Briefy’s App address where the repo names none', async () => {
     const r = await credited(undefined);
@@ -408,9 +408,9 @@ const threeCommits = (r: Ready, trailers: readonly (readonly string[])[]): void 
 
 describe('a squash landing of three commits with overlapping co-authors', () => {
   const task = `Briefy-Task: 7`;
-  /** The landed message of three such commits, squashed with your rule on the line; and these lines as `coauthorsIn` reads them. */
-  const squashedWith = async (rule: string, trailers: readonly (readonly string[])[]): Promise<string> => {
-    const r = await landable({ attribution: 'briefy', rule });
+  /** The landed message of three such commits, squashed with your co-author setting; and these lines as `coauthorsIn` reads them. */
+  const squashedWith = async (coauthor: Coauthor, trailers: readonly (readonly string[])[]): Promise<string> => {
+    const r = await landable({ attribution: 'briefy', coauthor });
     threeCommits(r, trailers);
     await merged(r);
     return lastMessage(r.repo);

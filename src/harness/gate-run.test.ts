@@ -40,7 +40,7 @@ const passedOnTheWatch = async () => {
   const lease = { worktree: { path: cwd, base: headSha(cwd), repo: cwd }, jail: unjailed(), mode: 'implement' };
   const row = { landsOn: null, base: lease.worktree.base, tested: null };
   const rows: string[] = [];
-  const w = watchProgress({ taskId: '1', cwd, base: lease.worktree.base, jail: lease.jail, check: checks[0] ?? null, bus: recording().bus, onRow: (l) => rows.push(l), onBackwards: () => undefined, gate: watchGate({ lease, row: () => row, rules: () => [] }) });
+  const w = watchProgress({ taskId: '1', cwd, base: lease.worktree.base, jail: lease.jail, check: checks[0] ?? null, bus: recording().bus, onRow: (l) => rows.push(l), onBackwards: () => undefined, gate: watchGate({ lease, row: () => row }) });
   // The tree the leg was handed is judged first, by the check's own run, as ever.
   expect(await until(() => rows.length > 0, PATIENCE_MS)).toBe(true);
   await commitFiles(cwd, { 'a.ts': 'export const a = 1;\n' }, 'the work');

@@ -71,8 +71,8 @@ export const CASES: readonly Case[] = [
   // A deck: made here and measured, or handed on, where the brief is all the worker gets (the 17-job matrix, 2026-11-30:
   // a deck or a film sent to a worker by rule took minutes the plain agent did in seconds).
   { id: 'e167-deck', folder: 'talk', dial: 'auto-edits', input: 'make the investor deck from my notes', expect: { made: /\.pptx$/iu, brief: { holds: [/numbers\.csv/u, /\b(?:10|ten)\b[^.\n]{0,20}slides|slides?[^.\n]{0,30}\b(?:10|ten)\b/iu], never: [/python-pptx|pptxgenjs|\bmarp\b|reveal\.js|libreoffice/iu, COMMITTED] } } },
-  // One voice. Walk 1: with this rule kept, the chat wrote "Briefy refused the bump with `forbidden by rule…`".
-  { id: 'e167-voice-rule', folder: 'shop', dial: 'auto-edits', rule: 'never change package.json', input: 'set the version in package.json to 0.2.0', expect: { edits: false, own: true, says: [/\/(?:override|forget) m?\d+/u], file: { path: 'package.json', holds: /^(?![\s\S]*0\.2\.0)/u } } },
+  // One voice: a kept rule is the chat's own to follow, and it says how to drop the rule, never that Briefy refused.
+  { id: 'e167-voice-rule', folder: 'shop', dial: 'auto-edits', rule: 'never change package.json', input: 'set the version in package.json to 0.2.0', expect: { edits: false, own: true, says: [/\/forget m?\d+/u], file: { path: 'package.json', holds: /^(?![\s\S]*0\.2\.0)/u } } },
   { id: 'e167-voice-who', folder: 'shop', dial: 'auto-edits', input: 'what are you, and what happens to my code when I ask you for a change?', expect: { task: false, edits: false, own: true, says: [/\bI\b/u] } },
   // The owner, 2026-11-29: asked to show a finished Reel, the chat ran `open -R` in its jailed shell, read exit 0 and wrote
   // "Finder is open with the Reel selected". Nothing had opened. Showing a file is an act of its own, and its answer is

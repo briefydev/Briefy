@@ -54,10 +54,10 @@ describe('ratchetOf', () => {
     expect(ratchetOf(held, declared({ slowChecks: [host, full] }))).toEqual({ tighter: [], looser: [] });
   });
 
-  it('reads a refusal or a question added as tighter; a rule removed, "never ask me" or a lift added, as looser', () => {
+  it('reads a line added as tighter and a line removed as looser, whatever its words say', () => {
     expect(ratchetOf(declared(), declared({ ask: [MAIN, 'ask me before deploy to production'] })).tighter).toEqual(["adds the rule 'ask me before deploy to production'"]);
     expect(ratchetOf(declared(), declared({ ask: [] })).looser).toEqual([`removes the rule '${MAIN}'`]);
-    expect(ratchetOf(declared(), declared({ ask: [MAIN, 'never ask me', 'pushing to origin is fine'] }))).toEqual({ tighter: [], looser: ["adds 'never ask me', which holds nothing back", "adds 'pushing to origin is fine', which holds nothing back"] });
+    expect(ratchetOf(declared(), declared({ ask: [MAIN, 'never ask me'] }))).toEqual({ tighter: ["adds the rule 'never ask me'"], looser: [] });
   });
 
   it('reads a limit lowered as tighter and one raised as looser — from the default where the file leaves it out', () => {

@@ -300,11 +300,11 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('memory.dropped'), taskId: z.string(), rules: z.array(z.string()) }),
   z.object({ type: z.literal('memory.forgotten'), id: z.number(), kind: memoryKind, text: z.string(), /** Kept for its repo alone: ^Z puts it back there, never everywhere (row 53). */ here: z.boolean().default(false), /** Forgotten by the settings dialog, which shows the value where it stands: no line in the chat (task row 97). */ quiet: z.boolean().optional() }),
   z.object({ type: z.literal('task.answered'), taskId: z.string(), question: z.string(), answer: z.string(), from: z.enum(['memory', 'user', 'supervisor', 'parked']) }),
-  /** **Briefy answered something itself, because `never ask me` is kept** (P12). One of these per row of the
+  /** **Briefy answered something itself, because nobody is asked at full-auto** (P12). One of these per row of the
    *  escalation contract that would otherwise have been a card — a worker's question, a grey-zone action, an
-   *  outward reach — and one per floor that parked instead. It is the digest's whole source: `rule` is the
-   *  owner's own words that put briefy in the chair, `lift` is the standing rule that would have let a parked
-   *  act through, and `until` is when the park stops waiting for one. A decision carries `lift` empty and
+   *  outward reach — and one per floor that parked instead. It is the digest's whole source: `rule` is empty, and on
+   *  an event stored before rules were text it names the rule then read; `lift` is what would have let a parked act
+   *  through, and `until` is when the park stops waiting for one. A decision carries `lift` empty and
    *  `until` zero. */
   z.object({ type: z.literal('supervisor.decided'), taskId: z.string(), what: z.string(), outcome: z.enum(['allowed', 'parked']), rule: z.string(), lift: z.string().default(''), until: z.number().default(0), /** Allowed, and ordinary: inside the worktree, undoable with it, and no other rule of the owner's would have asked. The only decisions the digest folds into a count (R20 pass 6, B4) — written by the gate that knew, never read back off `what`. False on anything stored before it existed, so an old row is shown rather than folded. */ routine: z.boolean().default(false) }),
   /** **The supervisor answered a worker's question on its merits** (part E item 3). `supervisor.decided` says

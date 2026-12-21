@@ -6,7 +6,7 @@ import type { CliRelease } from '../providers/cli-news.js';
 import { cliFace } from '../providers/index.js';
 import { anthropicProvider } from '../providers/anthropic.js';
 import { openaiProvider } from '../providers/openai.js';
-import type { AdapterId, TurnEnd, WorkerAdapter } from './adapter.js';
+import type { WorkerAdapter } from './adapter.js';
 import { wallHookReady } from './wall-hook.js';
 import { claudeCodeAdapter, claudeCodeKeyAdapter } from './claude-code.js';
 import { claudeKeyReady } from './claude-key.js';
@@ -145,9 +145,3 @@ export const cliReleases = (): readonly CliRelease[] => roomDoors().flatMap((a) 
  *  (Codex vanished from `+` once its login became Briefy's own to ask for, task row 106). */
 export const roomAdapters = (pool: readonly WorkerAdapter[]): WorkerAdapter[] => [...pool, ...roomDoors().filter((d) => !pool.some((a) => a.capability.id === d.capability.id))];
 
-/** Where a when-rule on this turn end can fire (task row 87): the CLIs whose own hooks tell a room of it, and the rest. */
-export const firingClis = (end: TurnEnd): { readonly can: readonly AdapterId[]; readonly cannot: readonly AdapterId[] } => {
-  const doors = roomDoors().filter((a) => a.room !== undefined);
-  const fires = (a: WorkerAdapter): boolean => a.room?.ends?.includes(end) === true;
-  return { can: doors.filter(fires).map((a) => a.capability.id), cannot: doors.filter((a) => !fires(a)).map((a) => a.capability.id) };
-};

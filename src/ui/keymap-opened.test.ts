@@ -24,8 +24,8 @@ describe('the /why screen’s keys', () => {
     const form = commands?.find((c): c is Extract<Command, { type: 'patch' }> => c.type === 'patch')?.patch.commandForm;
     return commands === null ? null : { name: form?.spec.name, memory: form?.values['memory'] };
   };
-  it('opens the override or the forget form on the row’s m17, and nothing on a count that names no row', () => {
-    expect([pressed('o', 'm17'), pressed('d', 'm17'), pressed('o', WHY_DEMO.count)]).toEqual([{ name: '/override', memory: 'm17' }, { name: '/forget', memory: 'm17' }, null]);
+  it('opens the forget form on the row’s m17, and nothing on a count that names no row', () => {
+    expect([pressed('d', 'm17'), pressed('d', WHY_DEMO.count)]).toEqual([{ name: '/forget', memory: 'm17' }, null]);
   });
 });
 

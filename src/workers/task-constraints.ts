@@ -16,7 +16,7 @@ export type TaskConstraints = {
 };
 
 /** Where `path` lies from `root` with forward slashes, '' at it, null outside it. */
-export const pathFrom = (root: string, path: string): string | null => {
+const pathFrom = (root: string, path: string): string | null => {
   const rel = relative(root, path);
   return rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel) ? null : rel.split(sep).join('/');
 };

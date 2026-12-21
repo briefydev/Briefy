@@ -47,7 +47,6 @@ export const delegate = defineTool({
   }),
   permission: 'read',
   cost: 'llm',
-  message: true,
   // What comes back is the ack the composer's line would have got — `→ implement #12 · done when: …`, a plan's
   // card line, or the reason nothing was filed — so the model reads the same words the developer sees. The one
   // who wrote the brief names the mode (unnamed, implement) and lists the pieces of a goal; the

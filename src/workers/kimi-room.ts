@@ -34,7 +34,7 @@ import { createLoginMask } from './egress-link.js';
 import { doorOnly } from './login-mask.js';
 import type { RoomVersions } from './room-cli.js';
 import { asGiven, doorLogin, resumedBy, roomDoor, type Opening, type Readied } from './room-door.js';
-import { endsOf, type EventMap, hooksFor, sameNames, textIn, writeInstructionsTo, writeMade } from './room-home.js';
+import { type EventMap, hooksFor, sameNames, textIn, writeInstructionsTo, writeMade } from './room-home.js';
 
 const CLI = 'kimi';
 const KEY = 'KIMI_API_KEY';
@@ -99,7 +99,6 @@ export const kimiHome = (o: Pick<Readied, 'home' | 'facts' | 'cwd' | 'masked'>):
 };
 
 export const kimiRoom = roomDoor({
-  ends: endsOf(EVENTS),
   guarded: { files: ['.mcp.json', join('.kimi-code', 'mcp.json')], folderForFile: true },
   // Its plugin and its record held, and the plugins folder Briefy's: another plugin is gone at the next start.
   held: (home) => [manifestIn(home), installedIn(home)].map((file) => ({ file, owns: pluginsIn(home) })),

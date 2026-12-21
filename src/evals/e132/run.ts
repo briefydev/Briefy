@@ -15,7 +15,7 @@
 //      (the owner, 2026-11-30); left untaken, the repo stays in shadow
 //   2. a merge that breaks the developer's tree **never lands**: checked on a trial first, with the check that broke named
 //   3. the undo reverts the merge's **own commit**, not the newest thing that looks like it
-//   4. the work leaves the machine only where a **standing rule** says so
+//   4. a local merge **pushes nothing**, whatever a kept rule says
 //   5. a **goal** merges itself, on its own gate and every one of its tasks'
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -161,9 +161,8 @@ const thePush = async (): Promise<Checks & { readonly ok: boolean }> => {
   const [quiet, told] = [await onARemote([]), await onARemote(['push task branches to origin'])];
   write(`  with the rule: ${told.said}`);
   return held([
-    ['with no rule the work stays on the machine, and nothing is said about it', !hasMain(quiet.remote) && !quiet.said.includes('origin')],
-    ['with the owner’s rule the merged branch reaches origin', hasMain(told.remote)],
-    ['…and the line says so, naming the rule that allowed it', told.said.includes('pushed main to origin') && told.said.includes('push task branches to origin')],
+    ['the work stays on the machine, and nothing is said about origin', !hasMain(quiet.remote) && !quiet.said.includes('origin')],
+    ['…and a kept rule to push is text for agents: nothing is pushed', !hasMain(told.remote) && !told.said.includes('origin')],
   ]);
 };
 
@@ -230,13 +229,13 @@ await runEval<Checks>({
   casesPath: 'src/evals/sets/e132.jsonl',
   defaultLimit: 5,
   columns: [OK_COLUMN, { key: 'passed', label: 'accept lines held', align: 'right' }],
-  footer: 'gate: the dial reaches full-auto in one act of the owner’s, with no card · a merge that breaks the tree never lands and names the check · the undo reverts the merge’s own commit · nothing is pushed without the owner’s rule · a finished goal merges itself',
+  footer: 'gate: the dial reaches full-auto in one act of the owner’s, with no card · a merge that breaks the tree never lands and names the check · the undo reverts the merge’s own commit · a local merge pushes nothing · a finished goal merges itself',
   run: async () => [
     await caseGroup('e132', 'walk-away', [
       ['e132-01 the switch is one act', theSwitch],
       ['e132-02 a red merge never lands', redMerge],
       ['e132-03 the undo reverts the merge’s own commit', theUndo],
-      ['e132-04 the work leaves the machine only under a rule', thePush],
+      ['e132-04 a local merge pushes nothing', thePush],
       ['e132-05 a goal merges itself', theGoal],
     ]),
   ],

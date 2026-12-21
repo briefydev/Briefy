@@ -53,7 +53,7 @@ export const byMachine = (from: string | undefined): boolean => from === SAY_FRO
 const CHECKOUT = 'checkout';
 /** Commands known never to write the owner's checkout: each holds its task alone, or nothing. Every other command holds
  *  the checkout too — a command missing here waits behind a merge, it never races one. */
-const CHECKOUT_FREE: ReadonlySet<string> = new Set(['/tell', '/switch', '/resume', '/review', '/report', '/diff', '/why', '/trace', '/turns', '/pause', '/kill', '/pin', '/first', '/recheck', '/dismiss', '/remove', '/forget', '/override', '/memory', '/status', '/update', '/models', '/decisions', '/failures', '/study', '/budget', '/effort', '/mode', '/settings', '/chatgpt', '/context', '/marks', '/theme', '/every', '/model', '/role']);
+const CHECKOUT_FREE: ReadonlySet<string> = new Set(['/tell', '/switch', '/resume', '/review', '/report', '/diff', '/why', '/trace', '/turns', '/pause', '/kill', '/pin', '/first', '/recheck', '/dismiss', '/remove', '/forget', '/memory', '/status', '/update', '/models', '/decisions', '/failures', '/study', '/budget', '/effort', '/mode', '/settings', '/chatgpt', '/context', '/marks', '/theme', '/every', '/model', '/role']);
 /** A task or goal named the way the commands take one: `5`, `#5`, `g12`. */
 const TASK_WORD = /^#?(g?\d+)$/u;
 

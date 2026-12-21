@@ -1,8 +1,7 @@
 // A goal's ceiling (§12 phase 2, P12): the one place that decides whether a goal may spend on.
 //
-// **Money is the one ceiling** (the owner, 2026-12-05: a time guess never stops work). With `never ask me` kept there
-// is nobody to ask, so a goal past the **money** floor parks with a default, a deadline and the standing rule that
-// lifts it. Two paths, one reading of "how much has this cost" (R7).
+// **Money is the one ceiling** (the owner, 2026-12-05: a time guess never stops work). At full-auto there is nobody to
+// ask, so a goal past the **money** floor parks with a default, a deadline and the `/budget` line that lifts it. Two paths, one reading of "how much has this cost" (R7).
 //
 // A goal's **tokens** are not asked here, or anywhere: they are not money (2026-12-15).
 import { BUDGET } from '../core/budgets.js';

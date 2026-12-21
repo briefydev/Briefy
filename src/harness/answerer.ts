@@ -39,8 +39,8 @@ export type Zoom = (prompt: string, image: Image, maxOutputTokens: number, ms?: 
 export const REVERSE_MS = WORKER.askTimeoutMs;
 
 /** **The decision, recorded** — the moment it is made, with everything a person needs to take it back. */
-export const decided = (bus: EventBus, o: { readonly taskId: string; readonly question: string; readonly answer: Answer; readonly rule: string; readonly now: number }): Stamped | null =>
-  bus.emit({ type: 'decision.made', taskId: o.taskId, question: o.question, answer: o.answer.text, reason: o.answer.reason, rule: o.rule, until: o.now + REVERSE_MS });
+export const decided = (bus: EventBus, o: { readonly taskId: string; readonly question: string; readonly answer: Answer; readonly now: number }): Stamped | null =>
+  bus.emit({ type: 'decision.made', taskId: o.taskId, question: o.question, answer: o.answer.text, reason: o.answer.reason, rule: '', until: o.now + REVERSE_MS });
 
 /** **Taken back** (`^Z`). The worker is told in one message: the answer is withdrawn, and what stands instead —
  *  because a worker that is only told to stop has no idea what it is now supposed to do, which is the shape of

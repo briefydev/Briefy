@@ -73,7 +73,7 @@ describe('goal tools', () => {
     });
     let permit = false;
     const browsers = createBrowsers({
-      taskOf: () => ({ brief: 'inspect the page', mode: 'browse' }), lifts: () => [], shotsFor: () => '',
+      taskOf: () => ({ brief: 'inspect the page', mode: 'browse' }), shotsFor: () => '',
       seed: seedOn(),
     });
     const access = browsers.accessFor(() => 'cancel-goal', {

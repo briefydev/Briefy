@@ -32,7 +32,7 @@ const PROFILE = [
 
 /** How a kept rule is dropped, said beside the rules and only where there are some. Never `#17`: the screen draws that
  *  as task 17. */
-const LIFTED = 'The user drops one with `/forget m<number>`.';
+const DROPPING = 'The user drops one with `/forget m<number>`.';
 
 const RULES_HEAD = 'Rules (must follow):';
 /** A part with nothing in it is not said. */
@@ -71,14 +71,14 @@ export const notesChanged = (prefix: readonly Segment[], cwd: string, repo: stri
 export const rulesChanged = (prefix: readonly Segment[], store: Store, repo: string): { readonly kept: readonly string[]; readonly gone: readonly string[] } => {
   const told = prefix.find((s) => s.name === 'rules')?.text;
   if (told === undefined) return { kept: [], gone: [] };
-  const lines = (text: string): readonly string[] => text.split('\n').filter((l) => l.trim() !== '' && l !== RULES_HEAD && l !== LIFTED);
+  const lines = (text: string): readonly string[] => text.split('\n').filter((l) => l.trim() !== '' && l !== RULES_HEAD && l !== DROPPING);
   const was = lines(told), now = lines(numberedRules(store, repo));
   return { kept: now.filter((l) => !was.includes(l)), gone: was.filter((l) => !now.includes(l)) };
 };
 
 /** **The rules as the chat reads them, each with its number** (walk 3, 2026-11-28: refusing a clashing task, the chat
- *  said "run /memory to see the rule's number" for a rule the ack had just called #14): the number `/override` and
- *  `/forget` take, matched to its row by its words. Briefy's own default is no row, and has none to give. Written
+ *  said "run /memory to see the rule's number" for a rule the ack had just called #14): the number `/forget` takes,
+ *  matched to its row by its words. Briefy's own default is no row, and has none to give. Written
  *  `rule m17`, never `#17`: the chat said it as it read it, and the screen draws `#17` in a reply as task 17's name
  *  (walk 4, 2026-11-29: "Your rule Review · Convert the project… says never change package.json"). */
 const numberedRules = (store: Store, repo: string): string => {
@@ -90,7 +90,7 @@ const numberedRules = (store: Store, repo: string): string => {
   }).join('\n');
 };
 
-const rulesOf = (rules: string): string => (rules === '' ? '' : `${RULES_HEAD}\n${rules}\n${LIFTED}`);
+const rulesOf = (rules: string): string => (rules === '' ? '' : `${RULES_HEAD}\n${rules}\n${DROPPING}`);
 
 export const segments = (cwd: string, store: Store, repo = ''): Segment[] => {
   const c = compileMemory(store, repo);

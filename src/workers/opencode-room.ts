@@ -4,7 +4,7 @@
 // - **Your config, never the repo's**: the room's config folder (`OPENCODE_CONFIG_DIR`) holds a copy of yours, and
 //   the repo's own config is not read (`OPENCODE_DISABLE_PROJECT_CONFIG`).
 // - **A plugin that watches.** OpenCode has no hook commands; it loads plugins. The room's own writes each event into
-//   the room's facts folder in the room's own words, and a never-rule refuses the call there (a plugin can stop a tool
+//   the room's facts folder in the room's own words, and a call the gate refuses is refused there (a plugin can stop a tool
 //   by throwing; it cannot ask).
 // - **Its data is the room's**: sessions and its package cache live in the room's home — the jail hides yours — and a
 //   room reopens its session with `--session`. Your `auth.json` is never copied in (task row 49): it is every key you
@@ -24,7 +24,6 @@ import { createLoginMask } from './egress-link.js';
 import { oneHostDoor } from './login-mask.js';
 import { heldFile, objectIn, writeInstructionsTo, writeMade, xdgRoom } from './room-home.js';
 import type { RoomVersions } from './room-cli.js';
-import type { TurnEnd } from './adapter.js';
 
 const CLI = 'opencode';
 const KEY = 'OPENCODE_API_KEY';
@@ -119,11 +118,8 @@ export const roomArgs = (r: Opening): readonly string[] => resumedBy('--session'
 export const FORK_DOOR = { args: (r: Opening) => roomArgs(r), titles: null, floor: 'deny', toldOnResume: 'dropped', held: heldFile(pluginIn, { owned: true }) } as const satisfies Pick<DoorSpec, 'args' | 'titles' | 'floor' | 'toldOnResume' | 'held'>;
 
 /** What its plugin tells of a turn's end (task row 87): Kilo, its fork, loads the same plugin. */
-export const OPENCODE_ENDS: readonly TurnEnd[] = ['done', 'failed'];
 
 export const opencodeRoom = roomDoor({
-  // Its plugin tells a turn's end on `session.idle` and a failure on `session.error` (`pluginSource`).
-  ends: OPENCODE_ENDS,
   cli: CLI,
   versions: ROOM_VERSIONS,
   update: `${CLI} upgrade`,

@@ -84,12 +84,8 @@ const unquoted = (raw: string): string => {
 };
 
 /** What each kind of note is kept as (`whn` in the binary: user, feedback, project, reference) — the kind it was filed
- *  under, a feedback note as feedback. A note is the CLI model's one-line summary of what you said, not your own words,
- *  and your-own-words reads a summary's clauses as rules nobody wrote: run over this machine's notes (2026-10-03),
- *  "never run an eval with bare `npx tsx …` — … use scripts/evals.sh" compiled to a jail rule over scripts/evals.sh,
- *  the very file it says to use, and "… merged into dev without asking" to its opposite, "ask me before … merged into
- *  dev". A project note
- *  is the CLI's "ongoing work, deadlines, or decisions" (`Yd`), and is left out: of the 171 here, 158 carry a date in
+ *  under, a feedback note as feedback: a note is the CLI model's one-line summary of what you said, not your own
+ *  words, so it is never kept as a rule. A project note is the CLI's "ongoing work, deadlines, or decisions" (`Yd`), and is left out: of the 171 here, 158 carry a date in
  *  their name and 140 are lane hand-offs — true the day they were written, "point-in-time observations, not live
  *  state" in the CLI's own words. */
 const KEPT_AS: ReadonlyMap<string, MemoryKind> = new Map<string, MemoryKind>([

@@ -60,15 +60,10 @@ const outranks = (p: Proposal, m: Memory): boolean => {
 /** A person's word never expires; what a worker or the curator inferred does, unless it is confirmed again. */
 const expiryFor = (p: Proposal, now: number): number | null => (p.provenance === 'worker' || p.provenance === 'curator' ? now + MEMORY.workerTtlMs : null);
 
-/** A decision proposed as one sentence carries its why after "because"/"since"/"so that". */
 /** What was said in the conversation: a line you typed (`front.ts`), or one the front's `remember` tool kept for you. */
 const SAID = /^(?:turn|tool):/u;
 
-/** …or in the settings dialog (task row 97): what a preference you say again takes the place of. */
-const OWN = /^(?:(?:turn|tool):|settings$)/u;
-/** Whether a row or a repeat came from your own words (task row 114, `old-lines.ts`): the same reading `restated` makes. */
-export const ownSource = (source: string): boolean => OWN.test(source);
-
+/** A decision proposed as one sentence carries its why after "because"/"since"/"so that". */
 const withWhy = (input: ProposalInput): Proposal => {
   const parsed: Proposal = proposalSchema.parse(input);
   const split = parsed.kind === 'decision' && parsed.why === '' ? splitWhy(parsed.text) : { text: parsed.text, why: parsed.why };

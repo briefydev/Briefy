@@ -355,10 +355,9 @@ export const createOffer = (d: OfferDeps): SharedOffer => {
     // failing used to mean `takes: 0`, which took the branch below and committed everything (R20 review).
     if (!what.probed) return err(saidOf(shorten(folder, d.home), what.failure));
     // **The mode decides who is asked** (row 12; the reference CLI's own rule). Where nobody is — the dial at
-    // full-auto as asked for, or a kept `never ask me` — the folder is set up on the line and the line says so;
-    // everywhere else the card. One exception on every dial: a secret the ignore file would not keep out is the
-    // one thing nobody may commit for you (bugs.md row 4), and the owner's own two exceptions to `never ask me`
-    // were payments and sensitive data (`floors.ts`), so the ⚠ card stands whatever the dial says.
+    // full-auto as asked for — the folder is set up on the line and the line says so; everywhere else the card. One
+    // exception on every dial: a secret the ignore file would not keep out is the one thing nobody may commit for you
+    // (bugs.md row 4), so the ⚠ card stands whatever the dial says.
     const risky = what.risky.length > 0;
     const unasked = risky ? null : await unaskedFor(folder, { state, what, nobody, by });
     if (unasked !== null) return unasked;

@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { homedir } from 'node:os';
 import { commitAll, commitFiles, gitIn, headSha, tempDir, tempRepo } from '../../workers/fixture.js';
 import { onHost } from '../../workers/jail-fixture.js';
 import * as arms from './arms.js';
@@ -13,8 +12,6 @@ import { historyOracle, historyRepo, historyTasks } from './history.js';
 import { gradeOutside, outsideStatuses } from './outside-grade.js';
 import { outsideProtectedPaths } from './outside-arm.js';
 import { readSchema, row } from './summary.js';
-import { neverHides } from '../../harness/never.js';
-import { declarationOf } from '../../core/prefer.js';
 import { codexReadDenials } from '../../workers/codex-read-denials.js';
 import { codexBinary } from '../../providers/cli-bins.js';
 
@@ -134,19 +131,11 @@ describe('the pinned outside task path', () => {
   });
 
   // Starts each arm's real sandbox, which cannot start inside another one: a host test (`workers/jail-fixture.ts`).
-  onHost('keeps grading data unreadable using each arm\'s existing sandbox, with the base still readable', async () => {
-    const { root, manifest } = await fixture();
+  onHost('keeps grading data unreadable in the Codex arm\'s sandbox, with the base still readable', async () => {
+    const { root } = await fixture();
     const hidden = join(root, 'data', 'secret.txt'), publicFile = join(root, 'work', 'visible.txt');
     writeFileSync(hidden, 'withheld'); writeFileSync(publicFile, 'base');
-    const dir = await historyRepo(await taskFrom(manifest));
-    const rules = declarationOf(readFileSync(join(dir, '.briefy.json'), 'utf8'))?.ask ?? [];
-    const backend = jail.detectJailBackend();
-    if (!backend.ok || backend.value === 'off') throw new Error('isolation test requires the real jail');
-    const boundary = jail.jailFor({ backend: backend.value, worktree: join(root, 'work'), writable: [], net: 'none', home: homedir(), denied: neverHides(rules, dir), guarded: [], vendor: [] });
-    const reads: ((file: string) => { status: number | null; stdout: unknown; stderr: unknown })[] = [(file) => {
-      const wrapped = boundary.wrap('/bin/cat', [file]);
-      return spawnSync(wrapped.file, [...wrapped.args], { encoding: 'utf8' });
-    }];
+    const reads: ((file: string) => { status: number | null; stdout: unknown; stderr: unknown })[] = [];
     const bin = codexBinary();
     if (bin.ok) {
       const home = join(root, 'work', 'empty-login');

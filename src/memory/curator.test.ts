@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { MEMORY } from '../core/budgets.js';
 import { bootHarness } from '../harness/fixture.js';
 import type { ProposalInput } from './kinds.js';
-import { neverPaths, neverRules } from '../harness/never.js';
 import { whyOf } from '../harness/why.js';
 import { createCurator } from './curator.js';
 import { memoryRef } from './rules.js';
@@ -88,13 +87,12 @@ describe('curator', () => {
     expect(said).toEqual([{ id: kept.ok ? kept.value.id : 0, text: TYPED.text }]);
   });
 
-  // Two rules naming different files: 0.87 Jaccard, and the differing words (`schema`, `client`) carry no digit,
-  // so filing the second used to delete the first — "kept" was said for both, and the jail, which reads the live
-  // rows, stopped denying the path the first rule was written to protect (bugs.md open 6, 2026-09-05).
+  // Two rules naming different files: 0.87 Jaccard, and the differing words (`schema`, `client`) carry no digit, so
+  // filing the second must not delete the first.
   const SCHEMA = 'never edit the generated file /srv/app/api/schema.ts by hand, regenerate it instead';
   const CLIENT = 'never edit the generated file /srv/app/api/client.ts by hand, regenerate it instead';
 
-  it('keeps two rules that name different files, and the jail goes on denying both (bugs.md open 6)', () => {
+  it('keeps two rules that name different files (bugs.md open 6)', () => {
     const h = bootHarness();
     const written: (number | null)[] = [];
     h.bus.subscribe((e) => { if (e.type === 'memory.written') written.push(e.supersedes); });
@@ -106,9 +104,6 @@ describe('curator', () => {
     expect(texts).toEqual([SCHEMA, CLIENT]);
     // Both lines said "kept" and nothing was thrown away behind either one (R29).
     expect(written).toEqual([null, null]);
-    // Both gates read the live rows, so the first rule only binds while its row is there.
-    expect(neverPaths(texts, '/srv/app')).toEqual(['/srv/app/api/schema.ts', '/srv/app/api/client.ts']);
-    expect(neverRules(h.store)('Edit', { file_path: '/srv/app/api/schema.ts' })).toBe(SCHEMA);
   });
 
   it('still lets a correction about the same file supersede (the dedupe is not switched off)', () => {
@@ -207,24 +202,10 @@ describe('curator', () => {
     expect(theirs.forget(id).ok).toBe(true);
   });
 
-  // S198: rule #1212 read as no limit, was kept as advice, and its ack read like agreement while no cap held.
-  it('refuses out loud a rule that means a worker limit and reads as none, and keeps nothing', () => {
+  // A rule that names workers is text for agents: the worker limits are settings (`/settings`), never read from it.
+  it('keeps a rule that names a worker limit as said, and tells it like any other', () => {
     const h = bootHarness();
-    const refused = h.curator.propose({ text: 'run at most 3 workers, and never merge to main', kind: 'rule', tags: [], source: 'turn:t1', provenance: 'user' });
-    expect(refused.ok ? '' : refused.error).toContain('reads as no worker limit');
-    const rows = h.store.byKind('rule');
-    expect(rows.ok && rows.value).toEqual([]);
-  });
-
-  it('keeps a rule that only counts workers, since it means no limit', () => {
-    const h = bootHarness();
-    const kept = ['use 2 agents for every review', 'run vitest with 4 workers'].map((text) => h.curator.propose({ text, kind: 'rule', tags: [], source: 'turn:t1', provenance: 'user' }));
-    expect(kept.map((r) => r.ok && r.value.kept)).toEqual([true, true]);
-  });
-
-  it('keeps rule #1212 and says back the two limits it was read as', () => {
-    const h = bootHarness();
-    const kept = h.curator.propose({ text: 'Until the owner says otherwise, run at most 2 workers globally and at most 2 workers in this repo: workers 2, here 2', kind: 'rule', tags: [], source: 'turn:t1', provenance: 'user' });
-    expect(kept.ok && kept.value.ack).toContain('the fleet holds it: at most 2 workers at once · at most 2 workers here');
+    const kept = h.curator.propose({ text: 'run at most 3 workers, and never merge to main', kind: 'rule', tags: [], source: 'turn:t1', provenance: 'user' });
+    expect(kept.ok && kept.value.ack).toMatch(/: run at most 3 workers, and never merge to main — every worker and the chat are told it$/u);
   });
 });
