@@ -172,12 +172,15 @@ jobs:
           sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
           sudo apt-get install -y bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-      # The native Codex login is proven on the exact release `src/providers/native-runtime.ts` pins, which its
-      # Apple Silicon tests read where a global install puts it; the SDK's own Codex is another release.
+      # The native Codex login is proven on the exact release `src/providers/native-runtime.ts` pins; its Apple Silicon
+      # tests take it from the PATH. Its own binary goes there, as the native login runs it, not npm's node launcher.
       - if: runner.os == 'macOS'
         run: |
           pinned=$(sed -n "s/^const VERSION = '\(.*\)';$/\1/p" src/providers/native-runtime.ts)
-          npm install --global --ignore-scripts "@openai/codex@$pinned"
+          npm install --global --prefix "$RUNNER_TEMP/codex" --ignore-scripts "@openai/codex@$pinned"
+          mkdir "$RUNNER_TEMP/codex-bin"
+          ln -s "$(find "$RUNNER_TEMP/codex" -path '*codex-darwin-arm64/vendor/*/bin/codex' -type f)" "$RUNNER_TEMP/codex-bin/codex"
+          echo "$RUNNER_TEMP/codex-bin" >> "$GITHUB_PATH"
       - run: git config --global user.email eval@briefy.local && git config --global user.name briefy-eval
       - run: npm ci
       - run: npm test -- --shard=${{ matrix.shard }}/4
