@@ -4,14 +4,14 @@ import type { FrontOptions } from './front.js';
 import type { Door } from '../core/relay.js';
 // A turn answered without a model (R1): memory and slash lines, a task filed through `+`, a line nobody can parse, the
 // daemon's routine news. Out of `front.ts` for size (R6), whole: the turn's events, its refusal, and the answer.
-import type { EventBus } from '../core/events.js';
+import type { EventBus, NewsAbout } from '../core/events.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { EMPTY_USAGE } from '../providers/types.js';
 import type { Answer } from './front-commands.js';
 import { startedOf, type TurnResult } from './turn.js';
 
 /** Memory and slash turns never touch a model: the curator or a fixed reply answers in microseconds (R1). */
-type Local = { readonly kind: 'memory' | 'command' | 'task' | 'unknown' | 'event'; readonly input: string; /** Who sent it, when not the person's own composer (`front-actions.ts lineFrom`). */ readonly from?: string; readonly answer: () => Promise<Answer> | Answer };
+type Local = { readonly kind: 'memory' | 'command' | 'task' | 'unknown' | 'event'; readonly input: string; /** Who sent it, when not the person's own composer (`front-actions.ts lineFrom`). */ readonly from?: string; /** On a turn of news, what each line is about. */ readonly news?: readonly NewsAbout[]; readonly answer: () => Promise<Answer> | Answer };
 
 /** What a local turn answered, in the two words the wire has always had for it. A plain string is an answer;
  *  a `Result` is a command that may have refused (`front-commands.ts Answer`). */
@@ -23,7 +23,7 @@ export const saidIn = (a: Answer): Result<string, string> => (typeof a === 'stri
  *  the bus it uses, not the whole session, so the guarantee is testable on its own (as `settled` already is). */
 export const local = async (o: { readonly bus: EventBus }, turnId: string, l: Local): Promise<Result<TurnResult, string>> => {
   const started = performance.now();
-  o.bus.emit(startedOf({ turnId, kind: l.kind, input: l.input, ...(l.from === undefined ? {} : { from: l.from }) }));
+  o.bus.emit({ ...startedOf({ turnId, kind: l.kind, input: l.input, ...(l.from === undefined ? {} : { from: l.from }) }), ...(l.news === undefined ? {} : { news: [...l.news] }) });
   const answered = await tryCatch(() => Promise.resolve(l.answer()));
   if (!answered.ok) {
     o.bus.emit({ type: 'turn.error', turnId, message: answered.error.message });

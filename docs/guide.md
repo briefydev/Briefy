@@ -170,18 +170,27 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   are read at the tip of the branch it lands on, so its worker cannot change them by editing `.briefy.json`; a task of
   planned work, or one with no landing branch, reads them at the commit it started from. Where that base declares
   none, the checks the task's own branch declares are run as its gate, three at most. The scripts a command calls are
-  the worker's copy: where a check runs `package.json`'s `test`, a worker that edits that script changes what the
-  check runs, so read such an edit before you merge.
+  the worker's copy unless you name them: give a check `"own"`, the globs of the scripts, config and specs that make
+  it what you approved (`"own": ["scripts/tsc.sh", "tsconfig.json"]`, or a spec folder a proof checker reads). Where a
+  task changed one of them, its verifier runs that check whole with those files as the base has them, so the work is
+  held to the check you approved, not to the one it rewrote: a red there is red, and a pass is a note. The change is
+  named on the verdict, on the merge line and to the reviewer, so you read the check's change itself before you merge.
+  `"own"` is read on the landing branch, like the checks, and names only files that define the check: a file the task
+  must change to do its work, such as `package.json` for a new dependency, does not belong in it. Unnamed, a script
+  such as `package.json`'s `test` is the worker's copy, so read an edit to it before you merge.
   A repo that declares no checks has no gate, and the task says so: `no checks declared in .briefy.json — commit and
   summary are the gate; /checks ci has your agent declare them`. Nothing is written into your repo to hide that.
 - **A worker on your plan's own CLI is your own agent** (the one that reads `SKILL.md` skills). It starts with your instructions, skills, commands, agents, output
   styles and deny and ask rules, and never the repo's settings. It also gets the MCP servers your CLI starts in that
   folder: yours, and where you trusted the folder in your own CLI, the folder's own and the `.mcp.json` servers you
-  approved there, each started inside the sandbox. In a trusted folder it gets the repo's skills, commands and agents
-  too, each name led by the repo's config folder. Left out: every hook, yours and the repo's (`briefy doctor` lists them), your plugins,
-  and a skill, command or agent that declares hooks or MCP servers of its own, since those would run outside the
-  sandbox with nobody there; and your `env` values and allow rules, since every command and edit is still Briefy's to
-  rule on. `/context add` names one more server for every worker.
+  approved there, each started inside the sandbox. In a trusted folder it gets a copy of the repo's skills, commands and
+  agents too, each name led by the repo's config folder. Your hooks run inside the sandbox: each command hook run by
+  bash and each prompt hook in your settings. Keep their scripts in the `hooks` folder of your CLI's config folder,
+  which the sandbox can read; the rest of that folder it cannot. Left out, since they would run outside the sandbox with nobody there: a hook with
+  `args`, a PowerShell, http, agent or MCP tool hook, the repo's own hooks (`briefy doctor` lists every one), your
+  plugins, a skill, command or agent that declares hooks or MCP servers of its own, and one the repo links in from
+  outside its checkout. Your `env` values and allow rules are left out too, since every command and edit is still
+  Briefy's to rule on. `/context add` names one more server for every worker.
 - **Packs hand a worker the know-how its work needs.** You may have no skill for a film, a workbook or a deck. Every
   worker started on that same CLI gets Briefy's packs (`video`, `excel`, `presentations`) as that CLI's own skills, with no setup. A repo narrows them (`"packs": ["video"]` in
   `.briefy.json`) or turns them off (`"packs": []`). Packs are Briefy's own, shipped with it and never fetched. [The detail](how-it-works.md#packs).
@@ -406,7 +415,9 @@ this machine and shows how often it would have fired; then you choose whether it
   into tasks; `/slack` brings Briefy into a Slack DM. In a repo on GitHub, every open issue labelled `briefy` becomes a
   task while Briefy runs there: it looks every two minutes, posts "On it" on the issue under your login, files the
   issue, and its pull request closes it. An issue already carrying that comment is never taken again; where the comment
-  cannot be posted, nothing is filed. Remove the label to stop it.
+  cannot be posted, nothing is filed. Remove the label to stop it for one issue; `/settings issues off` stops the
+  intake in every repo, and a repo's folder in `"issuesOff": ["/path/to/repo"]` in `~/.briefy/config.json` stops it
+  there alone.
 
 ### Turning a feature off
 
@@ -416,6 +427,7 @@ Each of these is on until you turn it off, and `on` brings it back. Nothing is d
 |---|---|
 | `/settings phone off` | This machine stops dialing the relay; `briefy pair` says it is off. Your pairing keys stay. |
 | `/settings files off` | A check keeps none of the files it declares (it says so), and a chat line's files are not measured. |
+| `/settings issues off` | Open GitHub issues labelled `briefy` are no longer taken as tasks, in any repo. |
 
 Each line answers with what it stops. Suggest next message has its own word (`/suggest off`), and so has the Mac menu bar
 (`briefy menu off`). A race, a schedule, the dry run and browser work start only when you ask for them.
@@ -516,10 +528,15 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 - **A task's one command outside the sandbox.** A tool that refuses to run inside any sandbox (SwiftPM, Bazel,
   `xcodebuild`) can be run by a task's worker with `briefy outside "<command>"`: one command, in the task's own folder,
   as you, with no sandbox, for up to 10 minutes. It is your card on every dial, full-auto too, even for a command that only
-  reads; "never ask me" lets one through, but never one that pays or reads a secret. An "always" you gave for a command in the sandbox never covers it outside.
+  reads; "never ask me" lets one through, but never one that pays or reads a secret. One "always" on that card covers the
+  project's commands outside the sandbox, but never one that publishes, pays or reads a secret, and never one after the
+  task read a secret. An "always" you gave for a command in the sandbox never covers it outside. Docker, Podman and other
+  container runtimes are refused inside the sandbox, because their daemon runs with the whole machine's rights; the
+  worker is told to run them this way instead.
 - **The gate's commands can't be edited by the work.** A worker that edits `.briefy.json` changes nothing it is checked
   by (see [How one line becomes a branch](#how-one-line-becomes-a-branch)); the scripts a command calls are its own
-  copy. Git hooks or config a worker wrote are ignored.
+  copy, except the files a check names as its `"own"`, which run as the base has them. Git hooks or config a worker
+  wrote are ignored.
 - **The repo's config kept out.** Wherever a CLI allows it, an agent does not load the repo's own hooks, settings or MCP
   servers.
 

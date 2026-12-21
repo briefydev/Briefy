@@ -125,8 +125,8 @@ const CORES_KEPT = 1;
 
 export type Machine = { readonly totalBytes: number; readonly cores: number; /** What one worker weighs here, once a spare has been weighed (P15). */ readonly workerBytes?: number };
 
-/** How the count is made (scale step 5, `scale.countFollowsMemory`): `fixed`, as before — the default six, under memory and
- *  cores−1; `memory` — the byte budget alone: the RAM share over one worker's weight. Running checks book separately. */
+/** How the count is made (scale step 5, `scale.countFollowsMemory`): `fixed` — what memory and cores−1 hold, the smaller;
+ *  `memory` — the byte budget alone: the RAM share over one worker's weight. Running checks book separately. */
 export type Count = 'fixed' | 'memory';
 
 /** The bytes every worker and every check on this machine share, whichever repo runs them: the same half of its
@@ -187,9 +187,8 @@ export type LimitSources = {
  *  otherwise raising the daemon's limit to 20 would leave every repo silently capped at the old six. */
 export const resolveLimits = (s: LimitSources): Limits => {
   const holds = machineHolds(s.machine, { count: s.count ?? 'fixed' });
-  // Following memory, the default is what the machine holds: a number asked for — the config, a rule, the repo — still wins.
-  const base = s.count === 'memory' ? { ...DEFAULT_LIMITS, workers: holds, here: holds } : DEFAULT_LIMITS;
-  const own: Limits = { ...base, ...s.global, ...s.rules };
+  // The default is what the machine holds: a number asked for — the config, a rule, the repo — still wins.
+  const own: Limits = { ...DEFAULT_LIMITS, workers: holds, here: holds, ...s.global, ...s.rules };
   // A repo's committed file may lower the person's daily money ceiling, never raise it.
   const asked: Limits = { ...own, ...s.repo, dayUsd: Math.min(own.dayUsd, s.repo.dayUsd ?? own.dayUsd) };
   const workers = Math.min(asked.workers, holds);

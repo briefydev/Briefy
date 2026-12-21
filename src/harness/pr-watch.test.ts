@@ -1528,7 +1528,8 @@ describe('the PR watch, on full-auto', () => {
           expect(s.said.at(-1)).toContain('could not read test failure — job log unavailable');
           await s.watch.tick();
           await s.watch.tick();
-          expect(s.said.filter((line) => line.includes('could not read test failure — job log unavailable'))).toHaveLength(3);
+          // Read again every tick, and said once while the PR stays as it was.
+          expect(s.said.filter((line) => line.includes('could not read test failure — job log unavailable'))).toHaveLength(1);
           expect(kept(s)?.seen.filter((key) => key.includes(':infra:7:after:'))).toHaveLength(1);
           check(round);
         }

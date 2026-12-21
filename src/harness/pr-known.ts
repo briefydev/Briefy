@@ -9,8 +9,8 @@ import { readPr, type PrView } from './pr-read.js';
 import { git } from './results.js';
 
 export type PrKnownDeps = PrFixDeps & { readonly repo: string; /** How long GitHub has to list a head's first check (`QUIET_MS`), shorter in a test. */ readonly quietMs?: number };
-/** The watch's own memory beside the rows: what it knows of a read, and a line said once while it runs. */
-export type Knowing = { readonly known: (pr: PrRow, view: PrView) => Promise<PrKnown>; readonly once: (line: string) => boolean };
+/** The watch's own memory beside the rows: what it knows of a read. */
+export type Knowing = { readonly known: (pr: PrRow, view: PrView) => Promise<PrKnown> };
 
 /** A read right before a merge that GitHub has not worked out yet is made again, a few seconds on. */
 const UNKNOWN_READS = 3;
@@ -57,12 +57,11 @@ export const rememberCi = (d: PrKnownDeps, pr: PrRow, view: PrView): PrRow => {
 /** What a read does not say: whether the repo has a CI, and whether GitHub has been quiet on this head for `QUIET_MS`. */
 export const knowing = (d: PrKnownDeps): Knowing => {
   const quiet = new Map<string, { readonly head: string; readonly at: number }>();
-  const said = new Set<string>();
   const known = async (pr: PrRow, view: PrView): Promise<PrKnown> => {
     if (spoken(view)) { quiet.delete(pr.workId); return { ci: true, waited: false }; }
     const was = quiet.get(pr.workId), at = was?.head === view.head ? was.at : Date.now();
     quiet.set(pr.workId, { head: view.head, at });
     return { ci: await hasCi(d, pr), waited: Date.now() - at >= (d.quietMs ?? QUIET_MS), attended: !d.auto() };
   };
-  return { known, once: (line) => !said.has(line) && said.add(line).has(line) };
+  return { known };
 };

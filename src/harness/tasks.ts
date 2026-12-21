@@ -22,7 +22,7 @@ import { createParking, SHELVED, type Checkpointed } from './parking.js';
 import { afterRefusal, onto, type Next as Judged, type Refusals } from './recourse.js';
 import { verifyWorktree } from './verify.js'; import { heardBy, verifiedRows, rulesOf } from './verified-check.js'; import { withCheckWaiting } from './check-lane.js'; import { watchGate } from './gate-run.js';
 import { readied } from './readied.js'; import { inputBasis, preparedProgress, projectionAfterMetadata, projectionLine, needsFreshInput, type RequestBasis } from './task-completion.js'; import { createCompletions } from './completion-run.js';
-import { queuedTells, tellPaused, tellRunning } from './tell-card.js';
+import { keptTells, queuedTells, tellPaused, tellRunning } from './tell-card.js';
 import { earlyStep, fromTheUser, taken, type Step } from './early-ask.js';
 import { rideOut } from './offline.js';
 import { diedBuilding, keptOn } from './salvage.js';
@@ -73,8 +73,8 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   // Tasks an update leaves at its deadline say nothing more (scale step 4, `update-leave.ts`).
   const leaving = createLeaving(options); const o: TaskRunnerOptions = { ...options, ...leaving.guard, recover: (p, input, turn) => recovered(p, input, turn), spendAllowed: (p, dispatch) => { const held = gate.reserveToday({ taskId: p.taskId, mode: p.mode }, p.lease.worker.id, dispatch); return held === '' ? '' : pausedOutcome(held); }, spendSettled: (p, dispatch) => { gate.settleSpend(p.taskId, dispatch); }, unreachable: (p, reason) => { capacity.down(p, reason); } }; const rowOf = (taskId: string): TaskRow | undefined => taskIn(o.store, taskId);
   const switches = new Map<string, Wanted>(); const screens = keptScreens(); const active = timedMap<Leased>(); const told = new Map<string, string[]>(); const completions = createCompletions(o, () => !halted, told, (p) => o.pool.park(p.lease));
-  /** Words told to a paused task, kept for the first leg its resume runs (S46). */
-  const kept = new Map<string, string[]>();
+  /** Words told to a paused task, kept for the first leg its resume runs (S46), those a daemon before this one kept too. */
+  const kept = keptTells(o.store, o.repo);
   const pauses = new Map<string, string>(); const checkpointing = new Set<string>();
   // Set by the daemon's stop: a run that was compiling or queued then never starts after it, where the store is shut
   // (CI 2026-11-07: a hand-on's remainder read its row after the test closed the store, an unhandled rejection).
