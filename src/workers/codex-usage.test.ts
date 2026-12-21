@@ -93,6 +93,36 @@ describe('Codex exec usage across turns and recovery', () => {
     expect(events).toHaveLength(2);
   });
 
+  it('books each sub-agent’s own log under its parent’s turn, once, and says one still at work unknown', async () => {
+    const home = await tempDir();
+    const child = (id: string, parent: string, usage: Usage, o: { readonly ended: boolean }): void => {
+      writeFileSync(join(folder(home), `rollout-${id}.jsonl`), [
+        { type: 'session_meta', payload: { id, source: { subagent: { thread_spawn: { parent_thread_id: parent, depth: 1 } } } } },
+        { type: 'event_msg', payload: { type: 'task_started', turn_id: `${id}-turn` } },
+        { type: 'turn_context', payload: { turn_id: `${id}-turn`, model: 'child-model' } },
+        { type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: usage } } },
+        ...(o.ended ? [{ type: 'event_msg', payload: { type: 'task_complete', turn_id: `${id}-turn` } }] : []),
+      ].map((line) => JSON.stringify(line)).join('\n'));
+    };
+    const one = await run(metered(home, null), () => {
+      saved(home, 'turn-1', first);
+      child('kid', session, second, { ended: true });
+      child('grandkid', 'kid', first, { ended: false });
+      child('stranger', 'other-session', total, { ended: true });
+    }, first);
+    expect(one.flatMap((event) => event.events)).toMatchObject([
+      { type: 'usage', sourceKey: JSON.stringify(['codex-exec-turn', session, 'turn-1']) },
+      { type: 'usage', usage: { input: 260, output: 11, cacheRead: 70, cacheWrite: 3 }, sourceKey: JSON.stringify(['codex-exec-subagent', 'kid', 'turn-1']), model: 'child-model' },
+      { type: 'usage', usage: { input: 100, output: 7, cacheRead: 30, cacheWrite: 2 }, sourceKey: JSON.stringify(['codex-exec-subagent', 'grandkid', 'turn-1']) },
+      { type: 'error' },
+    ]);
+    expect(one.flatMap((event) => event.events)).toHaveLength(4);
+    // The next turn: neither sub-agent spent more, so nothing of theirs is booked or said again.
+    const two = await run(metered(home), () => { saved(home, 'turn-2', total); }, total);
+    expect(two.flatMap((event) => event.events)).toMatchObject([{ type: 'usage', sourceKey: JSON.stringify(['codex-exec-turn', session, 'turn-2']) }]);
+    expect(two.flatMap((event) => event.events)).toHaveLength(1);
+  });
+
   it('names the model the CLI served when the spawn left the choice to it', async () => {
     const home = await tempDir();
     const one = await run(metered(home, null, null), () => { saved(home, 'turn-1', first, 'served-model'); }, first);

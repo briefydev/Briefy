@@ -771,7 +771,7 @@ CLIs.
 
 | Route | Plan mode | Slash commands and skills | MCP servers | Images | Session resume | Hooks | Sub-agents |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Codex worker | no | unknown | passes through | no | works | unknown | no |
+| Codex worker | no | unknown | passes through | no | works | unknown | works |
 | Codex worker, native session | no | no | works | no | works | no | no |
 | The other vendor's CLI worker, on its plan | works | Briefy's packs | works | no | works | no | no |
 | The other vendor's CLI worker, on your key | works | no | works | no | works | no | no |
@@ -815,8 +815,9 @@ CLIs.
   copied there.
 - **Sub-agents**: the other vendor's CLI worker starts its own when its work asks for them; each runs inside the worker,
   in its jail, and every call it makes meets the same rules. `fanOut` in your limits sets a lower count, 0 for none. The
-  native Codex session has them switched off. On the Codex worker a start is refused: what it spends would not reach
-  Briefy's ledger.
+  Codex worker starts its own the same way; what each spends is read from its own session log and booked to the task,
+  and one still at work when the turn ends is said as usage unknown, never zero. The native Codex session has them
+  switched off.
 
 When you open a CLI yourself, more of it is yours:
 
