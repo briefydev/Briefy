@@ -530,9 +530,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 - **A task's one command outside the sandbox.** A tool that refuses to run inside any sandbox (SwiftPM, Bazel,
   `xcodebuild`) can be run by a task's worker with `briefy outside "<command>"`: one command, in the task's own folder,
   as you, with no sandbox, for up to 10 minutes. It is your card on every dial, full-auto too, even for a command that only
-  reads; "never ask me" lets one through, but never one that pays or reads a secret. One "always" on that card covers the
-  project's commands outside the sandbox, but never one that publishes, pays or reads a secret, and never one after the
-  task read a secret. An "always" you gave for a command in the sandbox never covers it outside. Docker, Podman and other
+  reads; "never ask me" lets one through, but never one that pays or reads a secret. An "always" on that card covers that
+  exact command outside the sandbox, never one that publishes, pays or reads a secret, and never one after the task read
+  a secret. An "always" you gave for a command in the sandbox never covers it outside. Docker, Podman and other
   container runtimes are refused inside the sandbox, because their daemon runs with the whole machine's rights; the
   worker is told to run them this way instead.
 - **The gate's commands can't be edited by the work.** A worker that edits `.briefy.json` changes nothing it is checked

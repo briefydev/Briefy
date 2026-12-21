@@ -114,15 +114,17 @@ describe('e54 — an always is an exact, scoped, expiring and revocable grant', 
   });
 });
 
-describe('one yes for running outside the sandbox', () => {
+describe('a yes for running outside the sandbox', () => {
   const ref: WorkerRef = { workerId: 'w1', taskId: '1', mode: 'implement' };
-  it('covers the project from one card, on full-auto too, and never a line that publishes', async () => {
+  it('covers that exact command from one card, on full-auto too, never another command or a line that publishes', async () => {
     const g = gateFor('full-auto', 'always', { repo: '/repos/a' });
     expect(await g.ask(ref, outsideRequest('xcodebuild -scheme App build', '/w'))).toBe('always');
-    for (const line of ['xcodebuild -scheme App test', 'swift build', 'xcrun simctl list']) expect([line, await g.ask(ref, outsideRequest(line, '/w'))]).toEqual([line, 'allow']);
+    expect(await g.ask(ref, outsideRequest('xcodebuild -scheme App build', '/w'))).toBe('allow');
     expect(g.asked()).toHaveLength(1);
+    for (const line of ['./build.sh', 'swift build']) expect([line, await g.ask(ref, outsideRequest(line, '/w'))]).toEqual([line, 'always']);
+    expect(g.asked()).toHaveLength(3);
     expect(await g.ask(ref, outsideRequest('git push origin main', '/w'))).toBe('always');
-    expect(g.asked()).toHaveLength(2);
+    expect(g.asked()).toHaveLength(4);
     expect(await gateFor('full-auto', 'deny', { store: g.store, repo: '/repos/b' }).ask(ref, outsideRequest('swift build', '/w'))).toBe('deny');
     g.store.close();
   });
