@@ -6,7 +6,7 @@
 //
 // The four *Accept* lines are the four `describe` blocks below. The one that matters most is the third: under
 // the rule the two floors must **not** become cards and must **not** silently proceed.
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAnswerer } from './answers.js';
 import type { Stamped } from '../core/events.js';
 import { decisionLine, digestBody, digestLines } from './digest.js';
@@ -127,6 +127,9 @@ describe('with the rule kept, no card is ever raised', () => {
 
 // Accept 2 — the trap. Neither a card nor a quiet yes: a park, with a default, a deadline and its lifting rule.
 describe('the two floors park; they are never asked about and never done', () => {
+  // `API_KEY` holds the key Briefy holds, so printing it is a read of a secret by where its value came from.
+  beforeEach(() => { vi.stubEnv('OPENAI_API_KEY', 'held-key-value-0123456789'); vi.stubEnv('API_KEY', 'held-key-value-0123456789'); });
+  afterEach(() => { vi.unstubAllEnvs(); });
   it('a secret leaving the jail parks, and the digest names the rule that lifts it', async () => {
     const r = room();
     keep(r, 'never ask me');

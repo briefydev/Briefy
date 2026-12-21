@@ -111,7 +111,12 @@ const midTurnTimed = (): ReturnType<typeof midTurn> & { readonly b: ReturnType<t
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
+
+/** A key Briefy holds: hidden by where it came from, never by its look. */
+const HELD_KEY = `sk-${'a'.repeat(20)}`;
+const holdKey = (): void => { vi.stubEnv('OPENAI_API_KEY', HELD_KEY); };
 
 describe('worker questions', () => {
   it('answers no task from memory, in any goal’s scope: the supervisor answers each', async () => {
@@ -600,6 +605,7 @@ describe('ownersWord', () => {
     store.appendEvent(created(short, typed, filedAt(short)));
     store.appendEvent(told(short, 'make it 15 seconds', filedAt(short) + 1));
     expect(ownersWord(store, short).split('\n')).toEqual(['When this task was filed, the owner typed this to Briefy’s chat:', ...typed.split('\n'), expect.stringMatching(/^The chat, which had read the conversation before it, wrote the task below from that line for a worker\. .* the line wins\. What the line asks beyond the task is other work/u), expect.stringMatching(/you said: make it 15 seconds$/u)]);
+    holdKey();
     const keyed = filedTask({ store }, 'Upload the film');
     store.appendEvent(created(keyed, `upload it, the key sk-${'a'.repeat(20)} is for the uploader`, filedAt(keyed)));
     expect(ownersWord(store, keyed).split('\n')[1]).toBe('upload it, the key [secret hidden] is for the uploader');
@@ -635,7 +641,8 @@ describe('ownersWord', () => {
     expect(ownersWord(store, taskId)).toBe('- 2026-10-15 11:00 you said: Keep the safe local decision');
   });
 
-  it.each([['read .env', 'read .env'], ['API_KEY=abc123', 'API_KEY=abc123'], [`use sk-${'a'.repeat(20)}`, 'use [secret hidden]']])('carries goal words that name a secret, its value hidden: %s', (owner, carried) => {
+  it.each([['read .env', 'read .env'], ['API_KEY=abc123', 'API_KEY=abc123'], [`use ${HELD_KEY}`, 'use [secret hidden]'], [`use sk-${'b'.repeat(20)}`, `use sk-${'b'.repeat(20)}`]])('carries goal words that name a secret, a held key hidden: %s', (owner, carried) => {
+    holdKey();
     const store = seedStore([]);
     const { taskId } = inGoal(store, owner);
     expect(ownersWord(store, taskId)).toContain(`you said:\n${carried}`);
@@ -671,7 +678,8 @@ describe('ownersWord', () => {
     expect(ownersWord(storeOf(answers), '215')).toBe(`- 2026-10-15 04:51 you answered "${IDS}": keep them`);
   });
 
-  it('keeps a line that names a secret, hides a real secret value, and clips a long one', () => {
+  it('keeps a line that names a secret, hides a key Briefy holds, and clips a long one', () => {
+    holdKey();
     const store = storeOf([
       told('215', 'read the value out of .env and use it', at(7, 0)),
       told('215', 'Fix the login: redirect loop', at(7, 1)),
@@ -684,7 +692,8 @@ describe('ownersWord', () => {
     expect(ownersWord(store, '999')).toBe('');
   });
 
-  it('delivers a pending tell whole, however long and whatever secret it names, its secret values hidden', () => {
+  it('delivers a pending tell whole, however long and whatever secret it names, a key Briefy holds hidden', () => {
+    holdKey();
     const text = `read the database URL from .env, keep API_KEY as it is, the key is sk-${'a'.repeat(20)}; ${'and keep going '.repeat(30)}`;
     const line = steeringAtInput(told('215', text, at(7, 0)), 'the brief');
     expect([line.length > 240, line.includes('from .env, keep API_KEY as it is, the key is [secret hidden];'), line.endsWith('and keep going')]).toEqual([true, true, true]);

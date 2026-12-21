@@ -213,6 +213,16 @@ export const keyNow = (vendor: KeyVendor): string | null => {
 /** The kept key alone, for a shell whose own variable is another server's (`OPENAI_BASE_URL`, `auth.ts`). */
 export const keptKeyNow = (vendor: KeyVendor): string | null => (keyOff(vendor) ? null : sealedOf(specOf(vendor)));
 
+/** **Every key Briefy holds**, sealed or from a shell, switched on or not: a secret by where it came from, never by its look. */
+export const keysHeld = (): readonly string[] => [...new Set(KEYS.flatMap((spec) => [fromEnv(spec), sealedOf(spec)]).filter((k): k is string => k !== null))];
+
+/** The variables named here that hold a key Briefy holds, in this daemon's environment or a shell's hand-over; with none
+ *  named, every variable there. */
+export const keyVariables = (names?: readonly string[]): readonly string[] => {
+  const held = new Set(keysHeld());
+  return (names ?? [...new Set([...Object.keys(process.env), ...handed.keys()])]).filter((name) => held.has(handed.get(name) ?? process.env[name] ?? ''));
+};
+
 /** Whether Briefy holds a ChatGPT plan now — the ring's word; false before the boot set one. */
 export const planNow = (): boolean => ring?.plan() === true;
 

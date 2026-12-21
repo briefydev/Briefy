@@ -1,8 +1,9 @@
 // The money floor and the rules that lift it, what counts as a secret read, and the site a call names.
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUDGET } from '../core/budgets.js';
 import { goalCeiling, liftsIn, moneyFloor, openSite, paysAt, secretReadIn } from './floors.js';
 import { hostsIn } from '../core/hosts.js';
+import { SHELL_KEYS } from '../providers/shell-keys.js';
 import { liftOf, type Lift } from '../memory/rules.js';
 import { readOwnWords } from '../memory/own-words.js';
 import { seedStore } from '../memory/fixture.js';
@@ -87,18 +88,6 @@ describe('the money floor', () => {
 
 });
 
-// 1.48: a shell variable's name is read wider than a word in prose, because a variable is a value.
-describe('a variable named for a credential', () => {
-  it('is one in any case, and an ordinary name is not', () => {
-    for (const name of ['TOKEN', 'GITHUB_TOKEN', 'STRIPE_KEY', 'KEY', 'apiKey', 'db_password', 'WEBHOOK_SECRET', 'DATABASE_URL', 'REDIS_URI', 'SESSION_ID', 'AUTH', 'GH_AUTH', 'jwt', 'SENTRY_DSN']) {
-      expect([name, secretReadIn({ input: { command: `printenv ${name}` }, what: 'Bash' }, () => false)]).toEqual([name, name]);
-    }
-    for (const name of ['OWNER', 'REPO', 'VERSION', 'i', 'page', 'PWD', 'HOME', 'AUTHOR', 'MONKEY', 'keyword', 'BASE_URL']) {
-      expect([name, secretReadIn({ input: { command: `printenv ${name}` }, what: 'Bash' }, () => false)]).toEqual([name, null]);
-    }
-  });
-});
-
 // A host is read only where a call addresses one (the lane that ended the "notes.txt is fine" lift): after a scheme,
 // after a user's name and `@`, before a port, or a bare lower-case name ending in a top-level domain. A file, a method
 // and a path segment are none of those, so a card quoting one as a host would hand the owner a rule that permits
@@ -157,6 +146,15 @@ describe('the host a call addresses', () => {
 // The owner's run of 2026-09-25: a search for `event.key` — keyboard code — read as a private key file (`*.key`),
 // tainted the Users page, and parked its `vite preview` as an outward call carrying a secret.
 describe('what a task has read that is a secret (the taint)', () => {
+  // A key Briefy holds, by where it came from: the vendor variable it reads, and a copy of that value under another name.
+  const HELD = 'OPENAI_API_KEY', COPY = 'DEPLOY_SECRET', VALUE = 'held-key-value-0123456789';
+  beforeEach(() => {
+    for (const { env } of Object.values(SHELL_KEYS)) vi.stubEnv(env, '');
+    vi.stubEnv(HELD, VALUE);
+    vi.stubEnv(COPY, VALUE);
+    vi.stubEnv('GITHUB_TOKEN', 'a value Briefy never held');
+  });
+  afterEach(() => { vi.unstubAllEnvs(); });
   const there = (files: readonly string[]) => (path: string): boolean => files.includes(path);
   const readsAs = (named: Readonly<Record<string, string | null>>): void => {
     for (const [command, name] of Object.entries(named)) expect([command, secretReadIn({ input: { command }, what: 'Bash' }, there([]))]).toEqual([command, name]);
@@ -167,6 +165,7 @@ describe('what a task has read that is a secret (the taint)', () => {
     expect(readOf(line((unit) => unit.repeat(REPEATS)))).toBe(name);
     boundedIn((n) => readOf(line((unit) => unit.repeat(n))));
   };
+  const value = (name: string): string => ['$', name].join('');
   it('a word shaped like a key file is not a read of one where no such file is there', () => {
     expect(secretReadIn({ input: { pattern: 'event.key' }, what: 'Grep' }, there([]))).toBeNull();
     expect(secretReadIn({ input: { command: 'grep -rn "event.key" src' }, what: 'Bash' }, there([]))).toBeNull();
@@ -192,160 +191,81 @@ describe('what a task has read that is a secret (the taint)', () => {
     expect(names.filter(reads)).toEqual([]);
     const opens = ['cat .env', 'cat < .env', 'cp .env /tmp/x', 'mv .env a.txt', 'source .env', 'ls .env | xargs cat', 'echo "$(cat .env)"', 'find . -name .env -exec cat {} +', 'ls .env; cat .env', 'git add .env'];
     expect(opens.filter((l) => !reads(l))).toEqual([]);
-    expect(reads('echo $GITHUB_TOKEN')).toBe(true);
+    expect([reads(`echo ${value(HELD)}`), reads(`echo ${value('GITHUB_TOKEN')}`)]).toEqual([true, false]);
   });
-
-  it('a key file that is there taints, and a secret by name taints wherever it is', () => {
+  it('a key file that is there taints, and a held key’s variable taints wherever it is', () => {
     expect(secretReadIn({ input: { file_path: 'certs/server.key' }, what: 'Read' }, there(['certs/server.key']))).toBe('certs/server.key');
-    expect(secretReadIn({ input: { command: 'echo $API_KEY' }, what: 'Bash' }, there([]))).toBe('API_KEY');
+    expect(secretReadIn({ input: { command: `echo ${value(COPY)}` }, what: 'Bash' }, there([]))).toBe(COPY);
   });
   // S113, task #262 (2026-10-15): a search of this repo's source for `SECRET_RE` read as a secret by its name, and
   // the task's /tmp writes after it parked as taint. A secret's name in code is an identifier, not its value.
   it('a secret’s name in source code, searched or read, is not a read of the secret', () => {
     const searches: readonly (readonly [string, unknown])[] = [
-      ['Bash', { command: 'grep -rn SECRET_RE src' }],
+      ['Bash', { command: `grep -rn ${HELD} src` }],
       ['Bash', { command: 'rg -n "API_KEY_PATTERN|secretIn" src/harness' }],
       ['Bash', { command: 'git grep -n SECRET_NAME -- src' }],
-      ['Grep', { pattern: 'SECRET_RE', path: 'src' }],
+      ['Grep', { pattern: HELD, path: 'src' }],
       ['Read', { file_path: 'src/harness/floors.ts' }],
     ];
     for (const [what, input] of searches) expect([what, secretReadIn({ input, what }, there([]))]).toEqual([what, null]);
   });
-  it('a secret’s value still taints: a .env or key file that is there, a login file, a printed variable', () => {
+  it('a secret’s value still taints: a .env or key file that is there, a login file, a held key printed or read', () => {
     const read = (command: string, files: readonly string[] = []): string | null => secretReadIn({ input: { command }, what: 'Bash' }, there(files));
     expect(read('cat .env', ['.env'])).toBe('.env');
     expect(read('cat ~/.netrc', ['~/.netrc'])).toBe('~/.netrc');
     expect(read('head -1 certs/server.key', ['certs/server.key'])).toBe('certs/server.key');
-    expect(read('printenv OPENAI_API_KEY')).toBe('OPENAI_API_KEY');
-    expect(read('env | grep TOKEN')).toBe('TOKEN');
-    expect(read('echo ${GITHUB_TOKEN}')).toBe('GITHUB_TOKEN');
-    expect(read('curl -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/user')).toBe('GITHUB_TOKEN');
-    expect(read(`node -e "console.log(process.env.OPENAI_API_KEY)"`)).toBe('OPENAI_API_KEY');
-    expect(read(`python -c "import os; print(os.environ['AWS_SECRET_ACCESS_KEY'])"`)).toBe('AWS_SECRET_ACCESS_KEY');
+    expect(read(`printenv ${HELD}`)).toBe(HELD);
+    expect(read('env | grep anything')).toBe(HELD);
+    expect(read(`echo "${['$', '{', COPY, '}'].join('')}"`)).toBe(COPY);
+    expect(read(`curl -H "x-api-key: ${value(HELD)}" https://api.example.com/v1`)).toBe(HELD);
+    expect(read(`node -e "console.log(process.env.${HELD})"`)).toBe(HELD);
+    expect(read(`python -c "import os; print(os.environ['${COPY}'])"`)).toBe(COPY);
   });
   // The review of task #266: bracket access to the environment and a wrapped `printenv` returned null.
   it('a value read through brackets, a method or a wrapper still taints', () => {
-    const read = (command: string): string | null => secretReadIn({ input: { command }, what: 'Bash' }, there([]));
     const reads: readonly (readonly [string, string])[] = [
-      [`node -e "console.log(process.env['OPENAI_API_KEY'])"`, 'OPENAI_API_KEY'],
-      [`ruby -e "puts ENV['API_KEY']"`, 'API_KEY'],
-      [`ruby -e "puts ENV.fetch('API_KEY')"`, 'API_KEY'],
-      [`perl -e 'print $ENV{API_KEY}'`, 'API_KEY'],
-      [`deno eval "console.log(Deno.env.get('GITHUB_TOKEN'))"`, 'GITHUB_TOKEN'],
-      [`pwsh -c 'Write-Output $env:API_KEY'`, 'API_KEY'],
-      ['sudo printenv API_KEY', 'API_KEY'],
-      ['sudo -u root printenv API_KEY', 'API_KEY'],
-      ['env FOO=1 printenv API_KEY', 'API_KEY'],
-      ['env -i printenv API_KEY', 'API_KEY'],
-      ['/usr/bin/printenv API_KEY', 'API_KEY'],
-      ['sudo env | grep TOKEN', 'TOKEN'],
-      [String.raw`tr '\0' '\n' < /proc/self/environ | grep API_KEY`, 'API_KEY'],
+      [`node -e "console.log(process.env['${HELD}'])"`, HELD],
+      [`ruby -e "puts ENV['${HELD}']"`, HELD],
+      [`ruby -e "puts ENV.fetch('${HELD}')"`, HELD],
+      [`perl -e 'print ${value('ENV')}{${HELD}}'`, HELD],
+      [`deno eval "console.log(Deno.env.get('${HELD}'))"`, HELD],
+      [`pwsh -c 'Write-Output ${value('env')}:${HELD}'`, HELD],
+      [`sudo printenv ${HELD}`, HELD],
+      [`sudo -u root printenv ${HELD}`, HELD],
+      [`env FOO=1 printenv ${HELD}`, HELD],
+      [`env -i printenv ${HELD}`, HELD],
+      [`/usr/bin/printenv ${HELD}`, HELD],
+      ['sudo env | grep TOKEN', HELD],
+      [String.raw`tr '\0' '\n' < /proc/self/environ | grep x`, HELD],
+      [`echo "$(printenv ${HELD})"`, HELD],
+      ['grep x /proc/self/environ', HELD],
+      ['grep x "/proc/self/environ"', HELD],
     ];
-    for (const [command, name] of reads) expect([command, read(command)]).toEqual([command, name]);
-    const searches = [String.raw`grep -rn "env\|SECRET_RE" src`, String.raw`grep -rn "printenv\|SECRET_NAME" src`, 'rg printenv src SECRET_RE', 'set -e; grep -rn SECRET_RE src', 'env FOO=1 node app.js SECRET_RE'];
-    for (const command of searches) expect([command, read(command)]).toEqual([command, null]);
+    for (const [command, name] of reads) expect([command, readOf(command)]).toEqual([command, name]);
+    const searches = [String.raw`grep -rn "env\|SECRET_RE" src`, String.raw`grep -rn "printenv\|SECRET_NAME" src`, 'rg printenv src SECRET_RE', 'set -e; grep -rn SECRET_RE src', 'env FOO=1 node app.js SECRET_RE', `rg "x; printenv ${HELD}" src`, 'grep -rn "/proc/self/environ" src'];
+    for (const command of searches) expect([command, readOf(command)]).toEqual([command, null]);
     // A flag's argument is never a wrapper too: read both ways, thirty of them would be 2^30 tries.
     readsInBoundedTime((flags) => `sudo${flags(' -u env')} ! SECRET_RE`, null);
+    readsInBoundedTime((flags) => `sudo${flags(' -u env')} printenv`, HELD);
   });
-  // The re-check of fix #271: a program that prints a value it keeps returned null, as only the environment's printers did.
-  it('a secret printed by the program that keeps it taints, and a search naming that program does not', () => {
-    const named: Readonly<Record<string, string | null>> = {
-      'heroku config:get STRIPE_SECRET_KEY': 'STRIPE_SECRET_KEY',
-      'security find-generic-password -s GITHUB_TOKEN -w': 'GITHUB_TOKEN',
-      'aws configure get aws_secret_access_key': 'aws_secret_access_key',
-      'aws secretsmanager get-secret-value --secret-id STRIPE_SECRET_KEY': 'STRIPE_SECRET_KEY',
-      'aws ssm get-parameter --name /app/API_KEY --with-decryption': 'API_KEY',
-      'gcloud secrets versions access latest --secret=GITHUB_TOKEN': 'GITHUB_TOKEN',
-      'vault kv get -field=value secret/DB_PASSWORD': 'DB_PASSWORD',
-      'op read op://prod/stripe/API_KEY': 'API_KEY',
-      'doppler secrets get API_TOKEN --plain': 'API_TOKEN',
-      'sudo /usr/bin/security find-internet-password -s github.com -w': 'find-internet-password',
-      'gh auth token': 'auth',
-      'cd app && heroku config:get DATABASE_URL': 'DATABASE_URL',
-      'grep -rn "heroku config:get" docs SECRET_RE': null,
-      'rg "security find-generic-password" src SECRET_NAME': null,
-      'heroku config:get PORT': null,
-      'aws s3 ls SECRET_RE': null,
-    };
-    readsAs(named);
-  });
-  // The review of #277: the keepers were a list of programs with each verb straight after the program, and a `|` or `;`
-  // inside a quoted pattern was read as where a command starts.
-  it('a keeper is read by its verb past any options, whatever the program, and a quoted pattern starts no command', () => {
-    const named: Readonly<Record<string, string | null>> = {
-      'aws --profile prod configure get aws_secret_access_key': 'aws_secret_access_key',
-      'kubectl -n prod get secret db -o yaml': 'secret',
-      'gcloud --project p secrets versions access latest --secret=GITHUB_TOKEN': 'GITHUB_TOKEN',
-      'vault -namespace=ns kv get secret/DB_PASSWORD': 'DB_PASSWORD',
-      'op --account acme read op://prod/stripe/API_KEY': 'API_KEY',
-      'pass show prod/API_KEY': 'API_KEY',
-      'bw get password github': 'password',
-      'gcloud auth print-access-token': 'auth',
-      'lpass show --password github': '--password',
-      'curl -H "Authorization: Bearer $(gh auth token)" https://api.github.com/user': 'Bearer',
-      'echo "$(printenv API_KEY)"': 'API_KEY',
-      'grep API_KEY /proc/self/environ': 'API_KEY',
-      // The file a search reads, quoted or not: the shell hands grep the same word (PR #229 follow-up).
-      'grep API_KEY "/proc/self/environ"': 'API_KEY',
-      'grep -E "foo|op read" src SECRET_RE': null,
-      [String.raw`grep -rn "heroku config:get\|vault read" docs SECRET_RE`]: null,
-      'rg "x; printenv API_KEY" src': null,
-      'grep -rn "/proc/self/environ" src SECRET_RE': null,
-      'git grep -n get SECRET_RE': null,
-      'git show HEAD~1 | grep -n API_KEY_PATTERN': null,
-      'git show HEAD~1:src/core/secrets.ts': null,
-      'git config --get credential.helper': null,
-    };
-    readsAs(named);
-    // The re-check of fix #282: a keyring asked by `lookup` read nothing, as `lookup` was no verb a keeper is asked with.
+  // Audit 28: a word in a command is no secret. `bun test token` and `git checkout token` read nothing, nor does a variable
+  // whose name sounds like one but whose value Briefy never held.
+  it('reads no secret off what a program or a variable is called', () => {
     readsAs({
-      'secret-tool lookup service GITHUB_TOKEN': 'GITHUB_TOKEN',
-      'secret-tool lookup service github': 'secret-tool',
-      'sudo secret-tool lookup --label=x service OPENAI_API_KEY': 'OPENAI_API_KEY',
-      'grep -rn "secret-tool lookup" src SECRET_RE': null,
-      'rg "lookup|API_KEY_PATTERN" src': null,
-      'dig lookup example.com': null,
+      'bun test token': null, 'git checkout token': null, 'kubectl -n prod get secret db': null, 'aws configure get region': null,
+      [`echo ${value('GITHUB_TOKEN')}`]: null, 'printenv GITHUB_TOKEN': null, 'printenv HOME': null, 'node -e "process.env.STRIPE_SECRET_KEY"': null,
     });
-    readsInBoundedTime((flags) => `sudo${flags(' -u env')} get SECRET_RE`, 'SECRET_RE');
   });
-  // S120, task #286 (2026-10-15): the API key was cleared before a CLI probe, the removed name read as its value, and the
-  // task's listings parked until three blocks paused it. Built by joins, so no line of this file's own input reads one.
-  const key = ['VENDOR', 'API', 'KEY'].join('_');
-  const other = ['OPENAI', 'API', 'KEY'].join('_');
-  const env = ['e', 'nv'].join('');
-  const unset = ['un', 'set'].join('');
-  const printenv = ['print', env].join('');
-  it('a variable taken out of the environment is no read of it, before a command or on its own', () => {
-    readsAs(Object.fromEntries([
-      `${env} -u ${key} agent-cli config get model`,
-      `${env} -u${key} agent-cli mcp get server`,
-      `${env} --unset=${key} agent-cli config get model`,
-      `${env} --unset ${key} agent-cli config get model`,
-      `sudo ${env} -i -u ${key} agent-cli config get model`,
-      `${env} -u ${key} -u ${other} FOO=1 agent-cli config get model`,
-      `${env} -u ${key} ${printenv}`,
-      `${env} -u ${key} | grep -i agent`,
-      `${unset} ${key}; ${env} | grep -i agent`,
-      `${unset} -v ${key} ${other} && ${printenv} | grep -i agent`,
-      `(${unset} ${key}; agent-cli config get model)`,
-      `cd /tmp && ${env} -u ${key} timeout 60 agent-cli -p 'say ok' 2>&1 | head -20`,
-    ].map((command) => [command, null])));
-  });
-  it('a read beside a removal still taints, and a removal is read only where a command starts', () => {
+  it('a variable taken out of the environment is not read with it', () => {
+    vi.stubEnv(COPY, '');
     readsAs({
-      [`${env} -u ${key} ${printenv} ${other}`]: other,
-      [`${env} --unset=${key} | grep ${other}`]: other,
-      [`${env} -u ${other} | grep GITHUB_TOKEN`]: 'GITHUB_TOKEN',
-      [`${unset} ${key}; ${printenv} ${key}`]: key,
-      [`${unset} ${key} && echo $${other}`]: other,
-      [`${env} -u ${key} sh -c 'echo $${key}'`]: key,
-      [`${env} -u ${key} op read op://prod/stripe/${other}`]: other,
-      [`${env} -u FOO heroku config:get ${key}`]: key,
-      [`${printenv} ${unset} ${key}`]: key,
-      [`${printenv} ${env} -u ${key}`]: key,
-      [`${env} -u $${key} agent-cli -p hi`]: key,
-      [`${env} | grep ${key}`]: key,
+      [`env -u ${HELD} printenv`]: null,
+      [`env --unset=${HELD} | grep -i agent`]: null,
+      [`unset ${HELD}; env | grep -i agent`]: null,
+      [`env -u ${HELD} agent-cli config get model`]: null,
+      ['env -u OTHER printenv']: HELD,
+      [`unset ${HELD}; printenv ${HELD}`]: HELD,
+      [`env -u ${HELD} sh -c 'echo ${value(HELD)}'`]: HELD,
     });
-    readsInBoundedTime((flags) => `sudo${flags(' -u env')} ${env}${flags(' -u x')} get ${key}`, key);
   });
 });

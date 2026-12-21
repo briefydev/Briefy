@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { existsSync, writeFileSync } from 'node:fs';
@@ -91,9 +91,8 @@ describe('keep', () => {
     expect(result).toEqual(err(`${stop} — its uncommitted work is kept as ${headSha(cwd).slice(0, 8)} on its branch`));
   });
 
-  it('keeps a stopped task’s uncommitted work as one commit on the HEAD its branch follows, never a secret or an ignored file', async () => {
-    const { cwd, base } = await leftWith({ 'a.txt': 'a2\n', 'b.txt': 'b\n', '.env': 'TOKEN=1\n', 'deploy.pem': 'k\n', 'ignored.log': 'x\n' });
-    gitIn(cwd, ['add', '.env']);
+  it('keeps a stopped task’s uncommitted work as one commit on the HEAD its branch follows, never an ignored file', async () => {
+    const { cwd, base } = await leftWith({ 'a.txt': 'a2\n', 'b.txt': 'b\n', 'ignored.log': 'x\n' });
     const kept = await keep(cwd, '7');
     const sha = kept.ok ? kept.value : null;
     expect(sha).toBe(headSha(cwd));
@@ -105,6 +104,21 @@ describe('keep', () => {
     expect(gitIn(cwd, ['rev-parse', 'main'])).toBe(base);
     expect(keptLine(kept)).toContain((sha ?? '').slice(0, 8));
   });
+  // Audit 102: a file is a secret for what it holds. An option in .npmrc, a test key and a credentials fixture are work; a
+  // key Briefy holds stops the keep, named, and is never dropped from it unsaid.
+  it('keeps files named like secrets, and stops with the file named where one holds a key Briefy holds', async () => {
+    const work = { '.npmrc': 'save-exact=true\n', 'server.key': '-----BEGIN PRIVATE KEY-----\nfixture\n', 'test-credentials.json': '{}\n', '.env': 'PORT=1\n' };
+    const { cwd } = await leftWith(work);
+    expect((await keep(cwd, '7')).ok).toBe(true);
+    expect(gitIn(cwd, ['show', '--name-only', '--format=', 'HEAD']).split('\n').sort()).toEqual(Object.keys(work).sort());
+    vi.stubEnv('OPENAI_API_KEY', 'held-key-value-0123456789');
+    try {
+      const held = await leftWith({ 'a.txt': 'a2\n', '.npmrc': 'key=held-key-value-0123456789\n' });
+      const kept = await keep(held.cwd, '7');
+      expect([kept, headSha(held.cwd)]).toEqual([err('.npmrc holds a key Briefy holds, so nothing is committed: take the key out and read it from the environment'), held.base]);
+      expect(keptLine(kept)).toContain('.npmrc holds a key Briefy holds');
+    } finally { vi.unstubAllEnvs(); }
+  });
   it('keeps both sides of a rename', async () => {
     const { cwd } = await leftWith({});
     gitIn(cwd, ['mv', 'a.txt', 'moved.txt']);
@@ -112,7 +126,7 @@ describe('keep', () => {
     expect([gitIn(cwd, ['show', '--name-status', '--format=', 'HEAD']), gitIn(cwd, ['status', '--porcelain'])]).toEqual(['R100\ta.txt\tmoved.txt', '']);
   });
   it('makes no commit where nothing was left, and the failure names none', async () => {
-    const { cwd, base } = await leftWith({ 'ignored.log': 'x\n', '.env': 'TOKEN=1\n' });
+    const { cwd, base } = await leftWith({ 'ignored.log': 'x\n' });
     const kept = await keep(cwd, '7');
     expect([kept, keptLine(kept), headSha(cwd)]).toEqual([ok(null), '', base]);
   });

@@ -2,7 +2,7 @@
 // the project or changes the machine. Anything else is ordinary work, and runs.
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { paths } from '../core/paths.js';
 import { keepRule } from '../harness/fixture.js';
 import { rulesSay } from '../harness/judge.js';
@@ -19,6 +19,7 @@ const unasked = async (lines: readonly string[]): Promise<readonly string[]> => 
 };
 
 describe('the one reading of which commands ask first', () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
   it('asks before a line publishes, sends, or acts on another machine or as the administrator', async () => {
     expect(await unasked([
       'npm publish', 'cargo publish', 'gh release create v1', 'gh pr create --fill', 'git push', 'git push --force origin main', 'git push https://example.com/x.git main',
@@ -39,8 +40,9 @@ describe('the one reading of which commands ask first', () => {
   });
 
   it('asks before a line reads a secret or the keychain, opens a file where keys are kept, or names Briefy’s own home with no wall', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'held-key-value-0123456789');
     expect(await unasked([
-      'cat .env', 'echo $GITHUB_TOKEN', 'cat ~/.ssh/id_rsa', 'cat ~/.zshrc', 'sed -i "" s/a/b/ ~/.zshrc', 'security find-generic-password -s x -w', 'bash -c "security find-generic-password -s x -w"',
+      'cat .env', ['echo $', 'OPENAI_API_KEY'].join(''), 'cat ~/.ssh/id_rsa', 'cat ~/.zshrc', 'sed -i "" s/a/b/ ~/.zshrc', 'security find-generic-password -s x -w', 'bash -c "security find-generic-password -s x -w"',
       `cat ${join(paths.home, 'config.json')}`, `bash -c "ls ${paths.home}"`, `sqlite3 ${paths.db} .tables`, `echo x >> ${join(paths.home, 'config.json')}`,
       // The machine's settings and the clipboard, left as they were: nothing else stands before the three that destroy.
       'pbpaste', 'defaults write com.apple.dock autohide 1', 'crontab -r', 'diskutil eraseDisk JHFS+ X disk9', 'defaults delete com.apple.dock',
@@ -135,6 +137,8 @@ describe('the one reading of which commands ask first', () => {
       'npm test', 'npm install left-pad', 'rm -rf dist', 'rsync -a docs/ out/', 'find . -name "*.tmp" -delete', 'go mod tidy', 'python3 -m pip install requests', 'git commit -m "x"', 'git fetch origin', 'git clone https://github.com/example/x.git /tmp/x',
       'curl -s https://example.com/data.json -o data.json', 'curl -fsSL https://example.com/x', 'open https://example.com', 'open -a Calculator', 'pgrep -fl node', 'ffplay -ss 14 talk.mp4',
       `osascript -e 'tell application "Notes" to get name of every note'`, 'soffice --headless --convert-to pdf report.docx', `tail -5 ${join(paths.home, 'daemon.log')}`, 'node -e "console.log(1)"',
+      // Audit 28: a word in a command is no secret.
+      'bun test token', 'git checkout token', ['echo $', 'GITHUB_TOKEN'].join(''),
     ];
     expect(await unasked(ordinary)).toEqual(ordinary);
   });

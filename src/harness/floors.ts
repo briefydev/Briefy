@@ -18,6 +18,7 @@ import { spliced } from './shell-scan.js';
 import { OPENS, optionsOf, piecesOf, type Piece } from '../core/shell-pieces.js';
 import { asRun } from '../core/shell-as-run.js';
 import { ENV_ASSIGN, gitVerbAt, masked, stagesOf } from './shell-line.js';
+import { keyVariables } from '../providers/keys.js';
 import { riskOf } from '../core/secrets.js';
 import type { Store } from '../memory/store.js';
 
@@ -66,81 +67,32 @@ export const moneyFloor = (spentUsd: number, lifts: readonly Lift[]): Floor | nu
   return { kind: 'money', would: `would have paid ${usd(spentUsd)}, budget is ${usd(ceiling)}`, lift: spendRule(spentUsd) };
 };
 
-/** The stems a secret is called by, written once: `SECRET_NAME` reads them as an upper-case word in any text, and
- *  `credentialName` as a shell variable's name in any case (1.48), so the two cannot disagree about what a token
- *  is called. */
-const STEMS = String.raw`SECRET|TOKEN|PASSWORD|PASSWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|CREDENTIALS?`;
-
-/** Names that are a secret by what they are called rather than by where they live: the value half of a leak,
- *  which no path list can catch because it never touches the disk (`curl -d "API_KEY=$API_KEY" …`). */
-const NAME = String.raw`[A-Z\d_-]*(?:${STEMS})[A-Z\d_-]*`;
-const SECRET_NAME = new RegExp(String.raw`\b${NAME}\b`, 'u');
-
-/** **A secret's name where it stands for its value** (S113): a shell's `$NAME`, `${NAME}` or `$env:NAME`, and a program's
- *  own read of its environment — `process.env.NAME`, `process.env['NAME']`, `ENV['NAME']`, `$ENV{NAME}`,
+/** **A variable where it stands for its value** (S113): a shell's `$NAME`, `${NAME}` or `$env:NAME`, and a program's own
+ *  read of its environment — `process.env.NAME`, `process.env['NAME']`, `ENV['NAME']`, `$ENV{NAME}`,
  *  `os.environ.get('NAME')`, `getenv("NAME")`, `env::var("NAME")`. Anywhere else the name is a word. */
-const ENV_READ = String.raw`\b(?:env|ENV|Env|environ|getenv|Getenv|GetEnvironmentVariable)(?:\.|(?:\.|::)(?:get|fetch|var|Get)\(\s*['"]?|[[({]\s*['"]?)`;
-const SECRET_VALUE = new RegExp(String.raw`(?:\$\{?|\$env:|${ENV_READ})(${NAME})\b`, 'u');
+const VARIABLE = String.raw`[A-Za-z_]\w*`;
+const ENV_READ = String.raw`\b(?:env|ENV|Env|environ|getenv|Getenv|GetEnvironmentVariable)(?:(?:\.|::)(?:get|fetch|var|Get)\(\s*['"]?|\.|[[({]\s*['"]?)`;
+/** Read apart, so `$ENV{NAME}` is both a shell's `$ENV` and perl's read of `NAME`. */
+const VALUE_READS = [new RegExp(String.raw`(?:\$env:|\$\{?)(${VARIABLE})\b`, 'gu'), new RegExp(String.raw`${ENV_READ}(${VARIABLE})\b`, 'gu')];
 
-/** A line that prints the environment, so a secret's name on it picks out a value: `printenv NAME`, `env | grep NAME`,
- *  `cat /proc/self/environ`. `env` and `set` only bare, as programs that print rather than the wrapper and the shell
- *  option they also are — and the wrapper read past, as `sudo` is, to the program it runs (`env -i printenv NAME`).
- *  Each only where a command starts (`commandsIn`), so a search for its words is still a search. */
+/** A line that prints the whole environment: `env`, `printenv`, `set`, `export` bare, or `/proc/self/environ`. The
+ *  wrapper read past, as `sudo` is, to the program it runs (`env -i printenv`). Only where a command starts
+ *  (`commandsIn`), so a search for its words is still a search. `printenv NAME` prints that one. */
 const WRAPPER = String.raw`(?:sudo|doas|env|command|exec|nohup|time|nice)\b`;
 const WRAPPED = String.raw`(?:${WRAPPER}(?:\s+(?:-\S+(?:\s+(?!${WRAPPER})\w+)?|[A-Za-z_]\w*=\S*))*\s+)*`;
 const START = String.raw`^[\s({!]*${WRAPPED}(?:(?:/[\w.-]+)*/)?`;
-const PRINTS_ENV = new RegExp(String.raw`${START}(?:printenv\b|(?:env|set|export|declare|typeset)(?:\s+-[px])?\s*(?:$|[|;&>)\x60]))`, 'u');
+const PRINTS_ENV = new RegExp(String.raw`${START}(?:printenv|env|set|export|declare|typeset)(?:\s+-[px])?\s*(?:$|[|;&>)\x60])`, 'u');
+const PRINTS_NAMED = new RegExp(String.raw`${START}printenv((?:\s+${VARIABLE})+)`, 'u');
 const ENVIRON = /\/proc\/[^\s/]+\/environ\b/u;
-
-/** **A program that prints a value it keeps is the same read** (S113), whichever program it is: a verb that gets, reads,
- *  shows, accesses, prints, decrypts, finds or looks up one, past the program's own options and its subcommand's
- *  nouns — `heroku config:get`, `aws --profile p configure get`, `kubectl -n p get secret`, `security find-generic-password`,
- *  `gcloud auth print-access-token`, `secret-tool lookup service NAME`. The review of #277 found a list of programs, each
- *  with its verb straight after it, and every option or program it did not name read nothing; the re-check of #282 found
- *  the keyring's own verb, `lookup`, missing. Closed only on the other side: a program whose words are
- *  data — a pattern, a string — is no keeper, as `shell-line.ts DATA_PROGRAMS` argues, and one missing here taints. */
-const SEARCHES = String.raw`(?:grep|egrep|fgrep|rg|ag|ack|echo|printf|sed|awk|jq|yq|find|fd|log|diff|blame)(?:\s|$)`;
-const GETS = String.raw`(?:[a-z\d]+[:-])*(?:get|read|show|access|print|reveal|token|decrypt|find|lookup)(?:[:-][a-z\d]+)*(?=$|[\s)\x60])`;
-const KEEPS = new RegExp(String.raw`${START}(?!${SEARCHES})[\w.-]+(?:\s+(?:-\S+|(?!${SEARCHES})\w[\w:.-]*))*?\s+${GETS}`, 'u');
-const SEARCH = new RegExp(`${START}${SEARCHES}`, 'u');
+const SEARCH = new RegExp(String.raw`${START}(?:grep|egrep|fgrep|rg|ag|ack|echo|printf|sed|awk|jq|yq|find|fd|log|diff|blame)(?:\s|$)`, 'u');
+/** A variable taken out of the environment a printer prints: env's `-u NAME` and `--unset=NAME`, the shell's `unset`. */
+const REMOVED = new RegExp(String.raw`(?:(?:^|\s)(?:-[iv0]*u\s*|--unset(?:=|\s+))|\bunset(?:\s+-[fnv]+)*\s+)(${VARIABLE})`, 'gu');
 
 /** Where a command starts on a stage the shell's own grammar cut (`stagesOf`, never inside a quote): the stage's start,
  *  and each substitution in it, which runs inside double quotes too. A `|` or `;` in a quoted pattern starts nothing —
  *  `grep -E "foo|op read" src` searched, and read from the raw line it was a read (the review of #277). */
 const SUBSTITUTION = /(?<!\\)(?:[$<>]\(|\x60)/gu;
 const commandsIn = (stage: string): readonly string[] => [stage, ...[...stage.matchAll(SUBSTITUTION)].map((m) => stage.slice(m.index + m[0].length))];
-
-/** **A variable taken out of the environment is no read of it** (S120): env's `-u NAME`, `--unset=NAME` and `--unset NAME`
- *  before the program it runs, and the shell's `unset NAME`, name the one value that program never sees. On 2026-10-15
- *  task #286 cleared the API key before a CLI probe, the name read as a value, and its listings parked until the leash
- *  paused it. Only where a command starts and only a bare name: `$NAME` is a value wherever it stands, and `printenv
- *  unset API_KEY` prints one. A stage is read with those words blanked, so a read beside them still names its secret. */
-const VARIABLE = String.raw`[A-Za-z_]\w*`;
-const UNSETS = String.raw`-[iv0]*u\s*${VARIABLE}|--unset(?:=|\s+)${VARIABLE}`;
-const ENV_OPTIONS = String.raw`env(?:\s+(?:${UNSETS}|-[CS]\s*\S+|--?[\w-]+(?:=\S*)?|${VARIABLE}=\S*))*`;
-const REMOVAL = new RegExp(String.raw`^([\s({!]*${WRAPPED}(?:(?:/[\w.-]+)*/)?)(${ENV_OPTIONS}|unset(?:\s+-[fnv]+)*(?:\s+${VARIABLE})+)`, 'u');
-const UNSET = new RegExp(UNSETS, 'gu');
-const blank = (words: string): string => ' '.repeat(words.length);
-const withoutRemovals = (stage: string): string =>
-  stage.replace(REMOVAL, (_, lead: string, removal: string) => lead + (removal.startsWith('unset') ? blank(removal) : removal.replace(UNSET, blank)));
-
-/** The secret a printing line names: an upper-case secret's word, else a bare word that names a credential — never a
- *  path, so `git show HEAD:src/core/secrets.ts` names source and `aws configure get aws_secret_access_key` a value. */
-const BARE = /^-*[A-Za-z_][\w-]*$/u;
-const nameIn = (text: string): string | undefined => SECRET_NAME.exec(text)?.[0] ?? wordsOf(text).find((w) => BARE.test(w) && credentialName(w));
-
-/** A variable's name says what it holds, so it is read **wider than a word in prose** (1.48): `KEY`, `AUTH`, a
- *  cookie, a session, a JWT, a DSN or a database URL is a credential when it names a value and an ordinary word in
- *  a sentence. Read upper-cased, so `$db_password` answers as `$DB_PASSWORD`; `AUTHOR` and `MONKEY` do not, and
- *  `$PWD` is the working directory. `[a-z\d]Key$` is the one camel-case shape, read before upper-casing. A webhook,
- *  a signed or presigned URL and an Azure SAS are credentials that happen to be URLs (R20 pass 7): the name ends in
- *  `URL`, which says where a request goes, and this reading is asked first. */
-const CREDENTIAL = new RegExp(String.raw`${STEMS}|PASSPHRASE|WEBHOOK|SIGNED|(^|_)SAS($|_)|(^|_)PASS($|_)|(^|_)KEYS?$|(^|_)AUTH($|_|ORIZATION|TOKEN)|BEARER|COOKIE|SESSION|JWT|DSN|(DATABASE|DB|REDIS|MONGO(DB)?|POSTGRES(QL)?|MYSQL|AMQP)_?UR[LI]`, 'u');
-const CAMEL_KEY = /[a-z\d]Key$/u;
-
-/** Whether a shell variable of this name plausibly holds a credential: `TOKEN`, `STRIPE_KEY`, `apiKey`,
- *  `DATABASE_URL` do; `OWNER`, `VERSION`, `page`, `i` do not. */
-const credentialName = (name: string): boolean => CREDENTIAL.test(name.toUpperCase()) || CAMEL_KEY.test(name);
 
 /** What a call is about, as a floor has to read it: the fields it names its subject with, else the sentence the
  *  card would have drawn. The same reading the judge's table gets, so the two never disagree about one act. A message
@@ -169,19 +121,19 @@ const wordsOf = (text: string): readonly string[] =>
     .map((w) => w.replace(SIGIL, ''))
     .filter((w) => w !== '');
 
-/** **What a line has read that is a secret**. A secret's name counts where it is read as its value (`SECRET_VALUE`,
- *  `PRINTS_ENV`); a path that is a secret's counts where there is such a file (`there`) and the line opens it, never where
- *  it only names it (`opened`). A word `there` cannot settle — a glob, a variable — counts, the side to fail on. The
- *  environment's printers name a variable anywhere on the line (`env | grep TOKEN`), a keeper on its own stage. */
+/** **What a line has read that is a secret**: a variable that holds a key Briefy holds (`keys.ts keyVariables`), read
+ *  where it stands for its value or printed with the whole environment, or a secret's file that is there (`there`) and
+ *  that the line opens, never one it only names (`opened`). A word `there` cannot settle — a glob — counts, the side to
+ *  fail on. What a variable is called says nothing: `bun test token` reads no token. */
 export const secretReadIn = (req: Named, there: (path: string) => boolean): string | null => {
-  const text = textOf(req);
-  const cut = stagesOf(text);
-  const stages = cut.map(withoutRemovals);
-  const line = stages.every((s, i) => s === cut[i]) ? text : stages.join('\n');
-  const printsEnv = readsEnviron(text) || stages.some((s) => (ENVIRON.test(s) && !SEARCH.test(s)) || commandsIn(s).some((c) => PRINTS_ENV.test(c)));
-  const kept = (): string | undefined => stages.filter((s) => commandsIn(s).some((c) => KEEPS.test(masked(c)))).map(nameIn).find((n) => n !== undefined);
-  const named = SECRET_VALUE.exec(withoutPatterns(text))?.[1] ?? (printsEnv ? nameIn(line) : kept());
-  return named ?? wordsOf(opened(withoutPatterns(text))).find((w) => riskOf(w) === 'secret' && there(w)) ?? null;
+  const text = textOf(req), searched = withoutPatterns(text);
+  const commands = stagesOf(text).flatMap((s) => commandsIn(s).map((c) => ({ stage: s, c })));
+  const printed = commands.flatMap(({ c }) => PRINTS_NAMED.exec(c)?.[1]?.trim().split(/\s+/u) ?? []);
+  const named = keyVariables([...VALUE_READS.flatMap((re) => [...searched.matchAll(re)].flatMap((m) => m[1] ?? [])), ...printed]).at(0);
+  const whole = commands.filter(({ stage, c }) => PRINTS_ENV.test(c) || (c === stage && ENVIRON.test(stage) && !SEARCH.test(stage)));
+  const removed = new Set([...text.matchAll(REMOVED)].flatMap((m) => m[1] ?? []));
+  const all = whole.length > 0 || readsEnviron(text) ? keyVariables().find((v) => !removed.has(v)) : undefined;
+  return named ?? all ?? wordsOf(opened(searched)).find((w) => riskOf(w) === 'secret' && there(w)) ?? null;
 };
 
 /** `/proc/…/environ` where a line reads it, never as a search's pattern: told by where the word stands, not its quotes. */
