@@ -52,15 +52,17 @@ export const shell = measuring(defineTool({
     const no = typed ? null : await refused(input.command, why, ctx);
     if (no !== null) return err(no);
     const pushes = await pushesOf(input.command, ctx, { typed, why });
+    const walled = jail === undefined || pushes === undefined ? jail : wallFor(input.command, ctx.cwd, pushes.pairs);
     // A line left running is settled a beat after its start: later, the copy would take the person's own edits back too.
-    if (background) return kept(await startedOn(input.command, ctx, jail, pushes), snap, input.command, ctx);
-    return kept(await ran(input.command, ctx, jail, pushes), snap, input.command, ctx);
+    if (background) return kept(await startedOn(input.command, ctx, walled, pushes), snap, input.command, ctx);
+    return kept(await ran(input.command, ctx, walled, pushes), snap, input.command, ctx);
   },
 }));
 
-/** A line that names Briefy's own home runs with that home read-only, where this machine can wall it (`jail.ts`). */
-const wallFor = (command: string, cwd: string): Jail | undefined => {
-  const wall = namesOwnHome(cwd, command) ? ownHomeWall() : null;
+/** A line that names Briefy's own home runs with that home read-only, where this machine can wall it (`jail.ts`), with
+ *  the push hook's git pairs inside the wall, which sets git's runtime config itself. */
+const wallFor = (command: string, cwd: string, git?: readonly (readonly [string, string])[]): Jail | undefined => {
+  const wall = namesOwnHome(cwd, command) ? ownHomeWall(git) : null;
   return wall?.ok === true ? wall.value : undefined;
 };
 type Pushes = Awaited<ReturnType<typeof pushAsks>>;

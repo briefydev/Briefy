@@ -174,10 +174,12 @@ const SEATBELT = '/usr/bin/sandbox-exec';
  *  `maintenance.auto=false` keeps commands from running `git maintenance run --auto` (`git help config`), and
  *  `repack.updateServerInfo=false` keeps a repack from rewriting the repo's dumb-HTTP indexes. Briefy's own git, outside
  *  the jail, keeps them. */
-const NO_GIT_UPKEEP: readonly (readonly [string, string])[] = [['GIT_CONFIG_COUNT', '3'], ['GIT_CONFIG_KEY_0', 'gc.auto'], ['GIT_CONFIG_VALUE_0', '0'], ['GIT_CONFIG_KEY_1', 'maintenance.auto'], ['GIT_CONFIG_VALUE_1', 'false'], ['GIT_CONFIG_KEY_2', 'repack.updateServerInfo'], ['GIT_CONFIG_VALUE_2', 'false']];
+/** git's runtime config variables inside the jail: the upkeep off, then `extra`, in one count, since the wrapper's own
+ *  variables replace any the run carried. */
+const gitEnv = (extra: readonly (readonly [string, string])[] = []): readonly (readonly [string, string])[] => [['gc.auto', '0'], ['maintenance.auto', 'false'], ['repack.updateServerInfo', 'false'], ...extra].flatMap(([key, value], n, all): (readonly [string, string])[] => [...(n === 0 ? [['GIT_CONFIG_COUNT', String(all.length)] as const] : []), [`GIT_CONFIG_KEY_${String(n)}`, key], [`GIT_CONFIG_VALUE_${String(n)}`, value]]);
 /** The jail's mark on what it runs (`jail-backend.ts JAILED`): sandbox-exec passes no variable, so env(1) sets it inside,
  *  with git's variables. */
-const marked = (store?: JailSpec['store']): readonly string[] => ['/usr/bin/env', `${JAILED}=seatbelt`, ...[...NO_GIT_UPKEEP, ...storeEnv(store)].map(([name, value]) => `${name}=${value}`)];
+const marked = (store?: JailSpec['store'], git?: readonly (readonly [string, string])[]): readonly string[] => ['/usr/bin/env', `${JAILED}=seatbelt`, ...[...gitEnv(git), ...storeEnv(store)].map(([name, value]) => `${name}=${value}`)];
 /** bubblewrap's own session for the confined process: no controlling terminal, so nothing it runs can type into one. */
 const NEW_SESSION = '--new-session';
 /** Stands in the profile for the worker's own tty until the wrapper learns it (`tty(1)`) and writes it in. */
@@ -247,12 +249,12 @@ export const ownHome = (path: string): boolean => liesIn(path, [paths.home]) && 
  *  everything else, with the home closed to writes by the system itself: a look passes, and a change is refused whatever
  *  the line's words are — `>>`, `sqlite3 … update`, a script. What `ownHome` leaves out stays open. Seatbelt only, where
  *  it was run and read (macOS, a live WAL database); anywhere else there is no wall, and the caller asks first. */
-export const ownHomeWall = (): Result<Jail, string> => {
+export const ownHomeWall = (git: readonly (readonly [string, string])[] = []): Result<Jail, string> => {
   const backend = detectJailBackend();
   if (!backend.ok || backend.value !== 'seatbelt') return err('this machine has nothing to keep Briefy’s own folder read-only with');
   const open = reals(existing([paths.worktrees, paths.goalFiles, ...dropsIn()]));
   const profile = ['(version 1)', '(allow default)', `(deny file-write* ${subpaths([real(paths.home)])})`, ...(open.length === 0 ? [] : [`(allow file-write* ${subpaths(open)})`])].join('\n');
-  const wrap = (file: string, args: readonly string[]): Jailed => ({ file: SEATBELT, args: ['-p', profile, ...marked(), file, ...args] });
+  const wrap = (file: string, args: readonly string[]): Jailed => ({ file: SEATBELT, args: ['-p', profile, ...marked(undefined, git), file, ...args] });
   return ok({ ...unjailed(), wrap, wrapWorker: wrap, wrapOnTty: wrap });
 };
 
@@ -533,7 +535,7 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: Bri
     ...tmpfs(reals(existing([paths.toolOwners]))),
     ...isolated,
     '--setenv', JAILED, 'bwrap',
-    ...[...NO_GIT_UPKEEP, ...storeEnv(s.store)].flatMap(([name, value]) => ['--setenv', name, value]),
+    ...[...gitEnv(), ...storeEnv(s.store)].flatMap(([name, value]) => ['--setenv', name, value]),
     '--',
   ];
 };
