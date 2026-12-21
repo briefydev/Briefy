@@ -225,15 +225,15 @@ describe('a sealed call at the daemon', () => {
 
   it('answers a line sent again while its first send still runs that it is running, and runs it once', async () => {
     let finish: (v: Result<string, string>) => void = () => undefined;
-    // The run is entered a few steps after the line is marked running: finish only once it has begun, or the first
-    // send waits for an answer nothing will give (a 120 s hang under a loaded runner, 2026-11-17).
     let begin: () => void = () => undefined;
     const begun = new Promise<void>((resolve) => { begin = resolve; });
     const d = counting(() => new Promise((resolve) => { finish = resolve; begin(); }));
     const now = Date.now();
     const first = d.said(await boxed({ id: 'line', at: now }), now);
-    expect(await d.said(await boxed({ id: 'line', at: now + 15_000 }), now + 15_000)).toEqual({ id: 'line', error: RUNNING_ALREADY });
+    // Each send opens its box before it claims the line, so the second is sent only once the first runs: sent at
+    // once, it can open first, run the line itself and wait on an answer nothing gives.
     await begun;
+    expect(await d.said(await boxed({ id: 'line', at: now + 15_000 }), now + 15_000)).toEqual({ id: 'line', error: RUNNING_ALREADY });
     finish(ok('ran'));
     expect(await first).toEqual({ id: 'line', result: 'ran' });
     expect(d.runs()).toBe(1);
