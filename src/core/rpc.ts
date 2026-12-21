@@ -433,7 +433,7 @@ export const settingsView = z.object({
   maskedLogins: z.number().default(0),
   /** Briefy holds a ChatGPT plan (task row 106, `providers/chatgpt-plan.ts`) — asked without opening it; `/chatgpt` says whose. */
   chatgpt: z.boolean().default(false),
-  /** The features switched off (`/settings phone|files off`, `config.ts featureOn`). */
+  /** The features switched off (`/settings phone|files|issues off`, `config.ts featureOn`). */
   off: z.array(z.string()).default([]),
   nativeCodex: z.object({ enabled: z.boolean(), stopAt: z.number().nullable(), noticeChoice: z.string(), command: z.string(), usage: nativeUsageSchema.nullable() }).optional(),
   /** Your own API keys (task row 109): name, on or off, and where each comes from — never a key. Absent from an older daemon. */

@@ -96,11 +96,17 @@ export type RequestCause = z.infer<typeof requestCause>;
 /** Vendor output Briefy does not model (`workers/plainly.ts`): its kind and what it carried. */
 const plain = { kind: z.string(), text: z.string() };
 
+/** What one line of the daemon's news is about (`harness/front-wake.ts`): the task it names, and whether the work
+ *  failed. The chips read this, never the line's words. */
+const newsAbout = z.object({ taskId: z.string().optional(), failed: z.literal(true).optional() });
+export type NewsAbout = z.infer<typeof newsAbout>;
+
 const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('task.correction'), taskId: z.string(), taskAt: z.number(), revision: z.number().int().nonnegative(), retries: z.number().int().nonnegative(), startup: z.number().int().nonnegative(), cause: requestCause }),
   z.object({ type: z.literal('request.diagnostic'), request: z.object({ repo: z.string(), ref: z.string(), at: z.number(), origin: z.literal('front') }), taskId: z.string().optional(), work: z.object({ kind: z.enum(['task', 'goal']), id: z.string(), at: z.number() }), source: z.object({ seq: z.number().int().positive(), type: z.enum(['task.failed', 'task.correction', 'task.review-decision', 'goal.done', 'goal.dropped']) }), kind: z.enum(['failure', 'correction', 'owner-needed']), cause: requestCause, classification: z.enum(['rule', 'unknown']) }),
   // `from`: the door a line came by when it is not the person's own client — `briefy say`, an agent, the phone (front-door E2).
-  z.object({ type: z.literal('turn.started'), turnId: z.string(), kind: turnKind, input: z.string(), from: z.string().optional() }),
+  // `news`: on a turn of the daemon's news, what each of its lines is about, in order.
+  z.object({ type: z.literal('turn.started'), turnId: z.string(), kind: turnKind, input: z.string(), from: z.string().optional(), news: z.array(newsAbout).optional() }),
   z.object({ type: z.literal('turn.delta'), turnId: z.string(), text: z.string() }),
   /** `held`: what the front's thread holds after the turn — the bar's gauge (T67). `window` and `model`: the model's
    *  window and the model that served the turn, where the vendor said them (`providers/types.ts Reading`). */
@@ -480,7 +486,7 @@ const eventSchema = z.discriminatedUnion('type', [
   // line that does not hold it. Only what the person wrote is ever offered back to them as a lesson (row 79). `atCard`:
   // told while the task waited on a card (`tell-card.ts`) — said in answer to it, and never offered as one either (S9).
   // `atResume`: the words of a `/resume` (`boot.ts resume`) — a go-ahead for this run, "I authorise it", never a standing rule.
-  z.object({ type: z.literal('task.told'), taskId: z.string(), text: z.string(), by: z.literal('briefy').optional(), atCard: z.literal(true).optional(), atResume: z.literal(true).optional() }),
+  z.object({ type: z.literal('task.told'), taskId: z.string(), text: z.string(), by: z.literal('briefy').optional(), atCard: z.literal(true).optional(), atResume: z.literal(true).optional(), /** Kept for the next leg of a task not running (`tell-card.ts tellPaused`). */ queued: z.literal(true).optional() }),
   /** The complete owner words after an append was kept on this goal, including earlier feedback and settlements. */
   z.object({ type: z.literal('goal.owner'), goalId: z.string(), owner: z.string() }),
   /** An input could not be staged; the goal continues with its words intact. Kept and shown once per source. */

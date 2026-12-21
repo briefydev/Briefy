@@ -1,5 +1,5 @@
 // Pure reducer from daemon events to what the screen shows. No IO, fully testable.
-import { goalDropState, ACK, type Stamped } from '../core/events.js';
+import { goalDropState, ACK, type NewsAbout, type Stamped } from '../core/events.js';
 import { PHONE_FROM } from '../core/relay.js';
 import { withFault, type Fault } from '../core/fault.js';
 import type { BrowserState } from '../browser/protocol.js';
@@ -38,7 +38,7 @@ export type Line =
   | { readonly kind: 'result'; readonly fact: string; readonly ms: number; readonly failed?: true; readonly callId: string; readonly at: number; /** What the call did, read off its whole answer where that differs from what it was asked (`pr-publication.ts pushedOnlyHeadline`): its row's head says this. */ readonly did?: string }
   /** The client's own words — a rejected call, a chord that reached nothing, what happened while you were away.
    *  One quiet line; never a task's, whose facts have rows. */
-  | { readonly kind: 'note'; readonly text: string; /** The daemon's news (an event turn), by its turn: drawn only where no answer came (task row 62). */ readonly news?: string }
+  | { readonly kind: 'note'; readonly text: string; /** The daemon's news (an event turn), by its turn: drawn only where no answer came (task row 62). */ readonly news?: string; /** What each line of that news is about (`turn.started.news`). */ readonly about?: readonly NewsAbout[] }
   /** The turn failed: the one coloured line on the screen (C1). */
   | { readonly kind: 'failed'; readonly text: string; /** What failed, why and what to do now, as its maker said it (`core/fault.ts`). */ readonly fault?: Fault }
   /** What a line compiled to before anything ran — the S1 block, from the daemon's own event; the spine closes
@@ -297,7 +297,7 @@ const echoed = (s: Screen, text: string): Screen => (surfaceOf(text) === 'text' 
 const confirmed = (s: Screen, e: Extract<TurnEvent, { type: 'turn.started' }>): Screen => {
   const busy = { ...s, busy: true, quiet: null, memoryTurn: e.kind === 'memory' ? e.turnId : null };
   // The daemon's news, nobody's line (row 1): a quiet note, then the front's report under it as any reply.
-  if (e.kind === 'event') return push(busy, { kind: 'note', text: e.input, news: e.turnId });
+  if (e.kind === 'event') return push(busy, { kind: 'note', text: e.input, news: e.turnId, ...(e.news === undefined ? {} : { about: e.news }) });
   const line = { kind: 'you' as const, text: e.input, at: e.at, ...(e.from === undefined ? {} : { from: e.from }) };
   // Another sender's line never takes your echo, however alike the words (front-door E2).
   const at = e.from === undefined ? s.lines.findLastIndex((l) => l.kind === 'you' && l.echo === true && l.text === e.input) : -1;

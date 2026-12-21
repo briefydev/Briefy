@@ -657,8 +657,8 @@ describe('the turn’s own scratch folder', () => {
 describe('a jail that did not start, told from a program whose own sandbox failed', () => {
   const NESTED = 'sandbox-exec: sandbox_apply: Operation not permitted';
   it('says the jail did not start only where its words open the output', () => {
-    expect(lookOf('ls', err(`\n${NESTED}\nexit 71`)).run.output).toBe(`${NO_JAIL_STARTED}: ${NESTED}`);
+    expect(lookOf('ls', err(`\n${NESTED}\nexit 71`)).output).toBe(`${NO_JAIL_STARTED}: ${NESTED}`);
     const ran = `Building for debugging...\n${NESTED}\nexit 1`;
-    expect(lookOf('swift build', err(ran)).run).toEqual({ command: 'swift build', output: ran, ok: false });
+    expect(lookOf('swift build', err(ran))).toEqual({ command: 'swift build', output: ran, ok: false });
   });
 });
