@@ -6,6 +6,7 @@ import { once, streamOn, type Step } from './stream.js';
 import { bareModel, capabilityOf, roomToReason, windowIn } from './models.js';
 import { EMPTY_USAGE, parseToolInput, type ReplayBlock, type ChatMessage, type ChatRequest, type Finish, type Image, type Provider, type StreamEvent, type ToolSpec, type Usage } from './types.js';
 import { approxTokens } from '../core/tokens.js';
+import { CONTEXT_SETTING } from './local-window.js';
 import type { Fault } from '../core/fault.js';
 
 /** One cache key per user keeps OpenAI's automatic prefix cache routed to the same shard. */
@@ -146,7 +147,7 @@ const unfitted = (window: number | null, req: ChatRequest): Fault | null => {
   const asked = approxTokens(`${req.prefix}${JSON.stringify(req.messages)}${JSON.stringify(req.tools)}`);
   if (window === null || asked < window) return null;
   const n = (k: number): string => k.toLocaleString('en-US');
-  return { what: 'The chat does not fit in this model’s window', why: `${req.model} runs with a ${n(window)}-token window, and this chat needs about ${n(asked)}.`, next: 'Start Ollama with OLLAMA_CONTEXT_LENGTH=32768 (or more), or choose a model whose num_ctx is bigger with /use', fix: null };
+  return { what: 'The chat does not fit in this model’s window', why: `${req.model} runs with a ${n(window)}-token window, and this chat needs about ${n(asked)}.`, next: `Start Ollama with ${CONTEXT_SETTING} (or more), or choose a model whose num_ctx is bigger with /use`, fix: null };
 };
 
 /** The answer's reading with the window the server says, where it says one (task row 52), and a failure the window explains. */

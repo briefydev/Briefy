@@ -21,7 +21,7 @@ const heldMarks = async (path: string): Promise<readonly [string, number]> => [(
 describe('config', () => {
   it('reads an absent or broken file as "not chosen" and round-trips a choice', async () => {
     const path = join(await mkdtemp(join(tmpdir(), 'briefy-cfg-')), 'config.json');
-    const defaults = { nativeCodex: { enabled: false, stopAt: null, noticeReset: 0, noticeChoice: '', ordinaryAllowed: null, spendStopped: false }, front: null, policy: 'balanced', pin: '', pins: {}, roles: {}, review: 'on', suggest: 'on', theme: 'clay', repos: [], archived: [], fullAuto: [], dials: {}, efforts: {}, workerModels: {}, publishing: {}, fastMode: '', modelFallback: '', keepChat: '', prReviews: [], linearTeams: {}, marks: 'dots', slack: { folder: '', user: '', channel: '' }, schedules: [], sizes: {}, limits: {}, relay: { url: '', id: '', pushTickets: [], activityTickets: [], activityEndedAt: 0, summaryAt: '', summarySent: 0 }, endpoints: [], keys: {}, keyLimits: {}, context: [], browser: { port: 0, token: '', always: '' }, eye: { local: false }, onboarding: { toured: '', tips: [] }, learn: { idle: false, decisions: false }, update: { check: true, auto: true, prices: true, latest: '', checkedAt: 0, snoozedUntil: 0, snoozes: 0, ran: '' }, whenOut: {}, scale: { egressThread: true, egressTokens: true, tunnels: null, pinLocal: true, releaseRooms: true, holderBundle: true, holderTolerant: true, rollingUpdate: true, weighFootprint: true, countFollowsMemory: false, subscriptions: true, keptCards: true }, off: [] };
+    const defaults = { nativeCodex: { enabled: false, stopAt: null, noticeReset: 0, noticeChoice: '', ordinaryAllowed: null, spendStopped: false }, front: null, policy: 'balanced', pin: '', pins: {}, roles: {}, review: 'on', suggest: 'on', theme: 'clay', repos: [], archived: [], fullAuto: [], dials: {}, efforts: {}, workerModels: {}, planMoves: {}, publishing: {}, fastMode: '', modelFallback: '', keepChat: '', prReviews: [], issuesOff: [], linearTeams: {}, marks: 'dots', slack: { folder: '', user: '', channel: '' }, schedules: [], sizes: {}, limits: {}, relay: { url: '', id: '', pushTickets: [], activityTickets: [], activityEndedAt: 0, summaryAt: '', summarySent: 0 }, endpoints: [], keys: {}, keyLimits: {}, context: [], browser: { port: 0, token: '', always: '' }, eye: { local: false }, onboarding: { toured: '', tips: [] }, learn: { idle: false, decisions: false }, update: { check: true, auto: true, prices: true, latest: '', checkedAt: 0, snoozedUntil: 0, snoozes: 0, ran: '' }, whenOut: {}, scale: { egressThread: true, egressTokens: true, tunnels: null, pinLocal: true, releaseRooms: true, holderBundle: true, holderTolerant: true, rollingUpdate: true, weighFootprint: true, countFollowsMemory: false, subscriptions: true, keptCards: true }, off: [] };
     expect(await readConfig(path)).toEqual({ ...defaults, planChat: false });
     expect((await writeConfig(path, { front: 'x:y' })).ok).toBe(true);
     expect(await readConfig(path)).toEqual({ ...defaults, planChat: false, front: 'x:y' });
@@ -141,10 +141,10 @@ describe('config', () => {
   it('runs every feature until its word is turned off, and keeps each word alone', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'briefy-cfg-off-')), path = join(dir, 'config.json');
     // No file, and a file written before the list existed: every feature is on.
-    expect(await Promise.all(FEATURES.map((f) => featureOff(f, join(dir, 'never-written.json'))))).toEqual([false, false]);
+    expect(await Promise.all(FEATURES.map((f) => featureOff(f, join(dir, 'never-written.json'))))).toEqual([false, false, false]);
     await writeFile(path, JSON.stringify({ review: 'off', relay: { url: 'https://relay.example.com', id: 'mac' } }));
-    expect(FEATURES.map((f) => featureOn({ off: [] }, f))).toEqual([true, true]);
-    expect(await featuresSaid(path)).toBe('features · the phone link on · made files on · /settings phone|files on|off');
+    expect(FEATURES.map((f) => featureOn({ off: [] }, f))).toEqual([true, true, true]);
+    expect(await featuresSaid(path)).toBe('features · the phone link on · made files on · GitHub issue intake on · /settings phone|files|issues on|off');
     // Off is one word kept in the list, said with what it stops; the other features and settings stay as they were.
     expect(await featureSaid(['files', 'off'], path)).toEqual({ ok: true, value: 'made files off: a check keeps no files, and a chat line’s files are not measured · /settings files on brings it back' });
     expect((await featureSaid(['phone', 'off'], path))?.ok).toBe(true);
@@ -163,11 +163,11 @@ describe('config', () => {
     // A word that is no feature is some other setting's line; a feature with any other word after it is refused.
     expect(await featureSaid(['plan-chat', 'on'], path)).toBeNull();
     expect(await featureSaid([], path)).toBeNull();
-    expect(await featureSaid(['files', 'maybe'], path)).toEqual({ ok: false, error: 'usage: /settings phone|files on|off' });
-    expect(await featureSaid(['files', 'off', 'now'], path)).toEqual({ ok: false, error: 'usage: /settings phone|files on|off' });
+    expect(await featureSaid(['files', 'maybe'], path)).toEqual({ ok: false, error: 'usage: /settings phone|files|issues on|off' });
+    expect(await featureSaid(['files', 'off', 'now'], path)).toEqual({ ok: false, error: 'usage: /settings phone|files|issues on|off' });
     // A word an older build kept, `films`, is no feature now: its file still reads whole, and the word stays in it.
     await writeFile(path, JSON.stringify({ review: 'off', off: ['films', 'phone'] }));
-    expect(await featuresSaid(path)).toBe('features · the phone link off · made files on · /settings phone|files on|off');
+    expect(await featuresSaid(path)).toBe('features · the phone link off · made files on · GitHub issue intake on · /settings phone|files|issues on|off');
     expect((await featureSaid(['phone', 'on'], path))?.ok).toBe(true);
     expect([(await readConfig(path)).off, (await readConfig(path)).review]).toEqual([['films'], 'off']);
     expect(await featureSaid(['films', 'off'], path)).toBeNull();

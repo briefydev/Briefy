@@ -308,8 +308,10 @@ const finalSource = (raw: unknown, context: ReportContext | undefined): unknown 
   if (typeof raw !== 'string') return raw;
   const text = raw.trim();
   const json = parseJson(text);
-  if (json !== null || context === undefined) return json;
-  if (context.checkpoint === true || text.startsWith('```')) return objectIn(text);
+  if (json !== null) return json;
+  if (text.startsWith('```')) return objectIn(text);
+  if (context === undefined) return null;
+  if (context.checkpoint === true) return objectIn(text);
   if (text === '' || text === 'null' || text.startsWith('{') || text.startsWith('[')) return null;
   return { kind: 'report', summary: headlineOf(text), notes: text };
 };

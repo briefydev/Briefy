@@ -13,12 +13,12 @@
 // selected; no reply's or person's words name it.
 import { route } from '../core/router.js';
 import { resumeLift, stoppedByYou } from '../core/words.js';
-import { LEGACY_WORK_FAILED_NOTICE, WORK_FAILED_NOTICE } from './screens/news-said.js';
 import type { Keyed } from './state.js';
 import type { TaskNode, Tree } from './tree.js';
 import type { Guess } from './fix-guess.js';
 import { reviewOut } from './screens/board-waits.js';
 import { madeAsk, madeIn, type MadeHeld } from '../core/made.js';
+import type { NewsAbout } from '../core/events.js';
 
 export type Chip = {
   readonly key: string;
@@ -33,6 +33,8 @@ export type OfferInput = {
   readonly reply: string;
   /** The line that asked for it — yours, or the daemon's news. */
   readonly said: string;
+  /** Where `said` is the daemon's news: what each of its lines is about, as the daemon sent it (`turn.started.news`). */
+  readonly news?: readonly NewsAbout[];
   /** The board's rows, as the tree holds them: the state decides the chip. */
   readonly tasks: readonly { readonly taskId: string; readonly state: string; readonly paused: boolean; /** The branch it lands on (task row 123), '' or absent where not said. */ readonly landsOn?: string; /** The goal it belongs to, which lands it; '' or absent for a task of its own. */ readonly goal?: string; /** What its review counted (`board-row.ts rowReview`); absent where none read it. */ readonly review?: { readonly blocking: number; readonly other: number }; /** The fix task its review filed (`task.reviewed` `fixTaskId`): its findings are that task's now. */ readonly fixedBy?: string; /** The mode it was filed in ('' unknown): a plan or a review has nothing of its own to merge. */ readonly mode?: string; /** **Its take, as you are asked it**, where it made a file (`core/made.ts madeAsk`): `Your film is ready — … Keep it as final?`. */ readonly ask?: string; /** Its review is out now (`stage` `review`, as the sidebar reads it): what it finds is not in yet. */ readonly reviewing?: boolean; /** No plain resume carries it on (`words.ts resumeHold`). */ readonly held?: boolean; /** A stop you made (`words.ts stoppedByYou`): no resume is offered under it. */ readonly stopped?: boolean }[];
   readonly selected: string | null;
@@ -43,9 +45,6 @@ export type OfferInput = {
   readonly reopened?: boolean;
 };
 
-/** Briefy's own news turn, and the task its line opens on (`event: task #3 done — …`), in the shape the daemon writes. */
-const NEWS = 'event: ';
-const NEWS_TASK = /^event: task #(\d+)\b/u;
 /** **The turns whose answer can be about the work**, so the row the sidebar has selected may stand in for a
  *  task the words never named. Every other kind the router settles on its own is an answer about something
  *  else, and the selection is not its address. */
@@ -66,7 +65,7 @@ const inherits = (said: string): boolean => ABOUT_WORK.has(route(said).kind);
  *  about the work at all. */
 const taskOf = (i: OfferInput): string | null => {
   if (i.memory === true) return null;
-  return NEWS_TASK.exec(i.said)?.[1] ?? (inherits(i.said) ? i.selected ?? (i.reopened === true ? waitingTake(i) : null) : null);
+  return i.news?.[0]?.taskId ?? (inherits(i.said) ? i.selected ?? (i.reopened === true ? waitingTake(i) : null) : null);
 };
 
 /** **The one take still waiting on you** (the walk, 2026-11-30): `Your film is ready — …. Keep it as final?` stood only
@@ -146,7 +145,7 @@ export const offersOf = (i: OfferInput): readonly Chip[] => {
   const id = taskOf(i);
   const row = id === null ? undefined : i.tasks.find((t) => t.taskId === id);
   const findings = forFindings(id, row);
-  const failed = i.said.startsWith(NEWS) && (WORK_FAILED_NOTICE.test(i.said) || LEGACY_WORK_FAILED_NOTICE.test(i.said));
+  const failed = i.news?.some((n) => n.failed === true) === true;
   const notYet = blocks(row) || failed;
   // A take of what the work made says the file, and keeps it as final: the same key, the same line (the owner, 2026-11-29).
   const task = id !== null && row !== undefined ? forTask(id, row).filter((chip) => !notYet || chip.key !== 'm').map((chip) => (chip.key === 'm' && row.ask !== undefined ? { ...chip, label: row.ask } : chip)) : [];
@@ -164,6 +163,9 @@ export const offerRow = (tree: { readonly tasks: Readonly<Record<string, Pick<Ta
   return { taskId, state: t.state, paused: t.paused.open > 0, landsOn: t.landsOn, goal: t.goal, mode: t.mode, reviewing: reviewOut(t), ...(t.state === 'failed' && stoppedByYou(t.summary) ? { stopped: true } : {}), ...(t.review?.state === 'reviewed' ? { review: t.review } : {}), ...(t.fixedBy === undefined ? {} : { fixedBy: t.fixedBy }), ...(ask === null ? {} : { ask }) };
 };
 
+/** What the daemon's news that asked was about, as it sent it: nothing for a line of yours. */
+const newsIn = (said: Keyed | undefined): Pick<OfferInput, 'news'> => (said?.kind === 'note' && said.about !== undefined ? { news: said.about } : {});
+
 /** The latest reply's chips, off the room and the tree (R7: one reading for the frame and for the keys): the
  *  last reply that has settled, the line that asked before it — yours, or the daemon's note — and the board.
  *  None while the reply is still streaming, and none once the conversation has moved past it. */
@@ -174,7 +176,7 @@ export const latestOffer = (o: { readonly lines: readonly Keyed[]; readonly tree
   const asked = o.lines.slice(0, at).findLastIndex((l) => l.kind === 'you' || l.kind === 'note');
   const said = o.lines[asked];
   const tasks = o.tree.order.map((taskId) => offerRow(o.tree, taskId, o.made));
-  return offersOf({ reply: reply.text, said: said?.kind === 'you' || said?.kind === 'note' ? said.text : '', tasks, selected: o.selected, memory: reply.memory === true, reopened: reply.seq < (o.heardFrom ?? -Infinity) }).map((chip) => ({ ...chip, at: reply.seq }));
+  return offersOf({ reply: reply.text, said: said?.kind === 'you' || said?.kind === 'note' ? said.text : '', ...newsIn(said), tasks, selected: o.selected, memory: reply.memory === true, reopened: reply.seq < (o.heardFrom ?? -Infinity) }).map((chip) => ({ ...chip, at: reply.seq }));
 };
 
 type Open = { readonly draft: string; readonly focus: string; readonly attached: string | null; readonly busy: boolean; readonly popup: boolean; readonly card: boolean };

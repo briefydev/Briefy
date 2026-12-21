@@ -11,7 +11,7 @@ import { isAbsolute, relative, resolve } from 'node:path';
 import type { HookCallback, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { isObject } from '../core/schema.js';
 import { covered, declaredChecks, takesTests, type DeclaredCheck } from '../harness/checks.js';
-import { lookFirst, shellJail, type Look } from '../harness/shell.js';
+import { lookFirst, shellJail, type ShellRun } from '../harness/shell.js';
 import { NO_JAIL_STARTED } from '../harness/shell-look.js';
 import { CHECKED_ID, isCode } from '../harness/turn-checked.js';
 import { RAW } from '../core/budgets.js';
@@ -53,11 +53,11 @@ export type Checking = { readonly known: (cwd: string) => Promise<readonly Decla
 
 const knownChecks = async (cwd: string): Promise<readonly DeclaredCheck[]> => (await declaredChecks(cwd, 'HEAD')).checks;
 
-/** A look's run as the check's end. Words that look like a refusal are no proof the jail refused: the red stands, noted. */
-export const ranOf = ({ run, needs }: Look): Ran | null => {
+/** A look's run as the check's end: a red stands as it was printed. */
+export const ranOf = (run: ShellRun): Ran | null => {
   // A run stopped at its time limit, or whose jail never started, says nothing about the code.
   if (!run.ok && (run.output.startsWith(NO_JAIL_STARTED) || run.output.trimEnd().endsWith(TIMED_OUT))) return null;
-  return { ok: run.ok, output: run.ok || needs === null ? run.output : `${run.output}\n· note: this may be the jail refusing something: ${needs}` };
+  return { ok: run.ok, output: run.output };
 };
 const jailedRun = async (cwd: string, command: string): Promise<Ran | null> => ((await shellJail(cwd)).ok ? ranOf(await lookFirst(cwd, command)) : null);
 

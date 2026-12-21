@@ -125,7 +125,7 @@ export const pairingResult = z.string();
 export const frontParams = z.object({ id: z.string().min(1), fresh: z.boolean().optional() });
 /** `priced`: in the R23 table; a row a sign-in offers beyond it says "price unknown" on an API key (2026-09-16).
  *  `local`: a model on this machine, $0 (D18) — a client older than the word reads the row as unknown, not as paid. */
-const frontOption = z.object({ id: z.string(), model: z.string(), mark: z.string().default(''), short: z.string().default(''), quota: z.enum(['plan', 'api', 'local']), priced: z.boolean().default(true), selected: z.boolean(), /** What pays for it, by name (task row 125). */ paid: z.string().optional(), /** Default connection whose allowance this front shares with its CLI rooms. */ allowanceAdapter: z.string().optional(), /** Public installed-CLI facts; null means unknown, absence means an older daemon or a legacy row. */ login: z.object({ signedIn: z.boolean().nullable(), billing: z.enum(['plan', 'api']).nullable(), plan: z.string().nullable() }).optional() });
+const frontOption = z.object({ id: z.string(), model: z.string(), mark: z.string().default(''), short: z.string().default(''), quota: z.enum(['plan', 'api', 'local']), priced: z.boolean().default(true), selected: z.boolean(), /** What pays for it, by name (task row 125). */ paid: z.string().optional(), /** Default connection whose allowance this front shares with its CLI rooms. */ allowanceAdapter: z.string().optional(), /** Public installed-CLI facts; null means unknown, absence means an older daemon or a legacy row. */ login: z.object({ signedIn: z.boolean().nullable(), billing: z.enum(['plan', 'api']).nullable(), plan: z.string().nullable() }).optional(), /** A local model's window as Ollama will serve it; null where it picks one only as it loads the model, absent for any other row. */ window: z.number().nullable().optional() });
 /** One role's row (16.5): what answers it, which rule decided, and the picker row that stands for it ('' = none). */
 /** `sizes`: what the role runs on smaller tasks where that is not `model` (`harness/roles.ts withSizes`); absent from an older daemon. */
 const roleRow = z.object({ role: z.string(), model: z.string(), by: z.string(), why: z.string(), front: z.string(), sizes: z.array(z.object({ size: z.string(), model: z.string() })).optional() });
@@ -433,7 +433,7 @@ export const settingsView = z.object({
   maskedLogins: z.number().default(0),
   /** Briefy holds a ChatGPT plan (task row 106, `providers/chatgpt-plan.ts`) — asked without opening it; `/chatgpt` says whose. */
   chatgpt: z.boolean().default(false),
-  /** The features switched off (`/settings phone|files off`, `config.ts featureOn`). */
+  /** The features switched off (`/settings phone|files|issues off`, `config.ts featureOn`). */
   off: z.array(z.string()).default([]),
   nativeCodex: z.object({ enabled: z.boolean(), stopAt: z.number().nullable(), noticeChoice: z.string(), command: z.string(), usage: nativeUsageSchema.nullable() }).optional(),
   /** Your own API keys (task row 109): name, on or off, and where each comes from — never a key. Absent from an older daemon. */
