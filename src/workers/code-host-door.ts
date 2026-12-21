@@ -1,9 +1,10 @@
-// **Code hosts, read-only to a worker** (plan S1, the Rule of Two). GitHub, GitLab, Bitbucket and npm are on the egress
-// list, so every worker reaches them without a card — a clone, a fetch, an install. Inside TLS the proxy could not tell
-// a fetch from a push, so a token a worker found in its checkout had a way out: `git push`, a gist, `npm publish`. A
-// worker never needs to write there: Briefy delivers its work itself, from the daemon, behind its own gate. So these
-// hosts are met at a TLS door (as a room's login is, `login-mask-tls.ts`) on a certificate an authority of the daemon's
-// signs — for these domains alone (name constraints) — and every call inside is read before it goes on: reads pass,
+// **Code hosts, read-only to a worker** (plan S1, the Rule of Two). GitHub, GitLab, Bitbucket and the package registries
+// are on the egress list, so every worker reaches them without a card — a clone, a fetch, an install. Inside TLS the
+// proxy could not tell a fetch from a push, so a token a worker found in its checkout had a way out: `git push`, a gist,
+// a package published or taken down. A worker never needs to write there: Briefy delivers its work itself, from the
+// daemon, behind its own gate. So these hosts are met at a TLS door (as a room's login is, `login-mask-tls.ts`) on a
+// certificate an authority of the daemon's signs — for these domains alone (name constraints) — and every call inside
+// is read before it goes on: reads pass,
 // `git fetch`'s upload-pack POST passes, and a push or any other write is refused 403 with the reason. No login header
 // rides through: a token the worker found authenticates nothing here, a read included. The worker
 // trusts that authority through the bundle its environment names (`codeHostTrust`): the Mozilla roots Node carries,
@@ -21,8 +22,9 @@ import { roomAuthority, type Authority, type Sealed } from './room-authority.js'
 import { tryCatch } from '../core/result.js';
 import { pidThere } from '../pid.js';
 
-/** The hosts a worker may read and never write, with every subdomain: where a planted token could publish. */
-const CODE_HOSTS: readonly string[] = ['github.com', 'gitlab.com', 'bitbucket.org', 'npmjs.org', 'npmjs.com', 'yarnpkg.com'];
+/** The hosts a worker may read and never write, with every subdomain: where a planted token could publish. PyPI by
+ *  the hosts it takes uploads on, so its reads stay tunnelled. */
+const CODE_HOSTS: readonly string[] = ['github.com', 'gitlab.com', 'bitbucket.org', 'npmjs.org', 'npmjs.com', 'yarnpkg.com', 'upload.pypi.org', 'test.pypi.org', 'crates.io', 'rubygems.org'];
 const READS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
 const FORBIDDEN = 403;
 /** The headers a login rides in, dropped from every call the door carries. */
@@ -85,7 +87,7 @@ export const codeHostTrust = (): Readonly<Record<string, string>> => {
   if (codeHostAuthority() === null) return {};
   void codeHostReady();
   const bundle = bundleFile();
-  return { SSL_CERT_FILE: bundle, GIT_SSL_CAINFO: bundle, CURL_CA_BUNDLE: bundle, REQUESTS_CA_BUNDLE: bundle, NODE_EXTRA_CA_CERTS: bundle, npm_config_cafile: bundle };
+  return { SSL_CERT_FILE: bundle, GIT_SSL_CAINFO: bundle, CURL_CA_BUNDLE: bundle, REQUESTS_CA_BUNDLE: bundle, NODE_EXTRA_CA_CERTS: bundle, npm_config_cafile: bundle, CARGO_HTTP_CAINFO: bundle };
 };
 
 /** One call through the door: refused with its reason, or carried on to the host as it came. */
