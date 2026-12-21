@@ -79,6 +79,9 @@ const schema = z.object({
    *  `move` · `wait` · '' while never asked. Whether a task may go to the next model of the same login is theirs to
    *  say — once, for every repo; a word this build does not know is never asked. */
   modelFallback: z.string().default(''),
+  /** Each folder's answer to the card asked before work moves off the worker you chose (`harness/plan-move.ts`):
+   *  `move` · `wait`; a folder never asked is absent. */
+  planMoves: z.record(z.string(), z.string()).default({}),
   /** The owner's one answer to keeping today's API or ChatGPT chat: '' while never asked.
    *  Kept separately from the model-fallback answer so neither choice overwrites the other. */
   keepChat: z.string().default(''),

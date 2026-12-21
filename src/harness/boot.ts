@@ -23,7 +23,7 @@ import { folderKey } from '../core/same-path.js';
 import { detectAuth, type AuthStatus } from '../providers/auth.js'; import { answers } from '../providers/answers.js';
 import { registeredNativeLogin } from './native-login.js';
 import { toolsFor } from '../tools/index.js';
-import { loginMasksReady, weighBy } from '../workers/index.js';
+import { loginMasksReady, signedOutWorkers, weighBy } from '../workers/index.js';
 import { holdsPlan, planOn } from '../providers/chatgpt-plan.js';
 import { regroundAll } from '../workers/room-vt.js';
 import { createWarmth, type Warmth } from '../workers/warmth.js';
@@ -196,7 +196,7 @@ export const attachRepo = async (shared: Shared, o: BootOptions): Promise<Result
   const roles = (): Readonly<Partial<Record<Role, string>>> => rolesIn(shared.config(), folder);
   // The `/suggest` word (task row 96): the boot's own where it fixes one; an eval's or a test's store guesses nothing.
   const suggestNow = (): SuggestMode => o.suggest ?? (o.db === ':memory:' ? 'off' : suggestModeOf(shared.config().suggest));
-  const roleDeps: RoleDeps = { chosen: roles, front: () => frontRef.current?.candidate ?? '', fronts: () => frontRef.current?.candidates() ?? [], workerModel: () => workerModelOf(shared.config(), folder) };
+  const roleDeps: RoleDeps = { chosen: roles, front: () => frontRef.current?.candidate ?? '', fronts: () => frontRef.current?.candidates() ?? [], workerModel: () => workerModelOf(shared.config(), folder), signedOut: () => signedOutWorkers(auth) };
   // **Where this repo stands with full-auto** (part E item 3, split 3). Derived from the dial and the one bit
   // the config keeps, every time it is asked — a state of its own, stored beside the dial, is a state that can
   // disagree with the dial the owner is looking at, and that is the one thing this item cannot afford.

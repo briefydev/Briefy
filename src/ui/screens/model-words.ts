@@ -3,6 +3,7 @@
 import type { Role } from '../../core/roles.js';
 import type { FrontListResult } from '../../core/rpc.js';
 import { shortOf, shortOfIdentity } from '../../providers/models.js';
+import { windowWord } from '../../providers/local-window.js';
 
 type Front = FrontListResult['fronts'][number];
 type RoleRow = FrontListResult['roles'][number];
@@ -12,7 +13,7 @@ type RoleRow = FrontListResult['roles'][number];
  *  telling you something you would otherwise go looking for. **Words a first day reads** (first-time walk,
  *  2026-11-28): `follows you` sat on a reviewer that is kept off the worker's model, and `measured in this repo` on a
  *  worker said nothing a newcomer could use. */
-const WHY: Readonly<Record<string, string>> = { 'chosen for this role': 'chosen', 'follows the model you chose': 'same as your chat', 'measured in this repo': 'did the most work here', 'fell back': 'fell back — not installed', 'key off': 'your API key is off' };
+const WHY: Readonly<Record<string, string>> = { 'chosen for this role': 'chosen', 'follows the model you chose': 'same as your chat', 'measured in this repo': 'did the most work here', 'fell back': 'fell back — not installed', 'key off': 'your API key is off', 'signed out': 'not signed in here' };
 /** The reviewer follows your chat's family on a model the worker is not on (`roles.ts independent`). */
 const APART = 'never the worker’s model';
 const whyOf = (row: RoleRow): string => (row.role === 'reviewer' && row.by === 'follows the model you chose' ? APART : WHY[row.by] ?? row.by);
@@ -52,7 +53,7 @@ const loginSaid = (login: NonNullable<Front['login']>): string => {
 
 /** `said`: the group's heading says the sign-in (`picker-rows.ts`), so the row keeps its glyph and what is its own. */
 export const rideOf = (x: Front, o: { readonly said?: boolean; readonly why?: string } = {}): string => {
-  const words = [x.login === undefined ? (o.said === true ? '' : RIDE[x.quota]) : loginSaid(x.login), x.quota === 'api' && !x.priced ? 'price unknown' : '', o.why ?? ''].filter((w) => w !== '');
+  const words = [x.login === undefined ? (o.said === true ? '' : RIDE[x.quota]) : loginSaid(x.login), x.quota === 'api' && !x.priced ? 'price unknown' : '', x.window === undefined ? '' : windowWord(x.window), o.why ?? ''].filter((w) => w !== '');
   return [x.mark, words.join(' · ')].filter((w) => w !== '').join(' ');
 };
 

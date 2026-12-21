@@ -95,7 +95,9 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
    and no CLI, your first line asks which of its models answers. With neither, the welcome card,
    your first line and `briefy doctor` say so and give the ways on: install a CLI and sign in with it, add a key with
    `/key`, run a local model on Ollama, or add a model server with `/model add`: each stands in `/model` beside your
-   CLIs. With a ChatGPT plan in Briefy as your chat, your first line asks first whether to keep that chat.
+   CLIs. With a ChatGPT plan in Briefy as your chat, your first line asks first whether to keep that chat. Each new
+   folder asks once which model answers there; a model of your own you chose in another folder is offered first, and
+   the answer is kept for that folder.
 4. **Watch it work.** Workers on the left, sorted by what needs you; the chat in the middle; the board on the right
    with **Needs you**, **Working**, **Landing**, **Pull requests** and **Done today**. Below
    full-auto, a card asks before most risky steps.
@@ -332,7 +334,12 @@ your plan only once OpenAI has issued the token. Where OpenAI turns the sign-in 
 tab, as OpenAI's page for apps says to, and OpenAI's page then says why: a plan that apps may not use (a Free plan, when
 this was tried) ends there, and nothing is kept. Local models on
 Ollama and any OpenAI-compatible server (`/model add <name> <url>`) work too; they answer the chat, not workers. Until
-Ollama lists a pulled model, Briefy's picker ends with one row that says how to get one. `/model` opens the picker, one
+Ollama lists a pulled model, Briefy's picker ends with one row that says how to get one. The picker and `briefy doctor`
+show the window Ollama will serve each local model at; Briefy's chat needs 32,768 tokens, so a smaller window, or one
+Ollama picks only as it loads the model (4,096 tokens with less than 23 GiB of GPU memory), is marked with the fix:
+start Ollama with `OLLAMA_CONTEXT_LENGTH=32768`. When the worker you chose for a role is not signed in inside Briefy
+or no longer here, `/model` says which, and before work runs on another model a card asks once per folder whether it
+may; `/role worker auto` runs it on what is here. `/model` opens the picker, one
 tab per role; `/models` prints every model and what each role runs on, including the model smaller tasks run on;
 `/role reviewer <model>` changes one.
 

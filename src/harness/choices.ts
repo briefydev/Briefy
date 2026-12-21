@@ -11,7 +11,7 @@ import { oneAtATime } from '../core/serialize.js';
 import { asPolicy, type Policy } from './assign.js';
 import type { BootOptions } from './booted.js';
 import type { CockpitSizes } from '../core/rpc.js';
-import { spawns, type Role, type RoleRow } from './roles.js';
+import { LOST_BY, spawns, type Role, type RoleRow } from './roles.js';
 import { err, ok, type Result } from '../core/result.js';
 import { asAdapterId, onModelServer, retiredAdapterNotice, runsNoWorker, splitIdentity, workerOfCliRow, workerOfFront } from '../workers/adapter.js';
 import type { Store, TaskRow } from '../memory/store.js';
@@ -241,7 +241,7 @@ export const roleSaid = (row: RoleRow | undefined, role: string, model: string):
   if (model === '') return `${role} follows the precedence again: ${row === undefined ? ' · ' : `${row.model} · ${row.by}`}`;
   const line = role === 'worker' ? asWorkerModel(model) : null;
   if (line !== null && line !== AUTO) return lineSaid(row, line);
-  const lost = row !== undefined && (row.by === 'fell back' || row.by === 'key off');
+  const lost = row !== undefined && LOST_BY.has(row.by);
   return `${role} is ${model}${lost ? ` — but nothing here has it, so ${row.model} answers: ${row.why}` : onLine(row, model)}`;
 };
 
