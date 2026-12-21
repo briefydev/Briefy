@@ -30,13 +30,18 @@ import { tools } from '../../tools/index.js';
 import type { ToolContext } from '../../tools/types.js';
 import { commitAll, fixtureRepo, gitIn } from '../../workers/fixture.js';
 import { caseGroup, held, OK_COLUMN, readyToMerge, runEval, write, type Checks } from '../kit.js';
-import { said } from '../front-fixture.js';
 import { mustBoot, NO_AUTH } from '../scripted.js';
 
 /** A repo whose declared check always passes: the merge's own gate is not what this eval is about, and a flaky
  *  one would read as a refusal that has nothing to do with who asked. */
 const REPO = { '.briefy.json': JSON.stringify({ checks: [{ name: 'guard', run: 'node -e "process.exit(0)"' }] }), 'README.md': 'e134\n' };
 const BRANCH = 'briefy/task-1';
+
+/** A line run on the front, answered in the command's own words, as a developer would type it. */
+const said = async (b: Booted, line: string): Promise<string> => {
+  const r = await b.front.run(line);
+  return r.ok ? r.value.text : r.error;
+};
 const LANDED = 'landed.txt';
 /** Long enough for the card the dial raises to be answered and the one bit to settle — no model, no network. */
 const SETTLE_MS = 50;

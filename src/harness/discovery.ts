@@ -202,17 +202,6 @@ export const serveDiscovery = (models: Asking): (() => void) => {
  *  or an eval boot) nothing serves, and this resolves at once: those boots never asked behind themselves either. */
 export const fitDiscovered = (wanted: readonly string[]): Promise<void> => serving?.fit(wanted) ?? Promise.resolve();
 
-/** **A kept list made fit before a pick is judged by it, where the caller can wait and no daemon asks** (2026-11-16):
- *  the same rule the daemon asks by (`askingWhenStale`) — an hour old, or `unfit` for its binaries or for the picks
- *  about to be made (`wanted`, beside the saved ones) — asked here once and waited for, so the pick is refused only on
- *  what the sign-ins say today. The bench is such a caller (`evals/e162/briefy-settings.ts`): it loaded its home's file
- *  and never asked, and its home had to be written by hand. A boot does not wait here (R1): the daemon asks behind it
- *  (`asking`). A scripted run reaches no vendor, so it asks nothing; an ask that fails is a line in the log, and the
- *  kept list stands. */
-export const healDiscovered = async (o: Refresh & { readonly wanted?: readonly string[] }): Promise<void> => {
-  if (o.auth.scripted !== true) await asking(o).fit(o.wanted ?? []);
-};
-
 /** One door's answer folded into the catalog the sign-ins filled, kept and said — an endpoint's (`/model add`), a key's
  *  (`/key`, task row 109). Everything else the catalog holds stays: what each model can do, the binaries the lists came
  *  from — and the day the sign-ins were asked (2026-11-16): one door's answer is not theirs. Dated by its one door, a

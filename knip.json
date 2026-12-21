@@ -3,8 +3,6 @@
   "entry": [
     "src/evals/*/run.ts",
     "src/evals/e72/vendor.ts",
-    "src/evals/e162/compare.ts",
-    "src/evals/e162/mine.ts",
     "scripts/*.{mts,mjs}",
     "extension/background.ts",
     "extension/options.ts",
@@ -37,11 +35,7 @@
     "mkfifo",
     "openssl",
     "pgrep",
-    "sips",
-    "footprint",
-    "go",
     "ssh-keygen",
-    "perl",
-    "du"
+    "perl"
   ]
 }

@@ -37,7 +37,7 @@ const without = (history: readonly ChatMessage[], oldest: number): readonly Chat
 
 /** **Masking, switched off for a bench arm** (plan S6 lever 2 and S8, a removal test): `BRIEFY_MASK_OUTPUTS=0` shows
  *  every output whole and asks the vendor to clear none. Unset outside a bench run. */
-export const maskingOn = (): boolean => process.env['BRIEFY_MASK_OUTPUTS'] !== '0';
+const maskingOn = (): boolean => process.env['BRIEFY_MASK_OUTPUTS'] !== '0';
 
 /** What a request to `provider` carries of the history: all of it and the count to clear, where the vendor clears;
  *  the outputs masked here, everywhere else. */

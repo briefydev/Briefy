@@ -15,15 +15,6 @@ const launch = z.object({ launchId: z.uuid().nullable(), pid: positive, origin: 
 const observed = z.object({ profile: z.string().min(1), workerHome: z.string().min(1).nullable().optional(), owner: launch.nullable(), environmentId: z.string().min(1), threadId: z.string().min(1) });
 const shape = z.object({ kind: z.literal(NATIVE_ASSIGNMENT_RECEIPT), route: z.literal('codex-native'), id: z.uuid(), taskId: z.string().min(1), ownerRevision: positive, ownerToken: z.string().min(1), workerId: z.string().min(1), leg: z.string().min(1), runtime: z.object({ version: z.string().min(1), sha256: z.string().regex(/^[a-f0-9]{64}$/u) }), state: z.enum(['intent', 'observed', 'closed']), attempts: z.array(z.object({ id: z.uuid(), request: z.string().min(1).optional(), observed: observed.optional() })), closedAt: z.number().optional() });
 type NativeAssignmentRecord = z.infer<typeof shape>;
-/** Nonsecret runtime metadata only after a recorded startup observation; intent alone proves no execution. */
-export const assignmentRuntime = (body: string): { readonly key: string; readonly taskId: string; readonly workerId: string; readonly runtime: NativeAssignmentStart['runtime'] } | null => {
-  try {
-    const value: unknown = JSON.parse(body);
-    const parsed = shape.safeParse(value);
-    if (!parsed.success || !parsed.data.attempts.some((attempt) => attempt.observed !== undefined)) return null;
-    return { key: `native-assignment:${parsed.data.id}`, taskId: parsed.data.taskId, workerId: parsed.data.workerId, runtime: parsed.data.runtime };
-  } catch { return null; }
-};
 type Claimed = { readonly id: string; readonly ownerRevision: number; readonly ownerToken: string };
 const unstarted = (body: string, claim: Claimed): boolean => {
   const parsed = attempt(() => shape.parse(JSON.parse(body)));

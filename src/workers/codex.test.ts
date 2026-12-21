@@ -18,11 +18,6 @@ import { bootHarness } from '../harness/fixture.js';
 import { createCompiler } from '../harness/spec-expand.js';
 import { parseSpec, splitSpec } from '../harness/spec.js';
 import * as checks from '../harness/checks.js';
-import * as childProcess from 'node:child_process';
-import * as files from 'node:fs/promises';
-import { promisify } from 'node:util';
-import { codexPrintRun, codexRunUsage } from './print-run-codex.js';
-import { cliSession } from '../evals/e162/arm-cli.js';
 import { roomArgs } from './codex-room.js';
 import { join } from 'node:path';
 import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -34,69 +29,6 @@ import { isObject } from '../core/schema.js';
 import * as catalogs from './codex-room-catalog.js';
 import { codexTurn } from './codex-turn.js';
 import { packsOf } from './packs.js';
-
-vi.mock('node:child_process', async (real) => {
-  const actual = await real<typeof import('node:child_process')>();
-  return { ...actual, execFile: vi.fn(actual.execFile) };
-});
-vi.mock('node:fs/promises', async (real) => {
-  const actual = await real<typeof import('node:fs/promises')>();
-  return { ...actual, mkdtemp: vi.fn(actual.mkdtemp), readFile: vi.fn(actual.readFile), rm: vi.fn(actual.rm) };
-});
-
-// A JSONL run: two completed turns, a cached read included in input, and reasoning included in output.
-const EXEC_JSON = [
-  '{"type":"thread.started","thread_id":"019-run"}',
-  '{"type":"turn.started"}',
-  '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"working"}}',
-  '{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens":800,"output_tokens":50,"reasoning_output_tokens":20}}',
-  '{"type":"turn.started"}',
-  '{"type":"turn.completed","usage":{"input_tokens":1400,"cached_input_tokens":1100,"cache_write_input_tokens":2,"output_tokens":60,"reasoning_output_tokens":30}}',
-].join('\n');
-
-describe('a plain writing run for E162', () => {
-  it('sums every completed JSON turn once, without counting cached input or reasoning twice', () => {
-    const onUsage = vi.fn();
-    expect(codexRunUsage(EXEC_JSON, onUsage)).toBe(2512);
-    expect(onUsage.mock.calls).toEqual([[[{ input: 1000, output: 50, cacheRead: 800, cacheWrite: 0 }, { input: 1400, output: 60, cacheRead: 1100, cacheWrite: 2 }]]]);
-    expect(codexRunUsage('{"type":"turn.started"}\n')).toBeNull();
-  });
-
-  it('runs the writing flags and private environment on the CLI default effort, preserves partial usage, and leaves read-only alone', async () => {
-    const child = new childProcess.ChildProcess();
-    Object.defineProperty(child, 'stdin', { value: null });
-    type Printed = Promise<{ stdout: string; stderr: string }> & { child: childProcess.ChildProcess };
-    const launch = vi.fn<(bin: string, args: readonly string[], options: unknown) => Printed>(() => Object.assign(Promise.resolve({ stdout: EXEC_JSON, stderr: 'model: gpt-6.1-sol\nreasoning effort: high\n' }), { child }));
-    const exec = vi.mocked(childProcess.execFile);
-    Object.defineProperty(exec, promisify.custom, { configurable: true, value: launch });
-    vi.mocked(files.mkdtemp).mockResolvedValue('/fixture/last');
-    vi.mocked(files.readFile).mockResolvedValue('done');
-    vi.mocked(files.rm).mockResolvedValue(undefined);
-    const options = { cwd: '/fixture', line: 'make the change', model: 'gpt-6.1-sol', timeoutMs: 9000 };
-    try {
-      expect(await cliSession({ ...options, home: '/eval/private' }, 'codex')).toEqual({ done: true, text: 'done', error: '', tokens: 2512, legacyTokens: 2512, usd: null, touches: 0, models: ['gpt-6.1-sol'], effort: 'high', effortFrom: 'banner', usage: { input: 500, output: 110, cacheRead: 1900, cacheWrite: 2 } });
-      expect(launch.mock.calls[0]?.slice(0, 2)).toEqual([
-        '/opt/codex/bin/codex',
-        ['exec', '--skip-git-repo-check', '--ephemeral', '-s', 'workspace-write', '--json', '-m', 'gpt-6.1-sol', '-o', '/fixture/last/last.txt', 'make the change'],
-      ]);
-      expect(launch.mock.calls[0]?.[2]).toMatchObject({ cwd: '/fixture', timeout: 9000, env: { BRIEFY_HOME: '/eval/private', PATH: process.env['PATH'] } });
-      launch.mockImplementationOnce(() => Object.assign(Promise.reject(Object.assign(new Error('timed out'), { stdout: EXEC_JSON, stderr: '' })), { child }));
-      expect(await cliSession(options, 'codex')).toMatchObject({ done: false, tokens: 2512, legacyTokens: 2512, error: 'timed out', effort: 'CLI default (not reported)' });
-      expect(await codexPrintRun(options)).toEqual({ done: true, text: 'done', error: '' });
-      expect(launch.mock.calls.at(-1)?.[1]).toEqual(['exec', '--skip-git-repo-check', '--ephemeral', '-s', 'read-only', '-m', 'gpt-6.1-sol', '-o', '/fixture/last/last.txt', 'make the change']);
-      // A pinned effort is passed the way a room passes it, and the row says it was pinned, whatever the banner says.
-      expect(await cliSession({ ...options, effort: 'max' }, 'codex')).toMatchObject({ effort: 'max', effortFrom: 'pinned' });
-      expect(launch.mock.calls.at(-1)?.[1]).toContain('model_reasoning_effort="max"');
-    } finally {
-      Reflect.deleteProperty(exec, promisify.custom);
-      exec.mockReset();
-      vi.mocked(files.mkdtemp).mockReset();
-      vi.mocked(files.readFile).mockReset();
-      vi.mocked(files.rm).mockReset();
-      vi.restoreAllMocks();
-    }
-  });
-});
 
 /** Each client the SDK was asked for, by what it was given. */
 const made = vi.hoisted((): unknown[] => []);

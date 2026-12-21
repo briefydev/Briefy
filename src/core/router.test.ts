@@ -4,13 +4,13 @@ import { describe, expect, it } from 'vitest';
 import { route } from './router.js';
 
 describe('E1 routing corpus', () => {
-  const labelled = z.object({ id: z.string(), input: z.string(), label: z.enum(['chat', 'task', 'memory', 'command']) });
+  const row = z.object({ id: z.string(), input: z.string() });
   const corpus = readFileSync(new URL('../evals/sets/e1.jsonl', import.meta.url), 'utf8')
-    .split('\n').filter((line) => line.trim() !== '').map((line) => labelled.parse(JSON.parse(line)));
+    .split('\n').filter((line) => line.trim() !== '').map((line) => row.parse(JSON.parse(line)));
 
   it('keeps all 265 rows and sends every one to the chat model', () => {
     expect(corpus).toHaveLength(265);
-    expect(corpus.filter((c) => route(c.input).kind !== c.label).map((c) => c.id)).toEqual([]);
+    expect(corpus.filter((c) => route(c.input).kind !== 'chat').map((c) => c.id)).toEqual([]);
   });
 });
 

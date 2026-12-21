@@ -12,7 +12,7 @@ import { catalog, discovered, EMPTY_CATALOG, keepCatalog, setCatalog, type Catal
 import type { Probes } from '../providers/discover.js';
 import { tempDir } from '../workers/fixture.js';
 import { bootFront, type Booted } from './boot.js';
-import { asking, fitDiscovered, healDiscovered, keepEndpoint, landOne, loadDiscovered, refreshDiscovered, serveDiscovery, STALE_MS, type Asking } from './discovery.js';
+import { asking, fitDiscovered, keepEndpoint, landOne, loadDiscovered, refreshDiscovered, serveDiscovery, STALE_MS, type Asking } from './discovery.js';
 import { KEYS } from '../providers/keys.js';
 import { held, recording, savedConfig, turnText } from './fixture.js';
 import type { Picks } from './model-moves.js';
@@ -409,7 +409,7 @@ describe('a kept list that does not fit is asked again before a pick is judged b
     let asks = 0;
     const lines: string[] = [];
     const probes: Probes = { ...PROBES, codex: () => { asks += 1; return Promise.resolve(CATALOG); }, ...o.probes };
-    await healDiscovered({ auth: o.auth ?? SIGNED_IN, bus: createBus(), file: join(await tempDir(), 'models.json'), log: (l) => lines.push(l), clock: () => NOW, wanted: o.wanted ?? [], probes });
+    await asking({ auth: o.auth ?? SIGNED_IN, bus: createBus(), file: join(await tempDir(), 'models.json'), log: (l) => lines.push(l), clock: () => NOW, probes }).fit(o.wanted ?? []);
     return { asks, lines };
   };
 
@@ -437,8 +437,7 @@ describe('a kept list that does not fit is asked again before a pick is judged b
     expect(said.lines).toEqual([expect.stringContaining(`codex: ${bin} has changed since it was kept`)]);
   });
 
-  it('a scripted run asks no vendor, and an ask that fails is a line in the log, never a failed boot', async () => {
-    expect(await healed(EMPTY_CATALOG, { auth: NO_AUTH })).toEqual({ asks: 0, lines: [] });
+  it('an ask that fails is a line in the log, never a failed boot', async () => {
     const failed = await healed(EMPTY_CATALOG, { probes: { pick: () => Promise.reject(new Error('no PATH')) } });
     expect(failed).toEqual({ asks: 0, lines: ['models: asking every sign-in again — never asked', 'models: discovery did not finish — no PATH'] });
   });

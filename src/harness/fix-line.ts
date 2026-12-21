@@ -171,11 +171,7 @@ export const clearNewestAt = async (newest: ClearFix, at: { readonly head: (bran
 };
 
 /** The last of these fixes that landed: a next round is cut from its branch, so what it got right stays. */
-/** Where a row's work is now: the commit it landed as once it was merged — landing takes its branch away (the bench's
- *  oracle found nothing to check out on three runs of 17 November) — else its branch. */
-export const workOf = (row: Pick<TaskRow, 'branch' | 'landed'> | null | undefined): string | null =>
-  row === undefined || row === null ? null : row.landed !== null && row.landed !== '' ? row.landed : row.branch;
-export const landedOf = (fixes: readonly TaskRow[]): TaskRow | undefined => fixes.filter((f) => f.state === 'done' && f.branch !== null && f.branch !== '').at(-1);
+const landedOf = (fixes: readonly TaskRow[]): TaskRow | undefined => fixes.filter((f) => f.state === 'done' && f.branch !== null && f.branch !== '').at(-1);
 
 export type FixAttempt = { readonly fix: Result<string, string> | null; readonly why: string };
 export const noFix = (why: string): FixAttempt => ({ fix: null, why });
