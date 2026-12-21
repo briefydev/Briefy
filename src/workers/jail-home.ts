@@ -85,7 +85,7 @@ const movedConfig = (home: string): string | null => {
 };
 
 /** The paths a jail reads or writes as its own. A folder a room shares is not one: it is opened after the secrets. */
-export const ownedBy = (s: JailSpec): readonly string[] => [s.worktree, ...s.writable, ...s.guarded, ...s.vendor, ...(s.readOnly === undefined ? [] : [s.readOnly.root]), ...(s.closed ?? []), ...(s.temps ?? []), ...[s.scratch, s.goalFiles, s.cache].filter((p) => p !== undefined)];
+const ownedBy = (s: JailSpec): readonly string[] => [s.worktree, ...s.writable, ...s.guarded, ...s.vendor, ...(s.readOnly === undefined ? [] : [s.readOnly.root]), ...(s.closed ?? []), ...(s.temps ?? []), ...[s.scratch, s.goalFiles, s.cache].filter((p) => p !== undefined)];
 
 /** **The line a jail draws through the home**: every dot entry of `homes`, and every entry of a moved `.config`, closed
  *  but `open` (each opened whole) and `through` (the folders above an opened one, listed and nothing more). Each path as
@@ -145,10 +145,12 @@ export const homeRule = (line: HomeLine): readonly string[] => {
 
 /** **The line on bubblewrap**: the home a fresh tmpfs, its other entries and the opened ones bound back read-only, a link
  *  made again as the link it is, parents before what is in them. Read as the home stands at the spawn: an entry made
- *  later is not there, a dot entry or not. Before every other mount into the home. */
-export const homeLayout = (line: HomeLine): readonly string[] => {
+ *  later is not there, a dot entry or not. The mounts go before every other mount into the home; `sealed` after the
+ *  last, so a write to the home is refused as the root's read-only bind refused it, and the writable binds in it stay
+ *  writable (bubblewrap's `--remount-ro` is the one mount, never those under it). */
+const homeLayout = (line: HomeLine): { readonly mounts: readonly string[]; readonly sealed: readonly string[] } => {
   const home = real(line.homes[0] ?? sep);
-  if (home === sep || !isDir(home)) return [];
+  if (home === sep || !isDir(home)) return { mounts: [], sealed: [] };
   const configs = unique(line.configs.map(real)).filter((c) => isDir(c) && !within(home, c));
   const inLine = (p: string): boolean => inHome(home, p) !== null || configs.some((c) => p !== c && within(p, c));
   const show = (p: string): readonly string[] => {
@@ -158,7 +160,7 @@ export const homeLayout = (line: HomeLine): readonly string[] => {
   };
   const opened = [...line.open].filter(inLine).sort((a, b) => a.length - b.length).filter((p, i, all) => !all.slice(0, i).some((o) => within(p, o) && notLink(o)));
   const others = entriesOf(home).filter((name) => !name.startsWith('.')).map((name) => join(home, name));
-  return ['--tmpfs', home, ...others.flatMap(show), ...configs.flatMap((c) => ['--tmpfs', c]), ...opened.flatMap(show)];
+  return { mounts: ['--tmpfs', home, ...others.flatMap(show), ...configs.flatMap((c) => ['--tmpfs', c]), ...opened.flatMap(show)], sealed: [home, ...configs].flatMap((d) => ['--remount-ro', d]) };
 };
 
 /** Never readable by a worker, whatever the home's allow-list opens (`jail-home.ts`), and whether there yet or not: a
@@ -189,7 +191,7 @@ export const lineOf = (s: JailSpec): HomeLine => homeLine(s.home, [paths.home, .
 
 /** The home's line as bubblewrap draws it, where the home is not closed whole: its mounts, and whether a path is there to
  *  be hidden at all. */
-export const homeOnBwrap = (s: JailSpec): { readonly line: HomeLine; readonly layout: readonly string[]; readonly there: (path: string) => boolean } => {
-  const line = lineOf(s), layout = s.closed === undefined ? homeLayout(line) : [], shut = closedBy(line);
-  return { line, layout, there: (path) => layout.length === 0 || !shut(path) };
+export const homeOnBwrap = (s: JailSpec): { readonly line: HomeLine; readonly layout: readonly string[]; readonly sealed: readonly string[]; readonly there: (path: string) => boolean } => {
+  const line = lineOf(s), { mounts, sealed } = s.closed === undefined ? homeLayout(line) : { mounts: [], sealed: [] }, shut = closedBy(line);
+  return { line, layout: mounts, sealed, there: (path) => mounts.length === 0 || !shut(path) };
 };

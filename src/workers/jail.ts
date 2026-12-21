@@ -488,7 +488,8 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: Bri
   // No `--remount-ro` on the hidden directories: the root is already bound read-only, so the only writable
   // places are the binds above and these tmpfs mounts, and a write into a throwaway tmpfs reaches nothing. The
   // remount was also the one operation bubblewrap refused on the runner ("Unable to remount destination with
-  // correct flags"), which took every Linux worker down with it (CI, ubuntu).
+  // correct flags"), which took every Linux worker down with it (CI, ubuntu). The home's own tmpfs is the one
+  // remounted (`home.sealed`), last: a write to the home is refused, as the root's bind refused it.
   return [
     '--die-with-parent', NEW_SESSION,
     '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--tmpfs', TMP,
@@ -511,6 +512,7 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: Bri
     ...shared,
     ...hideFiles,
     ...tmpfs(reals(existing([paths.toolOwners]))),
+    ...home.sealed,
     ...isolated,
     '--setenv', JAILED, 'bwrap',
     ...[...gitEnv(), ...storeEnv(s.store)].flatMap(([name, value]) => ['--setenv', name, value]),

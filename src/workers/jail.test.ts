@@ -1005,8 +1005,13 @@ describe("the home's dot entries", () => {
       }
       expect(rules.reads(join(home, '.other/x'))).toBe(false);
       for (const file of TOOLS) expect(rules.reads(join(home, file)), file).toBe(true);
-      const args = bwrapArgs({ ...spec({ home }), backend: 'bwrap' }).join(' ');
+      const list = bwrapArgs({ ...spec({ home }), backend: 'bwrap' }), args = list.join(' ');
       expect(args).toContain(`--tmpfs ${home} `);
+      // The home's tmpfs is read-only once every mount into it is made: a write to the home is refused.
+      const sealed = list.findIndex((a, i) => a === '--remount-ro' && list[i + 1] === home);
+      const into = (a: string, i: number): boolean => a.startsWith(`${home}/`) && (['--ro-bind', '--bind', '--symlink'].includes(list[i - 2] ?? '') || list[i - 1] === '--tmpfs');
+      expect(list.findLastIndex(into)).toBeGreaterThan(0);
+      expect(sealed).toBeGreaterThan(list.findLastIndex(into));
       for (const open of ['code', '.gitconfig', '.cache', '.mytool/bin', '.local/bin', '.nodeish/v1/lib/node_modules/npm']) expect(args, open).toContain(`--ro-bind ${join(home, open)} ${join(home, open)}`);
       for (const closed of ['.pgpass', '.other', '.mytool/config.yml', '.mytool/lib', '.local/share/app', '.nodeish/settings']) expect(args, closed).not.toContain(join(home, closed));
     } finally { vi.unstubAllEnvs(); }
