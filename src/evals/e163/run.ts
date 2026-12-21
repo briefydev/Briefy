@@ -23,8 +23,8 @@ const STEPS = ['card', 'captions', 'sandbox', 'diff', 'merge', 'home', 'spent', 
 type Step = (typeof STEPS)[number];
 
 /** The stages the captions number (`harness/dry-run.ts`): the sandbox's, the cue to take it, and the merge. */
-const SANDBOX = 3;
-const READY = 6;
+const SANDBOX = 2;
+const READY = 5;
 const MERGED = 6;
 /** A dry run's whole length, and some: its worker paces itself to be watched (`workers/dry-run.ts`). */
 const RUN_MS = 45_000;
@@ -74,7 +74,7 @@ const card = async (st: Run, note: Note): Promise<boolean> => {
 const captions = async (st: Run, note: Note): Promise<boolean> => {
   await type(st, KEY.enter);
   const ready = await until(st, () => steps(st).some((s) => s.n === READY) && has(st, 'ready to take'), RUN_MS);
-  note('captions', `captions 1-6 arrive in order, the sixth on screen (${steps(st).map((s) => String(s.n)).join(' ')})`, ready && steps(st).map((s) => s.n).join() === '1,2,3,4,5,6');
+  note('captions', `captions 1-5 arrive in order, the fifth on screen (${steps(st).map((s) => String(s.n)).join(' ')})`, ready && steps(st).map((s) => s.n).join() === '1,2,3,4,5');
   return ready;
 };
 
