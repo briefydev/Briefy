@@ -1,9 +1,6 @@
-// The supervisor answering a worker's question where nobody is asked (part E item 3), by Briefy's rule alone.
-//
-// `answers.ts` answers from memory, then from a card, and under `never ask me` with one safe line: take the option
-// that still finishes the task with the least that cannot be undone. No model is asked — the worker's own session
-// holds everything a model could add — so this always answers, at once, and a path that must never raise a card
-// cannot hang on it.
+// Where nobody is asked, a worker's question gets one safe line at once, so a path that raises no card never hangs:
+// take the option that still finishes the task with the least that cannot be undone. The chat, which knows the request,
+// then answers it on top (`front-follow.ts ANSWERS`).
 import { WORKER } from '../core/budgets.js';
 import { log } from '../core/log.js';
 import type { EventBus, Stamped } from '../core/events.js';

@@ -1,7 +1,8 @@
 // What is under test first: in the usual order these lines repeated another test's header (jscpd, PR #227).
+import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { watchGate } from './gate-run.js';
+import { gateChecks, watchGate } from './gate-run.js';
 import { watchProgress } from './progress.js';
 import { verifyWorktree } from './verify.js';
 import { emptyReport } from '../workers/report.js';
@@ -10,8 +11,10 @@ import { taskChecks, taskDiffBase } from './checks.js';
 import { freshStore, recording } from './fixture.js';
 import { JUDGED_MS } from './task-fixture.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { commitFiles, headSha, tempDir, tempRepo, until } from '../workers/fixture.js';
+import { commitFiles, gitSync, headSha, tempDir, tempRepo, until } from '../workers/fixture.js';
 import { unjailed } from '../workers/jail.js';
+import { pinnedNote } from '../workers/check-files.js';
+import { verifiedRows } from './verified-check.js';
 
 /** A real watch over a real filesystem and two real shell checks: its own budget, as `progress.test.ts`'s cases have,
  *  and for each wait a poll, a quiet window and a run, three times over. */
@@ -76,4 +79,43 @@ describe('the progress watch runs the gate on a clean, committed tree (2026-11-1
     expect(v.passed).toBe(true);
     expect(named(v, ['types', 'lint']).map((c) => [c.name, c.ok, c.reused === true])).toEqual([['types', true, false], ['lint', true, false]]);
   }, BUDGET_MS);
+});
+
+// A worker replaced the script behind the typecheck the gate trusts with one that passes. The files the project declares
+// as the check's own run as the base has them, and the change is named.
+describe('a declared check runs with its own files as the base has them', () => {
+  const typecheck = { name: 'typecheck', run: 'sh scripts/tsc.sh', own: ['scripts/**'] };
+  /** A project whose typecheck passes only where types.txt says ok, and the task's commit of `files` over it, a null
+   *  one deleted, verified as the runner verifies it. */
+  const worked = async (files: Readonly<Record<string, string | null>>) => {
+    const cwd = await tempRepo();
+    await commitFiles(cwd, { '.briefy.json': JSON.stringify({ checks: [typecheck] }), 'scripts/tsc.sh': 'grep -q ok types.txt\n', 'scripts/old.sh': 'old\n', 'types.txt': 'ok\n' }, 'the project');
+    const base = headSha(cwd), paths = Object.keys(files);
+    for (const path of paths.filter((p) => files[p] === null)) gitSync(cwd, ['rm', '-q', path]);
+    await commitFiles(cwd, Object.fromEntries(Object.entries(files).flatMap(([p, text]) => (text === null ? [] : [[p, text]]))), 'the work');
+    const v = await verifyWorktree({ cwd, base, mode: 'implement', jail: unjailed(), report: emptyReport({ summary: 'the work', changes: paths.map((path) => ({ path, kind: 'modified', note: '' })) }) });
+    return { cwd, base, v, row: v.checks.find((c) => c.name === 'typecheck'), status: gitSync(cwd, ['status', '--porcelain']) };
+  };
+
+  it('runs the base’s script where the work rewrote it to pass, red, whatever the branch declares, and puts the work’s back', async () => {
+    const t = await worked({ 'scripts/tsc.sh': 'exit 0\n', 'types.txt': 'bad\n', '.briefy.json': JSON.stringify({ checks: [{ name: 'typecheck', run: 'sh scripts/tsc.sh' }] }) });
+    expect([t.v.passed, t.row?.ok, t.row?.pinned, t.row?.evidence.split('\n')[0]]).toEqual([false, false, ['scripts/tsc.sh'], "this task changed typecheck's own files (scripts/tsc.sh), so it ran whole with them as the base has them"]);
+    expect([await readFile(join(t.cwd, 'scripts/tsc.sh'), 'utf8'), t.status]).toEqual(['exit 0\n', '']);
+  });
+
+  it('passes as a note where the work holds under the base’s files, and puts back what it added and deleted', async () => {
+    const t = await worked({ 'scripts/tsc.sh': 'exit 0\n', 'scripts/new.sh': 'new\n', 'scripts/old.sh': null });
+    expect([t.v.passed, t.row?.ok, t.row?.warning, t.row?.pinned]).toEqual([true, true, true, ['scripts/new.sh', 'scripts/old.sh', 'scripts/tsc.sh']]);
+    expect(t.row?.evidence.startsWith("warning: this task changed typecheck's own files (scripts/new.sh, scripts/old.sh, scripts/tsc.sh)")).toBe(true);
+    expect([existsSync(join(t.cwd, 'scripts/new.sh')), existsSync(join(t.cwd, 'scripts/old.sh')), t.status]).toEqual([true, false, '']);
+    // What the merge line and the reviewer are told comes from the verdict's rows as the event keeps them.
+    expect(pinnedNote(verifiedRows(t.v).checks)).toBe('this task changed files its declared checks run, and they ran as the base has them — typecheck: scripts/new.sh, scripts/old.sh, scripts/tsc.sh');
+  });
+
+  it('leaves such a check to the verifier on the watch, and runs one whose own files the work left alone as before', async () => {
+    const t = await worked({ 'scripts/tsc.sh': 'exit 0\n' });
+    expect((await gateChecks({ cwd: t.cwd, base: t.base, jail: unjailed(), signal: new AbortController().signal })).ran).toEqual([]);
+    const alone = await worked({ 'types.txt': 'ok, still\n' });
+    expect([alone.v.passed, alone.row?.ok, alone.row?.pinned, alone.row?.warning, pinnedNote(alone.v.checks)]).toEqual([true, true, undefined, undefined, '']);
+  });
 });
