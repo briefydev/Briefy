@@ -1,6 +1,6 @@
 // Codex's own harness behind Briefy's dial (task row 99), as codex 0.160 asks: every command with its own reading of it,
-// and every file change after its item has started with its paths. A command made only of reads runs silently, the
-// never-rules bind on every call, and a file is shown and kept before its change is let through.
+// and every file change after its item has started with its paths. A command made only of reads runs silently, every
+// other call is put to the dial, and a file is shown and kept before its change is let through.
 import { describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import type { Notice } from './codex-app.js';
@@ -33,14 +33,13 @@ describe('codexHarness', () => {
     expect(await answer('item/commandExecution/requestApproval', command([{ type: 'read', path: join(dir, 'a.ts'), command: 'cat a.ts' }]))).toEqual({ decision: 'accept' });
   });
 
-  it('runs a command made only of reads silently, puts any other to the dial, and lets the never-rules refuse first', async () => {
+  it('runs a command made only of reads silently, and puts any other to the dial', async () => {
     const { h, door } = heardDoor();
     const { answer, observe } = codexHarness(door, '/r'), ask = 'item/commandExecution/requestApproval';
     expect(await answer(ask, command([{ type: 'read', command: 'cat README.md', name: 'README.md', path: '/r/README.md' }, { type: 'listFiles', command: 'ls', path: null }]))).toEqual({ decision: 'accept' });
     expect(await answer(ask, command([{ type: 'unknown', command: 'touch made.txt' }]))).toEqual({ decision: 'decline' });
-    expect(await answer(ask, command([{ type: 'read', command: 'cat .env', name: '.env', path: '/r/.env' }]))).toEqual({ decision: 'decline' });
     // Its row says why: the CLI's own notice of a refused command carries no words.
-    observe(notice('item/completed', { type: 'commandExecution', id: 'c', command: 'cat .env', aggregatedOutput: null, exitCode: null, status: 'declined' }));
+    observe(notice('item/completed', { type: 'commandExecution', id: 'c', command: 'touch made.txt', aggregatedOutput: null, exitCode: null, status: 'declined' }));
     expect(h.said).toEqual([expect.stringMatching(/^c ".+" true$/u)]);
     expect(h.permitted).toEqual([{ kind: 'read', path: '/r/README.md' }, { kind: 'read', path: '.' }, { kind: 'shell', command: 'touch made.txt' }]);
     // A request it does not know is refused by the process's own answer, never guessed at.
@@ -61,8 +60,9 @@ describe('codexHarness', () => {
     expect(await answer('item/fileChange/requestApproval', { threadId: 't', itemId: 'f9' })).toEqual({ decision: 'decline' });
   });
 
-  it('puts a server’s call to the never-rules and the dial by its tool’s name, and draws only a call that asks', async () => {
-    const { h, answer, observe } = harnessed();
+  it('puts a server’s call to the dial by its tool’s name, and draws only a call that asks', async () => {
+    const { h, door } = heardDoor();
+    const { answer, observe } = codexHarness({ ...door, permit: (call, signal, id) => (call.kind === 'other' && call.name === 'mcp__mine__read_note' ? Promise.resolve('denied by user: read_note') : door.permit(call, signal, id)) }, '/r');
     const note = serverCall('m1', 'make_note', { text: 'hi' }), secret = serverCall('m2', 'read_note', { path: '.env' }), ours = { ...serverCall('b1', 'board', {}), server: 'briefy_1' };
     for (const call of [note, secret, ours]) observe(notice('item/started', call));
     expect(await answer(SERVER_ASK, serverAsk({ text: 'hi' }))).toEqual({ action: 'accept', content: null, _meta: null });
@@ -72,7 +72,7 @@ describe('codexHarness', () => {
     observe(notice('item/completed', { ...ours, status: 'completed', result: { content: [] } }));
     expect(h.permitted).toEqual([{ kind: 'other', name: 'mcp__mine__make_note', input: { text: 'hi' } }]);
     expect(h.seen).toEqual(['m1 other mcp__mine__make_note {"text":"hi"}', 'm2 other mcp__mine__read_note {"path":".env"}']);
-    expect(h.said).toEqual(['m1 [{"type":"text","text":"noted"}] false', 'm2 "never read .env" true']);
+    expect(h.said).toEqual(['m1 [{"type":"text","text":"noted"}] false', 'm2 "denied by user: read_note" true']);
   });
 
   it('declines an approval no one started call answers to, and answers no other request of a server', async () => {

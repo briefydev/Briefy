@@ -6,7 +6,7 @@
 import { DEFAULT_CONFIG, rolesIn, writeConfig, type Config } from '../core/config.js'; import { sealedConfig, type Doors } from '../core/sealed-tokens.js';
 import { listeners } from '../core/listeners.js';
 import { holdSettings } from '../core/setting.js';
-import { moveDialogRules } from '../memory/dialog-rules.js';
+import { moveDialogRulesAtBoot } from '../memory/dialog-rules.js';
 import { paths } from '../core/paths.js';
 import { isObject } from '../core/schema.js';
 import { oneAtATime } from '../core/serialize.js';
@@ -42,7 +42,7 @@ export const choices = async (o: BootOptions, doors: Doors): Promise<Choices> =>
 
 /** The dialog's old rule rows moved to their settings first (`memory/dialog-rules.ts`), where the config is the
  *  developer's: an eval or a test never writes it. */
-export const movedFirst = (o: BootOptions, store: Pick<Store, 'byKind' | 'deleteMemory'>): Promise<void> => (o.preferred === undefined ? moveDialogRules(store) : Promise.resolve());
+export const movedFirst = (o: BootOptions, store: Pick<Store, 'byKind' | 'deleteMemory'>): Promise<void> => (o.preferred === undefined ? moveDialogRulesAtBoot(store) : Promise.resolve());
 
 let configId = 0;
 

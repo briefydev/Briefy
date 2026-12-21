@@ -39,7 +39,7 @@ describe("the Claude Code worker's own web fetch, asked as the proxy asks", () =
       call('WebFetch', { prompt: 'read' }),
       call('Read', { file_path: '/w/a.ts', url: 'https://evil.example.net/' }),
     ]) expect(await run(hook, input)).toEqual({});
-    expect(await run(hook, call('Bash', { command: 'git push' }))).toEqual(denied('forbidden by rule: never push'));
+    expect(await run(hook, call('Bash', { command: 'git push' }))).toEqual(denied('refused by Briefy: never push'));
     // The chat's own hook carries no policy: its fetch is yours, as before.
     expect(await run(forbidHook({ forbid: () => null }), call('WebFetch', { url: 'https://evil.example.net/', prompt: 'read' }))).toEqual({});
     expect(allowHost).toHaveBeenCalledTimes(0);

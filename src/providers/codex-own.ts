@@ -6,7 +6,7 @@
 // Measured on codex 0.160 (2026-10-08): under `untrusted` every command asks, `ls` and `cat` too, labelled by the CLI's
 // own reading of it (read, list, search, or unknown); a file change starts its item, with its paths, before it asks, and
 // is written only once accepted. So a command made only of reads runs silently, a plain git read too (`tools/own.ts`),
-// the never-rules bind on every call, and a file is kept as it was before the change is let through.
+// every other call is put to the dial, and a file is kept as it was before the change is let through.
 //
 // Your own MCP servers are on, every call of theirs asked: on codex 0.166.0 a server in `prompt` mode asks before each
 // call (`mcpServer/elicitation/request`, its kind `mcp_tool_call`), after its item started; a declined call never
@@ -37,13 +37,9 @@ const callsOf = (p: Readonly<Record<string, unknown>>): readonly OwnCall[] => {
   return onlyReads(actions) ? actions.map((a): OwnCall => ({ kind: 'read', path: pathOfAction(a) || '.' })) : [{ kind: 'shell', command: commandOf(p) }];
 };
 
-/** Each call put to the never-rules and then the dial, in order, each by the id its row is drawn under (task row 100: its
- *  card names it); the first no is the answer, in its own words. */
-const refusalOf = async (own: OwnDoor, ruled: readonly (readonly [string, unknown])[], calls: readonly (readonly [OwnCall, string])[]): Promise<string | null> => {
-  for (const [tool, input] of ruled) {
-    const said = await own.forbid(tool, input);
-    if (said !== null) return said;
-  }
+/** Each call put to the dial, in order, each by the id its row is drawn under (task row 100: its card names it); the
+ *  first no is the answer, in its own words. */
+const refusalOf = async (own: OwnDoor, calls: readonly (readonly [OwnCall, string])[]): Promise<string | null> => {
   for (const [call, id] of calls) {
     const said = await own.permit(call, undefined, id);
     if (said !== null) return said;
@@ -153,13 +149,13 @@ export const codexHarness = (own: OwnDoor, cwd: string): CodexHarness => {
     const item = text(p['itemId']);
     if (method === 'item/commandExecution/requestApproval') {
       if (p['kind'] !== undefined && p['kind'] !== 'command') return own.permit({ kind: 'other', name: 'stdin', input: { command: commandOf(p) } }, undefined, item);
-      return refusalOf(own, [['Bash', { command: commandOf(p) }]], callsOf(p).map((call) => [call, item] as const));
+      return refusalOf(own, callsOf(p).map((call) => [call, item] as const));
     }
     const paths = changes.get(item) ?? [];
     if (paths.length === 0) return 'Briefy could not read which file this changes';
-    return refusalOf(own, paths.map((path) => ['Edit', { file_path: path }] as const), paths.map((path, i) => [{ kind: 'edit', path }, `${item}:${String(i)}`] as const));
+    return refusalOf(own, paths.map((path, i) => [{ kind: 'edit', path }, `${item}:${String(i)}`] as const));
   };
-  /** A server's call, drawn and put to the never-rules and the dial by the name every other route gives it. Any other
+  /** A server's call, drawn and put to the dial by the name every other route gives it. Any other
    *  request of a server (a form of its own) is refused by the process's own answer. */
   const serverAnswer = async (p: Readonly<Record<string, unknown>>): Promise<Readonly<Record<string, unknown>> | null> => {
     const meta = isObject(p['_meta']) ? p['_meta'] : {};
@@ -170,7 +166,7 @@ export const codexHarness = (own: OwnDoor, cwd: string): CodexHarness => {
     const call: OwnCall = { kind: 'other', name: `mcp__${server}__${text(item['tool'])}`, input: item['arguments'] };
     own.seen(id, call, { name: call.name, input: call.input });
     calls.drawn.add(id);
-    const refused = await refusalOf(own, [[call.name, call.input]], [[call, id]]);
+    const refused = await refusalOf(own, [[call, id]]);
     if (refused !== null) refusals.set(id, refused);
     return serverReply(refused);
   };

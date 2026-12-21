@@ -95,10 +95,10 @@ describe('the hooks channel', () => {
     const settings = roomHookSettings(dir, { disableRemoteControl: true });
     const shape = z.object({ hooks: z.record(z.string(), z.array(z.object({ hooks: z.array(z.object({ async: z.boolean().optional(), timeout: z.number() })) }))) }).parse(JSON.parse(settings));
     expect(Object.values(shape.hooks).flatMap((e) => e.flatMap((h) => h.hooks)).every((h) => h.async === undefined && h.timeout <= 5)).toBe(true);
-    const { seen, watch } = recording(dir, (h) => (h.hook_event_name === 'PreToolUse' && h.tool_name === 'Bash' ? { permissionDecision: 'ask', permissionDecisionReason: 'forbidden by rule: never push' } : null), 'pass');
+    const { seen, watch } = recording(dir, (h) => (h.hook_event_name === 'PreToolUse' && h.tool_name === 'Bash' ? { permissionDecision: 'ask', permissionDecisionReason: 'refused by Briefy: never push' } : null), 'pass');
     const call = { hook_event_name: 'PreToolUse', session_id: 's1', transcript_path: '/t', cwd: '/w', tool_use_id: 'u1' };
     expect(await fire(commandOf(settings, 'PreToolUse'), { ...call, tool_name: 'Read', tool_input: { file_path: 'a.ts' } })).toBe('');
-    expect(JSON.parse(await fire(commandOf(settings, 'PreToolUse'), { ...call, tool_name: 'Bash', tool_input: { command: 'git push' } }))).toEqual(JSON.parse(answerJson({ permissionDecision: 'ask', permissionDecisionReason: 'forbidden by rule: never push' })));
+    expect(JSON.parse(await fire(commandOf(settings, 'PreToolUse'), { ...call, tool_name: 'Bash', tool_input: { command: 'git push' } }))).toEqual(JSON.parse(answerJson({ permissionDecision: 'ask', permissionDecisionReason: 'refused by Briefy: never push' })));
     // Something no schema reads is passed, never refused: it is the developer's own agent asking.
     expect(await fire(commandOf(settings, 'PreToolUse'), { not: 'an event' })).toBe('');
     expect(await fire(commandOf(settings, 'UserPromptSubmit'), { hook_event_name: 'UserPromptSubmit', session_id: 's1', transcript_path: '/t', cwd: '/w', prompt: 'add a test' })).toBe('');

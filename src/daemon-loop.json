@@ -67,7 +67,7 @@
   "src/memory/store-later.ts": {"sqlite": 1},
   "src/memory/store-looks.ts": {"sqlite": 2},
   "src/memory/store-marks.ts": {"sqlite": 10},
-  "src/memory/store-memories.ts": {"sqlite": 20},
+  "src/memory/store-memories.ts": {"sqlite": 21},
   "src/memory/store-prs.ts": {"sqlite": 4},
   "src/memory/store-receipts.ts": {"sqlite": 3},
   "src/memory/invocation-usage.ts": {"sqlite": 17},

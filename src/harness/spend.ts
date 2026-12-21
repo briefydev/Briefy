@@ -223,9 +223,9 @@ export const spentToday = (store: Store, now: number, on?: readonly string[]): n
   return rows.ok ? rows.value.filter(mine).reduce((n, r) => n + r.costUsd, 0) : 0;
 };
 
-/** The day's token line for work that can bill a key, under a day of `dayUsd`. It moves with the dollar line: a
- *  `spend up to $N a day` rule raises both, so the held words, and the line `/budget` says, stay true. It is held
- *  against the tokens that billed a key (`key-spend.ts billedAKey`), never a plan's: the rule that scales it lifts it. */
+/** The day's token line for work that can bill a key, under a day of `dayUsd`. It moves with the dollar line:
+ *  `/budget day <usd>` raises both, so the held words, and the line `/budget` says, stay true. It is held against the
+ *  tokens that billed a key (`key-spend.ts billedAKey`), never a plan's: the limit that scales it lifts it. */
 export const dayTokens = (dayUsd: number): number => Math.round((BUDGET.perDayTokens * dayUsd) / BUDGET.perDayUsd);
 
 /** Everything this daemon has run today, against the two ceilings a day has: dollars where a vendor prices them, tokens
@@ -233,11 +233,11 @@ export const dayTokens = (dayUsd: number): number => Math.round((BUDGET.perDayTo
  *
  *  **What each half bounds** (S115, the owner's day of 2026-10-15). The dollar half bounds money billed — a key, a
  *  metered endpoint, a plan's extra usage (`BUDGET.perDayUsd`, `core/budgets.ts`). The token half was written as
- *  the ceiling "where nothing is billed" (M17 E6), scaled by the dollar rule so a `spend up to $N a day` raised both.
- *  Read together over every row, that put a dollar rule on work that costs no dollars: with every role moved to a
+ *  the ceiling "where nothing is billed" (M17 E6), scaled by the day's dollar limit so raising it raised both.
+ *  Read together over every row, that put a dollar limit on work that costs no dollars: with every role moved to a
  *  plan the key spent $1.00 in four hours, yet the day held each new worker — first on $182 of the key's spend
- *  from before the move, against $50, then at 18:20 on 32252k plan tokens against the 32000k a $200 rule scaled to
- *  — and the owner raised a spend rule to run free work.
+ *  from before the move, against $50, then at 18:20 on 32252k plan tokens against the 32000k a $200 limit scaled to
+ *  — and the owner raised a spend limit to run free work.
  *
  *  So `plan`, the adapters a spawn on no key could land on, reads the day as that work's own: the dollars its own
  *  workers billed (a plan's extra usage — nothing, on a plan inside its window), and no token line. A plan's tokens

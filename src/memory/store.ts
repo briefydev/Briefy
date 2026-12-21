@@ -121,7 +121,8 @@ export const USAGE_V29: readonly string[] = ["ALTER TABLE usage ADD COLUMN role 
 export const USAGE_V41: readonly string[] = ["ALTER TABLE usage ADD COLUMN model TEXT NOT NULL DEFAULT ''", 'ALTER TABLE usage ADD COLUMN tool_calls INTEGER'];
 export const BASE_VERSION = 7;
 /** What this build knows how to read; a file stamped higher belongs to a newer Briefy. */
-/** v17's table, created in order so an older store migrates step by step; nothing writes it now. */
+/** v17's table, created in order so an older store migrates step by step; nothing writes it now, and it is read once
+ *  to say which rules held an act (`targetsBefore`). */
 const RATCHET_V17: readonly string[] = [
   'CREATE TABLE IF NOT EXISTS memory_ratchet (memory_id INTEGER PRIMARY KEY, target TEXT NOT NULL, fired INTEGER NOT NULL DEFAULT 0, last_fired_at INTEGER, overrides INTEGER NOT NULL DEFAULT 0, pending_override INTEGER NOT NULL DEFAULT 0, last_override TEXT NOT NULL DEFAULT \'\', corrections TEXT NOT NULL DEFAULT \'[]\')',
 ];

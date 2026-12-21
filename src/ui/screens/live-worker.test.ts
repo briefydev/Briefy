@@ -347,9 +347,9 @@ describe('a test run under its call', () => {
     expect(rows[said + 1]).toBe('… +7 lines · ctrl+o');
   });
   // Live, 2026-11-27: a rule refused a worker's write, and its row read `Changed discount.js +2 −0` over two green
-  // lines, with the reason cut at both ends: `…hook error: forbidden by rule: discount.js is disallowe…`.
+  // lines, with the reason cut at both ends: `…hook error: refused by Briefy: discount.js is disallowe…`.
   it('says a refused write as one that did not happen: no counts, no lines, its reason whole', () => {
-    const why = 'forbidden by rule: discount.js is disallowed by the task’s Constraint: Do not create discount.js before the failing run has been seen';
+    const why = 'refused by Briefy: discount.js is disallowed by the task’s Constraint: Do not create discount.js before the failing run has been seen';
     const refused: readonly Stamped[] = [
       { type: 'worker.tool', taskId: TASK, workerId: WORKER, name: 'Write', input: { file_path: '/x/discount.js', content: 'export const applyDiscount = 1;\nexport const more = 2;\n' }, parent: null, id: 'w1', seq: 4, at: at + 4, repo: '' },
       { type: 'worker.result', taskId: TASK, workerId: WORKER, id: 'w1', tail: `${why.slice(0, 60)}…`, ok: false, lines: [why], seq: 5, at: at + 5, repo: '' },

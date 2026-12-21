@@ -106,7 +106,7 @@ describe('what answering a question did not move', () => {
 
   it('keeps the never-rules binding before any of it', async () => {
     const r = room({ askTool: ASK_TOOL, forbid: 'Bash' });
-    expect(await r.rule({ tool: 'Bash', input: { command: 'rm -rf /' } })).toEqual({ decision: 'deny', reason: 'forbidden by rule: never run Bash' });
+    expect(await r.rule({ tool: 'Bash', input: { command: 'rm -rf /' } })).toEqual({ decision: 'deny', reason: 'refused by Briefy: never run Bash' });
   });
 
   it('and keeps the wall for the tools that really do want the developer’s screen', async () => {
@@ -136,7 +136,7 @@ describe('with the developer at the terminal', () => {
   });
 
   it('still refuses by rule first, and a worker with nobody at it is asked as before', async () => {
-    expect(await room({ askTool: ASK_TOOL, present: true, forbid: 'Bash' }).rule({ tool: 'Bash', input: { command: 'rm -rf /' } })).toEqual({ decision: 'deny', reason: 'forbidden by rule: never run Bash' });
+    expect(await room({ askTool: ASK_TOOL, present: true, forbid: 'Bash' }).rule({ tool: 'Bash', input: { command: 'rm -rf /' } })).toEqual({ decision: 'deny', reason: 'refused by Briefy: never run Bash' });
     const nobody = room({ askTool: ASK_TOOL });
     await nobody.rule({ tool: 'Bash', input: { command: 'git push' } });
     expect(nobody.present).toEqual([undefined]);

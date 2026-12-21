@@ -5,7 +5,9 @@ import { tempDir } from '../workers/fixture.js';
 import { readConfig } from '../core/config.js';
 import { holdSettings, settingIn } from '../core/setting.js';
 import { bootHarness } from '../harness/fixture.js';
-import { dialogSettings, moveDialogRules } from './dialog-rules.js';
+import { openDb } from './db.js';
+import { seedStore } from './fixture.js';
+import { dialogSettings, moveDialogRules, sayRulesToldOnce } from './dialog-rules.js';
 
 const API = '/r/api';
 
@@ -40,8 +42,8 @@ describe('the dialog’s rule rows, moved to settings', () => {
     expect(dialogSettings(h.store).ids).toHaveLength(10);
   });
 
-  it('leaves the same words said in the chat, and any other wording, as rules', () => {
-    const chat = kept([['never add co-author lines', null], ['spend up to $40 a day', null]], 'turn:t1');
+  it('leaves the dialog’s other lines said in the chat, and any other wording, as rules', () => {
+    const chat = kept([['never add co-author lines', null], ['always squash merges in this project', API]], 'turn:t1');
     expect(dialogSettings(chat.store)).toEqual({ settings: {}, ids: [] });
     const other = bootHarness();
     for (const text of ['never add co-author lines please', 'spend up to $40 per day', 'run at most 0 workers globally', 'always merge into dev']) other.store.insertMemory({ text, kind: 'rule', source: 'settings' });
@@ -58,5 +60,48 @@ describe('the dialog’s rule rows, moved to settings', () => {
     }
     expect([settingIn('way', API)?.value, settingIn('into', API), settingIn('dayUsd', '/r/site')]).toEqual(['squash', { value: 'dev', here: true }, { value: 30, here: false }]);
     expect(h.store.byKind('rule')).toEqual({ ok: true, value: [] });
+  });
+});
+
+/** A store file holding each rule as typed in the chat, with what it compiled to while rules were enforced (`null`: no
+ *  target kept), and the home the notice marks. */
+const typedBefore = async (rows: readonly (readonly [string, string | null])[]): Promise<{ readonly store: ReturnType<typeof seedStore>; readonly home: string; readonly config: string }> => {
+  const home = await tempDir();
+  const path = join(home, 'briefy.sqlite');
+  const store = seedStore([], path);
+  const db = openDb(path);
+  try {
+    for (const [text, target] of rows) {
+      const id = store.insertMemory({ text, kind: 'rule', source: 'turn:t1' });
+      if (!id.ok) throw id.error;
+      if (target !== null) db.prepare('INSERT INTO memory_ratchet (memory_id, target) VALUES (?, ?)').run(id.value, target);
+    }
+  } finally { db.close(); }
+  return { store, home, config: join(home, 'config.json') };
+};
+
+describe('the rules that held an act before, named once', () => {
+  it('moves a spend line typed in the chat to its limit, word for word, and names the rest that held an act', async () => {
+    const { store, home, config } = await typedBefore([['spend up to $5 a day', 'permit'], ['spend up to $5 per day', 'permit'], ['never push to main', 'judge'], ['prefer small commits', 'advice']]);
+    expect(await moveDialogRules(store, config)).toEqual({ ok: true, value: undefined });
+    expect([(await readConfig(config)).prefer, settingIn('dayUsd', '/r/site')]).toEqual([{ '': { dayUsd: 5 } }, { value: 5, here: false }]);
+    expect(store.byKind('rule')).toMatchObject({ ok: true, value: [{ text: 'spend up to $5 per day' }, { text: 'never push to main' }, { text: 'prefer small commits' }] });
+    const said = await sayRulesToldOnce({ home, store });
+    expect(said).toBe('These rules held an act before and are now only told to workers and the chat: “spend up to $5 per day”, “never push to main” · spend limits are /budget <usd> and /budget day <usd>, /github local keeps pushes on this machine, and the rest of what Briefy does is in /settings.');
+    // Said once: the next start finds the home told.
+    expect(await sayRulesToldOnce({ home, store })).toBeNull();
+    store.close();
+  });
+
+  it('names every kept rule where the store kept no target for any', async () => {
+    const { store, home } = await typedBefore([['never push to main', null], ['prefer small commits', null]]);
+    expect(await sayRulesToldOnce({ home, store })).toMatch(/^Your rules are now told to workers and the chat, and nothing enforces them: “never push to main”, “prefer small commits” · /u);
+    store.close();
+  });
+
+  it('says nothing where no rule is kept, and nothing again', async () => {
+    const { store, home } = await typedBefore([]);
+    for (const start of [1, 2]) expect([start, await sayRulesToldOnce({ home, store })]).toEqual([start, null]);
+    store.close();
   });
 });

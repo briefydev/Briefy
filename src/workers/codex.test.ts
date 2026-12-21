@@ -564,8 +564,8 @@ describe('a codex worker asks Briefy before every call', () => {
     try {
       const command = String(callHook(home).handler['command']);
       const answer = async (tool: string, input: unknown): Promise<unknown> => { const said = await fireHook(command, codexCall(cwd, tool, input)); return said === '' ? null : JSON.parse(said); };
-      expect(await answer('Bash', { command: 'git checkout -b x' })).toEqual(refusedWith(`forbidden by rule: ${HEAD_REFUSAL}`));
-      expect(await answer('apply_patch', { command: PATCH })).toEqual(refusedWith(`forbidden by rule: src/kept.ts is disallowed by the task’s Constraint: ${KEPT}`));
+      expect(await answer('Bash', { command: 'git checkout -b x' })).toEqual(refusedWith(`refused by Briefy: ${HEAD_REFUSAL}`));
+      expect(await answer('apply_patch', { command: PATCH })).toEqual(refusedWith(`refused by Briefy: src/kept.ts is disallowed by the task’s Constraint: ${KEPT}`));
       expect(await answer('apply_patch', { command: 'no patch' })).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } });
       expect(await answer('Bash', { command: 'git status' })).toBeNull();
       expect(await answer('apply_patch', { command: PATCH.replace('src/kept.ts', 'src/free.ts') })).toBeNull();
@@ -581,7 +581,7 @@ describe('a codex worker asks Briefy before every call', () => {
     const runs = holding.runs, events: WorkerEvent[] = [];
     const sent = (async () => { for await (const e of worker.send('go')) events.push(e); })();
     await vi.waitFor(() => { expect(holding.runs).toBe(runs + 1); });
-    const why = `forbidden by rule: src/kept.ts is disallowed by the task’s Constraint: ${KEPT}`;
+    const why = `refused by Briefy: src/kept.ts is disallowed by the task’s Constraint: ${KEPT}`;
     expect(JSON.parse(await fireHook(String(callHook(home).handler['command']), codexCall(cwd, 'apply_patch', { command: PATCH })))).toEqual(refusedWith(why));
     open();
     await sent;
@@ -598,7 +598,7 @@ describe('a codex worker asks Briefy before every call', () => {
     const input = { search_query: [{ q: 'site:iana.org "Example Domains"' }] };
     const said = await fireHook(String(callHook(home).handler['command']), codexCall(cwd, 'webrun', input));
     expect(forbid).toHaveBeenCalledExactlyOnceWith('webrun', input, 'exec-1');
-    expect(said === '' ? null : JSON.parse(said)).toEqual(reason === null ? null : refusedWith(`forbidden by rule: ${reason}`));
+    expect(said === '' ? null : JSON.parse(said)).toEqual(reason === null ? null : refusedWith(`refused by Briefy: ${reason}`));
   });
 
   // Its spend is read from the sub-agent's own session log (`codex-usage.ts`), so the budget's word is the only one.

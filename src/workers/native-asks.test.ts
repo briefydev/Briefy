@@ -131,7 +131,7 @@ describe('a native lease', () => {
       expect(goal).toHaveProperty('contentItems.0.text', expect.stringContaining('read this screenshot'));
       const input = { action: 'answer', decision: '1', text: 'I read the page' };
       rule = 'no browser answers';
-      expect(await call('browser', input, { callId: 'refused' })).toMatchObject({ success: false, contentItems: [{ text: 'forbidden by rule: no browser answers' }] });
+      expect(await call('browser', input, { callId: 'refused' })).toMatchObject({ success: false, contentItems: [{ text: 'refused by Briefy: no browser answers' }] });
       expect(forbid).toHaveBeenLastCalledWith('mcp__briefy__browser', input, 'refused');
       rule = null;
       holds = false;

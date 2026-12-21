@@ -5,7 +5,7 @@
 // So the chat's own session runs the CLI as its maker tunes it: its system prompt with Briefy's appended, its own tools
 // (read, search, edit, run), and the developer's own settings, skills, plugins and servers.
 //
-// What stays Briefy's: whether each call may run (the dial and its cards, `harness/own-door.ts`), the never-rules,
+// What stays Briefy's: whether each call may run (the dial and its cards, `harness/own-door.ts`), a phone turn's refusal,
 // the rows the chat pane draws, `^Z` for a file the chat changed, and the memory its workers read (`remember`). The CLI's
 // own memory is on, as your settings have it (the shrink plan's step 4, 2026-12-09): the folder your own CLI keeps for
 // this folder, which no worker reads — a save in it is an edit outside the folder, so the dial decides it.
@@ -32,7 +32,7 @@ import { OWN_RUNS, type OwnDoor } from './types.js';
 const OWN_TOOLS: readonly string[] = ['Bash', 'Read', 'Grep', 'Glob', 'Edit', 'Write', 'NotebookEdit', 'LSP', 'WebFetch', 'WebSearch', 'Skill', 'ToolSearch', 'TaskStop', 'Agent', 'Monitor', 'ListMcpResourcesTool', 'ReadMcpResourceTool'];
 
 /** The CLI's tools that only look (the web as `browser` reads it, a skill, a deferred tool's schema, its own
- *  background command): allowed without a card, as Briefy's own reads are. The never-rules still bind on the hook. */
+ *  background command): allowed without a card, as Briefy's own reads are. A phone turn's refusal still holds on the hook. */
 const LOOKS: ReadonlySet<string> = new Set(['WebFetch', 'WebSearch', 'Skill', 'ToolSearch', 'TaskStop', 'LSP', 'Agent', 'ListMcpResourcesTool', 'ReadMcpResourceTool']);
 
 /** What the chat is told of the harness it runs in, ahead of Briefy's own prompt. **It is Briefy here, not a chat of

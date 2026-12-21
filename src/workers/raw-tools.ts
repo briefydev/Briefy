@@ -21,6 +21,7 @@ import { walledWords } from './jail-calls.js';
 import { execOff } from './spawn-off.js';
 import { onDiskSoFar } from './jail-paths.js';
 import { workerOutputJsonSchema } from './report.js';
+import { guardRefusal } from './tool-calls.js';
 
 const MAX_BUFFER = 8_000_000;
 const LIST_LIMIT = 400;
@@ -256,11 +257,11 @@ export const RAW_TOOLS: readonly RawTool[] = [readTool, writeTool, editTool, lis
 const editedInput = (decision: Decision, record: Record<string, unknown>): Record<string, unknown> =>
   typeof decision === 'object' && 'edit' in decision && typeof decision.edit === 'object' && decision.edit !== null ? Object.fromEntries(Object.entries(decision.edit)) : record;
 
-/** Why a call is refused before any card goes up, or null: a never rule, or a place the jail keeps — a yes to the path as
+/** Why a call is refused before any card goes up, or null: a guard behind `forbid`, or a place the jail keeps — a yes to the path as
  *  it is written is no yes to where it leads. */
 const refusedFirst = (o: SpawnOptions, tool: RawTool, record: Record<string, unknown>): string | null => {
   const forbidden = o.forbid(tool.spec.name, record);
-  if (forbidden !== null) return `forbidden by rule: ${forbidden}`;
+  if (forbidden !== null) return guardRefusal(forbidden);
   const path = str(record['path']);
   // A path written outside the worktree keeps its card, and its tool refuses it as before.
   if (tool.touch === undefined || !inside(o.cwd, path === '' ? '.' : path).ok) return null;
