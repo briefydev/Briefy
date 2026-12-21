@@ -1,8 +1,7 @@
-// **Work lands where your rule says** (task row 93; the owner, 2026-10-07: "dont merge to master merge to dev" — "keep in
-// mind about full auto mode"). `always merge into dev` holds whatever branch your checkout is on. On dev, the merge is the
-// one it always was (`results.ts`). Anywhere else the work lands on dev and your checkout is never touched — so a full-auto
-// merge, with nobody there to switch branches, lands where the rule says instead of stopping, or landing on whatever
-// branch you happen to stand on.
+// **Work lands where your setting says** (task row 93). A target branch of dev (`into`) holds whatever branch your
+// checkout is on. On dev, the merge is the one it always was (`results.ts`). Anywhere else the work lands on dev and your
+// checkout is never touched — so a full-auto merge, with nobody there to switch branches, lands where the setting says
+// instead of stopping, or landing on whatever branch you happen to stand on.
 //
 // One move that never leaves a half-landed branch: the merge is written as a tree (`git merge-tree --write-tree`), made a
 // commit on dev — a squash keeps dev its one parent, a merge adds the branch — held to the repo's own gate in a checkout of
@@ -172,9 +171,9 @@ export const landElsewhere = async (git: Git, repo: string, l: Landing): Promise
   return ok({ sha: sha.value, files: files.ok ? files.value.trim().split('\n').filter((f) => f !== '') : [], line: line.value.line, gated: line.value.gated, moved: null, theirs: '', dropped: said.value.dropped, why: said.value.why });
 };
 
-/** **Where and how this merge lands** (task row 93): on your checkout's branch as it always did, or on your rule's branch
- *  past it — the way it lands (`wayFor`) the team's word, then yours, then the unit's own. */
-export const landWhere = async (o: { readonly store: Pick<Store, 'byKind'>; readonly gits: Gits; readonly repo: string; readonly into: string | null; readonly message: string; readonly still: Still; readonly queue?: string | null }, row: Landable & { readonly id: string; readonly brief?: string }): Promise<Result<Landed2, string>> => {
+/** **Where and how this merge lands** (task row 93): on your checkout's branch as it always did, or on your setting's
+ *  branch past it — the way it lands (`wayFor`) the team's word, then yours, then the unit's own. */
+export const landWhere = async (o: { readonly gits: Gits; readonly repo: string; readonly into: string | null; readonly message: string; readonly still: Still; readonly queue?: string | null }, row: Landable & { readonly id: string; readonly brief?: string }): Promise<Result<Landed2, string>> => {
   const preferred = settingIn('way', o.repo)?.value ?? null;
   const way = await wayFor(o.repo, row, preferred);
   const queue = o.queue ?? null;

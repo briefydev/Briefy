@@ -80,7 +80,7 @@ describe('the gate on the merged tree', () => {
 
   /** `/merge 1`'s landing into the checkout: a task squashes, a goal keeps its merge commit (`merge-way.ts wayFor`). */
   const landed = (repo: string, kind: 'task' | 'goal', read = git): ReturnType<typeof landWhere> =>
-    landWhere({ store: freshStore(), gits: { repo: read, checkout: inCheckout }, repo, into: null, message: 'Merge task #1', still: () => null }, { branch: 'briefy/task-1', worktree: null, kind, label: 'task #1', id: '1' });
+    landWhere({ gits: { repo: read, checkout: inCheckout }, repo, into: null, message: 'Merge task #1', still: () => null }, { branch: 'briefy/task-1', worktree: null, kind, label: 'task #1', id: '1' });
 
   it('reuses a checked tip, checks only the target-side difference, and holds a scoped red twice', async () => {
     vi.stubEnv('BRIEFY_JAIL', 'off');

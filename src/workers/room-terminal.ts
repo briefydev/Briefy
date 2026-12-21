@@ -267,7 +267,7 @@ export const roomTerminal = (o: RoomTerminal): Worker => {
     interrupt: () => Promise.resolve(),
     // Typed once the screen is still: a CLI redraws its prompt after its turn's last hook, and a draft typed into
     // that redraw landed in the middle of it (the other session's find on Linux, 2026-09-30). A draft with no evidence
-    // — a when-rule's words (task row 87) — is the line alone: an empty paste is a paste all the same to a CLI. And a
+    // is the line alone: an empty paste is a paste all the same to a CLI. And a
     // draft still waiting when a key of yours comes is dropped: your words are never broken by a draft.
     draft: (d) => {
       if (!vt.paste()) return false;

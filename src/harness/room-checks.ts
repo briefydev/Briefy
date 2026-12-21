@@ -119,13 +119,9 @@ export type QuietRoom = {
   readonly say: (line: string) => void;
 };
 
-/** A room's quiet checks, and your words into its prompt by the same door as their draft — a when-rule's (task row
- *  87): never sent, never into a closed room or one at work. */
-export type RoomQuiet = Quiet & { readonly draft: (words: string) => Promise<string> };
-
 /** A room's quiet checks, wired: its repo's own checks in its jail, a failure carded — a pass puts an old card down —
  *  and the draft put into its prompt on your word. */
-export const roomQuiet = (r: QuietRoom): RoomQuiet => ({
+export const roomQuiet = (r: QuietRoom): Quiet => ({
   ...quietChecks({
     changed: (t) => {
       const l = r.lease();
@@ -140,7 +136,6 @@ export const roomQuiet = (r: QuietRoom): RoomQuiet => ({
       checksRan(r, n, failed);
     },
   }),
-  draft: (words) => drafted(r, { ask: words, evidence: '' }),
 });
 
 /** The draft into the room's prompt, while its agent rests there — how that went, in words. */

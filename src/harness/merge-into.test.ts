@@ -67,7 +67,7 @@ onHost('lands evidence its brief named through the trial commit hook, and refuse
   writeFileSync(join(hooks, 'pre-commit'), `#!/bin/sh\nexec bun ${JSON.stringify(resolve('scripts/evidence.mts'))} --staged\n`);
   chmodSync(join(hooks, 'pre-commit'), 0o755);
   sh(repo, ['config', 'core.hooksPath', hooks]);
-  const land = (brief?: string): ReturnType<typeof landWhere> => landWhere({ store: { byKind: () => ok([]) }, gits: { repo: git, checkout: results.inCheckout }, repo, into: null, message: 'Merge task #1: the work', still: () => null }, { branch: 'feat/x', id: '1', label: 'task #1', kind: 'task', worktree: null, ...(brief === undefined ? {} : { brief }) });
+  const land = (brief?: string): ReturnType<typeof landWhere> => landWhere({ gits: { repo: git, checkout: results.inCheckout }, repo, into: null, message: 'Merge task #1: the work', still: () => null }, { branch: 'feat/x', id: '1', label: 'task #1', kind: 'task', worktree: null, ...(brief === undefined ? {} : { brief }) });
   const refused = await land();
   expect(refused.ok ? '' : refused.error).toContain('Blocked evidence: "worker.log"');
   expect(sh(repo, ['ls-tree', '--name-only', 'main'])).not.toContain('worker.log');

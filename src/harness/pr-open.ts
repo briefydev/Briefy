@@ -29,7 +29,7 @@ import type { PrPatch } from '../memory/store-prs.js';
 export type PrDeps = OwnDeps & { readonly bus: EventBus; readonly gh?: Gh; /** Asked while a PR waits for GitHub (`pr-offline.ts`); a test's own. */ readonly net?: Net };
 const SHORT = 8;
 
-/** The base a row names: the branch it lands on — or, for an older row, its own `branch.<name>.base`, else your rule's. */
+/** The base a row names: the branch it lands on — or, for an older row, its own `branch.<name>.base`, else your setting's. */
 const namedBase = async (repo: string, row: Pick<Branched, 'branch' | 'landsOn'>): Promise<string> => {
   if (row.landsOn !== null && row.landsOn !== undefined) return row.landsOn;
   const set = await git(repo, ['config', '--get', `branch.${row.branch}.base`]);
@@ -38,7 +38,7 @@ const namedBase = async (repo: string, row: Pick<Branched, 'branch' | 'landsOn'>
 
 /** **Step 1: the right base.** The branch the work lands on (task row 123, `lands-on.ts`), so the pull request and `/merge`
  *  never name two branches; for a row filed before that was kept, the branch's own `branch.<name>.base` where the owner (or
- *  a tool) set one, else your rule's for this repo (`always merge into dev`, task row 93), else the one checked out. A
+ *  a tool) set one, else your `into` setting for this repo (task row 93), else the one checked out. A
  *  detached checkout names no branch, and a branch that is its own base has nothing to be merged into. */
 const baseFor = async (store: PrDeps['store'], repo: string, row: Pick<Branched, 'branch' | 'id' | 'landsOn'>): Promise<Result<string, string>> => {
   const { branch, id } = row;

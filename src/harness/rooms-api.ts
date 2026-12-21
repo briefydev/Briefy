@@ -211,8 +211,6 @@ export type Rooms = {
   /** `/tell <room> [words]` (the baton): a room at rest takes your words — or Briefy's brief, with none — as its next
    *  prompt, its CLI reopened on its session; one driver at a time, so a room at work is refused. */
   readonly tell: (taskId: string, words: string) => Result<string, string>;
-  /** Your words into a resting room's prompt, never sent — a when-rule's (task row 87) — and how that went, in words. */
-  readonly draft: (taskId: string, words: string) => string | Promise<string>;
   /** What the room last heard you ask, every time, and what its CLI said it did last. */
   readonly said: (taskId: string) => { readonly asked: readonly string[]; readonly claimed: string } | null;
   /** `/pause`, the row menu's `close its CLI · resume later`: the room's CLI ends and the room is `closed`, its session

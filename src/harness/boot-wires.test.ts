@@ -424,8 +424,8 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
   });
 
   // R20 pass 6, third review (blocker), and then the owner, 2026-09-14: the gate and the answerer must read one thing to
-  // decide whether anyone is asked, or one raises a card the other would not. It was the shadow state, which kept
-  // "never ask me" out of both in shadow; it is the dial as asked for now, so full-auto asks nobody in shadow either.
+  // decide whether anyone is asked, or one raises a card the other would not. It was the shadow state; it is the
+  // dial as asked for now, so full-auto asks nobody in shadow either.
   // Handed anything else — the dial in force, which reads auto-edits in shadow — the gate puts the push on a card.
   it('hands the permission gate the answerer’s own dial, as asked for: full-auto in shadow and live alike', async () => {
     const b = await booted();

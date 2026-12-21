@@ -175,6 +175,6 @@ export const digestText = (store: Pick<Store, 'recent' | 'tasks' | 'events' | 'u
   const shown = [...digestBody(tail, now), ...heldMore(more)];
   const decided = shown.length === 0
     ? ['briefy has decided nothing for you yet: nothing was answered, allowed or parked without asking you']
-    : [...shown, '', parked === 0 ? `${String(lines.length)} decided` : `${String(lines.length - parked)} decided · ${String(parked)} parked, each waiting on the rule beside it`];
+    : [...shown, '', parked === 0 ? `${String(lines.length)} decided` : `${String(lines.length - parked)} decided · ${String(parked)} parked, each with what lets it through beside it`];
   return [...(shadow === '' ? [] : [shadow, '']), ...decided, ...(waiting.length === 0 ? [] : ['', ...waiting]), '', ...numberLines(loopNumbers(store, repo, now))].join('\n');
 };

@@ -3,7 +3,7 @@
 // landing branch, with commits of its own, is merged — at `/merge`, and after each turn that moved that branch. So is work
 // cherry-picked onto it by hand (S101): its commits are there under new names, each the same patch as one of its own.
 //
-// Read as narrowly as it must be (the review of row 102): only your landing branch — your rule's, else the repo's default
+// Read as narrowly as it must be (the review of row 102): only your landing branch — your setting's, else the repo's default
 // — never a branch you cut from the work to try it; only work no worker is on, never one still on it; never work merged and
 // then reverted, by Briefy's own re-gate or by hand, which is in the history and not in the tree; and never work a merge
 // of Briefy's is landing this moment, whose re-gate may still take it back.
@@ -81,7 +81,7 @@ export const reconcileMerged = async (deps: { readonly store: Store; readonly bu
   });
 };
 
-/** The branch a merge lands on now: your rule's (`always merge into dev`), else the one your checkout stands on — '' where
+/** The branch a merge lands on now: your `into` setting's, else the one your checkout stands on — '' where
  *  it stands on none. */
 const ontoOf = async (repo: string): Promise<string> => {
   const into = await elsewhereOf(git, repo);

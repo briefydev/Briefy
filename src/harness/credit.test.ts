@@ -363,7 +363,7 @@ describe('Briefy’s co-author line beside the agent’s own credit', () => {
 /** The credit task #7's worker is leased with in `r`'s repo, and what the bus said on its row meanwhile. */
 const leasedTold = async (r: Ready): Promise<{ readonly credit: object; readonly said: readonly string[] }> => {
   const { bus, said } = listening((e) => (e.type === 'task.alert' ? `#${e.taskId} ${e.kind}: ${e.detail}` : null));
-  return { credit: await leasedCredit({ store: r.store, bus, repo: r.repo }, '7'), said };
+  return { credit: await leasedCredit({ bus, repo: r.repo }, '7'), said };
 };
 
 describe('Briefy’s identity', () => {

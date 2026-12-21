@@ -18,7 +18,7 @@ import { roomVerdicts } from './room-verdict.js';
 import { createRoomRace, repoHead } from './room-race.js';
 import { sweepLedgers, turnLedger, type TurnLedger } from './room-ledger.js';
 import { briefOf, cameBack, tellRoom } from './room-away.js';
-import { roomQuiet, type RoomQuiet } from './room-checks.js';
+import { roomQuiet, type Quiet } from './room-checks.js';
 import { roomKey, roomLogins, roomRefused } from './room-login.js';
 import { createRoomMarks } from './room-study.js';
 import { roomRefusals, type RefusalDeps } from './room-quota.js';
@@ -42,7 +42,7 @@ type Phase = 'open' | 'resuming' | 'ended' | 'closing';
  *  commits, as a worker's is (`head.ts`); `ledger`: its checkout kept at every prompt and every turn's end; `seenAt`:
  *  when you last came to it or left it, 0 before either; `line`: its reading as its row says it; `quiet`: its checks
  *  after each turn (`room-checks.ts`). */
-type Held = { lease: Leased | null; adapter: AdapterId; door: RoomDoor; phase: Phase; resumes: number; since: number; readonly asked: string[]; claimed: string; /** What its CLI said at this turn's end, '' until it says it: the turn ledger keeps it (task row 113). */ said: string; /** The programs started for it so far: the last is the one it holds (task row 113). */ spawns: number; state: RoomState; checked: Checked | null; follow: { readonly stop: () => Promise<void> } | null; ledger: TurnLedger | null; seenAt: number; line: string; quiet: RoomQuiet | null; /** Its CLI showed its own login screen since it last opened or was asked anything (`room-signed-out.ts`). */ out?: boolean; /** What its CLI last said it has left (task row 115) — what the board hands a client that connects later. */ meter?: Extract<RoomNews, { kind: 'meter' }>['meter'] | undefined; /** What its program was last told of where its work lands (task row 123): its next prompt tells it again where that changed. */ told?: string | undefined };
+type Held = { lease: Leased | null; adapter: AdapterId; door: RoomDoor; phase: Phase; resumes: number; since: number; readonly asked: string[]; claimed: string; /** What its CLI said at this turn's end, '' until it says it: the turn ledger keeps it (task row 113). */ said: string; /** The programs started for it so far: the last is the one it holds (task row 113). */ spawns: number; state: RoomState; checked: Checked | null; follow: { readonly stop: () => Promise<void> } | null; ledger: TurnLedger | null; seenAt: number; line: string; quiet: Quiet | null; /** Its CLI showed its own login screen since it last opened or was asked anything (`room-signed-out.ts`). */ out?: boolean; /** What its CLI last said it has left (task row 115) — what the board hands a client that connects later. */ meter?: Extract<RoomNews, { kind: 'meter' }>['meter'] | undefined; /** What its program was last told of where its work lands (task row 123): its next prompt tells it again where that changed. */ told?: string | undefined };
 
 
 
@@ -343,7 +343,7 @@ export const createRooms = (o: RoomsOptions): Rooms => {
   const verdicts = roomVerdicts({ d: { ...o, say }, bus: o.bus, rooms: held, rowOf, letGo: (taskId) => { const h = held.get(taskId); return h === undefined ? Promise.resolve() : letGo(taskId, h); }, raced: (taskId, v) => race.judged(taskId, v) });
   const race = createRoomRace({ bus: o.bus, base: () => repoHead(o.repo), open, done: verdicts.done, card: verdicts.card, say, pick: (text, options) => o.asker.ask(text, options, { dialTakes: true }) });
   // A room out of quota is offered to another CLI through the hand-over `/switch` makes, on these same rooms.
-  // A room's news, as its quota hears it and as your when-rules do (task row 87).
+  // A room's news, as its quota hears it.
   const hearers = [roomRefusals({ ...o, say, doorOf, rooms: () => self })];
 
   const self: Rooms = {
@@ -367,7 +367,6 @@ export const createRooms = (o: RoomsOptions): Rooms => {
       return ok('');
     },
     tell: (taskId, words) => tellRoom(held.get(taskId), taskId, words, (h) => void told(taskId, h, words.trim())),
-    draft: async (taskId, words) => held.get(taskId)?.quiet?.draft(words) ?? `#${taskId} is not open — ^A a opens it`,
     said: (taskId) => {
       const h = held.get(taskId);
       return h === undefined ? null : { asked: h.asked, claimed: h.claimed };

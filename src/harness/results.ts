@@ -250,7 +250,7 @@ const mergeNote = (deps: MergeDeps, id: string, by: MergeBy): string => [by.note
 export const mergeTask = (deps: MergeDeps & { readonly bus: EventBus }, repo: string, id: string, by: MergeBy = {}): Promise<Result<string, string>> =>
   whileMerging(id, () => oneAtATime(repo, () => withBranch(deps.store, id, (row) => withRecoveredCheckout(git, repo, label(row), async () => {
     const onWord = (reply: Result<string, string>): Result<string, string> => reply.ok ? ok(`${ownerMergeWord(row, by)}${reply.value}`) : reply;
-    // **Where it lands is the work's own** (task row 123, `lands-on.ts`): the branch kept when it opened — your rule's, else
+    // **Where it lands is the work's own** (task row 123, `lands-on.ts`): the branch kept when it opened — your setting's, else
     // the one your checkout was on — never the one your checkout happens to stand on now. Off your checkout's branch it
     // lands without your checkout moving (`merge-into.ts`, task row 93) — a full-auto merge included.
     const landing = await landingOf({ store: deps.store, repo }, row);
@@ -275,7 +275,7 @@ export const mergeTask = (deps: MergeDeps & { readonly bus: EventBus }, repo: st
     // squashes, a goal keeps `--no-ff` — and the paths it landed come back with it, with the commit and the repo's own
     // gate on the merged tree (T72), run on a trial of the merge before the branch moves (S121): a red check, or a blocker
     // filed meanwhile (`still`), leaves the branch where it was and the row `done`, the state a second `/merge` needs.
-    const landed = await landWhere({ store: deps.store, gits: { repo: git, checkout: inCheckout }, repo, into, still, queue: queue.ref, message: await messageFor((args) => git(repo, args), row, landing.value) }, { ...row, label: label(row), brief: evidenceBriefOf(deps.store, row) });
+    const landed = await landWhere({ gits: { repo: git, checkout: inCheckout }, repo, into, still, queue: queue.ref, message: await messageFor((args) => git(repo, args), row, landing.value) }, { ...row, label: label(row), brief: evidenceBriefOf(deps.store, row) });
     // What the card set aside goes back as soon as the merge is over, landed or not (S20): nothing touched your checkout
     // before the fast-forward, so it goes back on whatever the merge left.
     const back = await putAsideBack(git, repo, cleared.stash);

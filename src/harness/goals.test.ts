@@ -1216,8 +1216,8 @@ describe('a task the day’s ceiling held', () => {
   });
 });
 
-// P12 — the money floor. A goal past the ceiling used to stop and **ask**; with `never ask me` kept there is
-// nobody to ask, so it parks with a default and a deadline and the digest names the rule that lifts it. The
+// P12 — the money floor. A goal past the ceiling used to stop and **ask**; at full-auto there is nobody to ask, so it
+// parks with a default and a deadline and the digest names the `/budget` that lifts it. The
 // trap this proves it does not fall into: the overspend must not become a card, and must not quietly carry on.
 describe('the ceiling at full-auto', () => {
   /** A goal whose first task has already spent `usd`, at `profile`. */

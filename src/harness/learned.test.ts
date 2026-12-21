@@ -127,9 +127,8 @@ describe('proposed once, and kept only on the owner’s y', () => {
     expect(proposals(h)).toBe(1);
   });
 
-  // **`never ask me` must not answer this card.** It silences *acts*; a proposal is not an act, and a loop that
-  // accepted its own lines would be teaching itself what the owner meant.
-  it('is not answered by “never ask me”, which silences acts and not this', async () => {
+  // A kept rule answers no card: a loop that accepted its own lines would be teaching itself what the owner meant.
+  it('is not answered by a kept rule that says never to ask', async () => {
     const h = delivered(looped(''));
     h.curator.propose({ text: 'never ask me', kind: 'rule', tags: [], source: 'test' });
     await reverted(h);

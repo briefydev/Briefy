@@ -1,9 +1,8 @@
 // **Where work lands, said one way everywhere** (task row 123; the owner, 2026-10-10, over Codex room #162: "if i merge
 // here which branch will it get merged to ? and from which branch and whats its own branch ?" → "isnt it sounding
 // confusing ?"). A merge landed on whatever branch your checkout stood on at that moment, so the answer moved with every
-// `git switch`, no screen said it, and your rule was read with no repo — one project's `always merge into dev` steered
-// every repo. Now the branch work lands on is kept with it when it opens: your rule's for this repo, else the branch your
-// checkout is on. It never follows your checkout after that; you change it (`/into`). The merge, the pull request's base,
+// `git switch`, no screen said it, and one project's target branch steered every repo. Now the branch work lands on is
+// kept with it when it opens: your `into` setting for this repo, else the branch your checkout is on. It never follows your checkout after that; you change it (`/into`). The merge, the pull request's base,
 // "landed outside Briefy", an undo and every screen read it here.
 import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
@@ -56,7 +55,7 @@ type Titled = Says & { readonly store: Pick<Store, 'tasks' | 'goal'> };
 /** Work that lands on a branch of its own: not a goal's task, which lands with its goal, nor a review, which lands nothing. */
 const landsAlone = (row: TaskRow): boolean => row.goalId === null && row.mode !== 'review';
 
-/** **The work's landing said**: kept on its row the first time — your rule's, else your checkout's branch, and never again
+/** **The work's landing said**: kept on its row the first time — your setting's, else your checkout's branch, and never again
  *  on its own — written where its room's CLI reads it, and told to every client. `at`: its checkout and its branch now. */
 export const sayLanding = async (d: Says, taskId: string, at: { readonly path: string; readonly branch: string }): Promise<void> => {
   const row = taskIn(d.store, taskId);

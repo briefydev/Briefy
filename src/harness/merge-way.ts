@@ -359,8 +359,8 @@ const reworded = async (git: Gits, repo: string, way: MergeWay, o: { readonly ro
   return again.ok ? asked : err(again.error);
 };
 
-/** **How this branch lands** (§5, task row 93): the team's word in `.briefy.json`, then your rule — `always squash
- *  merges` (`core/prefer.ts`) — then the unit's own default: a task squashes, a goal keeps its merge commit. */
+/** **How this branch lands** (§5, task row 93): the team's word in `.briefy.json`, then your `way` setting, then the
+ *  unit's own default: a task squashes, a goal keeps its merge commit. */
 export const wayFor = async (repo: string, row: Pick<Landable, 'kind'>, preferred: MergeWay | null): Promise<MergeWay> =>
   (await declaredIdentity(repo)).merge ?? preferred ?? (row.kind === 'goal' ? 'merge' : 'squash');
 

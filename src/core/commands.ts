@@ -33,7 +33,7 @@ export const COMMANDS: readonly Command[] = [
   // work
   { name: '/diff', args: '<id>', help: 'Show what a task changed on its branch' , group: 'work', taskArg: 0 },
   { name: '/merge', args: '<id>', help: 'Merge finished work into its target branch', more: 'The task’s line shows the target, such as → main. It is not always the branch your checkout is on. If your checkout has uncommitted changes, a card asks first.' , group: 'work', taskArg: 0 },
-  { name: '/into', args: '<task> [branch]', help: 'Show or change the branch a task merges into', more: 'A task keeps its branch from the moment it opens: your rule’s branch, or else the branch your checkout was on. Only this command changes it. With no branch, it shows where the task will merge.' , group: 'work' },
+  { name: '/into', args: '<task> [branch]', help: 'Show or change the branch a task merges into', more: 'A task keeps its branch from the moment it opens: your target branch setting, or else the branch your checkout was on. Only this command changes it. With no branch, it shows where the task will merge.' , group: 'work' },
   { name: '/pr', args: '<id>', help: 'Push a task’s branch and open a pull request', more: 'Needs the GitHub CLI (gh).' , group: 'work', taskArg: 0 },
   { name: '/report', args: '<id>', help: 'Show a task’s full report', more: 'Changes, decisions, lessons, findings, and where its worktree is.' , group: 'work', taskArg: 0 },
   { name: '/drop', args: '<id>', help: 'Throw a task away', more: 'Stops it, closes its PR, deletes its branch here and on origin, removes its checkout; git keeps the last commit.' , group: 'work', taskArg: 0 },

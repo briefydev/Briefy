@@ -1,5 +1,5 @@
-// Briefy's co-author line on the commits made for you (the owner, 2026-10-15): one read of whether it goes in — your rule
-// on the line and the repo's `attribution`, weighed once by `core/prefer.ts creditsBriefy` — and one way of putting it in.
+// Briefy's co-author line on the commits made for you (the owner, 2026-10-15): one read of whether it goes in — your
+// `coauthor` setting and the repo's `attribution`, weighed once by `core/prefer.ts creditsBriefy` — and one way of putting it in.
 // The worker's brief, a room's leftover commit, a `/merge` and a goal's own landings all ask here, so none reads the two
 // settings its own way. A repo's commit-msg hook that refuses the line has the last word: a landing then goes in short
 // (`merge-way.ts worded`), and a goal's landing, which runs no hook of the repo's, asks it first (`creditedWhereTaken`).
@@ -19,8 +19,8 @@ export { withCredit, withParagraph, withTrailers } from '../core/commit-trailers
  *  `refused` why it stays out where the credit allowed it but the named identity cannot be carried. */
 export type Credit = { readonly attribution: Attribution; readonly coauthor: boolean; readonly line?: string; readonly refused?: string };
 
-/** The credit for `repo`'s commits: your rules as `repo` sees them, and the declaration read at `at` — a checkout's own
- *  HEAD where a room commits what it left, the repo's otherwise. */
+/** The credit for `repo`'s commits: your `coauthor` setting for `repo`, and the declaration read at `at` — a checkout's
+ *  own HEAD where a room commits what it left, the repo's otherwise. */
 export const creditOf = async (repo: string, at: string = repo): Promise<Credit> => {
   const { attribution, stated, coauthor } = await declaredIdentity(at);
   if (!creditsBriefy(settingIn('coauthor', repo)?.value ?? null, stated ? attribution : null)) return { attribution, coauthor: false };
@@ -33,7 +33,7 @@ export const uncredited = (credit: Pick<Credit, 'refused'>): string => (credit.r
 /** The credit a worker is leased with — a task's, a room's, a tester's — and, where the repo's identity kept Briefy's line
  *  out, that said on `taskId`'s row (`uncredited`): the worker is told to add no line, so the owner hears why from here
  *  (the review of task #319: `refused` rode into the lease, and nothing read it). */
-export const leasedCredit = async (o: { readonly store: Pick<Store, 'byKind'>; readonly bus: EventBus; readonly repo: string }, taskId: string): Promise<Omit<Credit, 'refused'>> => {
+export const leasedCredit = async (o: { readonly bus: EventBus; readonly repo: string }, taskId: string): Promise<Omit<Credit, 'refused'>> => {
   const { refused, ...credit } = await creditOf(o.repo);
   if (refused !== undefined) o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail: uncredited({ refused }) });
   return credit;

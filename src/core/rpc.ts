@@ -415,7 +415,7 @@ export const settingsView = z.object({
   /** The one answer to the fast-mode card: '' while never asked, `yes`, `no`. */
   fast: z.string(),
   marks: z.string(),
-  /** The ceilings as they stand — defaults, the config, your rules, the repo's `.briefy.json` — and how many workers
+  /** The ceilings as they stand — defaults, the config, your settings, the repo's `.briefy.json` — and how many workers
    *  this machine will actually hold of the ones asked for. */
   limits: z.object({ goalUsd: z.number(), dayUsd: z.number(), workers: z.number(), here: z.number(), holds: z.number() }),
   /** The browser door kept by `/browser always`: '' while a card asks each time. */

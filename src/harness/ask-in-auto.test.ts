@@ -17,7 +17,7 @@ import { tempRepo } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
 import type { WorkerAdapter, WorkerEvent } from '../workers/adapter.js';
 import { digestLines } from './digest.js';
-import { keepRule, OUTSIDE_REQUEST, WRITE_REQUEST } from './fixture.js';
+import { OUTSIDE_REQUEST, WRITE_REQUEST } from './fixture.js';
 import { SUPERVISED } from './answerer.js';
 
 /** How long a wait polls for a card to come up or go: inside the test's own timeout, far short of the ten minutes a
@@ -47,7 +47,7 @@ const permissions: WorkerAdapter = oneStepWorker(async function* asks(o): AsyncG
   yield { type: 'tool', id: '', name: 'asked', input: {}, parent: null };
 });
 
-type Dial = 'shadow' | 'live' | 'never ask me' | 'auto-edits' | 'manual';
+type Dial = 'shadow' | 'live' | 'auto-edits' | 'manual';
 
 /** A boot on `dial`, and every card it raises. `worker` is the one that runs: the quiet one, the one that asks
  *  mid-turn, or the one with two permissions in flight. */
@@ -65,8 +65,7 @@ const boot = async (dial: Dial, worker: 'quiet' | 'asking' | 'permissions' = 'qu
     cards.push(e.text);
     up();
   });
-  if (dial === 'never ask me') keepRule(b, 'never ask me', b.repo);
-  else b.tasks.setProfile(dial === 'auto-edits' || dial === 'manual' ? dial : 'full-auto');
+  b.tasks.setProfile(dial === 'auto-edits' || dial === 'manual' ? dial : 'full-auto');
   // Live is the owner's own act, with no card (the owner, 2026-11-30): the dial's ↵ on full-auto.
   if (dial === 'live') await b.tasks.confirmFullAuto();
   await sleep(0);
@@ -99,7 +98,7 @@ const noCardLeft = async (b: Awaited<ReturnType<typeof mustBoot>>): Promise<void
 
 
 describe('nobody is asked before a task starts, where nobody is asked at all (the owner, 2026-09-14, #62)', () => {
-  onHost.each<Dial>(['shadow', 'live', 'never ask me'])('%s: a line the repo does not settle starts at once, with no card', async (dial) => {
+  onHost.each<Dial>(['shadow', 'live'])('%s: a line the repo does not settle starts at once, with no card', async (dial) => {
     const { b, cards, raised } = await boot(dial);
     const { state, run } = await startsWithin(b, '62', 'build a small todo app', raised);
     expect([state, cards]).toEqual(['started', []]);
