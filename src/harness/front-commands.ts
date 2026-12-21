@@ -33,7 +33,7 @@ import { removeRow } from './crew.js';
 import { diffOf } from './branch-diff.js';
 import { traceMarkdown } from './front-format.js';
 import { REPO_COMMANDS } from './repo-commands.js';
-import { budgetText, modelRowsText, modelsText, modeText, statusText } from './front-self.js';
+import { budgetSaid, modelRowsText, modelsText, modeText, statusText } from './front-self.js';
 import { switchSaid } from './switch-door.js';
 import { digestText } from './digest.js';
 import { COMPAT } from '../providers/catalog.js';
@@ -162,7 +162,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     // Read after the move: the state is derived from the dial, so this is where the repo stands now.
     return dialSaid(`Mode: ${wanted}`, o.tasks.shadow());
   },
-  '/budget': (o, _front, rest) => budgetText(o, rest[0] ?? ''),
+  '/budget': (o, _front, rest) => budgetSaid(o, rest),
   // **What `/board` and `/cost` folded into** (pass 4 §1). The board's own listing is gone with the command: the
   // sidebar *is* the board, and on a repo with a hundred tasks behind it the old answer was a hundred and forty
   // rows where a person wanted a sentence. What is left is what is **running**, and what it has cost.

@@ -23,7 +23,7 @@ export const nativeStop: TypedRow = {
   help: 'Stops Codex work at this share of your weekly limit.', applies: 'Default: off · running turns finish',
   shown: (s) => { if (s.view === null) return WAITING; const stop = s.view.nativeCodex?.stopAt ?? null; return { text: stop === null ? 'off' : `${String(stop)}%`, tone: 'plain' }; },
   unit: '', fits: (text) => text.length <= 'off'.length && /^(?:o(?:ff?)?|\d*)$/u.test(text),
-  rule: (text) => text === 'off' || (/^\d+$/u.test(text) && Number(text) >= 1 && Number(text) <= MAX_PERCENT) ? `/codex-login stop ${text}` : null,
+  rule: (text) => text === 'off' || (/^\d+$/u.test(text) && Number(text) >= 1 && Number(text) <= MAX_PERCENT) ? { line: `/codex-login stop ${text}` } : null,
   wants: () => 'Type off, or a whole percentage from 1 to 100.', more: () => 'off, or a whole percentage from 1 to 100 · ↵ types it',
 };
 export const nativeWeek: FactRow = {

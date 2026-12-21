@@ -34,7 +34,7 @@ import { createOffer, createPrepare, type Prepare, type SharedOffer } from './of
 import { createFront, type Front } from './front.js';
 import { recoverMergeCheckout } from './merge-stash.js';
 import { createElsewhere } from './repo-rows.js';
-import { carriedFrom, chatChoice, choices, roleChooser, sizeKeeper, type ConfigPatch } from './choices.js';
+import { carriedFrom, chatChoice, choices, movedFirst, roleChooser, sizeKeeper, type ConfigPatch } from './choices.js';
 import { catalogPath, keepEndpoint } from './discovery.js';
 import { keyDoor, ownRing } from './key-door.js';
 import { effortOf } from './effort-dial.js';
@@ -125,6 +125,7 @@ export const bootShared = async (o: BootOptions): Promise<Result<Shared, string>
   // for a CLI outside it listens with them: a room's tool calls are held to it from its first one (`wall-hook.ts`). The
   // forwarders and the jail's proxies run on a thread of their own where the config says (scale step 2).
   // A startup preference must not prevent boot; later setters still reject writes they could not keep.
+  await movedFirst(o, store.value);
   const { config, save, saved, changed } = await choices(o, store.value); if (o.nativeCodex !== undefined) await save({ nativeCodex: { ...config().nativeCodex, enabled: o.nativeCodex } }).catch((cause: unknown) => process.stderr.write(`could not save the boot preference in ${paths.config}: ${toError(cause).message}\n`));
   await loginMasksReady(planOn(store.value), { thread: config().scale.egressThread, doors: config().scale.pinLocal }); weighBy({ by: config().scale.weighFootprint ? 'footprint' : 'resident' });
   // The cards a daemon before this one left up are closed for real (scale step 6d, `cards-left.ts`).

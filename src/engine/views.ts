@@ -168,8 +168,8 @@ export const viewActions = (d: ViewDeps): ApplyInput['view'] => {
     lineBox: (box, text) => {
       lineFromBox(s, { say: d.say, runLine: d.runLine }, box, text);
     },
-    settingsKeep: (row, line) => {
-      keepTyped(s, d.say, row, line);
+    settingsKeep: (row, keep) => {
+      keepTyped(s, d.say, row, keep);
     },
     scrollModal: d.scrollModal,
   };

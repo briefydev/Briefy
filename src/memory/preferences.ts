@@ -3,6 +3,7 @@
 // preference is a rule like any other, so where it holds is the curator's answer (`curator.ts proposeRuleHere`); this only
 // reads, and every place that acts on one asks it: the merge, the pull request, the curator's default, the settings view.
 import { COAUTHOR_OFF, DECLARATION, preferenceOf, type MergeWay, type Preference } from '../core/prefer.js';
+import { settingIn } from '../core/setting.js';
 import type { Memory } from './store-memories.js';
 import type { Store } from './store.js';
 
@@ -51,9 +52,25 @@ const inForce = (rules: readonly Memory[]): Preferences => {
   };
 };
 
+/** Where a setting the dialog keeps came from (`core/setting.ts`): no row, so nothing to `/forget`. */
+const SETTING = 'setting';
+const fromSetting = <T>(held: { readonly value: T; readonly here: boolean } | null, repo: string): Held<T> | null =>
+  held === null ? null : { value: held.value, id: 0, text: '', repo: held.here ? repo : null, source: SETTING };
+
+/** The team's `never` on the co-author line, which holds over your setting too. */
+const teamOff = (rules: Preferences): Preferences['coauthor'] => (rules.coauthor?.source === DECLARATION && rules.coauthor.value === 'off' ? rules.coauthor : null);
+
+/** The preferences in force for a repo: a setting where one is kept, over a rule. */
 export const preferencesFor = (store: Pick<Store, 'byKind'>, repo?: string): Preferences => {
   const rows = store.byKind('rule', repo);
-  return inForce(rows.ok ? rows.value : []);
+  const rules = inForce(rows.ok ? rows.value : []);
+  const at = repo ?? '';
+  return {
+    coauthor: teamOff(rules) ?? fromSetting(settingIn('coauthor', at), at) ?? rules.coauthor,
+    into: fromSetting(settingIn('into', at), at) ?? rules.into,
+    way: fromSetting(settingIn('way', at), at) ?? rules.way,
+    fresh: fromSetting(settingIn('fresh', at), at) ?? rules.fresh,
+  };
 };
 
 /** **The co-author line is off until a rule turns it on** (task row 97; the owner, 2026-10-08: "coauthor off by default"):
@@ -65,8 +82,13 @@ const COAUTHOR_DEFAULT: Memory = { id: 0, at: 0, kind: 'rule', text: COAUTHOR_OF
 /** The rules a repo sees, as the judge and a worker's brief hold them: Briefy's default where no rule of yours speaks to
  *  the co-author line, and else the one rule in force on it — the team's `never`, then this project's, then the newest —
  *  so a brief is never handed both your `allow` and the team's `never`. */
-export const withDefaults = (rules: readonly Memory[]): readonly Memory[] => {
+export const withDefaults = (rules: readonly Memory[], repo = ''): readonly Memory[] => {
   const held = inForce(rules).coauthor;
+  const set = held?.source === DECLARATION ? undefined : settingIn('coauthor', repo)?.value;
+  if (set !== undefined) {
+    const others = rules.filter((m) => preferenceOf(m.text)?.kind !== 'coauthor');
+    return set === 'on' ? others : [...others, COAUTHOR_DEFAULT];
+  }
   if (held === null) return [...rules, COAUTHOR_DEFAULT];
   return rules.filter((m) => preferenceOf(m.text)?.kind !== 'coauthor' || m.id === held.id);
 };

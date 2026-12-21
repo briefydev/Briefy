@@ -249,7 +249,7 @@ describe('the dialog\'s door — the command table, no turn, and the event every
     const { table, set } = await dialogDoor();
     expect(await set?.({ line: '/linear connect' })).toEqual({ ok: false, error: '/linear is not a choice the settings dialog makes — type it in the composer' });
     expect(await set?.({ line: '/effort high' })).toEqual({ ok: true, value: effortLine('high') });
-    expect(await set?.({})).toEqual({ ok: false, error: 'settings.set needs {line}' });
+    expect(await set?.({})).toEqual({ ok: false, error: 'settings.set needs {line} or {setting}' });
     const got = await table.get('settings.get')?.(undefined);
     expect(settingsView.parse(got?.ok === true ? got.value : null)).toMatchObject({ effort: 'high', marks: 'dots' });
   });
@@ -283,52 +283,42 @@ describe('the dialog\'s door — the command table, no turn, and the event every
     const rules = async (): Promise<ReturnType<typeof settingsView.parse>['rules']> => (await view()).rules;
     return { set, view, rules };
   };
-  it('keeps the rules the dialog makes, quietly, and takes a choice back to the one in force', async () => {
+  it('keeps the settings the dialog makes, quietly, and takes a choice back to the default', async () => {
     const { set, rules } = await rulesOn();
     expect(await rules()).toMatchObject({ fresh: 'here', held: [] });
-    expect((await set?.({ line: '# new rules apply to every project' }))?.ok).toBe(true);
-    expect(await rules()).toMatchObject({ fresh: 'everywhere' });
-    expect((await set?.({ line: '# new rules apply to this project' }))?.ok).toBe(true);
-    expect(await rules()).toMatchObject({ fresh: 'here', held: [{ kind: 'fresh', value: 'here', where: 'everywhere' }] });
+    expect((await set?.({ setting: { fresh: 'everywhere' } }))?.ok).toBe(true);
+    expect(await rules()).toMatchObject({ fresh: 'everywhere', held: [{ kind: 'fresh', value: 'everywhere', id: 0, where: 'everywhere' }] });
+    expect((await set?.({ setting: { fresh: null } }))?.ok).toBe(true);
+    expect(await rules()).toMatchObject({ fresh: 'here', held: [] });
   });
 
-  it.each([
-    ['squash', '# always squash merges'],
-    ['merge', '# always use merge commits'],
-    ['rebase', '# always rebase merges'],
-  ])('sets a %s rule back by its id, and refuses any other rule-shaped line', async (word, line) => {
+  it.each(['squash', 'merge', 'rebase'] as const)('keeps the %s way as a setting, takes it back, and refuses any rule-shaped line', async (word) => {
     const { set, view, rules } = await rulesOn();
-    expect((await set?.({ line }))?.ok).toBe(true);
-    const way = (await rules()).held.find((h) => h.kind === 'way');
-    expect(way?.value).toBe(word);
+    expect((await set?.({ setting: { way: word } }))?.ok).toBe(true);
+    expect((await rules()).held.find((h) => h.kind === 'way')).toMatchObject({ value: word, id: 0, where: 'everywhere' });
     expect(settingsText(await view(), { folder: '/work/shop', mode: 'auto-edits', theme: 'clay' })).toContain(`work lands ${word}\n`);
-    expect((await set?.({ line: `/forget m${String(way?.id)}` }))?.ok).toBe(true);
+    expect((await set?.({ setting: { way: null } }))?.ok).toBe(true);
     expect((await rules()).held).toEqual([]);
     expect(await set?.({ line: '# never push to main' })).toEqual({ ok: false, error: '# is not a choice the settings dialog makes — type it in the composer' });
+    expect((await set?.({ setting: { way: 'sideways' } }))?.ok).toBe(false);
   });
 });
 
-// The dialog changes a ceiling the way the owner does — a rule in their own words (`harness/limits.ts`: rules are
-// read live) — never a second setter beside it. It sends each through its door (`settings.set`), the lines its rows
-// write (`ui/settings-rows.ts`).
-describe('a ceiling moved from the dialog is a rule, and the reading moves with it', () => {
-  // A repo's rules join the fleet when its workers boot, so this boots them. A worker count from a rule is the repo's
-  // own (`here`): a repo may not raise the daemon's ceiling across every repo (`harness/limits.ts`).
-  it('spend up to $N a goal and a day, and # run at most N workers here', async () => {
+// The dialog's ceilings and counts are settings, read as keys by the fleet and the floors (`core/setting.ts`) — no
+// sentence is kept for them, and none is read.
+describe('a ceiling moved from the dialog is a setting, and the reading moves with it', () => {
+  it('keeps the goal and day ceilings for every project and the count for this one, and keeps no rule', async () => {
     const b = await bootScripted(quietWorker(), await tempRepo());
     const set = new Map(settingsHandlers(b)).get('settings.set');
-    const said: string[] = [];
-    for (const line of ['spend up to $8 per planned work', 'spend up to $30 a day', '# run at most 3 workers here']) {
-      const kept = await set?.({ line });
-      said.push(kept?.ok === true ? String(kept.value) : `not kept: ${kept?.error ?? 'no settings.set'}`);
-    }
+    for (const keep of [{ setting: { goalUsd: 8, dayUsd: 30 } }, { setting: { here: 3 }, here: true }]) expect((await set?.(keep))?.ok).toBe(true);
     // Nothing named the daemon's count, so it is what this machine holds.
     const { holds } = b.front.settings.fleet().view;
     expect(b.front.settings.fleet().view.limits).toMatchObject({ goalUsd: 8, dayUsd: 30, here: 3, workers: holds });
     expect(turnText(await b.front.run('/settings'))).toContain(`limits · $8 per planned work · $30 a day · ${String(holds)} tasks at once`);
-    // A worker count is advice to the compiler and a number to the fleet: the ack says the number, never "nothing
-    // can enforce it" while the dialog shows it in force.
-    expect(said[2]).toMatch(/— the fleet holds it: at most 3 workers at once, from the next task; \/why explains it$/u);
+    const rules = b.store.byKind('rule');
+    expect(rules.ok ? rules.value : null).toEqual([]);
+    expect((await set?.({ setting: { goalUsd: null, dayUsd: null } }))?.ok).toBe(true);
+    expect(b.front.settings.fleet().view.limits).toMatchObject({ goalUsd: DEFAULT_LIMITS.goalUsd, dayUsd: DEFAULT_LIMITS.dayUsd });
     await b.stop();
   });
 });

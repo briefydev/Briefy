@@ -1240,7 +1240,7 @@ describe('the ceiling under “never ask me”', () => {
     const s = await overspending(40, 'never ask me');
     await parkedAtCeiling(s);
     const parked = s.h.seen.find((e) => e.type === 'supervisor.decided');
-    expect(parked).toMatchObject({ what: 'would have paid $40.00, budget is $20.00', lift: 'spend up to $40 per planned work' });
+    expect(parked).toMatchObject({ what: 'would have paid $40.00, budget is $20.00', lift: '/budget 40' });
     const rows = s.h.store.goals();
     expect(rows.ok && rows.value[0]?.state).toBe('awaiting');
     const interruption = s.h.seen.find((e) => e.type === 'goal.dropped');
@@ -1268,7 +1268,7 @@ describe('the ceiling under “never ask me”', () => {
   it('with the dial at full-auto and no rule kept, parks the same way and raises no ceiling card', async () => {
     const s = await overspendingAt('full-auto', 40);
     await parkedAtCeiling(s);
-    expect(s.h.seen.find((e) => e.type === 'supervisor.decided' && e.outcome === 'parked')).toMatchObject({ what: 'would have paid $40.00, budget is $20.00', lift: 'spend up to $40 per planned work', rule: '' });
+    expect(s.h.seen.find((e) => e.type === 'supervisor.decided' && e.outcome === 'parked')).toMatchObject({ what: 'would have paid $40.00, budget is $20.00', lift: '/budget 40', rule: '' });
     expect(s.h.seen.some((e) => e.type === 'question.asked' && e.text.includes('has spent'))).toBe(false);
     expect(goalOf(s.h)?.state).toBe('awaiting');
     s.goals.stop();

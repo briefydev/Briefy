@@ -131,7 +131,7 @@ describe('the judge and the floors hold where nothing was granted', () => {
     for (const line of DENIED) keepRule(h, line, '');
     const lifts = liftsIn(h.store, '');
     expect(lifts).toEqual([]);
-    expect([openSite(PAY, lifts), goalCeiling(lifts), allowFor('', () => lifts)('api.stripe.com')]).toEqual(['pay.example.org', BUDGET.perGoalUsd, false]);
+    expect([openSite(PAY, lifts), goalCeiling(lifts, ''), allowFor('', () => lifts)('api.stripe.com')]).toEqual(['pay.example.org', BUDGET.perGoalUsd, false]);
   });
 
   it('refuses no act on a negative over a grant, and lets none of them replace a rule the owner kept', () => {

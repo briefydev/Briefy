@@ -133,10 +133,9 @@ const rankOf = (store: Store, taskId: string, asked?: Rank): Rank => {
   return asked === 'review' || row.reviewOf !== null || isFixLine(row.brief) ? 'review' : 'build';
 };
 
-/** What the owner would write to lift the day, in P12's own lift grammar (`memory/rules.ts` `liftOf`) — the
- *  same shape `floors.ts` hands back for a goal's overspend, rounded up to a whole dollar so the rule lasts
- *  past the task that provoked it. */
-const dayRule = (dayUsd: number): string => `spend up to $${String(Math.ceil(dayUsd) + 1)} a day`;
+/** The command that lifts the day's ceiling (`/budget day`), as `floors.ts` hands back one for a goal's overspend, rounded
+ *  up to a whole dollar so the ceiling lasts past the task that provoked it. */
+const dayRule = (dayUsd: number): string => `/budget day ${String(Math.ceil(dayUsd) + 1)}`;
 
 /** What holds a task of a goal the owner paused (S197), or '': read at the take, so one launched or resumed while its
  *  goal is paused never slips through on a slot that is free. */

@@ -23,6 +23,9 @@ import { waitsSaid } from '../core/wait.js';
 import { cardsOf, rowWait } from './row-wait.js';
 import { lifecycleState } from '../core/lifecycle.js';
 import { titleOf } from '../ui/work-title.js';
+import { keepSetting } from '../core/config.js';
+import { EVERY } from '../core/setting.js';
+import { err, ok, type Result } from '../core/result.js';
 
 const USD_DECIMALS = 2;
 const PER_MILLION = 1_000_000;
@@ -192,22 +195,26 @@ export const usageText = (o: Pick<FrontOptions, 'store'>, now: number = Date.now
   return [`usage today (last 24 h): ${lines[0] ?? ''}`, ...lines.slice(1).map((l) => `  ${l}`)].join('\n');
 };
 
-/** What has been spent here, then the ceilings actually in force (2026-09-24 drive). It opened on a goal ceiling
- *  a developer asking what things cost had not asked about, and `/budget 10` answered "set for this repo" while
- *  nothing stored it: a goal's ceiling is set by a rule the floors enforce (P12), so it says that rule. The dollars
- *  are billed money and the tokens the line where nothing is billed (task row 75), so it says which is which — and
- *  the day's tokens hold only work that can bill a key (S115), so a plan's day is never told to raise a dollar rule. */
-export const budgetText = (o: FrontOptions, said: string): string => {
+/** `/budget [day] [usd]`: a ceiling kept as a setting for every project (`core/setting.ts`) — planned work's, or with
+ *  `day` the day's — then what has been spent here and the ceilings in force. The dollars are billed money and the
+ *  tokens the line where nothing is billed (task row 75), so it says which is which. */
+export const budgetSaid = async (o: FrontOptions, rest: readonly string[]): Promise<Result<string, string>> => {
+  const day = rest[0] === 'day';
+  const said = (day ? rest[1] : rest[0]) ?? '';
+  if (said !== '') {
+    const usd = Number(said.replace(/^\$/u, ''));
+    if (!Number.isFinite(usd) || usd <= 0) return err(`"${said}" is not an amount`);
+    const kept = await keepSetting(EVERY, day ? { dayUsd: usd } : { goalUsd: usd });
+    if (!kept.ok) return err(kept.error);
+  }
   const { rows } = tasksOf(o);
   const spent = rows.reduce((n, r) => n + r.costUsd, 0);
   const { goalUsd, dayUsd } = o.fleet().view.limits;
-  const asked = Number(said.replace(/^\$/u, ''));
-  const raise = said === '' ? [] : [Number.isFinite(asked) && asked > 0 ? `To set the limit for planned work, say "spend up to $${asked.toFixed(USD_DECIMALS)} per planned work". It is kept as a rule, and your newest one counts.` : `"${said}" is not an amount`];
-  return [
+  return ok([
     `Spent in this repo: $${spent.toFixed(USD_DECIMALS)} over ${String(rows.length)} task${rows.length === 1 ? '' : 's'}`,
     `Limits: $${goalUsd.toFixed(USD_DECIMALS)} per planned work · $${dayUsd.toFixed(USD_DECIMALS)} a day of billed money (an API key or a plan's extra usage) · past either, work stops and asks · work billed to a key also stops at ${humanTokens(dayTokens(dayUsd))} tokens a day, which rises with the dollar limit · on a plan with nothing billed, nothing stops for what it used`,
-    ...raise,
-  ].join('\n');
+    '/budget <usd> sets the limit for planned work, /budget day <usd> the day’s',
+  ].join('\n'));
 };
 
 /** The fleet, and the six limits behind it (P14): how many workers run out of how many, and what the limits are. A

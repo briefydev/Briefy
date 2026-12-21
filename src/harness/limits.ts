@@ -4,8 +4,8 @@
 //   1. the defaults in `core/budgets.ts`;
 //   2. `limits` in `~/.briefy/config.json` — the daemon's own, live, so a number changed there is in force from
 //      the next spawn without a restart;
-//   3. the owner's own standing rules — "run at most 3 workers here" — read from memory, live for the same
-//      reason;
+//   3. the owner's settings (`core/setting.ts`), then their standing rules — "run at most 3 workers here" — both
+//      live for the same reason;
 //   4. `limits` in a repo's committed `.briefy.json`, which wins where it speaks.
 //
 // **A rule sits under the declaration**, which is not the obvious order. A rule is global memory (A7: rules,
@@ -13,12 +13,9 @@
 // all and would otherwise override a number repo A had committed *about itself*. So: a rule is the owner's
 // standing word wherever a repo has not said otherwise, and a declaration is about one repo and wins there.
 //
-// **Money has one grammar and it is P12's.** `spend up to $100 a goal` and `… a day` are `memory/rules.ts`
-// `liftOf`. The **goal's** dollars are P12's outright — the floors enforce `floors.ts goalCeiling`, so this only
-// *reports* that number and neither a config field nor a declaration may set a second one nothing holds anyone
-// to (R7). The **day** is P14's, because nothing enforced it at all: a file may set it, and the owner's newest
-// `spend up to $N a day` sets it over any file, up or down (task row 75).
-// What `core/limits.ts` reads out of a rule is the worker counts, which that grammar does not cover.
+// **Money is the settings' (`/budget`).** The **goal's** dollars are enforced by the floors (`floors.ts goalCeiling`),
+// so this only *reports* that number. The **day** is P14's: a file may set it, and the owner's setting sets it over
+// any file, up or down (task row 75).
 //
 // Two of the fields are the **daemon's** and a repo may not raise them: `workers` is the limit across every
 // repo it serves (§13), and `queued` the most starts its one queue holds. A repo that writes `workers` is read as
@@ -33,6 +30,7 @@ import { ownSource } from '../memory/curator.js';
 import type { Store } from '../memory/store.js';
 import { goalCeiling, liftsIn, spendSaid } from './floors.js';
 import type { Lift } from '../memory/rules.js';
+import { countsSet, settingIn } from '../core/setting.js';
 
 /** What a repo contributes, recorded when it attaches: its declaration read once from the checkout, and its
  *  rules read live — a rule written this minute holds from the next spawn. `lifts` is the money half of the
@@ -130,7 +128,7 @@ export const createFleet = (o: { readonly global: () => LimitPatch; readonly mac
    *  reads out of a rule. Money is not here: the owner's spend rules are said over the folded answer, below. */
   const rulesIn = (repo: string): LimitPatch => {
     const src = repos.get(repo);
-    return { ...fleetWorkersOf(fleetRules(), o.global().workers ?? DEFAULT_LIMITS.workers), ...(src === undefined ? {} : repoScoped(limitsOfRules(src.rules()))) };
+    return { ...fleetWorkersOf(fleetRules(), o.global().workers ?? DEFAULT_LIMITS.workers), ...(src === undefined ? {} : repoScoped(limitsOfRules(src.rules()))), ...countsSet(repo) };
   };
 
   const of = (repo: string): Limits => {
@@ -139,7 +137,7 @@ export const createFleet = (o: { readonly global: () => LimitPatch; readonly mac
     // The day is the files' until the owner says a number: their newest `spend up to $N a day` is the day, over any
     // file, up or down (task row 75). **The goal's dollars are not ours at all** — the floors enforce `goalCeiling`,
     // and a second number here would be a ceiling `/status` reports and nothing holds anyone to (R7).
-    return { ...folded, dayUsd: spendSaid(lifts, 'day') ?? folded.dayUsd, goalUsd: goalCeiling(lifts) };
+    return { ...folded, dayUsd: settingIn('dayUsd', repo)?.value ?? spendSaid(lifts, 'day') ?? folded.dayUsd, goalUsd: goalCeiling(lifts, repo) };
   };
   return {
     of,

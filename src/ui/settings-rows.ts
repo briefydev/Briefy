@@ -13,7 +13,7 @@ import { endpointOf } from '../core/commands.js';
 import { dialTo } from './keymap-cmd.js';
 import { rideOf, modelName, standingFor } from './screens/model-words.js';
 import { rolePicker } from './modal-stack.js';
-import { ceiling, flag, folderName, isAmount, kept, ON_OFF, type ChoiceRow, type GoRow, type SettingsInput, type Tab, type TypedRow, WAITING } from './settings-model.js';
+import { ceiling, flag, folderName, isAmount, kept, ON_OFF, setting, type ChoiceRow, type GoRow, type SettingsInput, type Tab, type TypedRow, WAITING } from './settings-model.js';
 import { lookTab, aboutTab } from './settings-look.js';
 import { publish, rulesTab } from './settings-rules.js';
 import { apiKeys, chatgpt } from './settings-logins.js';
@@ -92,12 +92,11 @@ const COUNT = /^\d{0,2}$/u;
 const wholeUpTo = (typed: string, most: number | undefined): boolean => /^\d+$/u.test(typed) && Number(typed) >= 1 && Number(typed) <= (most ?? 0);
 const STARTS = 'applies when the next task starts';
 
-/** What both task counts share: the count, the keys that type it, and the rule it is kept as, up to `most`. `#` makes
- *  it a rule: bare, the router reads "run at most 3 workers" as a question for a model (checked 2026-10-01). */
-const counted = (id: 'here' | 'workers', most: (s: SettingsInput) => number | undefined, where: string): Pick<TypedRow, 'shown' | 'fits' | 'rule'> => ({
+/** What both task counts share: the count, the keys that type it, and the setting it is kept as, up to `most`. */
+const counted = (id: 'here' | 'workers', most: (s: SettingsInput) => number | undefined): Pick<TypedRow, 'shown' | 'fits' | 'rule'> => ({
   shown: (s) => (s.view === null ? WAITING : { text: String(s.view.limits[id]), tone: 'plain' }),
   fits: (t) => COUNT.test(t),
-  rule: (n, s) => (wholeUpTo(n, most(s)) ? `# run at most ${n} workers ${where}` : null),
+  rule: (n, s) => (wholeUpTo(n, most(s)) ? setting(id === 'here' ? { here: Number(n) } : { workers: Number(n) }, id === 'here') : null),
 });
 
 const tasksHere: TypedRow = {
@@ -106,9 +105,9 @@ const tasksHere: TypedRow = {
   name: 'Tasks at once',
   help: 'How many tasks run at the same time in this project. The rest wait.',
   applies: `Default: ${String(DEFAULT_LIMITS.here)} · ${STARTS}`,
-  details: 'Kept as a rule for this project: /memory lists it and /forget removes it. A project’s .briefy.json limits override it.',
+  details: 'Kept as a setting for this project. A project’s .briefy.json limits override it.',
   unit: '',
-  ...counted('here', (s) => s.view?.limits.workers, 'in this project'),
+  ...counted('here', (s) => s.view?.limits.workers),
   wants: (s) => `Type a whole number from 1 to ${String(s.view?.limits.workers ?? 1)}, the limit for all projects.`,
   more: (s) => (s.view === null ? '' : `${String(s.view.limits.here)} · a whole number from 1 to ${String(s.view.limits.workers)}, the limit for all projects`),
 };
@@ -119,9 +118,9 @@ const tasksAll: TypedRow = {
   name: 'Tasks at once, all',
   help: 'How many tasks run at the same time across all projects.',
   applies: `Default: ${String(DEFAULT_LIMITS.workers)} · ${STARTS}`,
-  details: 'Kept as your rule: /memory lists it and /forget removes it. The machine’s memory and cores set the most it can hold.',
+  details: 'Kept as a setting for every project. The machine’s memory and cores set the most it can hold.',
   unit: '',
-  ...counted('workers', (s) => s.view?.limits.holds, 'globally'),
+  ...counted('workers', (s) => s.view?.limits.holds),
   wants: (s) => `Type a whole number from 1 to ${String(s.view?.limits.holds ?? 1)}, what this machine can hold.`,
   more: (s) => (s.view === null ? '' : `${String(s.view.limits.workers)} · a whole number up to ${String(s.view.limits.holds)}, what this machine can hold`),
 };
@@ -166,11 +165,11 @@ const goal: TypedRow = {
   name: 'Planned work budget',
   help: 'Caps what one piece of planned work may spend, across its tasks.',
   applies: `Default: ${usd(DEFAULT_LIMITS.goalUsd)} · ${BILLED}`,
-  details: 'Planned work is a request Briefy splits into several tasks. The newest budget you set counts; /forget removes it.',
+  details: 'Planned work is a request Briefy splits into several tasks. /budget <amount> sets it too.',
   unit: '$',
   shown: (s) => (s.view === null ? WAITING : { text: usd(s.view.limits.goalUsd), tone: 'plain' }),
   fits: isAmount,
-  rule: (n) => ceiling(n, (x) => `spend up to $${x} per planned work`),
+  rule: (n) => ceiling(n, (x) => setting({ goalUsd: x })),
   wants: () => NUMBER,
   more: (s) => (s.view === null ? '' : `${usd(s.view.limits.goalUsd)} · at the limit a card asks to go on · full-auto pauses instead`),
 };
@@ -181,11 +180,11 @@ const day: TypedRow = {
   name: 'Daily budget',
   help: 'Caps what Briefy spends in a rolling 24 hours, across all projects.',
   applies: `Default: ${usd(DEFAULT_LIMITS.dayUsd)} · ${BILLED}`,
-  details: 'Work billed to an API key also has a daily token limit, which rises with this budget. The newest budget you set counts; /forget removes it.',
+  details: 'Work billed to an API key also has a daily token limit, which rises with this budget. /budget day <amount> sets it too.',
   unit: '$',
   shown: (s) => (s.view === null ? WAITING : { text: usd(s.view.limits.dayUsd), tone: 'plain' }),
   fits: isAmount,
-  rule: (n) => ceiling(n, (x) => `spend up to $${x} a day`),
+  rule: (n) => ceiling(n, (x) => setting({ dayUsd: x })),
   wants: () => NUMBER,
   more: (s) => (s.view === null ? '' : `${usd(s.view.limits.dayUsd)} · at the limit, new tasks wait until the day’s spend falls under it`),
 };
@@ -243,7 +242,7 @@ const servers: TypedRow = {
   shown: (s) => (s.view === null ? WAITING : s.view.endpoints.length === 0 ? { text: 'none', tone: 'quiet' } : { text: s.view.endpoints.join(', '), tone: 'plain' }),
   fits: (t) => t.length <= SERVER_CHARS,
   // The command's own words (`core/commands.ts endpointOf`): ↵ waits until they are a server.
-  rule: (t) => (endpointOf(t.trim().split(/\s+/u)) === null ? null : `/model add ${t.trim()}`),
+  rule: (t) => (endpointOf(t.trim().split(/\s+/u)) === null ? null : { line: `/model add ${t.trim()}` }),
   wants: () => 'Type a name, its address (http… /v1) and the name of the variable that holds its key. Never the key itself.',
   more: () => '↵ adds one: a name, its address ending in /v1, its key’s variable',
   verb: 'add one',
