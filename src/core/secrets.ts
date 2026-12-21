@@ -41,8 +41,19 @@ export const NOISE_FILES: readonly string[] = ['.DS_Store', 'Thumbs.db', '*.log'
 
 const bulk = new Set(BULK_DIRS);
 
-/** What this path is, if it is anything. `null` is the ordinary case and the one the card stays quiet about. */
+/** What this path is, if it is anything. `null` is the ordinary case and the one the card stays quiet about. A secret
+ *  is one wherever it sits: `vendor/.env` or `dist/id_rsa` is a secret before it is bulk. */
 export const riskOf = (relPath: string): Risk | null => {
-  if (relPath.split('/').some((seg) => bulk.has(seg))) return 'bulk';
-  return SECRET.some((re) => re.test(relPath)) ? 'secret' : null;
+  if (SECRET.some((re) => re.test(relPath))) return 'secret';
+  return relPath.split('/').some((seg) => bulk.has(seg)) ? 'bulk' : null;
 };
+
+/** A credential by its vendor's documented format, read off the value itself and never off a name: a model
+ *  vendor's API key, a GitHub, Slack or AWS access key, a PEM private key. */
+const CREDENTIAL = String.raw`\b(?:sk-[\w-]{12,}|gh[opsur]_\w{20,}|github_pat_\w{20,}|xox[abeoprs]-[\w-]{10,}|AKIA[0-9A-Z]{16})|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)`;
+export const isCredential = (value: string): boolean => new RegExp(CREDENTIAL, 'u').test(value);
+
+const SECRET_HIDDEN = '[secret hidden]';
+/** `text` with every credential in it, by its format or as one of `held`, said as `[secret hidden]`; the words stay. */
+export const credentialsHidden = (text: string, held: readonly string[]): string =>
+  held.reduce((said, key) => said.replaceAll(key, SECRET_HIDDEN), text).replace(new RegExp(CREDENTIAL, 'gu'), SECRET_HIDDEN);

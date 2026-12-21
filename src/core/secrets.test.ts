@@ -2,7 +2,7 @@
 // private key went into "first commit (briefy initialised this repo)" with nothing but a count on screen).
 import { describe, expect, it } from 'vitest';
 import { ignoreFor } from './ignore.js';
-import { riskOf } from './secrets.js';
+import { credentialsHidden, riskOf } from './secrets.js';
 
 describe('what is risky in a working tree', () => {
   it('knows a secret by its name, wherever it sits', () => {
@@ -14,6 +14,8 @@ describe('what is risky in a working tree', () => {
   it('knows bulk from a secret, and leaves ordinary files alone', () => {
     expect(riskOf('node_modules/x/index.js')).toBe('bulk');
     expect(riskOf('target/debug/app')).toBe('bulk');
+    // A secret inside a bulk directory is still a secret.
+    for (const p of ['vendor/.env', 'build/credentials.json', 'dist/id_rsa', 'node_modules/x/server.pem']) expect(riskOf(p), p).toBe('secret');
     expect(riskOf('src/index.ts')).toBe(null);
     expect(riskOf('README.md')).toBe(null);
     // `.env.example` is the one everybody commits on purpose; the ignore file un-ignores it by name.
@@ -43,5 +45,14 @@ describe('the ignore file a folder gets before its first commit', () => {
     const both = ignoreFor({ manifests: ['package.json'], dirs: ['node_modules'] });
     const lines = both.split('\n').filter((l) => l !== '' && !l.startsWith('#'));
     expect(new Set(lines).size).toBe(lines.length);
+  });
+});
+
+describe('a credential in words someone typed', () => {
+  it('is hidden by its format or as a held key, and the words around it stay', () => {
+    const token = `ghp_${'c'.repeat(36)}`, pem = '-----BEGIN OPENSSH PRIVATE KEY-----\nb3Blbg==\n-----END OPENSSH PRIVATE KEY-----';
+    expect(credentialsHidden(`push with ${token} please`, [])).toBe('push with [secret hidden] please');
+    expect(credentialsHidden(`key:\n${pem}\nthanks`, [])).toBe('key:\n[secret hidden]\nthanks');
+    expect(credentialsHidden('use held-value-1 and bun test token', ['held-value-1'])).toBe('use [secret hidden] and bun test token');
   });
 });

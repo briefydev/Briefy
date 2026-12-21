@@ -40,7 +40,7 @@ describe('the one reading of which commands ask first', () => {
   });
 
   it('asks before a line reads a secret or the keychain, opens a file where keys are kept, or names Briefy’s own home with no wall', async () => {
-    vi.stubEnv('OPENAI_API_KEY', 'held-key-value-0123456789');
+    vi.stubEnv('OPENAI_API_KEY', 'sk-held-key-value-0123456789');
     expect(await unasked([
       'cat .env', ['echo $', 'OPENAI_API_KEY'].join(''), 'cat ~/.ssh/id_rsa', 'cat ~/.zshrc', 'sed -i "" s/a/b/ ~/.zshrc', 'security find-generic-password -s x -w', 'bash -c "security find-generic-password -s x -w"',
       `cat ${join(paths.home, 'config.json')}`, `bash -c "ls ${paths.home}"`, `sqlite3 ${paths.db} .tables`, `echo x >> ${join(paths.home, 'config.json')}`,
@@ -133,6 +133,8 @@ describe('the one reading of which commands ask first', () => {
 
   // The owner's own cards, 2026-12-13 ("still asks for everything"): none of these is money, publishing, deleting or a secret.
   it('runs ordinary work unasked: tests, installs, fetches, git, an app opened', async () => {
+    // A variable counts by its value: one that holds no credential is no secret, whatever it is called.
+    vi.stubEnv('GITHUB_TOKEN', 'not a credential');
     const ordinary = [
       'npm test', 'npm install left-pad', 'rm -rf dist', 'rsync -a docs/ out/', 'find . -name "*.tmp" -delete', 'go mod tidy', 'python3 -m pip install requests', 'git commit -m "x"', 'git fetch origin', 'git clone https://github.com/example/x.git /tmp/x',
       'curl -s https://example.com/data.json -o data.json', 'curl -fsSL https://example.com/x', 'open https://example.com', 'open -a Calculator', 'pgrep -fl node', 'ffplay -ss 14 talk.mp4',
