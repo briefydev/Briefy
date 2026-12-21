@@ -195,17 +195,30 @@ it('carries only the attribution and identity the owner selected', async () => {
 });
 
 it('holds a failed save and preserves staged secrets and the task files', async () => {
-  vi.stubEnv('OPENAI_API_KEY', 'held-key-value-0123456789');
-  onTestFinished(() => { vi.unstubAllEnvs(); });
   const t = await reportedTask();
-  writeFileSync(join(t.w.path, '.env'), 'SECRET=held-key-value-0123456789\n');
+  writeFileSync(join(t.w.path, '.env'), 'SECRET=fixture\n');
   gitIn(t.w.path, ['add', '.env']);
   writeFileSync(join(t.w.path, 'a.txt'), 'still here\n');
   const ran = await t.send();
   expect(ran.output).toBeNull();
-  expect(ran.error).toContain('.env holds a key Briefy holds, so nothing is committed');
+  expect(ran.error).toContain('excluded files are staged');
   expect(headSha(t.w.path)).toBe(t.w.base);
-  expect(gitIn(t.w.path, ['show', ':.env'])).toBe('SECRET=held-key-value-0123456789');
+  expect(gitIn(t.w.path, ['show', ':.env'])).toBe('SECRET=fixture');
+  expect(readFileSync(join(t.w.path, 'a.txt'), 'utf8')).toBe('still here\n');
+});
+
+it('holds the save where a file of any name holds a key Briefy holds, and keeps it staged', async () => {
+  vi.stubEnv('OPENAI_API_KEY', 'held-key-value-0123456789');
+  onTestFinished(() => { vi.unstubAllEnvs(); });
+  const t = await reportedTask();
+  writeFileSync(join(t.w.path, 'config.txt'), 'key=held-key-value-0123456789\n');
+  gitIn(t.w.path, ['add', 'config.txt']);
+  writeFileSync(join(t.w.path, 'a.txt'), 'still here\n');
+  const ran = await t.send();
+  expect(ran.output).toBeNull();
+  expect(ran.error).toContain('config.txt holds a key Briefy holds, so nothing is committed');
+  expect(headSha(t.w.path)).toBe(t.w.base);
+  expect(gitIn(t.w.path, ['show', ':config.txt'])).toBe('key=held-key-value-0123456789');
   expect(readFileSync(join(t.w.path, 'a.txt'), 'utf8')).toBe('still here\n');
 });
 

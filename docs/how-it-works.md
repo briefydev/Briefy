@@ -118,8 +118,8 @@ the branch the task lands on, even with both tips where they were.
 ## Reports
 
 At an implement task's report, Briefy first commits its uncommitted work under the repository's Git identity and the
-owner's attribution preferences. A file is never left out for its name: one that holds a key Briefy holds stops the
-save with the file named, and the report is held until the key is taken out. It runs no checkout hooks. Worker-created commits still work; a clean tree adds no commit.
+owner's attribution preferences. Files with secret-looking names are left out and named, and the report is refused
+while one is staged. A file of any name that holds a key Briefy holds stops the save with the file named. It runs no checkout hooks. Worker-created commits still work; a clean tree adds no commit.
 Review, answer, run, investigate and browse tasks do not save changes. A failed save leaves the files in the worktree and holds
 the report; staged excluded files must be resolved before saving. Generated rules stay out while edits to the
 repository's own rules text are kept. Checkpoints and interrupted turns retain their worktree; cap/watch salvage is unchanged.

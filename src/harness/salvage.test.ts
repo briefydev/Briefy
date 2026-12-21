@@ -104,19 +104,19 @@ describe('keep', () => {
     expect(gitIn(cwd, ['rev-parse', 'main'])).toBe(base);
     expect(keptLine(kept)).toContain((sha ?? '').slice(0, 8));
   });
-  // Audit 102: a file is a secret for what it holds. An option in .npmrc, a test key and a credentials fixture are work; a
-  // key Briefy holds stops the keep, named, and is never dropped from it unsaid.
-  it('keeps files named like secrets, and stops with the file named where one holds a key Briefy holds', async () => {
-    const work = { '.npmrc': 'save-exact=true\n', 'server.key': '-----BEGIN PRIVATE KEY-----\nfixture\n', 'test-credentials.json': '{}\n', '.env': 'PORT=1\n' };
-    const { cwd } = await leftWith(work);
+  it('leaves secret-named files out, named in the message, and stops with the file named where one holds a key Briefy holds', async () => {
+    const { cwd } = await leftWith({ 'a.txt': 'a2\n', '.env': 'PORT=1\n', 'server.key': 'fixture\n', 'test-credentials.json': '{}\n' });
+    gitIn(cwd, ['add', '.env']);
     expect((await keep(cwd, '7')).ok).toBe(true);
-    expect(gitIn(cwd, ['show', '--name-only', '--format=', 'HEAD']).split('\n').sort()).toEqual(Object.keys(work).sort());
+    expect(gitIn(cwd, ['show', '--name-only', '--format=', 'HEAD'])).toBe('a.txt');
+    expect(gitIn(cwd, ['log', '-1', '--format=%B'])).toContain('Left in the worktree as secrets by their names: .env, server.key, test-credentials.json.');
+    expect(gitIn(cwd, ['show', ':.env'])).toBe('PORT=1');
     vi.stubEnv('OPENAI_API_KEY', 'held-key-value-0123456789');
     try {
-      const held = await leftWith({ 'a.txt': 'a2\n', '.npmrc': 'key=held-key-value-0123456789\n' });
+      const held = await leftWith({ 'a.txt': 'a2\n', 'config.txt': 'key=held-key-value-0123456789\n' });
       const kept = await keep(held.cwd, '7');
-      expect([kept, headSha(held.cwd)]).toEqual([err('.npmrc holds a key Briefy holds, so nothing is committed: take the key out and read it from the environment'), held.base]);
-      expect(keptLine(kept)).toContain('.npmrc holds a key Briefy holds');
+      expect([kept, headSha(held.cwd)]).toEqual([err('config.txt holds a key Briefy holds, so nothing is committed: take the key out and read it from the environment'), held.base]);
+      expect(keptLine(kept)).toContain('config.txt holds a key Briefy holds');
     } finally { vi.unstubAllEnvs(); }
   });
   it('keeps both sides of a rename', async () => {

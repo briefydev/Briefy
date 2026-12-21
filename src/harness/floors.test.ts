@@ -256,12 +256,12 @@ describe('what a task has read that is a secret (the taint)', () => {
       [`echo ${value('GITHUB_TOKEN')}`]: null, 'printenv GITHUB_TOKEN': null, 'printenv HOME': null, 'node -e "process.env.STRIPE_SECRET_KEY"': null,
     });
   });
-  it('a variable taken out of the environment is not read with it', () => {
+  it('printing the environment counts whatever the line takes out of it', () => {
     vi.stubEnv(COPY, '');
     readsAs({
-      [`env -u ${HELD} printenv`]: null,
-      [`env --unset=${HELD} | grep -i agent`]: null,
-      [`unset ${HELD}; env | grep -i agent`]: null,
+      [`env -u ${HELD} printenv`]: HELD,
+      [`printenv | sort; unset ${HELD}`]: HELD,
+      [`unset ${HELD}; env | grep -i agent`]: HELD,
       [`env -u ${HELD} agent-cli config get model`]: null,
       ['env -u OTHER printenv']: HELD,
       [`unset ${HELD}; printenv ${HELD}`]: HELD,
