@@ -486,9 +486,8 @@ const eventSchema = z.discriminatedUnion('type', [
   // weighs on this machine, once it has been read — the number the fleet's ceiling uses.
   z.object({ type: z.literal('pool.state'), adapter: z.string(), state: z.enum(['warming', 'ready', 'empty', 'released']), spares: z.number(), residentMb: z.number().optional() }),
   // `by: 'briefy'`: the words are Briefy's, not the person's — its own withdrawal of an answer, or the chat's wording of a
-  // line that does not hold it. Only what the person wrote is ever offered back to them as a lesson (row 79). `atCard`:
-  // told while the task waited on a card (`tell-card.ts`) — said in answer to it, and never offered as one either (S9).
-  // `atResume`: the words of a `/resume` (`boot.ts resume`) — a go-ahead for this run, "I authorise it", never a standing rule.
+  // line that does not hold it (row 79). `atCard`: told while the task waited on a card (`tell-card.ts`), said in answer
+  // to it (S9). `atResume`: the words of a `/resume` (`boot.ts resume`) — a go-ahead for this run, "I authorise it".
   z.object({ type: z.literal('task.told'), taskId: z.string(), text: z.string(), by: z.literal('briefy').optional(), atCard: z.literal(true).optional(), atResume: z.literal(true).optional(), /** Kept for the next leg of a task not running (`tell-card.ts tellPaused`). */ queued: z.literal(true).optional() }),
   /** The complete owner words after an append was kept on this goal, including earlier feedback and settlements. */
   z.object({ type: z.literal('goal.owner'), goalId: z.string(), owner: z.string() }),

@@ -80,7 +80,7 @@ export const cardsWaitLine = (cards: readonly ReturnType<Asker['pending']>[numbe
 export const tellRunning = (t: Teller, taskId: string, text: string, by?: 'briefy'): Result<string, string> => {
   const card = t.asker.waitedOn(taskId)[0];
   if (card !== undefined && answersOnly(text)) return err(`task #${taskId} is waiting on your answer to its card, and a message does not answer it — answer the card itself: ${answerAt(card.kind)}`);
-  // Said while a card waits, it is said in answer to that card: marked, so it is never offered as a lesson (`learned.ts`).
+  // Said while a card waits, it is said in answer to that card, and marked so.
   const saved = saveTell(t.bus, { type: 'task.told', taskId, text, ...(by === undefined ? {} : { by }), ...(card === undefined ? {} : { atCard: true }) });
   if (!saved.ok) return saved;
   const keep = (): void => { t.told.set(taskId, [...(t.told.get(taskId) ?? []), text]); };

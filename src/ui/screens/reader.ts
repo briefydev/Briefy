@@ -16,7 +16,7 @@ import { liveTasks, type LiveInput } from './live.js';
 import type { Tasks } from './tasks.js';
 import { statusSaid } from '../status.js';
 import { SPEAKS } from './reply.js';
-import { WORKED } from '../conversation.js';
+import { ANSWERED, WORKED } from '../conversation.js';
 import { settingsIn } from './settings-dialog.js';
 import { TABS } from '../settings-rows.js';
 import { valueSaid, walkedRows } from '../settings-model.js';
@@ -42,8 +42,8 @@ const readerText = (text: string): string => Array.from(text, (ch) => WORDS[ch] 
 
 /** Every line is read whole: a sentence wider than the terminal is wrapped, never cut. */
 const sayAll = (width: number, text: string): readonly Painted[] => wrapPlain(text, Math.max(1, width)).map((t): Painted => ({ line: [{ text: t }], hit: null }));
-/** The turn's last line: `✻ Worked for 8s · done 11:35` (`conversation.ts` endedRow). */
-const ENDED = new RegExp(`^${WORKED}.+ · done \\d{1,2}:\\d{2}$`, 'u');
+/** The turn's last line: `✻ Worked for 8s · done 11:35`, and who answered where it fits (`conversation.ts` endedRows). */
+const ENDED = new RegExp(`^${WORKED}.+ · done \\d{1,2}:\\d{2}(?: · ${ANSWERED}.+)?$`, 'u');
 
 /** A glyph is read by the row it stands on, not by itself (R29): the reply opens with `⏺ ` in one span (`spoken`,
  *  reply.ts) where a tool's row holds the glyph alone, so the first says briefy and the second stays "tool"; and

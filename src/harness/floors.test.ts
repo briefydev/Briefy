@@ -157,7 +157,7 @@ describe('the host a call addresses', () => {
 // tainted the Users page, and parked its `vite preview` as an outward call carrying a secret.
 describe('what a task has read that is a secret (the taint)', () => {
   // A key Briefy holds, by where it came from: the vendor variable it reads, and a copy of that value under another name.
-  const HELD = 'OPENAI_API_KEY', COPY = 'DEPLOY_SECRET', VALUE = 'held-key-value-0123456789';
+  const HELD = 'OPENAI_API_KEY', COPY = 'DEPLOY_SECRET', VALUE = 'sk-held-key-value-0123456789';
   beforeEach(() => {
     for (const { env } of Object.values(SHELL_KEYS)) vi.stubEnv(env, '');
     vi.stubEnv(HELD, VALUE);
@@ -265,6 +265,14 @@ describe('what a task has read that is a secret (the taint)', () => {
       'bun test token': null, 'git checkout token': null, 'kubectl -n prod get secret db': null, 'aws configure get region': null,
       [`echo ${value('GITHUB_TOKEN')}`]: null, 'printenv GITHUB_TOKEN': null, 'printenv HOME': null, 'node -e "process.env.STRIPE_SECRET_KEY"': null,
     });
+  });
+  // A variable whose value is a credential by its own format counts though Briefy never held it; its name never does.
+  it('reads a variable whose value is a credential by its format, and still no word', () => {
+    vi.stubEnv('GITHUB_TOKEN', `ghp_${'d'.repeat(36)}`);
+    readsAs({ [`echo ${value('GITHUB_TOKEN')}`]: 'GITHUB_TOKEN', 'printenv GITHUB_TOKEN': 'GITHUB_TOKEN', 'node -e "process.env.GITHUB_TOKEN"': 'GITHUB_TOKEN', 'bun test token': null, 'git checkout token': null, 'git checkout GITHUB_TOKEN': null });
+    vi.stubEnv(HELD, 'ollama');
+    vi.stubEnv(COPY, '');
+    readsAs({ [`echo ${value(HELD)}`]: null });
   });
   it('printing the environment counts whatever the line takes out of it', () => {
     vi.stubEnv(COPY, '');

@@ -15,8 +15,8 @@ describe('the reader speaks a glyph by the row it stands on (R11, R29, E62)', ()
       { type: 'tool.called', turnId: 't1', callId: 'c1', name: 'read_file', input: { path: 'a.ts' }, seq: 2, at, repo: '' },
       { type: 'tool.result', turnId: 't1', callId: 'c1', name: 'read_file', output: '12 lines', ms: 1400, seq: 3, at, repo: '' },
       { type: 'turn.delta', turnId: 't1', text: 'Hi there, the limiter is skipped.', seq: 4, at, repo: '' },
-      // Twelve seconds: a turn long enough to end on a line of its own, which the reader says as finished.
-      { type: 'turn.done', turnId: 't1', usage: { input: 900, output: 300, cacheRead: 0, cacheWrite: 0 }, ttftMs: 300, totalMs: 12_200, seq: 5, at, repo: '' },
+      // Twelve seconds: a turn long enough to end on a line of its own, which the reader says as finished, and who answered.
+      { type: 'turn.done', turnId: 't1', usage: { input: 900, output: 300, cacheRead: 0, cacheWrite: 0 }, ttftMs: 300, totalMs: 12_200, model: 'qwen3:8b', seq: 5, at, repo: '' },
     ];
     const wrapped = transcriptLines(turn.reduce(reduce, initial('x')), 80, [], { look });
     const said = planReader(frameInput({ wrapped }), null).map((r) => r.line.map((span) => span.text).join(''));
@@ -24,7 +24,7 @@ describe('the reader speaks a glyph by the row it stands on (R11, R29, E62)', ()
     // The look-up is one folded line in the reference CLI's past tense (2026-10-22), its result inside the fold.
     expect(said).toContain('Read a.ts , 1.4s more');
     expect(said).toContain('briefy Hi there, the limiter is skipped.');
-    expect(said).toContain('finished 12s , done 11:35');
+    expect(said).toContain('finished 12s , done 11:35 , answered by qwen3:8b');
     expect(said.join('\n')).not.toMatch(/tool Hi|working 12s/u);
   });
 });

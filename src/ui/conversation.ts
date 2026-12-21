@@ -203,10 +203,17 @@ const noteRows = (text: string, d: Draw): Row[] => wrapPlain(text, d.width - IND
  *  long, because that is when the time is worth reading. */
 const TURN_SAID_MS = 10_000;
 // The design, 2026-10-22: the reference CLI's own words for it, `✻ Worked for 9s · done 2:41pm`.
-/** The time a card waited on you is said apart, never as work (`Line ended.waited`). */
-const endedRow = (l: Extract<Keyed, { kind: 'ended' }>): Row => row('base', [c(DIM, `${WORKED}${shortClock(l.ms)}${waitedSaid(l.waited)} · done ${localTime(l.at)}`)]);
 /** The finished turn's line opens with these words, the reference CLI's own: what the reader says as finished. */
 export const WORKED = '✻ Worked for ';
+/** **Who answered, under every reply a model served**: a chat that moved from a local model to a paid one said so only
+ *  in the bar. Named once, on the end row where it fits, else on a quiet row of its own, as a quick turn's is. */
+export const ANSWERED = 'answered by ';
+/** The time a card waited on you is said apart, never as work (`Line ended.waited`). */
+const endedRows = (l: Extract<Keyed, { kind: 'ended' }>, d: Draw): Row[] => {
+  const by = l.model === undefined ? null : `${ANSWERED}${l.model}`, worked = l.ms + (l.waited ?? 0) < TURN_SAID_MS ? null : `${WORKED}${shortClock(l.ms)}${waitedSaid(l.waited)} · done ${localTime(l.at)}`;
+  if (worked !== null && by !== null && widthOf(`${worked} · ${by}`) <= d.width) return [row('base', [c(DIM, `${worked} · ${by}`)])];
+  return [...(worked === null ? [] : [row('base', [c(DIM, worked)])]), ...(by === null ? [] : noteRows(by, d))];
+};
 
 /** The streaming reply's flow: the reply it is for, by its line's `seq`, and how many characters of it are drawn. */
 type Flow = { readonly key: number; readonly shown: number };
@@ -329,7 +336,7 @@ const factRows = (l: Fact, around: { readonly prev: Keyed | undefined }, d: Draw
     case 'memo':
       return memoRows(l.text, d);
     case 'ended':
-      return [...(l.ms + (l.waited ?? 0) >= TURN_SAID_MS ? [endedRow(l)] : []), ...(l.receipt === undefined ? [] : [receiptRow(l.receipt, d.width)])];
+      return [...endedRows(l, d), ...(l.receipt === undefined ? [] : [receiptRow(l.receipt, d.width)])];
     case 'step':
       return [...stepRows(l, d.width)];
   }

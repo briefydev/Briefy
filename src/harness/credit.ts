@@ -12,7 +12,7 @@ import { declaredIdentity, type Attribution } from './checks.js';
 import { hookRefusal, type Gits } from './merge-way.js';
 
 type Git = Gits['repo'];
-export { withCredit, withTrailers } from '../core/commit-trailers.js';
+export { withCredit, withParagraph, withTrailers } from '../core/commit-trailers.js';
 
 /** What a repo's commits carry of Briefy's: its `attribution`, and whether Briefy's co-author line goes in beside it —
  *  `line` that line as the repo's `identity` names it (`checks.ts declaredIdentity`), Briefy's own where absent, and
