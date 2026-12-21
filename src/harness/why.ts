@@ -1,7 +1,7 @@
 // `/why` and `/override` (M12.3): a rule can be asked where it came from, and let through once — on the record.
 import type { Curator } from '../memory/curator.js';
 import { compileRule } from '../memory/ratchet.js';
-import { effectOf, memoryIdOf, memoryRef } from '../memory/rules.js';
+import { doesPast, memoryIdOf, memoryRef } from '../memory/rules.js';
 import type { Memory, Store } from '../memory/store.js';
 import { reachableFrom } from '../memory/store-memories.js';
 import { localMinute } from '../core/time.js';
@@ -54,12 +54,12 @@ const ratchetPart = (store: Store, id: number): RatchetPart => {
 };
 
 /** What a rule compiled to, and what holds it there: the check the verifier runs, the paths the jail denies — or, for
- *  a rule none of the six holds, what it does all the same (row 41, `rules.ts effectOf`): its ack says so and sends
+ *  a rule none of the six holds, what it does all the same (row 41, `rules.ts doesPast`): its ack says so and sends
  *  the owner here with "/why explains it". */
 const targetPart = (m: Memory): Pick<WhyRecord, 'target' | 'targetDetail'> => {
   if (m.kind !== 'rule') return { target: '', targetDetail: '' };
   const c = compileRule(m.text);
-  return { target: c.target, targetDetail: c.check?.run ?? (c.paths.length > 0 ? c.paths.join(', ') : (effectOf(m.text)?.said ?? '')) };
+  return { target: c.target, targetDetail: c.check?.run ?? (c.paths.length > 0 ? c.paths.join(', ') : (doesPast(c.target, m.text)?.said ?? '')) };
 };
 
 export const whyOf = (store: Store, query: string, repo: string): WhyRecord | null => {

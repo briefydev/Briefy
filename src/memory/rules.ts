@@ -114,7 +114,18 @@ const withEffect = (strength: Strength, words: string, effect: string | undefine
 
 /** **What holds a rule, said once** (R7): the ack, the phone's `kept mN` line (`clients/outbound.ts`) and `/memory`
  *  (`view.ts`) say it in these words, so no surface can say less of a rule than it does. */
-export const heldBy = (strength: Strength, text: string): string => withEffect(strength, HELD[strength], effectOf(text)?.said);
+export const heldBy = (strength: Strength, text: string): string => withEffect(strength, HELD[strength], doesPast(strength, text)?.said);
+/** What a rule does past its strength: its effect, or a loose rule's card. */
+export const doesPast = (strength: Strength, text: string): Effect | null => effectOf(text) ?? asksPast(strength, text);
+
+/** **A loose rule's other half** (`matchersOf`): the card the judge raises on any act with its verb that names none of
+ *  its objects, said beside its strength, so no surface announces as a refusal alone a rule that mostly asks. */
+const asksPast = (strength: Strength, text: string): Effect | null => {
+  const body = strength === 'judge' ? standingOf(text)?.body : undefined;
+  const m = body === undefined ? null : matchersOf(body);
+  if (m?.loose !== true || m.verb === null || m.patterns.every((p) => p === m.verb)) return null;
+  return { said: `any other ${m.verb} raises a card that quotes it`, short: `a card on any other ${m.verb}` };
+};
 
 /** **A memory row's id, said apart from work's** (walk 6, 2026-11-29): the rule was "kept #17", the next task was #17
  *  too, and the chat offered "/forget 17" beside "/merge 17" — two small counters said one way. A task is `#17` and a
@@ -195,7 +206,7 @@ export const READ_BACK_ASK = '. Right? — say it again differently to correct i
 
 export const readBackOf = (kept: readonly KeptRule[], where: string, replaced: readonly Replaced[] = []): string => {
   const at = (k: KeptRule): string => k.where ?? where;
-  const each = (k: KeptRule): string => `${memoryRef(k.id)} ${k.text} (${withEffect(k.strength, BY[k.strength], effectOf(k.text)?.short)})`;
+  const each = (k: KeptRule): string => `${memoryRef(k.id)} ${k.text} (${withEffect(k.strength, BY[k.strength], doesPast(k.strength, k.text)?.short)})`;
   // Each scope once, in the order its first rule came: "kept everywhere: mN … · kept for api: mN …".
   const held = [...new Set(kept.map(at))].map((w) => `kept ${heldWhere(w)}: ${kept.filter((k) => at(k) === w).map(each).join(' · ')}`);
   const went = replaced.length === 0 ? '' : `${replacesLine(replaced)} — `;
@@ -341,15 +352,15 @@ const QUOTED = /["'`]([^"'`]+)["'`]/gu;
 const PATHLIKE = /(?:^|\s)((?:[\w~-]*[./*][\w./*~-]*)|(?:--?[\w-]+))/gu;
 const MIN_TARGET = 2;
 
+const usable = (targets: readonly string[]): readonly string[] => [...new Set(targets.map((t) => t.trim()).filter((t) => t.length >= MIN_TARGET))];
+/** The objects a body spells the way an act does — quoted, a path, a glob, a flag — where the object of the verb is
+ *  bare words, which may name a thing or only when, why or unless. */
+const spelledIn = (body: string): readonly string[] => usable([...body.matchAll(QUOTED), ...body.matchAll(PATHLIKE)].map((m) => m[1] ?? ''));
+
 /** What in a rule's body can be matched: quoted fragments first, then paths, globs and flags, then the object of
  *  the verb. One owner, because the matcher and the jail's path list are two readings of the same words and a
  *  second copy is how they come to disagree about what a rule covers (R7). */
-export const targetsOf = (body: string): readonly string[] => {
-  const quoted = [...body.matchAll(QUOTED)].map((m) => m[1] ?? '');
-  const paths = [...body.matchAll(PATHLIKE)].map((m) => m[1] ?? '');
-  const object = VERB_OBJECT.exec(body)?.[1] ?? '';
-  return [...new Set([...quoted, ...paths, ...(object === '' ? [] : [object])].map((t) => t.trim()).filter((t) => t.length >= MIN_TARGET))];
-};
+export const targetsOf = (body: string): readonly string[] => usable([...spelledIn(body), VERB_OBJECT.exec(body)?.[1] ?? '']);
 
 /** Verbs that name the act **as a literal word** — the word a shell command, or one of briefy's own acts,
  *  actually contains. A rule built on one of these matches only where that word appears, because its object
@@ -375,12 +386,15 @@ export const literalVerbOf = (body: string): string | null => LITERAL_VERB.exec(
  *  the advice it is instead of being announced as enforced (§25).
  *
  *  A rule whose object cannot be read but whose **verb** is a literal word in the act — merge, deploy, push —
- *  matches on that verb alone. */
+ *  matches on that verb alone. Where that verb's object is bare words, they may say when or unless rather than what
+ *  ("never deploy on fridays", "never push when checks are red"), and no day, check or branch is read out of them: the
+ *  rule refuses an act that names them and raises a card on any other act with its verb (`loose`), every day. A rule
+ *  that holds less than it says asks; it is never announced as held and left to match nothing. */
 /** `reads`: what the patterns are tried on — the act as it runs, or the act **and what it writes into the history**. A rule
  *  judges the action as the shell runs it, not words inside a message (decided 2026-11-16), so a rule on a command never
  *  reads a commit's message; the co-author trailer is no such word but what the commit adds, so its rule reads it. */
 /** `looks`: whether the rule holds against a call that only looks (`judge.ts`); false for a rule about changing. */
-export type Matchers = { readonly patterns: readonly string[]; readonly verb: string | null; readonly reads: 'act' | 'written'; readonly looks: boolean; /** Whether it forbids running something, so a line that only shows that word is none of its business. */ readonly runs: boolean };
+export type Matchers = { readonly patterns: readonly string[]; readonly verb: string | null; readonly reads: 'act' | 'written'; readonly looks: boolean; /** Whether it forbids running something, so a line that only shows that word is none of its business. */ readonly runs: boolean; /** Whether an act with its verb and none of its objects is asked about. */ readonly loose: boolean };
 /** The words that wrap what a rule forbids running: "never run terraform", "never use sudo". */
 const RUNS = /\b(?:run|use|call|execute)\b/iu;
 
@@ -408,8 +422,8 @@ export const matchersOf = (body: string): Matchers => {
   const targets = targetsOf(body);
   // **The co-author line, however it is said** (task row 93): "no co-author", "never add co-author lines" name no
   // object the grammar reads, and the act they forbid is one: a commit carrying the trailer, whatever its spelling.
-  if (targets.length === 0 && namesCoAuthor(body)) return { patterns: [COAUTHOR_TRAILER], verb: null, reads: 'written', looks: true, runs: false };
-  return { patterns: targets.length > 0 ? targets : verb === null ? [] : [verb], verb, reads: 'act', looks: forbidsLooks(body), runs: verb !== null || RUNS.test(body) };
+  if (targets.length === 0 && namesCoAuthor(body)) return { patterns: [COAUTHOR_TRAILER], verb: null, reads: 'written', looks: true, runs: false, loose: false };
+  return { patterns: targets.length > 0 ? targets : verb === null ? [] : [verb], verb, reads: 'act', looks: forbidsLooks(body), runs: verb !== null || RUNS.test(body), loose: verb !== null && spelledIn(body).length === 0 };
 };
 
 const escape = (s: string): string => s.replace(/[.+?^${}()|[\]\\]/gu, '\\$&');

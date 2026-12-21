@@ -162,7 +162,7 @@ describe('a rule’s row says what will actually hold it', () => {
     expect(whyText(store, `m${String(id)}`, '/repos/api').split('\n')).toEqual([
       `m${String(id)} rule: never run git push`,
       `born ${localMinute(bornAt)} · from turn:t1 (user)`,
-      'compiled to: judge',
+      'compiled to: judge (any other push raises a card that quotes it)',
       `fired 1 time · last ${localMinute(firedAt)}`,
     ]);
     // The id as Briefy says it, `m17` in either case; a bare `17` or `#17` is a task's (walk 7, 2026-11-29: `/forget 1`,

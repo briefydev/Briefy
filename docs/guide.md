@@ -370,6 +370,13 @@ asks you. Any other is kept as advice, and the reply says so. Both are pinned in
 A rule judges what is done, not what is said. An edit or a command that touches what the rule names is refused; a
 brief, a question or a note that only mentions it is not. `/override m<number> <why>` (the rule's id as `/memory` lists it, `m17`) lets one act through once.
 
+A rule binds every day: no day, branch or check is read out of its words. Where it names its act by a verb such as
+merge, deploy, push or publish and says the rest in plain words, an act that names those words is refused, and any
+other act with that verb asks you on a card that quotes the rule. `never deploy on fridays` asks before every deploy,
+and `never push to main` refuses a push to main and asks before any other push. An object written as a path, a glob or
+in quotes, such as `never merge to release/*`, is matched as written, and other merges are not asked about. A rule
+whose act Briefy cannot read, such as `no deploys on fridays`, is advice, and the reply says so.
+
 Rules and facts kept for particular planned work apply only to its tasks. Decisions learned from its workers stay with
 that work in briefs and reviews; tasks in other planned work, or standalone tasks, do not inherit them.
 `/memory` shows whether a fact applies to particular planned work, this repo or everywhere.

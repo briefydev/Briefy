@@ -180,7 +180,7 @@ describe('the read-back, and what is kept (P13)', () => {
     const kept = curator.propose({ text: 'never deploy to cloudflare', kind: 'rule', tags: [], source: 'test' });
     // A bare rule holds everywhere (`store-memories.ts`), so the ack says so — not "for api", the repo it was typed
     // in (row 41: a repo-local ack over a rule that binds every repo was the discrepancy).
-    expect(kept.ok && kept.value.ack).toBe('kept m1 everywhere: never deploy to cloudflare — the judge refuses it — a worker’s call and briefy’s own act alike; /why explains it');
+    expect(kept.ok && kept.value.ack).toBe('kept m1 everywhere: never deploy to cloudflare — the judge refuses it — a worker’s call and briefy’s own act alike; any other deploy raises a card that quotes it; /why explains it');
     const elsewhere = h.store.byKind('rule', '/repos/other');
     expect(elsewhere.ok && elsewhere.value.map((m) => m.text)).toEqual(['never deploy to cloudflare']);
   });

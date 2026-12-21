@@ -96,7 +96,7 @@ describe('the curator keeps the end it reads', () => {
     expect(row?.text).toBe('never merge to main');
     expect(row?.why).toBe('never merge to main until friday');
     expect(row?.expiresAt).toBe(endOfOct(9));
-    expect(ack).toBe('kept everywhere: m1 never merge to main (refused by the judge) · until 9 Oct. Right? — say it again differently to correct it');
+    expect(ack).toBe('kept everywhere: m1 never merge to main (refused by the judge; a card on any other merge) · until 9 Oct. Right? — say it again differently to correct it');
   });
 
   it('said again, it takes the end its words name now, and says the day', () => {

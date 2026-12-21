@@ -80,7 +80,8 @@ describe('one table, two kinds of caller (P11)', () => {
 
   it('reads the owner’s own two sentences as an ask and a deny', () => {
     expect(rulingOn(rules, { tool: 'Bash', input: { command: 'git merge --no-ff feature into main' } })).toMatchObject({ kind: 'ask', rule: OWNER[0] });
-    expect(rulingOn(rules, { tool: 'Bash', input: { command: 'npx wrangler deploy --name app' } })).toMatchObject({ kind: 'allow' });
+    // A deploy that names no host may be the one the rule is about, so the owner decides it.
+    expect(rulingOn(rules, { tool: 'Bash', input: { command: 'npx wrangler deploy --name app' } })).toMatchObject({ kind: 'ask', rule: OWNER[1] });
     expect(rulingOn(rules, { tool: 'Bash', input: { command: 'deploy to cloudflare now' } })).toMatchObject({ kind: 'deny', rule: OWNER[1] });
   });
 
@@ -135,6 +136,45 @@ describe('the verbs and the openers the owner actually types', () => {
   });
 });
 
+// No day, check or branch is read out of a rule, so the words that said when became its pattern — /fridays/, /when checks
+// are/ — which no act names: each of these was announced as held by the judge and allowed every act it was about.
+describe('a rule that says when binds its act every day, or is kept as advice', () => {
+  const HELD_EVERY_DAY = [
+    ['never deploy on fridays', './deploy.sh prod'],
+    ['never merge to main on fridays', 'git merge feature'],
+    ['never push when checks are red', 'git push origin main'],
+    ['never push to main unless tests are green', 'git push origin main'],
+    ['never push after 18:00', 'git push origin main'],
+  ] as const;
+
+  it.each(HELD_EVERY_DAY)('“%s” raises a card on `%s`, and its ack says so', (rule, command) => {
+    expect(compileRule(rule).target).toBe('judge');
+    expect(rulingOn(table(rule), { tool: 'Bash', input: { command } })).toEqual({ kind: 'ask', rule, id: 0 });
+    expect(ackFor({ id: 1, strength: 'judge', text: rule, where: '' })).toMatch(/; any other (deploy|merge|push) raises a card that quotes it; /u);
+  });
+
+  it('holds briefy’s own act alike, and leaves an act without its verb alone', () => {
+    expect(rulingOn(table('never merge to main on fridays'), ownAct('merge', 'briefy/t4 into main')).kind).toBe('ask');
+    expect(rulingOn(table('never deploy on fridays'), ownAct('deploy', 'site to cloudflare')).kind).toBe('ask');
+    expect(rulingOn(table(...HELD_EVERY_DAY.map(([rule]) => rule)), { tool: 'Bash', input: { command: 'npm publish' } })).toEqual({ kind: 'allow' });
+  });
+
+  it('still refuses an act that names what the rule names, and asks before the same verb on anything else', () => {
+    expect(rulingOn(table('never push to main'), { tool: 'Bash', input: { command: 'git push origin main' } }).kind).toBe('deny');
+    expect(rulingOn(table('never push to main'), ownAct('push', 'briefy/t4 to origin')).kind).toBe('ask');
+    // An object spelled as an act spells it — a path, a glob, a quote — is exact: nothing else is asked about.
+    expect(rulingOn(table('never merge to release/*'), { tool: 'Bash', input: { command: 'git merge feature' } }).kind).toBe('allow');
+  });
+
+  it('keeps a rule whose act cannot be read as advice, and no surface says anything holds it', () => {
+    const rule = 'no deploys on fridays';
+    expect(compileRule(rule).target).toBe('advice');
+    expect(table(rule)).toEqual([]);
+    expect(ackFor({ id: 1, strength: 'advice', text: rule, where: '' })).toBe(`kept m1 as advice everywhere — nothing can enforce “${rule}”, so it rides in the worker’s rules file and that is all`);
+    expect(readBackOf([{ id: 1, text: rule, strength: 'advice' }], '')).toContain(`m1 ${rule} (nothing can enforce it)`);
+  });
+});
+
 // Decided 2026-11-16: an owner's rule judges the act, read as the shell runs it — as the guard does since PR #229. On
 // main before, "never deploy" refused `git commit -m "prepare deploy"`, and "never edit .env" a commit whose message
 // said .env.
@@ -158,7 +198,9 @@ describe('an owner’s rule judges the act as it runs, never the words a message
   it('a tool call is its tool’s name and its arguments: a rule naming either refuses it, another rule does not', () => {
     const call = { tool: 'mcp__probe__deploy', input: { target: 'staging' } };
     for (const rule of ['never use mcp__probe__deploy', 'never deploy']) expect([rule, rulingOn(table(rule), call).kind]).toEqual([rule, 'deny']);
-    for (const rule of ['never push to main', 'never use mcp__probe__status', 'never deploy to prod']) expect([rule, rulingOn(table(rule), call).kind]).toEqual([rule, 'allow']);
+    for (const rule of ['never push to main', 'never use mcp__probe__status']) expect([rule, rulingOn(table(rule), call).kind]).toEqual([rule, 'allow']);
+    // Its verb with an object the judge cannot place: a card, never a silent allow.
+    expect(rulingOn(table('never deploy to prod'), call).kind).toBe('ask');
     expect(compileNever(['never deploy'])(call.tool, call.input)).toBe('never deploy');
   });
 });
@@ -272,8 +314,10 @@ describe('briefy’s own acts go through the judge (P11 gap 3)', () => {
 });
 
 describe('the ack says which enforcer holds it (P11 gap 4)', () => {
+  const OTHER_DEPLOY = 'any other deploy raises a card that quotes it';
   it('names the enforcer for each of the five strengths', () => {
-    expect(ackFor({ id: 3, strength: 'judge', text: 'never deploy to cloudflare', where: 'F_0' })).toBe(`kept m3 for F_0: never deploy to cloudflare — ${HELD.judge}; /why explains it`);
+    expect(ackFor({ id: 3, strength: 'judge', text: 'never deploy to cloudflare', where: 'F_0' })).toBe(`kept m3 for F_0: never deploy to cloudflare — ${HELD.judge}; ${OTHER_DEPLOY}; /why explains it`);
+    expect(ackFor({ id: 3, strength: 'judge', text: 'never deploy to fly.io', where: '' })).toBe(`kept m3 everywhere: never deploy to fly.io — ${HELD.judge}; /why explains it`);
     expect(ackFor({ id: 4, strength: 'ask', text: 'ask me before merge to main', where: '' })).toContain(HELD.ask);
     expect(ackFor({ id: 5, strength: 'jail', text: 'never touch /etc/hosts', where: 'repo' })).toContain(HELD.jail);
     expect(ackFor({ id: 6, strength: 'check', text: 'always run npm test before every commit', where: '' })).toContain(HELD.check);
@@ -292,7 +336,7 @@ describe('the ack says which enforcer holds it (P11 gap 4)', () => {
     const rule = curator.propose({ text: 'never deploy to cloudflare', kind: 'rule', tags: [], source: 'turn:t1' });
     expect(rule.ok && rule.value.held).toBe('judge');
     // Said in the conversation with no place, a rule stays in its project (task row 97) — and the ack says so.
-    expect(rule.ok ? rule.value.ack : '').toBe(`kept m${rule.ok ? String(rule.value.id) : ''} for F_0: never deploy to cloudflare — ${HELD.judge}; /why explains it`);
+    expect(rule.ok ? rule.value.ack : '').toBe(`kept m${rule.ok ? String(rule.value.id) : ''} for F_0: never deploy to cloudflare — ${HELD.judge}; ${OTHER_DEPLOY}; /why explains it`);
     // Every other kind is a fact, not a rule: calling one `advice` would read as a rule that failed to compile.
     const fact = curator.propose({ text: 'the deploy script lives in scripts/', kind: 'project', tags: [], source: 'turn:t2' });
     expect(fact.ok && fact.value.held).toBeNull();
@@ -314,6 +358,7 @@ describe('the ack says which enforcer holds it (P11 gap 4)', () => {
       'push task branches to origin': PUSHES,
       'push to origin is fine': PUSHES,
       'run at most 3 workers here': 'the fleet holds it: at most 3 workers at once, from the next task',
+      'never deploy on fridays': OTHER_DEPLOY,
     };
     for (const [text, does] of Object.entries(DOES)) {
       const h = bootHarness();

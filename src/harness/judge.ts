@@ -37,8 +37,8 @@ export type Ruling = { readonly kind: 'allow' } | { readonly kind: 'deny' | 'ask
 const ALLOW: Ruling = { kind: 'allow' };
 
 /** One rule, ready to be matched: what it forbids or gates, how it decides, and which reading of the act it is tried
- *  on (`memory/rules.ts matchersOf`). A rule binds whenever it matches: no day, branch or mode is read out of its words. */
-type Compiled = { readonly id: number; readonly rule: string; readonly kind: 'deny' | 'ask'; readonly patterns: readonly RegExp[]; readonly verb: RegExp | null; readonly reads: Matchers['reads']; readonly looks: boolean; readonly runs: boolean };
+ *  on (`memory/rules.ts matchersOf`). A rule binds every day: no day, branch or mode is read out of its words. */
+type Compiled = { readonly id: number; readonly rule: string; readonly kind: 'deny' | 'ask'; readonly patterns: readonly RegExp[]; readonly verb: RegExp | null; readonly reads: Matchers['reads']; readonly looks: boolean; readonly runs: boolean; readonly loose: boolean };
 
 /** The tools whose input is a shell line. */
 const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'command']);
@@ -73,10 +73,10 @@ export const compileStanding = (rules: readonly { readonly id: number; readonly 
     if (standing === null) return [];
     const compiled = compileRule(row.text);
     if (compiled.target !== 'judge' && compiled.target !== 'ask' && compiled.target !== 'jail') return [];
-    const { patterns, verb, reads, looks, runs } = matchersOf(standing.body);
+    const { patterns, verb, reads, looks, runs, loose } = matchersOf(standing.body);
     if (patterns.length === 0) return [];
     const kind = standing.kind === 'ask' || compiled.target === 'ask' ? ('ask' as const) : ('deny' as const);
-    return [{ id: row.id, rule: row.text, kind, patterns: patterns.map(toRegex), verb: verb === null ? null : toRegex(verb), reads, looks, runs }];
+    return [{ id: row.id, rule: row.text, kind, patterns: patterns.map(toRegex), verb: verb === null ? null : toRegex(verb), reads, looks, runs, loose }];
   });
 
 /** **Deny before ask.** Where two rules cover one act, the stricter one is the one the owner meant to be obeyed. */
@@ -108,12 +108,12 @@ export const rulingOn = (table: readonly Compiled[], act: Act): Ruling => {
   if (isReport(act.tool) || saysOnly(act.tool)) return ALLOW;
   const text = textOf(act);
   if (text.act === '') return ALLOW;
-  // A rule about changing a thing is not asked of a call that only looks at it (`rules.ts matchersOf`).
+  // A rule about changing a thing is not asked of a call that only looks at it, and a loose rule asks of an act with its verb alone (`rules.ts matchersOf`).
   const looking = looksOnly(act);
   const saidTo = (c: Compiled): string => (c.reads === 'act' && SHELL_TOOLS.has(act.tool) ? ruledOn(text.act, c) : text[c.reads]);
-  const matches = (c: Compiled): boolean => (c.looks || !looking) && c.patterns.some((p) => p.test(saidTo(c))) && (c.verb === null || c.verb.test(`${act.tool} ${saidTo(c)}`));
-  const hit = ORDER.flatMap((kind) => table.filter((c) => c.kind === kind)).find(matches);
-  return hit === undefined ? ALLOW : { kind: hit.kind, rule: hit.rule, id: hit.id };
+  const bindsAs = (c: Compiled, said = saidTo(c)): Ruling['kind'] => ((c.looks || !looking) && (c.verb === null || c.verb.test(`${act.tool} ${said}`)) ? (c.patterns.some((p) => p.test(said)) ? c.kind : c.loose ? 'ask' : 'allow') : 'allow');
+  const hit = ORDER.flatMap((kind) => table.flatMap((c) => (bindsAs(c) === kind ? [{ c, kind }] : [])))[0];
+  return hit === undefined ? ALLOW : { kind: hit.kind, rule: hit.c.rule, id: hit.c.id };
 };
 
 /** One of briefy's own acts, as the judge reads it: the verb, and the sentence that says what it would do. The
