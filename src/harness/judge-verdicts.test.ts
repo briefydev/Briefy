@@ -6,7 +6,7 @@ import { permissionGate } from './permissions.js';
 import { bootHarness, keepRule } from './fixture.js';
 import { digestLines } from './digest.js';
 import { denialOf, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
-import { describePermission, paymentReach, worldChangeReach } from '../workers/describe.js';
+import { describePermission, worldChangeReach } from '../workers/describe.js';
 import { fixtureRepo } from '../workers/fixture.js';
 import { outsideRequest } from '../workers/outside.js';
 import { codexApproval } from '../workers/codex.js';
@@ -18,7 +18,7 @@ const outside = (command: string): PermissionRequest => outsideRequest(command, 
 const SWIFT = outside('swift build'), PUSH = outside('git push origin briefy/t7');
 /** A press the browser layer says changes the world, at a site of somebody's. */
 const PRESS: PermissionRequest = { tool: 'mcp__briefy__browser_act', input: { url: 'https://feeds.example.com/x' }, what: 'click "Publish"', blastRadius: worldChangeReach('https://feeds.example.com'), reversible: false };
-const BUY: PermissionRequest = { ...PRESS, what: 'click "Buy" — it pays, and nothing here prices that', blastRadius: paymentReach('https://feeds.example.com') };
+const BUY: PermissionRequest = { ...PRESS, what: 'click "Buy" — it pays, and nothing here prices that' };
 
 /** In shadow the position in force is below the dial asked for. */
 const SHADOW = { profile: 'auto-edits', dial: 'full-auto' } as const;

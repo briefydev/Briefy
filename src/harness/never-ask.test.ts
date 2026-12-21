@@ -16,7 +16,7 @@ import { ackFor, neverAskOf } from '../memory/rules.js';
 import { compileRule } from '../memory/ratchet.js';
 import type { Store } from '../memory/store.js';
 import { bootHarness, keepRule, WRITE_REQUEST as WRITE } from './fixture.js';
-import { paymentReach } from '../workers/describe.js';
+import { worldChangeReach } from '../workers/describe.js';
 import { permissionGate } from './permissions.js';
 import { outsideRequest } from '../workers/outside.js';
 import { codexApproval } from '../workers/codex.js';
@@ -29,7 +29,7 @@ const REPO = '/repo';
  *  answerer — a question. */
 const PUSH = outsideRequest('git push origin briefy/t7', '/repo');
 const LEAK = outsideRequest('printenv API_KEY', '/repo');
-const BUY: PermissionRequest = { tool: 'mcp__chrome__click', input: { url: 'https://checkout.example.com/pay' }, what: 'click "Confirm purchase" at https://checkout.example.com — it pays, and nothing here prices that', blastRadius: paymentReach('https://checkout.example.com'), reversible: false };
+const BUY: PermissionRequest = { tool: 'mcp__chrome__click', input: { url: 'https://checkout.example.com/pay' }, what: 'click "Confirm purchase" at https://checkout.example.com — it pays, and nothing here prices that', blastRadius: worldChangeReach('https://checkout.example.com'), reversible: false };
 
 type Room = {
   readonly store: Store;
