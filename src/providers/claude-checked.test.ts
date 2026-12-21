@@ -37,10 +37,10 @@ describe('testsDue', () => {
     expect(testsDue([edit('src/x.ts')], [lint, NPM])).toBe('npm run -s lint');
   });
 
-  // A real red whose output said EACCES was dropped as the jail's refusal: only a jail that never started says nothing.
-  it('keeps a red that only reads like a refusal, noted, and drops a run whose jail never started', () => {
-    const red = ranOf(lookOf('npm test', err('Error: EACCES: permission denied, open \'/x\'\nTests 1 failed')));
-    expect([red?.ok, red?.output.endsWith('· note: this may be the jail refusing something: Error: EACCES: permission denied, open \'/x\'')]).toEqual([false, true]);
+  // Words that read like a refusal are no proof the jail refused: the red stands as printed, with no guess added.
+  it('keeps a red that only reads like a refusal as it was, and drops a run whose jail never started', () => {
+    const said = 'Error: EACCES: permission denied, open \'/x\'\nTests 1 failed';
+    expect(ranOf(lookOf('npm test', err(said)))).toEqual({ ok: false, output: said });
     expect(ranOf(lookOf('npm test', err('sandbox-exec: sandbox_apply: Operation not permitted')))).toBeNull();
   });
 
