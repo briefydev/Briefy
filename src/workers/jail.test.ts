@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { WORKER } from '../core/budgets.js';
 import { paths, toolHome } from '../core/paths.js';
@@ -22,6 +22,13 @@ import { createServer } from 'node:net';
  *  nothing (143), sending g164 back from the queue at 12:09 and failing a gate at 12:5x. Three fit in a test's 120 s. */
 const RUN_MS = 60_000;
 
+/** The jail this host builds, for a test that runs a process inside one. */
+const hostBackend = (): JailBackend => {
+  const backend = detectJailBackend({});
+  if (!backend.ok || backend.value === 'off') throw new Error('this test needs the host jail');
+  return backend.value;
+};
+
 /** A home nobody has, and not under macOS's `/home`: that one is the automounter's, every lookup under it took ~9 ms,
  *  and a profile resolves dozens of paths — 0.7 s a profile here against ~1 ms under a real home (row 53), and a test
  *  that built ten timed out under the full suite. */
@@ -29,8 +36,7 @@ const spec = (over: Partial<JailSpec> = {}): JailSpec => ({ backend: 'seatbelt',
 
 describe('the jail', () => {
   onHost('keeps turn-owner capabilities unreadable even when a worker opens their parent', async () => {
-    const backend = detectJailBackend({});
-    if (!backend.ok || backend.value === 'off') throw new Error('this test needs the host jail');
+    const backend = hostBackend();
     mkdirSync(paths.toolOwners, { recursive: true, mode: 0o700 });
     const directory = mkdtempSync(join(paths.toolOwners, 'jail-test-'));
     const file = join(directory, 'owner');
@@ -39,7 +45,7 @@ describe('the jail', () => {
     writeFileSync(file, 'private-turn-owner', { mode: 0o600 });
     symlinkSync(file, alias);
     try {
-      const jail = jailFor(spec({ backend: backend.value, worktree, writable: [paths.home], home: homedir(), vendor: [directory], shared: [directory] }));
+      const jail = jailFor(spec({ backend, worktree, writable: [paths.home], home: homedir(), vendor: [directory], shared: [directory] }));
       expect([jail.rules.reads(file), jail.rules.reads(alias)]).toEqual([false, false]);
       for (const path of [file, alias]) {
         const wrapped = jail.wrap('/bin/cat', [path]);
@@ -948,13 +954,63 @@ describe('a root the worker writes, turned into a link before the next spawn', (
 });
 
 // A program put in `~/.bun/bin` or `~/.yarn/bin` runs outside the jail at the person's next command: those homes are
-// never opened. npm's and pnpm's caches hold no program of the person's PATH, and stay open.
+// never opened to writes. npm's and pnpm's caches hold no program of the person's PATH, and stay open.
 describe('the package managers’ homes a jail opens', () => {
   it('opens the npm and pnpm caches, never ~/.bun or ~/.yarn', async () => {
     const home = realpathSync(await tempDir());
     for (const dir of ['.npm', '.bun', '.yarn', '.local/share/pnpm']) mkdirSync(join(home, dir), { recursive: true });
     const profile = seatbeltProfile(spec({ home }));
     expect([join(home, '.npm'), join(home, '.local/share/pnpm')].every((dir) => profile.includes(dir))).toBe(true);
-    expect([join(home, '.bun'), join(home, '.yarn')].some((dir) => profile.includes(dir))).toBe(false);
+    const rules = jailRules(spec({ home }));
+    expect(['.npm', '.local/share/pnpm'].map((dir) => rules.writes(join(home, dir, 'x')))).toEqual([true, true]);
+    expect(['.bun', '.yarn'].map((dir) => rules.writes(join(home, dir, 'bin', 'x')))).toEqual([false, false]);
+  });
+});
+
+// The home is closed by dot entry and opened by what tools need: a login list missed `.zshenv`, `.pgpass` and the rest.
+describe("the home's dot entries", () => {
+  const LOGINS = ['.zshenv', '.zlogin', '.bash_login', '.pgpass', '.vault-token', '.s3cfg', '.config/hub', '.m2/settings.xml', '.gradle/gradle.properties', '.zsh_history'];
+  const TOOLS = ['.gitconfig', '.gitconfig.local', '.config/git/config', '.m2/repository/a.jar', '.gradle/caches/x', '.npm/_cacache/x', '.cache/x', '.local/bin/tool', '.mytool/lib/x', '.config/composer/vendor/bin/x', 'code/readme'];
+  const homeWith = async (): Promise<string> => {
+    const home = realpathSync(await tempDir());
+    for (const file of [...LOGINS, ...TOOLS, '.other/x']) { mkdirSync(dirname(join(home, file)), { recursive: true }); writeFileSync(join(home, file), 'x'); }
+    writeFileSync(join(home, '.gitconfig'), '[include]\n\tpath = ~/.gitconfig.local\n');
+    writeFileSync(join(home, '.gitconfig.local'), '[user]\n\tname = Dev\n');
+    return home;
+  };
+  const onPath = (home: string): void => { vi.stubEnv('PATH', [join(home, '.mytool', 'bin'), join(home, '.config', 'composer', 'vendor', 'bin'), process.env['PATH'] ?? ''].join(delimiter)); };
+
+  it('closes every dot entry but caches, git’s settings and what your PATH runs, on both backends', async () => {
+    const home = await homeWith();
+    onPath(home);
+    try {
+      const rules = jailRules(spec({ home }));
+      for (const file of LOGINS) {
+        expect(rules.reads(join(home, file)), file).toBe(false);
+        expect(keptFromWorkers(join(home, file), home), file).toBe(true);
+      }
+      expect(rules.reads(join(home, '.other/x'))).toBe(false);
+      for (const file of TOOLS) expect(rules.reads(join(home, file)), file).toBe(true);
+      const args = bwrapArgs({ ...spec({ home }), backend: 'bwrap' }).join(' ');
+      expect(args).toContain(`--ro-bind /dev/null ${join(home, '.pgpass')}`);
+      expect(args).toContain(`--tmpfs ${join(home, '.other')}`);
+      expect(args).not.toContain(`/dev/null ${join(home, '.gitconfig')} `);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it('leaves a dot folder open that holds the jail’s own checkout', async () => {
+    const home = await homeWith();
+    const rules = jailRules(spec({ home, worktree: join(home, '.other', 'wt') }));
+    expect([rules.reads(join(home, '.other', 'x')), rules.reads(join(home, '.pgpass'))]).toEqual([true, false]);
+  });
+
+  onHost('lets git read its config and the file it includes, and nothing else of the home, inside the jail', async () => {
+    const backend = hostBackend();
+    const home = await homeWith(), worktree = await tempDir();
+    const jail = jailFor(spec({ backend, home, worktree, writable: [] }));
+    const run = (file: string, args: readonly string[]) => { const w = jail.wrap(file, args); return spawnSync(w.file, [...w.args], { cwd: worktree, encoding: 'utf8', env: { ...process.env, HOME: home }, timeout: RUN_MS }); };
+    const git = run('git', ['config', '--global', '--includes', 'user.name']); expect(git.stdout.trim(), git.stderr).toBe('Dev');
+    expect(run('/bin/cat', [join(home, '.pgpass')]).stdout).toBe('');
+    expect(run('/bin/cat', [join(home, 'code', 'readme')]).stdout).toBe('x');
   });
 });

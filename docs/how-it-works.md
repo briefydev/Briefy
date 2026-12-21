@@ -192,8 +192,8 @@ folder that holds nothing else is taken back, so the next line gets its name aga
 project; before it, a drop under home is mentioned as `~/…`. In a folder git has never seen that would become its own
 repo, a file inside it keeps its short name. At full-auto both are done without a card.
 
-A login or a key is never copied: what the jail keeps from every worker (`~/.ssh`, `~/.config/gh`, `~/.npmrc`, the
-keychains) and what a first commit would name a secret (`credentials.json`, a `.pem`). The line is refused with the
+A login or a key is never copied: what the jail keeps from every worker (your home's dot-files but what tools need,
+`~/.ssh` and `~/.npmrc` among them, and the keychains) and what a first commit would name a secret (`credentials.json`, a `.pem`). The line is refused with the
 file's name, and nothing is copied.
 
 Not there yet: a dropped folder is left as written, not copied; the phone does not follow a project made for its own

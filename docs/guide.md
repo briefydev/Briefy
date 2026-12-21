@@ -468,6 +468,11 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   Unreadable request authorities are refused without a permission card.
 - **Your logins, never Briefy's.** See [Your agents](#your-agents). Your own CLIs' login
   files are hidden inside the sandbox. A sign-in you make inside an agent's tab can stay in that agent's own home.
+- **Your home's dot-files are closed.** Every dot-file and dot-folder in your home is hidden from a worker, but package
+  caches (`.npm`, `.cache`, Maven's and Gradle's downloads), `.local`, git's settings and the files they include, version
+  managers' settings, and each folder on your `PATH` with the toolchain it lies in. Known logins stay hidden inside
+  those too. Your home's other folders stay readable. The line is drawn when the worker starts, so a dot-file made after
+  that is not hidden from it.
 - **What Briefy itself calls out to, and how to stop it.** No telemetry. Beside the models and CLIs you chose (a key
   you gave is asked for its vendor's model list): each time you open a window, and every hour, it asks `briefy.sh` whether a newer release is out, and an
   install made with the one-line installer then updates itself between agent turns; and once a day it fetches a public

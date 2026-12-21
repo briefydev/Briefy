@@ -24,6 +24,7 @@ import { AGENT_HOMES } from './agent-homes.js'; import { NATIVE_PROFILES } from 
 import { pinnedDirs } from './daemon-git.js';
 import { inScratch, jailTemps } from './scratch.js';
 import { sbNet, sbString } from './jail-net.js';
+import { closedInHome, ownedBy } from './jail-home.js';
 
 export type JailBackend = 'seatbelt' | 'bwrap' | 'off';
 
@@ -182,15 +183,16 @@ const TTY_MARK = '/dev/__briefy_tty__';
 /** Reaching the process's own controlling terminal by name: the same tty, under the name every process has for it. */
 const OWN_TTY = '/dev/tty';
 
-/** Never readable by a worker: a login, a key, a token, a shell rc that exports one — the vendor CLIs' shared
+/** Never readable by a worker, whatever the home's allow-list opens (`jail-home.ts`), and whether there yet or not: a
+ *  login, a key, a token, a shell rc that exports one — the vendor CLIs' shared
  *  state too (a worker got its own private copy of the login; the other vendor's it must never see) — and
  *  Briefy's own home, where the store and the socket live (a worker that can open the daemon's socket can drive
  *  the daemon). The R20 review read `~/.codex/auth.json` and a planted key in `~/.zshrc` from inside.
  *  On macOS the login keychain too: `security` and git's keychain helper hand its items to any process of the
  *  developer's without a prompt — a jailed shell read the vendor login out of it (2026-09-25). The client reads
  *  the file itself, so the file is what is denied; the services TLS verification asks stay open, and a vendor CLI
- *  that finds no keychain keeps its login in its private home instead. */
-const SECRET_DIRS: readonly string[] = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.config/gh', '.config/gcloud', ...AGENT_HOMES, '.gem', '.terraform.d', '.cache/pre-commit', 'Library/Keychains', NATIVE_PROFILES, ...CONTAINER_HOMES];
+ *  that finds no keychain keeps its login in its private home instead. Linux's keyring files likewise. */
+const SECRET_DIRS: readonly string[] = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.config/gh', '.config/gcloud', ...AGENT_HOMES, '.gem', '.terraform.d', '.cache/pre-commit', 'Library/Keychains', '.local/share/keyrings', NATIVE_PROFILES, ...CONTAINER_HOMES];
 /** `.config/git/credentials` is git's second credential store (`git help credential-store`), beside `.git-credentials`;
  *  the rest of `.config/git` — its config and ignore file — stays readable to the worker's own git. */
 const SECRET_FILES: readonly string[] = ['.netrc', '.npmrc', '.pypirc', '.git-credentials', '.config/git/credentials', '.cargo/credentials.toml', '.cargo/credentials', '.zshrc', '.bashrc', '.bash_profile', '.profile', '.zprofile', '.claude.json'];
@@ -198,10 +200,12 @@ const SECRET_FILES: readonly string[] = ['.netrc', '.npmrc', '.pypirc', '.git-cr
  *  ones under it too. git reads `$XDG_CONFIG_HOME/git/credentials` (`git help credential-store`) and gh its
  *  `$XDG_CONFIG_HOME/gh` (`gh help environment`), so a login moved there was readable to every worker. Read off the
  *  daemon's own environment, which is the developer's; unset, relative or the default adds nothing. `GH_CONFIG_DIR`
- *  names gh's folder outright, ahead of both (`gh help environment`), so where it is absolute — and not the home or the root — that folder is hidden too. */
-const secretsOf = (home: string): readonly string[] => {
+ *  names gh's folder outright, ahead of both (`gh help environment`), so where it is absolute — and not the home or the root — that folder is hidden too.
+ *  And every dot entry of the home the allow-list leaves closed (`jail-home.ts`), but Briefy's own home, which has lines of
+ *  its own, and one that is or holds a path the jail names as its own (`ownedBy`): a checkout in `~/.dotfiles` stays open. */
+const secretsOf = (home: string, owned: readonly string[] = []): readonly string[] => {
   const named = [...SECRET_DIRS, ...SECRET_FILES], moved = process.env['XDG_CONFIG_HOME'] ?? '', gh = process.env['GH_CONFIG_DIR'] ?? '';
-  return [...new Set([...under(home, named), ...(isAbsolute(moved) && resolve(moved) !== join(home, '.config') ? named.filter((n) => n.startsWith('.config/')).map((n) => join(moved, n.slice('.config/'.length))) : []), ...(isAbsolute(gh) && ![home, '/'].includes(resolve(gh)) ? [resolve(gh)] : [])])];
+  return [...new Set([...under(home, named), ...(isAbsolute(moved) && resolve(moved) !== join(home, '.config') ? named.filter((n) => n.startsWith('.config/')).map((n) => join(moved, n.slice('.config/'.length))) : []), ...(isAbsolute(gh) && ![home, '/'].includes(resolve(gh)) ? [resolve(gh)] : []), ...closedInHome(home, [paths.home, ...owned])])];
 };
 /** Writable under home: the package managers' caches — a worker that cannot write its npm cache cannot run the
  *  repo's own checks. Not `~/.cache` wholesale: pre-commit's cache there runs unjailed at the developer's next
@@ -274,7 +278,7 @@ const subpaths = (dirs: readonly string[]): string => dirs.map((d) => `(subpath 
 /** The paths a jail draws its lines by: the secrets hidden (as written, and as the disk has them), the worker's own paths, and
  *  the scratch every process writes — the profile's and `jailRules`' alike. */
 const linesOf = (s: JailSpec): { readonly hidden: readonly string[]; readonly secrets: readonly string[]; readonly own: readonly string[]; readonly kept: readonly string[]; readonly scratch: readonly string[] } => {
-  const hidden = [...secretsOf(s.home), paths.toolOwners, ...s.denied];
+  const hidden = [...secretsOf(s.home, ownedBy(s)), paths.toolOwners, ...s.denied];
   // A CLI outside the jail keeps its home to read, and only the folders it names in it to write (`cliOutside`).
   const homes = s.cliOutside === undefined ? { own: s.vendor, kept: [] } : { own: s.cliOutside.open, kept: s.vendor };
   return { hidden, secrets: reals(hidden), own: [s.worktree, ...s.writable, ...homes.own, ...toolHomeOf(s)].map(realBeside), kept: [...homes.kept, ...answersIn(s), ...dropsIn()].map(realBeside), scratch: reals([...(s.temps ?? scratchDirs()), '/dev', ...jailTemps(s, () => existing(under(s.home, VENDOR_DIRS))).vendor]) };
@@ -447,7 +451,7 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: Bri
   const runtime = [`/run/user/${String(process.getuid?.() ?? 0)}`, process.env['XDG_RUNTIME_DIR'] ?? ''].filter((d) => d !== '');
   // …and a container runtime's sockets and clients, each made /dev/null: a socket a network namespace does not cut.
   const containers = containerPaths(real, s.home);
-  const hidden = existing([...secretsOf(s.home), paths.toolOwners, ...s.denied, ...temp.hidden, ...runtime, ...containers.sockets, ...containers.clients]);
+  const hidden = existing([...secretsOf(s.home, ownedBy(s)), paths.toolOwners, ...s.denied, ...temp.hidden, ...runtime, ...containers.sockets, ...containers.clients]);
   const dirs = reals([...existing([paths.home]), ...hidden.filter((p) => statSync(p).isDirectory())]);
   const files = reals(hidden.filter((p) => !statSync(p).isDirectory()));
   const hideFiles = files.flatMap((f) => ['--ro-bind', '/dev/null', f]);
