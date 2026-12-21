@@ -50,8 +50,19 @@ const baseFor = async (store: PrDeps['store'], repo: string, row: Pick<Branched,
   return base === branch ? err(`${branch} is its own base — switch your checkout to the branch it should merge into, then /pr ${id}`) : ok(base);
 };
 
+/** The notices said of each work's PR since it last changed (the watch's own marks aside): the watch reads every PR each
+ *  tick, so a notice is said once, until the PR changes. */
+const standing = new WeakMap<EventBus, Map<string, { readonly pr: string; readonly said: Set<string> }>>(), WATCHS_OWN: ReadonlySet<string> = new Set(['seen', 'tries', 'updatedAt']);
+const changed = (d: Pick<PrDeps, 'store' | 'bus'>, id: string, detail: string): boolean => {
+  const read = d.store.prOf(id), pr = JSON.stringify(read.ok ? read.value : null, (key, value: unknown) => (WATCHS_OWN.has(key) ? undefined : value));
+  const all = standing.get(d.bus) ?? new Map<string, { readonly pr: string; readonly said: Set<string> }>(), was = all.get(id);
+  const now = was?.pr === pr ? was : { pr, said: new Set<string>() }; standing.set(d.bus, all.set(id, now));
+  return !now.said.has(detail) && now.said.add(detail).size > 0;
+};
+
 /** Say it where the owner is looking, and on the row's own line. */
 export const sayPr = (d: Pick<PrDeps, 'store' | 'bus'>, id: string, detail: string): void => {
+  if (!changed(d, id, detail)) return;
   if (!id.startsWith('g')) d.store.updateTask(id, { lastAction: detail });
   d.bus.emit({ type: 'task.alert', taskId: id, kind: 'pr', detail });
 };
@@ -64,6 +75,7 @@ export const sayPrState = (d: Pick<PrDeps, 'store' | 'bus'>, pr: PrRow, patch: P
     d.bus.inject,
   );
   if (!saved.ok) return saved;
+  changed(d, pr.workId, detail);
   return pr.workId.startsWith('g') ? ok(undefined) : d.store.updateTask(pr.workId, { lastAction: detail });
 });
 

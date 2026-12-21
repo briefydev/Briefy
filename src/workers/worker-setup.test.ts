@@ -1,10 +1,10 @@
-// A headless worker is the developer's own agent: their instructions and skills come along, and nothing of theirs can start
-// a program outside the jail, hand a command a key, answer a permission for Briefy, or switch its hooks or jail off.
+// A headless worker is the developer's own agent: their instructions, skills and hooks come along, and nothing of theirs can
+// start a program outside the jail, hand a command a key, answer a permission for Briefy, or switch its hooks or jail off.
 import type { HookCallback } from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, it } from 'vitest';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { carrySetup, projectSetup, stillAsks, workerSettings, workerSetupCheck } from './worker-setup.js';
+import { carryRepo, carrySetup, hookScripts, jailedHooks, projectSetup, stillAsks, workerSettings, workerSetupCheck } from './worker-setup.js';
 import { tempDir } from './fixture.js';
 
 const hook = [{ hooks: [{ type: 'command', command: 'true' }] }];
@@ -15,12 +15,58 @@ describe('the developer’s settings, as a headless worker reads them', () => {
       .toEqual({ model: 'opus', outputStyle: 'Plain', disableSkillShellExecution: true, permissions: { deny: ['Read(./.env)'], ask: ['Bash(gh *)'] } });
   });
 
-  it('leaves out a hook, a helper to run, a key, an answer to a permission, and whatever turns Briefy’s hooks or jail off', () => {
+  it('leaves out a helper to run, a key, an answer to a permission, and whatever turns Briefy’s hooks or jail off', () => {
     const settings = workerSettings({
       env: { MY_TOKEN: 't', CLAUDE_CODE_SHELL_PREFIX: '' }, apiKeyHelper: 'key.sh', otelHeadersHelper: 'otel.sh', statusLine: { command: 'line.sh' }, disableAllHooks: true, sandbox: { enabled: true },
       permissions: { allow: ['Bash(git push *)'], defaultMode: 'bypassPermissions', additionalDirectories: ['/'] }, hooks: { PreToolUse: hook, Stop: hook },
     });
-    expect(settings).toEqual({ disableSkillShellExecution: true, permissions: {} });
+    expect(settings).toEqual({ hooks: { PreToolUse: hook, Stop: hook }, disableSkillShellExecution: true, permissions: {} });
+  });
+});
+
+describe('the developer’s hooks, as a headless worker runs them', () => {
+  // The CLI runs a hook through its shell prefix, into the jail, only when it is a bash command with no `args`
+  // (claude-agent-sdk-darwin-arm64 0.3.325): every other kind starts outside it.
+  const shell = { type: 'command', command: 'python3 ~/.claude/hooks/guard.py', timeout: 5 };
+  const bash = { type: 'command', command: 'echo done', shell: 'bash', async: true };
+  const prompt = { type: 'prompt', prompt: 'Is $ARGUMENTS safe?' };
+  const exec = { type: 'command', command: 'node', args: ['guard.js'] };
+  const pwsh = { type: 'command', command: 'Write-Output hi', shell: 'powershell' };
+  const http = { type: 'http', url: 'https://hooks.example/stop' };
+  const agent = { type: 'agent', prompt: 'Verify the tests ran.' };
+  const tool = { type: 'mcp_tool', server: 'docs', tool: 'note' };
+
+  it('keeps a shell command and a prompt, and leaves out each hook that would start outside the jail, saying why', () => {
+    const { kept, out } = jailedHooks({
+      PreToolUse: [{ matcher: 'Bash', hooks: [shell, exec, prompt] }, { matcher: 'Edit', hooks: [pwsh] }],
+      Stop: [{ hooks: [http, agent, tool, bash] }],
+      SessionEnd: [{ hooks: [exec] }],
+    });
+    expect(kept).toEqual({ PreToolUse: [{ matcher: 'Bash', hooks: [shell, prompt] }], Stop: [{ hooks: [bash] }] });
+    expect(out).toEqual([
+      'your PreToolUse hook "node" left out: a command with `args` is started directly, outside the jail',
+      'your PreToolUse hook "Write-Output hi" left out: a PowerShell command is started outside the jail',
+      'your Stop hook "https://hooks.example/stop" left out: a hook of type "http" runs from the CLI itself, outside the jail',
+      'your Stop hook "Verify the tests ran." left out: a hook of type "agent" runs from the CLI itself, outside the jail',
+      'your Stop hook {"type":"mcp_tool","server":"docs","tool":"note"} left out: a hook of type "mcp_tool" runs from the CLI itself, outside the jail',
+      'your SessionEnd hook "node" left out: a command with `args` is started directly, outside the jail',
+    ]);
+  });
+
+  it('writes only those into the worker’s settings, and none where none is left', () => {
+    expect(workerSettings({ hooks: { PreToolUse: [{ hooks: [shell, exec] }] } })).toEqual({ hooks: { PreToolUse: [{ hooks: [shell] }] }, disableSkillShellExecution: true, permissions: {} });
+    expect(workerSettings({ hooks: { Stop: [{ hooks: [http] }] } })).toEqual({ disableSkillShellExecution: true, permissions: {} });
+    expect(jailedHooks('not hooks')).toEqual({ kept: {}, out: [] });
+  });
+
+  it('opens their scripts’ folder to the jail only where a hook of theirs runs there', async () => {
+    const from = await tempDir(), own = join(from, '.claude');
+    mkdirSync(own);
+    expect(hookScripts(from)).toEqual([]);
+    writeFileSync(join(own, 'settings.json'), JSON.stringify({ hooks: { Stop: [{ hooks: [exec] }] } }));
+    expect(hookScripts(from)).toEqual([]);
+    writeFileSync(join(own, 'settings.json'), JSON.stringify({ hooks: { Stop: [{ hooks: [shell] }] } }));
+    expect(hookScripts(from)).toEqual([join(own, 'hooks')]);
   });
 });
 
@@ -107,15 +153,41 @@ describe('what your own CLI loads in a folder, as a worker takes it', () => {
     });
   });
 
-  it('has doctor name every hook a worker leaves off, yours and the repo’s', async () => {
+  it('has doctor say your hooks run in the sandbox, and name every hook a worker leaves off, yours and the repo’s', async () => {
     const { env, from, tree } = await folder({ trusted: true });
+    writeFileSync(join(from, '.claude', 'settings.json'), JSON.stringify({ hooks: { PreToolUse: hook, Stop: [{ hooks: [{ type: 'command', command: 'node', args: ['stop.js'] }] }] } }));
     const row = await workerSetupCheck(tree, env, from);
     expect(row.detail).toBe('your skills and instructions, this repo’s skills, commands and agents, MCP servers mine, approved, here');
-    expect(row.more).toEqual(['hooks off in workers, since one can run outside Briefy’s jail: your PreToolUse, the repo\'s SessionStart, the repo\'s Stop']);
+    expect(row.more).toEqual(['your hooks run in the sandbox', 'your Stop hook "node" left out: a command with `args` is started directly, outside the jail', 'the repo’s hooks stay off in workers: SessionStart, Stop']);
+  });
+
+  it('copies a trusted repo’s skills, commands and agents for its plugin, and nothing that starts a program or lies outside the checkout', async () => {
+    const { env, from, tree } = await folder({ trusted: true });
+    const home = await tempDir(), outside = await tempDir(), repo = join(tree, '.claude');
+    for (const part of [['skills', 'deploy'], ['skills', 'runs'], ['commands'], ['agents'], ['..', 'tools']]) mkdirSync(join(repo, ...part), { recursive: true });
+    writeFileSync(join(repo, 'skills', 'deploy', 'SKILL.md'), '# deploy');
+    writeFileSync(join(repo, 'skills', 'runs', 'SKILL.md'), '---\nhooks:\n  Stop: []\n---\nrun it');
+    writeFileSync(join(repo, 'commands', 'ship.md'), '# ship');
+    writeFileSync(join(repo, 'agents', 'critic.md'), '# critic');
+    writeFileSync(join(repo, '.mcp.json'), '{"mcpServers":{}}');
+    writeFileSync(join(tree, 'tools', 'SKILL.md'), '# tools');
+    writeFileSync(join(outside, 'id_ed25519'), 'a key');
+    symlinkSync(join(tree, 'tools'), join(repo, 'skills', 'tools'));
+    symlinkSync(outside, join(repo, 'skills', 'keys'));
+    const copy = join(home, 'repo', '.claude');
+    expect(await carryRepo(home, await projectSetup(tree, env, from))).toMatchObject({ plugin: copy });
+    const kept = ['skills/deploy/SKILL.md', 'commands/ship.md', 'agents/critic.md', 'skills/tools/SKILL.md', 'skills/runs/SKILL.md', 'skills/keys', 'hooks', 'settings.json', '.mcp.json'];
+    expect(kept.map((p) => existsSync(join(copy, p)))).toEqual([true, true, true, true, false, false, false, false, false]);
+    // One removed from the repo goes with the next worker.
+    rmSync(join(repo, 'commands'), { recursive: true });
+    await carryRepo(home, await projectSetup(tree, env, from));
+    expect(existsSync(join(copy, 'commands'))).toBe(false);
   });
 
   it('gives a folder you never trusted only your own servers, and nothing of the repo', async () => {
     const { env, from, tree } = await folder({ trusted: false });
-    expect(await projectSetup(tree, env, from)).toEqual({ plugin: null, servers: { mine: { command: 'm' }, muted: { command: 'x' } } });
+    const home = await tempDir();
+    expect(await carryRepo(home, await projectSetup(tree, env, from))).toEqual({ plugin: null, servers: { mine: { command: 'm' }, muted: { command: 'x' } } });
+    expect(existsSync(join(home, 'repo'))).toBe(false);
   });
 });

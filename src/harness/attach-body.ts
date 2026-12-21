@@ -108,13 +108,7 @@ const bootWorkers = async (o: BootOptions, auth: AuthStatus, deps: WorkerDeps & 
     // it is the thing that remembers a late answer, so a second one would ask the developer twice for the same
     // question and each would keep half the memory of it (R7).
     const answerer = createAnswerer({ store: deps.store, asker: deps.asker, bus: deps.bus, repo: deps.repo, supervisor: SUPERVISOR, dial: deps.profile, tell: (id, text, by) => runner.tell(id, text, by) });
-    // **Both model halves get a caller here** (part E item 3), and they get the *same* one: `deps.once` is the
-    // front's own aside, so the judge asking whether a call is ordinary and the supervisor answering a worker's
-    // question open no provider of their own and cache no second prefix (R1). That cost is what split 1 refused to
-    // create when it left both of these unwired rather than write constructors nothing would call (R29).
-    // Until this line the judge had no model, so every act it did not settle read `unknown` and went to the
-    // person, and the answerer handed out one safe canned sentence. Both of those are still exactly what happens
-    // when the call times out or fails — wiring a model in did not make either path able to hang or to guess.
+    // With nobody to ask, the answerer gives Briefy's safe line at once and the chat answers on top of it (`front-follow.ts ANSWERS`).
     // **What a worker may do reads the dial *in force*, never the dial as asked for** (part E item 3, split 3).
     // In shadow the owner has asked for full-auto and not yet taken it, so the gate, the pool and the spares all
     // behave as the position below it — one function, read in every place that acts, rather than a `full-auto`

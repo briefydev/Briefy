@@ -33,7 +33,7 @@ import { blockBehind, createGoalConflicts, handedOn, heldBy, heldToday, leftOn, 
 import { createGoalRest } from './goal-rest.js'; import { goalCheckout, goalFolder } from './goal-folder.js';
 import { outOfCrew } from './crew.js';
 import { afterRow, STARTING_ROW, taskOutcome } from '../core/words.js';
-import { pausedByOwner, pausedByParks } from './park.js';
+import { pausedByOwner, pausedByParks } from './park.js'; import { nobodyAskedFor } from './never.js';
 import { backToGoal, goalShut, goalStarts, says, startsWithout, withPredecessors } from './goal-waits.js';
 import { planParentGoal, discardGoalPlan, filePlanTasks } from './goal-planning.js';
 import { goalInputs, planWithInputs } from './goal-external-files.js';
@@ -132,7 +132,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
 
   const block = (row: TaskRow, on: readonly TaskRow[], why: string): void => { started.add(row.id); blockBehind({ store: o.store, bus: o.bus }, row, on, why); };
 
-  const landing = createLanding({ bus: o.bus, rowsOf, stateOf, fileTask, credit: (message) => creditedWhereTaken({ git, store: o.store, repo: o.repo, inShort: true }, message), worded: (message, at) => worded(git, o.repo, { message, ...at }), landsOn: () => landingNow(o.store, o.repo) });
+  const landing = createLanding({ bus: o.bus, rowsOf, stateOf, fileTask, alone: () => nobodyAskedFor(o.store, o.repo, o.profile()) !== null, credit: (message) => creditedWhereTaken({ git, store: o.store, repo: o.repo, inShort: true }, message), worded: (message, at) => worded(git, o.repo, { message, ...at }), landsOn: () => landingNow(o.store, o.repo) });
 
   type Ready = { readonly rows: readonly TaskRow[]; readonly from: string | null; readonly landed: ReadonlySet<string> };
   

@@ -20,31 +20,34 @@ import { ownerPaused } from './park.js';
 import { fakeDone, fakeGoalDone } from './completion-fixture.js';
 import { recordExistingGoalParts } from './accepted-goal-fixture.js';
 
+/** A branch cut from main whose `soak.ts` says `n`: it conflicts with every other such branch. */
+const soakBranch = async (repo: string, branch: string, n: string): Promise<string> => {
+  const made = await createWorktree(repo, branch, NO_RULES, { fresh: true });
+  if (!made.ok) throw made.error;
+  writeFileSync(join(made.value.path, 'soak.ts'), `export const soak = ${n};\n`);
+  commitAll(made.value.path, `soak ${n}`);
+  return made.value.branch;
+};
+
 /** A goal's branch cut from main, and three finished tasks whose branches each wrote `soak.ts` its own way. */
 const threeOnOneFile = async (store = freshStore()): Promise<{ readonly repo: string; readonly store: ReturnType<typeof freshStore>; readonly goal: Awaited<ReturnType<typeof openGoal>> }> => {
   const repo = await tempRepo();
   writeFileSync(join(repo, 'soak.ts'), 'export const soak = 0;\n');
   commitAll(repo, 'soak');
-  for (const n of ['1', '2', '3']) {
-    const w = await createWorktree(repo, `feat/soak-${n}`, NO_RULES, { fresh: true });
-    if (!w.ok) throw w.error;
-    writeFileSync(join(w.value.path, 'soak.ts'), `export const soak = ${n};\n`);
-    commitAll(w.value.path, `soak ${n}`);
-    filedTask({ store }, `make soak ${n}`, { state: 'done', branch: w.value.branch, goalId: 'g1' });
-  }
+  for (const n of ['1', '2', '3']) filedTask({ store }, `make soak ${n}`, { state: 'done', branch: await soakBranch(repo, `feat/soak-${n}`, n), goalId: 'g1' });
   return { repo, store, goal: await openGoal(repo, 'soak three ways', NO_RULES) };
 };
 
 /** Goal g1's landing on `store`'s rows: each fix it files is filed queued, and its id kept in `fixes`. */
-/** `landsOn`: where the goal lands, as `goals.ts` says it (`lands-on.ts landingNow`). */
-const landingOf = (repo: string, store: ReturnType<typeof freshStore>, fixes: string[] = [], landsOn?: () => Promise<string>): { readonly landing: ReturnType<typeof createLanding>; readonly seen: ReturnType<typeof recording>['seen'] } => {
+/** `landsOn`: where the goal lands, as `goals.ts` says it (`lands-on.ts landingNow`); `alone`: nobody is asked there. */
+const landingOf = (repo: string, store: ReturnType<typeof freshStore>, fixes: string[] = [], { landsOn, alone }: { readonly landsOn?: () => Promise<string>; readonly alone?: () => boolean } = {}): { readonly landing: ReturnType<typeof createLanding>; readonly seen: ReturnType<typeof recording>['seen'] } => {
   const { bus, seen } = recording();
   const fileTask = (goalId: string, brief: string, _mode: string, dependsOn: readonly string[]): Result<string, string> => {
     const id = filedTask({ store }, brief, { goalId, state: 'queued', dependsOn: JSON.stringify(dependsOn) });
     fixes.push(id);
     return ok(id);
   };
-  return { seen, landing: createLanding({ bus, rowsOf: () => taskRows(store).filter((r) => r.goalId === 'g1'), stateOf: (r) => r.state, fileTask, credit: (message) => Promise.resolve({ message, omitted: '' }), worded: (message, at) => worded(git, repo, { message, ...at }), ...(landsOn === undefined ? {} : { landsOn }) }) };
+  return { seen, landing: createLanding({ ...(alone === undefined ? {} : { alone }), bus, rowsOf: () => taskRows(store).filter((r) => r.goalId === 'g1'), stateOf: (r) => r.state, fileTask, credit: (message) => Promise.resolve({ message, omitted: '' }), worded: (message, at) => worded(git, repo, { message, ...at }), ...(landsOn === undefined ? {} : { landsOn }) }) };
 };
 /** Completed fixture work reopens before it can be parked or blocked, as the persisted lifecycle requires. */
 const interrupt = (store: ReturnType<typeof freshStore>, id: string, state: string): void => {
@@ -180,8 +183,36 @@ describe('a goal’s update from the branch it lands on', () => {
     gitSync(repo, ['worktree', 'add', '-q', '-b', 'fix/update', update, goal.value.branch]);
     gitSync(update, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'merge', '-q', '--no-ff', '-m', 'Bring main into the goal', 'main']);
     filedTask({ store }, 'Update from main: bring main into this goal. Keep both.', { state: 'done', branch: 'fix/update', goalId: 'g1' });
-    await landingOf(repo, store, [], () => Promise.resolve('main')).landing.land('g1', goal.value);
+    await landingOf(repo, store, [], { landsOn: () => Promise.resolve('main') }).landing.land('g1', goal.value);
     expect(gitSync(repo, ['log', '-1', '--format=%s', goal.value.branch]).trim()).toBe('Merge: Update from main: bring main into this goal');
+    store.close();
+  });
+});
+
+describe('a fix that conflicts in turn', () => {
+  /** A finished fix whose branch writes `soak.ts` its own way: it conflicts with what the goal holds. */
+  const conflicting = async (repo: string, store: ReturnType<typeof freshStore>, id: string, n: string): Promise<void> => {
+    expect(fakeDone(store, id, { branch: await soakBranch(repo, `fix/soak-${n}`, n) }).ok).toBe(true);
+  };
+  const fixesOf = (store: ReturnType<typeof freshStore>, id: string): readonly string[] => taskRows(store).filter((r) => r.brief.includes(FIX_MARKER) && r.dependsOn === JSON.stringify([id])).map((r) => r.id);
+
+  it.each([[true, 1], [false, 0]] as const)('with nobody to ask (%s) is fixed %i more time, and never a chain', async (alone, again) => {
+    const { repo, store, goal } = await threeOnOneFile();
+    if (!goal.ok) throw goal.error;
+    const fixes: string[] = [];
+    const { landing } = landingOf(repo, store, fixes, { alone: () => alone });
+    await landing.land('g1', goal.value);
+    const first = fixes[0] ?? '';
+    await conflicting(repo, store, first, '7');
+    await landing.land('g1', goal.value);
+    const retry = fixesOf(store, first);
+    expect(retry).toHaveLength(again);
+    expect(taskRows(store).filter((r) => retry.includes(r.id)).every((r) => r.brief.includes('conflicted in turn'))).toBe(true);
+    if (retry[0] !== undefined) {
+      await conflicting(repo, store, retry[0], '8');
+      await landing.land('g1', goal.value);
+      expect(fixesOf(store, retry[0])).toEqual([]);
+    }
     store.close();
   });
 });

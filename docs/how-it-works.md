@@ -773,8 +773,8 @@ CLIs.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Codex worker | no | unknown | passes through | no | works | unknown | works |
 | Codex worker, native session | no | no | works | no | works | no | no |
-| The other vendor's CLI worker, on its plan | works | Briefy's packs | works | no | works | no | no |
-| The other vendor's CLI worker, on your key | works | no | works | no | works | no | no |
+| The other vendor's CLI worker, on its plan | works | Briefy's packs | works | no | works | works | no |
+| The other vendor's CLI worker, on your key | works | no | works | no | works | works | no |
 | Key and local model workers | no | no | no | no | no | no | no |
 | The fourteen CLIs that open only as yours | unknown | passes through | no for most | unknown | works for thirteen | no | unknown |
 
@@ -809,10 +809,13 @@ CLIs.
 - **Session resume**: a paused or restarted task reopens its own session on both Codex routes and on the other
   vendor's CLI. Key and local model workers keep their history in memory only, so a restart starts them fresh. One
   of the fourteen CLIs has no session a room can name.
-- **Hooks**: your own hooks do not run in a worker. The other vendor's CLI worker reads no settings and runs only
-  Briefy's own check before each tool call; the native Codex session has hooks switched off. The Codex worker runs
-  only Briefy's own check before each call, from a hook written into its private home; your hook files are not
-  copied there.
+- **Hooks**: the other vendor's CLI worker runs your own hooks inside the sandbox, beside Briefy's own check before
+  each tool call. It keeps each command hook its CLI runs through its shell, which is how a command enters the
+  sandbox, and each prompt hook, which starts no program; their scripts in the `hooks` folder of your CLI's config
+  folder are opened to the sandbox to read. A hook with `args`, a PowerShell, http, agent or MCP tool hook would run outside the sandbox, so it
+  is left out, and so are the repo's own hooks; the log and `briefy doctor` name each one. The native Codex session
+  has hooks switched off. The Codex worker runs only Briefy's own check before each call, from a hook written into
+  its private home; your hook files are not copied there.
 - **Sub-agents**: the other vendor's CLI worker starts its own when its work asks for them; each runs inside the worker,
   in its jail, and every call it makes meets the same rules. `fanOut` in your limits sets a lower count, 0 for none. The
   Codex worker starts its own the same way; what each spends is read from its own session log and booked to the task,
@@ -1037,6 +1040,8 @@ When you open a CLI yourself, more of it is yours:
   unless you set it) at each of ten looks a minute apart says once on its row what ran and how much it held, and goes on:
   `/pause` or `/kill` is yours. Only processes over half a core count. A task you drive yourself — a room, or a worker
   whose terminal you opened — is not said. These worker readings do not feed start admission.
+- **The machine sets how many run at once.** Unless a setting, a rule or the repo names a number, the daemon runs as
+  many workers as this machine holds: the smaller of what its memory share holds and its cores less one.
 - **A worker limit you say in chat holds.** *Run at most 2 workers globally and at most 2 workers in this repo* is
   kept as a rule and caps new starts from the next one, across restarts too. A rule kept for one repo sets the count
   for all, higher or lower, only where your own words say the number is for every repo: *globally*, as above, *in

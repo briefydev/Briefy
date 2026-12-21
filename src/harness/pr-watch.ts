@@ -243,9 +243,9 @@ const sendMerge = async (d: Watching, pr: PrRow, permission: OwnPermission): Pro
   return false;
 };
 
-/** Why no merge stands, said once while it stays so: it is read again every tick. */
+/** Why no merge stands: read again every tick, said once while it stays so (`sayPr`). */
 const stopped = (d: Watching, pr: PrRow, why: MergeStop): void => {
-  if (d.once(`${pr.workId}@${pr.pushed}: ${why.said}`)) sayPr(d, pr.workId, `${n(pr)}: ${why.said} · ${pr.url}`);
+  sayPr(d, pr.workId, `${n(pr)}: ${why.said} · ${pr.url}`);
 };
 
 /** Keep any marks written while the act was in flight. :ready means an outcome, never just a claim. */
