@@ -136,17 +136,10 @@ export const tellPaused = (t: IdleTeller, taskId: string, text: string, by?: 'br
   if (t.row?.state === 'done') return ok(`task #${taskId} keeps your message for its saved session; /resume ${taskId} continues it`);
   return ok(t.row?.state === 'queued' ? `task #${taskId} has not started — your message goes with its first leg` : `task #${taskId} is paused — your message is queued for its next leg; it stays paused until you /resume it`);
 };
-/** A line as words alone: lower case, one apostrophe, and every other mark a blank — so "Use pnpm." is in "tell 4 to use
- *  pnpm, not npm". `#` stays, so `#4` is a word. */
-const wordsOf = (line: string): string => ` ${line.toLowerCase().replace(/[‘’]/gu, "'").replace(/[^\p{L}\p{N}'#]+/gu, ' ').trim()} `;
-
-/** **Whose words a tell carries** (row 79). The chat's tell is the person's when their line holds its words as they
- *  are — "tell 4 to use pnpm" → `use pnpm` — and Briefy's when the model wrote its own: a paraphrase, or a turn nobody
- *  typed (the daemon's news, line ''). A lesson card once offered the chat's words back as "you had to say this". */
-export const ownWords = (text: string, line: string): boolean => {
-  const said = wordsOf(text);
-  return said.trim() !== '' && wordsOf(line).includes(said);
-};
+/** **Whose words a resume carries** (row 79): the person's only where their typed line holds them exactly — "resume 4: use
+ *  pnpm" → `use pnpm` — and Briefy's where the model wrote its own: a paraphrase, a change of case or mark, or a turn
+ *  nobody typed (the daemon's news, line ''). Exact, so words the person never typed never carry their authority. */
+export const ownWords = (text: string, line: string): boolean => text.trim() !== '' && line.includes(text.trim());
 
 type Tells = { readonly tell: (taskId: string, text: string, by?: 'briefy') => Result<string, string>; readonly resume?: (taskId: string, settled?: string, by?: 'briefy', ownerResume?: true) => Promise<Result<string, string>> };
 
