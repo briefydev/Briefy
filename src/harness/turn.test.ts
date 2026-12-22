@@ -668,6 +668,14 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
     expect(await doneOf(acting([edit, piped]), 'fix it')).not.toHaveProperty('receipt');
   });
 
+  it('says no test run where a shell line changed code after it', async () => {
+    const tested: Step = { name: 'shell', input: { command: 'npm test' }, output: 'Tests 6 passed (6)' };
+    const ran = ({ code }: { readonly code: boolean }): Step => ({ name: 'shell', input: { command: 'node scripts/gen.mjs' }, output: '', during: { type: 'chat.ran', turnId: 't1', id: 's1', command: 'node scripts/gen.mjs', root: '/repo', changed: 1, code } });
+    expect(await doneOf(acting([edit, tested, ran({ code: true })]), 'fix it')).not.toHaveProperty('receipt');
+    expect(await doneOf(acting([edit, tested, ran({ code: false })]), 'fix it')).toMatchObject({ receipt: 'checked: tests passed' });
+    expect(await doneOf(acting([ran({ code: true }), tested]), 'fix it')).toMatchObject({ receipt: 'checked: tests passed' });
+  });
+
   it('says no number of tests: a runner that prints several counts is not guessed at', async () => {
     const cargo: Step = { name: 'shell', input: { command: 'cargo test' }, output: 'test result: ok. 5 passed; 0 failed\n\n   Doc-tests app\ntest result: ok. 0 passed; 0 failed' };
     expect(await doneOf(acting([edit, cargo]), 'fix it')).toMatchObject({ receipt: 'checked: tests passed' });
