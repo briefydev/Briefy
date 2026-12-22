@@ -1214,16 +1214,18 @@ describe("the home's line", () => {
   });
 
   // A caller stops a command by its pid (a timeout): a shell kept as its parent took the stop, and the command ran on.
+  // Bubblewrap's pid namespace numbers its own processes, its init 1: there the command is the first one it starts, and
+  // the init it holds dies with the process the caller holds (`--die-with-parent`).
   onHost('runs a daemon jail’s command as the process its caller holds, and removes its cache when it is stopped', async () => {
-    const worktree = await tempDir(), out = join(worktree, 'out');
-    const w = jailForCheckout(hostBackend(), worktree, { writable: [], guarded: [] }).wrap('/bin/sh', ['-c', `printf '%s %s' "$$" "$XDG_CACHE_HOME" > ${out}; exec /bin/sleep 30`]);
+    const backend = hostBackend(), worktree = await tempDir(), out = join(worktree, 'out');
+    const w = jailForCheckout(backend, worktree, { writable: [], guarded: [] }).wrap('/bin/sh', ['-c', `printf '%s %s' "$$" "$XDG_CACHE_HOME" > ${out}; exec /bin/sleep 30`]);
     const child = spawn(w.file, [...w.args], { cwd: worktree, stdio: 'ignore' });
     const ended = new Promise((done) => child.on('exit', done));
     await vi.waitFor(() => { expect(readFileSync(out, 'utf8')).toContain(' '); }, { timeout: RUN_MS });
     const [pid = '', cache = ''] = readFileSync(out, 'utf8').split(' ');
     child.kill('SIGKILL');
     await ended;
-    expect([pid, cache]).toEqual([String(child.pid), expect.stringMatching(/briefy-cache\./u)]);
+    expect([pid, cache]).toEqual([backend === 'bwrap' ? '2' : String(child.pid), expect.stringMatching(/briefy-cache\./u)]);
     await vi.waitFor(() => { expect(existsSync(cache)).toBe(false); }, { timeout: RUN_MS });
   });
 
