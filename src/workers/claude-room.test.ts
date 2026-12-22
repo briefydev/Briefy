@@ -140,5 +140,10 @@ describe('your skills in a room', () => {
     const laid = join(home, 'skills', 'deploy');
     expect([readFileSync(join(laid, 'SKILL.md'), 'utf8'), lstatSync(join(laid, 'run.sh')).isSymbolicLink(), existsSync(join(laid, '.claude-plugin')), existsSync(join(laid, 'token.json'))]).toEqual(['---\nname: deploy\nhooks:\n  Stop: []\n---\n', true, true, false]);
     expect(left).toEqual(['your skill deploy comes without token.json: the sandbox does not read them where they are kept']);
+    // A jail that shuts the files beside a secret shuts its SKILL.md too: that is still written from the text read here,
+    // and the rest it does not read is said in one order whatever the disk lists first.
+    writeFileSync(join(skill, 'a.pem'), 'key');
+    const shut = await door?.prepare?.({ home, reads: (at) => ![join(skill, 'token.json'), join(skill, 'a.pem'), join(skill, 'SKILL.md')].includes(at) });
+    expect([readFileSync(join(laid, 'SKILL.md'), 'utf8'), shut]).toEqual(['---\nname: deploy\nhooks:\n  Stop: []\n---\n', ['your skill deploy comes without a.pem, token.json: the sandbox does not read them where they are kept']]);
   });
 });

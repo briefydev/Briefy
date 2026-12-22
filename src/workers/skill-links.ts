@@ -57,13 +57,14 @@ export const heldOut = async (dir: string, names: readonly string[]): Promise<re
 };
 
 /** **The entries of the folder `real` linked into `to` where they live**, but those the jail does not read (`reads`), and
- *  none at any of `held`'s names in `to`. Returns the ones it does not read. */
+ *  none at any of `held`'s names in `to`. Returns the ones it does not read, but `held`'s, which no reading decides, in
+ *  one order on every disk. */
 const linkIn = async (real: string, to: string, o: { readonly reads: Laying['reads']; readonly held: readonly string[] }): Promise<readonly string[]> => {
-  const entries = await readdir(real);
+  const entries = (await readdir(real)).sort();
   const unread = entries.filter((e) => !o.reads(join(real, e)));
   await Promise.all(entries.filter((e) => !unread.includes(e)).map((e) => symlink(join(real, e), join(to, e))));
   await heldOut(to, o.held);
-  return unread;
+  return unread.filter((e) => !o.held.includes(e));
 };
 
 /** A skill's `SKILL.md`, read here as the CLI opens it; null where it has none, or why it is not read: a link to where

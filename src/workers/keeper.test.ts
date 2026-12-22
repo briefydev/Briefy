@@ -147,7 +147,7 @@ describe('resident room containment', () => {
         }, { timeout: WAIT_MS, interval: STEP_MS });
       expect([statSync(place.socket).mode & 0o777, statSync(place.token).mode & 0o777]).toEqual([0o600, 0o600]);
       expect(await until(() => existsSync(join(cwd, 'allowed.txt')), WAIT_MS)).toBe(true);
-      expect(errors).toContain('told the daemon: your skill deploy comes without .env');
+      expect(errors).toContain('told the daemon: your skill deploy comes without .env: the sandbox does not read them where they are kept');
       const recorded = await until(() => existsSync(record), WAIT_MS);
       if (!recorded) {
         peer = await connect(home, () => null);
