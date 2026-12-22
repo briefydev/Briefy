@@ -166,11 +166,12 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
 - **Done means your checks pass.** Briefy runs exactly the checks `.briefy.json` declares and guesses none from
   your project files; `/checks` shows them. `/checks ci` (or `/checks write`) has your agent read the CI, task runner
   and project files and declare what they run, each check in a form that only reports (`ruff check --no-fix`,
-  `prettier --check`), and the task's own gate runs them before they land. Every worker is also told to add a check
+  `prettier --check`), and the task's own verdict runs them before they land, as the task's own. Every worker is also told to add a check
   where none proves its change, and never to change or remove one already there. A standalone task's check commands
   are read at the tip of the branch it lands on, so its worker cannot change them by editing `.briefy.json`; a task of
-  planned work, or one with no landing branch, reads them at the commit it started from. Where that base declares
-  none, the checks the task's own branch declares are run as its gate, three at most. The scripts a command calls are
+  planned work, or one with no landing branch, reads them at the commit it started from. A check the task's own
+  branch declares under a new name is run beside them and shown, three at most, as the task's own: red, it sends the
+  work back, but it gates and vouches for nothing until it lands, also where that base declares none. The scripts a command calls are
   the worker's copy unless you name them: give a check `"own"`, the globs of the scripts, config and specs that make
   it what you approved (`"own": ["tsconfig.json", "spec/**"]`, or a spec folder a proof checker reads). A command whose
   first word is a path to a file in the repo, such as `scripts/tsc.sh --noEmit` or `./scripts/check.sh`, owns that
@@ -184,9 +185,10 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   change to do its work, such as `package.json` for a new dependency, does not belong in it. Unnamed, a script such as
   `package.json`'s `test` is the worker's copy, so read an edit to it before you merge.
   A repo that declares no checks has no gate, and the task says so: `no checks declared in .briefy.json, so Briefy ran
-  none of this project’s tests`. Where the task changed code and its branch declares no check either, the work goes
-  back once, asking the agent to declare the check that proves it; if it still declares none, the task finishes
-  `ungated` with that said. Nothing is written into your repo to hide that.
+  none of this project’s tests`. Where the task changed code and none of the checks declared where it lands ran on
+  that change, the work goes back once, asking the agent to declare the check that proves it; the task then finishes
+  `ungated` with that said, and a check its own branch added does not change that: the verdict says only the task's
+  own checks ran. Nothing is written into your repo to hide that.
 - **A worker on your plan's own CLI is your own agent** (the one that reads `SKILL.md` skills). It starts with your instructions, skills, commands, agents, output
   styles and deny and ask rules, and never the repo's settings. It also gets the MCP servers your CLI starts in that
   folder: yours, and where you trusted the folder in your own CLI, the folder's own and the `.mcp.json` servers you
