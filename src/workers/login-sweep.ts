@@ -7,8 +7,8 @@
 // `gh` or `copilot login` token is those CLIs' own); keys you made for its agents stay. It is said once, in words.
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { writeWhole } from '../core/paths.js';
-import { attempt, tryCatch } from '../core/result.js';
+import { markTaken } from '../core/paths.js';
+import { attempt } from '../core/result.js';
 import type { Store } from '../memory/store.js';
 import { COPIED_LOGINS, vendorHomes } from './vendor-home.js';
 
@@ -54,7 +54,7 @@ export const clearOldLogins = async (o: { readonly home: string; readonly store:
   const vendor = join(o.home, 'vendor');
   const files = (await vendorHomes(vendor)).reduce((n, name) => n + clearHome(join(vendor, name)), 0);
   const gone = removed(files, clearDoors(o.store));
-  await tryCatch(() => writeWhole(mark, `${new Date().toISOString()}\n`));
+  await markTaken(mark);
   if (gone.length === 0) return null;
   return `Briefy keeps none of your CLIs' sign-ins now: removed ${gone.join(', ')} · each CLI signs in its own vendor's way — your own Claude Code login is used as it is; Codex asks once for your consent: briefy login chatgpt`;
 };

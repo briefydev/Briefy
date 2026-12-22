@@ -6,7 +6,6 @@ import type { z } from 'zod';
 import { attempt } from '../core/result.js';
 import { ended as unreaped } from '../pid.js';
 import { JAILED, socketScratch } from './jail-backend.js';
-import { until } from './fixture.js';
 
 /** Whether this run is inside a Briefy jail: the mark it set, whichever backend. */
 export const insideJail = (env: NodeJS.ProcessEnv = process.env): boolean => (env[JAILED] ?? '') !== '';
@@ -75,12 +74,20 @@ export const ended = (pid: number | undefined): boolean =>
 
 const SAID_MS = 20_000;
 /** Another process of this runtime on `args`, answered once it has printed `word`: what a test kills to see what a
- *  killed process leaves. One that never says the word is stopped, and the test fails there. */
+ *  killed process leaves. One that ends or stays silent instead is stopped, and the test fails there. */
 export const saidBy = async (args: readonly string[], word: string): Promise<ChildProcess> => {
   const child = spawn(process.execPath, [...args], { stdio: ['ignore', 'pipe', 'inherit'] });
   let said = '';
-  child.stdout.setEncoding('utf8').on('data', (chunk: string) => { said += chunk; });
-  if (await until(() => said.trim() === word || child.exitCode !== null, SAID_MS) && child.exitCode === null) return child;
+  const heard = await new Promise<'word' | 'none'>((resolve) => {
+    const late = setTimeout(() => { resolve('none'); }, SAID_MS);
+    child.once('exit', () => { resolve('none'); });
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      said += chunk;
+      if (said.trim() === word) resolve('word');
+    });
+    child.once('close', () => { clearTimeout(late); });
+  });
+  if (heard === 'word') return child;
   child.kill('SIGKILL');
   throw new Error(`the process never printed ${word}: it printed ${JSON.stringify(said)}`);
 };

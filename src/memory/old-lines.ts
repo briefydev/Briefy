@@ -7,8 +7,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { EventBus } from '../core/events.js';
-import { writeWhole } from '../core/paths.js';
-import { tryCatch } from '../core/result.js';
+import { markTaken } from '../core/paths.js';
 import type { Memory, Store } from './store.js';
 
 /** The mark that this home was set right, so it is done and said once. */
@@ -35,12 +34,11 @@ const quoted = (rows: readonly Memory[]): string => rows.map((m) => `“${m.text
 /** **Once per home, at boot**: the rows above removed, and the words that say so — or null where there were none, or
  *  where this home was set right before. */
 export const setRightOnce = async (o: { readonly home: string; readonly store: Mendable; readonly bus: EventBus }): Promise<string | null> => {
-  const mark = join(o.home, MARK);
-  if (existsSync(mark)) return null;
+  if (existsSync(join(o.home, MARK))) return null;
   const lessons = briefysLessons(o.store);
   for (const m of lessons) {
     if (o.store.deleteMemory(m.id).ok) o.bus.emit({ type: 'memory.forgotten', id: m.id, kind: m.kind, text: m.text, here: m.repo !== null, quiet: true });
   }
-  await tryCatch(() => writeWhole(mark, `${new Date().toISOString()}\n`));
+  await markTaken(join(o.home, MARK));
   return lessons.length === 0 ? null : `Your memory, set right once: removed ${quoted(lessons)}, kept off Briefy's own checks, which no agent could act on — every worker is now told what those checks ask.`;
 };

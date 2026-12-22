@@ -17,7 +17,8 @@
     "src/workers/spawn-thread.ts",
     "src/workers/keeper-main.ts",
     "src/harness/relay-worker.ts",
-    "src/test-bun.ts"
+    "src/test-bun.ts",
+    "src/memory/left-turns-fixture.ts"
   ],
   "project": [
     "src/**/*.ts",
