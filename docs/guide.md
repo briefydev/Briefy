@@ -194,7 +194,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   the config its runner or runtime reads by itself from where it runs, by the lookup each one documents: `.npmrc` for
   `npm` and `npx`, `bunfig.toml`, `tsconfig.json` and the `.env` files for `bun`, `deno.json` or `deno.jsonc` for
   `deno`. In the task's gate that includes such a file the task left in its checkout without committing it, an
-  ignored `.env` among them. Config any other tool finds on its own, such as `vitest.config.ts`, and the files a
+  ignored `.env` among them, but not what Briefy put there: its own files, the installs it links, and a copy
+  `.worktreeinclude` made that still holds your own file. Config any other tool finds on its own, such as `vitest.config.ts`, and the files a
   script imports are owned only where `"own"` names them: name there the files your test runner loads before any test
   file (its config, its setup files, the script that starts it) and every module they import, since a change to any
   of them changes what the check runs. A command that runs a package script,

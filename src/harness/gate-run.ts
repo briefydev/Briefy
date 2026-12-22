@@ -8,7 +8,7 @@ import { inSeries } from '../core/series.js';
 import type { TaskRow } from '../memory/store-tasks.js';
 import { keepDurations } from '../test-near.js';
 import { daemonGit } from '../workers/daemon-git.js';
-import { andUntracked, ownChangedEach } from '../workers/check-files.js';
+import { ownChangedEach, untrackedIn } from '../workers/check-files.js';
 import { pinnedWhole } from './merge-after.js';
 import { git } from '../core/git-output.js';
 import type { Jail } from '../workers/jail.js';
@@ -56,7 +56,7 @@ export const gateChecks = async ({ cwd, base, jail, repo, full, goalTests, check
     return receipt({ purpose: 'checked', declared: c, lines: [formOf(c, { cwd, scope, full })?.run ?? '', passes.wider?.run ?? ''], ms: checkLimitMs(c), changed, base }, async () => keeping(cwd, c, await scopedCheck(c, await planned(c, { cwd, scope, touched, full, select: selecting(c) }), passes), { probe: probeIn(gated, signal) }));
   };
   // A check whose own files the task changed runs as the task left them and as the base has them, by the verifier alone (`merge-after.ts pinnedWhole`).
-  const owned = base === '' ? null : await ownChangedEach(declared, { cwd, from: base, to: () => Promise.resolve('HEAD') }, () => andUntracked(cwd, async () => touched ?? await touchedIn(cwd, `${base}..HEAD`))), ownTouched = (c: DeclaredCheck): readonly string[] | null => { const paths = owned?.get(c); return paths === undefined ? [] : paths; };
+  const owned = base === '' ? null : await ownChangedEach(declared, { cwd, from: base, to: () => Promise.resolve('HEAD') }, async () => touched ?? await touchedIn(cwd, `${base}..HEAD`), untrackedIn(cwd, repo)), ownTouched = (c: DeclaredCheck): readonly string[] | null => { const paths = owned?.get(c); return paths === undefined ? [] : paths; };
   const pinnedOr = async (c: DeclaredCheck, otherwise: () => Promise<Check>): Promise<Check> => { const paths = ownTouched(c); return paths?.length === 0 ? otherwise() : pinnedWhole(git, c, { cwd, ref: 'HEAD', from: base, paths, asLeft: otherwise }); };
   const remaining = async (c: DeclaredCheck, files: readonly string[]): Promise<Check> => scopedCheck(c, await planned(c, { cwd, scope: files, touched: files, select: selecting(c), goalTests: true }), { run: (line: string, ms?: number, timed?: true) => run(c, line, ms, timed), touched: files, wider: null, ms: checkLimitMs(c), once: true });
   const checked = async (c: DeclaredCheck): Promise<Check> => {

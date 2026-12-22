@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { commitFiles, gitSync, headSha, tempDir, tempRepo, until } from '../workers/fixture.js';
 import { unjailed } from '../workers/jail.js';
 import { pinnedNote } from '../workers/check-files.js';
+import { copyIncluded } from '../workers/worktree-include.js';
 import { verifiedRows } from './verified-check.js';
 
 /** A real watch over a real filesystem and two real shell checks: its own budget, as `progress.test.ts`'s cases have,
@@ -128,6 +129,21 @@ describe('a declared check runs with its own files as the base has them', () => 
     const v = await verifyWorktree({ cwd, base, mode: 'implement', jail: unjailed(), report: emptyReport({ summary: 'the work', changes: [{ path: 'types.txt', kind: 'modified', note: '' }] }) });
     const row = v.checks.find((c) => c.name === 'typecheck');
     expect([v.passed, row?.ok, row?.pinned, await readFile(join(cwd, '.env'), 'utf8')]).toEqual([false, false, ['.env'], 'PASS=1\n']);
+  });
+
+  // A room's `.env`, which `.worktreeinclude` copied in from your checkout, was read as the work's: the check ran again
+  // without it, and the verdict said the task had changed it.
+  it('runs a check once where its own untracked file is the copy Briefy made of yours', async () => {
+    const yours = await tempRepo(), cwd = join(await tempDir(), 'room'), check = { name: 'typecheck', run: 'sh scripts/tsc.sh', own: ['scripts/**', '.env'] };
+    await commitFiles(yours, { '.gitignore': '.env\n', '.worktreeinclude': '.env\n', '.briefy.json': JSON.stringify({ checks: [check] }), 'scripts/tsc.sh': '[ -f .env ] && . ./.env; [ "$PASS" = 1 ]\n' }, 'the project');
+    await writeFile(join(yours, '.env'), 'PASS=1\n');
+    gitSync(yours, ['worktree', 'add', '-q', '-b', 'room', cwd]);
+    await copyIncluded(yours, cwd);
+    const base = headSha(cwd);
+    await commitFiles(cwd, { 'notes.txt': 'the work\n' }, 'the work');
+    const v = await verifyWorktree({ cwd, base, repo: yours, mode: 'implement', jail: unjailed(), report: emptyReport({ summary: 'the work', changes: [{ path: 'notes.txt', kind: 'added', note: '' }] }) });
+    const row = v.checks.find((c) => c.name === 'typecheck');
+    expect([v.passed, row?.ok, row?.pinned, pinnedNote(v.checks)]).toEqual([true, true, undefined, '']);
   });
 
   it('leaves such a check to the verifier on the watch, and runs one whose own files the work left alone as before', async () => {

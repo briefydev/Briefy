@@ -4,7 +4,7 @@
 // reads by itself (`CONFIG`), and for a package script it runs, the files its definition runs the same way and the
 // manifest where the work changed that definition. Config any other tool finds on its own, and what a file it runs
 // imports, are named in `own`: a file a check runs may be the program it tests, so only the project can say which
-// modules make the check. A task's gate reads its checkout's untracked files beside its commits (`andUntracked`).
+// modules make the check. A task's gate reads its checkout's untracked files beside its commits (`untrackedIn`).
 // A check whose own files a task changed runs as the task left them and again with them as
 // the landing branch has them, in a throwaway checkout, and is red where either is: a worker cannot pass it by
 // rewriting the check or weakening a spec, nor slip a broken program past a check whose command runs it. The change
@@ -12,8 +12,9 @@
 import { posix } from 'node:path';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
-import { daemonGit } from './daemon-git.js';
-import { OWN_FILES } from './own-files.js';
+import { daemonGit, LISTING_BYTES } from './daemon-git.js';
+import { ownPaths } from './worktree.js';
+import { includedAsYours } from './worktree-include.js';
 
 /** A glob as a pattern: `**` across folders, `*` and `?` inside one. */
 export const globOf = (glob: string): RegExp => {
@@ -197,21 +198,38 @@ export const ownOf = (c: Made, touched: readonly string[] | null): readonly stri
   return touched === null ? null : touched.filter((path) => globs.some((g) => g.test(path)));
 };
 
-/** The most of the list of what a checkout holds untracked that is read: past it, git is taken as not saying. */
-const UNTRACKED_BYTES = 1_048_576;
-/** **`touched` and what the checkout holds that git does not track**, ignored files too, a folder it tracks nothing in as
- *  one entry, Briefy's own files in it aside (`own-files.ts`): a file a worker left beside its commits that a runner
- *  still reads where it runs, such as an ignored `.env` bun loads. Null where either could not be said. */
-export const andUntracked = async (cwd: string, touched: () => Promise<readonly string[] | null>): Promise<readonly string[] | null> => {
-  const [made, left] = await Promise.all([touched(), daemonGit(cwd, ['ls-files', '-z', '--others', '--directory', ...OWN_FILES.map((name) => `--exclude=/${name}`)], { raw: true, maxBuffer: UNTRACKED_BYTES })]);
-  return made === null || !left.ok ? null : [...made, ...left.value.split('\0').filter((path) => path !== '')];
+/** A glob as a git pathspec that takes at least what `globOf` does: git's own glob magic where the two read it alike —
+ *  each `**` alone, or between a `/` and the glob's ends — and, from any other `**` on, all of the folder above it, which
+ *  git reads as one `*`. A `[`, `]` or `\` is plain in a glob and git's to escape. */
+const pathspecOf = (glob: string): string => {
+  const loose = [...glob.matchAll(/\*\*+/gu)].find((m) => m[0] !== '**' || !/(?:^|\/)$/u.test(glob.slice(0, m.index)) || !/^(?:\/|$)/u.test(glob.slice(m.index + m[0].length)));
+  const read = loose === undefined ? glob : `${glob.slice(0, glob.lastIndexOf('/', loose.index) + 1)}**`;
+  return `:(top,glob)${read.replace(/[[\]\\]/gu, String.raw`\$&`)}`;
 };
 
-/** `ownChangedAt` for each of `checks`, one after another, git asked what changed once at most. */
-export const ownChangedEach = async <C extends Made>(checks: readonly C[], at: ScriptsAt, touched: () => Promise<readonly string[] | null>): Promise<ReadonlyMap<C, readonly string[] | null>> => {
+/** **What a checkout holds that git does not track, under a check's own globs**, ignored files too: a file a worker
+ *  left beside its commits that a runner still reads where it runs, such as an ignored `.env` bun loads. What Briefy
+ *  put there is aside: its own files and the installs it links (`worktree.ts ownPaths`), and a copy `.worktreeinclude`
+ *  made that still holds your file (`worktree-include.ts includedAsYours`). Git walks only where the globs reach, and
+ *  only the paths they take cross from the process thread (`LISTING_BYTES`). Null where git could not say. */
+export const untrackedIn = (cwd: string, repo: string | undefined) => async (globs: readonly string[]): Promise<readonly string[] | null> => {
+  const aside = (await ownPaths(cwd)).map((name) => `--exclude=/${name}`);
+  const left = await daemonGit(cwd, ['ls-files', '-z', '--others', '--full-name', ...aside, '--', ...globs.map(pathspecOf)], { raw: true, maxBuffer: LISTING_BYTES, keep: globs.map((g) => globOf(g).source).join('|') });
+  if (!left.ok) return null;
+  const paths = left.value.split('\0').filter((path) => path !== ''), yours = paths.length === 0 || repo === undefined ? [] : await includedAsYours(repo, cwd, paths);
+  return paths.filter((path) => !yours.includes(path));
+};
+
+/** `ownChangedAt` for each of `checks`, one after another: what the work committed, `touched`, asked once at most, and
+ *  beside it what `untracked` says the checkout holds under each check's own globs. */
+export const ownChangedEach = async <C extends Made>(checks: readonly C[], at: ScriptsAt, touched: () => Promise<readonly string[] | null>, untracked: (globs: readonly string[]) => Promise<readonly string[] | null> = () => Promise.resolve([])): Promise<ReadonlyMap<C, readonly string[] | null>> => {
   let asked: Promise<readonly string[] | null> | undefined;
   const owned = new Map<C, readonly string[] | null>();
-  for (const c of checks) owned.set(c, await ownChangedAt(c, at, () => (asked ??= touched())));
+  const either = async (globs: readonly string[]): Promise<readonly string[] | null> => {
+    const [made, left] = await Promise.all([(asked ??= touched()), untracked(globs)]);
+    return made === null || left === null ? null : [...made, ...left];
+  };
+  for (const c of checks) owned.set(c, await ownChangedAt(c, at, either));
   return owned;
 };
 

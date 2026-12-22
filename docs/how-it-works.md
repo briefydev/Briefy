@@ -322,8 +322,11 @@ passed on the same committed tree before is not run again, and still says what t
   `bunfig.toml` and `tsconfig.json`, the defaults `bun --help` gives `--config` and `--tsconfig-override`, and the
   `.env` files it loads unless `--no-env-file`; deno's `deno.json` and `deno.jsonc` (`deno run --help`). node reads
   none unless a flag names it. A word the shell looks up on `PATH` that is no such runtime is not read. The task's gate
-  reads, beside what the task committed, every file its checkout holds that git does not track, ignored ones too, so a
-  `.env` a worker left there is an own file the task changed. What a file a check runs imports is not read: a file a
+  reads, beside what the task committed, every file its checkout holds under a check's own globs that git does not
+  track, ignored ones too, so a `.env` a worker left there is an own file the task changed. Git is asked only where
+  the globs reach, so files ignored elsewhere, however many, are never listed. What Briefy put in the checkout is not
+  the task's: its own files, the installs it links, and a copy `.worktreeinclude` made that still holds your file's
+  bytes, read never through a link. What a file a check runs imports is not read: a file a
   check runs may be the very program it tests (boot's `src/cli.ts`), so only the project can say which modules make
   the check, and lists them under `own`. This repo lists every module its test runner and `scripts/near.mts` load
   before any test file, and `src/workers/check-files.test.ts` fails where one is missing. Where a task

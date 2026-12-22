@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ownChangedEach, ownOf, pinnedCheck, pinnedNote } from './check-files.js';
+import { ownChangedEach, ownOf, pinnedCheck, pinnedNote, untrackedIn } from './check-files.js';
+import { copyIncluded } from './worktree-include.js';
 import { commitFiles, gitSync, headSha, tempDir, tempRepo } from './fixture.js';
 import { err, ok } from '../core/result.js';
 import { DECLARATION, declarationOf } from '../core/prefer.js';
 import { existsSync, readFileSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -136,6 +137,34 @@ describe('a check’s own files', () => {
     expect(await owned()).toEqual([['package.json', 'scripts/tsc.sh', 'tools/lint.mjs', 'tools/pre.mjs'], ['package.json', 'tools/lint.mjs'], ['package.json'], [], ['package.json', 'tools/lint.mjs'], ['package.json', 'tools/lint.mjs', 'tools/build.mjs'], ['package.json', 'tools/lint.mjs'], ['package.json', 'tools/lint.mjs']]);
     // Git is asked what changed once a gate, and never for a check that has no own files.
     expect(asked).toBe(2);
+  });
+
+  // An npm check read every path the checkout ignored, in a 1 MiB buffer: past it, as in a repo that builds its `.js`
+  // beside its sources, every npm and bun check was held as not run.
+  it('hold what the checkout leaves untracked under their globs, however much it ignores elsewhere', async () => {
+    const cwd = await tempRepo();
+    await commitFiles(cwd, { '.gitignore': '*.js\n.env\n*.py\n/lib/\nbr*\n', 'src/a.ts': '' }, 'the project');
+    const names = Array.from({ length: 24_000 }, (_, i) => `src/generated-module-with-a-long-enough-name-${String(i)}.js`);
+    for (let i = 0; i < names.length; i += 1000) await Promise.all(names.slice(i, i + 1000).map((name) => writeFile(join(cwd, name), '')));
+    await Promise.all(['scripts/gen', 'lib/deep', 'br[a]', 'bra'].map((dir) => mkdir(join(cwd, dir), { recursive: true })));
+    await Promise.all(['.env', 'scripts/gen/x.py', 'lib/deep/y.mjs', 'lib/z.js', 'br[a]/x', 'bra/x', 'other.py'].map((path) => writeFile(join(cwd, path), '')));
+    const checks = [{ run: 'npm test' }, { run: 'true', own: ['scripts/**', 'lib/**.mjs', 'br[a]/x'] }, { run: 'bun x.ts' }];
+    const each = await ownChangedEach(checks, { cwd, from: 'HEAD', to: () => Promise.resolve('HEAD') }, () => Promise.resolve([]), untrackedIn(cwd, undefined));
+    expect(checks.map((c) => each.get(c))).toEqual([[], ['br[a]/x', 'lib/deep/y.mjs', 'scripts/gen/x.py'], ['.env']]);
+  });
+
+  // A room's `.env`, copied in from your own checkout, was read as the work's: its checks ran twice and were said changed.
+  it('leave aside what Briefy put in the checkout, and a copy it made that the work changed is the work’s', async () => {
+    const yours = await tempRepo(), cwd = join(await tempDir(), 'room');
+    await commitFiles(yours, { '.gitignore': '.env\n.env.local\n', '.worktreeinclude': '.env\n.env.local\n' }, 'the project');
+    await Promise.all([writeFile(join(yours, '.env'), 'PASS=1\n'), writeFile(join(yours, '.env.local'), 'A=1\n')]);
+    gitSync(yours, ['worktree', 'add', '-q', '-b', 'room', cwd]);
+    expect(await copyIncluded(yours, cwd)).toEqual(['.env', '.env.local']);
+    const read = untrackedIn(cwd, yours);
+    expect(await read(['.env', '.env.*'])).toEqual([]);
+    await writeFile(join(cwd, '.env.local'), 'A=2\n');
+    expect(await read(['.env', '.env.*'])).toEqual(['.env.local']);
+    expect(await untrackedIn(cwd, undefined)(['.env', '.env.*'])).toEqual(['.env', '.env.local']);
   });
 
   it('are named five to a check, the rest counted', () => {
