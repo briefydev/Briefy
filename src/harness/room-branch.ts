@@ -91,9 +91,9 @@ const moved = async (repo: string, l: Leased, want: string, moves: (to: string) 
 /** A room ended — closed for good, or found so at boot — with nothing of its own: no commit past where it began, no turn
  *  `/undo` took back and keeps, nothing left uncommitted (`results.ts reclaim` keeps a checkout that holds any). Its checkout and its branch go — an
  *  empty branch is a name in your `git branch` and nothing more — and its turns with them (`sweepLedgers`). Whether they went. */
-export const dropEmpty = async (d: { readonly store: Store; readonly repo: string }, row: TaskRow): Promise<boolean> => {
+export const dropEmpty = async (d: { readonly store: Store; readonly repo: string; readonly bus?: Pick<EventBus, 'emit'> }, row: TaskRow): Promise<boolean> => {
   const tip = await emptyTip(d.repo, row);
-  if (tip === null || (await reclaim(d.store, d.repo, { id: row.id, kind: 'task', worktree: row.worktree, branch: row.branch })) !== 'gone') return false;
+  if (tip === null || (await reclaim(d.store, d.repo, { id: row.id, kind: 'task', worktree: row.worktree, branch: row.branch }, { bus: d.bus })) !== 'gone') return false;
   await daemonGit(d.repo, ['update-ref', '-d', `refs/heads/${row.branch ?? ''}`, tip]);
   // '' and not null, which the store reads as "leave it": a row with no branch has no work (`results.ts withBranch`).
   d.store.updateTask(row.id, { branch: '' });

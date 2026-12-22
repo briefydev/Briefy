@@ -65,8 +65,13 @@ describe('a project made for a line, taken back with it', () => {
     execFileSync('git', ['-C', other.made.folder, 'worktree', 'add', '-q', '--detach', checkout]);
     expect(await madeBack(other.made, [])).toContain('stays: a task’s own copy there holds work');
     expect([existsSync(victim), existsSync(checkout), existsSync(join(other.made.folder, '.git'))]).toEqual([true, true, true]);
-    expect(await madeBack(other.made, [checkout])).toContain('Briefy took back');
+    // What git ignores that the task made there goes aside first, and is said.
+    writeFileSync(join(checkout, '.DS_Store'), 'made by the task');
+    const kept: string[] = [];
+    expect(await madeBack(other.made, [checkout], (k) => { kept.push(k); })).toContain('Briefy took back');
     expect(existsSync(other.made.folder)).toBe(false);
+    const folder = /^kept 1 file git ignores \(1 KB\) in (.+): \.DS_Store$/u.exec(kept.join('\n'))?.[1] ?? '';
+    expect(readFileSync(join(folder, '.DS_Store'), 'utf8')).toBe('made by the task');
   });
 
   it('reads a task’s checkout by the git dir Briefy recorded: a store left in its place is never opened, and the folder stays', async () => {

@@ -64,7 +64,7 @@ briefy stop          # the daemon and the process that keeps rooms open; add --f
 briefy uninstall     # only if you ran `briefy install`: removes the login item (launchd or systemd --user)
 briefy lid off       # macOS, only if you ran `briefy lid on`: removes the root job and turns normal sleep back on
 rm -rf ~/.local/share/briefy ~/.local/bin/briefy    # the program: every version, and the link on your PATH
-rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, and every task's checkout
+rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, every task's checkout, set-aside files
 ```
 
 - **The login item.** `briefy uninstall` removes `~/Library/LaunchAgents/dev.briefy.daemon.plist` on macOS or
@@ -75,7 +75,8 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
   in your repo and stays; uncommitted changes in those checkouts go with the home. Afterwards, `git worktree prune` in
   each repo forgets the checkouts. Task branches stay in your repos as ordinary branches; Briefy's own bookkeeping refs
   are under `refs/briefy/`, and `git for-each-ref --format='%(refname)' refs/briefy | xargs -n 1 git update-ref -d`
-  removes them from a repo.
+  removes them from a repo. Files git ignores that a task made are kept under `~/.briefy/set-aside` when its checkout
+  goes, and go with the home too.
 - **Browsers.** `/browser pair` writes `com.briefy.daemon.json` into each browser's `NativeMessagingHosts` folder
   (Firefox: `native-messaging-hosts` on Linux). `find ~/Library/Application\ Support ~/.config ~/.mozilla -name
   com.briefy.daemon.json 2>/dev/null` lists them; add `-delete` to remove them. Remove the extension on the browser's

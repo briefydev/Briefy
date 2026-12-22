@@ -13,10 +13,11 @@
 // Only the repo's `briefy.id` can, at the attach that finds it again — and this sweep runs at boot, before any. A
 // stopped task's checkout keeps its row pointing at it and may hold the only copy of its work (`heldCheckouts`), so
 // its root waits for the owner's word; the spares and the checkouts no row names are pure disk, and still go.
-import { readdir, readFile, rm } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { tryCatch } from '../core/result.js';
 import { heldUnder, type Held } from './repo-holdings.js';
+import { sweptWhole } from '../workers/gone-whole.js';
 
 /** How deep a checkout can sit under a repo root: a branch of `a/b/c` is three folders down. */
 const DEPTH = 4;
@@ -38,7 +39,8 @@ const reposUnder = async (dir: string, depth: number): Promise<readonly string[]
 export const deleted = (repo: string, exists: (path: string) => boolean): boolean => repo !== '' && !exists(repo) && exists(dirname(repo));
 
 /** Remove every repo root under `worktrees` whose checkouts all name a repo that is gone and that no row in `held`
- *  points into; the roots it removed. A checkout whose `.git` names no repo is not known to be gone, so its root stays. */
+ *  points into, what git ignores that a task made there set aside first (`sweptWhole`); the roots it removed. A
+ *  checkout whose `.git` names no repo is not known to be gone, so its root stays. */
 export const sweepCheckouts = async (worktrees: string, exists: (path: string) => boolean, held: readonly Held[]): Promise<readonly string[]> => {
   const roots = await tryCatch(() => readdir(worktrees, { withFileTypes: true }));
   const removed: string[] = [];
@@ -46,8 +48,7 @@ export const sweepCheckouts = async (worktrees: string, exists: (path: string) =
     const path = join(worktrees, root.name);
     const repos = await reposUnder(path, DEPTH);
     if (repos.length === 0 || !repos.every((repo) => deleted(repo, exists)) || heldUnder(held, path).length > 0) continue;
-    await rm(path, { recursive: true, force: true });
-    removed.push(root.name);
+    if (await sweptWhole(path)) removed.push(root.name);
   }
   return removed;
 };

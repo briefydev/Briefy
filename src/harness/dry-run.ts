@@ -12,6 +12,7 @@ import { taskRows, type Store } from '../memory/store.js';
 import { NOTHING_SIGNED_IN } from '../providers/auth.js';
 import { DEMO, dryRunAdapter, PROBE, type Probed } from '../workers/dry-run.js';
 import { gitIn } from '../workers/worktree.js';
+import { toLog } from '../workers/ignored-aside.js';
 import { fileTask } from './identity.js';
 import { initRepo } from './init-repo.js';
 import type { Booted, BootOptions } from './booted.js';
@@ -156,7 +157,7 @@ export const createDryRun = (d: DryRunDeps): DryRun => {
   const putAway = async (repo: string): Promise<void> => {
     await d.archive(repo);
     await d.release(repo);
-    await releaseHoldings(await holdingsOf(repo));
+    await releaseHoldings(await holdingsOf(repo), toLog);
     d.store.forgetTasks(taskRows(d.store).filter((r) => r.repo !== null && sameKey(r.repo, repo)).map((r) => r.id));
     await rm(dirname(repo), { recursive: true, force: true });
   };

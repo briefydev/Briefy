@@ -1,9 +1,11 @@
 // A repo that is gone takes its work with it (tasks 2026-09-17 rows 3 and 13).
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createBus } from '../core/events.js';
+import { paths } from '../core/paths.js';
+import { addAtCut, recordAtCut } from '../workers/ignored-aside.js';
 import { previousKey, underHome } from '../core/repo.js';
 import { openStore, taskIn, type Store } from '../memory/store.js';
 import { forRepo } from '../memory/store-repo.js';
@@ -242,6 +244,40 @@ describe('the checkouts of a repo that is gone', () => {
     expect(sweptLine(swept)).toContain('removed the checkouts of 1 repo (ni-790b9b)');
   });
 
+  // Its repo is gone, so what the checkout ignores is read off its own `.gitignore`: a film a task made outlives it. An
+  // install beside the lockfile the checkout holds is made again from it, and goes with the root.
+  it('keep aside what git ignores that a task made there before their root goes', async () => {
+    const worktrees = join(mkdtempSync(join(tmpdir(), 'gone-film-')), 'worktrees');
+    const at = join(worktrees, 'film-790b9b', 'feat', 'deleted-repo-film');
+    checkout(worktrees, 'film-790b9b/feat/deleted-repo-film', join(dirname(worktrees), 'deleted'));
+    writeFileSync(join(at, '.gitignore'), 'out/\nnode_modules/\n');
+    writeFileSync(join(at, 'package-lock.json'), '{}\n');
+    mkdirSync(join(at, 'out'));
+    writeFileSync(join(at, 'out', 'demo.mp4'), Buffer.alloc(2048));
+    mkdirSync(join(at, 'node_modules', 'left-pad'), { recursive: true });
+    writeFileSync(join(at, 'node_modules', 'left-pad', 'index.js'), 'module.exports = 1;\n');
+    expect((await booted(setUp().store, worktrees)).checkouts).toEqual(['film-790b9b']);
+    const [folder = ''] = readdirSync(paths.setAside).filter((f) => f.startsWith('deleted-repo-film-'));
+    expect({ gone: !existsSync(at), kept: readdirSync(join(paths.setAside, folder)), film: readdirSync(join(paths.setAside, folder, 'out')) }).toEqual({ gone: true, kept: ['out'], film: ['demo.mp4'] });
+  });
+
+  // A removal stopped partway — the daemon quit during a long `git worktree remove` — can take a checkout's `.git` and
+  // leave its install of thousands of folders. Briefy's record of its cut still names it a checkout, so its root goes:
+  // an empty record too, written where what it ignored could not be listed at the cut.
+  it.each([
+    ['its install there from the cut', (half: string) => addAtCut(half, ['node_modules/'])],
+    ['what it ignored unlisted at the cut', recordAtCut],
+  ])('remove a root holding a checkout whose removal stopped partway, %s', async (_, cut) => {
+    const worktrees = join(mkdtempSync(join(tmpdir(), 'gone-half-')), 'worktrees');
+    checkout(worktrees, 'half-790b9b/briefy/slot-1', join(dirname(worktrees), 'deleted'));
+    const half = join(worktrees, 'half-790b9b', 'briefy', 'slot-2');
+    for (let n = 0; n <= 10_000; n += 1) mkdirSync(join(half, 'node_modules', `pkg-${String(n)}`), { recursive: true });
+    writeFileSync(join(half, '.gitignore'), 'node_modules/\n');
+    await cut(half);
+    expect((await booted(setUp().store, worktrees)).checkouts).toEqual(['half-790b9b']);
+    expect(existsSync(join(worktrees, 'half-790b9b'))).toBe(false);
+  });
+
   // A renamed repo reads as a deleted one — its folder is gone, the folder it lived in is not — and so does one in
   // the Trash, or one the daemon is refused a look at. A task stopped with edits nobody committed keeps its row
   // pointing at its checkout, and the boot took that checkout with the rest, before any attach could find the repo
@@ -402,6 +438,20 @@ describe('what a folder that is gone left under Briefy’s home', () => {
     expect([readFileSync(join(live, 'task', 'work.txt'), 'utf8'), taskIn(k.store, mine)?.worktree, taskIn(k.store, k.ids[1] ?? '')?.worktree]).toEqual(['live work', join(under, 'task'), join(live, 'task')]);
     // And a later start lists nothing that resolves into a checkout another row still uses.
     expect((await k.boot([GONE])).swept.left).toEqual([]);
+  });
+
+  // What git ignores is in no branch, and its repo is gone: a film the task made went with the folder you deleted.
+  it('keeps aside what git ignores that the task made as your delete removes its checkout, and names it in the task’s note', async () => {
+    const k = leftBy();
+    writeFileSync(join(k.at('x'), '.gitignore'), 'out/\n');
+    mkdirSync(join(k.at('x'), 'out'));
+    writeFileSync(join(k.at('x'), 'out', 'demo.mp4'), Buffer.alloc(2048));
+    const b = await k.boot([GONE]);
+    expect(b.asker.answer((await b.card()).questionId, 'delete', 'owner')).toBe(true);
+    await vi.waitFor(() => { expect(taskIn(k.store, k.task)?.worktree).toBe(''); }, WAIT);
+    const [line = ''] = k.alerts('kept');
+    const folder = /^kept 1 file git ignores \(2 KB\) in (.+): out$/u.exec(line)?.[1] ?? '';
+    expect([existsSync(k.at('x')), k.alerts('kept').length, readdirSync(join(folder, 'out'))]).toEqual([false, 1, ['demo.mp4']]);
   });
 
   it('deletes nothing when the folder is back before you answer', async () => {

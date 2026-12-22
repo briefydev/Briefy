@@ -25,7 +25,7 @@ import { existsSync } from 'node:fs';
 import { bornWithConsent } from './born.js';
 import { createWorktree, gitIn, gitWritableOf, movedHead, rebaseWorktree, removeWorktree, renameBranch, worktreeRoot, type Worktree } from './worktree.js';
 import { join } from 'node:path';
-import { pruneSlots, slotFrom, slotNames, type Prune } from './slots.js';
+import { pruneSlots, slotFrom, slotNames, type Prune } from './slots.js'; import { toTask, type Said } from './ignored-aside.js';
 import type { Warmth } from './warmth.js';
 import { residentOf } from './weigh.js';
 import { commitRules, type CommitRules } from './rules-files.js';
@@ -159,8 +159,9 @@ export type Pool = {
    *  Not the session sense of the word (`tasks.adopt`): this is a directory on disk, not a vendor transcript. */
   readonly inherit: (taskId: string, worktree: Worktree) => void;
   /** A finished task's clean checkout, offered as the next warm slot: true where a spare was wanted and it became one
-   *  (`slots.ts slotFrom`), false where it is the caller's to remove. */
-  readonly recycle?: (worktree: Worktree) => Promise<boolean>;
+   *  (`slots.ts slotFrom`), false where it is the caller's to remove. `said` hears what git ignores that the task made
+   *  was set aside. */
+  readonly recycle?: (worktree: Worktree, said?: Said) => Promise<boolean>;
   readonly close: () => Promise<void>;
 };
 
@@ -272,7 +273,7 @@ export const createPool = (o: PoolOptions): Pool => {
   let pruned: Promise<void> | null = null;
   const prune = (): Promise<void> => (pruned ??= pruneSlots(o.repo, { named: o.named }));
 
-  const fresh = async (adapter: WorkerAdapter, name: string, given?: Worktree): Promise<Result<Leased, string>> => {
+  const fresh = async (adapter: WorkerAdapter, name: string, given?: Worktree, said?: Said): Promise<Result<Leased, string>> => {
     await prune();
     // Detached from the moment it exists (1.40): a spare is a worker's checkout, and it is claimed by renaming
     // its branch under it — so if it were ever *on* that branch, the first commit after the claim would be the
@@ -280,7 +281,7 @@ export const createPool = (o: PoolOptions): Pool => {
     // A spare is made off any task's path, so its installed folders are cloned: the checkout's own (`deps.ts`).
     // On no branch at all (task row 107): its name is its folder's, and the claim cuts the task's branch at its HEAD.
     // A finished task's checkout `given` is made the slot instead, with no new checkout (`slots.ts slotFrom`).
-    const wt = given === undefined ? await createWorktree(o.repo, name, o.rules(), { detach: true, clone: true, slot: true, dir: name }) : await slotFrom(given, join(worktreeRoot(o.repo), name), o.rules());
+    const wt = given === undefined ? await createWorktree(o.repo, name, o.rules(), { detach: true, clone: true, slot: true, dir: name }) : await slotFrom(given, join(worktreeRoot(o.repo), name), o.rules(), said);
     if (!wt.ok) return err(`worktree: ${wt.error.message}`);
     const model = o.spareModel(adapter.capability.id), port = await freePort();
     return mapErr(await tryCatch(async () => spawn({ adapter, worktree: wt.value, prepared: await prepareWorkerShells(scratch.for(wt.value.path)), taskId: null, mode: 'implement', port, ...(model === null ? {} : { model }) })), (e) => e.message);
@@ -296,11 +297,11 @@ export const createPool = (o: PoolOptions): Pool => {
   /** One spare booted — off a finished task's checkout `given`, where there is one — and kept while the warmth is here.
    *  Ok(false) where it was not kept. One list per adapter, in the map before the first boot: two refills that each
    *  made their own array had the second overwrite the first, and that spare was out of reach of `close` for good. */
-  const boot = async (adapter: WorkerAdapter, given?: Worktree): Promise<Result<boolean, string>> => {
+  const boot = async (adapter: WorkerAdapter, given?: Worktree, said?: Said): Promise<Result<boolean, string>> => {
     const id = adapter.capability.id;
     const list = spares.get(id) ?? []; spares.set(id, list);
     booting.set(id, (booting.get(id) ?? 0) + 1);
-    const lease = await fresh(adapter, nextSlot(), given).finally(() => booting.set(id, (booting.get(id) ?? 1) - 1));
+    const lease = await fresh(adapter, nextSlot(), given, said).finally(() => booting.set(id, (booting.get(id) ?? 1) - 1));
     if (!lease.ok) return lease;
     // The warmth moved, or the pool closed, while this one booted: it is not kept, so it never counts as idle cost.
     if (!seat.warm()) {
@@ -448,7 +449,7 @@ export const createPool = (o: PoolOptions): Pool => {
     },
     // Only where a spare is wanted now: a finished checkout is never kept on the chance one is wanted later.
     // A refused one (another lockfile) is the caller's to remove, and the spare still wanted is cut the usual way.
-    recycle: (w) => { scratch.drop(w.path); const a = closed ? undefined : listOf(o.adapters).find(isShort); if (a === undefined) return Promise.resolve(false); const done = boot(a, w).then((b) => { if (!b.ok) track(refill(a)); return b.ok; }); track(done); return done; },
+    recycle: (w, said) => { scratch.drop(w.path); const a = closed ? undefined : listOf(o.adapters).find(isShort); if (a === undefined) return Promise.resolve(false); const done = boot(a, w, said).then((b) => { if (!b.ok) track(refill(a)); return b.ok; }); track(done); return done; },
     spares: (id) => spares.get(id)?.length ?? 0,
     // Every worker this pool holds, spare or leased: a spare that starts before you move the dial and is claimed
     // after it would otherwise carry the old word for its whole life.
@@ -496,7 +497,7 @@ export const createPool = (o: PoolOptions): Pool => {
       await park(l);
       scratch.drop(l.worktree.path); constraints.drop(l.taskId);
       parked.delete(l);
-      await removeWorktree(l.worktree, { uncommitted: 'keep' });
+      await removeWorktree(l.worktree, { uncommitted: 'keep', said: toTask(o.bus, l.taskId) });
     },
     park,
     renamed: (l, branch) => { const named = { ...l, worktree: { ...l.worktree, branch } }; for (const held of [active, parked]) if (held.delete(l)) held.add(named); return named; },

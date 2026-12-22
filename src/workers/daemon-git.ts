@@ -33,8 +33,10 @@
 // Briefy did not cut, the developer's own, is run as it stands. `test-policy.test.ts` counts every other way git is
 // run, file by file.
 import { readFileSync } from 'node:fs';
-import { realpath } from 'node:fs/promises';
+import { mkdtemp, realpath } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
+import { removeTree } from '../core/files.js';
 import { paths } from '../core/paths.js';
 import { commonDirOf } from '../core/repo.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
@@ -193,6 +195,25 @@ export const daemonGit = async (path: string, args: readonly string[], io: Io = 
   const taken = await storeTakenIn(root, pin, WORKER_CLOSED);
   if (!taken.ok) return taken;
   return runIn([...WORKER_CLOSED, ...args], { cwd: at, env: { GIT_DIR: pin.gitdir, GIT_COMMON_DIR: pin.common, GIT_WORK_TREE: root } }, io);
+};
+
+/** Git over a worker's tree with a store of Briefy's: stdout as git wrote it. */
+export type StoreGit = (args: readonly string[]) => Promise<Result<string, Error>>;
+
+/** **A worker's tree read with an empty store of Briefy's**, for a checkout whose own git is gone or refused (its repo
+ *  moved or deleted, its `.git` gone with a removal that stopped partway). `GIT_DIR` is pinned to that store, so what
+ *  the tree ignores is read from its own `.gitignore` files and the owner's global excludes, and no config, hook or
+ *  program of the tree's is. The store goes once `use` is done. */
+export const withEmptyStore = async <T>(path: string, use: (run: StoreGit) => Promise<Result<T, Error>>): Promise<Result<T, Error>> => {
+  const store = await tryCatch(() => mkdtemp(join(tmpdir(), 'briefy-empty-store-')));
+  if (!store.ok) return store;
+  try {
+    const made = await runIn(['init', '--bare', '-q', store.value], {}, {});
+    if (!made.ok) return made;
+    return await use((args) => runIn([...WORKER_CLOSED, ...args], { cwd: path, env: { GIT_DIR: store.value, GIT_WORK_TREE: path } }, { raw: true }));
+  } finally {
+    await removeTree(store.value);
+  }
 };
 
 /** How one call runs, for the readers that need more than a trimmed line: `raw` hands stdout back as git wrote it

@@ -3,7 +3,7 @@
 // inverse that is a door of its own: a line you sent, taken back whole (the owner, 2026-11-30).
 import { z } from 'zod';
 import { lastUndo, lineBack, type Undo } from '../core/undo.js';
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok } from '../core/result.js';
 import type { Booted } from './boot.js';
 import type { Handler } from './taking.js';
 import type { UndoAsk } from '../tools/types.js';
@@ -88,8 +88,10 @@ export const lineUndo = (b: Pick<Booted, 'bus' | 'tasks' | 'store'>): Handler =>
   // Newest first: a later copy's commit is on top of an earlier one's.
   const copies: string[] = [];
   for (const c of [...line.copied].reverse()) copies.push(await copiedBack(c, own, ofTasks(b, line.tasks, 'branch')));
-  const back = [...copies, ...(line.made === undefined ? [] : [await madeBack(line.made, own)]), ...(line.born === undefined ? [] : [await bornBack(line.born, own)])];
+  // What was kept of the checkouts given back, and why one stays, said after the sentences, each where no other says it.
+  const kept: string[] = [];
+  const keep = (k: string): void => { kept.push(k); };
+  const back = [...copies, ...(line.made === undefined ? [] : [await madeBack(line.made, own, keep)]), ...(line.born === undefined ? [] : [await bornBack(line.born, own, keep)])];
   // The stops are already said by the undo itself (`core/undo.ts lineInverse` says); this adds only what it did not say.
-  const said: Result<string, string> = ok([...(stopped.length === 0 && line.tasks.length > 0 ? ['nothing was running'] : []), ...back].join(' · '));
-  return said;
+  return ok([...(stopped.length === 0 && line.tasks.length > 0 ? ['nothing was running'] : []), ...back, ...kept.filter((k) => ![...back, ...kept].some((b) => b !== k && b.includes(k)))].join(' · '));
 };

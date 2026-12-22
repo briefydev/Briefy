@@ -148,10 +148,13 @@ export const removeRepo = async (o: LeaveAsk, target: string): Promise<string> =
   const holdings = { ...measured, unsaved: await unsavedIn(measured.dir, o.elsewhere.held()) };
   const answer = await o.asker.ask(cardText(found, holdings, o.home), [TAKE_IT, LEAVE_IT], { kind: 'question', consequences: cost(holdings) });
   if (answer !== TAKE_IT) return `${found.name} is still here — nothing was touched`;
-  const given = await releaseHoldings(holdings);
-  if (!given.ok) return `${found.name} is still here — ${underHome(holdings.dir, o.home)} could not be removed: ${given.error}`;
+  // What git ignores that a task made goes aside first, and is said after (`gone-whole.ts goneWhole`).
+  const kept: string[] = [];
+  const given = await releaseHoldings(holdings, (k) => { kept.push(k); });
+  const also = kept.map((k) => ` · ${k}`).join('');
+  if (!given.ok) return `${found.name} is still here — ${underHome(holdings.dir, o.home)} could not be removed: ${given.error.message}${also}`;
   await left(o, found, { removed: true, worktrees: holdings.worktrees, bytes: holdings.bytes });
-  return removedLine(found, holdings, o.home);
+  return `${removedLine(found, holdings, o.home)}${also}`;
 };
 
 /** The repo a target names, read off the one list both words share — every repo this daemon knows, whether or
