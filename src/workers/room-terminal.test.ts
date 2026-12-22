@@ -2,7 +2,7 @@
 // runs those hooks as the vendor's CLI does, on a pseudo-terminal in the jail. What the room hears is what its row says.
 import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { Server } from 'node:net';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { PTY } from '../core/budgets.js';
@@ -102,7 +102,7 @@ const bareRoom = async (program: (heard: string) => string, o: Pick<RoomTerminal
   mkdirSync(facts);
   const log = join(dir, 'heard');
   // Its program may load Briefy's own code, as a room's `briefy` command does.
-  const room = roomTerminal({ ...rawSpawn({ cwd: dir, onPermission: () => Promise.resolve('allow') }), workerId: 'room-bare', jail: jailedAt(dir, { shared: briefyProgram() }), ...o, capability: claudeCodeAdapter.capability, file: process.execPath, args: ['-e', program(JSON.stringify(log))], env: { ...workerEnv(), TERM: 'xterm-256color' }, factsDir: facts, titles: o.titles ?? null, floor: 'deny' });
+  const room = roomTerminal({ ...rawSpawn({ cwd: dir, onPermission: () => Promise.resolve('allow') }), workerId: 'room-bare', jail: jailedAt(dir, { linked: briefyProgram() }), ...o, capability: claudeCodeAdapter.capability, file: process.execPath, args: ['-e', program(JSON.stringify(log))], env: { ...workerEnv(), TERM: 'xterm-256color' }, factsDir: facts, titles: o.titles ?? null, floor: 'deny' });
   return { room, log, facts };
 };
 
@@ -248,6 +248,9 @@ describe('a room', () => {
     // Use the real caller's atomic request publication on both paths. Publish the receipt atomically too: Linux can
     // notify the parent of a new file before its writer has finished filling it.
     const { png } = await screenshotFixture();
+    // Run as `npm test` runs it, the checkout's own `node_modules/.bin` on PATH: the home's line then passes through the
+    // checkout, and the program still reads its code there.
+    vi.stubEnv('PATH', [join(briefyProgram()[0] ?? '', 'node_modules', '.bin'), process.env['PATH'] ?? ''].join(delimiter));
     const client = new URL('../clients/browser-pair.ts', import.meta.url).href;
     const writer = new URL('./hooks.ts', import.meta.url).href;
     const { room, log } = await bareRoom((heard) => `const fs=require('node:fs'),p=require('node:path');(async()=>{
@@ -264,7 +267,7 @@ describe('a room', () => {
       expect(await until(() => existsSync(log), WAIT_MS)).toBe(true);
       expect(readFileSync(log, 'utf8')).toBe(word === 'off' ? NO_GOALS : JSON.stringify({ image: png, done: { ok: true, value: 'Save' } }));
       expect(room.id).toBe('room-bare');
-    } finally { await room.close(); }
+    } finally { await room.close(); vi.unstubAllEnvs(); }
   });
 
   onHost('forwards a cancelled file request to the resident browser callback without closing the room', async () => {

@@ -10,7 +10,7 @@
 // a program dies; `exit` leaves as a person leaves; `limit` is a turn its quota refused (task row 52). So a room is
 // proven end to end with no login and no model (R22).
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ok } from '../core/result.js';
 import type { Capability, RoomDoor } from './adapter.js';
@@ -144,10 +144,12 @@ export const standInDoor = (dir: string, capability: Capability): RoomDoor => ({
   },
 });
 
-/** **Briefy's own code, as a jailed program reads it**: this checkout and the packages it loads, where they really lie.
- *  An installed Briefy is opened by the home's line through your PATH; a test runs it from a checkout the home may hold,
- *  which a jail opened on a folder of its own does not read. */
+/** **Briefy's own code, as a jailed program reads it**: this checkout and the packages it loads, where they really lie,
+ *  read and never written as a checkout's linked packages are (`JailSpec.linked`). An installed Briefy is opened by the
+ *  home's line through your PATH; a test runs it from a checkout the home may hold, which a jail opened on a folder of
+ *  its own does not read. Not a shared folder: `npm test` puts the checkout's `node_modules/.bin` on PATH, the line
+ *  passes through the checkout to it, and a room shares no folder the line passes through. */
 export const briefyProgram = (): readonly string[] => {
-  const root = fileURLToPath(new URL('../..', import.meta.url));
+  const root = resolve(fileURLToPath(new URL('../..', import.meta.url)));
   return [...new Set([root, realpathSync(join(root, 'node_modules'))])];
 };

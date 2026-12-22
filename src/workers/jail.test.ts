@@ -1098,6 +1098,13 @@ describe("the home's line", () => {
       expect(sealed).toBeGreaterThan(list.findLastIndex(into));
       for (const open of ['.gitconfig', '.mytool/bin', '.local/bin', '.nodeish/v1/lib/node_modules/npm', BROWSERS, '.cache/huggingface/hub', '.cache/torch']) expect(args, open).toContain(`--ro-bind ${join(home, open)} ${join(home, open)}`);
       for (const closed of ['code', 'Documents', 'Downloads', 'token.txt', '.pgpass', '.other', '.cache/x', '.cache/huggingface/token', '.mytool/config.yml', '.mytool/lib', '.local/share/app', '.nodeish/settings']) expect(args, closed).not.toContain(join(home, closed));
+      // A folder on your PATH in a secret folder is hidden with it, and no folder that tmpfs took away is sealed: a chmod
+      // of one not there stopped every spawn.
+      const codex = join(home, '.codex');
+      mkdirSync(join(codex, 'packages', 'bin'), { recursive: true });
+      vi.stubEnv('PATH', [join(codex, 'packages', 'bin'), process.env['PATH'] ?? ''].join(delimiter));
+      const hid = bwrapArgs({ ...spec({ home }), backend: 'bwrap' });
+      expect([hid.join(' ').includes(`--tmpfs ${codex} `), hid.filter((a, i) => hid[i - 2] === '--chmod' && a.startsWith(`${codex}/`))]).toEqual([true, []]);
     } finally { vi.unstubAllEnvs(); }
   });
 
@@ -1188,6 +1195,10 @@ describe("the home's line", () => {
     mkdirSync(toolHome(), { recursive: true });
     const runIn = (jail: Jail) => (line: string) => { const w = jail.wrap('/bin/sh', ['-c', line]); return spawnSync(w.file, [...w.args], { cwd: worktree, encoding: 'utf8', env: { ...process.env, HOME: home }, timeout: RUN_MS }); };
     const task = runIn(jailFor(spec({ backend, home, worktree, writable: [scratch], scratch }))), daemon = runIn(jailFor(spec({ backend, home, worktree })));
+    // This home lies in the TMPDIR a task's jail hides whole: bubblewrap seals none of the folders that tmpfs took away
+    // (a chmod of one not there stopped every command). The daemon's jail binds that TMPDIR, and seals the home.
+    const sealed = (s: Partial<JailSpec>): readonly string[] => { const list = bwrapArgs(spec({ backend: 'bwrap', home, worktree, ...s })); return list.filter((a, i) => list[i - 2] === '--chmod' && (a === home || a.startsWith(`${home}/`))); };
+    expect([sealed({ writable: [scratch], scratch }), sealed({}).includes(home)]).toEqual([[], true]);
     const made = task('mkdir -p "$XDG_CACHE_HOME/probe" && printf %s "$XDG_CACHE_HOME"');
     expect(made.stdout, made.stderr).toBe(join(scratch, 'cache'));
     expect(existsSync(join(scratch, 'cache', 'probe'))).toBe(true);

@@ -468,6 +468,7 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: Bri
   // hiding takes the worktree with it. So: hide, bind what must survive, hide again inside those binds.
   const within = (p: string): boolean => ownPaths.some((o) => p === o || p.startsWith(`${o}${sep}`));
   const tmpfs = (list: readonly string[]): readonly string[] => list.flatMap((d) => ['--tmpfs', d]);
+  const owners = reals(existing([paths.toolOwners]));
   // A namespace per boundary, as far as bubblewrap can express one:
   //  · pid, always — without it a worker can signal any process on the machine, the daemon included, which is
   //    what seatbelt's `(allow signal (target same-sandbox))` says and what E55 asserts on both.
@@ -483,7 +484,8 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: Bri
   // places are the binds above and these tmpfs mounts, and a write into a throwaway tmpfs reaches nothing. The
   // remount was also the one operation bubblewrap refused on the runner ("Unable to remount destination with
   // correct flags"), which took every Linux worker down with it (CI, ubuntu). The home's own tmpfs is sealed last
-  // instead (`home.sealed`): a write to the home is refused, as the root's bind refused it.
+  // instead (`home.sealed`): a write to the home is refused, as the root's bind refused it. It is told what is hidden,
+  // and seals nothing a hiding after the home's mounts took away.
   return [
     '--die-with-parent', NEW_SESSION,
     '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--tmpfs', TMP,
@@ -505,8 +507,8 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: Bri
     ...blankMounts(s),
     ...shared,
     ...hideFiles,
-    ...tmpfs(reals(existing([paths.toolOwners]))),
-    ...home.sealed,
+    ...tmpfs(owners),
+    ...home.sealed({ before: dirs.filter((d) => !within(d)), after: [...dirs.filter(within), ...owners] }),
     ...isolated,
     '--setenv', JAILED, 'bwrap',
     ...gitEnv().flatMap(([name, value]) => ['--setenv', name, value]),

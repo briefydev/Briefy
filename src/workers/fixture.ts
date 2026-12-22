@@ -310,7 +310,7 @@ export const refStoreOf = (repo: string): string =>
 /** The jail a test's program runs in: its own folder, nothing else writable, no network — and, for a program whose hooks
  *  wait on the daemon, the folder their answers come from (`vendor-home.ts answersFor`, task row 116); for one that runs
  *  Briefy's own code, the folders that code is read from (`room-fixture.ts briefyProgram`). */
-export const jailedAt = (cwd: string, more: Pick<JailSpec, 'answers' | 'shared'> = {}): Jail => {
+export const jailedAt = (cwd: string, more: Pick<JailSpec, 'answers' | 'shared' | 'linked'> = {}): Jail => {
   const jail = detectedJail({ worktree: cwd, writable: [], guarded: [], vendor: [], net: 'none', home: homedir(), denied: [], ...more });
   if (!jail.ok) throw new Error(jail.error);
   return jail.value;
