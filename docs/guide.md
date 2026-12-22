@@ -324,8 +324,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
 - **A worker that answers in prose is still checked.** A worker on an API key or a local model that ends with
   plain words instead of a report, even after being asked once more for one, has those words taken as its report
   when it left work: its changed files are read from its commits, and the repo's checks decide, as for any report.
-  A task filed to read rather than build (investigate, review, run, browse, or a chat question a worker answers) has
-  its words taken as its report even with nothing changed, since the answer is the whole of its work; a review given
+  A task filed to read rather than build (investigate, review, run, browse, or a goal's planner or judge) has its
+  words taken as its report even with nothing changed, since the answer is the whole of its work; a review given
   this way never counts as a clean one. An implement task with no work left stops without a report.
 - **A silent start has a limit.** A worker with no activity at the start of a turn is
   interrupted after five minutes; a card waiting on you holds the clock. Before work has begun, Briefy allows at most
