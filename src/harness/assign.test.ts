@@ -367,6 +367,25 @@ describe('the worker model a task is placed on', () => {
 
 // 2026-11-16: a goal resumed at boot placed its next task before the boot's ask of the sign-ins went out, and a pin the
 // kept list lacked ran on the model it fell back to.
+// A chosen worker that is gone, with nothing else named for the role: the table's row named no model, so no card was
+// asked and the task ran on the first worker signed in, without a word.
+describe('a role choice this machine no longer has', () => {
+  const GONE = 'gone-cli:big';
+  const lostOn = (over: Partial<AssignOptions> = {}): ReturnType<NonNullable<Assign['lost']>> =>
+    createAssign(optionsOf({ adapters: [VENDOR], chosen: () => ({ worker: GONE }), ...over })).lost?.(taskOf(LARGE)) ?? null;
+
+  it('is a move to ask about, naming the route that will run, where the table named none of its own', () => {
+    expect(lostOn()).toMatchObject({ role: 'worker', by: 'fell back', model: 'codex', why: `${GONE} is not installed any more` });
+  });
+
+  it('is the same move where the table does name one, and none where the choice is here or nothing can run', () => {
+    expect(lostOn({ saved: { policy: 'balanced', pin: 'codex' } })).toMatchObject({ by: 'fell back', model: 'codex' });
+    expect(lostOn({ chosen: () => ({ worker: 'codex' }) })).toBeNull();
+    expect(lostOn({ chosen: () => ({}) })).toBeNull();
+    expect(lostOn({ adapters: [KEYED] })).toBeNull();
+  });
+});
+
 describe('a task whose pin the kept list lacks', () => {
   onHost('waits for the boot’s one ask about the pin, and is placed on the pin', async () => {
     const offered = JSON.stringify({ models: [{ slug: 'gpt-6-astra', visibility: 'list', priority: 1 }, { slug: 'gpt-5.6-luna', visibility: 'list', priority: 2 }] });
