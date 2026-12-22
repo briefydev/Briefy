@@ -4,7 +4,7 @@ import type OpenAI from 'openai';
 import { ownNaming, writing, wrote, type Writing, type Wrote } from './calling.js';
 import { once, streamOn, type Step } from './stream.js';
 import { bareModel, capabilityOf, roomToReason, windowIn } from './models.js';
-import { EMPTY_USAGE, parseToolInput, type ReplayBlock, type ChatMessage, type ChatRequest, type Finish, type Image, type Provider, type StreamEvent, type ToolSpec, type Usage } from './types.js';
+import { EMPTY_USAGE, parseToolInput, type ReplayBlock, type ChatMessage, type ChatRequest, type Finish, type Image, type LocalServer, type Provider, type StreamEvent, type ToolSpec, type Usage } from './types.js';
 import { approxTokens } from '../core/tokens.js';
 import { windowOr, type ServedWindow } from './local-window.js';
 import type { Fault } from '../core/fault.js';
@@ -68,8 +68,16 @@ const failed = (r: OpenAI.Responses.Response): StreamEvent => {
   return { type: 'error', message: r.error?.message ?? 'response failed', usageObservation: { usage, completeness: usage ? 'complete' : 'unknown', terminal: true } };
 };
 
+/** An answer that wrote its whole cap stopped there: a server on this machine says `completed` then, never `incomplete`
+ *  (Ollama, read on its `/v1/responses`). */
+const finishOf = (r: OpenAI.Responses.Response): Finish => {
+  const output = usageOf(r.usage)?.output;
+  if (output !== undefined && typeof r.max_output_tokens === 'number' && output >= r.max_output_tokens) return 'length';
+  return r.output.some((o) => o.type === 'function_call') ? 'tool' : 'stop';
+};
+
 const onFinish = (ev: OpenAI.Responses.ResponseStreamEvent): StreamEvent | null => {
-  if (ev.type === 'response.completed') return done(ev.response, ev.response.output.some((o) => o.type === 'function_call') ? 'tool' : 'stop');
+  if (ev.type === 'response.completed') return done(ev.response, finishOf(ev.response));
   if (ev.type === 'response.incomplete') return done(ev.response, 'length');
   if (ev.type === 'response.failed') return failed(ev.response);
   if (ev.type === 'error') return { type: 'error', message: ev.message };
@@ -125,8 +133,20 @@ const toTool = (t: ToolSpec): OpenAI.Responses.FunctionTool => ({
 /** Reasoning counts toward the cap (openai 7.5.0, responses.d.ts), so a request that reasons keeps room to (row 53). */
 const room = (req: ChatRequest): number => (req.effort === 'none' ? req.maxOutputTokens : roomToReason(req.model, req.maxOutputTokens));
 
+/** A request's own size in tokens, as near as can be told before it is sent. */
+const sizeOf = (req: ChatRequest): number => approxTokens(`${req.prefix}${JSON.stringify(req.messages)}${JSON.stringify(req.tools)}`);
+/** The least room an answer is sent; a request that leaves less does not fit, and its failure says so (`unfitted`). */
+const LEAST_ROOM = 16;
+/** **What is left of a local server's window** (`LocalServer.said`) once the request is in it. Such a server fills its
+ *  window by dropping the start of the conversation and writing on, never by stopping (Ollama, asked a 512-token window:
+ *  a 283-token prompt wrote 1,100 tokens and said it completed), so the cap must end the answer first. */
+const roomIn = (local: LocalServer | undefined) => (req: ChatRequest): number => {
+  const window = local?.said(req.model) ?? null;
+  return window === null ? room(req) : Math.max(LEAST_ROOM, Math.min(room(req), window - sizeOf(req)));
+};
+
 type Client = { readonly client: OpenAI; readonly fetch: FetchTransport };
-async function* streamOpenai(client: () => Promise<Client>, req: ChatRequest, signal?: AbortSignal): AsyncGenerator<StreamEvent> {
+async function* streamOpenai(client: () => Promise<Client>, cap: (req: ChatRequest) => number, req: ChatRequest, signal?: AbortSignal): AsyncGenerator<StreamEvent> {
   const base = await client(), observed = observeFetch(base.fetch);
   const scoped = base.client.withOptions({ fetch: observed.fetch });
   const events = streamOn(
@@ -139,7 +159,7 @@ async function* streamOpenai(client: () => Promise<Client>, req: ChatRequest, si
           input: req.messages.flatMap((m) => toInput(m, req.model)),
           tools: req.tools.map(toTool),
           tool_choice: req.toolChoice === 'none' ? 'none' : 'auto',
-          max_output_tokens: room(req),
+          max_output_tokens: cap(req),
           // Unstored, reasoning comes back encrypted to resend.
           ...(takesReasoning(req.model) ? { reasoning: { effort: req.effort }, include: ['reasoning.encrypted_content' as const] } : {}),
           store: false,
@@ -160,19 +180,29 @@ type WindowOf = (model: string) => Promise<ServedWindow>;
 
 /** A failed request larger than the window the server says it runs the model at: that, and the fix, in plain words. */
 const unfitted = ({ window, words }: ServedWindow, req: ChatRequest): Fault | null => {
-  const asked = approxTokens(`${req.prefix}${JSON.stringify(req.messages)}${JSON.stringify(req.tools)}`);
+  const asked = sizeOf(req);
   if (window === null || asked < window) return null;
   const n = (k: number): string => k.toLocaleString('en-US');
   const next = [words.fix, 'choose a model with a bigger window with /use'].filter((w) => w !== '').join(', or ');
   return { what: 'The chat does not fit in this model’s window', why: `${req.model} runs with a ${n(window)}-token window, and this chat needs about ${n(asked)}.`, next: `${next.charAt(0).toUpperCase()}${next.slice(1)}`, fix: null };
 };
 
+/** What an answer that ran past its window is said with: the server went on without the start of the conversation. */
+const shifted = (model: string, window: number, context: number): StreamEvent => {
+  const n = (k: number): string => k.toLocaleString('en-US');
+  return { type: 'unmodeled', kind: 'context shift', text: `${model} ran past its ${n(window)}-token window (${n(context)} tokens): its server dropped the start of the conversation to go on, so the rest of this answer was written without it` };
+};
+
 /** The answer's reading with the window the server says, where it says one, else the price list's for the model that
- *  served it where the server's words let it stand in (`windowOr`); and a failure the server's window explains. */
+ *  served it where the server's words let it stand in (`windowOr`); an answer that ran past the server's own window,
+ *  said; and a failure the server's window explains. */
 async function* windowed(events: AsyncIterable<StreamEvent>, windowOf: WindowOf, req: ChatRequest): AsyncGenerator<StreamEvent> {
   for await (const ev of events) {
-    if (ev.type === 'done' && ev.reading !== undefined) yield { ...ev, reading: { ...ev.reading, window: windowOr(await windowOf(req.model), ev.reading.window) } };
-    else if (ev.type === 'error' && ev.fault === undefined) {
+    if (ev.type === 'done' && ev.reading !== undefined) {
+      const served = await windowOf(req.model);
+      if (served.window !== null && ev.reading.context > served.window) yield shifted(req.model, served.window, ev.reading.context);
+      yield { ...ev, reading: { ...ev.reading, window: windowOr(served, ev.reading.window) } };
+    } else if (ev.type === 'error' && ev.fault === undefined) {
       const fault = unfitted(await windowOf(req.model), req);
       yield fault === null ? ev : { ...ev, fault };
     } else yield ev;
@@ -181,15 +211,18 @@ async function* windowed(events: AsyncIterable<StreamEvent>, windowOf: WindowOf,
 
 /** `baseURL` points the same client at any OpenAI-compatible server: Ollama's `/v1`, an endpoint of the
  *  developer's own, or the vendor's root — always given, never left to the environment. `windowOf`: where that
- *  server says the window it runs a model at. */
-export const openaiProvider = (apiKey: string, baseURL: string, windowOf?: WindowOf): Provider => {
+ *  server says the window it runs a model at. `local`: a server on this machine (Ollama, `auth.ts ollamaServer`),
+ *  whose models take turns and whose last said window bounds an answer's room; the vendor's API is neither. */
+export const openaiProvider = (apiKey: string, baseURL: string, windowOf?: WindowOf, local?: LocalServer): Provider => {
+  const cap = roomIn(local);
   const client = once(() => import('openai').then((m) => { const transport = globalThis.fetch; return { client: new m.default({ apiKey, baseURL, fetch: transport, maxRetries: SDK_RETRIES }), fetch: transport }; }));
   return {
     id: 'openai',
     toolMode: 'dispatch',
     keepsHistory: false,
-    outputCap: room,
-    stream: (req, signal) => (windowOf === undefined ? streamOpenai(client, req, signal) : windowed(streamOpenai(client, req, signal), windowOf, req)),
+    outputCap: cap,
+    ...(local === undefined ? {} : { local: { ...local, server: baseURL } }),
+    stream: (req, signal) => (windowOf === undefined ? streamOpenai(client, cap, req, signal) : windowed(streamOpenai(client, cap, req, signal), windowOf, req)),
     close: () => Promise.resolve(),
   };
 };

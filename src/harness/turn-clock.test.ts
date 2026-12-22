@@ -9,13 +9,20 @@ import { expectNoTaskFailures } from './retry-fixture.js';
 //
 // The first-event clock is shortened here (`vi.hoisted`), never raced: the mechanism is the product's, the minutes the
 // test's. Every worker below says its first word at once, so only a leg that waits on purpose ever meets it.
+import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Stamped } from '../core/events.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
 import { err, ok } from '../core/result.js';
 import { createSemaphore } from '../core/semaphore.js';
+import { givenBack, modelTurn, WAITS_FOR_MODEL } from '../providers/model-turns.js';
+import type { Provider, StreamEvent } from '../providers/types.js';
+import { rawAdapter } from '../workers/raw.js';
+import { standInProvider } from './request-fixture.js';
+import { NO_MID_TURN_STOP } from './pause-hold.js';
+import { vendorWaiting } from './silence.js';
 import { mustBoot, NO_AUTH, rowOf, toolEvent } from '../evals/kit.js';
 import { SCRIPTED } from '../evals/scripted.js';
 import type { AdapterId, Worker, WorkerAdapter, WorkerEvent } from '../workers/adapter.js';
@@ -49,11 +56,11 @@ const READ = { type: 'tool', id: 'read-a', name: 'Read', input: { file_path: 'a.
 const waitForAbort = (signal?: AbortSignal): Promise<unknown> => new Promise((resolve) => { signal?.addEventListener('abort', resolve, { once: true }); });
 
 /** A scripted worker whose every turn is `send`, in the worktree at `cwd`, on the session `id`. */
-const adapterOf = (send: (input: string, signal?: AbortSignal, cwd?: string, id?: string) => AsyncGenerator<WorkerEvent>): WorkerAdapter => {
+const adapterOf = (send: (input: string, signal?: AbortSignal, cwd?: string, id?: string) => AsyncGenerator<WorkerEvent>, more: Pick<Worker, 'waitsTurn'> = {}): WorkerAdapter => {
   const nothing = (): Promise<void> => Promise.resolve();
   return { capability: SCRIPTED, spawn: (o) => {
     const stop = new AbortController();
-    return { id: o.workerId, capability: SCRIPTED, send: (input, signal) => send(input, signal === undefined ? stop.signal : AbortSignal.any([signal, stop.signal]), o.cwd, o.workerId), interrupt: () => { stop.abort(); return Promise.resolve(); }, close: nothing };
+    return { id: o.workerId, capability: SCRIPTED, send: (input, signal) => send(input, signal === undefined ? stop.signal : AbortSignal.any([signal, stop.signal]), o.cwd, o.workerId), interrupt: () => { stop.abort(); return Promise.resolve(); }, close: nothing, ...more };
   } };
 };
 
@@ -80,6 +87,27 @@ const dropsOnce = (sent: string[]): WorkerAdapter =>
     yield toolEvent('Read');
     yield { type: 'output', output: emptyReport({ summary: 'done after the drop' }) };
   });
+
+/** A worker on a local model another conversation holds until `giveBack`: Briefy's own API worker, its server a stand-in
+ *  whose model says its first word `slowMs` after it is asked, then reports. */
+const onLocalModel = (slowMs = 0) => {
+  let legs = 0, asked = 0;
+  const inputs: string[] = [], heard: (readonly string[])[] = [];
+  const provider: Provider = { ...standInProvider(async function* (request): AsyncGenerator<StreamEvent> {
+    asked += 1;
+    heard.push(request.messages.flatMap((m) => (m.role === 'user' ? [m.content] : [])));
+    await new Promise((resolve) => setTimeout(resolve, slowMs));
+    yield { type: 'tool_call', call: { id: 'r1', name: 'report', input: emptyReport({ summary: 'after its turn' }) } };
+    yield { type: 'done', usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, finish: 'tool', providerTtftMs: null };
+  }), local: { server: `http://127.0.0.1:1/v1/${randomUUID()}`, said: () => null, named: (model) => model } };
+  const other = modelTurn(provider, 'qwen3:8b');
+  const raw = rawAdapter({ id: 'raw-ollama', model: 'qwen3:8b', window: 100_000, quota: 'plan', open: () => provider });
+  const adapter: WorkerAdapter = { capability: SCRIPTED, spawn: (o) => {
+    const worker = raw.spawn(o);
+    return { ...worker, capability: SCRIPTED, send: (...sent) => { legs += 1; inputs.push(sent[0]); return worker.send(...sent); } };
+  } };
+  return { adapter, legs: () => legs, asked: () => asked, inputs, heard, giveBack: () => { givenBack(other); } };
+};
 
 /** A network down for `downFor` asks, then up. */
 const net = (downFor: number): Net & { readonly asked: () => number } => {
@@ -108,6 +136,15 @@ const stopped = async (s: Awaited<ReturnType<typeof started>>): Promise<string> 
   const outcome = await s.running;
   await s.b.stop();
   return outcome.ok ? '' : outcome.error;
+};
+
+/** Task 7 on a local model another conversation holds, once its row says it waits for the model. */
+const waitingOnLocalModel = async (slowMs?: number) => {
+  const local = onLocalModel(slowMs);
+  const s = await started(local.adapter, { turnMs: TURN_MS }, 'investigate');
+  onTestFinished(async () => { local.giveBack(); s.b.tasks.kill('7'); await s.b.stop(); });
+  expect(await until(() => s.alerts.some((line) => line.endsWith(WAITS_FOR_MODEL)), WAIT_MS)).toBe(true);
+  return { local, s };
 };
 
 const idle = (): Promise<void> => Promise.resolve();
@@ -396,6 +433,55 @@ describe('a turn past its clock', () => {
     expect(await stopped(s)).not.toContain('timed out');
     // Its words promise nothing: they are the task's only where no checkpoint carried it on (#173).
     expect(ranLong(900_000)).toBe('the turn ran past its 15-minute limit and stopped there — what it changed is still in its worktree');
+  }, 60_000);
+
+  // A leg waiting its turn on a local model another conversation holds is not silent: it was cut at the turn limit.
+  it('leaves a leg waiting its turn on the model beyond the turn limit, and it goes on in the same session', async () => {
+    const { local, s } = await waitingOnLocalModel();
+    await new Promise((resolve) => setTimeout(resolve, TURN_MS * 2));
+    expect([local.legs(), local.asked(), s.failed]).toEqual([1, 0, []]);
+    local.giveBack();
+    const outcome = await s.running;
+    expect([outcome.ok && outcome.value.summary, local.legs(), local.asked()]).toEqual(['after its turn', 1, 1]);
+  }, 60_000);
+
+  // The wait was said as a retry, and once the turn came that news stood: a model slow to its first word was then said
+  // to be down, and the owner asked whether the task might move to the next model.
+  it('says nothing of the vendor once its turn came, though the model is slow to its first word', async () => {
+    const { local, s } = await waitingOnLocalModel(FIRST_EVENT_MS * 3);
+    local.giveBack();
+    const outcome = await s.running;
+    expect(outcome.ok && outcome.value.summary).toBe('after its turn');
+    expect(s.alerts.filter((line) => vendorWaiting(line) !== null)).toEqual([]);
+    expect(s.b.asker.pending().filter((q) => q.questionId === 'model-fallback')).toEqual([]);
+  }, 60_000);
+
+  // Nothing stopped a leg waiting its turn: a raw worker's interrupt did nothing, and the wait held the clocks.
+  // Its reply said the stop waits for the turn to end, though the stop ends the wait before anything is sent.
+  it.each([
+    { stop: 'kill', ended: 'killed by you: stopped from the board' },
+    { stop: 'pause', ended: 'paused by you; /resume to continue' },
+  ] as const)('ends a task stopped by $stop while it waits for the model at once, says so, and never asks the model', async ({ stop, ended }) => {
+    const { local, s } = await waitingOnLocalModel();
+    const said = s.b.tasks[stop]('7');
+    const outcome = await s.running;
+    expect([said.ok ? said.value.includes(NO_MID_TURN_STOP) : said.error, outcome.ok ? '' : outcome.error]).toEqual([false, ended]);
+    local.giveBack();
+    await new Promise((resolve) => setTimeout(resolve, FIRST_EVENT_MS));
+    expect(local.asked()).toBe(0);
+  }, 60_000);
+
+  // A tell cut the waiting leg before its brief reached the session, so the model heard only the follow-on leg's words.
+  it('keeps the brief of a leg cut by a tell while it waits for the model, and the next leg is heard with it', async () => {
+    const { local, s } = await waitingOnLocalModel();
+    const said = s.b.tasks.tell('7', 'also look at b');
+    expect(said.ok).toBe(true);
+    expect(await until(() => local.legs() === 2, WAIT_MS)).toBe(true);
+    local.giveBack();
+    await s.running;
+    const [brief, ...rest] = local.inputs;
+    expect([local.heard[0]?.[0], local.heard[0]?.length, rest.every((input) => local.heard[0]?.includes(input))]).toEqual([brief, local.inputs.length, true]);
+    expect(local.inputs[1]).toContain('also look at b');
   }, 60_000);
 
   // A completed tool no longer holds the clock; a silent vendor is replaced from the checkout.

@@ -6,7 +6,8 @@ import { rawSpawn } from './fixture.js';
 import type { SendOptions, WorkerEvent } from './adapter.js';
 import { rawAdapter } from './raw.js';
 import { EVIDENCE_RULE } from '../core/worker-instructions.js';
-import { CHECKPOINT_PROMPT, confidenceOf, cutToHeadline, emptyReport, FACTS_PROMPT, HEADLINE_CHARS, headlineFault, headlineOf, NO_HEADLINE, outputShapesFor, parseWorkerOutput, reportingEvents, REPORT_PROMPT, tickOf, workerOutputJsonSchema, workerOutputStrictSchema, type ReportContext, NO_SUMMARY } from './report.js';
+import { CHECKPOINT_PROMPT, confidenceOf, cutToHeadline, emptyReport, FACTS_PROMPT, HEADLINE_CHARS, headlineFault, headlineOf, NO_HEADLINE, outputShapesFor, parseWorkerOutput, reportingEvents, REPORT_PROMPT, tickOf, workerOutputJsonSchema, workerOutputStrictSchema, type ReportContext } from './report.js';
+import { NO_SUMMARY } from './report-salvage.js';
 
 const OUTPUT_SHAPES = outputShapesFor('implement');
 
@@ -379,6 +380,33 @@ describe('raw final message reporting', () => {
     expect(requests[0]?.tools.map((tool) => tool.name)).toContain('report');
     expect(requests[1]?.messages.at(-1)).toEqual({ role: 'user', content: 'Continue with the tools, and call `report` when done.' });
     expect(events.at(-1)).toMatchObject({ type: 'output', output: { summary: 'Tool report' } });
+  });
+  // A local model wrote its report as JSON after a sentence, and it was read as no report, then as prose.
+  it.each([
+    `Here is my report: ${JSON.stringify(emptyReport({ summary: 'Added retries' }))}`,
+    `I used {braces} in "a.ts". Report:\n\`\`\`json\n${JSON.stringify(emptyReport({ summary: 'Added retries', notes: 'kept "}" as is' }))}\n\`\`\`\nThat is all {.`,
+    `Example {"kind":"none"} first, then ${JSON.stringify(emptyReport({ summary: 'Added retries' }))} and {"kind":"report","summary":"a later one"}`,
+  ])('reads the first JSON report that fits wherever it starts in the final message: %s', async (text) => {
+    const { events, requests } = await runFinal(text, undefined);
+    expect(requests).toHaveLength(1);
+    expect(events.at(-1)).toMatchObject({ type: 'output', source: 'final-message', output: { kind: 'report', summary: 'Added retries' } });
+  });
+  // An object an answer quoted had no kind, yet the context made it the report: a confidence of 1 from a config line, or
+  // no report at all, and the words that answered were lost.
+  it.each([
+    'The config now reads {"confidence": 1, "decisions": ["retry thrice"]} and the retries pass.',
+    'Set it to {"summary": "y"} in package.json, and the retries pass.',
+    'package.json now has {"name":"a","version":"2"}; the retries pass.',
+  ])('takes the words of an answer quoting an object with no kind as its report, and the object as nothing: %s', async (text) => {
+    const context = { brief: 'current.signed' };
+    const { events } = await runFinal(text, context);
+    expect(events.at(-1)).toMatchObject({ type: 'output', source: 'final-message', output: { kind: 'report', brief: 'current.signed', notes: text, confidence: null, decisions: [] } });
+    expect(parseWorkerOutput(text)).toBeNull();
+  });
+  // Where no context is given, an object that names no kind is no output, however much of a report it holds.
+  it.each([{ summary: 'Added retries' }, { confidence: 0.5, notes: 'kept' }, { summary: 'Added retries', changes: [] }])('reads an object with no kind as no output where no report context is given: %j', (said) => {
+    const text = JSON.stringify(said);
+    expect([said, text, `\`\`\`json\n${text}\n\`\`\``].map((raw) => parseWorkerOutput(raw))).toEqual([null, null, null]);
   });
   it.each(['', '{"summary":', JSON.stringify(emptyReport({ summary: 'Added retries', brief: 'wrong.signed' }))])('reports unusable final input under a report context to the caller: %s', async (text) => {
     const { events, requests } = await runFinal(text, { brief: 'current.signed' });

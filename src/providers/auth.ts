@@ -8,6 +8,7 @@ import { claudeExecutable } from './cli-bins.js';
 import { codexHome } from './login-homes.js';
 import { nativeSignIn } from './native-chat.js';
 import { keptKeyNow, keyNow, planNow, useSessionPlan, type KeyVendor } from './keys.js';
+import type { LocalServer } from './types.js';
 
 export type AuthStatus = {
   /** Unlocks the raw Responses API: your OPENAI_API_KEY (never a key read out of Codex's own login, task row 106). */
@@ -159,6 +160,9 @@ export const ollamaWindow = async (model: string): Promise<number | null> => {
   if (said !== undefined && said > 0) windows.set(`${origin} ${name}`, said);
   return windows.get(`${origin} ${name}`) ?? null;
 };
+
+/** Ollama as the server on this machine it is: the last window it said it runs a model at (`ollamaWindow`), and its name. */
+export const ollamaServer: LocalServer = { said: (model) => windows.get(`${ollamaOrigin()} ${tagged(model)}`) ?? null, named: tagged };
 
 /** **The window Ollama will serve `model` at, before it loads it**: `/api/show`'s `serving_context_length`, said where
  *  the model's own `num_ctx` or `OLLAMA_CONTEXT_LENGTH` fixes one (ollama server/routes.go `localServingContextLength`),

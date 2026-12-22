@@ -17,6 +17,7 @@ import { tryAgain, type Fault } from '../core/fault.js';
 import { ok } from '../core/result.js';
 import { FRONT, RAW } from '../core/budgets.js';
 import { MASKED } from '../workers/mask.js';
+import { CAPPED } from '../providers/models.js';
 
 /** Round 1 calls `recall`, round 2 answers with the result — the shape of every tool-using chat turn. */
 const fakeProvider = (): Provider => {
@@ -342,6 +343,19 @@ describe('a reply said over several rounds', () => {
     const { result, events } = await asked(provider);
     expect(events.flatMap((e) => (e.type === 'turn.delta' ? [e.text] : []))).toEqual(['Reading it.', '\n\nFound', ' it.']);
     expect(result.ok ? result.value.text : result.error).toBe('Found it.');
+  });
+});
+
+// A local model's answer stopped at 4,000 tokens a round, silently, and the turn ended on half of it.
+describe('an answer that stops at its output cap', () => {
+  it('says each stop, and asks the model once a turn to go on from where it stopped', async () => {
+    const sent: ChatRequest[] = [];
+    const capped: StreamEvent = { type: 'done', usage: EMPTY_USAGE, finish: 'length', providerTtftMs: null };
+    const { result, events } = await asked(rounds([[{ type: 'delta', text: 'Part one, ' }, capped], [{ type: 'delta', text: 'part two, ' }, capped], [{ type: 'delta', text: 'never asked' }]], sent));
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.messages.slice(-2)).toEqual([{ role: 'assistant', content: 'Part one, ', toolCalls: [] }, { role: 'user', content: CAPPED.told }]);
+    expect(events.flatMap((e) => (e.type === 'turn.unmodeled' ? [[e.kind, e.text]] : []))).toEqual([['output cap', CAPPED.said(60)], ['output cap', CAPPED.said(60)]]);
+    expect(result.ok && result.value.text).toBe('part two, ');
   });
 });
 

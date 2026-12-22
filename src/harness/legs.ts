@@ -30,7 +30,7 @@ import { countTool, relayUsage } from './legs-usage.js';
 import type { Quota } from './quota.js';
 import type { GateOptions } from './gate.js';
 import type { Leased, Pool } from '../workers/pool.js';
-import { CUT_SHORT, emptyCheckpoint, FACTS_PROMPT, parseWorkerOutput, reportingEvents, REPORT_PROMPT, REVIEW_PROMPT, type Checkpoint, type Report, type WorkerOutput } from '../workers/report.js';
+import { answersOnly, CUT_SHORT, emptyCheckpoint, FACTS_PROMPT, parseWorkerOutput, reportingEvents, REPORT_PROMPT, REVIEW_PROMPT, type Checkpoint, type Report, type WorkerOutput } from '../workers/report.js';
 import type { Answerer } from './answers.js';
 import type { Asker } from './ask.js';
 import { buildBrief, hostOf, siblingsOf } from './brief.js';
@@ -326,10 +326,10 @@ const oneLeg = async (o: LegEnv, p: Progress, { input, onAlert, reply = () => un
   let touched = false, received = false;
   let spent = NOTHING_SPENT;
   const turnMs = o.turnMs ?? WORKER.turnTimeoutMs;
-  const quiet = legWatch(p.lease.worker, { limitMs: turnMs, bus: o.bus }, () => (o.asker?.waitedOn(p.taskId).length ?? 0) > 0, (model, reason) => { waiting(o, p.taskId, vendorLine(p.lease.model ?? model, reason), { wait: waitFor.vendor(p.lease.model ?? model) }); o.unreachable?.(p, reason); });
+  const quiet = legWatch(p.lease.worker, { limitMs: turnMs, bus: o.bus }, () => (o.asker?.waitedOn(p.taskId).length ?? 0) > 0 || p.lease.worker.waitsTurn?.() === true, (model, reason) => { waiting(o, p.taskId, vendorLine(p.lease.model ?? model, reason), { wait: waitFor.vendor(p.lease.model ?? model) }); o.unreachable?.(p, reason); });
   const said = speech(o.bus, { taskId: p.taskId, workerId: p.lease.worker.id });
   const ran = await tryCatch(async () => {
-    for await (const ev of reportingEvents(p.lease.worker, input, { signal: quiet.signal, tree: p.lease.worktree, beforeReport: async (report) => { const saved = await keepReported(o, p, report, quiet.signal); if (saved.ok) kept = saved.value; return saved; }, salvage: salvageOn(p, { checkpoint }), nativeUsage: nativeUsageFor(o, p), invocation: workerInvocation(o, p, dispatch), ...(p.lease.worker.capability.controls.spendCap === 'hard' ? { callRoom: room.check } : {}), nativeRequest: nativeRequestAuthority(o.store, p.taskId, request.request) })) {
+    for await (const ev of reportingEvents(p.lease.worker, input, { signal: quiet.signal, tree: p.lease.worktree, answersOnly: answersOnly({ mode: p.mode, answer: p.lease.answer }), beforeReport: async (report) => { const saved = await keepReported(o, p, report, quiet.signal); if (saved.ok) kept = saved.value; return saved; }, salvage: salvageOn(p, { checkpoint }), nativeUsage: nativeUsageFor(o, p), invocation: workerInvocation(o, p, dispatch), ...(p.lease.worker.capability.controls.spendCap === 'hard' ? { callRoom: room.check } : {}), nativeRequest: nativeRequestAuthority(o.store, p.taskId, request.request) })) {
       quiet.seen(ev);
       received = inputResponded(ev) || received; reply(ev, request, p.lease);
       touched = hasWorked(ev) || touched;

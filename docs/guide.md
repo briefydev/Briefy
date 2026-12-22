@@ -345,9 +345,14 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
 - **A worker that answers in prose is still checked.** A worker on an API key or a local model that ends with
   plain words instead of a report, even after being asked once more for one, has those words taken as its report
   when it left work: its changed files are read from its commits, and the repo's checks decide, as for any report.
-  With no work left, it stops without a report.
+  A report written as JSON counts wherever it starts in the worker's last words: the first JSON object there that fits
+  the report schema, after a sentence or inside a code fence. Inside a sentence, only an object that names its `kind`
+  counts; one the answer quotes without a kind, a config line or an example, stays part of its words. A task filed to read rather than build (investigate,
+  review, run, browse, or a goal's planner or judge) has its words taken as its report even with nothing changed,
+  since the answer is the whole of its work; a review given this way never counts as a clean one. An implement task
+  with no work left stops without a report.
 - **A silent start has a limit.** A worker with no activity at the start of a turn is
-  interrupted after five minutes; a card waiting on you holds the clock. Before work has begun, Briefy allows at most
+  interrupted after five minutes; a card waiting on you, or a wait for its turn on a local model, holds the clock. Before work has begun, Briefy allows at most
   two silent attempts across the available routes, then reports the failure and waits for you. For **Add rate limiting
   to the upload route** (#3), `/resume 3` starts it again with new attempts. Work already done stays in its checkout
   or on its branch.
@@ -418,17 +423,29 @@ Ollama lists a pulled model, Briefy's picker ends with one row that says how to 
 show the window Ollama will serve each local model at; Briefy's chat needs 32,768 tokens, so a smaller window, or one
 Ollama picks only as it loads the model (4,096 tokens with less than 23 GiB of GPU memory), is marked with the fix:
 start Ollama with `OLLAMA_CONTEXT_LENGTH=32768`. Until Ollama names a model's window, the chat never takes one from the
-price list for it, since Ollama picks its own as it loads the model. A server added with `/model add` is asked for its window where it says
-one: vLLM's `/v1/models` (`max_model_len`), llama-server's `/props` (`n_ctx`), LM Studio's `/api/v1/models` (the loaded
-model's `context_length`) and Ollama's own. The picker, `briefy doctor` and the chat's thread use that window, and a
-window too small is marked with that server's fix. A server that names none says `window unknown`, `briefy doctor`
-notes it without failing, and the chat goes by the model's window from the price list as before, or restarts its
-thread at 120,000 tokens where the list has none. Asking never loads a model: llama-server's router is asked with
-`autoload=false`. After each answer the chat asks again each door whose answer may change, so a model LM Studio,
-Ollama or a llama-server router loads later, or a door that was slow once, still names its window. A door the server
-answered it does not have (404, 405, 410 or 501), and a vLLM-style `/v1/models` list that has answered, are not asked
-again until the picker or doctor asks them all; Ollama's own doors count as missing only where `/api/ps` is. When the worker you
-chose for a role is not signed in inside Briefy, no longer here, or on an API key you switched off, `/model` says which, and before work runs on another model a card
+price list for it, since Ollama picks its own as it loads the model. A server added with `/model add` is asked for its
+window where it says one: vLLM's `/v1/models` (`max_model_len`), llama-server's `/props` (`n_ctx`), LM Studio's
+`/api/v1/models` (the loaded model's `context_length`) and Ollama's own. The picker, `briefy doctor` and the chat's
+thread use that window, and a window too small is marked with that server's fix. A server that names none says `window
+unknown`, `briefy doctor` notes it without failing, and the chat goes by the model's window from the price list as
+before, or restarts its thread at 120,000 tokens where the list has none. Asking never loads a model: llama-server's
+router is asked with `autoload=false`. After each answer the chat asks again each door whose answer may change, so a
+model LM Studio, Ollama or a llama-server router loads later, or a door that was slow once, still names its window. A
+door the server answered it does not have (404, 405, 410 or 501), and a vLLM-style `/v1/models` list that has answered,
+are not asked again until the picker or doctor asks them all; Ollama's own doors count as missing only where `/api/ps`
+is. A model you pick is asked one short question first; a local model that is still loading when 20 seconds have passed
+is said to have not answered yet, and the question runs on so the load finishes for your first line rather than starting
+again; its answer, when it comes, is said too. Conversations on the same local model, the chat's and any worker's, take
+turns, a whole turn each, so each keeps its prompt in the model's cache; the one waiting says it waits for the model,
+and says so again when its turn comes. The chat's turn includes the summary it writes of itself when its conversation
+restarts, and the picker's question waits its turn too. Stopping or pausing a worker that waits for the model ends the
+wait at once, and nothing is sent. A message told to it, or a switch of its model, ends the wait too, and the next leg
+is sent with the brief the first was given. A model whose output limit Briefy's price table does not know may write in
+one answer what its request leaves of the window its local server reports, else 4,000 tokens; an answer that stops at
+that cap is said, and the model is asked to go on from where it stopped. An answer that still runs past the window,
+where the server drops the start of the conversation to go on, is said as well. When the worker you chose for a role is
+not signed in inside Briefy, no longer here, or on an API key you switched off, `/model` says which, and before work
+runs on another model a card
 asks whether it may, also where nothing else is named for the role and the work would go to the first worker signed
 in. The answer holds for that role moving onto that model in that folder; a move onto another model
 asks again. `/role worker auto` runs it on what is here. `/model` opens the picker, one

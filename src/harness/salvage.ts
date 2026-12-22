@@ -9,7 +9,7 @@ import { secretFiles, type SecretFile } from '../core/secrets.js';
 import { keysHeld, secretsHidden, secretsKnown } from '../providers/keys.js';
 import { taskTrace } from '../workers/coauthor.js';
 import { daemonGit } from '../workers/daemon-git.js';
-import { emptyReport, NO_REPORT, type Report } from '../workers/report.js';
+import { answersOnly, emptyReport, NO_REPORT, type Report } from '../workers/report.js';
 import { ensureCommitIdentity, IDENTITY_FAILED, ownPaths, uncommittedWork } from '../workers/worktree.js';
 import { keepRulesOut, leftAlone } from '../workers/rules-files.js';
 import { cased, recentSubjects, styleOf, subjectFits, SUBJECT_MAX, type SubjectStyle } from '../workers/subject-style.js';
@@ -208,7 +208,7 @@ const sayChanged = async (o: { readonly store: Pick<Store, 'events' | 'task'>; r
  *  save, nor finish it past a card. */
 export const keepReported = async (o: { readonly store: Pick<Store, 'byKind' | 'events' | 'task'>; readonly bus: EventBus } & Asking, p: Pick<Progress, 'lease' | 'mode' | 'taskId' | 'briefId'>, report: Report, signal: AbortSignal): Promise<Result<string | null, string>> => {
   // Only an implement task claims committed work: a run task's lockfile or a browse's downloads are never landed.
-  if (p.mode !== 'implement' || p.lease.answer === true) return tryCatch(() => sayChanged(o, p)).then(() => ok(null));
+  if (answersOnly({ mode: p.mode, answer: p.lease.answer })) return tryCatch(() => sayChanged(o, p)).then(() => ok(null));
   const credit = await leasedCredit({ ...o, repo: p.lease.worktree.repo }, p.taskId);
   const lines = credit.attribution === 'none' ? [] : [taskTrace(p.taskId), `Briefy-Brief: ${p.briefId}`, ...(credit.attribution === 'model' ? [`Briefy-Model: ${p.lease.model ?? p.lease.adapter}`] : [])];
   // The worker's words reach a commit that lands: a secret in them is hidden as it is in a brief.

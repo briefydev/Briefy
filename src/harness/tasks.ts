@@ -485,7 +485,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     // A worker parking is let go of here, at the kill (R20 review, M3; R29): `pool.park` forgets its hold before its first
     // await, so a park that ends while the runner is still settling the stop has no hold to announce `worker.parked` from.
     // A close that fails is said by `finish`, whose own park closes it again.
-    const lease = active.get(taskId); if (lease !== undefined) { if (o.pool.parked(lease) !== null) void o.pool.park(lease).catch(() => undefined); if (!announced) o.bus.emit({ type: 'task.alert', taskId, kind: 'kill', detail: userKills.get(taskId) ?? 'asked to stop' }); parking.wake(taskId, 'stopped'); return interrupt(taskId, `is asked to stop — the row says stopped when the worker has; its worktree stays${stopLimit(lease.worker.capability)}`); }
+    const lease = active.get(taskId); if (lease !== undefined) { if (o.pool.parked(lease) !== null) void o.pool.park(lease).catch(() => undefined); if (!announced) o.bus.emit({ type: 'task.alert', taskId, kind: 'kill', detail: userKills.get(taskId) ?? 'asked to stop' }); parking.wake(taskId, 'stopped'); return interrupt(taskId, `is asked to stop — the row says stopped when the worker has; its worktree stays${stopLimit(lease.worker)}`); }
     o.asker.withdraw(taskId, 'stopped'); if (starting.has(taskId)) return ok(`task #${taskId} is asked to stop — its worker was still starting; the row says stopped when it has`);
     // WIP is a limit on the developer's attention, so it belongs to the daemon and not to one repo: the semaphore
     // arrives from the shared boot (`o.slots`), and three attached repos share the six slots they claimed to (§13).

@@ -77,8 +77,8 @@ export const keptWithCommits = async (output: WorkerOutput, tree: Tree): Promise
 };
 
 /** **Whether a leg left work to judge**: commits past its base, or the worker's own uncommitted edits. A report written
- *  from a worker's words stands only on work, as one written from git does (`harness/salvage.ts`): with none there is
- *  nothing to judge, and the leg ends unreported, as it did before. */
+ *  from an implement worker's words stands only on work, as one written from git does (`harness/salvage.ts`): with none
+ *  there is nothing to judge, and the leg ends unreported. A leg whose answer is its product needs none (`report.ts answersOnly`). */
 export const workLeft = async (tree: Tree): Promise<boolean> => {
   const edits = await uncommittedWork(tree.path);
   if (edits.ok && edits.value.trim() !== '') return true;

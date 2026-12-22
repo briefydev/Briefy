@@ -8,18 +8,29 @@
 /** In-flight work per key. A key with nothing running is absent, so the map does not grow with idle repos. */
 const running = new Map<string, Promise<unknown>>();
 
+/** **A turn on `key`, held until given back** — for work that is not one promise, a stream's whole run. `taken`
+ *  resolves, after whatever is queued for `key`, to the function that gives the turn back; `busy` is whether
+ *  something held or awaited the key when it was asked, so a waiter can say it waits. */
+export const turnOf = (key: string): { readonly busy: boolean; readonly taken: Promise<() => void> } => {
+  const before = running.get(key);
+  let giveBack = (): void => undefined;
+  const given = new Promise<void>((resolve) => { giveBack = resolve; });
+  const held = (async () => {
+    await before?.catch(() => undefined);
+    await given;
+  })();
+  running.set(key, held);
+  void held.finally(() => { if (running.get(key) === held) running.delete(key); });
+  return { busy: before !== undefined, taken: (async () => { await before?.catch(() => undefined); return giveBack; })() };
+};
+
 /** Runs `work` after whatever is already queued for `key`, and never before it. A rejection upstream does not
  *  cancel what is waiting: the queue is about ordering, not about outcome, and each caller keeps its own result. */
 export const oneAtATime = async <T>(key: string, work: () => Promise<T>): Promise<T> => {
-  const before = running.get(key);
-  const mine = (async () => {
-    await before?.catch(() => undefined);
-    return work();
-  })();
-  running.set(key, mine);
+  const giveBack = await turnOf(key).taken;
   try {
-    return await mine;
+    return await work();
   } finally {
-    if (running.get(key) === mine) running.delete(key);
+    giveBack();
   }
 };

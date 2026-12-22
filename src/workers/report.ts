@@ -1,11 +1,12 @@
 // A worker's durable output: reports and checkpoints.
 import { z } from 'zod';
-import { objectIn, parsed as parseJson } from '../core/json.js';
+import { objectsIn, parsed as parseJson } from '../core/json.js';
 import { isObject, strictJsonSchema, toJsonSchema } from '../core/schema.js';
 import { clipWords } from '../ui/paint/lay.js';
 import { keptWithCommits, workLeft } from './committed.js';
 import type { Worker, WorkerEvent, SendOptions } from './adapter.js';
 import { findingCheckSchema, REVIEW_CHECK_EXAMPLE } from './review-check.js';
+import { noted, required, salvaged } from './report-salvage.js';
 import type { Mode } from '../core/intent.js';
 import type { Result } from '../core/result.js';
 import { tryAgain } from '../core/fault.js';
@@ -306,16 +307,24 @@ export const reportRefused = (error: string | null): boolean =>
 /** Words that answer, as opposed to a structured report that failed its schema. */
 const isProse = (text: string): boolean => text !== '' && text !== 'null' && !['{', '[', '```'].some((start) => text.startsWith(start));
 
-const finalSource = (raw: unknown, context: ReportContext | undefined): unknown => {
-  if (typeof raw !== 'string') return raw;
+/** An object that says which output it is. */
+const named = (value: unknown): value is Record<string, unknown> => isObject(value) && typeof value['kind'] === 'string';
+
+/** **What a final message may hold, in the order it is read**: the whole of it as JSON; else each object in it wherever
+ *  it starts — a report after "Here is my report:" was read as no report; else, where a report context lets a worker
+ *  finish in prose and it wrote no report object, its words. The kind is decided here: only a message that is its
+ *  object (whole, or opening with it) may leave the kind to the context. An object inside prose without a kind is
+ *  something the answer quotes — a config, an example — and was taken as the report, its words lost. */
+function* finalSources(raw: unknown, context: ReportContext | undefined): Generator {
+  if (typeof raw !== 'string') { yield raw; return; }
   const text = raw.trim();
   const json = parseJson(text);
-  if (json !== null) return json;
-  if (text.startsWith('```')) return objectIn(text);
-  if (context === undefined) return null;
-  if (context.checkpoint === true) return objectIn(text);
-  return isProse(text) ? { kind: 'report', summary: headlineOf(text), notes: text } : null;
-};
+  if (json !== null) { yield json; return; }
+  const prose = isProse(text);
+  let found = false;
+  for (const value of objectsIn(text)) if (!prose || named(value)) { found = true; yield value; }
+  if (!found && context !== undefined && context.checkpoint !== true && prose) yield { kind: 'report', summary: headlineOf(text), notes: text };
+}
 
 const answersContext = (source: Record<string, unknown>, context: ReportContext): boolean => {
   const brief = source['brief'];
@@ -323,8 +332,7 @@ const answersContext = (source: Record<string, unknown>, context: ReportContext)
   return typeof brief === 'string' && (brief.trim() === '' || brief.trim() === context.brief);
 };
 
-const contextualSource = (raw: unknown, context: ReportContext | undefined): unknown => {
-  const source = finalSource(raw, context);
+const contextualSource = (source: unknown, context: ReportContext | undefined): unknown => {
   if (context === undefined || !isObject(source)) return source;
   if (!answersContext(source, context)) return null;
   if (context.checkpoint === true && source['kind'] !== 'checkpoint') return null;
@@ -344,55 +352,28 @@ const unheldIn = (source: unknown): { readonly unheld?: string[] } => {
   return paths.length === 0 ? {} : { unheld: paths };
 };
 
-/** The value without each part an issue names: the item of a list an issue is inside, else the whole field. `kind`
- *  is never dropped: without it nothing says what the output is. */
-const without = (value: Record<string, unknown>, issues: readonly z.core.$ZodIssue[]): Record<string, unknown> => {
-  const items = new Set(issues.flatMap(({ path: [key, at] }) => (typeof key === 'string' && typeof at === 'number' && Array.isArray(value[key]) ? [`${key}:${String(at)}`] : [])));
-  const fields = new Set(issues.flatMap(({ path: [key, at] }) => (typeof key === 'string' && key !== 'kind' && !(typeof at === 'number' && Array.isArray(value[key])) ? [key] : [])));
-  return Object.fromEntries(Object.entries(value).filter(([key]) => !fields.has(key)).map(([key, v]) => [key, Array.isArray(v) ? v.filter((_, i) => !items.has(`${key}:${String(i)}`)) : v]));
-};
-/** **One bad field is not the whole report**: a confidence of 85, a change without its note or a list given as text
- *  was refused with everything else the worker said. Each part the schema refuses is dropped and named, the rest kept;
- *  null only where nothing is left to drop. */
-const salvaged = <T>(schema: z.ZodType<T>, value: Record<string, unknown>): { readonly data: T; readonly dropped: readonly string[] } | null => {
-  const dropped: string[] = [];
-  for (let current = value; ;) {
-    const read = schema.safeParse(current);
-    if (read.success) return { data: read.data, dropped };
-    const next = without(current, read.error.issues);
-    if (JSON.stringify(next) === JSON.stringify(current)) return null;
-    dropped.push(...read.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`));
-    current = next;
-  }
-};
-/** What was dropped, kept in the report's notes, so the trace says why a field the worker wrote is not there. */
-const noted = (output: WorkerOutput, dropped: readonly string[]): WorkerOutput =>
-  dropped.length === 0 || output.kind !== 'report' ? output : { ...output, notes: [output.notes ?? '', `Briefy dropped what the report schema refused — ${dropped.join('; ')}`].filter((n) => n !== '').join('\n\n') };
-
-/** What stands for the one field a kind cannot be read without, where its worker left it out. */
-export const NO_SUMMARY = 'no headline: the report had no summary';
-const REQUIRED: Readonly<Record<WorkerOutput['kind'], readonly [field: string, standIn: string]>> = { report: ['summary', NO_SUMMARY], checkpoint: ['goal', ''] };
-
-/** **The one required field left out is not the whole output**: everything else the worker said is kept, the field
- *  stood in for and named. An output that said nothing else is left to be refused: there is nothing to keep. */
-const required = (said: Record<string, unknown>, kind: WorkerOutput['kind']): { readonly value: Record<string, unknown>; readonly dropped: readonly string[] } => {
-  const [field, standIn] = REQUIRED[kind];
-  const alone = Object.keys(said).every((key) => key === 'kind' || key === 'brief' || key === field);
-  return typeof said[field] === 'string' || alone ? { value: said, dropped: [] } : { value: { ...said, [field]: standIn }, dropped: [`${field}: left out`] };
-};
-
-/** Structured SDK output keeps its schema. Only a report context lets a worker finish with prose; no runner path supplies one since the lean loop was removed. */
-export const parseWorkerOutput = (raw: unknown, context?: ReportContext): WorkerOutput | null => {
+/** One source read against the schema: its output, or null where it does not fit. */
+const outputOf = (raw: unknown, context: ReportContext | undefined): WorkerOutput | null => {
   const source = withChecks(contextualSource(raw, context));
   const findingsValid = isObject(source) && Array.isArray(source['findings'])
     && source['findings'].every((item: unknown) => findingSchema.safeParse(item).success)
     && source['findingsSourceValid'] !== false;
   const value: unknown = withFacts(withFindings(withKinds(source)));
-  const wire = isObject(value) ? salvaged(wireSchema, value) : null;
+  // The kind is decided before the schema salvages a field: only the context may supply it, never a dropped field.
+  const wire = named(value) ? salvaged(wireSchema, value) : null;
   if (wire === null) return null;
   const said = required(defined(wire.data), wire.data.kind);
   const parsed = salvaged(workerOutputSchema, { ...said.value, ...(wire.data.kind === 'report' && !findingsValid ? { findingsSourceValid: false } : {}), ...unheldIn(source) });
   return parsed === null ? null : contextualOutput(noted(parsed.data, [...wire.dropped, ...said.dropped, ...parsed.dropped]), context);
+};
+/** Structured SDK output keeps its schema. Only a report context lets a worker finish with prose; no runner path supplies
+ *  one since the lean loop was removed. The first of a final message's sources that fits the schema is its output. */
+export const parseWorkerOutput = (raw: unknown, context?: ReportContext): WorkerOutput | null => {
+  for (const source of finalSources(raw, context)) {
+    const output = outputOf(source, context);
+    if (output !== null) return output;
+  }
+  return null;
 };
 
 // The worker owns its words; the daemon supplies the committed file list (`committed.ts`).
@@ -401,8 +382,16 @@ type Tree = { readonly path: string; readonly base: string };
 /** What a leg's output comes to at the one boundary every worker passes: the worker's own words, and the files its
  *  report names read from its commits (`committed.ts`). */
 type ReportSave = { readonly beforeReport?: (report: Report) => Promise<Result<unknown, string>> };
-const normalized = async (event: Extract<WorkerEvent, { type: 'output' }>, o: { readonly tree: Tree } & ReportSave): Promise<WorkerEvent> => {
-  if (event.source === 'prose' && !await workLeft(o.tree)) return NO_REPORT_ERROR;
+
+/** **A leg whose answer is its whole product**: only an implement task's work is committed and landed
+ *  (`harness/salvage.ts keepReported`). A review, an investigation, a run or browse task, and an answer session
+ *  leave nothing in git to judge, so a report written from their words stands without it. */
+export const answersOnly = (o: { readonly mode: Mode; readonly answer?: true | undefined }): boolean => o.mode !== 'implement' || o.answer === true;
+
+/** `answersOnly`: set for a leg whose words stand as its report with no work left in git. */
+type Normalize = { readonly tree: Tree; readonly answersOnly?: boolean } & ReportSave;
+const normalized = async (event: Extract<WorkerEvent, { type: 'output' }>, o: Normalize): Promise<WorkerEvent> => {
+  if (event.source === 'prose' && o.answersOnly !== true && !await workLeft(o.tree)) return NO_REPORT_ERROR;
   const kept = event.output.kind === 'report' ? await o.beforeReport?.(event.output) : undefined;
   if (kept !== undefined && !kept.ok) return { type: 'error', message: `reported work was not committed: ${kept.error}` };
   return { ...event, output: await keptWithCommits(event.output, o.tree) };
@@ -419,7 +408,7 @@ const sending = (o: { readonly salvage?: boolean; readonly nativeUsage?: SendOpt
   };
   return Object.keys(settings).length === 0 ? undefined : settings;
 };
-export async function* reportingEvents(worker: Pick<Worker, 'send'>, input: string, o: { readonly signal: AbortSignal; readonly tree: Tree; readonly salvage?: boolean; readonly nativeUsage?: import('../core/native-usage.js').NativeUsageSink; readonly nativeRequest?: SendOptions['nativeRequest']; readonly invocation?: SendOptions['invocation']; readonly callRoom?: SendOptions['callRoom'] } & ReportSave): AsyncIterable<WorkerEvent> {
+export async function* reportingEvents(worker: Pick<Worker, 'send'>, input: string, o: Normalize & { readonly signal: AbortSignal; readonly salvage?: boolean; readonly nativeUsage?: import('../core/native-usage.js').NativeUsageSink; readonly nativeRequest?: SendOptions['nativeRequest']; readonly invocation?: SendOptions['invocation']; readonly callRoom?: SendOptions['callRoom'] }): AsyncIterable<WorkerEvent> {
   for await (const event of worker.send(input, o.signal, undefined, sending(o))) {
     yield event.type === 'output' ? await normalized(event, o) : event;
   }
@@ -479,8 +468,9 @@ export const emptyReport = (over: Partial<Report> = {}): Report => ({ kind: 'rep
 
 const PROSE_NOTE = 'Briefy read this report from the worker’s answer in prose: it gave none in the report schema.';
 /** **A worker's last words in prose, as its report**: a model that answers without the schema, even when asked again,
- *  may still have done the work. The words are kept whole in notes; at the report boundary it stands only on work left
- *  to judge, and its files are read from its commits (`committed.ts`). Confidence 0, as a report written from git has: the repo's checks judge it, and a review given in
+ *  may still have done the work. The words are kept whole in notes; at the report boundary it stands on work left to
+ *  judge, or as the answer of a leg whose answer is its product (`answersOnly`), and its files are read from its commits
+ *  (`committed.ts`). Confidence 0, as a report written from git has: the repo's checks judge it, and a review given in
  *  prose never passes as a clean one (`harness/reviewed.ts`). Null where none of it is prose. */
 export const proseReport = (said: readonly string[]): Report | null => {
   const texts = said.map((t) => t.trim()).filter((t) => t !== '');

@@ -11,7 +11,7 @@
 //  - whether a pause held on a person ever reached the worker: one that never did is no reason to read the leg's own
 //    failure as ours (blocker 3). A pause held only for the leg — taken between legs — was asked of it all the same.
 import type { EventBus } from '../core/events.js';
-import { routeCan, type Capability } from '../workers/adapter.js';
+import { routeCan, type Worker } from '../workers/adapter.js';
 import { err, tryCatch, type Result } from '../core/result.js';
 import { cleanupHold } from '../workers/cleanup.js';
 
@@ -58,9 +58,10 @@ export type Holds = {
 
 /** **What a stop says of a worker that cannot be interrupted** (`RouteControls.stop`): its `interrupt` resolves and
  *  does nothing, so the turn it is running runs to its end and the stop is taken there. Said in the reply to whoever
- *  asked, where it used to read as if the worker had been cut; nothing for a route that ends its turn when asked. */
+ *  asked, where it used to read as if the worker had been cut; nothing for a route that ends its turn when asked, or
+ *  for a leg still waiting its turn on the model, which the stop ends before anything is sent. */
 export const NO_MID_TURN_STOP = ' — this worker cannot be interrupted mid-turn, so it stops when the turn it is running ends';
-export const stopLimit = (capability: Pick<Capability, 'controls'>): string => (routeCan(capability, 'stop') ? '' : NO_MID_TURN_STOP);
+export const stopLimit = (worker: Pick<Worker, 'capability' | 'waitsTurn'>): string => (routeCan(worker.capability, 'stop') || worker.waitsTurn?.() === true ? '' : NO_MID_TURN_STOP);
 
 export const createHolds = (o: { readonly bus: EventBus; readonly waits: (taskId: string) => boolean; readonly interrupt: (taskId: string, how: 'soft' | 'hard') => void | Promise<void> }): Holds => {
   const holds = new Map<string, Hold>();
