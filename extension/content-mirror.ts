@@ -277,8 +277,13 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
     }
     return dup;
   };
-  /** What pressing an element pays with, off the payment script's mark (`content-payment.ts`): nothing without it. */
-  const paidOf = (el: Element): Pick<Ref, 'pays' | 'form'> => { const v = callOn(PAYMENT_MARK, 'of', [el]), form = got(v, 'form'); return { ...(got(v, 'pays') === true ? { pays: true } : {}), ...(Array.isArray(form) ? { form: form.filter((n): n is number => typeof n === 'number') } : {}) }; };
+  /** What pressing an element pays with, off the payment script's mark (`content-payment.ts`). Without the mark nothing
+   *  was read, so the press is held as one that pays. */
+  const paidOf = (el: Element): Pick<Ref, 'pays' | 'form'> => {
+    const v = callOn(PAYMENT_MARK, 'of', [el]), form = got(v, 'form');
+    if (typeof v !== 'object' || v === null) return { pays: true };
+    return { ...(got(v, 'pays') === true ? { pays: true } : {}), ...(Array.isArray(form) ? { form: form.filter((n): n is number => typeof n === 'number') } : {}) };
+  };
   const snapshot = (filter: 'interactive' | 'all'): Answer => {
     const rows = rowsOf(filter), dup = duplicated(rows);
     const refs_: Ref[] = [];
@@ -301,7 +306,7 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
     if (more > 0) lines.push(`+${String(more)} more`);
     const observation = callOn(GUARDS, 'remember', [guards]);
     if (typeof observation !== 'string') return { of: 'error', code: 'stale', text: 'the original observations are not available in this document' };
-    return { of: 'snapshot', refs: refs_.map((ref) => ({ ...ref, observation })), text: lines.join('\n'), more, view: { w: window.innerWidth, h: window.innerHeight }, page: tree.page(), ...(callOn(PAYMENT_MARK, 'payment', []) === true ? { payment: true } : {}) };
+    return { of: 'snapshot', refs: refs_.map((ref) => ({ ...ref, observation })), text: lines.join('\n'), more, view: { w: window.innerWidth, h: window.innerHeight }, page: tree.page(), ...(callOn(PAYMENT_MARK, 'payment', []) !== false ? { payment: true } : {}) };
   };
 
   /** The element a ref names, while it is in the document — any element ever given one, a cover (T37) among

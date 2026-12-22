@@ -540,7 +540,8 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
   outside that form and names it with `form=`. A field inside a web component, and a frame such as a payment
   provider's, belongs to the form it stands in; a button that stands in no form but names one with `form=` also
   submits every field and frame no form owns. A control that is no form control of its own, such as a box made to
-  act as a button or a button inside a web component, submits the form it stands in. What a page's script does on a
+  act as a button or a button inside a web component, submits the form it stands in. A press in no form at all
+  submits the card fields and frames that stand in no form, as a checkout page whose script collects them. What a page's script does on a
   press is not known before it runs, so every press in a form with a card field counts, a radio or a checkbox too,
   and a frame in that form that Briefy cannot read counts as one holding a card field. A press Briefy cannot place on
   an element, such as a key where the plan never put the focus or code run in the page, is held as a payment on any
