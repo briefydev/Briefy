@@ -77,6 +77,21 @@ describe('a guarded path in a writable checkout', () => {
     expect([rules.writes(sub), rules.writes(join(sub, '.claude', 'settings.json')), rules.writes(join(sub, 'notes.md'))]).toEqual([false, false, true]);
   });
 
+  // A guarded name that is a link to nothing is held as itself too, so it cannot be removed and made again as a folder.
+  it('holds a guarded name that is a dangling link at the link and at where it points', async () => {
+    const c = await checkout();
+    const dang = join(c.worktree, 'dang');
+    mkdirSync(dang);
+    const link = join(dang, '.claude');
+    symlinkSync(join(c.worktree, 'nowhere'), link);
+    const at = realpathSync(dang);
+    const p = seatbeltProfile(spec({ worktree: c.worktree, guarded: [link] }));
+    expect(p).toContain(`(subpath "${join(at, '.claude')}")`);
+    expect(p).toContain(`(subpath "${join(realpathSync(c.worktree), 'nowhere')}")`);
+    const rules = jailFor(spec({ worktree: c.worktree, guarded: [link] })).rules;
+    expect([rules.writes(join(link, 'settings.json')), rules.writes(join(dang, 'notes.md'))]).toEqual([false, true]);
+  });
+
   onHost('has them bound as mounts of themselves on bubblewrap, right after the checkout and before a hiding inside it', async () => {
     const c = await checkout();
     const hidden = join(c.worktree, '.github', 'copilot', 'secret');
