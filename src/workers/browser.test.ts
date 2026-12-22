@@ -308,14 +308,17 @@ describe.skipIf(!(await browserInstalled()).ok)('the real headless shell, on a p
     }
   });
 
-  onHost('reads whether a press submits a payment field: in its form, in a frame of another origin inside it, or neither', async () => {
+  onHost('reads whether a press submits a payment field: in the form it owns by the platform, in a frame of another origin inside it, or neither', async () => {
     const provider = await servePage('<input autocomplete="section-card billing CC-CSC">');
     const plain = await servePage('<input autocomplete="email">');
     const elsewhere = (url: string): string => url.replace('127.0.0.1', 'localhost');
     const shop = await servePage(`<form><input autocomplete="cc-number"><button>Continue</button></form>
       <form><iframe src="${elsewhere(provider.url)}"></iframe><button>Place</button></form>
       <form><iframe src="${elsewhere(plain.url)}"></iframe><button>Next</button></form>
-      <form><input autocomplete="email"><button>Buy now</button></form>`);
+      <form><input autocomplete="email"><button>Buy now</button></form>
+      <form id="card"><input autocomplete="cc-exp"></form><form><button form="card">Pay elsewhere</button></form>
+      <input form="wallet" autocomplete="cc-csc"><form id="wallet"><button>Confirm</button></form>
+      <form><input form="away" autocomplete="cc-number"><button>Save</button></form><form id="away"></form>`);
     const opened = await openBrowserSession({ allow: () => false, lift: () => '', shots });
     const session = opened.ok ? opened.value : expect.unreachable(opened.error);
     try {
@@ -325,6 +328,10 @@ describe.skipIf(!(await browserInstalled()).ok)('the real headless shell, on a p
       expect(await read('Place')).toMatchObject(ok({ line: 'button "Place"', pays: true }));
       expect(await read('Next')).toMatchObject(ok({ line: 'button "Next"', pays: false }));
       expect(await read('Buy now')).toMatchObject(ok({ line: 'button "Buy now"', pays: false }));
+      // The form a press submits is its owner, as `form=` names it — never the form it stands in.
+      expect(await read('Pay elsewhere')).toMatchObject(ok({ line: 'button "Pay elsewhere"', pays: true }));
+      expect(await read('Confirm')).toMatchObject(ok({ line: 'button "Confirm"', pays: true }));
+      expect(await read('Save')).toMatchObject(ok({ line: 'button "Save"', pays: false }));
     } finally {
       await session.close();
       for (const page of [shop, provider, plain]) page.server.close();

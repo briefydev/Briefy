@@ -15,7 +15,7 @@ import { keptStep, type Kept, type Print } from './flows.js';
 import type { Hands, Look, Ran } from './hands.js';
 import { chooseRef } from './choose.js';
 import { failedKind, heal, repeatKey, whyLine, type Healing, type Obstacle, type ObstacleKind, type Rung } from './heal.js';
-import { filesUnasked, gated, outcomeOf, targetOf } from './gate.js';
+import { filesUnasked, gated, outcomeOf, paysOf, targetOf } from './gate.js';
 import { planSteps, shownWords, stepSaid, type Before, type PlanStep, type RunStep } from './plan.js';
 import { inScope, isWrite, scopeOf, scopeSaid, siteOf, writesAfter, type Scope } from './scope.js';
 import { consequenceOf } from './simulate.js';
@@ -288,7 +288,7 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
   /** The prediction and its permission outcome, shared by freshly planned and kept steps. */
   const pressAfterLook = async (step: RunStep, at: { readonly line: string; readonly origin: string }): Promise<Stop | null> => {
     const { line, origin } = at;
-    const does = consequenceOf(line);
+    const does = consequenceOf(line, paysOf(s.steps, s.at, s.look));
     // The worker's unsettled prediction reaches the same gate as its tools: ask, or park on full-auto.
     if (!(await carded(step, `${stepSaid(step)} on ${line} at ${origin} — ${does.said}`, does.reach(origin)))) return stop(`${d.profile() === 'full-auto' ? 'not pressed' : 'you refused'} ${stepSaid(step)}: ${does.said}`);
     return cleared();

@@ -9,25 +9,28 @@ const evidence = (over: Partial<Evidence> = {}): Evidence => ({ goal: 'add milk'
 describe('irreversible', () => {
   const SITE = 'https://app.example/';
   it('reads the words that change the world off the element\'s line, for a press only', () => {
-    expect(irreversible({ step: 'click', ref: 'e1' }, 'button "Delete account" [e1]', SITE)).toBe(true);
-    expect(irreversible({ step: 'key', text: 'Enter' }, 'button "Pay now" [e1]', SITE)).toBe(true);
-    expect(irreversible({ step: 'click', ref: 'e1' }, 'button "Save" [e1]', SITE)).toBe(false);
-    expect(irreversible({ step: 'type', ref: 'e1', text: 'delete' }, 'textbox "Delete" [e1]', SITE)).toBe(false);
-    expect(irreversible({ step: 'click', ref: 'e1' }, null, SITE)).toBe(false);
+    expect(irreversible({ step: 'click', ref: 'e1' }, { line: 'button "Delete account" [e1]', where: SITE, pays: false })).toBe(true);
+    expect(irreversible({ step: 'key', text: 'Enter' }, { line: 'button "Pay now" [e1]', where: SITE, pays: false })).toBe(true);
+    expect(irreversible({ step: 'click', ref: 'e1' }, { line: 'button "Save" [e1]', where: SITE, pays: false })).toBe(false);
+    expect(irreversible({ step: 'type', ref: 'e1', text: 'delete' }, { line: 'textbox "Delete" [e1]', where: SITE, pays: false })).toBe(false);
+    expect(irreversible({ step: 'click', ref: 'e1' }, { line: null, where: SITE, pays: false })).toBe(false);
+    // A press the page read as submitting a payment field changes the world whatever its words.
+    expect(irreversible({ step: 'click', ref: 'e1' }, { line: 'button "Continue" [e1]', where: SITE, pays: true })).toBe(true);
     // A hover presses nothing (T41): never irreversible, whatever it is over.
-    expect(irreversible({ step: 'hover', ref: 'e1' }, 'button "Delete account" [e1]', SITE)).toBe(false);
+    expect(irreversible({ step: 'hover', ref: 'e1' }, { line: 'button "Delete account" [e1]', where: SITE, pays: false })).toBe(false);
   });
 
   it('on this machine nothing is irreversible: a Delete on a loopback page is the task\'s own app (task #81)', () => {
     for (const where of ['http://localhost:61570/', 'http://127.0.0.1:3000/todos', 'http://[::1]:8080/']) {
-      expect(changesTheWorld(where, 'button "Delete" [e1]')).toBe(false);
-      expect(changesTheWorld(where, 'button "Pay now" [e1]')).toBe(false);
+      expect(changesTheWorld({ line: 'button "Delete" [e1]', where, pays: false })).toBe(false);
+      expect(changesTheWorld({ line: 'button "Pay now" [e1]', where, pays: false })).toBe(false);
+      expect(changesTheWorld({ line: 'button "Continue" [e1]', where, pays: true })).toBe(false);
     }
-    expect(changesTheWorld('https://github.com/x/y/settings', 'button "Delete this repository" [e1]')).toBe(true);
+    expect(changesTheWorld({ line: 'button "Delete this repository" [e1]', where: 'https://github.com/x/y/settings', pays: false })).toBe(true);
     // Words the money floor reads and the irreversible list does not are still a world change on a real site.
-    expect(changesTheWorld('https://shop.example/', 'button "Charge my card" [e1]')).toBe(true);
+    expect(changesTheWorld({ line: 'button "Charge my card" [e1]', where: 'https://shop.example/', pays: false })).toBe(true);
     // Not a URL at all — an app on a phone — is not this machine.
-    expect(changesTheWorld('com.example.app', 'button "Delete" [e1]')).toBe(true);
+    expect(changesTheWorld({ line: 'button "Delete" [e1]', where: 'com.example.app', pays: false })).toBe(true);
   });
 });
 

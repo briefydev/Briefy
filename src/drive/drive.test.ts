@@ -25,7 +25,8 @@ const FIVE_MS = 5;
 const LINE = /^(\S+) "([^"]*)" \[(e\d+)\]/u;
 
 /** A page as the fake extension mirrors it: its tree lines, its words, where it is. Mutable, so a batch can move it. */
-type Page = { lines: string[]; text: string };
+/** `paying`: the refs whose press the page read as submitting a payment field (`protocol.ts` `pays`). */
+type Page = { lines: string[]; text: string; paying?: readonly string[] };
 type Ran = Extract<Answer, { of: 'run' }>;
 type Rig = { readonly deps: DriveDeps; readonly link: Backend; readonly asked: Asked[]; readonly prompts: string[]; /** What the cheap door was asked: the validator's evidence, the choose rung's table (T47). */ readonly judged: string[]; readonly cards: PermissionRequest[]; readonly logged: string[]; readonly runs: Step[][] };
 type RigOptions = {
@@ -96,7 +97,7 @@ const rig = (o: RigOptions): Rig => {
       case 'navigate':
         return ok({ of: 'navigate', tabId: TAB, url: saidOn(call.url) });
       case 'snapshot':
-        return ok({ of: 'snapshot', refs: refsOf(o.page.lines), text: o.page.lines.join('\n'), more: 0 });
+        return ok({ of: 'snapshot', refs: refsOf(o.page.lines).map((r) => (o.page.paying?.includes(r.ref) === true ? { ...r, pays: true } : r)), text: o.page.lines.join('\n'), more: 0 });
       case 'get_text':
         return ok({ of: 'get_text', title: 'Fixture', text: o.page.text, table: null });
       case 'run':
@@ -1629,6 +1630,18 @@ describe('driveGoal', () => {
     expect(r.cards.map((c) => c.what)).toEqual(['browser: click "Place order" on button "Place order" [e4] at https://app.example — it pays, and nothing here prices that']);
     expect(r.cards.map((c) => c.blastRadius)).toEqual([paymentReach('https://app.example')]);
     expect(r.runs).toEqual([]);
+  });
+
+  it('a press the page read as submitting a payment field is the money card, whatever its words; the same words with none run', async () => {
+    const checkout = (paying: readonly string[]): Page => ({ lines: ['textbox "Card" [e1]', 'button "Continue" [e2]'], text: 'Checkout', paying });
+    const r = rig({ page: checkout(['e2']), plans: [CLICK_WAIT], card: () => false });
+    const held = await outcomeOf(r, ask({ goal: 'finish the checkout' }));
+    expect(held.why).toMatch(/^not pressed click e2: it pays/u);
+    expect(r.cards.map((c) => [c.what, c.blastRadius])).toEqual([['browser: click e2 on button "Continue" [e2] at https://app.example — it pays, and nothing here prices that', paymentReach('https://app.example')]]);
+    expect(r.runs).toEqual([]);
+    const plain = rig({ page: checkout([]), plans: [CLICK_WAIT], card: () => false });
+    await outcomeOf(plain, ask({ goal: 'finish the checkout' }));
+    expect([plain.cards, plain.runs.length]).toEqual([[], 1]);
   });
 
   it('a file goes into a page only when the person\'s words name it or this goal downloaded it: a card where the dial asks, refused on full-auto', async () => {

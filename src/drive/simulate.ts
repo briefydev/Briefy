@@ -14,13 +14,16 @@ const SUBMIT = /\bsubmit\b/iu;
  *  that addresses it — and **never on this machine**: a page on loopback is the task's own app, its state is the
  *  diff, and the diff is the review (task #81; the owner, 2026-09-20). The one reading for the driver's steps and
  *  the worker's click tool (`workers/browser-tool.ts`): the two hands agree on what a press can do. */
-export const changesTheWorld = (where: string, line: string | null): boolean => line !== null && !isLoopbackUrl(where) && (IRREVERSIBLE.test(line) || movesMoney(line) || SUBMIT.test(line));
+/** A press as it is read: the line the tree lists its control under, where the page is, and whether the page read it
+ *  as submitting a payment field. */
+type Press = { readonly line: string | null; readonly where: string; readonly pays: boolean };
+export const changesTheWorld = ({ line, where, pays }: Press): boolean => line !== null && !isLoopbackUrl(where) && (pays || IRREVERSIBLE.test(line) || movesMoney(line) || SUBMIT.test(line));
 
 /** Whether a step presses something that cannot be taken back, read from the line the tree lists it under. A
  *  hover (T41) presses nothing: never. */
 /** The steps that press: a click, a tap, a key — and the browser's own hands' press and keys (2026-09-24). */
 const PRESSES: ReadonlySet<PlanStep['step']> = new Set(['click', 'tap', 'key', 'pointer', 'keys']);
-export const irreversible = (s: PlanStep, line: string | null, where: string): boolean => PRESSES.has(s.step) && changesTheWorld(where, line);
+export const irreversible = (s: PlanStep, press: Press): boolean => PRESSES.has(s.step) && changesTheWorld(press);
 
 /** What such a press does, as its card says it and as the gate reads it from the reach: money as money, anything else
  *  as a decision that is yours. */

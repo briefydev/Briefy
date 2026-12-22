@@ -30,6 +30,11 @@ const bodyLines = (s: Snapshot): readonly string[] => {
   return s.more > 0 ? lines.slice(0, -1) : lines;
 };
 
+/** A press's payment fact with its frames' (`protocol.ts` `pays`): one that submits a form pays where a frame inside
+ *  that form holds a payment field; one with no form, where anything on the page does. */
+const paying = (s: Snapshot | null | undefined): boolean => s?.payment === true;
+const formPays = (r: Ref, frames: ReadonlyMap<number, Snapshot | null>): Ref => (r.form?.some((n) => paying(frames.get(n))) === true ? { ...r, pays: true } : r);
+
 /** The top's rows with each frame's under its iframe's line: the frames' refs moved by the iframe's box, their
  *  lines indented one step deeper; an iframe with no frame under it — none named, or one that did not answer —
  *  says `(closed)`. `frames` holds each frame's tree already merged, by the number the iframe row `holds`. */
@@ -43,7 +48,7 @@ export const merged = (top: Snapshot, frames: ReadonlyMap<number, Snapshot | nul
   for (const line of bodyLines(top)) {
     const ref = refOfLine(line);
     const row = ref === null ? undefined : byRef.get(ref);
-    if (row !== undefined) refs.push(row);
+    if (row !== undefined) refs.push(formPays(row, frames));
     const tree = under(row);
     if (tree === undefined || row === undefined) lines.push(line);
     else if (tree === null) lines.push(`${line}${CLOSED}`);
@@ -53,7 +58,8 @@ export const merged = (top: Snapshot, frames: ReadonlyMap<number, Snapshot | nul
       more += tree.more;
     }
   }
-  return withFoot(top, refs, lines, more);
+  const payment = paying(top) || [...frames.values()].some(paying);
+  return withFoot({ ...top, ...(payment ? { payment } : {}) }, refs.map((r) => (payment && r.form === undefined ? { ...r, pays: true } : r)), lines, more);
 };
 
 /** The page's caps, once, over the merged tree (T38: `SNAPSHOT_REFS` and `SNAPSHOT_CHARS` are the page's, not a

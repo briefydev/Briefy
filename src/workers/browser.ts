@@ -12,10 +12,11 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import type { Browser, BrowserContext, FrameLocator, Locator, Page } from 'playwright-core';
+import type { Browser, BrowserContext, FrameLocator, JSHandle, Locator, Page } from 'playwright-core';
 import { BROWSER } from '../core/budgets.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { lookScript } from '../browser/page-scripts.js';
+import { PAYMENT_FIELD } from '../browser/protocol.js';
 import { isLoopback } from '../core/hosts.js';
 import { pageControls } from './browser-controls.js';
 import { browserProxy, type Reach } from './browser-proxy.js';
@@ -147,10 +148,6 @@ const onlyAllowed = async (context: BrowserContext, open: Reach): Promise<void> 
   await context.routeWebSocket(/./u, (socket) => { if (open('WS', socket.url())) socket.connectToServer(); else void socket.close(); });
 };
 
-/** The autofill field names the HTML standard gives a payment's fields, each matched as a whole token. */
-const PAYMENT_FIELD = ['cc-name', 'cc-given-name', 'cc-additional-name', 'cc-family-name', 'cc-number', 'cc-exp', 'cc-exp-month', 'cc-exp-year', 'cc-csc', 'cc-type', 'transaction-currency', 'transaction-amount']
-  .map((name) => `[autocomplete~="${name}" i]`).join(', ');
-
 /** Whether a part of a page, or a frame inside it at any depth and of any origin, holds a payment field. */
 const holdsPaymentField = async (scope: Locator | FrameLocator): Promise<boolean> => {
   if (await scope.locator(PAYMENT_FIELD).count() > 0) return true;
@@ -168,11 +165,39 @@ const placeIn = (node: unknown): string => {
   return at.join('.');
 };
 
-/** What a press submits: the control's form, else its whole page — a pay button outside a form submits the card
- *  fields its script collects, often in a payment provider's frame. */
-const submittedBy = async (page: Page, control: Locator): Promise<Locator> => {
-  const form = control.locator('xpath=ancestor::form[1]');
-  return await form.count() > 0 ? form : page.locator(':root');
+/** A press's form owner, as the platform names it: the form its `form=` attribute names, else the form around a
+ *  form-associated control; null for any other element. Run in the page, so it reads the DOM through `Reflect`. */
+const formOwnerOf = (node: unknown): unknown => {
+  const owner: unknown = Reflect.get(Object(node), 'form');
+  return typeof owner === 'object' ? owner : null;
+};
+const isNull = (value: unknown): boolean => value === null;
+/** Whether one of these fields is owned by the form, wherever in the document it stands. Run in the page. */
+const ownedBy = (fields: readonly unknown[], form: unknown): boolean => fields.some((f) => Reflect.get(Object(f), 'form') === form);
+/** Which of these frames stand inside the form, shadow roots crossed. Run in the page. */
+const insideOf = (frames: readonly unknown[], form: unknown): readonly boolean[] => frames.map((f) => {
+  for (let n: unknown = f; typeof n === 'object' && n !== null; n = Reflect.get(n, 'parentNode') ?? Reflect.get(n, 'host')) if (n === form) return true;
+  return false;
+});
+
+/** Whether a press submits a payment field. One with a form owner submits that form's fields, wherever they stand, and
+ *  the frames inside it; one with none submits the whole page — a pay button outside a form submits the card fields
+ *  its script collects, often in a payment provider's frame. */
+const formPays = async (page: Page, owner: JSHandle): Promise<boolean> => {
+  if (await page.locator(PAYMENT_FIELD).evaluateAll(ownedBy, owner)) return true;
+  const frames = page.locator('iframe, frame');
+  for (const [i, inside] of (await frames.evaluateAll(insideOf, owner)).entries()) {
+    if (inside && await holdsPaymentField(frames.nth(i).contentFrame())) return true;
+  }
+  return false;
+};
+const submitsPayment = async (page: Page, control: Locator): Promise<boolean> => {
+  const owner = await control.evaluateHandle(formOwnerOf);
+  try {
+    return await owner.evaluate(isNull) ? await holdsPaymentField(page.locator(':root')) : await formPays(page, owner);
+  } finally {
+    await owner.dispose();
+  }
 };
 
 /** One session: one browser, one ephemeral context, one page. Opened on the first act, closed with the task. */
@@ -236,7 +261,7 @@ export const openBrowserSession = async (o: SessionOptions): Promise<Result<Brow
       if (!named.ok && await el.count().catch(() => undefined) === 0) return err({ missing: named.error });
       if (!named.ok) return named;
       // A press whose page cannot be read for payment fields is held as one that pays: nothing shows it does not.
-      const pays = await tryCatch(async () => holdsPaymentField(await submittedBy(page, el))), place = await tryCatch(() => el.evaluate(placeIn));
+      const pays = await tryCatch(() => submitsPayment(page, el)), place = await tryCatch(() => el.evaluate(placeIn));
       return ok({ line: named.value, pays: !pays.ok || pays.value, place: place.ok ? place.value : '' });
     },
     type: (selector, text) => said(async () => {

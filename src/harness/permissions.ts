@@ -8,7 +8,6 @@ import type { EventBus } from '../core/events.js';
 import { taskIn, type Store } from '../memory/store.js';
 import { UNANSWERED_CALL, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
 import { GRANT, WORKER } from '../core/budgets.js';
-import { movesMoney } from '../core/money.js';
 import { cardId, EDIT_PREFIX, NO_CLIENT, UNASKED, WITHDRAWN, type Asker } from './ask.js';
 import { browserChangesTheWorld, commandOf, paysByGoal, rulingUnder, shellGrantTarget, type Profile } from './modes.js';
 import { oneSpaced } from './shell-line.js';
@@ -175,7 +174,7 @@ const heldPage = (req: PermissionRequest): Held | null => {
   const origin = changesTheWorldOn(req);
   const site = openSite(`${origin ?? ''} ${req.what} ${JSON.stringify(req.input)}`);
   if (site === null) return null;
-  if (paysByGoal(req) || paysOn(req) || movesMoney(req.what)) return { because: 'money', why: `it would pay at ${site === '' ? 'a site Briefy cannot name' : site}`, lift: OFF_THE_DIAL };
+  if (paysByGoal(req) || paysOn(req)) return { because: 'money', why: `it would pay at ${site === '' ? 'a site Briefy cannot name' : site}`, lift: OFF_THE_DIAL };
   return origin === null ? null : { because: 'outward', why: `it changes ${origin}`, lift: OFF_THE_DIAL };
 };
 

@@ -181,6 +181,40 @@ onHost('descendant names preserve content order, composed children and stale-cli
   expect(groups.flatMap((g) => g.samples.map((sample) => [sample.caseId, sample.ok]))).toEqual([['content-names', true]]);
 }, 120_000);
 
+// The paired browser reads a press's payment fact as the worker's own browser does (`workers/browser.ts`): the form
+// the press owns by the platform, the fields that form owns wherever they stand, the frames inside it — and with no
+// form, the whole page.
+const checkoutPage = fixturePage('Checkout', `<main>
+<form><input autocomplete="cc-number" aria-label="Card"><button>Continue</button></form>
+<form><iframe src="/card" title="Provider"></iframe><button>Place</button></form>
+<form><iframe src="/plain" title="Plain"></iframe><button>Next</button></form>
+<form id="card"><input autocomplete="cc-exp" aria-label="Expiry"></form><form><button form="card">Pay elsewhere</button></form>
+<form><input form="away" autocomplete="cc-csc" aria-label="Code"><button>Save</button></form><form id="away"></form>
+<a href="/home">Home</a>
+</main>`);
+const plainCheckout = fixturePage('Plain checkout', '<main><form><iframe src="/plain" title="Plain"></iframe><button>Next</button></form><a href="/home">Home</a></main>');
+
+onHost('a press pays where its form, the frames inside it, or with no form the page, holds a payment field', async () => {
+  const routes = { '/': checkoutPage, '/plain-checkout': plainCheckout, '/card': fixturePage('Card', '<input autocomplete="section-pay cc-csc" aria-label="CVC">'), '/plain': fixturePage('Plain', '<input autocomplete="email" aria-label="Email">') };
+  const groups = await onStand('page-payment', () => serveApp({ routes }), (s, _chrome, f) => [
+    ['payment', async () => {
+      const paid = async (path: string): Promise<readonly (readonly [string, boolean])[]> => {
+        const opened = await tabRead(s, `${f.origin}${path}`);
+        if (!opened.ok) throw new Error(opened.error);
+        try {
+          const look = await opened.value.tab.look();
+          if (!look.ok) throw new Error(look.error);
+          return look.value.kept.refs.filter((r) => r.role === 'button' || r.role === 'link').map((r) => [r.name, r.pays === true] as const);
+        } finally { opened.value.tab.close(); }
+      };
+      expect(await paid('/')).toEqual([['Continue', true], ['Place', true], ['Next', false], ['Pay elsewhere', true], ['Save', false], ['Home', true]]);
+      expect(await paid('/plain-checkout')).toEqual([['Next', false], ['Home', false]]);
+      return held([['payment facts', true]]);
+    }],
+  ]);
+  expect(groups.flatMap((g) => g.samples.map((sample) => [sample.caseId, sample.ok]))).toEqual([['payment', true]]);
+}, 120_000);
+
 const savePage = fixturePage('Save', `<main>
 <button id="template">Save as template</button> <button id="draft">Save draft</button> <button id="exact" hidden>Save</button>
 <button id="under">Send</button>

@@ -12,7 +12,7 @@
 import { homedir } from 'node:os';
 import { basename, extname } from 'node:path';
 import { isHand, pathOf, type HandStep, type Point } from '../browser/hand-steps.js';
-import { REF_IN_LINE } from '../browser/frames.js';
+import { REF_IN_LINE, refOfLine } from '../browser/frames.js';
 import { isLoopbackUrl } from '../core/hosts.js';
 import type { Look } from './hands.js';
 import { lineOf } from './heal.js';
@@ -117,13 +117,21 @@ const unread = (steps: readonly PlanStep[], at: number, look: Look): boolean => 
   return focus.length === 0 || focus.some((line) => (isField(line) ? sendsFrom(s.text, elementOf(line)) : !PRESSING.test(s.text)));
 };
 
-/** The words a step will hit, as the tree lists them — null when it names nothing the screen or the plan can say. */
-export const targetOf = (steps: readonly PlanStep[], at: number, look: Look): string | null => {
+/** The lines a step will hit, as the tree lists them. */
+const targetLines = (steps: readonly PlanStep[], at: number, look: Look): readonly string[] => {
   const s = steps[at];
   const key = s?.step === 'key' || s?.step === 'keys' ? s.text : null;
-  const lines = s === undefined ? [] : key === null ? namedBy(s, look) : MOVES.test(key) ? [] : focusOf(steps, at, look);
+  return s === undefined ? [] : key === null ? namedBy(s, look) : MOVES.test(key) ? [] : focusOf(steps, at, look);
+};
+/** The words a step will hit — null when it names nothing the screen or the plan can say. */
+export const targetOf = (steps: readonly PlanStep[], at: number, look: Look): string | null => {
+  const lines = targetLines(steps, at, look);
   return lines.length === 0 ? null : lines.join(' · ');
 };
+/** Whether a step's press submits a payment field, as the page itself was read (`protocol.ts` `pays`): any element it
+ *  lands on. A screen that carries no such fact — a phone's — says no. */
+export const paysOf = (steps: readonly PlanStep[], at: number, look: Look): boolean =>
+  targetLines(steps, at, look).map(refOfLine).some((ref) => ref !== null && look.kept.refs.some((r) => r.ref === ref && r.pays === true));
 
 /** The presses with no words of their own: what their plan says of them is all there is to read. */
 const WORDLESS: ReadonlySet<string> = new Set(['key', 'keys', 'pointer', 'code']);
@@ -131,7 +139,7 @@ const WORDLESS: ReadonlySet<string> = new Set(['key', 'keys', 'pointer', 'code']
 /** Whether a step off this machine is one to read (`gated`). */
 const readsOff = (s: PlanStep, at: { readonly steps: readonly PlanStep[]; readonly at: number; readonly look: Look; readonly full: boolean }): boolean => {
   if (s.step === 'code' && !at.full) return true;
-  return irreversible(s, targetOf(at.steps, at.at, at.look), at.look.where) || (outcomeOf(s) !== '' && WORDLESS.has(s.step)) || unread(at.steps, at.at, at.look);
+  return irreversible(s, { line: targetOf(at.steps, at.at, at.look), where: at.look.where, pays: paysOf(at.steps, at.at, at.look) }) || (outcomeOf(s) !== '' && WORDLESS.has(s.step)) || unread(at.steps, at.at, at.look);
 };
 
 /** Whether a step is read before it runs: any step its plan says removes something, and — off this machine (`own`:
