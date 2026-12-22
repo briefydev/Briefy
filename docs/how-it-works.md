@@ -1066,8 +1066,12 @@ When you open a CLI yourself, more of it is yours:
   one more question is asked of that red, below: was it there before the task began. A failure alone, a run
   with no tests, or missing isolation evidence cannot establish timeout recovery. A whole-check execution timeout
   is not retried through this recovery path.
-- **Nothing committed goes back at once.** A task whose branch changes no file beyond its base is sent back without
-  running any check: they would run on a tree identical to the base.
+- **A branch with no change is never done on its word alone.** Where the report lists changed files and the branch
+  changes none beyond its base, or the checkout holds uncommitted files, the task is sent back at once without running
+  any check. Where the report lists no change, each declared check runs once on the tree as it stands. The task then
+  ends `nothing to do here`, and its note names the checks that passed, the ones that ran past their time limit, and
+  the ones that were red before the task began. A red check that is the task's own, below, sends the report back
+  instead.
 - **A check that was already red is not the task's.** When a check refuses a report, Briefy runs that check once more on
   the commit the task started from, on the failing files alone where the check names them. Every failing case failing
   there too, by its full name, or the same words from a run that names no case or never started, means the failure was
@@ -1075,8 +1079,13 @@ When you open a CLI yourself, more of it is yours:
   `still red, as before: 2 tests already failing on main`. It is still red, so full-auto does not merge it;
   where the run counts no cases, or was stopped at its time limit, it says
   `accepted over red checks: test — the verifier: test failed the same way before this task began`.
+  A check the task's own `Done when` names is never set apart this way. A `Done when:` line that is a declared check's
+  name or its command, whole and exactly as `.briefy.json` has it (`Done when: test`, `Done when: npm test`), says the
+  task is there to turn that check green, so a red there goes back to the worker however long it has been red. Briefy
+  compares the line with the declared name and command and reads no other words of the brief for this.
 - **Any other red goes back to the agent that did the work**, with the check's own output, for at most two more tries:
-  a new failing case, a failing test the task itself changed, or a run on the starting commit that could not be read.
+  a new failing case, a failing test the task itself changed, a check the task's `Done when` names, or a run on the
+  starting commit that could not be read.
   The same check failing with the same output twice ends the tries. Then a card comes up where you can be asked:
   **retry** sends the work back again and **accept** takes it as done; with nobody to ask the task ends with what the
   check said, its branch kept. Briefy files no other task to find whose fault a failure is, and repairs no branch on its own.

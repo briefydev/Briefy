@@ -173,18 +173,21 @@ const timedOut = async (o: Deps, p: Task, { v, report }: Refused): Promise<Next>
   }
 };
 
-/** **An honest empty branch**: the report claims no change, and the one check that refused it is `committed`, saying the
- *  branch holds nothing. That is the worker's answer, whatever words its summary opens with — the first line of the summary
- *  is what the note quotes. A claimed change, a dirty tree or any other red check goes to normal recourse. */
-const EMPTY = /^(?:nothing|no change) was committed —/u;
-const honestlyEmpty = (failed: readonly Check[]): boolean => failed.length > 0 && failed.every((c) => c.name === 'committed' && EMPTY.test(c.evidence));
+/** **An honest empty branch**: the report claims no change, and all that refuses it is `committed`, saying the branch holds
+ *  nothing (`verify.ts Check.empty`); a check that only ran past its time proved nothing of a tree nobody changed. The
+ *  summary's first line is what the note quotes, whatever its words. Anything else goes to normal recourse. */
 const noChangeReason = ({ v, report }: Refused): string | undefined => {
-  const claimed = report.changes.length + (report.unheld?.length ?? 0);
-  if (claimed !== 0 || !honestlyEmpty(v.checks.filter((c) => !c.ok))) return undefined;
-  return report.summary.trim().split('\n')[0]?.trim() ?? '';
+  const claimed = report.changes.length + (report.unheld?.length ?? 0), failed = v.checks.filter((c) => !c.ok && !onlyLate(c));
+  return claimed !== 0 || failed.length === 0 || !failed.every((c) => c.empty === true) ? undefined : (report.summary.trim().split('\n')[0]?.trim() ?? '');
 };
-/** The note an honest empty branch ends with, quoting the worker's first line where it wrote one. */
-const noChangeNote = (why: string): string => (why === '' ? 'nothing to do here — finished with no change' : `nothing to do here: “${why}” — finished with no change`);
+const namedAs = (checks: readonly Check[], said: string): string => (checks.length === 0 ? '' : `${checks.map((c) => c.name).join(', ')} ${said}`);
+/** An honest empty branch ends the task with its report and a note on its row, never a pause: the worker's first line,
+ *  then what the project's checks said of the unchanged tree. `apart`: the ones red there before the task began. */
+const unchanged = (o: Deps, p: Task, { v, report }: Refused, apart = ''): Next | undefined => {
+  const why = noChangeReason({ v, report }), ran = v.checks.filter((c) => c.declared === true); if (why === undefined) return undefined;
+  const said = [namedAs(ran.filter((c) => c.ok && c.ungated !== true), 'passed on the unchanged tree'), namedAs(ran.filter((c) => !c.ok && onlyLate(c)), 'ran past its time limit and proved nothing'), apart].filter((line) => line !== '');
+  o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: [`nothing to do here${why === '' ? '' : `: “${why}”`} — finished with no change`, ...said].join('; ') }); return { outcome: ok(report) };
+};
 
 /** A refusal whose red checks only ran past their time proved nothing either way: it goes to `timedOut`, not the judge. */
 const unprovedRefusal = (o: Deps, p: Task, refused: Refused): Promise<Next> | undefined => (lateOnly(refused.v) ? timedOut(o, p, refused) : undefined);
@@ -193,9 +196,7 @@ const unprovedRefusal = (o: Deps, p: Task, refused: Refused): Promise<Next> | un
  *  one the next round is counted against. */
 export const afterRefusal = async (o: Deps, p: Task, refused: Refused, l: Refusals): Promise<Next> => {
   const on = { ...o, renew: () => { renewAttempts(o, p, l); } };
-  const { v } = refused, why = noChangeReason(refused);
-  // An honest empty branch ends the task with its report, a note on its row — never a pause.
-  if (why !== undefined) { o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: noChangeNote(why) }); return { outcome: ok(refused.report) }; }
+  const { v } = refused, idle = unchanged(o, p, refused); if (idle !== undefined) return idle;
   // Timeouts alone are no failure to judge, and a run again on them is not a round counted against the work. A scoped
   // check killed at its cap is one too (10-28/29: six holds "named no failing test file" on near runs killed at 5 min,
   // probed as failed tests): `Verification.timedOut` leaves it out, as nothing then proved the work, so it is read here.
@@ -217,7 +218,8 @@ const judged = async (o: Deps, p: Task, refused: Refused, round: Round): Promise
 };
 
 /** **The checks already red before the task are set apart, said once; the rest is the worker's.** Nothing left, the report
- *  is taken and said still red, as before: the merge waits on the person, as for any red declared check. */
+ *  is taken and said still red, as before: the merge waits on the person, as for any red declared check. Only its empty
+ *  branch left, a no-change report ends with them named. One the task's Done when names is never set apart (`base-red.ts`). */
 const answered = async (o: Deps, p: Task, refused: Refused, at: Round): Promise<Next> => {
   const reds = refused.v.checks.filter((c) => !c.ok);
   const before = await (o.onBase ?? baseRedOn(o.store))(p.taskId, reds.filter((c) => !onlyLate(c)));
@@ -228,6 +230,7 @@ const answered = async (o: Deps, p: Task, refused: Refused, at: Round): Promise<
   // Counted as before only where they are counted and ran to their end; else it is said as taken over a red check.
   const pass = before.red.every((r) => r.tests > 0) && cut.length === 0 ? { onBase: { tests, branch: before.branch } } : {};
   if (reds.every((c) => apart.has(c.name))) return acted(o, p, refused, { kind: 'accept', why, by: 'verifier', ...pass });
+  const left = { ...refused, v: { ...refused.v, checks: refused.v.checks.filter((c) => !apart.has(c.name)) } }, idle = unchanged(o, p, left, why); if (idle !== undefined) return idle;
   o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: `${why} — not sent back to the worker` });
-  return judged(o, p, { ...refused, v: { ...refused.v, checks: refused.v.checks.filter((c) => !apart.has(c.name)) } }, at);
+  return judged(o, p, left, at);
 };

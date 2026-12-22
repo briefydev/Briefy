@@ -47,8 +47,8 @@ import { probeIn } from './kept-probe.js';
  *  `picked`: the test files its selection picked (`verify-scope.ts scopedCheck`). `ranMs` and `load` (the one-minute load
  *  average at its start and end, `check-lane.ts runCheck`) tell a cap kill from a slow file, a loaded machine or a hang.
  *  `execution`: cases actually started by file, files red at setup before any case, and files omitted by selection;
- *  absent on older evidence, which cannot establish execution. */
-export type Check = { readonly name: string; readonly ok: boolean; readonly evidence: string; readonly exit?: number | null; readonly firstError?: string; readonly warning?: true; readonly ungated?: true; readonly timedOut?: true; readonly notChecked?: true; readonly scoped?: true; readonly failing?: readonly string[]; readonly tests?: true; readonly unrun?: true; readonly reused?: true; readonly redCases?: readonly RedCase[]; readonly ranMs?: number; readonly picked?: readonly string[]; readonly load?: RunLoad; readonly proof?: GateProof; /** The project's own word asked for it: its `.briefy.json`, at the base or on the branch. */ readonly declared?: true; /** Its own files this task changed, run as the base has them (`workers/check-files.ts`). */ readonly pinned?: readonly string[]; readonly execution?: import('../core/events.js').CheckExecution; /** The files it is declared to keep, as kept (`kept.ts`). */ readonly kept?: readonly import('../core/events.js').KeptFile[] };
+ *  absent on older evidence, which cannot establish execution. `empty`: `committed`, red only because the branch holds nothing beyond its base, on a clean tree. */
+export type Check = { readonly name: string; readonly ok: boolean; readonly evidence: string; readonly empty?: true; readonly exit?: number | null; readonly firstError?: string; readonly warning?: true; readonly ungated?: true; readonly timedOut?: true; readonly notChecked?: true; readonly scoped?: true; readonly failing?: readonly string[]; readonly tests?: true; readonly unrun?: true; readonly reused?: true; readonly redCases?: readonly RedCase[]; readonly ranMs?: number; readonly picked?: readonly string[]; readonly load?: RunLoad; readonly proof?: GateProof; /** The project's own word asked for it: its `.briefy.json`, at the base or on the branch. */ readonly declared?: true; /** Its own files this task changed, run as the base has them (`workers/check-files.ts`). */ readonly pinned?: readonly string[]; readonly execution?: import('../core/events.js').CheckExecution; /** The files it is declared to keep, as kept (`kept.ts`). */ readonly kept?: readonly import('../core/events.js').KeptFile[] };
 /** `ungated`: no check ran for real, so the work is done and nothing proved it — said so on the task's row, never
  *  `verified` (`ui/forms.ts`). `timedOut`: refused by checks killed at their cap and nothing else — the owner's card to
  *  accept or run again, never a failed task (`recourse.ts`).
@@ -269,8 +269,7 @@ const answersIts = (id: string, report: Report): readonly Check[] => {
   return [warned('brief', answersBrief(claimed, id) ? null : `the report answers ${clip(claimed)}, not this brief`, namesABrief(claimed) ? 'the report answers this brief' : 'the report names no brief')];
 };
 
-/** What the mode asks of the log — and, when it asks for a commit, how many changes the report claimed, so the
- *  refusal can name the files that are not there. A docs pass that reports no changes may leave no commit (S225). */
+/** What the mode asks of the log, and for a commit how many changes the report claimed: the refusal names the files that are not there. */
 /** One answer and what it rests on. */
 type Said = { readonly ok: boolean; readonly evidence: string; /** Nothing beyond the base was committed. */ readonly empty?: true };
 type Wants = { readonly wants: 'no commit' } | { readonly wants: 'a commit'; readonly claimed: number };
@@ -287,7 +286,7 @@ const UNDONE = 'where taking the change out is what was asked, commit nothing mo
 
 /** The two ways a branch can hold nothing beyond its base: with a report that claims changes anyway, and honestly. Both
  *  are a refusal, and the sentence says which one it is rather than accusing every empty branch of lying. `count`: its
- *  commits, where it has any and they come to no change. Its opening is `recourse.ts`'s too (`noChangeReason`). */
+ *  commits, where it has any and they come to no change. */
 const nothingCommitted = (claimed: number, count: number): string => {
   const said = claimed === 0 ? 'so there is nothing to merge' : `and the report names ${String(claimed)} changed ${claimed === 1 ? 'file' : 'files'} that are not on it`;
   return count === 0 ? `${EMPTY_BRANCH}, ${said}` : `${NO_CHANGE}, ${said}; ${UNDONE}`;
@@ -319,12 +318,7 @@ const changedSince = async (o: { readonly cwd: string; readonly base: string; re
 };
 
 /** What a branch added since it forked, read in the direction the mode asks for: a review must add nothing, an
- *  implement task must add something. The polarity belongs to the caller:
- *  sharing one `ok` between the contracts is how this went wrong — until 2026-09-05 the count was asked only on the review path, so
- *  "branch has a commit" (plan.md §0.1) was never asked of the one mode that writes code. A branch with zero
- *  commits passed with "working tree clean" and "0 changed paths all reported", reached `done`, and was merged as a
- *  no-op with its invented `changes[]` believed wholesale (R29: the gate was a promise no caller fed).
- *
+ *  implement task must add something. The polarity belongs to the caller: one `ok` shared by both contracts asks neither.
  *  No base recorded refuses nothing in either direction: without a fork point the question cannot be asked, and the
  *  base is the harness's to record, never the worker's to choose — the same answer the summary check gives. */
 const committedSince = async (o: { readonly cwd: string; readonly base: string } & Wants): Promise<Said> => {
@@ -339,7 +333,7 @@ const committedSince = async (o: { readonly cwd: string; readonly base: string }
 /** The working tree and the commit log as one verdict, for the two modes that both read them (R7). An uncommitted
  *  edit is said first because it is the thing to do next; what the log holds only means anything once the tree has
  *  nothing left in it. */
-const treeAndLog = (name: string, tree: Check, commits: Said): Check => ({ name, ok: tree.ok && commits.ok, evidence: tree.ok ? commits.evidence : tree.evidence });
+const treeAndLog = (name: string, tree: Check, commits: Said): Check => ({ name, ok: tree.ok && commits.ok, evidence: tree.ok ? commits.evidence : tree.evidence, ...(tree.ok && commits.empty === true ? { empty: true as const } : {}) });
 
 /** A review is verified too, by its own contract (A3): it read the change, it changed nothing, and every finding
  *  says where it is — a blocker without a file and a line is not something a fix task can act on.
@@ -409,12 +403,6 @@ export const repoChecks = async (cwd: string, base: string, jail: Jail): Promise
   return recordedGate({ ...where, checks: gate, kind: 'full' }, () => inSeries(gate, wholeRun(cwd, gated, receiptsFor(where))));
 };
 
-/** Implement mode is verified by the repo: something committed and nothing left uncommitted, every declared check
- *  green, every change reported.
- *  The checks come from the base commit (M11.3), and a declaration that cannot be read fails the gate. Nothing to run
- *  used to fail it too — a green by absence was how every non-Node repo passed with red tests — and the front then
- *  committed `{"checks": []}` to get past it, which was a green by absence with the person's name on it (row 41).
- *  Now a gate that runs nothing holds and says so: `ungated` on the contract and on the verdict, never a plain pass. Investigate and browse produce reports, not code. */
 /** A run task is asked to run something and say what happened; there is nothing to commit and nothing to diff —
  *  and, where it asked for a test, the browser's findings ride along as checks that never refuse (T5, D9).
  *  Investigate and browse produce reports, not code. */
@@ -426,13 +414,22 @@ const installedFor = (cwd: string, repo: string | undefined, own: VerifyInput['o
 /** The contract's line, with what was installed for the checks where anything was. */
 const saidInstalled = (contract: Check, installed: string): Check => (installed === '' ? contract : { ...contract, evidence: `${contract.evidence} · ${installed}` });
 
+/** **An empty branch goes back at once where its report names changes, or its tree holds some**: no check would say more.
+ *  Null where it holds work, or its report claims none on a clean tree: saying so proves nothing, so its checks run (`gate-run.ts`). */
+const bareRefusal = async (o: Pick<VerifyInput, 'cwd' | 'report'> & { readonly repo: string | undefined }, log: Said): Promise<Check | null> => {
+  const bare = log.empty === true ? treeAndLog('committed', await clean(o.cwd, o.repo), log) : null;
+  return bare?.empty === true && claimedBy(o.report) === 0 ? null : bare;
+};
+
+/** Implement mode is verified by the repo: something committed and nothing left uncommitted, every declared check
+ *  green, every change reported. The checks come from the base commit, and a declaration that cannot be read fails the
+ *  gate. One that runs nothing holds and says so: `ungated` on the contract and on the verdict, never a plain pass. */
 export const verifyWorktree = async ({ cwd, base, mode, report, jail, briefId = '', repo, browse, full, goalTests, checksRef, ownInstall, sentBack }: VerifyInput): Promise<Verification> => {
   const answers = answersIts(briefId, report);
   if (mode === 'review') return reviewed({ cwd, base, report, repo, sentBack });
   if (mode !== 'implement') return reported(mode, browse);
   const log = await committedSince({ cwd, base, wants: 'a commit', claimed: claimedBy(report) });
-  // Nothing committed goes back at once: the checks would run on a tree identical to its base.
-  if (log.empty === true) return { passed: false, checks: [...answers, treeAndLog('committed', await clean(cwd, repo), log)] };
+  const bare = await bareRefusal({ cwd, repo, report }, log); if (bare !== null) return { passed: false, checks: [...answers, bare] };
   // A worker that added a package changed the lockfile under the packages the checkout was cut with: the right ones
   // first, or the checks run on the old (`kept-install.ts freshenedFor`). A receipt names the install it ran on.
   const installed = await installedFor(cwd, repo, ownInstall);

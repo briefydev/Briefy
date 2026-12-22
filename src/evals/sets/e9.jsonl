@@ -1,2 +1,2 @@
-{"id": "e9-01", "input": "make the sum test pass"}
-{"id": "e9-02", "input": "make the sum test pass (worker never fixes it)"}
+{"id": "e9-01", "input": "make the sum test pass\nDone when: test"}
+{"id": "e9-02", "input": "make the sum test pass (worker never fixes it)\nDone when: test"}
