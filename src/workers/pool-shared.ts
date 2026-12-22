@@ -2,6 +2,8 @@
 // asks for it (`pool.ts spawn`).
 import { homedir } from 'node:os';
 import type { SpawnOptions, WorkerAdapter } from './adapter.js';
+import { prepareWorkerShells } from './env.js';
+import { jailSpecOf, type Jail, type JailSpec } from './jail.js';
 
 /** The repo's packs at this spawn, as folders (`workers/packs.ts`): none where the pool was given no reader of them. */
 export const packsAt = (packs: (() => readonly string[]) | undefined, { textOnly }: Pick<SpawnOptions, 'textOnly'> = {}): readonly string[] => (textOnly === true ? [] : (packs?.() ?? []));
@@ -9,11 +11,33 @@ export const packsAt = (packs: (() => readonly string[]) | undefined, { textOnly
 export const reachFor = ({ textOnly }: Pick<SpawnOptions, 'textOnly'>, reach: Pick<SpawnOptions, 'browser' | 'toolBridge'>): Pick<SpawnOptions, 'browser' | 'toolBridge' | 'context'> => (textOnly === true ? { context: [] } : reach);
 
 /** What a worker's jail reads and never writes: a room's own CLI memory for the repo (task rows 52 and 53), the folders
- *  of yours its adapter's CLI reads (`WorkerAdapter.shares`), the packs the repo declares, laid out under Briefy's home,
- *  and — a reviewer's — the store folders of what the reviewed task's checks kept (`harness/kept-shown.ts`). Those are
- *  named apart as well, as `shown`: the reviewer's cards read a look into them as no reach past its checkout
+ *  of yours its adapter's CLI reads (`yours`, `WorkerAdapter.shares`), the packs the repo declares, laid out under
+ *  Briefy's home, and — a reviewer's — the store folders of what the reviewed task's checks kept (`harness/kept-shown.ts`).
+ *  Those are named apart as well, as `shown`: the reviewer's cards read a look into them as no reach past its checkout
  *  (`describe.ts`), and no other worker is handed any. Nothing is asked of a jail that shares nothing. */
-export const sharedWith = (memory: string | null, packs: readonly string[], shown: readonly string[] = [], { shares }: Pick<WorkerAdapter, 'shares'> = {}): { readonly shared?: readonly string[]; readonly shown?: readonly string[] } => {
-  const shared = [...(memory === null ? [] : [memory]), ...(shares?.(homedir()) ?? []), ...packs, ...shown];
-  return shared.length === 0 ? {} : { shared, ...(shown.length === 0 ? {} : { shown }) };
+export const sharedWith = (memory: string | null, packs: readonly string[], shown: readonly string[] = [], yours: readonly string[] = []): Pick<JailSpec, 'shared' | 'shown' | 'yours'> => {
+  const shared = [...(memory === null ? [] : [memory]), ...yours, ...packs, ...shown];
+  return shared.length === 0 ? {} : { shared, ...(shown.length === 0 ? {} : { shown }), ...(yours.length === 0 ? {} : { yours }) };
+};
+
+/** What a spawn's jail is prepared with: its shells, and the folders of yours its adapter's CLI reads. */
+export type Prepared = Pick<Jail, 'shells'> & Pick<JailSpec, 'yours'>;
+
+/** The folders of yours an adapter's CLI reads, as they stand now (`WorkerAdapter.shares`): none for one that reads none. */
+export const yoursOf = async ({ shares }: Pick<WorkerAdapter, 'shares'>): Promise<Pick<JailSpec, 'yours'>> => {
+  const yours = await shares?.(homedir()) ?? [];
+  return yours.length === 0 ? {} : { yours };
+};
+
+/** **What a spawn's jail is prepared with**, found before it: its shells (`env.ts prepareWorkerShells`), and the folders
+ *  of yours its adapter's CLI reads (`yoursOf`). */
+export const preparedFor = async (scratch: string, adapter: Pick<WorkerAdapter, 'shares'>): Promise<Prepared> => {
+  const [shells, yours] = await Promise.all([prepareWorkerShells(scratch), yoursOf(adapter)]);
+  return { ...shells, ...yours };
+};
+
+/** What a respawn on `jail` is prepared with: its shells, and the folders of yours it was handed. */
+export const preparedOn = (jail: Jail): Prepared => {
+  const yours = jailSpecOf(jail)?.yours;
+  return { ...(jail.shells === undefined ? {} : { shells: jail.shells }), ...(yours === undefined ? {} : { yours }) };
 };

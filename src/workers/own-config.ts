@@ -4,7 +4,8 @@
 // approving commands before the gate was asked, running its own hooks, and pointing the login at a host of the
 // repo's choosing, so the repo's project and local sources stay closed and its `.mcp.json` never loads. The private
 // home is the CLI's whole config directory, and the jail keeps the developer's own from every worker, so what is
-// theirs is copied in at each attach — cloned, where the disk can. A headless worker's copy is `worker-setup.ts`.
+// theirs is copied in at each attach — cloned, where the disk can — but their skills, which are read where they live
+// (`skill-links.ts`). A headless worker's copy is `worker-setup.ts`.
 //
 // Left out, and said here: the plugin registry, whose paths name the developer's own config directory that the jail
 // hides, so a copy would load none of them — a room names your plugins to its CLI by `--plugin-dir` instead
@@ -24,7 +25,7 @@ export const CONFIG_DIR = '.claude';
 const SERVERS_FILE = '.claude.json';
 export const SETTINGS = 'settings.json';
 /** Carried whole: what a developer writes for their own agent. */
-const CARRIED: readonly string[] = ['CLAUDE.md', 'skills', 'commands', 'agents', 'output-styles', 'keybindings.json'];
+const CARRIED: readonly string[] = ['CLAUDE.md', 'commands', 'agents', 'output-styles', 'keybindings.json'];
 /** Settings a copy leaves out (see the file comment): how the CLI signs in, and the plugins it cannot load here. */
 const LEFT_OUT: ReadonlySet<string> = new Set(['apiKeyHelper', 'awsAuthRefresh', 'awsCredentialExport', 'enabledPlugins', 'extraKnownMarketplaces']);
 
@@ -64,15 +65,12 @@ export const sweepMcpConfigs = async (since: number): Promise<void> => {
   }
 };
 
-/** How a terminal takes the developer's settings, and whether their skills are already linked into its home: a worker's
- *  are (`worker-setup.ts linkSkills`), and a copy over those links would write through them into the developer's own. */
-type Seeding = { readonly read: typeof terminalSettings; readonly skills: 'copied' | 'linked' };
-
 /** The developer's own config copied into `home`, their settings as `read` gives them; the MCP servers they added for
- *  themselves, for `mcpConfigFile`, or null when they have none. */
-export const seedOwnConfig = (home: string, from: string = homedir(), { read, skills }: Seeding = { read: terminalSettings, skills: 'copied' }): Readonly<Record<string, unknown>> | null => {
+ *  themselves, for `mcpConfigFile`, or null when they have none. Their skills are laid out apart, where they live
+ *  (`skill-links.ts`). */
+export const seedOwnConfig = (home: string, from: string = homedir(), read = terminalSettings): Readonly<Record<string, unknown>> | null => {
   const dir = join(from, CONFIG_DIR);
-  for (const name of skills === 'copied' ? CARRIED : CARRIED.filter((n) => n !== 'skills')) {
+  for (const name of CARRIED) {
     const at = join(dir, name);
     if (existsSync(at)) cpSync(at, join(home, name), { recursive: true, force: true, mode: constants.COPYFILE_FICLONE });
   }

@@ -240,7 +240,7 @@ export const attachArgs = (o: SpawnOptions, facts: string, at: { readonly sessio
  *  its screen is used: Briefy never types into it, and its `send` is never called. */
 const attachTerminal = (o: SpawnOptions, w: { readonly facts: string; readonly home: string; readonly sessionId: string; readonly commands: Readonly<Record<string, string>>; readonly jail: Jail }): Worker => {
   // Its file tools held by a wall the CLI itself asks over HTTP, which nothing in the jail can answer (`wall-hook.ts`).
-  const wall = wallHook({ rules: w.jail.rules, cwd: o.cwd }), servers = mcpConfigFile(seedOwnConfig(w.home, undefined, { read: workerSettings, skills: 'linked' }));
+  const wall = wallHook({ rules: w.jail.rules, cwd: o.cwd }), servers = mcpConfigFile(seedOwnConfig(w.home, undefined, workerSettings));
   const terminal = ptyWorker({
     ...o,
     // The CLI outside the jail, as the headless session is (task row 106): its commands are the jail's through `commands`.

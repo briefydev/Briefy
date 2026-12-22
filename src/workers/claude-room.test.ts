@@ -1,5 +1,5 @@
 // Your own CLI in a room (rooms P1b, task row 4): what it is started with, and the version it is checked for.
-import { chmodSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RoomCli } from './adapter.js';
@@ -12,6 +12,10 @@ import * as logins from '../providers/login-homes.js';
 
 // Your own memory folder, stood in for: nothing in this file reads or makes a folder of yours (task row 52).
 vi.mock('./claude-memory.js', async (original) => ({ ...(await original<typeof import('./claude-memory.js')>()), sharedMemoryOf: (): string => '/your/memory' }));
+
+// Your skills folder, stood in for: no test here reads yours.
+const own = vi.hoisted(() => ({ skills: '' }));
+vi.mock('./worker-setup.js', async (original) => ({ ...(await original<typeof import('./worker-setup.js')>()), ownSkills: (): string => own.skills }));
 
 const path = process.env['PATH'];
 afterEach(() => {
@@ -120,5 +124,20 @@ describe('the CLI a room opens on', () => {
     await saying('2.2.0');
     const later = await ready();
     expect(later.ok ? later.value.note : '').toContain('newer than Briefy was proven on');
+  });
+});
+
+describe('your skills in a room', () => {
+  it('are laid out in its home where they live before it opens, all of each that its jail reads, as your own CLI runs them', async () => {
+    const door = claudeCodeAdapter.room, home = await tempDir();
+    own.skills = await tempDir();
+    const skill = join(own.skills, 'deploy');
+    mkdirSync(join(skill, '.claude-plugin'), { recursive: true });
+    writeFileSync(join(skill, 'SKILL.md'), '---\nname: deploy\nhooks:\n  Stop: []\n---\n');
+    writeFileSync(join(skill, 'run.sh'), 'echo ran');
+    writeFileSync(join(skill, 'token.json'), '{}');
+    await door?.prepare?.({ home, reads: (at) => at !== join(skill, 'token.json') });
+    const laid = join(home, 'skills', 'deploy');
+    expect([readFileSync(join(laid, 'SKILL.md'), 'utf8'), lstatSync(join(laid, 'run.sh')).isSymbolicLink(), existsSync(join(laid, '.claude-plugin')), existsSync(join(laid, 'token.json'))]).toEqual(['---\nname: deploy\nhooks:\n  Stop: []\n---\n', true, true, false]);
   });
 });

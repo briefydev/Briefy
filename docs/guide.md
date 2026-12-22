@@ -214,11 +214,12 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   plugins, a skill, command or agent that declares hooks or MCP servers of its own, and one the repo links in from
   outside its checkout. Your `env` values and allow rules are left out too, since every command and edit is still
   Briefy's to rule on. `/context add` names one more server for every worker. Your skills are read where you keep
-  them, never copied: a change you make reaches the next worker, and the sandbox reads your skills folder, and the
-  `.agents/skills` folder skill installers keep theirs in, but never writes them. A skill kept anywhere else the
-  sandbox does not read is left out, and the log says so.
-- **The Codex worker reads your own Codex skills** where your Codex keeps them (its home's `skills` folder, and
-  `.agents/skills` in your home), read-only in its sandbox.
+  them, never copied, in a worker and in a room: each skill's folder is opened to the sandbox to read, never to write,
+  and a change you make reaches the next one opened. A file in it named like a key or a login stays closed, with the
+  files beside it, and the log names what a skill comes without. A worker loads the `SKILL.md` it checked when it
+  started, so a skill that later gains hooks does not run them there.
+- **The Codex worker reads your own skills** where you keep them (your Codex home's `skills` folder, and
+  `.agents/skills` in your home), in the same way.
 - **Packs hand a worker the know-how its work needs.** You may have no skill for a film, a workbook or a deck. Every
   worker started on that same CLI gets Briefy's packs (`video`, `excel`, `presentations`) as that CLI's own skills, with no setup. A repo narrows them (`"packs": ["video"]` in
   `.briefy.json`) or turns them off (`"packs": []`). Packs are Briefy's own, shipped with it and never fetched. [The detail](how-it-works.md#packs).

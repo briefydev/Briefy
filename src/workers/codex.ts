@@ -389,7 +389,7 @@ export const codexAdapterFor = (defaultModel: string | null): WorkerAdapter => (
       return gate.then(async (refused) => {
         if (refused !== null) return refused;
         // The repo's packs and your own skills as skills of its home (`codex-skills.ts handSkills`), before its first turn.
-        catalog ??= prepareCatalog(file, o.vendorHome).then(async (problem) => { if (problem === null) await handSkills(o.vendorHome, o.packs ?? []); return problem; });
+        catalog ??= prepareCatalog(file, o.vendorHome).then(async (problem) => { if (problem === null) await handSkills(o.vendorHome, o.packs ?? [], { reads: o.jail.rules.reads }); return problem; });
         return await catalog ?? carryInstructions(o.vendorHome, o.cwd);
       });
     };

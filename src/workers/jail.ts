@@ -98,6 +98,9 @@ export type JailSpec = {
    *  to read there, and the reviewer's cards read a look into them as no reach past its checkout (`describe.ts`). Absent
    *  for every other jail: no worker is handed any. */
   readonly shown?: readonly string[];
+  /** The folders of yours its adapter's CLI reads (`WorkerAdapter.shares`), among `shared`, as they were found before
+   *  the spawn: a respawn on this jail reads the same (`pool-shared.ts preparedOn`). */
+  readonly yours?: readonly string[];
   /** **A CLI that runs outside the jail** (task row 106): its own home (`vendor`) read and never written by the commands it
    *  runs and by its own file tools — a command that rewrote the CLI's settings would take the next one out of the jail,
    *  since their `env` can name another prefix — but for these folders in it: its hooks' answers, its plans. */

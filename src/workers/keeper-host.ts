@@ -126,22 +126,22 @@ export const serveKeeper = async (): Promise<void> => {
     await readyMasks();
     const door = adapters.find((a) => a.capability.id === s.adapter)?.room;
     if (door === undefined) return err('this adapter has no resident room');
-    await door.prepare?.();
     const egress = createEgress(async (at) => {
       if (onList(at.host, at.port)) return true;
       const result = await ask('egress', { ...at, workerId: s.workerId });
       return result.ok && result.value === true;
     });
     if (!(await proxyListening(egress))) return err('the resident room proxy did not listen');
+    // Bubblewrap binds existing homes when its profile is built, before the CLI writes its CA and hooks.
+    const { home } = roomHome({ workerId: s.workerId, vendorHome: s.vendorHome }), jail = jailFor(heldJail(s.jail, egress.port()));
+    await door.prepare?.({ home, reads: jail.rules.reads });
     if (isStopping()) { egress.close?.(); return err('the holder is stopping'); }
     const bus = createBus();
     bus.subscribe((event) => owner?.tell('event', { workerId: s.workerId, event }));
     const news: HeldRoom['news'] = new Map();
-    // Bubblewrap binds existing homes when its profile is built, before the CLI writes its CA and hooks.
-    roomHome({ workerId: s.workerId, vendorHome: s.vendorHome });
     const worker = door.open({
       workerId: s.workerId, cwd: s.cwd, mode: s.mode, vendorHome: s.vendorHome, port: s.port, profile: s.profile,
-      jail: jailFor(heldJail(s.jail, egress.port())), bus, ...choicesOf(s), egress: egress.env(s.workerId),
+      jail, bus, ...choicesOf(s), egress: egress.env(s.workerId),
       forbid: () => OFFLINE, onPermission: () => Promise.resolve('deny'), onAsk: () => Promise.resolve(OFFLINE),
       judge: async (tool, input) => {
         const result = await ask('judge', { workerId: s.workerId, tool, input });

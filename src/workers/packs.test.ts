@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { z } from 'zod';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -81,7 +81,9 @@ describe('the packs Briefy ships', () => {
   it('reaches a Codex worker’s home too, every shipped skill under its pack’s link', async () => {
     const [to, home] = [await tempDir(), await tempDir()];
     const every = await repoPacks('/repo', () => Promise.resolve(undefined), { to });
-    await handSkills(home, every(), join(home, 'none of yours'));
+    vi.stubEnv('CODEX_HOME', join(home, '.codex'));
+    onTestFinished(() => { vi.unstubAllEnvs(); });
+    await handSkills(home, every(), { reads: () => true, from: home });
     const linked = await readdir(join(home, 'skills'));
     expect(linked.sort()).toEqual(['briefy-excel', 'briefy-presentations', 'briefy-video']);
     for (const link of linked) expect((await readdir(join(home, 'skills', link))).sort()).toEqual((await readdir(join(to, link.slice('briefy-'.length), 'skills'))).sort());

@@ -588,7 +588,8 @@ export type RoomSignIn = { readonly command: string; readonly args: readonly str
 export type RoomDoor = {
   /** Its terminal can be held outside the daemon; custom and embedded doors stay in their caller. */
   readonly resident?: true;
-  readonly prepare?: () => Promise<void>;
+  /** Made ready before it opens, in the room's `home`, as its jail reads (`reads`): your skills, where they live. */
+  readonly prepare?: (room: { readonly home: string; readonly reads: (path: string) => boolean }) => Promise<void>;
   readonly ready: () => Promise<Result<RoomCli, string>>;
   /** Where your own copy of the CLI is, and how it is updated: what the update notice reads (`providers/cli-news.ts`). */
   readonly release?: Omit<CliRelease, 'name'>;
@@ -653,9 +654,10 @@ export type WorkerAdapter = {
    *  (`RoomDoor.held`) — the Codex exec worker's call hook, which every call of its is asked through. */
   readonly held?: (home: string) => readonly HeldHook[];
   /** Folders of yours its CLI's commands read in the jail though a hidden folder holds them, and never write (`jail.ts
-   *  shared`): the scripts your Claude Code hooks run and the skills it reads where they live (`worker-setup.ts
-   *  workerShares`), your own Codex skills (`codex-skills.ts codexShares`). Absent for every other adapter. */
-  readonly shares?: (home: string) => readonly string[];
+   *  shared`), found before each spawn (`pool-shared.ts preparedFor`): the scripts your Claude Code hooks run and your
+   *  skills where they live (`worker-setup.ts workerShares`), your Codex skills (`codex-skills.ts codexShares`). Absent
+   *  for every other adapter. */
+  readonly shares?: (home: string) => Promise<readonly string[]>;
   /** Sessions the vendor's own tool left behind for this directory, newest first — what adoption can take over. */
   sessions?(dir: string): Promise<readonly SessionInfo[]>;
   /** Absent where the vendor's CLI cannot host a room yet. */
