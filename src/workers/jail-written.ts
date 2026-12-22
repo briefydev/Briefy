@@ -3,7 +3,8 @@
 // link, a pipe or a second name where a file goes, a file of any size. So every look, read and write here first finds
 // each folder down to it a folder of its own, opens what it reads never following a link, takes only a plain file with
 // one name, and reads no more than a bound. A folder found otherwise is not read or written at all, and the log says
-// so once.
+// so once. A worker's jail pins that folder and its home (`vendor-home.ts factsHeld`), so neither changes from inside
+// between a check here and its use.
 import { randomBytes } from 'node:crypto';
 import { constants, mkdirSync, renameSync, rmSync, type Stats } from 'node:fs';
 import { lstat, lutimes, open, opendir, rename, rm, type FileHandle } from 'node:fs/promises';

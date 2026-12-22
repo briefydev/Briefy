@@ -3,7 +3,7 @@
 // Briefy alone owns is emptied of anything else at every start. Tried here as the agent would, inside the real jail.
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { paths } from '../core/paths.js';
@@ -20,6 +20,7 @@ import { geminiHome } from './gemini-room.js';
 import { gooseHome } from './goose-room.js';
 import { grokHome } from './grok-room.js';
 import { heldIn } from './held-hooks.js';
+import { factsHeld } from './vendor-home.js';
 import { roomOnlyAdapters } from './index.js';
 import { detectedJail } from './jail.js';
 import { kiloHome } from './kilo-room.js';
@@ -171,6 +172,15 @@ describe('a room’s held hooks, from inside its jail', () => {
     expect(readFileSync(file, 'utf8')).toBe('{"hooks":{"briefy":true}}');
     heldIn(door, home);
     expect(readdirSync(hooks)).toEqual(['briefy-room.json']);
+  });
+
+  onHost('keeps a worker’s home and the folder its hooks write into where they are, while it writes in them as before', () => {
+    const home = roomHome();
+    const [, facts = ''] = factsHeld(home);
+    const tries = [`mv '${facts}' '${facts}.x'`, `rmdir '${facts}'`, `rm -rf '${facts}' && ln -s /tmp '${facts}'`, `mv '${home}' '${home}.x'`];
+    const line = [...tries.map((t, i) => `${t} 2>/dev/null && echo done-${String(i)}`), `echo x > '${join(facts, 'PreToolUse.aaaaaa.req')}' && echo wrote`].join('; ');
+    expect(inJail(home, { guarded: [], pinned: factsHeld(home) }, line).trim().split('\n')).toEqual(['wrote']);
+    expect([lstatSync(facts).isDirectory(), lstatSync(home).isDirectory(), readdirSync(facts)]).toEqual([true, true, ['PreToolUse.aaaaaa.req']]);
   });
 });
 
