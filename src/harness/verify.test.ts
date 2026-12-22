@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -621,14 +621,17 @@ describe('the gate is the repo’s, never the spec’s', () => {
   });
 
   it('says a deleted test file on the verdict, and never refuses the work for it', async () => {
-    const { dir } = await committedRepo({ 'sum.test.js': "it('adds', () => {});\n" });
+    const { dir } = await committedRepo({ 'sum.test.js': "it('adds', () => {});\n", 'two.test.js': "it('doubles', () => {});\n", 'kept.test.js': "it('holds', () => {});\n" });
     const base = headSha(dir);
     gitSync(dir, ['rm', '-q', 'sum.test.js']);
+    // Renamed to a name no runner finds, and one case skipped in place: both are said, from git's own facts.
+    gitSync(dir, ['mv', 'two.test.js', 'two.js.bak']);
+    writeFileSync(join(dir, 'kept.test.js'), "it.skip('holds', () => {});\n");
     commitAll(dir, 'drop it');
     // The repo declares no check: the worker already heard that, so nothing proving its change is a note too.
-    const v = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['sum.test.js']), sentBack: () => true });
+    const v = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['sum.test.js', 'two.js.bak', 'kept.test.js']), sentBack: () => true });
     expect(v.passed).toBe(true);
-    expect(v.checks.find((c) => c.name === 'tests cut')).toEqual({ name: 'tests cut', ok: true, warning: true, evidence: 'warning: sum.test.js deleted — read why before you merge' });
+    expect(v.checks.find((c) => c.name === 'tests cut')).toEqual({ name: 'tests cut', ok: true, warning: true, evidence: 'warning: sum.test.js deleted · two.test.js deleted · kept.test.js -1 +1 — read why before you merge' });
   });
 });
 
