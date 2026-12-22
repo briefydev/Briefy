@@ -85,6 +85,8 @@ describe('the front on a model, woken by news', () => {
   /** A chat on `dial` that has handed out one job, and that job's id. */
   const handing = async (dial: 'full-auto' | 'manual'): Promise<{ readonly b: Awaited<ReturnType<typeof chatOn>>; readonly id: string }> => {
     const b = await chatOn(await tempRepo(), MODEL);
+    // With no workers a job fails as it starts, and that news could wake the chat before the test's own does.
+    vi.spyOn(b.tasks, 'start').mockReturnValue(undefined);
     sent.length = 0;
     const ran = await b.front.run('add split');
     expect(ran.ok && ran.value.filed).toHaveLength(1);
