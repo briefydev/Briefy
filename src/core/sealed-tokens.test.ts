@@ -5,12 +5,15 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { seedStore } from '../memory/fixture.js';
 import { tempDir } from '../workers/fixture.js';
+import { DEFAULT_CONFIG } from './config.js';
 import { err, ok } from './result.js';
 import { BROWSER_TOKEN, relayTokens, sealedConfig, sealOldTokens, type Doors } from './sealed-tokens.js';
 
 const OLD = { daemonToken: 'old-daemon', phoneToken: 'old-phone', sealKey: 'old-seal' } as const;
 const RELAY = { url: 'https://relay.example.com', id: 'mac', pushTickets: ['t'], activityTickets: [], activityEndedAt: 0, summaryAt: '', summarySent: 0 };
 const BROWSER = { port: 5, token: '', always: '' };
+/** The settings version this build writes: a file that carries it is not rewritten by a read (`config.ts stepped`). */
+const VERSION = DEFAULT_CONFIG.version;
 
 /** A config of the test's own holding `text`. */
 const configWith = async (text: string): Promise<string> => {
@@ -19,7 +22,7 @@ const configWith = async (text: string): Promise<string> => {
   return path;
 };
 /** One as an older build wrote it, the relay's keys and the browser's token in clear. */
-const olderConfig = (): Promise<string> => configWith(JSON.stringify({ relay: { ...RELAY, ...OLD }, browser: { ...BROWSER, token: 'old-browser' } }));
+const olderConfig = (): Promise<string> => configWith(JSON.stringify({ version: VERSION, relay: { ...RELAY, ...OLD }, browser: { ...BROWSER, token: 'old-browser' } }));
 
 /** A store of the test's own, sealing as the daemon's does. */
 const sealed = (): Doors => seedStore([]);
@@ -54,8 +57,14 @@ describe('a relay and a browser an older build kept in clear', () => {
     expect(await readFile(path, 'utf8')).toBe(before);
   });
 
+  it('keeps the keys in a file from before settings had a version, when the store cannot keep them', async () => {
+    const path = await configWith(JSON.stringify({ relay: { ...RELAY, ...OLD }, browser: { ...BROWSER, token: 'old-browser' } }));
+    await sealOldTokens(path, refusing('disk full'));
+    expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject({ relay: { ...RELAY, ...OLD }, browser: { ...BROWSER, token: 'old-browser' } });
+  });
+
   it('is not looked for again once moved: a config with nothing in clear is read, and never written', async () => {
-    const text = JSON.stringify({ relay: RELAY, browser: BROWSER });
+    const text = JSON.stringify({ version: VERSION, relay: RELAY, browser: BROWSER });
     const path = await configWith(text);
     const config = await sealedConfig(path, refusing('nothing is to be kept'));
     expect([config.relay.url, await readFile(path, 'utf8')]).toEqual([RELAY.url, text]);
