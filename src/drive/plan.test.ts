@@ -3,7 +3,8 @@ import { err, ok } from '../core/result.js';
 import { saying } from './fixture.js';
 import { BROWSER_WORDS } from '../browser/words.js';
 import { DEVICE_WORDS } from '../device/words.js';
-import { captionOf, planSteps, stepSaid, type PlanInput } from './plan.js';
+import { captionOf, DECLARE_RULE, planSteps, stepSaid, type PlanInput } from './plan.js';
+import { declaredOf } from './steps.js';
 
 const input = (over: Partial<PlanInput> = {}): PlanInput => ({ goal: 'add a todo', kind: 'do', memory: [], workflows: [], where: 'https://app.example/', tree: 'textbox "New" [e1]\nbutton "Add" [e2]', text: 'Todos', ...over });
 
@@ -76,12 +77,15 @@ describe('planSteps', () => {
     expect(BROWSER_WORDS.planned(JSON.stringify({ steps, observe: 'yes' }))).toBeNull();
   });
 
-  it('a press that cannot be taken back carries its outcome (T48): parsed with the plan on either hands, said by the rules, left off the step\'s words', () => {
-    const plan = BROWSER_WORDS.planned('{"steps":[{"step":"click","ref":"e9","outcome":"the repository x/y is deleted for good"},{"step":"key","text":"Enter","outcome":"the order is sent"},{"step":"click","ref":"e2"},{"step":"wait","signal":"idle"}]}');
-    expect(plan?.steps).toEqual([{ step: 'click', ref: 'e9', outcome: 'the repository x/y is deleted for good' }, { step: 'key', text: 'Enter', outcome: 'the order is sent' }, { step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }]);
-    expect(plan?.steps.map(stepSaid)).toEqual(['click e9', 'key Enter', 'click e2', 'wait idle']);
-    expect(DEVICE_WORDS.planned('{"steps":[{"step":"tap","ref":"e2","outcome":"the account is deleted for good"}]}')?.steps).toEqual([{ step: 'tap', ref: 'e2', outcome: 'the account is deleted for good' }]);
-    for (const w of [BROWSER_WORDS, DEVICE_WORDS]) expect(w.rules.filter((r) => r.includes('carries "outcome": one sentence'))).toHaveLength(1);
+  it('each press carries what it does as a field the planner fills, and a goal that pays says so in its plan: parsed on either hands, said by the rules, left off the step\'s words', () => {
+    const plan = BROWSER_WORDS.planned('{"steps":[{"step":"click","ref":"e9","does":"changes","outcome":"the repository x/y is deleted for good"},{"step":"key","text":"Enter","does":"pays","outcome":"the order is sent"},{"step":"click","ref":"e2","does":"reads"},{"step":"click","ref":"e3","does":"spends"},{"step":"wait","signal":"idle"}],"pays":true}');
+    expect(plan?.steps).toEqual([{ step: 'click', ref: 'e9', does: 'changes', outcome: 'the repository x/y is deleted for good' }, { step: 'key', text: 'Enter', does: 'pays', outcome: 'the order is sent' }, { step: 'click', ref: 'e2', does: 'reads' }, { step: 'click', ref: 'e3' }, { step: 'wait', signal: 'idle' }]);
+    expect(plan?.steps.map(declaredOf)).toEqual(['changes', 'pays', 'reads', 'changes', 'changes']);
+    expect(plan?.pays).toBe(true);
+    expect(BROWSER_WORDS.planned('{"steps":[]}')?.pays).toBeUndefined();
+    expect(plan?.steps.map(stepSaid)).toEqual(['click e9', 'key Enter', 'click e2', 'click e3', 'wait idle']);
+    expect(DEVICE_WORDS.planned('{"steps":[{"step":"tap","ref":"e2","does":"pays"}],"pays":true}')).toEqual({ steps: [{ step: 'tap', ref: 'e2', does: 'pays' }], note: '', learned: '', pays: true });
+    for (const w of [BROWSER_WORDS, DEVICE_WORDS]) expect(w.rules.filter((r) => r === DECLARE_RULE)).toHaveLength(1);
   });
 
   it('a hover is a step of the page\'s (T41): parsed, said by its target, listed in the rules', () => {

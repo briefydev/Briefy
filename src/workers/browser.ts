@@ -185,8 +185,7 @@ const submittedWith = (nodes: readonly unknown[], press: unknown): readonly bool
 };
 
 /** Whether a press submits a payment field: one in what goes with its form, or in a frame that does. A press with no
- *  form pays nothing whatever else the page holds; whether it changes the site is read of the press itself
- *  (`drive/simulate.ts`). */
+ *  form pays nothing by this fact; what else it does is what its model declared (`drive/simulate.ts`). */
 const formPays = async (page: Page, press: ElementHandle): Promise<boolean> => {
   if ((await page.locator(PAYMENT_FIELD).evaluateAll(submittedWith, press)).some(Boolean)) return true;
   const frames = page.locator('iframe, frame');

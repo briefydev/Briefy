@@ -365,7 +365,7 @@ describe('answerAsk', () => {
     const card = vi.fn(() => Promise.resolve('parked because: outward'));
     const access = browserAccessFixture({ session: () => Promise.resolve(ok(session)), gate: () => ({ card, line: 'submit the application' }) });
     expect(JSON.parse(await answerAsk(access, { hands: 'browser', kind: 'act', text: '{"action":"text"}' }))).toEqual({ content: [{ type: 'text', text: 'text' }] });
-    expect(JSON.parse(await answerAsk(access, { hands: 'browser', kind: 'act', text: '{"action":"click","selector":"#submit"}' }))).toEqual({ content: [{ type: 'text', text: 'click button "Submit application" at https://app.example — irreversible action needs your decision: not done — parked because: outward' }], isError: true });
+    expect(JSON.parse(await answerAsk(access, { hands: 'browser', kind: 'act', text: '{"action":"click","selector":"#submit"}' }))).toEqual({ content: [{ type: 'text', text: 'click button "Submit application" at https://app.example — it changes the site and needs your decision: not done — parked because: outward' }], isError: true });
     expect(card).toHaveBeenCalledTimes(1);
     expect(pressed).toEqual([]);
   });

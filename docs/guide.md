@@ -449,22 +449,23 @@ Briefy hands a task no past lessons: put what every task should know in the repo
 ## Beyond the terminal
 
 - **Your browser, signed in as you.** Ask, *"check that the pricing page lists three plans"*, and Briefy
-  works out the clicks through its extension, a Chromium debug port, or a browser of its own (`/browser`). A risky
-  press like *Delete*, *Send*, *Buy* or *Pay* waits for you: below full-auto each such press is its own card, with no
-  "always" to answer it, and full-auto holds it. Your browser and a worker's own browser hold a press that submits a
-  card field as a payment, whatever the button says. A card field is a form field marked for a card number, expiry,
+  works out the clicks through its extension, a Chromium debug port, or a browser of its own (`/browser`). The model
+  that plans each press (the planner of a browser or phone goal, or a worker clicking in its own browser) declares
+  what the press does: it only reads, it changes the site (a send, a save, a delete, a booking), or it pays. Briefy
+  reads that declaration, never the words on the button. A press declared to change the site, or one that declares
+  nothing, waits for you: below full-auto each such press is its own card, with no "always" to answer it, and
+  full-auto holds it. A press declared to pay is held as a payment, and so is a goal whose plan says that reaching it
+  pays; full-auto never lets a payment through. A press on this machine's own pages (`localhost`) is the task's own
+  app and is not asked. Beside the declaration, your browser and a worker's own browser hold a press that submits a
+  card field as a payment, whatever was declared. A card field is a form field marked for a card number, expiry,
   security code or payment amount. A press submits the fields of the form it belongs to, even when the button sits
   outside that form and names it with `form=`. A field inside a web component, and a frame such as a payment
   provider's, belongs to the form it stands in; a button that stands in no form but names one with `form=` also
   submits every field and frame no form owns. A control that is no form control of its own, such as a box made to
   act as a button or a button inside a web component, submits the form it stands in. What a page's script does on a
   press is not known before it runs, so every press in a form with a card field counts, a radio or a checkbox too,
-  and a frame in that form that Briefy cannot read counts as one holding a card field. A press in no form submits
-  nothing, so it is never a payment. No word on a button or in a goal makes a press a payment: a one-click buy with
-  a saved card is asked or held as a press that changes the site only when its words say so, as *Buy*, *Pay*,
-  *Confirm* or *Order now* do. A button such as *Upgrade* or *Subscribe* that charges a saved card is not seen as one.
-  On a phone, apps do not mark their card fields where Briefy can read
-  them, so no press there is held as a payment. `/login <site>` keeps a password sealed; the model never sees it.
+  and a frame in that form that Briefy cannot read counts as one holding a card field. On a phone, apps do not mark
+  their card fields where Briefy can read them, so there a payment is held by its declaration alone. `/login <site>` keeps a password sealed; the model never sees it.
   `/browser pair` writes one small helper file into your browsers' own folders, so the extension can find Briefy;
   nothing is written there before you ask.
   A run task whose worker leaves the app answering on the task's `$PORT` is checked in the paired browser when it

@@ -251,9 +251,9 @@ describe('one browser per task, held by the pool', () => {
     });
     const access = browsers.accessFor(() => '7', { onPermission: (req) => machine.ask(repo, { workerId: 'w', taskId: '7', mode: 'browse' }, req), onAsk: () => Promise.resolve('') });
     const refused = await runBrowserAction(access, { action: 'click', selector: '#del' });
-    expect(refused).toContain(`irreversible action needs your decision: not done — ${profile === 'full-auto' ? 'parked because: outward' : 'denied by the user'}`);
+    expect(refused).toContain(`it changes the site and needs your decision: not done — ${profile === 'full-auto' ? 'parked because: outward' : 'denied by the user'}`);
     expect(pressed).toEqual([]);
-    expect(machine.cards().map((c) => c.what)).toEqual(profile === 'full-auto' ? [] : [`click button "${control}" at https://github.com — irreversible action needs your decision`]);
+    expect(machine.cards().map((c) => c.what)).toEqual(profile === 'full-auto' ? [] : [`click button "${control}" at https://github.com — it changes the site and needs your decision`]);
   });
 
 });

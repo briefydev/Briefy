@@ -57,7 +57,7 @@ describe('the sites repo (T8)', () => {
     expect(gitIn(dir, ['log', '--oneline'])).toMatch(/^\w+ sites: the repo, its check and its README$/u);
     expect(JSON.parse(readFileSync(join(dir, '.briefy.json'), 'utf8'))).toEqual({ checks: [{ name: 'modules', run: 'node check.ts' }], limits: { spares: 0, here: 1, fanOut: 0 } });
     const readme = readFileSync(join(dir, 'README.md'), 'utf8');
-    expect(readme).toContain('Steps, in order: click {ref}');
+    expect(readme).toContain('Steps, in order: click {ref, does}');
     expect(readme).toContain('type {ref, text}');
     expect(readme).toContain('select {ref, value}');
     // Again: nothing changes, the same repo.

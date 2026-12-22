@@ -89,7 +89,7 @@ describe('a page’s act that changes the world', () => {
     expect(await parked(r, PRESS)).toContain('parked because: outward');
     expect(await parked(r, BUY)).toContain('parked because: money — it would pay at feeds.example.com');
     // Money is the reach the browser layer named, never a word in the card: a battery's charge level pays nothing.
-    expect(await parked(r, { ...PRESS, what: 'click "Battery charge level" — irreversible action needs your decision' })).toContain('parked because: outward');
+    expect(await parked(r, { ...PRESS, what: 'click "Battery charge level" — it changes the site and needs your decision' })).toContain('parked because: outward');
   });
 
   it('is nothing on this machine’s own page', async () => {

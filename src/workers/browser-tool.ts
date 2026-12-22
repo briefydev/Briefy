@@ -6,7 +6,8 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { objectIn } from '../core/json.js';
 import type { Goals } from '../browser/goals.js';
 import type { DeviceGoals } from '../device/goals.js';
-import { changesTheWorld, consequenceOf, type Consequence } from '../drive/simulate.js';
+import { changesTheSite, consequenceOf, type Consequence } from '../drive/simulate.js';
+import { declaredOf, type Does } from '../drive/steps.js';
 import { siteOf } from '../drive/scope.js';
 import type { Outside } from './outside.js';
 import { isLoopbackUrl } from '../core/hosts.js';
@@ -27,7 +28,7 @@ export const BROWSER_TOOL = 'browser';
 export const BROWSER_TOOL_WIRE = `mcp__briefy__${BROWSER_TOOL}`;
 
 export const BROWSER_TOOL_DESCRIPTION =
-  'Use this task’s browser to open an allowed URL, click, type, or select an option by its exact visible label. Use the selectors under Page controls. Use then for known fields on one page and an optional final click. Keep readAfter on for the updated page, or request only the receipt with false. Check saved state after an uncertain submission. text reads the page, screenshot returns a PNG, console and network show its activity.';
+  'Use this task’s browser to open an allowed URL, click, type, or select an option by its exact visible label. Use the selectors under Page controls. Give every click its does: reads, changes or pays; Briefy asks the user before a click that changes or pays. Use then for known fields on one page and an optional final click. Keep readAfter on for the updated page, or request only the receipt with false. Check saved state after an uncertain submission. text reads the page, screenshot returns a PNG, console and network show its activity.';
 
 /** Only worker handoffs carry structured content; legacy goal answers keep their original text. */
 export const goalToolReply = (text: string, o: { readonly textOnly?: boolean } = {}): BrowserReply => {
@@ -77,15 +78,16 @@ const ACTS: Readonly<Record<Exclude<BrowserInput['action'], 'answer' | 'cancel' 
   network: (s) => Promise.resolve(ok(lines(s.network(), 'network'))),
 };
 
-type Act = { readonly action: 'click'; readonly selector: string } | { readonly action: 'type' | 'select'; readonly selector: string; readonly text: string };
+type Act = { readonly action: 'click'; readonly selector: string; readonly does: Does } | { readonly action: 'type' | 'select'; readonly selector: string; readonly text: string };
 type ActionContext = { readonly clock: ActionClock; readonly signal: AbortSignal | undefined };
 const withControls = async (s: BrowserSession, error: string): Promise<Result<never, string>> => {
   const controls = await s.controls();
   return err(controls.ok && controls.value ? `${error}\n${controls.value}` : error);
 };
 /** The control an act addresses, by its own words and its place in the page — '' on this machine, where nothing is
- *  read, or when they cannot be read — and what its press does where it changes the world, else null. Typing and choosing do not: the press
- *  that sends them is judged, and the page reaches only the sites the task or the person's rules name (`browsers.ts allowFor`). */
+ *  read — and, for a click that changes the site as declared or by the payment fields it submits, what it does; else
+ *  null. Typing and choosing do not: the press that sends them is judged, and the page reaches only the sites the task
+ *  or the person's rules name (`browsers.ts allowFor`). */
 type Press = { readonly line: string; readonly place: string; readonly where: string; readonly does: Consequence | null };
 const pressOf = async (s: BrowserSession, act: Act): Promise<Result<Press, string>> => {
   const where = s.at();
@@ -94,9 +96,11 @@ const pressOf = async (s: BrowserSession, act: Act): Promise<Result<Press, strin
   if (!control.ok && typeof control.error !== 'string') {
     return withControls(s, `${act.action} failed: ${control.error.missing}`);
   }
-  if (!control.ok || act.action !== 'click') return ok({ line: control.ok ? control.value.line : '', place: control.ok ? control.value.place : '', where, does: null });
-  const { line, pays, place } = control.value;
-  return ok({ line, place, where, does: changesTheWorld({ line, where, pays }) ? consequenceOf({ pays }) : null });
+  if (act.action !== 'click') return ok({ line: control.ok ? control.value.line : '', place: control.ok ? control.value.place : '', where, does: null });
+  // A control that cannot be read is held as one that pays, as the session holds a press it cannot read for fields.
+  const { line, pays, place } = control.ok ? control.value : { line: act.selector, pays: true, place: '' };
+  const press = { does: act.does, where, pays };
+  return ok({ line, place, where, does: changesTheSite(press) ? consequenceOf(press) : null });
 };
 /** **A press, judged where the page is** (task #81; the owner, 2026-09-20): the reading above, then a card that names
  *  the origin and what the press does. The card is the gate's, on the worker's own channels, so full-auto parks it with the origin named and
@@ -115,7 +119,7 @@ const pressJudged = async (s: BrowserSession, gate: Gate | null, act: Act, { clo
   return refused === null ? ok(place) : err(`${what}: not done — ${refused}`);
 };
 const judgedAct = (input: BrowserInput): Act | null => {
-  if (input.action === 'click') return { action: 'click', selector: input.selector ?? '' };
+  if (input.action === 'click') return { action: 'click', selector: input.selector ?? '', does: declaredOf(input) };
   return input.action === 'type' || input.action === 'select' ? { action: input.action, selector: input.selector ?? '', text: input.text ?? '' } : null;
 };
 

@@ -58,8 +58,9 @@ const READ_TOOLS: ReadonlySet<string> = new Set(['Read', 'Glob', 'Grep', 'LS', '
  *  a browser or a device call takes: the same table, the same cards. */
 const BROWSER_TOOL = /^(?:mcp__[\w-]*(?:chrome|browser|device)|(?:browser|device)_(?:do|check|read)$)/iu;
 /** **What the gate reads of a browser act, and all it reads**: a click's selector, a URL, the JSON a call is described
- *  by and a goal's own words are addressing. Consequence is the browser layer's to name, where the page is — the
- *  control, the origin, the payment fields its press submits — and it arrives as the reach `changesTheWorldOn` reads. */
+ *  by and a goal's own words are addressing. Consequence is the browser layer's to name, where the page is — what the
+ *  press's model declared it does, the origin, the payment fields it submits — and it arrives as the reach
+ *  `changesTheWorldOn` reads. */
 export const browserChangesTheWorld = (req: PermissionRequest): boolean => changesTheWorldOn(req) !== null;
 
 const isShell = (req: PermissionRequest): boolean => req.tool === 'Bash' || req.tool === 'command';

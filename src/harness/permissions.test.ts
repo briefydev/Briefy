@@ -345,7 +345,7 @@ describe('a kept rule at the gate', () => {
 
   // An "always" on one press at a site would let the next press there through, a one-click buy among them.
   it('offers no “always” on a press that changes a site, keeps none typed, and lets no grant cover one on any dial', async () => {
-    const press: PermissionRequest = { tool: 'mcp__briefy__browser_act', input: { action: 'click', selector: '#buy' }, what: 'click button "Buy now" at https://shop.example — irreversible action needs your decision', blastRadius: worldChangeReach('https://shop.example'), reversible: false };
+    const press: PermissionRequest = { tool: 'mcp__briefy__browser_act', input: { action: 'click', selector: '#buy' }, what: 'click button "Buy now" at https://shop.example — it changes the site and needs your decision', blastRadius: worldChangeReach('https://shop.example'), reversible: false };
     const g = gateFor('auto-edits', 'always');
     g.store.grant({ repo: '/repo', tool: press.tool, target: press.blastRadius, createdAt: 0, expiresAt: 2, source: 'test' });
     expect([await g.ask(REF, press), await g.ask(REF, press)]).toEqual(['allow', 'allow']);
