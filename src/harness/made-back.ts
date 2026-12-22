@@ -8,6 +8,7 @@ import { paths } from '../core/paths.js';
 import { insidePath } from '../core/same-path.js';
 import { tryCatch } from '../core/result.js';
 import { gitSaid } from '../core/sentences.js';
+import { daemonGit } from '../workers/daemon-git.js';
 import { gitIn } from '../workers/worktree.js';
 import { ownCheckoutsRemoved } from '../workers/cut.js';
 import { toLog, type Said } from '../workers/ignored-aside.js';

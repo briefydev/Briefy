@@ -31,7 +31,7 @@
   "src/harness/inspect.ts": 2,
   "src/harness/kept-saved.ts": 1,
   "src/harness/land-fix.ts": 1,
-  "src/harness/made-back.ts": 16,
+  "src/harness/made-back.ts": 14,
   "src/harness/merge-stash.ts": 1,
   "src/harness/pr-auto.ts": 3,
   "src/harness/pr-fix.ts": 3,
@@ -63,7 +63,7 @@
   "src/providers/claude-checked.ts": 1,
   "src/workers/born.ts": 5,
   "src/workers/claude-code.ts": 1,
-  "src/workers/cut.ts": 5,
+  "src/workers/cut.ts": 6,
   "src/workers/daemon-git.ts": 1,
   "src/workers/dry-run.ts": 2,
   "src/workers/env.ts": 1,
@@ -72,5 +72,5 @@
   "src/workers/set-aside.ts": 2,
   "src/workers/slots.ts": 9,
   "src/workers/store-import.ts": 1,
-  "src/workers/worktree.ts": 24
+  "src/workers/worktree.ts": 23
 }

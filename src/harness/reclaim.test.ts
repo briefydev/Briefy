@@ -2,7 +2,7 @@
 // worktree forever — 1,481 directories for 22 tasks on the owner's machine. The gate is the filesystem, not an
 // event: the directory is gone, and the branch that carries the work is not.
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync, readlinkSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync, readlinkSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createBus, type Stamped } from '../core/events.js';
@@ -1089,6 +1089,13 @@ describe('what git ignores that a task made outlives its checkout', () => {
     return { detail, folder: detail.slice(detail.indexOf(' in ') + ' in '.length, detail.indexOf(': ')) };
   };
 
+  /** The task merged, and the one note its give-back said. */
+  const mergedNote = async (r: Ready): Promise<{ readonly detail: string; readonly folder: string }> => {
+    const { bus, seen } = heard();
+    expect((await mergeTask({ store: r.store, bus }, r.repo, r.id)).ok).toBe(true);
+    return noted(seen, r.id);
+  };
+
   /** What the folder holds, the link read as a link, and whether it is its owner's alone. */
   const keptIn = (folder: string, repo: string): unknown => ({
     names: readdirSync(folder).toSorted(),
@@ -1101,9 +1108,8 @@ describe('what git ignores that a task made outlives its checkout', () => {
   const KEPT = { names: ['.env.local', 'latest', 'out', 'venv'], film: 2048, env: 'MADE=by the task\n', link: true, yours: 'SECRET=yours\n', mode: 0o700 };
 
   it('moves them aside as a merged task’s checkout goes, names them and where, and leaves what was there at the cut and what is remade', async () => {
-    const r = await madeIgnored(), { bus, seen } = heard();
-    expect((await mergeTask({ store: r.store, bus }, r.repo, r.id)).ok).toBe(true);
-    const { detail, folder } = noted(seen, r.id);
+    const r = await madeIgnored();
+    const { detail, folder } = await mergedNote(r);
     expect(existsSync(r.path)).toBe(false);
     expect(keptIn(folder, r.repo)).toEqual(KEPT);
     expect(detail.startsWith('kept 4 files git ignores (')).toBe(true);
@@ -1121,6 +1127,30 @@ describe('what git ignores that a task made outlives its checkout', () => {
     const back = ['.env.local', 'out/clips/demo.mp4', 'latest', 'venv/bin/pip'].filter((rel) => lstatSync(join(r.path, rel), { throwIfNoEntry: false }) !== undefined);
     expect({ back, said: notes.slice(1).map((n) => n.replace(/ \(.*\)/u, '')), folders: readdirSync(paths.setAside).filter((f) => !before.includes(f)) })
       .toEqual({ back: ['.env.local', 'out/clips/demo.mp4', 'latest', 'venv/bin/pip'], said: [`${r.path} stays: what was set aside is back in it`], folders: [] });
+  });
+
+  // A line names a few, says how many of how many, and where all of them are.
+  it('names the first of many and says where all of them are', async () => {
+    const r = await madeIgnored();
+    for (const n of [1, 2, 3, 4, 5]) writeFileSync(join(r.path, `.env.${String(n)}`), `${String(n)}\n`);
+    const { detail, folder } = await mergedNote(r);
+    expect({ names: readdirSync(folder).length, said: detail.includes(`: .env.1, .env.2, .env.3, .env.4, .env.5, .env.local, latest, out [8 of 9 paths shown; all of them are in ${folder}] · not kept`) })
+      .toEqual({ names: 9, said: true });
+  });
+
+  // A worker may leave a link where its checkout's folder stood: it is never followed, so nothing it points at moves.
+  it('moves nothing through a link left in the checkout’s place, and says it stays', async () => {
+    const r = await madeIgnored(), { bus, seen } = heard();
+    const elsewhere = `${r.path}-elsewhere`;
+    renameSync(r.path, elsewhere);
+    symlinkSync(elsewhere, r.path);
+    onTestFinished(() => rm(elsewhere, { recursive: true, force: true }));
+    mkdirSync(paths.setAside, { recursive: true });
+    const before = readdirSync(paths.setAside);
+    await mergeTask({ store: r.store, bus }, r.repo, r.id);
+    const notes = seen.flatMap((e) => (e.type === 'task.alert' && e.kind === 'kept' && e.taskId === r.id ? [e.detail] : []));
+    expect({ there: ['.env.local', 'out/clips/demo.mp4', 'latest', 'venv/bin/pip'].filter((rel) => lstatSync(join(elsewhere, rel), { throwIfNoEntry: false }) !== undefined), folders: readdirSync(paths.setAside).filter((f) => !before.includes(f)), notes })
+      .toEqual({ there: ['.env.local', 'out/clips/demo.mp4', 'latest', 'venv/bin/pip'], folders: [], notes: [`${r.path} is not a folder of its own (a link, say), so nothing in it is looked into and it stays`] });
   });
 
   it('moves them aside as a done task’s checkout becomes the next warm slot', async () => {

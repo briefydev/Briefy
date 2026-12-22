@@ -15,21 +15,20 @@
 // The daemon reads here what a worker could write: it lists with git and `lstat`, never through a link (a link is
 // moved as itself), reads no file's bytes but the first line of a cache tag, and stops every walk at a bound.
 import { constants } from 'node:fs';
-import { access, chmod, cp, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { access, chmod, cp, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join, posix } from 'node:path';
 import { z } from 'zod';
 import type { EventBus } from '../core/events.js';
 import { log } from '../core/log.js';
-import { CLOSED, daemonGit } from './daemon-git.js';
+import { daemonGit, withEmptyStore } from './daemon-git.js';
 import { INSTALLED_FROM } from './deps.js';
-import { execOff } from './spawn-off.js';
 import { removeTree } from '../core/files.js';
 import { OWN_FILES } from './own-files.js';
 import { checkoutFile } from './unfaithful.js';
-import { paths } from '../core/paths.js';
+import { paths, writeOwnerOnly } from '../core/paths.js';
 import { fileSize, plural } from '../core/words.js';
 import { gitSaid } from '../core/sentences.js';
+import { shownOf } from '../core/fit.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 
 /** Everything git ignores, a folder it ignores whole named once with its `/`, an empty one not at all. */
@@ -41,7 +40,6 @@ const COUNTED_MAX = 100_000;
 /** How many paths a line names before it says how many more, and where they all are. */
 const NAMED = 8;
 const PRIVATE_DIR = 0o700;
-const PRIVATE_FILE = 0o600;
 /** The spec's signature, the first bytes of every `CACHEDIR.TAG` (bford.info/cachedir). */
 const CACHE_SIGNATURE = 'Signature: 8a477f597d28d172789f06886806bc55';
 const CACHE = 'a cache by its CACHEDIR.TAG';
@@ -55,27 +53,10 @@ const bare = (rel: string): string => (isFolder(rel) ? rel.slice(0, -1) : rel);
 type Git = { readonly run: (args: readonly string[]) => Promise<Result<string, Error>>; readonly committed: readonly string[] };
 const inCheckout = (path: string): Git => ({ run: (args) => daemonGit(path, args, { raw: true }), committed: ['--cached'] });
 
-/** **Git over a checkout whose own git is gone** (its repo moved or deleted) or refused: an empty store of Briefy's, so
- *  what it ignores is read from the checkout's own `.gitignore` files and the owner's global excludes. Nothing is
- *  tracked in an empty store, so what the checkout holds that git does not ignore stands for its commit. No config,
- *  hook or attribute of the checkout's is read. */
-const withEmptyStore = async <T>(path: string, use: (git: Git) => Promise<Result<T, Error>>): Promise<Result<T, Error>> => {
-  const store = await tryCatch(() => mkdtemp(join(tmpdir(), 'briefy-empty-store-')));
-  if (!store.ok) return store;
-  try {
-    const made = await tryCatch(() => execOff('git', ['init', '--bare', '-q', store.value]));
-    if (!made.ok) return made;
-    return await use({
-      run: async (args) => {
-        const r = await tryCatch(() => execOff('git', [...CLOSED, `--git-dir=${store.value}`, `--work-tree=${path}`, ...args], { cwd: path }));
-        return r.ok ? ok(r.value.stdout) : r;
-      },
-      committed: ['--others', '--exclude-standard'],
-    });
-  } finally {
-    await removeTree(store.value);
-  }
-};
+/** **Git over a checkout whose own git is gone or refused** (`daemon-git.ts withEmptyStore`). Nothing is tracked in an
+ *  empty store, so what the checkout holds that git does not ignore stands for its commit. */
+const inEmptyStore = <T>(path: string, use: (git: Git) => Promise<Result<T, Error>>): Promise<Result<T, Error>> =>
+  withEmptyStore(path, (run) => use({ run, committed: ['--others', '--exclude-standard'] }));
 
 const ignoredIn = async (git: Git): Promise<Result<readonly string[], Error>> => {
   const said = await git.run(LISTING);
@@ -156,15 +137,15 @@ const atCutOf = async (root: string, rel: string, room: number, git: Git): Promi
 };
 
 /** **What git ignores in a checkout just cut, recorded before anyone works in it** — the installs linked in, the rules
- *  files, what `.worktreeinclude` copies — so none of it is ever taken for a task's. Where it cannot be listed, nothing
- *  is recorded — a record an earlier checkout at this path left goes — and everything git ignores at the end is moved
- *  aside: the side that loses nothing. */
+ *  files, what `.worktreeinclude` copies — so none of it is ever taken for a task's. Where it cannot be listed, the
+ *  record is empty — over one an earlier checkout at this path left — so the cut is still known (`cutRecorded`) and
+ *  everything git ignores at the end is moved aside: the side that loses nothing. */
 export const recordAtCut = async (path: string): Promise<void> => {
   const git = inCheckout(path);
   const listed = await ignoredIn(git);
   if (!listed.ok) {
     log(`what git ignores in ${path} could not be listed at its cut, so all of it is kept aside when it goes: ${listed.error.message}`);
-    await (await atCutForgetter(path))();
+    await written(path, []);
     return;
   }
   const at: string[] = [];
@@ -174,7 +155,7 @@ export const recordAtCut = async (path: string): Promise<void> => {
 
 const written = async (path: string, at: readonly string[]): Promise<void> => {
   await mkdir(paths.ignoredAtCut, { recursive: true, mode: PRIVATE_DIR });
-  await writeFile(await recordOf(path), JSON.stringify({ at: [...new Set(at)] }), { mode: PRIVATE_FILE });
+  await writeOwnerOnly(await recordOf(path), JSON.stringify({ at: [...new Set(at)] }));
 };
 
 /** Paths that are there from the start, added to the record: what a room's start copies in after its cut. */
@@ -244,7 +225,6 @@ const topmost = (listed: readonly string[]): readonly string[] => {
   const folders = listed.filter(isFolder);
   return listed.filter((rel) => !folders.some((f) => f !== rel && rel.startsWith(f)));
 };
-
 
 /** Whether the error is the system's `code`. */
 export const coded = (e: Error, code: string): boolean => 'code' in e && e.code === code;
@@ -329,14 +309,21 @@ const setIgnoredAside = async (path: string, git: Git): Promise<Result<Aside, Er
   return ok({ root: path, folder, moved: went, ...count, left: plan.left, failed });
 };
 
-const named = (list: readonly string[]): string => `${list.slice(0, NAMED).join(', ')}${list.length > NAMED ? ` and ${String(list.length - NAMED)} more` : ''}`;
-const withWhy = (list: readonly Left[]): string => named(list.map((l) => `${l.path} (${l.why})`));
+/** The first paths of a list, and how many of how many they are and where the rest is (`fit.ts shownOf`). */
+const named = (list: readonly string[], more: string): string =>
+  list.length <= NAMED ? list.join(', ') : `${list.slice(0, NAMED).join(', ')} ${shownOf({ shown: NAMED, total: list.length, unit: 'paths', more })}`;
+/** Paths of `root` with why each, cut as `named`; the whole list goes to the daemon's log where it is cut. */
+const withWhy = (root: string, list: readonly Left[]): string => {
+  const all = list.map((l) => `${l.path} (${l.why})`);
+  if (all.length > NAMED) log(`${root}: ${all.join(', ')}`);
+  return named(all, `all of them are in ${paths.log}`);
+};
 
 /** The line a task's end says of it: what was kept and where, and what was not and why; null where nothing was. */
 const asideLine = (a: Aside): string | null => {
   const said = [
-    a.moved.length === 0 ? '' : `kept ${a.atLeast ? 'at least ' : ''}${plural(a.files, 'file')} git ignores (${a.atLeast ? 'at least ' : ''}${fileSize(a.bytes)}) in ${a.folder}: ${named(a.moved)}`,
-    a.left.length === 0 ? '' : `not kept: ${withWhy(a.left)}`,
+    a.moved.length === 0 ? '' : `kept ${a.atLeast ? 'at least ' : ''}${plural(a.files, 'file')} git ignores (${a.atLeast ? 'at least ' : ''}${fileSize(a.bytes)}) in ${a.folder}: ${named(a.moved, `all of them are in ${a.folder}`)}`,
+    a.left.length === 0 ? '' : `not kept: ${withWhy(a.root, a.left)}`,
   ].filter((p) => p !== '');
   return said.length === 0 ? null : said.join(' · ');
 };
@@ -358,7 +345,7 @@ const putBack = async (a: Aside): Promise<readonly Left[]> => {
 /** What a checkout that stays says of what was set aside from it: back in it, or what could not be put back and where
  *  it is. */
 const backLine = (a: Aside, failed: readonly Left[]): string =>
-  failed.length === 0 ? `what was set aside is back in it` : `${withWhy(failed)} could not be put back, and stay in ${a.folder}`;
+  failed.length === 0 ? `what was set aside is back in it` : `${withWhy(a.root, failed)} could not be put back, and stay in ${a.folder}`;
 
 /** Where a line about a checkout is said: its task's note where there is one, else the daemon's log. */
 export type Said = (line: string) => void;
@@ -384,13 +371,16 @@ export const notKept = (e: Error): boolean => notKeptFor.has(e);
  *  (`withEmptyStore`): the side that loses nothing. An error where git could not say what it ignores, or something
  *  could not be set aside: what was is put back, and the checkout stays. */
 const asideOf = async (path: string): Promise<Result<Aside, Error>> => {
+  // Its own folder is its worker's to replace with a link, which is never followed.
+  const top = await tryCatch(() => lstat(path));
+  if (!top.ok || !top.value.isDirectory()) return err(new Error(`${path} is not a folder of its own (a link, say), so nothing in it is looked into and it stays`));
   const hasGit = (await tryCatch(() => lstat(join(path, '.git')))).ok;
   const own = hasGit ? await setIgnoredAside(path, inCheckout(path)) : err(new Error('it holds no .git'));
-  const aside = own.ok ? own : await withEmptyStore(path, (git) => setIgnoredAside(path, git));
+  const aside = own.ok ? own : await inEmptyStore(path, (git) => setIgnoredAside(path, git));
   if (!aside.ok) return err(new Error(`${aside.error.message}, so the checkout stays`));
   if (aside.value.failed.length === 0) return aside;
   const back = await putBack(aside.value);
-  return err(new Error(`could not keep ${withWhy(aside.value.failed)}, so the checkout stays${back.length === 0 ? '' : `; ${backLine(aside.value, back)}`}`));
+  return err(new Error(`could not keep ${withWhy(path, aside.value.failed)}, so the checkout stays${back.length === 0 ? '' : `; ${backLine(aside.value, back)}`}`));
 };
 
 /** **The one keep step every removal of task checkouts takes, and a checkout made a warm slot**: what git ignores that

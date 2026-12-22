@@ -5,6 +5,7 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { execOff } from './spawn-off.js';
 import { settle, unfaithfulForgetter } from './unfaithful.js';
 import { keptThrough, notKept, toLog, type Said } from './ignored-aside.js';
+import { daemonGit } from './daemon-git.js';
 import { gitIn } from './worktree.js';
 import { repoKey } from '../core/same-path.js';
 
@@ -102,7 +103,7 @@ export const ownCheckoutsRemoved = async (repo: string, own: readonly string[], 
   const mine = new Set(own.map(repoKey));
   if (others.some((at) => !mine.has(repoKey(at)))) return false;
   for (const at of others) {
-    const changes = await gitIn(at, ['status', '--porcelain']);
+    const changes = await daemonGit(at, ['status', '--porcelain']);
     if (!changes.ok || changes.value.trim() !== '') return false;
   }
   for (const at of others) {

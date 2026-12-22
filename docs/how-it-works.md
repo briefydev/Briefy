@@ -1245,9 +1245,10 @@ When you open a CLI yourself, more of it is yours:
   `.worktreeinclude` copied), where no worker can write. When the checkout goes (the task ended, merged, was dropped,
   or a sweep after a restart gave it back) or becomes the next warm spare, everything else git ignores is moved into a
   folder of its own under `~/.briefy/set-aside/`, readable by you alone, and the task's row says how many files, their
-  size, and where they went. A link is moved as a link, never followed, and no file is read. Two kinds are left, and
-  the note names each: a dependency install with the lockfile that makes it again beside it, committed (`node_modules`
-  beside npm's, pnpm's, yarn's or bun's lockfile, `.venv` beside `uv.lock` or `poetry.lock`), and a folder that marks
+  size, and where they went; past eight it names the first and says where all of them are. A link is moved as a
+  link, never followed, and no file is read; a checkout whose own folder is a link is not looked into, and stays. Two
+  kinds are left, and the note names each: a dependency install with the lockfile that makes it again beside it,
+  committed (`node_modules` beside npm's, pnpm's, yarn's or bun's lockfile, `.venv` beside `uv.lock` or `poetry.lock`), and a folder that marks
   itself a cache with a `CACHEDIR.TAG` (cargo's `target/`, pytest's and mypy's caches); the tool that made them makes
   them again; where the repo is gone, a lockfile the checkout holds and git does not ignore counts. Any other install
   (`vendor/`, `venv/`, one with no lockfile beside it) and a build's output such as `out/`, `dist/` or `__pycache__/`

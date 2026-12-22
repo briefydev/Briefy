@@ -5,7 +5,7 @@ import { basename, dirname, join } from 'node:path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createBus } from '../core/events.js';
 import { paths } from '../core/paths.js';
-import { addAtCut } from '../workers/ignored-aside.js';
+import { addAtCut, recordAtCut } from '../workers/ignored-aside.js';
 import { previousKey, underHome } from '../core/repo.js';
 import { openStore, taskIn, type Store } from '../memory/store.js';
 import { forRepo } from '../memory/store-repo.js';
@@ -262,14 +262,18 @@ describe('the checkouts of a repo that is gone', () => {
   });
 
   // A removal stopped partway — the daemon quit during a long `git worktree remove` — can take a checkout's `.git` and
-  // leave its install of thousands of folders. Briefy's record of its cut still names it a checkout, so its root goes.
-  it('remove a root holding a checkout whose removal stopped partway, its install there from the cut', async () => {
+  // leave its install of thousands of folders. Briefy's record of its cut still names it a checkout, so its root goes:
+  // an empty record too, written where what it ignored could not be listed at the cut.
+  it.each([
+    ['its install there from the cut', (half: string) => addAtCut(half, ['node_modules/'])],
+    ['what it ignored unlisted at the cut', recordAtCut],
+  ])('remove a root holding a checkout whose removal stopped partway, %s', async (_, cut) => {
     const worktrees = join(mkdtempSync(join(tmpdir(), 'gone-half-')), 'worktrees');
     checkout(worktrees, 'half-790b9b/briefy/slot-1', join(dirname(worktrees), 'deleted'));
     const half = join(worktrees, 'half-790b9b', 'briefy', 'slot-2');
     for (let n = 0; n <= 10_000; n += 1) mkdirSync(join(half, 'node_modules', `pkg-${String(n)}`), { recursive: true });
     writeFileSync(join(half, '.gitignore'), 'node_modules/\n');
-    await addAtCut(half, ['node_modules/']);
+    await cut(half);
     expect((await booted(setUp().store, worktrees)).checkouts).toEqual(['half-790b9b']);
     expect(existsSync(join(worktrees, 'half-790b9b'))).toBe(false);
   });
