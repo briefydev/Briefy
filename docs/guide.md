@@ -394,8 +394,16 @@ Ollama and any OpenAI-compatible server (`/model add <name> <url>`) work too; th
 Ollama lists a pulled model, Briefy's picker ends with one row that says how to get one. The picker and `briefy doctor`
 show the window Ollama will serve each local model at; Briefy's chat needs 32,768 tokens, so a smaller window, or one
 Ollama picks only as it loads the model (4,096 tokens with less than 23 GiB of GPU memory), is marked with the fix:
-start Ollama with `OLLAMA_CONTEXT_LENGTH=32768`. When the worker you chose for a role is not signed in inside Briefy,
-no longer here, or on an API key you switched off, `/model` says which, and before work runs on another model a card
+start Ollama with `OLLAMA_CONTEXT_LENGTH=32768`. Until Ollama names a model's window, the chat never takes one from the
+price list for it, since Ollama picks its own as it loads the model. A server added with `/model add` is asked for its window where it says
+one: vLLM's `/v1/models` (`max_model_len`), llama-server's `/props` (`n_ctx`), LM Studio's `/api/v1/models` (the loaded
+model's `context_length`) and Ollama's own. The picker, `briefy doctor` and the chat's thread use that window, and a
+window too small is marked with that server's fix. A server that names none says `window unknown`, `briefy doctor`
+notes it without failing, and the chat goes by the model's window from the price list as before, or restarts its
+thread at 120,000 tokens where the list has none. After each answer the chat asks again every door the server has, so
+a model the server loads later, or a door that was slow once, still names its window; a door the server answered it
+does not have (404, 405, 410 or 501) is not asked again until the picker or doctor asks them all. When the worker you
+chose for a role is not signed in inside Briefy, no longer here, or on an API key you switched off, `/model` says which, and before work runs on another model a card
 asks whether it may, also where nothing else is named for the role and the work would go to the first worker signed
 in. The answer holds for that role moving onto that model in that folder; a move onto another model
 asks again. `/role worker auto` runs it on what is here. `/model` opens the picker, one

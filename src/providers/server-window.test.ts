@@ -1,0 +1,167 @@
+// A server added with `/model add`, stood in on loopback answering each server's own door in that server's shape: vLLM's
+// `/v1/models` model cards (vllm entrypoints/openai/models/serving.py), llama-server's `/props` (llama.cpp
+// tools/server/README.md), LM Studio's `/api/v1/models` (lmstudio.ai/docs/developer/rest/list) and Ollama's `/api/show`.
+import { afterEach, describe, expect, it } from 'vitest';
+import { eventStream, standIn, type Heard, type Said } from '../workers/fixture.js';
+import { NOTHING_SIGNED_IN, setEndpoints, type Endpoint } from './auth.js';
+import { EMPTY_CATALOG, setCatalog } from './catalog.js';
+import { candidates } from './index.js';
+import { roleLogins } from './native-chat.js';
+import { NO_PRICES, setPrices } from './prices.js';
+import { servedWindows } from './server-window.js';
+import type { StreamEvent } from './types.js';
+
+const MODEL = 'coder';
+const json = (body: unknown): Said => ({ status: 200, type: 'application/json', body: JSON.stringify(body) });
+const refused: Said = { status: 404, type: 'text/plain', body: 'not found' };
+
+/** Each server answers its own door and refuses every other, as each does. */
+const SERVERS: Readonly<Record<string, (h: Heard) => Said | null>> = {
+  vllm: (h) => (h.url === '/v1/models' ? json({ object: 'list', data: [{ id: MODEL, object: 'model', owned_by: 'vllm', root: '/models/coder', max_model_len: 16_384 }] }) : null),
+  llama: (h) => (h.url.startsWith('/props') ? json({ default_generation_settings: { id: 0, n_ctx: 65_536, params: {} }, total_slots: 1, model_path: 'coder.gguf' }) : null),
+  lmstudio: (h) => (h.url === '/api/v1/models'
+    ? json({ models: [{ type: 'llm', key: MODEL, display_name: 'Coder', loaded_instances: [{ id: MODEL, config: { context_length: 4096 } }], max_context_length: 262_144 }] })
+    : null),
+  ollama: (h) => (h.url === '/api/show' ? json({ serving_context_length: 40_960 }) : null),
+  bare: (h) => (h.url === '/v1/models' ? json({ object: 'list', data: [{ id: MODEL, object: 'model' }] }) : null),
+};
+
+/** Servers that load the model on its first chat request and only then say its window: LM Studio's JIT loading, and an
+ *  Ollama whose window is fixed by neither the model nor `OLLAMA_CONTEXT_LENGTH` (`/api/show` then names none). */
+const LOADED_ON_CHAT: Readonly<Record<string, (loaded: boolean, h: Heard) => Said | null>> = {
+  lmstudio: (loaded, h) => (h.url === '/api/v1/models'
+    ? json({ models: [{ type: 'llm', key: MODEL, display_name: 'Coder', loaded_instances: loaded ? [{ id: MODEL, config: { context_length: 4096 } }] : [], max_context_length: 262_144 }] })
+    : null),
+  ollama: (loaded, h) => (h.url === '/api/show' ? json({}) : h.url === '/api/ps' ? json({ models: loaded ? [{ name: `${MODEL}:latest`, context_length: 4096 }] : [] }) : null),
+};
+
+const answered = eventStream([
+  { type: 'response.output_text.delta', item_id: 'm1', output_index: 0, content_index: 0, delta: 'hi' },
+  { type: 'response.completed', response: { id: 'r1', model: MODEL, output: [], usage: { input_tokens: 10, output_tokens: 2, total_tokens: 12, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } } } },
+]);
+const failed = eventStream([{ type: 'response.failed', response: { id: 'r1', model: MODEL, output: [], error: { code: 'server_error', message: 'too long' } } }]);
+
+const stands: { close: () => void }[] = [];
+const serve = async (name: string, chat: Said = answered): Promise<Endpoint> => {
+  const own = SERVERS[name] ?? (() => null);
+  const stand = await standIn((h) => (h.url === '/v1/responses' ? chat : own(h) ?? refused));
+  stands.push(stand);
+  return { name, url: `${stand.url}/v1`, key: 'none' };
+};
+
+afterEach(() => {
+  for (const s of stands.splice(0)) s.close();
+  setEndpoints([]);
+  setCatalog(EMPTY_CATALOG);
+  setPrices(NO_PRICES);
+});
+
+/** One chat turn on the server's row, opened the way the picker opens it, and every event it said. */
+const chatOn = async (e: Endpoint, prefix: string): Promise<readonly StreamEvent[]> => {
+  setEndpoints([e]);
+  setCatalog({ at: '2026-12-22', families: { [`openai-compat:${e.name}`]: [MODEL] } });
+  const row = candidates({ ...NOTHING_SIGNED_IN }, { prefix: '', cwd: '/tmp', tools: [], dispatch: () => Promise.reject(new Error('none')) }).find((c) => c.id === `openai-compat:${e.name}:${MODEL}`);
+  const said: StreamEvent[] = [];
+  for await (const ev of row?.open().stream({ model: MODEL, prefix, messages: [{ role: 'user', content: 'hi' }], tools: [], toolChoice: 'auto', maxOutputTokens: 8, effort: 'none' }) ?? []) said.push(ev);
+  return said;
+};
+
+const rowOf = (e: Endpoint): { readonly id: string; readonly model: string } => ({ id: `openai-compat:${e.name}:${MODEL}`, model: MODEL });
+
+describe('a model server of yours says the window it runs a model at', () => {
+  it('reads it from whichever door the server answers, and says when the server names none', async () => {
+    const endpoints = await Promise.all(Object.keys(SERVERS).map((name) => serve(name)));
+    setEndpoints(endpoints);
+    const windows = await servedWindows([...endpoints.map(rowOf), { id: 'anthropic-api:m', model: 'm' }]);
+    expect(Object.fromEntries([...windows].map(([id, w]) => [id.split(':')[1], w]))).toEqual({ vllm: 16_384, llama: 65_536, lmstudio: 4096, ollama: 40_960, bare: null });
+  });
+
+  it('asks a server of many models each door once, and the doors it refused not again', async () => {
+    const stand = await standIn((h) => SERVERS['bare']?.(h) ?? refused);
+    stands.push(stand);
+    const e = { name: 'many', url: `${stand.url}/v1`, key: 'none' };
+    setEndpoints([e]);
+    const windows = await servedWindows(['a', 'b', 'c'].map((model) => ({ id: `openai-compat:many:${model}`, model })));
+    expect([...windows.values()]).toEqual([null, null, null]);
+    expect(stand.heard.map((h) => h.url.replace(/\?.*$/u, '')).sort()).toEqual(['/api/show', '/api/v1/models', '/props', '/v1/models']);
+  });
+
+  it('doctor names each window, the server’s own fix for one too small, and the fallback where it names none', async () => {
+    const endpoints = await Promise.all(['vllm', 'llama', 'lmstudio', 'bare'].map((name) => serve(name)));
+    const auth = { ...NOTHING_SIGNED_IN, endpoints };
+    const rows = await roleLogins(endpoints.map((e) => ({ role: 'front', model: rowOf(e).id })), auth, { held: false, signedIn: false });
+    expect(rows.map((r) => r.admits)).toEqual([true, true, true, true]);
+    expect(rows.map((r) => [r.ready, r.line.replace(/^front: \S+ — configured endpoint · its own authentication · /u, '')])).toEqual([
+      [false, '16,384-token window, too small for Briefy’s chat — start vLLM with --max-model-len 32,768 (or more)'],
+      [true, '65,536-token window'],
+      [false, '4,096-token window, too small for Briefy’s chat — load the model with lms load --context-length 32,768 (or more)'],
+      [true, 'window unknown: the server names none, so Briefy uses the model’s window from the price list, or restarts the chat’s thread at 120,000 tokens where it lists none'],
+    ]);
+  });
+
+  it('the chat on it reads that window after each answer, and keeps it through one answer the server did not give', async () => {
+    let down = false;
+    const stand = await standIn((h) => (h.url === '/v1/responses' ? answered : down ? refused : SERVERS['vllm']?.(h) ?? refused));
+    stands.push(stand);
+    const done = async (): Promise<StreamEvent | undefined> => (await chatOn({ name: 'vllm', url: `${stand.url}/v1`, key: 'none' }, '')).find((e) => e.type === 'done');
+    expect(await done()).toMatchObject({ reading: { window: 16_384 } });
+    down = true;
+    expect(await done()).toMatchObject({ reading: { window: 16_384 } });
+  });
+
+  it('a chat turn asks only the doors the server has, and none where it has none', async () => {
+    const doorsHeard = async (name: string): Promise<readonly string[]> => {
+      const stand = await standIn((h) => (h.url === '/v1/responses' ? answered : SERVERS[name]?.(h) ?? refused));
+      stands.push(stand);
+      for (let turn = 0; turn < 3; turn++) await chatOn({ name, url: `${stand.url}/v1`, key: 'none' }, '');
+      return stand.heard.map((h) => h.url.replace(/\?.*$/u, '')).filter((u) => u !== '/v1/responses');
+    };
+    expect([...(await doorsHeard('vllm'))].sort()).toEqual(['/api/show', '/api/v1/models', '/props', '/v1/models', '/v1/models', '/v1/models']);
+    expect([...(await doorsHeard('bare'))].sort()).toEqual(['/api/show', '/api/v1/models', '/props', '/v1/models', '/v1/models', '/v1/models']);
+    expect([...(await doorsHeard('none'))].sort()).toEqual(['/api/show', '/api/v1/models', '/props', '/v1/models']);
+  });
+
+  it('a chat turn reads the window of a model the server loaded after the picker asked', async () => {
+    const read = async (name: string): Promise<readonly unknown[]> => {
+      let loaded = false;
+      const stand = await standIn((h) => {
+        if (h.url !== '/v1/responses') return LOADED_ON_CHAT[name]?.(loaded, h) ?? refused;
+        loaded = true;
+        return answered;
+      });
+      stands.push(stand);
+      const e = { name, url: `${stand.url}/v1`, key: 'none' };
+      setEndpoints([e]);
+      const picker = [...(await servedWindows([rowOf(e)])).values()];
+      const turn = (await chatOn(e, '')).find((ev) => ev.type === 'done');
+      return [...picker, turn?.type === 'done' ? turn.reading?.window : 'no answer'];
+    };
+    expect(await read('lmstudio')).toEqual([null, 4096]);
+    expect(await read('ollama')).toEqual([null, 4096]);
+  });
+
+  it('a chat turn asks again a door that failed when the picker asked', async () => {
+    let failing = true;
+    const stand = await standIn((h) => {
+      if (h.url === '/v1/responses') return answered;
+      if (h.url !== '/v1/models' || !failing) return SERVERS['vllm']?.(h) ?? refused;
+      failing = false;
+      return { status: 503, type: 'text/plain', body: 'loading model' };
+    });
+    stands.push(stand);
+    const e = { name: 'vllm', url: `${stand.url}/v1`, key: 'none' };
+    setEndpoints([e]);
+    expect([...(await servedWindows([rowOf(e)])).values()]).toEqual([null]);
+    expect((await chatOn(e, '')).find((ev) => ev.type === 'done')).toMatchObject({ reading: { window: 16_384 } });
+  });
+
+  it('the chat on a server that names no window goes by the price list’s window for the model', async () => {
+    setPrices({ at: 'today', from: 'models.dev', models: { [MODEL]: { provider: 'openai', usdPerMTok: { input: 1, cachedInput: 0.1, output: 2 }, maxOutput: 8192, context: 128_000, fastestEffort: null } } });
+    expect((await chatOn(await serve('bare'), '')).find((ev) => ev.type === 'done')).toMatchObject({ reading: { window: 128_000 } });
+  });
+
+  it('a failure past that window names the server’s own fix', async () => {
+    const said = await chatOn(await serve('vllm', failed), 'p'.repeat(80_000));
+    expect(said.find((ev) => ev.type === 'error')).toMatchObject({ fault: { what: 'The chat does not fit in this model’s window', next: 'Start vLLM with --max-model-len 32,768 (or more), or choose a model with a bigger window with /use' } });
+  });
+});

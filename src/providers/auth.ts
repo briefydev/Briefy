@@ -91,26 +91,58 @@ const ollamaTags = z.object({ models: z.array(z.object({ name: z.string() })).op
 const ollamaPs = z.object({ models: z.array(z.object({ name: z.string(), context_length: z.number().optional() })).optional() });
 const ollamaShow = z.object({ serving_context_length: z.number().optional() });
 
-/** One of Ollama's own doors, asked under the probe's ceiling: null when nothing answered, else what it said in
- *  `shape` — null inside when it said something else. */
-const askOllama = async <T>(path: string, shape: z.ZodType<T>, sent?: unknown): Promise<{ readonly said: T | null } | null> => {
-  const res = await tryCatch(() => fetch(`${ollamaOrigin()}${path}`, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS), ...(sent === undefined ? {} : { method: 'POST', body: JSON.stringify(sent) }) }));
-  if (!res.ok || !res.value.ok) return null;
-  const body = await tryCatch(() => res.value.json());
-  const parsed = body.ok ? shape.safeParse(body.value) : null;
-  return { said: parsed?.success === true ? parsed.data : null };
+/** How one door of a model server is asked: `key`, the server's own, sent the way its OpenAI-compatible root takes it. */
+export type AskOptions = { readonly sent?: unknown; readonly key?: string; readonly ms?: number };
+
+/** What one door of a model server answered: its HTTP status, whether that is a success, and the JSON of a success —
+ *  null where it was not JSON. */
+export type Answer = { readonly status: number; readonly ok: boolean; readonly json: unknown };
+
+/** One door of a model server, asked under `ms`: null when nothing answered in time. */
+export const askJson = async (url: string, o: AskOptions = {}): Promise<Answer | null> => {
+  const headers = o.key === undefined ? {} : { authorization: `Bearer ${o.key}` };
+  const res = await tryCatch(() => fetch(url, { signal: AbortSignal.timeout(o.ms ?? PROBE_TIMEOUT_MS), headers, ...(o.sent === undefined ? {} : { method: 'POST', body: JSON.stringify(o.sent) }) }));
+  if (!res.ok) return null;
+  if (!res.value.ok) return { status: res.value.status, ok: false, json: null };
+  const body = await tryCatch((): Promise<unknown> => res.value.json());
+  return { status: res.value.status, ok: true, json: body.ok ? body.value : null };
 };
+
+const HTTP_NOT_FOUND = 404;
+const HTTP_METHOD_NOT_ALLOWED = 405;
+const HTTP_GONE = 410;
+const HTTP_NOT_IMPLEMENTED = 501;
+/** The statuses by which an HTTP server says it has no such resource or method (RFC 9110 15.5.5, 15.5.6, 15.5.11,
+ *  15.6.2). Any other failure, a slow answer included, says nothing about which doors the server has. */
+const ABSENT = new Set([HTTP_NOT_FOUND, HTTP_METHOD_NOT_ALLOWED, HTTP_GONE, HTTP_NOT_IMPLEMENTED]);
+
+/** Whether the server said it has no such door. */
+export const lacks = (asked: Answer | null): boolean => asked !== null && ABSENT.has(asked.status);
+
+/** What a door said, read in `shape`: null where it did not answer with a success, null inside where it said
+ *  something else. */
+export const readAs = <T>(asked: Answer | null, shape: z.ZodType<T>): { readonly said: T | null } | null => {
+  if (asked?.ok !== true) return null;
+  const parsed = shape.safeParse(asked.json);
+  return { said: parsed.success ? parsed.data : null };
+};
+
+const askAt = async <T>(url: string, shape: z.ZodType<T>, o: AskOptions = {}): Promise<{ readonly said: T | null } | null> => readAs(await askJson(url, o), shape);
 
 /** Is Ollama here, and what has it got? One request answers both — it always did. */
 const probeOllama = async (): Promise<{ readonly present: boolean; readonly models: readonly string[] }> => {
-  const tags = await askOllama('/api/tags', ollamaTags);
+  const tags = await askAt(`${ollamaOrigin()}/api/tags`, ollamaTags);
   return tags === null ? { present: false, models: [] } : { present: true, models: (tags.said?.models ?? []).map((m) => m.name) };
 };
 
 /** A model as Ollama's lists name it: `name:tag`, `latest` where none was given (types/model/name.go `DisplayShortest`). */
 const tagged = (model: string): string => ((model.split('/').at(-1) ?? '').includes(':') ? model : `${model}:latest`);
 
-/** The last window `/api/ps` gave each model: one slow or empty answer is not a smaller window (A8's rule, above). */
+/** Which Ollama is asked: the one `OLLAMA_HOST` names, or a server added with `/model add` at its own root and key. */
+type OllamaAt = AskOptions & { readonly origin?: string };
+
+/** The last window `/api/ps` gave each model, by server: one slow or empty answer is not a smaller window (A8's rule,
+ *  above). */
 const windows = new Map<string, number>();
 
 /** **The window Ollama runs `model` at** (task row 52): `/api/ps`'s `context_length` for its loaded runner — its VRAM
@@ -120,25 +152,31 @@ const windows = new Map<string, number>();
  *  on) says it: `/api/ps` has carried it since 0.10.0. A guessed 200k let Ollama drop the oldest messages — the task
  *  first — while the worker never rotated. Briefy cannot ask for a bigger one: neither OpenAI-compatible door takes a
  *  context length (openai/responses.go:725-747, openai/openai.go:110-131), only the native one and the server do. */
-export const ollamaWindow = async (model: string): Promise<number | null> => {
+export const ollamaWindow = async (model: string, at: OllamaAt = {}): Promise<number | null> => {
   const name = tagged(model);
-  const ps = await askOllama('/api/ps', ollamaPs);
+  const origin = at.origin ?? ollamaOrigin();
+  const ps = await askAt(`${origin}/api/ps`, ollamaPs, at);
   const said = ps?.said?.models?.find((m) => m.name === name)?.context_length;
-  if (said !== undefined && said > 0) windows.set(name, said);
-  return windows.get(name) ?? null;
+  if (said !== undefined && said > 0) windows.set(`${origin} ${name}`, said);
+  return windows.get(`${origin} ${name}`) ?? null;
 };
 
 /** **The window Ollama will serve `model` at, before it loads it**: `/api/show`'s `serving_context_length`, said where
  *  the model's own `num_ctx` or `OLLAMA_CONTEXT_LENGTH` fixes one (ollama server/routes.go `localServingContextLength`),
  *  else the loaded runner's (`ollamaWindow`). Null where Ollama picks it only as it loads the model. */
-export const ollamaServing = async (model: string): Promise<number | null> => {
-  const fixed = (await askOllama('/api/show', ollamaShow, { model: tagged(model) }))?.said?.serving_context_length ?? 0;
-  return fixed > 0 ? fixed : ollamaWindow(model);
+export const ollamaServing = async (model: string, at: OllamaAt = {}): Promise<number | null> => {
+  const shown = await ollamaShown(model, at);
+  return shown === undefined ? ollamaWindow(model, at) : shown;
 };
 
-/** Each local chat row's window (`ollamaServing`), by the row's id: what the picker says beside it. */
-export const ollamaWindows = async (rows: readonly { readonly id: string; readonly model: string }[]): Promise<ReadonlyMap<string, number | null>> =>
-  new Map(await Promise.all(rows.filter((r) => r.id.startsWith('ollama:')).map(async (r) => [r.id, await ollamaServing(r.model)] as const)));
+/** The same, undefined where the server says it has no `/api/show`: a server of yours that is not Ollama is not asked
+ *  there again. */
+export const ollamaShown = async (model: string, at: OllamaAt = {}): Promise<number | null | undefined> => {
+  const shown = await askJson(`${at.origin ?? ollamaOrigin()}/api/show`, { ...at, sent: { model: tagged(model) } });
+  if (lacks(shown)) return undefined;
+  const fixed = readAs(shown, ollamaShow)?.said?.serving_context_length ?? 0;
+  return fixed > 0 ? fixed : ollamaWindow(model, at);
+};
 
 /** The last probe, and when. Ollama is the one part of detection that changes *while the daemon runs* — a
  *  developer pulls a model and expects Briefy to know (A8). Everything else here is a login, which changes

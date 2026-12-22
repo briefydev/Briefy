@@ -6,7 +6,7 @@ import { once, streamOn, type Step } from './stream.js';
 import { bareModel, capabilityOf, roomToReason, windowIn } from './models.js';
 import { EMPTY_USAGE, parseToolInput, type ReplayBlock, type ChatMessage, type ChatRequest, type Finish, type Image, type Provider, type StreamEvent, type ToolSpec, type Usage } from './types.js';
 import { approxTokens } from '../core/tokens.js';
-import { CONTEXT_SETTING } from './local-window.js';
+import { windowOr, type ServedWindow } from './local-window.js';
 import type { Fault } from '../core/fault.js';
 
 /** One cache key per user keeps OpenAI's automatic prefix cache routed to the same shard. */
@@ -22,8 +22,15 @@ const servedBy = (r: { readonly model?: unknown }): string | null => (typeof r.m
 
 /** The cache halves of a usage block as the server sent them. Ollama's `/v1/responses` sends `cached_tokens` and no
  *  `cache_write_tokens` at all (ollama 42e911b openai/responses.go:1199): read as none, not as `undefined`, which
- *  turned every sum after it — the leg's usage, the task's spend — into NaN (task row 52). */
+ *  turned every sum after it — the leg's usage, the task's spend — into NaN. */
 const cacheOf = (d: { readonly cached_tokens?: number; readonly cache_write_tokens?: number }): Pick<Usage, 'cacheRead' | 'cacheWrite' | 'cacheKnown'> => ({ cacheRead: d.cached_tokens ?? 0, cacheWrite: d.cache_write_tokens ?? 0, ...(d.cached_tokens === undefined ? { cacheKnown: false as const } : {}) });
+
+/** A usage block as it came over the wire. The SDK types every field as present; a compatible server may leave any out. */
+type WireUsage = { readonly input_tokens?: number; readonly output_tokens?: number; readonly input_tokens_details?: Parameters<typeof cacheOf>[0] };
+
+/** The usage a response reports: null where it names no token counts, so a missing count reads as unknown, never 0 or NaN. */
+const usageOf = (u: WireUsage | undefined | null): Usage | null =>
+  u === undefined || u === null || typeof u.input_tokens !== 'number' || typeof u.output_tokens !== 'number' ? null : { input: u.input_tokens, output: u.output_tokens, ...cacheOf(u.input_tokens_details ?? {}) };
 
 /** Whether a model takes reasoning: none to one the price list says takes none, where it is a 400. */
 const takesReasoning = (model: string): boolean => capabilityOf(model)?.fastestEffort !== null;
@@ -42,20 +49,29 @@ const reasoningFor = (replay: readonly ReplayBlock[], model: string): OpenAI.Res
 
 /** One request per call: its usage is the context it held, with its answer — the cached part is inside
  *  `input_tokens` on this API. The API names no window; the response names the model that served it. */
-const done = (r: OpenAI.Responses.Response, finish: Finish): StreamEvent => ({
-  type: 'done',
-  finish,
-  ...(reasoningOf(r).length === 0 ? {} : { replay: reasoningOf(r) }),
-  ...(r.usage ? {} : { usageKnown: false as const }),
-  providerTtftMs: null,
-  usage: r.usage ? { input: r.usage.input_tokens, output: r.usage.output_tokens, ...cacheOf(r.usage.input_tokens_details) } : { ...EMPTY_USAGE, cacheKnown: false },
-  ...(r.usage ? { reading: { context: r.usage.input_tokens + r.usage.output_tokens, window: windowIn(servedBy(r)), model: servedBy(r) } } : {}),
-});
+const done = (r: OpenAI.Responses.Response, finish: Finish): StreamEvent => {
+  const usage = usageOf(r.usage);
+  return {
+    type: 'done',
+    finish,
+    ...(reasoningOf(r).length === 0 ? {} : { replay: reasoningOf(r) }),
+    ...(usage ? {} : { usageKnown: false as const }),
+    providerTtftMs: null,
+    usage: usage ?? { ...EMPTY_USAGE, cacheKnown: false },
+    ...(usage ? { reading: { context: usage.input + usage.output, window: windowIn(servedBy(r)), model: servedBy(r) } } : {}),
+  };
+};
+
+/** A failed response's error, with whatever usage it still reports. */
+const failed = (r: OpenAI.Responses.Response): StreamEvent => {
+  const usage = usageOf(r.usage);
+  return { type: 'error', message: r.error?.message ?? 'response failed', usageObservation: { usage, completeness: usage ? 'complete' : 'unknown', terminal: true } };
+};
 
 const onFinish = (ev: OpenAI.Responses.ResponseStreamEvent): StreamEvent | null => {
   if (ev.type === 'response.completed') return done(ev.response, ev.response.output.some((o) => o.type === 'function_call') ? 'tool' : 'stop');
   if (ev.type === 'response.incomplete') return done(ev.response, 'length');
-  if (ev.type === 'response.failed') return { type: 'error', message: ev.response.error?.message ?? 'response failed', usageObservation: { usage: ev.response.usage ? { input: ev.response.usage.input_tokens, output: ev.response.usage.output_tokens, ...cacheOf(ev.response.usage.input_tokens_details) } : null, completeness: ev.response.usage ? 'complete' : 'unknown', terminal: true } };
+  if (ev.type === 'response.failed') return failed(ev.response);
   if (ev.type === 'error') return { type: 'error', message: ev.message };
   return null;
 };
@@ -138,22 +154,24 @@ async function* streamOpenai(client: () => Promise<Client>, req: ChatRequest, si
   yield* withCoverage(events, observed, (event) => (event.type === 'done' ? { usage: event.usageKnown === false ? null : event.usage, completeness: event.usageKnown === false ? 'unknown' as const : 'complete' as const, terminal: true } : event.usageObservation));
 }
 
-/** What a server says of the window it runs a model at, asked once its answer is in: Ollama says it at a door of
- *  its own (`auth.ts` `ollamaWindow`); the vendor's API says none. */
-type WindowOf = (model: string) => Promise<number | null>;
+/** What a server says of the window it runs a model at, asked once its answer is in, at a door of its own
+ *  (`server-window.ts`); the vendor's API says none. */
+type WindowOf = (model: string) => Promise<ServedWindow>;
 
 /** A failed request larger than the window the server says it runs the model at: that, and the fix, in plain words. */
-const unfitted = (window: number | null, req: ChatRequest): Fault | null => {
+const unfitted = ({ window, words }: ServedWindow, req: ChatRequest): Fault | null => {
   const asked = approxTokens(`${req.prefix}${JSON.stringify(req.messages)}${JSON.stringify(req.tools)}`);
   if (window === null || asked < window) return null;
   const n = (k: number): string => k.toLocaleString('en-US');
-  return { what: 'The chat does not fit in this model’s window', why: `${req.model} runs with a ${n(window)}-token window, and this chat needs about ${n(asked)}.`, next: `Start Ollama with ${CONTEXT_SETTING} (or more), or choose a model whose num_ctx is bigger with /use`, fix: null };
+  const next = [words.fix, 'choose a model with a bigger window with /use'].filter((w) => w !== '').join(', or ');
+  return { what: 'The chat does not fit in this model’s window', why: `${req.model} runs with a ${n(window)}-token window, and this chat needs about ${n(asked)}.`, next: `${next.charAt(0).toUpperCase()}${next.slice(1)}`, fix: null };
 };
 
-/** The answer's reading with the window the server says, where it says one (task row 52), and a failure the window explains. */
+/** The answer's reading with the window the server says, where it says one, else the price list's for the model that
+ *  served it where the server's words let it stand in (`windowOr`); and a failure the server's window explains. */
 async function* windowed(events: AsyncIterable<StreamEvent>, windowOf: WindowOf, req: ChatRequest): AsyncGenerator<StreamEvent> {
   for await (const ev of events) {
-    if (ev.type === 'done' && ev.reading !== undefined) yield { ...ev, reading: { ...ev.reading, window: await windowOf(req.model) } };
+    if (ev.type === 'done' && ev.reading !== undefined) yield { ...ev, reading: { ...ev.reading, window: windowOr(await windowOf(req.model), ev.reading.window) } };
     else if (ev.type === 'error' && ev.fault === undefined) {
       const fault = unfitted(await windowOf(req.model), req);
       yield fault === null ? ev : { ...ev, fault };
