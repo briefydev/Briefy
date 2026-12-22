@@ -458,8 +458,9 @@ is said to have not answered yet, and the question runs on so the load finishes 
 again; its answer, when it comes, is said too. Conversations on the same local model, the chat's and any worker's, take
 turns, a whole turn each, so each keeps its prompt in the model's cache; the one waiting says it waits for the model,
 and says so again when its turn comes. The chat's turn includes the summary it writes of itself when its conversation
-restarts, and the picker's question waits its turn too. Stopping or pausing a worker that waits for the model ends the
-wait at once, and nothing is sent. A message told to it, or a switch of its model, ends the wait too, and the next leg
+restarts, and the picker's question, the judge's, and the one on your environment's variable names wait their turn
+too; the judge's and the names' clocks start once they are sent. Stopping or pausing a worker that waits for the model
+ends the wait at once, and nothing is sent. A message told to it, or a switch of its model, ends the wait too, and the next leg
 is sent with the brief the first was given. A model whose output limit Briefy's price table does not know may write in
 one answer what its request leaves of the window its local server reports, else 4,000 tokens; an answer that stops at
 that cap is said, and the model is asked to go on from where it stopped. An answer that still runs past the window,
@@ -771,9 +772,11 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   is most often a setting (`NODE_ENV=development`). Such a value is still never given to a worker, but neither it nor
   a read of its variable is held. Which of the longer values are settings (`GOPROXY`, a terminal's bundle id) is asked
   of the chat model once per variable, by the variable's name alone, never its value; the answer is kept in Briefy's
-  store and a notice names the variables it called settings. Until the model has answered, a value is a secret. Where
-  the question fails (offline, signed out, a model with no door without tools), a notice says so and it is asked again
-  the next time you open `briefy`. A
+  store and a notice names the variables it called settings. Until the model has answered, a value is a secret. The
+  question goes only through the model's door with no tools, is booked as the chat's own calls are, and on a local
+  model waits its turn. A chat model with no such door (an agent chat such as Cursor or Copilot, or integrated plan
+  chat) is not asked: a notice says so once, the values stay secrets, and the next chat model you pick is asked. Where
+  the question fails (offline, signed out), a notice says so and it is asked again the next time you open `briefy`. A
   setting's value is no longer hidden or held, and is still never given to a worker. Your word stands over the
   model's: `"envSecrets": { "GOPROXY": false, "DEPLOY_TOKEN": true }` in `~/.briefy/config.json`, read when the daemon
   starts and each time you open `briefy`. A key Briefy holds, and a credential in its vendor's format, stay secrets
