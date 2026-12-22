@@ -11,11 +11,14 @@ import { createRaces, raceOf, startRace } from './race.js';
 import { deckKept } from './task-fixture.js';
 import type { AdapterId } from '../workers/adapter.js';
 
-const racing = (h: ReturnType<typeof bootHarness>, adapters: readonly AdapterId[]): { readonly pins: string[]; readonly started: string[]; readonly said: ReturnType<typeof startRace> } => {
+/** A race asked for on a fresh harness, its card answered `answer`: what it pinned and started, each card, and its word. */
+const racing = async (h: ReturnType<typeof bootHarness>, adapters: readonly AdapterId[], answer = 'race'): Promise<{ readonly pins: string[]; readonly started: string[]; readonly cards: readonly (readonly [string, readonly string[]])[]; readonly said: Awaited<ReturnType<typeof startRace>> }> => {
   const pins: string[] = [];
   const started: string[] = [];
+  const cards: (readonly [string, readonly string[]])[] = [];
   const tasks = { ...noTasks, adapters: () => adapters, pin: (id: string, a: string) => { pins.push(`${id}:${a}`); return ok(''); }, start: (id: string) => { started.push(id); } };
-  return { pins, started, said: startRace({ store: h.store, bus: h.bus, tasks }, 'add a dark mode toggle') };
+  const ask = (text: string, options: readonly string[]): Promise<string> => { cards.push([text, options]); return Promise.resolve(answer); };
+  return { pins, started, cards, said: await startRace({ store: h.store, bus: h.bus, tasks, ask }, 'add a dark mode toggle') };
 };
 
 const lastWord = (seen: readonly Stamped[], id: string): string => seen.filter((e): e is Extract<Stamped, { type: 'task.alert' }> => e.type === 'task.alert' && e.taskId === id).at(-1)?.detail ?? '';
@@ -25,16 +28,16 @@ const reviewed = (h: ReturnType<typeof bootHarness>, id: string, blocking: numbe
 };
 
 /** Two attempts racing on a fresh harness, and a merge that notes what it merged. */
-const twoRacing = () => {
+const twoRacing = async () => {
   const h = bootHarness();
-  racing(h, ['codex', 'raw-openai']);
+  await racing(h, ['codex', 'raw-openai']);
   const merged: string[] = [];
   return { h, merged, merge: (id: string) => { merged.push(id); return Promise.resolve(ok('opened')); } };
 };
 
 /** A race of two with the coordinator on, played by `play`: what it merged, and the harness. */
 const raced = async (play: (h: ReturnType<typeof bootHarness>) => void, passed?: Readonly<Record<string, number>>): Promise<{ readonly h: ReturnType<typeof bootHarness>; readonly merged: readonly string[] }> => {
-  const { h, merged, merge } = twoRacing();
+  const { h, merged, merge } = await twoRacing();
   const cross = passed === undefined ? {} : { cross: () => Promise.resolve(new Map(Object.entries(passed))) };
   const races = createRaces({ store: h.store, bus: h.bus, merge, ...cross });
   play(h);
@@ -44,15 +47,28 @@ const raced = async (play: (h: ReturnType<typeof bootHarness>) => void, passed?:
 };
 
 describe('a race', () => {
-  it('files the work once per worker model, each pinned to its own', () => {
+  it('files the work once per worker model, each pinned to its own', async () => {
     const h = bootHarness();
-    const r = racing(h, ['codex', 'raw-openai']);
+    const r = await racing(h, ['codex', 'raw-openai']);
     expect(r.said.ok && r.said.value).toBe('race r1: #1 on codex · #2 on raw-openai — the best by evidence goes out, the rest are told why they lost; where each makes a result to look at, you pick');
     expect([r.pins, r.started]).toEqual([['1:codex', '2:raw-openai'], ['1', '2']]);
     // One worker model signed in races two tries on it; none has nothing to race.
-    const alone = racing(bootHarness(), ['codex']);
+    const alone = await racing(bootHarness(), ['codex']);
     expect([alone.said.ok && alone.said.value.startsWith('race r1: #1 on codex · #2 on codex — '), alone.pins]).toEqual([true, ['1:codex', '2:codex']]);
-    expect(racing(bootHarness(), []).said).toEqual({ ok: false, error: 'a race needs a worker model signed in — this machine has none' });
+    const none = await racing(bootHarness(), []);
+    expect([none.said, none.cards]).toEqual([{ ok: false, error: 'a race needs a worker model signed in — this machine has none' }, []]);
+  });
+
+  // A race spends once per attempt: one card names the work and each model first, and anything but its yes files nothing.
+  it('asks on one card that names the work and the models, and files nothing on any other answer', async () => {
+    const yes = await racing(bootHarness(), ['codex', 'raw-openai']);
+    expect(yes.cards).toEqual([['Run “add a dark mode toggle” as 2 attempts at once, on codex and raw-openai? Each attempt spends its model’s usage, and the best by evidence goes out.', ['race', 'cancel']]]);
+    expect((await racing(bootHarness(), ['codex'])).cards.map(([text]) => text)).toEqual(['Run “add a dark mode toggle” as 2 attempts at once, on codex? Each attempt spends its model’s usage, and the best by evidence goes out.']);
+    for (const answer of ['cancel', NO_CLIENT, WITHDRAWN, '']) {
+      const h = bootHarness();
+      const no = await racing(h, ['codex', 'raw-openai'], answer);
+      expect([no.said, no.pins, no.started, h.store.tasks()], answer).toEqual([{ ok: false, error: 'no race was started' }, [], [], ok([])]);
+    }
   });
 
   it('ships the attempt with the fewest must-fix once all have settled, and tells the other why it lost', async () => {
@@ -89,7 +105,7 @@ describe('a race', () => {
     /** A race of two, both done. Attempt 1's review leaves one must-fix and sends it back, read `first` or `last`;
      *  attempt 2's leaves `rival`. Then attempt 1 is done `again`: on the commit its review read, or on another. */
     const sentBack = async (o: { readonly read: 'first' | 'last'; readonly again: 'unchanged' | 'changed' | 'not continued'; readonly rival?: number }) => {
-      const { h, merged, merge } = twoRacing();
+      const { h, merged, merge } = await twoRacing();
       const races = createRaces({ store: h.store, bus: h.bus, merge });
       const tick = (): Promise<void> => new Promise((r) => { setTimeout(r, 0); });
       const doneOn = (id: string): string => {
@@ -163,7 +179,7 @@ describe('a race of results to look at', () => {
   /** A race of two finished attempts, the first with two must-fix and the second clean, each verified with what its
    *  `deck` check kept: what was merged, the card you were asked, and the harness. */
   const drawn = async (kept: readonly (readonly KeptFile[])[], answer: string | Error, o: { readonly profile?: Profile; readonly meanwhile?: (h: ReturnType<typeof bootHarness>) => void } = {}) => {
-    const { h, merged, merge } = twoRacing();
+    const { h, merged, merge } = await twoRacing();
     const asked: { readonly text: string; readonly options: readonly string[] }[] = [];
     const dial = o.profile;
     const pick = (text: string, options: readonly string[]): Promise<string> => { asked.push({ text, options }); o.meanwhile?.(h); return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer); };

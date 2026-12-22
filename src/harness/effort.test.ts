@@ -58,7 +58,8 @@ describe('`/effort` takes the new words', () => {
     expect(turnText(await b.front.run('/effort'))).toContain(`effort xhigh · `);
     expect(effortLine('max')).toContain(`xhigh = ${EFFORT_SAID.xhigh} · max = ${EFFORT_SAID.max}`);
     expect(turnText(await b.front.run('/effort max'))).toBe(effortLine('max'));
-    expect(turnText(await b.front.run('/effort ultra'))).toBe(`usage: /effort low|medium|high|xhigh|max — ${effortLine('max')}`);
+    // A word that is no effort is a sentence to the router; the handler refuses it for a door that runs the line as it is.
+    expect(await b.front.settings.line('/effort ultra')).toEqual({ ok: true, value: `usage: /effort low|medium|high|xhigh|max — ${effortLine('max')}` });
   });
 
   it('the command list and help advertise every word', () => {

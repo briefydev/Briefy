@@ -7,7 +7,12 @@ import { compileMemory } from '../memory/compile.js';
 import { offlineFront, turnText } from './fixture.js';
 import { fakeWorkerDone } from './completion-fixture.js';
 import { NO_INSTALLED_CHAT } from '../providers/logins.js';
-import { COMMANDS } from '../core/commands.js';
+import { commandNamed, COMMANDS } from '../core/commands.js';
+import { EFFORTS, FAST_WORDS } from './effort.js';
+import { PROFILES } from './modes.js';
+import { SUGGEST_MODES } from './suggest-mode.js';
+import { KEPT_DOORS } from '../browser/backend.js';
+import { gh } from './gh.js';
 import type { Stamped } from '../core/events.js';
 import { EVERY, settingIn } from '../core/setting.js';
 import { keepSetting } from '../core/config.js';
@@ -25,6 +30,9 @@ import * as bins from '../providers/cli-bins.js';
 import { tempDir } from '../workers/fixture.js';
 
 vi.mock('node:child_process', { spy: true });
+// Nothing in this file reaches GitHub: `gh` is a stand-in that keeps each call and refuses it.
+const ghCalls = vi.hoisted((): string[][] => []);
+vi.mock('./gh.js', () => ({ gh: (_cwd: string, args: readonly string[]) => { ghCalls.push([...args]); return Promise.resolve({ ok: false, error: 'no gh in a test' }); } }));
 
 /** Nothing signed in, so a turn that reaches the chat says so in one recognisable sentence: that is how a test tells
  *  "the chat was asked" from "the store answered" without a vendor anywhere near it. What the chat answers where no
@@ -33,6 +41,8 @@ const OFFLINE = NO_INSTALLED_CHAT;
 
 /** What a turn said, whichever way it went (`fixture.ts`, one owner). */
 const text = turnText;
+/** What a door that runs a command's line as it is answered: the words, or the refusal. */
+const asIs = (said: Awaited<ReturnType<Awaited<ReturnType<typeof offlineFront>>['front']['settings']['line']>>): string => (said.ok ? said.value : said.error);
 
 it('/chatgpt reports each live role’s login separately from the sealed plan', async () => {
   const b = await offlineFront();
@@ -337,7 +347,8 @@ describe('/budget', () => {
     expect(bare[1]).toMatch(/^Limits: \$\d+\.\d\d per planned work · \$\d+\.\d\d a day/u);
     // S115: the day's token line is only for work that can bill a key, so a plan's day is never told a dollar rule.
     expect(bare[1]).toContain('on a plan with nothing billed, nothing stops for what it used');
-    expect(text(await b.front.run('/budget lots'))).toContain('"lots" is not an amount');
+    // A word that is no amount is a sentence to the router; the handler still refuses it for a door that runs the line as it is.
+    expect(asIs(await b.front.settings.line('/budget lots'))).toContain('"lots" is not an amount');
     // A kept rule that names an amount is told to agents and sets no ceiling.
     expect(b.store.insertMemory({ text: 'spend up to $7 a goal', kind: 'rule' }).ok).toBe(true);
     expect(text(await b.front.run('/budget')).split('\n')[1]).toBe(bare[1]);
@@ -413,22 +424,36 @@ describe('/memory names what never reaches a worker', () => {
   });
 });
 
-// S22: a line that starts with a /command and goes on with sentences runs the command bare and drops the words. A command
-// that reads a fixed count hands a longer line to the chat whole; one that reads a varying count runs and says the rest.
+/** `gh` as this file's tests reach it: the stand-in below, shown on a call of its own before any line that would publish. */
+const ghStoodIn = async (): Promise<string[][]> => {
+  ghCalls.length = 0;
+  expect(await gh('.', ['--version'])).toEqual(err('no gh in a test'));
+  expect(ghCalls.splice(0)).toEqual([['--version']]);
+  return ghCalls;
+};
+
+// S22: a line that starts with a /command and goes on with sentences runs the command bare and drops the words. A line
+// that does not fit what its command takes is the chat's, whole; the command runs for no door.
 describe('a /command line that goes on with sentences (S22)', () => {
-  it('hands the chat a line longer than its command reads, and runs nothing', async () => {
+  it('hands the chat a line its command does not read, and runs nothing', async () => {
     const b = await offlineFront();
+    const reached = await ghStoodIn();
+    const cards: string[] = [];
+    b.bus.subscribe((e) => { if (e.type === 'question.asked') cards.push(e.text); });
     const before = b.tasks.profile();
-    expect(text(await b.front.run('/status what is running? Also, why did task 3 fail?'))).toMatch(/^no chat here yet/u);
-    expect(text(await b.front.run('/mode manual and then start the login work. It is urgent.'))).toMatch(/^no chat here yet/u);
-    expect([before, b.tasks.profile()]).toEqual(['full-auto', 'full-auto']);
+    for (const line of [
+      '/status what is running? Also, why did task 3 fail?', '/mode manual and then start the login work. It is urgent.', '/model what is sonnet doing',
+      '/publish the release notes on the public site', '/publish endpoint returns 500, fix it', '/tell me why the build fails', '/budget is too tight for this sprint',
+    ]) expect(text(await b.front.run(line)), line).toMatch(/^no chat here yet/u);
+    expect([before, b.tasks.profile(), reached, cards]).toEqual(['full-auto', 'full-auto', [], []]);
+    vi.restoreAllMocks();
     await b.stop();
   });
 
-  it('runs a command that reads a varying count and says back the words its handler never read', async () => {
+  it('says back the words a handler never read, for a door that runs a command’s line as it is', async () => {
     const b = await offlineFront();
-    // `/model [add <name> <url> [KEY_ENV]]` declares one word, not the four its group holds: `what` is the one read.
-    const model = text(await b.front.run('/model what is sonnet doing'));
+    // The settings dialog's door runs the line it built: `what` is the one word `/model` reads.
+    const model = asIs(await b.front.settings.line('/model what is sonnet doing'));
     expect(model).toMatch(/^no such role: what — /u);
     expect(model.split('\n').at(-1)).toBe('not read: “is sonnet doing” — /model ran without these words; say them on a line of their own');
     await b.stop();
@@ -438,6 +463,51 @@ describe('a /command line that goes on with sentences (S22)', () => {
     const b = await offlineFront();
     expect(text(await b.front.run('/tell 3 rebase onto main. Then wait for me.'))).not.toContain('not read');
     await b.stop();
+  });
+});
+
+// Publishing and spend are held for the person: `/publish it` made a repository named `it`, `/race condition in the pool`
+// started a task per worker model, and `/every day the build breaks` set a line to run daily, each with no question asked.
+describe('a command that publishes or spends', () => {
+  it('asks on one card naming what it will do, and does nothing on any answer but its yes', async () => {
+    const b = await offlineFront();
+    const reached = await ghStoodIn();
+    vi.spyOn(b.tasks, 'adapters').mockReturnValue(['codex', 'raw-openai']);
+    const cards: string[] = [];
+    const answers: string[] = [];
+    b.bus.subscribe((e) => { if (e.type === 'question.asked') { cards.push(e.text); b.asker.answer(e.questionId, answers.shift() ?? 'cancel'); } });
+    expect(text(await b.front.run('/publish it'))).toBe(`nothing was published: no repository was made for ${b.folder}`);
+    expect(text(await b.front.run('/race condition in the pool'))).toBe('no race was started');
+    expect(text(await b.front.run('/every day the build breaks'))).toBe('nothing was scheduled');
+    expect(cards).toEqual([
+      `Create the private GitHub repository “it” on your account from ${b.folder}, and push this branch to it?`,
+      'Run “condition in the pool” as 2 attempts at once, on codex and raw-openai? Each attempt spends its model’s usage, and the best by evidence goes out.',
+      expect.stringMatching(/^Run “the build breaks” every day, as if you typed it each time, first at .+\? Each run spends usage, until \/every off\.$/u),
+    ]);
+    expect([reached, b.store.tasks()]).toEqual([[], ok([])]);
+    expect(text(await b.front.run('/every'))).toContain('nothing here runs on a clock');
+    // Its yes is the one thing that reaches `gh`, with exactly what the card named.
+    answers.unshift('create and push');
+    expect(text(await b.front.run('/publish it'))).toBe('GitHub did not make it: no gh in a test');
+    expect(reached).toEqual([['repo', 'create', 'it', '--private', '--source', b.folder, '--remote', 'origin', '--push']]);
+    vi.restoreAllMocks();
+    await b.stop();
+  });
+});
+
+// The table's closed sets are written in `core`, which cannot read these lists: a word a handler learns has to be one the
+// router lets through to it.
+describe('the words a command takes', () => {
+  const setAt = (name: string, form: number, at: number): readonly string[] | null => {
+    const slot = commandNamed(name)?.takes[form]?.[at];
+    return slot?.is === 'one' ? [...slot.of].sort() : null;
+  };
+  it('are the words its handler reads, where the handler keeps the list', () => {
+    expect(setAt('/effort', 0, 0)).toEqual([...EFFORTS].sort());
+    expect(setAt('/effort', 1, 1)).toEqual([...FAST_WORDS].sort());
+    expect(setAt('/mode', 0, 0)).toEqual([...PROFILES].sort());
+    expect(setAt('/suggest', 0, 0)).toEqual([...SUGGEST_MODES].sort());
+    expect(setAt('/browser', 1, 1)).toEqual([...KEPT_DOORS, 'off'].sort());
   });
 });
 

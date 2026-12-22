@@ -30,6 +30,8 @@ import { statusOf } from './status.js';
 import { SETTINGS_OPEN } from './settings-keys.js';
 import { tabNamed } from './settings-rows.js';
 import { namedTask } from '../core/task-name.js';
+import type { Known } from '../core/commands.js';
+import { misfit } from '../core/router.js';
 
 /** Nothing on screen moves by itself: the clock can stop (2.1d iv). Nothing is in progress — the one list of what is
  *  (`live-fact.ts activitiesOf`); finished things do not tick. */
@@ -325,7 +327,15 @@ const plainRoute = (text: string, c: LineContext): LineRoute | null => {
   return addressed(c) === null ? null : { go: 'tell', id: c.attached ?? '' };
 };
 
+/** The names the board's workers go by: what stands where a command takes a task (`core/commands.ts Known`). */
+const knownIn = (c: Pick<ScreenContext, 'rows'>): Known => ({ workers: () => c.rows.flatMap((r) => (r.name === undefined || r.name === '' ? [] : [r.name])) });
+
+/** A line for Briefy: a turn now, or queued behind the one in flight. */
+const sent = (c: Pick<LineContext, 'busy'>): LineRoute => (c.busy ? { go: 'queue', id: '' } : { go: 'turn', id: '' });
+
 export const routeLine = (text: string, c: LineContext): LineRoute => {
+  // A sentence that starts with a command's name opens no screen and moves nowhere: it is a turn, as the daemon reads it.
+  if (misfit(text, knownIn(c))) return sent(c);
   const own = ownLine(text);
   if (own !== null) return own;
   const named = told(text, c);
@@ -334,7 +344,7 @@ export const routeLine = (text: string, c: LineContext): LineRoute => {
   if (opens !== null) return { go: 'open', id: '', opens };
   const unpicked = text.trim() === '/model' ? unpickable(c.fronts) : null;
   if (unpicked !== null) return { go: 'say', id: '', said: unpicked };
-  return plainRoute(text, c) ?? (c.busy ? { go: 'queue', id: '' } : { go: 'turn', id: '' });
+  return plainRoute(text, c) ?? sent(c);
 };
 
 /** A command whose answer is a screen opens the screen (R27: the owner ran /model, read a line of text, and

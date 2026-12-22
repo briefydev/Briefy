@@ -1,4 +1,5 @@
-import { endpointOf } from '../core/commands.js';
+import { endpointOf, type Known } from '../core/commands.js';
+import { misfit } from '../core/router.js';
 import { ROLES } from '../core/roles.js';
 import { lineOf, type CommandSpec, type CommandForm } from './command-form.js';
 import { CONNECTION_FLOWS } from './command-connections.js';
@@ -35,7 +36,9 @@ export const previewName = (f: CommandForm): string | null => {
   return ['/publish', '/export', '/drop', '/undo', '/checks write', '/replay', '/race'].includes(f.spec.name) ? f.spec.name : null;
 };
 export const guidedCommand = (name: string): boolean => name === '/use' || specFor(name) !== null;
-export const readingCommand = (line: string): boolean => /^\/(?:trace|turns|failures|study|audit|decisions|relay)(?:\s|$)/u.test(line) || /^\/help\s+\S/u.test(line) || line === '/status details' || /^\/review\s+(?!on$|off$|prs\b)\S/u.test(line) || /^\/drive\s+keys(?:\s|$)/u.test(line);
+const reads = (line: string): boolean => /^\/(?:trace|turns|failures|study|audit|decisions|relay)(?:\s|$)/u.test(line) || /^\/help\s+\S/u.test(line) || line === '/status details' || /^\/review\s+(?!on$|off$|prs\b)\S/u.test(line) || /^\/drive\s+keys(?:\s|$)/u.test(line);
+/** Whether a line is a command whose answer is a read. A sentence that starts with such a name is none (`router.ts misfit`). */
+export const readingCommand = (line: string, known: Known): boolean => !misfit(line, known) && reads(line);
 export const settingsTarget: Readonly<Record<string, string>> = { '/effort': 'effort', '/suggest': 'suggest', '/budget': 'goal', '/theme': 'theme', '/marks': 'marks', '/eye': 'eye', '/codex-login': 'native-codex', '/review': 'review' };
 export const formError = (f: CommandForm): string | null => {
   if (f.spec.name === '/model add' && endpointOf([f.values['name'] ?? '', f.values['url'] ?? '', f.values['keyEnv'] ?? '']) === null) return 'Use a name without spaces or a colon, a valid http(s) URL, and an environment variable name for the key.';

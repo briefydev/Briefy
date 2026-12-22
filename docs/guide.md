@@ -431,7 +431,7 @@ Briefy hands a task no past lessons: put what every task should know in the repo
   ssh. Its tasks, sandbox and logins stay there.
 - **Your other agents and scripts.** `briefy mcp` makes Briefy an MCP server (`say`, `wait`, `board`);
   `briefy say "<line>" --wait --json` files work from a script; [docs/sdk.md](sdk.md) covers the socket API.
-- **Work that arrives by itself.** `/every night <line>` runs a line on a clock; `/linear` turns labelled Linear issues
+- **Work that arrives by itself.** `/every night <line>` runs a line on a clock, once you say yes on its card; `/linear` turns labelled Linear issues
   into tasks; `/slack` brings Briefy into a Slack DM. In a repo on GitHub, every open issue labelled `briefy` becomes a
   task while Briefy runs there: it looks every two minutes, posts "On it" on the issue under your login, files the
   issue, and its pull request closes it. An issue already carrying that comment is never taken again; where the comment
@@ -455,6 +455,10 @@ Each line answers with what it stops. Suggest next message has its own word (`/s
 ## Commands
 
 Type `/` to find a command. Commands that need a target open a searchable form with the current task, model, or connection details. Enter continues; Esc goes back. Complete commands with arguments still work as shortcuts.
+
+Each command takes a fixed shape of words: a task, a number, one of a few words, or free text where the command is about text (`/tell 3 use the staging db`, `/race <what to build>`). A line that starts with a command's name and does not fit its shape is not run as the command; it goes to the chat as a sentence. `/kill 3` stops task 3, and `/kill 3 processes still hang` is a message to the chat.
+
+`/publish <name> [public]`, `/race <what to build>` and a new `/every <when> <line>` ask on a card first, on every permission mode. The publish card names the repository, its visibility and the folder it is created from; the race card names the work and the models it runs on; the schedule card names the line and its first run. Nothing is created, started or scheduled on any answer but yes, and with no client attached to answer, nothing happens.
 
 In `/mode`, arrows preview a choice, Enter applies it, and Esc keeps the current mode. Long results open in reading tabs. Use Page Up/Page Down to read and Esc to return to the form or Settings. Memory and model lists support `/` to search. Settings offers `?` for the full help or error message.
 

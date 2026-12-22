@@ -35,11 +35,11 @@ const ALIASES: Readonly<Record<string, string>> = { '/quit': '/exit', '/q': '/ex
  *  from this list as much as merging is. `/quit` stays an alias rather than a row — it is gone as a command
  *  (pass 4 §1), and a name the menu completes to `/exit` is a softer landing than a refusal. */
 const CLIENT_OWN: readonly Command[] = [
-  { name: '/exit', args: '', help: 'Leave Briefy', more: 'Your tasks keep running in the background.', group: 'system' },
-  { name: '/clear', args: '', help: 'Start a new conversation', more: 'The chat starts fresh. Tasks, the board and memory stay.', group: 'system' },
-  { name: '/motion', args: '', help: 'Turn motion off or on', more: 'The shimmer, the star and the flashes.', group: 'system' },
-  { name: '/details', args: '', help: 'Open or close every fold of a worker pane', more: 'Ctrl+O does the same.', group: 'system' },
-  { name: '/tour', args: '', help: 'Run the free dry run again', more: 'One whole task on a throwaway repo.', group: 'system' },
+  { name: '/exit', args: '', takes: [[]], help: 'Leave Briefy', more: 'Your tasks keep running in the background.', group: 'system' },
+  { name: '/clear', args: '', takes: [[]], help: 'Start a new conversation', more: 'The chat starts fresh. Tasks, the board and memory stay.', group: 'system' },
+  { name: '/motion', args: '', takes: [[]], help: 'Turn motion off or on', more: 'The shimmer, the star and the flashes.', group: 'system' },
+  { name: '/details', args: '', takes: [[]], help: 'Open or close every fold of a worker pane', more: 'Ctrl+O does the same.', group: 'system' },
+  { name: '/tour', args: '', takes: [[]], help: 'Run the free dry run again', more: 'One whole task on a throwaway repo.', group: 'system' },
 ];
 
 /** What the menu offers: the commands that asked to be listed, and the client's own two. The eight typed-only

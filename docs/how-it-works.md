@@ -97,7 +97,7 @@ A red CI check stays red whatever step failed: Briefy files its fix, posts nothi
 CI failure evidence stays separate from local-check `tail` evidence so fixes still teach missing gate commands; `seen` caches successful reads per head, check name and job URL until the job's state or URL changes. Unreadable logs retry on later polls, one minute apart, at most three times per head and run (`tries`, deadlines in `seen`); exhaustion files a fix explaining that the job log could not be read. GitHub facts stay red.
 With the queue off, planned work that asks for a new GitHub repository offers to create it on a card when its first
 task finishes, on every dial including full-auto, where the folder has no origin. Only a yes on the card, for exactly
-the name and visibility it shows, or a publish you ask for yourself (`/publish`) creates it. While there is no repository, or GitHub cannot be reached or `gh` is signed out, full-auto
+the name and visibility it shows, creates it; a publish you ask for yourself (`/publish`) asks on the same kind of card, naming the repository, its visibility and the folder, whether you typed it or the chat ran it. While there is no repository, or GitHub cannot be reached or `gh` is signed out, full-auto
 holds the finished work off main, naming `/publish` and `/merge`. A repository made through Briefy, or Briefy's next start,
 has work held this way judged again; only full-auto then opens its pull request, and a lower dial leaves it held. A restart
 keeps a no and asks an unanswered card again.
@@ -593,7 +593,7 @@ store, `artifacts/<first two letters>/<SHA-256>/`, and removes the ones nothing 
 
 ### Two results to look at, and you pick
 
-`/race <what to build>` files the same work once per worker model signed in, and the evidence picks the winner: a
+`/race <what to build>` asks on a card that names the work and the models, then files the same work once per worker model signed in, and the evidence picks the winner: a
 failed attempt is out, then the most attempts' tests passed (each attempt is held to the tests it wrote as well as
 to its rivals'), the fewest must-fix left, the faster, the cheaper. That
 says nothing of which of two films is the better one. On one finished video, model judges and human editors agree

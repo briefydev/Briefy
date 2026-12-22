@@ -111,7 +111,7 @@ export const openCommandFlow = (s: Session, line: string, changed: () => void = 
   if (spec !== null) return openSpec(s, spec, changed, run);
   const operation = operationFor(name);
   if (operation !== null) { open(s, operation.spec, changed, { index: operation.index, ...(run === undefined ? {} : { run }) }); return true; }
-  if (readingCommand(name)) { readCommand(s, name, changed); return true; }
+  if (readingCommand(name, { workers: () => Object.values(s.state().tree.tasks).map((t) => t.name) })) { readCommand(s, name, changed); return true; }
   return false;
 };
 /** `?` on a row: every choice and what it does — the one in force marked, the default said — when a change applies,

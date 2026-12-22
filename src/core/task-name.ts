@@ -40,6 +40,9 @@ export const sameName = (a: string, b: string): boolean => a !== '' && a.toLower
 export const namedTask = (rows: readonly { readonly id: string; readonly name: string }[], word: string): string | null =>
   HANDLE.test(word) ? null : (rows.find((r) => sameName(r.name, word))?.id ?? null);
 
+/** Whether a word stands where a command takes a task: a handle, or the name one of these workers goes by. */
+export const namesTask = (word: string, names: readonly string[]): boolean => HANDLE.test(word) || names.some((name) => sameName(name, word));
+
 /** Why `name` cannot be a worker's name, or '' where it can. `heldBy`: the task of this project already going by it. */
 export const nameRefusal = (name: string, heldBy: string | null): string => {
   const chars = Array.from(name).length;

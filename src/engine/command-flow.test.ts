@@ -35,6 +35,15 @@ describe('command flow actions and navigation', () => {
     }
     expect(openCommandFlow(sessionOn(fakeClient(() => '').client), '/own-calls')).toBe(false);
   });
+  // A sentence that starts with a reading command's name was read into a tab as that command.
+  it('reads a command’s own line into a tab, and leaves a sentence that starts with its name to the chat', () => {
+    const s = sessionOn(fakeClient(() => ({ text: 'read' })).client);
+    for (const line of ['/trace shows nothing', '/failures in CI today', '/help me fix the login page', '/review the PR for auth', '/audit log is empty', '/drive keys are missing']) {
+      expect([line, openCommandFlow(s, line)]).toEqual([line, false]);
+    }
+    expect(s.state().ui.commandReads ?? {}).toEqual({});
+    expect(['/failures days', '/help merge', '/review 7'].map((line) => openCommandFlow(s, line))).toEqual([true, true, true]);
+  });
   it.each(['rename', 'tell', 'into'] as const)('shows a completed %s action on its visible parent form and cannot send it twice', async (kind) => {
     const fake = fakeClient(() => `Completed ${kind} for #7`);
     const s = sessionOn(fake.client);

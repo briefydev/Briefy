@@ -33,6 +33,8 @@ import * as renewDeps from './renew.js';
 import { router } from './serve.js';
 import * as spillDeps from './spill.js';
 
+const yes = (): Promise<string> => Promise.resolve('schedule');
+
 // These attachments run no workers or logins; shutdown needs no host forwarding ports.
 vi.mock(import('../workers/index.js'), async (original) => ({ ...await original(), loginMasksReady: () => Promise.resolve() }));
 
@@ -905,10 +907,10 @@ describe('an attachment nobody uses', () => {
   it('sees a line typed while the daemon runs, and lets go of one taken off', async () => {
     await idling(LET_GO, async ({ stood, other, before, runOut, again }) => {
       const typed = repoKey(other);
-      expect(await scheduleCommand(typed, ['hour', 'the', 'hourly', 'line'], Date.now() - HALF_DAY_MS)).toContain('every hour');
+      expect(await scheduleCommand(typed, ['hour', 'the', 'hourly', 'line'], { ask: yes, now: Date.now() - HALF_DAY_MS })).toContain('every hour');
       await again();
       expect(stood.repos.all()).toContain(before);
-      expect(await scheduleCommand(typed, ['off', '1'])).toContain('off: every hour');
+      expect(await scheduleCommand(typed, ['off', '1'], { ask: yes })).toContain('off: every hour');
       runOut();
       await vi.waitFor(() => { expect(stood.repos.all()).not.toContain(before); });
     });
