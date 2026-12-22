@@ -176,8 +176,9 @@ async function* streamOpenai(client: () => Promise<Client>, cap: number, req: Ch
 }
 
 /** What a server says of the window it runs a model at, asked once its answer is in, at a door of its own
- *  (`server-window.ts`); the vendor's API says none. */
-type WindowOf = (model: string) => Promise<ServedWindow>;
+ *  (`server-window.ts`); the vendor's API says none. `every`: asked at every door again, for a request the window said
+ *  before may no longer explain, as the server may have been restarted with another since. */
+type WindowOf = (model: string, every?: boolean) => Promise<ServedWindow>;
 
 /** A request that leaves no room in the window the server says it runs the model at: that, and the fix, in plain words. */
 const unfitted = ({ window, words }: ServedWindow, req: ChatRequest): Fault | null => {
@@ -206,7 +207,7 @@ async function* windowed(events: AsyncIterable<StreamEvent>, windowOf: WindowOf,
       if (served.window !== null && (ev.reading.context > served.window || asked >= served.window)) yield shifted(req.model, served.window, Math.max(ev.reading.context, asked));
       yield { ...ev, reading: { ...ev.reading, window: windowOr(served, ev.reading.window) } };
     } else if (ev.type === 'error' && ev.fault === undefined) {
-      const fault = unfitted(await windowOf(req.model), req);
+      const fault = unfitted(await windowOf(req.model, true), req);
       yield fault === null ? ev : { ...ev, fault };
     } else yield ev;
   }
@@ -219,7 +220,7 @@ async function* sendable(req: ChatRequest, local: LocalServer | undefined, windo
     yield* send(roomIn(local)(req));
     return;
   }
-  const served = await windowOf(req.model);
+  const served = await windowOf(req.model, true);
   const fault = unfitted(served, req);
   if (fault === null) yield* send(roomWith(served.window, req));
   // A worker's leg reads the words alone, so they carry the fix too.

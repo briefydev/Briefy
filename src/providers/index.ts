@@ -2,7 +2,7 @@
 import { anthropicProvider } from './anthropic.js';
 import { acpCandidates } from './acp.js';
 import { cachedOllamaModels, endpointsNow, keysOf, ollamaServer, ollamaV1, type AuthStatus, type Endpoint } from './auth.js';
-import { localWindow, turnWindow } from './server-window.js';
+import { endpointWindow, localWindow, turnWindow } from './server-window.js';
 import { wholeHarness } from './claude-own.js';
 import { claudeBinaryCandidates, claudeChatProvider } from './claude-chat.js';
 import type { FrontTools } from './mcp-rpc.js';
@@ -284,7 +284,7 @@ const localCandidates = (auth: AuthStatus): Candidate[] => {
  *  live rather than off `auth`: `/model add` names one while the daemon runs. The window is the one the server says
  *  (`server-window.ts`). */
 const endpointCandidates = (endpoints: readonly Endpoint[]): Candidate[] =>
-  endpoints.flatMap((e) => discovered(compatFamily(e.name)).map((model) => unpriced(`${COMPAT}:${e.name}:${model}`, model, COMPAT_MARK, { short: `${model} @ ${e.name}`, quota: 'api', open: () => openaiProvider(e.key, e.url, (m) => turnWindow(e, m)) })));
+  endpoints.flatMap((e) => discovered(compatFamily(e.name)).map((model) => unpriced(`${COMPAT}:${e.name}:${model}`, model, COMPAT_MARK, { short: `${model} @ ${e.name}`, quota: 'api', open: () => openaiProvider(e.key, e.url, (m, every) => (every === true ? endpointWindow(e, m) : turnWindow(e, m))) })));
 
 /** USD for one call on this candidate: 0 on a plan login and a local model, the dated table's price — or the fetched
  *  list's (task row 63) — on a priced API row, and null where nothing here can know it: an endpoint of the developer's

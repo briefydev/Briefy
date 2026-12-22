@@ -199,4 +199,17 @@ describe('a model server of yours says the window it runs a model at', () => {
     const said = await chatOn(await serve('vllm', failed), 'p'.repeat(80_000));
     expect(said.find((ev) => ev.type === 'error')).toMatchObject({ fault: { what: 'The chat does not fit in this model’s window', next: 'Start vLLM with --max-model-len 32,768 (or more), or choose a model with a bigger window with /use' } });
   });
+
+  // vLLM fixes a model's window as it starts, so a turn does not ask its door again; a restart can still change it.
+  it('a failure is judged by the window the server says now, though a turn does not ask that door again', async () => {
+    let window = 65_536, chat = answered;
+    const stand = await standIn((h) => (h.url === '/v1/responses' ? chat : h.url === '/v1/models' ? json({ object: 'list', data: [{ id: MODEL, object: 'model', max_model_len: window }] }) : refused));
+    stands.push(stand);
+    const e = { name: 'vllm', url: `${stand.url}/v1`, key: 'none' };
+    expect((await chatOn(e, '')).find((ev) => ev.type === 'done')).toMatchObject({ reading: { window: 65_536 } });
+    [window, chat] = [16_384, failed];
+    const said = (await chatOn(e, 'p'.repeat(80_000))).find((ev) => ev.type === 'error');
+    expect(said).toMatchObject({ fault: { what: 'The chat does not fit in this model’s window' } });
+    expect(said?.type === 'error' && said.fault?.why).toMatch(/^coder runs with a 16,384-token window, and this chat needs about 20,0\d\d\.$/u);
+  });
 });

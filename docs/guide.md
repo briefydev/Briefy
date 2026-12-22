@@ -452,7 +452,7 @@ before, or restarts its thread at 120,000 tokens where the list has none. Asking
 router is asked with `autoload=false`. After each answer the chat asks again each door whose answer may change, so a
 model LM Studio, Ollama or a llama-server router loads later, or a door that was slow once, still names its window. A
 door the server answered it does not have (404, 405, 410 or 501), and a vLLM-style `/v1/models` list that has answered,
-are not asked again until the picker or doctor asks them all; Ollama's own doors count as missing only where `/api/ps`
+are not asked again until the picker, `briefy doctor` or a failed request asks them all; Ollama's own doors count as missing only where `/api/ps`
 is. A model you pick is asked one short question first; a local model that is still loading when 20 seconds have passed
 is said to have not answered yet, and the question runs on so the load finishes for your first line rather than starting
 again; its answer, when it comes, is said too. Conversations on the same local model, the chat's and any worker's, take
