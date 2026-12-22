@@ -153,9 +153,8 @@ const finalOutput = (r: Round, report: ReportContext | undefined): WorkerEvent |
  *  a card does, and `interrupt` ends it. */
 type Session = { readonly spec: RawSpec; readonly provider: Provider; readonly o: SpawnOptions; readonly history: ChatMessage[]; readonly wait: { cut: AbortController | null } };
 
-async function* leg({ spec, provider, o, history }: Session, input: string, signal: AbortSignal | undefined, options: { readonly report: ReportContext | undefined; readonly invocation: WorkerInvocation | undefined; readonly room: SendOptions['callRoom'] }): AsyncGenerator<WorkerEvent> {
+async function* leg({ spec, provider, o, history }: Session, signal: AbortSignal | undefined, options: { readonly report: ReportContext | undefined; readonly invocation: WorkerInvocation | undefined; readonly room: SendOptions['callRoom'] }): AsyncGenerator<WorkerEvent> {
   const { report, invocation, room } = options;
-  history.push({ role: 'user', content: input });
   let total = EMPTY_USAGE;
   let nudged = false, unreported = '';
   for (;;) {
@@ -199,8 +198,11 @@ type SendRaw = { readonly signal: AbortSignal | undefined; readonly report: Repo
 export const STOPPED_WAITING = 'stopped while it waited for its turn on the model; nothing was sent';
 
 /** A leg runs on its turn of the model, waited for where another conversation holds it, and gives it back at its end.
- *  Its signal or `interrupt` ends the wait: the wait is Briefy's own, so a stop reaches it though none reaches a round. */
+ *  Its signal or `interrupt` ends the wait: the wait is Briefy's own, so a stop reaches it though none reaches a round.
+ *  The input is the session's once sent, as a CLI's is: a wait cut by a tell or a switch leaves the brief for the leg
+ *  that follows on. */
 async function* sendRaw(session: Session, input: string, options: SendRaw): AsyncGenerator<WorkerEvent> {
+  session.history.push({ role: 'user', content: input });
   const cut = new AbortController();
   const stop = options.signal === undefined ? cut.signal : AbortSignal.any([options.signal, cut.signal]);
   const turn = modelTurn(session.provider, session.spec.model, stop);
@@ -211,15 +213,15 @@ async function* sendRaw(session: Session, input: string, options: SendRaw): Asyn
     if (stop.aborted) { yield { type: 'error', message: STOPPED_WAITING }; return; }
     // The wait was said as a retry, which stands until the next event: said over, so it is never read as the vendor's.
     if (turn.busy) yield { type: 'unmodeled', kind: 'model turn', text: HAS_THE_MODEL };
-    yield* sendOnTurn(session, input, options);
+    yield* sendOnTurn(session, options);
   } finally { session.wait.cut = null; givenBack(turn); }
 }
 
-async function* sendOnTurn(session: Session, input: string, options: SendRaw): AsyncGenerator<WorkerEvent> {
+async function* sendOnTurn(session: Session, options: SendRaw): AsyncGenerator<WorkerEvent> {
   const binding = options.invocation;
   const supported = binding !== undefined && supportedRawSettlement(session.spec.id, session.provider);
   if (supported) { const opened = binding.opened(); if (!opened.ok) { yield { type: 'error', message: opened.error.message }; return; } }
-  try { yield* leg(session, input, options.signal, { report: options.report, invocation: binding, room: options.room }); }
+  try { yield* leg(session, options.signal, { report: options.report, invocation: binding, room: options.room }); }
   finally { if (supported) { const closed = binding.closed(); if (!closed.ok) throw closed.error; } }
 }
 

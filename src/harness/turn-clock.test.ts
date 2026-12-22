@@ -91,8 +91,10 @@ const dropsOnce = (sent: string[]): WorkerAdapter =>
  *  whose model says its first word `slowMs` after it is asked, then reports. */
 const onLocalModel = (slowMs = 0) => {
   let legs = 0, asked = 0;
-  const provider: Provider = { ...standInProvider(async function* (): AsyncGenerator<StreamEvent> {
+  const inputs: string[] = [], heard: (readonly string[])[] = [];
+  const provider: Provider = { ...standInProvider(async function* (request): AsyncGenerator<StreamEvent> {
     asked += 1;
+    heard.push(request.messages.flatMap((m) => (m.role === 'user' ? [m.content] : [])));
     await new Promise((resolve) => setTimeout(resolve, slowMs));
     yield { type: 'tool_call', call: { id: 'r1', name: 'report', input: emptyReport({ summary: 'after its turn' }) } };
     yield { type: 'done', usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, finish: 'tool', providerTtftMs: null };
@@ -101,9 +103,9 @@ const onLocalModel = (slowMs = 0) => {
   const raw = rawAdapter({ id: 'raw-ollama', model: 'qwen3:8b', window: 100_000, quota: 'plan', open: () => provider });
   const adapter: WorkerAdapter = { capability: SCRIPTED, spawn: (o) => {
     const worker = raw.spawn(o);
-    return { ...worker, capability: SCRIPTED, send: (...sent) => { legs += 1; return worker.send(...sent); } };
+    return { ...worker, capability: SCRIPTED, send: (...sent) => { legs += 1; inputs.push(sent[0]); return worker.send(...sent); } };
   } };
-  return { adapter, legs: () => legs, asked: () => asked, giveBack: () => { givenBack(other); } };
+  return { adapter, legs: () => legs, asked: () => asked, inputs, heard, giveBack: () => { givenBack(other); } };
 };
 
 /** A network down for `downFor` asks, then up. */
@@ -430,6 +432,19 @@ describe('a turn past its clock', () => {
     local.giveBack();
     await new Promise((resolve) => setTimeout(resolve, FIRST_EVENT_MS));
     expect(local.asked()).toBe(0);
+  }, 60_000);
+
+  // A tell cut the waiting leg before its brief reached the session, so the model heard only the follow-on leg's words.
+  it('keeps the brief of a leg cut by a tell while it waits for the model, and the next leg is heard with it', async () => {
+    const { local, s } = await waitingOnLocalModel();
+    const said = s.b.tasks.tell('7', 'also look at b');
+    expect(said.ok).toBe(true);
+    expect(await until(() => local.legs() === 2, WAIT_MS)).toBe(true);
+    local.giveBack();
+    await s.running;
+    const [brief, ...rest] = local.inputs;
+    expect([local.heard[0]?.[0], local.heard[0]?.length, rest.every((input) => local.heard[0]?.includes(input))]).toEqual([brief, local.inputs.length, true]);
+    expect(local.inputs[1]).toContain('also look at b');
   }, 60_000);
 
   // A completed tool no longer holds the clock; a silent vendor is replaced from the checkout.

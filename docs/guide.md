@@ -405,7 +405,8 @@ finishes for your first line rather than starting again; its answer, when it com
 same local model, the chat's and any worker's, take turns, a whole turn each, so each keeps its prompt in the model's
 cache; the one waiting says it waits for the model, and says so again when its turn comes. The chat's turn includes the
 summary it writes of itself when its conversation restarts, and the picker's question waits its turn too. Stopping or
-pausing a worker that waits for the model ends the wait at once, and nothing is sent. A model whose output limit
+pausing a worker that waits for the model ends the wait at once, and nothing is sent. A message told to it, or a
+switch of its model, ends the wait too, and the next leg is sent with the brief the first was given. A model whose output limit
 Briefy's price table does not know may write in one answer what its request leaves of the window its local server
 reports, else 4,000 tokens; an answer that stops at that cap is said, and the model is asked to go on from where it
 stopped. An answer that still runs past the window, where the server drops the start of the conversation to go on, is

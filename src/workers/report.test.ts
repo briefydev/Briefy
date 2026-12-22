@@ -403,6 +403,11 @@ describe('raw final message reporting', () => {
     expect(events.at(-1)).toMatchObject({ type: 'output', source: 'final-message', output: { kind: 'report', brief: 'current.signed', notes: text, confidence: null, decisions: [] } });
     expect(parseWorkerOutput(text)).toBeNull();
   });
+  // Where no context is given, an object that names no kind is no output, however much of a report it holds.
+  it.each([{ summary: 'Added retries' }, { confidence: 0.5, notes: 'kept' }, { summary: 'Added retries', changes: [] }])('reads an object with no kind as no output where no report context is given: %j', (said) => {
+    const text = JSON.stringify(said);
+    expect([said, text, `\`\`\`json\n${text}\n\`\`\``].map((raw) => parseWorkerOutput(raw))).toEqual([null, null, null]);
+  });
   it.each(['', '{"summary":', JSON.stringify(emptyReport({ summary: 'Added retries', brief: 'wrong.signed' }))])('reports unusable final input under a report context to the caller: %s', async (text) => {
     const { events, requests } = await runFinal(text, { brief: 'current.signed' });
     expect(requests).toHaveLength(1);

@@ -308,7 +308,7 @@ export const reportRefused = (error: string | null): boolean =>
 const isProse = (text: string): boolean => text !== '' && text !== 'null' && !['{', '[', '```'].some((start) => text.startsWith(start));
 
 /** An object that says which output it is. */
-const named = (value: unknown): boolean => isObject(value) && typeof value['kind'] === 'string';
+const named = (value: unknown): value is Record<string, unknown> => isObject(value) && typeof value['kind'] === 'string';
 
 /** **What a final message may hold, in the order it is read**: the whole of it as JSON; else each object in it wherever
  *  it starts — a report after "Here is my report:" was read as no report; else, where a report context lets a worker
@@ -359,7 +359,8 @@ const outputOf = (raw: unknown, context: ReportContext | undefined): WorkerOutpu
     && source['findings'].every((item: unknown) => findingSchema.safeParse(item).success)
     && source['findingsSourceValid'] !== false;
   const value: unknown = withFacts(withFindings(withKinds(source)));
-  const wire = isObject(value) ? salvaged(wireSchema, value) : null;
+  // The kind is decided before the schema salvages a field: only the context may supply it, never a dropped field.
+  const wire = named(value) ? salvaged(wireSchema, value) : null;
   if (wire === null) return null;
   const said = required(defined(wire.data), wire.data.kind);
   const parsed = salvaged(workerOutputSchema, { ...said.value, ...(wire.data.kind === 'report' && !findingsValid ? { findingsSourceValid: false } : {}), ...unheldIn(source) });
