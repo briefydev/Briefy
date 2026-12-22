@@ -5,6 +5,7 @@ import { basename, dirname, join } from 'node:path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createBus } from '../core/events.js';
 import { paths } from '../core/paths.js';
+import { addAtCut } from '../workers/ignored-aside.js';
 import { previousKey, underHome } from '../core/repo.js';
 import { openStore, taskIn, type Store } from '../memory/store.js';
 import { forRepo } from '../memory/store-repo.js';
@@ -243,17 +244,34 @@ describe('the checkouts of a repo that is gone', () => {
     expect(sweptLine(swept)).toContain('removed the checkouts of 1 repo (ni-790b9b)');
   });
 
-  // Its repo is gone, so what the checkout ignores is read off its own `.gitignore`: a film a task made outlives it.
+  // Its repo is gone, so what the checkout ignores is read off its own `.gitignore`: a film a task made outlives it. An
+  // install beside the lockfile the checkout holds is made again from it, and goes with the root.
   it('keep aside what git ignores that a task made there before their root goes', async () => {
     const worktrees = join(mkdtempSync(join(tmpdir(), 'gone-film-')), 'worktrees');
     const at = join(worktrees, 'film-790b9b', 'feat', 'deleted-repo-film');
     checkout(worktrees, 'film-790b9b/feat/deleted-repo-film', join(dirname(worktrees), 'deleted'));
-    writeFileSync(join(at, '.gitignore'), 'out/\n');
+    writeFileSync(join(at, '.gitignore'), 'out/\nnode_modules/\n');
+    writeFileSync(join(at, 'package-lock.json'), '{}\n');
     mkdirSync(join(at, 'out'));
     writeFileSync(join(at, 'out', 'demo.mp4'), Buffer.alloc(2048));
+    mkdirSync(join(at, 'node_modules', 'left-pad'), { recursive: true });
+    writeFileSync(join(at, 'node_modules', 'left-pad', 'index.js'), 'module.exports = 1;\n');
     expect((await booted(setUp().store, worktrees)).checkouts).toEqual(['film-790b9b']);
     const [folder = ''] = readdirSync(paths.setAside).filter((f) => f.startsWith('deleted-repo-film-'));
-    expect({ gone: !existsSync(at), kept: readdirSync(join(paths.setAside, folder, 'out')) }).toEqual({ gone: true, kept: ['demo.mp4'] });
+    expect({ gone: !existsSync(at), kept: readdirSync(join(paths.setAside, folder)), film: readdirSync(join(paths.setAside, folder, 'out')) }).toEqual({ gone: true, kept: ['out'], film: ['demo.mp4'] });
+  });
+
+  // A removal stopped partway — the daemon quit during a long `git worktree remove` — can take a checkout's `.git` and
+  // leave its install of thousands of folders. Briefy's record of its cut still names it a checkout, so its root goes.
+  it('remove a root holding a checkout whose removal stopped partway, its install there from the cut', async () => {
+    const worktrees = join(mkdtempSync(join(tmpdir(), 'gone-half-')), 'worktrees');
+    checkout(worktrees, 'half-790b9b/briefy/slot-1', join(dirname(worktrees), 'deleted'));
+    const half = join(worktrees, 'half-790b9b', 'briefy', 'slot-2');
+    for (let n = 0; n <= 10_000; n += 1) mkdirSync(join(half, 'node_modules', `pkg-${String(n)}`), { recursive: true });
+    writeFileSync(join(half, '.gitignore'), 'node_modules/\n');
+    await addAtCut(half, ['node_modules/']);
+    expect((await booted(setUp().store, worktrees)).checkouts).toEqual(['half-790b9b']);
+    expect(existsSync(join(worktrees, 'half-790b9b'))).toBe(false);
   });
 
   // A renamed repo reads as a deleted one — its folder is gone, the folder it lived in is not — and so does one in

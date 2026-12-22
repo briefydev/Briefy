@@ -148,7 +148,7 @@ export const removeRepo = async (o: LeaveAsk, target: string): Promise<string> =
   const holdings = { ...measured, unsaved: await unsavedIn(measured.dir, o.elsewhere.held()) };
   const answer = await o.asker.ask(cardText(found, holdings, o.home), [TAKE_IT, LEAVE_IT], { kind: 'question', consequences: cost(holdings) });
   if (answer !== TAKE_IT) return `${found.name} is still here — nothing was touched`;
-  // What git ignores that a task made goes aside first, and is said after (`ignored-aside.ts goneWhole`).
+  // What git ignores that a task made goes aside first, and is said after (`gone-whole.ts goneWhole`).
   const kept: string[] = [];
   const given = await releaseHoldings(holdings, (k) => { kept.push(k); });
   const also = kept.map((k) => ` · ${k}`).join('');

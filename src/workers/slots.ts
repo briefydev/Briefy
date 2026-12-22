@@ -18,7 +18,7 @@ import { cutBy } from './reap.js';
 import { BRANCH_NS, clearedFor, furnish, gitIn, pruneUp, removeWorktree, type Worktree } from './worktree.js';
 import { added, ONE_CORE } from './cut.js';
 import { hasUnfaithful } from './unfaithful.js';
-import { asideSaid, atCutForgetter, toLog, type Said } from './ignored-aside.js';
+import { keptThrough, toLog, type Said } from './ignored-aside.js';
 
 /** Enough randomness that no two pools over one repo ever cut the same slot name, on a machine that recycles pids. */
 const RUN_TOKEN_BYTES = 4;
@@ -68,14 +68,12 @@ export const slotFrom = async (w: Worktree, path: string, rules: Compiled, said:
   if (!head.ok) return head;
   const from = head.value.trim();
   if (!(await daemonGit(w.path, ['diff', '--quiet', from, '--', ...LOCKS])).ok) return err(new Error(LOCK_MOVED));
-  const aside = await asideSaid(w.path, said);
-  if (!aside.ok) return aside;
-  await advanceBranch(w);
-  await clearedFor(w.repo, path);
-  const forget = await atCutForgetter(w.path);
-  const moved = await gitIn(w.repo, ['worktree', 'move', w.path, path]);
+  const moved = await keptThrough([w.path], said, async () => {
+    await advanceBranch(w);
+    await clearedFor(w.repo, path);
+    return gitIn(w.repo, ['worktree', 'move', w.path, path]);
+  });
   if (!moved.ok) return moved;
-  await forget();
   movePin(w.path, path);
   await pruneUp(dirname(w.path));
   const reset = await resetTo(w.repo, path, from, rules);

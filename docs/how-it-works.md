@@ -1249,13 +1249,16 @@ When you open a CLI yourself, more of it is yours:
   the note names each: a dependency install with the lockfile that makes it again beside it, committed (`node_modules`
   beside npm's, pnpm's, yarn's or bun's lockfile, `.venv` beside `uv.lock` or `poetry.lock`), and a folder that marks
   itself a cache with a `CACHEDIR.TAG` (cargo's `target/`, pytest's and mypy's caches); the tool that made them makes
-  them again. Any other install (`vendor/`, `venv/`, one with no lockfile beside it) and a build's output such as
-  `out/` or `dist/` are kept. The same happens when `^Z` takes back a line's project with its tasks' checkouts, when
+  them again; where the repo is gone, a lockfile the checkout holds and git does not ignore counts. Any other install
+  (`vendor/`, `venv/`, one with no lockfile beside it) and a build's output such as `out/`, `dist/` or `__pycache__/`
+  are kept, each time a checkout goes. The same happens when `^Z` takes back a line's project with its tasks' checkouts, when
   `/repo remove` gives back a project's checkouts (the answer names what was kept), when you answer `delete` for a
   deleted folder's checkouts (said in each task's note), and when a sweep removes checkouts whose repo is gone or that
-  git no longer knows (read by their own `.gitignore` files, said in the daemon's log). Where something cannot be
-  moved, the checkout stays with it, and the note says what and why. Nothing removes the kept folders; delete them yourself when
-  you are done with them.
+  git no longer knows (read by their own `.gitignore` files, said in the daemon's log). A checkout whose removal
+  stopped partway, its `.git` already gone, is still found by Briefy's record of its cut. Where something cannot be
+  moved, or git then refuses to remove the checkout (you locked it, say), the checkout stays with everything put back
+  in it, and the note says what and why. Nothing removes the kept folders; delete them yourself when you are done with
+  them.
   Reopening needs the same CLI that
   wrote the session, one whose sessions Briefy can reopen (both Codex routes and the other vendor's CLI), and the same checkout.
   The context must also be under the 60% / 200k line above; anything else starts a fresh session

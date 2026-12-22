@@ -28,7 +28,8 @@ import { deleted } from './gone-checkouts.js';
 import { saidDelete, settledIds } from './reclaim.js';
 import { bytesUnder } from './repo-holdings.js';
 import { rowSaved } from './task-row.js';
-import { goneWhole, toTask } from '../workers/ignored-aside.js';
+import { goneWhole } from '../workers/gone-whole.js';
+import { toTask } from '../workers/ignored-aside.js';
 
 /** One folder Briefy keeps: a task's or a goal's checkout, or a goal's files, at the path the disk resolves. `key`
  *  names it on the card's id. */
@@ -117,10 +118,8 @@ const forget = (o: LeftAsk, item: Left): void => {
 };
 
 /** A folder the card named, removed: a checkout by `goneWhole`, what its task made kept first; a goal's files whole. */
-const removedItem = (o: LeftAsk, item: Left): Promise<Result<unknown, Error>> => {
-  if (item.kind === 'files') return tryCatch(() => rm(item.path, { recursive: true, force: true }));
-  return goneWhole(item.path, item.kind === 'task' ? toTask(o.bus, item.id) : (detail) => { say(o, detail); });
-};
+const removedItem = (o: LeftAsk, item: Left): Promise<Result<unknown, Error>> =>
+  item.kind === 'files' ? tryCatch(() => rm(item.path, { recursive: true, force: true })) : goneWhole(item.path, item.kind === 'task' ? toTask(o.bus, item.id) : (detail) => { say(o, detail); });
 
 /** Your `delete`, carried out: each folder the card named that is still left by a folder still gone by your word, and
  *  nothing else — each read again just before its own removal, and whatever changed since is kept and said. */

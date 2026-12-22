@@ -3,7 +3,8 @@
 // a task was asked to write, an `out/` folder, a film went with the checkout. So what git ignores is listed when the
 // checkout is cut and recorded where no worker can write; when it goes, whatever git ignores beyond that is moved into a
 // folder of Briefy's home that only its owner can open (`paths.setAside`, beside a room's say files), and the caller
-// says how many files, how big, and where.
+// says how many files, how big, and where. Where the removal is then refused, the checkout stays and all of it is put
+// back (`keptThrough`).
 //
 // Not moved, and said: a dependency install with the lockfile that makes it again beside it, tracked by git
 // (`deps.ts INSTALLED_FROM`: `node_modules` beside npm's, pnpm's, yarn's or bun's, `.venv` beside uv's or poetry's), and
@@ -28,6 +29,7 @@ import { OWN_FILES } from './own-files.js';
 import { checkoutFile } from './unfaithful.js';
 import { paths } from '../core/paths.js';
 import { fileSize, plural } from '../core/words.js';
+import { gitSaid } from '../core/sentences.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 
 /** Everything git ignores, a folder it ignores whole named once with its `/`, an empty one not at all. */
@@ -48,22 +50,27 @@ const CACHE = 'a cache by its CACHEDIR.TAG';
 const isFolder = (rel: string): boolean => rel.endsWith('/');
 const bare = (rel: string): string => (isFolder(rel) ? rel.slice(0, -1) : rel);
 
-/** Git over one checkout, answering paths from its root as git wrote them. */
-type Git = (args: readonly string[]) => Promise<Result<string, Error>>;
-const inCheckout = (path: string): Git => (args) => daemonGit(path, args, { raw: true });
+/** Git over one checkout, answering paths from its root as git wrote them; `committed`, the `ls-files` flags that name
+ *  what the checkout's commit holds. */
+type Git = { readonly run: (args: readonly string[]) => Promise<Result<string, Error>>; readonly committed: readonly string[] };
+const inCheckout = (path: string): Git => ({ run: (args) => daemonGit(path, args, { raw: true }), committed: ['--cached'] });
 
 /** **Git over a checkout whose own git is gone** (its repo moved or deleted) or refused: an empty store of Briefy's, so
- *  what it ignores is read from the checkout's own `.gitignore` files and the owner's global excludes, and nothing in
- *  it counts as tracked. No config, hook or attribute of the checkout's is read. */
+ *  what it ignores is read from the checkout's own `.gitignore` files and the owner's global excludes. Nothing is
+ *  tracked in an empty store, so what the checkout holds that git does not ignore stands for its commit. No config,
+ *  hook or attribute of the checkout's is read. */
 const withEmptyStore = async <T>(path: string, use: (git: Git) => Promise<Result<T, Error>>): Promise<Result<T, Error>> => {
   const store = await tryCatch(() => mkdtemp(join(tmpdir(), 'briefy-empty-store-')));
   if (!store.ok) return store;
   try {
     const made = await tryCatch(() => execOff('git', ['init', '--bare', '-q', store.value]));
     if (!made.ok) return made;
-    return await use(async (args) => {
-      const r = await tryCatch(() => execOff('git', [...CLOSED, `--git-dir=${store.value}`, `--work-tree=${path}`, ...args], { cwd: path }));
-      return r.ok ? ok(r.value.stdout) : r;
+    return await use({
+      run: async (args) => {
+        const r = await tryCatch(() => execOff('git', [...CLOSED, `--git-dir=${store.value}`, `--work-tree=${path}`, ...args], { cwd: path }));
+        return r.ok ? ok(r.value.stdout) : r;
+      },
+      committed: ['--others', '--exclude-standard'],
     });
   } finally {
     await removeTree(store.value);
@@ -71,7 +78,7 @@ const withEmptyStore = async <T>(path: string, use: (git: Git) => Promise<Result
 };
 
 const ignoredIn = async (git: Git): Promise<Result<readonly string[], Error>> => {
-  const said = await git(LISTING);
+  const said = await git.run(LISTING);
   return said.ok ? ok(said.value.split('\0').filter((p) => p !== '')) : said;
 };
 
@@ -111,13 +118,14 @@ const cacheTagged = async (dir: string): Promise<boolean> => {
   return read.ok && read.value === CACHE_SIGNATURE;
 };
 
-/** The lockfile git tracks beside an installed folder, that a clean install makes it again from; null where none. */
+/** The lockfile the checkout's commit holds beside an installed folder, that a clean install makes it again from; null
+ *  where none. */
 const lockBeside = async (git: Git, rel: string): Promise<string | null> => {
   const name = bare(rel);
   const locks = INSTALLED_FROM.get(posix.basename(name));
   if (locks === undefined) return null;
   const beside = locks.map((l) => posix.join(posix.dirname(name), l));
-  const tracked = await git(['ls-files', '-z', '--', ...beside.map((p) => `:(literal)${p}`)]);
+  const tracked = await git.run(['ls-files', '-z', ...git.committed, '--', ...beside.map((p) => `:(literal)${p}`)]);
   // Unread, it is taken for an install with no lockfile, and kept: the side that loses nothing.
   if (!tracked.ok) log(`the lockfiles beside ${name} could not be read, so it is kept: ${tracked.error.message}`);
   const listed = new Set(tracked.ok ? tracked.value.split('\0') : []);
@@ -181,8 +189,11 @@ const atCut = async (path: string): Promise<readonly string[] | null> => {
   return parsed.ok && parsed.value.success ? parsed.value.data.at : null;
 };
 
+/** Whether Briefy cut a checkout at `dir` and has not seen it go: its record of the cut is there. */
+export const cutRecorded = async (dir: string): Promise<boolean> => (await tryCatch(async () => access(await recordOf(dir)))).ok;
+
 /** Asked while the checkout's folder still resolves; what it answers forgets the record. */
-export const atCutForgetter = async (path: string): Promise<() => Promise<void>> => {
+const atCutForgetter = async (path: string): Promise<() => Promise<void>> => {
   const file = await recordOf(path);
   return async () => {
     const gone = await tryCatch(() => rm(file, { force: true }));
@@ -234,31 +245,38 @@ const topmost = (listed: readonly string[]): readonly string[] => {
   return listed.filter((rel) => !folders.some((f) => f !== rel && rel.startsWith(f)));
 };
 
-/** The first link on the way down to `name`, its own name left out: what a move must never pass through. */
+
+/** Whether the error is the system's `code`. */
+export const coded = (e: Error, code: string): boolean => 'code' in e && e.code === code;
+
+/** The first link on the way down to `name` under `root`, its own name left out: what a move must never pass through.
+ *  A folder not there yet is none: the move makes it, or finds nothing to move. */
 const linkOnTheWay = async (root: string, name: string): Promise<string | null> => {
   const parts = name.split('/').slice(0, -1);
   for (let n = 1; n <= parts.length; n += 1) {
     const at = parts.slice(0, n).join('/');
     const found = await tryCatch(() => lstat(join(root, at)));
-    if (!found.ok || !found.value.isDirectory()) return at;
+    if (!found.ok) return coded(found.error, 'ENOENT') ? null : at;
+    if (!found.value.isDirectory()) return at;
   }
   return null;
 };
 
-/** Whether the error is the system's `code`. */
-const coded = (e: Error, code: string): boolean => 'code' in e && e.code === code;
-
-/** Moved, never copied where a rename can: a link as itself. Across disks a copy, links as links, then the removal. */
-const moved = async (root: string, name: string, folder: string): Promise<Result<unknown, Error>> => {
-  const link = await linkOnTheWay(root, name);
-  if (link !== null) return err(new Error(`${link} on its way is not a folder`));
-  const from = join(root, name), to = join(folder, name);
-  const made = await tryCatch(() => mkdir(dirname(to), { recursive: true, mode: PRIVATE_DIR }));
+/** `name` moved from under `from` to the same place under `to`: never over anything there, never through a link on either
+ *  side, a link moved as itself. A rename; across disks a copy, links as links, then the removal. */
+const moved = async (from: string, name: string, to: string): Promise<Result<unknown, Error>> => {
+  for (const root of [from, to]) {
+    const link = await linkOnTheWay(root, name);
+    if (link !== null) return err(new Error(`${link} on its way is not a folder`));
+  }
+  const source = join(from, name), target = join(to, name);
+  if ((await tryCatch(() => lstat(target))).ok) return err(new Error(`${target} is there already`));
+  const made = await tryCatch(() => mkdir(dirname(target), { recursive: true, mode: PRIVATE_DIR }));
   if (!made.ok) return made;
-  const renamed = await tryCatch(() => rename(from, to));
+  const renamed = await tryCatch(() => rename(source, target));
   if (renamed.ok || !coded(renamed.error, 'EXDEV')) return renamed;
-  const copied = await tryCatch(() => cp(from, to, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false }));
-  return copied.ok ? tryCatch(() => rm(from, { recursive: true, force: true })) : copied;
+  const copied = await tryCatch(() => cp(source, target, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false }));
+  return copied.ok ? tryCatch(() => rm(source, { recursive: true, force: true })) : copied;
 };
 
 /** What was moved aside, read where no worker can write any more: how many files, and their bytes. `atLeast` where
@@ -276,8 +294,8 @@ const counted = async (at: string, into: Count): Promise<void> => {
   if (!(await walked(at, '.', COUNTED_MAX, (rel) => add(join(at, rel))))) into.atLeast = true;
 };
 
-/** What one checkout's end set aside: the folder, what went into it, and what did not, each with why. */
-type Aside = { readonly folder: string; readonly moved: readonly string[]; readonly files: number; readonly bytes: number; readonly atLeast: boolean; readonly left: readonly Left[]; readonly failed: readonly Left[] };
+/** What one checkout's end set aside: the checkout and the folder, what went into it, and what did not, each with why. */
+type Aside = { readonly root: string; readonly folder: string; readonly moved: readonly string[]; readonly files: number; readonly bytes: number; readonly atLeast: boolean; readonly left: readonly Left[]; readonly failed: readonly Left[] };
 
 /** A folder of its own for this removal, the owner's alone as the home is: `mkdtemp` makes it 0700, and never one there. */
 const privateFolder = async (path: string): Promise<string> => {
@@ -296,9 +314,9 @@ const setIgnoredAside = async (path: string, git: Git): Promise<Result<Aside, Er
   for (const rel of topmost(listed.value)) await sortOne({ root: path, cut, git }, rel, plan);
   const count: Count = { files: 0, bytes: 0, atLeast: false };
   const went: string[] = [], failed: Left[] = [];
-  if (plan.move.length === 0) return ok({ folder: '', moved: [], ...count, left: plan.left, failed });
+  if (plan.move.length === 0) return ok({ root: path, folder: '', moved: [], ...count, left: plan.left, failed });
   const made = await tryCatch(() => privateFolder(path));
-  if (!made.ok) return ok({ folder: '', moved: [], ...count, left: plan.left, failed: plan.move.map((p) => ({ path: p, why: made.error.message })) });
+  if (!made.ok) return ok({ root: path, folder: '', moved: [], ...count, left: plan.left, failed: plan.move.map((p) => ({ path: p, why: made.error.message })) });
   const folder = made.value;
   for (const name of plan.move) {
     const r = await moved(path, name, folder);
@@ -308,7 +326,7 @@ const setIgnoredAside = async (path: string, git: Git): Promise<Result<Aside, Er
       await counted(join(folder, name), count);
     }
   }
-  return ok({ folder, moved: went, ...count, left: plan.left, failed });
+  return ok({ root: path, folder, moved: went, ...count, left: plan.left, failed });
 };
 
 const named = (list: readonly string[]): string => `${list.slice(0, NAMED).join(', ')}${list.length > NAMED ? ` and ${String(list.length - NAMED)} more` : ''}`;
@@ -323,76 +341,79 @@ const asideLine = (a: Aside): string | null => {
   return said.length === 0 ? null : said.join(' · ');
 };
 
+/** What was set aside put back where it was, for its checkout stays: what could not be, with why. Its folder goes once
+ *  nothing is left in it. */
+const putBack = async (a: Aside): Promise<readonly Left[]> => {
+  const failed: Left[] = [];
+  for (const name of a.moved) {
+    const r = await moved(a.folder, name, a.root);
+    if (!r.ok) failed.push({ path: name, why: r.error.message });
+  }
+  if (failed.length > 0 || a.folder === '') return failed;
+  const emptied = await tryCatch(() => removeTree(a.folder));
+  if (!emptied.ok) log(`${a.folder} is empty, all of it put back in ${a.root}, and could not be removed: ${emptied.error.message}`);
+  return failed;
+};
+
+/** What a checkout that stays says of what was set aside from it: back in it, or what could not be put back and where
+ *  it is. */
+const backLine = (a: Aside, failed: readonly Left[]): string =>
+  failed.length === 0 ? `what was set aside is back in it` : `${withWhy(failed)} could not be put back, and stay in ${a.folder}`;
+
 /** Where a line about a checkout is said: its task's note where there is one, else the daemon's log. */
 export type Said = (line: string) => void;
 export const toLog: Said = (line) => { log(line); };
 export const toTask = (bus: Pick<EventBus, 'emit'> | undefined, taskId: string | null): Said =>
   bus === undefined || taskId === null || taskId === '' ? toLog : (detail) => { bus.emit({ type: 'task.alert', taskId, kind: 'kept', detail }); };
 
-/** What was kept said. An error where something could not be kept, or git could not say what it ignores: the checkout
- *  must stay, and its caller says why. */
-const saidOf = (aside: Result<Aside, Error>, said: Said): Result<Aside, Error> => {
+/** Each set-aside put back, for its checkout stays: said, with git's reason, where its keeping was said; and wherever
+ *  something could not be put back. */
+const allBack = async (taken: readonly Aside[], said: Said, why: Error | null): Promise<void> => {
+  for (const a of taken.filter((t) => t.moved.length > 0)) {
+    const failed = await putBack(a);
+    if (why !== null || failed.length > 0) said(`${a.root} stays${why === null ? '' : ` (${gitSaid(why.message)})`}: ${backLine(a, failed)}`);
+  }
+};
+
+/** The refusals of `keptThrough` that came before any removal: something could not be set aside. */
+const notKeptFor = new WeakSet<Error>();
+export const notKept = (e: Error): boolean => notKeptFor.has(e);
+
+/** One checkout's set-aside, read by its own git, else — gone or refused, its repo moved or deleted, its `.git` gone
+ *  with a removal that stopped partway, where git would look for a repo above it — an empty store's
+ *  (`withEmptyStore`): the side that loses nothing. An error where git could not say what it ignores, or something
+ *  could not be set aside: what was is put back, and the checkout stays. */
+const asideOf = async (path: string): Promise<Result<Aside, Error>> => {
+  const hasGit = (await tryCatch(() => lstat(join(path, '.git')))).ok;
+  const own = hasGit ? await setIgnoredAside(path, inCheckout(path)) : err(new Error('it holds no .git'));
+  const aside = own.ok ? own : await withEmptyStore(path, (git) => setIgnoredAside(path, git));
   if (!aside.ok) return err(new Error(`${aside.error.message}, so the checkout stays`));
-  const line = asideLine(aside.value);
-  if (line !== null) said(line);
-  return aside.value.failed.length === 0 ? aside : err(new Error(`could not keep ${withWhy(aside.value.failed)}, so the checkout stays`));
+  if (aside.value.failed.length === 0) return aside;
+  const back = await putBack(aside.value);
+  return err(new Error(`could not keep ${withWhy(aside.value.failed)}, so the checkout stays${back.length === 0 ? '' : `; ${backLine(aside.value, back)}`}`));
 };
 
-/** **The one step every removal of a task checkout takes first**, and a checkout made a warm slot: what git ignores that
- *  its task made set aside, and what was kept said (`saidOf`). Read by its own git, else — gone or refused, its repo
- *  moved or deleted — by an empty store's (`withEmptyStore`): the side that loses nothing. */
-export const asideSaid = async (path: string, said: Said): Promise<Result<Aside, Error>> => {
-  const own = await setIgnoredAside(path, inCheckout(path));
-  return saidOf(own.ok ? own : await withEmptyStore(path, (git) => setIgnoredAside(path, git)), said);
-};
-
-/** How many folders a look for checkouts under one folder opens before it stops and says so. */
-const FOLDERS_MAX = 10_000;
-
-/** The checkouts under `dir` — each folder holding a `.git`, not looked into — never through a link. */
-const checkoutsUnder = async (dir: string): Promise<Result<readonly string[], Error>> => {
-  const found: string[] = [], pending = [dir];
-  for (let at = pending.pop(), opened = 0; at !== undefined; at = pending.pop(), opened += 1) {
-    if (opened >= FOLDERS_MAX) return err(new Error(`more than ${String(FOLDERS_MAX)} folders under ${dir} were looked through for checkouts`));
-    const entries = await tryCatch(() => readdir(at, { withFileTypes: true }));
-    if (!entries.ok) return entries;
-    if (entries.value.some((e) => e.name === '.git')) found.push(at);
-    else pending.push(...entries.value.filter((e) => e.isDirectory()).map((e) => join(at, e.name)));
+/** **The one keep step every removal of task checkouts takes, and a checkout made a warm slot**: what git ignores that
+ *  each one's task made set aside from `checkouts` and said, then `remove` run, and their records of the cut forgotten
+ *  once it has. Nothing is removed where something could not be set aside (`notKept`), and what was is put back. Where
+ *  `remove` refuses, the checkouts stay, so what was set aside is put back, and that is said. A checkout already gone
+ *  has nothing in it to keep. */
+export const keptThrough = async <T>(checkouts: readonly string[], said: Said, remove: () => Promise<Result<T, Error>>): Promise<Result<T, Error>> => {
+  const forgets = await Promise.all(checkouts.map(atCutForgetter));
+  const taken: Aside[] = [];
+  for (const path of checkouts) {
+    if (!(await tryCatch(() => access(path))).ok) continue;
+    const one = await asideOf(path);
+    if (!one.ok) {
+      await allBack(taken, said, null);
+      notKeptFor.add(one.error);
+      return one;
+    }
+    taken.push(one.value);
   }
-  return ok(found);
-};
-
-/** **A folder of task checkouts removed whole, their git with them** (`/repo remove`, the sweeps of checkouts whose
- *  repo is gone, a gone folder's checkouts you said delete): every checkout under it set aside first (`asideSaid`), as
- *  `cut.ts removed` does for one git still knows, and their records of the cut forgotten once it is gone. Where one
- *  could not be, nothing goes and the reason is handed back for the caller to say. A link goes as itself. */
-export const goneWhole = async (dir: string, said: Said): Promise<Result<unknown, Error>> => {
-  const at = await tryCatch(() => lstat(dir));
-  if (!at.ok) return coded(at.error, 'ENOENT') ? ok(null) : at;
-  const found = at.value.isDirectory() ? await checkoutsUnder(dir) : ok([]);
-  if (!found.ok) return found;
-  const forgets = await Promise.all(found.value.map(atCutForgetter));
-  for (const path of found.value) {
-    const aside = await asideSaid(path, said);
-    if (!aside.ok) return aside;
-  }
-  const gone = await tryCatch(() => removeTree(dir));
+  for (const line of taken.map(asideLine)) if (line !== null) said(line);
+  const gone = await remove();
   if (gone.ok) await Promise.all(forgets.map((forget) => forget()));
+  else await allBack(taken, said, gone.error);
   return gone;
-};
-
-/** Removed whole by a sweep no task or row asked for (`goneWhole`): what was kept, and why it stays, said to the log. */
-export const sweptWhole = async (dir: string): Promise<boolean> => {
-  const gone = await goneWhole(dir, toLog);
-  if (!gone.ok) log(`${dir} was not removed: ${gone.error.message}`);
-  return gone.ok;
-};
-
-/** Before a checkout's removal: set aside and said, or — where something could not be — the reason said and handed back,
- *  and nothing may go. A folder already gone has nothing in it to keep. */
-export const asideBefore = async (path: string, said: Said): Promise<Result<unknown, Error>> => {
-  if (!(await tryCatch(() => access(path))).ok) return ok(null);
-  const aside = await asideSaid(path, said);
-  if (!aside.ok) said(aside.error.message);
-  return aside;
 };

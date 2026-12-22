@@ -27,6 +27,7 @@ import { worktreeRoot, type Worktree } from '../workers/worktree.js';
 import { copyIncluded } from '../workers/worktree-include.js';
 import { slotFrom } from '../workers/slots.js';
 import type { Said } from '../workers/ignored-aside.js';
+import { paths } from '../core/paths.js';
 import { createAsker } from './ask.js';
 import * as results from './results.js';
 import * as rulesFiles from '../workers/rules-files.js';
@@ -1107,6 +1108,19 @@ describe('what git ignores that a task made outlives its checkout', () => {
     expect(keptIn(folder, r.repo)).toEqual(KEPT);
     expect(detail.startsWith('kept 4 files git ignores (')).toBe(true);
     expect(detail.endsWith(`: .env.local, latest, out, venv · not kept: .venv/ (a dependency install, made again from uv.lock), target/ (a cache by its CACHEDIR.TAG)`)).toBe(true);
+  });
+
+  // You locked the checkout to look at it, so git refuses to remove it: it stays as you left it, with what was set aside.
+  it('puts them back where git refuses to remove the checkout, and says it stays', async () => {
+    const r = await madeIgnored(), { bus, seen } = heard();
+    git(r.repo, ['worktree', 'lock', r.path]);
+    mkdirSync(paths.setAside, { recursive: true });
+    const before = readdirSync(paths.setAside);
+    expect((await mergeTask({ store: r.store, bus }, r.repo, r.id)).ok).toBe(true);
+    const notes = seen.flatMap((e) => (e.type === 'task.alert' && e.kind === 'kept' && e.taskId === r.id ? [e.detail] : []));
+    const back = ['.env.local', 'out/clips/demo.mp4', 'latest', 'venv/bin/pip'].filter((rel) => lstatSync(join(r.path, rel), { throwIfNoEntry: false }) !== undefined);
+    expect({ back, said: notes.slice(1).map((n) => n.replace(/ \(.*\)/u, '')), folders: readdirSync(paths.setAside).filter((f) => !before.includes(f)) })
+      .toEqual({ back: ['.env.local', 'out/clips/demo.mp4', 'latest', 'venv/bin/pip'], said: [`${r.path} stays: what was set aside is back in it`], folders: [] });
   });
 
   it('moves them aside as a done task’s checkout becomes the next warm slot', async () => {

@@ -17,7 +17,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { tryCatch } from '../core/result.js';
 import { heldUnder, type Held } from './repo-holdings.js';
-import { sweptWhole } from '../workers/ignored-aside.js';
+import { sweptWhole } from '../workers/gone-whole.js';
 
 /** How deep a checkout can sit under a repo root: a branch of `a/b/c` is three folders down. */
 const DEPTH = 4;

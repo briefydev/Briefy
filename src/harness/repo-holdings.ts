@@ -14,7 +14,8 @@ import { repoTextEdited } from '../workers/rules-files.js';
 import { gitDirsOf, ownPaths, worktreeRoot } from '../workers/worktree.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { isInstalledName } from '../workers/deps.js';
-import { goneWhole, sweptWhole, type Said } from '../workers/ignored-aside.js';
+import { goneWhole, sweptWhole } from '../workers/gone-whole.js';
+import type { Said } from '../workers/ignored-aside.js';
 import { tryCatch, type Result } from '../core/result.js';
 import { taskRows, type Store } from '../memory/store.js';
 import { titleOf, type Titles } from '../ui/work-title.js';
@@ -112,7 +113,7 @@ export const unsavedIn = async (dir: string, held: readonly Held[]): Promise<rea
 };
 
 /** Give it back: the repo's own directory under `~/.briefy/worktrees`, and nothing else, ever — what git ignores that
- *  a task made in its checkouts set aside first and said to `said` (`ignored-aside.ts goneWhole`).
+ *  a task made in its checkouts set aside first and said to `said` (`gone-whole.ts goneWhole`).
  *
  *  `git worktree remove` is deliberately **not** run — it writes into `<repo>/.git/worktrees`, and the card just
  *  promised the repo folder is untouched. Git's record of those checkouts is stale from here and costs nothing:
