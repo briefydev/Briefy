@@ -141,6 +141,11 @@ Chat replies, task titles, notices, retry reasons and decision cards reflow to t
 it. Wrapped task titles stay clickable. Tables wrap within their columns, then stack as labelled fields when the
 pane is too narrow.
 
+An agent pane made shorter or narrower keeps what was on it. Lines on the agent's main screen are rewrapped to the
+new width, and the rows that no longer fit move into the pane's scrollback, where you can scroll back to them. Rows
+below the cursor are given up first, as in a terminal, and a full-screen view is redrawn by its program, not rewrapped.
+Rows already in the scrollback keep the width they had and are shown cut to a narrower pane until it is widened.
+
 When a check reports a named failing test and assertion, the work's failure message puts them before the
 counts and keeps their complete wording.
 

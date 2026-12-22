@@ -74,7 +74,7 @@ const coreOf = (term: XTerm): Core => {
  *  shell's underneath it. Here it is where a coding CLI may print its whole transcript, and refusing those rows meant
  *  `total === shown` on every real worker: no bar, and a wheel with nowhere to go. The pane is Briefy's window onto a
  *  worker, not a terminal's viewport, so each row is copied as it leaves, read into cells once when first asked. */
-const scrolledOff = (term: XTerm, core: Core, into: IBufferCell, left: (index: number) => void): Pick<Terminal, 'scrollback' | 'retired'> & { readonly shrinking: (rows: number) => void } => {
+const scrolledOff = (term: XTerm, core: Core, into: IBufferCell, left: (index: number) => void): Pick<Terminal, 'scrollback' | 'retired'> & { readonly resized: (next: Size) => void } => {
   let kept: (() => readonly Cell[])[] = [];
   let head = 0;
   let retired = 0;
@@ -103,17 +103,24 @@ const scrolledOff = (term: XTerm, core: Core, into: IBufferCell, left: (index: n
     head = 0;
     return false;
   });
-  // xterm drops the rows below the cursor first, then the top ones, until the screen fits: on both screens, so the
-  // normal one's leave too while the program is on the alternate one, and before it, being older.
-  const shrinking = (rows: number): void => {
-    for (const buffer of new Set([service.buffers.normal, service.buffer])) {
-      for (let at = 0; at < buffer.y + 1 - rows; at += 1) {
-        const row = buffer.lines.get(buffer.ybase + at);
-        if (row !== undefined) keep(row.clone());
-      }
-    }
+  /** The rows of `buffer` from `from` up to `to`, copied as they stand. */
+  const rowsIn = (buffer: Screen, from: number, to: number): readonly Row[] => Array.from({ length: Math.max(0, to - from) }, (_, at) => buffer.lines.get(from + at)?.clone()).filter((row) => row !== undefined);
+  /** **A resize of either dimension keeps the rows it pushes off the top**, by one path. The normal screen is given
+   *  room above itself for the length of the resize, so xterm resizes it as a terminal with history does: a shorter
+   *  screen gives up the rows below the cursor first, then scrolls its top rows up; a narrower one rewraps each wrapped
+   *  line to the new width, the cursor's too, and scrolls up what no longer fits.
+   *  What stands above the screen afterwards is what left it, read here before the room is taken back. The alternate
+   *  screen has no room above it and is never rewrapped, as in any terminal: the top rows a shorter one loses are
+   *  read before, and the normal one's go first, being older. */
+  const resized = (next: Size): void => {
+    const { normal } = service.buffers, alternate = service.buffer === normal ? null : service.buffer;
+    const off = alternate === null ? [] : rowsIn(alternate, alternate.ybase, alternate.ybase + alternate.y + 1 - next.rows);
+    term.options.scrollback = term.rows * term.cols;
+    term.resize(next.cols, next.rows);
+    for (const row of [...rowsIn(normal, 0, normal.ybase), ...off]) keep(row);
+    term.options.scrollback = 0;
   };
-  return { scrollback: () => [...kept.slice(head), ...kept.slice(0, head)].map((read) => read()), retired: () => retired, shrinking };
+  return { scrollback: () => [...kept.slice(head), ...kept.slice(0, head)].map((read) => read()), retired: () => retired, resized };
 };
 
 /** SGR's ink and ground ranges, the bright ones past them, and the extended form's place after each. */
@@ -154,7 +161,8 @@ const drawing = (grid: Grid): string => `${rowsOf(grid).map(rowBytes).join('')}$
  *  only to read bytes back (a replay, a test) has none and answers nothing. `start` is a screen it shows before any
  *  byte: a cell no byte has changed since is that screen's own cell, link and motion and all. */
 export const createTerminal = (size: Size, start: Grid | null = null, talk: Talk | null = null): Terminal => {
-  const term = new xterm.Terminal({ cols: size.cols, rows: size.rows, allowProposedApi: true, logLevel: 'off', scrollback: 0, windowOptions: { getWinSizeChars: true } });
+  // The cursor's own line is rewrapped on a narrower screen like any other: left as it was, its end past the new width is cut.
+  const term = new xterm.Terminal({ cols: size.cols, rows: size.rows, allowProposedApi: true, logLevel: 'off', scrollback: 0, reflowCursorLine: true, windowOptions: { getWinSizeChars: true } });
   term.unicode.register(briefyWidths());
   term.unicode.activeVersion = BRIEFY_WIDTHS;
   const core = coreOf(term);
@@ -162,7 +170,7 @@ export const createTerminal = (size: Size, start: Grid | null = null, talk: Talk
   const into = term.buffer.active.getNullCell();
   const screen = (): 'normal' | 'alternate' => term.buffer.active.type;
   const images = paneImages({ cursor: () => ({ row: term.buffer.active.cursorY, col: Math.min(term.buffer.active.cursorX, term.cols - 1) }), size: () => ({ cols: term.cols, rows: term.rows }), screen, move: (bytes) => { core.writeSync(bytes); }, reply: (bytes) => { talk?.reply(bytes); } });
-  const { shrinking, ...past } = scrolledOff(term, core, into, (index) => { images.left(screen(), index); });
+  const { resized, ...past } = scrolledOff(term, core, into, (index) => { images.left(screen(), index); });
   term.parser.registerEscHandler({ final: 'c' }, () => { images.cleared('all'); return false; });
   term.parser.registerCsiHandler({ final: 'J' }, (params) => {
     if (params[0] === ERASE_SCREEN || params[0] === ERASE_SAVED) images.cleared(params[0] === ERASE_SAVED ? 'all' : 'screen');
@@ -197,8 +205,7 @@ export const createTerminal = (size: Size, start: Grid | null = null, talk: Talk
       // A frame the program was drawing whole (2026) ends here: it was drawn for the old size, and holding the pane for
       // its end would hold the new size back (libghostty does the same; task row 15).
       if (term.modes.synchronizedOutputMode) core.writeSync(SYNC_END);
-      shrinking(next.rows);
-      term.resize(next.cols, next.rows);
+      resized(next);
       seed = null;
     },
     // xterm's cursor sits one past the last column while a wrap is deferred; the cell it is on is the last.
