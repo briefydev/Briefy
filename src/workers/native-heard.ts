@@ -327,5 +327,5 @@ export async function* nativeWorkerEvents(inbox: AsyncIterable<Notice>, turn: Tu
       }
     } finally { if (heard.usage !== null) saved(heard.usage.total); }
   }
-  for await (const event of workerEvents(normalized(), turn.model, turn.report)) yield diagnostic.attach(event);
+  for await (const event of workerEvents(normalized(), turn.report)) yield diagnostic.attach(event);
 }

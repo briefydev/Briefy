@@ -39,7 +39,7 @@ const run = async (metered: ReturnType<typeof codexTurnUsage>, persist: () => vo
   for await (const event of (await metered)(events())) if (event.type === 'relayed') output.push(event);
   return output;
 };
-const metered = (home: string, id: string | null = session, model: string | null = 'chosen-model') => codexTurnUsage({ home, session: id, model });
+const metered = (home: string, id: string | null = session) => codexTurnUsage({ home, session: id });
 
 describe('Codex exec usage across turns and recovery', () => {
   it.each(['session', 'turn'])('finds long-turn identity and baseline after recovery with %s counters', async (shape) => {
@@ -121,11 +121,12 @@ describe('Codex exec usage across turns and recovery', () => {
     expect(two.flatMap((event) => event.events)).toHaveLength(1);
   });
 
-  it('names the model the CLI served when the spawn left the choice to it', async () => {
+  it('names the model the CLI served, and none where its log names none: never the one the spawn asked for', async () => {
     const home = await tempDir();
-    const one = await run(metered(home, null, null), () => { saved(home, 'turn-1', first, { served: 'served-model' }); }, first);
-    const two = await run(metered(home, session, null), () => { saved(home, 'turn-2', total); }, total);
-    // The second log names no model for its turn: the row says unknown rather than the earlier turn's model.
+    const one = await run(metered(home, null), () => { saved(home, 'turn-1', first, { served: 'served-model' }); }, first);
+    const two = await run(metered(home, session), () => { saved(home, 'turn-2', total); }, total);
+    // The second log names no model for its turn: the row says unknown rather than the earlier turn's model, and the
+    // meter is not told what was asked for, so it has nothing else to say.
     expect([...one, ...two].flatMap((event) => event.events)).toMatchObject([{ type: 'usage', model: 'served-model' }, { type: 'usage', model: null }]);
   });
 

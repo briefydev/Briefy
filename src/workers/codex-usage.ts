@@ -86,14 +86,14 @@ const newlyUsed = (before: Reading | null, after: Reading): Usage | null => {
 };
 
 const unknownUsage = (): Relayed => ({ type: 'relayed', events: [{ type: 'error', message: UNKNOWN }] });
-const completedUsage = (o: { readonly before: Reading | null; readonly after: Reading | null; readonly reported: unknown; readonly session: string | null; readonly model: string | null }): Relayed => {
+const completedUsage = (o: { readonly before: Reading | null; readonly after: Reading | null; readonly reported: unknown; readonly session: string | null }): Relayed => {
   const { before, after } = o, reported = usageOf(o.reported);
   if (after === null || !after.current || before?.turn === after.turn || reported === null) return unknownUsage();
   // An interrupted first response may save no counter. The next turn's first response supplies its own baseline:
   // total minus last-request usage. That recovers this turn without inventing a cost for the interrupted one.
   const used = newlyUsed(before, after);
   if (used === null || !(same(reported, after.total) || same(reported, used))) return unknownUsage();
-  return { type: 'relayed', events: [{ type: 'usage', usage: used, sourceKey: JSON.stringify(['codex-exec-turn', o.session, after.turn]), contextTokens: null, costUsd: 0, window: null, model: after.model ?? o.model }] };
+  return { type: 'relayed', events: [{ type: 'usage', usage: used, sourceKey: JSON.stringify(['codex-exec-turn', o.session, after.turn]), contextTokens: null, costUsd: 0, window: null, model: after.model }] };
 };
 
 /** **Codex's own sub-agents, metered from their own logs.** `codex exec --json` leaves a sub-agent's usage out of its
@@ -153,7 +153,7 @@ const failedUsage = (turn: Turn, message?: string): readonly Relayed[] => {
   const unknown = turn.completed ? [] : [unknownUsage()];
   return message === undefined ? unknown : [...unknown, { type: 'relayed', events: [{ type: 'error', message }] }];
 };
-export const codexTurnUsage = async (o: { readonly home: string | null; readonly session: string | null; readonly model: string | null }): Promise<(events: AsyncIterable<ThreadEvent>) => AsyncGenerator<ThreadEvent | Relayed>> => {
+export const codexTurnUsage = async (o: { readonly home: string | null; readonly session: string | null }): Promise<(events: AsyncIterable<ThreadEvent>) => AsyncGenerator<ThreadEvent | Relayed>> => {
   const before = o.session === null ? { total: EMPTY_USAGE, initial: EMPTY_USAGE, turn: '', current: true, model: null, ended: true } : await reading(o.home, o.session);
   const spent = await spentBefore(o.home, o.session);
   return async function* (events) {
@@ -166,7 +166,7 @@ export const codexTurnUsage = async (o: { readonly home: string | null; readonly
         if (event.type !== 'turn.completed') { yield event; continue; }
         turn.completed = true;
         const after = await reading(o.home, session);
-        yield completedUsage({ before, after, reported: event.usage, session, model: o.model });
+        yield completedUsage({ before, after, reported: event.usage, session });
         yield* subagentUsage({ home: o.home, session, after, before: spent });
       }
     } catch (cause) {
