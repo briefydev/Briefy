@@ -104,7 +104,7 @@ describe('a room', () => {
   });
 
   // The holder lays out your skills before the CLI starts (`keeper-host.ts`), and says what it left out as the room's news.
-  it('says on its row what its home was made ready without', async () => {
+  it('says on its row what its home was made ready without, and keeps it there once its CLI speaks', async () => {
     const standInDoor = roomFixture.standInDoor, said = 'your skill deploy comes without .env: the sandbox does not read them where they are kept';
     const door = vi.spyOn(roomFixture, 'standInDoor').mockImplementation((dir, capability) => {
       const real = standInDoor(dir, capability);
@@ -115,8 +115,8 @@ describe('a room', () => {
       h = await roomsOn(BACK);
       const alerts: string[] = [];
       h.bus.subscribe((e) => { if (e.type === 'task.alert' && e.kind === 'room') alerts.push(e.detail); });
-      const id = await h.rooms.open(CLI);
-      expect([id.ok, alerts.includes(said)]).toEqual([true, true]);
+      const id = await opened(h);
+      expect([alerts.includes(said), h.row(id).lastAction]).toEqual([true, expect.stringMatching(/^idle.* · your skill deploy comes without \.env: /u)]);
     } finally {
       await h?.close();
       door.mockRestore();

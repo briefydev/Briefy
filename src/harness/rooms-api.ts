@@ -73,13 +73,10 @@ export const offerOf = (a: WorkerAdapter): RoomCliOffer => ({ id: a.capability.i
  *  now, and its checkout. */
 export type Ledgered = { readonly id: string; readonly ledger: TurnLedger; readonly state: RoomState; readonly room: Room; /** Its CLI (row 50: a hand-over goes to another). */ readonly adapter: AdapterId };
 
-/** A room's row line: its reading, and the word its quiet checks last said (`room-checks.ts`) — or that it is not
- *  signed in, until it is opened again or asked anything. Here from `rooms.ts`, at its cap (task row 113). */
-export const rowLineOf = (h: { readonly out?: boolean; readonly line: string; readonly quiet: { readonly word: () => string } | null }): string => {
-  if (h.out === true) return SIGNED_OUT_ROW;
-  const word = h.quiet?.word() ?? '';
-  return word === '' ? h.line : `${h.line} · ${word}`;
-};
+/** A room's row line: its reading, the word its quiet checks last said (`room-checks.ts`) and what its home was made
+ *  ready without — or that it is not signed in, until it is opened again or asked anything. From `rooms.ts`, at its cap. */
+export const rowLineOf = (h: { readonly out?: boolean; readonly line: string; readonly quiet: { readonly word: () => string } | null; readonly setup?: string | undefined }): string =>
+  (h.out === true ? SIGNED_OUT_ROW : [h.line, h.quiet?.word() ?? '', h.setup ?? ''].filter((w) => w !== '').join(' · '));
 
 /** A room's screen as the pane and your keys reach it. Your keys are the study's minutes (`room-study.ts`, `typed`).
  *  Between programs — resuming, closing, closed — a key reaches none and is dropped quietly: refused, it said "has

@@ -196,7 +196,10 @@ process.exit(spawnSync(p.file,p.args,{cwd:${JSON.stringify(cwd)}}).status ?? 1);
       expect((await peer.call('view', { workerId: 'room-1' })).ok).toBe(true);
       // The next daemon's own door numbers are not the last one's: the holder holds the jail to its own, so the room is
       // the same process (scale step 3; a restart read them as a new boundary and closed it).
-      expect((await peer.call('open', { ...packet, jail: { ...packet.jail, doors: [21002] } })).ok).toBe(true);
+      // …and what its home was made ready without is read back with its news, for the next daemon to say on its row.
+      const again = await peer.call('open', { ...packet, jail: { ...packet.jail, doors: [21002] } });
+      const setup = again.ok ? z.looseObject({ news: z.array(z.looseObject({ kind: z.string(), said: z.string().optional() })) }).parse(again.value).news.filter((n) => n.kind === 'setup') : [];
+      expect(setup.map((n) => n.said?.includes('your skill deploy comes without .env')), again.ok ? '' : again.error).toEqual([true]);
       expect(readFileSync(starts, 'utf8')).toBe(firstPid);
       const reattached = await peer.call('open', maskedPacket);
       expect(reattached.ok && z.object({ live: z.literal(true) }).safeParse(reattached.value).success).toBe(true);

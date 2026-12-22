@@ -118,12 +118,11 @@ export const serveKeeper = async (): Promise<void> => {
     await before.worker.close(); before.closeProxy(); rooms.delete(s.workerId);
     return ok(null);
   };
-  /** The room's home made ready before its CLI starts, and what that left out said on the room's row. */
-  const prepared = async (door: RoomDoor, workerId: string, room: { readonly home: string; readonly reads: (path: string) => boolean }): Promise<void> => {
+  /** The room's home made ready before its CLI starts. What that left out is kept with the room's news: a daemon reads
+   *  it with every answer to an open, so one that attaches later says it on the row again. */
+  const prepared = async (door: RoomDoor, room: { readonly home: string; readonly reads: (path: string) => boolean }, news: HeldRoom['news']): Promise<void> => {
     const left = (await door.prepare?.(room)) ?? [];
-    if (left.length === 0) return;
-    const told = await ask('news', { workerId, news: { kind: 'setup', said: left.join(' · ') } });
-    if (!told.ok) logInto(paths.log, `room ${workerId}: what its setup left out was not said on its row (${told.error}): ${left.join(' · ')}`);
+    if (left.length > 0) news.set('setup', { kind: 'setup', said: left.join(' · ') });
   };
   const openRoom = async (s: KeeperOpen): Promise<Result<unknown, string>> => {
     if (isStopping()) return err('the holder is stopping');
@@ -141,11 +140,11 @@ export const serveKeeper = async (): Promise<void> => {
     if (!(await proxyListening(egress))) return err('the resident room proxy did not listen');
     // Bubblewrap binds existing homes when its profile is built, before the CLI writes its CA and hooks.
     const { home } = roomHome({ workerId: s.workerId, vendorHome: s.vendorHome }), jail = jailFor(heldJail(s.jail, egress.port()));
-    await prepared(door, s.workerId, { home, reads: jail.rules.reads });
+    const news: HeldRoom['news'] = new Map();
+    await prepared(door, { home, reads: jail.rules.reads }, news);
     if (isStopping()) { egress.close?.(); return err('the holder is stopping'); }
     const bus = createBus();
     bus.subscribe((event) => owner?.tell('event', { workerId: s.workerId, event }));
-    const news: HeldRoom['news'] = new Map();
     const worker = door.open({
       workerId: s.workerId, cwd: s.cwd, mode: s.mode, vendorHome: s.vendorHome, port: s.port, profile: s.profile,
       jail, bus, ...choicesOf(s), egress: egress.env(s.workerId),

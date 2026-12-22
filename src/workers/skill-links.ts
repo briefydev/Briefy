@@ -40,8 +40,9 @@ const skillsIn = async (roots: readonly string[]): Promise<Listed> => {
 export const skillShares = async (roots: readonly string[]): Promise<readonly string[]> => clearReads((await skillsIn(roots)).found.map((f) => f.real));
 
 /** How a home takes your skills: the jail's own reading of a path; and, for a CLI that runs outside the jail, why a
- *  skill's `SKILL.md` keeps it out (`vet`, null where it comes), the entries that would switch more of it on, and how its
- *  text is written for that home (`rewrite`), before it is checked. */
+ *  skill's `SKILL.md` keeps it out (`vet`, null where it comes), the entries that would switch more of it on, held out of
+ *  each skill's top and of the folder of skills itself (`unlinked`), and how its text is written for that home
+ *  (`rewrite`), before it is checked. */
 export type Laying = {
   readonly reads: (path: string) => boolean; readonly vet?: (text: string) => string | null; readonly unlinked?: readonly string[];
   readonly rewrite?: (text: string) => string;
@@ -105,5 +106,13 @@ export const laySkills = async (root: string, to: string, o: Laying): Promise<re
     const laid = await tryCatch(() => layOut(found, to, o));
     return laid.ok ? laid.value : [`${o.whose ?? 'your skill'} ${found.name} left out: ${laid.error.message}`];
   }));
-  return [...listed.out, ...lines.flat()];
+  return [...listed.out, ...lines.flat(), ...(await rootHeld(to, o))];
+};
+
+/** **The folder of skills held as each skill's is**: a skill laid out at one of `unlinked`'s names, however the disk
+ *  spells it, would put that entry at the folder's top, so it is removed there too. Returns what it removed, and why. */
+const rootHeld = async (to: string, o: Laying): Promise<readonly string[]> => {
+  const held = await tryCatch(() => heldOut(to, o.unlinked ?? []));
+  if (!held.ok) return [`your skills folder may keep ${(o.unlinked ?? []).join(', ')}: ${held.error.message}`];
+  return held.value.map((name) => `${o.whose ?? 'your skill'} ${name} left out: it would switch the folder of skills on as a plugin`);
 };
