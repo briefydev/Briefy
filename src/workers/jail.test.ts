@@ -11,7 +11,7 @@ import { egressBridgeFor } from './forward.js';
 import { bwrapArgs, detectJailBackend, guardedForReview, jailFor, jailRules, keptFromWorkers, netFor, ownHome, ownHomeWall, real, seatbeltProfile, secretPlace, unjailed, type Jail, type JailBackend, type JailSpec } from './jail.js';
 import { gitWritableOf } from './worktree.js';
 import { daemonGit, pinFromRepo, pinnedDirs } from './daemon-git.js';
-import { insideJail, onHost } from './jail-fixture.js';
+import { hostBackend, insideJail, onHost } from './jail-fixture.js';
 import { BLOCK, osShuts, shutIn } from './jail-net-fixture.js';
 import { createScratches, dropGoalFiles, goalFilesOf, makeGoalFiles } from './scratch.js';
 import { checkEnv, DOORS, listenLocal, spawnEnv } from './env.js';
@@ -21,13 +21,6 @@ import { createServer } from 'node:net';
 /** A backstop for a jailed run that hangs, never a deadline: at load 40 (2026-10-28) a 15 s cap killed a run that failed
  *  nothing (143), sending g164 back from the queue at 12:09 and failing a gate at 12:5x. Three fit in a test's 120 s. */
 const RUN_MS = 60_000;
-
-/** The jail this host builds, for a test that runs a process inside one. */
-const hostBackend = (): JailBackend => {
-  const backend = detectJailBackend({});
-  if (!backend.ok || backend.value === 'off') throw new Error('this test needs the host jail');
-  return backend.value;
-};
 
 /** A home nobody has, and not under macOS's `/home`: that one is the automounter's, every lookup under it took ~9 ms,
  *  and a profile resolves dozens of paths — 0.7 s a profile here against ~1 ms under a real home (row 53), and a test

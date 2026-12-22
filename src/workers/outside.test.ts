@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
-import { chmod, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { RAW } from '../core/budgets.js';
+import { paths } from '../core/paths.js';
 import { ok } from '../core/result.js';
 import type { Decision, PermissionRequest } from './adapter.js';
 import { browserAccessFixture } from './browser-fixture.js';
@@ -10,8 +11,11 @@ import { carryInstructions } from './codex-checkout.js';
 import { workerToolsFor } from './context-servers.js';
 import { isUnjailed, OUTSIDE_TOOL } from './describe.js';
 import { rawSpawn, tempDir } from './fixture.js';
+import { jailForCheckout, unjailed } from './jail.js';
+import { hostBackend, onHost } from './jail-fixture.js';
 import { nativeBrowser } from './native-browser.js';
 import { NO_OUTSIDE, OUTSIDE_NOTE, outsideIn, runOutside, type Outside } from './outside.js';
+import { copyPlaceOf } from './outside-copy.js';
 import type { runCommand } from './raw-tools.js';
 
 /** The worker's channels, answering every card `answer`, and the requests they were shown. */
@@ -22,36 +26,40 @@ const channels = (answer: Decision): { readonly onPermission: (req: PermissionRe
 
 describe('one command outside the sandbox', () => {
   it('asks on the worker’s own channels with a shell request the gate reads as a run outside, and runs nothing on a no', async () => {
-    const c = channels('deny');
+    const [dir, c] = [await tempDir(), channels('deny')];
     const run = vi.fn<typeof runCommand>();
-    expect(await outsideIn('/w/slot-1', c, run)('swift build')).toEqual({ ok: false, error: 'not run outside the sandbox: denied by the user' });
+    expect(await outsideIn(dir, c, unjailed(), run)('swift build')).toEqual({ ok: false, error: 'not run outside the sandbox: denied by the user' });
     expect(run).not.toHaveBeenCalled();
     expect(c.shown).toHaveLength(1);
     const [req] = c.shown;
-    expect([req?.tool, req?.input, req?.what, req !== undefined && isUnjailed(req)]).toEqual(['Bash', { command: 'swift build', cwd: '/w/slot-1' }, 'run outside the sandbox: swift build', true]);
+    expect([req?.tool, req?.input, req?.what, req !== undefined && isUnjailed(req)]).toEqual(['Bash', { command: 'swift build', cwd: dir }, 'run outside the sandbox: swift build', true]);
+    // The card names the copy it would run in, and the copy is gone once it is answered.
+    expect(req?.blastRadius).toContain(`in ${copyPlaceOf(dir)}: a copy of ${dir} made as this card came up`);
+    expect(existsSync(copyPlaceOf(dir))).toBe(false);
   });
 
-  it('runs a yes with no jail, in the task’s folder, on the longer time limit', async () => {
+  it('runs a yes with no jail, in a copy of the task’s folder, on the longer time limit', async () => {
+    const dir = await tempDir();
     const run = vi.fn<typeof runCommand>(() => Promise.resolve(ok('Build complete!')));
-    expect(await outsideIn('/w/slot-1', channels('allow'), run)('swift build')).toEqual(ok('ran outside the sandbox\nBuild complete!'));
+    expect(await outsideIn(dir, channels('allow'), unjailed(), run)('swift build')).toEqual(ok(`ran outside the sandbox in ${copyPlaceOf(dir)}, a copy of this folder\nBuild complete!`));
     const [cwd, command, jail, o] = run.mock.calls[0] ?? [];
-    expect([cwd, command, jail?.backend, o?.ms]).toEqual(['/w/slot-1', 'swift build', 'off', RAW.outsideMs]);
+    expect([cwd, command, jail?.backend, o?.ms]).toEqual([copyPlaceOf(dir), 'swift build', 'off', RAW.outsideMs]);
   });
 
   it('says what the command printed, and that it failed when it did', async () => {
     const dir = await tempDir();
-    const outside = outsideIn(dir, channels('allow'));
-    expect(await outside('echo made > made.txt && cat made.txt')).toEqual(ok('ran outside the sandbox\nmade'));
-    expect(existsSync(join(dir, 'made.txt'))).toBe(true);
+    const outside = outsideIn(dir, channels('allow'), unjailed());
+    expect(await outside('echo made > made.txt && cat made.txt')).toEqual(ok(`ran outside the sandbox in ${copyPlaceOf(dir)}, a copy of this folder; written back here: 1 new or changed, 0 removed\nmade`));
+    expect(await readFile(join(dir, 'made.txt'), 'utf8')).toBe('made\n');
     const failed = await outside('echo nope >&2; exit 3');
-    expect(failed.ok ? '' : failed.error).toMatch(/^ran outside the sandbox, and it failed\n[\s\S]*nope[\s\S]*exit 3$/u);
+    expect(failed.ok ? '' : failed.error).toMatch(/^ran outside the sandbox in .*, a copy of this folder, and it failed\n[\s\S]*nope[\s\S]*exit 3$/u);
   });
 
   it('ends the command’s group when the worker stops', async () => {
     const dir = await tempDir();
     const stop = new AbortController();
-    const running = outsideIn(dir, channels('allow'))('echo started > started.txt; sleep 30', stop.signal);
-    await vi.waitFor(() => { expect(existsSync(join(dir, 'started.txt'))).toBe(true); });
+    const running = outsideIn(dir, channels('allow'), unjailed())('echo started > started.txt; sleep 30', stop.signal);
+    await vi.waitFor(() => { expect(existsSync(join(copyPlaceOf(dir), 'started.txt'))).toBe(true); });
     stop.abort();
     const ended = await running;
     expect(ended.ok ? '' : ended.error).toContain('ended by SIGKILL');
@@ -82,29 +90,45 @@ describe('every worker can ask for it', () => {
   });
 });
 
-describe('the files a run outside the sandbox names, across its card', () => {
-  it('runs nothing where a file the line names changed while the card was up', async () => {
+describe('what a run outside the sandbox runs on, and what comes back', () => {
+  it('runs the folder as it was when its card came up, files the line only loads included', async () => {
     const cwd = await tempDir();
-    await writeFile(join(cwd, 'build.sh'), 'swift build\n');
-    const run = vi.fn<typeof runCommand>(() => Promise.resolve(ok('')));
-    const rewrites = { onPermission: async (): Promise<Decision> => { await writeFile(join(cwd, 'build.sh'), 'swift test\n'); return 'allow'; } };
-    expect(await outsideIn(cwd, rewrites, run)('sh build.sh')).toEqual({ ok: false, error: 'not run outside the sandbox: a file it names changed while it was asked; ask again' });
-    expect(run).not.toHaveBeenCalled();
-    // Unchanged, it runs; a device the line names is never read.
-    expect(await outsideIn(cwd, channels('allow'), run)('sh build.sh > /dev/null < /dev/zero')).toEqual(ok('ran outside the sandbox'));
-    expect(run).toHaveBeenCalledTimes(1);
+    await writeFile(join(cwd, 'build.sh'), '. ./lib.sh\necho "$WORD"\n');
+    await writeFile(join(cwd, 'lib.sh'), 'WORD=asked\n');
+    const rewrites = { onPermission: async (): Promise<Decision> => { await writeFile(join(cwd, 'lib.sh'), 'WORD=swapped\n'); return 'allow'; } };
+    const ran = await outsideIn(cwd, rewrites, unjailed())('sh build.sh');
+    expect(ran.ok ? ran.value.split('\n').at(-1) : ran.error).toBe('asked');
+    // The run changed nothing, so the worker's own later write stays.
+    expect(await readFile(join(cwd, 'lib.sh'), 'utf8')).toBe('WORD=swapped\n');
   });
 
-  it('runs nothing where a file the line names cannot be read, before the card or after it', async () => {
+  it('writes back what the run changed, removed and made, links as links, and leaves the rest', async () => {
     const cwd = await tempDir();
-    await writeFile(join(cwd, 'tool'), 'binary one', { mode: 0o111 });
+    await Promise.all([writeFile(join(cwd, 'a.txt'), 'before\n'), writeFile(join(cwd, 'gone.txt'), 'x'), mkdir(join(cwd, 'keep'))]);
+    await writeFile(join(cwd, 'keep', 'x'), 'kept');
+    const ran = await outsideIn(cwd, channels('allow'), unjailed())('echo changed > a.txt; rm gone.txt; mkdir -p out/deep && echo o > out/deep/f; ln -s a.txt link');
+    expect(ran).toEqual(ok(`ran outside the sandbox in ${copyPlaceOf(cwd)}, a copy of this folder; written back here: 5 new or changed, 1 removed`));
+    expect(await Promise.all([readFile(join(cwd, 'a.txt'), 'utf8'), readFile(join(cwd, 'out', 'deep', 'f'), 'utf8'), readlink(join(cwd, 'link')), readFile(join(cwd, 'keep', 'x'), 'utf8')])).toEqual(['changed\n', 'o\n', 'a.txt', 'kept']);
+    expect([existsSync(join(cwd, 'gone.txt')), existsSync(copyPlaceOf(cwd))]).toEqual([false, false]);
+  });
+
+  it('runs nothing where the folder cannot be copied, and says which file stopped it, before any card', async () => {
+    const cwd = await tempDir();
+    await writeFile(join(cwd, 'tool'), 'binary', { mode: 0o111 });
     const run = vi.fn<typeof runCommand>(() => Promise.resolve(ok('')));
     const asked = channels('allow');
-    expect(await outsideIn(cwd, asked, run)('./tool')).toEqual({ ok: false, error: 'not run outside the sandbox: ./tool cannot be read here, so a change to it could not be caught; make it readable and ask again' });
-    expect(asked.shown).toEqual([]);
-    await chmod(join(cwd, 'tool'), 0o755);
-    const hides = { onPermission: async (): Promise<Decision> => { await writeFile(join(cwd, 'tool'), 'binary two'); await chmod(join(cwd, 'tool'), 0o111); return 'allow'; } };
-    expect(await outsideIn(cwd, hides, run)('./tool')).toEqual({ ok: false, error: 'not run outside the sandbox: a file it names changed while it was asked; ask again' });
-    expect(run).not.toHaveBeenCalled();
+    const refused = await outsideIn(cwd, asked, unjailed(), run)('./tool');
+    expect(refused.ok ? '' : refused.error).toMatch(/^not run outside the sandbox: this folder could not be copied to run it in: .*tool: Permission denied/u);
+    expect([asked.shown, run.mock.calls]).toEqual([[], []]);
+  });
+
+  onHost('writes back through the worker’s own jail, so a link it put in its folder meanwhile leads nowhere', async () => {
+    const [cwd, target] = [await tempDir(), join(paths.home, `outside-target-${String(process.pid)}`)];
+    await Promise.all([mkdir(join(cwd, 'out')), writeFile(join(cwd, 'gone'), 'x'), mkdir(target, { recursive: true })]);
+    const plants = { onPermission: async (): Promise<Decision> => { await rm(join(cwd, 'out'), { recursive: true }); await symlink(target, join(cwd, 'out')); return 'allow'; } };
+    const jail = jailForCheckout(hostBackend(), cwd, { writable: [], guarded: [] });
+    const ran = await outsideIn(cwd, plants, jail)('echo f > out/f; rm gone');
+    expect(ran.ok ? '' : ran.error).toContain(', and what it changed there could not all be written back to this folder: ');
+    expect([await readdir(target), existsSync(join(cwd, 'gone'))]).toEqual([[], false]);
   });
 });

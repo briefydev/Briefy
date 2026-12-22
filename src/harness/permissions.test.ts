@@ -79,7 +79,7 @@ describe('e54 — an always is an exact, scoped, expiring and revocable grant', 
       expect([repeated, forced]).toEqual(['allow', 'always']);
     } },
     { name: 'a run outside the sandbox — no always offered, none kept, each run its own card', cards: 3, check: async (g) => {
-      expect([await g.ask(ref, outsideRequest('swift build', '/w')), await g.ask(ref, outsideRequest('swift build', '/w'))]).toEqual(['allow', 'allow']);
+      expect([await g.ask(ref, outsideRequest('swift build', '/w', '/copy')), await g.ask(ref, outsideRequest('swift build', '/w', '/copy'))]).toEqual(['allow', 'allow']);
       expect(g.options().slice(1)).toEqual([['allow', 'deny'], ['allow', 'deny']]);
       expect(soleGrant(g).target).toBe('git push origin main');
     } },
@@ -120,17 +120,17 @@ describe('a yes for running outside the sandbox', () => {
   // What a named script or build tool loads in turn is the worker's to rewrite, so no yes outlives its one run.
   it('is one run’s alone, on full-auto too: every run its own card, with no always offered or kept', async () => {
     const g = gateFor('full-auto', 'always', { repo: '/repos/a' });
-    for (const line of ['xcodebuild -scheme App build', 'xcodebuild -scheme App build', './build.sh', 'git push origin main']) expect([line, await g.ask(ref, outsideRequest(line, '/w'))]).toEqual([line, 'allow']);
+    for (const line of ['xcodebuild -scheme App build', 'xcodebuild -scheme App build', './build.sh', 'git push origin main']) expect([line, await g.ask(ref, outsideRequest(line, '/w', '/copy'))]).toEqual([line, 'allow']);
     expect([g.asked().length, new Set(g.options().map((o) => o.join(' ')))]).toEqual([4, new Set(['allow deny'])]);
     expect(g.store.grants('/repos/a')).toEqual({ ok: true, value: [] });
-    expect(await gateFor('full-auto', 'deny', { store: g.store, repo: '/repos/b' }).ask(ref, outsideRequest('swift build', '/w'))).toBe('deny');
+    expect(await gateFor('full-auto', 'deny', { store: g.store, repo: '/repos/b' }).ask(ref, outsideRequest('swift build', '/w', '/copy'))).toBe('deny');
     g.store.close();
   });
 
   it('is answered by no grant a row holds for it, in the target an outside always was once kept under', async () => {
     const g = gateFor('manual', 'deny', { repo: '/repos/a' });
     for (const target of [`${UNJAILED}: swift build`, grantOf('swift build')]) g.store.grant({ repo: '/repos/a', tool: 'Bash', target, createdAt: 0, expiresAt: 2, source: 'test' });
-    expect([await g.ask(ref, outsideRequest('swift build', '/w')), g.asked().length]).toEqual(['deny', 1]);
+    expect([await g.ask(ref, outsideRequest('swift build', '/w', '/copy')), g.asked().length]).toEqual(['deny', 1]);
     g.store.close();
   });
 });
@@ -233,7 +233,7 @@ describe('a card nobody answered in time', () => {
 // The owner, 2026-09-16, row 11: a card up when the dial moved to full-auto stayed up — "it should adapt". The dial takes
 // the cards full-auto allows outright; what full-auto would have parked stays the owner's, since they are at the dial.
 describe('a card the dial reaching full-auto takes, and one it leaves', () => {
-  const PUSH = outsideRequest('git push origin briefy/t40', '/w/slot-1');
+  const PUSH = outsideRequest('git push origin briefy/t40', '/w/slot-1', '/copy');
 
   /** Manual asks for every write; the cards go up, the dial takes what is its, and what is left is answered by hand. */
   const dialMoved = async (g: Gate, reqs: readonly PermissionRequest[]): Promise<{ readonly taken: number; readonly left: readonly string[]; readonly told: readonly Decision[] }> => {
@@ -319,7 +319,7 @@ describe('a kept rule at the gate', () => {
   it('keeps an “always” for a command in the sandbox apart from the same command outside it', async () => {
     const g = gateFor('manual', 'always');
     g.store.grant({ repo: '/repo', tool: 'Bash', target: grantOf('swift build'), createdAt: 0, expiresAt: 2, source: 'test' });
-    const outside = outsideRequest('swift build', '/w/slot-1');
+    const outside = outsideRequest('swift build', '/w/slot-1', '/copy');
     expect([await g.ask(REF, outside), g.asked().length]).toEqual(['allow', 1]);
     expect([await g.ask(REF, outside), g.asked().length]).toEqual(['allow', 2]);
   });

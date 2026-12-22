@@ -32,7 +32,7 @@ describe('what a mode says', () => {
   });
 
   it('asks for a run outside the sandbox on every dial but plan’s refusals, even a read, and never for the call that asks for one', () => {
-    for (const dial of EVERY_DIAL) expect(under(dial, 'implement', outsideRequest('ls', '/w')), dial).toBe('ask');
+    for (const dial of EVERY_DIAL) expect(under(dial, 'implement', outsideRequest('ls', '/w', '/copy')), dial).toBe('ask');
     expect(under('auto-edits', 'implement', call(OUTSIDE_TOOL_WIRE))).toBe('allow');
   });
 

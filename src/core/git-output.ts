@@ -32,6 +32,12 @@ const reasonIn = (text: string): string => {
   return (named.length > 0 ? named.slice(0, 1) : said.slice(-ERROR_TAIL_LINES)).join(' ');
 };
 
+/** What a failed process said on stderr, or its error where it said nothing there. */
+export const stderrOf = (e: Error): string => {
+  const said = carried(e, 'stderr');
+  return said === '' ? e.message : said;
+};
+
 /** Merge failures speak on stdout; fetch failures on stderr; buffer overflow is never raw output. */
 export const saidBy = (e: Error): string => {
   if (isObject(e) && e['code'] === OVER_BUFFER) return TOO_BIG;
