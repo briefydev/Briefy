@@ -195,9 +195,11 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   change to do its work, such as `package.json` for a new dependency, does not belong in it. Unnamed, a script such as
   `package.json`'s `test` is the worker's copy, so read an edit to it before you merge.
   A check that was already failing before a task began is not held against that task: the row says
-  `still red, as before`, and the merge waits for you. Unless the task asked for that check to pass ("make `npm test`
-  pass"): Briefy asks your chat's model that once per check, and where it says so, a red in that check goes back to
-  the agent until it is green or the tries are spent.
+  `still red, as before`, and the merge waits for you. The exception is a task that asked for that check to pass
+  ("make `npm test` pass"). The chat files such a task with the check named in its done-when, by the name or command
+  `.briefy.json` has for it. For a check not named there, Briefy asks your chat's model once whether the task, with what
+  you told it since, asked for it to pass. Either way, a red in that check goes back to the agent until it is green or
+  the tries are spent.
   A repo that declares no checks has no gate, and the task says so: `no checks declared in .briefy.json, so Briefy ran
   none of this project’s tests`. Where the task changed code and none of the checks declared where it lands ran on
   that change, the work goes back once, asking the agent to declare the check that proves it; the task then finishes

@@ -10,7 +10,7 @@ import { ok } from '../../core/result.js';
 import { commitAll, GREEN, RED_TEST, redRepo } from '../../workers/fixture.js';
 import { OK_COLUMN, adapterOf, allPass, bootScriptedMany, countOf, observed, ratio, rowOf, runEval, runOne, sampleOf, sequential, taskState, toolEvent, type EvalCase, type Sample, type WorkerAdapter, type WorkerEvent, write } from '../kit.js';
 import { REFUSED_CARD, SCRIPTED, stopsRefused } from '../scripted.js';
-import type { Once } from '../../harness/answerer.js';
+import type { JudgeModel } from '../../harness/arbiter.js';
 
 type Metrics = { readonly rejected: number; readonly finalState: string; readonly caught: boolean };
 
@@ -46,7 +46,7 @@ const evidenced = (seen: readonly Stamped[], said: string): boolean => {
 const judge = async ({ id, input }: EvalCase): Promise<Sample<Metrics>> => {
   const fixes = id === 'e9-01';
   let judged = 0;
-  const judgeModel: Once = () => {
+  const judgeModel: JudgeModel = () => () => {
     judged += 1;
     return Promise.resolve(ok('{"asked": true}'));
   };

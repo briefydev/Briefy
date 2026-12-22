@@ -9,7 +9,9 @@ import { correctionCause, keepRefusals, refusalDecision, renewAttempts, type Dur
 // out whose fault a red is. One fact is read first (`base-red.ts`): a check red the same way before the task began is set
 // apart, said on the task, and never sent back or held — unless the judge's model says the task asked for it to pass.
 import { REVIEW, WORKER } from '../core/budgets.js';
-import { err, ok, type Result } from '../core/result.js';
+import { attempt, err, ok, type Result } from '../core/result.js';
+import { ownerSaid as ownersOnTask } from './goal-requirements.js';
+import type { RetryState } from '../memory/task-retries.js';
 import type { Report } from '../workers/report.js';
 import { arbiterOn, failureKey, type Recourse } from './arbiter.js';
 import { cardId, NO_CLIENT, UNASKED, WITHDRAWN } from './ask.js';
@@ -26,7 +28,7 @@ import { ACCEPTED_OVER, acceptedOverRed, CHECKS_HELD, OWNER_ACCEPTED, redAsBefor
 
 /** The original task keeps correction counts and the last refusal key across runners and routes.
  *  Direct unit callers may supply the same small in-memory shape; supervised work always loads durable state. */
-export type Refusals = { durable?: DurableRefusals; /** The words the last correction went back with. */ sent?: string | undefined; reportRetried?: boolean; retries: number; refused: string; /** A proven startup regression went back with its base proof once. */ startupRetried?: boolean; /** Read from older rows; nothing sets it now. */ disputed?: boolean; /** The same. */ rewritten?: boolean; /** The judge's answers, by check red before the task (`setApart`). */ wanted?: Readonly<Record<string, boolean>> | undefined };
+export type Refusals = { durable?: DurableRefusals; /** The words the last correction went back with. */ sent?: string | undefined; reportRetried?: boolean; retries: number; refused: string; /** A proven startup regression went back with its base proof once. */ startupRetried?: boolean; /** Read from older rows; nothing sets it now. */ disputed?: boolean; /** The same. */ rewritten?: boolean; /** The judge's answers, by check red before the task, and the hash of what it read of the task (`setApart`). */ wanted?: RetryState['wanted'] };
 
 /** `p`: the task on a watch of its own again, where its packages were swapped for the checks (`tasks.ts watchedAgain`). */
 export type Next = { readonly outcome: Result<Report, string> } | { readonly retry: string; readonly p?: Progress };
@@ -218,18 +220,28 @@ const judged = async (o: Deps, p: Task, refused: Refused, round: Round): Promise
 };
 
 type Before = BaseRed['red'][number];
-/** Of the checks red the same way before, those the task did not ask to pass. Each is put to the judge once in a task: a
- *  yes or no is kept with the refusals, so a later round reads it and the outcome never changes partway. One with no
- *  answer stays apart, `unheard` saying why, and a later round asks again. */
+/** What the judge reads of a task: its line, and the owner's words on it since, which the worker is handed too. */
+type Read = { readonly task: string; readonly owner: string };
+const readOf = (o: Deps, p: Task): Result<Read, string> => {
+  const owner = attempt(() => ownersOnTask(o.store, p.taskId));
+  return owner.ok ? ok({ task: p.line, owner: owner.value }) : err(`the owner’s words on the task could not be read: ${owner.error.message}`);
+};
+/** Of the checks red the same way before, those the task did not ask to pass. Each is put to the judge once while what it
+ *  reads of the task stands: a yes or no is kept with the refusals under that reading, so a later round reads it and the
+ *  outcome never changes partway, and owner's words since ask again. One with no answer stays apart, `unheard` saying why. */
 const setApart = async (o: Deps, p: Task, l: Refusals, before: readonly Before[]): Promise<{ readonly red: readonly Before[]; readonly unheard: string }> => {
   const judge = o.judge ?? arbiterOn();
-  const fresh = await inSeries(before.filter((r) => l.wanted?.[r.name] === undefined), async (r) => ({ r, said: await judge.wanted({ task: p.line, check: r.name, run: r.run }) }));
+  const read = readOf(o, p);
+  const of = read.ok ? hashOf(JSON.stringify(read.value)) : '';
+  const kept = l.wanted?.of === of ? l.wanted.asked : {};
+  const fresh = await inSeries(before.filter((r) => kept[r.name] === undefined), async (r) => ({ r, said: read.ok ? await judge.wanted({ taskId: p.taskId, ...read.value, check: r.name, run: r.run }) : read }));
   const heard = fresh.flatMap(({ r, said }): [string, boolean][] => (said.ok ? [[r.name, said.value]] : []));
-  if (heard.length > 0) keepRefusals(o, p, l, { wanted: { ...l.wanted, ...Object.fromEntries(heard) } });
+  const asked = { ...kept, ...Object.fromEntries(heard) };
+  if (heard.length > 0) keepRefusals(o, p, l, { wanted: { of, asked } });
   const told = heard.filter(([, yes]) => yes).map(([name]) => name);
   if (told.length > 0) o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: `${told.join(', ')} failed the same way before this task began, and the task asked for it to pass — the worker’s to answer` });
   const unheard = fresh.flatMap(({ r, said }) => (said.ok ? [] : [`${r.name}: ${said.error}`]));
-  return { red: before.filter((r) => l.wanted?.[r.name] !== true), unheard: unheard.length === 0 ? '' : `; the judge could not say whether the task asked for it to pass (${unheard.join('; ')})` };
+  return { red: before.filter((r) => asked[r.name] !== true), unheard: unheard.length === 0 ? '' : `; the judge could not say whether the task asked for it to pass (${unheard.join('; ')})` };
 };
 
 /** **The checks already red before the task, and not asked to pass, are set apart, said once; the rest is the worker's.**

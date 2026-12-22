@@ -43,26 +43,30 @@ describe('a picked model asked one word (prove before ready, 2026-12-11)', () =>
 });
 
 describe('one question asked for its whole answer (the judge’s, `harness/arbiter.ts`)', () => {
-  it('asks the row’s tool-free door once with no tools, closes it, and gives back every word', async () => {
+  const same = (door: Provider): Provider => door;
+
+  it('asks the row’s sealed door once with no tools, through its meter, closes it, and gives back every word', async () => {
     const r = row('codex-thread:m', [{ type: 'delta', text: '{"asked": ' }, { type: 'delta', text: 'true}' }, { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 }]);
-    expect(await askedOn(r.c)('q', 64, 1000)).toEqual(ok('{"asked": true}'));
+    let metered = 0;
+    expect(await askedOn(r.c, (door) => { metered += 1; return door; })('q', 64, 1000)).toEqual(ok('{"asked": true}'));
     expect(r.asked.map((q) => [q.messages, q.tools, q.maxOutputTokens])).toEqual([[[{ role: 'user', content: 'q' }], [], 64]]);
-    expect(r.closed()).toBe(1);
+    expect([metered, r.closed()]).toEqual([1, 1]);
   });
 
   it('asks the installed CLI in its print mode, the question whole, by the model it was picked on', async () => {
     const seen: [string | null, string][] = [];
     const said = (model: string | null, q: { readonly prompt: string }): Promise<Result<string, string>> => { seen.push([model, q.prompt]); return Promise.resolve(ok('{"asked": false}')); };
     const r = row('claude-binary:cli', []), cli = { ...r.c, sealed: null };
-    expect(await askedOn({ ...cli, model: 'default' }, { said })('q', 64)).toEqual(ok('{"asked": false}'));
-    expect(await askedOn({ ...cli, model: 'haiku' }, { said })('q', 64)).toEqual(ok('{"asked": false}'));
+    expect(await askedOn({ ...cli, model: 'default' }, same, { said })('q', 64)).toEqual(ok('{"asked": false}'));
+    expect(await askedOn({ ...cli, model: 'haiku' }, same, { said })('q', 64)).toEqual(ok('{"asked": false}'));
     expect([seen, r.asked]).toEqual([[[null, 'q'], ['haiku', 'q']], []]);
   });
 
-  it('asks nothing of a row with no tool-free door, or of the stand-in where nothing is signed in, and says so', async () => {
-    const r = row('claude-session:m', []);
-    expect(await askedOn({ ...r.c, sealed: null })('q', 64)).toEqual(err('the chat’s model (claude-session:m) has no tool-free door to ask through'));
-    expect(await askedOn(offlineCandidate())('q', 64)).toEqual(err('no model is signed in'));
+  // An ACP agent's only other door is the pick's check, which runs the agent with its own tools in the person's folder.
+  it('asks nothing of a row with no sealed door, its pick’s door included, or of the stand-in where nothing is signed in, and says so', async () => {
+    const r = row('acp:cursor', []);
+    expect(await askedOn({ ...r.c, sealed: null, proof: r.c.open }, same)('q', 64)).toEqual(err('the chat’s model (acp:cursor) has no tool-free door to ask through'));
+    expect(await askedOn(offlineCandidate(), same)('q', 64)).toEqual(err('no model is signed in'));
     expect(r.asked).toEqual([]);
   });
 });

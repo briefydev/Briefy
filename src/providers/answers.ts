@@ -9,6 +9,7 @@ import { err, ok, type Result } from '../core/result.js';
 import { spend } from '../harness/aside.js';
 import { cliAnswers, cliSaid } from './cli-answers.js';
 import type { Candidate } from './index.js';
+import type { Provider } from './types.js';
 
 /** How long the pick waits on the word (measured: 3 s on a warm plan login, 12 ms to "Not logged in"); a slower model is said so. */
 const PROOF_MS = 20_000;
@@ -45,14 +46,14 @@ export const answers = (c: Candidate, ms: number = c.proof === undefined ? PROOF
   return onItsCli(c) ? (o.cli ?? cliAnswers)(cliModel(c), ms) : streamed(c, ms);
 };
 
-/** **One question, its whole answer**, as the judge asks one (`harness/arbiter.ts`): the installed CLI in print mode,
- *  every other row through its sealed door, else the door a pick's check asks through — never the chat's session, and
- *  closed after. A row with none of these (integrated plan chat) is not asked, and says so. */
-export const askedOn = (c: Candidate, o: Seams = {}) => async (prompt: string, maxOutputTokens: number, ms: number = c.proof === undefined ? PROOF_MS : CLI_PROOF_MS): Promise<Result<string, string>> => {
+/** **One question, its whole answer**, as the judge asks one (`harness/arbiter.ts`): the installed CLI in print mode, every
+ *  other row through its sealed door, the one door built with no tool of any kind (`Candidate.sealed`), its calls put
+ *  through `meter` (`harness/front-session.ts asideFor`) and closed after. A row with no sealed door (an ACP agent,
+ *  integrated plan chat) is not asked, and says so: its other doors run the agent's own tools in the person's folder. */
+export const askedOn = (c: Candidate, meter: (door: Provider) => Provider, o: Seams = {}) => async (prompt: string, maxOutputTokens: number, ms: number = c.proof === undefined ? PROOF_MS : CLI_PROOF_MS): Promise<Result<string, string>> => {
   if (c.id.startsWith('none:')) return err('no model is signed in');
   if (onItsCli(c)) return (o.said ?? cliSaid)(cliModel(c), { system: 'Answer in the form the message asks for, and nothing else.', prompt }, ms);
-  const door = c.sealed ?? c.proof ?? null;
-  if (door === null) return err(`the chat’s model (${c.id}) has no tool-free door to ask through`);
-  const said = await spend(door(), { model: c.model, prefix: '', messages: [{ role: 'user', content: prompt }], tools: [], maxOutputTokens, effort: 'none' }, AbortSignal.timeout(ms));
+  if (c.sealed === null) return err(`the chat’s model (${c.id}) has no tool-free door to ask through`);
+  const said = await spend(meter(c.sealed()), { model: c.model, prefix: '', messages: [{ role: 'user', content: prompt }], tools: [], maxOutputTokens, effort: 'none' }, AbortSignal.timeout(ms));
   return said.ok ? ok(said.value.text) : said;
 };
