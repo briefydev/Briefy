@@ -1,5 +1,5 @@
-// Test-only: the CLI versions a route was tested on, read where a test needs one. The daily SDK job widens the SDK
-// routes' ranges in its own pull request, so a test that wrote a range down would go red there for no fault of the SDK.
+// Test-only: the CLI versions a route was tested on, read where a test needs one. A range grows each time a run on a
+// new CLI is recorded, so a test that wrote one down would go red then for no fault of its own.
 import { TESTED_ON, type AdapterId, type TestedOn } from './adapter.js';
 
 /** A route's tested range as `TESTED_ON` holds it. */

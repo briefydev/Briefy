@@ -161,9 +161,7 @@ export const routeCan = (capability: Pick<Capability, 'controls'>, control: keyo
  *  usage record or a permission prompt while its stream still looks familiar), oldest and newest, as `--version` says
  *  them. One table: a new version joins it only with the evidence that proves it. A task whose worker runs a version
  *  outside its route's range says so on its start line, and where nobody is asked Briefy's own check of the route's
- *  controls is made first (`harness/route-proof.ts`); what it found is said there too, and the task starts. A route with no row spawns no CLI of its own for a task.
- *  The daily SDK job (`scripts/sdk-bump.mts`) widens the row of a route whose SDK carries a newer CLI in its own pull
- *  request, which names the versions as untested: that request's checks and its review stand in for the evidence. */
+ *  controls is made first (`harness/route-proof.ts`); what it found is said there too, and the task starts. A route with no row spawns no CLI of its own for a task. */
 export type TestedOn = { readonly cli: string; readonly oldest: string; readonly newest: string };
 /** A range as the docs' table and the start line print it: one version, or the oldest to the newest. */
 export const rangeOf = (t: TestedOn): string => (t.oldest === t.newest ? t.oldest : `${t.oldest} to ${t.newest}`);

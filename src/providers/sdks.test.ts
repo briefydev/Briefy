@@ -14,7 +14,8 @@ import { carriedVersion, SDKS } from './sdks.js';
 
 const REPO = fileURLToPath(new URL('../..', import.meta.url));
 const manifest = join(REPO, 'package.json');
-const FILES = ['package.json', 'src/workers/adapter.ts', 'docs/how-it-works.md'];
+const RECORD = ['src/workers/adapter.ts', 'docs/how-it-works.md'];
+const FILES = ['package.json', ...RECORD];
 
 describe('the SDKs the daily job moves', () => {
   it('are dependencies, each pinned to one exact version', async () => {
@@ -38,7 +39,7 @@ describe('the SDKs the daily job moves', () => {
 describe('the daily job, on a copy of the files it writes', () => {
   const roots: string[] = [];
   afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
-  const codex = testedRange('codex'), claude = testedRange('claude-code'), native = testedRange('codex-native');
+  const codex = testedRange('codex'), claude = testedRange('claude-code');
   const pins = z.object({ dependencies: z.record(z.string(), z.string()) }).parse(JSON.parse(readFileSync(manifest, 'utf8'))).dependencies;
 
   /** The job on a fresh copy: `latest` names the releases newer than the pins, `carries` what each one's manifest says. */
@@ -56,44 +57,48 @@ describe('the daily job, on a copy of the files it writes', () => {
       install: (specs) => { installed.push([...specs]); },
     };
     const said = bump(root, registry);
-    const read = (file: string): string => readFileSync(join(root, file), 'utf8');
-    return { said, installed, adapter: read('src/workers/adapter.ts'), docs: read('docs/how-it-works.md') };
+    // The files of the tested record, in the code and the docs, that the run changed.
+    const changed = RECORD.filter((file) => readFileSync(join(root, file), 'utf8') !== readFileSync(join(REPO, file), 'utf8'));
+    return { said, installed, changed };
   };
 
-  it('moves SDKs whose CLI is outside the tested range, widens that range in the code and docs, and names them', () => {
+  // The tested record changes only with a run on the new CLI, so the job names it and the request's range check stays red.
+  it('moves SDKs whose CLI is outside the tested range, leaves that range as it is, and names them', () => {
     const [codexCli, claudeCli] = [pastVersion(codex.newest), pastVersion(claude.newest)];
     const out = run(
       { '@openai/codex-sdk': pastVersion(pins['@openai/codex-sdk'] ?? ''), '@anthropic-ai/claude-agent-sdk': pastVersion(pins['@anthropic-ai/claude-agent-sdk'] ?? '') },
       { '@openai/codex-sdk': { dependencies: { '@openai/codex': codexCli } }, '@anthropic-ai/claude-agent-sdk': { claudeCodeVersion: claudeCli } },
     );
     expect(out.installed).toEqual([[`@anthropic-ai/claude-agent-sdk@${pastVersion(pins['@anthropic-ai/claude-agent-sdk'] ?? '')}`, `@openai/codex-sdk@${pastVersion(pins['@openai/codex-sdk'] ?? '')}`]]);
-    expect(out.adapter).toContain(`  codex: { cli: 'codex', oldest: '${codex.oldest}', newest: '${codexCli}' },\n`);
-    expect(out.adapter).toContain(`  'claude-code': { cli: 'claude', oldest: '${claude.oldest}', newest: '${claudeCli}' },\n`);
-    expect(out.docs).toContain(`| Codex worker | ${codex.oldest} to ${codexCli} |\n`);
-    expect(out.docs).toContain(`| The other vendor's CLI worker, on its plan | ${claude.oldest} to ${claudeCli} |\n`);
-    // The native session's pinned build is no SDK's to move.
-    expect(out.adapter).toContain(`  'codex-native': { cli: 'codex', oldest: '${native.oldest}', newest: '${native.newest}' },\n`);
-    expect(out.docs).toContain(`| Codex worker, native session | ${rangeOf(native)} |\n`);
+    expect(out.changed).toEqual([]);
     expect(out.said?.split('\n')).toEqual(expect.arrayContaining([
       'The vendor SDKs move to their latest releases',
       `- the agent SDK and its CLI: CLI ${claudeCli}, tested on ${rangeOf(claude)}`,
       `- the codex SDK and its CLI: CLI ${codexCli}, tested on ${rangeOf(codex)}`,
+      '`src/workers/route-versions.test.ts` stays red on this request until',
     ]));
     expect(out.said).not.toMatch(/claude|anthropic/iu);
+  });
+
+  // An older CLI than any tested is as untested as a newer one.
+  it('names a CLI older than its range as outside it too', () => {
+    const out = run({ '@openai/codex-sdk': pastVersion(pins['@openai/codex-sdk'] ?? '') }, { '@openai/codex-sdk': { dependencies: { '@openai/codex': '0.1.0' } } });
+    expect(out.said).toContain(`- the codex SDK and its CLI: CLI 0.1.0, tested on ${rangeOf(codex)}`);
   });
 
   it('leaves the ranges as they are where the new CLI is inside them, and names none as outside', () => {
     const out = run({ '@openai/codex-sdk': pastVersion(pins['@openai/codex-sdk'] ?? ''), openai: pastVersion(pins['openai'] ?? '') }, { '@openai/codex-sdk': { dependencies: { '@openai/codex': codex.newest } } });
     expect(out.installed).toHaveLength(1);
-    expect(out.adapter).toBe(readFileSync(join(REPO, 'src/workers/adapter.ts'), 'utf8'));
-    expect(out.docs).toBe(readFileSync(join(REPO, 'docs/how-it-works.md'), 'utf8'));
+    expect(out.changed).toEqual([]);
     expect(out.said).not.toContain('Outside the CLI versions');
+    expect(out.said).not.toContain('stays red');
   });
 
   it('says so where a new manifest names no CLI version, and leaves its range as it is', () => {
     const out = run({ '@openai/codex-sdk': pastVersion(pins['@openai/codex-sdk'] ?? '') }, { '@openai/codex-sdk': { dependencies: {} } });
-    expect(out.adapter).toBe(readFileSync(join(REPO, 'src/workers/adapter.ts'), 'utf8'));
+    expect(out.changed).toEqual([]);
     expect(out.said).toContain('- the codex SDK and its CLI: nothing at dependencies → @openai/codex');
+    expect(out.said).toContain('stays red on this request');
   });
 
   it('writes and installs nothing where every SDK is on its latest release', () => {

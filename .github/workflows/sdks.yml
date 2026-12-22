@@ -1,11 +1,11 @@
 name: sdks
 # The vendor SDKs Briefy ships on, moved to their latest releases once a day: a vendor ships a model to its newest CLI
 # first, and two of the SDKs carry one. The change rides a branch of its own, `sdks-latest`, and is offered to main as
-# one pull request whatever the versions are: where a new SDK carries a CLI outside the range Briefy was tested on, the
-# change widens that range itself and its body names the SDK. The request's checks are main's own CI, started on the
-# branch, so a version that breaks something shows red there; nothing merges on its own, and no login runs in CI, so
-# the body asks for `npm run drive:live` on a machine with them before merging. This run is green once the request is
-# open or already holds these versions.
+# one pull request whatever the versions are. Where a new SDK carries a CLI outside the range Briefy was tested on, the
+# body names the SDK and the range stays as it is: the request's range check is red until a run on that CLI is recorded.
+# The request's checks are main's own CI, started on the branch, so a version that breaks something shows red there;
+# nothing merges on its own, and no login runs in CI, so the body asks for `npm run drive:live` on a machine with them
+# before merging. This run is green once the request is open or already holds these versions.
 #
 # A schedule runs the copy of this file on the default branch. Opening the request needs the repository's "Allow GitHub
 # Actions to create and approve pull requests" (Settings → Actions → General); without it the branch is still pushed and
@@ -22,8 +22,8 @@ permissions: {}
 concurrency: { group: sdks, cancel-in-progress: false }
 jobs:
   # What is newer, worked out read-only with no token kept: the registry asked, package.json and the lockfile written
-  # (`--package-lock-only --ignore-scripts`: nothing unpacked, no package's code run), a tested range widened where a
-  # new CLI is outside it, the message checked by the repository's own commit hook.
+  # (`--package-lock-only --ignore-scripts`: nothing unpacked, no package's code run), the message checked by the
+  # repository's own commit hook.
   bump:
     runs-on: "${{ vars.CI_RUNNER || 'ubuntu-24.04' }}"
     timeout-minutes: 15
@@ -36,7 +36,7 @@ jobs:
         with: { node-version-file: .nvmrc }
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with: { bun-version: 1.4.2, no-cache: true }
-      # Every file the bump wrote, as one patch: the pins and the lockfile, and any tested range it widened.
+      # Every file the bump wrote, as one patch.
       - id: bump
         run: |
           bun scripts/sdk-bump.mts --message sdk-bump.txt
@@ -53,8 +53,8 @@ jobs:
 
   # The write token, and nothing that runs a package: the bump's patch committed onto main's tip as `sdks-latest` — made
   # anew, its old self (and the request on it) gone first — unless the branch already pins those versions and a request
-  # for it is open. Same is judged on the pins alone: a widened range follows from them, and the branch's other files
-  # may hold the owner's own commits or lag a busier main, which is no reason to close the request. With no request
+  # for it is open. Same is judged on the pins alone: the branch's other files may hold the owner's own commits, such
+  # as a recorded run on a new CLI, or lag a busier main, which is no reason to close the request. With no request
   # open the branch is cut again from main as it is now. The request is only read here (`pull-requests: read`); a
   # lookup that fails stops the job before anything is pushed.
   push:

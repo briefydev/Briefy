@@ -435,7 +435,7 @@ jobs:
     const bump = jobs.get('bump') ?? '';
     expect(bump).toContain('persist-credentials: false');
     expect(bump).toContain('.githooks/commit-msg');
-    // Every file the bump wrote travels as one patch, so a widened tested range reaches the branch beside the pins.
+    // Every file the bump wrote travels as one patch.
     expect(bump).toContain('git diff --binary > sdk-bump.patch');
     expect(jobs.get('push')).toContain('git apply --index bumped/sdk-bump.patch');
     // The same versions are not pushed and asked for again while a request for them is open; a merged or closed one is

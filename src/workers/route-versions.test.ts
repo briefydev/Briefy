@@ -38,7 +38,7 @@ describe('the CLI versions each route was tested on', () => {
     const tested = TESTED_ON[route];
     if (tested === undefined) throw new Error(`${name} needs a TESTED_ON range for ${route}`);
     const cli = carriedVersion(manifest, at) ?? '';
-    const why = `${name} carries CLI ${cli}, which must stay inside ${route}'s TESTED_ON range ${rangeOf(tested)}`;
+    const why = `${name} carries CLI '${cli}': it joins ${route}'s TESTED_ON range ${rangeOf(tested)} only with a recorded run on it`;
     expect(cli, why).toMatch(/^\d+\.\d+\.\d+$/u);
     expect([newer(tested.oldest, cli), newer(cli, tested.newest)], why).toEqual([false, false]);
   });
