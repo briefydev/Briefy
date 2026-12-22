@@ -2,7 +2,8 @@
 // leans on, the ones that cut across writes, and the edges where emulators disagree (deferred wrap, wide glyphs).
 import { describe, expect, it } from 'vitest';
 import { cellAt, renderGrid, type Grid } from './cell.js';
-import { createTerminal, interpret, type Terminal } from './vt.js';
+import { createTerminal, type Terminal } from './vt.js';
+import { interpret } from './vt-fixture.js';
 import { cellsIn } from './width.js';
 
 const E = '\u001b';

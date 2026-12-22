@@ -549,6 +549,3 @@ const queuedRows = (i: ConversationInput): readonly Row[] => {
  *  A running task's own line lives in the transcript, keyed, and ticks as text (C4). */
 // The follow-ups wait over the live line (the design, 2026-10-22; the reference CLI's queue sits above its spinner).
 export const tailRows = (i: ConversationInput): readonly Row[] => [...(i.screen.login ? [blank(), ...loginRows(i.screen.login, i.width)] : []), ...queuedRows(i), ...workingRows(i)];
-
-/** The same, painted: what the floor's live pane and the evals read. */
-export const tailLines = (i: ConversationInput): readonly Line[] => tailRows(i).map((r) => paintRow(r, i.look));

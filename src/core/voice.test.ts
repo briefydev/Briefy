@@ -1,8 +1,8 @@
 // The supervisor's voice, rule by rule (§27 P8). Each `WHEN … SHALL …` of the item has its check here or in
 // front-self.test.ts's E78 corpus; what a program cannot see is not asserted.
 import { describe, expect, it } from 'vitest';
-import { FILLER, fillerIn, VOICE } from './voice.js';
-import { askedToBeExplained, firstLineAnswers, lineBudget, readingOf, voiceOf } from './voice-fixture.js';
+import { VOICE } from './voice.js';
+import { askedToBeExplained, FILLER, fillerIn, firstLineAnswers, lineBudget, readingOf, voiceOf } from './voice-fixture.js';
 
 describe('the first line is the answer', () => {
   it.each([

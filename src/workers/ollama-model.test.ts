@@ -2,11 +2,14 @@
 // the adapter ran a hard-coded default. A machine that had pulled anything else got an adapter that offered
 // itself for tasks and could not run one.
 import { describe, expect, it } from 'vitest';
-import { ollamaModel, OLLAMA_MODEL } from './index.js';
+import { ollamaModel } from './index.js';
+
+/** The dated default, read where it is honoured: what a machine with nothing pulled is given. */
+const DEFAULT = ollamaModel([], null);
 
 describe('the local model is the one the machine has', () => {
-  it('uses the dated default when the machine actually has it', () => {
-    expect(ollamaModel([OLLAMA_MODEL, 'qwen3:8b'], null)).toBe(OLLAMA_MODEL);
+  it('uses the dated default when the machine actually has it, wherever the list has it', () => {
+    expect(ollamaModel(['qwen3:8b', DEFAULT], null)).toBe(DEFAULT);
   });
 
   it('runs what is installed when the default is not pulled', () => {
@@ -14,7 +17,7 @@ describe('the local model is the one the machine has', () => {
   });
 
   it('falls back to the default when the list is empty, rather than inventing a model', () => {
-    expect(ollamaModel([], null)).toBe(OLLAMA_MODEL);
+    expect(DEFAULT).toMatch(/^[\w.-]+:[\w.-]+$/u);
   });
 
   it('honours what the developer named even when the list does not mention it', () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { liveRowsOf, tailLines, tailRows, transcriptLines, transcriptRows } from './conversation.js';
+import { liveRowsOf, tailRows, transcriptLines, transcriptRows } from './conversation.js';
+import { tailLines } from './screen-fixture.js';
 import { emptyWatched, reduceWatched } from './screens/live-worker.js';
 import { emptyTree, reduceTree } from './tree.js';
 import { stampedSchema, type Stamped } from '../core/events.js';

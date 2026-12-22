@@ -1,13 +1,13 @@
 import { fakeDone } from './completion-fixture.js';
 // Best of N, chosen by evidence (`race.ts`): one attempt per worker model, each pinned; the best settled one goes out,
 // and each other one is told why it lost.
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { ok } from '../core/result.js';
 import type { KeptFile, Stamped } from '../core/events.js';
 import { bootHarness, noTasks } from './fixture.js';
 import type { Profile } from './modes.js';
 import { NO_CLIENT, WITHDRAWN } from './ask.js';
-import { createRaces, raceOf, startRace } from './race.js';
+import { createRaces, startRace } from './race.js';
 import { deckKept } from './task-fixture.js';
 import type { AdapterId } from '../workers/adapter.js';
 
@@ -212,44 +212,5 @@ describe('a race of results to look at', () => {
     const { h, merged, asked } = await drawn([[book], [deckKept('cd', 6)]], '#1');
     expect([asked, merged]).toEqual([[], ['2']]);
     expect(lastWord(h.seen, '1')).toContain('race r1: lost to #2 — 2 must-fix left');
-  });
-});
-
-// The owner's plan, 2026-10-14, step 5 S3: a large task gets a second attempt, unasked, on its arm.
-describe('a large task on full-auto', () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
-  /** Task 1 compiled at `size` on `profile`, the coordinator listening: what was started and every row's brief. */
-  const compiledAs = (size: 'small' | 'large', profile: Profile, patch: { readonly goalId?: string } = {}): { readonly started: readonly string[]; readonly briefs: readonly string[] } => {
-    const h = bootHarness();
-    const started: string[] = [];
-    const races = createRaces({ store: h.store, bus: h.bus, merge: () => Promise.resolve(ok('')), start: (id) => { started.push(id); }, profile: () => profile });
-    h.store.ensureTask('1', 'build the reports page\nSpec:\nSize: large', 'implement');
-    if (patch.goalId !== undefined) h.store.updateTask('1', { goalId: patch.goalId });
-    h.bus.emit({ type: 'task.compiled', taskId: '1', size, acceptance: 5, assumed: 0, asked: 0, lessons: [] });
-    races.stop();
-    const rows = h.store.tasks();
-    return { started, briefs: rows.ok ? rows.value.map((r) => r.brief) : [] };
-  };
-
-  it('gets a second attempt the moment it is compiled: one race of two, so the better goes out', () => {
-    vi.stubEnv('BRIEFY_AUTO_EFFORT', '1');
-    const { started, briefs } = compiledAs('large', 'full-auto');
-    expect(started).toHaveLength(1);
-    expect(briefs).toHaveLength(2);
-    expect(briefs.map(raceOf)).toEqual(['r1', 'r1']);
-    expect(briefs[0]).toContain('Race r1 · attempt 1 of 2');
-    expect(briefs[1]).toContain('Race r1 · attempt 2 of 2');
-  });
-
-  it('never for a small one, on another dial, for a goal’s part, or off its arm', () => {
-    vi.stubEnv('BRIEFY_AUTO_EFFORT', '1');
-    expect(compiledAs('small', 'full-auto').started).toEqual([]);
-    expect(compiledAs('large', 'auto-edits').started).toEqual([]);
-    expect(compiledAs('large', 'full-auto', { goalId: 'g1' }).started).toEqual([]);
-    vi.unstubAllEnvs();
-    expect(compiledAs('large', 'full-auto').started).toEqual([]);
   });
 });

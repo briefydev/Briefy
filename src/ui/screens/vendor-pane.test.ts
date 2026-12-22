@@ -13,7 +13,7 @@
 // excusing it. Decorative, separately coloured leading block rails are also displayed as continuous lines;
 // the source terminal, text, artwork and paint remain intact.
 import { describe, expect, it } from 'vitest';
-import { interpret } from '../../core/vt.js';
+import { interpret } from '../../core/vt-fixture.js';
 import { blank, rowsOf, runsOf, samePaint, type Cell as Grid } from '../../core/cell.js';
 import { screenResult } from '../../core/rpc.js';
 import { compose } from '../../engine/grid.js';

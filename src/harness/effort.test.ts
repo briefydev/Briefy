@@ -1,6 +1,6 @@
 // The effort dial's table (the owner, 2026-09-25): what each word buys, per seat and size, and how a level meets
 // what the provider said a model takes.
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
 import { offlineFront, turnText } from './fixture.js';
 import type { Size } from './arbiter.js';
@@ -116,24 +116,5 @@ describe('one leg, as the runner tunes it (`legs.ts legEffort`)', () => {
     expect(legEffort('max', { role: 'builder', mode: 'implement', line: spec('large'), model: 'vendor-big-5-5' })).toBe('max');
     expect(legEffort('xhigh', { role: 'builder', mode: 'implement', line: spec('small'), model: 'vendor-mid-5' })).toBe('high');
     expect(legEffort('max', { role: 'builder', mode: 'implement', line: spec('large'), model: null })).toBe('high');
-  });
-});
-
-// The owner's plan, 2026-10-14, step 5 S3: effort where it counts, on its arm (`BRIEFY_AUTO_EFFORT=1`).
-describe('effort by the task’s size, whatever the dial', () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-  it('is quick on what is small and thinks hardest on what is large, on every word of the dial', () => {
-    vi.stubEnv('BRIEFY_AUTO_EFFORT', '1');
-    for (const dial of ['low', 'medium', 'high'] as const) {
-      expect(workerEffort(dial, 'builder', 'trivial')).toBe('low');
-      expect(workerEffort(dial, 'builder', 'small')).toBe('low');
-      expect(workerEffort(dial, 'builder', 'large')).toBe('high');
-    }
-  });
-  it('off its arm, the dial decides as it always has', () => {
-    expect(workerEffort('medium', 'builder', 'large')).toBe('medium');
-    expect(workerEffort('high', 'builder', 'small')).toBe('high');
   });
 });

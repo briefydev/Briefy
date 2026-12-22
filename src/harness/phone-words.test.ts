@@ -1,7 +1,7 @@
 // The phone live proof, 2026-10-01: a room's row reached the phone as "failed to resume: exit 1 — ^A a tries again",
 // a key only the terminal has. What leaves through the relay says what a phone can do instead.
 import { describe, expect, it } from 'vitest';
-import { answerOf } from './relay-dial.js';
+import { answerOf } from './relay-fixture.js';
 import { phoneLine, phoneWords } from './phone-words.js';
 import { ok } from '../core/result.js';
 import { createBus } from '../core/events.js';

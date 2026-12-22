@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { compose, renderGrid, type Grid } from './grid.js';
 import { blank } from '../core/cell.js';
 import { CURSOR_SHOW, emit, SYNC_OFF, SYNC_ON, to256 } from './emit.js';
-import { interpret } from '../core/vt.js';
+import { interpret } from '../core/vt-fixture.js';
 import { paintRow, surfaceBackground } from '../ui/paint/paint.js';
 import { screenIds, screenOf } from '../ui/screens/index.js';
 import type { Painted } from '../ui/screens/frame.js';

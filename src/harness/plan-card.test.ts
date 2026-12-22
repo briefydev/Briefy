@@ -12,7 +12,7 @@ import { err, ok } from '../core/result.js';
 import { filePlanTasks, goalApprovalBasis } from './goal-plan-filing.js';
 import { bootHarness, freshStore } from './fixture.js';
 import { wideFrame, withWorker } from '../evals/frame-fixture.js';
-import { cardHere, askerOf } from '../ui/card-home.js';
+import { cardHere } from '../ui/card-home.js';
 import { saidFor } from '../ui/card-keys.js';
 import { statusRowOf } from '../ui/front-row.js';
 import { cockpitFrom } from '../ui/screens/cockpit-live.js';
@@ -56,7 +56,6 @@ it('keeps live and restored plan cards visible on the worker tab and attributed 
       const base = withWorker(wideFrame(), '57');
       const frame = { ...base, question, conversation: { ...base.conversation, screen: { ...base.conversation.screen, busy: true, questions: [question] } } };
       expect(cardHere([question], frame.ui)).toBe(question);
-      expect(askerOf(question)).toBe('briefy');
       expect(saidFor(question, AUTO)).toMatch(/^briefy · /u);
       expect(statusRowOf(frame.conversation)?.cells.map((cell) => cell.text).join('')).toContain('a card is open');
       expect(cockpitFrom(frame).modals?.at(-1)?.title).toBe('briefy asks');

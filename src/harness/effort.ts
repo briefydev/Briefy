@@ -44,15 +44,10 @@ const BUILDER: Readonly<Record<Effort, Readonly<Record<Size, ModelEffort>>>> = {
   max: { trivial: 'high', small: 'max', large: 'max' },
 };
 
-/** **Effort where it counts** (the owner's plan, 2026-10-14, step 5 S3; `BRIEFY_AUTO_EFFORT=1`, a bench arm until the
- *  ladder measures it): by the size alone, whatever the dial — quick on what is small, the most thought on what is large. */
-const BY_SIZE: Readonly<Record<Size, ModelEffort>> = { trivial: 'low', small: 'low', large: 'high' };
-
 export const workerEffort = (dial: Effort, seat: Seat, size: Size | null): ModelEffort => {
-  const builder = process.env['BRIEFY_AUTO_EFFORT'] === '1' ? BY_SIZE[size ?? 'small'] : BUILDER[dial][size ?? 'small'];
   // A reviewer only reads, and a shallow read is the review that misses: never under medium, and high from `high` up.
   if (seat === 'reviewer') return atLeast(dial, 'high') ? 'high' : 'medium';
-  return builder;
+  return BUILDER[dial][size ?? 'small'];
 };
 
 const ORDER: readonly ModelEffort[] = ['low', 'medium', 'high', 'xhigh', 'max'];

@@ -17,7 +17,6 @@ import { vouchingFor } from './checks.js';
 import { pinnedNote } from '../workers/check-files.js';
 import { goalDisposition, takeNoted } from './dispose-goal.js';
 import { watchStuck } from './stuck.js';
-import type { StartTask } from '../tools/types.js';
 import { createRaces, raceOf } from './race.js';
 import type { Profile } from './modes.js';
 import { findingsOf } from './findings.js';
@@ -157,8 +156,6 @@ export type DispositionOptions = {
   readonly join?: (goalId: string, brief: string, mode: Mode) => Result<string, string>;
   /** The repo whose reviews a restart reads back (`resumeFinished`); absent — a test — and nothing is read. */
   readonly repo?: string;
-  /** Where a large task's second attempt starts (`race.ts`, S3); absent — a test — and none is filed. */
-  readonly start?: StartTask;
 };
 
 /** Which identities actually ran this task, from the usage the ledger already keeps: one row per leg, and a
@@ -395,7 +392,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
   // The roads nobody has found yet (`stuck.ts`): finished work this loop neither took nor spoke of is said anyway.
   const stuck = watchStuck({ store: o.store, bus: o.bus, profile: o.profile });
   // Best of N (`race.ts`): each race decided once its attempts have settled, the winner taken as a lone task is.
-  const races = createRaces({ store: o.store, bus: o.bus, merge: wonRace, cross: (done) => crossPassed(o.cwd, done), profile: o.profile, ...(o.start === undefined ? {} : { start: o.start }), ...(o.pick === undefined ? {} : { pick: o.pick }) });
+  const races = createRaces({ store: o.store, bus: o.bus, merge: wonRace, cross: (done) => crossPassed(o.cwd, done), profile: o.profile, ...(o.pick === undefined ? {} : { pick: o.pick }) });
   /** A fix that could not finish ends Briefy's one fix round: its task is decided again on its newest review — on
    *  full-auto taken, its must-fix the note (owner, 2026-12-05). A fix that landed has its checks run (`round-check.ts`). */
   const fixFailed = (taskId: string): void => {

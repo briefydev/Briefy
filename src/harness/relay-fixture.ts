@@ -4,7 +4,8 @@ import { createServer } from 'node:http';
 import { bodyOf } from '../browser/channel.js';
 import { freshStore } from './fixture.js';
 import { onceIn, type Once } from './once.js';
-import { relayAnswerSchema, relayPath, sealedAnswer, type DaemonDown, type RelayAnswer } from '../core/relay.js';
+import { relayAnswer, relayPath, sealedAnswer, type DaemonDown, type RelayAnswer, type RelayCall } from '../core/relay.js';
+import { runOf, type DialInput } from './relay-dial.js';
 import { seal, sealContext, unseal } from '../core/seal.js';
 import { startRelayStub, type RelayStub } from './relay-stub.js';
 
@@ -40,7 +41,7 @@ export const phoneCall = async (url: string, id: string, call: { readonly id: st
 const openAnswer = async (id: string, callId: string, got: ReturnType<typeof sealedAnswer.safeParse>): Promise<RelayAnswer> => {
   if (!got.success || got.data.box === undefined) return { id: callId, error: got.success ? (got.data.error ?? 'no answer') : 'not an answer' };
   const opened = await unseal(TEST_TOKENS.sealKey, sealContext.answer(id), got.data.box);
-  const parsed = opened.ok ? relayAnswerSchema.safeParse(opened.value) : null;
+  const parsed = opened.ok ? relayAnswer.safeParse(opened.value) : null;
   return parsed?.success === true ? parsed.data : { id: callId, error: 'an answer that did not open' };
 };
 
@@ -67,3 +68,6 @@ export const fakeGateway = async (answer: (body: string) => { readonly status: n
   const port = typeof address === 'object' && address !== null ? address.port : 0;
   return { url: `http://127.0.0.1:${String(port)}`, got, close: () => gateway.close() };
 };
+
+/** What the daemon answers one call, driven without a relay at all. */
+export const answerOf = async (i: Omit<DialInput, 'once'>, c: Omit<RelayCall, 'at'>): Promise<RelayAnswer> => (await runOf(i, c)).answer;

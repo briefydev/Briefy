@@ -63,9 +63,6 @@ export const cardAsks = (cards: readonly Question[], ui: Where & Pick<Ui, 'focus
   return o.breakpoint ? (here ?? cards[0] ?? null) : null;
 };
 
-/** Who asks, as the bar names it: `#N`, or Briefy for a card no task raised. */
-export const askerOf = (q: Pick<Question, 'taskId'>): string => (q.taskId === undefined ? 'briefy' : `#${q.taskId}`);
-
 /** The card opened here, on no tab jump. Over a CLI whose keys you hold the keys come off it while you answer and go
  *  back to it after (`keysBack`) — the program hears the focus leave and come back, and is not detached. */
 export const summon = (ui: Pick<Ui, 'focus' | 'attached'>, q: Question): readonly Command[] => [

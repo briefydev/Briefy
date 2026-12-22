@@ -37,12 +37,12 @@ const judged = async (keys: readonly string[]): Promise<{ readonly code: string 
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('staged product implementations', () => {
-  it('allows named fixtures and the staged renderer while rejecting unrelated unused exports', async () => {
-    const accepted = await judged([...historical, 'src/ui/screens/row-menu.ts#drawRowMenu', 'src/evals/shared/card-close.ts']);
+  it('allows named fixtures while rejecting unrelated unused exports, a mounted screen\'s among them', async () => {
+    const accepted = await judged([...historical, 'src/evals/shared/card-close.ts#closed', 'src/evals/shared/card-close.ts']);
     expect(accepted.code, accepted.output).toBe(0);
     expect(accepted.output).not.toContain(staged);
 
-    for (const extra of [staged, 'src/harness/unrelated.ts', `${staged}#unexpected`]) {
+    for (const extra of [staged, 'src/harness/unrelated.ts', `${staged}#unexpected`, 'src/ui/screens/row-menu.ts#drawRowMenu']) {
       const refused = await judged([...historical, extra]);
       expect(refused.code, refused.output).toBe(1);
       expect(refused.output).toContain(extra.split('#').at(-1));
