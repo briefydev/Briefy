@@ -254,7 +254,7 @@ const flat = (text: string): string => secretsHidden(text).replace(/\s+/gu, ' ')
 const ownersOf = (e: Stamped): { readonly key: string; readonly raw: string; readonly line: string } | null => {
   const when = localMinute(e.at);
   if (e.type === 'task.answered' && e.from === 'user' && e.answer.trim() !== '') return { key: `q\n${e.question}`, raw: `${e.question}\n${e.answer}`, line: `- ${when} you answered "${flat(e.question)}": ${flat(e.answer)}` };
-  if (e.type === 'task.told' && e.by === undefined) return { key: `t\n${String(e.seq)}`, raw: e.text, line: `- ${when} you said: ${flat(e.text)}` };
+  if (e.type === 'task.told' && e.by === undefined) return { key: `t\n${String(e.seq)}`, raw: e.typed ?? e.text, line: `- ${when} you said: ${flat(e.typed ?? e.text)}` };
   return null;
 };
 

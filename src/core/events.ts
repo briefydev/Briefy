@@ -494,7 +494,7 @@ const eventSchema = z.discriminatedUnion('type', [
   // `by: 'briefy'`: the words are Briefy's, not the person's — its own withdrawal of an answer, or the chat's wording of a
   // line that does not hold it (row 79). `atCard`: told while the task waited on a card (`tell-card.ts`), said in answer
   // to it (S9). `atResume`: the words of a `/resume` (`boot.ts resume`) — a go-ahead for this run, "I authorise it".
-  z.object({ type: z.literal('task.told'), taskId: z.string(), text: z.string(), by: z.literal('briefy').optional(), atCard: z.literal(true).optional(), atResume: z.literal(true).optional(), /** Kept for a later leg: of a task not running (`tell-card.ts tellPaused`), or one its running turn did not take (`tellRunning`) — until a `task.heard` names it. */ queued: z.literal(true).optional() }),
+  z.object({ type: z.literal('task.told'), taskId: z.string(), text: z.string(), by: z.literal('briefy').optional(), /** The line the person typed, where `text` is the chat's wording of it. */ typed: z.string().optional(), atCard: z.literal(true).optional(), atResume: z.literal(true).optional(), /** Kept for a later leg: of a task not running (`tell-card.ts tellPaused`), or one its running turn did not take (`tellRunning`) — until a `task.heard` names it. */ queued: z.literal(true).optional() }),
   /** **The queued words a leg's worker took**, each once: at its first answer to the input that carried them (`tell-card.ts queuedTells`), or as a turn began a line steered into it. What a daemon after this one reads back as still owed (`tell-card.ts keptTells`) leaves these out. */
   z.object({ type: z.literal('task.heard'), taskId: z.string(), words: z.array(z.string()), /** Taken by a worker whose attempt then did nothing, so the session that takes over never read them: owed again (`tell-card.ts letGo`). */ again: z.literal(true).optional() }),
   /** The complete owner words after an append was kept on this goal, including earlier feedback and settlements. */
@@ -594,6 +594,8 @@ export const LIVE_EVENTS: ReadonlySet<string> = new Set([...PICTURE_EVENTS, 'tur
 export type TurnKind = z.infer<typeof turnKind>;
 export type Event = z.infer<typeof eventSchema>;
 export type Stamped = z.infer<typeof stampedSchema>;
+/** Whose words a tell carries, where they are not the person's as typed: Briefy's own, or the chat's wording of a line they typed. */
+export type TellBy = 'briefy' | { readonly typed: string };
 /** Pauses and failures carried by the interruption event are resumable, never an actual drop. */
 /** The task an event is about; '' for one about none. */
 export const taskOfEvent = (e: Event): string => ('taskId' in e && typeof e.taskId === 'string' ? e.taskId : '');

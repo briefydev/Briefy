@@ -3,9 +3,10 @@
 import { onAbort } from '../core/abort.js';
 import { FRONT } from '../core/budgets.js';
 import { isGoalId } from '../core/goal.js';
-import { ok, type Result } from '../core/result.js';
+import { ok } from '../core/result.js';
 import { goalIn, taskIn, type Store } from '../memory/store.js';
 import { isFrom } from '../memory/work-origin.js';
+import type { TaskControls } from '../tools/types.js';
 
 const GOING: ReadonlySet<string> = new Set(['planning', 'queued', 'running', 'waiting', 'blocked']);
 
@@ -43,7 +44,7 @@ const asked = (q: WorkerQuestion): string =>
   `the worker on task #${q.taskId} asks: “${q.question}”${q.options.length === 0 ? '' : ` · it offers: ${q.options.join(' | ')}`}\nIf what the user asked for settles it, /tell ${q.taskId} your answer. If it does not, tell the worker nothing and say you do not know: the question goes on without you.`;
 
 type ChatAnswers = { readonly ask: AskChat; /** Whether the turn running is the one given to that task's question. */ readonly waits: (taskId: string) => boolean;
-  /** The chat's own tells, one to a task whose question is open taken as its answer. */ readonly heard: <T extends { readonly tell: (taskId: string, text: string, by?: 'briefy') => Result<string, string> }>(tasks: T) => T };
+  /** The chat's own tells, one to a task whose question is open taken as its answer. */ readonly heard: <T extends { readonly tell: TaskControls['tell'] }>(tasks: T) => T };
 /** **A worker's question goes first to the chat that filed its task.** It takes a turn of its own, and what it tells that
  *  task in that turn is the answer: handed to whoever asked, not sent to the worker as a message beside it. */
 export const chatAnswers = (o: { readonly store: Pick<Store, 'task' | 'goal'>; readonly turn: (line: string, begun: () => boolean) => Promise<unknown> }): ChatAnswers => {
@@ -58,7 +59,7 @@ export const chatAnswers = (o: { readonly store: Pick<Store, 'task' | 'goal'>; r
   };
   return {
     ask, waits: (taskId) => open.has(taskId),
-    heard: (tasks) => ({ ...tasks, tell: (taskId: string, text: string, by?: 'briefy') => {
+    heard: (tasks) => ({ ...tasks, tell: (taskId: string, text: string, by?: Parameters<TaskControls['tell']>[2]) => {
       const answers = open.get(taskId); if (answers === undefined) return tasks.tell(taskId, text, by);
       answers(text); return ok(`task #${taskId} has your answer`);
     } }),

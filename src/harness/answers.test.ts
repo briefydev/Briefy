@@ -3,7 +3,7 @@ import { WORKER } from '../core/budgets.js';
 import { alsoAnswers, createAsker, UNASKED } from './ask.js';
 import { createAnswerer, ownersWord, steeringAtInput } from './answers.js';
 import { SUPERVISED, type Supervisor } from './answerer.js';
-import type { Stamped } from '../core/events.js';
+import type { Stamped, TellBy } from '../core/events.js';
 import { seedStore } from '../memory/fixture.js';
 import { forRepo } from '../memory/store-repo.js';
 import { err, ok, type Result } from '../core/result.js';
@@ -632,7 +632,7 @@ describe('ownersWord', () => {
   const at = (hour: number, minute: number): number => new Date(2026, 9, 15, hour, minute).getTime();
   type From = 'memory' | 'user' | 'supervisor' | 'parked';
   const answered = (taskId: string, qa: readonly [string, string], from: From, when: number): Stamped => ({ type: 'task.answered', taskId, question: qa[0], answer: qa[1], from, seq: ++seq, at: when, repo: '/r' });
-  const told = (taskId: string, text: string, when: number, by?: 'briefy'): Stamped => ({ type: 'task.told', taskId, text, ...(by === undefined ? {} : { by }), seq: ++seq, at: when, repo: '/r' });
+  const told = (taskId: string, text: string, when: number, by?: TellBy): Stamped => ({ type: 'task.told', taskId, text, ...(by === 'briefy' ? { by } : by), seq: ++seq, at: when, repo: '/r' });
   const storeOf = (events: readonly Stamped[]): ReturnType<typeof seedStore> => {
     const store = seedStore([]);
     for (const e of events) store.appendEvent(e);
@@ -648,6 +648,15 @@ describe('ownersWord', () => {
     store.updateTask(task.value, { goalId: goal.value, repo: '/r' });
     return { taskId: task.value, goalId: goal.value };
   };
+
+  it('reads the line you typed, never the chat’s wording of it', () => {
+    const store = seedStore([]);
+    const { taskId } = inGoal(store, '');
+    store.appendEvent(told(taskId, 'Switch the package manager to pnpm', at(8, 0), { typed: 'tell 4 to use pnpm, not npm' }));
+    const output = ownersWord(store, taskId);
+    expect(output).toContain('you said: tell 4 to use pnpm, not npm');
+    expect(output).not.toContain('Switch the package manager');
+  });
 
   it.each([0, 8, 205])('keeps whole multiline goal decisions alongside %i local events, independently of their caps', (count) => {
     const store = seedStore([]);

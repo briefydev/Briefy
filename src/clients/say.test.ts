@@ -667,6 +667,25 @@ describe('briefy say --wait and a card (row 41, the shell half)', () => {
     expect(JSON.parse(json.out[0] ?? '')).toMatchObject({ task: '7', status: 'asked', kind: 'permission', options: ['allow', 'deny', 'always'], question: 'git push origin HEAD?' });
   });
 
+  it('at a terminal: says what Briefy is at until the answer, of its own line’s turn alone; a program hears the answer alone', async () => {
+    const heard = async (o: { readonly tty?: FakeIo }): Promise<readonly string[]> => {
+      const d = daemonOf('done');
+      const call: Client['call'] = (method, params) => {
+        if (method === 'turn.run') {
+          d.bus.emit({ type: 'turn.started', turnId: 'other', kind: 'chat', input: 'another line' });
+          d.bus.emit({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'how is it' });
+          d.bus.emit({ type: 'turn.doing', turnId: 'other', text: 'elsewhere' });
+          d.bus.emit({ type: 'turn.doing', turnId: 't1', text: 'I’ll check the board' });
+          d.bus.emit({ type: 'turn.doing', turnId: 't1', text: 'I’ll check the board' });
+        }
+        return d.client.call(method, params);
+      };
+      return (await said(d, 'how is it', { ...o, connect: () => Promise.resolve(ok({ ...d.client, call })) })).out;
+    };
+    expect(await heard({ tty: tty() })).toEqual(['! … Briefy has your line and is on it', '! … I’ll check the board', 'you said how is it']);
+    expect(await heard({})).toEqual(['you said how is it']);
+  });
+
   it('at a terminal: the card drawn with the room\'s labels, a bare Enter does nothing, one key answers it, and the wait goes on to done', async () => {
     const { d, io, run } = await atTheCard();
     expect(drawn(io)).toContain('No, nothing runs');

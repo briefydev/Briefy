@@ -24,7 +24,7 @@ import type { effortSetter } from '../harness/effort-dial.js';
 import type { SuggestMode } from '../harness/suggest-mode.js';
 import type { Profile } from '../harness/modes.js';
 import type { ShadowStatus } from '../harness/shadow.js';
-import type { EventBus, TurnKind } from '../core/events.js';
+import type { EventBus, TellBy, TurnKind } from '../core/events.js';
 import type { Door } from '../core/relay.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Size } from '../core/cell.js';
@@ -94,8 +94,8 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   /** `settled`: what holds now, said to the worker as it goes on (plan step 3: a brief Briefy got wrong, put right).
    *  `by: 'briefy'` when Briefy wrote those words, as for `tell`: only the person's own ride above the brief (S97). */
   readonly resume: (taskId: string, settled?: string, by?: 'briefy', ownerResume?: true) => Promise<Result<string, string>>;
-  /** `by: 'briefy'` when Briefy wrote the words, not the person (row 79): the worker reads them all the same. */
-  readonly tell: (taskId: string, text: string, by?: 'briefy') => Result<string, string>;
+  /** `by`: whose words they are where they are not the person's as typed. The worker reads them all the same. */
+  readonly tell: (taskId: string, text: string, by?: TellBy) => Result<string, string>;
   /** A running worker's real terminal, as data (M17 17.2): the rows, the cursor, the size, the last line said.
    *  A headless worker has none until you attach, and the pane draws Briefy's own rendering instead (P1). */
   readonly screen: (taskId: string) => Promise<Result<ScreenView, string>>;

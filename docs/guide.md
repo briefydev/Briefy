@@ -636,7 +636,7 @@ Reloading the client keeps an open form's purpose, selected agent and model, cur
 | `briefy doctor` | what is ready, what is missing, and how to fix it |
 | `briefy pair` | pair your phone |
 | `briefy --host <machine>` | the cockpit on another machine's daemon |
-| `briefy say "<line>"` · `briefy mcp` | hand work to Briefy from a script or another agent |
+| `briefy say "<line>"` · `briefy mcp` | hand work to Briefy from a script or another agent; at a terminal, `say` prints what Briefy is doing until the reply |
 | `briefy login chatgpt` | Sign in with ChatGPT for Codex |
 | `briefy update` · `briefy restart` · `briefy stop` | update an installed release now (a checkout answers with its own pull line) · restart the daemon (open windows reconnect by themselves) · stop it (refused while a task holds a worker, naming it; open windows say Briefy was stopped and start it again only when you press S there) |
 | `briefy menu on` · `briefy menu off` | on a Mac, the daemon shows Briefy's mark (the b and pink cursor) in the menu bar: what it is doing, and **Stop Briefy** (asks first when work would be cut, then stops it with `--force`). The menu has no hide; `off` hides it from a terminal and `on` brings it back within seconds. Only the daemon on `~/.briefy` shows one, so a test run or a second daemon does not |

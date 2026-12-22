@@ -22,7 +22,6 @@ import type { Places, SlotCaps } from '../core/semaphore.js';
 import { goalCeiling } from './floors.js';
 import { countsSet, settingIn } from '../core/setting.js';
 
-
 /** Every limit as it stands, with the one thing a number alone cannot say: what was asked for, and what this
  *  machine will actually hold (the addendum). */
 type LimitView = { readonly limits: Limits; readonly asked: number; readonly holds: number; readonly note: string; /** What the owner's settings set — read back on `/status`. */ readonly settings: LimitPatch };

@@ -23,6 +23,7 @@ import { statusResult } from '../core/rpc.js';
 import { atCard, bareAnswer } from './say-answer.js';
 import { askedAbout, REQUEST_EXIT, requestWords } from './say-request.js';
 import { cardElsewhere } from './say-card.js';
+import { saysProgress } from './say-progress.js';
 import { openAgain, sayJson, waitOn, type Said, type WaitBudget, type WaitOn } from './wait.js';
 import { forWord, type Unknown } from '../core/schema.js';
 
@@ -256,7 +257,9 @@ export const sayLine = async (a: SayArgs, d: Deps): Promise<number> => {
     const at = await attachFolder(c, d.cwd);
     if (!at.ok) return failedSaid(d, a, at.error);
     if (a.line === '' && a.requestId !== undefined) return lookedUp(c, a.requestId, o);
+    const quiet = o.io === undefined ? undefined : saysProgress(c, a.line, d.fail);
     const first = await sentLine(c, o, at.value);
+    quiet?.();
     if ('status' in first) return spoken(first, { ...o, task: null });
     if (!first.ok) return failedSaid(d, a, first.error);
     return spoken(await afterTurn(c, first.value, o), { ...o, task: first.value.task });
