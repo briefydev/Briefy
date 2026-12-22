@@ -79,7 +79,7 @@ const missingBranches = (yml: string): string[] => {
     missing.push(`${kind}: ${ref}`);
   };
   for (const body of jobsOf(source).jobs.values()) {
-    // Reusable local workflows receive refs too, including sdks-latest, which the push job creates.
+    // Reusable local workflows receive refs too.
     if (/^ {4}uses: \.\//mu.test(body)) checkRef('workflow', inputOf(body, 'ref'));
     for (const step of body.split(/^ {6}- /mu)) {
       if (!/\buses:\s*actions\/checkout@/u.test(step)) continue;
@@ -429,23 +429,31 @@ jobs:
   });
 
   it('give the daily SDK job its write tokens only where no package runs, and keep none where the registry is asked (row 63)', () => {
-    const { jobs, writers } = granted('sdks.yml', /(contents|pull-requests): write/u);
+    const { jobs, writers } = granted('sdks.yml', /(contents|pull-requests|actions): write/u);
     expect(writers.map(([name]) => name).sort()).toEqual(['pr', 'push']);
     for (const [, body] of writers) expect(body).not.toMatch(/npm |bun |setup-node|setup-bun/u);
     const bump = jobs.get('bump') ?? '';
     expect(bump).toContain('persist-credentials: false');
     expect(bump).toContain('.githooks/commit-msg');
-    // The branch goes through main's own gates before main is asked to take it — and the same versions are not pushed,
-    // gated and asked for again while a request for them is open; a merged or closed one is never the one edited.
-    expect(jobs.get('gates')).toContain('uses: ./.github/workflows/ci.yml');
-    expect(jobs.get('push')).toContain('git diff --quiet FETCH_HEAD');
-    expect(jobs.get('pr')).toContain('--state open');
-    // With no request open the same versions failed the gates or were never asked for: they are cut from main again
-    // and gated again, so a repair that lands on main is tried (2026-11-15: main held the repair, the branch held the
-    // same two files, and nothing was gated). The push job reads the request and holds no write to it.
+    // Every file the bump wrote travels as one patch, so a widened tested range reaches the branch beside the pins.
+    expect(bump).toContain('git diff --binary > sdk-bump.patch');
+    expect(jobs.get('push')).toContain('git apply --index bumped/sdk-bump.patch');
+    // The same changes are not pushed and asked for again while a request for them is open; a merged or closed one is
+    // never the one edited. With no request open the branch is cut again from main. The push job reads the request and
+    // holds no write to it.
+    expect(jobs.get('push')).toContain('git diff --quiet FETCH_HEAD -- $files');
     expect(jobs.get('push')).toMatch(/open=\$\(gh pr list --head sdks-latest --base main --state open [^\n]*\)\n\s+if \[ -n "\$open" \] && git fetch /u);
     expect(jobs.get('push')).toContain('permissions: { contents: write, pull-requests: read }');
-    expect(text('ci.yml')).toMatch(/^ {2}workflow_call:/mu);
+    // The request opens whatever its checks will say: no gate stands between the push and it, and its checks are main's
+    // CI dispatched on the branch, since a request this token opens starts no workflow itself.
+    expect(jobs.has('gates')).toBe(false);
+    const pr = jobs.get('pr') ?? '';
+    expect(pr).toMatch(/^ {4}needs: push$/mu);
+    expect(pr).toContain("if: needs.push.outputs.pushed == 'yes'");
+    expect(pr).toContain('permissions: { contents: read, pull-requests: write, actions: write }');
+    expect(pr).toContain('gh workflow run ci.yml --ref sdks-latest');
+    expect(pr).toContain('--state open');
+    expect(text('ci.yml')).toMatch(/^ {2}workflow_dispatch:/mu);
   });
 
   // A pull request runs static gates and its nearest tests; main runs the whole suite and evals in a batch.
