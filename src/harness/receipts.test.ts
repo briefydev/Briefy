@@ -1003,10 +1003,10 @@ describe('durable task completion evidence', () => {
     } finally { h.store.close(); }
   });
 
-  it('hands over an owner line whole where the input carries only its clipped rendering', async () => {
+  it('hands over an owner line whole where the input carries only its one-line rendering', async () => {
     const h = await completionWork();
     try {
-      const text = 'required boundary '.repeat(30).trim();
+      const text = `apply this:\n${'1. required boundary\n'.repeat(12).trim()}`;
       expect(h.bus.emit({ type: 'task.told', taskId: h.id, text })).not.toBeNull();
       const rendered = ownersWord(h.store, h.id);
       expect(rendered).not.toContain(text);

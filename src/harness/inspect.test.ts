@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { countFiles, inspect } from './inspect.js';
 import { repoInside } from '../workers/fixture.js';
+import { useKeptOut } from '../core/secrets.js';
 
 const NODE_MODULE_FILES = 50;
 
@@ -31,6 +32,17 @@ describe('what the card is told before the first commit', () => {
     expect(r.protected).toEqual(['.env', 'server.pem']);
     // Nothing the ignore file missed: `risky` is the loud case and this folder is not it.
     expect(r.risky).toEqual([]);
+  });
+
+  // A secret is one by what it holds as well as by its name: a first commit would take it whatever it is called.
+  it('names a file of any name that holds a value of the person’s environment or a credential in its vendor’s format', async () => {
+    const root = fixture();
+    writeFileSync(join(root, 'src', 'config.ts'), 'export const db = "kept-out-fixture-value-0123456789";\n');
+    writeFileSync(join(root, 'deploy.sh'), `export GH=ghp_${'c'.repeat(36)}\n`);
+    useKeptOut([{ said: 'the value of DB_PASSWORD', value: 'kept-out-fixture-value-0123456789' }]);
+    try {
+      expect((await inspect(root)).risky).toEqual(['src/config.ts', 'deploy.sh']);
+    } finally { useKeptOut([]); }
   });
 
   // The daemon was started in a scratch folder the owner then deleted; git read its own cwd before the folder

@@ -5,7 +5,7 @@ import { rm } from 'node:fs/promises';
 import { createServer, type Socket } from 'node:net';
 import type { EventBus, Stamped } from './core/events.js';
 import { homeUnusable, makeHome, paths, socketAnswers, socketTooLong } from './core/paths.js';
-import { homeSocketTooLong } from './workers/scratch.js';
+import { homeSocketTooLong } from './workers/scratch.js'; import { learnKeptOut } from './workers/kept-out.js';
 import { ok, type Result } from './core/result.js';
 import { claimHome } from './claim.js';
 import { isOurDaemon, living } from './pid.js';
@@ -101,7 +101,8 @@ type Started = { readonly route: Route; readonly onEvent: (l: (e: Stamped) => vo
 /** `standing`: how many clients stand in a folder now — what keeps its attachment from going idle; `windows`: how many
  *  people's terminals are connected, what a stop says of them (`daemon-stop.ts`). */
 const start = async (standing: (folder: string) => number, windows: () => number): Promise<Result<Started, string>> => {
-  await makeHome();
+  // The person's environment as it started this daemon: a value of it no worker is given is a secret wherever it shows.
+  await Promise.all([makeHome(), learnKeptOut()]);
   // What an earlier life left that this one makes again (row 86): an older Briefy's terminal FIFOs, launchers, sockets and door
   // tokens — before this life has made any, past the single-daemon guard — and logs grown past their cap.
   trimLogs([paths.log, paths.clientLog]);

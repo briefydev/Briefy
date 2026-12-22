@@ -608,10 +608,23 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   one that publishes, spends, reads a secret, deletes or replaces a file past the project, runs as the
   administrator, changes the machine's settings or reaches another machine. At manual and plan every command that does more than look is a card; on Briefy's own news, so it is on every
   dial below full-auto. A line that may lose a project file is kept first where a copy can be made, and `^Z` puts the
-  files back. Temp folders are free to write and delete in. A secret read is a secret's file the line opens, or a variable
-  whose value is a key Briefy holds or a credential in a known format (an API key, a GitHub, Slack or AWS access key, a
-  private key); a word such as `token` on the line is none, and a variable's name alone counts for nothing. Such
-  credentials pasted into what you tell Briefy are hidden before your words reach a brief or a review. This is a reading of the command's text: a script can do what its line does not say, and
+  files back. Temp folders are free to write and delete in. A secret read is a secret's file the line opens, a variable
+  whose value is a secret known by where it came from or a credential in its vendor's published format (an `sk-ant-`
+  API key or OAuth token, an OpenAI, OpenRouter or DeepSeek key, a GitHub or Slack token, an AWS access key id, a
+  private key, each with its real length and characters: `sk-learn-pipeline-v2` is none), or a secret known by where its value came from anywhere on the line,
+  as it is, percent-encoded as a URL writes it or escaped in a JSON string; a word such as `token` on the line is none,
+  and a variable's name alone counts for nothing. A secret known by where it came from is a key Briefy holds, or a
+  value no worker is given of the environment Briefy started in or of a shell you opened `briefy` from (each `briefy`
+  hands its shell's environment to the daemon over this machine's own socket, kept in its memory only), whatever its
+  format (a cloud secret key, a password). Only a value of 16 characters or more with no space in it counts, and not a
+  path on disk or part of a value workers get: a shorter value turns up in ordinary text by chance and one with a
+  space is words, so following them would take ordinary files and output for secrets, and a variable that holds one
+  is most often a setting (`NODE_ENV=development`). Such a value is still never given to a worker, but neither it nor
+  a read of its variable is held. Base64 and other encodings of a value are not followed. A secret Briefy knows is
+  hidden from what the chat and Briefy's own workers read back, and a worker's output that holds one, or a credential
+  in its format, taints its task as a read would. Briefy's own worker may not write `[secret hidden]` back over a file
+  that holds the secret it stands for; it changes the lines around it instead. These secrets and credentials pasted into what you tell Briefy are
+  hidden before your words reach a brief or a review. This is a reading of the command's text: a script can do what its line does not say, and
   a program written on the line runs as a script does. A git push is the exception on Briefy's own shell (a chat on an
   API key or a local model): git asks at the push itself, so one from a script, an alias or another program takes the
   card too, naming what it sends and where. That needs a git that runs hooks set in its config (git 2.55 does, Apple's

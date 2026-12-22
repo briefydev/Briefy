@@ -4,9 +4,10 @@
 // hands the key variables of its own shell as it connects (`start.ts connectHere`), and the daemon uses the newest
 // (`keys.ts handShellKeys`) — the way an editor's command line passes its environment to the window already open.
 //
-// Only these names leave the shell, only over this machine's own socket (a screen on another machine, `--host`, never
-// sends them), and never a key whose shell sends that vendor's calls to another server: that key is the other server's.
-// This file reads nothing else, so every client can load it.
+// They leave the shell only over this machine's own socket (a screen on another machine, `--host`, never sends them),
+// and never a key whose shell sends that vendor's calls to another server: that key is the other server's. The rest of
+// the shell's environment goes the same way for the daemon to know what in it is a secret (`shellEnvOf`), held in its
+// memory alone. This file reads nothing else, so every client can load it.
 
 /** Where a key that is on comes from, as every surface says it (`/models`, the picker, settings, `briefy doctor`): a shell's
  *  wins over a pasted one, so the one in use is never a guess. */
@@ -26,3 +27,7 @@ export const shellKeysIn = (env: Readonly<Record<string, string | undefined>>): 
     const key = env[k.env];
     return set(key) && !set(env[k.elsewhere]) ? [[k.env, key]] : [];
   }));
+
+/** A shell's environment as it is handed over: each variable that is set. */
+export const shellEnvOf = (env: Readonly<Record<string, string | undefined>>): Readonly<Record<string, string>> =>
+  Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => set(e[1])));

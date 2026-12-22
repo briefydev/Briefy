@@ -8,6 +8,8 @@ import { fixtureRepo } from '../workers/fixture.js';
 import { toolCtx } from './fixture.js';
 import { hardLimit, namesOwnHome, UNREAD_LINE } from './hard-limit.js';
 import { takesYours } from './yours.js';
+import { useKeptOut } from '../core/secrets.js';
+import { learnKeptOut } from '../workers/kept-out.js';
 
 /** Those of `lines` that run unasked in a project with a secret and a film in it. */
 const unasked = async (lines: readonly string[]): Promise<readonly string[]> => {
@@ -76,6 +78,10 @@ describe('the one reading of which commands ask first', () => {
   it('says which of them it is: a secret, a folder where keys are kept, or Briefy’s own home', async () => {
     const ctx = toolCtx(await fixtureRepo({ '.env': 'API_KEY=x\n' }, 'base'));
     expect(await hardLimit('cat .env', ctx, null)).toBe('it reads a secret');
+    // A password has no format: a value of the person's environment no worker is given is one by where it came from.
+    await learnKeptOut({ PATH: '/usr/bin:/bin', DB_PASSWORD: 'correct-Horse-9-battery-staple' });
+    expect(await hardLimit('psql postgres://admin:correct-Horse-9-battery-staple@db.example.com/app', ctx, null)).toBe('it reads a secret');
+    useKeptOut([]);
     expect(await hardLimit('cat ~/.zshrc', ctx, null)).toBe('it opens a folder where keys and logins are kept');
     const own = `echo ok >> ${join(paths.home, 'note.txt')}`;
     expect(await hardLimit(own, ctx, null)).toBe('it opens Briefy’s own settings and records');

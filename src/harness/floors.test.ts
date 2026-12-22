@@ -5,6 +5,8 @@ import { goalCeiling, moneyFloor, openSite, paysAt, secretReadIn } from './floor
 import { hostsIn } from '../core/hosts.js';
 import { SHELL_KEYS } from '../providers/shell-keys.js';
 import { holdSettings } from '../core/setting.js';
+import { useKeptOut } from '../core/secrets.js';
+import { learnKeptOut, takeShellEnv } from '../workers/kept-out.js';
 import { weighed } from './speed-fixture.js';
 
 /** A crafted line must be read in bounded time, whatever a worker writes: weighed in reads, never timed (rule 3). Four
@@ -139,6 +141,27 @@ describe('what a task has read that is a secret (the taint)', () => {
     const opens = ['cat .env', 'cat < .env', 'cp .env /tmp/x', 'mv .env a.txt', 'source .env', 'ls .env | xargs cat', 'echo "$(cat .env)"', 'find . -name .env -exec cat {} +', 'ls .env; cat .env', 'git add .env'];
     expect(opens.filter((l) => !reads(l))).toEqual([]);
     expect([reads(`echo ${value(HELD)}`), reads(`echo ${value('GITHUB_TOKEN')}`)]).toEqual([true, false]);
+  });
+  // A cloud secret key or a password has no format to know it by: where its value came from says it is one.
+  it('a value of the person’s environment no worker is given taints wherever the call holds it, whatever its name', async () => {
+    const PASSWORD = 'correct-Horse-9-battery-staple', OTHER = 'p@ss/word+9-battery';
+    await learnKeptOut({ PATH: '/usr/bin:/bin', DB_PASSWORD: PASSWORD, NODE_ENV: 'development', URL_PASSWORD: OTHER });
+    const read = (command: string): string | null => secretReadIn({ input: { command }, what: 'Bash' }, there([]));
+    expect(read(`psql postgres://admin:${PASSWORD}@db.example.com/app`)).toBe('the value of DB_PASSWORD');
+    expect(secretReadIn({ input: { file_path: 'notes.txt', content: `pass is ${PASSWORD}` }, what: 'Write' }, there([]))).toBe('the value of DB_PASSWORD');
+    expect(read(`psql postgres://admin:${encodeURIComponent(OTHER)}@db.example.com/app`)).toBe('the value of URL_PASSWORD');
+    expect([read('NODE_ENV=development npm start'), read(`echo ${value('NODE_ENV')}`), read(`echo ${value('DB_PASSWORD')}`)]).toEqual([null, null, 'DB_PASSWORD']);
+    useKeptOut([]);
+    expect([read(`psql postgres://admin:${PASSWORD}@db.example.com/app`), read(`echo ${value('DB_PASSWORD')}`)]).toEqual([null, null]);
+  });
+  // A secret exported in the shell `briefy` was opened from, after the daemon started: the daemon's own environment
+  // never held it, and its read and its value are held all the same.
+  it('a variable of the shell briefy was opened from that no worker is given taints, though the daemon never held it', async () => {
+    const SECRET = 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY', read = (command: string): string | null => secretReadIn({ input: { command }, what: 'Bash' }, there([]));
+    expect([process.env['AWS_SECRET_ACCESS_KEY'], read(`echo ${value('AWS_SECRET_ACCESS_KEY')}`)]).toEqual([undefined, null]);
+    expect(await takeShellEnv({ PATH: '/usr/bin:/bin', AWS_SECRET_ACCESS_KEY: SECRET })).toEqual({ ok: true, value: 1 });
+    expect([read(`echo ${value('AWS_SECRET_ACCESS_KEY')}`), read(`aws configure set aws_secret_access_key ${SECRET}`)]).toEqual(['AWS_SECRET_ACCESS_KEY', 'the value of AWS_SECRET_ACCESS_KEY']);
+    useKeptOut([]);
   });
   it('a key file that is there taints, and a held key’s variable taints wherever it is', () => {
     expect(secretReadIn({ input: { file_path: 'certs/server.key' }, what: 'Read' }, there(['certs/server.key']))).toBe('certs/server.key');

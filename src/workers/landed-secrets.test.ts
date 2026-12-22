@@ -1,0 +1,55 @@
+import { afterEach, describe, expect } from 'vitest';
+import { git } from '../core/git-output.js';
+import { useKeptOut } from '../core/secrets.js';
+import { commitFiles, fixtureRepo, gitIn, headSha } from './fixture.js';
+import { onHost } from './jail-fixture.js';
+import { secretLanding } from './landed-secrets.js';
+
+const VALUE = 'kept-out-fixture-value-0123456789', TOKEN = `ghp_${'c'.repeat(36)}`;
+const HELD = 'a secret Briefy knows or a credential in its vendor’s format — take it out of the commits, or land them yourself';
+const short = (repo: string, ref = 'HEAD'): string => gitIn(repo, ['rev-parse', '--short', ref]);
+
+afterEach(() => { useKeptOut([]); });
+
+/** A repo with these files at its base, and `VALUE` known as the value of `variable`. */
+const knowing = async (variable: string, files: Readonly<Record<string, string>>): Promise<{ readonly repo: string; readonly base: string }> => {
+  useKeptOut([{ said: `the value of ${variable}`, value: VALUE }]);
+  const repo = await fixtureRepo(files, 'base');
+  return { repo, base: headSha(repo) };
+};
+
+// A worker's own `git commit` reaches its task's branch with no card: the commits are read where they would land.
+describe('what a landing would add', () => {
+  onHost('names each commit that adds a known secret to a file of any name, or a credential to its message', async () => {
+    const { repo, base } = await knowing('DB_PASSWORD', { 'a.txt': 'a\n' });
+    await commitFiles(repo, { 'config.yml': `password: ${encodeURIComponent(VALUE)}\n` }, 'Wire the config');
+    const first = short(repo);
+    gitIn(repo, ['commit', '-q', '--allow-empty', '-m', `Note the token\n\n${TOKEN}`]);
+    // Taken out again later in the range: it still lands in the history.
+    await commitFiles(repo, { 'config.yml': 'password: from-the-environment\n' }, 'Read it from the environment');
+    expect(await secretLanding(git, repo, [`${base}..HEAD`])).toBe(`the message of ${short(repo, 'HEAD~1')}, config.yml in ${first} hold ${HELD}`);
+  });
+
+  onHost('reads only what the range adds: a value already there, and its removal, land', async () => {
+    const { repo, base } = await knowing('GOPROXY', { 'Makefile': `GOPROXY=${VALUE}\nall:\n\techo a\n` });
+    await commitFiles(repo, { 'Makefile': `GOPROXY=${VALUE}\nall:\n\techo b\n` }, 'Echo b');
+    await commitFiles(repo, { 'Makefile': 'all:\n\techo b\n' }, 'Drop the proxy');
+    expect(await secretLanding(git, repo, [`${base}..HEAD`])).toBeNull();
+  });
+
+  onHost('reads a merge’s own resolution, never the two sides again', async () => {
+    const { repo, base } = await knowing('DB_PASSWORD', { 'a.txt': 'a\n' });
+    gitIn(repo, ['checkout', '-q', '-b', 'side']);
+    await commitFiles(repo, { 'a.txt': 'side\n' }, 'Side');
+    gitIn(repo, ['checkout', '-q', '-']);
+    await commitFiles(repo, { 'a.txt': 'main\n' }, 'Main');
+    expect(() => gitIn(repo, ['merge', '-q', 'side'])).toThrow();
+    await commitFiles(repo, { 'a.txt': `${VALUE}\n` }, 'Settle the merge');
+    expect(await secretLanding(git, repo, [`${base}..HEAD`])).toBe(`a.txt in ${short(repo)} holds ${HELD}`);
+  });
+
+  onHost('says why where git cannot show the range', async () => {
+    const repo = await fixtureRepo({ 'a.txt': 'a\n' }, 'base');
+    expect(await secretLanding(git, repo, ['no-such-ref..HEAD'])).toMatch(/^what it would land could not be read for secrets: /u);
+  });
+});

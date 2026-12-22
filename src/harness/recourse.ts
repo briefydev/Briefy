@@ -74,7 +74,7 @@ const lateOnly = (v: Verification): boolean => v.timedOut === true || (names(v).
 /** One card raised for a task, and what came back: a choice, the owner's own words, or why nobody answered. The wait
  *  is the one every card has (`WORKER.askTimeoutMs`); past it the card is withdrawn. Shared by the verifier's
  *  refusal (below) and a worker's reported conflict (`conflict.ts`). */
-export const cardSaid = async (o: Pick<Deps, 'asker'>, p: Task, c: { readonly id: string; readonly text: string; readonly choices: readonly string[]; readonly does: Readonly<Record<string, string>> }): Promise<string> => {
+export const cardSaid = async (o: Pick<Deps, 'asker'>, p: Pick<Task, 'taskId'>, c: { readonly id: string; readonly text: string; readonly choices: readonly string[]; readonly does: Readonly<Record<string, string>> }): Promise<string> => {
   const card = o.asker.ask(c.text, [...c.choices], { id: c.id, taskId: p.taskId, kind: 'question', stopsWithTask: true, dialTakes: true, consequences: c.does });
   const waited = new Promise<string>((resolve) => {
     setTimeout(() => {

@@ -3,7 +3,9 @@ import type { RequestIdentity } from '../memory/invocation-usage.js';
 import type { EventBus } from '../core/events.js';
 import { notFromAPhone } from '../core/relay.js';
 import { GRANT } from '../core/budgets.js';
-import { err, type Result } from '../core/result.js';
+import { err, ok, type Result } from '../core/result.js';
+import { knownHidden, knownSaidHidden } from '../core/secrets.js';
+import { secretsKnown } from '../providers/keys.js';
 import type { Registry } from '../tools/registry.js';
 import { calledAs, shownOn, type Permission, type Tool, type ToolContext } from '../tools/types.js';
 import { nobodyAskedFor } from './never.js';
@@ -145,28 +147,26 @@ export type Dispatcher = {
 /** What a call answers when its turn was stopped before it ran or while it waited: nothing came of it. */
 export const CANCELLED = 'tool call cancelled';
 
-/** **The turn's context for one call** (task row 100): its cards name the call — the ones its filing raises too — so its
- *  row says it waits on you, and
- *  its own step goes under its row — a browser goal's planning, steps and checks as they go. */
+/** **The turn's context for one call**: its cards name the call, so its row says it waits on you, and its own step goes
+ *  under its row — a browser goal's planning, steps and checks as they go. */
 export const forCall = (turn: ToolContext, callId: string): ToolContext => {
   const progress = (text: string): void => { turn.bus.emit({ type: 'tool.progress', turnId: turn.turnId, callId, text }); };
   return {
     ...turn,
     callId,
     ask: (text, options, extra) => turn.ask(text, options, { ...extra, callId }),
-    // A card the filing raises — the git card, before any task exists — names this call too (2026-10-14: the delegate's
-    // row said `running 10s` under the git card it was waiting on); and a long copy of the files it names says how far
-    // it is under the call's row (`project-files.ts`).
+    // A card the filing raises — the git card, before any task exists — names this call too, and a long copy of the
+    // files it names says how far it is under the call's row (`project-files.ts`); so does a slash command it runs.
     file: (line, said) => turn.file(line, { ...said, callId, progress }),
-    // …and so does a card a slash command it runs raises (the chat's `git init` is `/init`): its row read `running 41s`
-    // under the git card it waited on (2026-12-04).
     command: (line, said) => turn.command(line, { ...said, callId }),
     progress,
   };
 };
 
-/** **One call, however many times it was sent at once** (the owner's run, 2026-09-26): the model sent `publish` twice
- *  in one reply, and two cards asked the same question. The same call in the same turn while the first is still in
+/** What the chat reads back never holds a secret Briefy knows by where it came from (`keys.ts secretsKnown`). */
+const unread = (r: Result<unknown, string>, known = secretsKnown()): Result<unknown, string> => (r.ok ? ok(knownHidden(r.value, known)) : err(knownSaidHidden(r.error, known)));
+
+/** **One call, however many times it was sent at once**: the same call in the same turn while the first is still in
  *  flight waits on it — one card, one act, the one answer handed to both. */
 export const createDispatcher = (opts: DispatchOptions): Dispatcher => {
   const inflight = new Map<string, Promise<Result<unknown, string>>>();
@@ -176,7 +176,7 @@ export const createDispatcher = (opts: DispatchOptions): Dispatcher => {
     if (stopped(ctx)) return err(CANCELLED);
     const decision = await opts.permits(tool, input, ctx);
     if (stopped(ctx)) return err(CANCELLED);
-    return decision === 'allow' ? opts.registry.call(name, input, ctx) : err(decision.refused);
+    return decision === 'allow' ? unread(await opts.registry.call(name, input, ctx)) : err(decision.refused);
   };
   return {
     dispatched: (turnId, callId) => ran.turnId === turnId && ran.ids.has(callId),

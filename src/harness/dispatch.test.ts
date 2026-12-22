@@ -18,6 +18,8 @@ import { managedDoor } from './front-session.js';
 import type { Gh } from './gh.js';
 import { publishRepo } from './publish-repo.js';
 import { tempRepo } from '../workers/fixture.js';
+import { useKeptOut } from '../core/secrets.js';
+import { learnKeptOut } from '../workers/kept-out.js';
 
 const on = (permission: Permission): ReturnType<typeof defineTool> => defineTool({ name: `t-${permission}`, description: '', schema: z.object({}), permission, cost: 'free', handler: () => Promise.resolve(toolOk('ran')) });
 
@@ -28,6 +30,23 @@ const SHADOW: ShadowStatus = { state: 'shadow', line: '3 of 4 agreed', mayConfir
 const OFF: ShadowStatus = { state: 'off', line: '', mayConfirm: false };
 
 const refusal = (d: Awaited<ReturnType<typeof askingPermits>>): string => (d === 'allow' ? '' : d.refused);
+
+// A secret the person's environment held, which no worker is given, has no format to know it by: its value is hidden
+// in what the chat reads back, as the answer and as the failure.
+describe('what the chat reads back', () => {
+  it('never holds a value of the person’s environment that no worker is given', async () => {
+    const PASSWORD = 'correct-Horse-9-battery-staple';
+    await learnKeptOut({ PATH: '/usr/bin:/bin', DB_PASSWORD: PASSWORD });
+    const base = toolCtx();
+    const reads = defineTool({ name: 'reads', description: '', schema: z.object({ fail: z.boolean() }), permission: 'read', cost: 'free', handler: ({ fail }) => Promise.resolve(fail ? err(`refused with ${PASSWORD}`) : toolOk({ text: `pass=${PASSWORD}`, rows: [PASSWORD, 'kept'], n: 2 })) });
+    const dispatcher = createDispatcher({ registry: createRegistry([reads]), bus: base.bus, context: () => base, permits: askingPermits });
+    expect([await dispatcher.call('a', 'reads', { fail: false }), await dispatcher.call('b', 'reads', { fail: true })]).toEqual([
+      ok({ text: 'pass=[secret hidden]', rows: ['[secret hidden]', 'kept'], n: 2 }), err('refused with [secret hidden]'),
+    ]);
+    useKeptOut([]);
+    base.store.close();
+  });
+});
 
 describe('cancelled tool calls', () => {
   it('does not request permission or invoke an already stopped call', async () => {
