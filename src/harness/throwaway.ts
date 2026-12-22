@@ -13,7 +13,7 @@ import { promisify } from 'node:util';
 import { paths } from '../core/paths.js';
 import { mainCheckoutOf } from '../core/repo.js';
 import { ok, tryCatch, type Result } from '../core/result.js';
-import { CLOSED } from '../workers/daemon-git.js';
+import { cutClosed, uncut } from '../workers/daemon-git.js';
 import { installsFor, linkInto, markOf, SPREAD, type Git as Runner } from '../workers/deps.js';
 import { detectJailBackend, jailFor, real } from '../workers/jail.js';
 import { gitWritableOf } from '../workers/worktree.js';
@@ -116,9 +116,7 @@ export const checkoutAt = async (git: Git, of: string, ref: string, o: { readonl
   // The folder it is cut in goes with it — only the checkout went, and a day of gates left 164 empty ones.
   const home = await mkdtemp(join(tmpdir(), 'briefy-checkout-'));
   const dir = join(home, 'app');
-  // Cut with every hook off (`CLOSED`): `git worktree add` runs post-checkout, and where `core.hooksPath` is a folder
-  // the repo tracks (Husky's `.husky`) the hook is the tree's own — the branch's — and would run as the owner, unjailed.
-  const cut = await git(repo, [...CLOSED, 'worktree', 'add', '--detach', dir, ref]);
+  const cut = await cutClosed(git, repo, dir, ref);
   if (!cut.ok) {
     await rm(home, { recursive: true, force: true });
     return cut;
@@ -127,7 +125,7 @@ export const checkoutAt = async (git: Git, of: string, ref: string, o: { readonl
   return ok({
     dir,
     drop: async () => {
-      await git(repo, ['worktree', 'remove', '--force', dir]);
+      await uncut(git, repo, dir);
       // What a gate ran here may still be writing its cache as it goes.
       await removeTree(home);
     },

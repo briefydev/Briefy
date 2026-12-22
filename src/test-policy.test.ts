@@ -2,7 +2,9 @@
 // every test file rather than by review. A test that needs a server or another program is `onHost`; a test that
 // only listens on and connects to a Unix socket is `onSocket` (`workers/jail-fixture.ts`).
 import { readFileSync } from 'node:fs';
+import { dirname, join, normalize } from 'node:path';
 import ts from 'typescript';
+import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
 import { type EvalHead, headerOf, policyBreaks } from './test-policy.js';
 
@@ -335,6 +337,84 @@ describe('a server or program test needs onHost, or onSocket for only a Unix soc
   it('holds every test file here', { timeout: 120_000 }, () => {
     const tests = ts.sys.readDirectory('src', ['.ts', '.tsx']).filter((f) => /\.test\.tsx?$/u.test(f));
     expect(tests.flatMap((f) => { const text = readFileSync(f, 'utf8'); return MAY_START.test(text) ? unhosted(f, text) : []; })).toEqual([]);
+  });
+});
+
+/** **Git as a folder stands is for the developer's own folder.** These run git wherever they are pointed, reading that
+ *  folder's own `.git` and config: the two shared runners, the name one is exported again by, and any process whose
+ *  program is `git`. A tree a worker writes is read through `daemonGit` (`workers/daemon-git.ts`) or inside its jail. */
+const PLAIN_RUNNERS: ReadonlyMap<string, string> = new Map([['src/core/git-output.ts', 'git'], ['src/workers/worktree.ts', 'gitIn'], ['src/harness/results.ts', 'git']]);
+/** Where each file's count is written: beside the door, in the one folder whose files may name a vendor, as file names do. */
+const PLAIN_GIT = 'src/workers/plain-git.json';
+const plainCounts = z.record(z.string(), z.number().int().positive());
+
+/** The module a relative import names, as a source path. */
+const importedFile = (from: string, spec: string): string => normalize(join(dirname(from), spec)).replace(/\.js$/u, '.ts');
+
+/** The names a file binds to a plain runner. */
+const plainNames = (source: ts.SourceFile): ReadonlySet<string> =>
+  new Set(source.statements.filter(ts.isImportDeclaration).flatMap((s) => {
+    const runner = ts.isStringLiteral(s.moduleSpecifier) ? PLAIN_RUNNERS.get(importedFile(source.fileName, s.moduleSpecifier.text)) : undefined;
+    return runner === undefined || s.importClause === undefined ? [] : namedIn(s.importClause).filter((e) => !e.isTypeOnly && exportedAs(e) === runner).map((e) => e.name.text);
+  }));
+
+/** A name read as a value: not the member of something else, a key, or its own import. */
+const readAsValue = (n: ts.Identifier): boolean => {
+  const p = n.parent;
+  if (ts.isImportSpecifier(p) || (ts.isPropertyAccessExpression(p) && p.name === n)) return false;
+  return !((ts.isPropertyAssignment(p) || ts.isPropertySignature(p) || ts.isBindingElement(p)) && p.name === n && !ts.isShorthandPropertyAssignment(p));
+};
+
+/** A process started by name whose program is `git`. */
+const startsGit = (n: ts.Node): boolean => {
+  if (!ts.isCallExpression(n) || !ts.isIdentifier(n.expression)) return false;
+  const program = n.arguments[0];
+  return program !== undefined && ts.isStringLiteralLike(program) && program.text === 'git';
+};
+
+/** Whether a name at `n` is the file's own top-level one, or one it imports: no scope nearer than the file declares it. */
+const filesOwn = (n: ts.Identifier): boolean => {
+  const d = bindingOf(n, n.text);
+  return d === undefined || (d !== n.parent && ts.isSourceFile(d.parent.parent.parent));
+};
+
+/** How many times a file uses git as a folder stands: each use of a plain runner — one it imports, or its own where it
+ *  is the file that makes one — and each `git` it starts itself. */
+const plainGitIn = (file: string, text: string): number => {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const names = new Set([...plainNames(source), ...[PLAIN_RUNNERS.get(file)].filter((made) => made !== undefined)]);
+  return descendants(source).filter((n) => startsGit(n) || (ts.isIdentifier(n) && names.has(n.text) && readAsValue(n) && filesOwn(n))).length;
+};
+
+/** Product files: not a test, a test's fixture, or an eval, which make repos of their own to run in. */
+const PRODUCT = (file: string): boolean => /\.tsx?$/u.test(file) && !/(?:\.test\.tsx?|fixture\.ts)$/u.test(file) && !file.startsWith('src/evals/');
+
+describe('git in a tree a worker writes goes through daemonGit (workers/daemon-git.ts)', () => {
+  it('counts a use of a plain runner and a git started by name, and nothing that only shares the name', () => {
+    const uses = [
+      "import { git, saidBy } from './git-output.js';",
+      "import { daemonGit } from '../workers/daemon-git.js';",
+      "const a = await git(repo, ['status']);",
+      'const b = cut(git, repo);',
+      "const c = await execOff('git', ['-C', dir, 'status']);",
+      "const d = await daemonGit(dir, ['status']);",
+      'const e = (git: Runner) => git(dir, []);',
+      "const f = { git: 1 }.git + jail.wrap('git', []).args.length;",
+    ].join('\n');
+    expect(plainGitIn('src/core/a.ts', uses)).toBe(3);
+    expect(plainGitIn('src/harness/a.ts', "import { gitIn } from '../workers/worktree.js';\nexport { gitIn };\nvoid gitIn(at, []);")).toBe(2);
+    expect(plainGitIn('src/harness/a.ts', "import { git } from './throwaway.js';\nvoid git(at, []);")).toBe(0);
+    // The file that makes a runner: its own uses of it count, its declaration does not.
+    expect(plainGitIn('src/workers/worktree.ts', "export const gitIn = (repo: string) => execOff('git', ['-C', repo]);\nconst a = gitIn(at);")).toBe(2);
+  });
+
+  it('holds every product file to its count: a new use is a tree to vouch for, or a call to move behind daemonGit', { timeout: 120_000 }, () => {
+    const now = Object.fromEntries(ts.sys.readDirectory('src', ['.ts', '.tsx']).filter(PRODUCT).map((f) => [f, readFileSync(f, 'utf8')] as const).filter(([, text]) => text.includes('git')).map(([f, text]) => [f, plainGitIn(f, text)] as const).filter(([, n]) => n > 0));
+    const kept = plainCounts.parse(JSON.parse(readFileSync(PLAIN_GIT, 'utf8')));
+    const differing = (keep: (n: number, k: number) => boolean): readonly string[] =>
+      [...new Set([...Object.keys(now), ...Object.keys(kept)])].sort().flatMap((f) => (keep(now[f] ?? 0, kept[f] ?? 0) ? [`${f}: ${String(now[f] ?? 0)} (${PLAIN_GIT} says ${String(kept[f] ?? 0)})`] : []));
+    expect(differing((n, k) => n > k), 'git run as a folder stands: where a worker can write that folder, use daemonGit or run it inside the jail; where it is the developer’s own, write the new count').toEqual([]);
+    expect(differing((n, k) => n < k), 'fewer than the count says: write the new count there').toEqual([]);
   });
 });
 

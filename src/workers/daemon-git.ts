@@ -26,10 +26,19 @@
 //     read-only by the jail — the developer's, trusted) and per-worktree `config.worktree` (unread unless the
 //     developer themselves turned on `extensions.worktreeConfig`, which lives in that guarded store). WORKER_CLOSED
 //     covers what the pin cannot: hook and fsmonitor programs at in-tree paths, and submodules, whose config is the worker's.
+//
+// **Which pin answers.** A path is the checkout that holds it: its own pin, or the nearest folder above it with one, so
+// a store a worker makes in a folder of its checkout is never the one git opens. A throwaway is pinned from the repo's
+// side as it is cut (`cutClosed`); a folder under Briefy's worktrees that nothing pinned is refused. Only a tree
+// Briefy did not cut, the developer's own, is run as it stands. `test-policy.test.ts` counts every other way git is
+// run, file by file.
 import { readFileSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { realpath } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
+import { paths } from '../core/paths.js';
 import { commonDirOf } from '../core/repo.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { spelledInside } from '../core/same-path.js';
 import { real, realBeside } from './jail.js';
 import { execOff } from './spawn-off.js';
 import { pins, type Pin } from './git-pins.js';
@@ -112,25 +121,78 @@ const readText = (file: string): string | null => {
   }
 };
 
-/** The daemon's one door into a worker's checkout (R7). For a checkout Briefy created — the whole of the live
- *  flow: the verifier's read, `followHead` and `advanceBranch` mid-task, the same-process reclaim — the git dir is
- *  pinned to what was recorded at creation, a moved signpost is refused and reported, and the in-tree program keys
- *  are closed. For a path with no recorded pin — a standalone repo (a test's own), or a checkout left by a
- *  previous process and swept at boot — there is no trusted anchor to pin to, so this is deliberately **no
- *  stronger than the pre-§1.51 code**: the closed `-c` set and `-C` into the directory. A worker cannot reach that
- *  branch while it is alive (its checkout is pinned the moment it is made); the one residual it leaves — a
- *  leftover whose `.git` a since-dead worker rewrote, followed by the boot sweep after a restart — is named in the
- *  row, and is exactly what the code did before this change. */
+/** **A detached checkout of `ref` cut for code nobody has read** (a gate's throwaway, `harness/throwaway.ts`), on the
+ *  caller's runner. Cut with every hook off: `git worktree add` runs post-checkout, and where `core.hooksPath` is a
+ *  folder the repo tracks the hook is the branch's own, and would run as the owner, unjailed. Pinned from the repo's
+ *  side before anything runs in it, and `closed`: it lies in the scratch every jail writes, so no jail is given its
+ *  git dir and the daemon's git there never reads the `.git` it holds. */
+export const cutClosed = async <E>(git: (cwd: string, args: readonly string[]) => Promise<Result<string, E>>, repo: string, dir: string, ref: string): Promise<Result<string, E>> => {
+  const cut = await git(repo, [...CLOSED, 'worktree', 'add', '--detach', dir, ref]);
+  if (!cut.ok) return cut;
+  // Keyed as the disk spells it, which every other spelling of the path is looked up by (`heldAt`).
+  const at = await besideItself(resolve(dir));
+  const pin = vouched(at, repo);
+  pins.set(at, pin === null ? null : { ...pin, closed: true });
+  return cut;
+};
+
+/** That checkout removed, and its pin with it. */
+export const uncut = async <E>(git: (cwd: string, args: readonly string[]) => Promise<Result<string, E>>, repo: string, dir: string): Promise<Result<string, E>> => {
+  const gone = await git(repo, ['worktree', 'remove', '--force', dir]);
+  pins.delete(await besideItself(resolve(dir)));
+  return gone;
+};
+
+/** A pin and the checkout it is for. */
+type Held = { readonly root: string; readonly pin: Pin | null };
+
+/** The pin `at` or a folder above it has, as that path is spelled. */
+const pinAbove = (at: string): Held | undefined => {
+  for (let dir = at; ; dir = dirname(dir)) {
+    if (pins.has(dir)) return { root: dir, pin: pins.get(dir) ?? null };
+    if (dirname(dir) === dir) return undefined;
+  }
+};
+
+/** A path as the disk has it, or as written where the disk has none. */
+const onDisk = async (path: string): Promise<string> => {
+  const found = await tryCatch(() => realpath(path));
+  return found.ok ? found.value : path;
+};
+
+/** `at` with the folder it lies in as the disk has it, its own name as written: a checkout's own folder is its
+ *  worker's to replace with a link, and is never followed. */
+const besideItself = async (at: string): Promise<string> => join(await onDisk(dirname(at)), basename(at));
+
+/** **The checkout a path is in, however it is spelled**: its own pin or that of a folder above it, as written and then
+ *  as the disk spells it. A folder inside a checkout is that checkout's — git is never left to find a `.git` from a
+ *  folder its worker made — and a second spelling of one is not read as a tree nobody pinned. */
+const heldAt = async (at: string): Promise<Held | undefined> => pinAbove(at) ?? pinAbove(await besideItself(at));
+
+/** Whether a path with no pin lies where only Briefy cuts checkouts, for workers: nobody vouches for one there. Asked
+ *  of the path as written and beside itself, so a link left in a checkout's place is not followed out of there. */
+const cutByBriefy = async (at: string): Promise<boolean> => spelledInside(at, paths.worktrees) || spelledInside(await besideItself(at), await onDisk(paths.worktrees));
+
+/** Whether the daemon's git at `path` must be `daemonGit`: a checkout Briefy cut for a worker, or a folder in one. */
+export const workerTree = async (path: string): Promise<boolean> => (await heldAt(resolve(path))) !== undefined || cutByBriefy(resolve(path));
+
+/** The daemon's one door into a tree a worker can write (R7): a task's checkout, a gate's throwaway, and any folder
+ *  inside one. Its git dir is pinned to what was recorded when Briefy cut it, a moved signpost is refused and
+ *  reported, and the in-tree program keys are closed. A checkout under Briefy's own worktrees with no pin — one a
+ *  previous process left that the boot did not vouch for (`pinFromRepo`) — is refused: there is nothing to pin to, and
+ *  its `.git` is never followed. Any other path is a tree Briefy did not cut, the developer's own, whose config is
+ *  theirs: git runs there with the same program keys closed. */
 export const daemonGit = async (path: string, args: readonly string[], io: Io = {}): Promise<Result<string, Error>> => {
   const at = resolve(path);
-  const pin = pins.get(at);
+  const held = await heldAt(at);
+  if (held === undefined) return (await cutByBriefy(at)) ? err(new Error(`${SIGNPOST_MOVED}: ${UNVOUCHED}`)) : runIn(['-C', at, ...WORKER_CLOSED, ...args], {}, io);
+  const { root, pin } = held;
   if (pin === null) return err(new Error(`${SIGNPOST_MOVED}: ${UNVOUCHED}`));
-  if (pin === undefined) return runIn(['-C', at, ...WORKER_CLOSED, ...args], {}, io);
-  const moved = signpostMoved(at, pin);
+  const moved = signpostMoved(root, pin);
   if (moved !== null) return err(new Error(`${SIGNPOST_MOVED}: ${moved}`));
-  const taken = await storeTakenIn(at, pin, WORKER_CLOSED);
+  const taken = await storeTakenIn(root, pin, WORKER_CLOSED);
   if (!taken.ok) return taken;
-  return runIn([...WORKER_CLOSED, ...args], { cwd: at, env: { GIT_DIR: pin.gitdir, GIT_COMMON_DIR: pin.common, GIT_WORK_TREE: at } }, io);
+  return runIn([...WORKER_CLOSED, ...args], { cwd: at, env: { GIT_DIR: pin.gitdir, GIT_COMMON_DIR: pin.common, GIT_WORK_TREE: root } }, io);
 };
 
 /** How one call runs, for the readers that need more than a trimmed line: `raw` hands stdout back as git wrote it
