@@ -165,12 +165,6 @@ const sortOne = async (s: Sorting, rel: string, plan: Plan): Promise<void> => {
   else plan.move.push(name);
 };
 
-/** Git lists a folder whose every file it ignores and each of those files too: the folder alone is enough. */
-const topmost = (listed: readonly string[]): readonly string[] => {
-  const folders = listed.filter(isFolder);
-  return listed.filter((rel) => !folders.some((f) => f !== rel && rel.startsWith(f)));
-};
-
 /** Whether the error is the system's `code`. */
 export const coded = (e: Error, code: string): boolean => 'code' in e && e.code === code;
 
@@ -236,7 +230,7 @@ const setIgnoredAside = async (path: string, git: Git): Promise<Result<Aside, Er
   if (!listed.ok) return err(new Error(`what git ignores in it could not be listed: ${listed.error.message}`));
   const cut = cutOf((await atCut(path)) ?? []);
   const plan: Plan = { move: [], left: [] };
-  for (const rel of topmost(listed.value)) await sortOne({ root: path, cut, git }, rel, plan);
+  for (const rel of listed.value) await sortOne({ root: path, cut, git }, rel, plan);
   const count: Count = { files: 0, bytes: 0, atLeast: false };
   const went: string[] = [], failed: Left[] = [];
   if (plan.move.length === 0) return ok({ root: path, folder: '', moved: [], ...count, left: plan.left, failed });

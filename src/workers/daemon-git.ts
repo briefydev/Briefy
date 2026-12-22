@@ -323,7 +323,7 @@ export const daemonGit = async (path: string, args: readonly string[], io: Io = 
 };
 
 /** Git over a worker's tree with a store of Briefy's: stdout as git wrote it. */
-export type StoreGit = (args: readonly string[]) => Promise<Result<string, Error>>;
+export type StoreGit = (args: readonly string[], bounds?: Bounds) => Promise<Result<string, Error>>;
 
 /** **A worker's tree read with an empty store of Briefy's**, for a checkout whose own git is gone or refused (its repo
  *  moved or deleted, its `.git` gone with a removal that stopped partway). `GIT_DIR` is pinned to that store, so what
@@ -335,7 +335,7 @@ export const withEmptyStore = async <T>(path: string, use: (run: StoreGit) => Pr
   try {
     const made = await runIn(['init', '--bare', '-q', store.value], {}, {});
     if (!made.ok) return made;
-    return await use((args) => runIn([...WORKER_CLOSED, ...args], { cwd: path, env: { GIT_DIR: store.value, GIT_WORK_TREE: path } }, { raw: true }));
+    return await use((args, bounds = {}) => runIn([...WORKER_CLOSED, ...args], { cwd: path, env: { GIT_DIR: store.value, GIT_WORK_TREE: path } }, { ...bounds, raw: true }));
   } finally {
     await removeTree(store.value);
   }
@@ -347,6 +347,8 @@ export const withEmptyStore = async <T>(path: string, use: (run: StoreGit) => Pr
  *  snapshots, `room-ledger.ts`: your staging is never touched), and the two bounds are the caller's own, as they
  *  were before it came through here. */
 type Io = { readonly raw?: boolean; readonly input?: string; readonly index?: string; readonly maxBuffer?: number; readonly timeout?: number; /** Only stdout's NUL-separated records matching this pattern are answered (`spawn-wire.ts keep`). */ readonly keep?: string };
+/** A listing's own bounds: how much git may write, and which records cross back. */
+export type Bounds = Pick<Io, 'maxBuffer' | 'keep'>;
 
 const runIn = async (args: readonly string[], where: { readonly cwd?: string; readonly env?: Record<string, string> }, io: Io): Promise<Result<string, Error>> => {
   const { input, raw, index, ...bounds } = io;
