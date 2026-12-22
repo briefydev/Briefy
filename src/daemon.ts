@@ -71,6 +71,8 @@ import { reapEarlierLife, reapOnEnd, workingDaemon } from './workers/reap.js';
 import { ownChildren, sweepEvery } from './workers/owned.js';
 import type { Config } from './core/config.js';
 import { taskIn, type Store } from './memory/store.js';
+import { endLeftTurns } from './memory/left-turns.js';
+import { SHUT_UNDER } from './harness/turn.js';
 
 /** How long a repo folder has to answer an `opendir` at boot before it is stepped around. Long enough that a
  *  cold spinning disk is not called stuck, short enough that one dead folder does not delay the boot. */
@@ -171,6 +173,9 @@ const start = async (standing: (folder: string) => number, windows: () => number
   // And kept, so a later reader knows when this daemon was down (`up-marks.ts`): its boot, the slots this life starts
   // with, then a beat every ten minutes — before any repo attaches, so no resumed task moves the slots ahead of it.
   sweepEvery(log); const up = keepUpMarks({ bus, slots: shared.value.slots });
+  // And no turn a killed daemon left open stays open (`memory/left-turns.ts`): ended here, before this life begins one.
+  const leftTurns = endLeftTurns(shared.value.store, bus, SHUT_UNDER);
+  if (!leftTurns.ok) log(`the turns the last daemon left open could not be ended: ${leftTurns.error.message}`);
   reapOnEnd({ bus, worktreeOf: (id) => taskIn(shared.value.store, id)?.worktree ?? null, log });
   const first = await attachRepo(shared.value, { cwd, db: paths.db, workers: 'cold' });
   if (!first.ok) {
