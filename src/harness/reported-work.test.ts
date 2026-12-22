@@ -8,7 +8,7 @@ import { BRIEFY_COAUTHOR } from '../workers/coauthor.js';
 import { commitFiles, fixtureRepo, gitIn, headSha, workedCheckout } from '../workers/fixture.js';
 import { advanceBranch } from '../workers/head.js';
 import { unjailed } from '../workers/jail.js';
-import { emptyCheckpoint, emptyReport, NO_REPORT, type WorkerOutput } from '../workers/report.js';
+import { emptyCheckpoint, emptyReport, NO_REPORT, proseReport, type WorkerOutput } from '../workers/report.js';
 import type { Capability, WorkerEvent } from '../workers/adapter.js';
 import { keepReported, salvaged } from './salvage.js';
 import { leg } from './legs.js';
@@ -25,16 +25,16 @@ const reportedTask = async (o: { readonly mode?: Mode; readonly answer?: true; r
   const h = bootHarness(repo), mode = o.mode ?? 'implement';
   onTestFinished(() => { h.store.close(); });
   h.store.ensureTask('7', 'Update a.txt', mode);
-  let ending: WorkerOutput | null = emptyReport({ summary: 'Keep the update' });
+  let ending: WorkerOutput | null = emptyReport({ summary: 'Keep the update' }), source: 'prose' | undefined;
   const p = { ...legProgress('7', {
     taskId: '7', worktree: w, mode, adapter: SCRIPTED.id, model: 'chosen-model', jail: unjailed(), port: 0, warm: false,
     ...(o.answer === undefined ? {} : { answer: o.answer }),
     worker: {
       id: 'report-worker', capability: o.capability ?? SCRIPTED, interrupt: () => Promise.resolve(), close: () => Promise.resolve(),
-      async *send(): AsyncGenerator<WorkerEvent> { await Promise.resolve(); yield ending === null ? { type: 'error', message: NO_REPORT } : { type: 'output', output: ending }; },
+      async *send(): AsyncGenerator<WorkerEvent> { await Promise.resolve(); yield ending === null ? { type: 'error', message: NO_REPORT } : { type: 'output', output: ending, ...(source === undefined ? {} : { source }) }; },
     },
   }), briefId: 'signed-brief' };
-  return { h, p, repo, w, send: (output: WorkerOutput | null = ending) => { ending = output; return leg(h, p, { input: 'Update a.txt', onAlert: () => undefined }); } };
+  return { h, p, repo, w, send: (output: WorkerOutput | null = ending, from?: 'prose') => { ending = output; source = from; return leg(h, p, { input: 'Update a.txt', onAlert: () => undefined }); } };
 };
 
 it('saves before normalizing the report, keeps file notes, follows HEAD and runs no checkout hooks', async () => {
@@ -133,14 +133,33 @@ it('retains checkpoint work on disk and saves it at the next reported ending', a
   expect(gitIn(t.w.path, ['show', 'HEAD:a.txt'])).toBe('from the checkpoint');
 });
 
+/** Every filing but implement: a session whose answer is its product. */
+const READ_FILINGS = [{ mode: 'review' as const }, { answer: true as const }, { mode: 'run' as const }, { mode: 'investigate' as const }, { mode: 'browse' as const }];
+
 // Only an implement task claims committed work (`verify.ts`, `task-completion.ts completionTidy`): a run task that
 // changed a lockfile, an investigation or a browse reports and commits nothing, as a review and an answer do.
-it.each([{ mode: 'review' as const }, { answer: true as const }, { mode: 'run' as const }, { mode: 'investigate' as const }, { mode: 'browse' as const }])('does not commit for a session that commits nothing: %j', async (options) => {
+it.each(READ_FILINGS)('does not commit for a session that commits nothing: %j', async (options) => {
   const t = await reportedTask(options);
   writeFileSync(join(t.w.path, 'a.txt'), 'left for the read-only verifier\n');
   await t.send();
   expect(headSha(t.w.path)).toBe(t.w.base);
   expect(readFileSync(join(t.w.path, 'a.txt'), 'utf8')).toContain('left for the read-only verifier');
+});
+
+// A local model answered a read-only task in prose and left nothing in git, so its answer was refused as no report.
+it.each(READ_FILINGS)('takes an answer in prose as the report of a session whose answer is its product: %j', async (options) => {
+  const t = await reportedTask(options);
+  const answer = proseReport(['The retry lives in src/net.ts:40. It tries three times.']);
+  const ran = await t.send(answer, 'prose');
+  expect(ran.error).toBeNull();
+  expect(ran.output).toMatchObject({ kind: 'report', summary: 'The retry lives in src/net.ts:40.', confidence: 0 });
+  expect(headSha(t.w.path)).toBe(t.w.base);
+});
+
+it('ends an implement leg that answered in prose and left no work unreported', async () => {
+  const t = await reportedTask();
+  const ran = await t.send(proseReport(['I added the retry.']), 'prose');
+  expect([ran.output, ran.error]).toEqual([null, NO_REPORT]);
 });
 
 // A good report must not fail on a path `git add` refuses: the worker's own commit used to carry each of these. The

@@ -401,8 +401,16 @@ type Tree = { readonly path: string; readonly base: string };
 /** What a leg's output comes to at the one boundary every worker passes: the worker's own words, and the files its
  *  report names read from its commits (`committed.ts`). */
 type ReportSave = { readonly beforeReport?: (report: Report) => Promise<Result<unknown, string>> };
-const normalized = async (event: Extract<WorkerEvent, { type: 'output' }>, o: { readonly tree: Tree } & ReportSave): Promise<WorkerEvent> => {
-  if (event.source === 'prose' && !await workLeft(o.tree)) return NO_REPORT_ERROR;
+
+/** **A leg whose answer is its whole product**: only an implement task's work is committed and landed
+ *  (`harness/salvage.ts keepReported`). A review, an investigation, a run or browse task, and an answer session
+ *  leave nothing in git to judge, so a report written from their words stands without it. */
+export const answersOnly = (o: { readonly mode: Mode; readonly answer?: true | undefined }): boolean => o.mode !== 'implement' || o.answer === true;
+
+/** `answersOnly`: set for a leg whose words stand as its report with no work left in git. */
+type Normalize = { readonly tree: Tree; readonly answersOnly?: boolean } & ReportSave;
+const normalized = async (event: Extract<WorkerEvent, { type: 'output' }>, o: Normalize): Promise<WorkerEvent> => {
+  if (event.source === 'prose' && o.answersOnly !== true && !await workLeft(o.tree)) return NO_REPORT_ERROR;
   const kept = event.output.kind === 'report' ? await o.beforeReport?.(event.output) : undefined;
   if (kept !== undefined && !kept.ok) return { type: 'error', message: `reported work was not committed: ${kept.error}` };
   return { ...event, output: await keptWithCommits(event.output, o.tree) };
@@ -419,7 +427,7 @@ const sending = (o: { readonly salvage?: boolean; readonly nativeUsage?: SendOpt
   };
   return Object.keys(settings).length === 0 ? undefined : settings;
 };
-export async function* reportingEvents(worker: Pick<Worker, 'send'>, input: string, o: { readonly signal: AbortSignal; readonly tree: Tree; readonly salvage?: boolean; readonly nativeUsage?: import('../core/native-usage.js').NativeUsageSink; readonly nativeRequest?: SendOptions['nativeRequest']; readonly invocation?: SendOptions['invocation']; readonly callRoom?: SendOptions['callRoom'] } & ReportSave): AsyncIterable<WorkerEvent> {
+export async function* reportingEvents(worker: Pick<Worker, 'send'>, input: string, o: Normalize & { readonly signal: AbortSignal; readonly salvage?: boolean; readonly nativeUsage?: import('../core/native-usage.js').NativeUsageSink; readonly nativeRequest?: SendOptions['nativeRequest']; readonly invocation?: SendOptions['invocation']; readonly callRoom?: SendOptions['callRoom'] }): AsyncIterable<WorkerEvent> {
   for await (const event of worker.send(input, o.signal, undefined, sending(o))) {
     yield event.type === 'output' ? await normalized(event, o) : event;
   }
@@ -479,8 +487,9 @@ export const emptyReport = (over: Partial<Report> = {}): Report => ({ kind: 'rep
 
 const PROSE_NOTE = 'Briefy read this report from the worker’s answer in prose: it gave none in the report schema.';
 /** **A worker's last words in prose, as its report**: a model that answers without the schema, even when asked again,
- *  may still have done the work. The words are kept whole in notes; at the report boundary it stands only on work left
- *  to judge, and its files are read from its commits (`committed.ts`). Confidence 0, as a report written from git has: the repo's checks judge it, and a review given in
+ *  may still have done the work. The words are kept whole in notes; at the report boundary it stands on work left to
+ *  judge, or as the answer of a leg whose answer is its product (`answersOnly`), and its files are read from its commits
+ *  (`committed.ts`). Confidence 0, as a report written from git has: the repo's checks judge it, and a review given in
  *  prose never passes as a clean one (`harness/reviewed.ts`). Null where none of it is prose. */
 export const proseReport = (said: readonly string[]): Report | null => {
   const texts = said.map((t) => t.trim()).filter((t) => t !== '');

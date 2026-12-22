@@ -14,7 +14,7 @@ import { filesHolding, riskOf } from '../core/secrets.js';
 import { keysHeld } from '../providers/keys.js';
 import { taskTrace } from '../workers/coauthor.js';
 import { daemonGit } from '../workers/daemon-git.js';
-import { emptyReport, NO_REPORT, type Report } from '../workers/report.js';
+import { answersOnly, emptyReport, NO_REPORT, type Report } from '../workers/report.js';
 import { ensureCommitIdentity, IDENTITY_FAILED, ownPaths, uncommittedWork } from '../workers/worktree.js';
 import { keepRulesOut, leftAlone } from '../workers/rules-files.js';
 import { cased, recentSubjects, styleOf, subjectFits, SUBJECT_MAX, type SubjectStyle } from '../workers/subject-style.js';
@@ -227,7 +227,7 @@ const sayChanged = async (o: { readonly store: Pick<Store, 'events' | 'task'>; r
 export const keepReported = async (o: { readonly store: Pick<Store, 'byKind' | 'events' | 'task'>; readonly bus: EventBus }, p: Pick<Progress, 'lease' | 'mode' | 'taskId' | 'briefId'>, report: Report, signal: AbortSignal): Promise<Result<string | null, string>> => {
   // Only an implement task claims committed work (`verify.ts`, `task-completion.ts completionTidy`): a run task's
   // changed lockfile, an investigation's notes or a browse's downloads are reported, never committed and landed.
-  if (p.mode !== 'implement' || p.lease.answer === true) return tryCatch(() => sayChanged(o, p)).then(() => ok(null));
+  if (answersOnly({ mode: p.mode, answer: p.lease.answer })) return tryCatch(() => sayChanged(o, p)).then(() => ok(null));
   const credit = await leasedCredit({ ...o, repo: p.lease.worktree.repo }, p.taskId);
   const lines = credit.attribution === 'none' ? [] : [taskTrace(p.taskId), `Briefy-Brief: ${p.briefId}`, ...(credit.attribution === 'model' ? [`Briefy-Model: ${p.lease.model ?? p.lease.adapter}`] : [])];
   const message = await wordedBy(p, report, (text) => withCredit(withTrailers(text, lines), credit));

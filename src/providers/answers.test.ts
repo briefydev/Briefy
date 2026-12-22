@@ -1,20 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { err, ok, type Result } from '../core/result.js';
 import { answers } from './answers.js';
 import { offlineCandidate } from './offline.js';
 import { EMPTY_USAGE, type ChatRequest, type Provider, type StreamEvent } from './types.js';
 import type { Candidate } from './index.js';
 
-/** A row whose door says `events`, and what it was asked, and whether it was closed after. */
-const row = (id: string, events: readonly StreamEvent[]): { readonly c: Candidate; readonly asked: ChatRequest[]; readonly closed: () => number } => {
-  const asked: ChatRequest[] = [];
+/** A row whose door says `events` once `heard` settles, and what it was asked, on which signal, and whether it was closed after. */
+const row = (id: string, events: readonly StreamEvent[], heard: Promise<void> = Promise.resolve()): { readonly c: Candidate; readonly asked: ChatRequest[]; readonly signals: AbortSignal[]; readonly closed: () => number } => {
+  const asked: ChatRequest[] = [], signals: AbortSignal[] = [];
   let closed = 0;
   const provider: Provider = {
     id: 'openai', toolMode: 'dispatch', keepsHistory: false,
     close: () => { closed += 1; return Promise.resolve(); },
-    async *stream(req) { asked.push(req); await Promise.resolve(); yield* events; },
+    async *stream(req, signal) { asked.push(req); if (signal !== undefined) signals.push(signal); await heard; yield* events; },
   };
-  return { c: { ...offlineCandidate(), id, model: 'm', open: () => provider, sealed: () => provider }, asked, closed: () => closed };
+  return { c: { ...offlineCandidate(), id, model: 'm', open: () => provider, sealed: () => provider }, asked, signals, closed: () => closed };
 };
 
 describe('a picked model asked one word (prove before ready, 2026-12-11)', () => {
@@ -30,6 +30,17 @@ describe('a picked model asked one word (prove before ready, 2026-12-11)', () =>
     expect(await answers(r.c)).toEqual(err('HTTP 401: invalid api key'));
     expect(r.closed()).toBe(1);
     expect(await answers(row('none:offline', []).c)).toEqual(err('no model is signed in'));
+  });
+
+  // A local model still loading when the pick's clock ran out had its load aborted, and the chat's first turn loaded it again.
+  it('says a slow row did not answer in time, and lets its question run on to the word, unaborted, closing it after', async () => {
+    let word = (): void => undefined;
+    const r = row('ollama:m', [{ type: 'delta', text: 'ok' }], new Promise<void>((resolve) => { word = resolve; }));
+    expect(await answers(r.c, 1)).toEqual(err('no answer in 1 ms'));
+    expect([r.signals.length, r.signals[0]?.aborted, r.closed()]).toEqual([1, false, 0]);
+    word();
+    await vi.waitFor(() => { expect(r.closed()).toBe(1); });
+    expect(r.signals[0]?.aborted).toBe(false);
   });
 
   it('asks the installed CLI through its print door, by the model it was picked on', async () => {

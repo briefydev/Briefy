@@ -324,7 +324,9 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
 - **A worker that answers in prose is still checked.** A worker on an API key or a local model that ends with
   plain words instead of a report, even after being asked once more for one, has those words taken as its report
   when it left work: its changed files are read from its commits, and the repo's checks decide, as for any report.
-  With no work left, it stops without a report.
+  A task filed to read rather than build (investigate, review, run, browse, or a chat question a worker answers) has
+  its words taken as its report even with nothing changed, since the answer is the whole of its work; a review given
+  this way never counts as a clean one. An implement task with no work left stops without a report.
 - **A silent start has a limit.** A worker with no activity at the start of a turn is
   interrupted after five minutes; a card waiting on you holds the clock. Before work has begun, Briefy allows at most
   two silent attempts across the available routes, then reports the failure and waits for you. For **Add rate limiting
@@ -394,7 +396,9 @@ Ollama and any OpenAI-compatible server (`/model add <name> <url>`) work too; th
 Ollama lists a pulled model, Briefy's picker ends with one row that says how to get one. The picker and `briefy doctor`
 show the window Ollama will serve each local model at; Briefy's chat needs 32,768 tokens, so a smaller window, or one
 Ollama picks only as it loads the model (4,096 tokens with less than 23 GiB of GPU memory), is marked with the fix:
-start Ollama with `OLLAMA_CONTEXT_LENGTH=32768`. When the worker you chose for a role is not signed in inside Briefy,
+start Ollama with `OLLAMA_CONTEXT_LENGTH=32768`. A model you pick is asked one short question first; a local model
+that is still loading when 20 seconds have passed is said to have not answered yet, and the question runs on so the load
+finishes for your first line rather than starting again. When the worker you chose for a role is not signed in inside Briefy,
 no longer here, or on an API key you switched off, `/model` says which, and before work runs on another model a card
 asks whether it may, also where nothing else is named for the role and the work would go to the first worker signed
 in. The answer holds for that role moving onto that model in that folder; a move onto another model
