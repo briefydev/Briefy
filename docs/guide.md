@@ -346,9 +346,10 @@ Ollama and any OpenAI-compatible server (`/model add <name> <url>`) work too; th
 Ollama lists a pulled model, Briefy's picker ends with one row that says how to get one. The picker and `briefy doctor`
 show the window Ollama will serve each local model at; Briefy's chat needs 32,768 tokens, so a smaller window, or one
 Ollama picks only as it loads the model (4,096 tokens with less than 23 GiB of GPU memory), is marked with the fix:
-start Ollama with `OLLAMA_CONTEXT_LENGTH=32768`. When the worker you chose for a role is not signed in inside Briefy
-or no longer here, `/model` says which, and before work runs on another model a card asks once per folder whether it
-may; `/role worker auto` runs it on what is here. `/model` opens the picker, one
+start Ollama with `OLLAMA_CONTEXT_LENGTH=32768`. When the worker you chose for a role is not signed in inside Briefy,
+no longer here, or on an API key you switched off, `/model` says which, and before work runs on another model a card
+asks whether it may. The answer holds for that role moving onto that model in that folder; a move onto another model
+asks again. `/role worker auto` runs it on what is here. `/model` opens the picker, one
 tab per role; `/models` prints every model and what each role runs on, including the model smaller tasks run on;
 `/role reviewer <model>` changes one.
 
