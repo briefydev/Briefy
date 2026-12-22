@@ -151,7 +151,7 @@ const checkRoom = async (o: Pick<DoneDeps, 'store' | 'say'>, l: Leased, row: Tas
  *  reply — a question asked after the work ("where did my changelog go?") made the card's `claimed:` its answer. No
  *  turn that changed a file said anything (no ledger, a CLI whose hooks carry no reply): the last reply, as before. */
 const workSaid = async (room: Pick<Leased['worktree'], 'path' | 'branch' | 'repo'>, last: string): Promise<string> => {
-  const turns = await readTurns(room);
+  const turns = (await readTurns(room)) ?? [];
   for (const t of [...turns].reverse()) if (t.undone === null && t.said !== '' && (await turnChanged(room, t))) return t.said;
   return last;
 };

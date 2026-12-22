@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { gitSync, headSha, tempDir, workedCheckout } from '../workers/fixture.js';
 import { RULES_FILES } from '../workers/rules-files.js';
+import { err } from '../core/result.js';
 import { readTurns, sweepLedgers, turnLedger, turnRef } from './room-ledger.js';
 
 const put = (dir: string, file: string, text: string): void => {
@@ -98,7 +99,7 @@ describe('the turn ledger (rooms P2, task row 6)', () => {
     await ledger.asked('first\n\nwith a second paragraph');
     await ledger.ended();
     const again = await readTurns(w);
-    expect(again.map((t) => [t.n, t.asked, t.after !== null])).toEqual([[1, 'first\n\nwith a second paragraph', true]]);
+    expect(again?.map((t) => [t.n, t.asked, t.after !== null])).toEqual([[1, 'first\n\nwith a second paragraph', true]]);
     gitSync(repo, ['update-ref', 'refs/briefy/room/feat/gone/1/before', headSha(repo)]);
     await sweepLedgers(repo);
     expect(gitSync(repo, ['for-each-ref', '--format=%(refname)', 'refs/briefy/room/'])).toBe([turnRef('feat/kept', 1, 'after'), turnRef('feat/kept', 1, 'before')].join('\n'));
@@ -116,7 +117,7 @@ describe('the turn ledger (rooms P2, task row 6)', () => {
     expect((await ended)?.said).toBe('wrote a.txt\n\nand a test for it');
     await ledger.asked('go on');
     await ledger.ended();
-    expect((await readTurns(w)).map((t) => [t.asked, t.said])).toEqual([['add a.txt', 'wrote a.txt\n\nand a test for it'], ['go on', '']]);
+    expect((await readTurns(w))?.map((t) => [t.asked, t.said])).toEqual([['add a.txt', 'wrote a.txt\n\nand a test for it'], ['go on', '']]);
   });
 
   // The owner's agent answered a phone's `Hi` and its turn kept no word (2026-11-30): the end is heard first, the word after.
@@ -136,6 +137,16 @@ describe('the turn ledger (rooms P2, task row 6)', () => {
     expect([turn?.said, turn?.after === ended?.after]).toEqual(['wrote a.txt', false]);
     expect(gitSync(w.repo, ['diff', '--name-only', `${turn?.before ?? ''}..${turn?.after ?? ''}`])).toBe('a.txt');
     // After a restart it is read back from the ref.
-    expect((await readTurns(w)).map((t) => [t.asked, t.said])).toEqual([['add a.txt', 'wrote a.txt']]);
+    expect((await readTurns(w))?.map((t) => [t.asked, t.said])).toEqual([['add a.txt', 'wrote a.txt']]);
+  });
+
+  it('reads turns git could not list as unread, never as none: no turn is numbered over a kept one, nothing undone', async () => {
+    const { w } = await workedCheckout('feat/unlisted');
+    const unlisted = { ...w, repo: join(w.path, 'no-such-repo') };
+    expect(await readTurns(unlisted)).toBeNull();
+    const ledger = turnLedger(unlisted);
+    await ledger.asked('first');
+    expect(await ledger.undo(null)).toEqual(err('this room’s turns could not be read, so nothing was undone'));
+    expect(gitSync(w.repo, ['for-each-ref', 'refs/briefy/room/feat/unlisted/'])).toBe('');
   });
 });

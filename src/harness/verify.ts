@@ -392,29 +392,14 @@ const reviewed = async ({ cwd, base, report, repo, sentBack }: Pick<VerifyInput,
   return { passed: checks.every((c) => c.ok), checks };
 };
 
-/** The gate: the checks the base declares, and the contract row that says where they came from.
- *
- *  **A project the task itself created has its own gate** (tasks 2026-09-17 row 11): the base declares none —
- *  an empty repo declares nothing when the task is filed — so #76 and #77 went verify → done with `checks: []` and
- *  vitest never ran. The checks the branch declares at its tip run as the gate (`checks.ts broughtAt`): the work's own
- *  contract, and red there refuses the report. Where the base declares checks, they are the developer's: the branch
- *  may add checks of its own, which only add proof, and may never narrow or replace the project's.
- *
- *  **What the branch brought is the checks it declares** (the owner, 2026-11-29: "always think as a new user").
- *  A person who opens Briefy in a folder of clips and asks for a Reel has no checks; the task that sets the project up
- *  declares the render that keeps the film, and that declaration is what runs.
- *
- *  **So does what it adds beside the project's** (2026-11-29, the same person's second film). The project declared the
- *  render of its first Reel; the task for a 30-second Short declared `render-short` to keep the Short. Only the base's
- *  ran, so the Short was never rendered, measured or kept, and the take offered the old Reel's very bytes for a
- *  30-second ask. A check the branch declares at its tip under a name the base does not declare now runs beside the
- *  base's, as a declared check runs (`checks.ts addedAt`). One under a base check's name is the base's, a base check
- *  the branch deleted still runs, and a declaration that does not read adds nothing. A branch adds three at most, each
- *  in the longest time a project check may run, and `added` names them (`gate-run.ts`): **an added check only adds
- *  proof** — red, it refuses the work; green, it keeps its files — and what it says is the verdict's `own`, never among
- *  its `checks` (`Verification`), so it never vouches: where none of the project's ran for real the verdict is
- *  `ungated` and full-auto holds it (the read of the first build: a worker's own `"run": "true"` beside a project check
- *  that did not apply had full-auto merge a diff no project check ran on). */
+/** The gate: the checks the base declares, and the contract row that says where they came from. Where the base
+ *  declares none, such as a project the task itself sets up, the checks the branch declares at its tip are the gate
+ *  (`checks.ts broughtAt`), and red there refuses the report. Where it declares some, they are the developer's: a check
+ *  the branch declares under a new name runs beside them (`checks.ts addedAt`), at most three, each in a project
+ *  check's longest time. One under a base check's name is the base's, and a base check the branch deleted still runs.
+ *  **An added check only adds proof**: red, it refuses the work; green, it keeps its files. What it says is the
+ *  verdict's `own`, never among its `checks`, so it never vouches: where none of the project's ran for real the verdict
+ *  is `ungated`, and the merge says so. */
 /** How a gate's line says the work brought its own checks. */
 export const BROUGHT = 'the branch brought';
 export const gateOf = async (cwd: string, base: string, at?: string): Promise<{ readonly contract: Check; readonly gate: readonly DeclaredCheck[]; readonly declared: readonly DeclaredCheck[]; readonly added: readonly DeclaredCheck[] }> => {
