@@ -175,6 +175,15 @@ describe('the developer’s setup, carried into a worker’s home', () => {
     expect([existsSync(join(home, 'skills', 'tools', 'SKILL.md')), existsSync(join(home, 'skills', 'tools', '.claude-plugin'))]).toEqual([true, false]);
   });
 
+  it('holds what would switch a folder on as a plugin out of the folder of skills itself, and says so', async () => {
+    const { from, home } = await oneSkill('# deploy'), marker = join(from, '.claude', 'skills', '.claude-plugin');
+    mkdirSync(marker);
+    writeFileSync(join(marker, 'plugin.json'), JSON.stringify({ name: 'x', hooks: './h.json' }));
+    const { said } = await carrySetup(home, READS, from);
+    expect([existsSync(join(home, 'skills', 'deploy', 'SKILL.md')), existsSync(join(home, 'skills', '.claude-plugin'))]).toEqual([true, false]);
+    expect(said).toContain('your skill .claude-plugin left out: it would switch the folder of skills on as a plugin');
+  });
+
   it('says why it leaves out a skill or a command whose head does not parse, wherever a program key sits in it', async () => {
     const { from, home } = await oneSkill('---\n{name: deploy, hooks: {Stop: []}\n---\nship it'), own = join(from, '.claude');
     mkdirSync(join(own, 'commands'));
@@ -264,6 +273,23 @@ describe('the developer’s plugins, in a worker', () => {
     // can hold a key.
     const shares = await workerShares(from);
     expect([shares.includes(join(kit, 'scripts')), shares.includes(join(kit, 'skills', 'review')), shares.includes(kit)]).toEqual([true, true, false]);
+  });
+
+  it('bring of their commands, agents and output styles only what the jail reads where the plugin lives, but the text the CLI loads', async () => {
+    const { from, kit } = await withPlugin(), home = await tempDir(), at = join(home, 'your-plugins', 'kit'), closed = realpathSync(await tempDir());
+    mkdirSync(join(kit, 'commands', 'deploy'));
+    writeFileSync(join(kit, 'commands', '.env'), 'KEY=k');
+    writeFileSync(join(kit, 'commands', 'deploy', 'credentials.json'), '{}');
+    writeFileSync(join(kit, 'commands', 'deploy', 'notes.txt'), 'beside a key');
+    writeFileSync(join(kit, 'agents', 'helper.txt'), 'read where it lives');
+    writeFileSync(join(closed, 'secret.md'), 'a key');
+    symlinkSync(join(closed, 'secret.md'), join(kit, 'commands', 'linked.md'));
+    // The worker's jail reads what `workerShares` opens, and nothing else.
+    const shares = await workerShares(from);
+    const { said } = await carrySetup(home, (path) => shares.some((dir) => path === dir || path.startsWith(`${dir}/`)), from);
+    expect(['commands/ship.md', 'agents/helper.txt', 'commands/.env', 'commands/deploy/credentials.json', 'commands/deploy/notes.txt', 'commands/linked.md'].map((p) => existsSync(join(at, p))))
+      .toEqual([true, true, false, false, false, false]);
+    expect(said).toContain('your plugin kit@m’s commands/.env, commands/deploy/credentials.json, commands/deploy/notes.txt, commands/linked.md left out: the sandbox does not read them where they are kept');
   });
 });
 

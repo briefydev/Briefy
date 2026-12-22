@@ -539,7 +539,7 @@ export type RoomNews =
   /** What its CLI says it has left — its context and its plan's windows (task row 115, `room-meter.ts`). */
   | { readonly kind: 'meter'; readonly meter: Meter }
   | { readonly kind: 'exit'; readonly code: number | null; readonly said: string }
-  /** What its home was made ready without (`RoomDoor.prepare`), said on its row before its CLI starts. */
+  /** What its home was made ready without (`RoomDoor.prepare`): kept on its row while its CLI runs. */
   | { readonly kind: 'setup'; readonly said: string }
   /** The daemon's own, never a holder's (scale step 3, `keeper-move.ts`): the room is idle on a holder of an older
    *  protocol — close it there and open it on its session in this daemon's. */

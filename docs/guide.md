@@ -214,15 +214,16 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   command or agent that declares hooks or MCP servers of its own or whose front matter does not read as one YAML
   mapping, and one the repo links in from outside its checkout. Each plugin you enabled comes as its skills, commands,
   agents and output styles alone, under its own name; where they name the plugin's own folder, they name the one it is
-  installed in, read where it is. Nothing else of it loads in a worker: its hooks, settings, MCP and language servers and the rest
+  installed in, read where it is. Of those folders a worker gets the files the CLI loads, and any other file only where
+  the sandbox reads it in the plugin's own folder. Nothing else of it loads in a worker: its hooks, settings, MCP and language servers and the rest
   of its manifest stay out. Your `env` values and allow rules are left out too, since every command and edit is still
   Briefy's to rule on. `/context add` names one more server for every worker. Your skills are read where you keep
   them, never copied, in a worker and in a room: each skill's folder is opened to the sandbox to read, never to write,
   and a change you make reaches the next one opened. A file in it named like a key or a login stays closed, with the
   files beside it. A worker loads the `SKILL.md` it checked when it started, so a skill that later gains hooks does
   not run them there. What a worker leaves out of your setup, and why, is the first row of its first turn in the
-  task's pane, and is in the log. What a room's sandbox does not read of your skills is said on the room's row as it
-  opens.
+  task's pane, and is in the log. What a room's sandbox does not read of your skills is said on the room's row, and
+  stays there while its CLI runs, also after Briefy restarts.
 - **The Codex worker reads your own skills** where you keep them (your Codex home's `skills` folder, and
   `.agents/skills` in your home), in the same way, and says on its first turn what it could not take.
 - **Packs hand a worker the know-how its work needs.** You may have no skill for a film, a workbook or a deck. Every

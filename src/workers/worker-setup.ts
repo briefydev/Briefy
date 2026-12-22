@@ -7,8 +7,8 @@
 // holds, which the jail reads and never writes (`workerShares`), with its `SKILL.md` written from the text checked here.
 // Measured on the CLI 2.1.325 with a stand-in config: of a skill it reads only its own `SKILL.md`, a link in it to a
 // file or a folder is followed, and a `.claude-plugin` at its top switches it on as a plugin, hooks and all; one deeper
-// switches nothing, and a `SKILL.md` deeper is no skill. So that entry is never linked, and the CLI, which reloads a
-// skill that changes, loads the text that was checked.
+// switches nothing, and a `SKILL.md` deeper is no skill. So that entry is never linked, at a skill's top nor at the top
+// of the folder of skills, and the CLI, which reloads a skill that changes, loads the text that was checked.
 //
 // **Your hooks run in the jail.** The CLI itself runs outside it, and only a command it starts through its shell prefix
 // goes in: a bash command hook with no `args` (`inJail`). One with `args` or run by PowerShell is started directly, and
@@ -151,9 +151,26 @@ const foldersIn = async (at: string): Promise<readonly string[]> => {
   return [at, ...deeper.flat()];
 };
 
+/** Where `at` lies on disk when no link inside `dir`'s entry it is in leads elsewhere: that entry's own place, and the
+ *  rest of the way as written. */
+const placed = async (dir: string, at: string): Promise<string> => {
+  const [top = '', ...rest] = relative(dir, at).split(sep);
+  return join(await realpath(join(dir, top)), ...rest);
+};
+
+/** Whether `real` lies outside the folder `within`, where one is given. */
+const outside = (within: string | undefined, real: string): boolean => within !== undefined && real !== within && !real.startsWith(`${within}${sep}`);
+
+/** Whether the jail keeps the file `at` of `dir`, on disk at `real`, from a worker (`Copying` `reads`): one the CLI loads
+ *  only where it is reached through a link to what the jail does not read. */
+const unreadBy = async (o: Copying, dir: string, at: string, file: { readonly real: string; readonly loads: boolean }): Promise<boolean> =>
+  o.reads !== undefined && !o.reads(file.real) && (!file.loads || file.real !== (await placed(dir, at)));
+
 /** How `copyIn` takes a folder: whose it is, as its lines name it; given `within`, what lies outside it on disk stays out;
- *  `rewrite`, how each file's text is written for the worker, before it is checked. */
-type Copying = { readonly whose: string; readonly within?: string; readonly rewrite?: (text: string) => string };
+ *  `rewrite`, how each file's text is written for the worker, before it is checked; given `reads`, the jail's own reading
+ *  of a path, it is held to that as a skill is (`skill-links.ts`): a file the CLI loads comes but through a link to where
+ *  the jail does not read, and any other only where the jail reads it where it lives. */
+type Copying = { readonly whose: string; readonly within?: string; readonly rewrite?: (text: string) => string; readonly reads?: (path: string) => boolean };
 
 /** **Each of `names` in `dir` copied into `to`**, replaced whole, less what starts a program of its own and what lies
  *  outside `within`. A `.md` file is written from the text checked, never copied after it; a link is copied as what it
@@ -161,17 +178,22 @@ type Copying = { readonly whose: string; readonly within?: string; readonly rewr
  *  `PLUGIN`, so each is found and removed in the copy, where nothing else writes. Returns what could not be copied, and
  *  what stays out. */
 const copyIn = async (dir: string, to: string, names: readonly string[], o: Copying): Promise<readonly string[]> => {
-  const out: string[] = [];
+  const out: string[] = [], unread: string[] = [];
   const rides = async (at: string, dest: string): Promise<boolean> => {
     const found = await tryCatch(() => stat(at));
     if (!found.ok) return false;
-    const real = o.within === undefined ? '' : await realpath(at);
-    if (o.within !== undefined && real !== o.within && !real.startsWith(`${o.within}${sep}`)) {
+    const real = await realpath(at);
+    if (outside(o.within, real)) {
       out.push(`${o.whose}${relative(dir, at)} left out: it links outside the repo`);
       return false;
     }
     // The CLI may read `.MD` as its own: the extension is matched whatever its case.
-    if (!found.value.isFile() || extname(at).toLowerCase() !== '.md') return true;
+    const loads = found.value.isFile() && extname(at).toLowerCase() === '.md';
+    if (!found.value.isDirectory() && (await unreadBy(o, dir, at, { real, loads }))) {
+      unread.push(relative(dir, at));
+      return false;
+    }
+    if (!loads) return true;
     const text = (o.rewrite ?? ((t: string) => t))(await readFile(at, 'utf8'));
     const why = headBars(text);
     if (why === null) await writeFile(dest, text, { flag: 'wx' });
@@ -190,7 +212,7 @@ const copyIn = async (dir: string, to: string, names: readonly string[], o: Copy
     const gone = await tryCatch(() => rm(copy, { recursive: true, force: true }));
     return [gone.ok ? `${o.whose}${name} left out: ${done.error.message}` : `${o.whose}${name} stays as an earlier worker left it: ${gone.error.message}`];
   }));
-  return [...each.flat(), ...out];
+  return [...each.flat(), ...out, ...(unread.length === 0 ? [] : [`${o.whose}${unread.sort().join(', ')} left out: the sandbox does not read them where they are kept`])];
 };
 
 /** Where a worker's copies of your plugins go in its home, replaced whole for each worker. */
@@ -216,7 +238,7 @@ const carryPlugin = async (p: OwnPlugin, to: string, reads: (path: string) => bo
   const whose = `your plugin ${p.id}`, rewrite = rootedAt(p.dir);
   const [entries, copied, skills, manifest] = await Promise.all([
     readdir(p.dir),
-    copyIn(p.dir, to, PARTS.filter((part) => part !== SKILLS), { whose: `${whose}’s `, rewrite }),
+    copyIn(p.dir, to, PARTS.filter((part) => part !== SKILLS), { whose: `${whose}’s `, rewrite, reads }),
     laySkills(join(p.dir, SKILLS), join(to, SKILLS), { reads, vet: headBars, unlinked: [PLUGIN], whose: `${whose}’s skill`, rewrite }),
     objectIn(join(p.dir, PLUGIN, MANIFEST)),
   ]);
