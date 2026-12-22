@@ -503,6 +503,16 @@ describe('a line said while the answer works, and an answer with no words (2026-
     expect(JSON.stringify(kept.at(-1))).not.toContain('"images"');
   });
 
+  it('keeps the line and how it ended when the first round fails, so the next line knows it was asked', async () => {
+    const kept: (readonly ChatMessage[])[] = [];
+    const failing: Provider = { ...rounds([], []), async *stream() { await Promise.resolve(); yield { type: 'error', message: 'overloaded_error' }; } };
+    await asked(failing, undefined, undefined, { cut: (messages) => { kept.push(messages); } });
+    expect(kept).toHaveLength(1);
+    expect(kept[0]?.map((m) => m.role)).toEqual(['user', 'assistant']);
+    expect(kept[0]?.[0]).toMatchObject({ content: 'which node?' });
+    expect(JSON.stringify(kept[0]?.[1])).toContain('overloaded_error');
+  });
+
   it('takes no line once it is being stopped, and keeps one it took before its vendor failed', async () => {
     for (const how of ['stopped', 'failed'] as const) {
       const stop = new AbortController(), sent: ChatRequest[] = [], kept: (readonly ChatMessage[])[] = [], inbox = ['also the docs'];
