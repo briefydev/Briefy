@@ -7,8 +7,8 @@ import { isAbsolute, join } from 'node:path';
 import { attempt } from '../core/result.js';
 import { covered, fitOf, scopedRun, scopedWith, takesTests, widerRun, type DeclaredCheck, type Form } from './checks.js';
 import { startupError, withCase, withFiles } from './red-alone.js';
-import { cutClean, noted, steadied, TEST_FILE, timeoutsAlone, type Alone } from './steady.js';
-import type { Check, Verification } from './verify.js';
+import { cutClean, steadied, TEST_FILE, timeoutsAlone, type Alone } from './steady.js';
+import type { Check } from './verify.js';
 import type { CheckExecution } from '../core/events.js';
 
 /** **A check killed at its cap timed out; it did not fail** — unless it named a failure first: that is a red, and the
@@ -281,14 +281,4 @@ export const scopedCheck = async (c: DeclaredCheck, form: PlannedForm | null, o:
   return { ...ran, ...(files.length === 0 ? {} : { picked: ran.picked ?? files }), execution: {
     ran: [...new Set(execution.ran)], setupFailed: [...new Set(execution.setupFailed)], leftOut: execution.leftOut,
   } };
-};
-
-/** A red of the goal's test subset, which Briefy picked: a note on the goal's line, never its red (owner, 2026-12-05). */
-export const SUBSET_NOTE = 'the goal’s test subset Briefy picked went red; the merge’s full run decides';
-/** A red of a test check that ran the goal's subset (`scoped`) is a note: the merge's full run decides. One that ran the
- *  declared full form — the scope unread, or the selection failed — stays red. */
-const subsetRed = (c: Check): boolean => c.tests === true && c.scoped === true && !c.ok;
-export const subsetNoted = (v: Verification): { readonly ran: readonly Check[]; readonly note: string } => {
-  if (!v.checks.some(subsetRed)) return { ran: v.checks, note: '' };
-  return { ran: v.checks.map((c) => (subsetRed(c) ? noted(c, SUBSET_NOTE) : c)), note: `note: ${SUBSET_NOTE}` };
 };

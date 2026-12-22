@@ -28,7 +28,6 @@ import { mergeTask, reportOf, revertMerge } from './results.js';
 import { board, branchOf, git, keptBy, keptInStore, readyTask, type Ready } from './task-fixture.js';
 import { verifiedCheck, verifiedRows } from './verified-check.js';
 import { keptForReview } from './kept-shown.js';
-import { BROUGHT } from './verify.js';
 
 const FILM = { seconds: 18, width: 1080, height: 1920, sound: true };
 const MEASURES = '18.0 s · 1080×1920 · sound';
@@ -76,7 +75,7 @@ const made = async (o: { readonly before?: (repo: string) => void } = {}): Promi
   const film = await keptInStore(paths.artifacts, 'out/final.mp4', `a new user’s first film ${String(Math.random())}`, FILM);
   const r = await readyTask({ ...o, verification: keptBy([film]) }), { bus } = recording(r.store);
   // As the gate says it of a project whose first check came with the task (`verify.ts gateOf`).
-  const contract = { name: 'checks', ok: true, evidence: `no checks — commit and summary are the gate · ${BROUGHT} render, run as the gate` };
+  const contract = { name: 'checks', ok: true, evidence: '.briefy.json declares no checks · the branch added render, run as the task’s own: no gate until it lands' };
   bus.emit({ type: 'task.verified', taskId: r.id, passed: true, checks: [contract, ...keptBy([film]).checks].map(verifiedCheck) });
   await saveDraft({ store: r.store, bus }, r.repo, { taskId: r.id, head: git(r.repo, ['rev-parse', branchOf(r)]).trim(), v: keptBy([film]) });
   bus.emit({ type: 'task.reviewed', taskId: r.id, reviewTaskId: '', adapter: 'other-cli:model-b', blockers: 0, blocking: 0, fixTaskId: '', findings: [] });

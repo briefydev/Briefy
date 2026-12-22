@@ -16,7 +16,7 @@ import { verdictSaid } from './merge-after.js';
 import { git } from './results.js';
 import { reinstallIn } from './throwaway.js';
 import { changedIn, verifyWorktree } from './verify.js';
-import { GOAL_UNCHANGED, subsetNoted } from './verify-scope.js';
+import { GOAL_UNCHANGED } from './verify-scope.js';
 import type { GoalProof } from '../memory/goal-completion.js';
 
 /** A goal awaiting its judge, as goals filed before wave 7 saved it: `/recheck gN` finishes it on its checks now. */
@@ -65,7 +65,9 @@ export const verifiedGoal = async (o: { readonly store: Pick<Store, 'goal' | 're
   // Unread, the declared full form runs.
   const scope = await goalTestScope(goal, base);
   const v = await verifyWorktree({ cwd: goal.path, repo: goal.repo, base, checksRef: checks.value.trim(), mode: 'implement', report, sentBack: () => true, jail: o.jail(goal), ...(scope.ok ? { goalTests: scope.value } : { full: true as const }) });
-  const { ran, note } = subsetNoted(v), said = verdictSaid({ passed: [...ran, ...(v.own ?? [])].every((c) => c.ok), checks: ran });
+  // The tests reaching the goal's files run in the check's own scoped form: red there is the declared check's red, and
+  // only a run cut at its time that named no failure is left to the merge's full run (`verdictSaid`).
+  const said = verdictSaid(v);
   const empty = v.checks.some((c) => c.tests === true && c.evidence === GOAL_UNCHANGED) ? GOAL_UNCHANGED : '';
-  return { passed: said.passed, text: [said.words, empty, note].filter((part) => part !== '').join(' · '), checks: [...ran] };
+  return { passed: said.passed, text: [said.words, empty].filter((part) => part !== '').join(' · '), checks: [...v.checks] };
 };

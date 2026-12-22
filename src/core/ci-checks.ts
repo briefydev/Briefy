@@ -1,9 +1,9 @@
 // **The checks your repo runs, declared by your agent** (outside first-run test, 2026-12-11: in pallets/click Briefy found
 // only pytest, while its CI also ran typing and pre-commit). Briefy reads no CI or project file to guess a check — every
 // repo says it differently, and the agent reads them as well as you do. `/checks ci` (and `/checks write`) files this as
-// a task; the task's own gate then runs each check it adds (`harness/checks.ts`: a branch's checks run as the gate where
-// none is declared, beside the declared ones where some are), which is the proof, and a merge lands a declaration that
-// only adds checks. A check that would fix files is kept in its
+// a task; the task's own verdict then runs each check it adds (`harness/checks.ts`: a branch's checks run beside the
+// declared ones, as its own, and gate nothing until they land), which shows they run, and a merge lands a declaration
+// that only adds checks. A check that would fix files is kept in its
 // check-only form, never dropped (the owner, 2026-12-11), so its signal stays.
 
 /** What the agent is asked, with what Briefy runs here now. */

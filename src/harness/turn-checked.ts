@@ -1,5 +1,5 @@
 // A turn that made, changed or tried to file something ends with one line of facts Briefy measured, never the model's
-// words: tests run after the last code change, files made with their measures, work it could not file (`receipt`).
+// words: each declared check run after the last code change, files made with their measures, work it could not file (`receipt`).
 import type { EventBus, Stamped } from '../core/events.js';
 import { isCode } from '../core/changes.js';
 import { isObject } from '../core/schema.js';
@@ -9,10 +9,11 @@ import { madeThisTurn, type MadeFact } from './made-here.js';
 /** The id prefix of the test run Briefy makes itself at a turn's end (the chat's checked hook, `providers/`): never a vendor's. */
 export const CHECKED_ID = 'checked-';
 
-/** How the last test run after the last code change ended: its exit, never a count read out of a runner's free text. */
+/** How a run ended: its exit, never a count read out of a runner's free text. */
 type Tested = { readonly ok: boolean };
-/** `unfiled`: the turn's delegate calls, where none of them filed anything; 0 otherwise. */
-export type Receipt = { readonly tested: Tested | null; readonly made: readonly MadeFact[]; readonly unfiled?: number };
+type Declared = { readonly name: string; readonly run: string };
+/** `ran`: each declared check run after the last code change, by name, with its own last exit. `unfiled`: the turn's delegate calls, where none filed anything; 0 otherwise. */
+export type Receipt = { readonly ran: readonly (Tested & { readonly name: string })[]; readonly made: readonly MadeFact[]; readonly unfiled?: number };
 
 /** The line's whole length on the event: a screen clips it to its own width. */
 const RECEIPT_CHARS = 400;
@@ -26,9 +27,12 @@ const commandOf = (c: Call): string => (typeof c.input['command'] === 'string' ?
 const pathOf = (c: Call): string => (typeof c.input['path'] === 'string' ? c.input['path'] : '');
 /** A shell line answered after the last code change: its call, its command and its end. */
 type Shelled = { readonly id: string; readonly command: string; readonly tested: Tested };
-/** A shell line that ran a check and waited for it: Briefy's own run, or a line that is exactly the command of a check
- *  the folder declares (`runs`), so its exit is the check's: `npm test | tail` exits as `tail` does. */
-const ranCheck = (s: Shelled, runs: readonly string[]): boolean => s.id.startsWith(CHECKED_ID) || runs.some((run) => s.command.trim() === run.trim());
+/** The check a shell line ran and waited for, by name: the declared check whose command the line exactly is, so its
+ *  exit is the check's (`npm test | tail` exits as `tail` does), or Briefy's own run, by its command. */
+const checkOf = (s: Shelled, declared: readonly Declared[]): readonly string[] => [declared.find((c) => s.command.trim() === c.run.trim())?.name ?? (s.id.startsWith(CHECKED_ID) ? s.command : [])].flat();
+/** Each check among `after` once, where it first ran, with its last exit: a red one stays beside a later green of another. */
+const ranIn = (after: readonly Shelled[], declared: readonly Declared[]): Receipt['ran'] =>
+  [...new Map(after.flatMap((s) => checkOf(s, declared).map((name) => [name, s.tested.ok] as const)))].map(([name, ok]) => ({ name, ok }));
 /** **The turn's checks, heard off its own events**: each code change that went through, by an edit or a shell line
  *  (`chat.ran`), clears the shell lines heard before it; each waited-for line after it is kept, read once the turn ends. */
 type Watch = { readonly calls: Map<string, Call>; codeChanged: boolean; after: Shelled[]; delegating: number; delegated: number; filed: number };
@@ -51,17 +55,17 @@ const ownEvent = (w: Watch, e: Stamped): void => {
   else if (e.type === 'chat.ran' && e.code === true) codeChanged(w);
 };
 
-/** `runs`: the declared checks' commands, read as the turn starts; with none, only Briefy's own end-of-turn run counts. */
-export const receiptWatch = (bus: EventBus, turnId: string, runs: Promise<readonly string[]> = Promise.resolve([])): { readonly take: () => Receipt; readonly off: () => void } => {
+/** `checks`: the declared checks, read as the turn starts; with none, only Briefy's own end-of-turn run counts. */
+export const receiptWatch = (bus: EventBus, turnId: string, checks: Promise<readonly Declared[]> = Promise.resolve([])): { readonly take: () => Receipt; readonly off: () => void } => {
   const w: Watch = { calls: new Map(), codeChanged: false, after: [], delegating: 0, delegated: 0, filed: 0 };
-  let declared: readonly string[] = [];
-  void runs.then((r) => { declared = r; }, () => undefined);
+  let declared: readonly Declared[] = [];
+  void checks.then((r) => { declared = r; }, () => undefined);
   const off = bus.subscribe((e: Stamped) => {
     if (FILED.has(e.type) && w.delegating > 0) w.filed += 1;
     else if ('turnId' in e && e.turnId === turnId) ownEvent(w, e);
   });
   // A turn that ends in a failure takes nothing: what it measured goes with the watch.
-  return { take: () => ({ tested: w.after.filter((s) => ranCheck(s, declared)).at(-1)?.tested ?? null, made: madeThisTurn(turnId), unfiled: w.filed === 0 ? w.delegated : 0 }), off: () => { off(); madeThisTurn(turnId); } };
+  return { take: () => ({ ran: ranIn(w.after, declared), made: madeThisTurn(turnId), unfiled: w.filed === 0 ? w.delegated : 0 }), off: () => { off(); madeThisTurn(turnId); } };
 };
 
 /** One fact a file, its first word kept: a file made and changed again is still made. */
@@ -74,14 +78,14 @@ const byPath = (made: readonly MadeFact[]): readonly MadeFact[] => {
   return [...files.values()];
 };
 
-const testsSaid = (t: Tested): string => `tests ${t.ok ? 'passed' : 'failed'}`;
+const ranSaid = (r: Receipt['ran'][number]): string => `${r.name} ${r.ok ? 'passed' : 'failed'}`;
 const fileSaid = (f: MadeFact): string => `${f.verb} ${f.path} (${f.facts.split(' · ').join(', ')})`;
 
 const unfiledSaid = (n: number): string => `nothing was filed: delegate was refused ${n === 1 ? 'once' : `${String(n)} times`}`;
 
 /** **The receipt's one line**, or null where Briefy measured nothing. It says nothing of what it did not see. */
 const receiptLine = (r: Receipt): string | null => {
-  const parts = [...((r.unfiled ?? 0) > 0 ? [unfiledSaid(r.unfiled ?? 0)] : []), ...(r.tested === null ? [] : [testsSaid(r.tested)]), ...byPath(r.made).map(fileSaid)];
+  const parts = [...((r.unfiled ?? 0) > 0 ? [unfiledSaid(r.unfiled ?? 0)] : []), ...r.ran.map(ranSaid), ...byPath(r.made).map(fileSaid)];
   if (parts.length === 0) return null;
   const whole = `checked: ${parts.join(' · ')}`;
   return whole.length <= RECEIPT_CHARS ? whole : `${whole.slice(0, RECEIPT_CHARS - 1)}…`;

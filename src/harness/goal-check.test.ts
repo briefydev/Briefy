@@ -31,7 +31,7 @@ import { fakeDone } from './completion-fixture.js';
 import { approveGoal } from './accepted-goal-fixture.js';
 import { createBus } from '../core/events.js';
 import { verifiedRows } from './verified-check.js';
-import { GOAL_UNCHANGED, SUBSET_NOTE } from './verify-scope.js';
+import { GOAL_UNCHANGED, QUEUE_DECIDES } from './verify-scope.js';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -262,15 +262,15 @@ describe('the goal’s final test check', () => {
       rows.push({ id: id.value, base, report: null });
     }
     vi.spyOn(throwaway, 'reinstallIn').mockResolvedValue(undefined);
-    let printed = TESTS, timedOut = false, picked = ['src/overlap.test.ts'], left = 1;
+    let printed = TESTS, timedOut = false, exit = 0, picked = ['src/overlap.test.ts'], left = 1;
     const ran = vi.spyOn(checkLane, 'runCheck').mockImplementation((_cwd, jailed) => {
       const line = jailed.args.at(-1) ?? '';
       if (line.startsWith('pick ')) return Promise.resolve({ exit: 0, stdout: JSON.stringify({ picked, left }), stderr: '', timedOut: false, peakBytes: 0, ranMs: 0 });
-      return Promise.resolve({ exit: timedOut ? 1 : 0, stdout: printed, stderr: '', timedOut, peakBytes: 0, ranMs: 0 });
+      return Promise.resolve({ exit, stdout: printed, stderr: '', timedOut, peakBytes: 0, ranMs: 0 });
     });
-    const lines = async (summary: string): Promise<{ readonly passed: boolean; readonly text: string; readonly ran: readonly (string | undefined)[] }> => {
+    const lines = async (summary: string): Promise<{ readonly passed: boolean; readonly text: string; readonly red: string; readonly ran: readonly (string | undefined)[] }> => {
       const from = ran.mock.calls.length, v = await verifiedGoal({ store: h.store, bus: h.bus, jail: () => unjailed(), rows }, g.value, goal, summary);
-      return { passed: v.passed, text: v.text, ran: ran.mock.calls.slice(from).map(([, jailed]) => jailed.args.at(-1)) };
+      return { passed: v.passed, text: v.text, red: (v.checks ?? []).filter((c) => !c.ok).map((c) => `${c.name}: ${c.evidence}`).join('\n'), ran: ran.mock.calls.slice(from).map(([, jailed]) => jailed.args.at(-1)) };
     };
     const all = "pick 'src/alpha.test.ts' 'src/alpha.ts' 'src/beta.ts' 'src/overlap.ts'";
     expect(await lines('task runs passed')).toMatchObject({ passed: true, ran: [all, "tests 'src/overlap.test.ts'"] });
@@ -279,13 +279,20 @@ describe('the goal’s final test check', () => {
     h.bus.forRepo(repo).emit({ type: 'task.verified', taskId: alpha.id, passed: false, checks: [{ name: 'test', ok: false, evidence: 'failed', rule: '' }] });
     expect((await lines('a task test failed')).ran[0]).toBe(all);
     await commitFiles(goal.path, { 'src/landing.ts': 'export const landed = true;\n' }, 'goal landing adjustment');
-    // The subset is Briefy's pick: its red, a timeout or a run cut after a file failed, is a note; the merge's full run decides.
-    [printed, timedOut, picked] = ['reached a test', true, ['src/overlap.test.ts', 'src/landing.test.ts']];
-    for (const out of ['reached a test', ' FAIL  src/overlap.test.ts > overlap']) {
-      printed = out;
-      const cut = await lines('task runs passed');
-      expect([cut.passed, cut.text.endsWith(`note: ${SUBSET_NOTE}`), cut.ran]).toEqual([true, true, ["pick 'src/alpha.test.ts' 'src/alpha.ts' 'src/beta.ts' 'src/landing.ts' 'src/overlap.ts'", "tests 'src/overlap.test.ts' 'src/landing.test.ts'"]]);
+    // The tests run are the declared check's own scoped form on the files reaching the goal's change: a failing one is
+    // the check's red and fails the goal, whether the run finished or was cut after it named the failure. Only a run
+    // cut at its time that named none is unknown, and left to the merge's full run.
+    const both = ["pick 'src/alpha.test.ts' 'src/alpha.ts' 'src/beta.ts' 'src/landing.ts' 'src/overlap.ts'", "tests 'src/overlap.test.ts' 'src/landing.test.ts'"];
+    [exit, picked] = [1, ['src/overlap.test.ts', 'src/landing.test.ts']];
+    for (const cut of [false, true]) {
+      [printed, timedOut] = [' FAIL  src/overlap.test.ts > overlap\nAssertionError: expected 1 to be 2', cut];
+      const red = await lines('task runs passed');
+      expect([red.passed, red.text.includes('test ✗'), red.red.includes('src/overlap.test.ts > overlap'), red.ran]).toEqual([false, true, true, both]);
     }
+    [printed, timedOut] = ['reached a test', true];
+    const late = await lines('task runs passed');
+    expect([late.passed, late.text.includes(`test ⧖ (${QUEUE_DECIDES}`), late.ran]).toEqual([true, true, both]);
+    exit = 0;
     picked = [];
     for (const n of [1, 0]) {
       left = n;

@@ -298,8 +298,10 @@ passed on the same committed tree before is not run again, and still says what t
 - A check that keeps files runs whole: it takes no `scoped`, `wider` or `select` form. `covers` still decides whether
   it runs at all, so a task that touched none of the files it covers builds nothing and keeps nothing.
 - A task's own new checks run beside the project's: a check the task's `.briefy.json` declares under a name the
-  project's does not use is run the same way, in the same sandbox, and keeps and measures its own files. The checks
-  contract line says so: `.briefy.json: render · the branch added render-short, run beside the project's checks`. A
+  project's does not use is run the same way, in the same sandbox, and keeps and measures its own files. It is the
+  task's own evidence and never the gate until it lands, also where the project declares no check: only the checks
+  declared on the branch the task lands on vouch, and a verdict none of them ran for is `ungated`. The checks
+  contract line says so: `.briefy.json: render · the branch added render-short, run as the task's own: no gate until it lands`. A
   check under one of the project's names is the project's, however the task rewrote or removed it, and a
   `.briefy.json` that does not read adds nothing.
 - A check's own files are the project's too: `"own"` lists the globs of the scripts, config and specs that make the
@@ -1085,7 +1087,9 @@ When you open a CLI yourself, more of it is yours:
   `accepted over red checks: test — the verifier: test failed the same way before this task began`.
 - **Any other red goes back to the agent that did the work**, with the check's own output, for at most two more tries:
   a new failing case, a failing test the task itself changed, or a run on the starting commit that could not be read.
-  The same check failing with the same output twice ends the tries. Then a card comes up where you can be asked:
+  The same check failing with the same output twice ends the tries: the two outputs are compared with only their
+  clock masked (times of day, durations, decimals), so a failing count that changed, in any runner's words, is
+  progress and not a repeat. Then a card comes up where you can be asked:
   **retry** sends the work back again and **accept** takes it as done; with nobody to ask the task ends with what the
   check said, its branch kept. Briefy files no other task to find whose fault a failure is, and repairs no branch on its own.
 - **A refused worker route holds its tasks together.** A sign-in or usage refusal pauses the affected tasks on
@@ -1150,7 +1154,9 @@ When you open a CLI yourself, more of it is yours:
   and filing records; older goal completion proofs require a fresh check. A goal finishes on its tasks' declared
   checks and its branch's, with no model judging it, so this does not establish semantic coverage of every requirement.
   On the goal's combined branch, the tests that reach every file the goal changed run, however its tasks' own runs
-  went: a task's passing run says nothing of how its change works with another's.
+  went: a task's passing run says nothing of how its change works with another's. A failing test there is the declared
+  check's red: the goal files one task to fix it, and fails if it is red again. Only a run cut at its time limit
+  before it named a failure is unknown, and is left to the merge's full run.
 - **Accounting parents persist with work.** Direct front inputs and stateless tool calls carry their durable
   request into task/goal filing; compiler calls and existing review bills resolve that parent.
   The parent is bound atomically and cannot be replaced when work resumes. Legacy work receives one explicitly
@@ -1186,7 +1192,8 @@ When you open a CLI yourself, more of it is yours:
   starts no worker turn. The one review follow-up a request has stays spent.
 - **Briefy's own checks send work back once.** A file left uncommitted
   beside the commits and a finding with no line each go back to the worker with the
-  reason. A test file the work deleted or cut down is a note at once. Found again, each is a note on the verdict, for you and the reviewer. Only the project's checks, or a branch
+  reason. A test file of the base that the work deleted, moved or modified at all is a note at once, with git's own
+  line counts (`a.test.ts -270 +270`: lines out, lines in); Briefy does not read what the lines say. Found again, each is a note on the verdict, for you and the reviewer. Only the project's checks, or a branch
   with no work on it, can end a task at its verdict.
 - **Only money stops a task's work.** How many tokens or legs a task uses, a failure it repeats, the words its worker
   uses and a session that keeps going silent (replaced each time from its checkout) never stop it. The limits are

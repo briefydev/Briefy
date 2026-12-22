@@ -12,7 +12,7 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { numbersMasked } from './arbiter.js';
 import { ranNothing } from './nothing-ran.js';
 import { isCode } from '../core/changes.js';
-import { addedAt, broughtAt, checkLimitMs, contractHolds, DECLARATION, declaredChecks, nameSaid, type DeclaredCheck } from './checks.js';
+import { addedAt, checkLimitMs, contractHolds, DECLARATION, declaredChecks, nameSaid, type DeclaredCheck } from './checks.js';
 import { isFlaky } from './steady.js';
 import { lateAlone, saidTimedOut, timedOutBeside } from './verify-scope.js';
 import { answersBrief, namesABrief } from './identity.js';
@@ -242,17 +242,23 @@ const summarised = (changed: readonly string[], report: Report): Check => {
 const NAME_CHARS = 90;
 const clip = (text: string): string => (text.length <= NAME_CHARS ? text : `${text.slice(0, NAME_CHARS)}…`);
 
-/** **Code that nothing declared proves** goes back once with the brief's own ask (`brief.ts ONCE_RULE`), then on as
- *  `ungated` with this note (`onceOnly`): Briefy never guesses a project's tests, the worker who ran them declares them. */
-export const UNPROVEN = `no check is declared in ${DECLARATION} and the branch brought none, so nothing Briefy runs proves this change: add the check that does to its "checks", or say in your report why none can`;
+/** **Code that no declared check ran on** goes back once with the brief's own ask (`brief.ts ONCE_RULE`), then on as
+ *  `ungated` with this note (`onceOnly`): Briefy never guesses a project's tests, the worker who ran them declares them.
+ *  Where the branch added a check of its own already, there is nothing left to ask: it is a note at once. A declaration
+ *  that does not read refuses by itself, and nothing is asked beside it. */
+export const UNPROVEN = `no check ${DECLARATION} declares where this lands ran on this change, so nothing Briefy runs proves it: add the check that does to its "checks", or say in your report why none can`;
+const UNPROVEN_OWN = `no check ${DECLARATION} declares where this lands ran on this change: only checks this branch added did, and they vouch for nothing until they land — read them before you merge`;
+/** What ran for real on the work: the project's declared checks, only the task's own, or nothing. */
+type ProvedBy = 'project' | 'own' | 'none';
+const unprovenBy: Readonly<Record<ProvedBy, readonly Check[]>> = { project: [], own: [warned('proven', UNPROVEN_OWN, '')], none: [{ name: 'proven', ok: false, evidence: UNPROVEN }] };
 
 /** What the branch changed, judged: the summary check first — it is the one the caller places among the others —
- *  then what the change cut from the test files, and code no check ran on. A diff that could not be read is one check. */
-const whatChanged = async (o: { readonly cwd: string; readonly base: string; readonly report: Report; readonly nothingRan: boolean }): Promise<readonly Check[]> => {
+ *  then what the change did to the base's test files, and code no check ran on. A diff that could not be read is one check. */
+const whatChanged = async (o: { readonly cwd: string; readonly base: string; readonly report: Report; readonly by: ProvedBy }): Promise<readonly Check[]> => {
   const changed = o.base === '' ? null : await changedIn(o.cwd, `${o.base}..HEAD`);
   if (changed === null) return [{ name: 'summary', ok: o.base === '', evidence: o.base === '' ? 'no base recorded' : 'could not read the diff' }];
-  const cut = await testsCut(o.cwd, o.base, changed), unproven = o.nothingRan && changed.some(isCode);
-  return [summarised(changed, o.report), warned(TESTS_CUT, cut === '' ? null : `${cut} — read why before you merge`, 'no test file cut'), ...(unproven ? [{ name: 'proven', ok: false, evidence: UNPROVEN }] : [])];
+  const cut = await testsCut(o.cwd, o.base, (await touchedIn(o.cwd, `${o.base}..HEAD`)) ?? changed);
+  return [summarised(changed, o.report), warned(TESTS_CUT, cut === '' ? null : `${cut} — read why before you merge`, 'no test file of the base changed'), ...(changed.some(isCode) ? unprovenBy[o.by] : [])];
 };
 
 export type VerifyInput = { readonly cwd: string; /** Whether the worker has heard this check of Briefy's own already: what it finds now is a note (`onceOnly`). */ readonly sentBack?: ((check: string) => boolean) | undefined; readonly base: string; readonly mode: Mode; readonly report: Report; readonly jail: Jail; /** This task's signed identity (§5): a report may answer this brief or say nothing, never another one. */ readonly briefId?: string; /** The repository the checkout was cut from (`Worktree.repo`, Briefy's own record): the one place a sparse checkout is read from. Absent — an eval, a daemon with no goals — and a run task verifies as it always did. */ readonly repo?: string; /** A run task's checks in the paired Chrome (T5, `browse-run.ts`): the app on the task's port, driven on the brief. Absent — an eval, a daemon with no goals — and a run task verifies as it always did. */ readonly browse?: () => Promise<readonly Check[]>; /** Every check's full form, its scoped form never — what `/merge` runs on the merged tree (`merge-after.ts`). */ readonly full?: true; /** Every file a goal changed, for the declared test check to reach on its combined branch; empty where it changed none. */ readonly goalTests?: readonly string[]; /** The commit the checks are read at — the tip of the branch the task lands on (`checks.ts taskChecks`); absent, the base. */ readonly checksRef?: string; /** A task's own checkout: its packages brought to its lockfile before its checks run (`worktree.ts freshenInstalls`), said on the contract's line; `before` is called just before what it holds is swapped. A goal's is reinstalled by its caller (`goal-check.ts`); a room's is left as it is, for nothing tells Briefy what the person runs there. */ readonly ownInstall?: { readonly before: () => void } };
@@ -363,28 +369,25 @@ const reviewed = async ({ cwd, base, report, repo, sentBack }: Pick<VerifyInput,
   return { passed: checks.every((c) => c.ok), checks };
 };
 
-/** The gate: the checks the base declares, and the contract row that says where they came from. Where the base
- *  declares none, such as a project the task itself sets up, the checks the branch declares at its tip are the gate
- *  (`checks.ts broughtAt`), and red there refuses the report. Where it declares some, they are the developer's: a check
- *  the branch declares under a new name runs beside them (`checks.ts addedAt`), at most three, each in a project
- *  check's longest time. One under a base check's name is the base's, and a base check the branch deleted still runs.
+/** The gate: the checks the base declares (`checks.ts declaredChecks`, the one answer to which are declared), and the
+ *  contract row that says where they came from. They are the developer's: a check the branch declares under a new name
+ *  runs beside them (`checks.ts addedAt`), at most three, each in a project check's longest time — also where the base
+ *  declares none, such as a project the task itself sets up. One under a base check's name is the base's, and a base
+ *  check the branch deleted still runs.
  *  **An added check only adds proof**: red, it refuses the work; green, it keeps its files. What it says is the
  *  verdict's `own`, never among its `checks`, so it never vouches: where none of the project's ran for real the verdict
  *  is `ungated`, and the merge says so. */
-/** How a gate's line says the work brought its own checks. */
-export const BROUGHT = 'the branch brought';
 export const gateOf = async (cwd: string, base: string, at?: string): Promise<{ readonly contract: Check; readonly gate: readonly DeclaredCheck[]; readonly declared: readonly DeclaredCheck[]; readonly added: readonly DeclaredCheck[] }> => {
-  const declared = await declaredChecks(cwd, at ?? base);
-  const brought = declared.checks.length === 0 && contractHolds(declared) ? await broughtAt(cwd) : { checks: [], more: '' }, added = await addedAt(cwd, { declared, base, at });
-  const said = brought.checks.length > 0 ? `${BROUGHT} ${brought.checks.map((c) => nameSaid(c.name)).join(' · ')}, run as the gate${brought.more}` : added.said;
-  return { contract: { name: 'checks', ok: contractHolds(declared), evidence: said === '' ? declared.note : `${declared.note} · ${said}` }, gate: [...declared.checks, ...brought.checks, ...added.checks], declared: declared.checks, added: added.checks };
+  const declared = await declaredChecks(cwd, at ?? base), added = await addedAt(cwd, { declared, base, at });
+  return { contract: { name: 'checks', ok: contractHolds(declared), evidence: added.said === '' ? declared.note : `${declared.note} · ${added.said}` }, gate: [...declared.checks, ...added.checks], declared: declared.checks, added: added.checks };
 };
 
 /** The contract, as what ran says it held: gated by whatever of the project's and the rules' ran for real (`ran`) —
  *  never by the task's own (`own`) — and where nothing did — no check, or only pytest collecting nothing — `ungated`, in
  *  words a reader of the verdict cannot take for a pass: where the task's own ran for real, that none of the project's
  *  did (`UNGATED_OWN`), never that no check ran beside a green one. */
-const gatedBy = (contract: Check, ran: readonly Check[], own: readonly Check[]): Check => (ran.some((c) => c.ungated !== true) ? contract : { ...contract, ungated: true, evidence: `${own.some((c) => c.ungated !== true) ? UNGATED_OWN : UNGATED} · ${contract.evidence}` });
+const provedBy = (ran: readonly Check[], own: readonly Check[]): ProvedBy => (ran.some((c) => c.ungated !== true) ? 'project' : own.some((c) => c.ungated !== true) ? 'own' : 'none');
+const gatedBy = (contract: Check, by: ProvedBy): Check => (by === 'project' ? contract : { ...contract, ungated: true, evidence: `${by === 'own' ? UNGATED_OWN : UNGATED} · ${contract.evidence}` });
 /** **The verifier's row for a refusal by the task's own checks** (`Verification.own`), and none where they all passed:
  *  red, so it vouches for nothing, and what a refusal names and sends back — each red one by its name on one line, then
  *  its words. Never one of theirs among the project's rows. Red only by running past their time, it is marked timed out:
@@ -439,9 +442,9 @@ export const verifyWorktree = async ({ cwd, base, mode, report, jail, briefId = 
   // The tree is read before any check runs, so what a check leaves behind (`.build/`, `__pycache__`) is never the work's.
   // The checks read the checkout and never the report (`gate-run.ts`), each pass on this tree taken from its receipt.
   const tidy = await clean(cwd, repo), { contract, ran, own, keep } = await gateChecks({ cwd, base, jail, repo, full, goalTests, checksRef });
-  const [summary, ...deeper] = await whatChanged({ cwd, base, report, nothingRan: ran.length === 0 && contract.ok });
+  const by = provedBy(ran, own), [summary, ...deeper] = await whatChanged({ cwd, base, report, by: contract.ok ? by : 'project' });
   // Nothing on the branch is no work, whatever is said of it; a file left beside the commits is a note once it was sent back.
-  const committed = onceOnly(treeAndLog('committed', tidy, log), { sentBack: log.ok ? sentBack : undefined }); const said = gatedBy(saidInstalled(contract, installed), ran, own);
+  const committed = onceOnly(treeAndLog('committed', tidy, log), { sentBack: log.ok ? sentBack : undefined }); const said = gatedBy(saidInstalled(contract, installed), by);
   const checks = [...answers, committed, ...(summary === undefined ? [] : [summary]), said, ...ran, ...ownRefused(own), ...deeper.map((c) => onceOnly(c, { sentBack }))];
   await keep(ran, checks); return { passed: [...checks, ...own].every((c) => c.ok), checks, ...(own.length === 0 ? {} : { own }), ...ungatedIf(said), ...timedOutBeside(checks, own) };
 };

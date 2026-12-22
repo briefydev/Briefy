@@ -26,10 +26,6 @@ const FLAKY = 'warning: flaky — red on run 1, green on run 2. Run 1 said:';
 /** A check that went red, then green when run again: it holds, says it is flaky, and keeps what the red run said. */
 export const flakyOf = (red: Check, green: Check): Check => ({ ...green, warning: true, evidence: `${FLAKY}\n${red.evidence}` });
 
-/** **A red Briefy's own choice made, kept as a note** (owner, 2026-12-05): a command or subset Briefy picked, or its own
- *  machinery failing, is no red of the project's declared check. It holds as a warning that says `why` and the red. */
-export const noted = (c: Check, why: string): Check => (c.ok ? c : { ...c, ok: true, warning: true, evidence: `warning: ${why}:\n${c.evidence}` });
-
 /** How a check held because its red files went green alone begins (S176): a warning, as `FLAKY`'s is. */
 const LOAD = 'warning: load, not the change — ';
 

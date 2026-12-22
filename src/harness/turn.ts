@@ -408,7 +408,7 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
 
 export const runTurn = async (t: TurnOptions): Promise<Result<TurnResult, string>> => {
   const calls = ranOf(t);
-  const checked = receiptWatch(t.bus, t.turnId, t.cwd === undefined ? undefined : declaredChecks(t.cwd, 'HEAD').then((d) => d.checks.map((c) => c.run)));
+  const checked = receiptWatch(t.bus, t.turnId, t.cwd === undefined ? undefined : declaredChecks(t.cwd, 'HEAD').then((d) => d.checks));
   try {
     return await turnOf(t, calls.ran, calls.open, checked.take);
   } finally {

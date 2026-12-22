@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -297,17 +297,18 @@ describe('verifier gate', () => {
 });
 
 /** The owner's `ni` (tasks 2026-09-17 row 11): an empty repo, briefy's own `{"checks": []}` at the base, and the
- *  task creates the project — vitest never ran as a gate, and #76 and #77 went verify(checks: []) → done/failed. */
-describe('a project the task created has its own gate (row 11)', () => {
+ *  task creates the project. The check it declares runs and is shown as its own; the gate is what the base declares. */
+describe('a project the task created runs its own check, which is no gate until it lands (row 11)', () => {
   /** The branch writes the project and declares its test in its own `.briefy.json`, over a base that declares none. */
-  const bringing = (test: string): Promise<{ readonly dir: string; readonly base: string }> => committedRepo({ 'package.json': JSON.stringify({ name: 'made', scripts: { test } }), [DECLARATION]: JSON.stringify({ checks: [{ name: 'test', run: 'npm run -s test' }] }) });
+  const bringing = (test: string): Promise<{ readonly dir: string; readonly base: string }> => committedRepo({ 'package.json': JSON.stringify({ name: 'made', scripts: { test } }), 'index.js': 'export const made = true;\n', [DECLARATION]: JSON.stringify({ checks: [{ name: 'test', run: 'npm run -s test' }] }) });
+  const ADDED_TEST = '.briefy.json declares no checks · the branch added test, run as the task’s own: no gate until it lands';
+  const verified = ({ dir, base }: { readonly dir: string; readonly base: string }): Promise<Verification> => verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['package.json', 'index.js', DECLARATION]) });
 
-  it('runs the check the branch declared when the base declares none, as the gate: red refuses', async () => {
-    const { dir, base } = await bringing('node -e "process.exit(1)"');
-    const red = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['package.json', DECLARATION]) });
-    expect(red.passed).toBe(false);
-    expect(red.checks.find((c) => c.name === 'checks')).toMatchObject({ ok: true, evidence: '.briefy.json declares no checks · the branch brought test, run as the gate' });
-    expect(red.checks.find((c) => c.name === 'test')).toMatchObject({ ok: false, declared: true });
+  it('runs the check the branch declared when the base declares none, as the task’s own: red refuses, and it is never among the project’s', async () => {
+    const red = await verified(await bringing('node -e "process.exit(1)"'));
+    expect([red.passed, red.ungated]).toEqual([false, true]);
+    expect(red.checks.find((c) => c.name === 'checks')).toMatchObject({ ok: true, ungated: true, evidence: `${UNGATED_OWN} · ${ADDED_TEST}` });
+    expect([red.checks.some((c) => c.name === 'test'), red.own?.map((c) => [c.name, c.ok]), red.checks.filter((c) => !c.ok).map((c) => c.name)]).toEqual([false, [['test', false]], ['the task’s own checks']]);
   });
 
   // Briefy guesses no check from a repo's files (the owner, 2026-12-12): a test script the branch brought and never
@@ -319,31 +320,34 @@ describe('a project the task created has its own gate (row 11)', () => {
   });
 
   // The owner, 2026-11-29: "always think as a new user". A Reel's first task sets the project up and declares the render
-  // that keeps the film, and that declaration runs as the gate.
+  // that keeps the film: it runs and keeps the film, as the task's own.
   it('runs the checks the branch declares, where the base declares none, and keeps what they make', async () => {
     const render = { name: 'render', run: "mkdir -p out && printf 'a film' > out/final.mp4", keeps: ['out/final.mp4'] };
     const { dir, base } = await committedRepo({ [DECLARATION]: JSON.stringify({ checks: [render] }), '.gitignore': 'out/\n' });
     useReceipts(freshStore());
     try {
       const v = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report([DECLARATION, '.gitignore']) });
-      expect(v.checks.find((c) => c.name === 'checks')).toMatchObject({ ok: true, evidence: '.briefy.json declares no checks · the branch brought render, run as the gate' });
-      // Brought once, never added beside itself as well.
-      expect(v.checks.filter((c) => c.name === 'render')).toHaveLength(1);
-      expect(v.checks.find((c) => c.name === 'render')).toMatchObject({ ok: true, declared: true, kept: [{ path: 'out/final.mp4', bytes: 6 }] });
+      expect(v.checks.find((c) => c.name === 'checks')?.evidence).toBe(`${UNGATED_OWN} · .briefy.json declares no checks · the branch added render, run as the task’s own: no gate until it lands`);
+      // Run once, as the task's own, never among the project's rows.
+      expect([v.passed, v.ungated, v.checks.some((c) => c.name === 'render'), v.own]).toMatchObject([true, true, false, [{ name: 'render', ok: true, kept: [{ path: 'out/final.mp4', bytes: 6 }] }]]);
     } finally {
       useReceipts();
     }
   });
 
-  it('passes on green, and the verdict says which gate it was', async () => {
-    const { dir, base } = await bringing('node -e "process.exit(0)"');
+  // A check the worker wrote can only say what the worker made it say: green, the work is still proved by nothing of the
+  // project's, and the verdict says so in every place a reader takes a pass from.
+  it('passes on green as ungated, with a note that only the task’s own check ran, and asks the worker for nothing more', async () => {
     useReceipts(freshStore());
     try {
-      const green = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['package.json', DECLARATION]) });
-      expect(green.passed).toBe(true);
-      expect(green.checks.map((c) => `${c.name}:${String(c.ok)}`)).toContain('test:true');
+      const at = await bringing('node -e "process.exit(0)"'), green = await verified(at);
+      expect([green.passed, green.ungated, green.own?.map((c) => [c.name, c.ok])]).toEqual([true, true, [['test', true]]]);
+      expect(green.checks.find((c) => c.name === 'checks')?.evidence).toBe(`${UNGATED_OWN} · ${ADDED_TEST}`);
+      expect(verdictGate({ passed: green.passed, ungated: green.ungated === true, ...verifiedRows(green) })).toBe(UNGATED_OWN);
+      const proven = green.checks.find((c) => c.name === 'proven');
+      expect([proven?.ok, proven?.warning, proven?.evidence.includes('only checks this branch added did')]).toEqual([true, true, true]);
       // The landing contract still declares no checks: the branch's own check is no receipt for that contract.
-      expect(await greenGateHeads(dir)).toEqual([]);
+      expect(await greenGateHeads(at.dir)).toEqual([]);
     } finally {
       useReceipts();
     }
@@ -388,7 +392,7 @@ describe('a task’s own new checks run beside the project’s', () => {
   const theReel = { name: 'render', ok: true, kept: ['out/final.mp4'] }, theShort = { name: 'render-short', ok: true, kept: ['out/short.mp4'] };
   /** Both films kept: the Reel by the project's render, the Short by the check the branch added — never among the
    *  project's rows — and the line naming it. */
-  const bothKept = [true, [theReel], [theShort], '.briefy.json: render · the branch added render-short, run beside the project’s checks'];
+  const bothKept = [true, [theReel], [theShort], '.briefy.json: render · the branch added render-short, run as the task’s own: no gate until it lands'];
   /** The checks a branch's `atBase` and `own` checks make the gate add, each with its minutes, and the contract's line. */
   const addedBy = async (atBase: readonly DeclaredCheck[], own: readonly DeclaredCheck[]): Promise<readonly unknown[]> => {
     const { dir, base, tip } = await branchOn(declarationText([...atBase, ...own]), { atBase });
@@ -423,7 +427,7 @@ describe('a task’s own new checks run beside the project’s', () => {
     const test = { name: 'test', run: 'exit 1', covers: ['src/**'] };
     const v = await shortOn(declarationText([test, short]), { atBase: [test] });
     const gate = verdictGate({ passed: v.passed, ungated: v.ungated === true, ...verifiedRows(v) });
-    expect([v.passed, v.ungated, said(v)[2], gate, said(v)[3]]).toEqual([true, true, [theShort], UNGATED_OWN, `${UNGATED_OWN} · .briefy.json: test · the branch added render-short, run beside the project’s checks`]);
+    expect([v.passed, v.ungated, said(v)[2], gate, said(v)[3]]).toEqual([true, true, [theShort], UNGATED_OWN, `${UNGATED_OWN} · .briefy.json: test · the branch added render-short, run as the task’s own: no gate until it lands`]);
     // Red, it refuses the work, as a project check would: the verifier's own row names it, and it goes back to the worker.
     const red = await shortOn(declarationText([test, { name: 'smoke', run: 'echo the smoke went red; exit 1' }]), { atBase: [test] });
     const refusing = red.checks.filter((c) => !c.ok);
@@ -454,7 +458,7 @@ describe('a task’s own new checks run beside the project’s', () => {
   // build: one branch added 40 checks of an hour each).
   it('adds the first three checks a branch declares, each in the project’s longest time, and says how many it left out', async () => {
     const slow = Array.from({ length: 5 }, (_, i) => ({ name: `slow-${String(i)}`, run: 'sleep 3599', minutes: 60 }));
-    expect(await addedBy([{ ...render, minutes: 10 }], slow)).toEqual([[['slow-0', 10], ['slow-1', 10], ['slow-2', 10]], '.briefy.json: render · the branch added slow-0 · slow-1 · slow-2, run beside the project’s checks; it declared 2 more, not run: a task adds 3 checks at most']);
+    expect(await addedBy([{ ...render, minutes: 10 }], slow)).toEqual([[['slow-0', 10], ['slow-1', 10], ['slow-2', 10]], '.briefy.json: render · the branch added slow-0 · slow-1 · slow-2, run as the task’s own: no gate until it lands; it declared 2 more, not run: a task adds 3 checks at most']);
     // A project check that gives no minutes runs in the verifier's five, and so does each check a branch adds there.
     expect((await addedBy([render], slow.slice(0, 1)))[0]).toEqual([['slow-0', 5]]);
   });
@@ -462,7 +466,7 @@ describe('a task’s own new checks run beside the project’s', () => {
   // A name is the worker's own words, and it reaches every surface's checks line: one line, and cut.
   it('says a name the branch gave a check on one line, cut to 40 characters', async () => {
     const [, line] = await addedBy([render], [{ name: `render\nshort ${'x'.repeat(60)}`, run: 'true' }]);
-    expect(line).toBe(`.briefy.json: render · the branch added render short ${'x'.repeat(26)}…, run beside the project’s checks`);
+    expect(line).toBe(`.briefy.json: render · the branch added render short ${'x'.repeat(26)}…, run as the task’s own: no gate until it lands`);
   });
 });
 
@@ -618,17 +622,26 @@ describe('the gate is the repo’s, never the spec’s', () => {
     const declared = headSha(dir);
     await commitFiles(dir, { 'sum.js': 'export const sum = (a, b) => b + a;\n' }, 'swap');
     expect((await verifyWorktree({ jail: unjailed(), cwd: dir, base: declared, mode: 'implement', report: report(['sum.js']) })).checks.some((c) => c.name === 'proven')).toBe(false);
+    // A declared check that does not reach the change proves nothing of it: the same ask, by the same answer.
+    await commitFiles(dir, { '.briefy.json': JSON.stringify({ checks: [{ name: 'docs', run: 'true', covers: ['docs/**'] }] }) }, 'narrow it');
+    const narrow = headSha(dir);
+    await commitFiles(dir, { 'sum.js': 'export const sum = (a, b) => a + b + 0;\n' }, 'again');
+    const unreached = await verifyWorktree({ jail: unjailed(), cwd: dir, base: narrow, mode: 'implement', report: report(['sum.js']) });
+    expect([unreached.ungated, unreached.checks.find((c) => c.name === 'proven')]).toEqual([true, { name: 'proven', ok: false, evidence: UNPROVEN }]);
   });
 
   it('says a deleted test file on the verdict, and never refuses the work for it', async () => {
-    const { dir } = await committedRepo({ 'sum.test.js': "it('adds', () => {});\n" });
+    const { dir } = await committedRepo({ 'sum.test.js': "it('adds', () => {});\n", 'two.test.js': "it('doubles', () => {});\n", 'kept.test.js': "it('holds', () => {});\n" });
     const base = headSha(dir);
     gitSync(dir, ['rm', '-q', 'sum.test.js']);
+    // Renamed to a name no runner finds, and one case skipped in place: both are said, from git's own facts.
+    gitSync(dir, ['mv', 'two.test.js', 'two.js.bak']);
+    writeFileSync(join(dir, 'kept.test.js'), "it.skip('holds', () => {});\n");
     commitAll(dir, 'drop it');
     // The repo declares no check: the worker already heard that, so nothing proving its change is a note too.
-    const v = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['sum.test.js']), sentBack: () => true });
+    const v = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['sum.test.js', 'two.js.bak', 'kept.test.js']), sentBack: () => true });
     expect(v.passed).toBe(true);
-    expect(v.checks.find((c) => c.name === 'tests cut')).toEqual({ name: 'tests cut', ok: true, warning: true, evidence: 'warning: sum.test.js deleted — read why before you merge' });
+    expect(v.checks.find((c) => c.name === 'tests cut')).toEqual({ name: 'tests cut', ok: true, warning: true, evidence: 'warning: sum.test.js deleted · two.test.js deleted · kept.test.js -1 +1 — read why before you merge' });
   });
 });
 

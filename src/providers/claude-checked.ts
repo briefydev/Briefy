@@ -118,26 +118,22 @@ const tailOf = (output: string): string => {
   return cut.slice(cut.indexOf('\n') + 1).trim();
 };
 
-const PASSED = /(?<!\d)(\d+) passed/gu;
-/** The row's fact: `tests: 12 passed (npm test)`, the count where the runner printed one. */
-export const factOf = (command: string, ran: Ran): string => {
-  const count = [...ran.output.matchAll(PASSED)].at(-1)?.[1];
-  const said = ran.ok ? (count === undefined ? 'passed' : `${count} passed`) : 'failed';
-  return `tests: ${said} (${command})`;
-};
+/** The row's fact: `lint: passed (npm run lint)` — the check by its declared name and how it exited, never a count
+ *  read out of what its runner printed. */
+export const factOf = (check: Pick<DeclaredCheck, 'name' | 'run'>, ran: Ran): string => `${check.name}: ${ran.ok ? 'passed' : 'failed'} (${check.run})`;
 
 /** What the model reads when the stop is blocked. */
-const failedReason = (command: string, output: string): string =>
-  [`Briefy ran this project's tests after your change, and they failed:`, `$ ${command}`, tailOf(output), 'Fix the cause, then finish.'].join('\n');
+const failedReason = (check: DeclaredCheck, output: string): string =>
+  [`Briefy ran this project's declared check ${check.name} after your change, and it failed:`, `$ ${check.run}`, tailOf(output), 'Fix the cause, then finish.'].join('\n');
 
 /** The run drawn as one of the chat's own shell rows, with its fact under it. */
-const drawn = (own: OwnDoor, command: string, ran: Ran): void => {
-  const id = `${CHECKED_ID}${randomUUID()}`;
+const drawn = (own: OwnDoor, check: DeclaredCheck, ran: Ran): void => {
+  const id = `${CHECKED_ID}${randomUUID()}`, command = check.run;
   own.seen(id, { kind: 'shell', command }, { name: 'shell', input: { command } });
-  own.said(id, ran.ok ? [factOf(command, ran), ...(ran.note === undefined ? [] : [ran.note])].join('\n') : `${factOf(command, ran)}\n${tailOf(ran.output)}`, !ran.ok);
+  own.said(id, ran.ok ? [factOf(check, ran), ...(ran.note === undefined ? [] : [ran.note])].join('\n') : `${factOf(check, ran)}\n${tailOf(ran.output)}`, !ran.ok);
 };
 
-/** **The turn's tests, where due**: run, drawn, and a failure's reason, at most once a turn (null: nothing to fix). */
+/** **The turn's check, where due**: run, drawn, and a failure's reason, at most once a turn (null: nothing to fix). */
 const settled = async (own: OwnDoor, checking: Checking, turn: Turn, cwd: string): Promise<string | null> => {
   const steps = turn.steps;
   turn.steps = [];
@@ -145,12 +141,11 @@ const settled = async (own: OwnDoor, checking: Checking, turn: Turn, cwd: string
   const check = checkDue(steps, checks);
   const ran = check === null ? null : await checking.run(cwd, check.run, check);
   if (check === null || ran === null) return null;
-  const command = check.run;
-  const before = !ran.ok && redBefore(steps, command);
-  drawn(own, command, before ? { ...ran, output: `${ran.output}\n· it failed before this turn’s change too, so it is not sent back` } : ran);
+  const before = !ran.ok && redBefore(steps, check.run);
+  drawn(own, check, before ? { ...ran, output: `${ran.output}\n· it failed before this turn’s change too, so it is not sent back` } : ran);
   if (ran.ok || turn.sentBack || before) return null;
   turn.sentBack = true;
-  return failedReason(command, ran.output);
+  return failedReason(check, ran.output);
 };
 
 /** The field each of the CLI's changing tools names its file by, and the shells a line runs in: Briefy's and the CLI's. */

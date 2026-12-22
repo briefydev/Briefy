@@ -13,7 +13,7 @@ import { carriedDraft, saveDraft, saveFinal } from './kept-saved.js';
 import { madeOf } from './made-of.js';
 import { filedTask, keptBy, keptInStore } from './task-fixture.js';
 import { verifiedCheck, verifiedRows } from './verified-check.js';
-import { BROUGHT, type Check } from './verify.js';
+import type { Check } from './verify.js';
 
 type Calls = NonNullable<NonNullable<Parameters<typeof saveDraft>[3]>['calls']>;
 /** A name taken between the look and the link — another daemon on this repo — the first time only. */
@@ -374,7 +374,7 @@ describe('what a task made is saved into the project’s Exports', () => {
     const store = await tempDir(), p = await project('Same Reel'), earlier = 'Exports/Drafts/Same-Reel_9x16_2026-11-29_v01.mp4';
     const reel = await keptInStore(store, 'out/final.mp4', 'the first reel', TALL);
     await taken([reel]).draft(p.repo, { store });
-    const brought = { name: 'checks', ok: true, evidence: `no checks — commit and summary are the gate · ${BROUGHT} render, run as the gate` };
+    const brought = { name: 'checks', ok: true, evidence: '.briefy.json declares no checks · the branch added render, run as the task’s own: no gate until it lands' };
     const t = await verifiedTask(p.repo, store, { checks: [brought, projectRender([reel])] });
     const none = `new film was made: its checks kept the one already in your folder, ${earlier}`;
     expect(madeAsk(t.record())).toBe(`No ${none} — 3.0 s · 1080×1920 · no sound. Keep the work anyway?`);
