@@ -409,6 +409,13 @@ describe('connect — a daemon whose process the socket can look at', () => {
 
 // 2026-10-18: `board.list` (every task row, 9.7 MB) passed the 8 MiB request ceiling, the client dropped it whole and
 // never drew. An answer from the daemon is read up to its own ceiling.
+/** One line written a piece at a time, each once the last has drained: handed over whole, Bun moves all that is left of it
+ *  at every partial write, over a minute for this size on macOS. */
+const inPieces = async (socket: Socket, line: string): Promise<void> => {
+  const piece = 1024 * 1024;
+  for (let at = 0; at < line.length; at += piece) if (!socket.write(line.slice(at, at + piece))) await once(socket, 'drain');
+};
+
 describe('connect — an answer past the request ceiling', () => {
   onHost('reaches its caller whole', async () => {
     const big = 'x'.repeat(HOST.lineChars + 2 * 1024 * 1024);
@@ -419,7 +426,7 @@ describe('connect — an answer past the request ceiling', () => {
   });
 
   onHost('past its own ceiling is said to its caller, and the next answer still lands', async () => {
-    const st = await stand((socket, method, id) => socket.write(encode({ id, result: method === 'board.list' ? 'x'.repeat(HOST.answerChars + 2 * 1024 * 1024) : 'fine' })), null, CLIENT);
+    const st = await stand((socket, method, id) => { void inPieces(socket, encode({ id, result: method === 'board.list' ? 'x'.repeat(HOST.answerChars + 2 * 1024 * 1024) : 'fine' })); }, null, CLIENT);
     const r = await st.client.call('board.list');
     expect(r.ok ? '' : r.error).toContain('was not read');
     expect(await st.client.call('status')).toEqual({ ok: true, value: 'fine' });
