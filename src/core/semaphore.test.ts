@@ -452,12 +452,12 @@ describe('the cap a start meets by where it is placed (S213)', () => {
   it('lends a sub-agent unit by the cap its parent task met where it was placed', async () => {
     const s = createSemaphore(slowedPlan);
     await s.take('plan', '', 'build', () => SLOWED);
-    expect(s.borrow('', 'plan')).toBe(false);
+    expect(s.borrow('', 'plan')).toBeNull();
     await s.take('key', '', 'build', () => BILLED);
-    expect(s.borrow('', 'key')).toBe(true);
+    expect(s.borrow('', 'key')).not.toBeNull();
     expect(s.state()).toEqual({ taken: 3, waiting: 0, limit: 3 });
     // A parent it never placed meets the cap a start of unknown placement does.
-    expect(createSemaphore(slowedPlan).borrow('', 'gone')).toBe(true);
+    expect(createSemaphore(slowedPlan).borrow('', 'gone')).not.toBeNull();
   });
 
   it('asks each waiter where it is placed once a call, however many decisions the call makes', async () => {
@@ -574,12 +574,14 @@ describe('one memory budget', () => {
     const { s, wait } = budgeted(3000);
     await wait('a1', 'repo-a');
     await wait('b1', 'repo-b', () => ({ adapter: 'light' }));
-    expect(s.borrow('repo-a', 'a1')).toBe(true);
+    const unit = s.borrow('repo-a', 'a1');
     expect(reservedMb(s)).toBe(3000);
-    expect(s.borrow('repo-b', 'b1')).toBe(false);
-    // The unit goes back with no id, and the task's own booking stays.
-    s.release('repo-a');
+    expect(s.borrow('repo-b', 'b1')).toBeNull();
+    // The unit goes back by its own give-back, once, and the task's own booking stays.
+    unit?.();
+    unit?.();
     expect(reservedMb(s)).toBe(2000);
+    expect(s.state().taken).toBe(2);
     s.release('repo-b', 'b1');
     expect(reservedMb(s)).toBe(1000);
     expect(s.state().taken).toBe(1);
@@ -678,5 +680,66 @@ describe('a bound on how many starts wait', () => {
     void wait('b8');
     await Promise.resolve();
     expect([s.state().waiting, s.positionOf('b8')]).toEqual([3, 3]);
+  });
+});
+
+// A review that waited for a worker's place held its merge while new builds ran (one waited 18 minutes): reviews have
+// places of their own, as many as the daemon's count, which no repo's count of workers holds.
+describe('review places of their own', () => {
+  /** `all` places in each lane, repo-a's workers held to `here`; `wait` takes in the lane it names and records it. */
+  const lanes = (all: number, here = all): { readonly s: Semaphore; readonly order: string[]; readonly wait: (id: string, lane?: 'review') => Promise<void> } => {
+    const s = createSemaphore(capsOf(all, { 'repo-a': here }));
+    const order: string[] = [];
+    const wait = (id: string, lane?: 'review'): Promise<void> => (lane === undefined ? s.take(id, 'repo-a') : s.lane(lane).take(id, 'repo-a', 'review')).then(() => { order.push(id); });
+    return { s, order, wait };
+  };
+
+  it('starts a review while its repo’s workers are at their own cap, and counts it apart from them', async () => {
+    const { s, order, wait } = lanes(2, 1);
+    await wait('w1');
+    void wait('w2');
+    await wait('r1', 'review');
+    expect([order, s.blockedBy('w2')]).toEqual([['w1', 'r1'], 'here']);
+    expect([s.state(), s.reviews(), s.here('repo-a')]).toEqual([{ taken: 1, waiting: 1, limit: 2 }, { taken: 1, waiting: 0, limit: 2 }, { running: 1, limit: 1 }]);
+  });
+
+  it('bounds reviews by their own count, and gives a freed review place to the next review, never to a worker', async () => {
+    const { s, order, wait } = lanes(1);
+    await wait('w1');
+    await wait('r1', 'review');
+    void wait('r2', 'review');
+    void wait('w2');
+    await Promise.resolve();
+    // Each waits first in its own lane, held by its own count.
+    expect([s.positionOf('r2'), s.positionOf('w2'), s.blockedBy('r2'), s.reviews()]).toEqual([1, 1, 'count', { taken: 1, waiting: 1, limit: 1 }]);
+    s.release('repo-a', 'r1');
+    await Promise.resolve();
+    expect([order, s.state()]).toEqual([['w1', 'r1', 'r2'], { taken: 1, waiting: 1, limit: 1 }]);
+    s.release('repo-a', 'w1');
+    await Promise.resolve();
+    expect([order, s.reviews(), s.state()]).toEqual([['w1', 'r1', 'r2', 'w2'], { taken: 1, waiting: 0, limit: 1 }, { taken: 1, waiting: 0, limit: 1 }]);
+  });
+
+  it('lends a review’s sub-agent a review place, and its give-back frees that one', async () => {
+    const { s, wait } = lanes(2);
+    await wait('w1');
+    await wait('r1', 'review');
+    const unit = s.borrow('repo-a', 'r1');
+    expect([s.state().taken, s.reviews().taken, s.here('repo-a').running, s.borrow('repo-a', 'r1')]).toEqual([1, 2, 1, null]);
+    unit?.();
+    expect([s.state().taken, s.reviews().taken]).toEqual([1, 1]);
+  });
+
+  it('shares the machine’s bytes with the workers, so neither lane overruns it', async () => {
+    const MB = 1_048_576;
+    const s = createSemaphore({ ...capsOf(4), memory: { budget: () => 1500 * MB, cost: () => 1000 * MB } });
+    await s.take('w1', 'repo-a');
+    let started = false;
+    void s.lane('review').take('r1', 'repo-a', 'review').then(() => { started = true; });
+    await Promise.resolve();
+    expect([started, s.blockedBy('r1')]).toEqual([false, 'memory']);
+    s.release('repo-a', 'w1');
+    await Promise.resolve();
+    expect([started, s.reviews().taken, s.state().taken]).toEqual([true, 1, 0]);
   });
 });

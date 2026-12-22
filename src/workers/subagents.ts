@@ -62,7 +62,7 @@ export const endingWith = (o: Pick<SpawnOptions, 'forbid' | 'ended'>): { readonl
 type Options = {
   readonly repo: string;
   readonly bus: EventBus;
-  readonly fleet: Pick<Semaphore, 'borrow' | 'release' | 'state'>;
+  readonly fleet: Pick<Semaphore, 'borrow' | 'state'>;
   /** Sub-agents one worker may start, read at the call (P14). */
   readonly fanOut: () => number;
   readonly ref: (workerId: string) => WorkerRef;
@@ -71,8 +71,13 @@ type Options = {
 export const createSubagents = (o: Options): Subagents => {
   /** The sub-agents each worker has running, by the tool-use id of the call that started each one. */
   const running = new Map<string, Set<string>>();
-  /** The ones a unit of the fleet was lent to: a start past the ceiling runs without one, and gives none back. */
-  const lent = new Set<string>();
+  /** The ones a unit of the fleet was lent to, each with what gives that unit back: a start past the ceiling runs
+   *  without one, and gives none back. */
+  const lent = new Map<string, () => void>();
+  const giveUnit = (id: string): void => {
+    lent.get(id)?.();
+    lent.delete(id);
+  };
   /** Background sub-agents whose launch result is still to come: that result is not their end. */
   const launching = new Set<string>();
   const say = (workerId: string): void => {
@@ -81,7 +86,7 @@ export const createSubagents = (o: Options): Subagents => {
   };
   const giveBack = (workerId: string, id: string): void => {
     if (running.get(workerId)?.delete(id) !== true) return;
-    if (lent.delete(id)) o.fleet.release(o.repo);
+    giveUnit(id);
     say(workerId);
   };
   o.bus.subscribe((e) => {
@@ -101,7 +106,8 @@ export const createSubagents = (o: Options): Subagents => {
         const key = id ?? `${workerId}:${String(started)}`;
         if (id !== undefined && inBackground(input)) launching.add(id);
         // Lent by the cap the worker's own task met where it was placed (S213): a plan's window never holds a key's worker back.
-        if (o.fleet.borrow(o.repo, o.ref(workerId).taskId ?? undefined)) lent.add(key);
+        const unit = o.fleet.borrow(o.repo, o.ref(workerId).taskId ?? undefined);
+        if (unit !== null) lent.set(key, unit);
         running.set(workerId, (running.get(workerId) ?? new Set()).add(key));
         say(workerId);
         return null;
@@ -118,7 +124,7 @@ export const createSubagents = (o: Options): Subagents => {
       if (held === undefined || held.size === 0) return;
       held.forEach((id) => {
         launching.delete(id);
-        if (lent.delete(id)) o.fleet.release(o.repo);
+        giveUnit(id);
       });
       say(workerId);
     },

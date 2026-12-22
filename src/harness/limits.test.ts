@@ -181,8 +181,9 @@ describe('a task that cannot start yet', () => {
     if (!runner) throw new Error('no runner');
     const runs: Promise<unknown>[] = [];
     try {
-      expect((await runner.run('1', 'read thing 1', 'review')).ok).toBe(true);
-      for (const id of ['2', '3', '4']) runs.push(runner.run(id, `read thing ${id}`, 'review'));
+      // Read-only builds: a review would wait for a review place of its own, never in this queue.
+      expect((await runner.run('1', 'read thing 1', 'investigate')).ok).toBe(true);
+      for (const id of ['2', '3', '4']) runs.push(runner.run(id, `read thing ${id}`, 'investigate'));
       expect(await until(() => rowOf(b, '4').lastAction === 'queued · build · 2nd for a slot · this machine holds 1', WAIT_MS)).toBe(true);
       runs.push(tellSession(runner, '1', 'Fix what the review of task #1 found. Blockers:\n- a.ts:1 wrong'));
       expect(await until(() => rowOf(b, '1').lastAction.startsWith('queued · '), WAIT_MS)).toBe(true);
@@ -193,6 +194,32 @@ describe('a task that cannot start yet', () => {
       await b.stop();
     }
     expect(started).toEqual(['1', '2', '1', '3', '4']);
+  });
+
+  // A review waited 18 minutes for a worker's place while builds held them: reviews have places of their own.
+  it('starts a review while a build holds the machine’s one worker place, and queues the next build behind it', async () => {
+    const freed = Promise.withResolvers<undefined>();
+    const worker: WorkerAdapter = {
+      capability: SCRIPTED,
+      spawn: (o) => scriptedWorker(o, async function* (): AsyncGenerator<WorkerEvent> {
+        if (o.mode !== 'review') await freed.promise;
+        yield reportEvent('read it');
+      }),
+    };
+    const { b } = await queuedOnOne(worker, [], () => undefined);
+    const { runner } = b;
+    if (!runner) throw new Error('no runner');
+    const held = [runner.run('1', 'read thing 1', 'investigate')];
+    try {
+      expect(await until(() => rowOf(b, '1').state === 'running', WAIT_MS)).toBe(true);
+      held.push(runner.run('2', 'read thing 2', 'investigate'));
+      expect((await runner.run('3', 'review the diff of task #1', 'review')).ok).toBe(true);
+      expect([rowOf(b, '1').state, rowOf(b, '2').lastAction]).toEqual(['running', 'queued · build · next for a slot · this machine holds 1']);
+    } finally {
+      freed.resolve(undefined);
+      await Promise.allSettled(held);
+      await b.stop();
+    }
   });
 
   // S58 review of #648: `/first` and `task.first` were only ever called on the gate and the semaphore. Through the

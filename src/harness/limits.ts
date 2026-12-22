@@ -19,7 +19,7 @@
 import { cpus, totalmem } from 'node:os';
 import { holdsNote, machineBytes, machineCores, machineHolds, resolveLimits, startBytes, type Count, type LimitName, type LimitPatch, type Limits, type Machine } from '../core/limits.js';
 import type { Admission, Start } from '../core/pressure.js';
-import type { SlotCaps } from '../core/semaphore.js';
+import type { Places, SlotCaps } from '../core/semaphore.js';
 import { goalCeiling } from './floors.js';
 import { countsSet, settingIn } from '../core/setting.js';
 
@@ -31,7 +31,8 @@ type LimitView = { readonly limits: Limits; readonly asked: number; readonly hol
 /** What `/status` is asked for, and what the bar's right side needs (P14): the live queue, the limits behind it, the
  *  one line a shut vendor window is worth, and why fewer run than the limit (`slowed`: `plan 96% used`, or ''). */
 export type FleetStatus = {
-  readonly wip: { readonly taken: number; readonly waiting: number; readonly limit: number };
+  readonly wip: Places;
+  /** The review places, counted apart from the workers' (`core/semaphore.ts Lane`). */ readonly reviews: Places;
   readonly view: LimitView;
   /** `quota: waiting 4 min`, or '' — the ordinary case. */
   readonly quota: string;

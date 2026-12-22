@@ -54,9 +54,11 @@ const leasedOne = (worker: Pick<Leased['worker'], 'id' | 'capability' | 'send'>)
 
 type OneSlot = { readonly gate: Gate; readonly slots: ReturnType<typeof createSemaphore>; readonly store: ReturnType<typeof freshStore>; readonly seen: ReturnType<typeof recording>; readonly said: (id: string) => readonly string[] };
 
-/** One slot and a gate over it whose rows a test reads off the bus, on the quota and the ranking the test names. */
-const oneSlot = (o: { readonly quota?: GateOptions['quota']; readonly rank?: GateOptions['assign']['rank'] } = {}): OneSlot => {
-  const fleet = createFleet({ global: () => ({ workers: 1 }), machine: { totalBytes: 2 ** 34, cores: 32 } });
+/** One slot and a gate over it whose rows a test reads off the bus, on the quota and the ranking the test names — or
+ *  `workers` slots, this repo's held to `here`. */
+const oneSlot = (o: { readonly quota?: GateOptions['quota']; readonly rank?: GateOptions['assign']['rank']; readonly workers?: number; readonly here?: number } = {}): OneSlot => {
+  const fleet = createFleet({ global: () => ({ workers: o.workers ?? 1 }), machine: { totalBytes: 2 ** 34, cores: 32 } });
+  if (o.here !== undefined) fleet.attach(REPO, { here: o.here });
   const slots = createSemaphore(fleet.caps);
   const seen = recording();
   const store = freshStore();
@@ -539,6 +541,37 @@ describe('what actually holds a queued row', () => {
     gate.freeSlot('r0');
     await wait;
     expect(taskIn(store, id)?.lastAction).toBe('starting');
+  });
+});
+
+// A review waited 18 minutes for a worker's place while new builds took them: reviews have places of their own, which
+// a repo's own count of workers never holds, and each lane's count is said where the places are.
+describe('review places of their own', () => {
+  /** Two places a lane, this repo's workers held to one, one worker running here. */
+  const repoFull = async (): Promise<OneSlot> => {
+    const one = oneSlot({ workers: 2, here: 1 });
+    await one.gate.slotFor(asked(filedTask(one, 'add a settings screen')));
+    return one;
+  };
+  const reviewing = (gate: Gate, id: string): Promise<void> => gate.slotFor({ taskId: id, mode: 'review' });
+
+  it('starts a review with its repo’s workers at their own limit, and bounds reviews by their own count', async () => {
+    const { gate, slots, store, said } = await repoFull();
+    const build = filedTask({ store }, 'add a profile screen');
+    const waiting = gate.slotFor(asked(build));
+    const review = (of: string): string => filedTask({ store }, `review task #${of}`, { reviewOf: of });
+    const r1 = review('1'), r2 = review('2'), r3 = review('3');
+    await reviewing(gate, r1);
+    await reviewing(gate, r2);
+    const third = reviewing(gate, r3);
+    expect([said(build).at(-1), said(r3).at(-1)]).toEqual(['queued · build · 1 of 1 running here', 'queued · review · next for a slot · 2 of 2 reviews running']);
+    expect([slots.state(), slots.reviews()]).toEqual([{ taken: 1, waiting: 1, limit: 2 }, { taken: 2, waiting: 1, limit: 2 }]);
+    // A freed review place goes to the review waiting, never to the build its repo's limit holds.
+    gate.freeSlot(r1);
+    await third;
+    expect([taskIn(store, r3)?.lastAction, taskIn(store, build)?.state]).toEqual(['starting', 'queued']);
+    gate.cancel(build);
+    await expect(waiting).rejects.toThrow();
   });
 });
 

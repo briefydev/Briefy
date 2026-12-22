@@ -24,7 +24,7 @@ import { EFFORT_SAID, effortLine, fastWordOf } from './effort.js';
 import { offlineFront, turnText } from './fixture.js';
 import type { Config } from '../core/config.js';
 
-const FLEET: FleetStatus = { wip: { taken: 0, waiting: 0, limit: DEFAULT_LIMITS.workers }, view: { limits: DEFAULT_LIMITS, asked: DEFAULT_LIMITS.workers, holds: 8, note: '', settings: {} }, quota: '' };
+const FLEET: FleetStatus = { wip: { taken: 0, waiting: 0, limit: DEFAULT_LIMITS.workers }, reviews: { taken: 0, waiting: 0, limit: DEFAULT_LIMITS.workers }, view: { limits: DEFAULT_LIMITS, asked: DEFAULT_LIMITS.workers, holds: 8, note: '', settings: {} }, quota: '' };
 
 /** A config file written with these fields, and the deps a view is read with. */
 const viewOn = async (fields: Record<string, unknown>, doors: readonly string[] = []): Promise<ViewDeps & { readonly config: string }> => {
