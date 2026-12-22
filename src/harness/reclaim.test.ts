@@ -26,6 +26,7 @@ import { emptyReport } from '../workers/report.js';
 import { worktreeRoot, type Worktree } from '../workers/worktree.js';
 import { copyIncluded } from '../workers/worktree-include.js';
 import { slotFrom } from '../workers/slots.js';
+import { daemonGit, pinOf } from '../workers/daemon-git.js';
 import type { Said } from '../workers/ignored-aside.js';
 import { paths } from '../core/paths.js';
 import { createAsker } from './ask.js';
@@ -1181,5 +1182,10 @@ describe('what git ignores that a task made outlives its checkout', () => {
     expect(keptIn(noted(seen, r.id).folder, r.repo)).toEqual(KEPT);
     // The slot is made, and holds nothing the task made.
     expect({ slot: existsSync(join(slot, '.gitignore')), made: ['.env.local', 'out', 'latest', 'venv'].filter((rel) => existsSync(join(slot, rel))) }).toEqual({ slot: true, made: [] });
+    // The task's checkout was cut on a branch, with your store; the slot is a worker's, its own store named in its
+    // `commondir`, and its git answers there.
+    const pin = pinOf(slot);
+    expect({ shared: pin?.shared, commondir: readFileSync(join(pin?.gitdir ?? '', 'commondir'), 'utf8'), git: (await daemonGit(slot, ['status', '--porcelain'])).ok })
+      .toEqual({ shared: undefined, commondir: 'own-common\n', git: true });
   });
 });

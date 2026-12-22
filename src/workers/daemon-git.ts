@@ -77,6 +77,19 @@ export const movePin = (from: string, to: string): void => {
   pins.delete(at);
 };
 
+/** **A checkout made a warm slot is a worker's** (`slots.ts slotFrom`): detached, with a store of its own, whatever it
+ *  was cut as. One cut on a branch kept your store (`Pin.shared`); its pin says so no longer, so the layout the caller
+ *  writes next is the one its git is held to (`checkout-common.ts commonNamed`). Undefined where it has no pin, or a
+ *  refused or closed one, which no layout is written for. */
+export const slotPin = (path: string): Pin | undefined => {
+  const at = resolve(path);
+  const pin = pins.get(at);
+  if (pin === undefined || pin === null || pin.closed === true) return undefined;
+  const own: Pin = { gitdir: pin.gitdir, common: pin.common, ...(pin.from === undefined ? {} : { from: pin.from }) };
+  pins.set(at, own);
+  return own;
+};
+
 export const SIGNPOST_MOVED = 'the checkout no longer names Briefy git dir';
 
 /** Why a checkout a previous process made was pinned as refused. */

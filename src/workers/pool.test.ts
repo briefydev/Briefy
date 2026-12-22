@@ -523,9 +523,10 @@ describe('a finished task’s checkout', () => {
     const next = await pool.acquire({ adapter: 'codex', taskId: '2', mode: 'implement', branch: 'feat/two' });
     const at = next.ok ? next.value.worktree.path : '';
     const own = gitDirOf(at);
-    const slot = { recycled, unsaved: existsSync(join(at, 'node_modules', 'unsaved')), pkg: readFileSync(join(at, 'node_modules', 'pkg', 'index.js'), 'utf8'), config: existsSync(join(own, 'config.worktree')), reflog: readFileSync(join(own, 'logs', 'HEAD'), 'utf8').includes('the task') };
+    const slot = { recycled, unsaved: existsSync(join(at, 'node_modules', 'unsaved')), pkg: readFileSync(join(at, 'node_modules', 'pkg', 'index.js'), 'utf8'), config: readFileSync(join(own, 'config.worktree'), 'utf8'), reflog: readFileSync(join(own, 'logs', 'HEAD'), 'utf8').includes('the task') };
     await pool.close();
-    expect(slot).toEqual({ recycled: true, unsaved: false, pkg: 'the repo’s own\n', config: false, reflog: false });
+    // Its `config.worktree` is made again from yours, empty where yours has none (`checkout-common.ts worktreeConfig`).
+    expect(slot).toEqual({ recycled: true, unsaved: false, pkg: 'the repo’s own\n', config: '', reflog: false });
   });
 
   it('is refused, and left where it is, when its package-lock.json is not the base’s', async () => {
