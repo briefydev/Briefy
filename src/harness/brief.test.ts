@@ -468,15 +468,15 @@ describe('buildBrief', () => {
   // A standing safety rule: every mode carries it.
   // Briefy's own repo habits go to no project: how to work there is its own instructions'. Keeping green work before a
   // slow step is a committer's, so a reviewer goes without.
-  // Check once (owner, 2026-10-20): a committer runs only its touched tests, typecheck and lint, the verifier is the one
-  // full pass, and a reviewer — once told "run its checks" — never runs them again on the tree the verifier passed.
+  // Check once: a committer is told the verifier is the one full pass, never how to test, which is its project's to say;
+  // a reviewer never runs the checks again on the tree the verifier passed.
   it('tells every worker that logins, keys, tokens and the keychain are never probed, and none of Briefy’s own habits', () => {
     const rule = 'Logins, keys, tokens and the keychain are never visible inside the jail: never probe for one, not even to see whether it exists.';
-    const habits = ['passes when its file runs alone', 'never rerun the whole suite for it', 'Before asking anyone, look', 'gets run: run it once and quote the tail of its output', 'Reject padding: no `expect(true)`'];
+    const habits = ['run only your touched files’ tests', 'never the whole suite', 'passes when its file runs alone', 'never rerun the whole suite for it', 'Before asking anyone, look', 'gets run: run it once and quote the tail of its output', 'Reject padding: no `expect(true)`'];
     const green = 'commits your changes when you report';
     // Briefy guesses no check: every committer is asked, in the same bytes, to declare one where none proves its change.
     const declare = 'Briefy runs exactly the checks .briefy.json declares at your base. Where none proves this change, add one to its "checks" as {"name","run"} (for a test runner that takes files, also "scoped" with {tests}), in a form that never changes files, and run it once. Never change or remove a check already there.';
-    const once = ['while fixing, run only your touched files’ tests, the typecheck and lint', 'never the whole suite, a gate or an eval your task does not name', 'verifier is the one full pass on your commit', 'a check passed on that exact tree is never run again', declare];
+    const once = ['verifier is the one full pass on your commit', 'a check passed on that exact tree is never run again', declare];
     const reviewed = 'Briefy already ran its checks on this tree: never run them again; run one test only to prove a finding.';
     const store = seedStore([]);
     for (const mode of MODES) {
