@@ -89,28 +89,27 @@ describe('the chat’s Codex in Briefy’s sandbox', () => {
     }
   }, 60_000);
 
-  // The same on the machine's own bubblewrap, unmocked: no jail is started, and the chat is told why.
-  it.skipIf(insideJail() || !onBwrap)('starts nothing in the jail on this machine’s bubblewrap, and says it runs as the person', async () => {
-    const dir = await fixtureRepo({ 'a.txt': 'one\n' }, 'base');
+  /** What the jail answers a chat in `dir`: no confinement and what the chat is told, or why it did not start. */
+  const jailSaid = async (dir: string): Promise<unknown> => {
     const own = createOwnDoor({ permits: askingPermits, context: () => toolCtx(dir) });
     const bridge = await serveTools([], () => Promise.reject(new Error('no tool here')));
     try {
       const jail = await codexJail(own, bridge, process.execPath);
-      expect(jail.ok ? [jail.value.confined, ...jail.value.said] : jail.error).toEqual([null, 'Your commands run as the user, outside any sandbox: this machine’s sandbox (bubblewrap) gives it a network of its own, where Briefy’s login forwarder and tool bridge cannot be reached.']);
+      return jail.ok ? [jail.value.confined, ...jail.value.said] : jail.error;
     } finally { await bridge.close(); }
+  };
+
+  // The same on the machine's own bubblewrap, unmocked: no jail is started, and the chat is told why.
+  it.skipIf(insideJail() || !onBwrap)('starts nothing in the jail on this machine’s bubblewrap, and says it runs as the person', async () => {
+    const dir = await fixtureRepo({ 'a.txt': 'one\n' }, 'base');
+    expect(await jailSaid(dir)).toEqual([null, 'Your commands run as the user, outside any sandbox: this machine’s sandbox (bubblewrap) gives it a network of its own, where Briefy’s login forwarder and tool bridge cannot be reached.']);
   });
 
   // Bubblewrap gives the jail a loopback of its own, carrying only the proxy in: the forwarder and the bridge are not there.
   it('runs as the person on bubblewrap, told why, where its model and Briefy’s tools would be out of reach', async () => {
     vi.spyOn(boundary, 'detectJailBackend').mockReturnValue(ok('bwrap'));
-    const own = createOwnDoor({ permits: askingPermits, context: () => toolCtx(tmpdir()) });
-    const bridge = await serveTools([], () => Promise.reject(new Error('no tool here')));
     try {
-      const jail = await codexJail(own, bridge, process.execPath);
-      expect(jail.ok ? [jail.value.confined, ...jail.value.said] : jail.error).toEqual([null, expect.stringContaining('Your commands run as the user, outside any sandbox: this machine’s sandbox (bubblewrap) gives it a network of its own')]);
-    } finally {
-      vi.restoreAllMocks();
-      await bridge.close();
-    }
+      expect(await jailSaid(tmpdir())).toEqual([null, expect.stringContaining('Your commands run as the user, outside any sandbox: this machine’s sandbox (bubblewrap) gives it a network of its own')]);
+    } finally { vi.restoreAllMocks(); }
   });
 });
