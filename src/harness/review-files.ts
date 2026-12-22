@@ -3,26 +3,26 @@
 // must-fix, one of them "the diff shows no `remove` export" about a function the file had always exported. So the
 // call also gets each touched file whole, as the branch leaves it, cheapest first, until the budget is spent.
 import { REVIEW } from '../core/budgets.js';
-import { gitIn } from '../workers/worktree.js';
+import { ok } from '../core/result.js';
+import { daemonGit } from '../workers/daemon-git.js';
 
-/** The paths a unified diff leaves on disk: every `+++ b/<path>`; a deletion (`+++ /dev/null`) leaves none. */
-export const touchedPaths = (diff: string): readonly string[] => [...new Set([...diff.matchAll(/^\+\+\+ b\/(.+)$/gmu)].flatMap((m) => (m[1] === undefined ? [] : [m[1]])))];
+const named = (why: string, paths: readonly string[]): readonly string[] => (paths.length === 0 ? [] : [`(${why}: ${paths.join(', ')})`]);
 
-/** Each touched file at the branch's tip, smallest first, under the budget; a file past what is left is named, not
- *  cut — half a file invites the very guess about the other half this exists to stop. */
-export const touchedFiles = async (repo: string, branch: string | null, diff: string, budget: number = REVIEW.oneCallFileChars): Promise<string> => {
-  if (branch === null) return '';
-  const read = await Promise.all(touchedPaths(diff).map(async (path) => ({ path, text: await gitIn(repo, ['show', `${branch}:${path}`]) })));
+/** Each changed file as the commit leaves it, smallest first, under the budget. `paths` is git's own list of the change
+ *  (`branch-diff.ts DiffRead.files`), never names read out of a diff's text, where git quotes them; which of them the
+ *  commit still holds is asked of git too, a deleted one being in no tree. A file past what is left is named, not cut
+ *  — half a file invites the very guess about the other half this exists to stop — and so is one git could not read. */
+export const touchedFiles = async (repo: string, commit: string, paths: readonly string[], budget: number = REVIEW.oneCallFileChars): Promise<string> => {
+  const held = paths.length === 0 ? ok('') : await daemonGit(repo, ['ls-tree', '-r', '-z', '--name-only', commit, '--', ...paths.map((path) => `:(top,literal)${path}`)], { raw: true });
+  if (!held.ok) return `(the changed files could not be listed: ${held.error.message})`;
+  const read = await Promise.all(held.value.split('\0').filter((path) => path !== '').map(async (path) => ({ path, text: await daemonGit(repo, ['show', `${commit}:${path}`]) })));
   const files = read.flatMap((f) => (f.text.ok ? [{ path: f.path, text: f.text.value }] : [])).sort((a, b) => a.text.length - b.text.length);
   let left = budget;
-  const shown: string[] = [];
-  const named: string[] = [];
+  const shown: string[] = [], long: string[] = [];
   for (const f of files) {
-    if (f.text.length > left) named.push(f.path);
-    else {
-      left -= f.text.length;
-      shown.push(`--- ${f.path}\n${f.text}`);
-    }
+    if (f.text.length > left) { long.push(f.path); continue; }
+    left -= f.text.length;
+    shown.push(`--- ${f.path}\n${f.text}`);
   }
-  return [...shown, ...(named.length === 0 ? [] : [`(too long to include: ${named.join(', ')})`])].join('\n\n');
+  return [...shown, ...named('too long to include', long), ...named('could not be read', read.filter((f) => !f.text.ok).map((f) => f.path))].join('\n\n');
 };

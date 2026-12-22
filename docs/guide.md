@@ -17,6 +17,10 @@ copy installed that way updates itself, looking each time you open a window and 
 status line says where an update stands — a release out, downloading, ready and waiting for the restart, updated, or
 failed — and a press on it runs `/update`, which checks now and links the release notes.
 
+Run again while Briefy is open, the script asks the Briefy already running to restart onto the new copy once its agents
+are between turns. Where that is refused — a card is waiting on you — it says why, and that `briefy restart` does it
+now; what the restart says after the script has gone is kept in `restart.log` beside the installed versions.
+
 **From a checkout** (needs [bun](https://bun.sh) and Node 24+), to change Briefy itself or to run the newest commit:
 
 ```sh
@@ -301,11 +305,20 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   leaves the old file or the new one. A `config.json` that is not a JSON object is kept beside it as
   `config.json.unreadable`, the defaults are written in its place, and you are told once. A `.briefy.json` in your
   checkout that is not a JSON object is left as it is, and the change that needed it says to fix it and commit it.
+- **`config.json` carries its version.** A field Briefy renamed or retired is moved once, when a newer Briefy first
+  reads the file, and the file is rewritten whole with the `version` that says so. A file a newer Briefy wrote is read
+  for the settings this one knows and left as it is, its version and its other fields kept through any change you make
+  here; you are told once.
 - **A window older than its daemon still shows what it can.** A value, a card or a row this window has no name for is
   shown as it was sent, and a card of a kind it does not know can still be answered. What it cannot read at all is
   left out and counted: `2 items this version cannot show`, with the way to get the new window.
 - **A report with its summary left out keeps the rest.** The changes, decisions and findings stay on the task under
   `no headline: the report had no summary`, and its notes name the field that was missing.
+- **A report says where its work came from.** Under `filed`, `/report 12` names the door the work was filed through
+  (your own line, the chat's hand-over of a line, an issue, a schedule, a fix Briefy filed for a conflict) and whose
+  words its done-when and limits are. Briefy keeps this when the work is filed and never reads it off the brief, so a
+  line that only opens the way one of Briefy's own fixes does is ordinary work. Work filed before Briefy kept it says
+  its origin is unknown.
 - **Worker records stay with the task.** Research notes, plans, handoffs and deferred work belong in reports or
   follow-up tasks; commits adding those records are refused. Requested product docs and assets belong in the repo.
 - **A worker that answers in prose is still checked.** A worker on an API key or a local model that ends with
@@ -605,10 +618,19 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   git 2.50 does not; `briefy doctor` says so on its git line), and a push with `--no-verify` skips it. Never from a phone. On Cursor and Copilot the card comes only
   for the calls their CLI asks about; what it allows by itself, Briefy shows and does not hold.
 - **The chat does not wait on its workers.** It hands work out and ends its answer. On full-auto, once all the work it
-  handed out has ended, it takes one turn by itself: it goes on with what you asked, or says how the work ended. Below
+  handed out has ended, it takes one turn by itself: it goes on with what you asked, or says how the work ended. What
+  a turn handed out is every task and goal it filed, so a goal still being planned is waited on too. Below
   full-auto the news is shown, and the chat reads it with your next line. `Esc` in that turn stops it.
 - **A card holds only the call that raised it.** On an API key, a card you have not answered in 20 seconds leaves the rest
   of the answer free to go on; what the call came to is told to the chat once you answer.
+- **A task's branch is named from its line.** It is `<type>/<the line's first words>`: `feat` for work that changes
+  code, `fix` for a fix Briefy files against a task, `chore` for a review, a plan or a look. A line that opens with a
+  conventional prefix (`fix:`, `docs:`, `refactor:`, `test:`, `chore:`) takes that type. The kind of change is never
+  guessed from the words of the task.
+- **A card is answered by its own answers.** A line you type is one of a card's answers only when it is that answer's
+  exact text or its key (`y`, `a`, `n` on a permission card, or a row's number). Any other words are your words: on a
+  permission card they refuse the call and the worker reads them, and typed to the chat or to a task they are a message,
+  never a yes or a no.
 - **A long conversation stays small.** On an API key, at 60% of the model's window and never past 150,000 tokens, the
   chat stops sending its oldest tool results while it answers; one still that big at the end of an answer starts again
   from its own summary and the newest turns.

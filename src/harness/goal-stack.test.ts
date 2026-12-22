@@ -286,9 +286,9 @@ describe('the filing door', () => {
     const joins: string[] = [];
     const tasks = { ...noTasks, join: (goalId: string) => { joins.push(goalId); return ok(`→ implement #12 on goal ${goalId}`); } };
     const o = { cwd: repo, repo, store: h.store, bus: h.bus, tasks, asker: h.asker, offer: () => Promise.resolve(err('no offer in this test')) };
-    await delegated(o, 'In src/cli.js, attribute each coupon line in engine order', { spec: { doneWhen: [], constraints: [] } });
+    await delegated(o, 'In src/cli.js, attribute each coupon line in engine order', { origin: { kind: 'delegated', ref: 't1' }, spec: { doneWhen: [], constraints: [] } });
     expect(joins).toEqual([]);
-    const said = await delegated(o, 'In src/cli.js, attribute each coupon line in engine order', { spec: { doneWhen: [], constraints: [] }, onGoal: 'g1' });
+    const said = await delegated(o, 'In src/cli.js, attribute each coupon line in engine order', { origin: { kind: 'delegated', ref: 't1' }, spec: { doneWhen: [], constraints: [] }, onGoal: 'g1' });
     expect([joins, said]).toEqual([['g1'], '→ implement #12 on goal g1']);
   });
 });
@@ -299,7 +299,7 @@ describe('the line that files planned work', () => {
   it('promises the plan card only where one will be shown', () => {
     const store = freshStore();
     const plan: Plan = { tasks: [{ line: 'add the index', mode: 'implement', depends_on: [] }, { line: 'add the search box', mode: 'implement', depends_on: [0] }] };
-    const acks = [{}, { unattended: true }].map((o) => { const r = planParentGoal(store, { line: 'add search', plan, owner: 'add search' }, () => undefined, o); return r.ok ? r.value.ack : r.error; });
+    const acks = [{}, { unattended: true }].map((o) => { const r = planParentGoal(store, { origin: { kind: 'typed', ref: '' }, line: 'add search', plan, owner: 'add search' }, () => undefined, o); return r.ok ? r.value.ack : r.error; });
     expect(acks.map((a) => a.split(' — '))).toEqual([['→ goal g1: 2 linked tasks for "add search"', 'the plan card follows'], ['→ goal g2: 2 linked tasks for "add search"', 'full-auto runs them with no card']]);
     store.close();
   });

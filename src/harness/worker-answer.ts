@@ -247,7 +247,7 @@ const runRequested = async (o: Running, prompt: string, at: AnswerAt, prior: Tas
     const current = answerParent(o, at, prior);
     if (!current.ok) return err(new Error(current.error));
     if (JSON.stringify(current.value) !== JSON.stringify(parent.value)) return err(new Error('answer accounting parent changed before filing'));
-    const made = o.store.addTask(line, at.mode, original, prior?.id);
+    const made = o.store.addTaskFrom({ kind: 'answer', ref: original.goalId ?? original.targetId ?? '' }, line, at.mode, { request: original, replaces: prior?.id });
     if (!made.ok) return made;
     const bound = bindAnswerRequest(o.store, { id: made.value, repo: original.repo }, parent.value);
     if (!bound.ok) return bound;

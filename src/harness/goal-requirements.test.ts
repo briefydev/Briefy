@@ -16,7 +16,7 @@ const fixture = (goalRepo = '/protected-goal') => {
   const constraint = `${'Preserve compatibility and keyboard behavior. '.repeat(5)}Never deploy this goal.`;
   const request = h.store.takeRequest('', 'original-input', 'Build export and import with every constraint.');
   if (!request.ok) throw request.error;
-  const made = fileParentGoal(h.store, { line: 'Build export and import', owner: constraint, parent: { repo: '', ref: 'original-input', at: request.value.request.at, origin: 'front' } });
+  const made = fileParentGoal(h.store, { origin: { kind: 'typed', ref: 'original-input' }, line: 'Build export and import', owner: constraint, parent: { repo: '', ref: 'original-input', at: request.value.request.at, origin: 'front' } });
   if (!made.ok) throw made.error;
   const goal = h.store.goal(made.value);
   if (!goal.ok || goal.value === null) throw new Error('missing goal');

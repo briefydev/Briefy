@@ -147,15 +147,31 @@ describe('the one-line install (scripts/install.sh)', () => {
     expect(r.out).not.toContain('is not on your PATH yet');
   });
 
-  onHost('asks a daemon still running on the old build to restart on the new one at its next safe moment', async () => {
-    const release = await ownRelease();
+  // The restart is asked of the daemon and answered at once: a yes leaves the command waiting on the agents, a no ends
+  // it. Each is said, a no with its reason and the command that restarts now — it used to be thrown away unread.
+  const ASKED = `asked the briefy already running to restart on ${VERSION} once its agents are between turns and no card waits; briefy restart does it now`;
+  const HELD = 'not now — a card waits on you, and a restart would close it';
+  onHost.each([
+    { answer: 'waits on the agents', restart: 'echo "waiting for every agent to be between turns: 2 still working"; exec sleep 5', said: (log: string) => [ASKED, `what that restart says is kept in ${log}`], kept: 'waiting for every agent to be between turns: 2 still working\n' },
+    { answer: 'is refused', restart: `echo "briefy: ${HELD}" >&2; exit 1`, said: () => [`the briefy already running did not restart on ${VERSION} — briefy: ${HELD}; briefy restart does it now`], kept: `briefy: ${HELD}\n` },
+    { answer: 'fails without a word', restart: 'exit 1', said: () => [`the briefy already running did not restart on ${VERSION} — it gave no reason; briefy restart does it now`], kept: '' },
+    { answer: 'is done at once', restart: 'echo "restarted — a fresh daemon answers"', said: () => [`restarted the briefy already running on ${VERSION}`], kept: 'restarted — a fresh daemon answers\n' },
+  ])('asks a daemon still running on the old build to restart on the new one, and says what became of it where the restart $answer', async ({ restart, said, kept }) => {
+    const [key, at] = [await releaseKey(), await tempDir()];
+    const binary = join(await tempDir(), 'briefy');
+    writeFileSync(binary, `#!/bin/sh\n[ "$1" = restart ] || { echo ${VERSION}; exit 0; }\n${restart}\n`, { mode: 0o755 });
+    const release = await releaseOf({ version: VERSION, binary, key });
     const home = mkdtempSync('/tmp/bi-');
     const daemon = createServer().listen(join(home, 'briefy.sock'));
     onTestFinished(() => { rmSync(home, { recursive: true, force: true }); daemon.close(); });
     await once(daemon, 'listening');
-    const r = await installFrom(SCRIPT, release.url, { ...release.env, BRIEFY_HOME: home });
+    const r = await installFrom(SCRIPT, release.url, { BRIEFY_RELEASE_KEY: key.pub, BRIEFY_HOME: home }, at);
     expect([r.code, r.err]).toEqual([0, '']);
-    expect(r.out).toContain(`asked the briefy already running to restart on ${VERSION} once its agents are between turns and no card waits; briefy restart does it now\n`);
+    const log = join(at, 'data', 'restart.log');
+    const lines = r.out.split('\n');
+    const from = lines.findIndex((line) => line.startsWith(`installed ${r.link}`)) + 1;
+    expect(lines.slice(from, from + said(log).length + 1)).toEqual([...said(log), `${r.bin} is not on your PATH yet: add  export PATH="${r.bin}:$PATH"  to your shell's rc file`]);
+    expect(readFileSync(log, 'utf8')).toBe(kept);
   });
 
   onHost('says in its own words that no release is there, where latest.json cannot be fetched', async () => {

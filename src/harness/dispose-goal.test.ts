@@ -5,8 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { apart, disposeGoal, goalDisposition, type GoalInput } from './dispose-goal.js';
 import { createBus } from '../core/events.js';
 import { err, ok } from '../core/result.js';
-import { FIX_MARKER } from './integrate.js';
-import { goalIn, type Store } from '../memory/store.js';
+import { goalIn, type Origin, type Store } from '../memory/store.js';
 import { reviewRef } from './review-fixture.js';
 import { freshStore, settled } from './fixture.js';
 import { createDisposition, type Verdict } from './disposition.js';
@@ -117,8 +116,9 @@ describe('disposeGoal', () => {
 });
 
 /** A task of goal `goalId` on the store, by its brief: its id. */
-const taskOf = (store: Store, brief: string, goalId: string): string => {
-  const added = store.addTask(brief, 'implement');
+const MERGE_FIX: Origin = { kind: 'merge-fix', ref: '' };
+const taskOf = (store: Store, brief: string, goalId: string, origin?: Origin): string => {
+  const added = origin === undefined ? store.addTask(brief, 'implement') : store.addTaskFrom(origin, brief, 'implement');
   if (!added.ok) throw added.error;
   store.updateTask(added.value, { goalId });
   return added.value;
@@ -304,7 +304,7 @@ describe('a goal whose tasks went out as their own PRs (2026-09-25)', () => {
   // its own branch counted as a piece with no PR, and its branch had failed its checks on that resolution.
   it('counts no merge resolved into the goal branch as a piece of it', () => {
     const store = withPrs({ one: { number: 3, state: 'merged' }, two: { number: 4, state: 'merged' } });
-    taskOf(store, `${FIX_MARKER}: \`git merge feat/two\` in this checkout conflicts.`, 'g1');
+    taskOf(store, '`git merge feat/two` in this checkout conflicts.', 'g1', MERGE_FIX);
     expect(apart(store, 'g1')).toEqual({ merged: true, numbers: [3, 4] });
   });
 
@@ -351,7 +351,7 @@ describe('a goal whose tasks went out as their own PRs (2026-09-25)', () => {
     const [task = ''] = approveGoal({ store, bus }, goal, ['build the reports page']);
     expect(fakeDone(store, task, { branch: 'feat/reports', base: reviewRef('reports-base'), adapter: 'codex' }).ok).toBe(true);
     expect(store.updateTask(task, { reviewFindings: '[]', review: { state: 'reviewed', blocking: 0, other: 0, confidence: 1, upTo: REPORTS_HEAD } }).ok).toBe(true);
-    const resolved = taskOf(store, `${FIX_MARKER} goal/reports`, goal);
+    const resolved = taskOf(store, 'resolve goal/reports', goal, MERGE_FIX);
     const looked = taskOf(store, 'find where the reports page reads its data', goal);
     expect(fakeDone(store, resolved, { branch: 'goal/reports', dependsOn: JSON.stringify([task]) }).ok).toBe(true);
     if (recorded) store.nextSeq({ type: 'goal.landed', goalId: goal, taskId: task, outcome: 'conflict', detail: 'src/reports.ts', fixTaskId: resolved, at: 1 });

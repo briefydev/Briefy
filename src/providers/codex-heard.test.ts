@@ -60,6 +60,13 @@ describe('a try the Codex server says it will make again', () => {
     const step = retrying('Reconnecting... 2/5 (stream disconnected before completion: failed to lookup address information)');
     expect([step.ended, step.out.map((e) => e.type)]).toEqual([false, ['retry']]);
   });
+
+  // Codex 0.166's own notice, taken from its app-server against an API that never answered: the detail rides beside the line.
+  it('says the detail the notice carries beside its line, in the server’s words', () => {
+    const error = { message: 'Reconnecting... waiting for network', codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: null } }, additionalDetails: 'Connection failed: error sending request', misalignment: null };
+    const step = heardOf({ method: 'error', params: { error, willRetry: true, threadId: 'th', turnId: TURN.turnId } }, HEARD_NOTHING, TURN);
+    expect(step.out).toEqual([{ type: 'retry', attempt: null, of: null, inMs: null, reason: 'Connection failed: error sending request' }]);
+  });
 });
 
 // The owner, 2026-10-22: the chat sat 58 s on `deep in thought` before it filed a task (t38); the server had been saying

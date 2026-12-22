@@ -20,7 +20,7 @@ describe('what earlier versions kept, set right once', () => {
     kept('run `npm test` and make it pass before reporting done', 'feedback', 'loop:rejection:9');
     kept('pass the linter before reporting done', 'feedback', 'turn:t2');
 
-    expect(setRightOnce({ home, store: h.store, bus: h.bus })).toBe(
+    expect(await setRightOnce({ home, store: h.store, bus: h.bus })).toBe(
       'Your memory, set right once: removed “pass summary before reporting done”, “pass the tester’s tests before reporting done”, kept off Briefy\'s own checks, which no agent could act on — every worker is now told what those checks ask.',
     );
     const feedback = h.store.byKind('feedback');
@@ -28,7 +28,7 @@ describe('what earlier versions kept, set right once', () => {
     expect(h.seen.filter((e) => e.type === 'memory.forgotten').length).toBe(2);
     // Done once: the mark stands, and a second boot finds nothing to say.
     expect(existsSync(join(home, 'old-lines-set-right'))).toBe(true);
-    expect(setRightOnce({ home, store: h.store, bus: h.bus })).toBe(null);
+    expect(await setRightOnce({ home, store: h.store, bus: h.bus })).toBe(null);
   });
 
   it('says nothing where there is nothing to set right, and touches no rule', async () => {
@@ -36,7 +36,7 @@ describe('what earlier versions kept, set right once', () => {
     const home = await tempDir();
     h.store.insertMemory({ text: 'run at most 8 workers', kind: 'rule', tags: [], source: 'turn:t1' });
     h.store.insertMemory({ text: 'spend up to $5 a day', kind: 'rule', tags: [], source: 'turn:t2' });
-    expect(setRightOnce({ home, store: h.store, bus: h.bus })).toBe(null);
+    expect(await setRightOnce({ home, store: h.store, bus: h.bus })).toBe(null);
     const rules = h.store.byKind('rule');
     expect(rules.ok && rules.value.length).toBe(2);
   });

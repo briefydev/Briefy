@@ -27,12 +27,14 @@ export { goalIn, type GoalRow } from './store-goals.js';
 export type { RepoMark } from './store-marks.js';
 export type { PrRow } from './store-prs.js';
 export type { IssueRef } from './store-issues.js';
+export type { Origin } from './work-origin.js';
 export type { SpendIdentity, SpendReservation, UsageRow } from './store-usage.js';
 import { WORKER_USAGE_V64, WORKER_USAGE_V63, SPEND_RESERVATIONS_V60, SPEND_RESERVATIONS_V66, REQUEST_USAGE_V65, usageStore, usageSnapshots, type SpendReservationStore, type UsageAccess } from './store-usage.js';
 import { INVOCATIONS_V61, INVOCATIONS_V68, INVOCATIONS_V69, invocationStore, type InvocationStore } from './invocation-usage.js'; import { REQUEST_ALLOWANCE_V67 } from './request-allowance.js';
 import { GOALS_BY_REQUEST, workRequestStore, type WorkRequestStore } from './work-request.js';
 import { TASK_RETRIES_V62, taskRetryStore, type TaskRetryStore } from './task-retries.js';
 import { issueStore, type IssueStore } from './store-issues.js';
+import { originSchema, originStore, type OriginStore } from './work-origin.js';
 import { noticeStore, type NoticeStore } from './store-notices.js';
 import { NATIVE_USAGE_V59, type NativeUsageStore } from './native-usage.js';
 
@@ -50,7 +52,7 @@ export type Store = ReturnType<typeof taskTransactions> & UsageAccess & TaskRetr
   ReceiptStore &
   RequestStore &
   CommandStore &
-  LaterStore & IssueStore & NoticeStore & RowEventStore &
+  LaterStore & IssueStore & NoticeStore & OriginStore & RowEventStore &
   EventLog & NativeUsageStore & SpendReservationStore & InvocationStore & WorkRequestStore & {
     appendEvent(event: Stamped): Result<void, Error>;
     /** The newest `limit` events of the given types, oldest first — what a client replays on connect. `repo`
@@ -299,7 +301,7 @@ export const openStore = (path: string, onLost: (line: string) => void = () => u
   attempt(() => {
     const db = o.reading === true ? openDbReading(path, SCHEMA_VERSION) : openDb(path);
     db.exec(`PRAGMA busy_timeout = ${String(BUSY_TIMEOUT_MS)};`);
-    if (o.reading !== true) { db.exec('PRAGMA journal_mode = WAL'); migrate(db); }
+    if (o.reading !== true) { db.exec('PRAGMA journal_mode = WAL'); migrate(db); originSchema(db); }
     const insertEvent = db.prepare('INSERT INTO events (seq, at, type, body) SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM events WHERE seq = ? AND body = ?)');
     const persistEvent = (event: Stamped): void => {
       const body = JSON.stringify(event); insertEvent.run(event.seq, event.at, event.type, body, event.seq, body);
@@ -339,7 +341,7 @@ export const openStore = (path: string, onLost: (line: string) => void = () => u
       updateTaskDeferred: (id, patch) => patch.state === 'done' ? err(new Error('task completion requires writeRowEvent and a receipt')) : tasks.updateTaskDeferred(id, patch), updateGoal: (id, patch) => patch.state === 'done' ? err(new Error('goal completion requires writeRowEvent and a receipt')) : goals.updateGoal(id, patch),
       ...grantStore(db),
       ...markStore(db, rekeyTasks, () => { memories.factsMoved(); }),
-      ...flowStore(db), ...commandStore(db, { writes: o.reading !== true }), ...laterStore(db, { writes: o.reading !== true }), ...issueStore(db, { writes: o.reading !== true }), ...noticeStore(db, { writes: o.reading !== true }),
+      ...flowStore(db), ...commandStore(db, { writes: o.reading !== true }), ...laterStore(db, { writes: o.reading !== true }), ...issueStore(db, { writes: o.reading !== true }), ...noticeStore(db, { writes: o.reading !== true }), ...originStore(db),
       ...sessionStore(db),
       ...lookStore(db),
       ...prs, ...forgetStore(db, removeTask),

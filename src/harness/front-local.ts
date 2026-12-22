@@ -1,4 +1,4 @@
-import { answersOnly } from './ask.js';
+import { answersCard } from './ask.js';
 import { cardsWaitLine } from './tell-card.js';
 import type { FrontOptions } from './front.js';
 import type { Door } from '../core/relay.js';
@@ -47,11 +47,11 @@ export const local = async (o: { readonly bus: EventBus }, turnId: string, l: Lo
   return ok({ text, finish: 'stop', usage: EMPTY_USAGE, messages: [], ttftMs: totalMs, totalMs });
 };
 
-/** A line answered without a model: one that only answers while cards wait — the cards', never a turn (row 41,
- *  `tell-card.ts cardsWaitLine`). Null for every other: "what's going on?" is the model's, which holds the same state. */
+/** A line answered without a model: one that is a waiting card's own answer — the cards', never a turn (row 41,
+ *  `tell-card.ts cardsWaitLine`). Null for every other: its words are the model's, which holds the same state. */
 export const answeredHere = (o: { readonly asker: Pick<FrontOptions['asker'], 'pending'> }, input: string): string | null => {
-  const waiting = answersOnly(input) ? o.asker.pending() : [];
-  return waiting.length > 0 ? cardsWaitLine(waiting) : null;
+  const waiting = o.asker.pending();
+  return waiting.some((card) => answersCard(card, input)) ? cardsWaitLine(waiting) : null;
 };
 
 /** Where a turn was typed; a caller that does not say is at this machine. */

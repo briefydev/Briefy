@@ -2,6 +2,7 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { MASKED, type EventBus } from '../core/events.js';
 import { onAbort } from '../core/abort.js';
+import { optionSaid, PERMISSION_KEYS } from '../core/words.js';
 
 /** What a card is about, so a client can draw and answer it properly: a permission wants a decision, a bare
  *  question wants words, a plan wants an approval. */
@@ -59,7 +60,7 @@ export type Asker = {
    *  at work again, a turn over are not stops, and say only that nothing waits on the answer. */
   readonly withdraw: (taskId: string, cause?: 'stopped') => number;
   /** **The cards this task's run is waiting on** (`stopsWithTask`), in the order they went up: what a tell must not cut
-   *  short, and where a line that only answers was meant to go (`tell-card.ts`). A lesson about the task is not one. */
+   *  short, and where a line that is one of its answers was meant to go (`tell-card.ts`). A lesson about the task is not one. */
   readonly waitedOn: (taskId: string) => readonly PendingQuestion[];
   /** **The dial reached full-auto** (the owner, 2026-09-16, #70 "is asking" after the move: "it should adapt"): every
    *  card up that full-auto would not have raised (`dialTakes`) comes down, on every client and in `status.pending`,
@@ -144,15 +145,14 @@ const remember = (kept: Map<string, Kept>, questionId: string, c: Kept): void =>
   if (kept.size > CLOSED_KEPT && oldest.done !== true) kept.delete(oldest.value);
 };
 
-/** The words a line is made of when all it does is answer: a card's own answers and keys, the acknowledgements people
- *  type at one, and a number — the row a card's digit picks. Each must stand as a whole word of the line. */
-const ANSWER_WORDS = 'allow|allowed|always|deny|denied|once|y|yes|yep|yeah|yup|n|no|nope|nah|a|ok|okay|k|sure|fine|right|correct|agreed|approve|approved|accept|go|ahead|on|continue|proceed|carry|keep|going|do|it|this|that|thanks|thank|you|thx|ty|please|cool|great|good|nice|perfect|alright|lgtm|\\d+';
-const ANSWERS_ONLY = new RegExp(`^(?:(?:${ANSWER_WORDS})(?: |$))*$`, 'u');
-
-/** **A line that only answers** (a live session, 2026-10-01): "allow", "yes, go ahead", "ok", "👍" — a card's answer,
- *  an acknowledgement, or no word at all, so no act in it. It belongs to a card: it is never a tell to a task waiting
- *  on one (`tell-card.ts`). One word of anything else — "use pnpm", "no tests" — is an act, and goes where it was said. */
-export const answersOnly = (line: string): boolean => ANSWERS_ONLY.test(line.toLowerCase().replace(/['’]/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim());
+/** **A line that is one of a card's own answers**: an option's exact text, or the key that takes it — a permission's
+ *  `y a n`, a row's place as a digit. It belongs to the card: never a tell to the task waiting on it (`tell-card.ts`),
+ *  never a turn. Any other line is words, and goes where it was said. */
+export const answersCard = (card: Pick<PendingQuestion, 'options' | 'kind'>, line: string): boolean => {
+  const said = line.trim(), place = Number(said);
+  if (optionSaid(said, card.options, card.kind === 'permission' ? PERMISSION_KEYS : {}) !== undefined) return true;
+  return String(place) === said && place >= 1 && place <= card.options.length;
+};
 
 /** The optional half of a card, kept off `ask` itself: every field is the same "present or absent" shape, and
  *  four of them in one expression put it over the complexity cap. */

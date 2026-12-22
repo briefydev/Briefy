@@ -55,6 +55,7 @@ const keep = (row: TaskRow): Kept => {
     briefTitle: titleOf(row.brief), reported: row.report !== null && row.report !== '',
     // The board's facts, the row's own small objects (v46): kept as they are, so a listing reads them here (board data).
     ...factsOf(row),
+    ...(row.origin === undefined ? {} : { origin: row.origin }),
   };
   const missing = new Set(Object.entries(row).filter(([key, value]) => Object.getOwnPropertyDescriptor(small, key)?.value !== value).map(([key]) => key));
   return { small, missing };

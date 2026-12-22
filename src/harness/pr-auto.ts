@@ -12,7 +12,7 @@ import { reofferDeclared } from './declared-offer.js';
 import { createPrWatch, type PrWatch, type PrWatchDeps } from './pr-watch.js';
 import type { Front } from './front.js';
 import { createPrReviews } from './pr-review.js';
-import { takeIssues } from './issues.js';
+import { takeIssues, type FileIssue } from './issues.js';
 import { LINEAR_DOOR, takeLinear } from './linear.js';
 import { linearTeamOf } from './linear-said.js';
 import { runSchedules } from './every.js';
@@ -68,11 +68,12 @@ export const createPrRoad = (d: Omit<PrWatchDeps, 'gh'> & { readonly dial: () =>
   const reviews = createPrReviews({ gh, cwd: d.cwd, folder: repoKey(d.cwd), store: d.store, bus: d.bus, repo: d.repo, start: d.start, auto: d.auto, asker: d.asker, ...(d.publishing === undefined ? {} : { publishing: d.publishing }) });
   // Open issues labelled `briefy`, taken as work through the front's own door (`issues.ts`).
   const front = d.front;
-  const issues = takeIssues({ gh, cwd: d.cwd, store: d.store, bus: d.bus, file: () => (front === undefined ? null : (line, said) => front.file(line, said)) });
+  const issueDoor: FileIssue | null = front === undefined ? null : (line, said) => front.file(line, { ...said, origin: { kind: 'issue', ref: `${said.issue.tracker}:${said.issue.id}` } });
+  const issues = takeIssues({ gh, cwd: d.cwd, store: d.store, bus: d.bus, file: () => issueDoor });
   // The same, from the Linear team this folder is bound to (`linear.ts`): nothing is asked until a key and a team are.
-  const linear = takeLinear({ store: d.store, bus: d.bus, key: () => d.store.doorOf(LINEAR_DOOR), team: () => linearTeamOf(repoKey(d.cwd)), file: () => (front === undefined ? null : (line, said) => front.file(line, said)) });
+  const linear = takeLinear({ store: d.store, bus: d.bus, key: () => d.store.doorOf(LINEAR_DOOR), team: () => linearTeamOf(repoKey(d.cwd)), file: () => issueDoor });
   // Lines on a clock, filed through the same door when their time comes (`every.ts`).
-  const clock = runSchedules({ folder: folderKey(d.cwd, d.repo), cwd: repoKey(d.cwd), file: () => (front === undefined ? null : (line) => front.file(line)) });
+  const clock = runSchedules({ folder: folderKey(d.cwd, d.repo), cwd: repoKey(d.cwd), file: () => (front === undefined ? null : (line) => front.file(line, { origin: { kind: 'schedule', ref: '' } })) });
   const here: AutoMerge = (id, by) => mergeTask({ store: d.store, bus: d.bus, asker: d.asker }, d.cwd, id, { ...by, auto: true });
   let asking: Promise<Publishing | null> | null = null; const door = d.publishing;
   const choose = async (id: string): Promise<Publishing | null> => (door === undefined ? 'merge' : ((await door.now()) ?? (asking ??= asked(d.asker, door, id).finally(() => { asking = null; }))));

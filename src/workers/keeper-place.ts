@@ -20,11 +20,14 @@ const CATALOG_PROTOCOL = 2;
  *  differs (`claimOf`). A protocol whose room calls change otherwise is not added here. */
 export const OLDER: readonly number[] = [DIALOG_PROTOCOL, PREVIOUS_PROTOCOL, CATALOG_PROTOCOL, 1];
 
-export type Place = { readonly protocol: number; readonly socket: string; readonly lock: string; readonly pid: string; readonly token: string };
+/** `flock` is the file a holder keeps locked for its whole life (`keeper-lock.ts`): who holds this protocol's rooms. Never
+ *  removed. `lock` is the pid file a holder from before that lock made instead, and `pid` names the holder for people
+ *  and for the boot's reaping: information, never the decision. */
+export type Place = { readonly protocol: number; readonly socket: string; readonly flock: string; readonly lock: string; readonly pid: string; readonly token: string };
 
 export const placeOf = (protocol: number, home: string = paths.home): Place => {
   const name = protocol === 1 ? 'rooms' : `rooms-v${String(protocol)}`;
-  return { protocol, socket: join(home, `${name}.sock`), lock: join(home, `${name}.lock`), pid: join(home, `${name}.pid`), token: join(home, `${name}.token`) };
+  return { protocol, socket: join(home, `${name}.sock`), flock: join(home, `${name}.flock`), lock: join(home, `${name}.lock`), pid: join(home, `${name}.pid`), token: join(home, `${name}.token`) };
 };
 
 /** A daemon's generation: when it started, so the older of two daemons that both reach a holder — the one an update is

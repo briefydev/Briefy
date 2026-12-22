@@ -2,7 +2,7 @@
 // own spend in the metering window as tokens — never as a share of a plan it is not.
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { QUOTA } from '../core/budgets.js';
-import { createBus } from '../core/events.js';
+import { createBus, stampedSchema } from '../core/events.js';
 import { openStore } from '../memory/store.js';
 import { capabilityNamed } from '../evals/kit.js';
 import type { WorkerAdapter } from '../workers/adapter.js';
@@ -56,6 +56,18 @@ describe('the reason a task starts on an adapter', () => {
     const { bus, quota } = spending(844_000);
     bus.emit({ type: 'worker.quota', adapter: 'codex', status: 'allowed', utilization: 0.25, resetsAt: null, window: 'five_hour' });
     expect(quota.reason('codex')).toBe('headroom 75%');
+  });
+
+  it('carries a status a newer build sent, and says it as it was sent', () => {
+    const { bus, quota } = spending(0);
+    const read = stampedSchema.safeParse({ type: 'worker.quota', adapter: 'codex', status: 'throttled', utilization: null, resetsAt: null, window: 'five_hour', seq: 1, at: 1 });
+    expect(read.success).toBe(true);
+    if (!read.success || read.data.type !== 'worker.quota') return;
+    bus.emit(read.data);
+    expect(quota.reason('codex')).toBe('quota throttled');
+    // A word this build cannot act on holds nothing: only the vendor's own no does.
+    expect([quota.load('codex'), quota.backoff(['codex']).ms]).toEqual([0, 0]);
+    expect(stampedSchema.safeParse({ ...read.data, status: 7 }).success).toBe(false);
   });
 
   it('weighs an adapter by the window\'s own rows: the ledger before the window is never read (scale step 1)', () => {

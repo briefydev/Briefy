@@ -111,7 +111,7 @@ const refusedBy = (store: Pick<Store, 'recent'>, goal: GoalRow, taskId: string):
 
 /** **A task stopped at its cap is carried on, never resumed** (Dependable, part 15, 2026-10-28): the task filed for what
  *  it left opens a line of its brief with this and the task's id, and starts from that task's branch,
- *  which holds its commits ; none is filed since 2026-12-15, when the cap went, and old rows still name one. Read off the brief, as `FIX_MARKER` is, so a restart reads it too. */
+ *  which holds its commits ; none is filed since 2026-12-15, when the cap went, and old rows still name one. Read off the brief, so a restart reads it too. */
 export const CARRIES_ON = 'Carries on task #';
 const CARRIER = new RegExp(`^${CARRIES_ON}(\\d+)\\b`, 'mu');
 

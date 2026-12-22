@@ -28,10 +28,10 @@ const USD_DECIMALS = 2;
 const MS_PER_S = 1000;
 
 /** Which race a task is an attempt in, or null. */
-export const raceOf = (brief: string): string | null => MARK.exec(brief)?.[1] ?? null;
+export const raceOf = (row: { readonly origin?: TaskRow['origin'] }): string | null => (row.origin?.kind === 'race' ? row.origin.ref : null);
 
 /** The next race's name: one more than the races this store has seen. */
-const nextRace = (rows: readonly TaskRow[]): string => `r${String(rows.filter((r) => raceOf(r.brief) !== null).length + 1)}`;
+const nextRace = (rows: readonly TaskRow[]): string => `r${String(rows.filter((r) => raceOf(r) !== null).length + 1)}`;
 
 type Racing = { readonly store: Store; readonly bus: EventBus; readonly tasks: TaskControls; readonly parentRequest?: RequestIdentity | undefined; /** The card a race is agreed to on: it spends once per attempt. */ readonly ask: Pick };
 /** Every attempt of one race spends one request: the line's, or else the first attempt's (`accounting-parent.ts`). */
@@ -60,7 +60,7 @@ export const startRace = async (d: Racing, line: string): Promise<Result<string,
   let first: string | undefined;
   adapters.forEach((adapter, i) => {
     const brief = `${briefLine(intent)}\nRace ${id} · attempt ${String(i + 1)} of ${String(adapters.length)} · ${adapter}`;
-    const task = attemptFiled(d, () => d.store.addTask(brief, intent.mode), first);
+    const task = attemptFiled(d, () => d.store.addTaskFrom({ kind: 'race', ref: id }, brief, intent.mode), first);
     if (!task.ok) return;
     first ??= task.value;
     d.tasks.pin(task.value, adapter);
@@ -109,7 +109,7 @@ export const createRaces = (d: { readonly store: Store; readonly bus: EventBus; 
     d.store.updateTask(taskId, { lastAction: detail });
     d.bus.emit({ type: 'task.alert', taskId, kind: 'no-take', detail });
   };
-  const attemptsOf = (race: string): readonly TaskRow[] => taskRows(d.store).filter((r) => raceOf(r.brief) === race);
+  const attemptsOf = (race: string): readonly TaskRow[] => taskRows(d.store).filter((r) => raceOf(r) === race);
   /** An attempt its review sent back into its own session (`fix-line.ts fixInSession`): still `done` on its row for a
    *  moment, and about to run again. No fix task says so, as one used to; its row's last word does. */
   const sentBack = (r: TaskRow): boolean => r.lastAction.startsWith(`${REVIEW_FEEDBACK} pending`);
@@ -191,7 +191,7 @@ export const createRaces = (d: { readonly store: Store; readonly bus: EventBus; 
     const row = taskIn(d.store, id);
     if (row === undefined) return;
     if (unread(row, e)) blocking.delete(id);
-    const race = raceOf(row.brief);
+    const race = raceOf(row);
     if (race !== null) void settle(race);
   };
   return { stop: d.bus.subscribe(heard) };

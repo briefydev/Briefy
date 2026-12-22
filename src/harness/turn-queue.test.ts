@@ -573,7 +573,7 @@ describe('turn.run while another turn answers', () => {
       const bind = (repo: string): string => {
         const take = b.store.takeRequest(repo, ref, input);
         if (!take.ok) throw take.error;
-        const goal = fileParentGoal(b.store, { line: input, owner: input, parent: { repo, ref, at: take.value.request.at, origin: 'front' } });
+        const goal = fileParentGoal(b.store, { origin: { kind: 'typed', ref }, line: input, owner: input, parent: { repo, ref, at: take.value.request.at, origin: 'front' } });
         if (!goal.ok) throw goal.error;
         const receipt = { text: 'planning', filed: [], usage: EMPTY_USAGE, finish: 'stop', ttftMs: null, totalMs: 1 };
         expect(b.store.answerRequest(repo, ref, JSON.stringify(ok(receipt))).ok).toBe(true);

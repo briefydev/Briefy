@@ -12,7 +12,7 @@ import { isGoalId } from '../core/goal.js';
 import { attempt, err, mapErr, ok, tryCatch, type Result } from '../core/result.js';
 import { settingIn } from '../core/setting.js';
 import { latestCompletion } from '../memory/task-completion.js';
-import { taskIn, taskRows, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
+import { taskIn, taskRows, type GoalRow, type Origin, type Store, type TaskRow } from '../memory/store.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { goalTasksMerged } from './goal-tasks.js';
 import { elsewhereOf } from './merge-into.js';
@@ -30,7 +30,7 @@ export type Work = Landable & {
   readonly worktree: string | null;
   readonly brief: string;
   /** The branch it lands on, kept when it opened (task row 123, `lands-on.ts`): absent for a goal, null on an older row. */
-  readonly landsOn?: string | null;
+  readonly landsOn?: string | null; readonly origin?: Origin;
 };
 
 export const label = (work: Pick<Landable, 'kind' | 'id'>): string => (work.kind === 'goal' ? `goal ${work.id}` : `task #${work.id}`);
@@ -230,7 +230,7 @@ const asWork = (row: TaskRow | (GoalRow & { readonly brief: string })): Work | n
   const branch = row.branch ?? '';
   if (branch === '') return null;
   const kind = isGoalId(row.id) ? 'goal' : 'task';
-  return { id: row.id, kind, branch, state: row.state, summary: row.summary, landed: row.landed, base: row.base, worktree: row.worktree, brief: row.brief, ...('landsOn' in row ? { landsOn: row.landsOn } : {}) };
+  return { id: row.id, kind, branch, state: row.state, summary: row.summary, landed: row.landed, base: row.base, worktree: row.worktree, brief: row.brief, ...('landsOn' in row ? { landsOn: row.landsOn } : {}), ...(row.origin === undefined ? {} : { origin: row.origin }) };
 };
 
 const goalWork = (g: GoalRow): Work | null => asWork({ ...g, brief: g.line });

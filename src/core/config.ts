@@ -18,7 +18,56 @@ import { FEATURES, FEATURE_NAMES, isFeature, type Feature } from './features.js'
 const INDENT = 2;
 const MAX_PERCENT = 100;
 
+/** **One step of the file's history**: the fields as an older build wrote them, to the fields the next one reads. Each
+ *  runs once on a file, in this order, and the file's `version` is how many it has had — so a field renamed long ago
+ *  is not looked for on every read for ever, and a step can do what a read cannot: change what the file itself holds.
+ *  A new step goes at the end; one that has shipped is never changed, reordered or removed. Each reads raw JSON, so
+ *  it takes nothing for granted, and leaves every field it does not name as it found it. */
+type Fields = Record<string, unknown>;
+type Step = (file: Fields) => Fields;
+
+const without = (file: Fields, key: string): Fields => Object.fromEntries(Object.entries(file).filter(([k]) => k !== key));
+
+/** `archived` was called `forgotten` for the five days `/repo forget` existed (E7): the developer's only copy of which
+ *  repos they had put away. The new name wins where a file carries both. */
+const archivedNamed: Step = (file) => {
+  const before = z.array(z.string()).safeParse(file['forgotten']);
+  return without(before.success && !z.array(z.string()).safeParse(file['archived']).success ? { ...file, archived: before.data } : file, 'forgotten');
+};
+
+/** `browser.ownAlways: true` was the one kept answer before T44 gave the door its own word. */
+const doorNamed: Step = (file) => {
+  const browser = file['browser'];
+  if (!isObject(browser) || !('ownAlways' in browser)) return file;
+  return { ...file, browser: without(browser['ownAlways'] === true && !('always' in browser) ? { ...browser, always: 'own' } : browser, 'ownAlways') };
+};
+
+/** `ownCalls` was each folder's `on` or `off` for Briefy's own calls; own calls in the worker's own session are the one
+ *  way now. A folder that said `off` chatted on the one model kept for every folder (`front`): that becomes the
+ *  folder's own choice rather than being lost. */
+const ownCallsGone: Step = (file) => {
+  const { ownCalls, front } = file;
+  const roles = isObject(file['roles']) ? file['roles'] : {};
+  const rest = without(file, 'ownCalls');
+  if (!isObject(ownCalls) || typeof front !== 'string') return rest;
+  const off = Object.keys(ownCalls).filter((folder) => ownCalls[folder] === 'off' && !(isObject(roles[folder]) && 'front' in roles[folder]));
+  return off.length === 0 ? rest : { ...rest, roles: { ...roles, ...Object.fromEntries(off.map((folder) => [folder, { ...(isObject(roles[folder]) ? roles[folder] : {}), front }])) } };
+};
+
+/** Integrated plan chat became opt-in: a file from before the setting that chats on a plan keeps doing so. */
+const planChatKept: Step = (file) => {
+  if (Object.hasOwn(file, 'planChat')) return file;
+  const roles = isObject(file['roles']) ? Object.values(file['roles']) : [];
+  return { ...file, planChat: isPlanChat(file['front']) || roles.some((of) => isObject(of) && isPlanChat(of['front'])) };
+};
+
+const STEPS: readonly Step[] = [archivedNamed, doorNamed, ownCallsGone, planChatKept];
+/** The version this build writes: every step taken. */
+const VERSION = STEPS.length;
+
 const schema = z.object({
+  /** How many of the file's steps it has had (`STEPS`). A file with none is from before versions: it has had no step. */
+  version: z.number().int().nonnegative().default(VERSION),
   front: z.string().nullable().default(null),
   /** Integrated plan chat is opt-in; files predating this setting retain an explicit plan chat choice. */
   planChat: z.boolean().default(false),
@@ -219,26 +268,16 @@ export const FILES_OFF = 'made files are off, so none was kept · /settings file
  *  phone's tickets stay kept, so turning it on again needs no new pairing. */
 export const relayOf = (config: Pick<Config, 'relay' | 'off'>): Config['relay'] => (featureOn(config, 'phone') ? config.relay : { ...config.relay, url: '' });
 
-/** Fields a build before this one wrote and this one reads as nothing, silently: the next write leaves them out.
- *  `ownCalls` was each folder's `on` or `off` for Briefy's own calls; own calls in the worker's own session are the one
- *  way now, so a folder that said `off` runs them there like every other. */
-const RETIRED: ReadonlySet<string> = new Set(['ownCalls', 'forgotten']);
-
 /** One bad field must not cost the rest. `safeParse` is all-or-nothing over the object, and a single wrong type
  *  — `"review": true` where a word belongs — used to discard the whole file. On the next boot the front choice,
  *  the policy, every per-repo pin, every per-role model, the theme, every remembered repo and both of the
  *  relay's tokens were gone, and the file that held them had been rewritten with the defaults (R27,
  *  2026-09-04). Each key is read on its own now, so a field Briefy cannot read costs only that field. */
-const salvage = (value: unknown): Config => {
-  if (!isObject(value)) return DEFAULTS;
-  const fields = fieldsOf({ ...value, ...alwaysBefore(value) });
-  Object.assign(fields, chatsBefore(value['ownCalls'], fields));
-  if (!Object.hasOwn(value, 'planChat')) {
-    fields['planChat'] = isPlanChat(fields['front']) || (isObject(fields['roles']) && Object.values(fields['roles']).some((roles) => isObject(roles) && isPlanChat(roles['front'])));
-  }
-  const whole = schema.safeParse({ ...archivedBefore(value), ...fields });
+const salvage = (value: Fields): Config => {
+  const fields = fieldsOf(value);
+  const whole = schema.safeParse(fields);
   if (!whole.success) return DEFAULTS;
-  unread.set(whole.data, new Set(Object.keys(value).filter((key) => !(key in fields) && !RETIRED.has(key))));
+  unread.set(whole.data, new Set(Object.keys(value).filter((key) => !(key in fields))));
   return whole.data;
 };
 
@@ -266,42 +305,51 @@ const fieldsOf = (source: Record<string, unknown>): Record<string, unknown> => {
   return kept;
 };
 
-/** `archived` was called `forgotten` for the five days `/repo forget` existed (E7). A file written by that build
- *  is still the developer's only copy of which repos they had put away, so the old key is read once — and never
- *  written again: the next `save` writes `archived` and the old field simply stops being read. Without this every
- *  archived repo came back as a row on the first boot after the upgrade. */
-const LEGACY_ARCHIVED = 'forgotten';
-const archivedBefore = (value: Record<string, unknown>): Record<string, unknown> => {
-  const before = z.array(z.string()).safeParse(value[LEGACY_ARCHIVED]);
-  return before.success ? { archived: before.data } : {};
+const noted = new Set<(line: string) => void>();
+/** Hears what a person should know of their settings file, each thing once, in one sentence they can act on: a file
+ *  set aside, one a newer build wrote, one that could not be brought up to this build. */
+export const onConfigNote = (hear: (line: string) => void): (() => void) => {
+  noted.add(hear);
+  return () => noted.delete(hear);
+};
+const onceSaid = new Set<string>();
+const noteOnce = (line: string): void => {
+  if (onceSaid.has(line)) return;
+  onceSaid.add(line);
+  for (const hear of noted) hear(line);
 };
 
-/** A folder that said own calls `off` chatted on the one model kept for every folder (`front`); with `ownCalls`
- *  retired, that choice becomes the folder's own rather than being lost. */
-const chatsBefore = (ownCalls: unknown, fields: Record<string, unknown>): Record<string, unknown> => {
-  const front = fields['front'];
-  const roles = isObject(fields['roles']) ? fields['roles'] : {};
-  if (!isObject(ownCalls) || typeof front !== 'string') return {};
-  const off = Object.keys(ownCalls).filter((folder) => ownCalls[folder] === 'off' && !(isObject(roles[folder]) && 'front' in roles[folder]));
-  return off.length === 0 ? {} : { roles: { ...roles, ...Object.fromEntries(off.map((folder) => [folder, { ...(isObject(roles[folder]) ? roles[folder] : {}), front }])) } };
+/** How many steps a file says it has had: none where it says nothing a count can be read from. */
+const versionOf = (file: Fields): number => {
+  const said = z.number().int().nonnegative().safeParse(file['version']);
+  return said.success ? said.data : 0;
 };
 
-/** `browser.ownAlways` was the one kept answer before T44 gave the door its own; a file that holds it as true is
- *  read as `always: 'own'` once, and the next `save` writes `always`. */
-const LEGACY_OWN_ALWAYS = 'ownAlways';
-const alwaysBefore = (value: Record<string, unknown>): Record<string, unknown> => {
-  const browser = value['browser'];
-  if (!isObject(browser) || browser[LEGACY_OWN_ALWAYS] !== true || 'always' in browser) return {};
-  return { browser: { ...browser, always: 'own' } };
+/** **The file brought to this build's version**: each step it has not had, in order, then written whole with the
+ *  version that says so, so the steps run once. A file a newer build wrote is left exactly as it is — its steps are
+ *  not this build's to undo — and read for the fields this build knows, said once. A file that could not be written
+ *  is still read as stepped, said once, and stepped again at the next read. */
+const stepped = async (path: string, file: Fields): Promise<{ readonly file: Fields; readonly text?: string }> => {
+  const had = versionOf(file);
+  if (had > VERSION) noteOnce(`${path} was written by a newer Briefy (settings version ${String(had)}, this one reads ${String(VERSION)}): it is read for the settings this version knows and left as it is`);
+  if (had >= VERSION) return { file };
+  const now = { ...STEPS.slice(had).reduce((fields, step) => step(fields), file), version: VERSION };
+  const text = `${JSON.stringify(now, null, INDENT)}\n`;
+  const kept = await tryCatch(() => writeOwnerOnly(path, text));
+  if (!kept.ok) noteOnce(`${path} could not be rewritten for this version of Briefy (${kept.error.message}): it is read as if it had been, and tried again when it is next read`);
+  return { file: now, ...(kept.ok ? { text } : {}) };
 };
 
 /** What the file holds, whether it was readable at all — a file that is not a JSON object is not a file to overwrite — whether
- *  it was read, why it could not be opened when it exists (only a missing file is no settings), and its raw fields. */
-const readFileConfig = async (path: string): Promise<{ readonly config: Config; readonly readable: boolean; readonly read: boolean; readonly unopened?: string; readonly raw?: Record<string, unknown> }> => {
+ *  it was read, why it could not be opened when it exists (only a missing file is no settings), its raw fields, and the
+ *  text it was rewritten to where a step was taken. */
+const readFileConfig = async (path: string): Promise<{ readonly config: Config; readonly readable: boolean; readonly read: boolean; readonly unopened?: string; readonly raw?: Fields; readonly text?: string }> => {
   const raw = await tryCatch(() => readFile(path, 'utf8'));
   if (!raw.ok) return { config: DEFAULTS, readable: true, read: false, ...('code' in raw.error && raw.error.code === 'ENOENT' ? {} : { unopened: raw.error.message }) };
   const json = attempt((): unknown => JSON.parse(raw.value));
-  return json.ok && isObject(json.value) ? { config: salvage(json.value), readable: true, read: true, raw: json.value } : { config: DEFAULTS, readable: false, read: false };
+  if (!json.ok || !isObject(json.value)) return { config: DEFAULTS, readable: false, read: false };
+  const { file, text } = await stepped(path, json.value);
+  return { config: salvage(file), readable: true, read: true, raw: file, ...(text === undefined ? {} : { text }) };
 };
 
 /** This process's reads and writes of one config file, one at a time. */
@@ -323,8 +371,10 @@ export const heldConfig = (path: string): Promise<Config> => inTurn(path, async 
   const stamp = stampOf(key)?.stamp;
   const kept = held.get(key);
   if (kept !== undefined && kept.stamp === stamp) return kept.config;
-  const { config, read } = await readFileConfig(path);
-  if (read && stamp !== undefined) held.set(key, { stamp, config });
+  const { config, read, text } = await readFileConfig(path);
+  // A step rewrote the file after the stamp was taken: the stamp held is the rewritten file's.
+  const now = text === undefined ? stamp : await stampHolding(path, text);
+  if (read && now !== undefined) held.set(key, { stamp: now, config });
   else held.delete(key);
   return config;
 });
@@ -333,20 +383,13 @@ export const heldConfig = (path: string): Promise<Config> => inTurn(path, async 
  *  settings, and a human can repair it by hand where a machine cannot (R27). */
 const UNREADABLE_SUFFIX = '.unreadable';
 
-const asideHeard = new Set<(line: string) => void>();
-/** Hears each file set aside, once, in one sentence a person can act on. */
-export const onSetAside = (hear: (line: string) => void): (() => void) => {
-  asideHeard.add(hear);
-  return () => asideHeard.delete(hear);
-};
-
 /** The unreadable file moved to a name of its own, never onto one kept earlier; why where it could not be moved. */
 const setAside = async (path: string): Promise<Result<void, string>> => {
   const first = `${path}${UNREADABLE_SUFFIX}`;
   const kept = (await tryCatch(() => stat(first))).ok ? `${first}.${String(Date.now())}` : first;
   const moved = await tryCatch(() => rename(path, kept));
   if (!moved.ok) return err(`${path} cannot be read as settings and could not be set aside (${moved.error.message}), so nothing was written over it`);
-  for (const hear of asideHeard) hear(`${path} could not be read as settings: it is kept as ${kept}, and a new file was written with the defaults`);
+  noteOnce(`${path} could not be read as settings: it is kept as ${kept}, and a new file was written with the defaults`);
   return ok(undefined);
 };
 

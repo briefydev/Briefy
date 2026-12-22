@@ -8,7 +8,7 @@ import { raceOf } from './race.js';
 
 const SET_ASIDE: ReadonlySet<string> = new Set(['dropped', 'paused']);
 const ofItsOwn = (row: TaskRow | undefined): boolean =>
-  row !== undefined && !SET_ASIDE.has(row.state) && row.dismissedAt === 0 && (row.stopReason ?? '') === '' && raceOf(row.brief) === null;
+  row !== undefined && !SET_ASIDE.has(row.state) && row.dismissedAt === 0 && (row.stopReason ?? '') === '' && raceOf(row) === null;
 
 export const filingIn = (store: Pick<Store, 'task'>) => (filed: readonly string[]): Filing => {
   const last = filed.at(-1);

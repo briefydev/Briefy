@@ -8,7 +8,7 @@ import type { RequestIdentity } from '../memory/invocation-usage.js';
 // The files the work names are the evidence: one that is not at HEAD but is on an open goal's branch says where
 // the work has to start. A task joins that goal (its branch in, its landing back on it); a new goal is cut from
 // that goal's branch. The front may also name the goal itself (`delegate`'s `onGoal`).
-import type { GoalRow, Store, TaskRow } from '../memory/store.js';
+import type { GoalRow, Origin, Store, TaskRow } from '../memory/store.js';
 import type { Mode } from '../core/intent.js';
 import { isGoalId } from '../core/goal.js';
 import { openGoal } from './integrate.js';
@@ -22,7 +22,7 @@ import { waitsOn } from './goal-block.js';
 import { goalShut } from './goal-waits.js';
 import { outOfCrew } from './crew.js';
 
-export type JoinOptions = { readonly dependsOn: readonly string[]; readonly parentRequest?: RequestIdentity };
+export type JoinOptions = { readonly dependsOn: readonly string[]; readonly parentRequest?: RequestIdentity; /** The door a joined task is filed through, where not the goal's own. */ readonly origin?: Origin };
 export type JoinAfter = readonly string[] | JoinOptions;
 export const joinOptions = (after: JoinAfter = []): JoinOptions => 'dependsOn' in after ? after : { dependsOn: after };
 export type JoinTask = (goalId: string, brief: string, mode: Mode, after?: JoinAfter) => Result<string, string>;

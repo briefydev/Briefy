@@ -38,7 +38,7 @@ export const boardRowOf = (r: TaskRow, meter: Meter | undefined, cards?: OpenCar
   // Keep the empty checkpoint marker readable by already-open older clients; its body never crosses.
   checkpoint: null, worktree: r.worktree, branch: r.branch, reported: r.reported ?? (r.report !== null && r.report !== ''),
   goalId: r.goalId, dependsOn: r.dependsOn, base: r.base, reviewOf: r.reviewOf, dismissedAt: r.dismissedAt,
-  room: r.room, name: r.name, landsOn: r.landsOn, ...(meter === undefined ? {} : { meter }),
+  room: r.room, name: r.name, landsOn: r.landsOn, ...(meter === undefined ? {} : { meter }), ...(r.origin === undefined ? {} : { origin: r.origin }),
   // The board's facts as the kept row holds them (v46): no body parsed and no git asked, on a list of any length.
   ...factsOf(r),
   // What holds it while it waits, off the kept row (E4): the same after a restart as before one — and a card open on it,

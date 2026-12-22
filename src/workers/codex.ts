@@ -160,9 +160,9 @@ export const finalTextOf = (ev: ThreadEvent | Relayed): string | null => {
   return ev.type === 'item.completed' && ev.item.type === 'agent_message' ? ev.item.text : null;
 };
 
-/** `model`: the one this worker was spawned on, when a role named it. The stream does not say which served the
- *  turn; the metered path reads that from the session log (`codex-usage.ts`). */
-const fromEvent = (ev: ThreadEvent | Relayed, model: string | null): readonly WorkerEvent[] => {
+/** The stream does not say which model served the turn, so its usage names none — never the one the worker was
+ *  spawned on, which is what was asked for; the metered path reads the served one from the session log (`codex-usage.ts`). */
+const fromEvent = (ev: ThreadEvent | Relayed): readonly WorkerEvent[] => {
   switch (ev.type) {
     case 'relayed':
       return ev.events;
@@ -170,7 +170,7 @@ const fromEvent = (ev: ThreadEvent | Relayed, model: string | null): readonly Wo
       return fromItem(ev.item);
     case 'turn.completed':
       // Codex reports totals for the whole turn, not the last request's context: unknown.
-      return [{ type: 'usage', usage: codexUsage(ev.usage), contextTokens: null, costUsd: 0, window: null, model }];
+      return [{ type: 'usage', usage: codexUsage(ev.usage), contextTokens: null, costUsd: 0, window: null, model: null }];
     case 'turn.failed':
       return [{ type: 'error', message: ev.error.message }];
     case 'error':
@@ -240,12 +240,12 @@ const liveStep = (ev: ThreadEvent | Relayed, o: Live): readonly WorkerEvent[] | 
 };
 
 /** What one event says on the pane: a call as it runs (`liveStep`), else as `fromEvent` reads it. */
-const eventsOf = (ev: ThreadEvent | Relayed, live: Live, model: string | null): readonly WorkerEvent[] => liveStep(ev, live) ?? fromEvent(ev, model);
+const eventsOf = (ev: ThreadEvent | Relayed, live: Live): readonly WorkerEvent[] => liveStep(ev, live) ?? fromEvent(ev);
 
 /** Error items are non-fatal; only the turn or stream itself can reject final prose. */
 const failedOn = (o: { readonly failed: boolean; readonly event: ThreadEvent | Relayed }): boolean => o.failed || o.event.type === 'turn.failed' || o.event.type === 'error';
 
-export async function* workerEvents(events: AsyncIterable<ThreadEvent | Relayed>, model: string | null = null, report?: ReportContext): AsyncGenerator<WorkerEvent> {
+export async function* workerEvents(events: AsyncIterable<ThreadEvent | Relayed>, report?: ReportContext): AsyncGenerator<WorkerEvent> {
   let lastText = '';
   let said = false;
   let failed = false;
@@ -256,7 +256,7 @@ export async function* workerEvents(events: AsyncIterable<ThreadEvent | Relayed>
       failed = failedOn({ failed, event: ev });
       const text = finalTextOf(ev);
       if (text !== null) lastText = text;
-      for (const out of eventsOf(ev, live, model)) {
+      for (const out of eventsOf(ev, live)) {
         said ||= out.type === 'error';
         yield out;
       }
@@ -279,14 +279,14 @@ export async function* workerEvents(events: AsyncIterable<ThreadEvent | Relayed>
 const REASONING: readonly ModelReasoningEffort[] = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 const reasoningOf = (effort: string | null): ModelReasoningEffort | null => REASONING.find((l) => l === effort) ?? null;
 
-async function* send(thread: Thread, input: string, o: { readonly model: string | null; readonly report: ReportContext | undefined; readonly home: string | null }, signal?: AbortSignal): AsyncGenerator<WorkerEvent> {
-  const metered = await codexTurnUsage({ home: o.home, session: thread.id, model: o.model });
+async function* send(thread: Thread, input: string, o: { readonly report: ReportContext | undefined; readonly home: string | null }, signal?: AbortSignal): AsyncGenerator<WorkerEvent> {
+  const metered = await codexTurnUsage({ home: o.home, session: thread.id });
   const started = await tryCatch(() => thread.runStreamed(input, { outputSchema: workerOutputStrictSchema, ...(signal ? { signal } : {}) }));
   if (!started.ok) {
     yield { type: 'error', message: started.error.message };
     return;
   }
-  yield* workerEvents(metered(started.value.events), o.model, o.report);
+  yield* workerEvents(metered(started.value.events), o.report);
 }
 
 /** The SDK takes a path to a binary, not a command line: a one-line script under Briefy's home enters the jail
@@ -402,7 +402,7 @@ export const codexAdapterFor = (defaultModel: string | null): WorkerAdapter => (
         }
         await carried;
         await rm(`${script}.exit`, { force: true });
-        const own = codexTurn((stopped) => send(thread, input, { model: on.model ?? null, report, home: o.vendorHome }, stopped), signal, () => sessionEnded(script));
+        const own = codexTurn((stopped) => send(thread, input, { report, home: o.vendorHome }, stopped), signal, () => sessionEnded(script));
         turn = own;
         try {
           yield* own.events;

@@ -842,6 +842,16 @@ const directWrites = (file: string, text: string): number => {
   return descendants(source).filter(writes).length;
 };
 
+/** What `count` finds in each product file, for the files where it finds any. */
+const productCounts = (count: (file: string, text: string) => number): Record<string, number> => Object.fromEntries(
+  readdirSync('src', { recursive: true, encoding: 'utf8' })
+    .map((f) => `src/${f}`)
+    .filter(PRODUCT)
+    .map((f): [string, number] => [f, count(f, readFileSync(f, 'utf8'))])
+    .filter(([, n]) => n > 0)
+    .sort(([a], [b]) => a.localeCompare(b)),
+);
+
 describe('a file Briefy reads again is replaced whole, never written in place', () => {
   it('counts a write by name, by an alias and through the module, and not one that only makes a new file', () => {
     const text = [
@@ -855,15 +865,16 @@ describe('a file Briefy reads again is replaced whole, never written in place', 
   });
 
   it('holds every product file to its count', () => {
-    const counted = Object.fromEntries(
-      readdirSync('src', { recursive: true, encoding: 'utf8' })
-        .map((f) => `src/${f}`)
-        .filter(PRODUCT)
-        .map((f): [string, number] => [f, directWrites(f, readFileSync(f, 'utf8'))])
-        .filter(([, n]) => n > 0)
-        .sort(([a], [b]) => a.localeCompare(b)),
-    );
+    const counted = productCounts(directWrites);
     const kept = (file: string): Record<string, number> => z.record(z.string(), z.number()).parse(JSON.parse(readFileSync(file, 'utf8')));
     expect(counted).toEqual({ ...kept('src/direct-writes.json'), ...kept('src/workers/direct-writes.json') });
+  });
+});
+
+describe('work is filed through a door that says where it came from (memory/work-origin.ts)', () => {
+  it('holds every product file off the doors that keep no origin: only the repo view wraps them, for tests', () => {
+    const bare = (text: string): number => [...text.matchAll(/\.(?:addTask|addTasks|addGoal)\(/gu)].length;
+    expect(bare("store.addTask('a', 'run'); view.addGoal('b'); store.addTaskFrom(origin, 'a', 'run'); store.addGoalFrom(origin, 'b');")).toBe(2);
+    expect(productCounts((_file, text) => bare(text))).toEqual({ 'src/memory/store-repo.ts': 3 });
   });
 });

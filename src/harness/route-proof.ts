@@ -96,7 +96,7 @@ const leased = async (d: Deps, like: Leased, now: number): Promise<{ readonly le
   const at = await probeBase(like.worktree.repo, base);
   if (typeof at === 'string') return at;
   const { from, forbidden } = at;
-  const row = d.store.addTask(LINE, 'implement');
+  const row = d.store.addTaskFrom({ kind: 'probe', ref: '' }, LINE, 'implement');
   if (!row.ok) return row.error.message;
   const kept = board(d, row.value, { state: 'dropped', fromStates: ['queued'], summary: 'Briefy’s own check of its controls on a new CLI version', dismissedAt: now });
   if (!kept.ok) return kept.error.message;

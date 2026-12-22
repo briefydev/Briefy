@@ -12,7 +12,7 @@ import type { GoalRow, TaskRow } from '../memory/store.js';
 import { failedHeld, heldToday, predecessors, waitLine, type GoalConflicts, type Held } from './goal-block.js';
 import { saveWait } from './goal-gap.js';
 import type { GoalsOptions } from './goals.js';
-import { FIX_MARKER } from './integrate.js';
+import { isFrom } from '../memory/work-origin.js';
 import { heldForUpdate } from './job-request.js';
 import { DONE_STATES, FAILED_STATES, lineOf, TERMINAL, type Landing } from './landing.js';
 import { pausedBy } from './legs.js';
@@ -98,7 +98,7 @@ export const createGoalRest = (o: Options): GoalRest => {
     const deps = predecessors(rows, row, o.stateOf);
     if (deps.some((d) => FAILED_STATES.has(o.stateOf(d)) || heldToday(d, o.stateOf))) return [];
     const unfinished = deps.filter((d) => !DONE_STATES.has(o.stateOf(d)));
-    return unfinished.length > 0 || row.brief.includes(FIX_MARKER) ? unfinished : deps.flatMap((d) => o.fixes(rows, d.id));
+    return unfinished.length > 0 || isFrom(row, 'merge-fix') ? unfinished : deps.flatMap((d) => o.fixes(rows, d.id));
   };
   /** Whether nothing the goal or a runner does moves this row: it is over, paused, or queued behind one that does not move. */
   const stands = (rows: readonly TaskRow[], row: TaskRow, seen: readonly string[] = []): boolean => {

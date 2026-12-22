@@ -10,10 +10,10 @@
 // fetched from the repo's moving `main` with no check, and offered for any device `adb` listed, a phone plugged in
 // with USB debugging on among them, under a card that said "the emulator".
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { download } from '../core/download.js';
-import { paths } from '../core/paths.js';
+import { paths, writeOwnerOnly, writeWhole } from '../core/paths.js';
 import { err, ok, type Result } from '../core/result.js';
 import { sleep } from '../core/time.js';
 import type { TreeSource } from './android.js';
@@ -46,11 +46,10 @@ const apkPath = (): string => join(dir(), 'helper.apk');
 const tokenPath = (): string => join(dir(), 'helper.token');
 
 /** One token per daemon home, made once: every attach pushes the same one. */
-const token = (): string => {
-  mkdirSync(dir(), { recursive: true });
+const token = async (): Promise<string> => {
   if (existsSync(tokenPath())) return readFileSync(tokenPath(), 'utf8').trim();
   const made = randomBytes(TOKEN_BYTES).toString('hex');
-  writeFileSync(tokenPath(), made);
+  await writeOwnerOnly(tokenPath(), made);
   return made;
 };
 
@@ -64,8 +63,7 @@ const apk = async (fetchApk: (url: string) => Promise<Result<Buffer, string>>, p
   if (!got.ok) return got;
   const sum = sha256(got.value);
   if (sum !== pin.sha256) return err(`device: ${pin.url} did not match its pinned checksum — ${sum.slice(0, SUM_CHARS)} for ${pin.sha256.slice(0, SUM_CHARS)}; nothing was installed`);
-  mkdirSync(dir(), { recursive: true });
-  writeFileSync(apkPath(), got.value);
+  await writeWhole(apkPath(), got.value);
   return ok(apkPath());
 };
 
@@ -115,13 +113,13 @@ const enable = async (d: HelperDeps): Promise<Result<string, string>> => {
 /** The token pushed and the port forwarded: where the tree is served from on this Mac. */
 const attach = async (d: HelperDeps): Promise<Result<TreeSource, string>> => {
   const adb = adbOn(d);
-  const pushed = await adb(['shell', 'am', 'broadcast', '-n', RECEIVER, '-a', TOKEN_ACTION, '--es', 'token', token()]);
+  const pushed = await adb(['shell', 'am', 'broadcast', '-n', RECEIVER, '-a', TOKEN_ACTION, '--es', 'token', await token()]);
   if (!pushed.ok) return pushed;
   const forwarded = await adb(['forward', 'tcp:0', `tcp:${String(DEVICE_PORT)}`]);
   if (!forwarded.ok) return forwarded;
   const port = Number(PORT_IN.exec(forwarded.value)?.[1] ?? forwarded.value.trim());
   if (!Number.isFinite(port) || port <= 0) return err(`device: adb forward did not name a port (${forwarded.value.trim()})`);
-  return (await (d.ping ?? answering)(port)) ? ok({ kind: 'helper', port, token: token() }) : err('device: the accessibility helper did not answer its ping');
+  return (await (d.ping ?? answering)(port)) ? ok({ kind: 'helper', port, token: await token() }) : err('device: the accessibility helper did not answer its ping');
 };
 
 /** Whether the helper answers on the port — asked again every quarter second until it does, or the time is up. */

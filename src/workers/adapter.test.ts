@@ -1,10 +1,15 @@
+import { reportJson } from '../harness/fixture.js';
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { anthropicProvider } from '../providers/anthropic.js';
+import { openaiProvider } from '../providers/openai.js';
+import type { Provider } from '../providers/types.js';
 import { ADAPTER_IDS, denialOf, routeCan, type AdapterId, type RouteControls, type WorkerAdapter } from './adapter.js';
 import { claudeCodeAdapter, claudeCodeKeyAdapter } from './claude-code.js';
 import { codexAdapterFor } from './codex.js';
 import { codexNativeAdapterFor } from './codex-native.js';
 import { roomOnlyAdapters } from './index.js';
+import { eventStream, legOf, rawSpawn, standIn, tempDir, type Said } from './fixture.js';
 import { rawAdapter } from './raw.js';
 
 describe('what a refused worker is told', () => {
@@ -98,5 +103,47 @@ describe('the controls a route declares', () => {
     for (const id of ['codex-native', 'claude-code', 'claude-code-key', 'raw-openai', 'raw-anthropic', 'raw-ollama'] as const) expect([declared(id).confinement, declared(id).egress], id).toEqual(['commands', 'commands']);
     expect(routes.filter((a) => a.capability.controls.egress === 'proxied').map((a) => a.capability.id)).toEqual(whole);
     expect(routesThatCan('confinement').cannot).toEqual([]);
+  });
+});
+
+// A usage names the model the vendor's answer named, or none. The model a route was asked for is what Briefy chose,
+// not what served the turn: said as the served one, a vendor answering on another model could never be seen.
+describe('the model a route\'s usage names', () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+  const ASKED = 'asked-model';
+  const REPORT = reportJson([], 'done');
+  /** One answer that ends the leg, in the Responses shape, naming `model` as the one that served it. */
+  const responded = (model: string): Said => eventStream([
+    { type: 'response.output_item.done', output_index: 0, item: { type: 'function_call', id: 'fc_1', call_id: 'c1', name: 'report', arguments: REPORT, status: 'completed' } },
+    { type: 'response.completed', response: { id: 'resp_1', model, output: [{ type: 'function_call', call_id: 'c1', name: 'report', arguments: '{}' }], usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } } } },
+  ]);
+  /** The same, in the Messages shape. */
+  const messaged = (model: string): Said => eventStream([
+    { type: 'message_start', message: { id: 'msg_1', type: 'message', role: 'assistant', model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } },
+    { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'c1', name: 'report', input: {} } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: REPORT } },
+    { type: 'content_block_stop', index: 0 },
+    { type: 'message_delta', delta: { stop_reason: 'tool_use', stop_sequence: null }, usage: { output_tokens: 5 } },
+    { type: 'message_stop' },
+  ]);
+  const WIRES: Readonly<Record<'raw-openai' | 'raw-anthropic' | 'raw-ollama', { readonly said: (model: string) => Said; readonly open: (url: string) => Provider }>> = {
+    'raw-openai': { said: responded, open: (url) => openaiProvider('test-key', `${url}/v1`) },
+    'raw-ollama': { said: responded, open: (url) => openaiProvider('ollama', `${url}/v1`) },
+    'raw-anthropic': { said: messaged, open: (url) => { vi.stubEnv('ANTHROPIC_BASE_URL', url); return anthropicProvider('test-key'); } },
+  };
+  /** The models a route's usage named over one leg it was asked to run on `ASKED`, the vendor's answer naming `served`. */
+  const namedBy = async (id: keyof typeof WIRES, served: string): Promise<readonly (string | null)[]> => {
+    const stand = await standIn(() => WIRES[id].said(served));
+    const events = await legOf(rawAdapter({ id, model: ASKED, window: 200_000, quota: 'plan', open: () => WIRES[id].open(stand.url) }).spawn(rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') })));
+    stand.close();
+    return events.flatMap((e) => (e.type === 'usage' ? [e.model] : []));
+  };
+
+  it.each(['raw-openai', 'raw-ollama', 'raw-anthropic'] as const)('is the one the answer named, not the one %s was asked for', async (id) => {
+    expect(await namedBy(id, 'served-model')).toEqual(['served-model']);
+  });
+
+  it.each(['raw-openai', 'raw-ollama'] as const)('is none where the answer %s got named none', async (id) => {
+    expect(await namedBy(id, '')).toEqual([null]);
   });
 });

@@ -387,20 +387,21 @@ describe('a bare /review', () => {
   });
 });
 
-// A line that only answers is a card's, never a turn (row 41, 2026-10-01): "allow", said from a shell while a card
-// was up, reached the model, which read it as a yes to a keep-card, set about saving a standing rule, and held the
+// A line that is a waiting card's own answer is that card's, never a turn (row 41): "allow", said from a shell while a
+// card was up, reached the model, which read it as a yes to a keep-card, set about saving a standing rule, and held the
 // front ten minutes on a card of its own. Nothing of it reaches a model, a worker or memory.
-describe('a line that only answers, while a card waits', () => {
+describe('a line that is a waiting card’s own answer', () => {
   it('is told where the card is answered, and never reaches the model', async () => {
     const { b, seen } = await heardFront();
     expect(text(await b.front.run('allow')), 'no card yet').toContain(OFFLINE);
     void b.asker.ask('run ./setup.sh?', ['allow', 'deny', 'always'], { taskId: '1', kind: 'permission' });
-    for (const line of ['allow', 'yes, go ahead', 'ok']) {
+    for (const line of ['allow', 'y', 'always', '2']) {
       const said = text(await b.front.run(line));
       expect(said, line).not.toContain(OFFLINE);
       expect(said, line).toContain('run ./setup.sh?');
     }
-    expect(text(await b.front.run('use pnpm instead')), 'an act').toContain(OFFLINE);
+    // Words that are none of its answers are the model's to read, with the card in the state it is given.
+    for (const line of ['use pnpm instead', 'yes, go ahead', 'ok', '4']) expect(text(await b.front.run(line)), line).toContain(OFFLINE);
     expect(seen.filter((e) => e.type === 'memory.written')).toEqual([]);
     expect(b.asker.pending()).toHaveLength(1);
     await b.stop();

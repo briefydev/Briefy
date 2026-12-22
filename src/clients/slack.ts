@@ -124,7 +124,7 @@ const openDoor = (d: SlackDeps, tokens: Tokens, first: Slack): SlackDoor => {
       post({ text: PAIRED });
       return;
     }
-    void (await daemon.seat(now.folder))?.call('turn.run', { input: h.text, door: 'remote' });
+    void (await daemon.seat(now.folder))?.call('turn.run', { input: h.text, door: 'remote', via: 'slack' });
   };
   const pressed = async (h: Extract<Heard, { kind: 'press' }>): Promise<void> => {
     const a = inboundAnswer(h.value);

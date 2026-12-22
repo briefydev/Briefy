@@ -10,7 +10,8 @@ import { goalIn, taskIn, taskRows, type GoalRow } from '../memory/store.js';
 import { NO_RULES, commitAll, gitSync, tempDir, tempRepo } from '../workers/fixture.js';
 import { createWorktree, type Worktree } from '../workers/worktree.js';
 import { bootHarness, filedTask, freshStore, goalRunnerOn, recordedHarness, recording, type GoalSession } from './fixture.js';
-import { FIX_MARKER, isLanded, openGoal } from './integrate.js';
+import { isLanded, openGoal } from './integrate.js';
+import { isFrom } from '../memory/work-origin.js';
 import { createLanding } from './landing.js';
 import { pausedOutcome } from './legs.js';
 import { worded } from './merge-way.js';
@@ -43,7 +44,7 @@ const threeOnOneFile = async (store = freshStore()): Promise<{ readonly repo: st
 const landingOf = (repo: string, store: ReturnType<typeof freshStore>, fixes: string[] = [], { landsOn, alone }: { readonly landsOn?: () => Promise<string>; readonly alone?: () => boolean } = {}): { readonly landing: ReturnType<typeof createLanding>; readonly seen: ReturnType<typeof recording>['seen'] } => {
   const { bus, seen } = recording();
   const fileTask = (goalId: string, brief: string, _mode: string, dependsOn: readonly string[]): Result<string, string> => {
-    const id = filedTask({ store }, brief, { goalId, state: 'queued', dependsOn: JSON.stringify(dependsOn) });
+    const id = filedTask({ store }, brief, { goalId, state: 'queued', dependsOn: JSON.stringify(dependsOn) }, { kind: 'merge-fix', ref: dependsOn[0] ?? '' });
     fixes.push(id);
     return ok(id);
   };
@@ -150,7 +151,7 @@ describe('a task resumed after its conflict’s fix landed', () => {
     const { repo, store, goal, fixes, landing } = await threeToLand();
     await landing.land('g1', goal);
     // The fix of task 2's conflict: the goal's tip with feat/soak-2 merged in, resolved, done — then landed.
-    const fix = taskRows(store).find((r) => r.id === fixes[0] && r.brief.includes(FIX_MARKER));
+    const fix = taskRows(store).find((r) => r.id === fixes[0] && isFrom(r, 'merge-fix'));
     if (fix === undefined) throw new Error('no fix was filed');
     const at = join(await tempDir(), 'w');
     gitSync(repo, ['worktree', 'add', '-q', '-b', 'fix/soak-2', at, goal.branch]);
@@ -194,7 +195,7 @@ describe('a fix that conflicts in turn', () => {
   const conflicting = async (repo: string, store: ReturnType<typeof freshStore>, id: string, n: string): Promise<void> => {
     expect(fakeDone(store, id, { branch: await soakBranch(repo, `fix/soak-${n}`, n) }).ok).toBe(true);
   };
-  const fixesOf = (store: ReturnType<typeof freshStore>, id: string): readonly string[] => taskRows(store).filter((r) => r.brief.includes(FIX_MARKER) && r.dependsOn === JSON.stringify([id])).map((r) => r.id);
+  const fixesOf = (store: ReturnType<typeof freshStore>, id: string): readonly string[] => taskRows(store).filter((r) => isFrom(r, 'merge-fix') && r.dependsOn === JSON.stringify([id])).map((r) => r.id);
 
   it.each([[true, 1], [false, 0]] as const)('with nobody to ask (%s) is fixed %i more time, and never a chain', async (alone, again) => {
     const { repo, store, goal } = await threeOnOneFile();

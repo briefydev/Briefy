@@ -9,6 +9,7 @@ import { listeningModel, onlyModel } from './model-fixture.js';
 import type { Provider, StreamEvent } from '../providers/types.js';
 import { EMPTY_USAGE } from '../providers/types.js';
 import { ANSWERS, FOLLOWS } from './front-follow.js';
+import { taskIn, type Store } from '../memory/store.js';
 import { withRetryOwner } from './retry-fixture.js';
 import { keepRefusals } from './retry-limits.js';
 
@@ -72,6 +73,12 @@ describe('the front on a model, woken by news', () => {
     await b.stop();
   });
 
+  /** The door a row keeps and the work its turn filed, read back by that turn's id. */
+  const handedBy = (store: Store, id: string): readonly unknown[] => {
+    const origin = taskIn(store, id)?.origin;
+    return [origin?.kind, store.workFrom(origin?.ref ?? '')];
+  };
+
   /** On full-auto and on manual: the front hands out one job, now running; `news` lands on its bus — first what must not
    *  wake it, then what may — and `said` is checked against what the model was sent after, on full-auto alone. */
   const onBothDials = async (news: (b: Awaited<ReturnType<typeof chatOn>>, id: string) => { readonly quiet: () => void; readonly landed: () => void }, said: (line: string, id: string) => boolean): Promise<void> => {
@@ -83,6 +90,7 @@ describe('the front on a model, woken by news', () => {
       expect(ran.ok && ran.value.filed).toHaveLength(1);
       if (dial === 'manual') await b.front.run('/mode manual');
       const before = sent.length, id = (ran.ok ? ran.value.filed[0] : undefined) ?? '';
+      expect(handedBy(b.store, id)).toEqual(['delegated', { ok: true, value: [id] }]);
       b.store.updateTask(id, { state: 'running' });
       const lands = news(b, id);
       lands.quiet();

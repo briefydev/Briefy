@@ -22,9 +22,9 @@ import { dirname } from 'node:path';
 import { hashOf } from '../core/prefix.js';
 import { paths } from '../core/paths.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
-import { taskRows, type IssueRef, type Store, type TaskRow } from '../memory/store.js';
+import { taskRows, type IssueRef, type Origin, type Store, type TaskRow } from '../memory/store.js';
 import { compileMemory } from '../memory/compile.js';
-import { branchOf } from '../core/branch.js';
+import { branchOf, type BranchInput } from '../core/branch.js';
 import { fixesWhat } from './fix-line.js';
 import type { Mode } from '../core/intent.js';
 
@@ -111,14 +111,14 @@ const filedAs = (store: Store, hash: string): TaskRow | undefined => {
  *  anything lands, and a line the developer changed by a word is a new task on its own. To run the *same* line
  *  on the *same* base again — which is what a person means by "try that again" — they say so with `/resume <id>`
  *  on the task this returns. The answer says which task it is, so nothing is silently swallowed. */
-export const fileTask = (store: Store, made: Made, mode: string): Result<Filed, Error> => {
+export const fileTask = (store: Store, made: Made & { readonly origin: Origin }, mode: string): Result<Filed, Error> => {
   const hash = taskHashOf(made);
   const already = filedAs(store, hash);
   // The same line on the same base is the task its issue was filed as: the issue is kept on that row, never filed again.
   const forIssue = (id: string): Result<void, Error> => (made.issue === undefined ? ok(undefined) : store.fileIssue(id, made.issue));
   if (already !== undefined) { const kept = forIssue(already.id); return kept.ok ? ok({ id: already.id, hash, existing: true }) : kept; }
   return store.transaction((): Result<Filed, Error> => {
-    const filed = store.addTask(made.brief, mode);
+    const filed = store.addTaskFrom(made.origin, made.brief, mode);
     if (!filed.ok) return filed;
     const parent = bindFiledParent(store, { kind: 'task', id: filed.value }, made.parentRequest), kept = parent.ok ? forIssue(filed.value) : parent;
     if (!kept.ok) return kept;
@@ -161,17 +161,20 @@ export const identify = (of: { readonly store: Store; readonly repo: string }, s
   const brief = briefId(hash);
   const branch = had?.branch ?? '';
   if (branch !== '') return { branch, brief, ...hashes };
-  return { branch: branchOf({ mode: s.mode, line: s.line, subject: subjectOf(of.store, s.taskId) }), brief, ...hashes };
+  return { branch: branchOf({ mode: s.mode, line: s.line, ...namedFor(of.store, s.taskId) }), brief, ...hashes };
 };
 
-/** What a fix's branch is named for: the task it fixes (S27). Its own line opens on Briefy's words, the same for every
- *  fix. **And what a review or a plan Briefy filed is named for: the work it reads** (the first-run walk, 2026-11-28).
- *  Their lines are Briefy's own prompts, so seven reviews were cut `chore/are-reviewing-change…` — "You are reviewing a
- *  change" — and a plan `chore/split-goal-into-most`. Undefined for any other task, whose own line names its work. */
-const subjectOf = (store: Pick<Store, 'tasks' | 'goal'>, taskId: string): string | undefined => {
+/** What a fix's branch is named for: the task it fixes (S27), and a fix by that relation, never by its words. Its own
+ *  line opens on Briefy's words, the same for every fix. **And what a review or a plan Briefy filed is named for: the
+ *  work it reads** (the first-run walk, 2026-11-28). Their lines are Briefy's own prompts, so seven reviews were cut
+ *  `chore/are-reviewing-change…` — "You are reviewing a change" — and a plan `chore/split-goal-into-most`. Nothing for
+ *  any other task, whose own line names its work. */
+const namedFor = (store: Pick<Store, 'tasks' | 'goal'>, taskId: string): Pick<BranchInput, 'subject' | 'type'> => {
   const rows = taskRows(store);
   const row = rows.find((r) => r.id === taskId);
-  return row === undefined ? undefined : fixesWhat(rows, row)?.brief ?? readsWhat(store, rows, row);
+  const fixed = row === undefined ? null : fixesWhat(rows, row);
+  if (row === undefined || fixed !== null) return fixed === null ? {} : { subject: fixed.brief, type: 'fix' };
+  return { subject: readsWhat(store, rows, row) };
 };
 const READS: Readonly<Record<string, string>> = { review: 'review', investigate: 'plan' };
 /** `review <the task it reads>`, `plan <the goal it plans>`: for a row that reads another's work, never one you typed. */

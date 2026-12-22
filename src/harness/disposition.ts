@@ -27,8 +27,8 @@ import { blockingIn, blockingOf, mustFixLine } from './severity.js';
 import { newestVerdict, onBaseOf, saysUngated, verdictGate } from './nothing-ran.js';
 import { git } from '../core/git-output.js';
 import { landingOf } from './lands-on.js';
-import { heldWorkId, label, tipOf, workOf, type Work } from './landed.js';
-import { LAND_MARKER } from './land-fix.js';
+import { heldWorkId, tipOf, workOf, type Work } from './landed.js';
+import { isFrom } from '../memory/work-origin.js';
 import { queueOf } from './merge-queue.js';
 import { timedOutOnly } from './verify-scope.js';
 import { REVIEW_UNREAD } from './reviewed.js';
@@ -227,12 +227,12 @@ const standsAt = (of: TaskRow, fix: TaskRow | null, blocking: number, unread: Un
 /** A reviewed task this loop decides — not an attempt in a race, which is the race's to take or leave (`race.ts`: only
  *  the best of them goes out), and not a room, whose work is its driver's on its ready card, whatever the dial
  *  (`room-done.ts`). */
-const ours = (row: TaskRow | undefined): row is TaskRow => row !== undefined && raceOf(row.brief) === null && row.room === '';
+const ours = (row: TaskRow | undefined): row is TaskRow => row !== undefined && raceOf(row) === null && row.room === '';
 
 /** A fix that landed after the last conflict permits one new try, even where neither tip moved. */
 const fixedSince = (store: Store, row: Work, conflict: Conflict): boolean =>
   taskRows(store).some((fix) => {
-    if (fix.state !== 'merged' || !fix.brief.startsWith(`${LAND_MARKER} (${label(row)})`)) return false;
+    if (fix.state !== 'merged' || !isFrom(fix, 'land') || fix.origin?.ref !== row.id) return false;
     const landed = store.events(fix.id, 1, ['task.merged']);
     return landed.ok && landed.value.some((e) => e.type === 'task.merged' && e.seq > conflict.seq && e.into === conflict.into);
   });

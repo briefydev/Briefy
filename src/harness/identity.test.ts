@@ -1,10 +1,10 @@
 import { tmpdir } from 'node:os';
 import { describe, expect, it, vi } from 'vitest';
 import { err } from '../core/result.js';
-import { openStore, type Store } from '../memory/store.js';
+import { openStore, type Origin, type Store } from '../memory/store.js';
 import { alreadyFiled, answersBrief, briefId, fileTask, identify, shortHash, stampIdentity, taskHashOf, type Made } from './identity.js';
 
-const MADE: Made = { repoRoot: '/repo', base: 'abc123', brief: 'add dark mode', rulesHash: 'r', cardHash: 'c' };
+const MADE: Made & { readonly origin: Origin } = { origin: { kind: 'typed', ref: 't1' }, repoRoot: '/repo', base: 'abc123', brief: 'add dark mode', rulesHash: 'r', cardHash: 'c' };
 const KEY = 'a-test-install-key';
 
 it('does not return an identity whose durable stamp failed', () => {
@@ -119,7 +119,8 @@ describe('the branch a task starts on', () => {
     const oneCall = filed(fixLine, 'implement', task);
     const loose = filed(fixLine, 'implement', null);
     const branch = (taskId: string): string => identify({ store: s, repo: tmpdir() }, { taskId, line: fixLine, mode: 'implement' }, undefined).branch;
-    expect([branch(viaReview), branch(oneCall), branch(loose)]).toEqual(['fix/turn-clock-checkpoint', 'fix/turn-clock-checkpoint', 'fix/what-review-task']);
+    // A fix is one by what it answers to: the same words on a row that answers to nothing name no fix.
+    expect([branch(viaReview), branch(oneCall), branch(loose)]).toEqual(['fix/turn-clock-checkpoint', 'fix/turn-clock-checkpoint', 'feat/fix-what-review-task']);
   });
 
   // The first-run walk, 2026-11-28: seven reviews were cut `chore/are-reviewing-change…` and a plan

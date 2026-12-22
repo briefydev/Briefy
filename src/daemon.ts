@@ -37,7 +37,7 @@ import { startRelayDial } from './harness/relay-dial.js';
 import { watchRelay } from './harness/relay-keys.js';
 import type { Doors } from './core/sealed-tokens.js';
 import { phoneReads, phoneRoute, startPhones, type PhoneReads } from './harness/relay-phones.js';
-import { onSetAside, readConfig } from './core/config.js';
+import { onConfigNote, readConfig } from './core/config.js';
 import { exitCodeAtStop } from './harness/safe-update.js';
 import { importedBy } from './harness/portable.js';
 import { phoneAttaches } from './harness/phone-attach.js';
@@ -71,6 +71,8 @@ import { reapEarlierLife, reapOnEnd, workingDaemon } from './workers/reap.js';
 import { ownChildren, sweepEvery } from './workers/owned.js';
 import type { Config } from './core/config.js';
 import { taskIn, type Store } from './memory/store.js';
+import { endLeftTurns } from './memory/left-turns.js';
+import { SHUT_UNDER } from './harness/turn.js';
 
 /** How long a repo folder has to answer an `opendir` at boot before it is stepped around. Long enough that a
  *  cold spinning disk is not called stuck, short enough that one dead folder does not delay the boot. */
@@ -122,7 +124,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   // A settings file set aside is said in the log at once, and to the person once there is a bus to say it on.
   const aside: string[] = [];
   let sayAside = (line: string): void => { aside.push(line); };
-  onSetAside((line) => { log(line); sayAside(line); });
+  onConfigNote((line) => { log(line); sayAside(line); });
   const shared = await bootShared({ cwd, db: paths.db, workers: 'cold', load: machineLoad, memory: machineMemory });
   if (!shared.ok) return shared;
   // The daemon's checks wait in the machine's one line and are weighed into its one budget (`check-lane.ts`).
@@ -151,7 +153,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   // Your CLIs' sign-ins earlier versions kept (task row 106), lines no agent can act on (task row 114) and rules that held
   // an act: each set right or named once, before any agent or room opens, and said once — in the log and in the chat.
   // What the agent CLI left empty in temp for sessions a stopped daemon ran (`workers/cli-temp.ts`).
-  void sweepCliTemp(); void sweepMcpConfigs(performance.timeOrigin); const once = [await clearOldLogins({ home: paths.home, store: shared.value.store }), setRightOnce({ home: paths.home, store: shared.value.store, bus }), await sayMovedOnce({ home: paths.home }), await sayRulesToldOnce({ home: paths.home, store: shared.value.store })];
+  void sweepCliTemp(); void sweepMcpConfigs(performance.timeOrigin); const once = [await clearOldLogins({ home: paths.home, store: shared.value.store }), await setRightOnce({ home: paths.home, store: shared.value.store, bus }), await sayMovedOnce({ home: paths.home }), await sayRulesToldOnce({ home: paths.home, store: shared.value.store })];
   for (const said of once.filter((line): line is string => line !== null)) {
     log(said);
     bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: said });
@@ -171,6 +173,9 @@ const start = async (standing: (folder: string) => number, windows: () => number
   // And kept, so a later reader knows when this daemon was down (`up-marks.ts`): its boot, the slots this life starts
   // with, then a beat every ten minutes — before any repo attaches, so no resumed task moves the slots ahead of it.
   sweepEvery(log); const up = keepUpMarks({ bus, slots: shared.value.slots });
+  // And no turn a killed daemon left open stays open (`memory/left-turns.ts`): ended here, before this life begins one.
+  const leftTurns = endLeftTurns(shared.value.store, bus, SHUT_UNDER);
+  if (!leftTurns.ok) log(`the turns the last daemon left open could not be ended: ${leftTurns.error.message}`);
   reapOnEnd({ bus, worktreeOf: (id) => taskIn(shared.value.store, id)?.worktree ?? null, log });
   const first = await attachRepo(shared.value, { cwd, db: paths.db, workers: 'cold' });
   if (!first.ok) {

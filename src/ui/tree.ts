@@ -83,7 +83,7 @@ export type TaskNode = Readonly<Partial<Pick<BoardRow, 'report' | 'change' | 're
   /** Where finished work waits: the ready row names the branch you /merge (R29). */
   readonly branch: string;
   /** The task this one reviewed, when it is a review: finished, it is not work waiting to be taken. */
-  readonly reviewOf: string | null;
+  readonly reviewOf: string | null; /** The door it was filed through, as its board row says; absent where none was kept. */ readonly door?: string;
   /** The mode it was filed in, named by whoever knew it (17.6). `plan` is the one the rail draws differently:
    *  a task that runs and writes nothing wears `▸`, not `●` in the plan ink (31.3). '' until it is known. */
   readonly mode: string;

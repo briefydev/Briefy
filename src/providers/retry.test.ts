@@ -16,11 +16,15 @@ describe('a vendor trying again is news, never the turn’s end', () => {
   });
 
   it('reads Codex’s `Reconnecting...` as a retry — counted, or waiting for the network — and nothing else', () => {
-    // The one word on the row, and Codex's own beside it (`why`), for the transcript and the store.
+    // Codex's own words are the reason, as they came: none of them is read for a network.
     const lookup = 'stream disconnected before completion: failed to lookup address information: nodename nor servname provided, or not known';
-    expect(codexRetry(`Reconnecting... 2/5 (${lookup})`)).toEqual({ type: 'retry', attempt: 2, of: 5, inMs: null, reason: UNREACHABLE, why: lookup });
-    expect(codexRetry('Reconnecting... waiting for network (Connection failed: error sending request)')).toEqual({ type: 'retry', attempt: null, of: null, inMs: null, reason: UNREACHABLE, why: 'Connection failed: error sending request' });
-    // Not the network: its own words, which the row clips.
+    expect(codexRetry(`Reconnecting... 2/5 (${lookup})`)).toEqual({ type: 'retry', attempt: 2, of: 5, inMs: null, reason: lookup });
+    expect(codexRetry('Reconnecting... waiting for network (Connection failed: error sending request)')).toEqual({ type: 'retry', attempt: null, of: null, inMs: null, reason: 'Connection failed: error sending request' });
+    // Codex 0.166 says the detail beside its line (`additionalDetails`), and no detail leaves the state its line names.
+    expect(codexRetry('Reconnecting... 1/1', 'unexpected status 401 Unauthorized: Incorrect API key provided')).toEqual({ type: 'retry', attempt: 1, of: 1, inMs: null, reason: 'unexpected status 401 Unauthorized: Incorrect API key provided' });
+    expect([codexRetry('Reconnecting... waiting for network')?.reason, codexRetry('Reconnecting... 2/5')?.reason]).toEqual(['waiting for network', 'reconnecting']);
+    // Words that name a network, a timeout or a refusal are no different from any others.
+    for (const words of ['connection refused by the proxy policy', 'request timed out waiting for approval', 'dns record updated']) expect(codexRetry(`Reconnecting... 1/5 (${words})`)?.reason).toBe(words);
     expect(codexRetry('Reconnecting... 1/5 (unexpected status 503 Service Unavailable)')?.reason).toBe('unexpected status 503 Service Unavailable');
     // A real error stays one: the turn ends on it.
     expect(codexRetry('You’ve hit your usage limit. Try again on the 27th.')).toBeNull();
@@ -32,8 +36,8 @@ describe('a vendor trying again is news, never the turn’s end', () => {
     // The owner saw `can’t connect to the API · attempt 5/5`; past its last try Codex waits for the network for good.
     for (const said of [`Reconnecting... 5/5 (${SPENT_PLAN})`, `Reconnecting... waiting for network (${SPENT_PLAN})`]) expect(codexRetry(said)).toBeNull();
     const lost = '(stream disconnected before completion: failed to lookup address information: nodename nor servname provided, or not known)';
-    expect(codexRetry(`Reconnecting... 5/5 ${lost}`)).toEqual({ type: 'retry', attempt: 5, of: 5, inMs: null, reason: UNREACHABLE, why: lost.slice(1, -1) });
-    expect(codexRetry(`Reconnecting... waiting for network ${lost}`)).toEqual({ type: 'retry', attempt: null, of: null, inMs: null, reason: UNREACHABLE, why: lost.slice(1, -1) });
+    expect(codexRetry(`Reconnecting... 5/5 ${lost}`)).toEqual({ type: 'retry', attempt: 5, of: 5, inMs: null, reason: lost.slice(1, -1) });
+    expect(codexRetry(`Reconnecting... waiting for network ${lost}`)).toEqual({ type: 'retry', attempt: null, of: null, inMs: null, reason: lost.slice(1, -1) });
   });
 
   // 2026-10-28: 44 drops on the native Codex workers, several in the same second every ~10 min, each stored as

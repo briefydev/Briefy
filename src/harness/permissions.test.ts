@@ -170,14 +170,12 @@ describe('a refusal names what refused it', () => {
     expect(denialOf(await gateFor('manual', WITHDRAWN).ask(REF))).toBe('the task was stopped before anyone answered the card, so this was not run');
   });
 
-  it('a bare yes typed on the card allows, and a bare no denies', async () => {
-    for (const yes of ['y', 'Yes.', 'ok', 'go ahead', 'OKAY!', ' sure ']) expect(await gateFor('manual', yes).ask(REF)).toBe('allow');
-    for (const no of ['n', 'No', 'nope.']) expect(await gateFor('manual', no).ask(REF)).toBe('deny');
+  it('the card’s own answer typed, by its text or its key, is that answer', async () => {
+    for (const [said, answer] of [['y', 'allow'], [' allow ', 'allow'], ['a', 'always'], ['always', 'always'], ['n', 'deny'], ['deny', 'deny']] as const) expect(await gateFor('manual', said).ask(REF), said).toBe(answer);
   });
 
-  it('anything longer than a bare yes or no stays a refusal in the user’s words', async () => {
-    expect(await gateFor('manual', 'no, use the worktree').ask(REF)).toEqual({ deny: 'no, use the worktree' });
-    expect(await gateFor('manual', 'yes but only in src').ask(REF)).toEqual({ deny: 'yes but only in src' });
+  it('any other words typed are a refusal in the user’s words, never read as a yes or a no', async () => {
+    for (const words of ['Yes.', 'ok', 'go ahead', 'sure', 'No', 'nope.', 'Y', 'no, use the worktree', 'yes but only in src']) expect(await gateFor('manual', words).ask(REF), words).toEqual({ deny: words });
   });
 });
 

@@ -18,6 +18,7 @@ import { tryCatch } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
 import { settingIn } from '../core/setting.js';
 import { taskIn, taskRows, type Store } from '../memory/store.js';
+import { isFrom } from '../memory/work-origin.js';
 import type { TaskControls } from '../tools/types.js';
 import { fixBrief } from './integrate.js';
 import { idsOf, TERMINAL } from './landing.js';
@@ -45,10 +46,8 @@ export const conflictsIn = async (repo: string, onto: string, branch: string): P
   return [...new Set((typeof out === 'string' ? out : '').split('\n').slice(1).map((l) => l.trim()).filter((l) => l !== ''))];
 };
 
-/** What makes a fix recognisable without a column of its own: the work it is for in its first words, and the tip of
- *  your branch it was filed against (`fixBrief` `at`). */
-export const LAND_MARKER = 'Bring your branch into this work';
-const markerOf = (row: Landable): string => `${LAND_MARKER} (${label(row)})`;
+/** A fix's first words, for its worker: what it is, and the work it is for, are its row's origin (`fileFix`). */
+const markerOf = (row: Landable): string => `Bring your branch into this work (${label(row)})`;
 const AT = /` \(at ([0-9a-f]+)\) in this checkout conflicts/u;
 
 /** A goal's fix that finished has landed on the goal's branch; a task's is the way its work lands until it is merged. */
@@ -59,10 +58,8 @@ type Next = { readonly kind: 'going'; readonly id: string } | { readonly kind: '
 /** The fix that settles this landing now: one still on its way; else a new one, where the last was spent on another tip
  *  of your branch and fewer than `FIX_LIMIT` were filed; else yours. */
 const nextFix = (store: Pick<Store, 'tasks'>, row: Work, tip: string): Next => {
-  if (row.brief.includes(LAND_MARKER)) return { kind: 'yours' };
-  // A fix's brief starts with its marker; a review of one quotes it further in, and is no fix (g162, 2026-10-28: two
-  // reviews of its one fix counted, and its next conflict was left to you).
-  const fixes = taskRows(store).filter((r) => r.brief.startsWith(markerOf(row)));
+  if (isFrom(row, 'land')) return { kind: 'yours' };
+  const fixes = taskRows(store).filter((r) => isFrom(r, 'land') && r.origin?.ref === row.id);
   const going = fixes.find((f) => onItsWay(row, f.state));
   if (going !== undefined) return { kind: 'going', id: going.id };
   const last = fixes.at(-1);
@@ -116,12 +113,12 @@ const fileFix = (d: LandFixDeps, e: Of<'merge.conflicted'>): void => {
   if (e.yours === true || row === null || nextFix(d.store, row, e.tip).kind !== 'file') return;
   const brief = fixBrief({ goalId: row.kind === 'goal' ? row.id : '', taskId: row.id, branch: e.into, files: e.files, intent: parseBriefLine(row.brief).task, was: row.kind === 'task' ? row.brief : '', marker: markerOf(row), whose: label(row), at: e.tip.slice(0, SHORT) });
   if (row.kind === 'goal') {
-    d.tasks.join(row.id, brief, 'implement');
+    d.tasks.join(row.id, brief, 'implement', { dependsOn: [], origin: { kind: 'land', ref: row.id } });
     return;
   }
   // It brings the branch the work was going into into it, and lands there (task row 123).
   // It spends the request of the work it brings in (`accounting-parent.ts fileChild`).
-  const filed = fileChild(d.store, row, () => d.store.addTask(brief, 'implement'));
+  const filed = fileChild(d.store, row, () => d.store.addTaskFrom({ kind: 'land', ref: row.id }, brief, 'implement'));
   if (!filed.ok) return;
   d.store.updateTask(filed.value, { dependsOn: JSON.stringify([row.id]), base: e.from, landsOn: e.into });
   d.bus.emit({ type: 'task.created', taskId: filed.value, brief, compiled: null });
@@ -147,7 +144,7 @@ const landedWith = async (d: LandFixDeps, row: Work, e: Of<'task.merged'>, fixId
 const carried = async (d: LandFixDeps, e: Of<'task.merged'>): Promise<void> => {
   const fix = taskIn(d.store, e.taskId);
   const cut = fix?.base ?? '';
-  if (fix?.brief.includes(LAND_MARKER) !== true || cut === '') return;
+  if (fix === undefined || !isFrom(fix, 'land') || cut === '') return;
   for (const row of idsOf(fix.dependsOn).flatMap((id) => workOf(d.store, id) ?? [])) {
     if (!(await finishedAt(d.repo, row, cut))) continue;
     if (!(await landedWith(d, row, e, fix.id))) return;
