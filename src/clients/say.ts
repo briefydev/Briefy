@@ -10,6 +10,7 @@
 // `briefy` does.
 import { WAIT } from '../core/budgets.js';
 import { isGoalId, workLabel } from '../core/goal.js';
+import { randomUUID } from 'node:crypto';
 import { err, ok, type Result } from '../core/result.js';
 import { resumeLift } from '../core/words.js';
 import { attachFolder } from '../engine/attach.js';
@@ -122,16 +123,31 @@ const failedSaid = (d: Pick<Deps, 'out' | 'fail'>, a: Pick<SayArgs, 'json'>, err
 type Card = { readonly questionId: string; readonly text: string; readonly options: readonly string[]; readonly kind?: 'permission' | 'question' | 'plan' | undefined; readonly taskId?: string | undefined; readonly goalId?: string | undefined; readonly repo?: string | undefined };
 const chatCard = (q: Card, repo: string): Said | null => q.taskId !== undefined || q.goalId !== undefined || q.repo !== repo ? null :
   { text: q.text, task: null, status: 'asked', branch: '', sha: '', card: { questionId: q.questionId, text: q.text, options: [...q.options], ...(q.kind === undefined ? {} : { kind: q.kind }) } };
-const orCard = async (c: Holder, repo: string, turn: ReturnType<typeof runTurn>): Promise<Awaited<ReturnType<typeof runTurn>> | Said> => {
+type Turn = Awaited<ReturnType<typeof runTurn>>;
+type Sent = { readonly repo: string; /** The name the line went out under: what the daemon keeps it by. */ readonly ref: string; /** `--task`: filed at once, behind no line — only a card asked after it went can be its own. */ readonly task: boolean };
+
+/** **A card never unsays a line that was sent**: the say ended on any card of the chat's with no task named, though the
+ *  daemon had taken the line and went on to file its task. What became of the line is read back from what the daemon
+ *  keeps of it (`action.get`): its turn's own answer where it has one, else the card — with what the line filed by now
+ *  and the id it is kept under, so a script asks again rather than sends again. */
+const heldBy = async (c: Holder, ref: string, card: Said): Promise<Turn | Said> => {
+  const row = await askedAbout(c, ref);
+  if (!row.ok) return card;
+  const going = goingOf(row.value.filed, row.value.goal, row.value.tasks);
+  return row.value.phase === 'answered' ? ok({ text: row.value.answer, ...going }) : { ...card, ...going, request: ref };
+};
+
+const orCard = async (c: Holder, sent: Sent, turn: Promise<Turn>): Promise<Turn | Said> => {
   let off = (): void => undefined;
   const card = new Promise<Said>((resolve) => {
-    const up = (q: Card): void => { const said = chatCard(q, repo); if (said !== null) resolve(said); };
+    const up = (q: Card): void => { const said = chatCard(q, sent.repo); if (said !== null) resolve(said); };
     off = c.onEvent((e) => { if (e.type === 'question.asked') up(e); });
-    // A card already open here holds the line as well.
-    void c.call('status').then((r) => { const st = r.ok ? statusResult.safeParse(r.value) : null; for (const q of st?.success === true ? st.data.pending : []) up(q); });
+    // A card already open here holds a line of the chat's as well: it waits its turn behind the one that asked.
+    if (!sent.task) void c.call('status').then((r) => { const st = r.ok ? statusResult.safeParse(r.value) : null; for (const q of st?.success === true ? st.data.pending : []) up(q); });
   });
   try {
-    return await Promise.race([turn, card]);
+    const first = await Promise.race([turn, card]);
+    return 'status' in first ? await heldBy(c, sent.ref, first) : first;
   } finally {
     off();
   }
@@ -146,13 +162,17 @@ const fromShell = (taskId: string): string => `\nto carry it on from this shell:
 /** The tasks done beside the one named, where the line set several going. */
 const others = (s: Said): string => (s.tasks === undefined ? '' : `\nalso done: ${s.tasks.filter((t) => t !== s.task).map(workLabel).join(', ')}`);
 
+/** A line the daemon took whose turn has not answered: what it filed by now, and how to ask what became of it. */
+const taken = (s: Said): string => (s.request === undefined ? '' : `
+your line was taken${s.task === null ? '' : ` and filed ${workLabel(s.task)}`} — briefy say --request-id ${s.request} says what became of it; sending it again is not needed`);
+
 /** The words for a person, each way a `say` ends: the reply; waited for, the branch and its sha, the card and where
  *  it is answered, how a paused task goes on, or why the wait stopped. */
 const WORDS: Readonly<Record<Said['status'], (s: Said, cwd: string) => string>> = {
   answered: (s) => s.text,
   done: (s) => `${workLabel(s.task ?? '')} done${s.branch === '' ? '' : ` · ${s.branch} ${s.sha}`}${s.text === '' ? '' : `\n${s.text}`}${others(s)}`,
   failed: (s) => `${workLabel(s.task ?? '')} failed: ${s.text}`,
-  asked: (s, cwd) => (s.card === null ? s.text : cardElsewhere(s.card, cwd)),
+  asked: (s, cwd) => (s.card === null ? s.text : `${cardElsewhere(s.card, cwd)}${taken(s)}`),
   paused: (s) => isGoalId(s.task ?? '') ? `${s.task ?? ''} ${s.text}` : `${workLabel(s.task ?? '')} ${s.text}${fromShell(s.task ?? '')}`,
   unreachable: (s) => `${workLabel(s.task ?? '')}: ${s.text} — the task is kept, and briefy shows it once its daemon is back`,
   working: (s) => `${s.tasks === undefined ? `${workLabel(s.task ?? '')} is still working` : `${s.tasks.map(workLabel).join(', ')} are not all done`} — the wait ran out, and the work goes on in briefy`,
@@ -220,10 +240,11 @@ const lookedUp = async (c: Holder, ref: string, o: Saying): Promise<number> => {
  *  `out`, the exit code comes back. `--json` is a program's whatever its streams are: no card is drawn for it, and
  *  no bare line answers one. */
 /** The line sent: answered bare at a terminal where it can be, else its turn — or the card that turn stopped on. */
-const sentLine = async (c: Holder, o: Saying, at: { readonly folder: string; readonly repo: string }): Promise<Awaited<ReturnType<typeof runTurn>> | Said> => {
+const sentLine = async (c: Holder, o: Saying, at: { readonly folder: string; readonly repo: string }): Promise<Turn | Said> => {
   const { a, d } = o;
   const bare = o.io === undefined || a.task === true ? null : await bareAnswer(c, at.folder, a.line);
-  return bare ?? orCard(c, at.repo, runTurn(c, { input: a.line, via: 'say', ...(a.task === true ? { kind: 'task' as const } : {}), ...(a.requestId === undefined ? {} : { ref: a.requestId }) }, () => openAgain(c, d)));
+  const ref = a.requestId ?? randomUUID();
+  return bare ?? orCard(c, { repo: at.repo, ref, task: a.task === true }, runTurn(c, { input: a.line, via: 'say', ...(a.task === true ? { kind: 'task' as const } : {}), ref }, () => openAgain(c, d)));
 };
 
 export const sayLine = async (a: SayArgs, d: Deps): Promise<number> => {

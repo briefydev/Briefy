@@ -136,7 +136,7 @@ const standIn = (h: ReturnType<typeof bootHarness>, o: { readonly acquire: Pool[
     ...h, pool, assign, doors: NO_DOORS, holds: () => 0, limits: () => DEFAULT_LIMITS, turnMs: o.turnMs,
     slots: createSemaphore({ all: () => 1, here: () => 1 }),
     quota: { load: () => 0, reason: () => '', backoff: () => ({ ms: 0, line: '' }), refused: () => false, view: () => ({}) },
-    answerer: { answer: () => Promise.resolve(''), ask: () => Promise.resolve('') },
+    answerer: { answer: () => Promise.resolve(''), ask: () => Promise.resolve(''), gone: () => undefined },
     ...(o.compile === undefined ? {} : { compile: o.compile }),
   });
 };

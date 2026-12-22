@@ -43,7 +43,7 @@ const askOn = async (gh: Gh, cwd: string, pr: Askable, done: ReadonlySet<string>
 
 /** The proof of this head's review (`prove.ts`), if one was posted: its tests, which the fix adds and makes pass. */
 const proofOf = async (gh: Gh, cwd: string, pr: Askable): Promise<string> =>
-  ((await commentBodies(gh, cwd, pr.number)) ?? []).filter((b) => b.startsWith(PROOF_HEADING) && b.includes(pr.head.slice(0, SHORT))).at(-1) ?? '';
+  (await commentBodies(gh, cwd, pr.number).then((said) => (said.ok ? said.value : []))).filter((b) => b.startsWith(PROOF_HEADING) && b.includes(pr.head.slice(0, SHORT))).at(-1) ?? '';
 
 /** What the fix is told: the ask, every line comment on the PR — the review's, with its suggestions — and the tests
  *  that showed the defects, to keep: a defect a review found stays found. */

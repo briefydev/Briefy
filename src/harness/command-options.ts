@@ -7,7 +7,8 @@ import { memoryRef } from '../memory/rules.js';
 import type { Booted } from './booted.js';
 import { schedulePreview } from './every.js';
 import { findingsOf } from './findings.js';
-import { LINEAR_DOOR, whoIs } from './linear.js';
+import { LINEAR_DOOR } from './linear.js';
+import { whoIs } from '../clients/linear.js';
 import { taking, type Handler } from './taking.js';
 import { replayChoices } from '../browser/replay.js';
 

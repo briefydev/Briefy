@@ -449,9 +449,12 @@ Briefy hands a task no past lessons: put what every task should know in the repo
   `briefy say "<line>" --wait --json` files work from a script; [docs/sdk.md](sdk.md) covers the socket API.
 - **Work that arrives by itself.** `/every night <line>` runs a line on a clock, once you say yes on its card; `/linear` turns labelled Linear issues
   into tasks; `/slack` brings Briefy into a Slack DM. In a repo on GitHub, every open issue labelled `briefy` becomes a
-  task while Briefy runs there: it looks every two minutes, posts "On it" on the issue under your login, files the
-  issue, and its pull request closes it. An issue already carrying that comment is never taken again; where the comment
-  cannot be posted, nothing is filed. Remove the label to stop it for one issue; `/settings issues off` stops the
+  task while Briefy runs there: it looks every two minutes, at every open issue under the label, files the issue, posts
+  "On it" on it under your login, and its pull request closes it. Briefy keeps which task it filed for an issue, so an
+  issue is filed once even after that comment is edited or deleted; an issue carrying the comment of a Briefy on another
+  machine is left to that one. Where the issues or their comments cannot be read, nothing is taken and Briefy says so
+  once; where the comment cannot be posted, the task still runs and Briefy says so. `/linear` works the same way on
+  Linear's issues. Remove the label to stop it for one issue; `/settings issues off` stops the
   intake in every repo, and a repo's folder in `"issuesOff": ["/path/to/repo"]` in `~/.briefy/config.json` stops it
   there alone.
 

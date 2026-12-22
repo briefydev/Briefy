@@ -105,7 +105,7 @@ export const answerRunner = (h: TestHarness, lease: Leased): { readonly options:
   };
   const options: TaskRunnerOptions = {
     ...h, pool, slots, compile, quota: NO_QUOTA, doors: NO_DOORS, limits: () => DEFAULT_LIMITS, holds: () => 1,
-    answerer: { answer: () => Promise.resolve(''), ask: () => Promise.resolve('') },
+    answerer: { answer: () => Promise.resolve(''), ask: () => Promise.resolve(''), gone: () => undefined },
     assign: {
       rank: () => [{ adapter: lease.adapter, model: lease.model }], reason: () => 'the existing reader', roles: () => [], modelOn: () => lease.model,
       policy: () => 'balanced', setPolicy: () => Promise.resolve(), pin: () => ok('pinned'), pins: () => ({}), fitted: () => Promise.resolve(),

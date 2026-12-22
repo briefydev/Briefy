@@ -74,16 +74,18 @@ const counted = (found: readonly Finding[]): string => {
   return [...by].map(([severity, n]) => `${String(n)} ${severity}${n === 1 || severity === 'must-fix' ? '' : 's'}`).join(', ');
 };
 
+/** A fix by Briefy's own task number, with no `#`: GitHub reads `#N` as an issue of the repo, and `fix #N` as closing it. */
+const fixTask = (id: string): string => `fix (Briefy task ${id})`;
 /** What the review found, as a count, and what the one fix round did with it. */
 const reviewed = (store: Store, row: TaskRow): readonly string[] => {
   if (row.review?.state === 'failed') return [`review: ${REVIEW_UNREAD}`];
   const found = findingsOf(store, row.id);
   const fixes = fixesOf(store, row.id);
   // A fix whose round left nothing standing: the PR still says what was fixed (`round-check.ts`).
-  if (found.length === 0 && fixes.length > 0) return ['review: its must-fix were fixed and re-checked clean', ...fixes.map((f) => `  - fix #${f.id}${f.summary === '' ? '' : ` — ${f.summary}`}`)];
+  if (found.length === 0 && fixes.length > 0) return ['review: its must-fix were fixed and re-checked clean', ...fixes.map((f) => `  - ${fixTask(f.id)}${f.summary === '' ? '' : ` — ${f.summary}`}`)];
   if (found.length === 0) return [row.reviewFindings === null ? 'review: none ran' : 'review: nothing found'];
   const blocking = found.some((f) => f.severity !== 'nit');
-  return [`review: ${counted(found)}${blocking ? '' : ', none blocking'}`, ...fixes.map((f) => `  - fix #${f.id}: ${f.state}${f.summary === '' ? '' : ` — ${f.summary}`}`)];
+  return [`review: ${counted(found)}${blocking ? '' : ', none blocking'}`, ...fixes.map((f) => `  - ${fixTask(f.id)}: ${f.state}${f.summary === '' ? '' : ` — ${f.summary}`}`)];
 };
 
 /** The review's own words, folded: the count is the reading, the notes are there for whoever opens them. */
@@ -238,9 +240,13 @@ const testing = (store: Store, row: TaskRow): readonly string[] => [`- checks: $
  *  (`/report`), never the repo's (the owner, 2026-12-13: "ugly footer" on a public pull request). */
 const FOOTER = '<sub>Opened by Briefy</sub>';
 
-/** The line that closes the issue the work was filed from, as its intake filed it (`Said.closes`): never read off the
- *  brief, where an issue's own words can name another. */
-const closing = (store: Store, taskId: string): readonly string[] => { const closes = filedEvent(store, taskId, FILED_READ)?.closes; return closes === undefined ? [] : [closes, '']; };
+/** The line that closes the issue the work was filed for, from the issue the store keeps for it (`memory/store-issues.ts`),
+ *  or the line an older filing's event carried: never read off the brief, where an issue's own words can name another. */
+const closing = (store: Store, taskId: string): readonly string[] => {
+  const kept = store.taskIssue(taskId);
+  if (!kept.ok) throw kept.error;
+  const closes = kept.value?.closes ?? filedEvent(store, taskId, FILED_READ)?.closes; return closes === undefined ? [] : [closes, ''];
+};
 
 /** The whole body: the summary, the changes, the testing, a video it already carried, and one line at the foot. */
 export const proofBody = (store: Store, work: BodyInput): string => {

@@ -22,6 +22,7 @@ import { gh as realGh, type Gh } from './gh.js';
 import { repoKey } from '../core/same-path.js';
 import type { StartTask } from '../tools/types.js';
 import { reviewFixes } from './pr-review-fix.js';
+import { noteOnce } from '../memory/store-notices.js';
 import { OWN_MARK } from './pr-read.js';
 import { git } from './results.js';
 import { everyLook, type Away } from './looks.js';
@@ -236,10 +237,11 @@ export const createPrReviews = (d: KeepDeps & { readonly gh: Gh; readonly cwd: s
     if (d.on !== undefined) return d.on();
     return (d.config?.() ?? await readConfig(paths.config)).prReviews.includes(d.folder);
   };
+  // A head tried is a head done, posted or failed: a review is paid, so one that failed is tried again on a new commit
+  // or on the person's `/review pr`, never on the timer.
   const seen = (): ReadonlySet<string> => {
     const rows = d.store.recent(['pr.reviewed'], REVIEWED_READ, d.repo);
-    // Older watches also logged failed attempts here; only a posted review is complete.
-    return new Set((rows.ok ? rows.value : []).flatMap((e) => (e.type === 'pr.reviewed' && e.said.startsWith(`reviewed PR #${String(e.number)} — `) ? [`${String(e.number)}:${e.head}`] : [])));
+    return new Set((rows.ok ? rows.value : []).flatMap((e) => (e.type === 'pr.reviewed' ? [`${String(e.number)}:${e.head}`] : [])));
   };
   const ours = (): ReadonlySet<number> => {
     const rows = d.store.prsOf(d.repo);
@@ -247,6 +249,10 @@ export const createPrReviews = (d: KeepDeps & { readonly gh: Gh; readonly cwd: s
   };
   /** This life's, beside the log's: a head is never reviewed twice while the log is still being written. */
   const reviewed = new Set<string>();
+  const tried = (pr: Pick<Foreign, 'number' | 'head'>, said: Result<string, string>): void => {
+    if (!said.ok) d.bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: `PR #${String(pr.number)} review failed: ${said.error} — a new commit on it is reviewed, and /review pr ${String(pr.number)} tries this one again` });
+    d.bus.emit({ type: 'pr.reviewed', number: pr.number, head: pr.head, said: said.ok ? said.value : said.error, ...(said.ok ? {} : { failed: true as const }) });
+  };
   const look = async (away: Away): Promise<void> => {
     if (!(await away(on()))) return;
     const done = new Set([...seen(), ...reviewed]);
@@ -256,19 +262,14 @@ export const createPrReviews = (d: KeepDeps & { readonly gh: Gh; readonly cwd: s
     for (const pr of open) {
       await away(fixes.look({ number: pr.number, title: pr.title, head: pr.head, branch: pr.branch ?? '', fork: pr.fork ?? false }));
       const talked = await reviewerResult(away(talk.look(pr)), { strict: true });
-      if (!talked.ok) d.bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: `PR #${String(pr.number)} thread reply failed: ${talked.error}` });
+      if (!talked.ok) noteOnce(d, `${d.folder} PR #${String(pr.number)} threads`, pr.head, `PR #${String(pr.number)} thread reply failed: ${talked.error}`);
     }
     const due = open.filter((p) => !done.has(`${String(p.number)}:${p.head}`)).slice(0, AT_A_LOOK);
     for (const pr of due) {
       const key = `${String(pr.number)}:${pr.head}`;
       if (await away(onGitHub(d.gh, d.cwd, pr))) { reviewed.add(key); continue; }
-      const said = await away(reviewPr({ ...d, job, notes: reviewNotes(d.store, d.repo) }, pr));
-      if (!said.ok) {
-        d.bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: `PR #${String(pr.number)} review failed: ${said.error}` });
-        continue;
-      }
+      tried(pr, await away(reviewPr({ ...d, job, notes: reviewNotes(d.store, d.repo) }, pr)));
       reviewed.add(key);
-      d.bus.emit({ type: 'pr.reviewed', number: pr.number, head: pr.head, said: said.value });
     }
   };
   const looks = everyLook(look, d.everyMs ?? EVERY_MS, 'pr-review');
