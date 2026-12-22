@@ -751,6 +751,12 @@ describe('the reviewer’s request', () => {
     // A declared check's own files the task changed: the reviewer reads that part of the diff too.
     const pinned = await briefsAfter('briefy/task-3', [{ name: 'typecheck', ok: true, warning: true, pinned: ['scripts/tsc.sh'], evidence: 'warning: ran with the base’s script', rule: '' }]);
     expect(pinned[0]).toContain('The verifier saw that this task changed files its declared checks run, and they ran as the base has them — typecheck: scripts/tsc.sh. Read that part of the diff');
+    expect(quiet[0]).not.toContain('still red');
+    // Work taken with a declared check red the same way before the task began: the reviewer weighs it against the task.
+    const red = filedTask(h, BRIEF, { branch: 'briefy/task-4', base: 'abc123' });
+    h.bus.emit({ type: 'task.verified', taskId: red, passed: false, checks: [{ name: 'test', ok: false, evidence: '1 failed', rule: '' }] });
+    h.bus.emit({ type: 'task.alert', taskId: red, kind: 'declared', detail: 'still red, as before', onBase: { tests: 1, branch: 'main' } });
+    expect((await requestedReview(h, red))[0]).toContain('The work was taken with declared checks still red: test, red the same way before the task began. Say whether the task asked for them to pass.');
   });
 
   // S98: review #220 of task #215 asked again what the owner had settled on #215's cards at 04:51, 05:12, 05:16 and
