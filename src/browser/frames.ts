@@ -31,8 +31,9 @@ const bodyLines = (s: Snapshot): readonly string[] => {
 };
 
 /** A press's payment fact with its frames' (`protocol.ts` `pays`): one that submits a form pays where a frame inside
- *  that form holds a payment field; one with no form submits nothing, whatever else the page holds. */
-const paying = (s: Snapshot | null | undefined): boolean => s?.payment === true;
+ *  that form holds a payment field, or could not be read — none answered, or none was asked — as the worker's own
+ *  browser holds a press it cannot read; one with no form submits nothing, whatever else the page holds. */
+const paying = (s: Snapshot | null | undefined): boolean => s === null || s === undefined || s.payment === true;
 const formPays = (r: Ref, frames: ReadonlyMap<number, Snapshot | null>): Ref => (r.form?.some((n) => paying(frames.get(n))) === true ? { ...r, pays: true } : r);
 
 /** The top's rows with each frame's under its iframe's line: the frames' refs moved by the iframe's box, their
@@ -58,7 +59,7 @@ export const merged = (top: Snapshot, frames: ReadonlyMap<number, Snapshot | nul
       more += tree.more;
     }
   }
-  const payment = paying(top) || [...frames.values()].some(paying);
+  const payment = top.payment === true || [...frames.values()].some(paying);
   return withFoot({ ...top, ...(payment ? { payment } : {}) }, refs, lines, more);
 };
 

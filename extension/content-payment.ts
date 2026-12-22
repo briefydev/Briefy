@@ -1,10 +1,12 @@
 // What a press pays with (`protocol.ts` `pays`), beside the mirror in the isolated world, one per document. A press's
 // form is the platform's form owner — the form its `form=` attribute names, else the form around a form-associated
-// control. A payment field goes with its own form owner; a frame never has one, nor a field in a shadow root, so either
-// goes with the form it stands in, shadow roots crossed. A press with an owner submits what goes with that form — its
-// frames by the numbers the frame script gave them (`content-frame.ts`), for the daemon to read — and, standing in no
-// form itself, also anything no form owns, which its script collects; a press with no owner submits no form, so it pays
-// nothing. The document's payment fields and iframes are walked once a snapshot, through the tree script's mark
+// control — and, for a press with no owner (a `role=button`, a button in a shadow root), the form it stands in, whose
+// submit its script calls. A payment field goes with its own form owner; a frame never has one, nor a field in a
+// shadow root, so either goes with the form it stands in, shadow roots crossed. A press submits what goes with its
+// form — its frames by the numbers the frame script gave them (`content-frame.ts`), for the daemon to read, and a
+// frame with no number, which no script could go into, counted as one that pays — and, standing in no form itself,
+// also anything no form owns, which its script collects; a press with no form submits nothing, so it pays nothing.
+// The document's payment fields and iframes are walked once a snapshot, through the tree script's mark
 // (`content-tree.ts`), shadow roots and all. The mirror (`content-mirror.ts`) reads each listed element's fact
 // through the mark this leaves.
 //
@@ -13,7 +15,7 @@
 import type { Ref } from '../src/browser/protocol.js';
 
 /** What the mirror reads off the mark (`content-mirror.ts paidOf`): one element's fact, and whether the document
- *  holds a payment field. */
+ *  holds a payment field or a frame no script could go into. */
 type PaymentMark = { readonly of: (el: Element) => Pick<Ref, 'pays' | 'form'>; readonly payment: () => boolean };
 
 export const installPayment = (paymentField: string): void => {
@@ -48,15 +50,15 @@ export const installPayment = (paymentField: string): void => {
     for (let up = parentOf(el); up !== null; up = parentOf(up)) if (up instanceof HTMLFormElement) return up;
     return null;
   };
-  const frameNumber = (f: Element): readonly number[] => { const n = markCall('__briefyFrame', 'holds', [f]); return typeof n === 'number' ? [n] : []; };
+  const frameNumber = (f: Element): number | null => { const n = markCall('__briefyFrame', 'holds', [f]); return typeof n === 'number' ? n : null; };
 
   const of = (el: Element): Pick<Ref, 'pays' | 'form'> => {
-    const { fields, frames } = scan(), owner = formOf(el);
+    const { fields, frames } = scan(), around = standsIn(el), owner = formOf(el) ?? around;
     if (owner === null) return {};
-    const loose = standsIn(el) === null;
-    const submitted = (n: Element): boolean => { const own = formOf(n); return own === owner || (own === null && (loose || standsIn(n) === owner)); };
-    return { ...(fields.some(submitted) ? { pays: true } : {}), form: frames.filter(submitted).flatMap(frameNumber) };
+    const submitted = (n: Element): boolean => { const own = formOf(n); return own === owner || (own === null && (around === null || standsIn(n) === owner)); };
+    const inForm = frames.filter(submitted), form = inForm.map(frameNumber).filter((n): n is number => n !== null);
+    return { ...(fields.some(submitted) || form.length < inForm.length ? { pays: true } : {}), form };
   };
-  const mark: PaymentMark = { of, payment: () => scan().fields.length > 0 };
+  const mark: PaymentMark = { of, payment: () => { const { fields, frames } = scan(); return fields.length > 0 || frames.some((f) => frameNumber(f) === null); } };
   Reflect.set(globalThis, MARK, mark);
 };

@@ -165,16 +165,13 @@ const placeIn = (node: unknown): string => {
   return at.join('.');
 };
 
-/** Whether a press has a form owner, as the platform names it: the form its `form=` attribute names, else the form
- *  around a form-associated control. Run in the page, so it reads the DOM through `Reflect`. */
-const hasFormOwner = (node: unknown): boolean => {
-  const form: unknown = Reflect.get(globalThis, 'HTMLFormElement');
-  return typeof form === 'function' && Reflect.get(Object(node), 'form') instanceof form;
-};
-/** Which of these payment fields or frames a press with a form owner submits. Each goes with its own form owner where
- *  the platform names one; a frame never has one, nor a field in a shadow root, so either goes with the form it stands
- *  in, shadow roots crossed. A press submits what goes with its form; one that stands in no form, as a `form=` button
- *  may, also anything no form owns, which its script collects. Run in the page, so whole in itself. */
+/** Which of these payment fields or frames a press submits. A press's form is its owner, as the platform names it —
+ *  the form its `form=` attribute names, else the form around a form-associated control — and, for a press with no
+ *  owner (a `role=button`, a button in a shadow root), the form it stands in, whose submit its script calls. A field or
+ *  frame goes with its own form owner where the platform names one; a frame never has one, nor a field in a shadow
+ *  root, so either goes with the form it stands in, shadow roots crossed. A press submits what goes with its form;
+ *  one that stands in no form, as a `form=` button may, also anything no form owns, which its script collects. A press
+ *  with no form at all submits nothing. Run in the page, so whole in itself. */
 const submittedWith = (nodes: readonly unknown[], press: unknown): readonly boolean[] => {
   const formType: unknown = Reflect.get(globalThis, 'HTMLFormElement');
   const isForm = (n: unknown): boolean => typeof formType === 'function' && n instanceof formType;
@@ -183,11 +180,13 @@ const submittedWith = (nodes: readonly unknown[], press: unknown): readonly bool
     return null;
   };
   const ownerOf = (n: unknown): unknown => { const form: unknown = Reflect.get(Object(n), 'form'); return isForm(form) ? form : null; };
-  const owner = ownerOf(press), loose = standsIn(press) === null;
-  return nodes.map((n) => { const own = ownerOf(n); return own === owner || (own === null && (loose || standsIn(n) === owner)); });
+  const around = standsIn(press), owner = ownerOf(press) ?? around;
+  return nodes.map((n) => { const own = ownerOf(n); return owner !== null && (own === owner || (own === null && (around === null || standsIn(n) === owner))); });
 };
 
-/** Whether a press with a form owner submits a payment field: what goes with that form. */
+/** Whether a press submits a payment field: one in what goes with its form, or in a frame that does. A press with no
+ *  form pays nothing whatever else the page holds; whether it changes the site is read of the press itself
+ *  (`drive/simulate.ts`). */
 const formPays = async (page: Page, press: ElementHandle): Promise<boolean> => {
   if ((await page.locator(PAYMENT_FIELD).evaluateAll(submittedWith, press)).some(Boolean)) return true;
   const frames = page.locator('iframe, frame');
@@ -196,12 +195,10 @@ const formPays = async (page: Page, press: ElementHandle): Promise<boolean> => {
   }
   return false;
 };
-/** Whether a press submits a payment field. One with no form owner submits no form, so it pays nothing whatever
- *  else the page holds; whether it changes the site is read of the press itself (`drive/simulate.ts`). */
-const submitsPayment = async (page: Page, control: Locator): Promise<boolean> => {
+const submitsPayment = async (control: Locator): Promise<boolean> => {
   const press = await control.elementHandle({ timeout: BROWSER.actMs });
   try {
-    return await press.evaluate(hasFormOwner) && await formPays(page, press);
+    return await formPays(control.page(), press);
   } finally {
     await press.dispose();
   }
@@ -268,7 +265,7 @@ export const openBrowserSession = async (o: SessionOptions): Promise<Result<Brow
       if (!named.ok && await el.count().catch(() => undefined) === 0) return err({ missing: named.error });
       if (!named.ok) return named;
       // A press whose page cannot be read for payment fields is held as one that pays: nothing shows it does not.
-      const pays = await tryCatch(() => submitsPayment(page, el)), place = await tryCatch(() => el.evaluate(placeIn));
+      const pays = await tryCatch(() => submitsPayment(el)), place = await tryCatch(() => el.evaluate(placeIn));
       return ok({ line: named.value, pays: !pays.ok || pays.value, place: place.ok ? place.value : '' });
     },
     type: (selector, text) => said(async () => {

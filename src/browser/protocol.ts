@@ -43,10 +43,12 @@ export type LookWords = z.infer<typeof look>;
  *  one Briefy cannot script — listed `(closed)`, never guessed into. A frame's boxes are the page's (T38: the
  *  daemon adds the iframe's own box, frame by frame), so the eye and a real press land where the element is. */
 /** `observation` binds an action to the full guard retained for this document's original snapshot. */
-/** `pays`: pressing the element submits a payment field (`PAYMENT_FIELD`). A form-associated element with a form
- *  owner — its `form=` attribute, else the form around it — submits that form's fields and the frames inside it, by
- *  number in `form`; an element with no owner, and so no `form`, submits no form and pays nothing. A document's
- *  mirror says what it can see; the daemon adds what its frames hold (`frames.ts merged`). */
+/** `pays`: pressing the element can submit a payment field (`PAYMENT_FIELD`). Its form is its form owner — its
+ *  `form=` attribute, else the form around a form-associated control — or, with none, the form it stands in, whose
+ *  submit its script calls; it submits that form's fields and the frames inside it, by number in `form`. What a
+ *  press's script does is not known before it runs, so every press in such a form counts, a radio's too. An element
+ *  in no form, and so with no `form`, submits no form and pays nothing. A document's mirror says what it can see; the
+ *  daemon adds what its frames hold (`frames.ts merged`), and a frame no script could read counts as one that pays. */
 const ref = z.object({ ref: z.string(), role: z.string(), name: z.string(), box, value: z.string().optional(), checked: z.boolean().optional(), disabled: z.boolean().optional(), path: z.string().optional(), look: look.optional(), nameFrom: z.enum(['code', 'eye']).optional(), guard: z.string().optional(), observation: z.string().optional(), frame: z.number().optional(), holds: z.number().optional(), pays: z.literal(true).optional(), form: z.array(z.number()).optional() });
 export type Ref = z.infer<typeof ref>;
 export type Box = z.infer<typeof box>;
@@ -130,7 +132,7 @@ export const TAG = { fact: 'fact', shot: 'shot' } as const;
 
 export const answer = z.discriminatedUnion('of', [
   /** `view` (T6): the viewport the boxes are in, in CSS pixels — what a crop for the eye is cut against. */
-  z.object({ of: z.literal('snapshot'), refs: z.array(ref), text: z.string(), more: z.number(), view: z.object({ w: z.number(), h: z.number() }).optional(), /** What the page looks like, that no element's line says (`content-tree.ts page`). */ page: z.string().optional(), /** The document, or a frame below it, holds a payment field. */ payment: z.literal(true).optional() }),
+  z.object({ of: z.literal('snapshot'), refs: z.array(ref), text: z.string(), more: z.number(), view: z.object({ w: z.number(), h: z.number() }).optional(), /** What the page looks like, that no element's line says (`content-tree.ts page`). */ page: z.string().optional(), /** The document, or a frame below it, holds a payment field, or a frame below it could not be read. */ payment: z.literal(true).optional() }),
   z.object({ of: z.literal('get_text'), title: z.string(), text: z.string(), table: z.array(z.array(z.string())).nullable() }),
   z.object({ of: z.literal('navigate'), tabId: z.number(), url: z.string() }),
   z.object({ of: z.literal('closed'), tabId: z.number() }),

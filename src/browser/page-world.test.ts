@@ -183,7 +183,9 @@ onHost('descendant names preserve content order, composed children and stale-cli
 
 // The paired browser reads a press's payment fact as the worker's own browser does (`workers/browser.ts`): what goes
 // with the form the press owns by the platform — the fields it owns wherever they stand, a shadow root's field and a
-// frame by the form they stand in, and for a press in no form anything no form owns. A press with no form pays nothing.
+// frame by the form they stand in, and for a press in no form anything no form owns. A press the platform gives no
+// owner goes with the form it stands in; a frame in its form that no script can read counts as one that pays. A press
+// in no form pays nothing.
 const checkoutPage = fixturePage('Checkout', `<main>
 <form><input autocomplete="cc-number" aria-label="Card"><button>Continue</button></form>
 <form><iframe src="/card" title="Provider"></iframe><button>Place</button></form>
@@ -192,8 +194,12 @@ const checkoutPage = fixturePage('Checkout', `<main>
 <form><input form="away" autocomplete="cc-csc" aria-label="Code"><button>Save</button></form><form id="away"></form>
 <form><x-card></x-card><button>Card on file</button></form>
 <form id="contact"><input autocomplete="email" aria-label="Email"></form><div><iframe src="/card" title="Loose"></iframe></div><button form="contact">Go on</button>
+<form><input autocomplete="cc-number" aria-label="Card again"><div role="button" tabindex="0">Go to pay</div></form>
+<form><input autocomplete="cc-csc" aria-label="Code again"><x-pay></x-pay></form>
+<form><iframe src="http://127.0.0.1:9/" title="Shut"></iframe><button>Shut next</button></form>
 <a href="/home">Home</a>
-</main>`, `customElements.define('x-card', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<input autocomplete="cc-number" aria-label="Saved card">'; } });`);
+</main>`, `customElements.define('x-card', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<input autocomplete="cc-number" aria-label="Saved card">'; } });
+customElements.define('x-pay', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<button>Pay in a component</button>'; } });`);
 const plainCheckout = fixturePage('Plain checkout', '<main><form><iframe src="/plain" title="Plain"></iframe><button>Next</button></form><a href="/home">Home</a></main>');
 
 onHost('a press pays where its form or the frames inside it hold a payment field, and with no form never', async () => {
@@ -209,7 +215,7 @@ onHost('a press pays where its form or the frames inside it hold a payment field
           return look.value.kept.refs.filter((r) => r.role === 'button' || r.role === 'link').map((r) => [r.name, r.pays === true] as const);
         } finally { opened.value.tab.close(); }
       };
-      expect(await paid('/')).toEqual([['Continue', true], ['Place', true], ['Next', false], ['Pay elsewhere', true], ['Save', false], ['Card on file', true], ['Go on', true], ['Home', false]]);
+      expect(await paid('/')).toEqual([['Continue', true], ['Place', true], ['Next', false], ['Pay elsewhere', true], ['Save', false], ['Card on file', true], ['Go on', true], ['Go to pay', true], ['Pay in a component', true], ['Shut next', true], ['Home', false]]);
       expect(await paid('/plain-checkout')).toEqual([['Next', false], ['Home', false]]);
       return held([['payment facts', true]]);
     }],

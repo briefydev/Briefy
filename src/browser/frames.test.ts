@@ -44,6 +44,13 @@ describe('merged (T38): the frames\' rows under their iframes\' lines', () => {
     const plain = merged(shop, new Map([[3, merged(inner, new Map([[5, card]]))]]));
     expect([plain.payment, paid(plain)]).toEqual([undefined, []]);
   });
+  it('a press pays where a frame inside its form could not be read: one that answered nothing, at any depth, or one never asked', () => {
+    const paid = (s: Snapshot): readonly string[] => s.refs.filter((r) => r.pays === true).map((r) => r.ref);
+    const shop = snap([ref('e1', 'iframe', 'Provider', { holds: 3 }), ref('e2', 'button', 'Place', { form: [3] }), ref('e3', 'button', 'Cut', { form: [7] }), ref('e4', 'button', 'Home', { form: [] })], ['iframe "Provider" [e1]', 'button "Place" [e2]', 'button "Cut" [e3]', 'button "Home" [e4]']);
+    expect(paid(merged(shop, new Map([[3, null]])))).toEqual(['e2', 'e3']);
+    const inner = snap([ref('f3.e1', 'iframe', 'Inner', { holds: 5 })], ['iframe "Inner" [f3.e1]']);
+    expect(paid(merged(shop, new Map([[3, merged(inner, new Map([[5, null]]))]])))).toEqual(['e2', 'e3']);
+  });
 });
 
 describe('capped (T38): the page\'s caps over the merged tree', () => {

@@ -456,9 +456,14 @@ Briefy hands a task no past lessons: put what every task should know in the repo
   security code or payment amount. A press submits the fields of the form it belongs to, even when the button sits
   outside that form and names it with `form=`. A field inside a web component, and a frame such as a payment
   provider's, belongs to the form it stands in; a button that stands in no form but names one with `form=` also
-  submits every field and frame no form owns. A press that belongs to no form submits nothing, so it is never a
-  payment. No word on a button or in a goal makes a press a payment: a one-click buy with a saved card is held as a
-  press that changes the site, not as money. On a phone, apps do not mark their card fields where Briefy can read
+  submits every field and frame no form owns. A control that is no form control of its own, such as a box made to
+  act as a button or a button inside a web component, submits the form it stands in. What a page's script does on a
+  press is not known before it runs, so every press in a form with a card field counts, a radio or a checkbox too,
+  and a frame in that form that Briefy cannot read counts as one holding a card field. A press in no form submits
+  nothing, so it is never a payment. No word on a button or in a goal makes a press a payment: a one-click buy with
+  a saved card is asked or held as a press that changes the site only when its words say so, as *Buy*, *Pay*,
+  *Confirm* or *Order now* do. A button such as *Upgrade* or *Subscribe* that charges a saved card is not seen as one.
+  On a phone, apps do not mark their card fields where Briefy can read
   them, so no press there is held as a payment. `/login <site>` keeps a password sealed; the model never sees it.
   `/browser pair` writes one small helper file into your browsers' own folders, so the extension can find Briefy;
   nothing is written there before you ask.

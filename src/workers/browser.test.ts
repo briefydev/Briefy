@@ -321,8 +321,11 @@ describe.skipIf(!(await browserInstalled()).ok)('the real headless shell, on a p
       <form><input form="away" autocomplete="cc-number"><button>Save</button></form><form id="away"></form>
       <form><x-card></x-card><button>Card on file</button></form>
       <form id="contact"><input autocomplete="email"></form><div><iframe src="${elsewhere(provider.url)}"></iframe></div><button form="contact">Go on</button>
+      <form><input autocomplete="cc-number"><div role="button" onclick="this.closest('form').requestSubmit()">Go to pay</div></form>
+      <form><input autocomplete="cc-csc"><x-pay></x-pay></form>
       <button>Help</button>
-      <script>customElements.define('x-card', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<input autocomplete="cc-number">'; } });</script>`);
+      <script>customElements.define('x-card', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<input autocomplete="cc-number">'; } });
+      customElements.define('x-pay', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<button>Pay in a component</button>'; } });</script>`);
     const opened = await openBrowserSession({ allow: () => false, lift: () => '', shots });
     const session = opened.ok ? opened.value : expect.unreachable(opened.error);
     try {
@@ -341,7 +344,10 @@ describe.skipIf(!(await browserInstalled()).ok)('the real headless shell, on a p
       // A frame never has a form owner: a press that stands in no form submits every frame, as a press with no owner
       // does; a press inside a form submits only the frames inside it (`Buy now` above).
       expect(await read('Go on')).toMatchObject(ok({ line: 'button "Go on"', pays: true }));
-      // A press with no form owner submits no form: it pays nothing, whatever card fields the page holds elsewhere.
+      // A press the platform gives no form owner submits the form it stands in, through its script.
+      expect(await read('Go to pay')).toMatchObject(ok({ line: 'button "Go to pay"', pays: true }));
+      expect(await read('Pay in a component')).toMatchObject(ok({ line: 'button "Pay in a component"', pays: true }));
+      // A press in no form submits no form: it pays nothing, whatever card fields the page holds elsewhere.
       expect(await read('Help')).toMatchObject(ok({ line: 'button "Help"', pays: false }));
     } finally {
       await session.close();
