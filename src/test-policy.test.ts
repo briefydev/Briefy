@@ -225,11 +225,12 @@ const bindingOf = (n: ts.Node, name: string): ts.Node | undefined => {
 };
 
 /** Each place a helper is named: by itself, or as the property a stand hands it out by (`s.alive()`) — its own
- *  declaration, the shorthand `{ alive }` that hands it out, and a name another declaration of it shadows aside (a
+ *  declaration, the shorthand `{ alive }` that hands it out, a key of the same name, and a name another declaration of it shadows aside (a
  *  case's own `const server = '…'` beside a hosted case's `server` helper), so only a case that calls it is held. */
 const callsOf = (name: string, at: ts.Node, r: Reading): readonly ts.Node[] =>
   r.nodes.filter((n) => ts.isIdentifier(n) && n.text === name && helperOf(n.parent) === null
-    && !ts.isShorthandPropertyAssignment(n.parent) && !ts.isPropertySignature(n.parent) && [at, undefined].includes(bindingOf(n, name)));
+    && !ts.isShorthandPropertyAssignment(n.parent) && !ts.isPropertySignature(n.parent) && !(ts.isPropertyAssignment(n.parent) && n.parent.name === n)
+    && [at, undefined].includes(bindingOf(n, name)));
 
 type Site = { readonly node: ts.Node; readonly what: string; readonly socketOnly: boolean };
 
@@ -338,6 +339,8 @@ describe('a server or program test needs onHost, or onSocket for only a Unix soc
       // jail.test.ts, 2026-10-29: a hosted case's `server` helper, and another case's own string of that name.
       "it.skipIf(insideJail())('l', () => { const server = () => net.createServer(); server(); });",
       "it('m', () => { const server = '(global-name)'; expect(server).toBe('(global-name)'); });",
+      // A key of the same name as a hosted case's helper names no helper.
+      "it.each([{ server: 'a' }])('n $server', () => {});",
     ].join('\n');
     expect(unhosted('b.test.ts', held)).toEqual([]);
   });
