@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { err, mapErr, ok, tryCatch, type Result } from '../core/result.js';
 import { refRootOf } from '../core/branch.js';
 import { wholeSubject } from '../core/phrase.js';
-import { fileHolds, riskOf } from '../core/secrets.js';
+import { filesHolding, riskOf } from '../core/secrets.js';
 import { keysHeld } from '../providers/keys.js';
 import { taskTrace } from '../workers/coauthor.js';
 import { daemonGit } from '../workers/daemon-git.js';
@@ -254,12 +254,7 @@ const toKeep = async (cwd: string, omitted: readonly string[]): Promise<Result<{
   if (!status.ok) return err(status.error.message);
   const changed = named(status.value, true).filter((p) => !omitted.includes(p));
   const [left, paths] = [changed.filter((p) => riskOf(p) === 'secret'), changed.filter((p) => riskOf(p) !== 'secret')];
-  const keys = keysHeld();
-  // One file at a time: a save with thousands of files never opens them all at once.
-  const keyed = await paths.reduce<Promise<readonly string[]>>(async (found, p) => {
-    const before = await found;
-    return (await fileHolds(join(cwd, p), keys)) ? [...before, p] : before;
-  }, Promise.resolve([]));
+  const keyed = await filesHolding(cwd, paths, keysHeld());
   if (keyed.length > 0) return err(`${keyed.join(', ')} ${keyed.length === 1 ? 'holds' : 'hold'} a key Briefy holds, so nothing is committed: take the key out and read it from the environment`);
   return ok({ paths, unkept: left.length === 0 ? '' : ` Left in the worktree as secrets by their names: ${left.join(', ')}.` });
 };

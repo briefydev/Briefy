@@ -548,7 +548,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   a program written on the line runs as a script does. A git push is the exception on Briefy's own shell (a chat on an
   API key or a local model): git asks at the push itself, so one from a script, an alias or another program takes the
   card too, naming what it sends and where. That needs a git that runs hooks set in its config (git 2.55 does, Apple's
-  git 2.50 does not), and a push with `--no-verify` skips it. Never from a phone. On Cursor and Copilot the card comes only
+  git 2.50 does not; `briefy doctor` says so on its git line), and a push with `--no-verify` skips it. Never from a phone. On Cursor and Copilot the card comes only
   for the calls their CLI asks about; what it allows by itself, Briefy shows and does not hold.
 - **The chat does not wait on its workers.** It hands work out and ends its answer. On full-auto, once all the work it
   handed out has ended, it takes one turn by itself: it goes on with what you asked, or says how the work ended. Below

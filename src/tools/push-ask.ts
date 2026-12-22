@@ -1,9 +1,11 @@
 // **A push asks at git's own signal** (`githooks(5)`, pre-push): a hook added to the line's git by runtime config pairs
 // (`git help config`, hook.<name>.command), run beside the repository's own hooks, so a push from a script, an alias or
 // another program asks as a typed `git push` does. Asked over the workers' hook channel (`workers/hooks.ts`).
+import { execFile } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 import { z } from 'zod';
 import { configEnv } from '../harness/git-shut.js';
 import { workerEnv } from '../workers/env.js';
@@ -56,3 +58,22 @@ export const pushAsks = async (ask: (push: Push) => Promise<boolean>): Promise<{
     },
   };
 };
+
+const PROBED = 'briefy-hook-ran';
+export const NO_PUSH_SIGNAL = 'this git runs no hook set in config (git help config: hook.<name>.command), so a push a script or alias makes on the chat’s own shell is not asked; a line that names the push still is';
+/** Whether `git` runs a hook set in config, as the push signal is: run once in an empty repository with the person's own
+ *  git config left out. The mark is printed only by a shell running the hook, never by git saying its arguments back. */
+export const runsConfigHooks = async (git: string): Promise<boolean> => {
+  const dir = await mkdtemp(join(tmpdir(), 'briefy-hooks-'));
+  const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' }, run = promisify(execFile);
+  try {
+    await run(git, ['init', '-q', dir], { env });
+    const ran = await run(git, ['-C', dir, '-c', 'hook.briefy-probe.event=pre-push', '-c', 'hook.briefy-probe.command=printf %s-%s briefy-hook ran', 'hook', 'run', 'pre-push'], { env });
+    return `${ran.stdout}${ran.stderr}`.includes(PROBED);
+  } catch {
+    return false;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+};
+

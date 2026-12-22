@@ -11,6 +11,7 @@
 
 import { constants } from 'node:fs';
 import { open, readlink } from 'node:fs/promises';
+import { join } from 'node:path';
 import { tryCatch } from './result.js';
 
 /** `bulk` is not dangerous, it is just enormous: the directories that make a first commit take minutes and a
@@ -90,3 +91,12 @@ export const fileHolds = async (path: string, keys: readonly string[]): Promise<
     await file.close();
   }
 };
+
+/** The `paths` under `cwd` whose committed form holds one of `keys`, read one file at a time so thousands are never
+ *  open at once. */
+export const filesHolding = (cwd: string, paths: readonly string[], keys: readonly string[]): Promise<readonly string[]> =>
+  paths.reduce<Promise<readonly string[]>>(async (found, p) => {
+    const before = await found;
+    return (await fileHolds(join(cwd, p), keys)) ? [...before, p] : before;
+  }, Promise.resolve([]));
+
