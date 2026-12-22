@@ -38,6 +38,13 @@ describe('the same red', () => {
     expect(await same(() => run('a.test.ts > adds', 'a.test.ts > takes'), () => run('a.test.ts > adds'))).toEqual([]);
   });
 
+  it('is told by the cases a run named, where the tail kept of it no longer holds them', async () => {
+    const t = await taskPast('a.ts', () => red(run('a.test.ts > adds')));
+    const tail = (cases: readonly string[]): Check => red('Tests  1 failed | 2 passed (3)', { failedCases: cases });
+    expect((await t.ask(tail(['a.test.ts > adds']))).red).toHaveLength(1);
+    expect((await t.ask(tail(['a.test.ts > takes']))).red).toEqual([]);
+  });
+
   it('is the same words, its folder and clock apart, where a run names no case', async () => {
     expect(await same((dir) => `ImportError: no module x in ${dir}/app.py\n2 failed in 1.2s`, (dir) => `ImportError: no module x in ${dir}/app.py\n2 failed in 9.8s`)).toHaveLength(1);
     expect(await same(() => 'ImportError: no module x\n3 failed in 1.2s', () => 'ImportError: no module x\n2 failed in 1.2s')).toEqual([]);

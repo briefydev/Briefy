@@ -899,6 +899,15 @@ describe('a check’s scoped form, and a check killed at its cap', () => {
     expect(saidTimedOut({ name: 'x', ok: false, evidence: 'FAIL' }).evidence).toBe('FAIL');
   });
 
+  it('keeps every failed case by name, though its evidence is the tail alone', async () => {
+    const said = String.raw`printf 'test at sum.test.mjs:1:65
+✖ sum (1.4ms)
+'; i=0; while [ $i -lt 400 ]; do echo "    at frame $i of a long stack"; i=$((i+1)); done; exit 1`;
+    const red = await command('.', 'test', { file: '/bin/sh', args: ['-c', said] }, { ms: 60_000 });
+    expect(red.evidence).not.toContain('test at sum.test.mjs');
+    expect(red.failedCases).toEqual(['sum.test.mjs > sum']);
+  });
+
   it('says what failed first where the tool paints its words', async () => {
     const painted = String.raw`printf '\033[90mClone found (typescript):\033[39m\n - \033[32msrc/a.ts\033[39m [1:1 - 4:2]\n   src/b.ts [5:1 - 8:2]\n'; printf '\033[90m├────┤\033[39m\nERROR: too many duplicates\n' >&2; exit 1`;
     const { evidence } = await command('.', 'dup', { file: '/bin/sh', args: ['-c', painted] }, { ms: 60_000 });

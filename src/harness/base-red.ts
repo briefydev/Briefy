@@ -31,10 +31,10 @@ const filesOf = (c: Check): readonly string[] => [...new Set([...(c.failing ?? [
 /** What a run printed, with what differs between two runs of the same thing taken out: its folder, its clock. */
 const plain = (said: string, dir: string): string => unclocked(said.replaceAll(dir, '.')).trim();
 
-type Ran = { readonly check: Pick<Check, 'ok' | 'evidence'>; readonly dir: string };
+type Ran = { readonly check: Pick<Check, 'ok' | 'evidence' | 'failedCases'>; readonly dir: string };
 /** The cases a run failed, by full name; null where it did not count them or names fewer than it counted. */
-const casesOf = (c: Pick<Check, 'evidence'>): readonly string[] | null => {
-  const failed = loadedRunOf(c.evidence)?.failed ?? 0, cases = failedCasesOf(c.evidence);
+const casesOf = (c: Pick<Check, 'evidence' | 'failedCases'>): readonly string[] | null => {
+  const failed = loadedRunOf(c.evidence)?.failed ?? 0, cases = c.failedCases === undefined ? failedCasesOf(c.evidence) : c.failedCases;
   return failed > 0 && cases !== null && cases.length >= failed ? cases : null;
 };
 /** How many cases fail with the change, where the base fails the same way: every one of them by its full name, or, where

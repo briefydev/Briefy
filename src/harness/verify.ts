@@ -30,7 +30,7 @@ import { saidNo, testsCut, TESTS_CUT } from './test-files.js';
 import { inSeries } from '../core/series.js';
 import { ranOf, runCheck, runFacts, type CheckRun, type Jailed, type RunLoad } from './check-lane.js';
 import { recordedGate, receiptsFor, type GateProof } from './receipts.js'; import { gateChecks } from './gate-run.js';
-import { redCasesOf, type RedCase } from './red-alone.js';
+import { failedCasesOf, redCasesOf, type RedCase } from './red-alone.js';
 import { keeping } from './kept.js';
 import { probeIn } from './kept-probe.js';
 
@@ -48,7 +48,7 @@ import { probeIn } from './kept-probe.js';
  *  average at its start and end, `check-lane.ts runCheck`) tell a cap kill from a slow file, a loaded machine or a hang.
  *  `execution`: cases actually started by file, files red at setup before any case, and files omitted by selection;
  *  absent on older evidence, which cannot establish execution. `empty`: `committed`, red only because the branch holds nothing beyond its base, on a clean tree. */
-export type Check = { readonly name: string; readonly ok: boolean; readonly evidence: string; readonly empty?: true; readonly exit?: number | null; readonly firstError?: string; readonly warning?: true; readonly ungated?: true; readonly timedOut?: true; readonly notChecked?: true; readonly scoped?: true; readonly failing?: readonly string[]; readonly tests?: true; readonly unrun?: true; readonly reused?: true; readonly redCases?: readonly RedCase[]; readonly ranMs?: number; readonly picked?: readonly string[]; readonly load?: RunLoad; readonly proof?: GateProof; /** The project's own word asked for it: its `.briefy.json`, at the base or on the branch. */ readonly declared?: true; /** Its own files this task changed, run as the base has them (`workers/check-files.ts`). */ readonly pinned?: readonly string[]; readonly execution?: import('../core/events.js').CheckExecution; /** The files it is declared to keep, as kept (`kept.ts`). */ readonly kept?: readonly import('../core/events.js').KeptFile[] };
+export type Check = { readonly name: string; readonly ok: boolean; readonly evidence: string; readonly empty?: true; readonly exit?: number | null; readonly firstError?: string; readonly warning?: true; readonly ungated?: true; readonly timedOut?: true; readonly notChecked?: true; readonly scoped?: true; readonly failing?: readonly string[]; readonly tests?: true; readonly unrun?: true; readonly reused?: true; readonly redCases?: readonly RedCase[]; /** Every case it failed by full name, read from all it printed: `evidence` is its tail (`red-alone.ts failedCasesOf`). */ readonly failedCases?: readonly string[] | null; readonly ranMs?: number; readonly picked?: readonly string[]; readonly load?: RunLoad; readonly proof?: GateProof; /** The project's own word asked for it: its `.briefy.json`, at the base or on the branch. */ readonly declared?: true; /** Its own files this task changed, run as the base has them (`workers/check-files.ts`). */ readonly pinned?: readonly string[]; readonly execution?: import('../core/events.js').CheckExecution; /** The files it is declared to keep, as kept (`kept.ts`). */ readonly kept?: readonly import('../core/events.js').KeptFile[] };
 /** `ungated`: no check ran for real, so the work is done and nothing proved it — said so on the task's row, never
  *  `verified` (`ui/forms.ts`). `timedOut`: refused by checks killed at their cap and nothing else — the owner's card to
  *  accept or run again, never a failed task (`recourse.ts`).
@@ -133,7 +133,7 @@ export const command = async (cwd: string, name: string, jailed: Jailed, o: { re
   if (ran.exit === 0) return { name, ok: true, evidence: o.whole === true ? said.trim() : tail(countedOutput(ran.stdout, said)), ...of };
   // Only the last words are capped: failedBy reads all of said to retain every clone's two locations.
   const evidence = o.whole === true ? said.trim() : failedBy(ran, said, tail(said), ms);
-  return { name, ok: false, evidence, ...failingOf(said), redCases: redCasesOf(said), ...of, ...(ran.killed ? { timedOut: true } : {}) };
+  return { name, ok: false, evidence, ...failingOf(said), redCases: redCasesOf(said), failedCases: failedCasesOf(said), ...of, ...(ran.killed ? { timedOut: true } : {}) };
 };
 
 /** The file on disk, as the blob it would be — '' when there is no file. The disk and not the index: the checks run
