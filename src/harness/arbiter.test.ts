@@ -48,8 +48,8 @@ describe('gate (b): a declared check red the same way before the task began', ()
     expect(prompts[0]).toContain('What its owner has said to it since, which wins over the filed words:\n- 10:02 you said: also make the failing test suite green');
   });
 
-  it('gives no answer, and says why, where there is no model, the model fails or answers anything else', async () => {
-    expect(await arbiterOn().wanted(RED)).toEqual(err('no model is set up for the judge'));
+  it('asks nobody where there is no model, and gives no answer, said why, where the model fails or answers anything else', async () => {
+    expect(await arbiterOn().wanted(RED)).toEqual(ok(null));
     expect(await saying(err('no answer in 20000 ms')).judge.wanted(RED)).toEqual(err('no answer in 20000 ms'));
     expect(await saying(ok('yes, it did')).judge.wanted(RED)).toEqual(err('its model answered something other than {"asked": true} or {"asked": false}'));
   });
