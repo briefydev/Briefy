@@ -3,7 +3,7 @@
 // is a regular file and a read-only one each answered with a raw V8 stack out of `mkdir`/`open` and node's own
 // internals on screen, and the `doctor` run before it said the daemon "starts itself when you run briefy".
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -335,16 +335,20 @@ describe('a daemon that starts while another finishes its shutdown', () => {
     const slots = (): string => gitSync(repo, ['for-each-ref', '--format=%(refname)', 'refs/heads/briefy/slot-*']);
     const before = slots();
     const starters = [0, 1].map(() => spawn(process.execPath, [cli, 'daemon'], { cwd: where.cwd, env, stdio: 'ignore' }));
-    await answered(home);
-    await new Promise((r) => setTimeout(r, 1500));
-    expect(old.exitCode).toBe(0);
-    const running = starters.filter((c) => c.exitCode === null);
-    expect(running.map((c) => String(c.pid))).toEqual([(await readFile(join(home, 'daemon.pid'), 'utf8')).trim()]);
+    const owner = await ownerAmong(home, starters);
     // The other stepped aside (exit 0): not a second boot that only died on the store's lock (exit 1).
-    expect(starters.filter((c) => c.exitCode !== null).map((c) => c.exitCode)).toEqual([0]);
+    expect([old.exitCode, owner.running, owner.left]).toEqual([0, [owner.named], [0]]);
     await runCli(home, ['stop', '--force']);
     expect(slots()).toBe(before);
   }, HANDOVER_TEST_MS);
+
+  /** Once a daemon answers in `home` and the rest have had time to leave: the starters still running, the pid the home
+   *  names, and how the others left. */
+  const ownerAmong = async (home: string, starters: readonly ChildProcess[]): Promise<{ readonly running: readonly string[]; readonly named: string; readonly left: readonly (number | null)[] }> => {
+    await answered(home);
+    await new Promise((r) => setTimeout(r, 1500));
+    return { running: starters.filter((c) => c.exitCode === null).map((c) => String(c.pid)), named: (await readFile(join(home, 'daemon.pid'), 'utf8')).trim(), left: starters.filter((c) => c.exitCode !== null).map((c) => c.exitCode) };
+  };
 
   // A killed daemon leaves its pid file naming nobody. Every starter that read it took the file over and booted.
   onHost('gives three starters that find a killed daemon’s pid file one daemon', async () => {
@@ -353,10 +357,8 @@ describe('a daemon that starts while another finishes its shutdown', () => {
     await writeFile(join(home, 'daemon.pid'), '2147483646');
     const where = await away();
     const starters = [0, 1, 2].map(() => spawn(process.execPath, [cli, 'daemon'], { cwd: where.cwd, env: { ...where.env, BRIEFY_HOME: home }, stdio: 'ignore' }));
-    await answered(home);
-    await new Promise((r) => setTimeout(r, 1500));
-    expect(starters.filter((c) => c.exitCode === null).map((c) => String(c.pid))).toEqual([(await readFile(join(home, 'daemon.pid'), 'utf8')).trim()]);
-    expect(starters.filter((c) => c.exitCode !== null).map((c) => c.exitCode)).toEqual([0, 0]);
+    const owner = await ownerAmong(home, starters);
+    expect([owner.running, owner.left]).toEqual([[owner.named], [0, 0]]);
     await runCli(home, ['stop', '--force']);
   }, HANDOVER_TEST_MS);
 

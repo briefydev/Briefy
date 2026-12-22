@@ -1,26 +1,22 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { claimHome, type Claim } from './claim.js';
 import { lockWatch } from './core/flock.js';
-import { until } from './workers/fixture.js';
+import { tempDir, until } from './workers/fixture.js';
 import { onHost } from './workers/jail-fixture.js';
-
-const made: string[] = [];
-afterEach(async () => {
-  for (const dir of made.splice(0)) await rm(dir, { recursive: true, force: true });
-});
 
 /** A home of the test's own: nobody answers on it, no daemon works in it, and no pid is a daemon of ours. */
 const home = async (over: Partial<Claim> = {}): Promise<Claim> => {
-  const dir = await mkdtemp(join(tmpdir(), 'bclaim-'));
-  made.push(dir);
+  const dir = await tempDir();
   return { lock: join(dir, 'daemon.lock'), pid: join(dir, 'daemon.pid'), waitMs: 300, answers: () => Promise.resolve(false), working: () => Promise.resolve(null), daemon: () => false, log: () => undefined, ...over };
 };
+
+/** The pid the home's pid file names. */
+const named = async (c: Claim): Promise<string> => (await readFile(c.pid, 'utf8')).trim();
 
 /** A pid no process has: what a killed daemon leaves in its pid file. */
 const DEAD_PID = '2147483646';
@@ -43,7 +39,7 @@ describe('claiming a home', () => {
     await writeFile(c.pid, DEAD_PID);
     const claims = await Promise.all([claimHome(c), claimHome(c), claimHome(c)]);
     expect(claims.filter((held) => held !== null)).toHaveLength(1);
-    expect((await readFile(c.pid, 'utf8')).trim()).toBe(String(process.pid));
+    expect(await named(c)).toBe(String(process.pid));
   });
 
   it('gives the home to the next starter once its owner lets go', async () => {
@@ -77,10 +73,10 @@ describe('claiming a home', () => {
     const claiming = claimHome(c);
     const owned = await lockWatch(c.lock);
     expect(await until(() => owned?.() === true, 5000)).toBe(true);
-    expect((await readFile(c.pid, 'utf8')).trim()).toBe('4242');
+    expect(await named(c)).toBe('4242');
     old = false;
     expect(await claiming).not.toBeNull();
-    expect((await readFile(c.pid, 'utf8')).trim()).toBe(String(process.pid));
+    expect(await named(c)).toBe(String(process.pid));
   });
 
   onHost('is refused while another process owns the home, and given the moment that process is killed', async () => {
@@ -88,13 +84,13 @@ describe('claiming a home', () => {
     const owner = await holder(c);
     const owned = await lockWatch(c.lock);
     expect(owned?.()).toBe(true);
-    expect((await readFile(c.pid, 'utf8')).trim()).toBe(String(owner.pid));
+    expect(await named(c)).toBe(String(owner.pid));
     expect(await claimHome(c)).toBeNull();
     owner.kill('SIGKILL');
     await once(owner, 'exit');
     expect(owned?.()).toBe(false);
     // The killed owner's pid file is still there, naming it: nothing is read from it.
-    expect((await readFile(c.pid, 'utf8')).trim()).toBe(String(owner.pid));
+    expect(await named(c)).toBe(String(owner.pid));
     const next = await claimHome({ ...c, waitMs: 0 });
     expect(next).not.toBeNull();
     await next?.release();

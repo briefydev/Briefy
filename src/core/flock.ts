@@ -7,8 +7,8 @@ import { OWNER_ONLY } from './paths.js';
 import { err, ok, tryCatch, type Result } from './result.js';
 
 const LOCK_SH = 1;
-const LOCK_EX = 2;
-const LOCK_NB = 4;
+export const LOCK_EX = 2;
+export const LOCK_NB = 4;
 const LOCK_UN = 8;
 
 /** `flock` as this platform's C library has it: 0, or the errno it set. `busy` is the errno of a lock another holds. */
@@ -31,7 +31,7 @@ const linux = async (): Promise<Native> => {
 
 let loaded: Promise<Result<Native, string>> | null = null;
 /** This machine's flock, loaded once; an error where this runtime or platform has none to load. */
-const native = (): Promise<Result<Native, string>> => {
+export const native = (): Promise<Result<Native, string>> => {
   loaded ??= (async () => {
     if (process.platform !== 'darwin' && process.platform !== 'linux') return err(`no flock on ${process.platform}`);
     const made = await tryCatch(process.platform === 'darwin' ? darwin : linux);
