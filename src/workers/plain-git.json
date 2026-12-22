@@ -39,7 +39,7 @@
   "src/harness/pr-known.ts": 2,
   "src/harness/pr-merge-landed.ts": 3,
   "src/harness/pr-open.ts": 5,
-  "src/harness/pr-publication.ts": 3,
+  "src/harness/pr-publication.ts": 4,
   "src/harness/pr-repair-push.ts": 11,
   "src/harness/pr-review-fix.ts": 3,
   "src/harness/pr-review.ts": 1,

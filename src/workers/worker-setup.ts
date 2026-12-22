@@ -212,7 +212,7 @@ const rootedAt = (dir: string) => (text: string): string => text.replaceAll(PLUG
  *  Returns what stays out, and why. */
 const carryPlugin = async (p: OwnPlugin, to: string, reads: (path: string) => boolean): Promise<readonly string[]> => {
   await mkdir(join(to, PLUGIN), { recursive: true });
-  await writeFile(join(to, PLUGIN, MANIFEST), JSON.stringify({ name: nameOf(p) }));
+  await writeFile(join(to, PLUGIN, MANIFEST), JSON.stringify({ name: nameOf(p) }), { flag: 'wx' });
   const whose = `your plugin ${p.id}`, rewrite = rootedAt(p.dir);
   const [entries, copied, skills, manifest] = await Promise.all([
     readdir(p.dir),
