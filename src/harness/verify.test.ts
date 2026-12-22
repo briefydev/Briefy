@@ -15,7 +15,7 @@ import { emptyReport, type Report } from '../workers/report.js';
 import { failureKey } from './arbiter.js';
 import { KILL } from '../core/budgets.js';
 import { heardBy, verifiedCheck, verifiedRows } from './verified-check.js';
-import { changedIn, clean, command, gateOf, UNPROVEN, verifierPrompt, verifyWorktree, type Check, type Verification } from './verify.js';
+import { changedIn, clean, command, gateOf, UNPROVEN, verifierPrompt, verifyWorktree, type Check, type Verification, type VerifyInput } from './verify.js';
 import { verdictGate } from './nothing-ran.js';
 import { UNGATED_OWN } from '../core/words.js';
 import * as budgets from '../core/budgets.js';
@@ -201,7 +201,7 @@ describe('verifier gate', () => {
     const committed = async (paths: readonly string[] = []): Promise<Verification['checks'][number] | undefined> =>
       (await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(paths) })).checks.find((c) => c.name === 'committed');
     gitSync(dir, ['commit', '-q', '--allow-empty', '-m', 'looked']);
-    const refused = { name: 'committed', ok: false, evidence: `no change was committed — the branch has commits, and every file is as its base has it, so there is nothing to merge; ${UNDO}` };
+    const refused = { name: 'committed', ok: false, empty: true, evidence: `no change was committed — the branch has commits, and every file is as its base has it, so there is nothing to merge; ${UNDO}` };
     expect(await committed()).toEqual(refused);
     await writeFile(join(dir, 'feature.txt'), 'a');
     commitAll(dir, 'the work');
@@ -1022,22 +1022,44 @@ describe('a task runs the checks that cover what it changed, and each test file 
     expect(checks.map((c) => named(v, c.name)?.ok)).toEqual([true, true, true]);
   });
 
-  // A worker claimed done at once with an empty commit on a repo whose test fails: refused at once, with no check run.
-  it('refuses a task that committed no change without running a check, and a review runs none', async () => {
+  // A worker claimed done at once on a repo whose test fails. A report that claims no change proves nothing by saying so:
+  // each declared check runs once on the tree as it stands, and a red one refuses it. A report that names changes the
+  // branch does not hold, or a tree that holds some uncommitted, goes back at once with no check run.
+  it('runs each check of a report that claims no change once, on its tree: red refuses, a green receipt runs nothing; a claimed change goes back with none run, and a review runs none', async () => {
     const { log, lines } = await logged();
-    const checks = [...wholeRepo(log), { name: 'test', run: `echo test >> ${log}; exit 1` }];
+    const checks = [...wholeRepo(log), { name: 'test', run: `echo test >> ${log}; test -f green && echo green` }];
     const emptyCommit = (dir: string): Promise<void> => {
       gitSync(dir, ['commit', '-q', '--allow-empty', '-m', 'done']);
       return Promise.resolve();
     };
-    const none = await after(checks, { 'src/a.ts': 'a' }, () => Promise.resolve());
-    const red = await after(checks, { 'src/a.ts': 'a' }, emptyCommit);
-    expect([none, red].map((v) => [v.passed, v.checks.map((c) => c.name)])).toEqual([[false, ['committed']], [false, ['committed']]]);
-    const dir = await fixtureRepo({ [DECLARATION]: declarationText(checks) }, 'declared');
+    const whole = ['typecheck', 'dup', 'lint-full', 'test'];
+    const refusal = (v: Verification): readonly unknown[] => [v.passed, named(v, 'committed')?.empty, named(v, 'test')?.ok];
+    expect(refusal(await after(checks, { 'src/a.ts': 'a' }, () => Promise.resolve()))).toEqual([false, true, false]);
+    expect(await lines()).toEqual(whole);
+    expect(refusal(await after(checks, { 'src/a.ts': 'a' }, emptyCommit))).toEqual([false, true, false]);
+    expect(await lines()).toEqual([...whole, ...whole]);
+    const dir = await fixtureRepo({ [DECLARATION]: declarationText(checks), green: '' }, 'declared');
     const base = headSha(dir);
-    await emptyCommit(dir);
-    await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'review', report: report([]) });
-    expect(await lines()).toEqual([]);
+    const round = (mode: VerifyInput['mode'], paths: readonly string[] = []): Promise<Verification> => verifyWorktree({ jail: unjailed(), cwd: dir, base, mode, report: report(paths) });
+    const atOnce = (v: Verification): readonly unknown[] => [v.passed, v.checks.map((c) => c.name), named(v, 'committed')?.empty];
+    expect(atOnce(await round('implement', ['src/a.ts']))).toEqual([false, ['committed'], true]);
+    await writeFile(join(dir, 'left.txt'), 'uncommitted');
+    expect(atOnce(await round('implement'))).toEqual([false, ['committed'], undefined]);
+    await rm(join(dir, 'left.txt'));
+    expect(await lines()).toEqual([...whole, ...whole]);
+    useReceipts(freshStore());
+    try {
+      await emptyCommit(dir);
+      expect(named(await round('implement'), 'test')?.ok).toBe(true);
+      const again = await round('implement');
+      expect([again.passed, named(again, 'test')?.ok, named(again, 'test')?.reused]).toEqual([false, true, true]);
+      // With no receipt for this tree, a review that ran the test check would log a fourth round.
+      useReceipts(freshStore());
+      await round('review');
+      expect(await lines()).toEqual([...whole, ...whole, ...whole]);
+    } finally {
+      useReceipts();
+    }
   });
 
   // Tests are found by a `.test` name beside the source: Python's, Go's and Rust's are not, so the check runs whole.

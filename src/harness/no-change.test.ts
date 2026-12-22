@@ -1,12 +1,15 @@
 // #153 (2026-10-07): "Hello", typed into the `+` box, was compiled, handed to a worker that rightly committed nothing,
 // and failed the verifier. The worker explains the no-change intent; the verifier refuses the empty branch, and
 // recourse ends the task done as its report said, the summary's first line quoted in a note.
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Store } from '../memory/store.js';
+import { WITHDRAWN } from './ask.js';
 import { adapterOf, mustBoot, NO_AUTH, rowOf } from '../evals/kit.js';
 import type { WorkerAdapter, WorkerEvent } from '../workers/adapter.js';
-import { fixtureRepo } from '../workers/fixture.js';
-import { emptyReport } from '../workers/report.js';
+import { commitAll, fixtureRepo, GREEN, RED_TEST, redRepo } from '../workers/fixture.js';
+import { emptyReport, type Report } from '../workers/report.js';
 
 /** A worker that keeps every line it is sent, calls `heard`, and reports at once. */
 const recording = (sent: string[], heard: () => void): WorkerAdapter =>
@@ -16,8 +19,26 @@ const recording = (sent: string[], heard: () => void): WorkerAdapter =>
     yield await Promise.resolve<WorkerEvent>({ type: 'output', output: emptyReport({ summary: 'nothing to do here: the line is a greeting and asks for no repo change' }) });
   }, undefined, false);
 
-/** `goal`: task 1 filed as the one part of a running goal. */
-type Held = { readonly goal?: true };
+/** What a worker's turn does in its checkout on its `round`th send, as the report it gives. */
+type Work = (cwd: string, round: number) => Promise<Partial<Report>>;
+/** A worker that keeps every line it is sent and reports what `work` did. */
+const working = (sent: string[], work: Work): WorkerAdapter =>
+  adapterOf((o) => async function* send(input: string): AsyncGenerator<WorkerEvent> {
+    yield { type: 'output', output: emptyReport(await work(o.cwd, sent.push(input))) };
+  }, undefined, false);
+/** `path` written and committed, as the change a report names. */
+const committed = async (cwd: string, path: string, text: string): Promise<Report['changes']> => {
+  await writeFile(join(cwd, path), text);
+  commitAll(cwd, path);
+  return [{ path, kind: 'modified', note: 'changed' }];
+};
+/** Reports done with no change, and makes the red test pass once the verifier sends its report back. */
+const fixesWhenSentBack: Work = async (cwd, round) => (round === 1 ? { summary: 'done: the sum test passes' } : { summary: 'fixed the expectation', changes: await committed(cwd, RED_TEST, GREEN) });
+/** Commits a note beside the red test each time it is sent, and reports that change. */
+const notesBeside: Work = async (cwd, round) => ({ summary: 'done: the sum test passes', changes: await committed(cwd, 'note.txt', `${String(round)}\n`) });
+
+/** `goal`: task 1 filed as the one part of a running goal. `work`: what its worker does; absent, it reports no change. */
+type Held = { readonly goal?: true; readonly work?: Work };
 
 /** Where `held` says so, task 1 filed first as the one part of a running goal of `line`. */
 const asGoalPart = (store: Pick<Store, 'addGoal' | 'updateGoal' | 'ensureTask' | 'updateTask'>, line: string, held: Held | undefined): void => {
@@ -29,20 +50,22 @@ const asGoalPart = (store: Pick<Store, 'addGoal' | 'updateGoal' | 'ensureTask' |
   store.updateTask('1', { goalId: goal.value });
 };
 
-/** `line` run as task 1: what the worker was sent and where the row ended. */
-const ranWith = async (line: string, held?: Held): Promise<{ readonly sent: readonly string[]; readonly state: string; readonly summary: string; readonly brief: string; readonly failedChecks: readonly string[] }> => {
-  const cwd = await fixtureRepo({ 'a.txt': 'a\n' }, 'base');
-  const sent: string[] = [];
-  const b = await mustBoot({ adapters: [recording(sent, () => undefined)], cwd, db: ':memory:', auth: NO_AUTH, preferred: null, workers: 'cold' });
+/** `line` run as task 1 in `repo` (absent, one that declares no check): what the worker was sent, where the row ended and what was said on it. */
+const ranWith = async (line: string, held?: Held, repo?: Promise<string>): Promise<{ readonly sent: readonly string[]; readonly state: string; readonly summary: string; readonly brief: string; readonly failedChecks: readonly string[]; readonly notes: readonly string[]; readonly cards: readonly string[] }> => {
+  const cwd = await (repo ?? fixtureRepo({ 'a.txt': 'a\n' }, 'base'));
+  const sent: string[] = [], notes: string[] = [], cards: string[] = [];
+  const b = await mustBoot({ adapters: [held?.work === undefined ? recording(sent, () => undefined) : working(sent, held.work)], cwd, db: ':memory:', auth: NO_AUTH, preferred: null, workers: 'cold' });
   const failedChecks: string[] = [];
-  b.bus.subscribe((e) => { if (e.type === 'task.verified') failedChecks.push(...e.checks.filter((c) => !c.ok).map((c) => c.evidence)); });
+  b.bus.subscribe((e) => { if (e.type === 'task.verified') failedChecks.push(...e.checks.filter((c) => !c.ok).map((c) => c.evidence)); if (e.type === 'task.alert') notes.push(e.detail); });
+  // A card nobody would answer is answered as a task that was stopped while it stood.
+  b.bus.subscribe((e) => { if (e.type === 'question.asked') { cards.push(e.text); b.asker.answer(e.questionId, WITHDRAWN); } });
   if (b.runner === null) throw new Error('this boot has no runner');
   asGoalPart(b.store, line, held);
   await b.runner.run('1', line, 'implement');
   const row = rowOf(b, '1');
   await b.stop();
   if (row === null) throw new Error('the run left no task row');
-  return { sent, state: row.state, summary: row.summary, brief: row.brief, failedChecks };
+  return { sent, state: row.state, summary: row.summary, brief: row.brief, failedChecks, notes, cards };
 };
 
 describe('a line that asks for no change', () => {
@@ -71,10 +94,60 @@ describe('a line that asks for no change', () => {
     expect([sent.length > 0, state === 'dropped', summary.startsWith('nothing to change in')]).toEqual([true, false, false]);
   }, 30_000);
 
+  // A worker that changes nothing and reports done proves nothing by saying so: the declared checks run on the tree as it
+  // stands. A red one the task's own Done when names is the task's to turn green, so the report goes back, and the worker
+  // that still changes nothing ends failed on that check.
+  it('sends a no-change report back where a check its Done when names is red, and never ends it done', async () => {
+    const out = await ranWith('make the sum test pass\nDone when: test', undefined, redRepo('named'));
+    expect(out.state).toBe('failed');
+    expect(out.summary).toContain('verifier: committed, test failed');
+    expect(out.sent).toHaveLength(2);
+    expect(out.sent[1]).toContain('- test: $ node --test sum.test.mjs');
+  }, 60_000);
+
+  it('takes the work of a worker that turns the named check green once its no-change report came back', async () => {
+    const out = await ranWith('make the sum test pass\nDone when: test', { work: fixesWhenSentBack }, redRepo('fixed'));
+    expect([out.state, out.sent.length, out.summary]).toEqual(['done', 2, 'fixed the expectation']);
+    expect(out.sent[1]).toContain('The verifier rejected the report');
+  }, 60_000);
+
+  // A red declared check holds: with no change and a check red as before the task, the task waits on the person's card,
+  // on the dial a folder starts on too, and no further worker round is spent.
+  it('holds a no-change report for the person where a check its Done when does not name is red, and never ends it done', async () => {
+    const out = await ranWith('Hello', undefined, redRepo('unnamed'));
+    expect(out.cards).toEqual(['finished with no change — test failed the same way before this task began']);
+    expect([out.state === 'done', out.sent.length]).toEqual([false, 1]);
+    expect(out.summary).toContain('held: finished with no change — test failed the same way before this task began');
+  }, 60_000);
+
+  it('names the checks that passed on the unchanged tree in the note', async () => {
+    const green = fixtureRepo({ 'a.txt': 'a\n', '.briefy.json': JSON.stringify({ checks: [{ name: 'present', run: 'test -f a.txt' }] }) }, 'base');
+    const out = await ranWith('Hello', undefined, green);
+    expect([out.state, out.cards]).toEqual(['done', []]);
+    expect(out.notes).toContain('nothing to do here: “nothing to do here: the line is a greeting and asks for no repo change” — finished with no change; present passed on the unchanged tree');
+  }, 60_000);
+
   it('a short line that asks for work still goes to its worker', async () => {
     const { sent, state } = await ranWith('add hello.txt');
     expect(sent.length).toBeGreaterThan(0);
     expect(state).not.toBe('dropped');
   }, 30_000);
 
+});
+
+// A check red before the task began is set apart from the work, unless the task was filed to turn it green: its own Done
+// when names the check. Then work that leaves it red goes back, and ends failed on that check when it comes back the same.
+describe('work that leaves a check red that was red before the task began', () => {
+  it('is taken, said still red as before, where the task’s Done when does not name the check', async () => {
+    const out = await ranWith('add a note', { work: notesBeside }, redRepo('beside'));
+    expect([out.state, out.sent.length]).toEqual(['done', 1]);
+    expect(out.notes).toContainEqual(expect.stringContaining('the verifier: test failed the same way before this task began'));
+  }, 60_000);
+
+  it('goes back, and ends failed on the check, where the task’s Done when names it', async () => {
+    const out = await ranWith('make the sum test pass\nDone when: test', { work: notesBeside }, redRepo('asked'));
+    expect([out.state, out.sent.length]).toEqual(['failed', 2]);
+    expect(out.summary).toContain('verifier: test failed — the same check refused it twice with the same output');
+    expect(out.notes).not.toContainEqual(expect.stringContaining('before this task began'));
+  }, 60_000);
 });

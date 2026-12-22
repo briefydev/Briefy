@@ -60,9 +60,8 @@ export const gateChecks = async ({ cwd, base, jail, repo, full, goalTests, check
   const pinnedOr = async (c: DeclaredCheck, otherwise: () => Promise<Check>): Promise<Check> => { const paths = ownTouched(c); return paths?.length === 0 ? otherwise() : pinnedWhole(git, c, { cwd, ref: 'HEAD', from: base, paths }); };
   const remaining = async (c: DeclaredCheck, files: readonly string[]): Promise<Check> => scopedCheck(c, await planned(c, { cwd, scope: files, touched: files, select: selecting(c), goalTests: true }), { run: (line: string, ms?: number, timed?: true) => run(c, line, ms, timed), touched: files, wider: null, ms: checkLimitMs(c), once: true });
   const checked = async (c: DeclaredCheck): Promise<Check> => {
-    // **A tree with no change still has a verdict, the tree's own** (E9, 2026-10-20): a claim of done that changed nothing
-    // — a merge with no file changed counts for `committed` — runs each declared check once in full, as a room's quiet
-    // check does, or takes that check's receipt for this exact tree. A red tree sends the claim back.
+    // **A tree with no change still has a verdict, the tree's own**: a report that claims no change (`verify.ts bareRefusal`)
+    // runs each declared check once in full, as a room's quiet check does, or takes that check's receipt for this exact tree.
     // A covered goal has no test command left to run: only a check whose scoped form takes `{tests}` is narrowed to the
     // goal's tests; other checks still see the whole goal change.
     // A check that keeps files is no suite to narrow: narrowed, or covered and not run, it would pass and keep nothing.

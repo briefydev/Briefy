@@ -1,9 +1,10 @@
 // **Was this red here before the task began?** One plain fact, read by running: a refused check is run once more, as it
 // is declared, in a checkout of the commit the task's change is read from. Red there the same way, it is no fault of
 // the work, and the report is taken apart from it (`recourse.ts`). Anything else — green there, a new failing case, a
-// failing test the task itself changed, a run that could not be read — is the worker's to answer: it knows its own
-// change best, so nothing here looks for whose fault a failure is.
+// failing test the task itself changed, a run that could not be read, a check the task's own Done when names — is the
+// worker's to answer: it knows its own change best, so nothing here looks for whose fault a failure is.
 import { inSeries } from '../core/series.js';
+import { parseBriefLine } from '../core/intent.js';
 import { tryCatch, type Result } from '../core/result.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { loadedRunOf, unclocked } from './check-words.js';
@@ -55,7 +56,7 @@ const landsOn = (store: Pick<Store, 'goal'>, row: TaskRow): string => {
 };
 
 type Asked = { readonly check: Check; readonly run: DeclaredCheck };
-/** The refused checks worth a run on the base, on their failing files alone; none where a failing file is the task's own. */
+/** The refused checks worth a run on the base, on their failing files alone; none the task's Done when names or whose failing file is its own. */
 const askable = async (row: TaskRow, red: readonly Check[]): Promise<{ readonly cwd: string; readonly base: string; readonly asked: readonly Asked[] } | null> => {
   const cwd = row.worktree ?? '', from = row.base ?? '';
   if (cwd === '' || from === '') return null;
@@ -63,10 +64,10 @@ const askable = async (row: TaskRow, red: readonly Check[]): Promise<{ readonly 
   const [base, declared] = [await taskDiffBase(lease, row), await taskChecks(lease, row)];
   const changed = base.ok ? await git(cwd, ['diff', '--name-only', '-z', `${base.value}..HEAD`]) : base;
   if (!base.ok || !declared.ok || !changed.ok) return null;
-  const own = new Set(changed.value.split('\0'));
+  const own = new Set(changed.value.split('\0')), named = new Set(parseBriefLine(row.brief).doneWhen);
   const asked = red.flatMap((check) => {
     const run = declared.value.checks.find((d) => d.name === check.name), files = filesOf(check);
-    return run === undefined || files.some((f) => own.has(f)) ? [] : [{ check, run: files.length === 0 ? run : { ...run, run: withFiles(run.run, files) } }];
+    return run === undefined || named.has(run.name) || named.has(run.run) || files.some((f) => own.has(f)) ? [] : [{ check, run: files.length === 0 ? run : { ...run, run: withFiles(run.run, files) } }];
   });
   return asked.length === 0 ? null : { cwd, base: base.value, asked };
 };
