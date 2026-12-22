@@ -2,8 +2,8 @@
 // jail knew left the rest readable: `.zshenv`, `.pgpass`, `.vault-token`, `.s3cfg`, Maven's and Gradle's settings. So
 // the line is drawn the other way: every dot entry of the home is closed, and only these stay open — what a package
 // manager caches, what a version manager installs and reads, git's settings, and the folders your PATH runs programs
-// from. Not `.cache`, where tools keep logins too: what runs in the jail caches in Briefy's tool home. The home's other
-// folders stay as they were. It is a line, not a list: a dot entry made after a worker started is closed to it too.
+// from. Not `.cache`, where tools keep logins too: what runs in the jail caches in a folder of its jail's own. The home's
+// other folders stay as they were. It is a line, not a list: a dot entry made after a worker started is closed to it too.
 // Seatbelt denies every dot entry but the opened ones (`homeRule`); bubblewrap shows the home as a fresh tmpfs with its
 // other entries and the opened ones bound back read-only (`homeLayout`).
 import { spawnSync } from 'node:child_process';

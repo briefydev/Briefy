@@ -11,7 +11,7 @@ import { existsSync, lstatSync, readdirSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
 import { WORKER } from '../core/budgets.js';
-import { paths, toolHome } from '../core/paths.js';
+import { daemonCache, paths, toolHome } from '../core/paths.js';
 import { err, ok, type Result } from '../core/result.js';
 import { existing, foldersAbove, notLink, onDiskSoFar, placeOnDisk, real, realBeside, reals, selfMounts, under } from './jail-paths.js';
 import { blankMounts, guardFolders, guardPinMounts, homeMounts, readyBlanks, readOnlyMounts, readOnlyParents, readOnlyRules, storeEnv } from './jail-guards.js';
@@ -188,13 +188,14 @@ const OWN_TTY = '/dev/tty';
 
 /** Writable under home: the package managers' caches — a worker that cannot write its npm cache cannot run the
  *  repo's own checks. Not `~/.cache`: pre-commit's cache there runs unjailed at the developer's next commit, and what
- *  runs in the jail caches in the tool home instead (`scratch.ts cacheHomeEnv`). Not `~/.bun` or `~/.yarn`: a program
+ *  runs in the jail caches in a folder of its jail's instead (`scratch.ts cacheHomeEnv`). Not `~/.bun` or `~/.yarn`: a program
  *  put in their `bin` runs outside the jail at the person's next command; bun's and yarn's caches go to the tool home
  *  (`scratch.ts toolHomeEnv`). */
 const VENDOR_DIRS: readonly string[] = ['.npm', '.local/share/pnpm'];
 /** Briefy's tool home, opened as the worktree is (it lies in Briefy's own home, closed to every jail), wherever the
- *  package managers' caches are: a jail given its own `temps` (a typed chat line's) has neither. */
-const toolHomeOf = (s: Pick<JailSpec, 'temps'>): readonly string[] => (s.temps === undefined ? existing([toolHome()]) : []);
+ *  package managers' caches are: a jail given its own `temps` (a typed chat line's) has neither. A jail of the daemon's
+ *  own, with no task's scratch, has the daemon's XDG cache too (`scratch.ts cacheHomeEnv`). */
+const toolHomeOf = (s: Pick<JailSpec, 'temps' | 'scratch'>): readonly string[] => (s.temps === undefined ? existing([toolHome(), ...(s.scratch === undefined ? [daemonCache()] : [])]) : []);
 /** Scratch every process needs; the platform's own tmp roots and whatever TMPDIR resolves to. */
 const TMP = '/tmp', TMP_DIRS: readonly string[] = [TMP, '/private/tmp', '/private/var/folders', '/var/folders'];
 /** The scratch a worker writes freely, as the jail opens it: the card (`describe.ts`) reads this one list, so a log

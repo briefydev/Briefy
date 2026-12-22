@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { WORKER } from '../core/budgets.js';
-import { paths, toolHome } from '../core/paths.js';
+import { daemonCache, paths, toolHome } from '../core/paths.js';
 import { declarationOf, scopedWith } from '../harness/checks.js';
 import { commitAll, tempDir } from './fixture.js';
 import { egressBridgeFor } from './forward.js';
@@ -58,7 +58,7 @@ describe('the jail', () => {
 
   it('writes a seatbelt profile that denies by default, hides secrets and Briefy home, and opens only the worktree and the tool home', () => {
     mkdirSync(toolHome(), { recursive: true });
-    const p = seatbeltProfile(spec());
+    const p = seatbeltProfile(spec({ scratch: '/tmp/scratch-1' }));
     expect(p.startsWith('(version 1)\n(deny default)')).toBe(true);
     expect(p).toContain('(deny file-read* file-write* (subpath "/Users/dev/.ssh")');
     expect(p).toContain('"/Users/dev/.netrc"');
@@ -71,6 +71,18 @@ describe('the jail', () => {
     expect(p).not.toContain(':443")');
     // `none` resolves nothing: not even the resolver socket
     expect(p).not.toContain('mDNSResponder');
+  });
+
+  // An XDG cache holds what runs (pre-commit's hooks): a task's is its scratch's, and the daemon's own jails' none of a task's.
+  it('opens the daemon’s XDG cache to the daemon’s own jails alone, on either backend', () => {
+    mkdirSync(daemonCache(), { recursive: true });
+    const cache = realpathSync(daemonCache()), task = { scratch: '/tmp/scratch-1', writable: ['/tmp/scratch-1'] };
+    expect(jailRules(spec()).writes(join(cache, 'pre-commit'))).toBe(true);
+    expect(jailRules(spec(task)).writes(join(cache, 'pre-commit'))).toBe(false);
+    expect(seatbeltProfile(spec())).toContain(`(subpath "${cache}")`);
+    expect(seatbeltProfile(spec(task))).not.toContain(`(subpath "${cache}")`);
+    expect(bwrapArgs(spec({ backend: 'bwrap' })).join(' ')).toContain(`--bind ${cache} ${cache}`);
+    expect(bwrapArgs(spec({ backend: 'bwrap', ...task }))).not.toContain(cache);
   });
 
   // S1: the logins a worker could push or open a PR with on its own are secrets every jail hides — by the profile, and
@@ -647,11 +659,11 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     // Its checks have a network of their own with nothing carried in: on Linux there is no door of Briefy's to reach.
     const checks = bw.forChecks().wrap('/bin/sh', ['-c', 'npm test']).args;
     expect([checks.includes('--unshare-net'), checks.join(' ').includes(realpathSync(way.dir))]).toEqual([true, false]);
-    expect(checks.slice(-4)).toEqual(['--', '/bin/sh', '-c', 'npm test']);
+    expect(checks.slice(-6)).toEqual(['--', '/usr/bin/env', `XDG_CACHE_HOME=${daemonCache()}`, '/bin/sh', '-c', 'npm test']);
     // Before the proxy listens there is no way out at all: the jail fails closed, never open.
     const closed = jailFor(spec({ backend: 'bwrap', worktree: wt, writable: [wt], net: 'proxied', proxy: 0 })).wrap('/bin/sh', ['-c', 'ls']).args;
     expect(closed).toContain('--unshare-net');
-    expect(closed.slice(-4)).toEqual(['--', '/bin/sh', '-c', 'ls']);
+    expect(closed.slice(-6)).toEqual(['--', '/usr/bin/env', `XDG_CACHE_HOME=${daemonCache()}`, '/bin/sh', '-c', 'ls']);
   });
 
   onHost("carries a `run` task's port into a bubblewrap namespace, and only there (T12): the bridge bound, the forwarder the worker's background job, a command wrapped bare", async () => {
@@ -663,16 +675,19 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     expect(bound).toContain(`--bind ${realpathSync(join(paths.bridges, '47123'))} ${realpathSync(join(paths.bridges, '47123'))}`);
     expect(bound).toContain('--unshare-net');
     // The shell holds the forwarder in the background on the worker's own runtime, then becomes the worker.
-    const tail = bw.wrapWorker('node', ['server.js']).args.slice(-7);
+    const tail = bw.wrapWorker('node', ['server.js']).args.slice(-9);
     // It waits — at most 2 s — for the forwarder to say it listens, so the program's first call finds the way open.
-    expect(tail).toEqual(['/bin/sh', '-c', expect.stringMatching(/^BUN_BE_BUN=1 "\$1" -e "\$2" >\/dev\/null 2>&1 & i=0; while \[ ! -e \/tmp\/\.briefy-forward \].* done; shift 2 && exec "\$0" "\$@"$/u), 'node', process.execPath, expect.stringContaining(`n.connect(47123,'127.0.0.1')`), 'server.js']);
+    expect(tail).toEqual(['/bin/sh', '-c', expect.stringMatching(/^BUN_BE_BUN=1 "\$1" -e "\$2" >\/dev\/null 2>&1 & i=0; while \[ ! -e \/tmp\/\.briefy-forward \].* done; shift 2 && exec "\$0" "\$@"$/u), '/usr/bin/env', process.execPath, expect.stringContaining(`n.connect(47123,'127.0.0.1')`), `XDG_CACHE_HOME=${daemonCache()}`, 'node', 'server.js']);
     // On its own pty the worker keeps that pty as its terminal (Ctrl+C, job control): the one flag that took it is
-    // left out, and nothing else differs. Every other command keeps its own session.
-    const worker = bw.wrapWorker('node', ['server.js']);
+    // left out, and the XDG cache, which a room's CLI names itself; nothing else differs. Every other command keeps its
+    // own session.
+    const worker = bw.wrapWorker('node', ['server.js']), tty = bw.wrapOnTty('node', ['server.js']);
+    const flags = (args: readonly string[]): readonly string[] => args.slice(0, args.indexOf('--'));
     expect(worker.args).toContain('--new-session');
-    expect(bw.wrapOnTty('node', ['server.js'])).toEqual({ ...worker, args: worker.args.filter((a) => a !== '--new-session') });
+    expect([tty.file, flags(tty.args)]).toEqual([worker.file, flags(worker.args).filter((a) => a !== '--new-session')]);
+    expect(tty.args.slice(flags(tty.args).length)).toEqual(['--', ...tail.slice(0, 3), 'node', ...tail.slice(4, 6), 'server.js']);
     // A command of the worker's — a check, a tool call — starts no forwarder: its namespace ends with it.
-    expect(bw.wrap('/bin/sh', ['-c', 'ls']).args.slice(-4)).toEqual(['--', '/bin/sh', '-c', 'ls']);
+    expect(bw.wrap('/bin/sh', ['-c', 'ls']).args.slice(-6)).toEqual(['--', '/usr/bin/env', `XDG_CACHE_HOME=${daemonCache()}`, '/bin/sh', '-c', 'ls']);
     // No port, or a net with the host's loopback: no bridge, and the worker is wrapped like any command.
     expect(jailFor(spec({ backend: 'bwrap', worktree: wt, writable: [wt], net: 'loopback' })).bridge).toBeNull();
     expect(jailFor(spec({ backend: 'bwrap', worktree: wt, writable: [wt], net: 'https', port: 47123 })).bridge).toBeNull();
@@ -692,11 +707,12 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     expect(sb.args.slice(0, 4)).toEqual([...step, '/usr/bin/sandbox-exec', '-p']);
     // git's own upkeep off inside (the third walk: a room's commit printed "error: task 'pack-refs' failed").
     const upkeep = [['GIT_CONFIG_COUNT', '3'], ['GIT_CONFIG_KEY_0', 'gc.auto'], ['GIT_CONFIG_VALUE_0', '0'], ['GIT_CONFIG_KEY_1', 'maintenance.auto'], ['GIT_CONFIG_VALUE_1', 'false'], ['GIT_CONFIG_KEY_2', 'repack.updateServerInfo'], ['GIT_CONFIG_VALUE_2', 'false']];
-    expect(sb.args.slice(-12)).toEqual(['/usr/bin/env', 'BRIEFY_JAILED=seatbelt', ...upkeep.map(([k, v]) => `${k ?? ''}=${v ?? ''}`), '/bin/sh', '-c', 'ls']);
+    const xdg = ['/usr/bin/env', `XDG_CACHE_HOME=${daemonCache()}`];
+    expect(sb.args.slice(-14)).toEqual(['/usr/bin/env', 'BRIEFY_JAILED=seatbelt', ...upkeep.map(([k, v]) => `${k ?? ''}=${v ?? ''}`), ...xdg, '/bin/sh', '-c', 'ls']);
     const bw = jailFor(spec({ backend: 'bwrap' })).wrap('/bin/sh', ['-c', 'ls']);
     expect(bw.args.slice(0, 3)).toEqual([...step, 'bwrap']);
-    expect(bw.args.slice(-28)).toEqual(['--setenv', 'BRIEFY_JAILED', 'bwrap', ...upkeep.flatMap(([k, v]) => ['--setenv', k, v]), '--', '/bin/sh', '-c', 'ls']);
-    expect(jailFor(spec({ backend: 'off' })).wrap('/bin/sh', ['-c', 'ls'])).toEqual({ file: 'nice', args: [...step, '/bin/sh', '-c', 'ls'] });
+    expect(bw.args.slice(-30)).toEqual(['--setenv', 'BRIEFY_JAILED', 'bwrap', ...upkeep.flatMap(([k, v]) => ['--setenv', k, v]), '--', ...xdg, '/bin/sh', '-c', 'ls']);
+    expect(jailFor(spec({ backend: 'off' })).wrap('/bin/sh', ['-c', 'ls'])).toEqual({ file: 'nice', args: [...step, ...xdg, '/bin/sh', '-c', 'ls'] });
     // The developer's own shell is theirs, at their own priority.
     expect(unjailed().wrap('git', ['status'])).toEqual({ file: 'git', args: ['status'] });
   });
@@ -1052,16 +1068,22 @@ describe("the home's dot entries", () => {
     } finally { vi.unstubAllEnvs(); }
   });
 
-  onHost('gives what runs in the jail a cache of its own in the tool home, and none in your ~/.cache', async () => {
+  onHost('gives a task’s commands a cache in its scratch, the daemon’s own jails one no task reaches, and none your ~/.cache', async () => {
     const backend = hostBackend();
     const home = await homeWith(), worktree = await tempDir(), scratch = await tempDir();
-    mkdirSync(toolHome(), { recursive: true });
-    const jail = jailFor(spec({ backend, home, worktree, writable: [scratch], scratch }));
-    const run = (line: string) => { const w = jail.wrap('/bin/sh', ['-c', line]); return spawnSync(w.file, [...w.args], { cwd: worktree, encoding: 'utf8', env: { ...process.env, HOME: home }, timeout: RUN_MS }); };
-    const made = run('mkdir -p "$XDG_CACHE_HOME/probe" && printf %s "$XDG_CACHE_HOME"');
-    expect(made.stdout, made.stderr).toBe(join(toolHome(), 'cache'));
-    expect(existsSync(join(toolHome(), 'cache', 'probe'))).toBe(true);
-    expect(run(`mkdir ${join(home, '.cache', 'probe')}`).status).not.toBe(0);
+    for (const dir of [toolHome(), daemonCache()]) mkdirSync(dir, { recursive: true });
+    const runIn = (jail: Jail) => (line: string) => { const w = jail.wrap('/bin/sh', ['-c', line]); return spawnSync(w.file, [...w.args], { cwd: worktree, encoding: 'utf8', env: { ...process.env, HOME: home }, timeout: RUN_MS }); };
+    const task = runIn(jailFor(spec({ backend, home, worktree, writable: [scratch], scratch }))), daemon = runIn(jailFor(spec({ backend, home, worktree })));
+    const made = task('mkdir -p "$XDG_CACHE_HOME/probe" && printf %s "$XDG_CACHE_HOME"');
+    expect(made.stdout, made.stderr).toBe(join(scratch, 'cache'));
+    expect(existsSync(join(scratch, 'cache', 'probe'))).toBe(true);
+    const gate = daemon('mkdir -p "$XDG_CACHE_HOME/hook" && printf %s "$XDG_CACHE_HOME"');
+    expect(gate.stdout, gate.stderr).toBe(daemonCache());
+    // What a merge's gate or a goal's check runs from its cache is out of every task's reach.
+    expect(task(`mkdir ${join(daemonCache(), 'planted')}`).status).not.toBe(0);
+    expect(task(`ls ${join(daemonCache(), 'hook')}`).status).not.toBe(0);
+    expect(existsSync(join(daemonCache(), 'planted'))).toBe(false);
+    for (const run of [task, daemon]) expect(run(`mkdir ${join(home, '.cache', 'probe')}`).status).not.toBe(0);
     expect(existsSync(join(home, '.cache', 'probe'))).toBe(false);
   });
 });

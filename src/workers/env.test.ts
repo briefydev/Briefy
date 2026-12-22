@@ -13,7 +13,7 @@ import { closed, heldDoors, holding } from './egress-fixture.js';
 import { insideJail, onHost } from './jail-fixture.js';
 import { createScratches } from './scratch.js';
 import { jailFor, jailForCheckout, jailSpecOf } from './jail.js';
-import { paths, toolHome } from '../core/paths.js';
+import { daemonCache, paths, toolHome } from '../core/paths.js';
 import { JAILED, SOCKET_SCRATCH, socketScratch } from './jail-backend.js';
 import { testRoot } from '../../vitest.config.js';
 import { sbNet } from './jail-net.js';
@@ -263,7 +263,7 @@ describe('worker environment', () => {
         expect([env['TMPDIR'], env['TMP'], env['TEMP']]).toEqual([scratch, scratch, scratch]);
         expect([env['BRIEFY_SOCKET_SCRATCH'], env['GOCACHE']]).toEqual([scratch, join(toolHome(), 'go-build')]);
         const wrapped = boundary.wrap('/bin/true', []);
-        expect(wrapped.args.slice(-14)).toEqual([`TMPDIR=${scratch}`, `TMP=${scratch}`, `TEMP=${scratch}`, `BRIEFY_SOCKET_SCRATCH=${scratch}`, ...toolArgs(), `XDG_CACHE_HOME=${join(toolHome(), 'cache')}`, '/bin/true']);
+        expect(wrapped.args.slice(-14)).toEqual([`TMPDIR=${scratch}`, `TMP=${scratch}`, `TEMP=${scratch}`, `BRIEFY_SOCKET_SCRATCH=${scratch}`, ...toolArgs(), `XDG_CACHE_HOME=${join(scratch, 'cache')}`, '/bin/true']);
         // A CLI's own environment names no cache a worker writes, and a room's CLI on a terminal keeps the one it names.
         expect(env['XDG_CACHE_HOME']).toBeUndefined();
         expect(boundary.wrapOnTty('/bin/true', []).args.filter((a) => a.startsWith('XDG_CACHE_HOME='))).toEqual([]);
@@ -293,7 +293,15 @@ describe('worker environment', () => {
     // go-http (2026-12-05): the goal check failed at setup on ~/Library/Caches a moment after its task's check passed.
     // It runs offline, on the caches its tasks' runs left warm in the one tool home.
     const jail = jailForCheckout('off', '/goal/branch', { writable: [], guarded: [] });
-    for (const boundary of [jail, jail.forChecks()]) expect(boundary.wrap('/bin/true', []).args.slice(-10)).toEqual([...toolArgs(), `XDG_CACHE_HOME=${join(toolHome(), 'cache')}`, '/bin/true']);
+    for (const boundary of [jail, jail.forChecks()]) expect(boundary.wrap('/bin/true', []).args.slice(-10)).toEqual([...toolArgs(), `XDG_CACHE_HOME=${daemonCache()}`, '/bin/true']);
+  });
+
+  it('gives every jail of the daemon’s own the daemon’s XDG cache, a merge’s gate as a goal’s check', () => {
+    // A merge's gate has neither a scratch nor a cache (`merge-after.ts runnerIn`): a check there finds the cache its
+    // goal's check finds, never your closed `~/.cache`.
+    const gate = jailFor({ backend: 'off', worktree: '/merge', writable: [], net: 'local', doors: [], home: '/merge', denied: [], guarded: [], vendor: [] });
+    expect(gate.wrap('/bin/true', []).args.slice(-3)).toEqual(['/usr/bin/env', `XDG_CACHE_HOME=${daemonCache()}`, '/bin/true']);
+    expect(gate.wrapOnTty('/bin/true', []).args.filter((a) => a.startsWith('XDG_CACHE_HOME='))).toEqual([]);
   });
 
   it('keeps what a shell needs and drops every secret-shaped name', () => {

@@ -587,8 +587,12 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   pnpm's store, mise's and uv's installs), git's settings and the files they include, version managers' settings and
   installs, and each folder on your `PATH` itself, with the package a link in it runs. The rest of a dot-folder a `PATH`
   folder lies in stays hidden, so `~/.fly/bin` on your `PATH` leaves `~/.fly`'s settings closed. `~/.cache` is hidden
-  whole, since tools keep logins there too: a worker's commands get `XDG_CACHE_HOME` in Briefy's own tool home
-  (`~/.briefy/tool-home/cache`), kept warm between tasks, and a tool that ignores that variable finds no cache of yours.
+  whole, since tools keep logins there too. Commands and checks in a sandbox get `XDG_CACHE_HOME` in a folder of their own: a
+  task's in its scratch folder, emptied when the task ends, and Briefy's own checks and installs (a merge's gate, a
+  goal's check) in `~/.briefy/daemon-cache`, which no task can reach. No task writes a cache another task's checks run
+  from. What you installed in `~/.cache` is not seen in a sandbox either: a check that needs something kept there, such
+  as Playwright's browsers on Linux or a downloaded model, finds it missing, and a check runs with no network to fetch
+  it again.
   Known logins stay hidden inside what is open too. A dot-file made after the worker starts is hidden as well. Your
   home's other folders stay readable; on Linux, one made in your home after the worker starts is not there for it
   (bubblewrap fixes a sandbox's folders when it starts and cannot show only the new ones that are not dot-files), and

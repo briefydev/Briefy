@@ -5,7 +5,7 @@ import { chmodSync, renameSync } from 'node:fs';
 import { chmod, mkdir, rm } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
-import { nearestExisting, paths, socketTooLong, toolHome } from '../core/paths.js';
+import { daemonCache, nearestExisting, paths, socketTooLong, toolHome } from '../core/paths.js';
 import { attempt } from '../core/result.js';
 import { real, realBeside, realFolders } from './jail-paths.js';
 import type { Jail } from './jail.js';
@@ -71,18 +71,22 @@ const inheritedTemp = (scratch?: string): { readonly own: readonly string[]; rea
 export const jailTemps = (s: { readonly temps?: readonly string[]; readonly scratch?: string }, vendor: () => readonly string[]): { readonly own: readonly string[]; readonly hidden: readonly string[]; readonly vendor: readonly string[] } =>
   s.temps === undefined ? { ...inheritedTemp(s.scratch), vendor: vendor() } : { own: s.temps, hidden: [], vendor: [] };
 
-/** **XDG's cache for what runs in the jail** is the tool home's: a tool that keeps its cache where XDG says (pre-commit,
- *  uv, Hugging Face's, most of them on Linux) writes it there and finds it warm at the next task, and your own `~/.cache`,
- *  where tools keep logins too, stays closed (`jail-home.ts`). Named by the jail's own wrapping alone, never in a CLI's
- *  environment: a CLI that runs outside the jail would read a cache its workers write, and a room's CLI on a terminal
- *  names a cache folder of its own (`room-home.ts xdgRoom`). */
-const cacheHomeEnv = (): Record<string, string> => ({ XDG_CACHE_HOME: join(toolHome(), 'cache') });
+/** **XDG's cache for what runs in the jail** is its jail's own: a task's in its scratch, that task's alone and gone with
+ *  it; the daemon's own jails' (a merge's gate, a goal's check, an install, the chat's look) in Briefy's home, which no
+ *  task's jail opens (`paths.ts daemonCache`). Never one every task writes: what an XDG cache holds runs (pre-commit's
+ *  hooks), and a worker could put code there that another task's check runs. Your own `~/.cache`, where tools keep
+ *  logins too, stays closed (`jail-home.ts`). Named by the jail's own wrapping alone, never in a CLI's environment: a
+ *  CLI that runs outside the jail would read a cache its workers write, and a room's CLI on a terminal names a cache
+ *  folder of its own (`room-home.ts xdgRoom`). A jail given its own `temps` writes no other place, and has none. */
+type Wrapped = { readonly scratch?: string | undefined; readonly goalFiles?: string | undefined; readonly cache?: string | undefined; readonly temps?: readonly string[] | undefined; readonly ownCache: boolean };
+const cacheHomeEnv = (s: Wrapped): Record<string, string> =>
+  !s.ownCache || s.temps !== undefined ? {} : { XDG_CACHE_HOME: s.scratch === undefined ? daemonCache() : join(s.scratch, 'cache') };
 
 /** Wrapped commands include checks spawned by the daemon, whose own environment has another TMPDIR. `ownCache` for a
  *  command, a check and a CLI spawned off a terminal; a CLI on one is a room's, which may name its own cache. */
-export const inScratch = (wrap: Jail['wrap'], s: { readonly scratch?: string | undefined; readonly goalFiles?: string | undefined; readonly cache?: string | undefined; readonly ownCache: boolean }): Jail['wrap'] => s.scratch === undefined && s.goalFiles === undefined && s.cache === undefined ? wrap : (file, args) => {
-  const env = { ...scratchEnv(s.scratch, s.goalFiles, s.cache), ...(s.ownCache && (s.scratch !== undefined || s.cache !== undefined) ? cacheHomeEnv() : {}) };
-  return wrap('/usr/bin/env', [...Object.entries(env).map(([k, v]) => `${k}=${v}`), file, ...args]);
+export const inScratch = (wrap: Jail['wrap'], s: Wrapped): Jail['wrap'] => {
+  const env = (): readonly string[] => Object.entries({ ...scratchEnv(s.scratch, s.goalFiles, s.cache), ...cacheHomeEnv(s) }).map(([k, v]) => `${k}=${v}`);
+  return env().length === 0 ? wrap : (file, args) => wrap('/usr/bin/env', [...env(), file, ...args]);
 };
 
 export type Scratches = { readonly for: (checkout: string) => string; readonly drop: (checkout: string) => void; readonly close: () => void };
@@ -135,8 +139,10 @@ export const createScratches = (rootPath?: string): Scratches => {
     for: (checkout) => {
       const { dir, leased } = scratchOf(checkout, { root: rootPath }), root = dirname(dir);
       realFolders(root, dir);
-      // The tool home a jail opens is there before the jail is built: one that never existed would be left closed.
+      // The tool home and the daemon's cache a jail opens are there before the jail is built: one that never existed
+      // would be left closed.
       realFolders(paths.home, toolHome());
+      realFolders(paths.home, daemonCache());
       // A lease's own scratch is the host's, made private there: the jail refuses it a mode change.
       if (!leased) chmodSync(root, PRIVATE);
       chmodSync(dir, PRIVATE);

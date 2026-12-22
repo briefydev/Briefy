@@ -165,3 +165,6 @@ export const paths = {
  *  (`scratch.ts toolHomeEnv`). Read through `paths.home` when asked, so it is always beneath the home a test moved it to;
  *  a function, not a getter on `paths`, so a test that saves and puts back `paths` can write every field of it. */
 export const toolHome = (): string => join(paths.home, 'tool-home');
+/** The XDG cache of the daemon's own jails, those with no task's scratch (`scratch.ts cacheHomeEnv`): under Briefy's home,
+ *  which every task's jail is closed to, so no worker puts in it what a merge's gate or a goal's check runs. */
+export const daemonCache = (): string => join(paths.home, 'daemon-cache');
