@@ -1,27 +1,23 @@
 import { hashOf } from '../core/prefix.js';
 import { correctionCause, keepRefusals, refusalDecision, renewAttempts, type DurableRefusals } from './retry-limits.js';
-// What becomes of a report the verifier refused (fix 3, gate a): the judge's call, never the loop's.
-//
-// The loop sent every refused report back `KILL.verifyRetries` times and then failed the task — #74 ran the same
-// literal check three rounds on a port macOS holds, with the supervisor's own "accept the free-port evidence"
-// feeding nothing. Now the refusal is put to the judge (`arbiter.ts`) with the failing check's last lines, the
-// report and what briefy already decided for this task, and the judge answers `retry(note)` · `accept` · `ask` ·
-// `kill`. The note is what the next leg reads; an accept is said in the digest; an ask is the owner's card; a
-// kill is the ending the spent loop always had, so the light worker's hand-back (`relight.ts`) reads it as before.
-//
-// **The same check failing twice with the same output never runs a third time** — the owner's rule, kept in
-// code (`arbiter.ts mayRetry`), so the judge is never the thing a worker argues into a fourth round.
+// What becomes of a report the verifier refused: the judge's call (`arbiter.ts`), never the loop's. It answers `retry(note)`
+// · `accept` · `ask` · `kill`: the note is what the next leg reads, an accept is said in the digest, an ask is the owner's
+// card, and a kill ends the task as a spent loop does, which the light worker's hand-back (`relight.ts`) reads. The same
+// check failing twice with the same output never runs a third time (`arbiter.ts mayRetry`), whatever a worker argues.
 //
 // **A failure goes back to the worker that made the change**, with what failed: it knows the change, so nothing here works
 // out whose fault a red is. One fact is read first (`base-red.ts`): a check red the same way before the task began is set
-// apart, said on the task, and never sent back or held.
+// apart, said on the task, and never sent back or held — unless the judge's model says the task asked for it to pass.
 import { REVIEW, WORKER } from '../core/budgets.js';
-import { err, ok, type Result } from '../core/result.js';
+import { attempt, err, ok, type Result } from '../core/result.js';
+import { ownerSaid as ownersOnTask } from './goal-requirements.js';
+import type { RetryState } from '../memory/task-retries.js';
 import type { Report } from '../workers/report.js';
 import { arbiterOn, failureKey, type Recourse } from './arbiter.js';
 import { cardId, NO_CLIENT, UNASKED, WITHDRAWN } from './ask.js';
 import { pausedOutcome, type Progress, type TaskRunnerOptions } from './legs.js';
-import { baseRedOn, type ReadBase } from './base-red.js';
+import { baseRedOn, type BaseRed, type ReadBase } from './base-red.js';
+import { inSeries } from '../core/series.js';
 
 /** What this reads of the runner and the task: named, so a test can hand it exactly that. `onBase`: a test seam — absent,
  *  the refused checks are run on the commit the task started from. */
@@ -32,7 +28,7 @@ import { ACCEPTED_OVER, acceptedOverRed, CHECKS_HELD, OWNER_ACCEPTED, redAsBefor
 
 /** The original task keeps correction counts and the last refusal key across runners and routes.
  *  Direct unit callers may supply the same small in-memory shape; supervised work always loads durable state. */
-export type Refusals = { durable?: DurableRefusals; /** The words the last correction went back with. */ sent?: string | undefined; reportRetried?: boolean; retries: number; refused: string; /** A proven startup regression went back with its base proof once. */ startupRetried?: boolean; /** Read from older rows; nothing sets it now. */ disputed?: boolean; /** The same. */ rewritten?: boolean };
+export type Refusals = { durable?: DurableRefusals; /** The words the last correction went back with. */ sent?: string | undefined; reportRetried?: boolean; retries: number; refused: string; /** A proven startup regression went back with its base proof once. */ startupRetried?: boolean; /** Read from older rows; nothing sets it now. */ disputed?: boolean; /** The same. */ rewritten?: boolean; /** The judge's answers, by check red before the task, and the hash of what it read of the task (`setApart`). */ wanted?: RetryState['wanted'] };
 
 /** `p`: the task on a watch of its own again, where its packages were swapped for the checks (`tasks.ts watchedAgain`). */
 export type Next = { readonly outcome: Result<Report, string> } | { readonly retry: string; readonly p?: Progress };
@@ -104,7 +100,7 @@ const cardOf = async (o: Deps, p: Task, { v, round }: { readonly v: Verification
   return answer;
 };
 
-/** A card nobody answered pauses the task with that said, never fails it (owner, 2026-12-05). */
+/** A card nobody answered pauses the task with that said, never fails it. */
 const NOBODY_ANSWERED = 'nobody answered the card';
 /** The card's answer as a word, or null where the dial took it. */
 const wordOf = (said: string): Recourse | null => {
@@ -126,7 +122,7 @@ type Settled = Exclude<Recourse, { readonly kind: 'ask' }>;
 /** A judge that still says ask with nobody to ask is unsure, and unsure ends the task rather than waits on nobody. */
 const settled = (said: Recourse): Settled => (said.kind === 'ask' ? { kind: 'kill', why: 'the judge could not settle it and nobody could be asked' } : said);
 
-/** What the first refusing check said, in the ending itself: a later reader saw only the check's name and guessed (2026-12-11). */
+/** What the first refusing check said, in the ending itself, so a later reader need not guess from the check's name. */
 const saidLast = (v: Verification, why: string): string => [v.checks.find((c) => !c.ok)?.evidence.split('\n')[0]?.slice(0, REVIEW.claimChars) ?? ''].map((e) => (e === '' || why.includes(e) ? '' : ` — it said last: ${e}`)).join('');
 /** `by`: whose word it is. `onBase`: every red was red the same way before the task began: still red, as before. */
 type OnBase = { readonly tests: number; readonly branch: string };
@@ -135,7 +131,7 @@ const acted = (o: Deps, p: Task, { v, report }: Refused, said: Settled & { reado
   if (said.kind === 'retry') return { retry: `${verifierPrompt(v)}\nThe ${by}’s note: ${said.note}` };
   if (said.kind === 'accept') {
     o.bus.emit({ type: 'supervisor.decided', taskId: p.taskId, what: `${ACCEPTED_OVER} ${names(v).join(', ')} failing — ${said.why}`, outcome: 'allowed', rule: '', lift: '', until: 0, routine: false });
-    // Said on the row and to the chat, not only in the digest: the row read `done` over a `test ✗` (step 4, #179).
+    // Said on the row and to the chat, not only in the digest, so a row never reads `done` over a `test ✗` unexplained.
     const head = said.onBase === undefined ? acceptedOverRed(names(v)) : redAsBefore(said.onBase);
     o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: `${head} — the ${by}: ${said.why}`, ...(said.onBase === undefined ? {} : { onBase: said.onBase }) });
     return { outcome: ok(report) };
@@ -152,7 +148,8 @@ const ownerSaid = async (o: Deps, p: Task, c: { readonly kind: string; readonly 
     if (said === NO_CLIENT) continue;
     if (said === WITHDRAWN) return { outcome: err(`${HELD}${c.held} — the task was stopped`) };
     if (said === 'accept') return taken(OWNER_ACCEPTED);
-    o.renew?.(); return { retry: said === 'retry' ? c.again : `${c.again}\nThe owner: ${said}` };
+    o.renew?.();
+    return { retry: said === 'retry' ? c.again : `${c.again}\nThe owner: ${said}` };
   }
 };
 
@@ -177,34 +174,39 @@ const timedOut = async (o: Deps, p: Task, { v, report }: Refused): Promise<Next>
 const noChangeReason = ({ v, report }: Refused): string | undefined => (claimedBy(report) === 0 && v.checks.some((c) => !c.ok) && v.checks.every((c) => c.ok || c.empty === true) ? (report.summary.trim().split('\n')[0]?.trim() ?? '') : undefined);
 /** An honest empty branch ends with its report and a note: its first line, the checks green on the unchanged tree, and `red`, the ones the owner took it over. */
 const unchanged = (o: Deps, p: Task, { v, report }: Refused, said: { readonly why: string; readonly red?: string }): Next => {
-  const green = v.checks.filter((c) => c.declared === true && c.ok && c.ungated !== true).map((c) => c.name), more = [green.length === 0 ? '' : `${green.join(', ')} passed on the unchanged tree`, said.red ?? ''].filter((line) => line !== '');
-  o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: [`nothing to do here${said.why === '' ? '' : `: “${said.why}”`} — finished with no change`, ...more].join('; ') }); return { outcome: ok(report) };
+  const green = v.checks.filter((c) => c.declared === true && c.ok && c.ungated !== true).map((c) => c.name);
+  const more = [green.length === 0 ? '' : `${green.join(', ')} passed on the unchanged tree`, said.red ?? ''].filter((line) => line !== '');
+  o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: [`nothing to do here${said.why === '' ? '' : `: “${said.why}”`} — finished with no change`, ...more].join('; ') });
+  return { outcome: ok(report) };
 };
 /** **A red declared check holds a no-change report too, whatever the dial**: `red` on the unchanged tree as before the task,
  *  it is neither the worker's to answer nor nothing to do. The owner takes it or sends it back; undefined for any other verdict. */
 const heldUnchanged = (o: Deps, p: Task, { all, left, red }: { readonly all: Refused; readonly left: Refused; readonly red: string }): Promise<Next> | undefined => {
-  const why = noChangeReason(left), held = `finished with no change — ${red}`;
+  const why = noChangeReason(left);
+  const held = `finished with no change — ${red}`;
   return why === undefined ? undefined : ownerSaid(o, p, { kind: 'unchanged', text: held, retry: 'sends it back with what failed', held, again: verifierPrompt(all.v) }, (by) => unchanged(o, p, left, { why, red: `${red} — ${by}` }));
 };
 
 /** Red checks that only ran past their time proved nothing: `timedOut`, not the judge. A no-change report's too, its empty branch's own row apart. */
 const unprovedRefusal = (o: Deps, p: Task, { v, report }: Refused): Promise<Next> | undefined => {
-  const tree = claimedBy(report) === 0 ? { ...v, checks: v.checks.filter((c) => c.empty !== true) } : v; return lateOnly(tree) ? timedOut(o, p, { v: tree, report }) : undefined;
+  const tree = claimedBy(report) === 0 ? { ...v, checks: v.checks.filter((c) => c.empty !== true) } : v;
+  return lateOnly(tree) ? timedOut(o, p, { v: tree, report }) : undefined;
 };
 
 /** A refused report, judged. `l` is the run's own count and is advanced here: the retry the judge grants is the
  *  one the next round is counted against. */
 export const afterRefusal = async (o: Deps, p: Task, refused: Refused, l: Refusals): Promise<Next> => {
   const on = { ...o, renew: () => { renewAttempts(o, p, l); } };
-  const { v } = refused, why = noChangeReason(refused); if (why !== undefined) return unchanged(o, p, refused, { why });
-  // Timeouts alone are no failure to judge, and a run again on them is not a round counted against the work. A scoped
-  // check killed at its cap is one too (10-28/29: six holds "named no failing test file" on near runs killed at 5 min,
-  // probed as failed tests): `Verification.timedOut` leaves it out, as nothing then proved the work, so it is read here.
+  const { v } = refused;
+  const why = noChangeReason(refused);
+  if (why !== undefined) return unchanged(o, p, refused, { why });
+  // Timeouts alone are no failure to judge, and a run again on them is no round counted against the work. A scoped check
+  // killed at its cap is one too: `Verification.timedOut` leaves it out, as nothing then proved the work, so it is read here.
   const timeout = unprovedRefusal(on, p, refused); if (timeout !== undefined) return refusalDecision({ ...o, diagnosticCause: 'unknown' }, p, l, await timeout);
   const key = hashOf(failureKey(v.checks));
   const at: Round = { repeated: key === l.refused, retries: l.retries, canAsk: !(o.nobodyAsked?.() ?? false) };
   keepRefusals(o, p, l, { refused: key, status: 'failed', grant: '' });
-  return refusalDecision({ ...o, diagnosticCause: correctionCause(v) }, p, l, await answered(on, p, refused, at));
+  return refusalDecision({ ...o, diagnosticCause: correctionCause(v) }, p, l, await answered(on, p, refused, { at, l }));
 };
 
 /** What a round knows of itself: the same failure again, the retries spent so far, and whether anyone can be asked. */
@@ -217,20 +219,48 @@ const judged = async (o: Deps, p: Task, refused: Refused, round: Round): Promise
   return acted(o, p, refused, settled(said.kind === 'ask' ? ((await asked(o, p, refused.v, round.retries)) ?? (await judge.recourse({ ...round, canAsk: false }))) : said));
 };
 
-/** **The checks already red before the task are set apart, said once; the rest is the worker's.** Nothing left, the report
- *  is taken and said still red, as before: the merge waits on the person, as for any red declared check. Only its empty
- *  branch left, a no-change report waits on the person too. One the task's Done when names is never set apart (`base-red.ts`). */
-const answered = async (o: Deps, p: Task, refused: Refused, at: Round): Promise<Next> => {
+type Before = BaseRed['red'][number];
+/** What the judge reads of a task: its line, and the owner's words on it since, which the worker is handed too. */
+type Read = { readonly task: string; readonly owner: string };
+const readOf = (o: Deps, p: Task): Result<Read, string> => {
+  const owner = attempt(() => ownersOnTask(o.store, p.taskId));
+  return owner.ok ? ok({ task: p.line, owner: owner.value }) : err(`the owner’s words on the task could not be read: ${owner.error.message}`);
+};
+/** Of the checks red the same way before, those the task did not ask to pass. Each is put to the judge once while what it
+ *  reads of the task stands: a yes or no is kept with the refusals under that reading, so a later round reads it and the
+ *  outcome never changes partway, and owner's words since ask again. One with no answer stays apart, `unheard` saying why. */
+const setApart = async (o: Deps, p: Task, l: Refusals, before: readonly Before[]): Promise<{ readonly red: readonly Before[]; readonly unheard: string }> => {
+  const judge = o.judge ?? arbiterOn();
+  const read = readOf(o, p);
+  const of = read.ok ? hashOf(JSON.stringify(read.value)) : '';
+  const kept = l.wanted?.of === of ? l.wanted.asked : {};
+  const fresh = await inSeries(before.filter((r) => kept[r.name] === undefined), async (r) => ({ r, said: read.ok ? await judge.wanted({ taskId: p.taskId, ...read.value, check: r.name, run: r.run }) : read }));
+  const heard = fresh.flatMap(({ r, said }): [string, boolean][] => (said.ok ? [[r.name, said.value]] : []));
+  const asked = { ...kept, ...Object.fromEntries(heard) };
+  if (heard.length > 0) keepRefusals(o, p, l, { wanted: { of, asked } });
+  const told = heard.filter(([, yes]) => yes).map(([name]) => name);
+  if (told.length > 0) o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: `${told.join(', ')} failed the same way before this task began, and the task asked for it to pass — the worker’s to answer` });
+  const unheard = fresh.flatMap(({ r, said }) => (said.ok ? [] : [`${r.name}: ${said.error}`]));
+  return { red: before.filter((r) => asked[r.name] !== true), unheard: unheard.length === 0 ? '' : `; the judge could not say whether the task asked for it to pass (${unheard.join('; ')})` };
+};
+
+/** **The checks already red before the task, and not asked to pass, are set apart, said once; the rest is the worker's.**
+ *  Nothing left, the report is taken and said still red, as before: the merge waits on the person, as for any red declared
+ *  check. Only its empty branch left, a no-change report waits on the person too. */
+const answered = async (o: Deps, p: Task, refused: Refused, { at, l }: { readonly at: Round; readonly l: Refusals }): Promise<Next> => {
   const reds = refused.v.checks.filter((c) => !c.ok);
   const before = await (o.onBase ?? baseRedOn(o.store))(p.taskId, reds.filter((c) => !onlyLate(c)));
-  if (before.red.length === 0) return judged(o, p, refused, at);
-  const apart = new Set(before.red.map((r) => r.name)), tests = before.red.reduce((n, r) => n + r.tests, 0);
+  const { red, unheard } = await setApart(o, p, l, before.red);
+  if (red.length === 0) return judged(o, p, refused, at);
+  const apart = new Set(red.map((r) => r.name)), tests = red.reduce((n, r) => n + r.tests, 0);
   const cut = reds.filter((c) => apart.has(c.name) && c.timedOut === true).map((c) => c.name);
-  const why = `${[...apart].join(', ')} failed the same way before this task began${cut.length === 0 ? '' : `; ${cut.join(', ')} stopped at its time limit, so not all of it ran`}`;
+  const why = `${[...apart].join(', ')} failed the same way before this task began${cut.length === 0 ? '' : `; ${cut.join(', ')} stopped at its time limit, so not all of it ran`}${unheard}`;
   // Counted as before only where they are counted and ran to their end; else it is said as taken over a red check.
-  const pass = before.red.every((r) => r.tests > 0) && cut.length === 0 ? { onBase: { tests, branch: before.branch } } : {};
+  const pass = red.every((r) => r.tests > 0) && cut.length === 0 ? { onBase: { tests, branch: before.branch } } : {};
   if (reds.every((c) => apart.has(c.name))) return acted(o, p, refused, { kind: 'accept', why, by: 'verifier', ...pass });
-  const left = { ...refused, v: { ...refused.v, checks: refused.v.checks.filter((c) => !apart.has(c.name)) } }, held = heldUnchanged(o, p, { all: refused, left, red: why }); if (held !== undefined) return held;
+  const left = { ...refused, v: { ...refused.v, checks: refused.v.checks.filter((c) => !apart.has(c.name)) } };
+  const held = heldUnchanged(o, p, { all: refused, left, red: why });
+  if (held !== undefined) return held;
   o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: `${why} — not sent back to the worker` });
   return judged(o, p, left, at);
 };

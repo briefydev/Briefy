@@ -17,6 +17,7 @@ import { acpInstallation } from '../providers/acp.js';
 import type { Billing, Provider } from '../providers/types.js';
 import type { ToolContext } from '../tools/types.js';
 import { ownAnswer } from './ask.js';
+import type { Once } from './answerer.js';
 import { markedTells, ownedPlans } from './tell-card.js';
 import { heldOffer } from './offer-init.js';
 import type { FleetStatus } from './limits.js';
@@ -27,7 +28,7 @@ import { inForce } from './shadow.js';
 import { command, knownTo, phoneRefusal, type Answer } from './front-commands.js';
 import { createShellTurns } from './shell.js';
 import { SHUT_UNDER, type TurnResult } from './turn.js';
-import { managed, managedDoor, modelTurn, open, readied, reopen, resumed, settled, type Session, type Turn } from './front-session.js';
+import { asideFor, managed, managedDoor, modelTurn, open, readied, reopen, resumed, settled, type Session, type Turn } from './front-session.js';
 import { createOwnDoor } from './own-door.js';
 import { digested, EVENT_PREFIX, type Digest } from './front-state.js';
 import { createWake, shownNews } from './front-wake.js'; 
@@ -53,10 +54,8 @@ const turnKey = (turnId: string): string => `turn:${turnId}`;
  *  every boot and in every front, a request's never. With no request, this front's own run and the turn: a run kept for
  *  the whole daemon let a new project's t2 meet an undone t2 elsewhere and be refused as taken back. A news turn's line
  *  is '', and files none. */
-/** **Only the person switches full-auto on** (the owner, 2026-11-30; cards-6): a line typed at their own composer, with no
- *  sender mark. The chat's own act, an agent's `say` and a script's line only move the dial; this is what they hear. */
-/** It says what the act changed, first (the walk, 2026-11-30): "only you switch it on" alone read as a refusal, and the
- *  chat said "the dial is still on plan" under a status bar that read `full-auto · not on`. */
+/** **Only the person switches full-auto on**: a line typed at their own composer, with no sender mark. The chat's own act,
+ *  an agent's `say` and a script's line only move the dial, and hear first what that changed, so it never reads as a refusal. */
 const ONLY_YOU = 'the dial now points at full-auto; it is not on until you press ↵ on full-auto in the dial, or type /mode full-auto at Briefy';
 const onlyYou = ({ person }: { readonly person: boolean }, tasks: FrontOptions['tasks']): Pick<FrontOptions['tasks'], 'confirmFullAuto'> => (person ? { confirmFullAuto: tasks.confirmFullAuto } : { confirmFullAuto: () => Promise.resolve(err(ONLY_YOU)) });
 const turnRef = (run: string, request: RequestIdentity | undefined, turn: string): string => request?.ref ?? `${run}:${turn}`;
@@ -77,11 +76,8 @@ export type Front = FrontTools & Pick<Taken, 'again'> & {
   readonly run: (input: string, o?: { readonly ref?: string; readonly as?: 'task'; readonly context?: TabContext | null; readonly door?: Door; readonly signal?: Caller; readonly toolOwner?: string; /** Who sent it, when not the person's own composer (`front-actions.ts lineFrom`). */ readonly from?: string; /** The door it came through (`memory/work-origin.ts lineSender`); absent, the composer. */ readonly sender?: OriginKind }) => Promise<Result<TurnResult & Filing, string>>;
   readonly join: (ref: string) => Promise<Result<TurnResult & Filing, string>>;
   readonly holdsRequest: (ref: string) => boolean;
-  /** **A turn nobody typed** (tasks 2026-09-17 row 1): the daemon's news — a task done, failed, paused, merged —
-   *  as one turn on the session, so the front reports it first and unasked. Queued behind whatever turn is running,
-   *  and a line typed meanwhile queues behind it: one turn at a time, in the order things happened. Resolves when
-   *  the report is over. The bus wakes it (`front-wake.ts`); it is on the type so a test can wake it by hand.
-   *  `routine` (task row 62): news the wake read as routine is said as it landed, with no model on the path. */
+  /** **A turn nobody typed**: the daemon's news as one turn on the session, queued in the order things happened, resolved
+   *  when the report is over. The bus wakes it (`front-wake.ts`). `routine`: news said as it landed, with no model. */
   readonly wake: (input: string, how?: { readonly routine?: boolean; readonly turnId?: string; readonly news?: readonly NewsAbout[]; /** A worker's question waits on the chat. */ readonly asks?: boolean }) => Promise<void>;
   /** A task filed with its fields as fields — the delegate tool's door, opened to the daemon itself (T8: the
    *  sites repo's module tasks). No model on the path; the ack line back. */
@@ -105,6 +101,8 @@ export type Front = FrontTools & Pick<Taken, 'again'> & {
   readonly chooseRole: (role: Role, model: string) => Promise<void>;
   /** Every candidate id this machine can run: the namespace a front or supervisor choice must come from. */
   readonly candidates: () => readonly string[];
+  /** One call for a task outside the conversation, on the chat's model as it stands (`front-session.ts asideFor`). */
+  readonly aside: (taskId: string) => Once;
   /** Every front this machine can run, ranked, with the live one marked. */
   readonly list: () => readonly FrontOption[];
   /** The chat `/settings chat keep` would be — the older list's pick, as a kept chat's line finds it (`providers/front.ts
@@ -126,10 +124,8 @@ export type Front = FrontTools & Pick<Taken, 'again'> & {
    *  on the repo's card and the conversation reopened on it, its newest turns read back — as `reread` does. */
   readonly refit: () => Promise<void>;
   readonly close: () => Promise<void>;
-  /** **The settings dialog's door** (2026-10-01): a settings line answered by the same command table a typed one is
-   *  (R7), with **no turn on the bus** — a value changed in the dialog is not a line in the conversation, and it must
-   *  not wait in the queue behind a reply that is still streaming, which is where a typed line goes. And the fleet,
-   *  whose six limits the dialog shows and nothing on the attachment holds but this front's options. */
+  /** **The settings dialog's door**: a settings line answered by the command table with **no turn on the bus**, so it never
+   *  waits behind a streaming reply; and the fleet, whose limits the dialog shows. */
   readonly settings: { readonly line: (line: string) => Promise<Result<string, string>>; readonly fleet: () => FleetStatus };
 };
 
@@ -386,6 +382,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       resumed(session);
     }),
     candidates: () => available().map((c) => c.id),
+    aside: (taskId) => asideFor(session, taskId),
     list: () => listCandidates(available()).map((c) => ({ id: c.id, model: c.model, mark: c.mark, short: c.short, quota: c.quota, priced: c.priced, selected: c.id === session.candidate.id })),
     keeps: () => { const c = chooseFront(legacy(), preferred())?.candidate; return c === undefined ? null : { model: c.model, quota: c.quota }; },
     loginStatus: async () => {

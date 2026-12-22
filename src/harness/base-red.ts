@@ -15,9 +15,9 @@ import { git } from './results.js';
 import { checkoutAt } from './throwaway.js';
 import type { Check } from './verify.js';
 
-/** The checks already red before the change, by name, with how many cases each fails — 0 where
- *  its run counts none — and the branch they were red on. */
-type BaseRed = { readonly branch: string; readonly red: readonly { readonly name: string; readonly tests: number }[] };
+/** The checks already red before the change, by name and the command run on the base, with how many cases each fails —
+ *  0 where its run counts none — and the branch they were red on. */
+export type BaseRed = { readonly branch: string; readonly red: readonly { readonly name: string; readonly run: string; readonly tests: number }[] };
 /** What reads it: a test seam, the real one below. */
 export type ReadBase = (taskId: string, red: readonly Check[]) => Promise<BaseRed>;
 /** What runs a check in a checkout: jailed, every line it printed kept. */
@@ -87,7 +87,7 @@ export const baseRedOn = (store: Pick<Store, 'tasks' | 'goal'>, runs: Runs = jai
     const each = await inSeries(ask.asked, async ({ check, run }) => {
       const ran = await tryCatch(() => runner.value(run));
       const tests = ran.ok ? sameRed({ check, dir: cwd }, { check: ran.value, dir: out.value.dir }) : null;
-      return tests === null ? [] : [{ name: check.name, tests }];
+      return tests === null ? [] : [{ name: check.name, run: run.run, tests }];
     });
     return { branch: landsOn(store, row), red: each.flat() };
   } finally {

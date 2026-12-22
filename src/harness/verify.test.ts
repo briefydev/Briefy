@@ -1281,7 +1281,7 @@ describe('check execution evidence', () => {
     const result = await scopedCheck(check, { run: 'selected', files: ['src/cli.test.ts'] }, passes(() =>
       command(process.cwd(), 'test', unjailed().wrap('/bin/sh', ['-c', `printf '%s\\n' '${error}'; exit 1`]))));
     const h = bootHarness();
-    const onBase = vi.fn<ReadBase>().mockResolvedValue({ branch: 'main', red: [{ name: 'test', tests: 0 }] });
+    const onBase = vi.fn<ReadBase>().mockResolvedValue({ branch: 'main', red: [{ name: 'test', run: 'bun test', tests: 0 }] });
     const next = await afterRefusal({ ...h, onBase, nobodyAsked: () => true }, { taskId: '1', line: 'fix the cli' },
       { v: { passed: false, checks: [result] }, report: report([]) }, { retries: 0, refused: '' });
     expect(onBase.mock.calls).toEqual([['1', [result]]]);
