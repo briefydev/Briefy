@@ -5,67 +5,131 @@ import { randomUUID } from 'node:crypto';
 import { log } from '../core/log.js';
 import { err, ok, type Result } from '../core/result.js';
 import { holdingSecret } from '../core/secrets.js';
-import { secretsKnown } from '../providers/keys.js';
+import { keysHeld, secretsKnown } from '../providers/keys.js';
+import { saidYes, yesKey } from './secret-yes.js';
 
 type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 
-/** Each commit as a mark, its short sha, the mark, its message, the mark, then its patch with no context, so what it
- *  adds is its `+` lines. The mark is new for each read, so no file or message can hold it. A merge shows only what it adds past the merge git would make itself (`remerge`): a resolution is read, its two
- *  sides are read in their own commits. No program the repo names runs: no external diff, no textconv, no signature
- *  check; the prefixes are set so the person's config cannot move them. A file git takes for binary is read as text too,
- *  so a NUL byte does not hide what follows it. */
-const LOG = [
-  '-c', 'core.quotePath=false', '-c', 'log.showSignature=false', 'log', '-p', '-U0', '--text', '--no-color', '--no-ext-diff', '--no-textconv',
-  '--src-prefix=a/', '--dst-prefix=b/', '--diff-merges=remerge',
-];
+/** git's own options for every read here, set so the person's config cannot narrow what is read: replace refs are not
+ *  followed, so the commits read are the ones a push sends; a root commit shows its files; a path is a path. */
+const PINNED = ['--no-replace-objects', '--literal-pathspecs', '-c', 'core.quotePath=false', '-c', 'log.showSignature=false', '-c', 'log.showRoot=true', '-c', 'log.follow=false'];
+/** Each commit's patch with no context, so what it adds is its `+` lines, and each file's full blob id. No program the
+ *  repo names runs: no external diff, no textconv, no signature check; the prefixes are set so the person's config
+ *  cannot move them. A file git takes for binary is read as text too, so a NUL byte does not hide what follows it. */
+const PATCH = ['log', '-p', '-U0', '--text', '--full-index', '--no-color', '--no-ext-diff', '--no-textconv', '--no-relative', '--src-prefix=a/', '--dst-prefix=b/'];
+/** A merge of two shows what it adds past the merge git would make itself (`remerge`): a resolution is read, its two
+ *  sides are read in their own commits. git makes no such merge of three or more parents, so one shows each line that
+ *  is in none of its parents (`combined`). */
+const MERGES = { two: '--diff-merges=remerge', more: '--diff-merges=combined' } as const;
+/** Commits read in one call. A read git cannot finish (past the output bound, say) is read again in halves, down to
+ *  one file of one commit, so a large commit never hides the rest and the one part that cannot be read is named. */
+const BATCH = 256;
+const SHORT = 10;
+/** Each commit as a mark, its short sha, the mark, its message, the mark, then its patch. The mark is new for each read,
+ *  so no file or message can hold it. */
 const markOf = (): { readonly format: string; readonly split: string } => { const id = randomUUID(); return { format: `--format=%x00${id}%x00%h%x00${id}%x00%B%x00${id}%x00`, split: `\0${id}\0` }; };
 const NEW_SIDE = 'b/';
 /** The file a `+++` header names: past git's `b/`, or as git quoted it where the name holds a quote, a backslash or a
  *  control character. Every header names one, so no file's added lines go unread whatever it is called. */
 const newSideOf = (header: string): string => { const name = header.slice('+++ '.length); return name.startsWith(NEW_SIDE) ? name.slice(NEW_SIDE.length) : name; };
 
-/** Where a patch is read: the file whose new side the lines go to, and whether inside a hunk, where a line always starts
- *  with its sign, so a header (`diff`, `+++`) is only ever read outside one. */
-type Reading = { readonly path: string | null; readonly inHunk: boolean };
-const OUTSIDE: Reading = { path: null, inHunk: false };
+/** Where a patch is read: the file whose new side the lines go to, its blob, and whether inside a hunk, where a line
+ *  always starts with one sign per parent, so a header (`diff`, `index`, `+++`) is only ever read outside one. */
+type Reading = { readonly path: string | null; readonly blob: string; readonly inHunk: boolean; readonly signs: number };
+const OUTSIDE: Reading = { path: null, blob: '', inHunk: false, signs: 1 };
 const nextOf = (at: Reading, line: string): Reading => {
   if (line.startsWith('diff ')) return OUTSIDE;
-  if (!at.inHunk && line.startsWith('+++ ')) return { path: newSideOf(line), inHunk: false };
-  return line.startsWith('@@') ? { ...at, inHunk: true } : at;
+  if (!at.inHunk && line.startsWith('index ')) return { ...at, blob: line.slice(line.indexOf('..') + '..'.length).split(' ')[0] ?? '' };
+  if (!at.inHunk && line.startsWith('+++ ')) return { ...at, path: newSideOf(line) };
+  // A hunk's header opens with one `@` more than the parents its lines carry a sign for.
+  return line.startsWith('@@') ? { ...at, inHunk: true, signs: line.length - line.replace(/^@+/u, '').length - 1 } : at;
 };
 
-/** What each file of one commit's patch gains, by path. */
-const gainedIn = (patch: string): ReadonlyMap<string, string> => {
-  const gained = new Map<string, string>();
+/** What each file of one commit's patch gains, by path and blob: the lines no parent holds. */
+const gainedIn = (patch: string): ReadonlyMap<string, { readonly blob: string; readonly text: string }> => {
+  const gained = new Map<string, { readonly blob: string; readonly text: string }>();
   let at = OUTSIDE;
   for (const line of patch.split('\n')) {
-    if (at.inHunk && at.path !== null && line.startsWith('+')) gained.set(at.path, `${gained.get(at.path) ?? ''}${line.slice(1)}\n`);
+    if (at.inHunk && at.path !== null && line.slice(0, at.signs) === '+'.repeat(at.signs)) gained.set(at.path, { blob: at.blob, text: `${gained.get(at.path)?.text ?? ''}${line.slice(at.signs)}\n` });
     at = nextOf(at, line);
   }
   return gained;
 };
 
-type Added = { readonly where: string; readonly text: string };
+/** Text a commit adds, where, and for a file the key the person's yes to commit it was kept by (`secret-yes.ts`). */
+type Added = { readonly where: string; readonly text: string; readonly said?: string };
 const FIELDS = 3;
 
-/** Every commit's message, and what each file it touches gains, from `LOG`'s output. */
-const addedIn = (log: string, mark: string): readonly Added[] => {
-  const fields = log.split(mark).slice(1);
+/** Every commit's message, and what each file it touches gains, from a read's output. */
+const addedIn = (out: string, mark: string): readonly Added[] => {
+  const fields = out.split(mark).slice(1);
   return Array.from({ length: Math.floor(fields.length / FIELDS) }, (_v, i) => fields.slice(i * FIELDS, (i + 1) * FIELDS)).flatMap(([sha = '', message = '', patch = '']) => [
     { where: `the message of ${sha}`, text: message },
-    ...[...gainedIn(patch)].map(([path, text]) => ({ where: `${path} in ${sha}`, text })),
+    ...[...gainedIn(patch)].map(([path, g]) => ({ where: `${path} in ${sha}`, text: g.text, said: yesKey(path, g.blob) })),
   ]);
 };
 
+/** Some commits to read, of one kind of merge; one commit's files alone, once the whole of it could not be read. */
+type Part = { readonly merges: string; readonly shas: readonly string[]; readonly paths?: readonly string[] };
+const HALVES = 2;
+const halves = <T>(all: readonly T[]): readonly (readonly T[])[] => { const at = Math.ceil(all.length / HALVES); return [all.slice(0, at), all.slice(at)]; };
+type Read = { readonly added: readonly Added[]; readonly unread: readonly string[] };
+/** Each part read in turn, never all at once: a long history is many reads. */
+const inTurn = async (git: Git, repo: string, parts: readonly Part[]): Promise<Read> => {
+  const added: Added[] = [], unread: string[] = [];
+  for (const part of parts) {
+    const read = await readOf(git, repo, part);
+    added.push(...read.added);
+    unread.push(...read.unread);
+  }
+  return { added, unread };
+};
+
+/** What a read of `part` git could not finish is read again as: its commits in halves, then one commit's files, then
+ *  those in halves. None past one file of one commit. */
+const smaller = async (git: Git, repo: string, part: Part): Promise<readonly Part[]> => {
+  if (part.shas.length > 1) return halves(part.shas).map((shas) => ({ ...part, shas }));
+  if (part.paths !== undefined) return part.paths.length > 1 ? halves(part.paths).map((paths) => ({ ...part, paths })) : [];
+  const named = await git(repo, [...PINNED, 'log', '--format=', '--name-only', '-z', part.merges, '--no-walk', ...part.shas, '--']);
+  const files = named.ok ? named.value.split('\0').filter((p) => p !== '') : [];
+  return files.length === 0 ? [] : [{ ...part, paths: files }];
+};
+
+/** What `part` adds, and each part of it that could not be read, with git's words. A read that shows fewer commits
+ *  than it asked for is no read of the rest. */
+async function readOf(git: Git, repo: string, part: Part): Promise<Read> {
+  const mark = markOf(), out = await git(repo, [...PINNED, ...PATCH, part.merges, mark.format, '--no-walk=unsorted', ...part.shas, '--', ...(part.paths ?? [])]);
+  const added = out.ok ? addedIn(out.value, mark.split) : [], shown = added.filter((a) => a.said === undefined).length;
+  if (out.ok && shown === part.shas.length) return { added, unread: [] };
+  const parts = await smaller(git, repo, part);
+  if (parts.length > 0) return inTurn(git, repo, parts);
+  const why = out.ok ? `git showed ${String(shown)} of its ${String(part.shas.length)} commits` : out.error.trim();
+  return { added: [], unread: [`${part.paths?.[0] === undefined ? '' : `${part.paths[0]} in `}${(part.shas[0] ?? '').slice(0, SHORT)}: ${why}`] };
+}
+
+/** Every commit `range` holds, in batches by kind of merge, `git log`'s order kept within each. */
+const partsOf = (listed: string): readonly Part[] => {
+  const commits = listed.split('\n').filter((l) => l !== '').map((l) => l.split(' '));
+  const twoParents = 3;
+  return ([[MERGES.two, commits.filter((c) => c.length <= twoParents)], [MERGES.more, commits.filter((c) => c.length > twoParents)]] as const).flatMap(([merges, of]) =>
+    Array.from({ length: Math.ceil(of.length / BATCH) }, (_v, i) => ({ merges, shas: of.slice(i * BATCH, (i + 1) * BATCH).map((c) => c[0] ?? '') })));
+};
+
+const UNREAD = 'could not be read for secrets';
+
 /** **Why `range` (revisions as `git log` takes them) must not land**: a commit's message, or the lines a commit adds to a
- *  file, hold a secret Briefy knows by where it came from (`keys.ts secretsKnown`) or a credential by its format. A line
- *  already there before the range is not read again. Null where nothing does; where git cannot show the range, why. */
+ *  file, hold a secret Briefy knows by where it came from (`keys.ts secretsKnown`) or a credential by its format; or a
+ *  part of it could not be read. A line already there before the range is not read again. A file the person said to
+ *  commit as it is (`secret-yes.ts`) is read only for a key Briefy holds. Null where nothing does. */
 export const secretLanding = async (git: Git, repo: string, range: readonly string[]): Promise<string | null> => {
-  const mark = markOf(), log = await git(repo, [...LOG, mark.format, ...range, '--']);
-  if (!log.ok) return `what it would land could not be read for secrets: ${log.error.trim()}`;
-  const holds = holdingSecret(secretsKnown().map((k) => k.value));
-  const held = addedIn(log.value, mark.split).filter((a) => holds(a.text)).map((a) => a.where);
-  return held.length === 0 ? null : `${held.join(', ')} ${held.length === 1 ? 'holds' : 'hold'} a secret Briefy knows or a credential in its vendor’s format — take it out of the commits, or land them yourself`;
+  const listed = await git(repo, [...PINNED, 'rev-list', '--parents', ...range, '--']);
+  if (!listed.ok) return `what it would land ${UNREAD}: ${listed.error.trim()}`;
+  const read = await inTurn(git, repo, partsOf(listed.value));
+  const holds = holdingSecret(secretsKnown().map((k) => k.value)), holdsKey = holdingSecret(keysHeld(), { formats: false }), yes = await saidYes();
+  const held = [...new Set(read.added.filter((a) => (a.said !== undefined && yes.has(a.said) ? holdsKey : holds)(a.text)).map((a) => a.where))];
+  const said = held.length === 0 ? [] : [`${held.join(', ')} ${held.length === 1 ? 'holds' : 'hold'} a secret Briefy knows or a credential in its vendor’s format — take it out of the commits, or land them yourself`];
+  const why = [...said, ...(read.unread.length === 0 ? [] : [`what it would land ${UNREAD}: ${read.unread.join('; ')}`])];
+  return why.length === 0 ? null : why.join('; ');
 };
 
 /** The commits each branch of `remote` is at, as the remote says itself. `refs/remotes` is no record of that: any fetch
