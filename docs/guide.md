@@ -458,6 +458,8 @@ Each line answers with what it stops. Suggest next message has its own word (`/s
 
 Type `/` to find a command. Commands that need a target open a searchable form with the current task, model, or connection details. Enter continues; Esc goes back. Complete commands with arguments still work as shortcuts.
 
+When a reply offers numbered next steps, a number takes a step that only reads or can be changed back, such as a diff or a pause. A step that starts paid work, publishes or merges, or deletes (resume, a fix request, merge, a pull request, drop) takes two keys: its number moves onto it, and the same number or Enter runs it.
+
 In `/mode`, arrows preview a choice, Enter applies it, and Esc keeps the current mode. Long results open in reading tabs. Use Page Up/Page Down to read and Esc to return to the form or Settings. Memory and model lists support `/` to search. Settings offers `?` for the full help or error message.
 
 In the terminal UI, `/review <task>` opens the saved findings and diff without starting a reviewer. Use `/review <task> again` when you want a fresh review that spends usage.
