@@ -28,7 +28,7 @@ const typedAs = (line: string): string => spaced(spaced(line).replace(TICKED, '$
 
 export const shell = measuring(defineTool({
   name: 'shell',
-  description: 'One /bin/sh line here, in a sandbox: builds, tests, commits, files, the web. It writes only this folder, its git store and temp, never git’s config, hooks or a repo below; logins are hidden; code hosts and registries are read-only: push and fetch with the git tool; an unlisted site asks the user first. outside: true runs the one line outside the sandbox: a publish the user asked for, or a tool the sandbox stops (ssh, an app). One that reads a secret or deletes past the project asks the user first; other changes are kept for ^Z. $TMPDIR empties when the turn ends.',
+  description: 'One /bin/sh line here, in a sandbox: builds, tests, commits, files, the web. It writes only this folder, its git store and temp, never git’s config, hooks or a repo below; where an answer says the store is read-only, commit with the git tool; logins are hidden; code hosts and registries are read-only: push and fetch with the git tool; an unlisted site asks the user first. outside: true runs the one line outside the sandbox: a publish the user asked for, or a tool the sandbox stops (ssh, an app). One that reads a secret or deletes past the project asks the user first; other changes are kept for ^Z. $TMPDIR is the turn’s and empties when it ends; /tmp may be the line’s own.',
   schema: z.object({
     command: z.string().min(1).describe('one shell line, as typed at a terminal'),
     background: z.boolean().optional().describe('true for a command that keeps running: started, left running, answered with its pid'),
@@ -57,7 +57,7 @@ export const shell = measuring(defineTool({
     const pushes = await pushesOf(where, input.command, why, ctx);
     // A line left running is settled a beat after its start: later, the copy would take the person's own edits back too.
     const run = background ? startedOn : ran;
-    return kept(noted(await run(input.command, ctx, box, pushes), noteOf(where)), snap, input.command, ctx);
+    return kept(noted(await run(input.command, ctx, box, pushes), noteOf(where), box?.storeShut), snap, input.command, ctx);
   },
 }));
 
@@ -91,9 +91,11 @@ const noteOf = (where: Where | null): string | null => {
   const shut = boxOf(where)?.shut ?? null;
   return shut === null ? null : `Briefy’s sandbox kept this folder read-only: ${shut}. A change here runs with outside: true, on the user’s yes.`;
 };
-const noted = (answer: Result<string, string>, note: string | null): Result<string, string> => {
-  if (note === null) return answer;
-  return answer.ok ? toolOk(`${answer.value}\n${note}`) : err(`${answer.error}\n${note}`);
+/** …and, on a line that failed, a git store the sandbox kept read-only (`Sandbox.storeShut`): what git wrote there failed. */
+const noted = (answer: Result<string, string>, note: string | null, storeShut?: string): Result<string, string> => {
+  const told = answer.ok || storeShut === undefined ? answer : err(`${answer.error}\nBriefy’s sandbox kept the git store read-only: ${storeShut}. Commit, stash, switch and the like with the git tool.`);
+  if (note === null) return told;
+  return told.ok ? toolOk(`${told.value}\n${note}`) : err(`${told.error}\n${note}`);
 };
 /** Why a line that asks first does not run, or null: answered at once on full-auto at a look or a secret, else the card's
  *  no. A line outside the sandbox is a card on every dial. */

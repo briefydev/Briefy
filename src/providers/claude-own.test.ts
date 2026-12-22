@@ -10,8 +10,10 @@ import { askingPermits } from '../harness/dispatch.js';
 import { createOwnDoor } from '../harness/own-door.js';
 import { endTurn } from '../harness/turn-scratch.js';
 import { toolCtx } from '../tools/fixture.js';
+import { STORE_SHUT } from '../tools/sandbox.js';
 import { fixtureRepo, gitIn } from '../workers/fixture.js';
 import { insideJail, sandboxBuilt } from '../workers/jail-fixture.js';
+import { detectJailBackend } from '../workers/jail.js';
 import { ownCallOf, shownOf } from './claude-calls.js';
 import { wholeHarness } from './claude-own.js';
 import { checkoutDoor, heardDoor } from './own-fixture.js';
@@ -165,6 +167,8 @@ describe('ownCallOf and shownOf', () => {
 });
 
 const inSandbox = it.skipIf(insideJail() || !sandboxBuilt());
+/** Whether this machine's sandbox is bubblewrap, which keeps the git store read-only (`tools/sandbox.ts`). */
+const onBwrap = ((here) => here.ok && here.value === 'bwrap')(detectJailBackend());
 
 // The CLI runs as the person, on their login; every command it starts goes through its own prefix into Briefy's sandbox,
 // where the code-host door refuses a publish at the request. So the door reads no publish off its words, and a push
@@ -191,7 +195,8 @@ describe('the chat’s own commands', () => {
       expect([pushed.failed, pushed.stderr.includes('Briefy refused a git push on github.com')]).toEqual([true, true]);
       const config = readFileSync(join(dir, '.git', 'config'), 'utf8');
       await run('echo x >> .git/config; mkdir -p .claude; echo {} > .claude/settings.local.json; echo {} > .mcp.json; echo two > a.txt && git -c user.name=t -c user.email=t@t commit -qam two');
-      expect([readFileSync(join(dir, '.git', 'config'), 'utf8'), existsSync(join(dir, '.claude', 'settings.local.json')), readFileSync(join(dir, '.mcp.json'), 'utf8'), gitIn(dir, ['log', '-1', '--format=%s'])]).toEqual([config, false, '{"mcpServers":{}}', 'two']);
+      // Bubblewrap keeps the git store read-only whole, and the chat is told so, with its git tool for a commit.
+      expect([readFileSync(join(dir, '.git', 'config'), 'utf8'), existsSync(join(dir, '.claude', 'settings.local.json')), readFileSync(join(dir, '.mcp.json'), 'utf8'), gitIn(dir, ['log', '-1', '--format=%s']), shell?.said.includes(STORE_SHUT)]).toEqual([config, false, '{"mcpServers":{}}', onBwrap ? 'base' : 'two', onBwrap]);
       // Its push is the door's to refuse, so the dial lets the call run with no card read off its words.
       expect(await harness.options.canUseTool?.('Bash', { command: 'git push origin main' }, ask)).toMatchObject({ behavior: 'allow' });
       expect(asked).toEqual([]);
