@@ -612,6 +612,8 @@ describe('the gate is the repo’s, never the spec’s', () => {
     await commitFiles(dir, { 'sum.js': 'export const sum = (a, b) => a + b;\n' }, 'add sum');
     const first = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['sum.js']) });
     expect([first.passed, first.checks.find((c) => c.name === 'proven')]).toEqual([false, { name: 'proven', ok: false, evidence: UNPROVEN }]);
+    // The brief says nothing of how a check is declared: the ask carries the shape.
+    expect(first.checks.find((c) => c.name === 'proven')?.evidence).toContain('to its "checks" as {"name","run"}');
     const again = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['sum.js']), sentBack: (name) => name === 'proven' });
     expect([again.passed, again.ungated, again.checks.find((c) => c.name === 'proven')?.warning]).toEqual([true, true, true]);
     // A change to no code, and code a declared check ran on, owe nothing.

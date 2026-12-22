@@ -242,11 +242,11 @@ const summarised = (changed: readonly string[], report: Report): Check => {
 const NAME_CHARS = 90;
 const clip = (text: string): string => (text.length <= NAME_CHARS ? text : `${text.slice(0, NAME_CHARS)}…`);
 
-/** **Code that no declared check ran on** goes back once with the brief's own ask (`brief.ts ONCE_RULE`), then on as
+/** **Code that no declared check ran on** goes back once with the ask and the shape a declared check takes, then on as
  *  `ungated` with this note (`onceOnly`): Briefy never guesses a project's tests, the worker who ran them declares them.
  *  Where the branch added a check of its own already, there is nothing left to ask: it is a note at once. A declaration
  *  that does not read refuses by itself, and nothing is asked beside it. */
-export const UNPROVEN = `no check ${DECLARATION} declares where this lands ran on this change, so nothing Briefy runs proves it: add the check that does to its "checks", or say in your report why none can`;
+export const UNPROVEN = `no check ${DECLARATION} declares where this lands ran on this change, so nothing Briefy runs proves it: add the check that does to its "checks" as {"name","run"}, in a form that never changes files, or say in your report why none can`;
 const UNPROVEN_OWN = `no check ${DECLARATION} declares where this lands ran on this change: only checks this branch added did, and they vouch for nothing until they land — read them before you merge`;
 /** What ran for real on the work: the project's declared checks, only the task's own, or nothing. */
 type ProvedBy = 'project' | 'own' | 'none';
