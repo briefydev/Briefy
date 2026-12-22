@@ -17,6 +17,10 @@ copy installed that way updates itself, looking each time you open a window and 
 status line says where an update stands — a release out, downloading, ready and waiting for the restart, updated, or
 failed — and a press on it runs `/update`, which checks now and links the release notes.
 
+Run again while Briefy is open, the script asks the Briefy already running to restart onto the new copy once its agents
+are between turns. Where that is refused — a card is waiting on you — it says why, and that `briefy restart` does it
+now; what the restart says after the script has gone is kept in `restart.log` beside the installed versions.
+
 **From a checkout** (needs [bun](https://bun.sh) and Node 24+), to change Briefy itself or to run the newest commit:
 
 ```sh
@@ -301,6 +305,10 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   leaves the old file or the new one. A `config.json` that is not a JSON object is kept beside it as
   `config.json.unreadable`, the defaults are written in its place, and you are told once. A `.briefy.json` in your
   checkout that is not a JSON object is left as it is, and the change that needed it says to fix it and commit it.
+- **`config.json` carries its version.** A field Briefy renamed or retired is moved once, when a newer Briefy first
+  reads the file, and the file is rewritten whole with the `version` that says so. A file a newer Briefy wrote is read
+  for the settings this one knows and left as it is, its version and its other fields kept through any change you make
+  here; you are told once.
 - **A window older than its daemon still shows what it can.** A value, a card or a row this window has no name for is
   shown as it was sent, and a card of a kind it does not know can still be answered. What it cannot read at all is
   left out and counted: `2 items this version cannot show`, with the way to get the new window.

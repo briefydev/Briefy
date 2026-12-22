@@ -3,7 +3,7 @@ import { mkdtemp, readdir, readFile, rename, stat, writeFile } from 'node:fs/pro
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { githubSaid, publishingDoor, PUBLISHING_SAID } from './config.js';
-import { featureOff, featureOn, featureSaid, featuresSaid, heldConfig, rolesIn, onSetAside, PHONE_OFF, readConfig, relayOf, unreadFields, writeConfig } from './config.js';
+import { DEFAULT_CONFIG, featureOff, featureOn, featureSaid, featuresSaid, heldConfig, rolesIn, onConfigNote, PHONE_OFF, readConfig, relayOf, unreadFields, writeConfig } from './config.js';
 import { featureWord, FEATURES } from './features.js';
 import { KEYS } from '../providers/keys.js';
 import { isPlanChat } from '../providers/logins.js';
@@ -14,6 +14,8 @@ vi.mock('node:fs/promises', async (real: () => Promise<typeof import('node:fs/pr
   const fs = await real();
   return { ...fs, readFile: vi.fn(fs.readFile), chmod: vi.fn(fs.chmod), writeFile: vi.fn(fs.writeFile), rename: vi.fn(fs.rename) };
 });
+/** The settings version this build writes: how many steps a file of its own has had. */
+const VERSION = DEFAULT_CONFIG.version;
 const readsOf = (path: string): number => vi.mocked(readFile).mock.calls.filter(([file]) => file === path).length;
 /** The marks the memory answers for this file, and how many times the file has been read once it answered. */
 const heldMarks = async (path: string): Promise<readonly [string, number]> => [(await heldConfig(path)).marks, readsOf(path)];
@@ -21,7 +23,7 @@ const heldMarks = async (path: string): Promise<readonly [string, number]> => [(
 describe('config', () => {
   it('reads an absent or broken file as "not chosen" and round-trips a choice', async () => {
     const path = join(await mkdtemp(join(tmpdir(), 'briefy-cfg-')), 'config.json');
-    const defaults = { nativeCodex: { enabled: false, stopAt: null, noticeReset: 0, noticeChoice: '', ordinaryAllowed: null, spendStopped: false }, front: null, policy: 'balanced', pin: '', pins: {}, roles: {}, review: 'on', suggest: 'on', theme: 'clay', repos: [], archived: [], fullAuto: [], dials: {}, efforts: {}, workerModels: {}, planMoves: {}, publishing: {}, prefer: {}, fastMode: '', modelFallback: '', keepChat: '', prReviews: [], issuesOff: [], linearTeams: {}, marks: 'dots', slack: { folder: '', user: '', channel: '' }, schedules: [], sizes: {}, limits: {}, relay: { url: '', id: '', pushTickets: [], activityTickets: [], activityEndedAt: 0, summaryAt: '', summarySent: 0 }, endpoints: [], keys: {}, keyLimits: {}, context: [], browser: { port: 0, token: '', always: '' }, eye: { local: false }, onboarding: { toured: '', tips: [] }, learn: { idle: false, decisions: false }, update: { check: true, auto: true, prices: true, latest: '', checkedAt: 0, snoozedUntil: 0, snoozes: 0, ran: '' }, whenOut: {}, scale: { egressThread: true, egressTokens: true, tunnels: null, pinLocal: true, releaseRooms: true, holderBundle: true, holderTolerant: true, rollingUpdate: true, weighFootprint: true, countFollowsMemory: false, subscriptions: true, keptCards: true }, off: [] };
+    const defaults = { version: VERSION, nativeCodex: { enabled: false, stopAt: null, noticeReset: 0, noticeChoice: '', ordinaryAllowed: null, spendStopped: false }, front: null, policy: 'balanced', pin: '', pins: {}, roles: {}, review: 'on', suggest: 'on', theme: 'clay', repos: [], archived: [], fullAuto: [], dials: {}, efforts: {}, workerModels: {}, planMoves: {}, publishing: {}, prefer: {}, fastMode: '', modelFallback: '', keepChat: '', prReviews: [], issuesOff: [], linearTeams: {}, marks: 'dots', slack: { folder: '', user: '', channel: '' }, schedules: [], sizes: {}, limits: {}, relay: { url: '', id: '', pushTickets: [], activityTickets: [], activityEndedAt: 0, summaryAt: '', summarySent: 0 }, endpoints: [], keys: {}, keyLimits: {}, context: [], browser: { port: 0, token: '', always: '' }, eye: { local: false }, onboarding: { toured: '', tips: [] }, learn: { idle: false, decisions: false }, update: { check: true, auto: true, prices: true, latest: '', checkedAt: 0, snoozedUntil: 0, snoozes: 0, ran: '' }, whenOut: {}, scale: { egressThread: true, egressTokens: true, tunnels: null, pinLocal: true, releaseRooms: true, holderBundle: true, holderTolerant: true, rollingUpdate: true, weighFootprint: true, countFollowsMemory: false, subscriptions: true, keptCards: true }, off: [] };
     expect(await readConfig(path)).toEqual({ ...defaults, planChat: false });
     expect((await writeConfig(path, { front: 'x:y' })).ok).toBe(true);
     expect(await readConfig(path)).toEqual({ ...defaults, planChat: false, front: 'x:y' });
@@ -194,7 +196,7 @@ describe('config', () => {
     const dir = await mkdtemp(join(tmpdir(), 'briefy-cfg-aside-'));
     const path = join(dir, 'config.json');
     const said: string[] = [];
-    const stop = onSetAside((line) => said.push(line));
+    const stop = onConfigNote((line) => said.push(line));
     for (const before of ['[{"front":"x:y"}]', '"a word"', 'not json']) {
       await writeFile(path, before);
       expect((await writeConfig(path, { marks: 'symbols' })).ok).toBe(true);
@@ -228,7 +230,7 @@ describe('config', () => {
     const written = readsOf(path);
     expect(await heldMarks(path)).toEqual(['dots', written]);
     // Another process wrote the file: its stamp moved, so it is read once more.
-    await writeFile(path, JSON.stringify({ marks: 'symbols' }));
+    await writeFile(path, JSON.stringify({ marks: 'symbols', version: VERSION }));
     expect(await heldMarks(path)).toEqual(['symbols', written + 1]);
   });
 
@@ -288,6 +290,55 @@ describe('config', () => {
     const added = (repo: string): Promise<unknown> => writeConfig(path, (now) => ({ repos: [...now.repos, repo] }));
     await Promise.all([added('/a'), writeConfig(path, { marks: 'symbols' }), added('/b')]);
     expect(await readConfig(path)).toMatchObject({ repos: ['/a', '/b'], marks: 'symbols' });
+  });
+
+  // Each step of the file's history is taken once: the file is rewritten with the version that says so, and a file at
+  // this build's version is never written by a read.
+  it('brings a file from before versions up to this build once, and writes nothing on a read after', async () => {
+    const path = join(await mkdtemp(join(tmpdir(), 'briefy-cfg-steps-')), 'config.json');
+    await writeFile(path, JSON.stringify({ repos: ['/a'], forgotten: ['/b'], browser: { ownAlways: true }, ownCalls: { '/a': 'off' }, front: 'ollama:qwen3:8b', aNewerField: 1 }, null, 2), { mode: 0o644 });
+    const writes = (): number => vi.mocked(rename).mock.calls.filter(([, to]) => to === path).length;
+    const before = writes();
+    const read = await readConfig(path);
+    expect([VERSION >= 4, read.version, read.archived, read.browser.always, read.roles]).toEqual([true, VERSION, ['/b'], 'own', { '/a': { front: 'ollama:qwen3:8b' } }]);
+    // The file itself holds the new names and none of the old, with what no step names as it was, for its owner alone.
+    expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({ repos: ['/a'], archived: ['/b'], browser: { always: 'own' }, front: 'ollama:qwen3:8b', roles: { '/a': { front: 'ollama:qwen3:8b' } }, planChat: false, aNewerField: 1, version: VERSION });
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    expect(writes()).toBe(before + 1);
+    expect([await readConfig(path), (await heldConfig(path)).version, (await heldConfig(path)).version]).toEqual([read, VERSION, VERSION]);
+    expect(writes()).toBe(before + 1);
+  });
+
+  it('reads a file a newer build wrote without rewriting it, says so once, and never writes its version down', async () => {
+    const path = join(await mkdtemp(join(tmpdir(), 'briefy-cfg-ahead-')), 'config.json');
+    // `forgotten` is a name a step of this build's would take away: no step runs on a file that has had them all.
+    const text = JSON.stringify({ version: VERSION + 3, marks: 'symbols', forgotten: ['/b'], aNewerField: { x: 1 } });
+    await writeFile(path, text);
+    const said: string[] = [];
+    const stop = onConfigNote((line) => said.push(line));
+    expect([await readConfig(path), await heldConfig(path), await readConfig(path)].map((c) => [c.marks, c.version, c.archived])).toEqual(Array(3).fill(['symbols', VERSION + 3, []]));
+    expect(await readFile(path, 'utf8')).toBe(text);
+    expect(said).toEqual([`${path} was written by a newer Briefy (settings version ${String(VERSION + 3)}, this one reads ${String(VERSION)}): it is read for the settings this version knows and left as it is`]);
+    // A setting changed here is kept in it, the newer build's version and fields standing.
+    expect((await writeConfig(path, { marks: 'dots' })).ok).toBe(true);
+    stop();
+    expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject({ version: VERSION + 3, marks: 'dots', forgotten: ['/b'], aNewerField: { x: 1 } });
+    expect(said).toHaveLength(1);
+  });
+
+  it('reads a file it could not rewrite as if it had been, says so once, and takes the steps again at the next read', async () => {
+    const path = join(await mkdtemp(join(tmpdir(), 'briefy-cfg-stuck-steps-')), 'config.json');
+    const text = JSON.stringify({ forgotten: ['/b'] });
+    await writeFile(path, text);
+    const said: string[] = [];
+    const stop = onConfigNote((line) => said.push(line));
+    vi.mocked(rename).mockRejectedValueOnce(new Error('EROFS')).mockRejectedValueOnce(new Error('EROFS'));
+    expect([(await readConfig(path)).archived, (await readConfig(path)).archived]).toEqual([['/b'], ['/b']]);
+    expect(await readFile(path, 'utf8')).toBe(text);
+    expect(said).toEqual([`${path} could not be rewritten for this version of Briefy (EROFS): it is read as if it had been, and tried again when it is next read`]);
+    expect((await readConfig(path)).archived).toEqual(['/b']);
+    stop();
+    expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({ archived: ['/b'], planChat: false, version: VERSION });
   });
 
   it('writes back as it was a field this build cannot read', async () => {
