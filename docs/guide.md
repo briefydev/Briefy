@@ -736,7 +736,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   include, its hooks, the files that point git at another store, a submodule's store, any repo below the project, made
   later too, and what that CLI loads from the folder (its settings folder, whole, and the servers `.mcp.json`
   names). The chat's own file edits, which run outside the sandbox, ask first for those same files, on every dial,
-  full-auto too. Of Briefy's own home it reads the logs alone; your home's dot-files and your logins are closed to it.
+  full-auto too, and on a disk that ignores case (the macOS default) also for those names spelled in another case. Of Briefy's own home it reads the logs alone; your home's dot-files and your logins are closed to it.
   Its environment is a worker's: only the names a worker keeps, and on that CLI the names it sets for what it starts,
   never one shaped like a key or token, whether Briefy's environment or that CLI's settings set it. A folder that is no
   repo is written but for the repos in it; a folder that holds your home is read-only, and the chat is told so. To push,

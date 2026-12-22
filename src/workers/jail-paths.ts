@@ -1,6 +1,6 @@
 // The paths a jail draws its lines by, as the disk has them (split from `jail.ts` at its cap, task row 119): what is there,
 // what a path really is, a writable root resolved beside itself, a link left where a root was.
-import { existsSync, lstatSync, mkdirSync, readlinkSync, realpathSync, rmSync, type Stats } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, rmSync, type Stats } from 'node:fs';
 import { lstat, mkdir, rm } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, parse, relative, sep } from 'node:path';
 import { attempt, tryCatch } from '../core/result.js';
@@ -132,6 +132,48 @@ export const placeOnDisk = (path: string): { readonly at: string; readonly throu
   return walk === null ? { at: parse(path).root, through: [] } : { at: spelled(walk.at), through: walk.through };
 };
 export const onDiskSoFar = (path: string): string => placeOnDisk(path).at;
+
+/** A name in another case: in capitals, or where it is in capitals already, in small letters. */
+const otherCase = (name: string): string => (name === name.toUpperCase() ? name.toLowerCase() : name.toUpperCase());
+/** Whether `folder` opens `name` in the other case as the same entry, or null where that cannot be asked. */
+const foldsIn = (folder: string, name: string): boolean | null => {
+  const other = otherCase(name);
+  if (other === name) return null;
+  const self = attempt(() => lstatSync(join(folder, name)));
+  if (!self.ok) return null;
+  const twin = attempt(() => lstatSync(join(folder, other)));
+  return twin.ok && self.value.dev === twin.value.dev && self.value.ino === twin.value.ino;
+};
+/** **Whether the volume `dir` lies on tells names apart by case**, asked of that volume and never of the platform: a name
+ *  on it, spelled in the other case, is the same entry or none. Where no name there can be asked, it is said to be
+ *  case-blind, so a comparison by it holds more paths, never fewer. */
+const caseBlind = (dir: string): boolean => {
+  const volume = attempt(() => lstatSync(dir));
+  if (!volume.ok) return true;
+  for (let at = dir; dirname(at) !== at; at = dirname(at)) {
+    const up = attempt(() => lstatSync(dirname(at)));
+    // A name is looked up on the volume of the folder it is in: past the volume's own root, another volume answers.
+    if (!up.ok || up.value.dev !== volume.value.dev) break;
+    const folds = foldsIn(dirname(at), basename(at));
+    if (folds !== null) return folds;
+  }
+  // At the volume's root, a name it holds.
+  const names = attempt(() => readdirSync(dir));
+  for (const name of names.ok ? names.value : []) {
+    const folds = foldsIn(dir, name);
+    if (folds !== null) return folds;
+  }
+  return true;
+};
+/** The deepest part of `at` that is there. */
+const thereSoFar = (at: string): string => (attempt(() => lstatSync(at)).ok || dirname(at) === at ? at : thereSoFar(dirname(at)));
+/** **A path as its disk tells names apart** (`onDiskSoFar`): where the volume a name not made yet would be made on is
+ *  case-blind, in one case and one Unicode form, since there `.MCP.json` once made is what `.mcp.json` opens. Two paths
+ *  name one place where these are equal, whatever case each was typed in. */
+export const matchedOnDisk = (path: string): string => {
+  const at = onDiskSoFar(path);
+  return caseBlind(thereSoFar(at)) ? at.normalize('NFD').toLowerCase() : at;
+};
 
 /** The folders above `path`, outermost first, the root left out: `/a/b/c` → `/a`, `/a/b`. */
 export const foldersAbove = (path: string): readonly string[] => { const up = dirname(path); return up === path || up === sep ? [] : [...foldersAbove(up), up]; };

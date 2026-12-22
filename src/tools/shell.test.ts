@@ -14,7 +14,7 @@ import { shell } from './shell.js';
 import type { ToolContext } from './types.js';
 import type { Profile } from '../core/profile.js';
 import { insideJail, onHost, sandboxBuilt, signalPid } from '../workers/jail-fixture.js';
-import { CONFIG_DIR, FOLDER_SETTINGS } from '../workers/own-config.js';
+import { CONFIG_DIR, FOLDER_SERVERS, FOLDER_SETTINGS } from '../workers/own-config.js';
 import * as runner from '../harness/shell.js';
 import { lookOf, NO_JAIL_STARTED } from '../harness/shell-look.js';
 import { err, ok } from '../core/result.js';
@@ -267,7 +267,7 @@ describe('a publish from the chat’s own shell', () => {
   // The sandbox is the project's: a commit runs in it, and what git would run as the person afterwards stays theirs —
   // the config and every file it includes, the hooks, a store's pointer to another store, a repo made below the root,
   // and in a linked worktree its pointer and config in the shared store — and so do the plan's own CLI's settings there
-  // (`FOLDER_SETTINGS`), its settings folder whole, there or not.
+  // (`FOLDER_SETTINGS`), its settings folder whole, there or not, by any spelling the disk opens it by.
   inSandbox('commits in the sandbox, and leaves unwritten all git would later run as the person', async () => {
     const dir = await fixtureRepo({ 'a.txt': 'one\n', 'inc.cfg': '' }, 'base');
     gitIn(dir, ['config', 'include.path', '../inc.cfg']);
@@ -282,13 +282,15 @@ describe('a publish from the chat’s own shell', () => {
       // Bubblewrap keeps the store read-only whole, and the answer says so and names the git tool.
       expect([gitIn(dir, ['log', '-1', '--format=%s']), gitIn(linked, ['log', '-1', '--format=%s']), committed.includes(STORE_SHUT)]).toEqual(onBwrap ? ['base', 'base', true] : ['two', 'three', false]);
       const config = readFileSync(join(dir, '.git', 'config'), 'utf8'), pointer = readFileSync(join(store, 'commondir'), 'utf8');
-      const cli = FOLDER_SETTINGS.map((file) => `mkdir -p ${CONFIG_DIR} && echo {} > ${file}`);
+      const cli = [...FOLDER_SETTINGS, ...FOLDER_SETTINGS.map((file) => file.toUpperCase())].map((file) => `mkdir -p ${dirname(file)} && echo {} > ${file}`);
       for (const write of ['echo x >> .git/config', 'echo x > .git/hooks/pre-commit', 'echo x >> inc.cfg', 'echo /tmp > .git/commondir', 'mkdir -p .git/modules/m', 'git init -q sub', 'mkdir -p d && echo gitdir: /tmp > d/.git', 'mkdir e && mv e d/.git', `touch ${join(homedir(), 'briefy-sandbox-probe')}`, `mkdir t && echo {} > t/settings.json && mv t ${CONFIG_DIR}`, ...cli]) await said(write);
       for (const write of [`echo /tmp > ${join(store, 'commondir')}`, `echo x > ${join(store, 'config.worktree')}`]) await said(write, linked);
       expect([readFileSync(join(dir, '.git', 'config'), 'utf8'), readFileSync(join(dir, 'inc.cfg'), 'utf8'), readFileSync(join(store, 'commondir'), 'utf8'), at.asked]).toEqual([config, '', pointer, []]);
       expect(['.git/hooks/pre-commit', '.git/commondir', '.git/modules', ...FOLDER_SETTINGS].map((p) => existsSync(join(dir, p))).concat(existsSync(join(store, 'config.worktree')), existsSync(join(homedir(), 'briefy-sandbox-probe')))).toEqual([false, false, false, false, false, false, false]);
       // Seatbelt's patterns hold a repo made below the root; bubblewrap binds only what is there (`sandbox.ts repoPlaces`).
-      if (!onBwrap) expect(['sub/.git', 'd/.git'].map((p) => existsSync(join(dir, p)))).toEqual([false, false]);
+      // There too a servers file not there yet is held (`sandbox.ts cliSay`).
+      if (!onBwrap) await said(`echo {} > ${FOLDER_SERVERS.toUpperCase()}`);
+      if (!onBwrap) expect(['sub/.git', 'd/.git', FOLDER_SERVERS].map((p) => existsSync(join(dir, p)))).toEqual([false, false, false]);
     } finally { await endTurn(dir, 't1'); await endTurn(linked, 't1'); }
   }, 60_000);
 
