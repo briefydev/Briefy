@@ -6,10 +6,12 @@ import { pausedOutcome } from './legs.js';
 type Asks = Owed & { readonly pauses: ReadonlyMap<string, string> };
 export type Step<P> = { readonly outcome: Result<never, string> } | { readonly next: { readonly p: P; readonly input: string } };
 
-/** The words a task is owed until a leg's worker takes them: `told`, for its next leg; `handing`, in the leg's input now;
- *  `unheard`, in the input of a leg whose worker never answered, handed again with the next. */
-export type Owed = { readonly told: Map<string, string[]>; readonly handing: Map<string, string[]>; readonly unheard: Map<string, string[]> };
-export const owedTo = (): Owed => ({ told: new Map(), handing: new Map(), unheard: new Map() });
+/** The words a task is owed until a worker takes them: `told`, for its next leg; `handing`, in a leg's input now; `unheard`,
+ *  in one whose worker never answered; `heard`, taken in the attempt now running, owed again if it does nothing (`letGo`). */
+export type Owed = { readonly told: Map<string, string[]>; readonly handing: Map<string, string[]>; readonly unheard: Map<string, string[]>; readonly heard: Map<string, string[]> };
+export const owedTo = (): Owed => ({ told: new Map(), handing: new Map(), unheard: new Map(), heard: new Map() });
+/** What the next `taken` hands a task, which a brief built before it leaves out: what no worker answered, then its queue. */
+export const owing = (owed: Owed, taskId: string): readonly string[] => [...(owed.unheard.get(taskId) ?? []), ...(owed.told.get(taskId) ?? [])];
 /** `words` put on a task's queue: after what waits there, or `ahead` of it. */
 export const owe = (queue: Map<string, string[]>, taskId: string, words: readonly string[], ahead = false): void => { if (words.length > 0) queue.set(taskId, ahead ? [...words, ...(queue.get(taskId) ?? [])] : [...(queue.get(taskId) ?? []), ...words]); };
 /** A task's words, taken off `queue`. */

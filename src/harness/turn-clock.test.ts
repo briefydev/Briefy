@@ -232,8 +232,8 @@ it.each(['brief', 'completion'] as const)('contains a closed-store read during %
 });
 
 /** Three routes whose every worker stays silent until it is stopped — but the `answering` route's, which reports at
- *  once — and the input each was sent, by adapter. */
-const silentRoutes = (h: ReturnType<typeof bootHarness>, answering?: AdapterId): { readonly runner: ReturnType<typeof createTaskRunner>; readonly acquire: ReturnType<typeof vi.fn<Pool['acquire']>>; readonly rotate: ReturnType<typeof vi.fn<Pool['rotate']>>; readonly sent: { readonly adapter: AdapterId; readonly input: string }[]; readonly done: () => void } => {
+ *  once, and the `thinking` route's, which thinks aloud and fails with nothing done — and the input each was sent. */
+const silentRoutes = (h: ReturnType<typeof bootHarness>, answering?: AdapterId, thinking?: AdapterId): { readonly runner: ReturnType<typeof createTaskRunner>; readonly acquire: ReturnType<typeof vi.fn<Pool['acquire']>>; readonly rotate: ReturnType<typeof vi.fn<Pool['rotate']>>; readonly sent: { readonly adapter: AdapterId; readonly input: string }[]; readonly done: () => void } => {
   const nothing = (): Promise<void> => Promise.resolve();
   const following = vi.spyOn(head, 'followHead').mockReturnValue({ stop: nothing });
   const watching = vi.spyOn(progress, 'watchProgress').mockReturnValue({ stop: () => undefined, history: () => [] });
@@ -247,6 +247,7 @@ const silentRoutes = (h: ReturnType<typeof bootHarness>, answering?: AdapterId):
       async *send(input: string, signal?: AbortSignal): AsyncGenerator<WorkerEvent> {
         sent.push({ adapter: o.adapter, input });
         if (o.adapter === answering) { yield { type: 'output', output: emptyReport({ summary: 'inspected' }) }; return; }
+        if (o.adapter === thinking) { yield { type: 'thinking', subject: 'Reading the task', ended: true }; yield { type: 'error', message: 'the agent exited with code 1' }; return; }
         await waitForAbort(signal);
         yield { type: 'error', message: 'interrupted' };
       },
@@ -276,25 +277,31 @@ it('stops fallthrough after two silent attempts and retains the charge on owner 
 
 // Words handed to an adapter that never answered were taken as spent: the adapter that took the task over was not
 // handed them, and its start told a restart nothing was owed. Briefy's own words are in no owner history to read back.
-// Where the next adapter answers, it hears them once, and nothing is left owed for a restart to hand on.
+// Where the next adapter answers, it hears them once, and nothing is left owed for a restart to hand on. One that
+// thought aloud and then failed with nothing done heard them, but its session is let go: they are owed again.
+const WORDS = ['use pnpm', 'the answer is yes'];
 it.each([
-  { answering: undefined, adapters: ['codex', 'raw-ollama'], heard: [], owed: ['use pnpm', 'the answer is yes'] },
-  { answering: 'raw-ollama', adapters: ['codex', 'raw-ollama'], heard: [['use pnpm', 'the answer is yes']], owed: undefined },
-] as const)('hands what a silent adapter was told to the adapter that takes over, once each (answering: $answering)', async ({ answering, adapters, heard, owed }) => {
+  { answering: undefined, thinking: undefined, before: [], heard: [], owed: WORDS },
+  { answering: 'raw-ollama', thinking: undefined, before: [], heard: [WORDS], owed: undefined },
+  { answering: 'raw-ollama', thinking: 'codex', before: [WORDS, { again: WORDS }], heard: [WORDS], owed: undefined },
+] as const)('hands what a silent adapter was told to the adapter that takes over, once each (answering: $answering, thinking: $thinking)', async ({ answering, thinking, before, heard, owed }) => {
   const h = bootHarness();
   // Stored as a daemon stores its bus, so a restart's reading of what is owed is read here.
   h.bus.subscribe((e) => void h.store.appendEvent(e));
+  // What a restart would hand on the moment an attempt is let go, before the next adapter's start says it again.
+  const letGo: (readonly string[] | undefined)[] = [];
+  h.bus.subscribe((e) => { if (e.type === 'task.heard' && e.again === true) letGo.push(keptTells(h.store, h.repo).get('7')); });
   expect([h.store.ensureTask('7', 'inspect startup', 'investigate').ok, h.store.updateTask('7', { repo: h.repo }).ok]).toEqual([true, true]);
-  const { runner, sent, done } = silentRoutes(h, answering);
+  const { runner, sent, done } = silentRoutes(h, answering, thinking);
   try {
     expect([runner.tell('7', 'use pnpm').ok, runner.tell('7', 'the answer is yes', 'briefy').ok]).toEqual([true, true]);
     await runner.run('7', 'inspect startup', 'investigate');
     const told = '## from the user\n- use pnpm\n- the answer is yes';
-    expect(sent.map((s) => [s.adapter, s.input.split(told).length - 1])).toEqual(adapters.map((adapter) => [adapter, 1]));
+    expect(sent.map((s) => [s.adapter, s.input.split(told).length - 1])).toEqual([['codex', 1], ['raw-ollama', 1]]);
     const events = h.store.events('7', 50, ['task.started', 'task.heard']);
-    const starts = ['use pnpm', 'the answer is yes'];
-    expect(events.ok && events.value.map((e) => (e.type === 'task.started' ? e.owed : e.type === 'task.heard' ? e.words : null))).toEqual([starts, starts, ...heard]);
+    expect(events.ok && events.value.map((e) => (e.type === 'task.started' ? e.owed : e.type === 'task.heard' ? (e.again === true ? { again: e.words } : e.words) : null))).toEqual([WORDS, ...before, WORDS, ...heard]);
     expect(keptTells(h.store, h.repo).get('7')).toEqual(owed);
+    expect(letGo).toEqual(thinking === undefined ? [] : [WORDS]);
   } finally { done(); }
 });
 
@@ -399,6 +406,38 @@ describe('a turn past its clock', () => {
     expect(sent).not.toContain(CHECKPOINT_PROMPT);
     expect(s.failed).toEqual([]);
     expect(await stopped(s)).toContain('killed by you');
+  }, 60_000);
+
+  // A tell handed to a session that then fell silent is owed again: the fresh session that goes on from the checkout
+  // is handed it once, in `## from the user`, never in its brief's owner history as well.
+  it('hands the fresh session what its silent predecessor was handed, once', async () => {
+    const sessions: string[] = [], inputs: string[] = [];
+    let working = false;
+    // An interrupt stops the turn it lands in, and only that one.
+    const adapter: WorkerAdapter = { capability: SCRIPTED, spawn: (o) => {
+      let turn = new AbortController();
+      return { id: o.workerId, capability: SCRIPTED, close: idle, interrupt: () => { turn.abort(); return idle(); }, async *send(input, signal) {
+        turn = new AbortController();
+        const stop = signal === undefined ? turn.signal : AbortSignal.any([signal, turn.signal]);
+        sessions.push(o.workerId); inputs.push(input);
+        if (input === CHECKPOINT_PROMPT) { yield CHECKPOINTED; return; }
+        // A running tool holds the clock open, so the first turn lasts until the tell's interrupt however slow the run.
+        if (inputs.length === 1) { yield READ; working = true; }
+        if (inputs.length <= 3) { await waitForAbort(stop); return; }
+        yield toolEvent('Read');
+        yield { type: 'output', output: emptyReport({ summary: 'went on from the checkout' }) };
+      } };
+    } };
+    const s = await started(adapter, { turnMs: TURN_MS }, 'investigate');
+    try {
+      expect(await until(() => working, WAIT_MS)).toBe(true);
+      expect(s.b.runner?.tell('7', 'use pnpm').ok).toBe(true);
+      const outcome = await s.running;
+      expect(outcome.ok && outcome.value.summary).toBe('went on from the checkout');
+      expect(inputs[1]).toBe(CHECKPOINT_PROMPT);
+      expect(sessions[3]).not.toBe(sessions[2]);
+      expect(inputs.map((input) => input.split('use pnpm').length - 1)).toEqual([0, 0, 1, 1]);
+    } finally { await s.b.stop(); }
   }, 60_000);
 
   // The ask the CLI's turn cap leads to goes to the same session; where the vendor stalls that ask too, the task waited

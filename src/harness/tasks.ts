@@ -22,8 +22,8 @@ import { createParking, SHELVED, type Checkpointed } from './parking.js';
 import { afterRefusal, onto, type Next as Judged, type Refusals } from './recourse.js';
 import { verifyWorktree } from './verify.js'; import { heardBy, verifiedRows } from './verified-check.js'; import { withCheckWaiting } from './check-lane.js'; import { watchGate } from './gate-run.js';
 import { readied } from './readied.js'; import { inputBasis, preparedProgress, projectionAfterMetadata, projectionLine, needsFreshInput, unsaid, type RequestBasis } from './task-completion.js'; import { createCompletions } from './completion-run.js';
-import { keptTells, queuedTells, tellPaused, tellRunning } from './tell-card.js';
-import { drained, earlyStep, fromTheUser, owe, notHeard, owedTo, taken, unanswered, type Step } from './early-ask.js';
+import { keptTells, letGo, queuedTells, tellPaused, tellRunning } from './tell-card.js';
+import { drained, earlyStep, fromTheUser, owe, notHeard, owedTo, owing, taken, unanswered, type Step } from './early-ask.js';
 import { rideOut } from './offline.js';
 import { diedBuilding, keptOn } from './salvage.js';
 import type { Alert } from './watch.js';
@@ -107,7 +107,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   // Every harness turn passes here (`legs.ts leg`): the builder's and a checkpoint ask
   // each wait out a usage cap on their own route, again on the session capacity left them, rather than failing the task.
   const recovered: NonNullable<TaskRunnerOptions['recover']> = (p, input, turn) => { let on = p; return withQuota(p.taskId, p.lease.adapter, async () => { const r = await capacity.run(on, input, queuedTells(tells, o.bus, turn)); on = r.p; return r; }, (r) => r.leg.error).finally(() => { unanswered(tells, p.taskId); }); };
-  const inputFor = (p: Progress): Promise<string> => p.lease.answer === true ? Promise.resolve(answerInput(o.store, p, told.get(p.taskId) ?? [])) : briefFor(o, p, () => told.get(p.taskId) ?? []);
+  const inputFor = (p: Progress): Promise<string> => p.lease.answer === true ? Promise.resolve(answerInput(o.store, p, owing(tells, p.taskId))) : briefFor(o, p, () => owing(tells, p.taskId));
   /** A worker that paused continues in place — unless a switch is pending or its session stopped answering. */
   const proceed = async (p: Progress, paused: Paused): Promise<Result<Next, string>> => {
     const wanted = switches.get(p.taskId) ?? (paused.fresh === true ? capacity.instead(p) : null);
@@ -143,7 +143,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   /** One attempt is over. It is only the task's outcome when the worker did something: an adapter that never got
    *  going hands the task to the next one, and announcing that as a failure would block the task's dependents on a
    *  verdict that is about to be replaced (R20 review). */
-  const spent = (taskId: string): void => { pauses.delete(taskId); holds.end(taskId); owe(kept, taskId, [...notHeard(tells, taskId), ...unsaid(o.store, rowOf(taskId), drained(told, taskId))], true); switches.delete(taskId); active.delete(taskId); };
+  const spent = (taskId: string, tried: Pick<Attempt, 'touched'>): void => { pauses.delete(taskId); holds.end(taskId); owe(kept, taskId, [...letGo({ bus: o.bus, heard: tells.heard }, taskId, tried), ...notHeard(tells, taskId), ...unsaid(o.store, taskId, drained(told, taskId))], true); switches.delete(taskId); active.delete(taskId); };
   const finish = async (p: Progress, tried: Attempt, l: Loop): Promise<Attempt | Next> => {
     p.progress.stop(); let outcome = !tried.outcome.ok && cleanupHeld(tried.outcome.error) ? tried.outcome : await keptOn((tried.touched ? await refusals.check({ taskId: p.taskId, pick: workerRoute(p), mode: p.mode, last: tried.outcome, killed: userKills.has(p.taskId) }) : null) ?? tried.outcome, { byYou: userKills, cwd: p.lease.worktree.path, taskId: p.taskId, reported: tried.kept, died: diedBuilding(p, tried) });
     // Stopping the follow is also its last word: whatever the worker left, the branch is on it before anything
@@ -158,12 +158,10 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     // releases the owner and publishes it. Park revokes old park notifications before its first await.
     if (halted || p.lease.worker.closesLeg === true) outcome = await completions.closeAfterPublication(p, outcome); finishRetryAttempt(o, p, l.refused, outcome);
     if (p.lease.worker.screen !== undefined) screens.keep(p.taskId, p.lease.worker.screen);
-    // A pause is spent with the run it was asked of, however that run ended: one the worker never answered —
-    // it fell over, or it reported instead — used to sit here and pause the *next* task to carry this id,
-    // throwing away the report that task had just finished (2026-09-05).
+    // A pause is spent with the run it was asked of, however that run ended, never left to pause this id's next run.
     // A tell is spent with its run too: the owner's words no leg read are on the bus already, so the next run's brief
     // carries them above the task (S97, S98). Words in no such history, Briefy's own or a leg's input, stay owed.
-    spent(p.taskId); return { outcome, touched: tried.touched };
+    spent(p.taskId, tried); return { outcome, touched: tried.touched };
   };
 
   /** The row's own reading of the declared check as the task runs (M11.4): started with the task, stopped with it. */
@@ -320,15 +318,13 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   // A brief that cannot be built is this task's failure, ended as every one is (`finish`): thrown past it, the run kept its worker and its followers (the third walk, 2026-11-28).
   const opening = async (began: Progress, l: Loop, again?: Kept): Promise<Attempt | Next> => { const prepared = preparedProgress(o.store, began, again); const p: Progress = { ...prepared, progress: await progressFor(began.taskId, began.lease) }; const shelved = await parking.afterLeg(p); const owed = taken(kept, p.taskId, tells); if (shelved !== null) return 'outcome' in shelved ? finish(p, { outcome: shelved.outcome, touched: true }, l) : { ...shelved.next, input: `${shelved.next.input}${fromTheUser(owed)}` }; const first = needsFreshInput(again) ? await tryCatch(() => briefFor(o, p, () => [...owed, ...(told.get(p.taskId) ?? [])])) : ok(reopenInput(again, p.handoffText)); return first.ok ? { p, input: `${first.value}${owedCorrection(o.store, p.taskId)}${fromTheUser(owed)}` } : finish(p, { outcome: err(`${OWN_FAULT}${first.error.message}`), touched: true }, l); };
 
-  /** What a task was told while it had no worker, put ahead of what it is told now, for a first leg that takes `told`. */
-  const keptAhead = (taskId: string): void => { owe(told, taskId, drained(kept, taskId), true); };
   /** What the first leg runs on — or, for a task whose checks an update cut (`update-leave.ts`), those checks again on the
    *  report they were on, no new leg. */
   // An answer run a pause ended is paused, as any task's is, never the vendor's words for being cut (g165's judge and
   // g166's planner, 2026-10-28: each read as failed when an update paused it, and each goal then waited on a person).
-  const answerFirst = (on: Progress): Next => { const p = preparedAnswer(o.store, on); keptAhead(p.taskId); const words = taken(told, p.taskId, tells); return { p, input: `${answerInput(o.store, p, words)}${fromTheUser(words)}` }; };
-  // Checks an update cut are run again; what the task was told meanwhile waits in `told`, as a tell said while checking does.
-  const firstOf = async (s: Start, began: Progress, l: Loop): Promise<Attempt | Next> => { if (s.options.answer === true) return answerFirst(began); const report = await recheckTask(o.store, s.taskId); if (report === undefined) return opening(began, l, reopened(s.options, began.lease) ? s.options.reopen : undefined); const p = { ...began, request: report.request }; keptAhead(s.taskId); const step = await onward({ p, paused: null, leg: reportLeg(report.report) }, l); return 'outcome' in step ? finish(p, { outcome: step.outcome, touched: true }, l) : step.next; };
+  const answerFirst = (on: Progress): Next => { const p = preparedAnswer(o.store, on); const words = [...taken(kept, p.taskId, tells), ...taken(told, p.taskId, tells)]; return { p, input: `${answerInput(o.store, p, words)}${fromTheUser(words)}` }; };
+  // Checks an update cut are run again; what the task was told meanwhile waits in `told`, ahead of a tell said while checking.
+  const firstOf = async (s: Start, began: Progress, l: Loop): Promise<Attempt | Next> => { if (s.options.answer === true) return answerFirst(began); const report = await recheckTask(o.store, s.taskId); if (report === undefined) return opening(began, l, reopened(s.options, began.lease) ? s.options.reopen : undefined); const p = { ...began, request: report.request }; owe(told, s.taskId, drained(kept, s.taskId), true); const step = await onward({ p, paused: null, leg: reportLeg(report.report) }, l); return 'outcome' in step ? finish(p, { outcome: step.outcome, touched: true }, l) : step.next; };
 
   const rejectedStart = (s: Start, error: string): Attempt => { const cleanup = cleanupHeld(error); if (cleanup) announce(o, s.taskId, err(error), ''); return { outcome: err(error), touched: cleanup }; };
   const admittedAttempt = async (s: Start): Promise<Attempt> => {
@@ -387,9 +383,9 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     await gate.waitOutQuota(taskId, order.map((p) => p.adapter), () => userKills.has(taskId));
     // Stopped with the slot taken and no worker yet: the kill closed the row (`stopNow`); nothing more to say.
     if (userKills.has(taskId)) return err('stopped before it started');
-    for (const [i, pick] of order.entries()) { const owed = kept.get(taskId);
+    for (const [i, pick] of order.entries()) {
       // Retry the kept session's CLI from its checkpoint before the usual walk to another adapter (`orFresh`).
-      const { outcome, touched, refused } = await orFresh(options, pick.adapter, { kept: () => attempt({ taskId, line, mode, pick, options, wanted }), fresh: (why) => { if (owed !== undefined && !kept.has(taskId)) kept.set(taskId, owed); board(o, taskId, { reopen: '' }); return attempt({ taskId, line, mode, pick, options: freshOf(options, why), wanted }); }, stopped: () => userKills.has(taskId) }); if (refused === true) return outcome;
+      const { outcome, touched, refused } = await orFresh(options, pick.adapter, { kept: () => attempt({ taskId, line, mode, pick, options, wanted }), fresh: (why) => { board(o, taskId, { reopen: '' }); return attempt({ taskId, line, mode, pick, options: freshOf(options, why), wanted }); }, stopped: () => userKills.has(taskId) }); if (refused === true) return outcome;
       last = outcome;
       // A vendor that answered 429 has shut its window, whether or not it sent the signal for it: recorded, so
       // the next task through here queues behind the wait instead of walking the same list into it again (P14).
@@ -456,7 +452,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
    *  goal's next task — and one asked for while another is under way starts nothing (`legs.ts oneRun`). One that ended
    *  gives its checkout back (`back`): the next warm slot, or gone; one asked while that is under way waits for it. */
   // Brief construction and learning can read after shutdown closed the store too: even a voided run keeps its Result.
-  const run: TaskRunner['run'] = (taskId, said, mode, options) => { const identity = creationRefusal(o, taskId, options?.taskAt); if (identity !== null) return Promise.resolve(err(identity)); const revision = options?.stopRevision ?? rowOf(taskId)?.stopRevision ?? 0; let entered = false; return withoutCancellation(() => halted ? Promise.resolve(err(BY_A_RESTART)) : options?.answer === true && mode !== 'investigate' && mode !== 'review' ? Promise.resolve(err('a worker answer must be investigate or review')) : oneRun(going, taskId, busy(taskId), () => heldRun(o, rowOf(taskId)) ?? ownedTaskRun(o.store, taskId, busy(taskId), () => { entered = true; return back.settled(taskId).then(() => halted ? err(BY_A_RESTART) : runOnce(taskId, said, mode, { ...options, stopRevision: revision })).catch(async (cause: unknown) => { const lease = active.get(taskId), held = cause instanceof WorkerCleanupError ? cleanupHold(cause) : await gaveBack(o.pool, lease); if (held === null) spent(taskId); const outcome = err(held ?? toError(cause).message); announce(o, taskId, outcome, lease?.worker.id ?? ''); return outcome; }); })).finally(() => { if (entered && !halted) void back.ended(taskId); })); };
+  const run: TaskRunner['run'] = (taskId, said, mode, options) => { const identity = creationRefusal(o, taskId, options?.taskAt); if (identity !== null) return Promise.resolve(err(identity)); const revision = options?.stopRevision ?? rowOf(taskId)?.stopRevision ?? 0; let entered = false; return withoutCancellation(() => halted ? Promise.resolve(err(BY_A_RESTART)) : options?.answer === true && mode !== 'investigate' && mode !== 'review' ? Promise.resolve(err('a worker answer must be investigate or review')) : oneRun(going, taskId, busy(taskId), () => heldRun(o, rowOf(taskId)) ?? ownedTaskRun(o.store, taskId, busy(taskId), () => { entered = true; return back.settled(taskId).then(() => halted ? err(BY_A_RESTART) : runOnce(taskId, said, mode, { ...options, stopRevision: revision })).catch(async (cause: unknown) => { const lease = active.get(taskId), held = cause instanceof WorkerCleanupError ? cleanupHold(cause) : await gaveBack(o.pool, lease); if (held === null) spent(taskId, { touched: false }); const outcome = err(held ?? toError(cause).message); announce(o, taskId, outcome, lease?.worker.id ?? ''); return outcome; }); })).finally(() => { if (entered && !halted) void back.ended(taskId); })); };
 
   // On one line: this file is at its 300-line cap (R6).
   const interrupt = (taskId: string, verb: string): Result<string, string> => { if (!active.has(taskId)) return err(`task #${taskId} is not running`); holds.cut(taskId); return ok(`task #${taskId} ${verb}`); }; const steer = (taskId: string, text: string, line: SteeredLine): boolean => !holds.isCut(taskId) && !waits(taskId) && active.get(taskId)?.worker.steer?.(text, line) === true;
@@ -505,7 +501,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     // A task waiting on your card is not interrupted by a tell, and a line that is that card's own answer is sent back to the card
     // (`tell-card.ts`), and nor is one between legs: no leg to cut, it is asked to stop or over, or waits on a person (S150).
     // A paused task keeps the words for its next leg (S46).
-    tell: (taskId, text, by) => (active.has(taskId) ? tellRunning({ asker: o.asker, bus: o.bus, told, interrupt, steer, between: (id) => holds.isCut(id) || waits(id) }, taskId, text, by) : tellPaused({ bus: o.bus, kept, row: rowOf(taskId), repo: o.repo, resumable }, taskId, text, by)),
+    tell: (taskId, text, by) => (active.has(taskId) ? tellRunning({ asker: o.asker, bus: o.bus, told, heard: tells.heard, interrupt, steer, between: (id) => holds.isCut(id) || waits(id) }, taskId, text, by) : tellPaused({ bus: o.bus, kept, row: rowOf(taskId), repo: o.repo, resumable }, taskId, text, by)),
     // A queued task is paused where it stands (S197): out of the slot queue, or a row with no run under way; else its worker's.
     pause: (taskId, why = BY_YOU) => gate.pause(taskId, why) ?? (going.has(taskId) || active.has(taskId) ? null : pauseIdle(o, rowOf(taskId), why)) ?? askWorker(taskId, 'pauses at next checkpoint', () => pauses.set(taskId, why)),
     // `/kill` says what is true (M11.5, E50): a worker is asked to stop and the row says stopped when it has; a task

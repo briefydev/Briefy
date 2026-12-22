@@ -486,7 +486,7 @@ describe('whose words the chat’s tell carries', () => {
     const save = vi.spyOn(h.bus, 'emit').mockImplementation(() => { if (failure === 'throw') throw new Error('event write failed'); return null; });
     try {
       const result = state === 'resume' ? saveTell(h.bus, { type: 'task.told', taskId: id, text: 'new requirement', atResume: true })
-        : state === 'running' ? tellRunning({ ...h, told: words, interrupt, between: () => false, steer: () => false }, id, 'new requirement')
+        : state === 'running' ? tellRunning({ ...h, told: words, heard: new Map(), interrupt, between: () => false, steer: () => false }, id, 'new requirement')
           : tellPaused({ ...h, row: board(h.store, id), kept: words }, id, 'new requirement');
       expect(result.ok).toBe(false);
       expect(words.size).toBe(0);
@@ -497,7 +497,7 @@ describe('whose words the chat’s tell carries', () => {
 
   it('says on the log whose words reached the task', () => {
     const { bus, seen } = recording();
-    const t = { asker: { waitedOn: () => [] }, bus, told: new Map<string, string[]>(), interrupt: () => ok(''), between: () => false, steer: () => false };
+    const t = { asker: { waitedOn: () => [] }, bus, told: new Map<string, string[]>(), heard: new Map<string, string[]>(), interrupt: () => ok(''), between: () => false, steer: () => false };
     tellRunning(t, '4', 'use pnpm');
     tellRunning(t, '4', 'the answer is withdrawn', 'briefy');
     expect(seen.map((e) => (e.type === 'task.told' ? (e.by ?? 'you') : e.type))).toEqual(['you', 'briefy']);
@@ -514,7 +514,7 @@ describe('whose words the chat’s tell carries', () => {
   ])('takes a message into the turn the worker is running, with no interrupt and nothing heard or queued until %s', (_end, end, after) => {
     const { bus, seen } = recording();
     const interrupt = vi.fn(() => ok('')), steer = vi.fn<(id: string, text: string, line: SteeredLine) => boolean>(() => true);
-    const t = { asker: { waitedOn: () => [] }, bus, told: new Map<string, string[]>(), interrupt, between: () => false, steer };
+    const t = { asker: { waitedOn: () => [] }, bus, told: new Map<string, string[]>(), heard: new Map<string, string[]>(), interrupt, between: () => false, steer };
     const heard = (): readonly (readonly string[])[] => seen.flatMap((e) => (e.type === 'task.heard' ? [e.words] : []));
     expect(tellRunning(t, '4', 'use pnpm')).toEqual(ok('task #4 reads your message in the turn it is running'));
     expect([steer.mock.calls.map((c) => c.slice(0, 2)), interrupt.mock.calls.length, t.told.size, seen.filter((e) => e.type === 'task.told').length, heard()]).toEqual([[['4', 'use pnpm']], 0, 0, 1, []]);
@@ -528,7 +528,7 @@ describe('whose words the chat’s tell carries', () => {
     const { bus, seen } = recording();
     const card = { questionId: 'q', text: 'run it?', options: ['y', 'n'] };
     let waiting = [card];
-    const t = { asker: { waitedOn: () => waiting }, bus, told: new Map<string, string[]>(), interrupt: () => ok(''), between: () => false, steer: () => false };
+    const t = { asker: { waitedOn: () => waiting }, bus, told: new Map<string, string[]>(), heard: new Map<string, string[]>(), interrupt: () => ok(''), between: () => false, steer: () => false };
     tellRunning(t, '4', 'use pnpm for it');
     waiting = [];
     tellRunning(t, '4', 'use pnpm');

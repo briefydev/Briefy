@@ -9,7 +9,7 @@ import { plural } from '../core/words.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';
 import type { PlanFrom } from '../memory/work-origin.js';
 import { answersCard, type Asker } from './ask.js';
-import { drained, fromTheUser, owe, type Owed } from './early-ask.js';
+import { drained, fromTheUser, owe, owing, type Owed } from './early-ask.js';
 import type { TaskRunner } from './tasks.js';
 import { CHECKPOINT_PROMPT, type Report } from '../workers/report.js';
 import type { Leg } from './legs.js';
@@ -36,7 +36,7 @@ export const saveTell = (bus: EventBus, event: Extract<Parameters<EventBus['emit
   return saved.ok && saved.value !== null ? ok(undefined) : err(`task #${event.taskId}'s message could not be saved; it was not queued`);
 };
 
-type Teller = {
+type Teller = Hearing & {
   readonly asker: Pick<Asker, 'waitedOn'>;
   readonly bus: EventBus;
   /** The words each task reads at its next checkpoint (`tasks.ts proceed`), and a steered line no turn took. */ readonly told: Map<string, string[]>;
@@ -48,14 +48,19 @@ type Teller = {
   readonly between: (taskId: string) => boolean;
 };
 
+type Hearing = { readonly bus: Pick<EventBus, 'emit'>; readonly heard: Map<string, string[]> };
+/** Words a worker took: said for a restart (`keptTells`), and held until its attempt is over (`letGo`). */
+const hear = (t: Hearing, taskId: string, words: readonly string[]): void => { owe(t.heard, taskId, words); t.bus.emit({ type: 'task.heard', taskId, words: [...words] }); };
+/** An attempt is over: one that did nothing is let go, and what its workers took is owed to the session after it. */
+export const letGo = (t: Hearing, taskId: string, attempt: { readonly touched: boolean }): readonly string[] => { const words = drained(t.heard, taskId); if (attempt.touched || words.length === 0) return []; t.bus.emit({ type: 'task.heard', taskId, words, again: true }); return words; };
 /** What a turn's worker took at its first answer: the words its input carried, `added` to it here or put in it before. */
-const heardBy = (owed: Owed, bus: Pick<EventBus, 'emit'>, taskId: string, added: readonly string[]) => (): void => { owed.unheard.delete(taskId); bus.emit({ type: 'task.heard', taskId, words: [...drained(owed.handing, taskId), ...added] }); };
+const heardBy = (owed: Owed, bus: Pick<EventBus, 'emit'>, taskId: string, added: readonly string[]) => (): void => { owed.unheard.delete(taskId); hear({ bus, heard: owed.heard }, taskId, [...drained(owed.handing, taskId), ...added]); };
 /** A checkpoint ask, which takes no words, or a turn with none queued, unheard or in its input. */
 const nothingOwed = (owed: Owed, taskId: string, input: string, added: readonly string[]): boolean => input === CHECKPOINT_PROMPT || added.length + (owed.handing.get(taskId)?.length ?? 0) === 0;
 /** Capture only when capacity actually dispatches. A response acknowledges this prefix, not later tells. The words a
  *  turn carries are heard at its worker's first answer, the turn's own sign it has read its input, and only then. */
 export const queuedTells = <P extends { readonly taskId: string }>(owed: Owed, bus: Pick<EventBus, 'emit'>, turn: (p: P, input: string, delivered?: () => void) => Promise<Leg>): ((p: P, input: string) => Promise<Leg>) => async (p, input) => {
-  const { told: queue } = owed, pending = queue.get(p.taskId) ?? [], added = [...(owed.unheard.get(p.taskId) ?? []), ...pending];
+  const { told: queue } = owed, pending = queue.get(p.taskId) ?? [], added = owing(owed, p.taskId);
   if (nothingOwed(owed, p.taskId, input, added)) return turn(p, input);
   // Newly queued owner messages, even where their words occur incidentally in a prepared brief, and unheard ones again.
   const result = await turn(p, `${input}${fromTheUser(added)}`, heardBy(owed, bus, p.taskId, added));
@@ -81,7 +86,7 @@ export const tellRunning = (t: Teller, taskId: string, text: string, by?: 'brief
   const saved = saveTell(t.bus, { type: 'task.told', taskId, text, ...(by === undefined ? {} : { by }), ...(card === undefined ? {} : { atCard: true }), queued: true });
   if (!saved.ok) return saved;
   const keep = (): void => { owe(t.told, taskId, [text]); };
-  if (t.steer(taskId, text, { taken: () => { t.bus.emit({ type: 'task.heard', taskId, words: [text] }); }, back: keep })) return ok(`task #${taskId} reads your message in the turn it is running`);
+  if (t.steer(taskId, text, { taken: () => { hear(t, taskId, [text]); }, back: keep })) return ok(`task #${taskId} reads your message in the turn it is running`);
   keep();
   if (card !== undefined) return ok(`task #${taskId} is waiting on your answer to its card; it reads your message at its next checkpoint, after you answer`);
   return t.between(taskId) ? ok(`task #${taskId} is between legs — your message is queued for its next leg`) : t.interrupt(taskId, 'will read your message at its next checkpoint');
@@ -97,15 +102,15 @@ const TOLD_READ = 500;
 /** The first of each word in `words` taken out of `from`. */
 const less = (from: readonly string[], words: readonly string[]): string[] => words.reduce((left, word) => (left.includes(word) ? left.toSpliced(left.indexOf(word), 1) : left), [...from]);
 
-/** **What a task was told and no leg's worker has taken yet** (`task.heard`), read back from its last `TOLD_READ` tells,
- *  hearings and starts as a runner starts. A start's brief takes every tell before it, but those it names `owed`. */
+/** **What a task was told and no leg's worker has taken yet** (`task.heard`, but those heard `again`), read back from its
+ *  last `TOLD_READ` tells, hearings and starts as a runner starts. A start's brief takes every tell before it, but `owed`. */
 export const keptTells = (store: Pick<Store, 'tasks' | 'events'>, repo: string): Map<string, string[]> => {
   const kept = new Map<string, string[]>();
   for (const row of taskRows(store).filter((r) => keptHere(r, repo, true))) {
     const seen = store.events(row.id, TOLD_READ, ['task.told', 'task.heard', 'task.started']);
     if (!seen.ok) throw seen.error;
     const at = seen.value.findLastIndex((e) => e.type === 'task.started'), start = seen.value[at];
-    const words = seen.value.slice(at + 1).reduce<string[]>((w, e) => (e.type === 'task.heard' ? less(w, e.words) : e.type === 'task.told' && e.queued === true ? [...w, e.text] : w), start?.type === 'task.started' ? [...(start.owed ?? [])] : []);
+    const words = seen.value.slice(at + 1).reduce<string[]>((w, e) => (e.type === 'task.heard' ? (e.again === true ? [...e.words, ...w] : less(w, e.words)) : e.type === 'task.told' && e.queued === true ? [...w, e.text] : w), start?.type === 'task.started' ? [...(start.owed ?? [])] : []);
     if (words.length > 0) kept.set(row.id, words);
   }
   return kept;

@@ -162,8 +162,21 @@ it.each(['cleanup failure', 'late instructions'] as const)('holds completion bef
   } finally { h.store.close(); }
 });
 
-/** Hold a real runner inside its primary worker's close, after its report or pause. */
-const retiringTask = async (first?: (runner: TaskRunner) => WorkerEvent, closing: Pick<Worker, 'closesLeg'> = {}) => {
+// Words handed to a leg whose worker never answered ride the next turn as `## from the user` (`queuedTells`): a turn
+// sent again on a changed request leaves them out of the owner history it carries, as it leaves out the queue's.
+it('resends a changed request without the words owed to its next turn', async () => {
+  const h = await completionWork();
+  const p = completionProgress(h, 'implement');
+  try {
+    expect([h.bus.emit({ type: 'task.told', taskId: h.id, text: 'use pnpm' }), h.bus.emit({ type: 'task.told', taskId: h.id, text: 'keep the API' })]).not.toContain(null);
+    const next = await createCompletions(h, () => true, { ...owedTo(), unheard: new Map([[h.id, ['use pnpm']]]) }).answer(p, reportLeg(h.report));
+    const retry = 'retry' in next ? next.retry : '';
+    expect([retry.includes('you said: keep the API'), retry.includes('use pnpm')]).toEqual([true, false]);
+  } finally { h.store.close(); }
+});
+
+/** Hold a real runner inside its primary worker's close, after its report or pause; `later` says a later turn's word. */
+const retiringTask = async (first?: (runner: TaskRunner) => WorkerEvent, closing: Pick<Worker, 'closesLeg'> = {}, later?: (turn: number) => WorkerEvent | undefined) => {
   const cwd = await tempRepo(), report = emptyReport({ summary: 'primary report' });
   await commitFiles(cwd, { '.briefy.json': JSON.stringify({ checks: [] }) }, 'Declare checks');
   const closingAt = Promise.withResolvers<string>(), release = Promise.withResolvers<undefined>();
@@ -174,7 +187,7 @@ const retiringTask = async (first?: (runner: TaskRunner) => WorkerEvent, closing
   let primary = '';
   const base = oneActAdapter((o, text) => {
     primary = o.workerId; counts.turns += 1; inputs.push({ text, resumed: o.kept?.session });
-    return (counts.turns === 1 ? first?.(runner) : undefined) ?? { type: 'output', output: report };
+    return (counts.turns === 1 ? first?.(runner) : later?.(counts.turns)) ?? { type: 'output', output: report };
   });
   const worker: WorkerAdapter = { ...base, spawn: (o) => {
     const own = base.spawn(o);
@@ -235,11 +248,25 @@ describe('worker retirement races', () => {
       expect(h.inputs).toHaveLength(2);
       expect(h.inputs[1]?.resumed).toBe('retiring-session');
       expect(h.inputs[1]?.text).toContain(message);
-      expect(h.inputs[1]?.text).toContain(by === undefined ? 'you said:' : 'Briefy passed on:');
+      expect(h.inputs[1]?.text).toContain(by === undefined ? 'you said:' : `## from the user\n- ${message}`);
       expect(ownersWord(h.booted.store, '7').includes(message)).toBe(by === undefined);
       expect((await h.runner.resume('7')).ok).toBe(true);
       expect(tellCounts(h, message)).toEqual([0, 1, 0]);
       expect(h.counts).toEqual({ turns: 3, closedTurns: 0, closes: 3 });
+    } finally { await closeRetiringTask(h); }
+  });
+
+  // Owed to the next run, not left to the kept session's steering alone: where that session does not reopen and the
+  // run goes on fresh, the fresh worker is handed the tell once.
+  it.each([{ whose: 'rewritten', by: 'briefy' }, { whose: 'owner', by: undefined }] as const)('hands a $whose tell from worker close to a fresh start once where the kept session does not reopen', async ({ by }) => {
+    const h = await retiringTask(undefined, {}, (turn) => (turn === 2 ? { type: 'error', message: 'the agent exited with code 1' } : undefined));
+    const message = 'Keep the boundary case in the reopened work';
+    try {
+      expect(h.runner.tell('7', message, by).ok).toBe(true);
+      await heldAfterClose(h, { paused: 1, failed: 0 });
+      expect((await h.runner.resume('7')).ok).toBe(true);
+      expect(h.inputs.map((input) => input.resumed)).toEqual([undefined, 'retiring-session', undefined]);
+      expect(tellCounts(h, message)).toEqual([0, 1, 1]);
     } finally { await closeRetiringTask(h); }
   });
 

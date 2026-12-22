@@ -13,7 +13,7 @@ import { verifyAnswer } from './worker-answer.js';
 import { beforeCompletion, completionRevision, recordCompletion, reportedBasis, resentBrief } from './task-completion.js';
 import type { Verification } from './verify.js';
 import type { Next } from './recourse.js';
-import { fromTheUser, owedTo, taken, type Owed } from './early-ask.js';
+import { fromTheUser, owedTo, owing, taken, type Owed } from './early-ask.js';
 import { deferNativeCompletion } from '../memory/task-owner.js';
 import { taskStopReason } from './task-stop.js';
 import { CLOSING_TELLS } from './kept-session.js';
@@ -47,7 +47,7 @@ export const createCompletions = (o: Pick<TaskRunnerOptions, 'store' | 'bus' | '
     if (pending !== null) return pending;
     const row = taskIn(o.store, p.taskId);
     if (row === undefined) return { outcome: err(why) };
-    return retryRequest(p, () => `The accepted request changed. Continue against this request before reporting again:\n${resentBrief(row)}\n${ownersWord(o.store, p.taskId)}`);
+    return retryRequest(p, () => `The accepted request changed. Continue against this request before reporting again:\n${resentBrief(row)}\n${ownersWord(o.store, p.taskId, owing(owed, p.taskId))}`);
   };
   const before = async (p: Progress): Promise<Result<At, string>> => {
     if (p.request === undefined || p.request === '') return err('worker report has no captured request');

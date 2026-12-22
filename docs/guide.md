@@ -292,7 +292,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   `/tell` reaches reviewers at a checkpoint too; a resumed reviewer
   keeps its full original brief and your steering. A message counts as taken only once a worker answers the input
   that carried it. Until then it is saved: a leg whose worker never answered hands it to the next leg or the next
-  model, and a restart of Briefy hands it to the task's next leg, once. One said as a run ends, before any leg took
+  model, a model that answered and then failed with nothing done hands it to the one that takes over, and a restart
+  of Briefy hands it to the task's next leg, once. One said as a run ends, before any leg took
   it, goes with the task's next run: yours among your words above the task, Briefy's own to its first leg. `/pause g1` holds **Improve uploads** (g1) even while its card is up;
   `/resume g1` carries it on.
   Stopping a planning or other read-only task with `/kill` reports `killed by you: stopped with /kill`, without

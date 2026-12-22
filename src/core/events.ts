@@ -493,7 +493,7 @@ const eventSchema = z.discriminatedUnion('type', [
   // to it (S9). `atResume`: the words of a `/resume` (`boot.ts resume`) — a go-ahead for this run, "I authorise it".
   z.object({ type: z.literal('task.told'), taskId: z.string(), text: z.string(), by: z.literal('briefy').optional(), atCard: z.literal(true).optional(), atResume: z.literal(true).optional(), /** Kept for a later leg: of a task not running (`tell-card.ts tellPaused`), or one its running turn did not take (`tellRunning`) — until a `task.heard` names it. */ queued: z.literal(true).optional() }),
   /** **The queued words a leg's worker took**, each once: at its first answer to the input that carried them (`tell-card.ts queuedTells`), or as a turn began a line steered into it. What a daemon after this one reads back as still owed (`tell-card.ts keptTells`) leaves these out. */
-  z.object({ type: z.literal('task.heard'), taskId: z.string(), words: z.array(z.string()) }),
+  z.object({ type: z.literal('task.heard'), taskId: z.string(), words: z.array(z.string()), /** Taken by a worker whose attempt then did nothing, so the session that takes over never read them: owed again (`tell-card.ts letGo`). */ again: z.literal(true).optional() }),
   /** The complete owner words after an append was kept on this goal, including earlier feedback and settlements. */
   z.object({ type: z.literal('goal.owner'), goalId: z.string(), owner: z.string() }),
   /** An input could not be staged; the goal continues with its words intact. Kept and shown once per source. */

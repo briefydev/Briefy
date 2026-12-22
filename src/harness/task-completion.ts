@@ -43,14 +43,11 @@ const closingCursor = (row: TaskRow): number | null => {
   const kept = keptOn(row.reopen ?? '');
   return kept?.basis?.request && kept.cwd === row.worktree && pausedBy(kept.why) === CLOSING_TELLS ? kept.basis.told : null;
 };
-/** Of the words no leg took as a run ends, those nothing else carries, to be owed to its next leg: Briefy's own, which
- *  no owner history holds (`answers.ts ownersOf`), but for those a close-time pause steers into its reopened session.
- *  Unread, every one is owed: handed once all the same, outside that history. */
-export const unsaid = (store: Pick<Store, 'events'>, row: TaskRow | undefined, words: readonly string[]): readonly string[] => {
-  const seen = row === undefined || words.length === 0 ? null : store.events(row.id, OWNERS_READ, ['task.told']);
-  if (row === undefined || seen?.ok !== true) return words;
-  const steered = closingCursor(row);
-  const ours = seen.value.flatMap((e) => (e.type === 'task.told' && e.by === 'briefy' && (steered === null || e.seq <= steered) ? [e.text] : []));
+/** Of the words no leg took as a run ends, Briefy's own (no owner history holds them), owed to its next leg; all if unread. */
+export const unsaid = (store: Pick<Store, 'events'>, taskId: string, words: readonly string[]): readonly string[] => {
+  const seen = words.length === 0 ? null : store.events(taskId, OWNERS_READ, ['task.told']);
+  if (seen?.ok !== true) return words;
+  const ours = seen.value.flatMap((e) => (e.type === 'task.told' && e.by === 'briefy' ? [e.text] : []));
   return words.filter((word) => ours.includes(word));
 };
 const steeringLine = (event: Stamped, input: string, pending: number | null): string => {
