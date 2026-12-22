@@ -75,7 +75,7 @@ export const jailTemps = (s: { readonly temps?: readonly string[]; readonly scra
 /** **XDG's cache for what runs in the jail** is its jail's own: a task's in its scratch, that task's alone and gone with
  *  it; a jail given its own `temps` (a typed chat line's) in the first of them, the one place it writes. A jail with
  *  neither — the daemon's own: a merge's gate, a goal's check, an install, the chat's look — runs the branch's code, so
- *  each command it runs has a fresh one, made in its temp folder and removed when it ends: no gate leaves in it what a
+ *  each command it runs has a fresh one, removed when it ends: no gate leaves in it what a
  *  later one runs (`FRESH`). Never your own `~/.cache`, where tools keep logins and pre-commit the hooks your next commit
  *  runs (`jail-home.ts`): what you installed there is named by its tool's own variable instead (`installedCaches`). Named
  *  by the jail's own wrapping alone, never in a CLI's environment: a CLI that runs outside the jail would read a cache
@@ -89,9 +89,20 @@ const cacheHome = (s: Wrapped): string | null => {
 /** A room's CLI on a terminal may name a cache folder of its own (`room-home.ts xdgRoom`): the jail's is its default, set
  *  where the CLI's environment names none. */
 const CACHE_DEFAULT = ': "${XDG_CACHE_HOME:=$0}"; export XDG_CACHE_HOME; exec "$@"';
-/** One command's own cache, made inside the jail and removed when the command ends; a command killed leaves it to the
- *  system's sweep of its temp folder. `$0` says whether a cache the environment names is kept (a CLI on a terminal). */
-const FRESH = '[ "$0" = kept ] && [ -n "${XDG_CACHE_HOME:-}" ] && exec "$@"; d=$(mktemp -d "${TMPDIR:-/tmp}/briefy-cache.XXXXXX") || exit 1; XDG_CACHE_HOME=$d; export XDG_CACHE_HOME; "$@"; s=$?; rm -rf "$d"; exit "$s"';
+/** **One command's own cache**, made inside the jail and removed when the command ends, killed or not. The command is
+ *  exec'd, so a caller that stops it by its pid (a timeout) stops the command itself. What removes the folder is a
+ *  process of its own, detached in a group of its own (`set -m`) so a stop sent to the command's group spares it, that
+ *  waits on a pipe the command holds open (fd 9): the pipe ends with the command and every process it started. In
+ *  `/tmp`, which bubblewrap makes the jail's own tmpfs, gone with it. The system's own tools (`command -p`): a jail
+ *  whose home is closed cannot run one your PATH puts there. `$0` says whether a cache the environment names is kept (a
+ *  CLI on a terminal). */
+const FRESH = [
+  '[ "$0" = kept ] && [ -n "${XDG_CACHE_HOME:-}" ] && exec "$@"',
+  'p=$(command -p mktemp -d /tmp/briefy-cache.XXXXXX) && command -p mkfifo "$p/end" && command -p mkdir "$p/cache" || exit 1',
+  '( set -m; (read _ <"$p/end"; command -p rm -rf "$p") </dev/null >/dev/null 2>&1 & )',
+  'exec 9>"$p/end"',
+  'XDG_CACHE_HOME=$p/cache; export XDG_CACHE_HOME; exec "$@"',
+].join('\n');
 
 /** Wrapped commands include checks spawned by the daemon, whose own environment has another TMPDIR. A command, a check and
  *  a CLI spawned off a terminal take the jail's XDG cache; a CLI on one (`kept`) takes it where it names none. */

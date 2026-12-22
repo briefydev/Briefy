@@ -32,6 +32,7 @@ import { promisify } from 'node:util';
 import { LOCK_FILES } from '../core/changes.js';
 import { paths } from '../core/paths.js';
 import { reached } from './git-pins.js';
+import { real } from './jail-paths.js';
 import { attempt, tryCatch, type Result } from '../core/result.js';
 import type { Compiled } from '../memory/compile.js';
 
@@ -187,9 +188,14 @@ export const installStamp = async (worktree: string): Promise<readonly string[]>
 /** **What a checkout reads of the repo it was cut from** (`JailSpec.linked`): the git dir it shares — refs, packs and
  *  config its git reads past the corners it writes — the installed folders linked in from that repo's checkout, and the
  *  folders of its tree those name by a path file (`noteReached`). The rest of the repo's checkout is no part of the
- *  work, and stays closed with the home. */
-export const linkedOf = ({ common, from }: { readonly common?: string; readonly from?: string | undefined }): readonly string[] =>
-  [...(common === undefined ? [] : [common]), ...(from === undefined ? [] : [...[...INSTALLED].map((name) => join(from, name)), ...(reached.get(resolve(from)) ?? [])])];
+ *  work, and stays closed with the home. Spelled as the disk has them below the repo's folder, which is resolved and
+ *  nothing under it: a name of its tree a landed commit made a link stays that link, and opens nothing it names. */
+export const linkedOf = ({ common, from }: { readonly common?: string; readonly from?: string | undefined }): readonly string[] => {
+  const git = common === undefined ? [] : [real(common)];
+  if (from === undefined) return git;
+  const at = resolve(from), root = real(at);
+  return [...git, ...[...[...INSTALLED].map((name) => join(at, name)), ...(reached.get(at) ?? [])].map((p) => join(root, relative(at, p)))];
+};
 
 /** A path file holds a folder a line; a line that starts `import` is code, and `#` a comment (`site` module). A larger
  *  file is no path file. */

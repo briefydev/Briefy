@@ -1,17 +1,19 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { WORKER } from '../core/budgets.js';
+import { attempt } from '../core/result.js';
 import { paths, toolHome } from '../core/paths.js';
 import { declarationOf, scopedWith } from '../harness/checks.js';
 import { commitAll, tempDir } from './fixture.js';
 import { egressBridgeFor } from './forward.js';
-import { bwrapArgs, detectJailBackend, guardedForReview, jailFor, jailRules, keptFromWorkers, keptSecret, netFor, ownHome, ownHomeWall, real, seatbeltProfile, secretPlace, unjailed, type Jail, type JailBackend, type JailSpec } from './jail.js';
+import { bwrapArgs, detectJailBackend, guardedForReview, jailFor, jailForCheckout, jailRules, keptFromWorkers, keptSecret, netFor, ownHome, ownHomeWall, real, seatbeltProfile, secretPlace, unjailed, type Jail, type JailBackend, type JailSpec } from './jail.js';
 import { gitWritableOf } from './worktree.js';
+import { linkedOf, noteReached } from './deps.js';
 import { daemonGit, pinFromRepo, pinnedDirs } from './daemon-git.js';
-import { insideJail, onHost } from './jail-fixture.js';
+import { insideJail, onHost, signalGroup } from './jail-fixture.js';
 import { BLOCK, osShuts, shutIn } from './jail-net-fixture.js';
 import { createScratches, dropGoalFiles, goalFilesOf, makeGoalFiles } from './scratch.js';
 import { checkEnv, DOORS, listenLocal, spawnEnv } from './env.js';
@@ -978,6 +980,22 @@ describe('a root the worker writes, turned into a link before the next spawn', (
     expect(seatbeltProfile(s)).toContain(`(subpath "${join(realpathSync(root), 'gitdir')}")`);
     expect(bwrapArgs({ ...s, backend: 'bwrap' })).not.toContain(named);
   });
+
+  // The home's line drew each root through its link too: a gitdir put back as a link to `~/Documents` opened it, read-only.
+  onHost('opens nothing of the home the link names, in the next jail', async () => {
+    const home = realpathSync(await tempDir()), worktree = await tempDir(), gitdir = join(home, 'repo', '.git', 'worktrees', 'w1');
+    for (const file of ['Documents/tax.txt', 'repo/.git/worktrees/w1/HEAD']) { mkdirSync(dirname(join(home, file)), { recursive: true }); writeFileSync(join(home, file), 'x'); }
+    const s = spec({ backend: hostBackend(), home, worktree, writable: [gitdir] });
+    const read = (): string => { const w = jailFor(s).wrap('/bin/cat', [join(home, 'Documents', 'tax.txt')]); return spawnSync(w.file, [...w.args], { cwd: worktree, encoding: 'utf8', timeout: RUN_MS }).stdout; };
+    expect([read(), jailRules(s).reads(join(gitdir, 'HEAD'))]).toEqual(['', true]);
+    rmSync(gitdir, { recursive: true });
+    symlinkSync(join(home, 'Documents'), gitdir);
+    expect([read(), jailRules(s).reads(join(home, 'Documents', 'tax.txt')), jailRules(s).reads(join(gitdir, 'tax.txt'))]).toEqual(['', false, false]);
+    // A worktree put back as a link to the home itself is no look started there: the home stays closed.
+    rmSync(worktree, { recursive: true });
+    symlinkSync(home, worktree);
+    expect(jailRules(s).reads(join(home, 'Documents', 'tax.txt'))).toBe(false);
+  });
 });
 
 // A program put in `~/.bun/bin` or `~/.yarn/bin` runs outside the jail at the person's next command: those homes are
@@ -1071,6 +1089,36 @@ describe("the home's line", () => {
     expect([rules.reads(repo), listing.includes(`(literal "${repo}")`), listing.includes(`(literal "${code}")`)]).toEqual([true, false, true]);
   });
 
+  // A link in the repo's own tree — an installed folder's name, or a folder an editable install's path file names a
+  // folder below — is the repo's content, and a landed commit can make one: it opens nothing it points at.
+  it('opens nothing a link in the repo’s tree points at, on either backend', async () => {
+    const home = realpathSync(await tempDir()), repo = join(home, 'code', 'app');
+    for (const file of ['Documents/tax.txt', 'Documents/a/src/x.py', 'code/app/node_modules/a/index.js', 'code/app/.venv/lib/python3.12/site-packages/x']) { mkdirSync(dirname(join(home, file)), { recursive: true }); writeFileSync(join(home, file), 'x'); }
+    mkdirSync(join(repo, 'packages'));
+    symlinkSync(join(home, 'Documents'), join(repo, 'vendor'));
+    symlinkSync(join(home, 'Documents', 'a'), join(repo, 'packages', 'a'));
+    writeFileSync(join(repo, '.venv/lib/python3.12/site-packages/_a.pth'), `${join(repo, 'packages', 'a', 'src')}\n`);
+    await noteReached(repo);
+    const s = spec({ home, worktree: join(home, 'wt'), writable: [], linked: linkedOf({ from: repo }) });
+    const rules = jailRules(s);
+    expect(['Documents/tax.txt', 'Documents/a/src/x.py', 'code/app/vendor/tax.txt', 'code/app/packages/a/src/x.py'].map((f) => rules.reads(join(home, f)))).toEqual([false, false, false, false]);
+    expect(rules.reads(join(repo, 'node_modules', 'a', 'index.js'))).toBe(true);
+    const list = bwrapArgs({ ...s, backend: 'bwrap' });
+    expect(list.filter((a, i) => ['--ro-bind', '--bind'].includes(list[i - 1] ?? '') && a.startsWith(join(home, 'Documents')))).toEqual([]);
+  });
+
+  // A folder on PATH is no sign of what the folder above it holds: `~/Documents/bin` opened the whole of `~/Documents`.
+  it('opens a PATH folder and the lib beside it, never the folder they lie in', async () => {
+    const home = realpathSync(await tempDir());
+    for (const file of ['Documents/tax.txt', 'Documents/bin/tool', 'Documents/lib/x']) { mkdirSync(dirname(join(home, file)), { recursive: true }); writeFileSync(join(home, file), 'x'); }
+    vi.stubEnv('PATH', [join(home, 'Documents', 'bin'), process.env['PATH'] ?? ''].join(delimiter));
+    try {
+      const rules = jailRules(spec({ home }));
+      expect(['tax.txt', 'bin/tool', 'lib/x'].map((f) => rules.reads(join(home, 'Documents', f)))).toEqual([false, true, true]);
+      expect(keptFromWorkers(join(home, 'Documents', 'tax.txt'), home)).toBe(true);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   onHost('lists the folder a checkout’s linked packages lie in, and reads nothing else of it', async () => {
     const home = await homeWith(), worktree = await tempDir(), repo = join(home, 'code', 'repo');
     for (const file of ['.env', 'node_modules/a/index.js']) { mkdirSync(dirname(join(repo, file)), { recursive: true }); writeFileSync(join(repo, file), 'x'); }
@@ -1116,11 +1164,44 @@ describe("the home's line", () => {
     const gate = daemon('mkdir -p "$XDG_CACHE_HOME/node/corepack" && touch "$XDG_CACHE_HOME/node/corepack/pnpm" && printf %s "$XDG_CACHE_HOME"');
     expect(gate.status, gate.stderr).toBe(0);
     expect(gate.stdout).toMatch(/briefy-cache\./u);
-    expect(existsSync(gate.stdout)).toBe(false);
+    await vi.waitFor(() => { expect(existsSync(gate.stdout)).toBe(false); }, { timeout: RUN_MS });
     const later = daemon('printf %s "$XDG_CACHE_HOME"; ls "$XDG_CACHE_HOME/node/corepack/pnpm"');
     expect([later.stdout === gate.stdout, later.status === 0]).toEqual([false, false]);
     for (const run of [task, daemon]) expect(run(`mkdir ${join(home, '.cache', 'probe')}`).status).not.toBe(0);
     expect(existsSync(join(home, '.cache', 'probe'))).toBe(false);
+  });
+
+  // A caller stops a command by its pid (a timeout): a shell kept as its parent took the stop, and the command ran on.
+  onHost('runs a daemon jail’s command as the process its caller holds, and removes its cache when it is stopped', async () => {
+    const worktree = await tempDir(), out = join(worktree, 'out');
+    const w = jailForCheckout(hostBackend(), worktree, { writable: [], guarded: [] }).wrap('/bin/sh', ['-c', `printf '%s %s' "$$" "$XDG_CACHE_HOME" > ${out}; exec /bin/sleep 30`]);
+    const child = spawn(w.file, [...w.args], { cwd: worktree, stdio: 'ignore' });
+    const ended = new Promise((done) => child.on('exit', done));
+    await vi.waitFor(() => { expect(readFileSync(out, 'utf8')).toContain(' '); }, { timeout: RUN_MS });
+    const [pid = '', cache = ''] = readFileSync(out, 'utf8').split(' ');
+    child.kill('SIGKILL');
+    await ended;
+    expect([pid, cache]).toEqual([String(child.pid), expect.stringMatching(/briefy-cache\./u)]);
+    await vi.waitFor(() => { expect(existsSync(cache)).toBe(false); }, { timeout: RUN_MS });
+  });
+
+  // A check's group is stopped once its leader ends (`kill-group.ts`), and a jail whose home is closed runs no tool your
+  // PATH puts in it: either one left the cache behind.
+  onHost('removes a daemon jail’s cache when the command’s group is stopped, and from a jail whose home is closed', async () => {
+    const home = realpathSync(await tempDir()), worktree = await tempDir(), out = join(worktree, 'out');
+    mkdirSync(join(home, 'bin'));
+    writeFileSync(join(home, 'bin', 'rm'), '#!/bin/sh\nexec /bin/rm "$@"\n', { mode: 0o755 });
+    vi.stubEnv('PATH', [join(home, 'bin'), process.env['PATH'] ?? ''].join(delimiter));
+    try {
+      const w = jailFor(spec({ backend: hostBackend(), home, worktree, closed: [] })).wrap('/bin/sh', ['-c', `printf %s "$XDG_CACHE_HOME" > ${out}`]);
+      const child = spawn(w.file, [...w.args], { cwd: worktree, detached: true, stdio: 'ignore' });
+      await new Promise((done) => child.on('exit', done));
+      // The group may be gone already: a cleaner in a group of its own leaves the command's empty once it ends.
+      attempt(() => signalGroup(child.pid, 'SIGKILL'));
+      const cache = readFileSync(out, 'utf8');
+      expect(cache).toMatch(/briefy-cache\./u);
+      await vi.waitFor(() => { expect(existsSync(cache)).toBe(false); }, { timeout: RUN_MS });
+    } finally { vi.unstubAllEnvs(); }
   });
 
   onHost('gives a room’s CLI on a terminal its jail’s cache where the CLI’s own environment names none', async () => {

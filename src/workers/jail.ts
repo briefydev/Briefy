@@ -213,7 +213,7 @@ export const netFor = (network: WorkerNetwork, mode: string): Net => (network ==
 /** Whether the jail keeps a path from every worker — `keptSecret`, and each entry of the home its line closes: `~/Documents`
  *  — by the path it really has, so a link to one is one. What the daemon reads into a page for a goal (a file uploaded,
  *  dropped, pasted: `browser/hand-run.ts`) keeps to the same line: it never reads for a caller what no worker may. */
-export const keptFromWorkers = (path: string, home: string = homedir()): boolean => keptSecret(path, home) || closedBy(homeLine(home, [paths.home, tmpdir()], 'every'))(onDiskSoFar(path));
+export const keptFromWorkers = (path: string, home: string = homedir()): boolean => keptSecret(path, home) || closedBy(homeLine(home, { vouched: [paths.home, tmpdir()] }, 'every'))(onDiskSoFar(path));
 /** A secret, or Briefy's own home but its worktrees and drops: kept even from what the person hands over (`harness/
  *  dropped.ts`) and the chat's unasked edits (`tools/own.ts`). A file they drop from `~/Downloads` is no secret. */
 export const keptSecret = (path: string, home: string = homedir()): boolean => secretPlace(path, home) || ownHome(path);
@@ -222,7 +222,7 @@ export const keptSecret = (path: string, home: string = homedir()): boolean => s
 const liesIn = (path: string, dirs: readonly string[]): boolean => { const at = onDiskSoFar(path); return dirs.map(onDiskSoFar).some((dir) => at === dir || at.startsWith(`${dir}${sep}`)); };
 /** A login, a key, a token or a shell rc under the home (`secretsOf`): the half of `keptSecret` that is a secret. The
  *  temp folder is none, wherever your TMPDIR puts it. */
-export const secretPlace = (path: string, home: string = homedir()): boolean => liesIn(path, secretsOf(home)) || closedBy(homeLine(home, [paths.home, tmpdir()], 'dots'))(onDiskSoFar(path));
+export const secretPlace = (path: string, home: string = homedir()): boolean => liesIn(path, secretsOf(home)) || closedBy(homeLine(home, { vouched: [paths.home, tmpdir()] }, 'dots'))(onDiskSoFar(path));
 /** Briefy's own home but for its worktrees, the goals' files and what the person dropped: its settings and records. */
 export const ownHome = (path: string): boolean => liesIn(path, [paths.home]) && !liesIn(path, [paths.worktrees, paths.goalFiles, ...dropsIn()]);
 

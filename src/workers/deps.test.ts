@@ -116,11 +116,12 @@ describe('what a fresh checkout is missing', () => {
     const repo = await repoWith(['.venv/lib/python3.12/site-packages', 'src/app']), worktree = await mkdtemp(join(tmpdir(), 'briefy-wt-'));
     await writeFile(join(repo, '.venv/lib/python3.12/site-packages/_app.pth'), `${join(repo, 'src')}\nimport _virtualenv\n# a note\n/elsewhere/lib\n../../../outside\n../../../../../beside\n`);
     await installInto(repo, worktree, ignoresAll, {});
-    const linked = linkedOf({ from: repo });
-    expect(linked).toContain(join(repo, 'src'));
+    // Spelled as the disk has them below the repo's folder (`/var` is `/private/var` on macOS).
+    const linked = linkedOf({ from: repo }), root = realpathSync(repo);
+    expect(linked).toContain(join(root, 'src'));
     // Past the installed folders themselves: the source alone — no code line, comment, place outside the repo, or one in
     // the environment.
-    expect(linked.filter((p) => dirname(p) !== repo || basename(p) === 'src')).toEqual([join(repo, 'src')]);
+    expect(linked.filter((p) => dirname(p) !== root || basename(p) === 'src')).toEqual([join(root, 'src')]);
   });
 
   it('never fails a worktree over a link it could not make', async () => {
