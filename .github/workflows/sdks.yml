@@ -13,7 +13,7 @@ name: sdks
 # workflow file ("refusing to allow a GitHub App to create or update workflow"); the branch is made anew each time to
 # stay clear of that, and if it is refused all the same, the `push` job needs a token with the workflows permission.
 #
-# Nothing new since the request that is open — the same changes — is not pushed or asked for again.
+# Nothing new since the request that is open — the same versions — is not pushed or asked for again.
 on:
   schedule: [{ cron: "23 5 * * *" }]
   workflow_dispatch: {}
@@ -52,9 +52,11 @@ jobs:
             sdk-bump.txt
 
   # The write token, and nothing that runs a package: the bump's patch committed onto main's tip as `sdks-latest` — made
-  # anew, its old self (and the request on it) gone first — unless the branch already holds those changes and a request
-  # for it is open. With no request open the branch is cut again from main as it is now. The request is only read here
-  # (`pull-requests: read`); a lookup that fails stops the job before anything is pushed.
+  # anew, its old self (and the request on it) gone first — unless the branch already pins those versions and a request
+  # for it is open. Same is judged on the pins alone: a widened range follows from them, and the branch's other files
+  # may hold the owner's own commits or lag a busier main, which is no reason to close the request. With no request
+  # open the branch is cut again from main as it is now. The request is only read here (`pull-requests: read`); a
+  # lookup that fails stops the job before anything is pushed.
   push:
     needs: bump
     if: needs.bump.outputs.moved == 'yes'
@@ -71,9 +73,8 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
         run: |
           git apply --index bumped/sdk-bump.patch
-          files=$(git diff --cached --name-only)
           open=$(gh pr list --head sdks-latest --base main --state open --json number --jq '.[0].number')
-          if [ -n "$open" ] && git fetch --quiet origin sdks-latest 2> /dev/null && git diff --quiet FETCH_HEAD -- $files; then
+          if [ -n "$open" ] && git fetch --quiet origin sdks-latest 2> /dev/null && git diff --quiet FETCH_HEAD -- package.json package-lock.json; then
             echo "pushed=no" >> "$GITHUB_OUTPUT"
             exit 0
           fi

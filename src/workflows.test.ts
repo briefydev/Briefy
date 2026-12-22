@@ -438,10 +438,11 @@ jobs:
     // Every file the bump wrote travels as one patch, so a widened tested range reaches the branch beside the pins.
     expect(bump).toContain('git diff --binary > sdk-bump.patch');
     expect(jobs.get('push')).toContain('git apply --index bumped/sdk-bump.patch');
-    // The same changes are not pushed and asked for again while a request for them is open; a merged or closed one is
-    // never the one edited. With no request open the branch is cut again from main. The push job reads the request and
-    // holds no write to it.
-    expect(jobs.get('push')).toContain('git diff --quiet FETCH_HEAD -- $files');
+    // The same versions are not pushed and asked for again while a request for them is open; a merged or closed one is
+    // never the one edited. Same is judged on the pins alone, so an owner's commit on the branch or a later edit on
+    // main to a file the bump also wrote does not close the open request. With no request open the branch is cut again
+    // from main. The push job reads the request and holds no write to it.
+    expect(jobs.get('push')).toContain('git diff --quiet FETCH_HEAD -- package.json package-lock.json; then');
     expect(jobs.get('push')).toMatch(/open=\$\(gh pr list --head sdks-latest --base main --state open [^\n]*\)\n\s+if \[ -n "\$open" \] && git fetch /u);
     expect(jobs.get('push')).toContain('permissions: { contents: write, pull-requests: read }');
     // The request opens whatever its checks will say: no gate stands between the push and it, and its checks are main's
