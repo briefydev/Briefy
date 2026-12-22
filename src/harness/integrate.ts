@@ -18,7 +18,6 @@ import type { TaskRow } from '../memory/store.js';
 export type Landing = { readonly kind: 'landed' } | { readonly kind: 'conflict'; readonly files: readonly string[] };
 
 const ERROR_TAIL = 2;
-const FILES_SHOWN = 12;
 
 /** The goal's own checkout, branched at the repo's HEAD when the plan is approved: every task starts from here, so
  *  a dependent inherits its predecessors' commits and not only their summary (§11m). Its branch is named after
@@ -89,7 +88,7 @@ export const landBranch = (goal: Worktree, branch: string, message: string): Pro
     if (merged.ok) return (await isLanded(goal, branch)) ? ok({ kind: 'landed' }) : err(`the goal branch ${goal.branch} does not hold ${branch}; landing was not recorded`);
     const files = await unmerged(goal);
     await restore(goal);
-    if (files.length > 0) return ok({ kind: 'conflict', files: files.slice(0, FILES_SHOWN) });
+    if (files.length > 0) return ok({ kind: 'conflict', files });
     return err(merged.error.message.split('\n').slice(-ERROR_TAIL).join(' ').trim());
   });
 });

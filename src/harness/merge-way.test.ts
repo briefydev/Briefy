@@ -199,7 +199,7 @@ describe('a landing message the repo’s commit-msg hook refuses', () => {
     ['g157', "Land the goal's work", 'goal'],
   ] as const)('lands with only what it does, in words, after the hook refuses the short subject: %s', async (id, numbered, kind) => {
     const subject = kind === 'goal' ? `Fix ${vendor}` : `Fixed ${vendor}`;
-    const message = `${landingMessage(id, `Fix ${vendor}. Keep #7 and #203 in view.`, kind === 'goal' ? `#7 done: Fixed ${vendor}` : `Fixed ${vendor}`)}\n${BRIEFY_COAUTHOR}`;
+    const message = `${landingMessage(id, `Fix ${vendor}. Keep #7 and #203 in view.`, kind === 'goal' ? `- Fixed ${vendor}` : `Fixed ${vendor}`)}\n${BRIEFY_COAUTHOR}`;
     const asked: string[] = [];
     const { repo, landed } = await citedUnderOwnHook(kind, message, recordingGit(asked));
     expect(lastMessage(repo)).toBe(`${numbered}\n\nR6, R9. M11.\n\nBriefy-Task: ${id}\n${BRIEFY_COAUTHOR}`);
@@ -209,7 +209,7 @@ describe('a landing message the repo’s commit-msg hook refuses', () => {
   });
 
   it('under this repo’s own hook: a goal’s merge commit lands with the subject cut to 50, its trace, and the IDs its commits cite', async () => {
-    const message = landingMessage('g1', 'Hold every landing to the hook of the repo it lands in. Name nothing else.', '#212 done: Quote the 🤖 footer · #213 done: Keep the rest');
+    const message = landingMessage('g1', 'Hold every landing to the hook of the repo it lands in. Name nothing else.', '- Quote the 🤖 footer\n- Keep the rest');
     expect(message).toBe('Hold every landing to the hook of the repo it lands in\n\n- Quote the 🤖 footer\n- Keep the rest\n\nBriefy-Task: g1');
     // Refused for its words (R18), the message whole with its IDs is refused too, and it lands in short.
     const { repo, landed } = await citedUnderOwnHook('goal', message);

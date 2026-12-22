@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { err, ok } from '../core/result.js';
 import { commitFiles, fixtureRepo, gitIn, headSha } from '../workers/fixture.js';
 import { ownHomeEach } from '../workers/home-fixture.js';
@@ -119,6 +119,18 @@ describe('keep', () => {
     expect(gitIn(cwd, ['rev-parse', 'main'])).toBe(base);
     expect(keptLine(kept)).toContain((sha ?? '').slice(0, 8));
   });
+  // Long names, so the listing is past Node's own 1 MiB for a program's answer, and the paths past a command line's room.
+  it.each([undefined, { message: 'Keep the reported change', told: (): void => undefined }])('keeps the work of a task that made thousands of files: %o', async (reported) => {
+    const { cwd, base } = await leftWith({ 'a.txt': 'a2\n' });
+    const deep = join(cwd, ...Array.from({ length: 4 }, () => 'd'.repeat(200)));
+    mkdirSync(deep, { recursive: true });
+    for (let i = 0; i < 2600; i += 1) writeFileSync(join(deep, `f${String(i)}.txt`), 'x\n');
+    const kept = await keep(cwd, '7', reported);
+    expect(kept).toEqual(ok(headSha(cwd)));
+    expect(gitIn(cwd, ['diff', '--shortstat', `${base}..HEAD`])).toContain('2601 files changed');
+    expect(gitIn(cwd, ['status', '--porcelain'])).toBe('');
+  }, 60_000);
+
   it('leaves secret-named files out, named in the message, and stops with the file named where one holds a key Briefy holds', async () => {
     const { cwd } = await leftWith({ 'a.txt': 'a2\n', '.env': 'PORT=1\n', 'server.key': 'fixture\n', 'test-credentials.json': '{}\n' });
     gitIn(cwd, ['add', '.env']);

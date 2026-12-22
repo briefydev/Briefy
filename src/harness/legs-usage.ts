@@ -38,7 +38,7 @@ const takeTools = (p: Progress): number => {
 };
 
 /** A served call is a billing fact, not a new assignment: it may predate a live switch or belong to the tester.
- *  Keep the current worker's saved model; learn the served model only when no model was assigned. */
+ *  Keep the current worker's saved model; learn the model it ran on only when none was assigned. */
 const assignedModel = (store: Store, p: Progress, served: string | null): Pick<TaskPatch, 'model'> => {
   const row = routingRow(store, p.taskId);
   if (row === undefined) return {};
@@ -49,13 +49,14 @@ const assignedModel = (store: Store, p: Progress, served: string | null): Pick<T
   return model === null ? {} : { model };
 };
 
+const askedOf = (p: Progress, ev: { readonly asked?: string }): string | null => ev.asked ?? p.lease.model;
 const recordUsage = (o: Pick<TaskRunnerOptions, 'store' | 'bus'>, p: Progress, ev: Extract<WorkerEvent, { type: 'usage' }>): void => {
   const taskId = p.taskId, workerId = p.lease.worker.id;
   if (ev.invocationMetered !== undefined) {
     const saved = o.store.invocationTools(ev.invocationMetered, takeTools(p));
     if (!rowSaved(o.bus, taskId, saved)) throw saved.error;
   } else if (ev.nativeMetered === undefined) {
-    const saved = o.store.addUsage({ taskId, workerId, path: 'worker', role: p.role, ...ev.usage, costUsd: ev.costUsd, model: ev.model ?? '', toolCalls: takeTools(p), ...(ev.sourceKey === undefined ? {} : { sourceKey: ev.sourceKey }), ...(ev.settlement === undefined ? {} : { settlement: ev.settlement }), ...legTag(p) });
+    const saved = o.store.addUsage({ taskId, workerId, path: 'worker', role: p.role, ...ev.usage, costUsd: ev.costUsd, model: ev.model ?? '', askedModel: askedOf(p, ev), toolCalls: takeTools(p), ...(ev.sourceKey === undefined ? {} : { sourceKey: ev.sourceKey }), ...(ev.settlement === undefined ? {} : { settlement: ev.settlement }), ...legTag(p) });
     if (!rowSaved(o.bus, taskId, saved)) throw saved.error;
   } else {
     const saved = o.store.nativeUsageTools(ev.nativeMetered, { taskId, workerId, path: 'worker', role: p.role }, toolsSince.get(p.lease.worker) ?? 0);
@@ -73,7 +74,7 @@ export const relayUsage = (o: Pick<TaskRunnerOptions, 'store' | 'bus'>, p: Progr
     o.store.updateTask(taskId, { contextTokens: ev.contextTokens, ...assignedModel(o.store, p, ev.model) });
     return;
   }
-  o.bus.emit({ type: 'worker.usage', taskId, workerId, usage: ev.usage, contextTokens: ev.contextTokens ?? 0, costUsd: ev.costUsd, model: ev.model, window: ev.window });
+  o.bus.emit({ type: 'worker.usage', taskId, workerId, usage: ev.usage, contextTokens: ev.contextTokens ?? 0, costUsd: ev.costUsd, model: ev.model, ...(ev.asked === undefined ? {} : { asked: ev.asked }), window: ev.window });
   recordUsage(o, p, ev);
-  o.store.updateTask(taskId, { contextTokens: ev.contextTokens ?? 0, costUsd: spentOnTask(o.store, taskId).costUsd, ...assignedModel(o.store, p, ev.model) });
+  o.store.updateTask(taskId, { contextTokens: ev.contextTokens ?? 0, costUsd: spentOnTask(o.store, taskId).costUsd, ...assignedModel(o.store, p, ev.model ?? ev.asked ?? null) });
 };

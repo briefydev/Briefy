@@ -1,7 +1,7 @@
 // **The CLI's own calls, in Briefy's words**: what a call is on every path, how the chat pane draws it, and how it is
 // named while the model is still writing it. Apart from the whole harness (`claude-own.ts`) because a worker's stream
 // reader names its calls here too (`workers/claude-stream.ts`), and a worker module must load without the chat's
-// harness: that one runs the folder's tests (`claude-checked.ts`), which loads the daemon's side and, through it,
+// harness: that one opens Briefy's door (`harness/own-door.ts`), which loads the daemon's side and, through it,
 // `workers/index.ts` — while the worker module that asked is still half loaded.
 import { isObject } from '../core/schema.js';
 import { changeLines, ownNaming, type Naming } from './calling.js';
@@ -46,7 +46,7 @@ export const shownOf = (tool: string, input: Readonly<Record<string, unknown>>, 
   const drawn = DRAWN[tool]?.(input);
   if (drawn !== undefined) return drawn;
   const call = ownCallOf(tool, input);
-  if (call.kind === 'shell') return { name: 'shell', input: { command: call.command, ...(tool === 'Monitor' ? { background: true } : {}) } };
+  if (call.kind === 'shell') return { name: 'shell', input: { command: call.command, ...(tool === 'Monitor' || call.background === true ? { background: true } : {}) } };
   if (call.kind === 'edit') return { name: 'edit', input: { path: shownPath(cwd, call.path) } };
   if (call.kind === 'read') return { name: 'read_file', input: { path: shownPath(cwd, call.path) } };
   return { name: tool.toLowerCase(), input };

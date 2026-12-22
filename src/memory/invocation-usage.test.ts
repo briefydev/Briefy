@@ -25,6 +25,20 @@ const twoBegun = (path?: string): ReturnType<typeof freshStore> => {
   return store;
 };
 
+describe('the model an invocation is booked under', () => {
+  it('is the one its vendor named, whenever it did, and never the one it was sent to', () => {
+    const store = twoBegun();
+    const usage = { input: 10, output: 5, cacheRead: 0, cacheWrite: 0 };
+    const rows = (): unknown => { const read = store.usage({}); return read.ok && read.value.map((r) => [r.model, r.askedModel]); };
+    expect(store.observeInvocation('one', { usage, completeness: 'partial', terminal: false }).ok).toBe(true);
+    expect(rows()).toEqual([['', 'test']]);
+    expect(store.observeInvocation('one', { usage, completeness: 'complete', terminal: true, model: 'served' }).ok).toBe(true);
+    expect(store.observeInvocation('two', { usage, completeness: 'complete', terminal: true, askedModel: 'its thread’s own' }).ok).toBe(true);
+    expect(rows()).toEqual([['served', undefined], ['', 'its thread’s own']]);
+    store.close();
+  });
+});
+
 describe('invocation and work request identities', () => {
   it('does not grant an existing invocation again and refuses changed identity', () => {
     const store = freshStore(), asked = start(root(store));

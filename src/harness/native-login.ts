@@ -2,6 +2,7 @@
 import { ONE_WEEK, type NativeUsage } from '../core/meter.js';
 import { err, ok, type Result } from '../core/result.js';
 import { localMinute } from '../core/time.js';
+import { faulted } from '../core/fault.js';
 import { NATIVE_REFUSED, nativeUnread, usageUntil } from '../core/words.js';
 import { stopNativeOwner } from '../providers/native-owner.js';
 import { nativeSession } from '../providers/native-session.js';
@@ -136,7 +137,7 @@ export const nativeLogin = (d: Deps): NativeControl => {
       const refreshed = await reading;
       if (!refreshed.ok) { showProblem(refreshed.error); return refreshed; }
       const why = stopped();
-      if (why !== null) { showProblem(why); return err(why); }
+      if (why !== null) { showProblem(why); return limits.ordinary === false || limits.spendStopped ? faulted(why, { cause: { kind: 'limit', resetsAt: reopens() } }) : err(why); }
       notice ??= headsUp().finally(() => { notice = null; });
       problem = ''; d.asker.withdraw(PROBLEM);
       return ok(undefined);

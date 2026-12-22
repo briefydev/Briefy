@@ -27,6 +27,7 @@ import { attempt, ok, tryCatch, type Result } from '../core/result.js';
 import type { Compiled } from '../memory/compile.js';
 import { daemonGit } from './daemon-git.js';
 import { withShared, type Installed } from './deps.js';
+import { wholeWritten } from './jail-written.js';
 
 /** The names that are one file on this disk — one name alone where none shares its file — and that file's bytes at
  *  the cut. `at`: the commit the checkout was cut at, whose tree its index then held. */
@@ -91,7 +92,7 @@ const rawOf = async (file: string): Promise<string> => {
     const to = await tryCatch(() => readlink(file));
     return to.ok ? `link:${to.value}` : GONE;
   }
-  const bytes = await tryCatch(() => readFile(file));
+  const bytes = await tryCatch(() => wholeWritten(file));
   return bytes.ok ? createHash('sha256').update(bytes.value).digest('hex') : GONE;
 };
 

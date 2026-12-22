@@ -23,7 +23,6 @@ import type { AdapterId } from '../workers/adapter.js';
 import { doorsFull, lookDoors } from '../workers/env.js';
 import type { Quota } from './quota.js';
 import type { Assign, AssignTask, Placement } from './assign.js';
-import { isFixLine } from './fix-line.js';
 import { closedUnknown } from './spend-reservations.js';
 import { requestOfTask } from './task-request.js';
 import { log } from '../core/log.js';
@@ -129,7 +128,7 @@ export type Gate = {
 const rankOf = (store: Store, taskId: string, asked?: Rank): Rank => {
   const row = taskIn(store, taskId);
   if (asked === 'first' || row === undefined) return asked ?? 'build';
-  return asked === 'review' || row.reviewOf !== null || isFixLine(row.brief) ? 'review' : 'build';
+  return asked === 'review' || row.reviewOf !== null ? 'review' : 'build';
 };
 
 /** The command that lifts the day's ceiling (`/budget day`): a whole dollar past what the day's one token line needs

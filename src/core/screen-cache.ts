@@ -2,7 +2,7 @@
 // and a different size, theme, colour depth, or a day-old picture starts from nothing. Kept on the jobs thread (scale
 // step 1): checked cell by cell and written there, never on the daemon's loop, and the client sends the picture as one
 // string (`frame`), so the loop parses one value, not a hundred thousand cells.
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -46,8 +46,8 @@ export const keepScreen = (input: unknown): Result<string, string> => {
     mkdirSync(directory(), { recursive: true, mode: 0o700 });
     const folder = folderOf(parsed.data.folder);
     const file = fileOf(folder);
-    const temporary = `${file}.${String(process.pid)}.new`;
-    writeFileSync(temporary, JSON.stringify({ ...parsed.data, folder, at: Date.now() }), { mode: OWNER_ONLY });
+    const temporary = `${file}.${randomUUID()}.new`;
+    writeFileSync(temporary, JSON.stringify({ ...parsed.data, folder, at: Date.now() }), { mode: OWNER_ONLY, flag: 'wx' });
     renameSync(temporary, file);
   });
   return written.ok ? ok('kept') : err(written.error.message);

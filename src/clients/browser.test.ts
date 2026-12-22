@@ -325,8 +325,7 @@ describe('createBrowserLink', () => {
     // The person picks Brave (asked which, 2026-09-24): it is driven, and Chrome in front no longer takes it back.
     expect(s.link.browsers()).toEqual(['Google Chrome', 'Brave']);
     expect(s.link.drive('Brave')).toBe(true);
-    await NEXT(BEAT_MS * 2);
-    expect(s.link.status().tabs).toBe(2);
+    await expect.poll(() => s.link.status().tabs).toBe(2);
     await front(chrome);
     expect(s.link.status().tabs).toBe(2);
     expect(s.link.drive('Safari')).toBe(false);

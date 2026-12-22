@@ -456,7 +456,6 @@ describe('the reviewer’s existing assignment order', () => {
     ]);
     expect(workNamed('g7', 'One task. Make the rate limiter read its window from the config file. More detail.\nAccept: WHEN asked, THE SYSTEM SHALL comply')).toBe('“Make the rate limiter read its window from the config file”');
     expect(workNamed('g7', '')).toBe('“g7”');
-    expect(workNamed('7', 'Read the code and plan goal g7')).toBe('“Plan”');
     expect(() => workNamed(of, '', { ...r.h.store, task: () => err(new Error('task unavailable')) })).toThrow('task unavailable');
     expect(() => workNamed('g99', '', { ...r.h.store, goal: () => err(new Error('work unavailable')) })).toThrow('work unavailable');
     expect(() => workNamed('g99', '', { ...r.h.store, tasks: () => err(new Error('tasks unavailable')) })).toThrow('tasks unavailable');
@@ -496,7 +495,7 @@ describe('the reviewer’s existing assignment order', () => {
       consent: { word: () => 'move', ask: () => undefined }, allowsModel: guard.allowsModel, stopped: () => false, say: () => undefined, problem: () => undefined,
       move: (p, model) => { moves.push(model); return Promise.resolve(ok({ ...p, lease: { ...p.lease, model } })); },
     });
-    const turn = vi.fn((p: Going): Promise<Leg> => Promise.resolve({ output: null, error: p.lease.model === 'gpt-5.5' ? '529 overloaded' : null, touched: false, contextTokens: null, window: null, spent: { raw: 0, weighted: 0, cacheRatio: 1 } }));
+    const turn = vi.fn((p: Going): Promise<Leg> => Promise.resolve({ output: null, error: p.lease.model === 'gpt-5.5' ? '529 overloaded' : null, cause: p.lease.model === 'gpt-5.5' ? { kind: 'capacity' } : undefined, touched: false, contextTokens: null, window: null, spent: { raw: 0, weighted: 0, cacheRatio: 1 } }));
     const running = capacity.run({ taskId: id, lease: { adapter: 'raw-openai', model: 'gpt-5.5' } }, 'review', turn);
     await vi.runAllTimersAsync();
     const result = await running;

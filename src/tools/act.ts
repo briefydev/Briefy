@@ -53,7 +53,7 @@ const TAKES_ID: ReadonlySet<Verb> = new Set(['kill', 'pause', 'resume', 'drop', 
 
 // The fifth walk, 2026-11-29: the owner wrote why a held task could go on in a plain line; the chat resumed it in its own
 // words, the door refused them as Briefy's, and the chat said "send /resume 15 yourself". The door stays shut to Briefy's
-// words (`retry-limits.ts resumeVerdict`); the owner's go through where the chat passes them as typed (`tell-card.ts ownWords`).
+// words; the owner's go through where the chat passes them as typed (`tell-card.ts ownWords`).
 const HELP = [
   'kill/pause/resume a task (id, or all; resume text: what holds now, when its brief was wrong; for a task that waits for the user’s word, each line of theirs whole, exactly as they typed them, never yours) · drop a task (branch, PR, checkout) · merge a done task',
   '· pr pushes a done task or goal, opens its pull request, and on full-auto merges it once its checks are green',
@@ -108,7 +108,8 @@ export const act = defineTool({
   schema: z.object({ verb: z.enum(VERBS), id: z.string().default('').describe('the task or goal id (77, g3) or all — required for every verb but mode, audit, show and undo'), text: z.string().default('').describe('the words for tell, the dial for mode, the path for show') }),
   permission: 'read',
   cost: 'free',
-  permissionOf: (input) => PERMISSION[input.verb],
+  // Its answer to the question this turn was given is the turn's own words, no act: a card would ask the person what the chat was asked first.
+  permissionOf: (input, place) => (input.verb === 'tell' && place?.answering?.(input.id.trim().replace(/^#/u, '')) === true ? 'read' : PERMISSION[input.verb]),
   asked: (input) => askedOf(input),
   recovers: (input) => (input.verb === 'resume' ? input.id.trim().replace(/^#/u, '') : null),
   handler: async (input, ctx) => {

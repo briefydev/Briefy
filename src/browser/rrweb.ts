@@ -38,11 +38,13 @@ type N = { readonly id: number; readonly type: number; readonly tag: string; rea
 
 const INPUT_ROLE: Readonly<Record<string, string>> = { checkbox: 'checkbox', radio: 'radio', submit: 'button', button: 'button', reset: 'button', image: 'button', range: 'slider', number: 'spinbutton', search: 'searchbox' };
 const TAG_ROLE: Readonly<Record<string, string>> = { a: 'link', button: 'button', textarea: 'textbox', select: 'combobox', img: 'img', main: 'main', nav: 'nav', header: 'header', footer: 'footer', aside: 'aside', form: 'form', dialog: 'dialog' };
-const BLOCK: ReadonlySet<string> = new Set(['p', 'div', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'br', 'section', 'article', 'blockquote', 'dt', 'dd', 'dl', 'ul', 'ol', 'table', 'thead', 'tbody', 'tfoot', 'hr', 'details', 'summary', 'figure', 'figcaption', 'main', 'header', 'footer', 'form', 'fieldset']);
+const BLOCK: ReadonlySet<string> = new Set(['p', 'div', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'br', 'section', 'article', 'blockquote', 'dt', 'dd', 'dl', 'ul', 'ol', 'table', 'thead', 'tbody', 'tfoot', 'hr', 'details', 'summary', 'figure', 'figcaption', 'main', 'header', 'footer', 'aside', 'form', 'fieldset']);
 const SPACED: ReadonlySet<string> = new Set(['a', 'button', 'label', 'input', 'select', 'textarea', 'img', 'td', 'th', 'option']);
 const NOISE: ReadonlySet<string> = new Set(['script', 'style', 'noscript', 'template', 'svg', 'head']);
-const CHROME: ReadonlySet<string> = new Set(['nav', 'header', 'footer', 'aside']);
-const CHROME_ROLE: ReadonlySet<string> = new Set(['navigation', 'banner', 'contentinfo', 'complementary']);
+const CHROME: ReadonlySet<string> = new Set(['header', 'footer', 'aside']);
+const CHROME_ROLE: ReadonlySet<string> = new Set(['banner', 'contentinfo', 'complementary']);
+/** A header, footer or aside inside one of these is its content, not the page's chrome (`extension/content-words.ts`). */
+const CONTENT: ReadonlySet<string> = new Set(['article', 'section', 'main']);
 const HEADING = /^h[1-6]$/u;
 const LANDMARK: ReadonlySet<string> = new Set(['main', 'nav', 'header', 'footer', 'aside', 'form', 'dialog']);
 const PRESS: ReadonlySet<string> = new Set(['submit', 'button', 'reset']);
@@ -256,7 +258,12 @@ export const createDoc = (): Doc => {
   };
 
   const cells = (row: N): string[] => row.children.filter((c) => c.tag === 'th' || c.tag === 'td').map((c) => collapse(wordsOf(c, null)));
-  const chrome = (n: N, o: { readonly inMain: boolean }): boolean => NOISE.has(n.tag) || hidden(n) || (o.inMain ? n.tag === 'nav' || n.tag === 'aside' || n.attrs.get('role') === 'navigation' || n.attrs.get('role') === 'complementary' : CHROME.has(n.tag) || CHROME_ROLE.has(n.attrs.get('role') ?? ''));
+  const inContent = (n: N): boolean => n.parent !== null && (CONTENT.has(n.parent.tag) || CONTENT.has(n.parent.attrs.get('role') ?? '') || inContent(n.parent));
+  const chrome = (n: N): boolean => {
+    const role = n.attrs.get('role') ?? '';
+    if (NOISE.has(n.tag) || hidden(n) || n.tag === 'nav' || role === 'navigation') return true;
+    return (CHROME.has(n.tag) || CHROME_ROLE.has(role)) && !inContent(n);
+  };
   const lines = (): readonly string[] => {
     if (root === null) return [];
     const body = find(root, (x) => x.tag === 'body');
@@ -275,7 +282,7 @@ export const createDoc = (): Doc => {
         current += n.text;
         return;
       }
-      if (!isElement(n) || chrome(n, { inMain: main !== null })) return;
+      if (!isElement(n) || chrome(n)) return;
       const whole = n.tag === 'tr' ? [cells(n).join(' | ')] : n.tag === 'pre' ? wordsOf(n, null).split('\n').filter((l) => l.trim() !== '') : null;
       const block = whole !== null || BLOCK.has(n.tag);
       const edge = (): void => {

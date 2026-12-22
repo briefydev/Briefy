@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { err, ok } from '../core/result.js';
-import { answerAsk, FACTS_ENV, watchAsks, type BrowserAsk } from '../workers/browser-asks.js';
+import { answerAsk, FACTS_ENV, factsEnv, watchAsks, type BrowserAsk } from '../workers/browser-asks.js';
 import type { BrowserAccess } from '../workers/browser-tool.js';
 import { workerDrive } from '../drive/worker.js';
 import { fakeSession, tempDir } from '../workers/fixture.js';
@@ -33,7 +33,7 @@ describe('briefy browser …', () => {
     const access = browserAccessFixture({ session: () => Promise.resolve(ok(session)), gate: () => (allowed ? { card: () => Promise.resolve(null), line: 'use the test page' } : null) });
     const watch = watchAsks(facts, (ask, signal) => answerAsk(access, ask, signal));
     const cli = fileURLToPath(new URL('../cli.ts', import.meta.url));
-    const child = spawn(process.execPath, [cli, 'browser', 'act', '--stdio'], { env: { ...process.env, BRIEFY_HOME: home, [FACTS_ENV]: facts }, stdio: 'pipe' });
+    const child = spawn(process.execPath, [cli, 'browser', 'act', '--stdio'], { env: { ...process.env, BRIEFY_HOME: home, ...factsEnv(facts) }, stdio: 'pipe' });
     const closed = once(child, 'close');
     const lines = createInterface({ input: child.stdout });
     const replies = lines[Symbol.asyncIterator]();

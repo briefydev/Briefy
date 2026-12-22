@@ -13,7 +13,7 @@ const read = (v: unknown): NativeTokens | null => {
   const n = parsed.data;
   return { inputTokens: n.inputTokens, outputTokens: n.outputTokens, cachedInputTokens: n.cachedInputTokens ?? 0, cacheWriteInputTokens: n.cacheWriteInputTokens, ...(n.cachedInputTokens === undefined ? { cacheKnown: false } : {}), ...(n.totalTokens === undefined ? {} : { totalTokens: n.totalTokens }), ...(n.reasoningOutputTokens === undefined ? {} : { reasoningOutputTokens: n.reasoningOutputTokens }) };
 };
-type Facts = { readonly before: NativeTokens | null; readonly fresh: boolean; readonly model: string | null };
+type Facts = { readonly before: NativeTokens | null; readonly fresh: boolean; readonly askedModel: string | null };
 type Recipient = { readonly sink: NativeUsageSink; readonly facts: Facts; readonly failed: () => void; seen: boolean };
 export type NativeMeter = { readonly begin: (sink: NativeUsageSink, facts: Facts, failed: () => void) => (turnId: string) => void; readonly finish: (id: string) => void; readonly unsettled: () => boolean; readonly reconcile: () => boolean; /** Settles once the turn begun last has a usage observation or has ended: cutting it sooner leaves usage nobody can learn. */ readonly metered: () => Promise<void>; readonly close: () => void };
 
@@ -22,7 +22,7 @@ export const nativeMeter = (lease: Pick<NativeLease, 'id' | 'server'>, profile: 
   const rerouted = new Set<string>();
   const ended = new Set<string>();
   const failures = new Map<string, { readonly recipient: Recipient; readonly observation: NativeUsageObservation }>();
-  let fallback: Recipient = { sink: initial, facts: { before: null, fresh: false, model: null }, failed: () => undefined, seen: false };
+  let fallback: Recipient = { sink: initial, facts: { before: null, fresh: false, askedModel: null }, failed: () => undefined, seen: false };
   let pending: NativeUsageObservation[] = [];
   let awaiting = false;
   let live: Recipient | null = null;
@@ -48,21 +48,21 @@ export const nativeMeter = (lease: Pick<NativeLease, 'id' | 'server'>, profile: 
   };
   const finish = (id: string): void => {
     const recipient = turns.get(id);
-    if (recipient === undefined) { send(fallback, { profile, threadId: lease.id, turnId: id, total: null, last: null, before: null, fresh: false, model: null, mapped: false, reason: 'native turn ended without a usage observation' }); return; }
+    if (recipient === undefined) { send(fallback, { profile, threadId: lease.id, turnId: id, total: null, last: null, before: null, fresh: false, askedModel: null, mapped: false, reason: 'native turn ended without a usage observation' }); return; }
     const reason = !ended.has(id) ? 'native observation ended without confirmed remote turn completion' : !recipient.seen ? 'native turn ended without a usage observation' : '';
     if (reason !== '') send(recipient, { profile, threadId: lease.id, turnId: id, total: null, last: null, ...recipient.facts, mapped: true, reason });
   };
   const modelChanged = (id: string): void => {
     rerouted.add(id);
     const known = turns.get(id), recipient = known ?? fallback;
-    const facts = known?.facts ?? { before: null, fresh: false, model: null };
+    const facts = known?.facts ?? { before: null, fresh: false, askedModel: null };
     send(recipient, { profile, threadId: lease.id, turnId: id, total: null, last: null, ...facts, mapped: known !== undefined, reason: NATIVE_USAGE_MODEL });
   };
   const observed = (params: Readonly<Record<string, unknown>>): void => {
     const u = params['tokenUsage'], turnId = params['turnId'];
     const validSource = params['threadId'] === lease.id && typeof turnId === 'string' && turnId !== '';
     const usage = isObject(u) ? u : {};
-    deliver({ profile, threadId: lease.id, turnId: typeof turnId === 'string' ? turnId : '', total: read(usage['total']), last: read(usage['last']), before: null, fresh: false, model: null, mapped: false, reason: validSource ? '' : 'native usage source identity is missing or mismatched' });
+    deliver({ profile, threadId: lease.id, turnId: typeof turnId === 'string' ? turnId : '', total: read(usage['total']), last: read(usage['last']), before: null, fresh: false, askedModel: null, mapped: false, reason: validSource ? '' : 'native usage source identity is missing or mismatched' });
   };
   const off = lease.server.listen(lease.id, (notice) => {
     if (notice.method === 'model/rerouted' && typeof notice.params['turnId'] === 'string') modelChanged(notice.params['turnId']);

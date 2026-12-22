@@ -1,4 +1,5 @@
 // One ACP connection for installed CLIs. The CLI owns its login; Briefy speaks only JSON-RPC and its own MCP.
+import { withCause, type Cause } from '../core/fault.js';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
@@ -49,8 +50,12 @@ export const acpCandidates = (ctx: CandidateContext): Candidate[] => FRONTS.flat
 
 /** `alone`: asked with no tools of Briefy's and no turn behind it, as a pick's one-word check is (`answers.ts`). */
 type Options = CliTurnOptions & { readonly alone?: true; readonly bin: string; readonly args: readonly string[]; readonly cwd: string; readonly prefix: string; readonly own?: OwnDoor };
+/** An agent's own error answer, with its code: the protocol keeps one for an agent that must sign in first. */
+class AcpError extends Error { constructor(said: string, readonly code: number | undefined) { super(said); this.name = 'Error'; } }
+const AUTH_REQUIRED = -32000;
+const causeOf = (error: unknown): Cause | undefined => (error instanceof AcpError && error.code === AUTH_REQUIRED ? { kind: 'login' } : undefined);
 const object = z.record(z.string(), z.unknown());
-const message = z.object({ jsonrpc: z.literal('2.0'), id: z.union([z.number(), z.string()]).optional(), method: z.string().optional(), params: object.optional(), result: object.optional(), error: z.object({ message: z.string() }).optional() });
+const message = z.object({ jsonrpc: z.literal('2.0'), id: z.union([z.number(), z.string()]).optional(), method: z.string().optional(), params: object.optional(), result: object.optional(), error: z.object({ code: z.number().optional(), message: z.string() }).optional() });
 const update = z.object({ sessionId: z.string(), update: object });
 const textContent = z.object({ type: z.literal('text'), text: z.string() });
 /** What the agent says it reads in a prompt (ACP `initialize`): images only where `promptCapabilities.image` is true,
@@ -97,7 +102,7 @@ const connect = (child: ChildProcessWithoutNullStreams, hear: (method: string, p
     const p = typeof m.id === 'number' ? pending.get(m.id) : undefined;
     if (p === undefined) return;
     pending.delete(Number(m.id));
-    if (m.error !== undefined) p.reject(new Error(m.error.message));
+    if (m.error !== undefined) p.reject(new AcpError(m.error.message, m.error.code));
     else p.resolve(m.result ?? {});
   };
   const split = lineSplitter();
@@ -292,10 +297,10 @@ export const acpProvider = (o: Options): Provider => {
         ran.whole = true;
         at.heard = req.messages;
         feed.push({ type: 'done', usageKnown: false, usage: { ...EMPTY_USAGE, cacheKnown: false }, finish: result['stopReason'] === 'end_turn' ? 'stop' : 'unknown', providerTtftMs: null });
-      }).catch((error: unknown) => { feed.push({ type: 'error', message: String(error) }); }).finally(() => { feed.close(); });
+      }).catch((error: unknown) => { feed.push({ type: 'error', message: String(error), ...withCause(causeOf(error)) }); }).finally(() => { feed.close(); });
       yield* feed;
     } catch (error) {
-      yield { type: 'error', message: `ACP: ${String(error)}` };
+      yield { type: 'error', message: `ACP: ${String(error)}`, ...withCause(causeOf(error)) };
     } finally {
       abort.removeEventListener('abort', cancel);
       turn.own.close();

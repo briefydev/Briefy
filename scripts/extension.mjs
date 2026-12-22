@@ -1,24 +1,29 @@
 #!/usr/bin/env node
 // `npm run build:extension` — the extension as Chrome loads it, under `extension/dist` (T3). tsc only, no bundler:
-// the service worker, the options page and the side panel are ES modules Chrome runs as written, and the one thing they import is
-// the wire's *types* (`src/browser/protocol.ts`), which the compiler erases. tsc emits with the repo as its root so
-// that import resolves, so the build lands in a scratch directory first and only the extension's own files are
-// copied out, beside the manifest, the page and the vendored recorder (T7).
+// the service worker, the options page and the side panel are ES modules Chrome runs as written. From `src` they import
+// the wire's *types* (`src/browser/protocol.ts`), which the compiler erases, and the modules of `SHARED`, which are
+// copied in beside them. tsc emits with the repo as its root so those imports resolve, so the build lands in a scratch
+// directory first and only what the extension runs is copied out, beside the manifest, the page and the vendored
+// recorder (T7).
 //
 // Built only when a source is newer than the build (T31): every browser eval's stand calls this before its Chrome
 // opens, and the build empties `dist` first — four evals at once would hand a Chrome a half-copied folder. The
 // manifest is copied last and stamped with the build's own time, so it is the build's clock: a `dist` whose
-// manifest is at least as new as the newest source — the extension's files, its vendored recorder, the one file
-// it imports from `src` — is fresh; a build that died before the manifest landed is not.
+// manifest is at least as new as the newest source — the extension's files, its vendored recorder, the files it
+// imports from `src` — is fresh; a build that died before the manifest landed is not.
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ext = join(root, 'extension');
+/** The modules of `src` the extension runs, by their names there: each imports nothing itself. */
+const SHARED = ['core/fit'];
+/** An emitted file with its imports of `SHARED` pointed at the copies beside it. */
+const besideIt = (js) => SHARED.reduce((text, name) => text.replaceAll(`'../src/${name}.js'`, `'./${basename(name)}.js'`), js);
 // Firefox's build (2026-09-24, "any browser"): the same files beside a manifest of Firefox's own — a background page
 // that stays (a socket kept open is the pairing), its sidebar, its add-on id; loaded at about:debugging.
 const directories = (base) => ({ out: join(base, 'dist'), firefox: join(base, 'dist-firefox'), safari: join(base, 'dist-safari'), stamp: join(base, 'dist', 'manifest.json') });
@@ -38,9 +43,15 @@ const destination = (fallbackDir) => {
   }
 };
 
+/** The compiled modules the extension runs, its own and `SHARED`, put side by side in `out`. */
+const copyModules = (build, out) => {
+  for (const file of readdirSync(join(build, 'extension'))) writeFileSync(join(out, file), besideIt(readFileSync(join(build, 'extension', file), 'utf8')));
+  for (const name of SHARED) cpSync(join(build, 'src', `${name}.js`), join(out, `${basename(name)}.js`));
+};
+
 export const buildExtension = ({ fallbackDir } = {}) => {
   const checkout = directories(ext);
-  const sources = [...filesUnder(ext).filter((f) => ![checkout.out, checkout.firefox, checkout.safari].some((d) => f.startsWith(d + sep))), join(root, 'src', 'browser', 'protocol.ts')];
+  const sources = [...filesUnder(ext).filter((f) => ![checkout.out, checkout.firefox, checkout.safari].some((d) => f.startsWith(d + sep))), join(root, 'src', 'browser', 'protocol.ts'), ...SHARED.map((name) => join(root, 'src', `${name}.ts`))];
   if (existsSync(checkout.stamp) && existsSync(join(checkout.firefox, 'manifest.json')) && existsSync(join(checkout.safari, 'manifest.json')) && Math.max(...sources.map((f) => statSync(f).mtimeMs)) <= statSync(checkout.stamp).mtimeMs) {
     return { ...checkout, fresh: true };
   }
@@ -51,7 +62,7 @@ export const buildExtension = ({ fallbackDir } = {}) => {
     execFileSync(process.execPath, [join(root, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', ext, '--outDir', build], { stdio: ['ignore', 2, 2] });
     rmSync(out, { recursive: true, force: true });
     mkdirSync(out, { recursive: true });
-    for (const file of readdirSync(join(build, 'extension'))) cpSync(join(build, 'extension', file), join(out, file));
+    copyModules(build, out);
     for (const file of ['options.html', 'panel.html']) cpSync(join(ext, file), join(out, file));
     // The vendored recorder and its licence (T7), as they are: the worker loads the file into a page by its path.
     cpSync(join(ext, 'vendor'), join(out, 'vendor'), { recursive: true });

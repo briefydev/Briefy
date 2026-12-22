@@ -13,9 +13,10 @@
 // Only the repo's `briefy.id` can, at the attach that finds it again — and this sweep runs at boot, before any. A
 // stopped task's checkout keeps its row pointing at it and may hold the only copy of its work (`heldCheckouts`), so
 // its root waits for the owner's word; the spares and the checkouts no row names are pure disk, and still go.
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { tryCatch } from '../core/result.js';
+import { wholeWritten } from '../workers/jail-written.js';
 import { heldUnder, type Held } from './repo-holdings.js';
 import { sweptWhole } from '../workers/gone-whole.js';
 
@@ -25,8 +26,8 @@ const GITDIR = /^gitdir: (.+?)\/\.git\/worktrees\//mu;
 
 /** The repo each checkout under `dir` names, walking branch-shaped folders until one holds a `.git` file. */
 const reposUnder = async (dir: string, depth: number): Promise<readonly string[]> => {
-  const git = await tryCatch(() => readFile(join(dir, '.git'), 'utf8'));
-  if (git.ok) return [GITDIR.exec(git.value)?.[1] ?? ''];
+  const git = await tryCatch(() => wholeWritten(join(dir, '.git')));
+  if (git.ok) return [GITDIR.exec(String(git.value))?.[1] ?? ''];
   if (depth === 0) return [];
   const entries = await tryCatch(() => readdir(dir, { withFileTypes: true }));
   if (!entries.ok) return [];

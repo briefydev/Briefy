@@ -6,6 +6,7 @@ import { isAbsolute, join, normalize } from 'node:path';
 import { z } from 'zod';
 import { isObject } from '../core/schema.js';
 import type { SessionInfo } from './adapter.js';
+import { wholeWritten } from './jail-written.js';
 
 const SUFFIX = '.jsonl';
 /** Installed sdk.mjs Tc: long project keys keep 200 encoded characters and a hash suffix. */
@@ -32,9 +33,15 @@ const saidIn = (row: Row): string => {
   return Array.isArray(content) ? content.map((b) => (isObject(b) && typeof b['text'] === 'string' ? b['text'] : '')).join('') : '';
 };
 
+/** A transcript: one of yours wherever it is kept, or one in a worker's home, where what is no file of its CLI's reads as
+ *  empty (`jail-written.ts`). */
+type Transcript = { readonly id: string; readonly file: string; readonly yours: boolean };
+const bytesOf = (t: Transcript): Promise<Buffer | string> =>
+  t.yours ? readFile(t.file).catch(absent('')) : wholeWritten(t.file, Infinity).catch((cause: unknown) => (isObject(cause) && 'code' in cause && cause['code'] !== 'ELOOP' ? absent('')(cause) : ''));
+
 /** Lines of a JSON-lines file, parsed; a line that does not parse is skipped. */
-const jsonLines = async (file: string): Promise<readonly Row[]> =>
-  (await readFile(file, 'utf8').catch(absent(''))).split('\n').flatMap((line): readonly Row[] => {
+const jsonLines = async (t: Transcript): Promise<readonly Row[]> =>
+  String(await bytesOf(t)).split('\n').flatMap((line): readonly Row[] => {
     const row = rowOf(line);
     return row === null ? [] : [row];
   });
@@ -55,11 +62,11 @@ const selectedFolder = (name: string, folders: ReadonlySet<string>): boolean => 
 /** A folder's entries by name (locale-independent UTF-16 order), or none. */
 const listed = async (dir: string): Promise<readonly string[]> => (await readdir(dir).catch(absent([]))).sort();
 
-/** The transcripts of the selected project folders in one CLI home, each with its session id. */
-const transcripts = async (dir: string, folders: ReadonlySet<string>): Promise<readonly (readonly [string, string])[]> => {
+/** The transcripts of the selected project folders in one CLI home. */
+const transcripts = async (dir: string, folders: ReadonlySet<string>, { yours }: Pick<Transcript, 'yours'>): Promise<readonly Transcript[]> => {
   const projects = join(dir, 'projects');
   const selected = (await listed(projects)).filter((name) => selectedFolder(name, folders));
-  const named = await Promise.all(selected.map(async (f) => (await listed(join(projects, f))).filter((n) => n.endsWith(SUFFIX)).map((n) => [n.slice(0, -SUFFIX.length), join(projects, f, n)] as const)));
+  const named = await Promise.all(selected.map(async (f) => (await listed(join(projects, f))).filter((n) => n.endsWith(SUFFIX)).map((n) => ({ id: n.slice(0, -SUFFIX.length), file: join(projects, f, n), yours }))));
   return named.flat();
 };
 
@@ -69,9 +76,10 @@ const sessionSummary = (rows: readonly Row[]): string => {
   return lastText(rows, 'customTitle') || lastText(rows, 'lastPrompt') || lastText(rows, 'summary') || (first === undefined ? '' : saidIn(first).trim());
 };
 
-const sessionIn = async (id: string, file: string, folders: ReadonlySet<string>): Promise<SessionInfo | null> => {
+const sessionIn = async (t: Transcript, folders: ReadonlySet<string>): Promise<SessionInfo | null> => {
+  const { id, file } = t;
   if (!sessionId.safeParse(id).success) return null;
-  const read = await Promise.all([jsonLines(file), stat(file)]).catch(absent(null));
+  const read = await Promise.all([jsonLines(t), stat(file)]).catch(absent(null));
   if (read === null) return null;
   const [rows, info] = read;
   const main = rows.filter((row) => row['isSidechain'] !== true);
@@ -90,8 +98,8 @@ export const claudeSessions = async (home: string, dirs: readonly string[], o: {
   if (dirs.length === 0) return [];
   const folders = new Set(dirs.map((dir) => normalize(dir)));
   const workers = workerRoot === undefined ? [] : (await listed(workerRoot)).filter((name) => name.startsWith('claude-code-') && !name.startsWith('claude-code-key-')).map((name) => join(workerRoot, name));
-  const files = (await Promise.all([home, ...workers].map((dir) => transcripts(dir, folders)))).flatMap((found) => [...found]);
-  const rows = await Promise.all(files.map(([id, file]) => sessionIn(id, file, folders)));
+  const files = (await Promise.all([home, ...workers].map((dir) => transcripts(dir, folders, { yours: dir === home })))).flat();
+  const rows = await Promise.all(files.map((t) => sessionIn(t, folders)));
   const latest = new Map<string, SessionInfo>();
   for (const row of rows.filter((row) => row !== null)) {
     const previous = latest.get(row.id);

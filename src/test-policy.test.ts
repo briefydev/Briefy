@@ -841,30 +841,38 @@ const WRITERS: ReadonlySet<string> = new Set(['writeFile', 'writeFileSync']);
 const makesNew = (call: ts.CallExpression): boolean =>
   call.arguments.some((a) => ts.isObjectLiteralExpression(a) && a.properties.some((p) => ts.isPropertyAssignment(p) && p.name.getText() === 'flag' && ts.isStringLiteral(p.initializer) && p.initializer.text === 'wx'));
 
-/** The names a file binds to the file system's writers: each writer it imports, and each module it imports whole. */
-const writerNames = (source: ts.SourceFile): { readonly named: ReadonlySet<string>; readonly spaces: ReadonlySet<string> } => {
+/** The names a file binds to some of the file system's calls: each of `calls` it imports, and each module it imports whole. */
+const fsNames = (source: ts.SourceFile, calls: ReadonlySet<string>): { readonly named: ReadonlySet<string>; readonly spaces: ReadonlySet<string> } => {
   const named = new Set<string>();
   const spaces = new Set<string>();
   for (const s of source.statements) {
     if (!ts.isImportDeclaration(s) || !ts.isStringLiteral(s.moduleSpecifier) || !FS_MODULES.has(bare(s.moduleSpecifier.text)) || s.importClause === undefined) continue;
-    for (const e of namedIn(s.importClause)) if (WRITERS.has(exportedAs(e))) named.add(e.name.text);
+    for (const e of namedIn(s.importClause)) if (calls.has(exportedAs(e))) named.add(e.name.text);
     for (const space of spacesIn(s.importClause)) spaces.add(space);
   }
   return { named, spaces };
 };
 
-/** How many times a file writes a file in place. */
-const directWrites = (file: string, text: string): number => {
+/** How many times a file makes one of `calls` on the file system, but those `passed` lets by. */
+const fsCalls = (file: string, text: string, calls: ReadonlySet<string>, passed: (call: ts.CallExpression) => boolean): number => {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-  const { named, spaces } = writerNames(source);
+  const { named, spaces } = fsNames(source, calls);
   if (named.size === 0 && spaces.size === 0) return 0;
-  const writes = (n: ts.Node): boolean => {
-    if (!ts.isCallExpression(n) || makesNew(n)) return false;
+  const made = (n: ts.Node): boolean => {
+    if (!ts.isCallExpression(n) || passed(n)) return false;
     const callee = n.expression;
     if (ts.isIdentifier(callee)) return named.has(callee.text);
-    return ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && spaces.has(callee.expression.text) && WRITERS.has(callee.name.text);
+    return ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && spaces.has(callee.expression.text) && calls.has(callee.name.text);
   };
-  return descendants(source).filter(writes).length;
+  return descendants(source).filter(made).length;
+};
+
+/** How many times a file writes a file in place. */
+const directWrites = (file: string, text: string): number => fsCalls(file, text, WRITERS, makesNew);
+
+/** Files that can only be written in place, each with why. */
+const IN_PLACE: Readonly<Record<string, { readonly writes: number; readonly why: string }>> = {
+  'src/harness/earlier-life.ts': { writes: 1, why: 'a log cut back while its writers hold it open to append: replaced, their next lines would go to the file taken away' },
 };
 
 /** What `count` finds in each product file, for the files where it finds any. */
@@ -892,7 +900,36 @@ describe('a file Briefy reads again is replaced whole, never written in place', 
   it('holds every product file to its count', () => {
     const counted = productCounts(directWrites);
     const kept = (file: string): Record<string, number> => z.record(z.string(), z.number()).parse(JSON.parse(readFileSync(file, 'utf8')));
-    expect(counted).toEqual({ ...kept('src/direct-writes.json'), ...kept('src/workers/direct-writes.json') });
+    const inPlace = Object.fromEntries(Object.entries(IN_PLACE).map(([file, { writes }]) => [file, writes]));
+    expect(counted).toEqual({ ...kept('src/direct-writes.json'), ...kept('src/workers/direct-writes.json'), ...inPlace });
+  });
+});
+
+// A worker writes its checkout, its home and its facts folder, so the daemon reads a file there through
+// `workers/jail-written.ts`, which takes a plain file alone. Every other read in these folders is counted here against
+// `plain-reads.json` (the worker adapters' folder keeps its own), under why it may be read as it is: a count that rises
+// or falls fails until it is written there.
+const READERS: ReadonlySet<string> = new Set(['readFile', 'readFileSync', 'createReadStream', 'open', 'openSync']);
+const READ_IN = /^src\/(?:core|harness|memory|workers)\//u;
+const CHECKED = 'src/workers/jail-written.ts';
+const plainReads = (file: string, text: string): number => (!READ_IN.test(file) || file === CHECKED ? 0 : fsCalls(file, text, READERS, () => false));
+
+describe('the daemon reads what a worker can write through one checked module (workers/jail-written.ts)', () => {
+  it('counts each other way of reading a file', () => {
+    const text = [
+      "import { open, readFile as take } from 'node:fs/promises';",
+      "import * as fs from 'node:fs';",
+      "await open('a', 'r'); await take('a'); fs.readFileSync('a'); fs.createReadStream('a');",
+      "await handle.readFile(); fs.statSync('a'); await wholeWritten('a');",
+    ].join('\n');
+    expect(plainReads('src/workers/x.ts', text)).toBe(4);
+    expect(plainReads('src/ui/x.ts', text)).toBe(0);
+  });
+
+  it('holds every other read to its count, each under its reason', () => {
+    const kept = (file: string): Record<string, number> =>
+      Object.fromEntries(Object.values(z.record(z.string().min(1), z.record(z.string(), z.number())).parse(JSON.parse(readFileSync(file, 'utf8')))).flatMap((files) => Object.entries(files)));
+    expect(productCounts(plainReads)).toEqual({ ...kept('src/plain-reads.json'), ...kept('src/workers/plain-reads.json') });
   });
 });
 

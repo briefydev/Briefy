@@ -3,6 +3,7 @@ import { parseBriefLine, type Mode } from '../core/intent.js';
 import type { EventBus } from '../core/events.js';
 import { workLabel } from '../core/goal.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
+import { filedAs } from '../memory/work-origin.js';
 import { clipPhrase, shownId, titleOf } from '../ui/work-title.js';
 import { splitSpec } from './spec.js';
 import type { ReviewerJob } from './review-session.js';
@@ -18,7 +19,7 @@ const reviewNamed = (what: string, about: string): string => {
 export const workNamed = (id: string, line: string, at?: Parameters<typeof titleOf>[1]): string => {
   const brief = splitSpec(line).line;
   const titles = at ?? {
-    tasks: { [id]: { brief, name: '', reviewOf: null, goal: '' } },
+    tasks: { [id]: { brief, name: '', reviewOf: null, goal: '', mode: '' } },
     goals: { [id]: brief },
   };
   return `“${shownId(workLabel(id), (key) => titleOf(key, titles))}”`;
@@ -47,7 +48,7 @@ export const nameFiled = (d: Filing, id: string, mode: Mode, o: Parameters<typeo
 };
 /** The filed row's name and link, said at its filing as `board.list` says them: the board never draws its prompt. */
 export const announceFiled = (d: Filing, id: string, row: { readonly line: string; readonly name: string; readonly start?: { readonly from?: string; readonly against?: string } }): void => {
-  const reviewOf = taskIn(d.store, id)?.reviewOf ?? null;
-  d.bus.emit({ type: 'task.created', taskId: id, brief: row.line, compiled: null, ...(row.start === undefined ? {} : { start: row.start }), ...(reviewOf === null ? {} : { reviewOf }) });
+  const filed = taskIn(d.store, id), reviewOf = filed?.reviewOf ?? null;
+  d.bus.emit({ type: 'task.created', taskId: id, brief: row.line, compiled: null, ...filedAs(filed), ...(row.start === undefined ? {} : { start: row.start }), ...(reviewOf === null ? {} : { reviewOf }) });
   if (row.name !== '') d.bus.emit({ type: 'task.renamed', taskId: id, name: row.name });
 };

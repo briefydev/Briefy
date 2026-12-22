@@ -16,7 +16,7 @@ import { credentialsHidden, isCredential, keptOutNow, type Known } from '../core
 import type { AdapterId } from '../workers/adapter.js';
 import { z } from 'zod';
 import { attempt, err, ok, type Result } from '../core/result.js';
-import type { Fault } from '../core/fault.js';
+import type { Cause, Fault } from '../core/fault.js';
 import { KEY_FROM, SHELL_KEYS, shellKeysIn } from './shell-keys.js';
 import { catalog, type Family } from './catalog.js';
 import { localDay, localHour } from '../core/time.js';
@@ -58,7 +58,7 @@ export type KeySpec = {
   /** The plan beside it (task row 125): the CLI that runs on it for tasks, its chat's family, and — for a plan whose vendor
    *  asks for it — its own page for your usage, put first when the plan's limit is reached (task row 126: OpenAI, "Make
    *  Manage usage the primary action", developers.openai.com/siwc/ui-ux-guidelines). */
-  readonly plan: { readonly adapter: string; readonly family: string; /** That vendor's installed CLI, as the chat lists it with own calls on (`index.ts candidates`): the family its rows are named under, and whether a row per model is the same CLI on the same login — a chat on this key goes there while the key is switched off (`front.ts planTwin`). */ readonly installed: { readonly family: string; readonly models: boolean }; readonly usage?: string; /** What a person calls the plan, and the limit it hit in the words its vendor says when its usage is spent (S206). */ readonly spent?: { readonly name: string; readonly limit: string; readonly words: RegExp } };
+  readonly plan: { readonly adapter: string; readonly family: string; /** That vendor's installed CLI, as the chat lists it with own calls on (`index.ts candidates`): the family its rows are named under, and whether a row per model is the same CLI on the same login — a chat on this key goes there while the key is switched off (`front.ts planTwin`). */ readonly installed: { readonly family: string; readonly models: boolean }; readonly usage?: string; /** What a person calls the plan, and the limit its vendor puts on its shared usage. */ readonly spent?: { readonly name: string; readonly limit: string } };
   /** The words its API says when the key's credit is gone. */
   readonly broke: RegExp;
   readonly limit?: { readonly words: RegExp; readonly page: string; readonly where: string };
@@ -68,19 +68,12 @@ export type KeySpec = {
 
 export const KEYS: readonly KeySpec[] = [
   { vendor: 'anthropic', name: 'Claude API key', words: ['claude', 'anthropic'], env: SHELL_KEYS.anthropic.env, door: 'api-key:anthropic', shape: /^sk-ant-(?:api\d{2}|usr)-[\w-]{20,}$/u, make: 'https://platform.claude.com/settings/keys', family: 'anthropic-api', worker: 'raw-anthropic', cli: 'claude-code-key', rooms: true, plan: { adapter: 'claude-code', family: 'claude-session', installed: { family: 'claude-binary', models: true } }, broke: /credit balance is too low/iu, limit: { words: /you have reached your (?:specified (?:workspace )?)?API usage limits|enforced_spend_limit_reached/iu, page: 'https://platform.claude.com/settings/billing', where: 'platform.claude.com → Billing → Spend limits' }, maker: 'Claude' },
-  // S206: Codex said the plan's limit as `stream disconnected before completion: The ChatGPT user has reached their
-  // Subscription Sharing usage limit. … or use an API key instead.` — read as a lapsed login and a lost network. Its words
-  // take Briefy's own sentence for it too (`spentSaid`), whose "API key" read as a login once more.
-  { vendor: 'openai', name: 'OpenAI API key', words: ['openai', 'gpt'], env: SHELL_KEYS.openai.env, door: 'api-key:openai', shape: /^sk-[\w-]{20,}$/u, make: 'https://platform.openai.com/api-keys', family: 'openai-api', worker: 'raw-openai', rooms: false, plan: { adapter: 'codex', family: 'codex-thread', installed: { family: 'codex-native-thread', models: false }, usage: MANAGE_USAGE, spent: { name: 'ChatGPT plan', limit: 'subscription sharing limit', words: /subscription_sharing_usage_limit_exceeded|reached (?:their|your) Subscription Sharing usage limit|ChatGPT plan: (?:weekly usage limit|subscription sharing limit) reached/iu } }, broke: /insufficient_quota|credit_balance_exhausted|exceeded your current quota/iu, maker: 'OpenAI' },
+  { vendor: 'openai', name: 'OpenAI API key', words: ['openai', 'gpt'], env: SHELL_KEYS.openai.env, door: 'api-key:openai', shape: /^sk-[\w-]{20,}$/u, make: 'https://platform.openai.com/api-keys', family: 'openai-api', worker: 'raw-openai', rooms: false, plan: { adapter: 'codex', family: 'codex-thread', installed: { family: 'codex-native-thread', models: false }, usage: MANAGE_USAGE, spent: { name: 'ChatGPT plan', limit: 'subscription sharing limit' } }, broke: /insufficient_quota|credit_balance_exhausted|exceeded your current quota/iu, maker: 'OpenAI' },
 ];
 
 export const apiLimits = createKeyLimits(KEYS);
 
-/** **The plan whose usage these words say is spent** (S206), or undefined: the one reading every reader of a vendor's
- *  error takes — a usage limit is never a lapsed login, a lost network or a try to make again. */
-export const spentPlanIn = (words: string): KeySpec | undefined => KEYS.find((k) => k.plan.spent?.words.test(words) === true);
-
-/** **That limit in one plain sentence** (S206): the plan and its limit, its reset where known, which connection waits and
+/** **A plan's usage spent in one plain sentence** (S206): the plan and its limit, its reset where known, which connection waits and
  *  what to check — never a sign-in or a network to check: the fault a screen draws it in (`core/fault.ts`). */
 export const spentSaid = (spec: KeySpec, resetsAt: number | null = null): Fault => ({
   what: `${spec.plan.spent?.name ?? 'Your plan'}: ${spec.plan.spent?.limit ?? 'usage limit'} reached${resetsAt === null ? '' : ` — resets ${localDay(resetsAt)}, ${localHour(resetsAt)}`}`,
@@ -101,25 +94,20 @@ export const spentHold = (candidateId: string, now = Date.now()): string | null 
   return s === null ? null : `${s.what}. ${s.why} ${s.next}.`;
 };
 
-/** The plan's hold, in the fault a screen draws it in: none while the limit is an API's own, said as it came. */
-const planHeld = (candidateId: string, now: number): Fault | null => {
-  const spec = planOfCandidate(candidateId);
+/** **What a CLI's shared plan is held for now**, as its vendor's own code said it (`plan-limits.ts planSpent`): null where
+ *  the CLI has no such plan, or its limit is past. */
+export const spentOn = (adapter: string | undefined, now = Date.now()): { readonly fault: Fault; readonly cause: Cause } | null => {
+  const spec = KEYS.find((k) => k.plan.spent !== undefined && k.plan.adapter === adapter);
   const spent = spec === undefined ? null : planSpent(spec.plan.adapter);
-  return spec === undefined || spent === null || spent.until <= now ? null : spentSaid(spec, spent.resetsAt);
+  return spec === undefined || spent === null || spent.until <= now ? null : { fault: spentSaid(spec, spent.resetsAt), cause: { kind: 'spent' } };
 };
+
+/** The plan's hold, in the fault a screen draws it in: none while the limit is an API's own, said as it came. */
+const planHeld = (candidateId: string, now: number): Fault | null => spentOn(planOfCandidate(candidateId)?.plan.adapter, now)?.fault ?? null;
 /** …and that hold beside its sentence, for the event that says it (`front-session.ts heldOff`). */
 export const heldFault = (candidateId: string, now = Date.now()): { readonly fault?: Fault } => {
   const s = apiLimits.get(candidateId, now) === null ? planHeld(candidateId, now) : null;
   return s === null ? {} : { fault: s };
-};
-
-/** **Words of a plan's usage spent, heard** (S206) where every plan's limit is (`planHeard`) — a turn's, a task's, a
- *  supervisor's call — so the daemon holds it; never again while it is held, or a held turn's own sentence would hold
- *  it forever. */
-export const heardSpent = (words: string, now = Date.now()): void => {
-  const spec = spentPlanIn(words);
-  if (spec === undefined || (planSpent(spec.plan.adapter)?.until ?? 0) > now) return;
-  planHeard({ adapter: spec.plan.adapter, status: 'rejected', utilization: null, resetsAt: null, window: USAGE_LIMIT });
 };
 
 /** **That plan answering again** after its limit was heard: back for every reader of the limit, said once — whoever heard
@@ -136,13 +124,13 @@ export const heardBack = (candidateId: string): void => {
 };
 
 /** **A call on a candidate's plan, minding its usage** (S206): refused with the one sentence while the limit lasts, and
- *  what it is answered heard — a limit holds the plan, an answer brings it back. The supervisor's calls go through here. */
+ *  an answer brings the plan back. The supervisor's calls go through here. */
 export const onPlan = async <T>(candidateId: string, call: () => Promise<Result<T, string>>): Promise<Result<T, string>> => {
   const held = spentHold(candidateId);
   if (held !== null) return err(held);
   const answered = await call();
   if (answered.ok) heardBack(candidateId);
-  else { apiLimits.record(candidateId, answered.error); heardSpent(answered.error); }
+  else apiLimits.record(candidateId, answered.error);
   return answered;
 };
 
@@ -257,18 +245,16 @@ export const planNameOf = (vendor: KeyVendor): string | null => (vendor === 'ant
 const CREDIT: Readonly<Record<string, string>> = { max: 'your plan includes $100 (Max) or $200 (Ultra) of API credit a month · claim it on claude.ai', team: 'your Team plan includes API credit each month · claim it on claude.ai' };
 const perkOf = (vendor: KeyVendor): string | null => (vendor === 'anthropic' && claudePlan !== null ? (CREDIT[claudePlan] ?? null) : null);
 
-/** A list call refused for the key itself — its status or the vendor's words for it. */
-export const KEY_REFUSED = /\b40[13]\b|authenticat|invalid.{0,16}key|incorrect api key|unauthori[sz]ed|permission/iu;
 /** **The keys their vendor refused at the last ask of its model list** (2026-11-27: the owner's key had been refused for
  *  two weeks — `401 invalid x-api-key` in the daemon's log at every refresh — and every surface said `on`). Told by each
  *  landing (`harness/discovery.ts land`): refused where the key's own list call was, cleared where it answered; a list
  *  that could not be reached says nothing either way. For this daemon's life: the next refresh says it again. The vendors
  *  refused now come back, for the catalog the landing keeps (`catalog.ts refused`), which `briefy doctor` reads. */
 const refusedKeys = new Set<KeyVendor>();
-export const keysAsked = (asked: { readonly answered: readonly string[]; readonly failed: readonly string[] }): readonly KeyVendor[] => {
+export const keysAsked = (asked: { readonly answered: readonly string[]; readonly noes: Readonly<Partial<Record<string, 'refused' | 'silent'>>> }): readonly KeyVendor[] => {
   for (const spec of KEYS) {
     if (asked.answered.includes(spec.family)) refusedKeys.delete(spec.vendor);
-    else if (asked.failed.some((line) => line.startsWith(`${spec.family}:`) && KEY_REFUSED.test(line))) refusedKeys.add(spec.vendor);
+    else if (asked.noes[spec.family] === 'refused') refusedKeys.add(spec.vendor);
   }
   return KEYS.flatMap((spec) => (refusedKeys.has(spec.vendor) ? [spec.vendor] : []));
 };

@@ -8,7 +8,8 @@ import type { EventBus } from '../core/events.js';
 import { REVIEW } from '../core/budgets.js';
 import { briefLine } from '../core/intent.js';
 import type { Curator } from '../memory/curator.js';
-import { taskRows, type PrRow, type Store, type TaskRow } from '../memory/store.js';
+import { taskIn, taskRows, type PrRow, type Store, type TaskRow } from '../memory/store.js';
+import { filedAs } from '../memory/work-origin.js';
 import type { StartTask } from '../tools/types.js';
 import { parseWorkerOutput } from '../workers/report.js';
 import type { Asker } from './ask.js';
@@ -21,7 +22,9 @@ import { git } from './results.js';
 import { carryTo } from './carry.js';
 import { keepOrAsk } from './keep-or-ask.js';
 import { rowSaved } from './task-row.js';
-import { repairOffline } from './pr-offline.js';
+import type { Net } from './offline.js';
+import { RepairWaits } from './pr-repair-error.js';
+import { afterRemote, hostUrl } from './pr-offline.js';
 import { WATCHED } from './pr-outside.js';
 import { pushFix } from './pr-repair-push.js';
 import { repairReply } from './pr-repair-reply.js';
@@ -37,6 +40,8 @@ export type PrFixDeps = {
   readonly auto: () => boolean;
   readonly start: StartTask;
   readonly gh: Gh;
+  /** How the PR's host is asked whether it answers; a test seam. */
+  readonly net?: Net;
 };
 
 type Fix = Extract<PrAct, { kind: 'fix' }>;
@@ -134,7 +139,7 @@ const startFix = (d: PrFixDeps, pr: PrRow, brief: string, patch: Partial<PrRow>)
   if (!filed.ok) return filed;
   d.store.updateTask(filed.value, { reviewOf: pr.workId, repo: pr.repo, base: pr.pushed });
   d.store.keepPr(pr.workId, { ...patch, fixing: filed.value });
-  d.bus.emit({ type: 'task.created', taskId: filed.value, brief, compiled: null });
+  d.bus.emit({ type: 'task.created', taskId: filed.value, brief, compiled: null, ...filedAs(taskIn(d.store, filed.value)) });
   d.start(filed.value, brief, 'implement', { from: pr.branch });
   return filed;
 };
@@ -261,13 +266,14 @@ const repairLine = (pr: PrRow, fix: PrRepair, sha: string, replied: number): str
 
 const beforeFix = (pr: PrRow, id: string): string => pr.seen.find((mark) => mark.startsWith(`publishing:${id}:`))?.split(':')[2] ?? pr.pushed;
 
-/** How often a push is sent while its remote answers the read before it: a hook's refusal may speak of a network too. */
-const PUSH_ATTEMPTS = 20;
-/** Whether what failed is tried again: a read always, as any outage; a push, counted on the row, so many times. */
-const triesAgain = (d: PrFixDeps, pr: PrRow, id: string, error: string): boolean => {
-  if (!error.startsWith('push failed:') || !repairOffline(error)) return repairOffline(error);
+/** Sends again while the host answers: its hook's refusal reads the same as a call it dropped. */
+const SENT_AGAIN = 1;
+/** Whether what failed is tried again: always while the host is silent, and once, counted on the row, where it answers. */
+const triesAgain = async (d: PrFixDeps, pr: PrRow, id: string, failed: Result<string, string>): Promise<boolean> => {
+  const next = await afterRemote(failed, hostUrl(pr.url), d.net);
+  if (next !== 'again') return next === 'wait';
   const key = `push:${id}`, { tries } = prSnapshot(d.store, pr.workId), sent = (tries[key] ?? 0) + 1;
-  return sent <= PUSH_ATTEMPTS && d.store.keepPr(pr.workId, { tries: { ...tries, [key]: sent } }).ok;
+  return sent <= SENT_AGAIN && d.store.keepPr(pr.workId, { tries: { ...tries, [key]: sent } }).ok;
 };
 
 export const landFix = async (d: PrFixDeps, pr: PrRow, fix: PrRepair): Promise<void> => {
@@ -277,7 +283,7 @@ export const landFix = async (d: PrFixDeps, pr: PrRow, fix: PrRepair): Promise<v
   const answering = owned ? pr.answering : [];
   const pushed = await pushFix(d, pr, fix);
   if (!pushed.ok) {
-    if (triesAgain(d, pr, fix.id, pushed.error)) throw new Error(pushed.error);
+    if (await triesAgain(d, pr, fix.id, pushed)) throw new RepairWaits(pushed.error);
     const current = prSnapshot(d.store, pr.workId);
     rowSaved(d.bus, pr.workId, sayPrState(d, current, { seen: current.seen.filter((mark) => !mark.startsWith(`publishing:${fix.id}:`)), ...(ownsFix(current, fix.id) ? { fixing: '' } : {}), state: 'stopped', fromStates: ['open', 'waiting', 'stopped'] },
       `${n}: fix #${fix.id} did not push — ${pushed.error} · stopped here, it is yours · ${pr.url}`));

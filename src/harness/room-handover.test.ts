@@ -78,11 +78,16 @@ describe('an agent switched to another model or CLI (task rows 50, 113)', () => 
   });
 
   // Asks alone past the cap were cut off mid-line with nothing said, and the next CLI took the list for whole.
-  it('says how much of a hand-over too long for its cap is shown, inside the cap, and never ends inside an emoji', () => {
+  it('leaves the oldest asks out of a hand-over too long for its cap, says how many, inside the cap, and never ends inside an emoji', () => {
     const turns = Array.from({ length: 40 }, (_, i) => turn(i + 1, `ask ${String(i + 1)} ${'😀'.repeat(100)}`, 'done'));
-    const baton = batonOf({ from: 'Gemini', turns, claimed: '', changed: 'nothing yet', files: [], since: '', note: '' });
+    const baton = batonOf({ from: 'Gemini', turns, claimed: '', changed: '3 files', files: [], since: '', note: 'finish it' });
     expect(baton.length).toBeLessThanOrEqual(6000);
-    expect(baton.split('\n').at(-1)).toMatch(/^\[\d+ of \d+ characters shown; the rest did not fit a hand-over: ask the developer for it\]$/u);
+    // The oldest asks go, counted; the newest, what changed and your line stay.
+    expect(baton).toMatch(/\n\(the first \d+ did not fit a hand-over: ask the developer for them\)\n/u);
+    expect(baton).toContain('40. ask 40');
+    expect(baton).not.toContain('\n1. ask 1 ');
+    expect(baton).toContain('What changed so far: 3 files');
+    expect(baton).toContain('From the developer now: finish it');
     expect(baton.isWellFormed()).toBe(true);
   });
 
@@ -94,7 +99,7 @@ describe('an agent switched to another model or CLI (task rows 50, 113)', () => 
     await ledger.ended(() => 'wrote a.txt');
     const { rooms, carried } = carrying({ id: '3', ledger, state: 'idle', room: w, adapter: 'codex' });
     const r = await handOver(rooms, '3', { adapter: 'raw-openai', model: 'gpt-5.5', effort: 'high', note: 'go on' });
-    expect(r).toEqual(ok('#3 now on raw-openai · gpt-5.5 · high · context kept'));
+    expect(r).toEqual(ok('#3 now on raw-openai · gpt-5.5 · high · told what was asked, answered and changed so far'));
     const [to] = carried;
     if (to?.handed === undefined) throw new Error('nothing handed');
     const { handed } = to;

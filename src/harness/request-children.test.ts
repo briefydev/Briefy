@@ -1,13 +1,11 @@
 // A child of existing work spends that work's request (the architecture plan, "Budget and context": a new child task does
 // not create a fresh allowance). Each filer that files work from other work binds the child in its filing commit.
 import { describe, expect, it } from 'vitest';
-import { singlePlan } from '../core/goal.js';
-import { ok, type Result } from '../core/result.js';
-import type { RequestIdentity } from '../memory/invocation-usage.js';
 import type { Store, TaskRow } from '../memory/store.js';
+import type { RequestIdentity } from '../memory/invocation-usage.js';
+import { ok, type Result } from '../core/result.js';
 import { fileChild, fileUnder } from './accounting-parent.js';
 import { freshStore, noTasks, recording } from './fixture.js';
-import { filePlanTasks } from './goal-plan-filing.js';
 import { startRace } from './race.js';
 import type { AdapterId } from '../workers/adapter.js';
 import { fileReviewTask } from './review-session.js';
@@ -62,13 +60,6 @@ describe('a child of existing work spends its request', () => {
     const gone = { ...rowOf(store, root), id: '998' };
     expect(fileReviewTask(session(store), 'Review the change', 'review', { of: gone, persist: true }).ok).toBe(false);
     expect(value(store.tasks())).toHaveLength(before);
-  }); });
-
-  it('files a lone task’s rest under the request of the task it carries on', () => { inStore((store) => {
-    const { line, root } = typed(store);
-    const handed = `Carries on task #${root}, stopped at its cap (over its budget). You start from its branch feat/x.`;
-    const [rest] = value(filePlanTasks({ store, bus: recording(store).bus, pin: () => ok('pinned') }, null, singlePlan('finish the toggle', 'implement'), handed));
-    expect(rest === undefined ? null : requestOf(store, rest)).toEqual(line);
   }); });
 
   it.each([true, false])('files every attempt of a race under one request (a typed line: %s)', async (fromLine) => {

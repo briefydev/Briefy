@@ -14,7 +14,8 @@ Chat filing recognizes “One task,” as a single task and strips that prefix f
 Work the chat hands on starts at once, with no card, on every dial, manual and plan included. What the line left open is
 assumed and said on the task's row (`assumed …`), and `/tell` puts it right. The acknowledgement ends `/kill 3 stops it`.
 Only where the task's first worker runs on an API key paid per call does one card ask first, below full-auto: "#3 runs
-on your API key, which is paid per call. … Start it?" (start / not yet); the row says it waits for your start. `^Z`
+on your API key, which is paid per call. … Start it?" (start / not yet), and says that the done-when and limits on it are
+the chat's words, not yours; the row says it waits for your start. `^Z`
 takes back the last line you sent in one confirm that names it: every task it filed stops, and no later `^Z` restarts
 them. After `/kill 3` on one of them, `^Z` takes that line back too; `/resume 3` starts it again. The confirm comes down when your next line arrives, and if anything newer happened before you answer, nothing is
 taken back and it says so. Files the chat changed itself in one turn go back together too: one `^Z`, one confirm that
@@ -988,6 +989,9 @@ When you open a CLI yourself, more of it is yours:
   Recall without a work selection searches all planned work for inspection; explicit selections apply scope before its limit.
   Supervisor recall context and browser planner memory use stored task membership; callers without a task receive only broad facts.
   A worker's question is never answered from memory by shared words: the work's rules are already in its brief.
+  It goes first to the chat, where the chat filed the work: the chat takes a turn of its own, and what it tells that
+  task is the answer. Where it does not know, or has not answered in two minutes, the question goes on to you as a
+  card, and only then to the default the worker is told of.
   Default-loop task briefs use stored membership and inherit that work's instructions
   without keyword overlap, including implementation, fix and review tasks. Unrelated tasks receive only broad rules.
   The existing memory store provides the shared applicability decoder and stored task context for these readers.
@@ -1221,14 +1225,29 @@ When you open a CLI yourself, more of it is yours:
   for it to pass (test: …) — the worker’s to answer`. The next round asks again. Where no model is set up for the
   judge at all, nobody can be asked: the check is set apart as red before, and the row adds `no model is set up for
   the judge, so none could be asked whether the task asked for test to pass`.
+  A check the task was filed to turn green is never set apart this way, and the judge is not asked about it. When the
+  chat files a task whose ask is to make a failing check pass, it names that check in the `checks` field of its
+  hand-over, on the task or on the one piece of planned work that is to fix it. A name `.briefy.json` does not declare
+  where the work lands is refused, with the names it does declare. The names are kept with the task: each of those
+  checks runs whole on every report, whatever files the change touched, and a red one goes back to the worker however
+  long it has been red. A `Done when` line that names a check is a line of the brief like any other.
 - **Any other red goes back to the agent that did the work**, with the check's own output, for at most two more tries:
-  a new failing case, a failing test the task itself changed, a check the task's done-when names, a check red before
-  that the task asked to pass, or a run on the starting commit that could not be read.
+  a new failing case, a failing test the task itself changed, a check the task was filed to turn green, a check red
+  before that the task asked to pass, or a run on the starting commit that could not be read.
   The same check failing with the same output twice ends the tries: the two outputs are compared with only their
   clock masked (times of day, durations, decimals), so a failing count that changed, in any runner's words, is
   progress and not a repeat. Then a card comes up where you can be asked:
   **retry** sends the work back again and **accept** takes it as done; with nobody to ask the task ends with what the
   check said, its branch kept. Briefy files no other task to find whose fault a failure is, and repairs no branch on its own.
+- **A chat's own change is checked at the end of its turn.** Where the chat's model changed code in your checkout, with
+  its editing tools or through the shell, Briefy runs one declared check that fits the change once the model has answered,
+  on any model and any CLI, and shows the run as a row. A check the model already ran on those very files is not run
+  again. A red goes back to the model once, with what it printed, for one more go in the same turn; it is never sent back twice. A red
+  the files already had when the turn began is said to be from before and is not sent back.
+- **A report with a field missing or wrong is asked for once.** Everything else in it is kept, and the worker is told
+  which field could not be used and why, in the same session. Its second report is laid over the first, so what it
+  leaves out is not lost. A task makes this ask once; a report still wrong after it, or none, leaves the first as it
+  was, its notes naming what was dropped.
 - **A refused worker route holds its tasks together.** A sign-in or usage refusal pauses the affected tasks on
   their selected login and billing route, with one shared card for the incident. **Check again** rechecks the
   diagnostic; settings changes and recovered usage also trigger a recheck. Tasks resume when their route is ready.
@@ -1420,7 +1439,7 @@ When you open a CLI yourself, more of it is yours:
   whole in a worker's brief; where they do not fit its budget, the brief is refused and that turn does not start. What
   you said to one task (card answers, `/tell` and `/resume` words) is repeated in later briefs and its review whole,
   each on one line, from its newest 200 answers and messages; where it had more, a line says that older ones are not
-  carried.
+  carried. A message the chat worded for you is carried as the line you typed, with the chat's wording after it.
 - **A brief is signed** by a key that never leaves your machine, so a worker cannot claim it answered a different one.
 - **Every feature has a key or a command**, and every daemon method is in [docs/sdk.md](docs/sdk.md): unit tests keep
   the live methods, terminal paths, command and key registries, and SDK tables in step.
@@ -1439,5 +1458,10 @@ Headless request receipts commit with interrupted and completed usage bookings. 
 already-booked request observations before changing its active usage, model or context. Source-session identity
 keeps an equally named request in another session separate. Receipt failures roll back the booking together;
 old rows without request identities remain unidentifiable rather than acquiring invented source evidence.
+
+A usage row's served model is only ever the one the vendor named. Where it named none, the row keeps the model
+the call was asked for apart from it, and every screen says that one followed by `(asked for)`. Codex's app-server
+names no model for a turn, except where it says it moved the turn to another; a thread's own `model` is its setting, and so is the one in the session log
+`codex exec` leaves.
 
 - **The hidden-edit guard works at any repo size.** The verifier lists the index to find files marked skip-worktree or assume-unchanged. The process thread keeps only those marked records, so a repository of millions of files does not cross to the daemon. A listing that cannot be read fails the `committed` check with its reason; it is never read as a clean tree.

@@ -24,6 +24,16 @@ const pre = (tool: string, input: Record<string, unknown>, id: string): HookInpu
 const run = (hook: HookCallback | undefined, input: HookInput): ReturnType<HookCallback> => hook?.(input, undefined, { signal: new AbortController().signal }) ?? Promise.resolve({});
 
 describe('wholeHarness', () => {
+  it('has its after-call hook forwarded to the installed CLI under an id of its own', () => {
+    const { options } = wholeHarness(heardDoor().door, '', '/repo');
+    const ids = (o: Parameters<typeof claudeControls>[0]): readonly string[] => Object.keys(claudeControls(o).hooks?.['PostToolUse']?.[0]?.callbacks ?? {});
+    expect([ids(options), ids({})]).toEqual([['PostToolUse-0-0'], []]);
+  });
+
+  it('draws a command left running as one, so its first answer is never read as how it ended', () => {
+    expect(shownOf('Bash', { command: 'npm test', run_in_background: true }, '/repo')).toEqual({ name: 'shell', input: { command: 'npm test', background: true } });
+  });
+
   // Step 4 of the shrink plan (2026-12-09): the CLI's own memory was switched off here; it is the user's settings' to say.
   it('opens on the CLI’s own prompt with Briefy’s after it, its own chosen tools, the user’s settings, and its own memory left as they have it', () => {
     const { options, hosts } = wholeHarness(heardDoor().door, 'BRIEFY PREFIX', '/repo');

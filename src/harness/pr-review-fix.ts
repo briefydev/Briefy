@@ -5,18 +5,20 @@
 //
 // The task answers to the PR (`reviewOf: pr:<n>`), not to a task of the board, so Briefy's own review, disposition,
 // re-check and stall watch all leave it alone: its ending is this module's.
+import { z } from 'zod';
 import type { PublishingDoor } from '../core/config.js';
 import type { EventBus } from '../core/events.js';
 import { briefLine } from '../core/intent.js';
 import { fitted } from '../core/fit.js';
 import { err, ok, type Result } from '../core/result.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
+import { filedAs } from '../memory/work-origin.js';
 import type { StartTask } from '../tools/types.js';
 import type { Asker } from './ask.js';
 import type { Gh } from './gh.js';
 import { OWN_MARK } from './pr-read.js';
 import { PROOF_HEADING } from './prove.js';
-import { commentBodies } from './issues.js';
+import { commentBodies, everyPage } from './issues.js';
 import { git } from './results.js';
 import { pushChecked } from '../workers/landed-secrets.js';
 import { mayBriefy } from './own-delivery.js';
@@ -33,13 +35,12 @@ type Ask = { readonly id: number; readonly body: string };
 
 /** The newest `@briefy fix` from someone with a say in the repo, not yet answered. */
 const askOn = async (gh: Gh, cwd: string, pr: Askable, done: ReadonlySet<string>): Promise<Ask | null> => {
-  const said = await gh(cwd, ['api', `repos/{owner}/{repo}/issues/${String(pr.number)}/comments`, '--jq', '[.[] | {id, body, assoc: .author_association}]']);
+  const said = await everyPage(gh, cwd, `repos/{owner}/{repo}/issues/${String(pr.number)}/comments?per_page=100`, z.object({ id: z.number(), body: z.string().default(''), author_association: z.string().default('') }));
   if (!said.ok) return null;
-  const rows: unknown = JSON.parse(said.value.trim() === '' ? '[]' : said.value);
-  const all = (Array.isArray(rows) ? rows : []).flatMap((r: { id?: number; body?: string; assoc?: string }) => (typeof r.id === 'number' && typeof r.body === 'string' ? [{ id: r.id, body: r.body, assoc: r.assoc ?? '' }] : []));
+  const all = said.value;
   // Answered is on GitHub itself — Briefy's own reply after the ask — so a restart never answers an ask twice.
   const answered = Math.max(0, ...all.filter((c) => c.body.includes(OWN_MARK)).map((c) => c.id));
-  const asks = all.filter((c) => c.id > answered && TRUSTED.has(c.assoc) && MENTION.test(c.body) && !c.body.includes(OWN_MARK) && !c.body.startsWith(PROOF_HEADING));
+  const asks = all.filter((c) => c.id > answered && TRUSTED.has(c.author_association) && MENTION.test(c.body) && !c.body.includes(OWN_MARK) && !c.body.startsWith(PROOF_HEADING));
   return asks.filter((a) => !done.has(`${String(pr.number)}:${String(a.id)}`)).at(-1) ?? null;
 };
 
@@ -92,7 +93,7 @@ export const reviewFixes = (d: { readonly gh: Gh; readonly cwd: string; readonly
     if (!filed.ok) return;
     d.store.updateTask(filed.value, { reviewOf: `pr:${String(pr.number)}` });
     fixing.set(filed.value, { pr });
-    d.bus.emit({ type: 'task.created', taskId: filed.value, brief, compiled: null });
+    d.bus.emit({ type: 'task.created', taskId: filed.value, brief, compiled: null, ...filedAs(taskIn(d.store, filed.value)) });
     d.start(filed.value, brief, 'implement', { from: pr.head });
     await answer(pr, `On it — fixing this on \`${pr.branch}\` as task #${filed.value}.`);
   };

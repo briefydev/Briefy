@@ -90,7 +90,7 @@ want first. [The guide](docs/guide.md#uninstall) covers `briefy lid off`, the br
 1. **Route.** A slash command from the command table, with only the words it takes, is handled with no model call.
    Every other line goes to the chat's model, a sentence that happens to start with a command's name included.
    `/publish`, `/race` and a new `/every` schedule ask on a card before they create a repository or spend usage. A question gets an answer. A small change the chat makes itself, in your folder, and <kbd>^Z</kbd> undoes it. Bigger work becomes
-   a task.
+   a task: the chat's model judges which is which, so say "as a task" when you want the branch, the checks and the review.
 2. **Plan.** Larger work becomes several tasks on one shared branch. A task that needs another task's result starts
    when that task has landed there.
 3. **Build.** Each task gets a worker in its own git worktree, on its own branch. The worker's commands run inside the

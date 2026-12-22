@@ -17,10 +17,10 @@
 // store closed, and a commit writes it. The repo's checks still run where its PR is checked. The person's own config
 // (`credential.helper`, `core.sshCommand`, `gpg.program`) is left as it is: it lives where no jail writes, and a
 // push needs it.
-import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { err, tryCatch } from '../core/result.js';
+import { wholeWritten } from '../workers/jail-written.js';
 import { CLOSED } from '../workers/daemon-git.js';
 import { gitIn } from '../workers/worktree.js';
 import { programsOf, realOf, within, writableRemote, writablePlaces } from './git-programs.js';
@@ -156,8 +156,8 @@ const pushed = (rest: readonly string[]): readonly string[] =>
 const usesLfs = async (repo: string): Promise<boolean> => {
   const files = await closedGit(repo, ['ls-files', '-z', '--', ':(glob)**/.gitattributes']);
   for (const file of files.ok ? files.value.split('\0').filter((f) => f !== '') : []) {
-    const text = await tryCatch(() => readFile(join(repo, file), 'utf8'));
-    if (text.ok && /\bfilter=lfs\b/u.test(text.value)) return true;
+    const text = await tryCatch(() => wholeWritten(join(repo, file)));
+    if (text.ok && /\bfilter=lfs\b/u.test(String(text.value))) return true;
   }
   return false;
 };

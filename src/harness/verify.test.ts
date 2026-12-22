@@ -899,6 +899,15 @@ describe('a check’s scoped form, and a check killed at its cap', () => {
     expect(saidTimedOut({ name: 'x', ok: false, evidence: 'FAIL' }).evidence).toBe('FAIL');
   });
 
+  it('keeps every failed case by name, though its evidence is the tail alone', async () => {
+    const said = String.raw`printf 'test at sum.test.mjs:1:65
+✖ sum (1.4ms)
+'; i=0; while [ $i -lt 400 ]; do echo "    at frame $i of a long stack"; i=$((i+1)); done; exit 1`;
+    const red = await command('.', 'test', { file: '/bin/sh', args: ['-c', said] }, { ms: 60_000 });
+    expect(red.evidence).not.toContain('test at sum.test.mjs');
+    expect(red.failedCases).toEqual(['sum.test.mjs > sum']);
+  });
+
   it('says what failed first where the tool paints its words', async () => {
     const painted = String.raw`printf '\033[90mClone found (typescript):\033[39m\n - \033[32msrc/a.ts\033[39m [1:1 - 4:2]\n   src/b.ts [5:1 - 8:2]\n'; printf '\033[90m├────┤\033[39m\nERROR: too many duplicates\n' >&2; exit 1`;
     const { evidence } = await command('.', 'dup', { file: '/bin/sh', args: ['-c', painted] }, { ms: 60_000 });
@@ -1006,11 +1015,11 @@ describe('a task runs the checks that cover what it changed, and each test file 
     { name: 'lint', run: `echo lint-full >> ${log}`, scoped: `echo lint {files} >> ${log}`, of: ['.ts'], covers: ['src/**'] },
   ];
   /** A base that declares `checks` and holds `files`, the work `change` makes on it, and the verification of that. */
-  const after = async (checks: readonly DeclaredCheck[], files: Readonly<Record<string, string>>, change: (dir: string) => Promise<void>): Promise<Verification> => {
+  const after = async (checks: readonly DeclaredCheck[], files: Readonly<Record<string, string>>, change: (dir: string) => Promise<void>, mustPass?: readonly string[]): Promise<Verification> => {
     const dir = await fixtureRepo({ [DECLARATION]: declarationText(checks), ...files }, 'declared');
     const base = headSha(dir);
     await change(dir);
-    return verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report([]) });
+    return verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report([]), mustPass });
   };
   const named = (v: Verification, name: string): Check | undefined => v.checks.find((c) => c.name === name);
 
@@ -1079,6 +1088,14 @@ describe('a task runs the checks that cover what it changed, and each test file 
     const again = await logged();
     await after(wholeRepo(again.log), { 'src/a.ts': 'a' }, (dir) => commitFiles(dir, { 'src/a.ts': 'b' }, 'code'));
     expect(await again.lines()).toEqual(['typecheck', 'dup', 'lint src/a.ts']);
+  });
+
+  it('runs a check the task was filed to turn green in full, whatever the change touched', async () => {
+    const [uncovered, scoped] = [await logged(), await logged()];
+    await after(wholeRepo(uncovered.log), { 'src/a.ts': 'a' }, (dir) => commitFiles(dir, { 'docs/a.md': 'y' }, 'docs'), ['lint']);
+    expect(await uncovered.lines()).toEqual(['typecheck', 'lint-full']);
+    await after(wholeRepo(scoped.log), { 'src/a.ts': 'a' }, (dir) => commitFiles(dir, { 'src/a.ts': 'b' }, 'code'), ['lint']);
+    expect(await scoped.lines()).toEqual(['typecheck', 'dup', 'lint-full']);
   });
 
   it('runs a covering check in full where the covered change was a deleted file, which no scoped form can take', async () => {

@@ -31,7 +31,7 @@ const exitLine = (evidence: string): string => {
 };
 export const boardRowOf = (r: TaskRow, meter: Meter | undefined, cards?: OpenCards): BoardWire => ({
   id: r.id, at: r.at, updatedAt: r.updatedAt, brief: r.briefTitle ?? titleOf(r.brief), mode: r.mode, state: r.state,
-  workerId: r.workerId, adapter: r.adapter, model: r.model, contextTokens: r.contextTokens, costUsd: r.costUsd,
+  workerId: r.workerId, adapter: r.adapter, model: r.model, ...(r.modelUnnamed === true ? { modelUnnamed: true } : {}), contextTokens: r.contextTokens, costUsd: r.costUsd,
   lastAction: r.lastAction, checks: r.checks, ...(r.excerpt === undefined || r.excerpt === '' ? {} : { excerpt: r.excerpt.split('\n', 1)[0] }),
   ...(r.executorExit === undefined ? {} : { executorExit: exitLine(r.executorExit) }),
   rulesHash: r.rulesHash.slice(0, HASH_CHARS), cardHash: r.cardHash.slice(0, HASH_CHARS), summary: r.summary,

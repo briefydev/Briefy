@@ -20,6 +20,13 @@ describe('undo', () => {
     expect(undo.kind === 'call' && undo.confirm).toContain('A revert commit is added');
   });
 
+  it('offers a merge taken back no second time, and the change before it instead', () => {
+    const reverted: Stamped = { type: 'task.reverted', taskId: '3', branch: 'briefy/task-3', summary: '', seq: 7, at: 7 };
+    expect(lastUndo([merged, reverted])).toEqual({ kind: 'none', says: 'nothing to undo' });
+    expect(lastUndo([killed, merged, reverted])).toMatchObject({ method: 'task.resume' });
+    expect(lastUndo([merged, reverted, { ...merged, seq: 8, at: 8 }])).toMatchObject({ method: 'task.revert' });
+  });
+
   it('puts a forgotten memory back in the words it said', () => {
     expect(lastUndo([forgotten])).toMatchObject({ kind: 'call', method: 'memory.restore', params: { text: 'tables over prose', kind: 'rule', here: false } });
   });

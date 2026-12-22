@@ -5,7 +5,7 @@
 // written into the folder: "not now" leaves it bit-identical, so the proposed ignore lines go into the *probe's*
 // `info/exclude` — not `-c core.excludesFile`, which *replaces* the developer's own global excludes.
 import { execFile } from 'node:child_process';
-import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, opendir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,6 +15,7 @@ import { ignoreFor, MANIFEST_NAMES } from '../core/ignore.js';
 import { BULK_DIRS, riskOf, secretFiles, withinBudget } from '../core/secrets.js';
 import { secretsKnown } from '../providers/keys.js';
 import { tryCatch } from '../core/result.js';
+import { isObject } from '../core/schema.js';
 import { walkFiles } from '../core/walk.js';
 
 const run = promisify(execFile);
@@ -111,11 +112,15 @@ const blindOf = (ignore: string, failure: ProbeFailure): Inspection => ({ probed
 /** What went wrong, from what the folder and the error say. `ENOENT` on the folder itself is the commonest —
  *  a folder picked and then moved, or a path typed that never existed — and it is the one git reports as
  *  `fatal: this operation must be run in a work tree`, which is not a sentence anybody can act on. */
-const failureOf = (folder: string, e: unknown): ProbeFailure => {
+const DENIED: ReadonlySet<unknown> = new Set(['EACCES', 'EPERM']);
+const codeOf = (e: unknown): unknown => (isObject(e) ? e['code'] : undefined);
+const failureOf = async (folder: string, e: unknown): Promise<ProbeFailure> => {
   const said = e instanceof Error ? e.message : String(e);
   if (!existsSync(folder)) return { kind: 'missing', detail: said };
-  if (/EACCES|EPERM|operation not permitted|permission denied/iu.test(said)) return { kind: 'denied', detail: said };
-  if (/ETIMEDOUT|timed out|SIGTERM|killed/iu.test(said)) return { kind: 'timeout', detail: said };
+  // git says in words alone that it was kept out, so the folder is opened to ask.
+  const opened = await tryCatch(async () => { await (await opendir(folder)).close(); });
+  if (DENIED.has(codeOf(e)) || (!opened.ok && DENIED.has(codeOf(opened.error)))) return { kind: 'denied', detail: said };
+  if (isObject(e) && e['killed'] === true) return { kind: 'timeout', detail: said };
   // git's own first line, which is the half worth showing: the rest is the command it was given.
   return { kind: 'git', detail: (said.split('\n').find((l) => l.trim() !== '') ?? said).trim() };
 };
@@ -144,7 +149,7 @@ export const inspect = async (folder: string): Promise<Inspection> => {
   // A folder's own `.gitignore` stays as it is and git honours it; where it misses a secret, `risky` says so.
   const ignore = existsSync(join(folder, '.gitignore')) ? '' : ignoreFor(found);
   const made = await tryCatch(() => mkdtemp(join(tmpdir(), 'briefy-inspect-')));
-  if (!made.ok) return blindOf(ignore, failureOf(folder, made.error));
+  if (!made.ok) return blindOf(ignore, await failureOf(folder, made.error));
   // The probe's own git goes with its answer (task row 83): it was left behind, one folder per offer to make a repo.
   try {
     return await probed(folder, ignore, join(made.value, 'git'));
@@ -156,11 +161,11 @@ export const inspect = async (folder: string): Promise<Inspection> => {
 /** The probe itself, in a git of its own at `gitDir` that nothing else reads. */
 const probed = async (folder: string, ignore: string, gitDir: string): Promise<Inspection> => {
   const started = await tryCatch(() => run('git', ['init', '-q', gitDir], { timeout: INIT.probeMs }));
-  if (!started.ok) return blindOf(ignore, failureOf(folder, started.error));
+  if (!started.ok) return blindOf(ignore, await failureOf(folder, started.error));
   const excluded = await tryCatch(() => writeFile(join(gitDir, '.git', 'info', 'exclude'), ignore, 'utf8'));
-  if (!excluded.ok) return blindOf(ignore, failureOf(folder, excluded.error));
+  if (!excluded.ok) return blindOf(ignore, await failureOf(folder, excluded.error));
   const status = await statusOf(gitDir, folder);
-  if ('failed' in status) return blindOf(ignore, failureOf(folder, status.failed));
+  if ('failed' in status) return blindOf(ignore, await failureOf(folder, status.failed));
   const lines = status.stdout.split('\n').filter((l) => l.trim() !== '');
   const ignored = lines.filter((l) => l.startsWith('!!')).map((l) => unquote(pathOf(l)));
   const taken = lines.filter((l) => !l.startsWith('!!')).map((l) => unquote(pathOf(l)));

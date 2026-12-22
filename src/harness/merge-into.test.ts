@@ -298,7 +298,7 @@ describe('the merge queue (root-fix step 1)', () => {
       const why = "The merge queue sent this back: main's full run went red with it\nRed lines:\nFAIL  src/a.test.ts > adds";
       r.deps.bus.emit({ type: 'task.alert', taskId: 'g7', kind: 'queue-out', detail: 'sent back', why });
       r.deps.bus.emit({ type: 'task.alert', taskId: r.id, kind: 'queue-out', detail: 'sent back', why });
-      expect(join).toHaveBeenCalledExactlyOnceWith('g7', `Fix what the merge queue found with goal g7 on main, so the whole suite passes with it:\n${why}`, 'implement');
+      expect(join).toHaveBeenCalledExactlyOnceWith('g7', `Fix what the merge queue found with goal g7 on main, so the whole suite passes with it:\n${why}`, 'implement', { dependsOn: [], origin: { kind: 'queue-fix', ref: 'g7' } });
       expect(resume).toHaveBeenCalledExactlyOnceWith(r.id, why, 'briefy');
     } finally {
       disposition.stop();

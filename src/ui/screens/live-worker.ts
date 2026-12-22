@@ -19,6 +19,7 @@ import { streamed, without, type WorkerCalling, type WorkerOutput } from './work
 import { planningAfter, readyAfter, readyOf, type PlanningGoals, type ReadyGoal, type ReadyGoals } from './planning-goals.js';
 import type { Ink } from '../paint/model.js';
 import { contextShare, lastWorkerOf, taskSpend, type Tree, type WorkerNode } from '../tree.js';
+import { modelOf } from '../worker-model.js';
 import type { Fact } from './chat.js';
 import type { Stream } from './worker.js';
 import { startsOf, type Starts } from './start-watch.js';
@@ -460,7 +461,7 @@ export type WorkerInput = {
   readonly details?: boolean;
 };
 
-const whereOf = (w: WorkerNode | null): string => (w === null ? 'no worker yet' : w.model === '' ? adapterSaid(w.adapter) : `${adapterSaid(w.adapter)} · ${w.model}`);
+const whereOf = (w: WorkerNode | null): string => (w === null ? 'no worker yet' : w.model === '' ? adapterSaid(w.adapter) : `${adapterSaid(w.adapter)} · ${modelOf(w)}`);
 
 /** What a running worker is spending, in the instruments' terms — the gauges of the session, and the **task's**
  *  bill beside them (row 6). The row is drawn on a screen keyed to the task (`worker.ts streamScreen`, the turn's

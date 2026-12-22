@@ -11,7 +11,7 @@ import { landedTask } from '../memory/fixture.js';
 import { dismissFinding } from './dismiss.js';
 import { createCompiler } from './spec-expand.js';
 import { briefOf } from '../core/goal.js';
-import { briefLine, compileIntent, parseBriefLine, RACE_LINE, structuredIntent } from '../core/intent.js';
+import { briefLine, compileIntent, parseBriefLine, structuredIntent } from '../core/intent.js';
 import { floorSpec, NOTES_ARE, parseSpec, readersBrief, readersSpec, renderSpec, reviewedSpec, splitSpec, withSpec, workerLine, type Spec } from './spec.js';
 import * as checks from './checks.js';
 import { reviewLineOf } from './review-session.js';
@@ -49,8 +49,8 @@ describe('E68 — a typed constraint survives every hop (M16 16.2a)', () => {
 });
 
 describe('multiline brief framing', () => {
-  it('keeps race defaults out of typed acceptance in review and landing fixes', () => {
-    const raced = { id: '7', brief: `${briefLine(compileIntent('fix the parser'))}\nRace r1 · attempt 1 of 2 · codex` };
+  it('keeps Briefy’s defaults out of typed acceptance in review and landing fixes', () => {
+    const raced = { id: '7', brief: briefLine(compileIntent('fix the parser')) };
     // The 17-job matrix: a fix adds no outcome the person did not ask for ("existing tests still pass" contradicted theirs).
     expect(parseBriefLine(fixLineOf(raced, [])).doneWhen).toEqual(['the change is committed on the task branch']);
     const typed = { id: '6', brief: briefLine({ task: 'add a --json flag', constraints: [], doneWhen: ['The CLI accepts a --json flag', 'plain output unchanged'], mode: 'implement' }) };
@@ -71,8 +71,8 @@ describe('multiline brief framing', () => {
     expect(parseSpec(line)).toBeNull();
     expect(parseSpec(full)?.acceptance).toEqual(spec.acceptance);
     expect(parseSpec(full)?.acceptance.at(-1)?.shall).toBe(`exactly as the goal says: ${passage}`);
-    expect(parseBriefLine(workerLine(`${full}\nRace r1 · attempt 1 of 2 · codex`))).toEqual(intent);
-    expect(workerLine(`${full}\nRace r1 · attempt 1 of 2 · codex`)).toBe(`${line}\nRace r1 · attempt 1 of 2 · codex`);
+    expect(parseBriefLine(workerLine(`${full}\na later line`))).toEqual(intent);
+    expect(workerLine(`${full}\na later line`)).toBe(`${line}\na later line`);
   });
 });
 
@@ -152,10 +152,10 @@ describe('the code-made floor, kept as the spec', () => {
   });
 
   it.each([
-    { kind: 'legacy', writer: 'Writer: worker', submit: (brief: string) => brief, race: null },
-    { kind: 'fix', writer: 'Writer: worker 7', submit: (brief: string) => fixLineOf({ id: '7', brief }, [{ path: 'src/todo.ts', line: 1, severity: 'must-fix', claim: 'the list is lost on reload' }]), race: null },
-    { kind: 'race', writer: 'Writer: worker 7', submit: (brief: string) => `${brief}\nRace r1 · attempt 2 of 2 · scripted`, race: 'r1' },
-  ])('writes the floor again over a carried $kind spec, keeping the owner’s lines and adding none of its own', async ({ writer, submit, race }) => {
+    { kind: 'legacy', writer: 'Writer: worker', submit: (brief: string) => brief },
+    { kind: 'fix', writer: 'Writer: worker 7', submit: (brief: string) => fixLineOf({ id: '7', brief }, [{ path: 'src/todo.ts', line: 1, severity: 'must-fix', claim: 'the list is lost on reload' }]) },
+    { kind: 'tailed', writer: 'Writer: worker 7', submit: (brief: string) => `${brief}\na later line` },
+  ])('writes the floor again over a carried $kind spec, keeping the owner’s lines and adding none of its own', async ({ writer, submit }) => {
     const w = world();
     const correction = 'a todo app keeps its list across a reload';
     w.h.store.insertMemory({ text: correction, kind: 'feedback', source: 'tool:t1', provenance: 'user', repo });
@@ -202,13 +202,12 @@ Evidence: report every Accept and Omission line with the command you ran to prov
     expect(w.h.seen.filter((e) => e.type === 'task.compiled')).toEqual([
       expect.objectContaining({ taskId: '1', brief: out.brief, size: 'small', asked: 1, assumed: 1 }),
     ]);
-    expect(RACE_LINE.exec(out.brief)?.[1] ?? null).toBe(race);
-    // Compiled again (a restart, a resume), the floor comes out the same: nothing grows on reuse.
+        // Compiled again (a restart, a resume), the floor comes out the same: nothing grows on reuse.
     expect((await w.compile({ ...ask, line: out.brief })).brief).toBe(out.brief);
   });
 
   // Lessons are handed no more (2026-12-13), so a same-writer brief is not rewritten for its notes: it goes as it was kept.
-  it('keeps a same-writer brief byte for byte: its notes, multiline fields and race tail', async () => {
+  it('keeps a same-writer brief byte for byte: its notes, multiline fields and later lines', async () => {
     const w = world();
     const carried = `${line}
 Spec:
@@ -219,7 +218,7 @@ Note: #999 a retained observation
 Answered: keep this exact answer
 | Scope: words inside the answer
 Note: Owner note: keep spacing${' '.repeat(3)}
-Race r1 · attempt 2 of 2 · scripted
+a later line
 `;
     w.h.store.updateTask('1', { brief: carried });
     const first = await w.compile({ ...ask, line: carried });

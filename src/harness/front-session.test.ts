@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { asStamped, createBus, type Stamped } from '../core/events.js';
+import { faulted } from '../core/fault.js';
 import { err, ok } from '../core/result.js';
 import { cancellationSignal, createCancellation } from '../core/abort.js';
 import { openStore } from '../memory/store.js';
@@ -18,6 +19,7 @@ import type { SuggestMode } from './suggest-mode.js';
 import { noTasks } from './fixture.js';
 
 const LAPSED = 'Failed to authenticate: OAuth session expired and could not be refreshed';
+const REFUSED = faulted(LAPSED, { cause: { kind: 'login' } });
 const TURN: Turn = { turnId: 't1', kind: 'chat', input: 'hi', signal: new AbortController().signal };
 const captureCancellation = (signals: AbortSignal[]): void => {
   const signal = cancellationSignal();
@@ -96,7 +98,7 @@ const provider = (events: readonly StreamEvent[]): Provider => ({
   },
   close: () => Promise.resolve(),
 });
-const failing = (): Provider => provider([{ type: 'error', message: LAPSED }]);
+const failing = (): Provider => provider([{ type: 'error', message: LAPSED, cause: { kind: 'login' } }]);
 const answering = (text: string): Provider => provider([{ type: 'delta', text }, { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 }]);
 const candidate = (id: string, open: () => Provider): Candidate => ({ id, model: id.split(':')[1] ?? id, mark: '·', short: id.split(':')[1] ?? id, effort: 'none', cacheMinTokens: null, quota: 'plan', priced: false, open, sealed: open });
 
@@ -123,7 +125,7 @@ const session = (first: Candidate, tasks: Session['o']['tasks'] = noTasks): { re
   return { s: { o: { bus, store: memory(), registry, tasks, cwd: '', repo: '' }, candidate: first, provider: first.open(), hidden: { count: 0 }, prefix: '', specs: [], dispatcher, history: [], inbox: [], recent: [], carry: null }, seen };
 };
 
-const lapsed = { attempted: ok(err(LAPSED)), cancelled: false };
+const lapsed = { attempted: ok(REFUSED), cancelled: false };
 const reasons = (seen: readonly Stamped[]): string[] => seen.flatMap((e) => (e.type === 'front.selected' ? [e.reason] : []));
 const said = (seen: readonly Stamped[]): string => seen.flatMap((e) => (e.type === 'turn.delta' ? [e.text] : [])).join('');
 
@@ -131,8 +133,8 @@ it('keeps the native profile refusal on its one native fix card, without reopeni
   let opened = 0;
   const native = candidate('codex-native-thread:model-a', () => { opened += 1; return failing(); });
   const { s, seen } = session(native);
-  const result = await settled(s, [native, candidate('plan-b:model-b', () => answering('other login'))], TURN, { attempted: ok(err(LAPSED)), cancelled: false });
-  expect(result).toEqual(err(LAPSED));
+  const result = await settled(s, [native, candidate('plan-b:model-b', () => answering('other login'))], TURN, { attempted: ok(REFUSED), cancelled: false });
+  expect(result).toEqual(REFUSED);
   expect(opened).toBe(1);
   expect(seen.some((e) => e.type === 'login.lapsed' || e.type === 'front.selected')).toBe(false);
   s.o.store.close();
@@ -227,7 +229,7 @@ describe('a turn that failed on its login', () => {
     expect(!r.ok && r.error).toBe('rate limited');
     expect(reasons(seen)).toEqual([]);
     // An interrupted turn is not a failed login, whatever the provider said on the way out.
-    const stopped = await settled(s, [plan], TURN, { attempted: ok(err(LAPSED)), cancelled: true });
+    const stopped = await settled(s, [plan], TURN, { attempted: ok(REFUSED), cancelled: true });
     expect(!stopped.ok && stopped.error).toBe(LAPSED);
   });
 
@@ -260,7 +262,7 @@ describe('a turn on a plan whose usage is spent', () => {
     let opened = 0;
     const plan = candidate(`${SPENT_SPEC.plan.family}:m1`, () => (opened++, failing()));
     const { s, seen } = session(plan);
-    const r = await settled(s, [plan], TURN, { attempted: ok(err(SPENT_PLAN)), cancelled: false });
+    const r = await settled(s, [plan], TURN, { attempted: ok(faulted(SPENT_PLAN, { cause: { kind: 'spent' } })), cancelled: false });
     expect(!r.ok && r.error).toBe(SPENT_PLAN);
     expect([opened, reasons(seen), said(seen)]).toEqual([1, [], '']);
     expect(seen.some((e) => e.type === 'login.lapsed')).toBe(false);
@@ -565,11 +567,11 @@ describe('the path’s own guess at your next line (task row 96)', () => {
 
 // Review of #448: the front chat's row was booked with no model, and `/status` said its model was not recorded.
 describe('the front chat’s ledger row', () => {
-  it('is booked under the model the turn was sent to', async () => {
+  it('keeps the model the turn was sent to apart from the served one its vendor never named', async () => {
     const { s } = session(candidate('plan-a:model-a', () => threaded('ok')));
     expect((await modelTurn(s, typed('hi'))).ok).toBe(true);
     const rows = s.o.store.usage({});
-    expect(rows.ok && rows.value.map((r) => [r.workerId, r.path, r.model])).toEqual([['front', 'plan-a:model-a', 'model-a']]);
+    expect(rows.ok && rows.value.map((r) => [r.workerId, r.path, r.model, r.askedModel])).toEqual([['front', 'plan-a:model-a', '', 'model-a']]);
   });
 
   it('books a question asked for a task on that task, through the model’s sealed door', async () => {
@@ -577,7 +579,7 @@ describe('the front chat’s ledger row', () => {
     s.o.store.ensureTask('1', 'fix the parser', 'implement');
     expect(await asideFor(s, '1')('q', 64, 1000)).toEqual(ok('{"asked": true}'));
     const rows = s.o.store.usage({});
-    expect(rows.ok && rows.value.map((r) => [r.taskId, r.workerId, r.path, r.model])).toEqual([['1', 'front', 'plan-a:model-a', 'model-a']]);
+    expect(rows.ok && rows.value.map((r) => [r.taskId, r.workerId, r.path, r.model, r.askedModel])).toEqual([['1', 'front', 'plan-a:model-a', '', 'model-a']]);
   });
 
   // The environment's variable names were asked of the chat's model with nothing booked.
@@ -585,6 +587,6 @@ describe('the front chat’s ledger row', () => {
     const { s } = session(candidate('plan-a:model-a', () => answering('{"GOPROXY": false}')));
     expect(await asideFor(s, null)('q', 64, 1000)).toEqual(ok('{"GOPROXY": false}'));
     const rows = s.o.store.usage({});
-    expect(rows.ok && rows.value.map((r) => [r.taskId, r.workerId, r.path, r.model])).toEqual([[null, 'front', 'plan-a:model-a', 'model-a']]);
+    expect(rows.ok && rows.value.map((r) => [r.taskId, r.workerId, r.path, r.model, r.askedModel])).toEqual([[null, 'front', 'plan-a:model-a', '', 'model-a']]);
   });
 });

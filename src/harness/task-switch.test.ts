@@ -195,21 +195,22 @@ describe('capacity keeps the task on its login and session', () => {
       if (event.type === 'question.asked') cards.push(event);
       if (event.type === 'task.alert') notices.push(`#${event.taskId} ${event.detail}`);
     });
-    const refusal = (taskId: string) => ({ type: 'task.alert', taskId, kind: 'no-start', detail: 'gpt-6.1-sol: Selected model is at capacity. Please try a different model.' } as const);
-    bus.emit(refusal('7')); bus.emit(refusal('8'));
+    const at = (taskId: string): Progress => legProgress(taskId, {
+      ...lease, worker: { ...lease.worker, capability: capabilityNamed('codex-native', 'plan'), async *send() { await Promise.resolve(); yield { type: 'error', message: 'at capacity' }; }, interrupt: () => Promise.resolve(), close: () => Promise.resolve() },
+      worktree: { path: '/task', repo: '/repo', branch: 'task', base: '' }, taskId, mode: 'implement', port: 0, warm: false, jail: unjailed(),
+    });
+    const refusal = (taskId: string): void => { capacity.crowded(at(taskId), 'Selected model is at capacity. Please try a different model.'); };
+    refusal('7'); refusal('8');
     expect(cards).toHaveLength(1);
     expect(asker.pending().map((q) => [q.questionId, q.options])).toEqual([['model-fallback', [MOVE, WAIT]]]);
     const turn = vi.fn((p: Progress): Promise<Leg> => {
       expect(p.watch.model(p.lease.model)).toBeNull();
       return Promise.resolve({
-        output: null, error: 'Selected model is at capacity. Please try a different model.', touched: false,
+        output: null, error: 'Selected model is at capacity. Please try a different model.', cause: { kind: 'capacity' }, touched: false,
         contextTokens: null, window: null, spent: { raw: 0, weighted: 0, cacheRatio: 1 },
       });
     });
-    const running = capacity.run(legProgress('7', {
-      ...lease, worker: { ...lease.worker, capability: capabilityNamed('codex-native', 'plan'), async *send() { await Promise.resolve(); yield { type: 'error', message: 'at capacity' }; }, interrupt: () => Promise.resolve(), close: () => Promise.resolve() },
-      worktree: { path: '/task', repo: '/repo', branch: 'task', base: '' }, taskId: '7', mode: 'implement', port: 0, warm: false, jail: unjailed(),
-    }), 'continue', turn);
+    const running = capacity.run(at('7'), 'continue', turn);
     await vi.advanceTimersByTimeAsync(0);
     expect(t.seen.models).toEqual([]);
     c.reply(asker);
@@ -227,7 +228,7 @@ describe('capacity keeps the task on its login and session', () => {
     expect(result.leg.error).toContain('/resume to continue');
     expect(result.leg.touched).toBe(true);
     // An answer given is never asked again; one withdrawn is asked at the next outage, and one still up is not doubled.
-    bus.emit(refusal('9'));
+    refusal('9');
     expect([cards.length, asker.pending().length]).toEqual([c.cards, c.up]);
     announce({ store, bus, curator: createCurator(store, bus), repo: '/repo' }, '7', settled(result.leg), lease.worker.id);
     expect(store.task('7')).toMatchObject({ ok: true, value: { state: 'paused', summary: result.leg.error } });
@@ -288,7 +289,7 @@ describe('capacity keeps the task on its login and session', () => {
               const model = t.active.get(taskId)?.model ?? null;
               const full = !recovered && (taskId === '8' || (model === 'gpt-5.5' ? calls <= c.full : c.fallbackFull));
               yield { type: 'usage', usage: { input: 1, output: 0, cacheRead: 0, cacheWrite: 0 }, contextTokens: 20, window: null, costUsd: 0, model };
-              yield full ? { type: 'error', message: 'Selected model is at capacity. Please try a different model.' } : { type: 'output', output: emptyReport({ summary: 'done' }) };
+              yield full ? { type: 'error', message: 'Selected model is at capacity. Please try a different model.', cause: { kind: 'capacity' } } : { type: 'output', output: emptyReport({ summary: 'done' }) };
             },
           },
         }),
@@ -407,7 +408,7 @@ describe('capacity keeps the task on its login and session', () => {
     });
     const turn = vi.fn(async (): Promise<Leg> => {
       await Promise.resolve();
-      return { output: null, error: c.why === 'ordinary error' ? 'invalid request' : '529 overloaded', touched: false, contextTokens: null, window: null, spent: { raw: 0, weighted: 0, cacheRatio: 1 } };
+      return { output: null, error: c.why === 'ordinary error' ? 'invalid request' : '529 overloaded', cause: c.why === 'ordinary error' ? undefined : { kind: 'capacity' }, touched: false, contextTokens: null, window: null, spent: { raw: 0, weighted: 0, cacheRatio: 1 } };
     });
     const running = capacity.run({ taskId: '7', lease: t.lease }, 'do the task', turn);
     await vi.runAllTimersAsync();

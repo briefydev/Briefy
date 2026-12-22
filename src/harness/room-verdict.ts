@@ -7,6 +7,7 @@ import type { TaskRow } from '../memory/store.js';
 import type { Leased } from '../workers/pool.js';
 import type { RoomState } from '../workers/room-signals.js';
 import { roomDone, roomReady, type Checked, type DoneDeps, type Read } from './room-done.js';
+import { findingsOf, reviewerOf, reviewStands } from './findings.js';
 import { notReviewed, NOTHING_TO_READ, type Unread } from './review-size.js';
 
 /** What a verdict needs of a room: its lease, whether it is open and at rest, what its CLI last claimed, and its
@@ -56,6 +57,11 @@ export const roomVerdicts = (o: VerdictDeps): Verdicts => {
     h.checked = null;
     if (!o.raced(taskId, { checked, read })) card(taskId, { checked, read });
   };
+  /** A review that still covers this commit is not made again, so its verdict is the card's. */
+  const standing = async (id: string): Promise<void> => {
+    const row = o.rowOf(id);
+    if (row !== undefined && (await reviewStands(o.d.store, o.d.repo, row))) carded(id, { by: reviewerOf(o.d.store, id), findings: findingsOf(o.d.store, id) });
+  };
   /** The room `/done` names: the one given, or the one open. */
   const named = (taskId: string): string => (taskId !== '' || o.rooms.size !== 1 ? taskId : ([...o.rooms.keys()][0] ?? ''));
   /** Why this room's work cannot be checked now, or null. */
@@ -74,6 +80,7 @@ export const roomVerdicts = (o: VerdictDeps): Verdicts => {
     if (why !== null || h.lease === null) return err(why ?? '');
     const checked = await roomDone(o.d, h.lease, row, { claimed: () => h.claimed, passed: (c) => { h.checked = c; } });
     if (!checked.ok) o.raced(id, { failed: checked.error });
+    else await standing(id);
     return checked.ok ? ok(`#${id}: checks passed · another model reads it, then the ready card`) : checked;
   };
   // The review of a room's `/done` lands as it does for any task's — a verdict, a review that could not finish, or

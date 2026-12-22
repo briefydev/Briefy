@@ -10,7 +10,7 @@ import { DECISION_SHAPE, ONE_FACT, proposalSchema, splitWhy, workflowSubject, ty
 import { basename } from 'node:path';
 import { names, related, replaceableBy } from './near.js';
 import { heldWhere, keptAs, memoryRef, type Replaced } from './rules.js';
-import { DEFAULT_FRESH } from '../core/prefer.js';
+import { DECLARATION, DEFAULT_FRESH } from '../core/prefer.js';
 import { settingIn } from '../core/setting.js';
 import { learnFrom } from './learn.js';
 import type { Memory, Store } from './store.js';
@@ -61,7 +61,7 @@ const outranks = (p: Proposal, m: Memory): boolean => {
 /** A person's word never expires; what a worker or the curator inferred does, unless it is confirmed again. */
 const expiryFor = (p: Proposal, now: number): number | null => (p.provenance === 'worker' || p.provenance === 'curator' ? now + MEMORY.workerTtlMs : null);
 
-/** A decision proposed as one sentence carries its why after "because"/"since"/"so that". */
+/** A decision proposed as one sentence carries its why after "because". */
 const withWhy = (input: ProposalInput): ReturnType<typeof proposalSchema.parse> => {
   const parsed = proposalSchema.parse(input);
   const split = parsed.kind === 'decision' && parsed.why === '' ? splitWhy(parsed.text) : { text: parsed.text, why: parsed.why };
@@ -81,6 +81,9 @@ const asReplaced = (m: Memory): Replaced => ({
   at: m.at,
   was: { kind: m.kind, source: m.source, provenance: m.provenance, confidence: m.confidence, expiresAt: m.expiresAt, why: m.why, tags: m.tags, repo: m.repo },
 });
+
+/** A new rule past its ceiling. One put back, or one the repo's own file declares, was accepted as it stands. */
+const longRule = (p: Pick<Proposal, 'kind' | 'text' | 'source'>): boolean => p.kind === 'rule' && p.text.length > MEMORY.ruleChars && p.source !== 'undo' && p.source !== DECLARATION;
 
 export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator => {
   /** The ack names the scope the rule actually has, read off the row itself: the repo's name, or '' for everywhere
@@ -158,6 +161,7 @@ export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator =
     // is words nobody wrote. `memory.restore` and `/why` have refused past it since 2026-09-05.
     const chars = p.text.length + p.why.length;
     if (chars > MEMORY.textMax) return err(`${String(chars)} characters, past the ${String(MEMORY.textMax)} one memory holds — ${ONE_FACT}`);
+    if (longRule(p)) return err(`a rule goes to every worker, so it is ${String(MEMORY.ruleChars)} characters at most and this is ${String(p.text.length)}: say it in a sentence, or keep it as feedback`);
     if (!SEARCHABLE.test(p.text)) return err('no letters or digits in that — nothing could ever find it again, so say the fact in words');
     if (p.kind === 'workflow' && workflowSubject(p.text) === null) return err('a workflow is learned, not typed: it is what a goal done on two sites shares');
     if (p.kind === 'decision' && p.why === '') return unreasoned(p);

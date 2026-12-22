@@ -11,9 +11,6 @@ import { isFrom } from '../memory/work-origin.js';
 import { droppedLine, messageFor, type Worded } from './merge-way.js';
 import { inCheckout } from './results.js';
 
-/** The paths a fix's brief says conflict (`integrate.ts fixBrief`: `Conflicting paths: a, b.`). */
-const fixedPaths = (brief: string): readonly string[] => /Conflicting paths: (.+)\.$/mu.exec(brief)?.[1]?.split(', ') ?? [];
-
 /** The states a goal reasons about, in one place: a task is finished, or it is still in play (R7). */
 export const DONE_STATES: ReadonlySet<string> = new Set(['done', 'merged']);
 export const FAILED_STATES: ReadonlySet<string> = new Set(['failed', 'blocked']);
@@ -46,7 +43,7 @@ export type LandingOptions = {
   readonly rowsOf: (goalId: string) => readonly TaskRow[];
   /** The task's state as the goal sees it: the board row, or what the bus already said about it. */
   readonly stateOf: (row: TaskRow) => string;
-  readonly fileTask: (goalId: string, brief: string, mode: Mode, dependsOn: readonly string[]) => Result<string, string>;
+  readonly fileTask: (goalId: string, brief: string, mode: Mode, fixes: { readonly of: string; readonly files: readonly string[] }) => Result<string, string>;
   /** A landing's message as it goes in, Briefy's co-author line too where it may (`credit.ts creditedWhereTaken`), and
    *  why that line was left out — '' where it was not. */
   readonly credit: (message: string) => Promise<{ readonly message: string; readonly omitted: string }>;
@@ -91,9 +88,9 @@ export const createLanding = (o: LandingOptions): Landing => {
   const waitingOn = new Set<string>();
   /** Each landing that waits its turn behind a fix, until it is tried again: not concluded (g228, 2026-10-30). */
   const behindFix = new Map<string, string>();
-  /** A fix still open on the goal whose conflicting paths meet `files` (`integrate.ts fixBrief` names them). */
+  /** A fix still open on the goal whose conflicting paths, kept as it was filed, meet `files`. */
   const openFixOn = (rows: readonly TaskRow[], files: readonly string[]): TaskRow | undefined =>
-    rows.find((r) => isFrom(r, 'merge-fix') && !TERMINAL.has(o.stateOf(r)) && fixedPaths(r.brief).some((p) => files.includes(p)));
+    rows.find((r) => isFrom(r, 'merge-fix') && !TERMINAL.has(o.stateOf(r)) && r.origin?.facts?.files?.some((p) => files.includes(p)) === true);
   const fixesFor = (rows: readonly TaskRow[], taskId: string): readonly TaskRow[] => rows.filter((r) => isFrom(r, 'merge-fix') && idsOf(r.dependsOn).includes(taskId));
   const openFixes = (rows: readonly TaskRow[], taskId: string): readonly TaskRow[] =>
     [...fixesFor(rows, taskId), ...rows.filter((r) => r.id === behindFix.get(taskId))].filter((r) => !TERMINAL.has(o.stateOf(r)));
@@ -171,7 +168,7 @@ export const createLanding = (o: LandingOptions): Landing => {
   };
   const fixed = (goalId: string, row: TaskRow & { readonly branch: string }, files: readonly string[]): void => {
     const again = fixAgain(goalId, row), intent = again ? `${askedOf(row)} (that fix conflicted in turn with the goal branch; this is its one retry)` : askedOf(row);
-    const filed = owns(goalId, row) && !again ? null : o.fileTask(goalId, fixBrief({ goalId, taskId: row.id, branch: row.branch, files, intent, was: row.brief }), 'implement', [row.id]);
+    const filed = owns(goalId, row) && !again ? null : o.fileTask(goalId, fixBrief({ goalId, taskId: row.id, branch: row.branch, files, intent, was: row.brief }), 'implement', { of: row.id, files });
     // A fix refused (a goal dropped mid-landing, `goals.ts fileTask`) says why no fix is coming.
     o.bus.emit({ type: 'goal.landed', goalId, taskId: row.id, outcome: 'conflict', detail: filed?.ok === false ? `${files.join(', ')} — no fix filed: ${filed.error}` : files.join(', '), fixTaskId: filed?.ok === true ? filed.value : '' });
   };

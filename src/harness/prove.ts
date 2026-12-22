@@ -7,7 +7,7 @@
 // to add them and make them pass, so the defect a review found stays found. A task's review needs no prover: each
 // must-fix comes with its own check, which `runChecks` runs after its one fix round (`round-check.ts`).
 import { existsSync } from 'node:fs';
-import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, normalize, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { numberedCheckSchema } from '../workers/review-check.js';
@@ -21,6 +21,7 @@ import type { Check } from './verify.js';
 import { reviewerAsk, reviewerOutput, type ReviewerJob } from './review-session.js';
 import { sameKey } from '../core/same-path.js';
 import { attempt, tryCatch } from '../core/result.js';
+import { wholeWritten } from '../workers/jail-written.js';
 
 /** A must-fix as the review said it. */
 export type Claim = { readonly path: string; readonly line: number; readonly claim: string; readonly suggestion: string };
@@ -142,7 +143,7 @@ const applied = async (dir: string, claims: readonly Claim[]): Promise<void> => 
   for (const path of new Set(claims.map((c) => c.path))) {
     const at = await inside(dir, path);
     if (at === null || !existsSync(at)) continue;
-    const lines = (await readFile(at, 'utf8')).split('\n');
+    const lines = String(await wholeWritten(at)).split('\n');
     // A model's trailing line breaks go from the first of them: tried from each, a run of them cost its square (row 41).
     for (const c of claims.filter((x) => x.path === path).sort((a, b) => b.line - a.line)) lines.splice(c.line - 1, 1, ...c.suggestion.replace(/(?<!\n)\n+$/u, '').split('\n'));
     await writeFile(at, lines.join('\n'));

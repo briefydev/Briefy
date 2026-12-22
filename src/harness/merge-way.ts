@@ -52,10 +52,10 @@ const MERGING = 'Merge: ';
  *  landing's task by it (`goal-check.ts`, `goal-base.ts`). */
 export const landingMessage = (id: string, brief: string, summary: string, merging = false): string => {
   const asked = (brief.split('\n')[0] ?? '').trim();
-  const [first = '', ...rest] = isGoalId(id) ? [] : unhinted(summary).trim().split('\n');
+  const [first = '', ...rest] = isGoalId(id) ? [] : summary.trim().split('\n');
   const line = first.trim() !== '' ? first.trim() : (asked.split(SENTENCE_END)[0] ?? asked).replace(/\.$/, '');
   const { said, whole } = subjectLine(line, { merging });
-  const body = isGoalId(id) ? doneOf(unhinted(summary)) : rest.join('\n').trim();
+  const body = isGoalId(id) ? summary.trim() : rest.join('\n').trim();
   return judged([said, whole, body, taskTrace(id)].filter((part) => part !== '').join('\n\n'));
 };
 
@@ -119,17 +119,6 @@ export const messageFor = async (read: Read, row: { readonly id: string; readonl
  *  or, from before 2026-10-29, the one its subject named (`Land task #7 on goal/x: …`). */
 export const landedTaskOf = (subject: string, traced: string | undefined): string | undefined =>
   /^Land task #(\d+) on /u.exec(subject.trim())?.[1] ?? traced?.split(' ').find((id) => id !== '');
-
-/** A summary with none of Briefy's own command hints (` — /recheck g187 to judge completion again`): a commit is read in
- *  git and on GitHub, where no Briefy command runs. */
-const unhinted = (summary: string): string => summary.replace(/ — \/[a-z]+ [^\n]*$/gmu, '');
-const DONE = /^#\d+ done: /u;
-/** A goal's summary as a commit body: each task it finished a line of its own, in its own words (`#2651 done: …` reads
- *  `- …`), as a change log lists them; a summary that lists none, as it is. */
-const doneOf = (summary: string): string => {
-  const done = summary.split(' · ').map((s) => s.trim()).filter((s) => DONE.test(s));
-  return done.length === 0 ? summary.trim() : done.map((s) => `- ${s.replace(DONE, '')}`).join('\n');
-};
 
 /** **No line of a landing starts with `#`** (goals g197, g199, g205, 2026-10-29): a `#` line is a comment only in git's
  *  editor, so a commit-msg hook skips it, while a landing is committed with `-m`, which keeps it. A goal's summary starts

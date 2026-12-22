@@ -117,7 +117,8 @@ export const viewActions = (d: ViewDeps): ApplyInput['view'] => {
       d.update((e) => reduceEditor(e, { type: 'set', text: last }));
     },
     editPlan: () => {
-      void openPlan({ client: d.client, say: d.say, io: d.io, env: process.env, ...(d.there === undefined ? {} : { there: d.there }) });
+      const goalId = s.derived().question?.goalId;
+      void openPlan({ ...(goalId === undefined ? {} : { goalId }), client: d.client, say: d.say, io: d.io, env: process.env, ...(d.there === undefined ? {} : { there: d.there }) });
     },
     // `^E` (T19 row 3): the draft in your editor, and back into the composer as you saved it.
     editDraft: () => {

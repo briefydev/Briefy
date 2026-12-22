@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { delegated as filedThrough, needsBrowser, NO_BROWSER_HERE, type Filing, type Said } from './delegated.js';
+import { delegated as filedThrough, NO_BROWSER_HERE, type Filing, type Said } from './delegated.js';
 import type { Asker } from './ask.js';
 import type { Plan } from '../core/goal.js';
 import type { Offer } from './offer-init.js';
@@ -13,12 +13,13 @@ import { err, ok } from '../core/result.js';
 import { hashOf } from '../core/prefix.js';
 import { bootFront } from './boot.js';
 import { NO_AUTH } from '../evals/scripted.js';
-import { offlineFront, toolReq } from './fixture.js';
+import { toolReq } from './fixture.js';
 import { rulingUnder } from './modes.js';
 import { worldChangeReach } from '../workers/describe.js';
 import * as checks from './checks.js';
 import { PREPARING_ROW, PREPARING_SAID } from '../core/words.js';
-import { until } from '../workers/fixture.js';
+import { commitFiles, until } from '../workers/fixture.js';
+import { taskRows } from '../memory/store.js';
 import { repoKey } from '../core/same-path.js';
 import { DISKS } from './copied-in.js';
 
@@ -62,34 +63,17 @@ describe('a front decided before its folder was a repo', () => {
 });
 
 describe('a brief that needs a page', () => {
-  it.each([
-    ['build a hello world app and open it in the browser'],
-    ['run it in the browser and tell me what the page shows'],
-    ['take a screenshot of the landing page'],
-    ['check that clicking the login button shows the form'],
-    ['make sure the site renders on mobile'],
-  ])('%s needs a browser', (line) => {
-    expect(needsBrowser(line)).toBe(true);
-  });
-
-  it.each([['add a README'], ['why does the build fail'], ['curl localhost:3000/health and report the status'], ['fix the failing test in src/auth.ts']])('%s does not', (line) => {
-    expect(needsBrowser(line)).toBe(false);
-  });
-
-  it('is filed as browse, whatever the words, when the delegate said so', () => {
-    expect(needsBrowser('look at it', 'browse')).toBe(true);
-  });
-
   // The owner's g1, g3, #73, #74 and #77: promised, then sixteen launches and a fake. The owner, 2026-12-05: said where
   // it is typed, never refused — the work is filed.
   it('is filed with a note on a machine that grants no browser', async () => {
-    const b = await offlineFront();
-    expect(await b.tasks.capabilities()).toEqual({ browser: false });
-    const said = await b.front.run('delegate: build a hello world app and open it in the browser');
-    expect(said.ok && said.value.text).toContain(NO_BROWSER_HERE);
-    const rows = b.store.tasks();
-    expect(rows.ok && rows.value.length).toBe(1);
-    await b.stop();
+    const f = await repoFiling();
+    expect(await f.o.tasks.capabilities()).toEqual({ browser: false });
+    const filed = (mode: 'browse' | 'implement'): Promise<string> => delegated(f.o, `open the app in the browser, as ${mode}`, { mode });
+    expect(await filed('browse')).toContain(NO_BROWSER_HERE);
+    expect(await filed('implement')).not.toContain(NO_BROWSER_HERE);
+    const rows = f.o.store.tasks();
+    expect(rows.ok && rows.value.length).toBe(2);
+    await f.stop();
   });
 });
 
@@ -198,6 +182,21 @@ describe('a line naming a file outside its project', () => {
     await f.stop();
   });
 
+  it('keeps the declared checks a task is to turn green on its row, and files nothing for a name the project does not declare', async () => {
+    const f = await repoFiling();
+    const none = await delegated(f.o, 'make the tests pass', { checks: ['test'] });
+    expect(none).toContain('not filed: no declared check is named test — no checks declared');
+    await commitFiles(f.o.repo, { '.briefy.json': JSON.stringify({ checks: [{ name: 'test', run: 'true' }, { name: 'lint', run: 'true' }] }) }, 'checks');
+    expect(await delegated(f.o, 'make the tests pass', { checks: ['test', 'tests'] })).toBe('not filed: no declared check is named tests — the declared checks are test, lint');
+    const piece = { mode: 'implement' as const, depends_on: [] };
+    expect(await delegated(f.o, 'make both pass', { plan: { tasks: [{ ...piece, line: 'fix the tests', checks: ['test'] }, { ...piece, line: 'fix the types', checks: ['types'] }] } })).toContain('not filed: no declared check is named types');
+    expect(taskRows(f.o.store)).toEqual([]);
+    await delegated(f.o, 'make the tests pass', { checks: ['test'] });
+    await delegated(f.o, 'rename the helper', {});
+    expect(taskRows(f.o.store).map((r) => r.mustPass)).toEqual([['test'], undefined]);
+    await f.stop();
+  });
+
   // The owner's answer 2: in a repo the person made, nothing is copied or committed; the brief names the file where it is.
   it('copies and commits nothing in a repo the person made, and starts the work with the file where it is', async () => {
     const f = await repoFiling();
@@ -230,7 +229,7 @@ describe('a burst of filings', () => {
   it('writes its rows in the order the lines came, a slow read ahead holding the rows behind it, never their reads', async () => {
     const f = await repoFiling();
     const { o, grant } = heldBrowser(f.o);
-    const first = delegated(o, 'build a hello world app and open it in the browser', {});
+    const first = delegated(o, 'open the hello world app in the browser', { mode: 'browse' });
     const second = delegated(o, 'add a README', {});
     const rows = (): readonly string[] => { const r = o.store.tasks(); return r.ok ? r.value.map((t) => t.brief) : []; };
     // Long enough for the second's own reads to end: before, its row went in ahead of the first's.
@@ -249,7 +248,7 @@ describe('a filing whose turn was stopped', () => {
     const f = await repoFiling();
     let stop = false;
     const { o, grant } = heldBrowser({ ...f.o, stopped: () => stop });
-    const filed = delegated(o, 'build a hello world app and open it in the browser', {});
+    const filed = delegated(o, 'open the hello world app in the browser', { mode: 'browse' });
     stop = true;
     grant();
     const said = await filed;
@@ -296,7 +295,7 @@ describe('work the chat chose starts at once', () => {
     expect(ack).toMatch(/^→ implement #\d+ · waits for your start on its card$/u);
     expect(f.asked.map((c) => c.options)).toEqual([['start', 'not yet']]);
     // Each item on its own line under its label (the owner, 2026-10-14: the `·`-joined card was one dense block).
-    expect(f.asked[0]?.text.split('\n')).toEqual(['#1 runs on your API key, which is paid per call.', 'build a snake game in plain HTML and JS', 'Done when:', '· arrow keys steer it', 'Limits:', '· plain JS, no build step', 'Start it?']);
+    expect(f.asked[0]?.text.split('\n')).toEqual(['#1 runs on your API key, which is paid per call.', 'build a snake game in plain HTML and JS', 'Done when:', '· arrow keys steer it', 'Limits:', '· plain JS, no build step', 'Briefy’s chat wrote these, not you.', 'Start it?']);
     expect(f.started).toEqual([]);
     f.answer('start');
     await new Promise((done) => setTimeout(done, 0));

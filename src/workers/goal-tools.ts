@@ -119,7 +119,7 @@ export const GOAL_SPECS: readonly GoalSpec[] = [
   },
   {
     name: 'browser_read',
-    description: 'Read a page in the user’s own Chrome as text: its words without nav, header and footer, tables among them, a part at a time — each part says its lines and where the next starts (from_line). Docs, dashboards, issues — anything the user could open in a tab.',
+    description: 'Read a page in the user’s own Chrome as text: its words without the page’s own nav, header, footer and sidebars, tables among them, a part at a time — each part says its lines and where the next starts (from_line). Docs, dashboards, issues — anything the user could open in a tab.',
     shape: readShape,
     permission: () => null,
     run: readPage,

@@ -30,7 +30,7 @@ export type PanelDeps = {
   readonly log: (line: string) => void;
 };
 
-/** The finished rows the panel keeps under the live ones: the last few, as the board tool lists them. */
+/** The finished rows the panel starts with above the live ones: the last few, until it asks for more. */
 const FINISHED_ROWS = 3;
 /** Task events come in bursts — filed, compiled, started — and the board is read once per burst. */
 const ROWS_DEBOUNCE_MS = 100;
@@ -43,22 +43,22 @@ const tell = (peer: Peer, m: ToPanel): void => {
 };
 
 /** The board as the panel draws it: every live task, and the last few finished, each by its brief's first line —
- *  and `finished`, how many finished tasks there are in all, where the rows are not all of them. */
-type Drawn = { readonly rows: PanelRow[]; readonly finished?: number };
-const drawn = (board: readonly BoardRow[]): Drawn => {
+ *  and `finished`, how many of how many finished tasks they are, where the rows are not all of them. */
+type Drawn = { readonly rows: PanelRow[]; readonly finished?: { readonly shown: number; readonly total: number } };
+const drawn = (board: readonly BoardRow[], finished: number): Drawn => {
   const row = (r: BoardRow): PanelRow => ({ id: r.id, state: r.state, brief: r.brief.split('\n')[0] ?? '' });
-  const done = pageOf(board.filter((r) => TERMINAL.has(r.state)).toReversed(), 0, FINISHED_ROWS);
-  return { rows: [...done.items.toReversed(), ...board.filter((r) => !TERMINAL.has(r.state))].map(row), ...(done.next === undefined ? {} : { finished: done.total }) };
+  const done = pageOf(board.filter((r) => TERMINAL.has(r.state)).toReversed(), 0, finished);
+  return { rows: [...done.items.toReversed(), ...board.filter((r) => !TERMINAL.has(r.state))].map(row), ...(done.next === undefined ? {} : { finished: { shown: done.items.length, total: done.total } }) };
 };
-export const rowsOf = (raw: unknown): Drawn => {
+export const rowsOf = (raw: unknown, finished = FINISHED_ROWS): Drawn => {
   const read = boardResult.safeParse(raw);
-  return read.success ? drawn(read.data) : { rows: [] };
+  return read.success ? drawn(read.data, finished) : { rows: [] };
 };
 
 /** **The board kept here** (scale step 6b): read once, then each `task.row` applied, where the daemon says rows — the
  *  board is no longer read whole after every burst of task events. A row an event brought before the read came back
  *  is newer than the read's, so the read fills only what is not kept yet; drawn in filing order. */
-const keptBoard = (): { readonly fill: (raw: unknown) => void; readonly apply: (e: Stamped) => boolean; readonly rows: () => Drawn } => {
+const keptBoard = (): { readonly fill: (raw: unknown) => void; readonly apply: (e: Stamped) => boolean; readonly rows: (finished: number) => Drawn } => {
   const kept = new Map<string, BoardRow>();
   return {
     fill: (raw) => {
@@ -71,7 +71,7 @@ const keptBoard = (): { readonly fill: (raw: unknown) => void; readonly apply: (
       else kept.set(e.taskId, e.row);
       return true;
     },
-    rows: () => drawn([...kept.values()].sort((a, b) => a.at - b.at)),
+    rows: (finished) => drawn([...kept.values()].sort((a, b) => a.at - b.at), finished),
   };
 };
 
@@ -103,13 +103,14 @@ const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text:
   let rowsTimer: ReturnType<typeof setTimeout> | null = null;
   // Null until the daemon says it sends rows: until then, and from a daemon that does not, the board is read per burst.
   let board: ReturnType<typeof keptBoard> | null = null;
+  let finished = FINISHED_ROWS;
   const rows = async (): Promise<void> => {
     if (board !== null) {
-      tell(peer, { type: 'rows', ...board.rows() });
+      tell(peer, { type: 'rows', ...board.rows(finished) });
       return;
     }
     const read = await client.call('board.list');
-    if (read.ok) tell(peer, { type: 'rows', ...rowsOf(read.value) });
+    if (read.ok) tell(peer, { type: 'rows', ...rowsOf(read.value, finished) });
   };
   /** The hello: where the daemon sends rows, the board is read once and kept from then on. */
   const greeted = async (): Promise<void> => {
@@ -142,6 +143,10 @@ const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text:
     if (m.type === 'turn') said('turn.run', await runTurn(client, { input: m.input, ...(context === null ? {} : { context }) }));
     else if (m.type === 'answer') said('question.answer', await client.call('question.answer', { questionId: m.questionId, answer: m.answer }));
     else if (m.type === 'context') context = m.context;
+    else if (m.type === 'finished') {
+      finished = m.rows;
+      await rows();
+    }
   };
   const off = client.onEvent((e) => {
     if (board?.apply(e) === true) {

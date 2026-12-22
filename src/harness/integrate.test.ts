@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
@@ -115,6 +115,22 @@ describe('integration by git', () => {
     expect(report.changes.map((c) => c.path).sort()).toEqual(['a.txt', 'b.txt']);
 
     for (const w of [goal, first, mine, theirs]) await removeWorktree(w);
+  });
+
+  it('names every path of a conflict, however many there are', async () => {
+    const { repo, opened } = await openedOn('many files');
+    if (!opened.ok) throw opened.error;
+    const names = Array.from({ length: 15 }, (_, i) => `f${String(i + 10)}.txt`);
+    const branchOf = async (id: string): Promise<string> => {
+      const w = await taskBranch(repo, id, 'first.txt', `${id}\n`);
+      for (const name of names) writeFileSync(join(w.path, name), `${id}\n`);
+      commitAll(w.path, 'the rest');
+      return w.branch;
+    };
+    const [mine, theirs] = [await branchOf('task-m'), await branchOf('task-t')];
+    expect((await landBranch(opened.value, mine, 'land mine')).ok).toBe(true);
+    const clash = await landBranch(opened.value, theirs, 'land theirs');
+    expect(clash.ok && clash.value.kind === 'conflict' && [...clash.value.files].sort()).toEqual([...names, 'first.txt'].sort());
   });
 
   it('lands past files the checks left behind, and stops at an edit to a tracked file', async () => {

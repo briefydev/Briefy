@@ -110,6 +110,9 @@ const keptAfterTheWait = async (r: Ready): Promise<void> => {
 /** The shape the history took: one line per commit, `<parents> <subject>`, newest first. */
 const shape = (repo: string): readonly string[] => git(repo, ['log', '-3', '--format=%p|%s']).split('\n').filter((l) => l !== '');
 
+/** How long git work may take on a slow machine. */
+const WAIT = { timeout: 15_000 } as const;
+
 describe('how a branch lands is the repo\u2019s own choice', () => {
   it('squashes a task by default, and does what the declaration says instead when there is one', async () => {
     const { repo } = await mergedTask();
@@ -400,7 +403,7 @@ describe('a merged task gives its checkout back', () => {
     bus.emit({ type: 'task.merged', taskId: id, branch: `feat/task-${id}`, files: [], auto: true });
     await vi.waitFor(() => {
       expect(existsSync(path)).toBe(false);
-    });
+    }, WAIT);
     giveBack.stop();
   });
 
@@ -505,7 +508,7 @@ describe('a task’s checkout is given back the moment it ends', () => {
     expect({ there: existsSync(path), row: board(store, id)?.worktree, resumed }).toEqual({ there: true, row: path, resumed: undefined });
     going = false;
     const second = backs.ended(id);
-    await vi.waitFor(() => { expect(resumed).not.toBeUndefined(); });
+    await vi.waitFor(() => { expect(resumed).not.toBeUndefined(); }, WAIT);
     await second;
     // The run that asked while the checkout was being given back starts only once it is gone: it cuts its own.
     expect({ there: await resumed, row: board(store, id)?.worktree, failed }).toEqual({ there: false, row: '', failed: [] });
@@ -534,7 +537,7 @@ describe('a task’s checkout is given back the moment it ends', () => {
     // The run ended: its checkout is gone, its row points at none, and its branch holds the work.
     await vi.waitFor(() => {
       expect(board(b.store, '1')?.worktree).toBe('');
-    });
+    }, WAIT);
     const branch = board(b.store, '1')?.branch ?? '';
     expect({ there: existsSync(ran[0]?.cwd ?? ''), work: git(repo, ['show', `${branch}:WORK.md`]) }).toEqual({ there: false, work: 'the worker wrote this\n' });
     const resumed = await b.runner.resume('1');
@@ -642,7 +645,6 @@ describe('a kept rule on Briefy’s own merge', () => {
 
 describe('a checkout holding work nobody committed is never reclaimed (R20 pass 7, B3)', () => {
   const UNCOMMITTED = 'UNCOMMITTED.md';
-  const WAIT = { timeout: 15_000 } as const;
 
   /** Two dirty finished tasks on one card, with answers persisted as they are in the daemon. */
   const dirtyPair = async () => {
@@ -670,7 +672,7 @@ describe('a checkout holding work nobody committed is never reclaimed (R20 pass 
       back = reclaimOnMerge(ready.store, bus, ready.repo, { asker });
     };
     const nextCard = async () => {
-      await vi.waitFor(() => { expect(asker.pending()).toHaveLength(1); });
+      await vi.waitFor(() => { expect(asker.pending()).toHaveLength(1); }, WAIT);
       const card = asker.pending()[0];
       if (card === undefined) throw new Error('no cleanup card');
       return card;
@@ -725,7 +727,7 @@ describe('a checkout holding work nobody committed is never reclaimed (R20 pass 
     const card = await r.nextCard();
     expect(card.text).toContain('2 checkouts');
     expect(r.asker.answer(card.questionId, 'delete')).toBe(true);
-    await vi.waitFor(() => { expect(board(r.store, r.other.id)?.worktree).toBe(''); });
+    await vi.waitFor(() => { expect(board(r.store, r.other.id)?.worktree).toBe(''); }, WAIT);
     expect(existsSync(r.other.path)).toBe(false);
     expect(board(r.store, r.id)?.worktree).toBe(r.path);
     expect(readFileSync(join(r.path, UNCOMMITTED), 'utf8')).toBe('uncommitted work\n');
