@@ -88,8 +88,10 @@ const readSessionLogin = async (): Promise<{ login: boolean; how: string | null 
 };
 
 const ollamaTags = z.object({ models: z.array(z.object({ name: z.string() })).optional() });
-const ollamaPs = z.object({ models: z.array(z.object({ name: z.string(), context_length: z.number().optional() })).optional() });
-const ollamaShow = z.object({ serving_context_length: z.number().optional() });
+/** Ollama's `/api/ps`, asked of the server: each running model's window. */
+export const ollamaPs = z.object({ models: z.array(z.object({ name: z.string(), context_length: z.number().optional() })).optional() });
+/** Ollama's `/api/show`, asked of one model: the window it will serve the model at, where one is fixed. */
+export const ollamaShow = z.object({ serving_context_length: z.number().optional() });
 
 /** How one door of a model server is asked: `key`, the server's own, sent the way its OpenAI-compatible root takes it. */
 export type AskOptions = { readonly sent?: unknown; readonly key?: string; readonly ms?: number };
@@ -136,10 +138,7 @@ const probeOllama = async (): Promise<{ readonly present: boolean; readonly mode
 };
 
 /** A model as Ollama's lists name it: `name:tag`, `latest` where none was given (types/model/name.go `DisplayShortest`). */
-const tagged = (model: string): string => ((model.split('/').at(-1) ?? '').includes(':') ? model : `${model}:latest`);
-
-/** Which Ollama is asked: the one `OLLAMA_HOST` names, or a server added with `/model add` at its own root and key. */
-type OllamaAt = AskOptions & { readonly origin?: string };
+export const tagged = (model: string): string => ((model.split('/').at(-1) ?? '').includes(':') ? model : `${model}:latest`);
 
 /** The last window `/api/ps` gave each model, by server: one slow or empty answer is not a smaller window (A8's rule,
  *  above). */
@@ -152,10 +151,10 @@ const windows = new Map<string, number>();
  *  on) says it: `/api/ps` has carried it since 0.10.0. A guessed 200k let Ollama drop the oldest messages — the task
  *  first — while the worker never rotated. Briefy cannot ask for a bigger one: neither OpenAI-compatible door takes a
  *  context length (openai/responses.go:725-747, openai/openai.go:110-131), only the native one and the server do. */
-export const ollamaWindow = async (model: string, at: OllamaAt = {}): Promise<number | null> => {
+export const ollamaWindow = async (model: string): Promise<number | null> => {
   const name = tagged(model);
-  const origin = at.origin ?? ollamaOrigin();
-  const ps = await askAt(`${origin}/api/ps`, ollamaPs, at);
+  const origin = ollamaOrigin();
+  const ps = await askAt(`${origin}/api/ps`, ollamaPs);
   const said = ps?.said?.models?.find((m) => m.name === name)?.context_length;
   if (said !== undefined && said > 0) windows.set(`${origin} ${name}`, said);
   return windows.get(`${origin} ${name}`) ?? null;
@@ -164,18 +163,9 @@ export const ollamaWindow = async (model: string, at: OllamaAt = {}): Promise<nu
 /** **The window Ollama will serve `model` at, before it loads it**: `/api/show`'s `serving_context_length`, said where
  *  the model's own `num_ctx` or `OLLAMA_CONTEXT_LENGTH` fixes one (ollama server/routes.go `localServingContextLength`),
  *  else the loaded runner's (`ollamaWindow`). Null where Ollama picks it only as it loads the model. */
-export const ollamaServing = async (model: string, at: OllamaAt = {}): Promise<number | null> => {
-  const shown = await ollamaShown(model, at);
-  return shown === undefined ? ollamaWindow(model, at) : shown;
-};
-
-/** The same, undefined where the server says it has no `/api/show`: a server of yours that is not Ollama is not asked
- *  there again. */
-export const ollamaShown = async (model: string, at: OllamaAt = {}): Promise<number | null | undefined> => {
-  const shown = await askJson(`${at.origin ?? ollamaOrigin()}/api/show`, { ...at, sent: { model: tagged(model) } });
-  if (lacks(shown)) return undefined;
-  const fixed = readAs(shown, ollamaShow)?.said?.serving_context_length ?? 0;
-  return fixed > 0 ? fixed : ollamaWindow(model, at);
+export const ollamaServing = async (model: string): Promise<number | null> => {
+  const fixed = (await askAt(`${ollamaOrigin()}/api/show`, ollamaShow, { sent: { model: tagged(model) } }))?.said?.serving_context_length ?? 0;
+  return fixed > 0 ? fixed : ollamaWindow(model);
 };
 
 /** The last probe, and when. Ollama is the one part of detection that changes *while the daemon runs* — a
