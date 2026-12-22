@@ -144,39 +144,42 @@ describe('a PR Briefy did not open', () => {
     } finally { reviews.stop(); }
   });
 
-  it.each(['failed', 'malformed', 'unposted'] as const)('retries a %s review on later looks and after restart, completing only once posted', async (failure) => {
-    let retry = true;
-    const r = reviewerHarness({ answer: () => retry && failure === 'malformed' ? '{}' : '{"summary":"safe","files":[],"findings":[]}' });
-    const fake = fakeGh();
-    const gh: Gh = (cwd, args) => retry && failure === 'unposted' && args.includes('--input') ? Promise.resolve(err('posting unavailable')) : fake.gh(cwd, args);
+  // A review is paid: one that failed is said once and left, through later looks and a restart, until there is something
+  // new to review — a new commit — or the person asks (`/review pr`), which never reads what the watch has seen.
+  it.each(['failed', 'malformed', 'unposted'] as const)('tries a %s review once per head: said once, not again on the timer or after a restart, and again on a new commit', async (failure) => {
+    let failing = true;
+    const r = reviewerHarness({ answer: () => failing && failure === 'malformed' ? '{}' : '{"summary":"safe","files":[],"findings":[]}' });
+    const fake = fakeGh(), pushed = fakeGh([{ ...PR, head: 'def456' }]);
+    const gh = (to: Gh): Gh => (cwd, args) => failing && failure === 'unposted' && args.includes('--input') ? Promise.resolve(err('posting unavailable')) : to(cwd, args);
     const start: StartTask = (...args) => {
-      if (retry && failure === 'failed') r.h.bus.emit({ type: 'task.failed', taskId: args[0], message: 'reviewer unavailable' });
+      if (failing && failure === 'failed') r.h.bus.emit({ type: 'task.failed', taskId: args[0], message: 'reviewer unavailable' });
       else r.job.session.start(...args);
     };
-    const watch = () => createPrReviews({ ...r.job.session, start, gh, cwd: '/r', folder: '/r', repo: r.h.repo, on: () => Promise.resolve(true), auto: () => true, asker: r.h.asker });
+    const watch = (to: Gh = fake.gh) => createPrReviews({ ...r.job.session, start, gh: gh(to), cwd: '/r', folder: '/r', repo: r.h.repo, on: () => Promise.resolve(true), auto: () => true, asker: r.h.asker });
+    const tried = (): number => r.h.seen.filter((e) => e.type === 'task.created').length;
+    const alerts = (): readonly string[] => r.h.seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : []));
     let reviews = watch();
     try {
       await reviews.tick();
+      const once = tried();
       await reviews.tick();
-      expect(fake.posted).toEqual([]);
-      expect(r.h.seen.filter((e) => e.type === 'pr.reviewed')).toEqual([]);
-      const alerts = r.h.seen.filter((e) => e.type === 'task.alert');
-      expect(alerts).toHaveLength(2);
+      reviews.stop();
+      reviews = watch();
+      await reviews.tick();
+      expect([fake.posted, tried()]).toEqual([[], once]);
       const errors = { failed: 'reviewer unavailable', malformed: 'other than a PR review', unposted: 'posting unavailable' };
-      for (const alert of alerts) expect(alert.detail).toContain(errors[failure]);
+      expect(alerts()).toEqual([expect.stringContaining(errors[failure])]);
+      expect(alerts()[0]).toContain('/review pr 7 tries this one again');
+      expect(r.h.seen.flatMap((e) => (e.type === 'pr.reviewed' ? [[e.head, e.failed]] : []))).toEqual([[PR.head, true]]);
+      // The reviewer is back and nothing is new: still not tried. A new commit is.
+      failing = false;
+      await reviews.tick();
+      expect(tried()).toBe(once);
       reviews.stop();
-      // Old versions logged errors as completion; they must not poison a restarted watch either.
-      r.h.bus.emit({ type: 'pr.reviewed', number: PR.number, head: PR.head, said: 'reviewer unavailable' });
-      reviews = watch();
-      retry = false;
+      reviews = watch(pushed.gh);
       await reviews.tick();
-      await reviews.tick();
-      reviews.stop();
-      reviews = watch();
-      await reviews.tick();
-      expect(fake.posted).toHaveLength(1);
-      expect(r.h.seen.filter((e) => e.type === 'task.created')).toHaveLength(3);
-      expect(r.h.seen.filter((e) => e.type === 'pr.reviewed').map((e) => e.said)).toEqual(['reviewer unavailable', 'reviewed PR #7 — 0 findings, 0 on its lines']);
+      expect([pushed.posted.length, alerts().length]).toEqual([1, 1]);
+      expect(r.h.seen.flatMap((e) => (e.type === 'pr.reviewed' ? [[e.head, e.failed]] : []))).toEqual([[PR.head, true], ['def456', undefined]]);
     } finally { reviews.stop(); }
   });
 
