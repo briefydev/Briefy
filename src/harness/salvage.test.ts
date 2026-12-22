@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { err, ok } from '../core/result.js';
 import { commitFiles, fixtureRepo, gitIn, headSha } from '../workers/fixture.js';
+import { ownHomeEach } from '../workers/home-fixture.js';
 import { emptyReport, NO_REPORT } from '../workers/report.js';
 import { changesOf, keep, keptLine, keptOn, salvaged } from './salvage.js';
 import { createAsker } from './ask.js';
@@ -12,6 +13,8 @@ import { useKeptOut } from '../core/secrets.js';
 import { git } from '../core/git-output.js';
 import { secretLanding } from '../workers/landed-secrets.js';
 
+// A yes said here is kept in a home of this file's own, so it passes no other file's landing.
+ownHomeEach();
 
 describe('salvaged', () => {
   it('a session that committed but sent no report is handed to the verifier with every changed path', async () => {

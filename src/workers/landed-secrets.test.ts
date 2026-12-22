@@ -5,6 +5,7 @@ import { git } from '../core/git-output.js';
 import { useKeptOut } from '../core/secrets.js';
 import { join } from 'node:path';
 import { commitFiles, fixtureRepo, gitIn, headSha, tempDir } from './fixture.js';
+import { ownHomeEach } from './home-fixture.js';
 import { onHost } from './jail-fixture.js';
 import { pushChecked, secretLanding } from './landed-secrets.js';
 import { askedKept } from './secret-yes.js';
@@ -14,6 +15,8 @@ const HELD = 'a secret Briefy knows or a credential in its vendor’s format —
 const short = (repo: string, ref = 'HEAD'): string => gitIn(repo, ['rev-parse', '--short', ref]);
 
 afterEach(() => { useKeptOut([]); });
+// The yeses this file keeps and reads are its own, never another file's of the same run.
+ownHomeEach();
 
 /** A repo with these files at its base, and `VALUE` known as the value of `variable`. */
 const knowing = async (variable: string, files: Readonly<Record<string, string>>): Promise<{ readonly repo: string; readonly base: string }> => {
