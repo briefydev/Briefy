@@ -52,11 +52,13 @@ type Row = { readonly length: number; readonly clone: () => Row; readonly loadCe
  *  of only once the row is gone. */
 type Core = {
   readonly writeSync: (data: string) => void;
-  readonly _bufferService: { scroll: (...args: unknown[]) => void; readonly buffer: { readonly ybase: number; readonly y: number; readonly scrollTop: number; readonly lines: { readonly get: (at: number) => Row | undefined } } };
+  readonly _bufferService: { scroll: (...args: unknown[]) => void; readonly buffer: Screen; readonly buffers: { readonly normal: Screen } };
 };
 
+type Screen = { readonly ybase: number; readonly y: number; readonly scrollTop: number; readonly lines: { readonly get: (at: number) => Row | undefined } };
+
 const field = (x: unknown, key: string): unknown => (typeof x === 'object' && x !== null ? Reflect.get(x, key) : undefined);
-const isCore = (x: unknown): x is Core => typeof field(x, 'writeSync') === 'function' && typeof field(field(x, '_bufferService'), 'scroll') === 'function';
+const isCore = (x: unknown): x is Core => typeof field(x, 'writeSync') === 'function' && typeof field(field(x, '_bufferService'), 'scroll') === 'function' && typeof field(field(field(x, '_bufferService'), 'buffers'), 'normal') === 'object';
 const coreOf = (term: XTerm): Core => {
   const core = field(term, '_core');
   if (!isCore(core)) throw new Error('@xterm/headless no longer has the core core/vt.ts reads (writeSync, the buffer service): keep it at the version package.json pins');
@@ -101,12 +103,14 @@ const scrolledOff = (term: XTerm, core: Core, into: IBufferCell, left: (index: n
     head = 0;
     return false;
   });
-  // xterm drops the rows below the cursor first, then the top ones, until the screen fits.
+  // xterm drops the rows below the cursor first, then the top ones, until the screen fits: on both screens, so the
+  // normal one's leave too while the program is on the alternate one, and before it, being older.
   const shrinking = (rows: number): void => {
-    const { buffer } = service;
-    for (let at = 0; at < buffer.y + 1 - rows; at += 1) {
-      const row = buffer.lines.get(buffer.ybase + at);
-      if (row !== undefined) keep(row.clone());
+    for (const buffer of new Set([service.buffers.normal, service.buffer])) {
+      for (let at = 0; at < buffer.y + 1 - rows; at += 1) {
+        const row = buffer.lines.get(buffer.ybase + at);
+        if (row !== undefined) keep(row.clone());
+      }
     }
   };
   return { scrollback: () => [...kept.slice(head), ...kept.slice(0, head)].map((read) => read()), retired: () => retired, shrinking };
