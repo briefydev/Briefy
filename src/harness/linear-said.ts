@@ -5,7 +5,8 @@ import { readConfig, writeConfig } from '../core/config.js';
 import { paths } from '../core/paths.js';
 import type { SecretStore } from '../memory/store-secrets.js';
 import type { Asker } from './ask.js';
-import { LINEAR_DOOR, whoIs, type Dial } from './linear.js';
+import { LINEAR_DOOR } from './linear.js';
+import { whoIs, type Dial } from '../clients/linear.js';
 
 const USAGE = '/linear connect · /linear team <KEY> · /linear off · /linear forget';
 const ASK_KEY = 'Paste your Linear API key\nFrom Linear → Settings → Security & access → Personal API keys';
