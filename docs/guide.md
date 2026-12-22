@@ -235,7 +235,9 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   which the sandbox can read; the rest of that folder it cannot. Left out, since they would run outside the sandbox with nobody there: a hook with
   `args`, a PowerShell, http, agent or MCP tool hook, the repo's own hooks (`briefy doctor` lists every one), a skill,
   command or agent that declares hooks or MCP servers of its own or whose front matter does not read as one YAML
-  mapping, and one the repo links in from outside its checkout. Each plugin you enabled comes as its skills, commands,
+  mapping, read the way your CLI reads it (once more with its values quoted where it does not parse as written, so
+  `description: Fix issue: run tests` reads), and one the repo links in from outside its checkout. Your instructions
+  come whatever their file opens with, as your CLI starts nothing from them. Each plugin you enabled comes as its skills, commands,
   agents and output styles alone, under its own name; where they name the plugin's own folder, they name the one it is
   installed in, read where it is. Of those folders a worker gets the files the CLI loads, and any other file only where
   the sandbox reads it in the plugin's own folder. Nothing else of it loads in a worker: its hooks, settings, MCP and language servers and the rest

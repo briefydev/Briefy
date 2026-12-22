@@ -51,8 +51,10 @@ import { heldOut, laySkills, skillShares } from './skill-links.js';
 const SKILLS = 'skills';
 /** What a plugin folder holds that starts no program, each replaced whole: one you removed goes with the next worker. */
 const PARTS: readonly string[] = [SKILLS, 'commands', 'agents', 'output-styles'];
+/** Your instructions: the CLI starts nothing from their head, so it is not held to one. */
+const INSTRUCTIONS = 'CLAUDE.md';
 /** What you wrote for your own agent, copied: your skills are linked (`skill-links.ts`). */
-const CARRIED: readonly string[] = ['CLAUDE.md', ...PARTS.filter((part) => part !== SKILLS)];
+const CARRIED: readonly string[] = [INSTRUCTIONS, ...PARTS.filter((part) => part !== SKILLS)];
 /** The entry of a folder that makes the CLI load it as a plugin. */
 const PLUGIN = '.claude-plugin';
 /** The settings a worker reads as they are, none of which runs a program, holds a key or answers a permission. */
@@ -195,7 +197,7 @@ const copyIn = async (dir: string, to: string, names: readonly string[], o: Copy
     }
     if (!loads) return true;
     const text = (o.rewrite ?? ((t: string) => t))(await readFile(at, 'utf8'));
-    const why = headBars(text);
+    const why = relative(dir, at) === INSTRUCTIONS ? null : headBars(text);
     if (why === null) await writeFile(dest, text, { flag: 'wx' });
     else out.push(`${o.whose}${relative(dir, at)} left out: ${why}`);
     return false;

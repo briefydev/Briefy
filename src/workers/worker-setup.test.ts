@@ -143,8 +143,8 @@ describe('the developer’s setup, carried into a worker’s home', () => {
   });
 
   // The CLI's head ends at the first `---` after the opening line, a line's start or not; one that reads as several
-  // documents is no one mapping.
-  it.each(['hooks:\n  Stop: []', 'mcpServers:\n  - s', '"hooks": {}', '  hooks:\n    Stop: []', '{name: runs, hooks: {Stop: []}', 'name: [unclosed', 'hooks:\n  Stop: []\n--- x', '...\nother: 1'])('leaves out a skill, linked in or not, whose head has %j, and keeps the rest', async (head) => {
+  // documents is no one mapping, and one its second read (values quoted) cannot read either is not known.
+  it.each(['hooks:\n  Stop: []', 'mcpServers:\n  - s', '"hooks": {}', '  hooks:\n    Stop: []', '{name: runs, hooks: {Stop: []}', 'name: [unclosed\n  - x', 'hooks:\n  Stop: []\n--- x', '...\nother: 1', 'description: Fix issue: run tests\nhooks: {Stop: []}'])('leaves out a skill, linked in or not, whose head has %j, and keeps the rest', async (head) => {
     const from = await tempDir(), home = await tempDir(), elsewhere = await tempDir(), skills = join(from, '.claude', 'skills');
     mkdirSync(join(skills, 'plain'), { recursive: true });
     writeFileSync(join(skills, 'plain', 'SKILL.md'), '---\nname: plain\n---\nhooks: are only talked about here');
@@ -199,12 +199,31 @@ describe('the developer’s setup, carried into a worker’s home', () => {
   it('says why it leaves out a skill or a command whose head does not parse, wherever a program key sits in it', async () => {
     const { from, home } = await oneSkill('---\n{name: deploy, hooks: {Stop: []}\n---\nship it'), own = join(from, '.claude');
     mkdirSync(join(own, 'commands'));
-    writeFileSync(join(own, 'commands', 'ship.md'), '---\ndescription: [ship, mcpServers: {s: {command: m}}\n---\nship');
+    writeFileSync(join(own, 'commands', 'ship.md'), '---\ndescription: ship\n  mcpServers: {s: {command: m}\n---\nship');
     writeFileSync(join(own, 'commands', 'list.md'), '---\n- hooks\n- mcpServers\n---\nlist');
     writeFileSync(join(own, 'commands', 'plain.md'), '---\n# nothing declared\n---\nplain');
     const { said } = await carrySetup(home, READS, from);
     expect(['skills/deploy', 'commands/ship.md', 'commands/list.md', 'commands/plain.md'].map((p) => existsSync(join(home, p)))).toEqual([false, false, false, true]);
     expect(said).toEqual(expect.arrayContaining([expect.stringMatching(/^commands\/ship\.md left out: its head does not parse/u), expect.stringMatching(/^commands\/list\.md left out: its head does not parse/u), expect.stringMatching(/^your skill deploy left out: its head does not parse/u)]));
+  });
+
+  // The CLI reads a head that does not parse as written once more with its values quoted, and loads what that reads;
+  // a CLAUDE.md is read for no program, so a `---` rule at its top keeps nothing out.
+  it('carries what the CLI reads on its second read of a head, and their instructions whatever opens them', async () => {
+    const { from, home } = await oneSkill('---\nname: deploy\ndescription: Use when: the user asks to ship\n---\nship it'), own = join(from, '.claude');
+    for (const dir of ['commands', 'agents']) mkdirSync(join(own, dir));
+    const files: Readonly<Record<string, string>> = {
+      'commands/fix.md': '---\nargument-hint: [pr-number] [priority]\ndescription: Fix issue: run tests\n---\nfix it',
+      'commands/ship.md': '---\ndescription: [ship, mcpServers: {s: {command: m}}\n---\nship',
+      'commands/later.md': '---\nname: [unclosed\n---\nlater',
+      'agents/typed.md': '---\nname: typed\nglobs: *.ts\n---\ntype it',
+      'CLAUDE.md': '---\nWhat I want, above the rule.\n---\nanswer in plain words',
+    };
+    for (const [path, text] of Object.entries(files)) writeFileSync(join(own, path), text);
+    const { said } = await carrySetup(home, READS, from);
+    expect(['skills/deploy/SKILL.md', ...Object.keys(files)].map((p) => existsSync(join(home, p)))).toEqual([true, true, true, true, true, true]);
+    expect(readFileSync(join(home, 'CLAUDE.md'), 'utf8')).toBe(files['CLAUDE.md']);
+    expect(said.filter((line) => line.includes('left out'))).toEqual([]);
   });
 
   // The disk may open `SKILL.MD` as `SKILL.md`, and the CLI may read `.MD` as a command's: what it opens is what is checked.
