@@ -49,8 +49,9 @@ export const riskOf = (relPath: string): Risk | null => {
 };
 
 /** A credential by its vendor's documented format, read off the value itself and never off a name: a model
- *  vendor's API key, a GitHub, Slack or AWS access key, a PEM private key. */
-const CREDENTIAL = String.raw`\b(?:sk-[\w-]{12,}|gh[opsur]_\w{20,}|github_pat_\w{20,}|xox[abeoprs]-[\w-]{10,}|AKIA[0-9A-Z]{16})|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)`;
+ *  vendor's API key, a GitHub, Slack or AWS access key, a PEM private key. An `sk-` key's body is random, so it holds a
+ *  digit or a capital, which a hyphenated name such as the class `sk-folding-cube` does not. */
+const CREDENTIAL = String.raw`\b(?:sk-(?=[\w-]*[\dA-Z])[\w-]{12,}|gh[opsur]_\w{20,}|github_pat_\w{20,}|xox[abeoprs]-[\w-]{10,}|AKIA[0-9A-Z]{16})|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)`;
 export const isCredential = (value: string): boolean => new RegExp(CREDENTIAL, 'u').test(value);
 
 const SECRET_HIDDEN = '[secret hidden]';

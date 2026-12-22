@@ -55,4 +55,9 @@ describe('a credential in words someone typed', () => {
     expect(credentialsHidden(`key:\n${pem}\nthanks`, [])).toBe('key:\n[secret hidden]\nthanks');
     expect(credentialsHidden('use held-value-1 and bun test token', ['held-value-1'])).toBe('use [secret hidden] and bun test token');
   });
+
+  it('hides a model vendor’s sk- key, and leaves a hyphenated name that only starts like one', () => {
+    for (const key of [`sk-proj-${'Ab3'.repeat(20)}`, `sk-ant-api03-${'x9Y'.repeat(30)}`, `sk-${'0f'.repeat(16)}`, 'sk-ZiNIy6AbB7a8tVAYKX-yAQ']) expect(credentialsHidden(`use ${key} now`, []), key).toBe('use [secret hidden] now');
+    expect(credentialsHidden('<div class="sk-folding-cube sk-chasing-dots-wrapper">', [])).toBe('<div class="sk-folding-cube sk-chasing-dots-wrapper">');
+  });
 });

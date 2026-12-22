@@ -108,7 +108,7 @@ describe('protected goal requirements', () => {
   it('carries requirements that name secrets with only a key Briefy holds hidden, and oversized ones whole', () => {
     const f = fixture();
     try {
-      const key = `sk-${'a'.repeat(20)}`;
+      const key = `sk-${'a1'.repeat(10)}`;
       vi.stubEnv('OPENAI_API_KEY', key);
       expect(f.store.updateGoal(f.goal.id, { owner: `login: redirect loop · read the database URL from .env · rename GITHUB_TOKEN · key ${key}` }).ok).toBe(true);
       const words = protectedTaskGoal(f.store, f.taskId);
