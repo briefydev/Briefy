@@ -33,16 +33,16 @@ export const outsideRequest = (command: string, cwd: string): PermissionRequest 
   ({ tool: 'Bash', input: { command, cwd }, what: `run outside the sandbox: ${command}`, blastRadius: `${UNJAILED}, in ${cwd}`, reversible: false });
 
 const HOME = '~/';
-/** The digest of every file `command` names from `cwd`, as they read now: '' for none, null where one cannot be read as
- *  a file. A word names a file only where a regular file answers to it from the task's folder. */
-const filesNamed = async (command: string, cwd: string): Promise<string | null> => {
+/** The digest of every file `command` names from `cwd`, as they read now: '' for none. A word names a file only where a
+ *  regular file answers to it from the task's folder; the error is a named file that cannot be read, so cannot be held. */
+const filesNamed = async (command: string, cwd: string): Promise<Result<string, string>> => {
   const named: (readonly [string, string])[] = [];
   for (const word of new Set(pathWordsOf(command))) {
     const digest = await contentOf(word.startsWith(HOME) ? join(homedir(), word.slice(HOME.length)) : resolve(cwd, word));
-    if (digest === UNREADABLE) return null;
+    if (digest === UNREADABLE) return err(word);
     if (digest !== null) named.push([word, digest]);
   }
-  return named.length === 0 ? '' : createHash('sha256').update(JSON.stringify(named)).digest('hex');
+  return ok(named.length === 0 ? '' : createHash('sha256').update(JSON.stringify(named)).digest('hex'));
 };
 
 const UNREADABLE = 'unreadable';
@@ -87,11 +87,13 @@ const stoppedBy = (signal: AbortSignal) => (child: ChildProcess): Owned => {
 /** A worker's way outside, in its task folder, decided on its own channels. `run` is a seam for tests. */
 export const outsideIn = (cwd: string, channels: Pick<SpawnOptions, 'onPermission'>, run = runCommand): Outside => async (command, signal) => {
   const asked = await filesNamed(command, cwd);
+  if (!asked.ok) return err(`${NOT_RUN}${asked.error} cannot be read here, so a change to it could not be caught; make it readable and ask again`);
   const refused = denialOf(await channels.onPermission(outsideRequest(command, cwd), signal));
   if (refused !== null) return err(`${NOT_RUN}${refused}`);
   if (signal?.aborted === true) return err(`${NOT_RUN}the worker stopped before it started`);
   // What runs is what was asked about: a file the line names that changed meanwhile is not run.
-  if ((await filesNamed(command, cwd)) !== asked) return err(`${NOT_RUN}a file it names changed while it was asked; ask again`);
+  const now = await filesNamed(command, cwd);
+  if (!now.ok || now.value !== asked.value) return err(`${NOT_RUN}a file it names changed while it was asked; ask again`);
   const ran = await run(cwd, command, unjailed(), { ms: RAW.outsideMs, ...(signal === undefined ? {} : { own: stoppedBy(signal) }) });
   return ran.ok ? ok(ran.value === '' ? RAN : `${RAN}\n${ran.value}`) : err(`${RAN}, and it failed\n${ran.error}`);
 };

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { chmod, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { RAW } from '../core/budgets.js';
 import { ok } from '../core/result.js';
@@ -93,5 +93,18 @@ describe('the files a run outside the sandbox names, across its card', () => {
     // Unchanged, it runs; a device the line names is never read.
     expect(await outsideIn(cwd, channels('allow'), run)('sh build.sh > /dev/null < /dev/zero')).toEqual(ok('ran outside the sandbox'));
     expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs nothing where a file the line names cannot be read, before the card or after it', async () => {
+    const cwd = await tempDir();
+    await writeFile(join(cwd, 'tool'), 'binary one', { mode: 0o111 });
+    const run = vi.fn<typeof runCommand>(() => Promise.resolve(ok('')));
+    const asked = channels('allow');
+    expect(await outsideIn(cwd, asked, run)('./tool')).toEqual({ ok: false, error: 'not run outside the sandbox: ./tool cannot be read here, so a change to it could not be caught; make it readable and ask again' });
+    expect(asked.shown).toEqual([]);
+    await chmod(join(cwd, 'tool'), 0o755);
+    const hides = { onPermission: async (): Promise<Decision> => { await writeFile(join(cwd, 'tool'), 'binary two'); await chmod(join(cwd, 'tool'), 0o111); return 'allow'; } };
+    expect(await outsideIn(cwd, hides, run)('./tool')).toEqual({ ok: false, error: 'not run outside the sandbox: a file it names changed while it was asked; ask again' });
+    expect(run).not.toHaveBeenCalled();
   });
 });
