@@ -153,7 +153,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   // Your CLIs' sign-ins earlier versions kept (task row 106), lines no agent can act on (task row 114) and rules that held
   // an act: each set right or named once, before any agent or room opens, and said once — in the log and in the chat.
   // What the agent CLI left empty in temp for sessions a stopped daemon ran (`workers/cli-temp.ts`).
-  void sweepCliTemp(); void sweepMcpConfigs(performance.timeOrigin); const once = [await clearOldLogins({ home: paths.home, store: shared.value.store }), setRightOnce({ home: paths.home, store: shared.value.store, bus }), await sayMovedOnce({ home: paths.home }), await sayRulesToldOnce({ home: paths.home, store: shared.value.store })];
+  void sweepCliTemp(); void sweepMcpConfigs(performance.timeOrigin); const once = [await clearOldLogins({ home: paths.home, store: shared.value.store }), await setRightOnce({ home: paths.home, store: shared.value.store, bus }), await sayMovedOnce({ home: paths.home }), await sayRulesToldOnce({ home: paths.home, store: shared.value.store })];
   for (const said of once.filter((line): line is string => line !== null)) {
     log(said);
     bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: said });

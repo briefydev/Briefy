@@ -26,7 +26,7 @@
   "src/workers/jail.ts": {"fs": 6},
   "src/workers/keeper-lock.ts": {"fs": 4},
   "src/workers/kimi-room.ts": {"fs": 1},
-  "src/workers/login-sweep.ts": {"fs": 5},
+  "src/workers/login-sweep.ts": {"fs": 4},
   "src/workers/opencode-room.ts": {"fs": 1},
   "src/workers/own-config.ts": {"fs": 4},
   "src/workers/own-plugins.ts": {"fs": 8},

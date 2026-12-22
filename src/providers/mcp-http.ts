@@ -14,11 +14,11 @@
 // codex reads it through its headers helper on each connection.
 import { textResult } from '../core/tool-text.js';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { bodyOf } from '../browser/channel.js';
-import { paths } from '../core/paths.js';
+import { paths, writeOwnerOnly } from '../core/paths.js';
 import { quoted } from '../core/shell.js';
 import { listenLocal } from '../workers/env.js';
 import { failed, mcpSession, RPC, type McpSession } from './mcp-rpc.js';
@@ -31,7 +31,6 @@ const TOKEN_BYTES = 32;
 const TOKEN_HEADER = 'x-briefy-token';
 /** Where the tokens wait: under Briefy's home, and each file the owner's alone. */
 const TOKENS_DIR = join(paths.home, 'mcp');
-const OWNER_ONLY = { dir: 0o700, file: 0o600 } as const;
 const HTTP = { ok: 200, accepted: 202, notFound: 404, notAllowed: 405, bad: 400 } as const;
 const JSON_TYPE = 'application/json';
 const MAX_BODY = 8_000_000;
@@ -78,8 +77,7 @@ export const serveTools = async (tools: readonly ManagedTool[], dispatch: Dispat
   const path = `/mcp/${id}`;
   const token = randomBytes(TOKEN_BYTES).toString('hex');
   const file = join(TOKENS_DIR, `${id}.json`);
-  mkdirSync(TOKENS_DIR, { recursive: true, mode: OWNER_ONLY.dir });
-  writeFileSync(file, JSON.stringify({ [TOKEN_HEADER]: token }), { mode: OWNER_ONLY.file });
+  await writeOwnerOnly(file, JSON.stringify({ [TOKEN_HEADER]: token }));
   const key = Buffer.from(token);
   const session = mcpSession({ tools, dispatch, name: 'briefy', eras: 'legacy', result: textResult });
   const server = createServer((req, res) => {

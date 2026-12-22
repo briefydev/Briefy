@@ -1,6 +1,6 @@
 // The process that owns resident rooms: terminals, hooks and login forwarders all outlive a lost daemon.
 // The daemon remains the authority for rules and browser actions. Its absence refuses those actions.
-import { chmodSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { z } from 'zod';
 import { onPlanLimit } from '../providers/plan-limits.js';
@@ -211,6 +211,6 @@ export const serveKeeper = async (): Promise<void> => {
   }, IDLE_MS);
   idle.unref();
   // The token is on disk before anyone can connect, readable by its owner alone, in a home its jails never see.
-  writeFileSync(place.token, token, { mode: OWNER_ONLY });
+  await writeOwnerOnly(place.token, token);
   server.listen(socket, () => { chmodSync(socket, OWNER_ONLY); });
 };
