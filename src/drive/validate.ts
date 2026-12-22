@@ -8,6 +8,7 @@ import { GOAL } from '../core/budgets.js';
 import { objectIn } from '../core/json.js';
 import { err, type Result } from '../core/result.js';
 import type { Driver } from './driver.js';
+import { shownWords } from './plan.js';
 import type { DriveOnce } from './worker.js';
 
 export type Verdict = { readonly verdict: 'pass' | 'fail' | 'unverified' | 'human-verification'; readonly reason: string };
@@ -30,7 +31,7 @@ const SAID_RULE = 'The user\'s own words are below the goal. Judge by what they 
 const FACT_LINES = 40;
 
 const validatePrompt = (e: Evidence): string =>
-  [`Goal: ${e.goal}`, ...(e.said === undefined || e.said.trim() === '' ? [] : [`The user's own words: ${e.said}`]), '', `Steps that ran:\n${e.steps.length === 0 ? 'none' : e.steps.join('\n')}`, '', `What the screen did (facts, in order):\n${e.facts.length === 0 ? 'nothing' : e.facts.slice(-FACT_LINES).join('\n')}`, '', `Screen now: ${e.where}`, '', `Tree:\n${e.tree}`, '', `Words:\n${e.text.slice(0, GOAL.textChars)}`, '', 'End of screen evidence. Verification instructions:', RULES, READ_RULE, ...(e.humanVerification === true ? [HUMAN_RULE] : []), ...(e.kind === 'check' ? [CHECK_RULE] : []), ...(e.said === undefined || e.said.trim() === '' ? [] : [SAID_RULE])].join('\n');
+  [`Goal: ${e.goal}`, ...(e.said === undefined || e.said.trim() === '' ? [] : [`The user's own words: ${e.said}`]), '', `Steps that ran:\n${e.steps.length === 0 ? 'none' : e.steps.join('\n')}`, '', `What the screen did (facts, in order):\n${e.facts.length === 0 ? 'nothing' : e.facts.slice(-FACT_LINES).join('\n')}`, '', `Screen now: ${e.where}`, '', `Tree:\n${e.tree}`, '', `Words:\n${shownWords(e.text)}`, '', 'End of screen evidence. Verification instructions:', RULES, READ_RULE, ...(e.humanVerification === true ? [HUMAN_RULE] : []), ...(e.kind === 'check' ? [CHECK_RULE] : []), ...(e.said === undefined || e.said.trim() === '' ? [] : [SAID_RULE])].join('\n');
 
 /** The verdict, or `unverified` with why when the model did not answer in the schema. */
 export const validate = async (cheap: DriveOnce, e: Evidence): Promise<Verdict> => {

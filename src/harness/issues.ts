@@ -3,6 +3,7 @@
 // someone with a say asking. Taken is the store's (`memory/store-issues.ts`), kept in the write that files the task: a
 // comment can be edited or deleted. The comment tells people, and a Briefy on another machine, whose store is its own.
 import { z } from 'zod';
+import { fitted } from '../core/fit.js';
 import { featureOn, heldConfig } from '../core/config.js';
 import type { EventBus } from '../core/events.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
@@ -35,7 +36,7 @@ type Issue = z.infer<typeof listed>;
 /** Every comment's words on an issue or PR. */
 export const commentBodies = async (gh: Gh, cwd: string, n: number): Promise<Result<readonly string[], string>> => { const all = await everyPage(gh, cwd, `repos/{owner}/{repo}/issues/${String(n)}/comments?per_page=100`, z.object({ body: z.string().default('') })); return all.ok ? ok(all.value.map((c) => c.body)) : all; };
 /** The line the issue is filed as: its title, its words, and the reference its PR closes. */
-const lineOf = (i: Issue): string => [i.title, '', i.body.slice(0, BODY_CHARS), '', issueRef(i.number)].join('\n');
+const lineOf = (i: Issue): string => [i.title, '', fitted(i.body, BODY_CHARS, () => `the rest: gh issue view ${String(i.number)}`), '', issueRef(i.number)].join('\n');
 
 /** One tracker as the intake reads it. `about`: what its notices are about; `name`: the issue as a person names it;
  *  `marked`: a Briefy this store knows nothing of answered on it, on another machine or before the store kept issues. */

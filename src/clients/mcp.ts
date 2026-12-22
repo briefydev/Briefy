@@ -14,6 +14,7 @@ import { readFile, realpath } from 'node:fs/promises';
 import type { Readable, Writable } from 'node:stream';
 import { z } from 'zod';
 import { inside } from '../core/files.js';
+import { fit, pageOf, shownOf } from '../core/fit.js';
 import { onAbort, withAbort } from '../core/abort.js';
 import { paths } from '../core/paths.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
@@ -37,12 +38,12 @@ const TASKS_SHOWN = 30;
 const FOLDER = 'Absolute path of the repo this is about. Default: the folder this server was started in.';
 const sayInput = z.object({ line: z.string().min(1).describe('One line, as a person types it in Briefy: a task in one sentence, "in the browser, read <url>", "on the phone, check that <claim>", a question, or a slash command. Quote the user\'s words; add no constraints they did not give.'), folder: z.string().optional().describe(FOLDER) });
 const waitInput = z.object({ task: z.string().min(1).describe('The task id `say` answered with.'), folder: z.string().optional().describe(FOLDER) });
-const boardInput = z.object({ folder: z.string().optional().describe(FOLDER) });
+const boardInput = z.object({ from: z.number().int().nonnegative().default(0).describe('How many of the newest tasks to skip: a `next` the board gave.'), task: z.string().min(1).optional().describe('One task id: that task alone, its brief and summary whole.'), folder: z.string().optional().describe(FOLDER) });
 
 const TOOLS: readonly ToolSpec[] = [
   { name: 'say', description: 'Hand Briefy one line. A task runs in a jail on a branch of its own, tested on another model and reviewed; the answer is Briefy\'s reply and the task it filed (`task`). Then call `wait` with that task — or, where the answer names several in `tasks`, with each of them.', inputSchema: toJsonSchema(sayInput) },
   { name: 'wait', description: 'Wait on a task, up to 50 seconds a call. `status`: `working` (call again: it runs, or Briefy\'s own review of its finished work is still out), `done` (the work is on `branch` at `sha`, and no review of it is still running — where none is due, or it could not be made, it ends unreviewed; a review out of rounds may ask on finished work, which is `asked`), `failed` (`text` says why), `paused` (it stopped — `text` names the `/resume` that carries it on; tell the person), `unreachable` (Briefy\'s daemon went and did not come back), or `asked` — Briefy needs the person\'s answer to `question` (`kind`: permission, question or plan): tell them to answer it in Briefy or on their phone, and never answer it yourself.', inputSchema: toJsonSchema(waitInput) },
-  { name: 'board', description: 'Every task Briefy has in the repo — state, branch, the checkout folder it works in, pull request — and the cards waiting on the person\'s answer.', inputSchema: toJsonSchema(boardInput) },
+  { name: 'board', description: 'Every task Briefy has in the repo — state, branch, the checkout folder it works in, pull request — and the cards waiting on the person\'s answer. The newest 30 tasks of `total` a call; `next` is the `from` that gets the 30 before them. A row shows the first line of its brief and the start of its summary, and says in `more` when either is longer: `task` gets them whole.', inputSchema: toJsonSchema(boardInput) },
 ];
 
 const INSTRUCTIONS = 'Briefy runs coding tasks for the person in jails on branches of their own, each tested on another model and reviewed, and drives their own browser and phone. Hand it work with `say`, then `wait` on each task it names until it is done. Cards are the person\'s to answer, in Briefy.';
@@ -92,11 +93,32 @@ const waitFor = (d: McpDeps, input: z.infer<typeof waitInput>): Promise<Result<u
     return ok(sayJson(end.status === 'working' ? { ...end, text: 'still working — wait again' } : end));
   });
 
+type Shown = { readonly name: string; readonly shown: string; readonly whole: string };
+/** What a row left out of its brief and summary, and the call that has them whole; nothing where they are whole. */
+const moreOf = (id: string, parts: readonly Shown[]): { readonly more?: string } => {
+  const cut = parts.filter((p) => p.shown.length < p.whole.length).map((p) => shownOf({ shown: p.shown.length, total: p.whole.length, unit: `characters of the ${p.name}`, more: `board with task "${id}" has it whole` }));
+  return cut.length === 0 ? {} : { more: cut.join(' ') };
+};
+
+/** A task as the board shows it: in a list, the first line of its brief and the start of its summary; alone, both whole. */
+const rowOf = (t: BoardRow, o: { readonly pr: string | null; readonly whole: boolean }): Readonly<Record<string, unknown>> => {
+  const brief = o.whole ? t.brief : fit(t.brief.split('\n')[0] ?? '', BRIEF_CHARS).text;
+  const summary = o.whole ? t.summary : fit(t.summary, SUMMARY_CHARS).text;
+  return { id: t.id, state: t.state, brief, branch: t.branch, checkout: t.worktree, summary, pr: o.pr, ...moreOf(t.id, [{ name: 'brief', shown: brief, whole: t.brief }, { name: 'summary', shown: summary, whole: t.summary }]) };
+};
+
 const boardOf = (d: McpDeps, input: z.infer<typeof boardInput>): Promise<Result<unknown, string>> =>
   onConnection(d, input.folder, async (c) => {
     const prs = prsResult.safeParse(await c.call('prs.list').then((r) => (r.ok ? r.value : null)));
-    const tasks = (await rowsOf(c)).slice(-TASKS_SHOWN).map((t) => ({ id: t.id, state: t.state, brief: (t.brief.split('\n')[0] ?? '').slice(0, BRIEF_CHARS), branch: t.branch, checkout: t.worktree, summary: t.summary.slice(0, SUMMARY_CHARS), pr: (prs.success ? prs.data : []).find((p) => p.workId === t.id)?.url ?? null }));
-    return ok({ tasks, cards: await cardsOf(c) });
+    const prOf = (t: BoardRow): string | null => (prs.success ? prs.data : []).find((p) => p.workId === t.id)?.url ?? null;
+    const rows = await rowsOf(c);
+    if (input.task !== undefined) {
+      const one = rows.find((t) => t.id === input.task);
+      return one === undefined ? err(`no task ${input.task} on the board`) : ok({ tasks: [rowOf(one, { pr: prOf(one), whole: true })] });
+    }
+    // Counted from the newest, shown oldest first, as the board reads.
+    const { items, ...page } = pageOf(rows.toReversed(), input.from, TASKS_SHOWN);
+    return ok({ tasks: items.toReversed().map((t) => rowOf(t, { pr: prOf(t), whole: false })), ...page, cards: await cardsOf(c) });
   });
 
 /** Each tool's input read by its own schema, and the call made. */

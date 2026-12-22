@@ -480,3 +480,81 @@ describe('the test policy', () => {
     expect(policyBreaks(script(['e9']), CI, [{ name: 'e9', header: late }])).toEqual(['src/evals/e9 has no "// User flow:" line in its header (a CI eval)']);
   });
 });
+
+// Never truncate silently (AGENTS.md). `src/clients` is the doors to readers outside Briefy — Telegram, Slack, an MCP
+// host, a script on `briefy say` — so a text or a list cut there to a length fixed in the code leaves the process short
+// with nobody told. Such a cut goes through `core/fit.ts`, which says what was left out or sends every part. A cut at
+// a place found in the text itself (`line.slice(0, at)`) is reading, not shortening, and is let through.
+const CUTTERS: ReadonlySet<string> = new Set(['slice', 'substring', 'substr']);
+
+/** The name a declaration gives a fixed number or a table of them, `as const` or not. */
+const fixedName = (d: ts.VariableDeclaration): readonly string[] => {
+  const made = d.initializer !== undefined && ts.isAsExpression(d.initializer) ? d.initializer.expression : d.initializer;
+  return ts.isIdentifier(d.name) && made !== undefined && (ts.isNumericLiteral(made) || ts.isObjectLiteralExpression(made)) ? [d.name.text] : [];
+};
+
+/** The module's own names for a fixed number or a table of them, and every name it imports. */
+const fixedNames = (source: ts.SourceFile): ReadonlySet<string> => new Set([
+  ...source.statements.filter(ts.isImportDeclaration).flatMap((s) => (s.importClause === undefined ? [] : namedIn(s.importClause).map((e) => e.name.text))),
+  ...source.statements.filter(ts.isVariableStatement).filter((s) => (s.declarationList.flags & ts.NodeFlags.Const) !== 0).flatMap((s) => s.declarationList.declarations.flatMap(fixedName)),
+]);
+
+/** Whether a length was fixed when the code was written: a number, a constant of the module, or a field of a table. */
+const fixedLength = (e: ts.Expression, fixed: ReadonlySet<string>): boolean =>
+  ts.isNumericLiteral(e) || (ts.isIdentifier(e) && fixed.has(e.text)) || (ts.isPropertyAccessExpression(e) && ts.isIdentifier(e.expression) && fixed.has(e.expression.text));
+
+/** `x.slice(0, N)`, `x.substring(0, N)`, `x.substr(0, N)` and `x.slice(-N)` with a fixed `N`: the head or the tail of
+ *  a text or a list, kept to a length the code chose. */
+const tailKept = (only: ts.Expression, fixed: ReadonlySet<string>): boolean =>
+  ts.isPrefixUnaryExpression(only) && only.operator === ts.SyntaxKind.MinusToken && fixedLength(only.operand, fixed);
+const fixedCut = (n: ts.Node, fixed: ReadonlySet<string>): boolean => {
+  if (!ts.isCallExpression(n) || !ts.isPropertyAccessExpression(n.expression) || !CUTTERS.has(n.expression.name.text)) return false;
+  const [first, second] = n.arguments;
+  if (first === undefined) return false;
+  return second === undefined ? n.expression.name.text === 'slice' && tailKept(first, fixed) : ts.isNumericLiteral(first) && first.text === '0' && fixedLength(second, fixed);
+};
+
+const silentCuts = (file: string, text: string): readonly string[] => {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const fixed = fixedNames(source);
+  return descendants(source).filter((n) => fixedCut(n, fixed)).map((n) => `${file}:${String(source.getLineAndCharacterOfPosition(n.getStart()).line + 1)}: ${n.getText()} cuts to a fixed length — go through core/fit.ts, which says what was left out (fitted, pageOf, firstOf) or sends every part (partsOf)`);
+};
+
+describe('a door to an outside reader cuts nothing to a fixed length on its own (AGENTS.md: never truncate silently)', () => {
+  it('refuses a text or a list kept to a constant, a number, a table\'s field or an imported budget — its head or its tail', () => {
+    const cut = [
+      "import { GOAL, CAP } from '../core/budgets.js';",
+      'const MAX_TEXT = 3500;',
+      'const LIMITS = { rows: 30 } as const;',
+      'export const a = (text: string): string => text.slice(0, MAX_TEXT);',
+      'export const b = (text: string): string => text.substring(0, 200);',
+      'export const c = (rows: readonly string[]): readonly string[] => rows.slice(-LIMITS.rows);',
+      'export const d = (text: string): string => text.substr(0, GOAL.textChars);',
+      'export const e = (text: string): string => `${text.slice(0, CAP)}…`;',
+    ].join('\n');
+    expect(silentCuts('src/clients/door.ts', cut).map((line) => line.split(' cuts to')[0])).toEqual([
+      'src/clients/door.ts:4: text.slice(0, MAX_TEXT)', 'src/clients/door.ts:5: text.substring(0, 200)', 'src/clients/door.ts:6: rows.slice(-LIMITS.rows)', 'src/clients/door.ts:7: text.substr(0, GOAL.textChars)', 'src/clients/door.ts:8: text.slice(0, CAP)',
+    ]);
+  });
+
+  it('lets through the shared helper, a cut at a place found in the text, and a text with its last character taken off', () => {
+    const held = [
+      "import { fitted, pageOf, partsOf } from '../core/fit.js';",
+      'const MAX_TEXT = 4096;',
+      'export const a = (text: string): readonly string[] => partsOf(text, MAX_TEXT);',
+      "export const b = (text: string): string => fitted(text, MAX_TEXT, () => 'the rest is in Briefy');",
+      'export const c = (rows: readonly string[], from: number): unknown => pageOf(rows, from, 30);',
+      "export const d = (data: string): string => data.slice(0, data.indexOf('|'));",
+      'export const e = (line: string, at: number): string => line.slice(0, at);',
+      'export const f = (typed: string): string => typed.slice(0, -1);',
+      'export const g = (args: readonly string[]): readonly string[] => args.slice(2);',
+    ].join('\n');
+    expect(silentCuts('src/clients/door.ts', held)).toEqual([]);
+  });
+
+  it('holds every door in src/clients', () => {
+    const doors = ts.sys.readDirectory('src/clients', ['.ts', '.tsx']).filter((f) => !/\.test\.tsx?$/u.test(f));
+    expect(doors.length).toBeGreaterThan(0);
+    expect(doors.flatMap((f) => silentCuts(f, readFileSync(f, 'utf8')))).toEqual([]);
+  });
+});

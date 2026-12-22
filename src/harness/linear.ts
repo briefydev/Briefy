@@ -5,6 +5,7 @@
 // (`pr-body.ts`), so Linear's GitHub link closes it at the merge. Another Briefy's answer is read by its words, not the
 // HTML mark GitHub keeps (`OWN_MARK`): Linear's editor may drop an HTML comment.
 import { markedIssues, openIssues, sayOnIssue, type Dial, type LinearIssue as Issue } from '../clients/linear.js';
+import { fitted } from '../core/fit.js';
 import { ok, type Result } from '../core/result.js';
 import { ON_IT, takeFrom, type FileIssue, type Tracker } from './issues.js';
 import { everyLook, type Looks } from './looks.js';
@@ -19,7 +20,7 @@ export const LINEAR_DOOR = 'linear';
 export const linearRef = (identifier: string): string => `Linear issue ${identifier}`;
 
 /** The line an issue is filed as: its title, its words, and the reference its PR fixes. */
-const lineOf = (i: Issue): string => [i.title, '', (i.description ?? '').slice(0, BODY_CHARS), '', linearRef(i.identifier)].join('\n');
+const lineOf = (i: Issue): string => [i.title, '', fitted(i.description ?? '', BODY_CHARS, () => `the rest is on ${linearRef(i.identifier)}`), '', linearRef(i.identifier)].join('\n');
 
 /** `key` and `team` are read at every look; `file` is the front's door, and absent — no front up — nothing is taken. */
 export type LinearDeps = Parameters<typeof takeFrom>[0] & { readonly key: () => string | null; readonly team: () => Promise<string | null>; readonly file: () => FileIssue | null; readonly dial?: Dial; readonly everyMs?: number };

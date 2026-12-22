@@ -54,6 +54,12 @@ describe('read_file', () => {
     expect(rest.ok ? rest.value : null).toMatchObject({ from: 1, to: 2 });
     expect(textOf(min).length + textOf(rest).length).toBe(50_000 + 2 * '1: '.length + '\n2: end'.length);
     expect(textOf(rest).endsWith('y\n2: end')).toBe(true);
+    // The cut never halves an emoji: one that straddles the 40,000th character starts the next part whole.
+    await writeFile(join(repo, 'emoji.txt'), `${'y'.repeat(39_996)}😀${'z'.repeat(10)}`);
+    const head = await readFileTool.invoke({ path: 'emoji.txt' }, ctx(repo));
+    expect(head.ok ? head.value : null).toMatchObject({ nextChar: 39_996 });
+    const tail = await readFileTool.invoke({ path: 'emoji.txt', from_char: 39_996 }, ctx(repo));
+    expect([textOf(head).isWellFormed(), textOf(tail)]).toEqual([true, `1: 😀${'z'.repeat(10)}`]);
   });
 
   it('reads a file outside the repo — a person dropping in a screenshot is not the model exploring on its own', async () => {

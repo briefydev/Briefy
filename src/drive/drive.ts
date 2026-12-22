@@ -290,16 +290,23 @@ const replayed = async (d: DriveDeps, ask: Ask, kept: Kept, began: number): Prom
 /** A routine that only read, answered from the site's own API with the new words (`routines.ts` reads): its requests
  *  made again as the user, its checks found in the answers, the validator reading the answers — no tab. Null to open
  *  the page: no replay here, a request that fell, a check missing, or a validator not satisfied. */
+/** The words a routine's answers came with — or null, and why said: they fell, or held with no words, which answer
+ *  nothing, so the page is read instead, as it is for a replayed flow. */
+const answeredWords = (d: DriveDeps, r: Replayed): string | null => {
+  const words = r.held ? r.words ?? '' : '';
+  if (saidOf(words).length > 0) return words;
+  const why = r.held ? 'the answers had no words' : r.why;
+  if (why !== null) d.log(`${d.words.hands}: the site's own answers fell for a routine — ${why}; the page instead`);
+  return null;
+};
+
 const readByApi = async (d: DriveDeps, ask: Ask, f: Filled, began: number): Promise<Outcome | null> => {
   if (d.replay === null || f.reads === null || d.profile() === 'plan') return null;
   const checks = f.steps.filter((s) => s.step === 'expect');
-  const r = await d.replay({ id: 0, steps: checks, prints: [], requests: f.reads, module: null, okRuns: 0, ended: '' });
-  if (!r.held) {
-    if (r.why !== null) d.log(`${d.words.hands}: the site's own answers fell for a routine — ${r.why}; the page instead`);
-    return null;
-  }
+  const words = answeredWords(d, await d.replay({ id: 0, steps: checks, prints: [], requests: f.reads, module: null, okRuns: 0, ended: '' }));
+  if (words === null) return null;
   const asked = Date.now();
-  const v = await validate(d.cheap, { goal: ask.goal, ...(ask.said === undefined ? {} : { said: ask.said }), kind: ask.kind, facts: [], where: ask.start, tree: '', text: (r.words ?? '').slice(0, GOAL.textChars), steps: [] });
+  const v = await validate(d.cheap, { goal: ask.goal, ...(ask.said === undefined ? {} : { said: ask.said }), kind: ask.kind, facts: [], where: ask.start, tree: '', text: words, steps: [] });
   const modelMs = Date.now() - asked;
   if (v.verdict !== 'pass') {
     d.log(`${d.words.hands}: the site's own answers did not show the goal — ${v.reason}; the page instead`);
@@ -309,7 +316,7 @@ const readByApi = async (d: DriveDeps, ask: Ask, f: Filled, began: number): Prom
   const ms = Date.now() - began;
   const clock: Clock = { modelMs, handsMs: ms - modelMs, calls: REPLAY_CALLS };
   const line = `${HEAD[ask.kind].done}: ${ask.goal} · ${counted({ steps: 0, turns: 1, ms, clock, hands: d.words.hands })} · a routine of “${f.from}”, from the site's own answers`;
-  return { ...outcomeOf({ done: true, line, findings: [...checks.map((x) => ({ check: stepSaid(x), ok: true })), { check: ask.goal, ok: true }], turns: 1, usd: 0, ms, why: '', clock }), said: saidOf(r.words ?? '') };
+  return { ...outcomeOf({ done: true, line, findings: [...checks.map((x) => ({ check: stepSaid(x), ok: true })), { check: ask.goal, ok: true }], turns: 1, usd: 0, ms, why: '', clock }), said: saidOf(words) };
 };
 
 /** What answers with no tab: the kept flow replayed, else a routine matched by its words and read from the site's API. */

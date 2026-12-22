@@ -2,6 +2,7 @@
 // the raw worker's tools. Nothing here writes.
 import { readFile, realpath, rm } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { cutAt, pageOf } from './fit.js';
 import { attempt, err, ok, tryCatch, type Result } from './result.js';
 import { git } from './git-output.js';
 import { walkFiles } from './walk.js';
@@ -65,8 +66,8 @@ export const readWindow = (text: string, from: number, char = 0): ReadWindow => 
   for (const [i, whole] of lines.slice(from - 1, from - 1 + READ_LINES).entries()) {
     const head = `${String(from + i)}: `, line = i === 0 ? whole.slice(char) : whole;
     if (used + head.length + line.length > READ_CHARS) {
-      const room = READ_CHARS - head.length;
-      if (out.length === 0) return { lines: lines.length, from, to: from, text: `${head}${line.slice(0, room)}`, next: from, nextChar: char + room };
+      const cut = cutAt(line, READ_CHARS - head.length);
+      if (out.length === 0) return { lines: lines.length, from, to: from, text: `${head}${line.slice(0, cut)}`, next: from, nextChar: char + cut };
       break;
     }
     out.push(`${head}${line}`);
@@ -110,12 +111,25 @@ export const filesUnder = async (root: string, dir: string, lister: Lister = git
 
 /** One page of `all`; `next` is where the following page starts, absent on the last. */
 export type FilePage = { readonly files: readonly string[]; readonly total: number; readonly next?: number };
-export const pageOf = (all: readonly string[], from: number, size: number): FilePage => ({ files: all.slice(from, from + size), total: all.length, ...(from + size < all.length ? { next: from + size } : {}) });
+/** One page of file paths: the shared page (`fit.ts`), its items under `files`. */
+export const filePage = (all: readonly string[], from: number, size: number): FilePage => {
+  const { items: files, ...rest } = pageOf(all, from, size);
+  return { files, ...rest };
+};
 
 /** One page of the files under `dir`. */
-export const listPage = async (root: string, dir: string, from: number, size: number): Promise<FilePage> => pageOf(await filesUnder(root, dir), from, size);
+export const listPage = async (root: string, dir: string, from: number, size: number): Promise<FilePage> => filePage(await filesUnder(root, dir), from, size);
 
-type Hit = { readonly path: string; readonly line: number; readonly text: string };
+/** `nextChar`: where in its line a hit's text goes on, when the line is longer than a hit shows: a read of that line
+ *  from that character has the rest. */
+type Hit = { readonly path: string; readonly line: number; readonly text: string; readonly nextChar?: number };
+
+/** A matching line as a hit shows it: without the space around it, `SEARCH_LINE_CHARS` of it at most. */
+const hitOf = (path: string, line: number, whole: string): Hit => {
+  const text = whole.trim();
+  const cut = cutAt(text, SEARCH_LINE_CHARS);
+  return { path, line, text: text.slice(0, cut), ...(cut < text.length ? { nextChar: whole.indexOf(text) + cut } : {}) };
+};
 
 /** Inline flags as ripgrep and Python read them — `(?i)`, `(?is)` — which a JavaScript RegExp refuses (task row 95): a
  *  model writes them out of habit, and `(?i)upload|max.?size` fell through to a plain-text search that found nothing in
@@ -152,7 +166,7 @@ export const searchFiles = async (root: string, pattern: string, scope: SearchSc
       seen += 1;
       if (seen <= scope.from) continue;
       if (hits.length === scope.limit) return ok({ hits, plain, next: scope.from + scope.limit });
-      hits.push({ path, line: i + 1, text: line.trim().slice(0, SEARCH_LINE_CHARS) });
+      hits.push(hitOf(path, i + 1, line));
     }
   }
   return ok({ hits, plain });

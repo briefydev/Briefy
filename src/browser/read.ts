@@ -6,6 +6,7 @@
 // A page that never loads is read anyway after `READ_SETTLE_MS`, and the answer says so.
 import { GOAL } from '../core/budgets.js';
 import { onAbort, withAbort } from '../core/abort.js';
+import { packed } from '../core/fit.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Image } from '../providers/types.js';
 import type { Backend } from './backend.js';
@@ -43,13 +44,7 @@ export const readable = (text: string): Result<string, string> => {
 
 /** The part of a page's lines from line `from` that fits `PART_CHARS`; a line too long to fit alone comes whole. */
 export const partOf = (all: readonly string[], from: number): Pick<Page, 'lines' | 'from' | 'total' | 'next'> => {
-  const lines: string[] = [];
-  let used = 0;
-  for (const line of all.slice(from - 1)) {
-    if (lines.length > 0 && used + line.length > PART_CHARS) break;
-    lines.push(line);
-    used += line.length + 1;
-  }
+  const lines = packed(all.slice(from - 1), PART_CHARS, (line) => line.length + 1)[0] ?? [];
   const to = from - 1 + lines.length;
   return { lines, from, total: all.length, ...(to < all.length ? { next: to + 1 } : {}) };
 };

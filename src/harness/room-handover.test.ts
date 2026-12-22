@@ -77,6 +77,15 @@ describe('an agent switched to another model or CLI (task rows 50, 113)', () => 
     expect(baton).toContain('Read the work first, then carry on from where it stopped.');
   });
 
+  // Asks alone past the cap were cut off mid-line with nothing said, and the next CLI took the list for whole.
+  it('says how much of a hand-over too long for its cap is shown, inside the cap, and never ends inside an emoji', () => {
+    const turns = Array.from({ length: 40 }, (_, i) => turn(i + 1, `ask ${String(i + 1)} ${'😀'.repeat(100)}`, 'done'));
+    const baton = batonOf({ from: 'Gemini', turns, claimed: '', changed: 'nothing yet', files: [], since: '', note: '' });
+    expect(baton.length).toBeLessThanOrEqual(6000);
+    expect(baton.split('\n').at(-1)).toMatch(/^\[\d+ of \d+ characters shown; the rest did not fit a hand-over: ask the developer for it\]$/u);
+    expect(baton.isWellFormed()).toBe(true);
+  });
+
   it('carries the same agent on in another CLI — no new agent, no close — on the hand-over, at the model and effort chosen', async () => {
     const { w } = await workedCheckout();
     const ledger = turnLedger(w);

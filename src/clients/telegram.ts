@@ -8,12 +8,12 @@ import type { Stamped } from '../core/events.js';
 import { sleep } from '../core/time.js';
 import { connect, type Client } from '../ui/client.js';
 import { outbound, type Outbound } from './outbound.js';
-import { answerPress, botOf, chatGate, messageTo, pairingCode, telegramOf, type Gate, type Post, type Update } from './telegram-door.js';
+import { answerPress, botOf, chatGate, messagesTo, pairingCode, telegramOf, type Gate, type Post, type Update } from './telegram-door.js';
 import { isSecret } from '../workers/env.js';
 
-/** One message to the chat, sent the relay's way: after what was said before it, and until Telegram has it. */
+/** Words to the chat, sent the relay's way: after what was said before them, and until Telegram has them all. */
 const send = (post: Post, chatId: number, out: Outbound): void => {
-  void post('sendMessage', messageTo(chatId, out));
+  for (const message of messagesTo(chatId, out)) void post('sendMessage', message);
 };
 
 type Link = { chatId: number | null; reply: string };

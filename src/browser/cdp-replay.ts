@@ -3,6 +3,7 @@
 // origin's CORS stands in the way — and answered as a status and the words of the body, read by the very
 // function the extension reads them with (`page-scripts.ts bodyWords`). Never a write: the daemon lists only
 // GETs, and only a load is made.
+import { fit } from '../core/fit.js';
 import { isRecord, text, type Cdp, type Params } from './cdp.js';
 import type { CdpTab } from './cdp-tab.js';
 import type { Answer } from './protocol.js';
@@ -37,11 +38,13 @@ const loadOne = async (d: Deps, url: string): Promise<Loaded> => {
   return { status: typeof r['httpStatusCode'] === 'number' ? r['httpStatusCode'] : FAILED, type: contentType(r['headers']), body: await drained(d.tab, r['stream']) };
 };
 
-/** Each request loaded again, in order, and answered with its words — `chars` of each at most. */
+/** Each request loaded again, in order, and answered with its words — `chars` of each at most, and `left`, how many
+ *  more there were. */
 export const replayOnCdp = async (d: Deps, requests: readonly { readonly url: string }[], chars: number): Promise<Answer> => {
   const results = await Promise.all(requests.map(async (r) => {
     const got = await loadOne(d, r.url);
-    return { url: r.url, status: got.status, text: d.words(got.type, got.body).slice(0, chars) };
+    const words = fit(d.words(got.type, got.body), chars);
+    return { url: r.url, status: got.status, text: words.text, ...(words.left === 0 ? {} : { left: words.left }) };
   }));
   return { of: 'replay', results };
 };

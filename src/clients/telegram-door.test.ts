@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { err, ok, type Result } from '../core/result.js';
 import type { Client } from '../ui/client.js';
 import { card } from './outbound.js';
-import { answerPress, botOf, chatGate, messageTo, telegramOf, type Patience } from './telegram-door.js';
+import { answerPress, botOf, chatGate, messagesTo, telegramOf, type Patience } from './telegram-door.js';
 
 describe('the Telegram door', () => {
   it('with no TELEGRAM_CHAT_ID, drives only the chat that sent the code printed in the terminal; with it, that chat alone', () => {
@@ -20,8 +20,19 @@ describe('the Telegram door', () => {
 
   // Row 41: a card answered in words, and a password, went out with y and n buttons — a tap answered either "y".
   it('draws a card\'s answers as buttons that carry the card back, and a card with nothing to press with none', () => {
-    expect(messageTo(42, card({ questionId: 'q3', text: 'git push?', options: ['allow', 'deny'] }))).toEqual({ chat_id: 42, text: 'git push?', reply_markup: { inline_keyboard: [[{ text: 'allow', callback_data: 'q3|allow' }, { text: 'deny', callback_data: 'q3|deny' }]] } });
-    for (const secret of [{}, { secret: true as const }]) expect(messageTo(42, card({ questionId: 'q4', text: 'which?', options: [], ...secret }))).not.toHaveProperty('reply_markup');
+    expect(messagesTo(42, card({ questionId: 'q3', text: 'git push?', options: ['allow', 'deny'] }))).toEqual([{ chat_id: 42, text: 'git push?', reply_markup: { inline_keyboard: [[{ text: 'allow', callback_data: 'q3|allow' }, { text: 'deny', callback_data: 'q3|deny' }]] } }]);
+    for (const secret of [{}, { secret: true as const }]) expect(messagesTo(42, card({ questionId: 'q4', text: 'which?', options: [], ...secret })).at(0)).not.toHaveProperty('reply_markup');
+  });
+
+  // Telegram takes 4096 characters a message: a longer card lost its end, and its last lines are where it asks.
+  it('sends words longer than one message as several, nothing left out, the buttons under the last', () => {
+    const text = `${'😀'.repeat(2047)}é\n${'a line of the plan\n'.repeat(300)}allow the push?`;
+    const sent = messagesTo(42, card({ questionId: 'q5', text, options: ['allow', 'deny'] }));
+    const texts = sent.map((m) => String(m['text']));
+    expect(sent.length).toBeGreaterThan(1);
+    expect(texts.join('')).toBe(text);
+    expect(texts.every((t) => t.length <= 4096 && t.isWellFormed())).toBe(true);
+    expect(sent.map((m) => 'reply_markup' in m)).toEqual([...sent.slice(1).map(() => false), true]);
   });
 });
 

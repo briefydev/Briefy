@@ -137,6 +137,15 @@ describe('an issue labelled briefy', () => {
     expect(await taken()).toBe(1);
   });
 
+  it('is filed with how much of a long body is shown and the command that has the rest', async () => {
+    const body = `${'a requirement on its own line\n'.repeat(133)}${'x'.repeat(8)}😀 and the last requirement`;
+    const t = intake(hubOf([{ number: 12, title: 'Long', body }]));
+    await t.look();
+    const [filed] = t.filed;
+    expect(filed).toContain(`\n[3930 of ${String(body.length)} characters shown; the rest: gh issue view 12]\n\n${issueRef(12)}`);
+    expect(filed?.isWellFormed()).toBe(true);
+  });
+
   it('gives its PR the Closes line of the issue kept for it, or an older filing’s own, never one the words of a brief name', () => {
     const h = recordedHarness();
     const brief = `Fix the crash on save\n\nSame root cause as\n${issueRef(3)}\n\n${issueRef(41)}`;

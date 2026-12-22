@@ -14,7 +14,8 @@ import { join } from 'node:path';
 type Sent = { readonly key: string; readonly query: string; readonly variables: Record<string, unknown> };
 const sentShape = z.object({ query: z.string(), variables: z.record(z.string(), z.unknown()) });
 const ON_IT = 'On it — Briefy is working on this';
-const ISSUES = [
+type Issue = { readonly id: string; readonly identifier: string; readonly title: string; readonly description: string | null };
+const ISSUES: readonly Issue[] = [
   { id: 'i1', identifier: 'ENG-12', title: 'Add a dark mode toggle', description: 'In settings.' },
   { id: 'i2', identifier: 'ENG-13', title: 'Taken on another machine', description: null },
   { id: 'i3', identifier: 'ENG-14', title: 'On the second page', description: '' },
@@ -22,10 +23,11 @@ const ISSUES = [
 
 /** Linear by script: the open issues a page of two at a time, those a comment's words are on, a comment taken, and who
  *  the key is — every request kept. Another Briefy's words are on ENG-13. */
-const linearOf = (o: { readonly refuse?: string } = {}): { readonly dial: Dial; readonly sent: Sent[]; readonly down: { why: string } } => {
+const linearOf = (o: { readonly refuse?: string; readonly issues?: readonly Issue[] } = {}): { readonly dial: Dial; readonly sent: Sent[]; readonly down: { why: string } } => {
   const sent: Sent[] = [], down = { why: o.refuse ?? '' };
   const page = (variables: Record<string, unknown>): unknown => {
-    const all = variables['mark'] === undefined ? ISSUES : ISSUES.filter((i) => variables['mark'] === ON_IT && i.id === 'i2');
+    const issues = o.issues ?? ISSUES;
+    const all = variables['mark'] === undefined ? issues : issues.filter((i) => variables['mark'] === ON_IT && i.id === 'i2');
     const from = variables['after'] === 'c2' ? 2 : 0;
     return { data: { issues: { nodes: all.slice(from, from + 2), pageInfo: { hasNextPage: all.length > from + 2, endCursor: all.length > from + 2 ? 'c2' : null } } } };
   };
@@ -94,6 +96,16 @@ Fixes ENG-14`]);
     await looks.tick();
     looks.stop();
     expect(filed).toHaveLength(2);
+  });
+
+  it('files a long issue with how much of it is shown and where the rest is, cut on a line and never inside an emoji', async () => {
+    const description = `${'a requirement on its own line\n'.repeat(133)}${'x'.repeat(8)}😀 and the last requirement`;
+    const { filed, looks } = taking(linearOf({ issues: [{ id: 'i9', identifier: 'ENG-99', title: 'Long', description }] }));
+    await looks.tick();
+    looks.stop();
+    const shown = filed[0]?.split('\n\n')[1] ?? '';
+    expect(shown.split('\n').at(-1)).toBe(`[3930 of ${String(description.length)} characters shown; the rest is on ${linearRef('ENG-99')}]`);
+    expect([shown.length <= 4000, description.startsWith(shown.split('\n[')[0] ?? 'no'), filed[0]?.endsWith(`${linearRef('ENG-99')}\nFixes ENG-99`)]).toEqual([true, true, true]);
   });
 
   it('closes the issue through its PR: the body says the Fixes line of the issue kept for it, or an older filing’s own', () => {

@@ -1,5 +1,6 @@
 // The Slack door's pure half (plan step 2c): Slack's envelopes read, a card drawn with its buttons, the app's manifest.
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { answeredOf, escaped, heardOf, MANIFEST_URL, messageOf } from './slack-door.js';
 
 const dm = (event: Record<string, unknown>): string => JSON.stringify({ type: 'events_api', envelope_id: 'e1', payload: { event: { type: 'message', channel_type: 'im', channel: 'D1', user: 'U1', text: 'what is running', ...event } } });
@@ -30,6 +31,21 @@ describe('what Briefy says in Slack', () => {
     ]);
     expect(messageOf({ text: 'task #7 done' }).blocks).toHaveLength(1);
     expect(answeredOf('git push?', 'allow').blocks).toEqual([{ type: 'section', text: { type: 'mrkdwn', text: escaped('git push?\n→ allow') } }]);
+  });
+
+  // A section takes 3000 characters: a longer card ended in "…" and its question with it.
+  it('draws words longer than one section as several, nothing left out, the buttons after the last', () => {
+    const text = `${'a line of the plan 😀\n'.repeat(400)}allow the push?`;
+    const blocks = messageOf({ text, options: ['allow', 'deny'], questionId: 'q4' }).blocks;
+    const sections = blocks.filter((b) => b['type'] === 'section').map((b) => z.object({ text: z.object({ text: z.string() }) }).parse(b).text.text);
+    expect(sections.length).toBeGreaterThan(1);
+    expect(sections.join('')).toBe(text);
+    expect(sections.every((s) => s.length <= 2900)).toBe(true);
+    expect(blocks.at(-1)?.['type']).toBe('actions');
+    // Past the 50 blocks one message holds, the last section says how many parts are not there, and where they are.
+    const most = messageOf({ text: 'x'.repeat(2900 * 60) }).blocks;
+    expect(most).toHaveLength(50);
+    expect(most.at(-1)).toEqual({ type: 'section', text: { type: 'mrkdwn', text: '[49 of 60 parts of this message shown; the whole of it is in Briefy]' } });
   });
 
   it('makes the app in one link: a bot that reads and writes its direct messages, on a socket, with buttons — nothing in any channel', () => {

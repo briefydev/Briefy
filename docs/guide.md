@@ -446,11 +446,17 @@ Briefy hands a task no past lessons: put what every task should know in the repo
 - **Another machine.** `briefy --host you@workstation` opens the cockpit here on that machine's daemon, over your own
   ssh. Its tasks, sandbox and logins stay there.
 - **Your other agents and scripts.** `briefy mcp` makes Briefy an MCP server (`say`, `wait`, `board`);
-  `briefy say "<line>" --wait --json` files work from a script; [docs/sdk.md](sdk.md) covers the socket API.
+  `briefy say "<line>" --wait --json` files work from a script; [docs/sdk.md](sdk.md) covers the socket API. `board`
+  answers the newest 30 tasks with the `total`, and `next` is the `from` that gets the 30 before them; a row shows the
+  first line of its brief and the start of its summary, says in `more` when either is longer, and `task` gets one
+  task's whole.
 - **Work that arrives by itself.** `/every night <line>` runs a line on a clock, once you say yes on its card; `/linear` turns labelled Linear issues
   into tasks; `/slack` brings Briefy into a Slack DM. In a repo on GitHub, every open issue labelled `briefy` becomes a
   task while Briefy runs there: it looks every two minutes, at every open issue under the label, files the issue, posts
-  "On it" on it under your login, and its pull request closes it. Briefy keeps which task it filed for an issue, so an
+  "On it" on it under your login, and its pull request closes it. An issue's words past 4,000 characters are not in the
+  task's brief: the brief ends with a line saying how much of the issue is shown and where the rest is. A card or an
+  answer longer than one Slack or Telegram message arrives as several, nothing left out. Briefy keeps which task it
+  filed for an issue, so an
   issue is filed once even after that comment is edited or deleted; an issue carrying the comment of a Briefy on another
   machine is left to that one. Where the issues or their comments cannot be read, nothing is taken and Briefy says so
   once; where the comment cannot be posted, the task still runs and Briefy says so. `/linear` works the same way on

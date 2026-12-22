@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { REVIEW } from '../core/budgets.js';
+import { fitted, packed } from '../core/fit.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { readConfig, writeConfig, type Config, type PublishingDoor } from '../core/config.js';
 import type { EventBus } from '../core/events.js';
@@ -48,10 +49,12 @@ const openPrs = async (gh: Gh, cwd: string): Promise<readonly Foreign[]> => {
   return read.data.filter((p) => !p.isDraft && !p.author.login.endsWith('[bot]')).map((p) => ({ number: p.number, title: p.title, body: p.body, author: p.author.login, head: p.headRefOid, branch: p.headRefName, base: p.baseRefName, fork: p.isCrossRepository }));
 };
 
-/** One file of a unified diff: its text, and the new-side lines the diff shows — the lines a comment may sit on. */
+/** One file of a pull request: its diff as text, and the new-side lines the diff shows — the lines a comment may sit on. */
 export type FileDiff = { readonly path: string; readonly text: string; readonly lines: ReadonlySet<number> };
 
-const HEADER = /^diff --git a\/.+? b\/(.+)$/mu;
+/** A pull request's files as GitHub lists them, 3,000 at most, a page at a time: each name a field, its hunks `patch`. */
+const listedFiles = z.array(z.array(z.object({ filename: z.string(), status: z.string().default('changed'), patch: z.string().optional() })));
+const LISTED_MOST = 3000;
 const HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/u;
 
 const shownLines = (text: string): ReadonlySet<number> => {
@@ -65,13 +68,12 @@ const shownLines = (text: string): ReadonlySet<number> => {
   return shown;
 };
 
-export const filesIn = (diff: string): readonly FileDiff[] =>
-  diff
-    .split(/(?=^diff --git )/mu)
-    .flatMap((text) => {
-      const path = HEADER.exec(text)?.[1];
-      return path === undefined ? [] : [{ path, text, lines: shownLines(text) }];
-    });
+/** Every listed file under a line naming it. The name is never read off a diff's header, which writes an accent or a
+ *  quote escaped and a space ambiguously; a file GitHub sent no hunks for is kept, and says so. */
+export const filesIn = (listed: z.infer<typeof listedFiles>[number]): readonly FileDiff[] => [
+  ...listed.map((f) => ({ path: f.filename, text: `diff of ${f.filename} (${f.status})\n${f.patch ?? 'GitHub sent no text diff of this file: it is binary, or its diff is too large for GitHub to send'}`, lines: shownLines(f.patch ?? '') })),
+  ...(listed.length < LISTED_MOST ? [] : [{ path: '', text: `GitHub lists at most ${String(LISTED_MOST)} files of a pull request: any past these were not read`, lines: new Set<number>() }]),
+];
 
 const HUNK_AT = /^@@ -(\d+)(?:,\d+)? \+(\d+)/u;
 /** The old and new line numbers the line after `line` stands at. */
@@ -107,19 +109,7 @@ const piecesOf = (f: FileDiff, max: number): readonly FileDiff[] => {
 };
 
 /** Files packed into calls of at most `max` characters; a file past it is read in pieces across calls. */
-export const batches = (files: readonly FileDiff[], max: number): readonly (readonly FileDiff[])[] => {
-  const out: FileDiff[][] = [];
-  let size = 0;
-  for (const f of files.flatMap((file) => piecesOf(file, max))) {
-    if (out.length === 0 || size + f.text.length > max) {
-      out.push([]);
-      size = 0;
-    }
-    out.at(-1)?.push(f);
-    size += f.text.length;
-  }
-  return out;
-};
+export const batches = (files: readonly FileDiff[], max: number): readonly (readonly FileDiff[])[] => packed(files.flatMap((file) => piecesOf(file, max)), max, (f) => f.text.length);
 
 const finding = z.object({ path: z.string(), line: z.number().int(), severity: z.string().default('should-fix'), claim: z.string(), suggestion: z.string().default('') });
 const answer = z.object({ summary: z.string().default(''), files: z.array(z.object({ path: z.string(), change: z.string() })).default([]), findings: z.array(z.unknown()).default([]) });
@@ -141,7 +131,7 @@ const notesBlock = (notes: readonly string[]): readonly string[] => (notes.lengt
 
 const askOn = async (pr: Foreign, o: { readonly part: readonly FileDiff[]; readonly notes: readonly string[]; readonly job?: ReviewerJob | undefined }): Promise<Part> => {
   const job = o.job === undefined ? undefined : { ...o.job, inputState: { ...o.job.inputState, head: pr.head } };
-  const body = pr.body.length <= BODY_CHARS ? pr.body : `${pr.body.slice(0, BODY_CHARS)}\n… the description goes on for ${String(pr.body.length - BODY_CHARS)} more characters`;
+  const body = fitted(pr.body, BODY_CHARS, () => 'the rest of the description is not shown here');
   const said = await reviewerAsk(namedJob(job, `Review PR #${String(pr.number)}`, pr.title), [PREFIX, ...notesBlock(o.notes), `PR #${String(pr.number)} by ${pr.author}: ${pr.title}`, body, 'The diff:', ...o.part.map((f) => f.text)].join('\n\n'), TOKENS);
   const workers = o.job !== undefined;
   const schema = workers ? answer.extend({ summary: z.string(), files: answer.shape.files, findings: z.array(finding) }) : answer;
@@ -172,9 +162,12 @@ const bodyOf = (parts: readonly Part[], o: { readonly by: string; readonly inlin
 /** One review, posted on the PR's head. */
 export const reviewPr = async (d: { readonly gh: Gh; readonly cwd: string; readonly notes?: readonly string[]; readonly job?: ReviewerJob }, pr: Foreign): Promise<Result<string, string>> => {
   if (d.job === undefined) return err('no model is signed in to review with');
-  const diff = await d.gh(d.cwd, ['pr', 'diff', String(pr.number)]);
-  if (!diff.ok) return diff;
-  const files = filesIn(diff.value);
+  const said = await d.gh(d.cwd, ['api', `repos/{owner}/{repo}/pulls/${String(pr.number)}/files`, '--paginate', '--slurp']);
+  if (!said.ok) return said;
+  const json = attempt((): unknown => JSON.parse(said.value));
+  const pages = listedFiles.safeParse(json.ok ? json.value : null);
+  if (!pages.success) return err(`GitHub's list of the files of PR #${String(pr.number)} could not be read`);
+  const files = filesIn(pages.data.flat());
   const read = await partsFor(d, pr, files);
   if (!read.ok) return read;
   const parts = read.value;

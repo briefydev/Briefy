@@ -32,6 +32,10 @@ describe('rung B (T8): a kept flow replayed from the site\'s own answers', () =>
     expect(asked).toEqual([{ type: 'replay', requests: [{ url: START }, { url: 'https://app.example/api/items' }] }]);
     expect(await replayOn(link, START)({ ...read, steps: [{ step: 'click', role: 'button', name: 'Add' }] })).toEqual({ held: false, why: null });
     expect(await replayOn(link, 'https://other.example/')(read)).toEqual({ held: false, why: 'none of the flow’s requests is on its own site' });
+    // An answer the door cut says so after it — and a check is never found in those words of Briefy's.
+    const cut = { ask: (): Promise<Result<Answer, string>> => Promise.resolve(ok({ of: 'replay', results: [{ url: START, status: 200, text: 'items milk eggs', left: 85 }, { url: 'https://app.example/api/items', status: 200, text: '' }] })), onFact: () => () => undefined };
+    expect(await replayOn(cut, START)(read)).toEqual({ held: true, words: `items milk eggs\n[15 of 100 characters shown; the rest is at ${START}]\n` });
+    expect(await replayOn(cut, START)({ ...read, steps: [{ step: 'expect', fact: 'text', value: 'characters shown' }] })).toMatchObject({ held: false });
     const refused = { ask: (): Promise<Result<Answer, string>> => Promise.resolve(ok({ of: 'error', code: 'no welcome', text: 'no welcome from the daemon yet' })), onFact: () => () => undefined };
     expect(await replayOn(refused, START)(read)).toEqual({ held: false, why: 'no welcome from the daemon yet' });
   });

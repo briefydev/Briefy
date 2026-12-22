@@ -140,8 +140,9 @@ export const answer = z.discriminatedUnion('of', [
   /** `needsObservation`: the original bound target failed guard preflight before this step sent any input. */
   z.object({ of: z.literal('run'), done: z.number(), error: z.string(), facts: z.array(fact), untrusted: z.number().optional(), real: z.boolean().optional(), box: box.optional(), needsObservation: z.literal(true).optional() }),
   /** `replay` (T8, rung B): each request fetched again by the extension with the user's own cookies — its
-   *  status, and the answer's words (`REPLAY_CHARS` at most): a JSON body's strings, an HTML body's text. */
-  z.object({ of: z.literal('replay'), results: z.array(z.object({ url: z.string(), status: z.number(), text: z.string() })) }),
+   *  status, and the answer's words (`REPLAY_CHARS` at most): a JSON body's strings, an HTML body's text. `left`: how
+   *  many characters of the words came after those, where any did. */
+  z.object({ of: z.literal('replay'), results: z.array(z.object({ url: z.string(), status: z.number(), text: z.string(), left: z.number().optional() })) }),
   /** `record` (T7): how many tabs the recorder is in now. `viewport`: the tab's size once its window was sized. */
   z.object({ of: z.literal('record'), tabs: z.number() }),
   z.object({ of: z.literal('viewport'), ...size.shape }),
@@ -317,7 +318,8 @@ export const toPanel = z.discriminatedUnion('type', [
   z.object({ type: z.literal('turn'), turnId: z.string(), kind: z.string(), input: z.string() }),
   z.object({ type: z.literal('delta'), turnId: z.string(), text: z.string() }),
   z.object({ type: z.literal('done'), turnId: z.string() }),
-  z.object({ type: z.literal('rows'), rows: z.array(panelRow) }),
+  /** `finished`: how many finished tasks the board has, said where `rows` holds only the last few of them. */
+  z.object({ type: z.literal('rows'), rows: z.array(panelRow), finished: z.number().optional() }),
   errorMessage,
 ]);
 export type ToPanel = z.infer<typeof toPanel>;

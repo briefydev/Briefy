@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { onAbort } from '../core/abort.js';
 import { RAW } from '../core/budgets.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
-import { inside, LIST_ARGS, LIST_BYTES, listedPaths, filesUnder, pageOf, readText, readWindow, WALK, type FilePage } from '../core/files.js';
+import { inside, LIST_ARGS, LIST_BYTES, listedPaths, filesUnder, filePage, readText, readWindow, WALK, type FilePage } from '../core/files.js';
 import { killGroup } from '../core/shell.js';
 import { toJsonSchema } from '../core/schema.js';
 import type { ToolSpec } from '../providers/types.js';
@@ -160,9 +160,9 @@ const fromHere = (path: string): string => (path.startsWith('./') ? path.slice('
  *  the worker can**: inside the jail, as the other file tools move their bytes; with no jail, through the daemon's one
  *  door into a worker's tree (`daemonGit`). */
 const listIn = async (ctx: ToolContext, full: string, from: number): Promise<Result<FilePage, string>> => {
-  if (ctx.jail.backend === 'off') return ok(pageOf(await filesUnder(full, full, (root, args, maxBuffer) => daemonGit(root, args, { raw: true, maxBuffer })), from, LIST_LIMIT));
+  if (ctx.jail.backend === 'off') return ok(filePage(await filesUnder(full, full, (root, args, maxBuffer) => daemonGit(root, args, { raw: true, maxBuffer })), from, LIST_LIMIT));
   const listed = await inJail(ctx, LISTING, full, { maxBuffer: LIST_BYTES });
-  return listed.ok ? ok(pageOf(listedPaths(listed.value).map(fromHere).sort(), from, LIST_LIMIT)) : listed;
+  return listed.ok ? ok(filePage(listedPaths(listed.value).map(fromHere).sort(), from, LIST_LIMIT)) : listed;
 };
 
 const listTool = fileTool({
