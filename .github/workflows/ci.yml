@@ -191,6 +191,9 @@ jobs:
           echo "$RUNNER_TEMP/codex-bin" >> "$GITHUB_PATH"
       - run: git config --global user.email eval@briefy.local && git config --global user.name briefy-eval
       - run: npm ci
+      # The headless shell the browser tests drive, at the revision playwright-core pins: without it they skip, and the
+      # job is green on them unrun.
+      - run: npx --no-install playwright-core install chromium --only-shell
       - run: npm test -- --shard=${{ matrix.shard }}/4
 
   # Every eval a machine with no vendor login can run. Until this job existed, "E27 8/8" was a note someone

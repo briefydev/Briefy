@@ -3,11 +3,13 @@ import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { anthropicProvider } from '../providers/anthropic.js';
 import { openaiProvider } from '../providers/openai.js';
+import type { Notice } from '../providers/codex-app.js';
 import type { Provider } from '../providers/types.js';
 import { ADAPTER_IDS, denialOf, routeCan, type AdapterId, type RouteControls, type WorkerAdapter } from './adapter.js';
 import { claudeCodeAdapter, claudeCodeKeyAdapter } from './claude-code.js';
 import { codexAdapterFor } from './codex.js';
 import { codexNativeAdapterFor } from './codex-native.js';
+import { nativeWorkerEvents } from './native-heard.js';
 import { roomOnlyAdapters } from './index.js';
 import { eventStream, legOf, rawSpawn, standIn, tempDir, type Said } from './fixture.js';
 import { rawAdapter } from './raw.js';
@@ -145,5 +147,24 @@ describe('the model a route\'s usage names', () => {
 
   it.each(['raw-openai', 'raw-ollama'] as const)('is none where the answer %s got named none', async (id) => {
     expect(await namedBy(id, '')).toEqual([null]);
+  });
+
+  // The app-server's answer names no model: a thread's own is its setting. A reroute is the one notice that names another.
+  it('is none on codex-native, until its server says it moved this turn to another', async () => {
+    const said = async (notices: readonly Notice[]): Promise<readonly (string | null)[]> => {
+      const inbox = async function* (): AsyncGenerator<Notice> { yield* notices; await Promise.resolve(); };
+      const named: (string | null)[] = [];
+      for await (const e of nativeWorkerEvents(inbox(), { turnId: 'turn-1', asked: ASKED, before: null }, () => undefined)) if (e.type === 'usage' || e.type === 'context') named.push(e.model);
+      return named;
+    };
+    const counts = { inputTokens: 10, outputTokens: 5, cachedInputTokens: 0, cacheWriteInputTokens: 0, reasoningOutputTokens: 0, totalTokens: 15 };
+    const answered: readonly Notice[] = [
+      { method: 'thread/tokenUsage/updated', params: { threadId: 'th', turnId: 'turn-1', tokenUsage: { total: counts, last: counts, modelContextWindow: 200_000 } } },
+      { method: 'turn/completed', params: { threadId: 'th', turn: { id: 'turn-1', status: 'completed' } } },
+    ];
+    const rerouted = (turnId: string): Notice => ({ method: 'model/rerouted', params: { threadId: 'th', turnId, fromModel: ASKED, toModel: 'served-model', reason: 'highRiskCyberActivity' } });
+    expect(await said(answered)).toEqual([null, null]);
+    expect(await said([rerouted('turn-1'), ...answered])).toEqual(['served-model', 'served-model']);
+    expect(await said([rerouted('turn-0'), ...answered])).toEqual([null, null]);
   });
 });

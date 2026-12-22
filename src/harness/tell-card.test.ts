@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Stamped } from '../core/events.js';
 import type { Plan } from '../core/goal.js';
 import { err, ok } from '../core/result.js';
+import type { Caused } from '../core/fault.js';
 import { checkpointEvent, observe, oneStepWorker, reportEvent, toolEvent, type WorkerAdapter, type WorkerEvent } from '../evals/kit.js';
 import { SCRIPTED, scriptedWorker } from '../evals/scripted.js';
 import { denialOf, type PermissionRequest, type SpawnOptions, type SteeredLine } from '../workers/adapter.js';
@@ -16,7 +17,7 @@ import type { Booted } from './boot.js';
 import { filedTask, recordedHarness, recording } from './fixture.js';
 import { handlersFor } from './handlers.js';
 import { announce, parseCheckpoint, reportLeg } from './legs.js';
-import { board } from './task-fixture.js';
+import { board, OWN_ERRORS } from './task-fixture.js';
 import { saveTell, tellPaused, markedTells, ownedPlans, ownWords, queuedTells, tellRunning } from './tell-card.js';
 import { fromTheUser, owedTo, taken, unanswered } from './early-ask.js';
 
@@ -139,7 +140,7 @@ type Vendor = { readonly adapter: WorkerAdapter; readonly heard: readonly string
  *  `runsOn`, gives its result and works on until it is interrupted, as a worker past its call does. `alongside` runs a
  *  second call in parallel, whose result comes after the answer and before the answered call's; `fails` ends the leg
  *  on that error of the vendor's own once the call is answered, before any result. */
-const vendor = (o: { readonly runsOn?: boolean; readonly alongside?: boolean; readonly fails?: string } = {}): Vendor => {
+const vendor = (o: { readonly runsOn?: boolean; readonly alongside?: boolean; readonly fails?: string; readonly known?: Caused } = {}): Vendor => {
   const heard: string[] = [];
   const inputs: string[] = [];
   const spawns: SpawnOptions[] = [];
@@ -156,7 +157,7 @@ const vendor = (o: { readonly runsOn?: boolean; readonly alongside?: boolean; re
       });
       const ran = async function* (): AsyncGenerator<WorkerEvent> {
         if (o.fails !== undefined) {
-          yield { type: 'error', message: o.fails };
+          yield { type: 'error', message: o.fails, ...o.known };
           return;
         }
         if (o.runsOn !== true) {
@@ -319,11 +320,8 @@ describe('a pause while the task waits on your card (S112)', () => {
 
   // Blocker 3: a held pause turned any leg short of a report into a clean pause — a vendor's own crash after the answer
   // included, with a checkpoint made up for it. The pause never reached the worker, so the error is the worker's.
-  it.each([
-    ['execution_failed: the process crashed', 'task.failed'],
-    ['authentication_failed: the login expired', 'task.paused'],
-  ])('ends after the answer with %s as %s, without inventing a checkpoint', async (error, terminal) => {
-    const t = await pausedOnItsCard(vendor({ fails: error }));
+  it.each(OWN_ERRORS)('ends after the answer with %s as %s, without inventing a checkpoint', async (error, terminal, known) => {
+    const t = await pausedOnItsCard(vendor({ fails: error, known }));
     await answeredToItsEnd(t);
     expect(t.seen.filter((e) => e.type === 'task.failed' || e.type === 'task.paused').map((e) => e.type)).toEqual([terminal]);
     expect(t.v.interrupts()).toBe(0);

@@ -22,7 +22,8 @@ import { TEST_FILE } from './steady.js';
 import { checkoutAt } from './throwaway.js';
 import { changedIn, type Check } from './verify.js';
 import { existsIn, ownForm } from './verify-scope.js';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { wholeWritten } from '../workers/jail-written.js';
 import { dirname, join, posix } from 'node:path';
 
 type Attempt = Pick<TaskRow, 'id' | 'branch' | 'base'>;
@@ -71,8 +72,8 @@ const restored = async (dir: string, paths: readonly string[]): Promise<void> =>
  *  holding the daemon's loop (`daemon-loop.test.ts`). */
 const readIn = (dir: string) => async (path: string): Promise<string | null> => {
   if (posix.normalize(path).startsWith('..')) return null;
-  const read = await tryCatch(() => readFile(join(dir, path), 'utf8'));
-  return read.ok ? read.value : null;
+  const read = await tryCatch(() => wholeWritten(join(dir, path)));
+  return read.ok ? String(read.value) : null;
 };
 
 /** One file by itself, by the first test check whose own form takes it (`verify-scope.ts ownForm`): never the suite. */

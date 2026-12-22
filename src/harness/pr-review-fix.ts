@@ -11,6 +11,7 @@ import { briefLine } from '../core/intent.js';
 import { fitted } from '../core/fit.js';
 import { err, ok, type Result } from '../core/result.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
+import { filedAs } from '../memory/work-origin.js';
 import type { StartTask } from '../tools/types.js';
 import type { Asker } from './ask.js';
 import type { Gh } from './gh.js';
@@ -92,7 +93,7 @@ export const reviewFixes = (d: { readonly gh: Gh; readonly cwd: string; readonly
     if (!filed.ok) return;
     d.store.updateTask(filed.value, { reviewOf: `pr:${String(pr.number)}` });
     fixing.set(filed.value, { pr });
-    d.bus.emit({ type: 'task.created', taskId: filed.value, brief, compiled: null });
+    d.bus.emit({ type: 'task.created', taskId: filed.value, brief, compiled: null, ...filedAs(taskIn(d.store, filed.value)) });
     d.start(filed.value, brief, 'implement', { from: pr.head });
     await answer(pr, `On it — fixing this on \`${pr.branch}\` as task #${filed.value}.`);
   };

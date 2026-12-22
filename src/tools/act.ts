@@ -108,7 +108,8 @@ export const act = defineTool({
   schema: z.object({ verb: z.enum(VERBS), id: z.string().default('').describe('the task or goal id (77, g3) or all — required for every verb but mode, audit, show and undo'), text: z.string().default('').describe('the words for tell, the dial for mode, the path for show') }),
   permission: 'read',
   cost: 'free',
-  permissionOf: (input) => PERMISSION[input.verb],
+  // Its answer to the question this turn was given is the turn's own words, no act: a card would ask the person what the chat was asked first.
+  permissionOf: (input, place) => (input.verb === 'tell' && place?.answering?.(input.id.trim().replace(/^#/u, '')) === true ? 'read' : PERMISSION[input.verb]),
   asked: (input) => askedOf(input),
   recovers: (input) => (input.verb === 'resume' ? input.id.trim().replace(/^#/u, '') : null),
   handler: async (input, ctx) => {

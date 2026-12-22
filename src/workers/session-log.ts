@@ -3,14 +3,14 @@
 // its config directory, and the SessionStart hook names that file. This follows it as it grows: the context
 // gauge moves from the usage, the row's model from the record, the worker's words from the text blocks. Tool
 // calls are the hooks' to report; here they would be a second copy.
-import { closeSync, openSync, readSync, statSync } from 'node:fs';
-import { open, type FileHandle } from 'node:fs/promises';
+import type { FileHandle } from 'node:fs/promises';
 import { StringDecoder } from 'node:string_decoder';
 import { z } from 'zod';
 import { PTY } from '../core/budgets.js';
-import { attempt, tryCatch } from '../core/result.js';
+import { tryCatch } from '../core/result.js';
 import { recordOf } from '../core/schema.js';
 import { vendorUsage, type Usage } from '../providers/types.js';
+import { lastWritten, openWritten } from './jail-written.js';
 
 const usageSchema = z.object({ input_tokens: z.number().default(0), output_tokens: z.number().default(0), cache_read_input_tokens: z.number().default(0), cache_creation_input_tokens: z.number().default(0) });
 const assistantSchema = z.object({
@@ -44,25 +44,10 @@ export const parseAssistant = (line: string): LogRecord | null => {
 
 export type LogTail = { /** Flush landed prose before a tool or stop, without waiting for the poll or blocking the loop. */ readonly readNow: () => Promise<void>; readonly close: () => Promise<void> };
 
-/** The bytes of `path` past `offset`, or none yet (the file may not exist until the first message). */
-const readFrom = (path: string, offset: number): Buffer | null => {
-  const size = attempt(() => statSync(path).size);
-  if (!size.ok || size.value <= offset) return null;
-  const fd = openSync(path, 'r');
-  try {
-    const buffer = Buffer.alloc(size.value - offset);
-    const got = readSync(fd, buffer, 0, buffer.length, offset);
-    return buffer.subarray(0, got);
-  } finally {
-    closeSync(fd);
-  }
-};
-
 /** The newest line near the end of a log that `pick` makes something of, or undefined: a resume reads what the session
  *  last ran on from here, the whole log never. */
 export const lastOf = <T>(path: string, pick: (line: string) => T | undefined): T | undefined => {
-  const size = attempt(() => statSync(path).size);
-  const bytes = size.ok ? readFrom(path, Math.max(0, size.value - PTY.effortTailBytes)) : null;
+  const bytes = lastWritten(path, PTY.effortTailBytes);
   for (const line of bytes === null ? [] : bytes.toString('utf8').split('\n').reverse()) {
     const found = pick(line);
     if (found !== undefined) return found;
@@ -86,7 +71,7 @@ const previousLines = <T>(buffer: Buffer, parts: Buffer[], pick: (line: string) 
 };
 export const scanBack = async <T>(path: string, pick: (line: string) => T | undefined): Promise<T | undefined> => {
   const scanned = await tryCatch(async () => {
-    const file = await open(path, 'r');
+    const file = await openWritten(path);
     try {
       let position = (await file.stat()).size;
       let parts: Buffer[] = [];
@@ -137,7 +122,7 @@ export const tailLog = (path: string, onRecord: (r: LogRecord) => void): LogTail
   const poll = async (): Promise<void> => {
     if (closed) return;
     const bytes = await tryCatch(async () => {
-      file ??= await open(path, 'r');
+      file ??= await openWritten(path);
       const size = (await file.stat()).size;
       if (size <= offset) return null;
       const { buffer, bytesRead } = await file.read({ buffer: Buffer.alloc(size - offset), position: offset });

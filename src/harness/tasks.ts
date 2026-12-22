@@ -17,7 +17,7 @@ import { browseOnTask } from './browsers.js';
 import { allowanceUnavailable, legForMode, refusedWorkerAdmission, taskWatch } from './spend.js';
 import { handBack, requeueLight } from './relight.js';
 import { STARTUP_HOLD, startupFailure } from './silence.js'; import { loadedRefusals, clearRefusal, creationRefusal, owedCorrection, prepareRetryAdmission, startupCorrection, finishRetryAttempt, endedStartup } from './retry-limits.js';
-import { createGate } from './gate.js'; import { quotaWaiting, retryQuota } from './quota.js';
+import { createGate } from './gate.js'; import { quotaWaiting, retryQuota, type Failed } from './quota.js'; import { causeIn } from '../core/fault.js';
 import { createParking, SHELVED, type Checkpointed } from './parking.js';
 import { afterRefusal, onto, type Next as Judged, type Refusals } from './recourse.js';
 import { verifyWorktree } from './verify.js'; import { heardBy, verifiedRows } from './verified-check.js'; import { withCheckWaiting } from './check-lane.js'; import { watchGate } from './gate-run.js';
@@ -71,7 +71,7 @@ const stepOf = (r: Result<Next, string>): Stepped => (r.ok ? { next: r.value } :
 
 export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   // Tasks an update leaves at its deadline say nothing more (scale step 4, `update-leave.ts`).
-  const leaving = createLeaving(options); const o: TaskRunnerOptions = { ...options, ...leaving.guard, recover: (p, input, turn) => recovered(p, input, turn), spendAllowed: (p, dispatch) => { const held = gate.reserveToday({ taskId: p.taskId, mode: p.mode }, p.lease.worker.id, dispatch); return held === '' ? '' : pausedOutcome(held); }, spendSettled: (p, dispatch) => { gate.settleSpend(p.taskId, dispatch); }, unreachable: (p, reason) => { capacity.down(p, reason); } }; const rowOf = (taskId: string): TaskRow | undefined => taskIn(o.store, taskId);
+  const leaving = createLeaving(options); const o: TaskRunnerOptions = { ...options, ...leaving.guard, recover: (p, input, turn) => recovered(p, input, turn), spendAllowed: (p, dispatch) => { const held = gate.reserveToday({ taskId: p.taskId, mode: p.mode }, p.lease.worker.id, dispatch); return held === '' ? '' : pausedOutcome(held); }, spendSettled: (p, dispatch) => { gate.settleSpend(p.taskId, dispatch); }, unreachable: (p, reason) => { capacity.down(p, reason); }, crowded: (p, reason) => { capacity.crowded(p, reason); } }; const rowOf = (taskId: string): TaskRow | undefined => taskIn(o.store, taskId);
   const switches = new Map<string, Wanted>(); const screens = keptScreens(); const active = timedMap<Leased>(); const tells = owedTo(); const { told } = tells; const completions = createCompletions(o, () => !halted, tells, (p) => o.pool.park(p.lease));
   /** Words told to a paused task, kept for the first leg its resume runs (S46), those a daemon before this one kept too. */
   const kept = keptTells(o.store, o.repo);
@@ -103,10 +103,10 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   // What one rotation is — the checkpoint saved before the next worker exists, which the task holds at once (`rotation.ts`).
   const rotation = createRotation({ o, active });
 
-  const withQuota = <T>(taskId: string, adapter: AdapterId, run: () => Promise<T>, error: (result: T) => string | null): Promise<T> => retryQuota(o.quota, adapter, { run: () => { if (quotaWaiting(rowOf(taskId)?.lastAction ?? '')) { const saved = board(o, taskId, { state: active.has(taskId) ? 'running' : 'queued', fromStates: ['queued', 'running'] }); if (!saved.ok) throw saved.error; waiting(o, taskId, 'quota wait ended — carrying on'); } return run(); }, error, wait: () => gate.waitOutQuota(taskId, [adapter], () => userKills.has(taskId)), stopped: () => userKills.has(taskId) });
+  const withQuota = <T>(taskId: string, adapter: AdapterId, run: () => Promise<T>, failed: (result: T) => Failed | null): Promise<T> => retryQuota(o.quota, adapter, { run: () => { if (quotaWaiting(rowOf(taskId)?.lastAction ?? '')) { const saved = board(o, taskId, { state: active.has(taskId) ? 'running' : 'queued', fromStates: ['queued', 'running'] }); if (!saved.ok) throw saved.error; waiting(o, taskId, 'quota wait ended — carrying on'); } return run(); }, failed, wait: () => gate.waitOutQuota(taskId, [adapter], () => userKills.has(taskId)), stopped: () => userKills.has(taskId) });
   // Every harness turn passes here (`legs.ts leg`): the builder's and a checkpoint ask
   // each wait out a usage cap on their own route, again on the session capacity left them, rather than failing the task.
-  const recovered: NonNullable<TaskRunnerOptions['recover']> = (p, input, turn) => { let on = p; return withQuota(p.taskId, p.lease.adapter, async () => { const r = await capacity.run(on, input, queuedTells(tells, o.bus, turn)); on = r.p; return r; }, (r) => r.leg.error).finally(() => { unanswered(tells, p.taskId); }); };
+  const recovered: NonNullable<TaskRunnerOptions['recover']> = (p, input, turn) => { let on = p; return withQuota(p.taskId, p.lease.adapter, async () => { const r = await capacity.run(on, input, queuedTells(tells, o.bus, turn)); on = r.p; return r; }, ({ leg: { error, cause } }) => error === null ? null : { error, cause }).finally(() => { unanswered(tells, p.taskId); }); };
   const inputFor = (p: Progress): Promise<string> => p.lease.answer === true ? Promise.resolve(answerInput(o.store, p, owing(tells, p.taskId))) : briefFor(o, p, () => owing(tells, p.taskId));
   /** A worker that paused continues in place — unless a switch is pending or its session stopped answering. */
   const proceed = async (p: Progress, paused: Paused): Promise<Result<Next, string>> => {
@@ -200,7 +200,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     // The gate on screen (fix 5): the row says which checks are running while they run. Only implement mode runs any. The
     // watch stops before its checkout's packages are swapped (`verify.ts ownInstall`): its run would read the swap as red.
     o.bus.emit({ type: 'task.verifying', taskId: p.taskId, checks: p.mode === 'implement' ? ready.checks.checks.map((c) => c.name) : [] });
-    const v = await withCheckWaiting((line) => { waiting(o, p.taskId, line); }, () => verifyWorktree({ cwd: p.lease.worktree.path, repo: p.lease.worktree.repo, base: ready.base, mode: p.mode, report: ready.report, jail: p.lease.jail, briefId: p.briefId, sentBack: heardBy(o.store, p.taskId, l.refused.retries), checksRef: ready.checks.ref, ownInstall: { before: () => { swapped = true; p.progress.stop(); } }, ...(o.browse === undefined ? {} : { browse: browseOnTask(o, p, { alert: onAlert(p), held: (next) => { p = next; active.set(p.taskId, p.lease); }, stopped: (next) => parking.killed(next.taskId) }) }) }));
+    const v = await withCheckWaiting((line) => { waiting(o, p.taskId, line); }, () => verifyWorktree({ cwd: p.lease.worktree.path, repo: p.lease.worktree.repo, base: ready.base, mode: p.mode, report: ready.report, jail: p.lease.jail, briefId: p.briefId, sentBack: heardBy(o.store, p.taskId, l.refused.retries), checksRef: ready.checks.ref, mustPass: rowOf(p.taskId)?.mustPass, ownInstall: { before: () => { swapped = true; p.progress.stop(); } }, ...(o.browse === undefined ? {} : { browse: browseOnTask(o, p, { alert: onAlert(p), held: (next) => { p = next; active.set(p.taskId, p.lease); }, stopped: (next) => parking.killed(next.taskId) }) }) }));
     leaving.checked(p.taskId); o.bus.emit({ type: 'task.verified', taskId: p.taskId, passed: v.passed, ungated: v.ungated === true, ...verifiedRows(v) });
     if (v.passed) { clearRefusal(o, p, l.refused); return watchedAgain(await completions.checked(p, { at: at.value, v }, { outcome: ok(ready.report) })); }
     const retrying = board(o, p.taskId, { state: 'running', fromStates: ['verifying'] }); if (!retrying.ok) return { outcome: err(retrying.error.message) };
@@ -259,7 +259,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
 
   /** A park that interrupted the leg on purpose, or the network that ended it: the worker's own outcome waits (`offline.ts`). */
   // …and before both, an ask that met a leg with no call in it (`early-ask.ts`): nothing to checkpoint, no vendor failed.
-  const settle = async (p: Progress, r: Leg, l: Loop): Promise<Step<Progress> | Awaited<ReturnType<typeof parking.afterLeg>> | Awaited<ReturnType<typeof rideOut<Progress>>>> => earlyStep(r, p, { pauses, ...tells }, () => pausedHere(p, l, null, null)) ?? (await parking.afterLeg(p)) ?? (await rideOut(o, p, { error: r.error, killed: () => userKills.get(p.taskId) })) ?? startupFailure(r.error, l);
+  const settle = async (p: Progress, r: Leg, l: Loop): Promise<Step<Progress> | Awaited<ReturnType<typeof parking.afterLeg>> | Awaited<ReturnType<typeof rideOut<Progress>>>> => earlyStep(r, p, { pauses, ...tells }, () => pausedHere(p, l, null, null)) ?? (await parking.afterLeg(p)) ?? (await rideOut(o, p, { cause: r.cause, killed: () => userKills.get(p.taskId) })) ?? startupFailure(r.error, l);
   /** A pause lands with a checkpoint on the row: the leg's, else the last one, else one naming the goal and the error
    *  the checkpoint ask ended in (S112). The worker was there, so it is never "this adapter never got going". */
   const pausedHere = (p: Progress, l: Loop, paused: Paused | null, error: string | null): { readonly outcome: Result<Report, string> } => { l.touched = true; board(o, p.taskId, { checkpoint: JSON.stringify(paused?.cp ?? p.prev ?? emptyCheckpoint({ goal: splitSpec(p.line).line, remaining: [splitSpec(p.line).line], hypothesis: `paused before it wrote a checkpoint${error === null ? '' : ` (its checkpoint ask ended: ${error})`}; its work is in the worktree and on its branch` })) }); return { outcome: err(pausedOutcome(pauses.get(p.taskId) ?? BY_YOU)) }; };
@@ -326,7 +326,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   // Checks an update cut are run again; what the task was told meanwhile waits in `told`, ahead of a tell said while checking.
   const firstOf = async (s: Start, began: Progress, l: Loop): Promise<Attempt | Next> => { if (s.options.answer === true) return answerFirst(began); const report = await recheckTask(o.store, s.taskId); if (report === undefined) return opening(began, l, reopened(s.options, began.lease) ? s.options.reopen : undefined); const p = { ...began, request: report.request }; owe(told, s.taskId, drained(kept, s.taskId), true); const step = await onward({ p, paused: null, leg: reportLeg(report.report) }, l); return 'outcome' in step ? finish(p, { outcome: step.outcome, touched: true }, l) : step.next; };
 
-  const rejectedStart = (s: Start, error: string): Attempt => { const cleanup = cleanupHeld(error); if (cleanup) announce(o, s.taskId, err(error), ''); return { outcome: err(error), touched: cleanup }; };
+  const rejectedStart = (s: Start, outcome: Result<never, string> & { readonly ok: false }): Attempt => { const cleanup = cleanupHeld(outcome.error); if (cleanup) announce(o, s.taskId, outcome, ''); return { outcome, touched: cleanup }; };
   const admittedAttempt = async (s: Start): Promise<Attempt> => {
     starting.add(s.taskId);
     // The spare is gone and this task pays for a boot: five to twelve seconds, and the row said nothing for any of them
@@ -338,13 +338,13 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     const stamped = projectionAfterMetadata(o.store, s.taskId, { source: s.options.projection, update: () => identify({ store: o.store, repo: o.repo }, { taskId: s.taskId, line: s.line, mode: s.mode, from: s.options.from }, was) }); if (!stamped.ok) { starting.delete(s.taskId); return { outcome: err(stamped.error.message), touched: false, refused: true }; } const { value: id, basis: projection } = stamped.value;
     // An empty branch leaves the list when its task stops (`setAsideSpent`): a resume has it back before it is checked out.
     const fresh = freshBranch(was); await putBack(git, o.repo, { ...was, id: s.taskId });
-    const acquired = await withQuota(s.taskId, s.pick.adapter, async () => leaseFor(s, id, { fresh, ...(await leasedCredit(o, s.taskId)) }), (r) => r.ok ? null : r.error);
+    const acquired = await withQuota(s.taskId, s.pick.adapter, async () => leaseFor(s, id, { fresh, ...(await leasedCredit(o, s.taskId)) }), (r) => r.ok ? null : { error: r.error, cause: causeIn(r) });
     starting.delete(s.taskId);
     // Stopped while its worker was still booting: parked without a leg, never run and then stopped twice (R20 review, M4).
     // Asked before the lease's own failure: a stop takes the task's cards down, a lease waiting on one then fails on
     // that refusal, and a task whose failed lease nobody announced sat `queued` for good (ask-in-auto review, round 3).
     if (taskRunStopped(o.store, s.taskId, s.options.stopRevision, userKills)) return stoppedStarting(s.taskId, acquired);
-    if (!acquired.ok) return rejectedStart(s, acquired.error);
+    if (!acquired.ok) return rejectedStart(s, acquired);
     const l: Loop = { refused: loadedRefusals(o, s.taskId), touched: false };
     // The tests before the build (P10): a session of its own, on the mind the role table says is not the builder's,
     // committing the acceptance lines as failing tests; the task comes back on the builder's session, on that commit.
@@ -370,7 +370,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   };
 
   /** Said out loud: this adapter produced nothing, and the next one takes it (or nothing does). */
-  const passedOn = (taskId: string, from: AdapterId, next: Placement | undefined, error: string): void => { if (next !== undefined) o.bus.emit({ type: 'task.alert', taskId, kind: 'no-start', ...noStart(from, next.adapter, error) }); };
+  const passedOn = (taskId: string, from: AdapterId, next: Placement | undefined, failed: Failed): void => { if (next !== undefined) o.bus.emit({ type: 'task.alert', taskId, kind: 'no-start', ...noStart(from, next.adapter, failed) }); };
 
   const endUnstarted = (taskId: string, last: Result<Report, string>): Result<Report, string> => { const ended = refusedLogin(last); if (!ended.ok) announce(o, taskId, ended, ''); return ended; }; const attempt = (s: Start): Promise<Attempt> => { const reason = taskStopReason(o.store, s.taskId, s.options.stopRevision); return reason === '' ? admittedAttempt(s) : Promise.resolve({ outcome: err(reason), touched: false, refused: true }); };
   const attempts = async (taskId: string, line: string, mode: Mode, options: StartOptions): Promise<Result<Report, string>> => {
@@ -402,7 +402,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
       // Why it produced nothing is the whole question, and the outcome has been carrying the answer all along:
       // the rotation announced the symptom and dropped the reason, which is why "a vendor produces nothing under
       // concurrent spawn" stayed a mystery through three sessions (§13). Say it.
-      passedOn(taskId, pick.adapter, order[i + 1], outcome.error);
+      passedOn(taskId, pick.adapter, order[i + 1], { error: outcome.error, cause: causeIn(outcome) });
     }
     // Every adapter refused or fell over before doing anything: only now is that the task's outcome, and it is
     // said out loud — never a silent row that stays queued while its goal waits for it. A refused login pauses instead,

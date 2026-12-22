@@ -55,7 +55,7 @@ export const planSpent = (adapter: string): { readonly resetsAt: number | null; 
 
 /** **Your word that the plan is open again** (the owner, 2026-10-17 22:01: "its reset now", typed on its card just after
  *  ChatGPT's own reset): its hold lifted, so the next call tries it once — answered, the plan is back (`keys.ts planBack`);
- *  refused, it is held again (`keys.ts heardSpent`). Kept as heard until then, so that answer is heard as the plan back. */
+ *  refused, it is held again (`workers/openai-usage.ts`). Kept as heard until then, so that answer is heard as the plan back. */
 export const planTry = (adapter: string, now = Date.now()): void => {
   const s = spent.get(adapter);
   if (s !== undefined) spent.set(adapter, { ...s, tried: now });

@@ -1006,11 +1006,11 @@ describe('a task runs the checks that cover what it changed, and each test file 
     { name: 'lint', run: `echo lint-full >> ${log}`, scoped: `echo lint {files} >> ${log}`, of: ['.ts'], covers: ['src/**'] },
   ];
   /** A base that declares `checks` and holds `files`, the work `change` makes on it, and the verification of that. */
-  const after = async (checks: readonly DeclaredCheck[], files: Readonly<Record<string, string>>, change: (dir: string) => Promise<void>): Promise<Verification> => {
+  const after = async (checks: readonly DeclaredCheck[], files: Readonly<Record<string, string>>, change: (dir: string) => Promise<void>, mustPass?: readonly string[]): Promise<Verification> => {
     const dir = await fixtureRepo({ [DECLARATION]: declarationText(checks), ...files }, 'declared');
     const base = headSha(dir);
     await change(dir);
-    return verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report([]) });
+    return verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report([]), mustPass });
   };
   const named = (v: Verification, name: string): Check | undefined => v.checks.find((c) => c.name === name);
 
@@ -1079,6 +1079,14 @@ describe('a task runs the checks that cover what it changed, and each test file 
     const again = await logged();
     await after(wholeRepo(again.log), { 'src/a.ts': 'a' }, (dir) => commitFiles(dir, { 'src/a.ts': 'b' }, 'code'));
     expect(await again.lines()).toEqual(['typecheck', 'dup', 'lint src/a.ts']);
+  });
+
+  it('runs a check the task was filed to turn green in full, whatever the change touched', async () => {
+    const [uncovered, scoped] = [await logged(), await logged()];
+    await after(wholeRepo(uncovered.log), { 'src/a.ts': 'a' }, (dir) => commitFiles(dir, { 'docs/a.md': 'y' }, 'docs'), ['lint']);
+    expect(await uncovered.lines()).toEqual(['typecheck', 'lint-full']);
+    await after(wholeRepo(scoped.log), { 'src/a.ts': 'a' }, (dir) => commitFiles(dir, { 'src/a.ts': 'b' }, 'code'), ['lint']);
+    expect(await scoped.lines()).toEqual(['typecheck', 'dup', 'lint-full']);
   });
 
   it('runs a covering check in full where the covered change was a deleted file, which no scoped form can take', async () => {

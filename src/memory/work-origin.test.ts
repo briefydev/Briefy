@@ -3,18 +3,9 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { tempDir } from '../workers/fixture.js';
 import { openDb } from './db.js';
-import { openStore, type Store } from './store.js';
+import { openedAt as opened, valueOf as value } from './fixture.js';
 import { clausesBy, isFrom, lineSender, originLine } from './work-origin.js';
 
-const opened = (path = ':memory:', reading?: true): Store => {
-  const store = openStore(path, () => undefined, reading === undefined ? {} : { reading });
-  if (!store.ok) throw store.error;
-  return store.value;
-};
-const value = <T>(r: { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: Error }): T => {
-  if (!r.ok) throw r.error;
-  return r.value;
-};
 // A fix's opening words, as anybody can type them.
 const LAND_WORDS = 'Bring your branch into this work (task #1): `git merge main`';
 
@@ -26,6 +17,21 @@ describe('the origin a row is filed with', () => {
     expect([value(store.task(task))?.origin, value(store.tasks()).map((r) => r.origin), value(store.goal(goal))?.origin, value(store.goals()).map((g) => g.origin)])
       .toEqual([{ kind: 'land', ref: '7' }, [{ kind: 'land', ref: '7' }], { kind: 'delegated', ref: 't3' }, [{ kind: 'delegated', ref: 't3' }]]);
     store.close();
+  });
+
+  it('keeps what its door knew beside it, read back whole, and none where the kept text is not facts', async () => {
+    const path = join(await tempDir(), 'memory.sqlite');
+    const store = opened(path);
+    const facts = { tip: 'abc123', files: ['a, b.ts', 'c.ts'] };
+    const id = value(store.addTaskFrom({ kind: 'land', ref: '7', facts }, 'keep both sides', 'implement'));
+    expect([value(store.task(id))?.origin?.facts, value(store.tasks())[0]?.origin?.facts]).toEqual([facts, facts]);
+    store.close();
+    const damaged = openDb(path);
+    damaged.exec(`UPDATE work_origins SET facts = '{"files":"a.ts"}'`);
+    damaged.close();
+    const again = opened(path);
+    expect(value(again.task(id))?.origin).toEqual({ kind: 'land', ref: '7' });
+    again.close();
   });
 
   it('is never read off a brief: a row filed with none is from no door, whatever its words say', () => {
@@ -61,12 +67,19 @@ describe('the origin a row is filed with', () => {
   });
 });
 
+const newStore = async (): Promise<{ readonly path: string; readonly store: ReturnType<typeof opened> }> => { const path = join(await tempDir(), 'memory.sqlite'); return { path, store: opened(path) }; };
+
+/** A store on disk holding one fix filed for a conflict, closed. */
+const keptFix = async (): Promise<{ readonly path: string; readonly id: string }> => {
+  const { path, store } = await newStore();
+  const id = value(store.addTaskFrom({ kind: 'land', ref: '1' }, LAND_WORDS, 'implement'));
+  store.close();
+  return { path, id };
+};
+
 describe('a store an older Briefy wrote', () => {
   it('reads every row as unknown where the table was never made, and where the row under an origin is another row', async () => {
-    const path = join(await tempDir(), 'memory.sqlite');
-    const store = opened(path);
-    const id = value(store.addTaskFrom({ kind: 'land', ref: '1' }, LAND_WORDS, 'implement'));
-    store.close();
+    const { path, id } = await keptFix();
     // The same id over a row with another creation stamp, as a build that keeps no origins leaves one.
     const moved = openDb(path);
     moved.exec('UPDATE tasks SET at = at + 1');
@@ -80,6 +93,69 @@ describe('a store an older Briefy wrote', () => {
     const reading = opened(path, true);
     expect([value(reading.task(id))?.origin, value(reading.tasks()).map((r) => r.origin), value(reading.workFrom('1'))]).toEqual([undefined, [undefined], []]);
     reading.close();
+  });
+});
+
+describe('a store whose origins were kept before their facts', () => {
+  it('reads those rows with none, read-only too, and keeps facts for what is filed from then on', async () => {
+    const { path, id } = await keptFix();
+    const older = openDb(path);
+    older.exec('ALTER TABLE work_origins DROP COLUMN facts');
+    older.close();
+    const reading = opened(path, true);
+    expect(value(reading.task(id))?.origin).toEqual({ kind: 'land', ref: '1' });
+    reading.close();
+    const again = opened(path);
+    const next = value(again.addTaskFrom({ kind: 'land', ref: '1', facts: { tip: 'abc' } }, 'keep both sides', 'implement'));
+    expect([id, next].map((t) => value(again.task(t))?.origin)).toEqual([{ kind: 'land', ref: '1' }, { kind: 'land', ref: '1', facts: { tip: 'abc' } }]);
+    again.close();
+  });
+});
+
+describe('what a brief said before facts were kept', () => {
+  it('is made facts once, as the store is opened, for the doors that wrote those lines alone', async () => {
+    const { path, store } = await newStore();
+    const goal = value(store.addGoalFrom({ kind: 'typed', ref: 't1' }, 'ship search'));
+    const raced = 'add the box\nRace r1 · attempt 2 of 3 · codex', carrying = 'its rest\n\nCarries on task #4, stopped at its cap';
+    const race = value(store.addTaskFrom({ kind: 'race', ref: 'r1' }, raced, 'implement'));
+    const fix = value(store.addTaskFrom({ kind: 'merge-fix', ref: '1' }, 'keep both\nConflicting paths: a.ts, b/c.ts.', 'implement'));
+    const typed = value(store.addTaskFrom({ kind: 'typed', ref: 't2' }, raced, 'implement'));
+    const bare = value(store.addTask(carrying, 'implement'));
+    value(store.updateTask(bare, { goalId: goal }));
+    store.close();
+    const older = openDb(path);
+    older.exec('ALTER TABLE work_origins DROP COLUMN facts');
+    older.close();
+    const again = opened(path);
+    expect([race, fix, typed, bare].map((t) => value(again.task(t))?.origin)).toEqual([
+      { kind: 'race', ref: 'r1', facts: { attempts: 3, by: 'codex' } }, { kind: 'merge-fix', ref: '1', facts: { files: ['a.ts', 'b/c.ts'] } },
+      { kind: 'typed', ref: 't2' }, { kind: 'goal', ref: goal, facts: { carries: '4' } },
+    ]);
+    // From then on a brief's words are words.
+    const next = value(again.addTaskFrom({ kind: 'race', ref: 'r2' }, raced, 'implement'));
+    again.close();
+    const last = opened(path);
+    expect(value(last.task(next))?.origin).toEqual({ kind: 'race', ref: 'r2' });
+    last.close();
+  });
+});
+
+// Beside the origin, and filed in the same write: the checks a task is to turn green.
+describe('the declared checks a task was filed to turn green', () => {
+  it('are read off its row, by a store opened again and by one only read, and are gone with the row', async () => {
+    const { path, store } = await newStore();
+    const id = value(store.addTaskFrom({ kind: 'delegated', ref: 't1' }, 'make it pass', 'implement', { mustPass: ['test', 'lint'] }));
+    const plain = value(store.addTaskFrom({ kind: 'delegated', ref: 't1' }, 'add the box', 'implement'));
+    value(store.updateTask(id, { state: 'running' }));
+    store.close();
+    const reading = opened(path, true);
+    expect([value(reading.task(id))?.mustPass, value(reading.task(plain))?.mustPass]).toEqual([['test', 'lint'], undefined]);
+    reading.close();
+    const again = opened(path);
+    value(again.deleteTask(id));
+    value(again.ensureTask(id, 'another task', 'implement'));
+    expect(value(again.task(id))?.mustPass).toBeUndefined();
+    again.close();
   });
 });
 

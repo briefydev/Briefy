@@ -1,15 +1,10 @@
-// **Blocked, and back** — a dependent stops behind a failure, and **comes back when what blocked it does** (the harness research, 2026-10-01, lever 2c). In the owner's
-// store one failed task (#86) blocked four (#87–#90) for good: `blocked` was an ending, so resuming #86 and seeing it
-// through still left its dependents dead, and the goal reported failed with nothing left to try. Six of the store's
-// 44 bad endings were this cascade. A dependent blocked behind a failure now waits for that failure to be undone: when
-// a task of a goal finishes, every row it blocked whose predecessors are now all clear of failure is queued again,
-// and the goal — `failed` only because of them — runs on. A chain unwinds one link at a time, each when its own
-// predecessor finishes, so nothing starts ahead of the work it builds on.
+// **Blocked, and back** — a dependent stops behind a failure and comes back when what blocked it does: when a task of a
+// goal finishes, every row it blocked whose predecessors are now all clear of failure is queued again, and the goal —
+// `failed` only because of them — runs on. A chain unwinds one link at a time, each when its own predecessor finishes,
+// so nothing starts ahead of the work it builds on.
 //
-// **Waiting, not failed** (plan step 3, 2026-10-13: "one mistake kills the whole goal"). #166 stopped on a brief Briefy
-// wrote, and #167, #168 and #171 were each said `failed` at once, then the goal, its checks run on a branch nothing was
-// committed to. A dependent behind a stopped task is said paused, with the command that carries it on; and a goal with a
-// stopped task waits on it — `awaiting`, its summary naming the task — instead of being judged.
+// **Waiting, not failed**: a dependent behind a stopped task is said paused, with the command that carries it on; and a
+// goal with a stopped task waits on it — `awaiting`, its summary naming the task — instead of being judged.
 import { z } from 'zod';
 import type { EventBus } from '../core/events.js';
 import { objectIn } from '../core/json.js';
@@ -28,33 +23,38 @@ import { windowUntil } from './quota.js';
 import { localMinute } from '../core/time.js';
 import { board, moveTask, rowSaved, type TaskMoves } from './task-row.js';
 
-/** **Held by the day's ceiling, as the goal reads its rows** (S115): `paused`, not `failed`, since #320 — and at rest all
- *  the same until a `/resume`, as the `held:` failure it was. A goal that read only `failed` ran on with no exit (E47). */
+/** **Held by the day's ceiling, as the goal reads its rows**: `paused`, and at rest until a `/resume`. */
 export const heldToday = (row: TaskRow, stateOf: (row: TaskRow) => string): boolean => dayHeld({ state: stateOf(row), summary: row.summary });
 
+/** The task this one carries on, by id, or null: only rows an earlier version filed have one (`work-origin.ts`). */
+export const carriesOn = (row: Pick<TaskRow, 'origin'>): string | null => row.origin?.facts?.carries ?? null;
+/** Whether what this task left is filed already: a row of its goal carries it on. */
+export const handedOn = (rows: readonly TaskRow[], id: string): boolean => rows.some((r) => carriesOn(r) === id);
 /** The ids a row waits on, a task handed on read as the tasks carrying it on: its work is theirs to land now. */
 const waitsThrough = (rows: readonly TaskRow[], ids: readonly string[], seen: ReadonlySet<string> = new Set()): readonly string[] =>
   ids.flatMap((id) => {
     const carriers = rows.filter((r) => carriesOn(r) === id).map((r) => r.id);
     return carriers.length === 0 || seen.has(id) ? [id] : waitsThrough(rows, carriers, new Set([...seen, id]));
   });
-/** Of those, the ones whose result it waits for, and the ones it waits on only for a file it shares with them. */
-const resultsOf = (rows: readonly TaskRow[], row: TaskRow): readonly string[] => waitsThrough(rows, idsOf(row.dependsOn).filter((id) => !idsOf(row.sharesOn ?? null).includes(id)));
-export const turnsOf = (rows: readonly TaskRow[], row: TaskRow): readonly string[] => {
-  const results = resultsOf(rows, row);
-  return waitsThrough(rows, idsOf(row.sharesOn ?? null)).filter((id) => !results.includes(id));
+/** Where a row's branch starts: the branch of the task it carries on, which holds that task's commits — else the goal's,
+ *  as for a carrier whose own predecessors landed there. */
+export const startsFrom = (rows: readonly TaskRow[], row: TaskRow, goal: string | null, landed: ReadonlySet<string>): { readonly from?: string } => {
+  const carried = rows.find((r) => r.id === carriesOn(row))?.branch ?? '';
+  const from = carried === '' || waitsThrough(rows, idsOf(row.dependsOn)).some((id) => landed.has(id)) ? goal : carried;
+  return from === null ? {} : { from };
 };
+/** The tasks whose result a row waits for, and below, the ones it waits on only for a file it shares with them. */
+const resultsOf = (rows: readonly TaskRow[], row: TaskRow): readonly string[] => waitsThrough(rows, idsOf(row.dependsOn).filter((id) => !idsOf(row.sharesOn ?? null).includes(id)));
+export const turnsOf = (rows: readonly TaskRow[], row: TaskRow): readonly string[] => waitsThrough(rows, idsOf(row.sharesOn ?? null)).filter((id) => !resultsOf(rows, row).includes(id));
 
-/** **A turn on a file is no wait on a task that stopped** (S264, 2026-10-22): g125's eval transfers shared only
- *  `scripts/evals.sh`, and #1323-#1325 sat paused 5-6 hours each behind a held #1322. A wait only a shared file made
- *  (`sharesOn`, `planner.ts takeTurns`) holds while that task runs — the two would conflict — and lets go once it
- *  failed, is held or is paused: the waiter starts from the goal branch as it stands, and a conflict when the other
- *  lands later is the landing's own fix task. A wait on a result always holds. */
+/** **A turn on a file is no wait on a task that stopped**: a wait only a shared file made (`sharesOn`, `planner.ts
+ *  takeTurns`) holds while that task runs, and lets go once it failed, is held or is paused. The waiter starts from the
+ *  goal branch as it stands, and a conflict later is the landing's own fix task. A wait on a result always holds. */
 const sharesStalled = (turns: readonly string[], dep: TaskRow, stateOf: (row: TaskRow) => string): boolean =>
   turns.includes(dep.id) && (FAILED_STATES.has(stateOf(dep)) || stateOf(dep) === 'paused');
 
-/** What holds a dependent: a predecessor the day's ceiling holds (money), one you stopped or removed, or one blocked
- *  behind either. One that failed on its own holds nothing: the dependent starts without it (`goal-waits.ts MISSED`). */
+/** What holds a dependent: a predecessor the day's ceiling holds (money), or one you stopped or removed, or one blocked
+ *  behind either. One that failed on its own holds nothing (`goal-waits.ts MISSED`). */
 export const heldBy = (deps: readonly TaskRow[], stateOf: (row: TaskRow) => string): readonly TaskRow[] =>
   deps.filter((d) => heldToday(d, stateOf) || stateOf(d) === 'blocked' || outOfCrew({ ...d, state: stateOf(d) }));
 
@@ -73,10 +73,10 @@ const REASON_CHARS = 300;
 
 /** One task a goal waits on, as the wait says it: why it stopped, and what lifts it — '' where its why says that too. */
 export type Held = { readonly id: string; readonly why: string; readonly lift: string };
-/** **The wait, every task it names in one line**: one task reads as it always did; of several, each says its own why,
- *  and the commands that lift them stand together, what only an answer lifts last. */
+/** **The wait, every task it names in one line**: of several, each says its own why, and the commands that lift them
+ *  stand together, what only an answer lifts last. */
 export const waitLine = (held: readonly Held[]): string => {
-  // One why every task shares is said once (the first-time walk, 2026-11-28: two paused tasks, the same long reason twice).
+  // One why every task shares is said once.
   const same = held.length > 1 && held.every((h) => h.why === held[0]?.why);
   const why = held.length === 1 || same ? [held[0]?.why ?? ''] : held.map((h) => `#${h.id} ${h.why}`);
   const lifts = held.flatMap((h) => (h.lift === '' ? [] : [h.lift])), typed = (lift: string): boolean => lift.startsWith('/');
@@ -89,8 +89,7 @@ const WAITED = new RegExp(`^${WAITS_ON}([^:]+):`, 'u');
 /** The ids a wait's line opens with, each whole: `/resume 4` is never one of #41. */
 const waitedIds = (summary: string): readonly string[] => WAITED.exec(summary)?.[1]?.split(', #') ?? [];
 /** **A wait in one breath, as the chat's news says it**: the tasks it waits on and what lifts them, `waits on #5, #6 —
- *  /resume 5 · /resume 6` — each task's own news said why it stopped (the first-time walk, 2026-11-28: the goal's news
- *  named its task five times, each reason again and cut mid-word, the way out cut off). Null for a wait said otherwise. */
+ *  /resume 5 · /resume 6` — each task's own news said why it stopped. Null for a wait said otherwise. */
 export const waitShort = (reason: string): string | null => {
   const ids = waitedIds(reason);
   if (ids.length === 0) return null;
@@ -99,8 +98,7 @@ export const waitShort = (reason: string): string | null => {
 };
 const VERDICTS_READ = 200;
 
-/** The red checks of the task's last verdict in their own words (`checksLine`), or ''. The news of a goal must name what
- *  refused it: one that said `test ✗` and nothing else had the chat name a cause that was not it (task row 102, E168). */
+/** The red checks of the task's last verdict in their own words (`checksLine`), or '': a goal's news names what refused it. */
 const refusedBy = (store: Pick<Store, 'recent'>, goal: GoalRow, taskId: string): string => {
   const repo = goal.repo ?? '';
   const seen = store.recent(['task.verified'], VERDICTS_READ, repo === '' ? undefined : repo);
@@ -109,32 +107,10 @@ const refusedBy = (store: Pick<Store, 'recent'>, goal: GoalRow, taskId: string):
   return checksLine(red);
 };
 
-/** **A task stopped at its cap is carried on, never resumed** (Dependable, part 15, 2026-10-28): the task filed for what
- *  it left opens a line of its brief with this and the task's id, and starts from that task's branch,
- *  which holds its commits ; none is filed since 2026-12-15, when the cap went, and old rows still name one. Read off the brief, so a restart reads it too. */
-export const CARRIES_ON = 'Carries on task #';
-const CARRIER = new RegExp(`^${CARRIES_ON}(\\d+)\\b`, 'mu');
-
-/** The task this one carries on, by id, or null. */
-export const carriesOn = (row: Pick<TaskRow, 'brief'>): string | null => CARRIER.exec(row.brief)?.[1] ?? null;
-
-/** Whether what this task left is filed already: a row of its goal carries it on. */
-export const handedOn = (rows: readonly TaskRow[], id: string): boolean => rows.some((r) => carriesOn(r) === id);
-
 /** The rows a row waits for before it starts: a wait only a shared file made lets go of a task that stopped (S264). */
 export const predecessors = (rows: readonly TaskRow[], row: TaskRow, stateOf: (row: TaskRow) => string): readonly TaskRow[] => {
   const turns = turnsOf(rows, row);
   return waitsThrough(rows, idsOf(row.dependsOn)).flatMap((id) => rows.filter((r) => r.id === id && !sharesStalled(turns, r, stateOf)));
-};
-
-/** Where a row's branch starts: the branch of the task it carries on, which holds that task's commits — else the goal's.
- *  A carrier after another starts from the goal's too (review of #2818): what it waits on, filed in the same plan from
- *  that same branch, landed there, so the goal's holds those commits and everything landed since. */
-export const startsFrom = (rows: readonly TaskRow[], row: TaskRow, goal: string | null, landed: ReadonlySet<string>): { readonly from?: string } => {
-  const carried = rows.find((r) => r.id === carriesOn(row))?.branch ?? '';
-  const after = waitsThrough(rows, idsOf(row.dependsOn)).some((id) => landed.has(id));
-  const from = carried === '' || after ? goal : carried;
-  return from === null ? {} : { from };
 };
 
 /** Whether this goal waits on a task of its that stopped or is paused — on this one, where it is named. */
@@ -151,10 +127,8 @@ export const ranOn = (store: Pick<Store, 'updateGoal'>, goal: GoalRow | null, ta
  *  one you stopped. Whether it did. */
 export const leftOn = (store: Pick<Store, 'updateGoal'>, goal: GoalRow | null, taskId: string): boolean => ranOn(store, goal, taskId, 'left the crew');
 
-/** A goal whose task stopped in its vendor's shut window resumes that task by itself when the window opens (the
- *  research of 2026-11-03: 10 goals waited on a `/resume` nobody typed for a window that had a reset time). Through the
- *  same `/resume` a person types, on the same vendor — which one is the user's choice (AGENTS.md) — and once per window:
- *  every step of the goal says its wait again. Not where the goal moved on, or the task was resumed, meanwhile. */
+/** A goal whose task stopped in its vendor's shut window resumes that task by itself when the window opens: through the
+ *  `/resume` a person types, on the same vendor, once per window. Not where the goal moved on, or the task was resumed. */
 type Waits = Pick<Options, 'store' | 'bus' | 'tasks' | 'beside'> & { readonly opening: Map<string, ReturnType<typeof setTimeout>> };
 const reopens = (o: Waits, goalId: string, taskId: string, until: number): void => {
   const key = `${goalId}:${taskId}:${String(until)}`;
@@ -168,8 +142,7 @@ const reopens = (o: Waits, goalId: string, taskId: string, until: number): void 
 /** The rows a goal's wait is read off, with the states the bus already said of them. */
 type Crew = { readonly rows: readonly TaskRow[]; readonly stateOf: (row: TaskRow) => string };
 const stoppedOf = ({ rows, stateOf }: Crew): readonly TaskRow[] => rows.filter((r) => r.reviewOf === null && (stateOf(r) === 'failed' || heldToday(r, stateOf)) && !outOfCrew(r) && !handedOn(rows, r.id));
-/** Why it stopped leads (task row 102): the red check's own words, then the task's ending. A day's hold is lifted by the
- *  resume alone: nothing in the task holds it for a note to name. */
+/** Why it stopped leads: the red check's own words, then the task's ending. A day's hold is lifted by the resume alone. */
 const stoppedHeld = (o: Pick<Waits, 'store'>, goal: GoalRow, row: TaskRow, stateOf: Crew['stateOf']): Held => ({
   id: row.id,
   why: [refusedBy(o.store, goal, row.id), clip(row.summary, REASON_CHARS)].filter((w) => w !== '').join(' · '),
@@ -178,12 +151,10 @@ const stoppedHeld = (o: Pick<Waits, 'store'>, goal: GoalRow, row: TaskRow, state
 /** Every task of these that stopped on its own, as a wait that names paused tasks too says it (`goal-rest.ts`). */
 export const failedHeld = (o: Pick<Waits, 'store'>, goal: GoalRow, crew: Crew): readonly Held[] =>
   stoppedOf(crew).filter((r) => crew.stateOf(r) === 'failed').map((r) => stoppedHeld(o, goal, r, crew.stateOf));
-/** Where a task of the goal stopped on its own, or the day's ceiling holds it — a review's is an aside (R20 review), and
- *  one you stopped or removed is gone from the board with its waiters (`crew.ts`), nothing to wait on — the goal waits on
- *  it: its row says which and how it carries on, and the front is told with the user's own words. A task that failed
- *  while its vendor's window is shut (`quota.ts windowUntil`) waits on that window instead, said with its reset, and
- *  goes on by itself when it opens (`reopens`). False where none did. One that could not be saved is true all the same:
- *  the goal is judged only on what it does not wait on. */
+/** Where a task of the goal stopped on its own, or the day's ceiling holds it, the goal waits on it: its row says which
+ *  and how it carries on, and the front is told with the user's own words. A review's is an aside, and one you stopped or
+ *  removed is gone from the board. A task that failed while its vendor's window is shut waits on that window instead, and
+ *  goes on by itself (`reopens`). One that could not be saved is true all the same: it is still waited on. */
 const waitedOn = (o: Waits, goal: GoalRow | null, { rows, stateOf }: Crew): boolean => {
   const stopped = stoppedOf({ rows, stateOf })[0];
   if (goal === null || stopped === undefined) return false;
@@ -350,14 +321,10 @@ export const createGoalConflicts = (o: Options): GoalConflicts => {
   };
 };
 
-/** The rows `doneId` finishing frees: blocked, waiting on it or on the task it carries on, and no other predecessor still
- *  holding it (`heldBy`) — but one only a shared file made it wait on, which holds nothing once stopped (S264, `sharesStalled`). */
+/** The rows `doneId` finishing frees: blocked, waiting on it, and no other predecessor still holding it
+ *  (`heldBy`) — but one only a shared file made it wait on, which holds nothing once stopped (`sharesStalled`). */
 export const unblockable = (rows: readonly TaskRow[], doneId: string, stateOf: (row: TaskRow) => string): readonly TaskRow[] => {
-  const byId = new Map(rows.map((r) => [r.id, r] as const));
-  const holds = (id: string): boolean => {
-    const row = byId.get(id);
-    return row === undefined || heldBy([row], stateOf).length > 0;
-  };
+  const holds = (id: string): boolean => { const row = rows.find((r) => r.id === id); return row === undefined || heldBy([row], stateOf).length > 0; };
   return rows.filter((r) => r.state === 'blocked' && waitsThrough(rows, idsOf(r.dependsOn)).includes(doneId) && !resultsOf(rows, r).some(holds));
 };
 

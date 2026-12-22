@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { commitFiles, fixtureRepo } from '../workers/fixture.js';
 import { adapterOf, observe, readIn, reportWith, runOne } from '../evals/kit.js';
 import { unattended } from '../evals/scripted.js';
-import { HEADLINE_CHARS, headlineOf } from '../workers/report.js';
+import type { WorkerEvent } from '../workers/adapter.js';
+import { HEADLINE_CHARS, headlineOf, NO_REPORT_ERROR, parseWorkerOutput, type Report } from '../workers/report.js';
 import { DECLARATION, declarationText } from './checks.js';
 
 const BUILT = 'export const dbl = (x) => x * 2;\n';
@@ -49,5 +50,54 @@ describe('a story for a summary', () => {
     expect(r.summary).toBe(headlineOf(long));
     expect(r.summary.length).toBeLessThanOrEqual(HEADLINE_CHARS);
     expect(r.notes).toContain(long);
+  }, 60_000);
+});
+
+/** What each leg of a worker answers in turn, the last one again for every leg after: the raw report as its reader takes
+ *  it, or null where the leg ends with none. What it was sent past its brief, and how the task ended. */
+const answering = async (legs: readonly (Readonly<Record<string, unknown>> | null)[], mode: 'implement' | 'review' = 'implement'): Promise<{ readonly asked: readonly string[]; readonly report: Report | string }> => {
+  const sent: string[] = [];
+  const worker = adapterOf((o) => async function* leg(input): AsyncGenerator<WorkerEvent> {
+    sent.push(input);
+    if (mode === 'implement' && readIn(o.cwd, 'dbl.mjs') !== BUILT) await commitFiles(o.cwd, { 'dbl.mjs': BUILT }, 'builder: dbl');
+    const raw = legs[Math.min(sent.length, legs.length) - 1] ?? null, output = raw === null ? null : parseWorkerOutput({ kind: 'report', ...raw });
+    yield output === null ? NO_REPORT_ERROR : { type: 'output', output };
+  });
+  const { b } = await observe(worker, await fixtureRepo({ 'dbl.mjs': 'export const dbl = () => 0;\n', [DECLARATION]: declarationText([{ name: 'ran', run: 'true' }]) }, 'base'));
+  await unattended(b);
+  const r = await b.runner?.run('1', 'make dbl double its number', mode);
+  await b.stop();
+  if (r === undefined) throw new Error('this boot has no runner');
+  return { asked: sent.slice(1), report: r.ok ? r.value : r.error };
+};
+
+describe('a report with a field missing or wrong', () => {
+  const FIRST = { confidence: 85, changes: [{ path: 'dbl.mjs', kind: 'modified', note: 'doubles' }], decisions: ['kept the export'], notes: 'read it first' };
+
+  it('is asked for once more, each field named, and what the second leaves out is kept from the first', async () => {
+    const r = await answering([FIRST, { summary: HEADLINE, confidence: 0.85 }]);
+    expect(r.asked).toHaveLength(1);
+    expect(r.asked[0]).toContain('summary: left out');
+    expect(r.asked[0]).toContain('confidence: ');
+    expect(r.report).toMatchObject({ summary: HEADLINE, confidence: 0.85, decisions: ['kept the export'], notes: 'read it first', changes: [{ path: 'dbl.mjs', note: 'doubles' }] });
+  }, 60_000);
+
+  it.each([
+    ['the same again', FIRST],
+    ['no report', null],
+  ] as const)('is taken as it was, what was dropped still said, where the second leg gives %s', async (_what, second) => {
+    const r = await answering([FIRST, second]);
+    expect(r.asked).toHaveLength(1);
+    expect(r.report).toMatchObject({ decisions: ['kept the export'], changes: [{ path: 'dbl.mjs', note: 'doubles' }] });
+    expect(typeof r.report === 'string' ? '' : r.report.notes).toContain('summary: left out');
+  }, 60_000);
+
+  it('that lost a review finding is asked for its list again', async () => {
+    const placed = { path: 'dbl.mjs', line: 1, severity: 'nit', claim: 'returns 0' }, lost = { claim: 'no place' };
+    const r = await answering([{ summary: 'one', confidence: 0.9, findings: [placed, lost] }, { summary: 'two', findings: [placed, { ...lost, path: 'dbl.mjs', line: 1, severity: 'nit' }] }], 'review');
+    expect(r.asked).toHaveLength(1);
+    expect(r.asked[0]).toContain('findings: ');
+    expect(r.report).toMatchObject({ confidence: 0.9, findings: [placed, { claim: 'no place' }] });
+    expect(r.report).not.toHaveProperty('findingsSourceValid');
   }, 60_000);
 });

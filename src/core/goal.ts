@@ -29,6 +29,8 @@ const plannedSchema = z.object({
    *  12, wait before a test run", how many workers run — word for word. They reach the brief as constraints, never as
    *  lines of done, so none becomes an acceptance line a review then blocks on. */
   rules: z.array(z.string()).optional().catch(undefined),
+  /** The declared checks the task is to turn green, by name (`tools/delegate.ts`): kept with its row when it is filed. */
+  checks: z.array(z.string()).optional().catch(undefined),
   /** A worker a plan asks for by name; the assignment policy decides when it is null. */
   adapter: z.string().nullish(),
 });
@@ -49,14 +51,17 @@ const WORKER_RULE = 'how you work, never what you build: ';
 const nonempty = (items: readonly string[] | undefined): readonly string[] => (items ?? []).filter((s) => s.trim() !== '');
 
 /** A planned task as its brief is written from it: the line and mode, and what it carries of the goal's own words. */
-export type Briefed = { readonly line: string; readonly mode: Mode; readonly carries?: readonly string[] | undefined; readonly rules?: readonly string[] | undefined };
+export type Briefed = { readonly line: string; readonly mode: Mode; readonly carries?: readonly string[] | undefined; readonly rules?: readonly string[] | undefined; readonly checks?: readonly string[] | undefined };
+
+/** A declared check the work is to turn green, as its worker and its reviewer read it. */
+export const turnedGreen = (check: string): string => `the project’s declared check \`${check}\` passes`;
 
 /** The brief of a planned task: the same compiled intent a typed line gets, with the plan's mode (R7, R14), its
  *  carried words each a line of done and its worker rules each a constraint (S200, S145). One spelling, because a task
  *  is filed under it and its spec is drafted under it before it is filed (row 59). */
 export const briefOf = (t: Briefed): string => {
   const i = compileIntent(t.line, t.mode);
-  return briefLine({ ...i, constraints: [...i.constraints, ...nonempty(t.rules).map((r) => `${WORKER_RULE}${r}`)], doneWhen: [...i.doneWhen, ...nonempty(t.carries).map((c) => `${CARRIED}${c}`)] });
+  return briefLine({ ...i, constraints: [...i.constraints, ...nonempty(t.rules).map((r) => `${WORKER_RULE}${r}`)], doneWhen: [...i.doneWhen, ...nonempty(t.carries).map((c) => `${CARRIED}${c}`), ...(t.checks ?? []).map(turnedGreen)] });
 };
 
 /** The files a planned task names, for its diff pane before the first change (S205); nothing where it named none. */

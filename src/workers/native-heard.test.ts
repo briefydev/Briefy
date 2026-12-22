@@ -8,7 +8,7 @@ import { nativeWorkerEvents } from './native-heard.js';
 import { emptyReport } from './report.js';
 import { ALIVE_MS, recordedNotices, stillest } from './stream-fixture.js';
 
-const TURN = { turnId: 't1', model: null, before: null };
+const TURN = { turnId: 't1', asked: null, before: null };
 const command = '/bin/zsh -lc "sed -n 1,40p scripts/near.mts; rg -n BUDGET_MS scripts"';
 const c1 = {
   type: 'commandExecution', id: 'c1', command, status: 'inProgress',

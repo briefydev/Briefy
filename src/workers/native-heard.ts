@@ -5,6 +5,7 @@ import type { ThreadEvent, ThreadItem } from '@openai/codex-sdk';
 import type { Notice } from '../providers/codex-app.js';
 import { HEARD_NOTHING, codexTurnUsage, heardOf, type Heard, type TurnOf } from '../providers/codex-heard.js';
 import { actionsOf, fileChangesOf } from '../providers/command-actions.js';
+import { withCause, withFault } from '../core/fault.js';
 import { isObject } from '../core/schema.js';
 import { headingOf } from '../core/sentences.js';
 import { nativeQuotaNotice } from '../providers/native-limits.js';
@@ -262,7 +263,7 @@ const responseTimer = (turnId: string): ((notice: Notice) => Relayed[]) => {
 
 /** Errors reach the shared relay as failures, keeping failed commentary out of reports. */
 const outcomeEvents = (event: StreamEvent): readonly (ThreadEvent | Relayed)[] => {
-  if (event.type === 'error') return [{ type: 'error', message: event.message }];
+  if (event.type === 'error') return [{ type: 'error', message: event.message, ...withFault(event.fault), ...withCause(event.cause) }];
   if (event.type === 'retry') return [{ type: 'relayed', events: [event] }];
   return [];
 };
@@ -276,13 +277,13 @@ const usageRelay = (turn: TurnOf): ((heard: Heard, ended: boolean) => Relayed | 
   return (heard, ended) => {
     if (ended) {
       const done = codexTurnUsage(heard, turn);
-      return { type: 'relayed', events: [{ type: 'usage', usage: done.usage, contextTokens: done.reading?.context ?? null, window: done.reading?.window ?? null, costUsd: 0, model: turn.model }] };
+      return { type: 'relayed', events: [{ type: 'usage', usage: done.usage, contextTokens: done.reading?.context ?? null, window: done.reading?.window ?? null, costUsd: 0, model: heard.served }] };
     }
     if (heard.usage === null) return null;
     const signature = JSON.stringify(heard.usage);
     if (signature === counted) return null;
     counted = signature;
-    return { type: 'relayed', events: [{ type: 'context', contextTokens: heard.usage.last.inputTokens + heard.usage.last.outputTokens, model: turn.model }] };
+    return { type: 'relayed', events: [{ type: 'context', contextTokens: heard.usage.last.inputTokens + heard.usage.last.outputTokens, model: heard.served }] };
   };
 };
 

@@ -100,9 +100,11 @@ const bareRoom = async (program: (heard: string) => string, o: Pick<RoomTerminal
   const dir = await tempDir();
   const facts = join(dir, 'facts');
   mkdirSync(facts);
+  // As a worker's jail is drawn (`vendor-home.ts answersFor`): the folder it is answered in, there and only read.
+  mkdirSync(answersOf(facts), { recursive: true });
   const log = join(dir, 'heard');
   // Its program may load Briefy's own code, as a room's `briefy` command does.
-  const room = roomTerminal({ ...rawSpawn({ cwd: dir, onPermission: () => Promise.resolve('allow') }), workerId: 'room-bare', jail: jailedAt(dir, { linked: briefyProgram() }), ...o, capability: claudeCodeAdapter.capability, file: process.execPath, args: ['-e', program(JSON.stringify(log))], env: { ...workerEnv(), TERM: 'xterm-256color' }, factsDir: facts, titles: o.titles ?? null, floor: 'deny' });
+  const room = roomTerminal({ ...rawSpawn({ cwd: dir, onPermission: () => Promise.resolve('allow') }), workerId: 'room-bare', jail: jailedAt(dir, { linked: briefyProgram(), answers: answersOf(facts) }), ...o, capability: claudeCodeAdapter.capability, file: process.execPath, args: ['-e', program(JSON.stringify(log))], env: { ...workerEnv(), TERM: 'xterm-256color' }, factsDir: facts, titles: o.titles ?? null, floor: 'deny' });
   return { room, log, facts };
 };
 

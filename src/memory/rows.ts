@@ -23,7 +23,8 @@ export const str = (v: unknown): string | null => (typeof v === 'string' ? v : n
 export const rowWork = (row: Record<string, unknown>): RowWork => ({ summary: String(row['summary']), worktree: str(row['worktree']), branch: str(row['branch']), report: str(row['report']), landed: str(row['landed']), gated: str(row['gated']) });
 
 /** The task routing columns use the same null-to-empty convention as other row readers. */
-export const routingFields = (row: Record<string, unknown>): Pick<TaskRow, 'taskPin' | 'switchAdapter' | 'switchModel' | 'effort'> => ({
+export const routingFields = (row: Record<string, unknown>): Pick<TaskRow, 'taskPin' | 'switchAdapter' | 'switchModel' | 'effort' | 'modelUnnamed'> => ({
   taskPin: str(row['task_pin']) ?? '', switchAdapter: str(row['switch_adapter']) ?? '',
   switchModel: str(row['switch_model']) ?? '', effort: str(row['effort']) ?? '',
+  ...(row['unnamed'] === 1 ? { modelUnnamed: true } : {}),
 });

@@ -1,9 +1,6 @@
-// A worker's question is answered from memory first, then by a card, and parks after a timeout (pain 7):
-// the developer is asked only what nobody has answered before, and never has to notice a stuck worker.
-//
-// …and where nobody is asked — the dial at full-auto, shadow or live (the owner, 2026-09-14) — the card step is gone: memory still answers what it can, and what it cannot the supervisor answers
-// itself, one line in the digest each. Below that a task's question is a card while the worker carries on: its
-// clock applies the rule's default, and the dial reaching full-auto under it applies the rule's answer.
+// A worker's question goes to the chat that filed its task, which knows the request; then to the person, on a card the
+// worker carries on under; then to the rule's default, when that card's clock runs out. At full-auto nobody is asked, so
+// the default follows the chat, one line in the digest each. An answer kept from this task's own card is given first.
 import { WORKER } from '../core/budgets.js';
 import type { EventBus, Stamped } from '../core/events.js';
 import { localMinute } from '../core/time.js';
@@ -16,6 +13,7 @@ import { nobodyAskedFor } from './never.js';
 import { decided, tellAnswers, SUPERVISED, type Answer, type Ask, type Supervisor } from './answerer.js';
 import type { Result } from '../core/result.js';
 import { filedWord } from './filed-word.js';
+import type { AskChat } from './front-follow.js';
 import { secretsHidden } from '../providers/keys.js';
 
 export type Answerer = {
@@ -32,7 +30,7 @@ export type Answerer = {
 };
 
 /** **Who asks**: its task, every leg of it one asker, else the worker itself. Cards and kept answers are held by asker and let go when it ends, so none passes to another. */
-type AskedBy = Pick<WorkerRef, 'taskId' | 'workerId'>;
+type AskedBy = Pick<WorkerRef, 'taskId' | 'workerId'> & { /** Only the person can say: a code sent to them, a CAPTCHA. */ readonly whose?: 'owner' | undefined };
 const askerOf = (by: AskedBy): string => by.taskId ?? `worker ${by.workerId}`;
 type Deps = {
   readonly store: Store;
@@ -43,11 +41,10 @@ type Deps = {
    *  safe line below stands, which is exactly what this path did before there was a model to ask (R22). */
   readonly supervisor?: Supervisor;
   readonly tell?: (taskId: string, text: string, by: 'briefy') => Result<string, string>;
+  /** The chat that filed the task, asked before anybody else. */
+  readonly askChat?: AskChat;
   readonly now?: () => number;
-  /** **The dial as asked for.** At full-auto nobody is asked, in shadow as much as live: the owner, 2026-09-14, "if i am
-   *  running in fully auto mode why is it asking me". Shadow used to raise the card here with the supervisor's
-   *  would-be answer on it; nothing does now. Absent reads as a dial below full-auto, which is what every caller that
-   *  predates the dial means. */
+  /** **The dial as asked for.** At full-auto nobody is asked, in shadow as much as live. Absent reads as below full-auto. */
   readonly dial?: () => Profile;
 };
 
@@ -200,9 +197,8 @@ const fromUser = (held: Held, ref: Ref, signal?: AbortSignal, late?: (answer: st
 /** What the supervisor is handed: the question and what it offered. */
 const askFor = (o: Ref): Ask => ({ question: o.question, options: o.options });
 
-/** Where nobody is asked, Briefy's safe line answers at once, written down with the question and the reason, and the
- *  chat answers on top
- *  (`front-follow.ts ANSWERS`). `null` back means somebody is asked. */
+/** Where nobody is asked, Briefy's safe line answers, written down with the question and the reason. `null` back means
+ *  somebody is asked. */
 const supervised = async (deps: Deps, o: Ref): Promise<string | null> => {
   return nobodyAskedFor(deps.dial?.() ?? BELOW_FULL_AUTO) ? decidedBy(deps, o, { note: '' }) : null;
 };
@@ -229,12 +225,13 @@ const decide = (deps: Deps, o: { readonly taskId: string; readonly question: str
 };
 
 /** One question, as every path here names it. */
-type Ref = { readonly by: string; readonly taskId: string; readonly question: string; readonly options: readonly string[]; readonly text?: string; readonly waited?: false };
+type Ref = { readonly by: string; readonly taskId: string; readonly question: string; readonly options: readonly string[]; readonly text?: string; readonly waited?: false; readonly whose?: 'owner' | undefined };
 
 
 /** Who actually answered, in the one word the event carries. A late answer the developer gave to a card that
  *  had already timed out is still theirs, so it stays `user` (P1). */
-const sourceOf = (o: { readonly decided: string | null; readonly answer: string | null }): 'supervisor' | 'parked' | 'user' => {
+const sourceOf = (o: { readonly decided: string | null; readonly answer: string | null; readonly chat?: boolean }): 'supervisor' | 'parked' | 'user' | 'chat' => {
+  if (o.chat === true) return 'chat';
   if (o.decided !== null) return 'supervisor';
   return o.answer === null ? 'parked' : 'user';
 };
@@ -242,9 +239,9 @@ const sourceOf = (o: { readonly decided: string | null; readonly answer: string 
 /** The answer, said on the task's row — or nothing at all for a card its stopped or ended task took down: nobody
  *  answered it, and the row already says how the task ended, which a "parked on a question" line would write over
  *  (`ask.ts withdraw`, `createCards`). Said in words of its own, so a park never shelves it as one nobody answered (S57). */
-const answered = (bus: EventBus, ref: Pick<Ref, 'taskId' | 'question'>, o: Parameters<typeof sourceOf>[0]): string | null => {
+const answered = (bus: EventBus, ref: Pick<Ref, 'taskId' | 'question'>, o: Parameters<typeof sourceOf>[0] & { readonly chatAsked?: boolean }): string | null => {
   if (o.answer === WITHDRAWN) return TAKEN_DOWN;
-  bus.emit({ type: 'task.answered', ...ref, answer: o.answer ?? '', from: sourceOf(o) });
+  bus.emit({ type: 'task.answered', ...ref, answer: o.answer ?? '', from: sourceOf(o), ...(o.chatAsked === true ? { chatAsked: true } : {}) });
   return o.answer;
 };
 
@@ -363,14 +360,19 @@ export const createAnswerer = (deps: Deps): Answerer => {
     const late = await decidedBy(deps, asked, { note: WHEN_THE_DIAL_MOVED });
     return { decided: late, answer: late };
   };
+  /** What answers it before anybody else is asked: its own card's late answer, else the chat's — not asked of a question
+   *  whose card is up, which is the owner's already. No answer is guessed from memory by shared words: the owner's kept
+   *  rules are in the worker's brief, and a fact sharing two words with the question was once handed back as the owner's. */
+  const known = async (asked: Ref, signal?: AbortSignal): Promise<{ readonly chat: boolean; readonly chatAsked: boolean; readonly answer: string | null }> => {
+    const late = held.late.get(keyOf(asked));
+    const said = late !== undefined || asked.taskId === '' || asked.whose === 'owner' || ownerFirst.has(keyOf(asked)) ? undefined : await deps.askChat?.({ taskId: asked.taskId, question: asked.question, options: asked.options }, signal);
+    return { chat: typeof said === 'string', chatAsked: said === null, answer: said === undefined || said === null ? late ?? null : `the chat that filed this task answered: ${said}` };
+  };
   const one = async (asked: Ref, signal?: AbortSignal): Promise<string | null> => {
     const { taskId, question } = asked, owed = delivery.take(taskId, question);
     if (owed !== null) return owed;
-    // No answer is guessed from memory by shared words: the owner's kept rules are in the worker's brief already, and
-    // a fact that only shared two words with the question was handed back as the owner's answer (2026-09-25).
-    const already = held.late.get(keyOf(asked)) ?? null;
-    const decidedText = already === null ? await supervised(deps, asked) : null;
-    const settled = already ?? decidedText;
+    const { chat, chatAsked, answer: first } = await known(asked, signal);
+    const decidedText = first === null ? await supervised(deps, asked) : null, settled = first ?? decidedText;
     // Where somebody is asked, a task's worker carries on while the owner reads the card; a room's waits on it below.
     if (settled === null && taskId !== '') return askOwner(asked, signal);
     const got = settled === null ? await fromCard(asked, signal) : { decided: decidedText, answer: settled };
@@ -379,11 +381,11 @@ export const createAnswerer = (deps: Deps): Answerer => {
     // supervisor was missing from this list, and at full-auto its card stayed up (the lane's second R20 review).
     // A worker that stopped waiting has nothing left to read an answer with either (row 41).
     if (got.answer !== null) held.cards.settle(asked.by, (q) => q === question);
-    return answered(deps.bus, { taskId, question }, { decided: got.decided, answer: got.answer });
+    return answered(deps.bus, { taskId, question }, { decided: got.decided, answer: got.answer, chat, chatAsked });
   };
   return {
     flush: delivery.flush, gone,
-    ask: async (by, question, options, signal) => (await one({ by: askerOf(by), taskId: by.taskId ?? '', question, options }, signal)) ?? PARKED,
+    ask: async (by, question, options, signal) => (await one({ by: askerOf(by), taskId: by.taskId ?? '', question, options, whose: by.whose }, signal)) ?? PARKED,
     answer: async (taskId, entries) => {
       // Only an entry that asks is a card: "None — …" was one, and the task's next leg waited on it (row 41).
       const questions = entries.filter(asks);

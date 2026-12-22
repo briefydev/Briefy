@@ -155,8 +155,8 @@ export const watchAgents = (w: Watch): Agents => {
 /** The notifications of one turn, read in order until the server ends it: each usage it says carries what the threads it
  *  started spent, and its end is said once they are stopped. The thread's usage moves on with it. True where the turn
  *  was ended here on a try the server would have made again (`codex-heard.ts retryStep`). */
-export async function* relayed(inbox: AsyncIterable<Notice>, t: { readonly model: string | null; before: Breakdown | null }, turnId: string, agents: Agents): AsyncGenerator<StreamEvent, boolean> {
-  const turn = { turnId, model: t.model, before: t.before };
+export async function* relayed(inbox: AsyncIterable<Notice>, t: { readonly model: string | null; before: Breakdown | null; readonly native?: boolean }, turnId: string, agents: Agents): AsyncGenerator<StreamEvent, boolean> {
+  const turn = { turnId, asked: t.model, before: t.before, ...(t.native === true ? {} : { plan: 'codex' }) };
   let heard = HEARD_NOTHING;
   let cut = false;
   for await (const n of inbox) {

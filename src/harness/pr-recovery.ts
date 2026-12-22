@@ -5,10 +5,10 @@ import { ok, type Result } from '../core/result.js';
 import type { PrRow, Store } from '../memory/store.js';
 import type { Asker } from './ask.js';
 import { fixedIn } from './fix-line.js';
+import { RepairWaits } from './pr-repair-error.js';
 import { failedFix, landFix, ownsFix, repairLanded, type PrFixDeps, type PrRepair } from './pr-fix.js';
 import { prSnapshot, sayPr, sayPrState } from './pr-open.js';
 import { DONE_STATES, FAILED_STATES } from './landing.js';
-import { repairOffline } from './pr-offline.js';
 import { WATCHED } from './pr-outside.js';
 import { CardDown, heldCard, type HeldCard } from './pr-cards.js';
 import { rowSaved } from './task-row.js';
@@ -33,7 +33,7 @@ const refusePublication = (d: Deps, pr: PrRow, id: string, line: string): void =
 const publicationError = (d: Deps, pr: PrRow, id: string, error: unknown): void => {
   const why = error instanceof Error ? error.message : String(error);
   const line = `PR #${String(pr.number)}: fix #${id} could not land — ${why}`;
-  if (!repairOffline(why)) {
+  if (!(error instanceof RepairWaits)) {
     refusePublication(d, pr, id, line);
     return;
   }

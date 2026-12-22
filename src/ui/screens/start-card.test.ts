@@ -97,7 +97,7 @@ describe('a task’s pane before its worker’s first call (S205)', () => {
   it('a review says what it reviews, the steps it took and whole accept lines: no prompt, no `skipped`, no mark', () => {
     const work = asStamped({ type: 'task.created', taskId: '204', brief: LINE, compiled: null }, { seq: 1, at: t0, repo: '' });
     const prompt = 'You are reviewing a change, not fixing it. Answer with the JSON object asked for and nothing else.\nSpec:\nAccept: WHEN this task is done, THE SYSTEM SHALL keep the limiter on the retry path\nAccept: WHEN a retry is made, THE SYSTEM SHALL wait for the limiter first [worker’s own line]';
-    const review = ev({ type: 'task.created', taskId: TASK, brief: prompt, compiled: null, reviewOf: '204' }, 2, 0);
+    const review = ev({ type: 'task.created', taskId: TASK, brief: prompt, compiled: null, reviewOf: '204', mode: 'review' }, 2, 0);
     const rows = paneRows([work, review, STARTED], 26_000);
     expect(rows.find((r) => r.trim() !== '')?.trim()).toBe(`Review · ${LINE}`);
     expect(rows.filter((r) => /skipped|You are reviewing|worker’s own line/u.test(r))).toEqual([]);

@@ -6,6 +6,7 @@ export { WORKER_USAGE_V64 } from './worker-usage.js';
 import { settleWorkerUsage } from './worker-usage.js';
 import type { WorkerUsageSettlement } from '../core/worker-usage.js';
 import type { InvocationStore, RequestIdentity } from './invocation-usage.js';
+import { askedWriter, selectUsage } from './usage-asked.js';
 import { nativeUsageStore, type NativeUsageStore } from './native-usage.js';
 
 /** One row per model call, front or worker (§3 "ledger after the stream"); E5 reads it. */
@@ -30,6 +31,8 @@ export type UsageRow = {
    *  switched models mid-way is billed to each in turn, never to the model it was configured with. '' where no
    *  model was named — a row written before the column existed, or a path that does not say. */
   readonly model: string;
+  /** The model the call was asked for, where its vendor named none that served it (`usage-asked.ts`). */
+  readonly askedModel?: string;
   /** The tool calls the call made, counted off the worker's own events; **null where nobody counted** — a row
    *  written before the column existed, or a call outside a worker leg. Never 0 for "unknown": a measured zero and
    *  a reading nobody took are two different answers, and only one of them is a number. */
@@ -50,13 +53,14 @@ const usageRow = (row: Record<string, unknown>): UsageRow => ({
   ...(row['cache_known'] === 0 ? { cacheKnown: false } : {}),
   costUsd: Number(row['cost_usd']),
   model: typeof row['model'] === 'string' ? row['model'] : '',
+  ...(typeof row['asked_model'] === 'string' ? { askedModel: row['asked_model'] } : {}),
   toolCalls: row['tool_calls'] === null || row['tool_calls'] === undefined ? null : Number(row['tool_calls']),
 });
 
 export const WORKER_USAGE_V63: readonly string[] = ['CREATE TABLE worker_usage_receipts (source_key TEXT PRIMARY KEY)'];
 
 /** `dispatchId`: the leg the row was booked in (`harness/legs-usage.ts`), what settles that leg's claim (v66). */
-type UsageEntry = Omit<UsageRow, 'at' | 'model' | 'toolCalls'> & { readonly model?: string; readonly toolCalls?: number | null; readonly sourceKey?: string; readonly settlement?: WorkerUsageSettlement; readonly dispatchId?: string };
+type UsageEntry = Omit<UsageRow, 'at' | 'model' | 'askedModel' | 'toolCalls'> & { readonly model?: string; readonly askedModel?: string | null; readonly toolCalls?: number | null; readonly sourceKey?: string; readonly settlement?: WorkerUsageSettlement; readonly dispatchId?: string };
 type UsageFilter = { readonly taskId?: string; readonly path?: string; readonly since?: number };
 export { SPEND_RESERVATIONS_V60, SPEND_RESERVATIONS_V66, type SpendReservation, type SpendIdentity, type SpendReservationStore } from './spend-reservations.js';
 import { reservationStore, type SpendReservationStore } from './spend-reservations.js';
@@ -99,17 +103,17 @@ export const usageSnapshots = (db: Db, reads: Pick<Ledger, 'usageLedger' | 'nati
 
 /** The existing outage wrapper observes every ledger mutation, including native atomic receipt writes. */
 export const usageStore = (db: Db, keep: <T>(write: () => T) => Result<T, Error>): Ledger => {
-  const native = nativeUsageStore(db);
+  const native = nativeUsageStore(db), rows = selectUsage(db), asked = askedWriter(db);
   const insert = db.prepare('INSERT INTO usage (at, task_id, worker_id, path, role, input, output, cache_read, cache_write, cost_usd, model, tool_calls, cache_known, dispatch_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const receipt = db.prepare('SELECT source_key FROM worker_usage_receipts WHERE source_key = ?');
   const link = db.prepare('INSERT INTO worker_usage_receipts (source_key) VALUES (?)');
-  const select = db.prepare('SELECT * FROM usage WHERE (? IS NULL OR task_id = ?) AND (? IS NULL OR path = ?) AND (? IS NULL OR at >= ?) ORDER BY at ASC, id ASC');
+  const select = db.prepare(`${rows} WHERE (? IS NULL OR u.task_id = ?) AND (? IS NULL OR u.path = ?) AND (? IS NULL OR u.at >= ?) ORDER BY u.at ASC, u.id ASC`);
   const write = (work: () => Result<void, Error>): Result<void, Error> => keep(() => { const saved = work(); if (!saved.ok) throw saved.error; });
   const bound = 'request_repo = ? AND request_ref = ? AND request_at = ?';
   // A goal's own calls are booked under the goal's id, the chat's under none: the invocation
   // names their request either way. One SELECT over the ledger, so a row matched twice is still one row.
-  const underRows = db.prepare(`SELECT * FROM usage WHERE task_id IN (SELECT value FROM json_each(?)) OR invocation_id IN (SELECT id FROM invocations WHERE ${bound}) ORDER BY at ASC, id ASC`);
-  const byDispatch = db.prepare('SELECT * FROM usage WHERE dispatch_id = ? ORDER BY at ASC, id ASC');
+  const underRows = db.prepare(`${rows} WHERE u.task_id IN (SELECT value FROM json_each(?)) OR u.invocation_id IN (SELECT id FROM invocations WHERE ${bound}) ORDER BY u.at ASC, u.id ASC`);
+  const byDispatch = db.prepare(`${rows} WHERE u.dispatch_id = ? ORDER BY u.at ASC, u.id ASC`);
   const underCalls = db.prepare(`SELECT id FROM invocations WHERE ${bound} AND (usage_state <> 'complete' OR consumer_outcome IS NULL OR terminal = 0) ORDER BY at ASC`);
   return {
     ...native,
@@ -127,7 +131,7 @@ export const usageStore = (db: Db, keep: <T>(write: () => T) => Result<T, Error>
       // worker, task and role changes cannot turn a replay into another charge. Unkeyed callers keep appending.
       if (r.sourceKey !== undefined && receipt.get(r.sourceKey) !== undefined) return;
       const settled = r.settlement === undefined ? r : settleWorkerUsage(db, r.settlement);
-      if (settled !== null) insert.run(Date.now(), r.taskId, r.workerId, r.path, r.role, settled.input, settled.output, settled.cacheRead, settled.cacheWrite, settled.costUsd, r.model ?? '', r.toolCalls ?? null, settled.cacheKnown === false ? 0 : 1, r.dispatchId ?? null);
+      if (settled !== null) asked.keep(insert.run(Date.now(), r.taskId, r.workerId, r.path, r.role, settled.input, settled.output, settled.cacheRead, settled.cacheWrite, settled.costUsd, r.model ?? '', r.toolCalls ?? null, settled.cacheKnown === false ? 0 : 1, r.dispatchId ?? null).lastInsertRowid, r.askedModel);
       if (r.sourceKey !== undefined) link.run(r.sourceKey);
     }); }),
     usage: (f) => attempt(() => select.all(f.taskId ?? null, f.taskId ?? null, f.path ?? null, f.path ?? null, f.since ?? null, f.since ?? null).map(usageRow)),

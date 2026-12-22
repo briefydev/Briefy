@@ -2,7 +2,8 @@
 // was granted and no other. The session tests run the real headless shell where `briefy setup browser` put one.
 import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createServer } from 'node:http';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createBus } from '../core/events.js';
 import { briefLine, compileIntent, type Mode } from '../core/intent.js';
 import { seedOn } from './browser-fixture.js';
@@ -13,13 +14,13 @@ import { NO_BROWSER, runBrowserAction } from './browser-tool.js';
 import { allowFor, createBrowsers } from './browsers.js';
 import { err, ok } from '../core/result.js';
 import { onHost } from './jail-fixture.js';
-import { DOORS } from './env.js';
+import { DOORS, listenDoor, listenLocal } from './env.js';
+import { listenChannel } from '../browser/channel.js';
 import * as browserGoals from '../browser/goals.js';
 import { GOAL_SPECS } from './goal-tools.js';
 import { runBrowserTool } from './browser-tool.js';
 import { NO_CLOCK } from '../drive/clock.js';
 import { browseChecksOn, browsersOn } from '../harness/browsers.js';
-import type { Effort } from '../harness/effort.js';
 import { bootHarness } from '../harness/fixture.js';
 import * as browsing from '../harness/browse-run.js';
 import { answerAsk } from './browser-asks.js';
@@ -28,29 +29,24 @@ import { landed, screenshotOf } from '../browser/read.js';
 const PAGE = '<html><head><title>Hello</title></head><body><h1 id="h">hi</h1><button id="b" onclick="document.getElementById(\'h\').textContent=\'clicked\'">go</button><input id="i"><ul><li class="todo"><span>walk the dog</span><button class="delete" aria-label="Delete &quot;walk the dog&quot;">×</button></li></ul><button class="icon-trash" data-testid="remove-all"><svg></svg></button><script>console.log("page says hi"); fetch("https://evil.example.com/x").catch(() => {});</script></body></html>';
 
 /** An installed browser with no screenshot directory needed by its scripted session. */
+const sessionOf = async (o: Parameters<typeof openBrowserSession>[0]) => { const opened = await openBrowserSession(o); return opened.ok ? opened.value : expect.unreachable(opened.error); };
 const installedBrowser = { shotsFor: () => '', installed: () => Promise.resolve(true) };
 
 const ALLOWS = { onPermission: () => Promise.resolve('allow' as const), onAsk: () => Promise.resolve('') };
-/** The daemon's own browsers over a fresh harness, at one effort. */
-const hostedAt = (h: ReturnType<typeof bootHarness>, effort: Effort): ReturnType<typeof browsersOn> =>
-  browsersOn({ ...h, effort: () => effort }, () => 'auto-edits');
+/** The daemon's own browsers over a fresh harness. */
+const hosted = (h: ReturnType<typeof bootHarness>): ReturnType<typeof browsersOn> => browsersOn(h, () => 'auto-edits');
 
-// The mode is the filer's word: no opening words move a writer to reading, and a task filed to investigate keeps its page.
-it('hands no page at low effort to an implement task, whatever its opening words, and keeps one for a filed investigation', () => {
+// The mode is the filer's word: no words of the brief give a page or take one away.
+it('hands a page to a task by its mode, whatever its words', () => {
   const h = bootHarness();
-  const held = (effort: Effort, line: string, mode?: Mode): boolean => {
+  const held = (line: string, mode?: Mode): boolean => {
     const intent = compileIntent(line, mode);
     const task = h.store.addTask(briefLine(intent), intent.mode);
     if (!task.ok) throw task.error;
-    return hostedAt(h, effort).accessFor(() => task.value, ALLOWS).device() !== null;
+    return hosted(h).accessFor(() => task.value, ALLOWS).device() !== null;
   };
-  const unnamed = ['One task. Investigate only, read and report: the queue', 'One task.\nInvestigate only, read and report', 'One task, investigate only, no edits'];
-  for (const line of unnamed) {
-    expect(compileIntent(line).mode, line).toBe('implement');
-    // An implement task holds a page as its goals ask for one (`browsers.ts holds`): none at low effort, unless its words ask for a page.
-    expect([held('low', line), held('high', line)], line).toEqual([false, true]);
-  }
-  expect(held('low', 'Investigate only, read and report: the queue', 'investigate')).toBe(true);
+  expect([held('Investigate only, read and report: the queue'), held('add a README'), held('take a screenshot of the page')]).toEqual([true, true, true]);
+  expect([held('read the queue', 'investigate'), held('take a screenshot of the page', 'review')]).toEqual([true, false]);
   h.store.close();
 });
 
@@ -58,7 +54,7 @@ it('reads only the owning task when checking a browser permission', () => {
   const h = bootHarness();
   const task = h.store.addTask('Read a page', 'browse');
   if (!task.ok) throw task.error;
-  const browsers = hostedAt(h, 'high');
+  const browsers = hosted(h);
   const all = vi.spyOn(h.store, 'tasks');
   const one = vi.spyOn(h.store, 'task');
   const access = browsers.accessFor(() => task.value, ALLOWS);
@@ -308,6 +304,66 @@ describe.skipIf(!(await browserInstalled()).ok)('the real headless shell, on a p
     }
   });
 
+  // The routes see a redirect's first request alone, so what refuses the last hop here is the proxy (`browser-proxy.ts`).
+  onHost('follows a redirect chain hop by hop, and stops it before a host not granted or a door of Briefy’s', async () => {
+    const reached: string[] = [];
+    const site = createServer((req, res) => {
+      const { searchParams, pathname } = new URL(req.url ?? '/', 'http://site');
+      const to = searchParams.get('to');
+      if (to === null) { reached.push(`${req.headers.host ?? ''}${pathname}`); res.end('the end of the chain'); }
+      else res.writeHead(302, { location: to }).end();
+    });
+    const door = createServer((_req, res) => { reached.push('door'); res.end('a door'); });
+    onTestFinished(async () => { await Promise.all([site, door].map((s) => new Promise<void>((done) => { s.close(() => { done(); }); s.closeAllConnections(); }))); });
+    const here = `http://127.0.0.1:${String(await listenLocal(site))}`;
+    const doorUrl = `http://127.0.0.1:${String(await listenDoor(door))}/`;
+    // This machine by an address that is not one of loopback's names: a host to be granted, answered by the same site.
+    const named = '[::ffff:7f00:1]';
+    const elsewhere = `${here.replace('127.0.0.1', named)}/elsewhere`;
+    const through = (last: string): string => `${here}/?to=${encodeURIComponent(`${here}/?to=${encodeURIComponent(last)}`)}`;
+    const visit = async (last: string, granted: readonly string[] = []): Promise<{ readonly page: string; readonly refused: readonly string[] }> => {
+      const session = await sessionOf({ allow: (host) => granted.includes(host), lift: () => 'not granted', shots });
+      try {
+        await session.open(through(last));
+        const text = await session.text();
+        return { page: text.ok ? text.value : text.error, refused: session.network().map((l) => l.text).filter((t) => t.startsWith('refused')) };
+      } finally { await session.close(); }
+    };
+    const stopped = [await visit(elsewhere), await visit(doorUrl)];
+    expect(stopped.map((v) => v.refused)).toEqual([[`refused GET ${elsewhere} — not granted`], [`refused GET ${doorUrl} — port ${new URL(doorUrl).port} is one of Briefy's own doors`]]);
+    expect(reached).toEqual([]);
+    // The same chain with its last host granted arrives: what stopped it was the grant.
+    const arrived = await visit(elsewhere, [named]);
+    expect(arrived.page).toContain('the end of the chain');
+    expect(arrived.refused).toEqual([]);
+    expect(reached).toEqual([elsewhere.slice('http://'.length)]);
+  });
+
+  onHost('carries a dev server’s socket through the proxy, both ways', async () => {
+    const heard: string[] = [];
+    const page = `<h1>waiting</h1><script>
+      const socket = new WebSocket('ws://' + location.host + '/hmr');
+      socket.onopen = () => socket.send('ready');
+      socket.onmessage = (e) => { document.querySelector('h1').textContent = e.data; };
+    </script>`;
+    const dev = await listenChannel({
+      port: 0, admit: () => true,
+      onPeer: (peer) => { peer.onText((said) => { heard.push(`${peer.path} ${said}`); peer.send('update sent'); }); },
+      onRequest: (_req, res) => { res.writeHead(200, { 'content-type': 'text/html' }).end(page); },
+    });
+    if (!dev.ok) throw new Error(dev.error);
+    const session = await sessionOf({ allow: () => false, lift: () => 'not granted', shots });
+    try {
+      await session.open(`http://127.0.0.1:${String(dev.value.port)}/`);
+      await vi.waitFor(async () => { const text = await session.text(); expect(text.ok && text.value).toContain('update sent'); }, 5000);
+      expect(heard).toEqual(['/hmr ready']);
+      expect(session.network().filter((l) => l.text.startsWith('refused'))).toEqual([]);
+    } finally {
+      await session.close();
+      await dev.value.close();
+    }
+  });
+
   onHost('reads whether a press submits a payment field: what goes with the form it owns by the platform, in a frame of another origin, or nothing with no form', async () => {
     const provider = await servePage('<input autocomplete="section-card billing CC-CSC">');
     const plain = await servePage('<input autocomplete="email">');
@@ -326,8 +382,7 @@ describe.skipIf(!(await browserInstalled()).ok)('the real headless shell, on a p
       <button>Help</button>
       <script>customElements.define('x-card', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<input autocomplete="cc-number">'; } });
       customElements.define('x-pay', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<button>Pay in a component</button>'; } });</script>`);
-    const opened = await openBrowserSession({ allow: () => false, lift: () => '', shots });
-    const session = opened.ok ? opened.value : expect.unreachable(opened.error);
+    const session = await sessionOf({ allow: () => false, lift: () => '', shots });
     try {
       await session.open(shop.url);
       const read = (name: string) => session.control(`role=button[name="${name}"s]`);

@@ -14,7 +14,7 @@ import { FIVE_HOURS, ONE_WEEK, type Limit, type Meter } from '../core/meter.js';
 import { recordOf } from '../core/schema.js';
 import { attempt } from '../core/result.js';
 import { quoted } from '../core/shell.js';
-import { textIn } from './room-home.js';
+import { writtenText } from './jail-written.js';
 import type { Chosen } from './room-cli.js';
 import type { MeterReading, MeterSource } from './room-meter.js';
 
@@ -124,7 +124,7 @@ export const claudeMeter = (facts: string): MeterSource => {
   return { file, read: () => {
     const read = attempt(() => {
       const at = statSync(file).mtimeMs;
-      const reading = claudeReading(textIn(file));
+      const reading = claudeReading(writtenText(file));
       return reading.meter === null ? reading : { ...reading, meter: { ...reading.meter, limits: reading.meter.limits.map((limit) => ({ ...limit, at })), limitsAt: at, allowanceScope: 'default' } };
     });
     return read.ok ? read.value : { meter: null, chosen: {} };

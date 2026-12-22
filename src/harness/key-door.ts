@@ -10,9 +10,9 @@ import type { SecretStore } from '../memory/store-secrets.js';
 import { keyAuth } from '../providers/auth.js';
 import { catalog, listed } from '../providers/catalog.js';
 import { holdsPlan } from '../providers/chatgpt-plan.js';
-import { discoverAll } from '../providers/discover.js';
+import { discoverAll, type Landed } from '../providers/discover.js';
 import { keyPaste } from '../providers/key-paste.js';
-import { KEY_REFUSED, keyNow, keyRows, keySource, keysChanged, useKeyRing, type KeyRow, type KeySpec } from '../providers/keys.js';
+import { keyNow, keyRows, keySource, keysChanged, useKeyRing, type KeyRow, type KeySpec } from '../providers/keys.js';
 import { landOne, type Refresh } from './discovery.js';
 import type { Picks } from './model-moves.js';
 
@@ -54,16 +54,13 @@ export const ownRing = (o: { readonly auth?: unknown; readonly db: string }, sto
   return true;
 };
 
-/** No answer at all: nothing reached the vendor, so nothing is known about the key. */
-const UNREACHED = /connection error|fetch failed|enotfound|econnrefused|etimedout|timed? ?out|aborted/iu;
 /** How much of a vendor's own words a refusal carries: its first sentence, not its whole body. */
 const WHY_CHARS = 160;
 
-const refusedSaid = (spec: KeySpec, failed: readonly string[]): string => {
-  const why = failed.join('; ');
-  if (KEY_REFUSED.test(why)) return `${spec.name} not kept — its vendor refused it; make one at ${spec.make} and paste that`;
-  if (UNREACHED.test(why)) return `${spec.name} not kept — its vendor could not be reached, so nothing is known about it; try again once you are online`;
-  return `${spec.name} not kept — its vendor's model list did not answer: ${why.slice(0, WHY_CHARS)}`;
+const refusedSaid = (spec: KeySpec, { failed, noes }: Pick<Landed, 'failed' | 'noes'>): string => {
+  if (noes[spec.family] === 'refused') return `${spec.name} not kept — its vendor refused it; make one at ${spec.make} and paste that`;
+  if (noes[spec.family] === 'silent') return `${spec.name} not kept — its vendor could not be reached, so nothing is known about it; try again once you are online`;
+  return `${spec.name} not kept — its vendor's model list did not answer: ${failed.join('; ').slice(0, WHY_CHARS)}`;
 };
 
 /** Your shell's own variable wins over a key kept here: said wherever that is the case, or the answer would mislead. */
@@ -109,7 +106,7 @@ export const keyDoor = (d: KeyDoorDeps): KeyDoor => {
       if (!parsed.ok) return parsed;
       const pasted = parsed.value;
       const landed = await discoverAll(keyAuth(spec.vendor, pasted), d.probes, catalog());
-      if (!landed.answered.includes(spec.family)) return err(refusedSaid(spec, landed.failed));
+      if (!landed.answered.includes(spec.family)) return err(refusedSaid(spec, landed));
       const kept = d.store.keepDoor(spec.door, pasted, Date.now());
       if (!kept.ok) return err(`${spec.name}: ${kept.error.message}`);
       await switched([spec], 'on');

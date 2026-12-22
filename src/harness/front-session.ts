@@ -15,7 +15,8 @@ import { approxTokens, fitted } from '../core/tokens.js';
 import { factsOf } from '../providers/catalog.js';
 import { calledOf, rankCandidates } from '../providers/front.js';
 import { spentOn, type Candidate } from '../providers/index.js';
-import { heardBack, heldFault, KEYS, onPlan, spentHold, spentPlanIn } from '../providers/keys.js';
+import { causeIn } from '../core/fault.js';
+import { heardBack, heldFault, KEYS, onPlan, spentHold } from '../providers/keys.js';
 import { type ChatMessage, type Dispatch, type Effort, type Image, type ManagedTool, type Provider } from '../providers/types.js';
 import type { Registry } from '../tools/registry.js';
 import { spend } from './aside.js';
@@ -234,10 +235,8 @@ export const resumed = (s: Session): void => {
 
 export type Turn = { readonly parentRequest?: RequestIdentity; readonly turnId: string; readonly kind: TurnKind; readonly input: string; /** Who sent the line, when not the person's own composer (`front-actions.ts lineFrom`). */ readonly from?: string; /** The state in front of the line, for the model only (`front-state.ts`). */ readonly content?: string; /** The pictures the line dropped in (`front-images.ts`). */ readonly images?: readonly Image[]; readonly signal: AbortSignal; /** What lands while it answers (`turn.ts heardSince`). */ readonly landed?: () => readonly string[] };
 
-/** The ways a provider says the login behind it no longer works — vendor wording, so the net is wide. */
-const LOGIN_FAILED = /authenticat|oauth|unauthori[sz]ed|\b401\b|api key|token expired|not logged in|please run \/login/iu;
-/** A login that no longer works, never a plan whose usage is spent: a fresh session or a sign-in card cannot help that. */
-export const loginFailed = (error: string): boolean => LOGIN_FAILED.test(error) && !error.includes('subscription_sharing_unsupported_capability') && spentPlanIn(error) === undefined;
+/** The vendor refused the login itself: never a plan whose usage is spent, which a fresh session cannot help. */
+const loginFailed = (r: Result<TurnResult, string>): boolean => causeIn(r)?.kind === 'login';
 /** The vendor family a candidate id names, before its model — everything up to the first colon. */
 const family = (id: string): string => id.split(':')[0] ?? id;
 
@@ -342,7 +341,7 @@ const recovered = async (s: Session, available: readonly Candidate[], t: Turn, a
   const { first } = at;
   const key = KEYS.find((k) => k.family === family(s.candidate.id));
   const again = key === undefined ? await reopened(s, t, at) : null;
-  if (again !== null && (again.ok || !loginFailed(again.error))) return again;
+  if (again !== null && (again.ok || !loginFailed(again))) return again;
   // The other login offered is never your key in place of a plan: a key is offered only to a chat already on one.
   const onKey = (c: Candidate): boolean => c.quota === 'api';
   const next = rankCandidates(available).find((c) => family(c.id) !== family(s.candidate.id) && !(onKey(c) && !onKey(s.candidate)));
@@ -354,7 +353,7 @@ const recovered = async (s: Session, available: readonly Candidate[], t: Turn, a
 /** A model turn settled: a login failure is recovered from (never one at its plan's limit, `held`), a throw closes the turn. */
 export const settled = (s: Session, available: readonly Candidate[], t: Turn, r: { readonly attempted: Result<Result<TurnResult, string>, Error>; readonly cancelled: boolean; readonly held?: boolean; readonly acted?: boolean }): Promise<Result<TurnResult, string>> | Result<TurnResult, string> => {
   if (r.attempted.ok) {
-    const failedLogin = !r.attempted.value.ok && !r.cancelled && r.held !== true && loginFailed(r.attempted.value.error);
+    const failedLogin = !r.attempted.value.ok && !r.cancelled && r.held !== true && loginFailed(r.attempted.value);
     return failedLogin && !s.candidate.id.startsWith('codex-native-thread:') ? recovered(s, available, t, { first: r.attempted.value.error, acted: r.acted === true }) : r.attempted.value;
   }
   const message = r.cancelled ? 'interrupted' : r.attempted.error.message;

@@ -40,7 +40,7 @@ const cardUp = async (b: ReturnType<typeof boot>, answerer = createAnswerer(b)):
 };
 
 /** What a case adds to the answerer: the dial, and the supervisor it runs. */
-type Extra = Partial<Pick<Parameters<typeof createAnswerer>[0], 'dial' | 'supervisor'>>;
+type Extra = Partial<Pick<Parameters<typeof createAnswerer>[0], 'dial' | 'supervisor' | 'askChat'>>;
 
 /** Task 3 asking a question mid-turn, the way a worker does, and what it is handed. `vendor`: the call's own cancel, as
  *  the worker's stream hands it over. */
@@ -262,6 +262,42 @@ describe('a question whose task was stopped under its card', () => {
 
   // The owner, 2026-09-14: full-auto asks nobody, confirmed or not. Shadow used to put this card up with the
   // supervisor's would-be answer on it and wait for the owner; the dial as asked for is what the answerer reads now.
+  it.each(['full-auto', 'auto-edits'] as const)('goes to the chat first, on %s: its answer is the one the worker reads, with no card and no default', async (dial) => {
+    const b = boot();
+    const asked: unknown[] = [];
+    const { said } = midTurn(b, { dial: () => dial, askChat: (q) => { asked.push(q); return Promise.resolve('/v2, the request says so'); } });
+    expect(await said).toBe('the chat that filed this task answered: /v2, the request says so');
+    expect([asked, raised(b), sources(b), b.seen.some((e) => e.type === 'decision.made')]).toEqual([[{ taskId: '3', question: QUESTION, options: ['/v1', '/v2'] }], 0, ['chat'], false]);
+  });
+
+  it.each([['full-auto', 0, ['supervisor']], ['auto-edits', 1, []]] as const)('goes on where the chat has no answer, on %s: the card where somebody is asked, else the default — and never before the chat has said so', async (dial, cards, said) => {
+    const b = boot();
+    let unknown: (answer: null) => void = () => undefined;
+    let turns = 0;
+    const { answerer } = midTurn(b, { dial: () => dial, askChat: () => { turns += 1; return new Promise((resolve) => { unknown = resolve; }); } });
+    await tick();
+    expect([raised(b), sources(b)]).toEqual([0, []]);
+    unknown(null);
+    await tick();
+    expect([raised(b), sources(b)]).toEqual([cards, said]);
+    // The chat has said it does not know: its news does not ask it again.
+    expect(b.seen.flatMap((e) => (e.type === 'task.answered' ? [e.chatAsked] : []))).toEqual(said.map(() => true));
+    // Asked again while its card is up, it is the owner's: the chat takes no second turn.
+    if (cards === 1) await answerer.ask(by('3'), QUESTION, ['/v1', '/v2']);
+    expect(turns).toBe(1);
+  });
+
+  it('goes to the person and never to the chat where only they can say: a code sent to them, a CAPTCHA', async () => {
+    const b = boot();
+    let turns = 0;
+    const { answerer } = midTurn(b, { dial: () => 'auto-edits', askChat: () => { turns += 1; return Promise.resolve('123456'); } });
+    await tick();
+    const before = [turns, raised(b)];
+    void answerer.ask({ ...by('3'), whose: 'owner' }, 'the code sent to your phone', []);
+    await tick();
+    expect([before, turns, raised(b)]).toEqual([[1, 0], 1, 1]);
+  });
+
   it('is never a card at all on the full-auto dial: the supervisor answers it, and says the dial is why', async () => {
     const b = boot();
     const { said } = midTurn(b, { dial: () => 'full-auto', supervisor: () => Promise.resolve({ text: '/v2', reason: 'the routes are public' }) });

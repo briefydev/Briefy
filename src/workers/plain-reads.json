@@ -1,0 +1,51 @@
+{
+  "kept in a folder of Briefy's own that no jail writes: its keeper's files, packs, marks and captures": {
+    "src/workers/captures.ts": 1,
+    "src/workers/ignored-aside.ts": 1,
+    "src/workers/keeper-link.ts": 1,
+    "src/workers/keeper-lock.ts": 2,
+    "src/workers/keeper-snapshot.ts": 1,
+    "src/workers/packs.ts": 4,
+    "src/workers/proven-versions.ts": 1,
+    "src/workers/unfaithful.ts": 1
+  },
+  "yours: your own CLI's home and settings, your repository, and what a setup copies out of them": {
+    "src/workers/claude-sessions.ts": 1,
+    "src/workers/cli-temp.ts": 1,
+    "src/workers/own-config.ts": 2,
+    "src/workers/own-files.ts": 1,
+    "src/workers/room-home.ts": 2,
+    "src/workers/rules-files.ts": 1,
+    "src/workers/rules-targets.ts": 1,
+    "src/workers/set-aside.ts": 1,
+    "src/workers/skill-links.ts": 1,
+    "src/workers/vendor-home.ts": 2,
+    "src/workers/worker-setup.ts": 1,
+    "src/workers/worktree-include.ts": 1
+  },
+  "the kernel's own tables": {
+    "src/workers/cpu.ts": 2,
+    "src/workers/footprint.ts": 1,
+    "src/workers/owned.ts": 1,
+    "src/workers/reap.ts": 1,
+    "src/workers/weigh.ts": 2
+  },
+  "run inside the worker's jail, not by the daemon": {
+    "src/workers/browser-asks.ts": 1,
+    "src/workers/dry-run.ts": 1
+  },
+  "a picture Briefy's own browser has just taken": {
+    "src/workers/browser-tool.ts": 1
+  },
+  "a dependency folder may be a link Briefy made: what is read is compared with a key, or names folders kept only inside your repository": {
+    "src/workers/deps.ts": 2
+  },
+  "opened never through a link and without waiting, and read up to a bound": {
+    "src/workers/daemon-git.ts": 1,
+    "src/workers/ignored-read.ts": 1,
+    "src/workers/outside-copy.ts": 1
+  },
+  "not moved yet: where a checkout's git folder is, read before every check of it": {
+    "src/workers/worktree.ts": 2
+  }
+}

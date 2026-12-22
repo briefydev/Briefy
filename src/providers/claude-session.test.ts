@@ -1166,7 +1166,7 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     run.emit({ type: 'prompt_suggestion', suggestion: 'what next?' });
     expectBinaryError(await interrupted, /cancelled/u);
     expect(await next).toEqual([
-      { type: 'retry', attempt: 1, of: 10, inMs: 533, reason: UNREACHABLE },
+      { type: 'retry', attempt: 1, of: 10, inMs: 533, reason: UNREACHABLE, cause: { kind: 'offline' } },
       { type: 'delta', text: 'The installed CLI returned no text.' },
       { ...BINARY_DONE, providerTtftMs: 31, usage: { input: 3, output: 4, cacheRead: 0, cacheWrite: 0 } },
     ]);

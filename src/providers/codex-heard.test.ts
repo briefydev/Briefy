@@ -2,11 +2,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Notice } from './codex-app.js';
 import { HEARD_NOTHING, heardOf, type TurnOf } from './codex-heard.js';
-import { SPENT_PLAN, SPENT_SPEC } from './openai-fixture.js';
+import { planOut, plansBack, SPENT_PLAN, SPENT_SPEC } from './openai-fixture.js';
 import { spentSaid } from './keys.js';
 import type { StreamEvent } from './types.js';
 
-const TURN: TurnOf = { turnId: 'tu1', model: 'm', before: null };
+const TURN: TurnOf = { turnId: 'tu1', asked: 'm', before: null, plan: 'codex' };
+
+/** The turn failed with Codex's class `info`. */
+const failing = (info: unknown, message = 'x') => heardOf({ method: 'turn/completed', params: { turn: { id: 'tu1', status: 'failed', error: { message, codexErrorInfo: info } } } }, HEARD_NOTHING, TURN);
 
 /** What a run of notices says, read in order. */
 const heardAll = (notices: readonly Notice[]): readonly StreamEvent[] => {
@@ -50,10 +53,29 @@ describe('a Codex turn’s cache count', () => {
 describe('a try the Codex server says it will make again', () => {
   const retrying = (message: string) => heardOf({ method: 'error', params: { error: { message }, willRetry: true } }, HEARD_NOTHING, TURN);
 
-  it('ends the turn at once on a plan’s usage spent: another try is refused the same way (S206)', () => {
-    const step = retrying(SPENT_PLAN);
-    // …said as the plan's limit, in its one sentence, beside the server's own words.
-    expect([step.ended, step.out]).toEqual([true, [{ type: 'error', message: SPENT_PLAN, fault: spentSaid(SPENT_SPEC) }]]);
+  // The daemon's forwarder heard the plan's code; Codex itself says only a cut stream, at a try and at the end.
+  it('ends the turn at once on a shared plan’s usage spent: another try is refused the same way (S206)', () => {
+    const cut = { method: 'error', params: { error: { message: 'Reconnecting... 1/5', codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: null } }, additionalDetails: SPENT_PLAN }, willRetry: true } };
+    planOut();
+    try {
+      const spent = { type: 'error', message: SPENT_PLAN, fault: spentSaid(SPENT_SPEC), cause: { kind: 'spent' } };
+      const step = heardOf(cut, HEARD_NOTHING, TURN);
+      expect([step.ended, step.out]).toEqual([true, [spent]]);
+      expect(failing('other', SPENT_PLAN).out).toEqual([spent]);
+      // A login of its own is on no shared plan, and a failure Codex classes is that failure.
+      expect(heardOf(cut, HEARD_NOTHING, { turnId: 'tu1', asked: 'm', before: null }).ended).toBe(false);
+      expect(failing('contextWindowExceeded').out).toEqual([{ type: 'error', message: expect.any(String) as unknown }]);
+      expect(failing({ httpConnectionFailed: { httpStatusCode: 401 } }).out).toMatchObject([{ cause: { kind: 'login' } }]);
+    } finally { plansBack(); }
+    // The same words with no code heard are a cut stream like any other.
+    expect(heardOf(cut, HEARD_NOTHING, TURN).ended).toBe(false);
+  });
+
+  it('ends on what its last try met where Codex classes the end `other`, until the turn moves again', () => {
+    const cut: Notice = { method: 'error', params: { error: { message: 'Reconnecting... 1/1', codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: null } } }, willRetry: true } };
+    const end: Notice = { method: 'turn/completed', params: { turn: { id: 'tu1', status: 'failed', error: { message: 'stream closed', codexErrorInfo: 'other' } } } };
+    expect(heardAll([cut, end]).at(-1)).toEqual({ type: 'error', message: 'stream closed', cause: { kind: 'offline' } });
+    expect(heardAll([cut, { method: 'item/started', params: { item: { type: 'reasoning', id: 'r1' } } }, end]).at(-1)).toEqual({ type: 'error', message: 'stream closed' });
   });
 
   it('is still news, not an end, for a network that dropped', () => {
@@ -65,7 +87,7 @@ describe('a try the Codex server says it will make again', () => {
   it('says the detail the notice carries beside its line, in the server’s words', () => {
     const error = { message: 'Reconnecting... waiting for network', codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: null } }, additionalDetails: 'Connection failed: error sending request', misalignment: null };
     const step = heardOf({ method: 'error', params: { error, willRetry: true, threadId: 'th', turnId: TURN.turnId } }, HEARD_NOTHING, TURN);
-    expect(step.out).toEqual([{ type: 'retry', attempt: null, of: null, inMs: null, reason: 'Connection failed: error sending request' }]);
+    expect(step.out).toEqual([{ type: 'retry', attempt: null, of: null, inMs: null, reason: 'Connection failed: error sending request', cause: { kind: 'offline' } }]);
   });
 });
 

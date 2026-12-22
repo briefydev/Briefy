@@ -11,7 +11,7 @@ describe('guided command read-only data', () => {
   it('previews checkout removal by the task title and keeps its full consequences visible', async () => {
     const b = await offlineFront();
     const task = filedTask(b, 'Fix the sign-in flow. Keep the existing route.', { name: 'sign-in-flow' });
-    const review = filedTask(b, 'You are reviewing a change.\nInternal evidence and instructions that do not belong in the cleanup preview.', { reviewOf: task, branch: 'review/sign-in-flow', worktree: '' });
+    const review = filedTask(b, 'You are reviewing a change.\nInternal evidence and instructions that do not belong in the cleanup preview.', { reviewOf: task, mode: 'review', branch: 'review/sign-in-flow', worktree: '' }, { kind: 'review', ref: task });
     const table = new Map(settingsHandlers(b));
     const reply = await table.get('command.preview')?.({ name: '/drop', values: { task: review } });
     expect(reply?.ok).toBe(true);

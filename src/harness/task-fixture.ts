@@ -259,3 +259,9 @@ export const roomDoneAt = async (o: { readonly store: Store; readonly repo: stri
   const done = await roomDone({ store: o.store, bus, asker: createAsker(bus), repo: o.repo, say: (_id, line) => said.push(line) }, lease, { ...row, branch: o.branch, landsOn: 'main', base: o.base }, { claimed: () => o.claimed, passed: () => undefined });
   return { done, said, emitted };
 };
+
+/** The errors that are a paused worker's own, and how each ends its task. */
+export const OWN_ERRORS = [
+  ['execution_failed: the process crashed', 'task.failed', {}],
+  ['authentication_failed: the login expired', 'task.paused', { cause: { kind: 'login' } }],
+] as const;

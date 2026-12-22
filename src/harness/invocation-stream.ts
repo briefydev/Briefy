@@ -20,10 +20,10 @@ const timed = (state: Observed, event?: StreamEvent): void => {
   const now = Date.now(), { ms, since } = state.hidden;
   state.hidden = { ms: ms + (since === null ? 0 : now - since), since: event?.type === 'thinking' && event.tokens === 0 && !event.ended ? now : null };
 };
-const readingModel = (event: StreamEvent): { readonly model?: string } => {
-  if (event.type !== 'done') return {};
-  const model = event.reading?.model;
-  return model === undefined || model === null ? {} : { model };
+const readingModel = (event: StreamEvent): Pick<InvocationObservation, 'model' | 'askedModel'> => {
+  if (event.type !== 'done' || event.reading === undefined) return {};
+  const { model, asked } = event.reading;
+  return { ...(model === null ? {} : { model }), ...(asked === undefined ? {} : { askedModel: asked }) };
 };
 const observationOf = (event: StreamEvent): InvocationObservation | null => {
   if (event.usageObservation !== undefined) return { ...event.usageObservation, terminal: event.usageObservation.terminal ?? event.type === 'done', ...readingModel(event) };

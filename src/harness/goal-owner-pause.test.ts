@@ -12,7 +12,6 @@ import { startedAre } from './accepted-goal-fixture.js';
 import type { GoalsOptions } from './goals.js';
 import { pausedOutcome } from './legs.js';
 import { ownerPaused, pausedByOwner } from './park.js';
-import { answerLine } from './worker-answer.js';
 import { cancellationIO, cancellationSignal } from '../core/abort.js';
 
 type Goal = { readonly h: TestHarness; readonly s: GoalSession; readonly gid: string; readonly running: string; readonly queued: string; readonly other: string; readonly calls: string[]; readonly tasks: GoalsOptions['tasks'] };
@@ -71,7 +70,7 @@ const failedPlanningGoal = (h: TestHarness, state: GoalRow['state']): string => 
   const added = h.store.addGoal(UPLOADER, OWNER);
   if (!added.ok) throw added.error;
   const gid = added.value;
-  const failed = h.store.addTask(answerLine('investigate', gid), 'investigate', { operation: 'answer', originalRequest: UPLOADER, goalId: gid, targetId: null, fixId: null, repo: null, evidence: UPLOADER, inputState: {} });
+  const failed = h.store.addTask(`Read the code and plan goal ${gid}`, 'investigate', { operation: 'answer', originalRequest: UPLOADER, goalId: gid, targetId: null, fixId: null, repo: null, evidence: UPLOADER, inputState: {} });
   if (!failed.ok) throw failed.error;
   h.store.updateTask(failed.value, { state: 'failed', summary: 'interrupted' });
   h.store.updateGoal(gid, { state, summary: 'planner failed' });

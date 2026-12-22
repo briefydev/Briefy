@@ -1,12 +1,14 @@
 // Codex as a worker through the Codex SDK: a thread per worktree, sandboxed writes, structured report via
 // outputSchema. Codex exec has no per-action approvals, so the one card is the sandbox itself, asked at spawn; every
 // call is still put to the never-rules before it runs, through the CLI's own hook (`codex-hooks.ts holdCodexCalls`).
+import { withCause, withFault, type Known } from '../core/fault.js';
+import { codexRetry } from '../providers/retry.js';
 import { contextForCodex, type ContextServer } from './context-servers.js';
 import { Codex, type ModelReasoningEffort, type Thread, type ThreadEvent, type ThreadItem, type ThreadOptions } from '@openai/codex-sdk';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CODEX_SHELL_CONFIG, spawnEnv } from './env.js';
-import { answerAsk, FACTS_DIR, FACTS_ENV, watchAsks } from './browser-asks.js';
+import { answerAsk, FACTS_DIR, factsEnv, watchAsks } from './browser-asks.js';
 import type { SpawnOptions } from './adapter.js';
 import { gitDirsOf } from './worktree.js';
 import { hooksFileIn, holdCodexCalls, type HeldCalls } from './codex-hooks.js';
@@ -161,9 +163,13 @@ export const finalTextOf = (ev: ThreadEvent | Relayed): string | null => {
   return ev.type === 'item.completed' && ev.item.type === 'agent_message' ? ev.item.text : null;
 };
 
+/** What rides on an error beside its words, where its reader put it there (`codex-usage.ts`, `native-heard.ts`). */
+const failure = (message: string, ev: Known): WorkerEvent => ({ type: 'error', message, ...withFault(ev.fault), ...withCause(ev.cause) });
+const fromError = (ev: Extract<ThreadEvent, { type: 'error' }> & Known): WorkerEvent => codexRetry(ev.message) ?? failure(ev.message, ev);
+
 /** The stream does not say which model served the turn, so its usage names none — never the one the worker was
- *  spawned on, which is what was asked for; the metered path reads the served one from the session log (`codex-usage.ts`). */
-const fromEvent = (ev: ThreadEvent | Relayed): readonly WorkerEvent[] => {
+ *  spawned on, which is what was asked for; the metered path says the one its session log was set to as asked (`codex-usage.ts`). */
+const fromEvent = (ev: (ThreadEvent & Known) | Relayed): readonly WorkerEvent[] => {
   switch (ev.type) {
     case 'relayed':
       return ev.events;
@@ -173,9 +179,9 @@ const fromEvent = (ev: ThreadEvent | Relayed): readonly WorkerEvent[] => {
       // Codex reports totals for the whole turn, not the last request's context: unknown.
       return [{ type: 'usage', usage: codexUsage(ev.usage), contextTokens: null, costUsd: 0, window: null, model: null }];
     case 'turn.failed':
-      return [{ type: 'error', message: ev.error.message }];
+      return [failure(ev.error.message, ev)];
     case 'error':
-      return [{ type: 'error', message: ev.message }];
+      return [fromError(ev)];
     case 'thread.started':
     case 'turn.started':
     case 'item.started':
@@ -244,7 +250,7 @@ const liveStep = (ev: ThreadEvent | Relayed, o: Live): readonly WorkerEvent[] | 
 const eventsOf = (ev: ThreadEvent | Relayed, live: Live): readonly WorkerEvent[] => liveStep(ev, live) ?? fromEvent(ev);
 
 /** Error items are non-fatal; only the turn or stream itself can reject final prose. */
-const failedOn = (o: { readonly failed: boolean; readonly event: ThreadEvent | Relayed }): boolean => o.failed || o.event.type === 'turn.failed' || o.event.type === 'error';
+const failedOn = (o: { readonly failed: boolean; readonly event: ThreadEvent | Relayed }): boolean => o.failed || o.event.type === 'turn.failed' || (o.event.type === 'error' && codexRetry(o.event.message) === null);
 
 export async function* workerEvents(events: AsyncIterable<ThreadEvent | Relayed>, report?: ReportContext): AsyncGenerator<WorkerEvent> {
   let lastText = '';
@@ -357,7 +363,7 @@ export const codexAdapterFor = (defaultModel: string | null): WorkerAdapter => (
     // On a token Briefy holds (task row 106, `openai-plan.ts`): the plan you consented to, or your key — a placeholder in
     // the process, the token in the daemon's forwarder alone. No `auth.json` of yours is read or copied.
     const login = codexOnToken(o.workerId);
-    const codex = new Codex({ codexPathOverride: script, env: { ...spawnEnv(o), ...(o.vendorHome === null ? {} : { CODEX_HOME: o.vendorHome }), ...(facts === null ? {} : { [FACTS_ENV]: facts }), ...login.env }, config: { ...catalogConfig(o.vendorHome), ...contextConfig(o.context ?? []), ...NO_PLUGINS, ...login.config, ...CODEX_SHELL_CONFIG } });
+    const codex = new Codex({ codexPathOverride: script, env: { ...spawnEnv(o), ...(o.vendorHome === null ? {} : { CODEX_HOME: o.vendorHome }), ...(facts === null ? {} : factsEnv(facts)), ...login.env }, config: { ...catalogConfig(o.vendorHome), ...contextConfig(o.context ?? []), ...NO_PLUGINS, ...login.config, ...CODEX_SHELL_CONFIG } });
     const options = {
       workingDirectory: o.cwd,
       ...(o.model === undefined ? {} : { model: o.model }),

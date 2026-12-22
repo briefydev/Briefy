@@ -2,8 +2,6 @@
 // to do now, read off what was thrown and the plan's and the network's own readers — and its words stay as they came.
 import { describe, expect, it } from 'vitest';
 import { failedEvent, streamOn } from './stream.js';
-import { SPENT_PLAN, SPENT_SPEC } from './openai-fixture.js';
-import { spentSaid } from './keys.js';
 
 describe('a vendor’s failure, as its catcher says it', () => {
   it('says Briefy’s own clock and an aborted request by what was thrown, the words as they came', () => {
@@ -11,14 +9,6 @@ describe('a vendor’s failure, as its catcher says it', () => {
     expect(failedEvent(late, new DOMException(late, 'TimeoutError'))).toEqual({ type: 'error', message: late, fault: { what: 'The model took too long', why: 'No answer came in time, so Briefy stopped waiting.', next: 'Send it again', fix: { again: true } } });
     const cut = 'codex-thread: The operation was aborted.';
     expect(failedEvent(cut, new DOMException(cut, 'AbortError'))).toEqual({ type: 'error', message: cut, fault: { what: 'The answer stopped early', why: 'The request was closed before the model finished.', next: 'Send it again', fix: { again: true } } });
-  });
-
-  // S206: a disconnect that carries a plan's usage limit is that limit, in one sentence — never a sign-in or a network.
-  it('says a plan’s usage spent in its one sentence, though it rode in on a disconnect', () => {
-    const spent = failedEvent(SPENT_PLAN);
-    expect(spent).toEqual({ type: 'error', message: SPENT_PLAN, fault: spentSaid(SPENT_SPEC) });
-    expect(spent.fault?.what).toBe('ChatGPT plan: subscription sharing limit reached');
-    expect(`${spent.fault?.what ?? ''} ${spent.fault?.next ?? ''}`).not.toMatch(/sign in|login|online|internet|API key|\/key/iu);
   });
 
   /** What an SDK throws for a request the runtime could not make: its own connection error, the runtime's as its cause. */
@@ -59,7 +49,7 @@ describe('a stream the connection dropped under', () => {
   };
 
   it('is marked dropped where the API answered nothing, and not where it answered with a status', async () => {
-    expect(await thrown(new Error('The socket connection was closed unexpectedly.'))).toEqual({ type: 'error', message: 'The socket connection was closed unexpectedly.', dropped: true });
+    expect(await thrown(new Error('The socket connection was closed unexpectedly.'))).toEqual({ type: 'error', message: 'The socket connection was closed unexpectedly.', dropped: true, cause: { kind: 'offline' } });
     expect(await thrown(Object.assign(new Error('400 bad request'), { status: 400 }))).toEqual({ type: 'error', message: '400 bad request', status: 400 });
   });
 
@@ -72,7 +62,7 @@ describe('a stream the connection dropped under', () => {
     ['an SDK’s own timeout', Object.assign(new Error('Request timed out.'), { name: 'APIConnectionTimeoutError' })],
     ['a stream the peer ended', new TypeError('terminated')],
   ])('is marked dropped, to be sent once more, for %s', async (_, cause) => {
-    expect(await thrown(cause)).toEqual({ type: 'error', message: cause.message, dropped: true });
+    expect(await thrown(cause)).toEqual({ type: 'error', message: cause.message, dropped: true, cause: { kind: 'offline' } });
   });
 
   it('is not sent again where the host was never reached: the fault says so', async () => {

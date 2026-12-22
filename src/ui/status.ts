@@ -14,6 +14,7 @@
 // nothing on screen that said how to get out. Every other key stays the `?` overlay's.
 import { adapterSaid, ON_KEY, ON_KEY_BAR, onKey } from '../core/on-key.js';
 import { contextShare, lastWorkerOf, taskSpend, type Tree, type WorkerNode } from './tree.js';
+import { modelOf } from './worker-model.js';
 import { DIAL_MARK, type Profile } from '../harness/modes.js';
 import { kOf, moneyOf, spanWords } from './paint/units.js';
 import { movingSpan } from './paint/moving.js';
@@ -353,7 +354,7 @@ const SHELL_HINT: StatusLine['hint'] = { item: null, text: '! shell · runs on t
 
 /** A worker's model as the bar says it: its effort beside it where one is known — `gpt-5.6-terra medium`, as the CLI's
  *  own status line says it — and its adapter where no model is known yet. */
-const workerModel = (w: WorkerNode): string => (w.model === '' ? adapterSaid(w.adapter) : [w.model, w.effort ?? ''].filter((t) => t !== '').join(' '));
+const workerModel = (w: WorkerNode): string => (w.model === '' ? adapterSaid(w.adapter) : [modelOf(w), w.effort ?? ''].filter((t) => t !== '').join(' '));
 
 /** **The dial as it acts** (`shadow.ts inForce`): full-auto on the dial and not switched on merges nothing itself, so its
  *  mark is the one that says you merge and its word says why (2026-10-28: the bar read `▸▸ full-auto` for hours while every

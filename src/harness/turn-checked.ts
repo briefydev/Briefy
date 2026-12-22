@@ -5,8 +5,7 @@ import { isCode } from '../core/changes.js';
 import { isObject } from '../core/schema.js';
 import { madeThisTurn, type MadeFact } from './made-here.js';
 
-
-/** The id prefix of the test run Briefy makes itself at a turn's end (the chat's checked hook, `providers/`): never a vendor's. */
+/** The id prefix of the test run Briefy makes itself at a turn's end (`providers/turn-check.ts`): never a vendor's. */
 export const CHECKED_ID = 'checked-';
 
 /** How a run ended: its exit, never a count read out of a runner's free text. */
@@ -25,6 +24,8 @@ type Call = { readonly name: string; readonly input: Readonly<Record<string, unk
 const EDIT_TOOLS: ReadonlySet<string> = new Set(['edit', 'edit_file']);
 const commandOf = (c: Call): string => (typeof c.input['command'] === 'string' ? c.input['command'] : '');
 const pathOf = (c: Call): string => (typeof c.input['path'] === 'string' ? c.input['path'] : '');
+/** A shell line waited for to its end: one cut off at its time limit neither passed nor failed. */
+const waitedOut = (c: Call, output: unknown): boolean => c.name === 'shell' && c.input['background'] !== true && !(isObject(output) && output['stopped'] === true);
 /** A shell line answered after the last code change: its call, its command and its end. */
 type Shelled = { readonly id: string; readonly command: string; readonly tested: Tested };
 /** The check a shell line ran and waited for, by name: the declared check whose command the line exactly is, so its
@@ -45,7 +46,8 @@ const answered = (w: Watch, e: Extract<Stamped, { type: 'tool.result' }>): void 
   if (call === undefined) return;
   if (call.name === 'delegate') w.delegating -= 1;
   if (EDIT_TOOLS.has(call.name) && !failedOutput(e.output) && isCode(pathOf(call))) codeChanged(w);
-  else if (w.codeChanged && call.name === 'shell' && call.input['background'] !== true) w.after.push({ id: e.callId, command: commandOf(call), tested: testedOf(e.output) });
+  // Briefy's own run is made only over a code change, one a shell line made too, which no event here says.
+  else if ((w.codeChanged || e.callId.startsWith(CHECKED_ID)) && waitedOut(call, e.output)) w.after.push({ id: e.callId, command: commandOf(call), tested: testedOf(e.output) });
 };
 const ownEvent = (w: Watch, e: Stamped): void => {
   if (e.type === 'tool.called') {

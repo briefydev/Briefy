@@ -198,7 +198,7 @@ export const createHolds = (o: Options): Holds => {
           spend.delete(key);
           return spent === undefined ? waits.permission(req, ask.onPermission(req, signal)) : Promise.resolve(spent);
         },
-        onAsk: (question, options, signal) => waits.question(question, options, ask.onAsk(question, options, signal)),
+        onAsk: (question, options, signal, whose) => waits.question(question, options, ask.onAsk(question, options, signal, whose)),
       };
     },
     parked: (l) => {

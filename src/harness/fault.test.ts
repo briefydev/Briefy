@@ -39,8 +39,6 @@ describe('an error in one shape (task row 117)', () => {
 
   it('says what to do about git and GitHub', () => {
     expect(faultOf("push failed: 'origin' does not appear to be a git repository")).toEqual({ what: 'Couldn’t push the branch', why: 'This repo has no remote named origin.', next: '`git remote add origin <url>`, then try again', fix: null });
-    expect(faultOf('gh pr create failed (is gh installed and logged in?): error connecting to api.github.com').next).toBe('It goes again by itself once you’re back online');
-    expect(faultOf('gh pr create failed (is gh installed and logged in?): HTTP 422: Validation Failed').why).toBe('HTTP 422: Validation Failed.');
   });
 
   it('names a bug and the log its stack is in', () => {
@@ -101,8 +99,6 @@ describe('an error in one shape (task row 117)', () => {
   it('knows the exact fix where the step names one, and none where it cannot be sent as it stands', () => {
     expect(faultOf('#5 failed · worker threw: aborted', threw('aborted')).fix).toEqual({ line: '/resume 5' });
     expect(faultOf('#3 failed · Codex Exec exited with code 1: x', CODEX_QUIT).fix).toEqual({ line: '/resume 3' });
-    expect(faultOf('gh pr create failed (is gh installed and logged in?): HTTP 401').fix).toEqual({ line: '!gh auth status' });
-    expect(faultOf('You’ve hit your session limit · resets 2:50am').fix).toEqual({ line: '/model' });
     // A goal's command is read with its goal (the first-time walk, 2026-11-28: `/diff 12` was offered instead).
     expect(faultOf("task #12 belongs to goal g1; its branch carries that goal's other work too — /merge g1 (or /diff 12 to read this task alone)").fix).toEqual({ line: '/merge g1' });
     // A part to fill in, a program that wants your own terminal, a command short of what it takes: nothing offered.

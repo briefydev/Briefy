@@ -1,7 +1,7 @@
 // The one state store (R3 §5): the runtime's SQLite (named once, in db.ts) in WAL mode. Memories are FTS5 so recall is a BM25 query, not a scan.
 // Only the curator writes memories (R16); the board and the ledger are written by the harness; everything else reads.
 import { commandStore, type CommandStore } from './store-commands.js'; import { laterStore, type LaterStore } from './store-later.js';
-import { openDb, openDbReading, type Db } from './db.js'; import { outageKeep } from './outage.js'; import { LIVE_EVENTS, type Stamped } from '../core/events.js';
+import { openDb, openDbReading, schemaChange, type Db } from './db.js'; import { outageKeep } from './outage.js'; import { LIVE_EVENTS, type Stamped } from '../core/events.js';
 import { EVENTS_BY_REPO, EVENTS_V32, eventLog, parseRows, SCOPES, type EventLog, type Scope, type EventWindow as From } from './store-events.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { GOALS_HIGH_V70, GOALS_V10, GOALS_V14, GOALS_V15, GOALS_V28, GOALS_V36, GOALS_V39, GOALS_V9, goalStore, type GoalStore } from './store-goals.js';
@@ -34,6 +34,8 @@ import { INVOCATIONS_V61, INVOCATIONS_V68, INVOCATIONS_V69, invocationStore, typ
 import { GOALS_BY_REQUEST, workRequestStore, type WorkRequestStore } from './work-request.js';
 import { TASK_RETRIES_V62, taskRetryStore, type TaskRetryStore } from './task-retries.js';
 import { issueStore, type IssueStore } from './store-issues.js';
+import { mustPassSchema } from './must-pass.js';
+import { askedSchema } from './usage-asked.js';
 import { originSchema, originStore, type OriginStore } from './work-origin.js';
 import { noticeStore, type NoticeStore } from './store-notices.js'; import { envNameStore, type EnvNameStore } from './store-env-names.js';
 import { NATIVE_USAGE_V59, type NativeUsageStore } from './native-usage.js';
@@ -260,15 +262,10 @@ export const STEPS: readonly { readonly version: number; readonly sql: readonly 
  *  version it had, so the next boot retries that step instead of replaying an ALTER that already applied and
  *  failing on "duplicate column" for ever (R20 review). */
 const applyStep = (db: Db, step: { readonly version: number; readonly sql: readonly string[] }): void => {
-  db.exec('BEGIN');
-  try {
+  schemaChange(db, () => {
     for (const sql of step.sql) db.exec(sql);
     db.exec(`PRAGMA user_version = ${String(step.version)}`);
-    db.exec('COMMIT');
-  } catch (cause: unknown) {
-    db.exec('ROLLBACK');
-    throw cause;
-  }
+  });
 };
 
 /** Add the lookup indexes on writable opens, including for stores already at this schema version. */
@@ -301,7 +298,7 @@ export const openStore = (path: string, onLost: (line: string) => void = () => u
   attempt(() => {
     const db = o.reading === true ? openDbReading(path, SCHEMA_VERSION) : openDb(path);
     db.exec(`PRAGMA busy_timeout = ${String(BUSY_TIMEOUT_MS)};`);
-    if (o.reading !== true) { db.exec('PRAGMA journal_mode = WAL'); migrate(db); originSchema(db); }
+    if (o.reading !== true) { db.exec('PRAGMA journal_mode = WAL'); migrate(db); originSchema(db); mustPassSchema(db); askedSchema(db); }
     const insertEvent = db.prepare('INSERT INTO events (seq, at, type, body) SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM events WHERE seq = ? AND body = ?)');
     const persistEvent = (event: Stamped): void => {
       const body = JSON.stringify(event); insertEvent.run(event.seq, event.at, event.type, body, event.seq, body);

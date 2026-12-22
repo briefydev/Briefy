@@ -9,10 +9,11 @@ import type { EventBus } from '../core/events.js';
 import type { Store } from '../memory/store.js';
 import { kOf } from '../ui/paint/units.js';
 import { listOf, RATE_LIMIT, type AdapterId, type AdapterList, type WorkerAdapter } from '../workers/adapter.js';
-import { planWindow } from '../workers/room-refusal.js';
-import { modelCapacity } from '../providers/retry.js';
+import type { Cause } from '../core/fault.js';
 import { localMinute } from '../core/time.js';
 
+/** How a call failed: its words, and what ended it where its vendor said so. */
+export type Failed = { readonly error: string; readonly cause?: Cause | undefined };
 export type Quota = {
   /** How full this adapter's window is: 0 is untouched, 1 is spent, Infinity is the vendor saying no (A6 reads it). */
   readonly load: (id: AdapterId) => number;
@@ -22,46 +23,26 @@ export type Quota = {
    *  least one of them can take work now, which is every ordinary moment. */
   readonly backoff: (ids: readonly AdapterId[], now?: number) => { readonly ms: number; readonly line: string; readonly reset?: number | null };
   /** This failure was the adapter's vendor refusing more usage: its API answered 429 (`workers/adapter.ts rateLimited`),
-   *  or the failure opens with a plan CLI's own limit line. Recorded the same way a signal is, so one backoff holds both (P14). */
-  readonly refused: (id: AdapterId, error: string, now?: number) => boolean;
+   *  or its CLI said the plan's window is shut (`core/fault.ts Cause`). Recorded the same way a signal is, so one backoff
+   *  holds both (P14). */
+  readonly refused: (id: AdapterId, failed: Failed, now?: number) => boolean;
   readonly view: () => Readonly<Record<string, Pick<QuotaReading, 'status' | 'utilization' | 'resetsAt'>>>;
   /** Stops hearing the vendors' signals: a body whose boot failed after it was made lets go of the bus (`attach-body.ts`). */
   readonly stop?: () => void;
 };
 
-/** `included usage is unavailable` is the native login's admission saying its backend's `ordinaryUsageAllowed:
- *  false` (`native-login.ts stopped`): unread, #2391 and #2397 failed on it instead of waiting for the reset. */
-const WINDOW_REFUSAL = /\b(?:included usage is unavailable|you['’]ve hit your usage limits?)\b/iu;
-/** A plan's window shut, in its login's own words or its CLI's (2026-11-24: one whose CLI says "You've hit your session
- *  limit" failed the task, and each later start on that login). */
-const shutWords = (error: string): boolean => WINDOW_REFUSAL.test(error) || planWindow(error);
-
-/** The CLI gives this date in its local zone, with an ordinal that Date.parse does not accept; Briefy's own admission
- *  says it in the same words (`core/words.ts usageUntil`). */
-const resetIn = (error: string, now: number): number | null => {
-  const said = /\btry again at ([a-z]{3,9} \d{1,2}(?:st|nd|rd|th)?, \d{4} \d{1,2}:\d{2} [ap]m)\b/iu.exec(error)?.[1];
-  if (said === undefined) return null;
-  const at = Date.parse(said.replace(/(\d)(?:st|nd|rd|th)\b/giu, '$1'));
-  return Number.isFinite(at) && at > now ? at : null;
-};
-
-/** A plan's own line that its window is shut, with the reset it names (`null` when it names none); `null` for any
- *  other error. No other words are a limit: an API's 429 reaches here as its status, a `worker.quota` on the bus. */
-const windowShut = (error: string, now = Date.now()): { readonly resetsAt: number | null } | null =>
-  shutWords(error) ? { resetsAt: resetIn(error, now) } : null;
-
 /** Keep the same call and route across a temporary usage refusal, before it can become a task outcome. */
 export const retryQuota = async <T>(quota: Quota, adapter: AdapterId, call: {
   readonly run: () => Promise<T>;
-  readonly error: (result: T) => string | null;
+  readonly failed: (result: T) => Failed | null;
   readonly wait: () => Promise<void>;
   readonly stopped: () => boolean;
 }): Promise<T> => {
   for (;;) {
     const result = await call.run();
-    const error = call.error(result);
-    if (error === null || !shutWords(error) || call.stopped()) return result;
-    quota.refused(adapter, error);
+    const failed = call.failed(result);
+    if (failed?.cause?.kind !== 'limit' || call.stopped()) return result;
+    quota.refused(adapter, failed);
     while (!call.stopped() && quota.backoff([adapter]).ms > 0) await call.wait();
     if (call.stopped()) return result;
   }
@@ -114,17 +95,15 @@ const PERCENT = 100;
 type Heard = Omit<QuotaReading, 'adapter'>;
 
 /** The reset an undated refusal may borrow from the last reading: one still ahead — past, it would end the hold as it begins
- *  and the call would be made again at once, over and over — and, for a plan's own words, only a window that said no: an
- *  open one's reset, a week off, held every task on the login for a limit it was not. */
-const borrowed = (reading: Heard | undefined, error: string, now: number): number | null => {
-  const resetsAt = planWindow(error) && reading?.status !== 'rejected' ? null : reading?.resetsAt ?? null;
-  return resetsAt !== null && resetsAt > now ? resetsAt : null;
-};
+ *  and the call would be made again at once, over and over — of a window that said no: an open one's reset, a week off,
+ *  held every task on the login for a limit it was not. */
+const borrowed = (reading: Heard | undefined, now: number): number | null =>
+  reading?.status === 'rejected' && reading.resetsAt !== null && reading.resetsAt > now ? reading.resetsAt : null;
 
-/** The later of a kept reset still ahead and a new one: an undated no never cuts a named week to a 5-minute retry
- *  (2026-10-30: 127 retries per task over 10.5 h). */
+/** The later of a kept reset and a new one, of those still ahead: an undated no never cuts a named week to a 5-minute
+ *  retry, and one named already past ends no hold as it begins. */
 const laterReset = (kept: number | null, said: number | null, now: number): number | null =>
-  kept === null || kept <= now ? said : Math.max(kept, said ?? kept);
+  [kept, said].reduce((last, at) => (at === null || at <= now ? last : Math.max(at, last ?? at)), null);
 
 export const createQuota = (adapters: AdapterList, store: Store, bus: EventBus): Quota => {
   const signals = new Map<string, Heard>();
@@ -190,13 +169,12 @@ export const createQuota = (adapters: AdapterList, store: Store, bus: EventBus):
       const reset = ids.some((id) => shut.get(id)?.resetsAt === now + ms) ? now + ms : null;
       return { ms, line: ms === 0 ? '' : Number.isFinite(ms) ? waitSaid(ms, reset) : SPEND_LIMIT, reset: ms === 0 ? null : reset };
     },
-    refused: (id, error, now = Date.now()) => {
-      if (modelCapacity(error)) return false;
+    refused: (id, { error, cause }, now = Date.now()) => {
+      if (cause?.kind === 'capacity') return false;
       if (apiLimits.record(id, error, now) !== null) return true;
-      const shutBy = windowShut(error, now);
-      // No line of the plan's: a refusal only where the adapter's API answered 429 and has not answered since.
-      if (shutBy === null) return rateLimitedNow(id);
-      hold(id, shutBy.resetsAt ?? borrowed(signals.get(id), error, now), now);
+      // No shut window said: a refusal only where the adapter's API answered 429 and has not answered since.
+      if (cause?.kind !== 'limit') return rateLimitedNow(id);
+      hold(id, cause.resetsAt ?? borrowed(signals.get(id), now), now);
       return true;
     },
     view: () => Object.fromEntries([...signals].map(([id, { status, utilization, resetsAt }]) => [id, { status, utilization, resetsAt }])),

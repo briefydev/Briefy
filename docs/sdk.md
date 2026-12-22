@@ -318,7 +318,8 @@ Every event has `type`, `seq` and `at`, and `repo` unless it is the daemon's own
 
 - **The conversation:** `turn.started`, `turn.delta`, `turn.done` (never after silence: a chat turn whose answer had no words
   says in a last `turn.delta` what it ran and that the answer is left; no count of tool rounds ends a turn;
-  an event's or a task's empty answer stays empty, for its caller to say), `turn.error`, `turn.retry`, `turn.unmodeled` (output of the front's model that Briefy does not read, shown as it
+  an event's or a task's empty answer stays empty, for its caller to say; its `model` names the model the vendor said
+  served the turn, or `asked` the one it was asked to run on where the vendor named none), `turn.error`, `turn.retry`, `turn.unmodeled` (output of the front's model that Briefy does not read, shown as it
   came: its `kind` and `text`), `turn.doing` (what the
   front's model says it is doing — its preamble, a reasoning title — the status row's words, live only, never stored),
   `turn.thinking` (the front's model thinking, where its vendor says so: a stretch opening, its running `tokens`
@@ -365,8 +366,8 @@ Every event has `type`, `seq` and `at`, and `repo` unless it is the daemon's own
   its tokens, its end; live only), `worker.calling` (the call the model is writing, from its first byte: its tool, its
   input as far as it is whole, the lines of a change so far; live only), `worker.progress` (a running call's latest
   output lines; live only), `worker.tool`, `worker.result`, `worker.usage` (its `model` names the model that served the
-  call, or `null` when unknown; after a live switch it may still name the previous model, without changing the task's
-  chosen model), `worker.meter`, `worker.rotated`, `worker.retargeted` (the worker's chosen `model` and `effort`), `worker.parked`,
+  call, or `null` when its vendor named none, never the model asked for; after a live switch it may still name the previous model, without changing the task's
+  chosen model; `asked` is what the session was set to run on, where its vendor named none and Briefy chose none), `worker.meter`, `worker.rotated`, `worker.retargeted` (the worker's chosen `model` and `effort`), `worker.parked`,
   `worker.resuming`, `worker.ended` (a chat browse's worker gave its process back for good and leaves the
   crew: it never had a task start, so no task's end retires it), `worker.subagents`, `worker.screen`, `worker.image`, `worker.quota`, `pool.state`.
 - **Memory:** `memory.written`, `memory.duplicate`, `memory.expired`, `memory.dropped`, `memory.forgotten`,

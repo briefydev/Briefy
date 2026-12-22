@@ -7,6 +7,7 @@ import { attempt, err, ok, type Result } from '../core/result.js';
 import type { Store } from '../memory/store.js';
 import type { Gh } from './gh.js';
 import { publicationEvidence, type PublicationProof } from './pr-publication-evidence.js';
+import { remoteErr } from './pr-offline.js';
 import { originPlace } from './pr-publication-remote.js';
 import { git } from './results.js';
 import { secretPushing } from '../workers/landed-secrets.js';
@@ -28,8 +29,8 @@ const safeTransport = (value: string): boolean => {
   return URL.canParse(value) && safeUrl(new URL(value));
 };
 const publicationTransport = async (repo: string): Promise<Result<string, string>> => {
-  const read = await git(repo, ['remote', 'get-url', '--push', 'origin']);
-  if (!read.ok) return err(/no such remote ['"]?origin/iu.test(read.error) ? 'this repo has no remote named origin; nothing was pushed' : `cannot read origin; nothing was pushed: ${read.error}`);
+  const [read, remotes] = await Promise.all([git(repo, ['remote', 'get-url', '--push', 'origin']), git(repo, ['remote'])]);
+  if (!read.ok) return err(remotes.ok && !remotes.value.split('\n').includes('origin') ? 'this repo has no remote named origin; nothing was pushed' : `cannot read origin; nothing was pushed: ${read.error}`);
   return safeTransport(read.value.trim()) ? ok(read.value.trim()) : err('origin is an address Briefy does not push to, or holds a password or a query; nothing was pushed');
 };
 /** **Where origin is no GitHub repository, a pull request has no place** (the 17-job matrix, 2026-11-30: a project whose
@@ -63,7 +64,7 @@ export const publicationOf = async (d: { readonly store: Store }, gh: Gh, repo: 
   const transport = await publicationTransport(repo);
   if (!transport.ok) return transport;
   const identity = await gh(repo, ['repo', 'view', transport.value, '--json', 'nameWithOwner,url']);
-  if (!identity.ok) return err(`GitHub did not say which repo origin is: ${identity.error}`);
+  if (!identity.ok) return remoteErr(`GitHub did not say which repo origin is: ${identity.error}`);
   const target = attempt(() => targetIdentity(identity.value));
   if (!target.ok) return err(target.error.message);
   const words = wordsOf(d.store, at.workId);
@@ -83,5 +84,5 @@ export const verifiedTip = async (store: Store, repo: string, at: { readonly wor
 /** The commit its evidence verified, never whatever the branch moved to meanwhile. The repo's own pre-push hook runs. */
 export const pushPublication = async (repo: string, p: Publication): Promise<Result<void, string>> => {
   const pushed = await git(repo, ['push', p.transport, `${p.sha}:refs/heads/${p.head}`]);
-  return pushed.ok ? ok(undefined) : err(`push failed: ${pushed.error}`);
+  return pushed.ok ? ok(undefined) : remoteErr(`push failed: ${pushed.error}`);
 };

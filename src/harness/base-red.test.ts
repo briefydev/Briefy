@@ -12,13 +12,13 @@ import type { Check } from './verify.js';
 const red = (evidence: string, more: Partial<Check> = {}): Check => ({ name: 'test', ok: false, evidence, ...more });
 const run = (...cases: readonly string[]): string => `${cases.map((c) => ` FAIL  ${c}`).join('\n')}\n Test Files  1 failed (1)\n      Tests  ${String(cases.length)} failed | 2 passed (${String(cases.length + 2)})`;
 /** A task one commit past its base, whose `test` is declared; `says` answers each run made on the base. */
-const taskPast = async (changed: string, says: (dir: string) => Check, brief = 'change it'): Promise<{ readonly repo: string; readonly ask: (check: Check) => ReturnType<ReturnType<typeof baseRedOn>>; readonly ran: string[] }> => {
+const taskPast = async (changed: string, says: (dir: string) => Check, mustPass: readonly string[] = []): Promise<{ readonly repo: string; readonly ask: (check: Check) => ReturnType<ReturnType<typeof baseRedOn>>; readonly ran: string[] }> => {
   const h = bootHarness(), repo = await fixtureRepo({ '.briefy.json': JSON.stringify({ checks: [{ name: 'test', run: 'npx vitest run' }] }), 'a.ts': 'one\n' }, 'the start');
   const base = gitSync(repo, ['rev-parse', 'HEAD']).trim();
   writeFileSync(join(repo, changed), 'two\n');
   gitSync(repo, ['add', '-A']);
   gitSync(repo, ['commit', '-q', '-m', 'the change']);
-  h.store.ensureTask('1', brief, 'implement');
+  h.store.addTaskFrom({ kind: 'delegated', ref: 't1' }, 'make the test pass\nDone when: test', 'implement', { mustPass });
   h.store.updateTask('1', { worktree: repo, base, repo });
   const ran: string[] = [];
   const runs: Runs = (dir) => ok((c) => { ran.push(c.run); return Promise.resolve(says(dir)); });
@@ -57,14 +57,13 @@ describe('the starting commit', () => {
     expect((await t.ask(red(FAILS, { failing: ['a.test.ts'] }))).red).toEqual([]);
   });
 
-  // What the task was filed to turn green is the filer's own word, a Done when that is the declared check's name or its
-  // command, whole: such a check is never set apart as red before the task, and one the words only mention is put to the judge.
+  // What the task was filed to turn green is kept with its row: such a check is never set apart as red before the task,
+  // and one its brief only names is put to the judge.
   it.each([
-    ['its name is the task’s to turn green, and nothing is run', 'make it pass\nDone when: test', []],
-    ['its command is the task’s to turn green, and nothing is run', 'make it pass\nDone when: npx vitest run\nSpec:\nSize: small', []],
-    ['neither is asked of the starting commit as any other is', 'make the test pass\nDone when: the test suite passes', [{ name: 'test', run: "npx vitest run 'a.test.ts'", tests: 1 }]],
-  ] as const)('a check the task’s Done when names by %s', async (_what, brief, apart) => {
-    const t = await taskPast('a.ts', () => red(FAILS), brief);
+    ['the task was filed to turn green is the task’s, and nothing is run', ['test'], []],
+    ['only its brief names is asked of the starting commit as any other is', [], [{ name: 'test', run: "npx vitest run 'a.test.ts'", tests: 1 }]],
+  ] as const)('a check %s', async (_what, mustPass, apart) => {
+    const t = await taskPast('a.ts', () => red(FAILS), mustPass);
     expect((await t.ask(red(FAILS, { failing: ['a.test.ts'] }))).red).toEqual(apart);
     expect(t.ran).toHaveLength(apart.length);
   });

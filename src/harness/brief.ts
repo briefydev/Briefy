@@ -10,10 +10,11 @@ import { protectedBriefScope } from './goal-requirements.js';
 // and `core/budgets.ts BRIEF` changes only as a decision of the owner's.
 import { assembleBrief, OWNERS_SEGMENT, REVIEW_SEGMENT, type Assembled, type SegmentSpec } from '../core/brief.js';
 import { BRIEF, WORKER } from '../core/budgets.js';
-import type { Mode } from '../core/intent.js';
+import { parseBriefLine, type Mode } from '../core/intent.js';
 import { approxTokens, CHARS_PER_TOKEN, contentWords } from '../core/tokens.js';
 import { cited, compileMemory } from '../memory/compile.js';
-import { recallInContext, taskMemoryContext, type Store } from '../memory/store.js';
+import { recallInContext, taskIn, taskMemoryContext, type Store } from '../memory/store.js';
+import { writtenBy } from '../memory/work-origin.js';
 import { memoryGoalOf, type MemoryContext } from '../memory/store-memories.js';
 import { forRepo } from '../memory/store-repo.js';
 import { readersSpec, specAndReview, splitSpec } from './spec.js';
@@ -215,7 +216,7 @@ export const buildBrief = (store: Store, input: BriefInput): Brief => {
     { name: 'checks', cap: WHOLE, items: (input.checks ?? []).map((text, i) => ({ text, priority: TASK_PRIORITY - i })), stable: true },
     // Before the task; protected from global shrinking, with whole-item overflow reported in `droppedItems`.
     { name: OWNERS_SEGMENT, cap: WHOLE, items: ownersWordOf(forRepo(store, repo), input.taskId, input.queued, { goal: scope.words, carried }) },
-    { name: 'task', cap: WHOLE, items: [{ text: keptWhole(line), priority: TASK_PRIORITY }] },
+    { name: 'task', cap: WHOLE, items: [{ text: keptWhole([line, ...writtenBy(taskIn(store, input.taskId ?? '')?.origin, parseBriefLine(line))].join('\n')), priority: TASK_PRIORITY }] },
     { name: 'spec', cap: WHOLE, items: lines(readersSpec(spec), SPEC_PRIORITY) },
     // The review job after the spec (`spec.ts REVIEW_HEAD`), one item and uncapped here: it is capped at source.
     ...(review === '' ? [] : [{ name: REVIEW_SEGMENT, cap: Number.POSITIVE_INFINITY, items: [{ text: review, priority: SPEC_PRIORITY }] }]),

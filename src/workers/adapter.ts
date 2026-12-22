@@ -7,7 +7,7 @@ import type { FrameSince, FrameWire, ScreenView } from '../core/rpc.js';
 import type { Ground } from '../core/vt-talk.js';
 import type { EventBus, TestRun } from '../core/events.js';
 import type { Meter } from '../core/meter.js';
-import type { Fault } from '../core/fault.js';
+import type { Cause, Fault } from '../core/fault.js';
 import type { Mode } from '../core/intent.js';
 import type { BrowserAccess } from './browser-tool.js';
 import type { Profile } from '../core/profile.js';
@@ -309,7 +309,7 @@ export type SpawnOptions = {
    *  by a card, or parked, and the words come back for the worker to read. It arrives on the worker's own
    *  stream, so the vendor never draws a question on a terminal nobody is sitting at. `signal`: as `onPermission`'s —
    *  a pause or a switch cut the turn under the card and it stayed up, answerable into nothing (row 41). */
-  readonly onAsk: (question: string, options: readonly string[], signal?: AbortSignal) => Promise<string>;
+  readonly onAsk: (question: string, options: readonly string[], signal?: AbortSignal, /** Only the person can say: a code sent to them, a CAPTCHA. */ whose?: 'owner') => Promise<string>;
   /** Consulted before every tool call, ahead of any permission: what is never allowed. */
   readonly forbid: Forbid;
   /** Live admission for a CLI whose permission covers its whole session, not individual actions. */
@@ -415,7 +415,7 @@ export type WorkerEvent =
   | { readonly type: 'unmodeled'; readonly kind: string; readonly text: string }
   /** contextTokens: the last request's context, when the path exposes it; null means unknown. */
   /** model: what the vendor says actually served the turn — null when it does not say (E13 compares it). */
-  | { readonly type: 'usage'; readonly usage: Usage; readonly contextTokens: number | null; readonly costUsd: number; readonly window: number | null; readonly model: string | null; /** Durable producer identity for a completed headless result. */ readonly sourceKey?: string; readonly settlement?: import('../core/worker-usage.js').WorkerUsageSettlement; readonly invocationMetered?: string; readonly nativeMetered?: import('../core/native-usage.js').NativeUsageIdentity }
+  | { readonly type: 'usage'; readonly usage: Usage; readonly contextTokens: number | null; readonly costUsd: number; readonly window: number | null; readonly model: string | null; /** What the session was set to run on, where its vendor names no served model. */ readonly asked?: string; /** Durable producer identity for a completed headless result. */ readonly sourceKey?: string; readonly settlement?: import('../core/worker-usage.js').WorkerUsageSettlement; readonly invocationMetered?: string; readonly nativeMetered?: import('../core/native-usage.js').NativeUsageIdentity }
   /** How full the context is right now, from a request mid-turn: the row moves while the worker works; the
    *  ledger waits for the turn's `usage`, which is what is billed (AUDIT §2: `0% 0 ctx` for a whole run).
    *  `estimateUsd`: the turn so far at list price, where the path prices its requests as they go (a key worker,
@@ -423,7 +423,7 @@ export type WorkerEvent =
   | { readonly type: 'context'; readonly contextTokens: number; readonly model: string | null; readonly estimateUsd?: number }
   | { readonly type: 'quota'; readonly status: 'allowed' | 'allowed_warning' | 'rejected'; readonly utilization: number | null; readonly resetsAt: number | null; readonly window: string }
   | { readonly type: 'output'; readonly output: WorkerOutput; /** `final-message`: a terminal/raw final message, as opposed to SDK or report-tool output, which nothing reads. `prose`: a report written from a worker's words (`report.ts proseReport`), taken on work left to judge, or where the answer is the leg's product (`report.ts answersOnly`). */ readonly source?: 'final-message' | 'prose' }
-  | { readonly type: 'error'; readonly message: string; /** Bounded protocol metadata only; never agent text. */ readonly diagnostic?: string; /** What failed, why and what to do now, where the worker knows (`core/fault.ts`). */ readonly fault?: Fault };
+  | { readonly type: 'error'; readonly message: string; /** Bounded protocol metadata only; never agent text. */ readonly diagnostic?: string; /** What failed, why and what to do now, where the worker knows (`core/fault.ts`). */ readonly fault?: Fault; /** What ended the turn, where its vendor said it as data. */ readonly cause?: Cause };
 
 /** A worker's real terminal (M17 17.2): the grid as it stands, its cursor, and raw keys into it. */
 export type WorkerScreen = {

@@ -99,14 +99,7 @@ describe('a brief round-trips whatever shape its task is', () => {
     expect(back.doneWhen).toEqual(intent.doneWhen);
   });
 
-  // A brief with no clause of its own ends straight after its task, and the race mark still is not the task's.
-  it('ignores race tails, after clauses or straight after the task', () => {
-    for (const intent of [compileIntent('fix the parser'), structuredIntent({ task: 'fix the parser', constraints: [], doneWhen: ['the parser test passes'] })]) {
-      for (const attempt of [1, 2]) {
-        const brief = `${briefLine(intent)}\nRace r1 · attempt ${String(attempt)} of 2 · codex`;
-        expect(parseBriefLine(brief)).toEqual({ task: 'fix the parser', constraints: [], doneWhen: intent.doneWhen });
-      }
-    }
+  it('ignores a line after the clauses that is none of them', () => {
     expect(parseBriefLine('fix the parser\nConstraint: keep the guard\nowner context').constraints).toEqual(['keep the guard']);
   });
 

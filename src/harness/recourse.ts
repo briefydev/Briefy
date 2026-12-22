@@ -28,7 +28,7 @@ import { ACCEPTED_OVER, acceptedOverRed, CHECKS_HELD, OWNER_ACCEPTED, redAsBefor
 
 /** The original task keeps correction counts and the last refusal key across runners and routes.
  *  Direct unit callers may supply the same small in-memory shape; supervised work always loads durable state. */
-export type Refusals = { durable?: DurableRefusals; /** The words the last correction went back with. */ sent?: string | undefined; reportRetried?: boolean; retries: number; refused: string; /** A proven startup regression went back with its base proof once. */ startupRetried?: boolean; /** Read from older rows; nothing sets it now. */ disputed?: boolean; /** The same. */ rewritten?: boolean; /** The judge's answers, by check red before the task, and the hash of what it read of the task (`setApart`). */ wanted?: RetryState['wanted'] };
+export type Refusals = { durable?: DurableRefusals; /** The words the last correction went back with. */ sent?: string | undefined; reportRetried?: boolean; /** The report its worker was asked to put right (`readied.ts`). */ faulty?: Report | undefined; retries: number; refused: string; /** A proven startup regression went back with its base proof once. */ startupRetried?: boolean; /** Read from older rows; nothing sets it now. */ disputed?: boolean; /** The same. */ rewritten?: boolean; /** The judge's answers, by check red before the task, and the hash of what it read of the task (`setApart`). */ wanted?: RetryState['wanted'] };
 
 /** `p`: the task on a watch of its own again, where its packages were swapped for the checks (`tasks.ts watchedAgain`). */
 export type Next = { readonly outcome: Result<Report, string> } | { readonly retry: string; readonly p?: Progress };
@@ -246,7 +246,8 @@ const setApart = async (o: Deps, p: Task, l: Refusals, before: readonly Before[]
 
 /** **The checks already red before the task, and not asked to pass, are set apart, said once; the rest is the worker's.**
  *  Nothing left, the report is taken and said still red, as before: the merge waits on the person, as for any red declared
- *  check. Only its empty branch left, a no-change report waits on the person too. */
+ *  check. Only its empty branch left, a no-change report waits on the person too. One the task was filed to turn green is not asked about: it is the worker's
+ *  (`base-red.ts`). */
 const answered = async (o: Deps, p: Task, refused: Refused, { at, l }: { readonly at: Round; readonly l: Refusals }): Promise<Next> => {
   const reds = refused.v.checks.filter((c) => !c.ok);
   const before = await (o.onBase ?? baseRedOn(o.store))(p.taskId, reds.filter((c) => !onlyLate(c)));

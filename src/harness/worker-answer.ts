@@ -7,6 +7,7 @@ import { inputBasis } from './task-completion.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import type { EventBus } from '../core/events.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
+import { filedAs } from '../memory/work-origin.js';
 import type { TaskRunner } from './tasks.js';
 import { identityOf, sameModel, splitIdentity } from '../workers/adapter.js';
 import { outputPrice } from '../providers/models.js';
@@ -186,14 +187,13 @@ const saveReviewer = (store: Store, taskId: string, explanation: string): Result
 
 /** **The line of a worker's answer task names its goal** (5a's list, 2026-10-27): "Read the code and plan the goal" said
  *  which goal on no board, and `/kill gN` (`goals.ts kill`), which stops the goal's own tasks, left it running. */
-export const answerLine = (mode: AnswerAt['mode'], goalId?: string): string => {
+const answerLine = (mode: AnswerAt['mode'], goalId?: string): string => {
   const goal = goalId === undefined ? 'the goal' : `goal ${goalId}`;
   return mode === 'investigate' ? `Read the code and plan ${goal}` : `Review ${goal} against its Done when`;
 };
 
-/** A worker's answer task, by its line: what a goal's planner or judge waits on in the daemon that asked. */
-export const answerJob = (r: { readonly brief: string; readonly mode: string }): boolean =>
-  (r.mode === 'investigate' || r.mode === 'review') && r.brief === answerLine(r.mode, /\bgoal (g\d+)\b/u.exec(r.brief)?.[1]);
+/** A worker's answer task: what a goal's planner or judge waits on in the daemon that asked. */
+export const answerJob = (r: Pick<TaskRow, 'operation'>): boolean => r.operation === 'answer';
 
 const answerRequest = (prompt: string, at: AnswerAt): ShortJobRequest => ({
   originalRequest: prompt, operation: 'answer', targetId: null, fixId: null,
@@ -256,7 +256,7 @@ const runRequested = async (o: Running, prompt: string, at: AnswerAt, prior: Tas
     return row.value === null ? err(new Error('new answer row disappeared')) : ok({ id: made.value, at: row.value.at });
   }, (saved) => {
     void tryCatch(async () => {
-      o.bus.emit({ type: 'task.created', taskId: saved.id, brief: line, compiled: null });
+      o.bus.emit({ type: 'task.created', taskId: saved.id, brief: line, compiled: null, ...filedAs(taskIn(o.store, saved.id)) });
       return runFiled(o, { taskId: saved.id, taskAt: saved.at, original, mode: at.mode });
     }).then((result) => { pending.resolve(result.ok ? result.value : err(result.error.message)); });
   }, () => { queueMicrotask(() => { pending.resolve(err(failure)); }); });

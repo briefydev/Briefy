@@ -57,7 +57,7 @@ import { tellsFrom } from './tell-anywhere.js';
 import { reviveRooms, withRooms } from './room-controls.js';
 import { offersOf } from './switch-door.js';
 import { absentReason, closeInOrder, closeWorkers, dropGoalCheckouts, goalsOf, type BootOptions, type RoleDeps, type WorkerDeps, type Workers } from './booted.js';
-import { goalFilesOfTask } from './goal-waits.js';
+import { goalFilesOfTask } from './goal-waits.js'; import type { AskChat } from './front-follow.js';
 import { chatBrowseOption, type BrowseWorkers } from './chat-browse.js'; import { planInstallation } from '../providers/cli-bins.js';
 import { taskControls, type Dial } from './task-controls.js';
 import type { Shared } from './boot.js';
@@ -91,7 +91,7 @@ const jailOn = (bus: EventBus): ReturnType<typeof detectJailBackend> => {
   return jail;
 };
 
-const bootWorkers = async (o: BootOptions, auth: AuthStatus, deps: WorkerDeps & { readonly loginEvents: EventBus }): Promise<Result<{ readonly workers: Workers; readonly noPool: string; readonly browse?: BrowseWorkers }, string>> => {
+const bootWorkers = async (o: BootOptions, auth: AuthStatus, deps: WorkerDeps & { readonly loginEvents: EventBus; readonly askChat: AskChat }): Promise<Result<{ readonly workers: Workers; readonly noPool: string; readonly browse?: BrowseWorkers }, string>> => {
   await planInstallation.ready();
   const adapters = (): readonly WorkerAdapter[] => o.adapters ?? adaptersFor(auth, { planInstalled: planInstallation.binary() !== null });
   const why = absentReason({ ...o, adapters: adapters() }, auth, deps.repo); if (why !== null) return ok({ workers: null, noPool: why });
@@ -121,8 +121,7 @@ const bootWorkers = async (o: BootOptions, auth: AuthStatus, deps: WorkerDeps & 
     // **One answerer**, for both the questions a checkpoint carries and the ones a worker raises mid-turn (P1):
     // it is the thing that remembers a late answer, so a second one would ask the developer twice for the same
     // question and each would keep half the memory of it (R7).
-    const answerer = createAnswerer({ store: deps.store, asker: deps.asker, bus: deps.bus, repo: deps.repo, supervisor: SUPERVISOR, dial: deps.profile, tell: (id, text, by) => runner.tell(id, text, by) });
-    // With nobody to ask, the answerer gives Briefy's safe line at once and the chat answers on top of it (`front-follow.ts ANSWERS`).
+    const answerer = createAnswerer({ store: deps.store, asker: deps.asker, bus: deps.bus, repo: deps.repo, supervisor: SUPERVISOR, dial: deps.profile, tell: (id, text, by) => runner.tell(id, text, by), askChat: deps.askChat });
     // **What a worker may do reads the dial *in force*, never the dial as asked for** (part E item 3, split 3).
     // In shadow the owner has asked for full-auto and not yet taken it, so the gate, the pool and the spares all
     // behave as the position below it — one function, read in every place that acts, rather than a `full-auto`
@@ -146,7 +145,7 @@ const bootWorkers = async (o: BootOptions, auth: AuthStatus, deps: WorkerDeps & 
     // The socket must answer before the CLIs have booted (R1): warming runs behind the first turn, never before it.
     if ((o.workers ?? 'none') === 'warm') void pool.warm();
     const runner = createTaskRunner({ ...workerLoginCheck(o, auth, deps), config: deps.config, save: deps.keep, slots: deps.slots, store: deps.store, bus: deps.bus, pool, asker: deps.asker, answerer, curator: deps.curator, assign, quota, repo: deps.repo, limits: () => deps.limits.of(deps.repo), holds: deps.limits.holds, slowed: deps.limits.slowed, judge, nobodyAsked, commandsUnasked: () => deps.profile() !== 'manual' || nobodyAsked(), effort: deps.effort, turnMs: o.turnMs, net: o.net, doors: o.doors, compile: createCompiler({ store: deps.store, bus: deps.bus, repo: deps.repo }), browse: browseChecksOn(browsers, (ref) => ({ onPermission: (req) => gate(ref, req), onAsk: (question, options) => answerer.ask(ref, question, options) }), deps.repo) });
-    return ok({ noPool: '', browse: { pool, browsers, slots: deps.slots, assign, adapters, bus: deps.bus, channels: (ref) => ({ onPermission: (req, signal) => gate(ref, req, signal), onAsk: (question, options, signal) => answerer.ask(ref, question, options, signal) }) }, workers: { pool, ...withRooms({ store: deps.store, bus: deps.bus, asker: deps.asker, pool, adapters: roomAdapters(adapters()), repo: deps.repo, quota }, runner), quota, assign, judge, ids: () => adapters().map((a) => a.capability.id), offers: () => offersOf(adapters()), terminals: adapters().filter((a) => a.capability.screen === 'pty' || a.capability.attach).map((a) => a.capability.id), jail: jail.value, browser: async () => adapters().some((a) => a.capability.hostsTools === true) && (await browsers.offered()) } });
+    return ok({ noPool: '', browse: { pool, browsers, slots: deps.slots, assign, adapters, bus: deps.bus, channels: (ref) => ({ onPermission: (req, signal) => gate(ref, req, signal), onAsk: (question, options, signal, whose) => answerer.ask({ ...ref, whose }, question, options, signal) }) }, workers: { pool, ...withRooms({ store: deps.store, bus: deps.bus, asker: deps.asker, pool, adapters: roomAdapters(adapters()), repo: deps.repo, quota }, runner), quota, assign, judge, ids: () => adapters().map((a) => a.capability.id), offers: () => offersOf(adapters()), terminals: adapters().filter((a) => a.capability.screen === 'pty' || a.capability.attach).map((a) => a.capability.id), jail: jail.value, browser: async () => adapters().some((a) => a.capability.hostsTools === true) && (await browsers.offered()) } });
   } catch (cause) {
     // A boot that fails after the quota was made lets it go: a growth retried would leave one more listener each time.
     quota.stop?.();
@@ -186,7 +185,7 @@ type Parts = { readonly store: Store; readonly asker: Asker; readonly curator: C
  *  which they reach a front that is built after them. */
 const workerDeps = (sh: Shell, { store, asker, curator, repo }: Parts): Parameters<typeof bootWorkers>[2] => {
   const { shared, bus, dial } = sh;
-  return { store, bus, loginEvents: shared.bus, asker, curator, config: shared.config, judgeModel: sh.o.judgeModel ?? ((taskId) => (prompt, tokens, ms) => sh.frontRef.current?.aside(taskId)(prompt, tokens, ms) ?? Promise.resolve(err('the chat is not up yet'))), profile: () => dial.profile, ground: () => groundOf(themeOf(shared.config().theme)), effort: () => dial.effort, fast: () => fastOn(shared.config(), dial.effort), context: () => shared.config().context, egress: egressRulesOf(shared.config().scale), keepRooms: () => shared.config().scale.releaseRooms, repo, slots: shared.slots, limits: shared.limits, warmth: shared.warmth, saved: { ...shared.saved, pin: pinFor(shared.config(), repo) }, save: (patch) => shared.save(patch.pin === undefined ? patch : { pins: { ...shared.config().pins, [repo]: patch.pin } }), keep: shared.save, roles: sh.roles, shadow: sh.shadow };
+  return { store, bus, askChat: (q, signal) => sh.frontRef.current?.asked(q, signal) ?? Promise.resolve(undefined), loginEvents: shared.bus, asker, curator, config: shared.config, judgeModel: sh.o.judgeModel ?? ((taskId) => (prompt, tokens, ms) => sh.frontRef.current?.aside(taskId)(prompt, tokens, ms) ?? Promise.resolve(err('the chat is not up yet'))), profile: () => dial.profile, ground: () => groundOf(themeOf(shared.config().theme)), effort: () => dial.effort, fast: () => fastOn(shared.config(), dial.effort), context: () => shared.config().context, egress: egressRulesOf(shared.config().scale), keepRooms: () => shared.config().scale.releaseRooms, repo, slots: shared.slots, limits: shared.limits, warmth: shared.warmth, saved: { ...shared.saved, pin: pinFor(shared.config(), repo) }, save: (patch) => shared.save(patch.pin === undefined ? patch : { pins: { ...shared.config().pins, [repo]: patch.pin } }), keep: shared.save, roles: sh.roles, shadow: sh.shadow };
 };
 
 /** Which repo this folder holds now, settled before the card is compiled from its rows (`renew.ts`), then its workers.

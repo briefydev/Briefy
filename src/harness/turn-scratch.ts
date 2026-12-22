@@ -8,12 +8,13 @@
 // link into it — and one left behind (a daemon that stopped mid-turn) is swept a day on, as the undo snapshots are.
 import { randomUUID } from 'node:crypto';
 import type { Dirent } from 'node:fs';
-import { cp, lstat, mkdir, readdir, readFile, readlink, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { cp, lstat, mkdir, readdir, readlink, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { within } from '../core/files.js';
 import { tryCatch } from '../core/result.js';
 import { onDiskSoFar } from '../workers/jail-paths.js';
+import { wholeWritten } from '../workers/jail-written.js';
 
 /** The name every turn's folder starts with: what the sweep looks for, and nothing else. */
 const TURN_PREFIX = 'briefy-turn-';
@@ -77,7 +78,7 @@ const leave = async (cwd: string, turn: Turn): Promise<void> => {
 const stale = async (at: string, now: number): Promise<boolean> => {
   const s = await tryCatch(() => lstat(at));
   if (!s.ok || !s.value.isDirectory() || now - s.value.mtimeMs < DAY_MS) return false;
-  const from = await tryCatch(() => readFile(join(at, KEPT), 'utf8'));
+  const from = await tryCatch(async () => String(await wholeWritten(join(at, KEPT))));
   return !from.ok || (await linksInto(from.value, onDiskSoFar(at))).length === 0;
 };
 /** Turn folders a day old, left by a daemon that stopped mid-turn: removed — but for one a project still links into. */

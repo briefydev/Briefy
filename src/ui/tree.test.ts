@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { liveTasks } from './screens/live.js';
 import { workingWorkers } from './screens/crew.js';
 import { emptyTree, reduceTree, restoreTree, taskSpend, type Tree } from './tree.js';
+import { modelOf as saidModel } from './worker-model.js';
 import { idleOf } from './derive.js';
 import { stampedSchema, type Stamped } from '../core/events.js';
 import type { BoardRow } from '../core/rpc.js';
@@ -569,7 +570,7 @@ describe('a turn under way at list price', () => {
 // head in `screens/board-model.test.ts`) and no report could correct it. Both rules hold here, at the reducer.
 describe('the model a worker’s usage says served it', () => {
   const started = (model: string | null): Stamped => ({ type: 'task.started', taskId: '9', workerId: 'w-9', adapter: 'codex', cwd: '/x', rulesHash: '', cardHash: '', reason: '', light: false, model, seq: 1, at: 10, repo: '' });
-  const served = (model: string | null, seq: number): Stamped => ({ type: 'worker.usage', taskId: '9', workerId: 'w-9', usage: { input: 5, output: 3, cacheRead: 0, cacheWrite: 0 }, contextTokens: 100, costUsd: 0.01, model, window: null, seq, at: seq * 10, repo: '' });
+  const served = (model: string | null, seq: number, asked?: string): Stamped => ({ ...(asked === undefined ? {} : { asked }), type: 'worker.usage', taskId: '9', workerId: 'w-9', usage: { input: 5, output: 3, cacheRead: 0, cacheWrite: 0 }, contextTokens: 100, costUsd: 0.01, model, window: null, seq, at: seq * 10, repo: '' });
   const switchedTo = (model: string, seq: number): Stamped => ({ type: 'worker.retargeted', taskId: '9', workerId: 'w-9', model, effort: '', seq, at: seq * 10, repo: '' });
   const modelOf = (...events: readonly Stamped[]): string | undefined => events.reduce(reduceTree, emptyTree()).workers['w-9']?.model;
 
@@ -577,6 +578,23 @@ describe('the model a worker’s usage says served it', () => {
     expect(modelOf(started('x-opus-5-5'), served('x-sonnet-5', 2)), 'the model the vendor says served the turn replaces the one the task spawned on').toBe('x-sonnet-5');
     expect(modelOf(started('x-opus-5-5'), served(null, 2)), 'a reading that names no model leaves the known one alone').toBe('x-opus-5-5');
     expect(modelOf(started('x-opus-5-5'), switchedTo('gpt-6-astra', 2), served('x-opus-5-5', 3), served('x-opus-5-5', 4)), 'a live switch stands while every call from before it finishes on the old model').toBe('gpt-6-astra');
+  });
+
+  it('says a model no answer named as the one asked for, and only once an answer came back', () => {
+    const said = (...events: readonly Stamped[]): string => { const w = events.reduce(reduceTree, emptyTree()).workers['w-9']; return w === undefined ? '' : saidModel(w); };
+    const start = started('x-opus-5-5');
+    expect(said(start)).toBe('x-opus-5-5');
+    expect(said(start, served(null, 2))).toBe('x-opus-5-5 (asked for)');
+    expect(said(start, served(null, 2), served('x-sonnet-5', 3))).toBe('x-sonnet-5');
+    expect(said(start, served('x-sonnet-5', 2), served(null, 3)), 'a turn that named none is not said as served by the one before it').toBe('x-opus-5-5 (asked for)');
+    expect(said(start, served(null, 2), switchedTo('gpt-6-astra', 3))).toBe('gpt-6-astra');
+    expect(said(started(null), served(null, 2))).toBe('');
+    // The CLI chose the model itself: the one its session was set to is all that is known.
+    const set = served(null, 2, 'gpt-6-astra');
+    expect(said(started(null), set)).toBe('gpt-6-astra (asked for)');
+    expect(said(start, set)).toBe('x-opus-5-5 (asked for)');
+    const restored = restoreTree([{ ...boardRow(0, 'done'), id: '9', workerId: 'w-9', model: 'x-opus-5-5', modelUnnamed: true }]).workers['w-9'];
+    expect(restored === undefined ? '' : saidModel(restored)).toBe('x-opus-5-5 (asked for)');
   });
 });
 

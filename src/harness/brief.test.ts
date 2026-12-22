@@ -29,6 +29,7 @@ import { toolCtx } from '../tools/fixture.js';
 import { remember } from '../tools/remember.js';
 import { protectedTaskGoal } from './goal-requirements.js';
 import { REVIEW_HEAD } from './spec.js';
+import { reviewLineOf } from './review-session.js';
 
 const MAC: HostEvidence = { platform: 'darwin', shell: '/bin/zsh', jail: 'seatbelt', net: 'none' };
 
@@ -705,6 +706,20 @@ describe('the owner’s word above the brief', () => {
     const above = brief.slice(brief.indexOf(`## ${OWNERS_SEGMENT}`), brief.indexOf('## task')).split('\n');
     expect(above.slice(0, 4)).toEqual([`## ${OWNERS_SEGMENT}`, OWNERS_PRECEDENCE, 'When this task was filed, the owner typed this to Briefy’s chat:', 'make a short from these for the opening day']);
     expect(above[4]).toContain('Where the task goes against the line, the line wins.');
+  });
+
+  it('tells the worker and the reviewer when the chat or a plan wrote the done-when and limits, and nothing where the person did or nobody knows', () => {
+    const store = seedStore([]), line = 'add the box\nDone when: it opens\nConstraint: no new library';
+    const heard = (kind: 'delegated' | 'goal' | 'typed' | null, brief = line): readonly (readonly string[])[] => {
+      const filed = kind === null ? store.addTask(brief, 'implement') : store.addTaskFrom({ kind, ref: 't1' }, brief, 'implement');
+      const row = filed.ok ? store.task(filed.value) : filed;
+      if (!row.ok || row.value === null) throw new Error('no task row');
+      return [buildBrief(store, { line: brief, taskId: row.value.id }).text, reviewLineOf(row.value)].map((text) => text.split('\n').filter((l) => l.endsWith(', not the owner.')));
+    };
+    const both = (said: string): readonly (readonly string[])[] => [[said], [said]];
+    expect(heard('delegated')).toEqual(both('Briefy’s chat wrote the Done when and constraints of this task, not the owner.'));
+    expect(heard('goal', 'add the box\nDone when: it opens')).toEqual(both('The goal’s plan wrote the Done when of this task, not the owner.'));
+    expect([heard('delegated', 'add the box'), heard('typed'), heard(null)]).toEqual([[[], []], [[], []], [[], []]]);
   });
 
   it('inherits goal decisions only within the brief’s repository, even when task and goal repositories match', () => {

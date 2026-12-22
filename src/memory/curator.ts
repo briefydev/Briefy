@@ -61,7 +61,7 @@ const outranks = (p: Proposal, m: Memory): boolean => {
 /** A person's word never expires; what a worker or the curator inferred does, unless it is confirmed again. */
 const expiryFor = (p: Proposal, now: number): number | null => (p.provenance === 'worker' || p.provenance === 'curator' ? now + MEMORY.workerTtlMs : null);
 
-/** A decision proposed as one sentence carries its why after "because"/"since"/"so that". */
+/** A decision proposed as one sentence carries its why after "because". */
 const withWhy = (input: ProposalInput): ReturnType<typeof proposalSchema.parse> => {
   const parsed = proposalSchema.parse(input);
   const split = parsed.kind === 'decision' && parsed.why === '' ? splitWhy(parsed.text) : { text: parsed.text, why: parsed.why };

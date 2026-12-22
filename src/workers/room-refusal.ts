@@ -24,15 +24,9 @@ import type { WorkerScreen } from './adapter.js';
 import type { Hook } from './hooks.js';
 import type { RoomState } from './room-signals.js';
 
-/** A plan's own CLI at its plan's limit, by the words its last message opens with (the room's and a worker's turn's alike,
- *  `harness/quota.ts`): only the opening, so work that fails while it talks of a limit is still a failure. */
+/** A plan's own CLI at its plan's limit, by the words its last message opens with in its room, which has
+ *  no other signal of it: only the opening, so work that fails while it talks of a limit is still a failure. */
 export const PLAN_LIMIT = /^(?:You['’]ve hit your|You['’]ve reached your|You['’]re out of (?:usage credits|extra usage)|Your org is out of usage)/u;
-/** **Of those, a window that reopens by itself** — what a turn may wait for. A spend cap reached, credits gone or a model
- *  the plan does not cover end by the owner's hand alone: they name no reset or say "Switch to another model", and held as a
- *  window they were asked again for ever, the vendor's words and their remedy never shown. */
-const OWNERS_TO_LIFT = /\bswitch to another model\b|\bspend limit\b/iu;
-const A_LIMIT = /^You['’]ve (?:hit|reached) your/u;
-export const planWindow = (said: string): boolean => PLAN_LIMIT.test(said) && !OWNERS_TO_LIFT.test(said) && (A_LIMIT.test(said) || /\bresets\b/u.test(said));
 
 /** A room at work whose screen is still this long is read for its CLI's refusal: a turn that runs keeps its spinner
  *  moving, and Codex's and Gemini's refusals left theirs still (2026-10-03). */

@@ -11,6 +11,7 @@ import { channel } from '../core/channel.js';
 import { inside } from '../core/files.js';
 import { makeHome, paths, writeOwnerOnly } from '../core/paths.js';
 import { err, ok, toError, type Result } from '../core/result.js';
+import { causeIn, withCause } from '../core/fault.js';
 import { isObject, typeSaid } from '../core/schema.js';
 import { turnBridge } from '../core/runtime.js';
 import { LISTS_OURS, OWN_TOOLS_OFF } from './codex-alone.js';
@@ -376,10 +377,8 @@ export const codexThreadProvider = (opts: CodexOptions): Provider => {
       const fixed = fixedToolsRefusal(req, opts.sealed === true ? 'nothing' : 'tools');
       if (fixed !== null) { yield { type: 'error', message: `codex-thread: ${fixed}` }; return; }
       if (mcp) { yield* installedTurn(req, signal); return; }
-      if (opts.native !== undefined) {
-        const admitted = await opts.native.before();
-        if (!admitted.ok) { yield { type: 'error', message: admitted.error }; return; }
-      }
+      const admitted = await opts.native?.before();
+      if (admitted?.ok === false) { yield { type: 'error', message: admitted.error, ...withCause(causeIn(admitted)) }; return; }
       const thread = await threadFor(req);
       if (!thread.ok) { yield { type: 'error', message: `codex-thread: ${thread.error}` }; return; }
       yield* turnOn(thread.value, req, { ...(signal === undefined ? {} : { signal }), active, harness });

@@ -217,7 +217,7 @@ export const specAndReview = (spec: string): { readonly spec: string; readonly r
   return at < 0 ? { spec, review: '' } : { spec: all.slice(0, at).join('\n'), review: all.slice(at + 1).join('\n').trim() };
 };
 
-/** Strip the old serialisation through its own grammar, keeping non-spec tails such as race identity and later
+/** Strip the old serialisation through its own grammar, keeping non-spec tails such as later
  *  owner clauses. They move above the replacement spec, so neither parsing nor a new compile can lose them. */
 export const workerLine = (brief: string): string => {
   const { line, spec } = splitSpec(brief);

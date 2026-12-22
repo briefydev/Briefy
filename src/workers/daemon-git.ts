@@ -32,7 +32,7 @@
 // side as it is cut (`cutClosed`); a folder under Briefy's worktrees that nothing pinned is refused. Only a tree
 // Briefy did not cut, the developer's own, is run as it stands. `test-policy.test.ts` counts every other way git is
 // run, file by file.
-import { constants, readFileSync } from 'node:fs';
+import { constants } from 'node:fs';
 import { access, lstat, mkdtemp, open, readdir, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -41,6 +41,7 @@ import { log } from '../core/log.js';
 import { paths } from '../core/paths.js';
 import { commonDirOf } from '../core/repo.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { writtenText } from './jail-written.js';
 import { spelledInside } from '../core/same-path.js';
 import { real, realBeside } from './jail.js';
 import { execOff } from './spawn-off.js';
@@ -153,13 +154,7 @@ const signpostMoved = (path: string, pin: Pin): string | null => {
   return null;
 };
 
-const readText = (file: string): string | null => {
-  try {
-    return readFileSync(file, 'utf8').trim();
-  } catch {
-    return null;
-  }
-};
+const readText = (file: string): string | null => writtenText(file)?.trim() ?? null;
 
 /** **A detached checkout of `ref` cut for code nobody has read** (a gate's throwaway, `harness/throwaway.ts`), on the
  *  caller's runner. Cut with every hook off: `git worktree add` runs post-checkout, and where `core.hooksPath` is a

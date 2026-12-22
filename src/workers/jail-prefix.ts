@@ -14,7 +14,6 @@
 // The CLI hands the script its whole shell line as `$1` ("including environment setup": it sources its shell snapshot
 // first), so the script runs `$1` with the shell the CLI wrote it for.
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { paths } from '../core/paths.js';
 import { quoted } from '../core/shell.js';
@@ -22,6 +21,7 @@ import { BE_BUN } from '../core/runtime.js';
 import { isObject } from '../core/schema.js';
 import type { Jail, Jailed } from './jail.js';
 import { spawnEnv } from './env.js';
+import { wholeWritten } from './jail-written.js';
 
 /** The shells the CLI writes its lines for: bash and zsh alone ("Other shells such as fish are not supported"). */
 const SHELLS: readonly string[] = ['zsh', 'bash'];
@@ -92,7 +92,7 @@ const EXIT_POLL_MS = 25;
 export const sessionEnded = async (script: string): Promise<void> => {
   const deadline = Date.now() + EXIT_WAIT_MS;
   for (;;) {
-    const state = await readFile(`${script}.exit`, 'utf8').catch((cause: unknown) => { if (isObject(cause) && cause['code'] === 'ENOENT') return 'not-started'; throw cause; });
+    const state = await wholeWritten(`${script}.exit`).then(String, (cause: unknown) => { if (isObject(cause) && cause['code'] === 'ENOENT') return 'not-started'; throw cause; });
     if (state === 'ended' || state === 'not-started') return;
     if (Date.now() >= deadline) throw new Error('Codex launcher did not confirm that its owned processes ended.');
     await new Promise((resolve) => { setTimeout(resolve, EXIT_POLL_MS); });

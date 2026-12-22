@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { openStore } from './store.js';
@@ -37,6 +37,7 @@ describe('a login kept sealed (T43)', () => {
     // 'ada' is three letters SQLite's own text may hold; the password is the one that must not be there.
     const key = join(dirname(file), 'secrets.key');
     expect(statSync(key).mode & 0o777).toBe(0o600);
+    expect([statSync(key).size, readdirSync(dir).filter((name) => name.startsWith('secrets.key'))]).toEqual([32, ['secrets.key']]);
     // The same store opened again reads the key from beside it.
     const b = openStore(file);
     if (!b.ok) throw b.error;
