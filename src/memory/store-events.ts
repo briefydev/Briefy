@@ -61,6 +61,9 @@ export type EventLog = {
   events(taskId: string, limit: number, types?: readonly string[], before?: number): Result<readonly Stamped[], Error>;
   /** The newest goal outcome; goal events have no taskId and cannot use events(taskId). */
   goalDone(goalId: string): Result<Extract<Stamped, { readonly type: 'goal.done' }> | null, Error>;
+  /** Every row of `type` about the pull request `number`, in any repo, oldest first: with no newest-so-many, since what
+   *  is read there is whether a paid call was already made. */
+  aboutPr(type: 'pr.reviewed' | 'pr.replied', number: number): Result<readonly Stamped[], Error>;
   /** Highest event seq ever written; the bus continues from it after a restart — past rows that were packed or
    *  sealed away too, or a seq would be handed out twice. */
   lastSeq(): number;
@@ -189,6 +192,7 @@ export const eventLog = (db: Db, persist: (event: Stamped) => void, closed: () =
   const byTask = db.prepare('SELECT body FROM (SELECT id, seq, body FROM events WHERE task_id = ? AND seq < ? ORDER BY seq DESC, id DESC LIMIT ?) ORDER BY seq ASC, id ASC');
   const byTaskOf = db.prepare('SELECT body FROM (SELECT id, seq, body FROM events WHERE task_id = ? AND seq < ? AND type IN (SELECT value FROM json_each(?)) ORDER BY seq DESC, id DESC LIMIT ?) ORDER BY seq ASC, id ASC');
   const lastGoalDone = db.prepare("SELECT body FROM events WHERE type = 'goal.done' AND json_extract(body, '$.goalId') = ? ORDER BY seq DESC, id DESC LIMIT 1");
+  const ofPr = db.prepare("SELECT body FROM events WHERE type = ? AND json_extract(body, '$.number') = ? ORDER BY seq ASC, id ASC");
   const streamOf = db.prepare('SELECT id, seq, type, body FROM events WHERE task_id = ? AND type IN (SELECT value FROM json_each(?)) ORDER BY seq ASC, id ASC');
   const dropStream = db.prepare('DELETE FROM events WHERE task_id = ? AND type IN (SELECT value FROM json_each(?)) AND seq <= ?');
   const tapeRow = db.prepare('SELECT events, last_seq, bytes, hash, body FROM tapes WHERE task_id = ?');
@@ -297,6 +301,7 @@ export const eventLog = (db: Db, persist: (event: Stamped) => void, closed: () =
         const sealed = tape === null ? [] : pageOf(tape.lines, limit, types, before);
         return sealed.length === 0 ? live : merged(sealed, live, limit);
       }),
+    aboutPr: (type, number) => attempt(() => parseRows(ofPr.all(type, number))),
     goalDone: (goalId) => attempt(() => {
       const row = lastGoalDone.get(goalId), event = row === undefined ? undefined : parseRows([row])[0];
       return event?.type === 'goal.done' ? event : null;

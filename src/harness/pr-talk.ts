@@ -8,7 +8,7 @@
 // waits on the owner's `y` before any review holds to it (`keep-or-ask.ts`) — a teammate's one sentence no longer
 // steers every later review of the repo unread.
 import { z } from 'zod';
-import { attempt, err, ok, type Result } from '../core/result.js';
+import { attempt, err, ok, toError, type Result } from '../core/result.js';
 import type { EventBus } from '../core/events.js';
 import type { Curator } from '../memory/curator.js';
 import type { Store } from '../memory/store.js';
@@ -25,15 +25,15 @@ const HUNK_CHARS = 3000;
 const NOTE_HEAD = 'Reviewing ';
 const NOTES_READ = 30;
 const DISMISSALS_READ = 10;
-const REPLIED_READ = 500;
 
 const lineComment = z.object({ id: z.number(), body: z.string().default(''), path: z.string().default(''), line: z.number().nullable().default(null), reply: z.number().nullable().default(null), assoc: z.string().default(''), hunk: z.string().default(''), who: z.string().default('') });
 type LineComment = z.infer<typeof lineComment>;
 const said = z.object({ answer: z.string().default(''), learn: z.string().default('') });
 
 const commentsOn = async (gh: Gh, cwd: string, n: number): Promise<readonly LineComment[]> => {
-  const got = await gh(cwd, ['api', `repos/{owner}/{repo}/pulls/${String(n)}/comments`, '--jq', '[.[] | {id, body, path, line, reply: .in_reply_to_id, assoc: .author_association, hunk: .diff_hunk, who: (.user.login // "")}]']);
-  const json = got.ok ? attempt((): unknown => JSON.parse(got.value)) : null;
+  const got = await gh(cwd, ['api', `repos/{owner}/{repo}/pulls/${String(n)}/comments`, '--paginate', '--jq', '[.[] | {id, body, path, line, reply: .in_reply_to_id, assoc: .author_association, hunk: .diff_hunk, who: (.user.login // "")}]']);
+  // One list a page, each on its own line.
+  const json = got.ok ? attempt((): unknown => got.value.split('\n').filter((page) => page !== '').flatMap((page): unknown => JSON.parse(page))) : null;
   const read = json?.ok === true ? z.array(lineComment).safeParse(json.value) : null;
   return read?.success === true ? read.data : [];
 };
@@ -70,7 +70,7 @@ export const reviewNotes = (store: Pick<Store, 'byKind'>, repo: string): readonl
   return [...dismissals, ...team.slice(Math.max(0, team.length - NOTES_READ + dismissals.length))];
 };
 
-type TalkDeps = KeepDeps & { readonly gh: Gh; readonly cwd: string; readonly curator: Pick<Curator, 'propose'>; readonly job?: ReviewerJob; readonly store: Pick<Store, 'recent'>; readonly bus: Pick<EventBus, 'emit'> };
+type TalkDeps = KeepDeps & { readonly gh: Gh; readonly cwd: string; readonly curator: Pick<Curator, 'propose'>; readonly job?: ReviewerJob; readonly store: Pick<Store, 'aboutPr'>; readonly bus: Pick<EventBus, 'emit'> };
 
 /** What the reply tells the teammate about their lesson: kept now on full-auto, or once the owner says yes. */
 const NOTED = { kept: ' Noted for every review of this repo from now on.', asked: ' Noted — it applies to every review of this repo once approved.' } as const;
@@ -102,22 +102,23 @@ const answerOne = async (d: TalkDeps, o: { readonly n: number; readonly root: Li
 export type Talk = { readonly look: (pr: { readonly number: number }) => Promise<void> };
 
 /** Replies read on each look; each answered in its thread, and what it teaches kept for this repo. A reply is a paid
- *  call: once done with — answered, nothing to say, or failed twice — the store remembers it, so no look asks again. */
+ *  call: once done with — answered, nothing to say, or failed twice — the store remembers it, so no look asks again, and
+ *  a store that cannot be read ends the look before any call. */
 export const reviewTalk = (d: TalkDeps): Talk => {
-  const failed = new Set<number>();
-  const handled = (): ReadonlySet<number> => {
-    const rows = d.store.recent(['pr.replied'], REPLIED_READ);
-    return new Set((rows.ok ? rows.value : []).flatMap((e) => (e.type === 'pr.replied' ? [e.reply] : [])));
+  const handled = (n: number): ((reply: number) => boolean) => {
+    const rows = d.store.aboutPr('pr.replied', n);
+    if (!rows.ok) throw rows.error;
+    const said = rows.value.flatMap((e) => (e.type === 'pr.replied' ? [e] : []));
+    return (reply) => said.some((e) => e.reply === reply && e.failed !== true) || said.filter((e) => e.reply === reply).length > 1;
   };
   return {
     look: async (pr) => {
       if (d.job === undefined) return;
-      const done = handled();
-      for (const open of unanswered(await commentsOn(d.gh, d.cwd, pr.number)).filter((o) => !done.has(o.reply.id))) {
+      const done = handled(pr.number);
+      for (const open of unanswered(await commentsOn(d.gh, d.cwd, pr.number)).filter((o) => !done(o.reply.id))) {
         const said = await answerOne(d, { n: pr.number, ...open }).catch((error: unknown) => {
-          // One retry at a later look, with the reason said by the caller each time.
-          if (failed.has(open.reply.id)) d.bus.emit({ type: 'pr.replied', number: pr.number, reply: open.reply.id, said: `gave up: ${error instanceof Error ? error.message : String(error)}` });
-          failed.add(open.reply.id);
+          // One retry at a later look, a restart between them or not, with the reason said by the caller each time.
+          d.bus.emit({ type: 'pr.replied', number: pr.number, reply: open.reply.id, said: toError(error).message, failed: true });
           throw error;
         });
         d.bus.emit({ type: 'pr.replied', number: pr.number, reply: open.reply.id, said });

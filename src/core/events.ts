@@ -417,7 +417,7 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('pr.reviewed'), number: z.number(), head: z.string(), said: z.string(), /** The review of this head was tried and failed: `said` is why. The head is done with either way (`harness/pr-review.ts`). */ failed: z.literal(true).optional() }),
   /** A teammate's reply in a Briefy review thread, done with (`harness/pr-talk.ts`): answered, nothing to say, or given
    *  up after a retry. A reply done with is never put to the reviewer again. */
-  z.object({ type: z.literal('pr.replied'), number: z.number(), reply: z.number(), said: z.string() }),
+  z.object({ type: z.literal('pr.replied'), number: z.number(), reply: z.number(), said: z.string(), /** The answer failed, and `said` is why: the first is tried once more, the second is the last. */ failed: z.literal(true).optional() }),
   z.object({ type: z.literal('review.priced'), inputReceipt: z.string().optional(), taskId: z.string(), reviewTaskId: z.string(), ms: z.number(), costUsd: z.number(), tokens: z.number() }),
   /** What a room did while you were away, said to the client that came back to it (rooms P2, task row 6): what you
    *  asked, what changed, what it waits on now — above the composer, gone at the first key. */

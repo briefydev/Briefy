@@ -62,7 +62,7 @@
   "src/memory/short-jobs.ts": {"sqlite": 1},
   "src/memory/store-commands.ts": {"sqlite": 1},
   "src/memory/store-env-names.ts": {"sqlite": 1},
-  "src/memory/store-events.ts": {"sqlite": 20},
+  "src/memory/store-events.ts": {"sqlite": 21},
   "src/memory/store-flows.ts": {"sqlite": 11},
   "src/memory/store-forget.ts": {"sqlite": 1},
   "src/memory/store-goals.ts": {"sqlite": 5},
