@@ -1,5 +1,6 @@
 // The selected row's facts and inspector, using the client's existing question, plan, spend and named surfaces.
 import { plural } from '../../core/words.js'; import { contextShare, type TaskNode, type WorkerNode } from '../tree.js';
+import { modelOf } from '../worker-model.js';
 import { kOf, moneyOf, spanStart, spanWords, type Spend } from '../paint/units.js';
 import { bold, c, p, unbold, widthOf, type Cell } from '../paint/model.js';
 import { between, clipWords } from '../paint/lay.js';
@@ -62,7 +63,7 @@ const identity = (f: FrameInput, w: WorkerNode | undefined): string => {
   const agent = boardAgentDisplay(boardAgent(f, w));
   const front = f.fronts?.fronts.find((face) => face.model === w?.model);
   const model = (front === undefined ? w?.model ?? '' : modelName(front)).toLowerCase();
-  return [agent, model === agent ? '' : model].filter(Boolean).join(' ');
+  return [agent, model === agent ? '' : modelOf({ model, unnamed: w?.unnamed === true })].filter(Boolean).join(' ');
 };
 export const inspectorInput = (f: FrameInput, t: TaskNode, worker: WorkerNode | undefined): InspectorInput => ({
   now: f.live.now, agent: boardAgent(f, worker), identity: identity(f, worker),

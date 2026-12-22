@@ -53,6 +53,17 @@ describe('hunks', () => {
     expect(reversePatch(gone).split('\n').slice(0, 3)).toEqual(['--- /dev/null', '+++ b/app.js', '@@ -0,0 +1,2 @@']);
   });
 
+  it('names a removed file by its old side, a file git gave no name by none, and keeps the no-newline note', () => {
+    const hunks = hunksOf([
+      'diff --git a/kept.ts b/kept.ts', '--- a/kept.ts', '+++ b/kept.ts', '@@ -1 +1 @@', '-a', '\\ No newline at end of file', '+b', '\\ No newline at end of file',
+      'diff --git a/gone.ts b/gone.ts', '--- a/gone.ts', '+++ /dev/null', '@@ -1 +0,0 @@', '-x',
+    ].join('\n'));
+    expect(hunks.map((h) => [h.file, h.lines, h.added, h.removed])).toEqual([
+      ['kept.ts', ['-a', '\\ No newline at end of file', '+b', '\\ No newline at end of file'], 1, 1],
+      ['gone.ts', ['-x'], 0, 1],
+    ]);
+  });
+
   it('reads where a hunk starts on the side a finding counts in', () => {
     // The two sides deliberately differ. `results.ts` builds a reject message's `file:line` from this number and
     // `handlers.ts` the review pane's `at`, and both mean the line in the file **after** the change — so it is

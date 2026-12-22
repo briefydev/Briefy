@@ -14,7 +14,7 @@ import { answersOnly, emptyReport, NO_REPORT, type Report } from '../workers/rep
 import { ensureCommitIdentity, IDENTITY_FAILED, ownPaths, uncommittedWork } from '../workers/worktree.js';
 import { keepRulesOut, leftAlone } from '../workers/rules-files.js';
 import { cased, recentSubjects, styleOf, subjectFits, SUBJECT_MAX, type SubjectStyle } from '../workers/subject-style.js';
-import { commitOnly, taskChecks, taskDiffBase } from './checks.js';
+import { commitOnly, ON_STDIN, taskChecks, taskDiffBase } from './checks.js';
 import { taskIn, type Store } from '../memory/store.js';
 import type { Leg, Progress, TaskRunnerOptions } from './legs.js';
 import { cardId } from './ask.js';
@@ -107,12 +107,12 @@ const addable = async (cwd: string, onDisk: readonly string[]): Promise<Result<r
 const reportCommit = async (cwd: string, paths: readonly string[], reported: { readonly message: string }): Promise<Result<string, string>> => {
   const entries = await Promise.all(paths.map(async (path) => ({ path, exists: (await tryCatch(() => lstat(join(cwd, path)))).ok })));
   const missing = entries.filter((e) => !e.exists).map((e) => e.path);
-  const removed = await daemonGit(cwd, ['--literal-pathspecs', 'update-index', '--remove', '--', ...missing]);
+  const removed = await daemonGit(cwd, ['update-index', '--remove', '-z', '--stdin'], { input: missing.join('\0') });
   if (!removed.ok) return err(removed.error.message);
   const present = await addable(cwd, entries.filter((e) => e.exists).map((e) => e.path));
   if (!present.ok) return present;
   if (present.value.length > 0) {
-    const added = await daemonGit(cwd, ['--literal-pathspecs', 'add', '-A', '--', ...present.value]);
+    const added = await daemonGit(cwd, ['--literal-pathspecs', 'add', '-A', ...ON_STDIN], { input: present.value.join('\0') });
     if (!added.ok) return err(added.error.message);
   }
   // Staged deletions are taken whatever their name, with the rules text from keepRulesOut; a staged addition or edit

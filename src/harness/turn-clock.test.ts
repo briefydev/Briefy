@@ -28,7 +28,6 @@ import { SCRIPTED } from '../evals/scripted.js';
 import type { AdapterId, Worker, WorkerAdapter, WorkerEvent } from '../workers/adapter.js';
 import { fixtureRepo, headSha, until } from '../workers/fixture.js';
 import type { Pool } from '../workers/pool.js';
-import { offline } from '../workers/reach.js';
 import { CHECKPOINT_PROMPT, emptyCheckpoint, emptyReport, REPORT_PROMPT, type ReportContext } from '../workers/report.js';
 import { unjailed } from '../workers/jail.js';
 import * as head from '../workers/head.js';
@@ -83,7 +82,7 @@ const dropsOnce = (sent: string[]): WorkerAdapter =>
   adapterOf(async function* send(input) {
     sent.push(input);
     await Promise.resolve();
-    if (sent.length === 1) { yield { type: 'error', message: DROPPED }; return; }
+    if (sent.length === 1) { yield { type: 'error', message: DROPPED, cause: { kind: 'offline' } }; return; }
     yield toolEvent('Read');
     yield { type: 'output', output: emptyReport({ summary: 'done after the drop' }) };
   });
@@ -551,12 +550,6 @@ describe('a turn past its clock', () => {
 });
 
 describe('the internet drops mid-turn', () => {
-  it('reads the vendors’ own words for it, and nothing else', () => {
-    expect(offline(DROPPED)).toBe(true);
-    expect(offline('Reconnecting... waiting for network (failed to lookup address information)')).toBe(true);
-    expect(offline('worker returned no report or checkpoint')).toBe(false);
-  });
-
   it('waits, says so, and carries on in the same session when it is back — the task never fails', async () => {
     const sent: string[] = [];
     const down = net(3);

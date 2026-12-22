@@ -53,7 +53,7 @@ export type PoolOptions = Pick<SpawnOptions, 'forbid'> & {
   readonly onPermission: (ref: WorkerRef, req: PermissionRequest, signal?: AbortSignal) => Promise<Decision>;
   /** A question a worker raised, with the options it offered (P1): answered from memory, by a card, or parked.
    *  Every adapter gets the same channel, because a question is the developer's whichever vendor asked it. */
-  readonly onAsk: (ref: WorkerRef, question: string, options: readonly string[], signal?: AbortSignal) => Promise<string>;
+  readonly onAsk: (ref: WorkerRef & { readonly whose?: 'owner' | undefined }, question: string, options: readonly string[], signal?: AbortSignal) => Promise<string>;
   /** A worker id the pool has let go of: whoever kept something by it lets go too. */
   readonly onGone?: (workerId: string) => void;
   /** Re-read explicit standing restrictions for the worker’s current task before a native turn. */
@@ -230,7 +230,7 @@ export const createPool = (o: PoolOptions): Pool => {
     const tmp = scratch.for(worktree.path), packs = packsAt(o.packs, carried); workers += 1; let allocated: Worker | null = null;
     const workerId = workerIdOf({ room, taskId, id }, () => `${adapter.capability.id}-${String(workers)}`);
     if (taskId !== null) tasks.set(workerId, { taskId, mode }); const leg = legMark(), policy = sessionAuthorityOf(o.sessionAuthority, () => refOf(workerId)), ownership = nativeOwner({ adapter: adapter.capability.id, read: o.nativeOwner, ref: () => refOf(workerId), policy, cleanup: (close) => endNativeLeg(leg, workerId, close, o.sweeper), denied: () => { tasks.delete(workerId); forget(workerId); if (allocated !== null) track(allocated.close().catch(() => undefined)); }, room, start: { workerId, leg } });
-    const channels = holds.channels(workerId, { decided, ask: { onPermission: (req, signal) => o.onPermission(refOf(workerId), req, signal), onAsk: (question, options, signal) => o.onAsk(refOf(workerId), question, options, signal) } });
+    const channels = holds.channels(workerId, { decided, ask: { onPermission: (req, signal) => o.onPermission(refOf(workerId), req, signal), onAsk: (question, options, signal, whose) => o.onAsk({ ...refOf(workerId), whose }, question, options, signal) } });
     // A linked worktree writes its own gitdir, its objects to its own store, and none of the main repo's .git
     // (`checkout-common.ts gitWritableOf`). **Not even its own branch** (1.40): the
     // worker's HEAD is detached, so its commits land in this worktree's gitdir and the daemon moves the branch from

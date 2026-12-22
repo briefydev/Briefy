@@ -103,7 +103,7 @@ export const rejoined = (shown: Plan, text: string): Result<Plan, string> => {
       const was = from[i];
       // What takeTurns ordered rides along too (S264): a wait the edited file still keeps on that same task is still a
       // shared file's — renumbered first, so a deleted or moved line never makes another task's wait a shared one.
-      return was === undefined ? task : sharesKept({ ...task, carries: was.carries, rules: was.rules, files: was.files, adapter: was.adapter, shares: was.shares, shares_on: renumbered(was.shares_on ?? []) });
+      return was === undefined ? task : sharesKept({ ...task, carries: was.carries, rules: was.rules, checks: was.checks, files: was.files, adapter: was.adapter, shares: was.shares, shares_on: renumbered(was.shares_on ?? []) });
     }),
   });
 };

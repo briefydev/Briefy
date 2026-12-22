@@ -14,8 +14,6 @@ import type { WorkerDeps } from './booted.js';
 import { browseRun, serving } from './browse-run.js';
 import { deviceRun } from './device-run.js';
 import { leg, type Progress, type TaskRunnerOptions } from './legs.js';
-import { needsBrowser } from './delegated.js';
-import type { Effort } from './effort.js';
 import { driveInSession, type DriveTurn } from '../drive/worker.js';
 import type { Check } from './verify.js';
 import { err, ok, type Result } from '../core/result.js';
@@ -78,14 +76,9 @@ const seedOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'curator'>, profile: () =
   log,
 });
 
-/** Low effort grants implement tasks a page only when their brief asks for one. */
-const pageless = (effort: Effort | null, task: { readonly brief: string; readonly mode: string }): boolean =>
-  effort === 'low' && task.mode === 'implement' && !needsBrowser(task.brief);
-
-export const browsersOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'bus' | 'curator' | 'effort'>, profile: () => Profile): Browsers =>
+export const browsersOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'bus' | 'curator'>, profile: () => Profile): Browsers =>
   createBrowsers({
     bus: d.bus,
-    holds: (task) => !pageless(d.effort(), task),
     taskOf: (taskId) => {
       const task = d.store.task(taskId);
       return task.ok ? task.value : null;

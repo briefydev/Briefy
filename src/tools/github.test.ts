@@ -56,6 +56,19 @@ describe('github, as the user (2026-09-24: the Northwind proposal was their own 
     expect(f.lines).toHaveLength(3);
   });
 
+  it('gives what the author wrote with the first page, and where the rest of it is', async () => {
+    const body = `why ${'x'.repeat(2000)}`;
+    const said = [{ author: 'a', at: '2026-09-01T00:00:00Z', kind: 'description', body }, { author: 'b', at: '2026-09-02T00:00:00Z', kind: 'comment', body: 'ok' }];
+    const f = fakeGh((args) => ok(args[0] === 'api' ? '[[]]' : JSON.stringify({ number: 142, said })));
+    const first = await call(f.gh, { read: PR.url });
+    expect(first).toMatchObject({ ok: true, value: { description: body.slice(0, 1500), more_description: { from: 1, from_char: 1500 }, said: 2 } });
+    const rest = await call(f.gh, { read: PR.url, from: 1, from_char: 1500 });
+    expect(rest).toMatchObject({ ok: true, value: { latest: [{ kind: 'description', body: body.slice(1500) }] } });
+    // Asked of GitHub for a PR and an issue alike.
+    await call(f.gh, { read: 'https://github.com/o/r/issues/7' });
+    expect(f.lines.filter((l) => l[1] === 'view').map((l) => l[l.indexOf('--json') + 1]?.split(',').includes('body'))).toEqual([true, true, true]);
+  });
+
   // Only the newest five were ever shown, each cut at 1,500 characters, and comments on lines past the first page of 30
   // were never asked for: the status a person asked about was as often in what was left out.
   const LONG = `${'x'.repeat(1499)}😀${'y'.repeat(2000)}`;

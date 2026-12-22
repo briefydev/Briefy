@@ -103,7 +103,8 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
    CLIs. With a ChatGPT plan in Briefy as your chat, your first line asks first whether to keep that chat. Each new
    folder asks once which model answers there; a model of your own you chose in another folder is offered first, and
    the answer is kept for that folder. Under each reply, the chat names the model that answered it, as its vendor
-   reported it.
+   reported it. Where the vendor names none, it says the model Briefy asked for, followed by `(asked for)`; the
+   status line, the board, a task's screen and a report's usage say it the same way.
 4. **Watch it work.** Workers on the left, sorted by what needs you; the chat in the middle; the board on the right
    with **Needs you**, **Working**, **Landing**, **Pull requests** and **Done today**. Below
    full-auto, a card asks before most risky steps.
@@ -279,9 +280,11 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   matching error text alone does not combine them.
   A worker sign-in or usage refusal holds affected tasks behind one shared card for that incident, keeping their
   selected login and billing route. **Check again** rechecks readiness; **Keep paused** leaves them for you to resume.
-  A usage refusal is the vendor's own word: its plan's limit signal, its CLI's own limit line, or a 429 status on its
-  API's answer. A failed task whose error only mentions a rate limit, a quota or the number 429 is shown as it failed
+  A usage refusal is the vendor's own word: its plan's limit signal, the class its CLI gives the failure, or a 429
+  status on its API's answer. A failed task whose error only mentions a rate limit, a quota or the number 429 is shown as it failed
   and holds no route.
+  A push that fails while GitHub answers is sent once more, and what it says then stands; while GitHub is silent,
+  Briefy waits and sends it when GitHub answers.
 - **One loop.** The lean loop was removed. A `.briefy.json` that still says `"loop": "lean"` reads as before: the
   key is ignored, the default path runs, and `briefy doctor` says so in one line.
 - **Bigger work becomes linked tasks.** The chat lists its pieces; Briefy files them as tasks on one goal, run at once
@@ -355,13 +358,13 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
 - **A window older than its daemon still shows what it can.** A value, a card or a row this window has no name for is
   shown as it was sent, and a card of a kind it does not know can still be answered. What it cannot read at all is
   left out and counted: `2 items this version cannot show`, with the way to get the new window.
-- **A report with its summary left out keeps the rest.** The changes, decisions and findings stay on the task under
-  `no headline: the report had no summary`, and its notes name the field that was missing.
+- **A report with a field missing or wrong keeps the rest.** The agent is asked once for that field, by name. A summary
+  still left out reads `no headline: the report had no summary`, and the report's notes name what was missing.
 - **A report says where its work came from.** Under `filed`, `/report 12` names the door the work was filed through
   (your own line, the chat's hand-over of a line, an issue, a schedule, a fix Briefy filed for a conflict) and whose
   words its done-when and limits are. Briefy keeps this when the work is filed and never reads it off the brief, so a
   line that only opens the way one of Briefy's own fixes does is ordinary work. Work filed before Briefy kept it says
-  its origin is unknown.
+  its origin is unknown. Where the chat or a goal's plan wrote them, the worker and the reviewer are told so too.
 - **Worker records stay with the task.** Research notes, plans, handoffs and deferred work belong in reports or
   follow-up tasks; commits adding those records are refused. Requested product docs and assets belong in the repo.
 - **A worker that answers in prose is still checked.** A worker on an API key or a local model that ends with
@@ -590,9 +593,9 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
   task while Briefy runs there: it looks every two minutes, at every open issue under the label, files the issue, posts
   "On it" on it under your login, and its pull request closes it. An issue's words past 4,000 characters are not in the
   task's brief: the brief ends with a line saying how much of the issue is shown and where the rest is. A card or an
-  answer longer than one Slack or Telegram message arrives as several, nothing left out. Briefy keeps which task it
-  filed for an issue, so an
-  issue is filed once even after that comment is edited or deleted; an issue carrying the comment of a Briefy on another
+  answer longer than one Slack or Telegram message arrives as several, nothing left out. When Briefy restarts, both
+  connect to it again on their own, and a message that did not reach Briefy is answered with why. Briefy keeps which
+  task it filed for an issue, so an issue is filed once even after that comment is edited or deleted; an issue carrying the comment of a Briefy on another
   machine is left to that one. Where the issues or their comments cannot be read, nothing is taken and Briefy says so
   once; where the comment cannot be posted, the task still runs and Briefy says so. `/linear` works the same way on
   Linear's issues. Remove the label to stop it for one issue; `/settings issues off` stops the
@@ -639,7 +642,7 @@ Reloading the client keeps an open form's purpose, selected agent and model, cur
 | `briefy doctor` | what is ready, what is missing, and how to fix it |
 | `briefy pair` | pair your phone |
 | `briefy --host <machine>` | the cockpit on another machine's daemon |
-| `briefy say "<line>"` · `briefy mcp` | hand work to Briefy from a script or another agent |
+| `briefy say "<line>"` · `briefy mcp` | hand work to Briefy from a script or another agent; at a terminal, `say` prints what Briefy is doing until the reply |
 | `briefy login chatgpt` | Sign in with ChatGPT for Codex |
 | `briefy update` · `briefy restart` · `briefy stop` | update an installed release now (a checkout answers with its own pull line) · restart the daemon (open windows reconnect by themselves) · stop it (refused while a task holds a worker, naming it; open windows say Briefy was stopped and start it again only when you press S there) |
 | `briefy menu on` · `briefy menu off` | on a Mac, the daemon shows Briefy's mark (the b and pink cursor) in the menu bar: what it is doing, and **Stop Briefy** (asks first when work would be cut, then stops it with `--force`). The menu has no hide; `off` hides it from a terminal and `on` brings it back within seconds. Only the daemon on `~/.briefy` shows one, so a test run or a second daemon does not |
@@ -825,9 +828,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   exact text or its key (`y`, `a`, `n` on a permission card, or a row's number). Any other words are your words: on a
   permission card they refuse the call and the worker reads them, and typed to the chat or to a task they are a message,
   never a yes or a no.
-- **A long conversation stays small.** On an API key, at 60% of the model's window and never past 150,000 tokens, the
-  chat stops sending its oldest tool results while it answers; one still that big at the end of an answer starts again
-  from its own summary and the newest turns.
+- **A long conversation stays small.** On an API key, at 60% of the model's window, or at 120,000 tokens where the
+  window is not known, the chat stops sending its oldest tool results while it answers; one still that big at the end of
+  an answer starts again from its own summary and the newest turns.
 - **A task's one command outside the sandbox.** A tool that refuses to run inside any sandbox (SwiftPM, Bazel,
   `xcodebuild`) can be run by a task's worker with `briefy outside "<command>"`: one command, as you, with no sandbox,
   for up to 10 minutes. It is your card on every dial, full-auto too, even for a command that only reads, and that card

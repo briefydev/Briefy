@@ -62,14 +62,17 @@ const turnLines = (t: Turn, i: number, o: { readonly answer: boolean }): readonl
   ...(o.answer && t.said !== '' ? [`   → ${lineOf(t.said, ANSWER_CHARS)}`] : []),
 ];
 
-/** Your asks in order, each with its answer — the oldest answers left out first, where they would not all fit `room`. */
+const leftOut = (n: number): string => `(the first ${String(n)} did not fit a hand-over: ask the developer for them)`;
+/** Your asks in order, each with its answer — the oldest answers left out first, then the oldest asks, counted, where
+ *  they would not all fit `room`. */
 const dialogue = (turns: readonly Turn[], room: number): readonly string[] => {
   const asks = turns.filter((t) => !fromTheCli(t.asked));
-  for (let kept = asks.length; kept > 0; kept -= 1) {
-    const lines = asks.flatMap((t, i) => turnLines(t, i, { answer: i >= asks.length - kept }));
+  for (let cut = 0; cut - asks.length < asks.length; cut += 1) {
+    const from = Math.max(0, cut - asks.length);
+    const lines = [...(from === 0 ? [] : [leftOut(from)]), ...asks.flatMap((t, i) => (i < from ? [] : turnLines(t, i, { answer: i >= cut })))];
     if ([ASKED, ...lines].join('\n').length <= room) return lines;
   }
-  return asks.flatMap((t, i) => turnLines(t, i, { answer: false }));
+  return asks.length === 0 ? [] : [leftOut(asks.length)];
 };
 
 type BatonOf = { readonly from: string; readonly turns: readonly Turn[]; readonly claimed: string; readonly changed: string; readonly files: readonly string[]; readonly since: string; readonly note: string; readonly form?: Form };
@@ -161,7 +164,7 @@ const carriedWords = (l: Ledgered, to: SwitchOn, how: Carried): string => {
   if (how === 'chat') return `${now} · same chat`;
   if (how === 'drafted') return `${now} · its first words are in its prompt: Enter sends them`;
   if (how === 'unsaid') return `${now} · tell it to read the work`;
-  return `${now} · ${to.adapter === l.adapter ? 'same session' : 'context kept'}`;
+  return `${now} · ${to.adapter === l.adapter ? 'same session' : 'told what was asked, answered and changed so far'}`;
 };
 
 /** `s`, `/switch` or a quota card on an agent: the same agent goes on in the CLI, model and effort chosen — or why not. */

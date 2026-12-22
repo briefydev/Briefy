@@ -1,17 +1,12 @@
 // The vendors' own retries, read into one event (the owner, 2026-09-24: offline, "one line of error" and "1/10,
 // 2/10"). Every line below is one the real CLI printed with the network cut (Claude Code 2.1.281, Codex 0.149.1).
 import { describe, expect, it } from 'vitest';
-import { SPENT_PLAN } from './openai-fixture.js';
-import { claudeRetry, codexRetry, modelCapacity, UNREACHABLE, vendorClosed } from './retry.js';
+import { claudeRetry, codexRetry, UNREACHABLE, vendorClosed } from './retry.js';
 
 describe('a vendor trying again is news, never the turn’s end', () => {
-  it('recognizes model and API capacity wording without mistaking local overload or login limits for it', () => {
-    for (const error of ['Selected model is at capacity. Please try a different model.', 'model overloaded', '529 overloaded', 'API Error: overloaded', '{"type":"overloaded_error","message":"Overloaded"}', 'The service is overloaded']) expect(modelCapacity(error)).toBe(true);
-    for (const error of ['CPU overloaded', 'disk is full', '429 rate limited', SPENT_PLAN, 'invalid request', '']) expect(modelCapacity(error)).toBe(false);
-  });
   it('reads the Claude CLI’s api_retry — its count and its wait; no status is the network', () => {
-    expect(claudeRetry({ attempt: 3, max_retries: 10, retry_delay_ms: 2307, error_status: null, error: 'unknown' })).toEqual({ type: 'retry', attempt: 3, of: 10, inMs: 2307, reason: UNREACHABLE });
-    expect(claudeRetry({ attempt: 1, max_retries: 10, retry_delay_ms: 500, error_status: 529, error: 'overloaded' }).reason).toBe('the API is overloaded (529)');
+    expect(claudeRetry({ attempt: 3, max_retries: 10, retry_delay_ms: 2307, error_status: null, error: 'unknown' })).toEqual({ type: 'retry', attempt: 3, of: 10, inMs: 2307, reason: UNREACHABLE, cause: { kind: 'offline' } });
+    expect(claudeRetry({ attempt: 1, max_retries: 10, retry_delay_ms: 500, error_status: 529, error: 'overloaded' })).toMatchObject({ reason: 'the API is overloaded (529)', cause: { kind: 'capacity' } });
     expect(claudeRetry({ attempt: 1, max_retries: 10, retry_delay_ms: 500, error_status: 500, error: 'a_word_it_learns_later' }).reason).toBe('API error (500)');
   });
 
@@ -28,13 +23,9 @@ describe('a vendor trying again is news, never the turn’s end', () => {
     expect(codexRetry('Reconnecting... 1/5 (unexpected status 503 Service Unavailable)')?.reason).toBe('unexpected status 503 Service Unavailable');
     // A real error stays one: the turn ends on it.
     expect(codexRetry('You’ve hit your usage limit. Try again on the 27th.')).toBeNull();
-    // S206: a plan's usage limit riding a disconnect was sent again five times — it is the turn's end, not a retry.
-    expect(codexRetry(`Reconnecting... 1/5 (${SPENT_PLAN})`)).toBeNull();
   });
 
-  it('S206: a spent plan is no try at any count, nor a wait for the network; a lost network still is both', () => {
-    // The owner saw `can’t connect to the API · attempt 5/5`; past its last try Codex waits for the network for good.
-    for (const said of [`Reconnecting... 5/5 (${SPENT_PLAN})`, `Reconnecting... waiting for network (${SPENT_PLAN})`]) expect(codexRetry(said)).toBeNull();
+  it('reads a lost network as a try at its last count, and as a wait past it', () => {
     const lost = '(stream disconnected before completion: failed to lookup address information: nodename nor servname provided, or not known)';
     expect(codexRetry(`Reconnecting... 5/5 ${lost}`)).toEqual({ type: 'retry', attempt: 5, of: 5, inMs: null, reason: lost.slice(1, -1) });
     expect(codexRetry(`Reconnecting... waiting for network ${lost}`)).toEqual({ type: 'retry', attempt: null, of: null, inMs: null, reason: lost.slice(1, -1) });

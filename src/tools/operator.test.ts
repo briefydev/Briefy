@@ -48,7 +48,8 @@ describe('the board tool (know)', () => {
     // The model, the limits and the spend, in `/status details`' own words: no typed line carries them.
     const commands: string[] = [];
     const said = await board.invoke({}, { ...c, command: (line) => { commands.push(line); return Promise.resolve(ok('ceilings · $20 a goal')); } });
-    expect(said).toEqual({ ok: true, value: `${text}\n\nceilings · $20 a goal` });
+    expect(said.ok && typeof said.value === 'string' ? said.value.startsWith(`${text}\n\nceilings · $20 a goal\n\nevery command the user can type: `) : said).toBe(true);
+    expect(said.ok ? String(said.value).split('\n').at(-1)?.split(' ') : []).toEqual(expect.arrayContaining(['/merge', '/review', '/undo']));
     expect(commands).toEqual(['/status details']);
   });
 

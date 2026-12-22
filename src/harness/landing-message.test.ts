@@ -37,8 +37,9 @@ describe('landingMessage', () => {
   it('says in the subject what changed, never which work: a task’s own summary line, a goal’s ask, its trace last', () => {
     const summary = 'Verifier checks now wait ahead of progress-watch runs in the shared check queue\nThe queue keeps its order.';
     expect(landingMessage('2921', 'One task. Find and fix the root cause of a phase over its budget.', summary)).toBe(`Verifier checks now wait ahead of progress-watch runs\n\n${summary.replace('\n', '\n\n')}\n\nBriefy-Task: 2921`);
-    expect(landingMessage('g187', 'Fix the root cause of ghost workers. Quote the owner.', '#2651 done: Film workers end · #2652 failed: ended — /recheck g187 to judge completion again')).toBe('Fix the root cause of ghost workers\n\n- Film workers end\n\nBriefy-Task: g187');
-    expect(landingMessage('g188', 'Hold it.', 'Workers end through one event. — /recheck g188 to judge completion again')).toBe('Hold it\n\nWorkers end through one event.\n\nBriefy-Task: g188');
+    expect(landingMessage('g187', 'Fix the root cause of ghost workers. Quote the owner.', '- Film workers end')).toBe('Fix the root cause of ghost workers\n\n- Film workers end\n\nBriefy-Task: g187');
+    // A path after a dash is the worker's own words, never a Briefy command to take out.
+    expect(landingMessage('7', 'Fix it.', 'Fix 500 on profile — /users route now returns 200')).toBe('Fix 500 on profile — /users route now returns 200\n\nBriefy-Task: 7');
   });
 });
 

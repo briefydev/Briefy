@@ -6,7 +6,7 @@ import { pricedIds } from '../providers/models-fixture.js';
 import type { UsageRow } from '../memory/store.js';
 import { callsUnreported, usageLines, usageShort, usageTotals, type UsageTotals } from './spend-usage.js';
 
-type Booked = Pick<UsageRow, 'input' | 'output' | 'cacheRead' | 'cacheWrite' | 'model' | 'toolCalls' | 'cacheKnown'>;
+type Booked = Pick<UsageRow, 'input' | 'output' | 'cacheRead' | 'cacheWrite' | 'model' | 'askedModel' | 'toolCalls' | 'cacheKnown'>;
 const row = (o: Partial<Booked>): Booked => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, model: '', toolCalls: null, ...o });
 
 const totals = (rows: readonly Booked[]): UsageTotals => {
@@ -22,6 +22,13 @@ describe('the usage of some ledger rows', () => {
     row({ model: 'haiku', input: 300, output: 30, cacheRead: 0, cacheWrite: 0, toolCalls: 0 }),
     row({ model: 'opus', input: 2000, output: 200, cacheRead: 1500, cacheWrite: 0, toolCalls: 5 }),
   ];
+
+  it('keeps a row whose vendor named no model apart from the served ones, and says what it was asked for', () => {
+    const t = totals([row({ model: 'opus', output: 1 }), row({ askedModel: 'opus', output: 2 }), row({ askedModel: 'opus', output: 3 }), row({ output: 4 })]);
+    expect(t.byModel.map((m) => [m.model, m.asked, m.output])).toEqual([['', undefined, 4], ['opus', undefined, 1], ['', 'opus', 5]]);
+    expect(usageShort(t)).toContain('model not recorded · opus · opus (asked for) · 4 turns');
+    expect(usageLines(t).some((l) => l.startsWith('opus (asked for) · '))).toBe(true);
+  });
 
   it('sums every row exactly once, by kind and by the model that served it, models in name order', () => {
     const t = totals(ROUNDS);

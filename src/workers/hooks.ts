@@ -218,7 +218,7 @@ export const watchNamed = (dir: string, list: () => readonly string[] | Promise<
     for (const name of present) {
       if (seen.has(name)) continue;
       seen.add(name);
-      void handle(name);
+      void tryCatch(() => handle(name)).then((done) => { if (!done.ok) log(`${name} in ${dir} was not handled: ${done.error.message}`); });
     }
   };
   const sweep = (): void => {

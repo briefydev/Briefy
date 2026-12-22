@@ -131,7 +131,7 @@ export const reviewChanges = (store: Store, repo: string, id: string, at?: Pin):
   withListed<readonly Changed[]>(store, repo, { id, read: 'review', pin: true, ...(at === undefined ? {} : { at }) }, (_row, { files }) => Promise.resolve(ok(files)));
 
 /** A task's diff as it is shown, as git wrote it. */
-const shownDiff = async (repo: string, row: Branched, only?: string): Promise<Result<string, string>> => git(repo, ['diff', (await shownRange(repo, row)).range, ...pathsOf(only)]);
+const shownDiff = async (repo: string, row: Branched, only?: string): Promise<Result<string, string>> => git(repo, ['-c', 'core.quotePath=false', 'diff', (await shownRange(repo, row)).range, ...pathsOf(only)]);
 
 /** The hunks of a task's diff as it is shown, each with the findings a reviewer tied to it (§12 phase 4) — read off
  *  the daemon's loop (`diff-hub.ts`). */

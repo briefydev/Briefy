@@ -272,6 +272,21 @@ describe('the pieces the chat lists go out as one goal', () => {
     });
   });
 
+  it('hands the checks it names to the filing door, on the task or on the piece that turns them green, and refuses them anywhere else', async () => {
+    const [alone, goal, none] = await doorHears([
+      [{ ...brief, checks: ['test'] }, 'make the tests pass'],
+      [{ ...brief, tasks: [{ task: 'fix the tests', checks: ['test'] }, { task: 'then the docs' }] }, 'fix the tests, then the docs'],
+      [brief, 'add a shell'],
+    ]);
+    expect([alone?.checks, alone?.spec?.doneWhen]).toEqual([['test'], ['the project’s declared check `test` passes']]);
+    expect([goal?.checks, goal?.plan?.tasks.map((t) => t.checks)]).toEqual([undefined, [['test'], undefined]]);
+    expect([none?.checks, none?.spec?.doneWhen]).toEqual([undefined, []]);
+    expect(await doorHears([
+      [{ ...brief, checks: ['test'], tasks: [{ task: 'a' }, { task: 'b' }] }, 'a, then b'],
+      [{ ...brief, checks: ['test'], mode: 'investigate' }, 'why is it red'],
+    ])).toEqual([]);
+  });
+
   it('files the delegate’s fields as the done-when and constraints, each as given, beside a task kept whole', async () => {
     const h = bootHarness();
     const { file, restore } = parkedFiling(h);

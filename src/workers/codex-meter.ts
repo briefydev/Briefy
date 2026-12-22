@@ -7,27 +7,27 @@
 // A real line, 2026-10-09: `{"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":
 // {"input_tokens":14468,…},"model_context_window":258400},"rate_limits":{"primary":{"used_percent":7.0,
 // "window_minutes":300,"resets_at":1791531292},"secondary":{"used_percent":20.0,"window_minutes":10080,…},…}}}`.
-import { readdirSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { limitKey, newestLimits, type Limit, type Meter } from '../core/meter.js';
 import { attempt } from '../core/result.js';
 import { recordOf } from '../core/schema.js';
+import { writtenUnderSync } from './jail-written.js';
 import { lastOf } from './session-log.js';
 import type { MeterReading, MeterSource } from './room-meter.js';
 
 /** The newest rollout in the room's home: the session the room runs now, whatever id Codex gave it — the home is the
  *  room's alone, so nothing else writes there. */
 export const newestRollout = (home: string): string | undefined => {
-  const listed = attempt(() => readdirSync(join(home, 'sessions'), { recursive: true }));
-  const files = listed.ok ? listed.value.map(String).filter((n) => n.endsWith('.jsonl')).map((n) => join(home, 'sessions', n)) : [];
+  const files = writtenUnderSync(join(home, 'sessions')).filter((file) => file.endsWith('.jsonl'));
   const dated = files.map((file) => ({ file, at: attempt(() => statSync(file).mtimeMs) })).flatMap((f) => (f.at.ok ? [{ file: f.file, at: f.at.value }] : []));
   return dated.sort((a, b) => b.at - a.at)[0]?.file;
 };
 
 const windowSchema = z.object({ used_percent: z.number(), window_minutes: z.number().nullish(), resets_at: z.number().nullish() });
 const tokensSchema = z.object({ input_tokens: z.number().nonnegative(), cached_input_tokens: z.number().nonnegative().optional(), output_tokens: z.number().nonnegative().optional(), reasoning_output_tokens: z.number().nonnegative().optional() });
-const countSchema = z.object({
+export const countSchema = z.object({
   timestamp: z.string().optional(),
   type: z.literal('event_msg'),
   payload: z.object({
@@ -56,7 +56,7 @@ const contextIn = (info: Count['info']): Meter['context'] => {
 };
 
 /** The plan's windows, shortest first, where the line says any. */
-const limitsIn = (rates: Count['rate_limits']): readonly Limit[] | undefined => (rates === null || rates === undefined ? undefined : [...limitOf(rates.primary), ...limitOf(rates.secondary)].sort((a, b) => a.minutes - b.minutes));
+export const limitsIn = (rates: Count['rate_limits']): readonly Limit[] | undefined => (rates === null || rates === undefined ? undefined : [...limitOf(rates.primary), ...limitOf(rates.secondary)].sort((a, b) => a.minutes - b.minutes));
 
 /** Extra numbers belong to the same request as the context, never a newer limits-only event. */
 const detailOf = (info: Count['info'], timestamp: string | undefined): Partial<Meter> => {

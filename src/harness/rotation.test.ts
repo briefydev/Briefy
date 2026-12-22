@@ -67,7 +67,7 @@ describe('a hand-over to the next worker, at a person’s switch', () => {
     vi.spyOn(workerAnswer, 'headForAnswer').mockReturnValue({ stop: () => Promise.resolve() });
     standInLeg('add auth');
     const send = vi.fn(async function* (): AsyncGenerator<WorkerEvent> {
-      for (const e of send.mock.calls.length === 1 ? MODEL_MOVED : [{ type: 'error', message: capacity } satisfies WorkerEvent]) yield await Promise.resolve(e);
+      for (const e of send.mock.calls.length === 1 ? MODEL_MOVED : [{ type: 'error', message: capacity, cause: { kind: 'capacity' } } satisfies WorkerEvent]) yield await Promise.resolve(e);
     });
     const lease = {
       worker: { id: 'builder', capability: capabilityNamed('codex-native', 'plan'), send, interrupt: () => Promise.resolve(), close: () => Promise.resolve() },
@@ -78,7 +78,7 @@ describe('a hand-over to the next worker, at a person’s switch', () => {
       const { runner, acquire } = answerRunner(h, lease);
       h.bus.subscribe((e) => { if (e.type === 'task.alert' && e.kind === 'model-mismatch') void runner.switch('1', { adapter: 'codex-native', model: 'm-3' }); });
       const result = await runner.run('1', 'add auth', 'investigate');
-      expect(result).toEqual(err(expect.stringContaining(`paused gpt-6.1-sol at capacity: ${capacity}`)));
+      expect(result).toEqual({ ...err(expect.stringContaining(`paused gpt-6.1-sol at capacity: ${capacity}`)), cause: { kind: 'capacity' } });
       expect(h.store.task('1')).toMatchObject({ ok: true, value: { state: 'paused', adapter: 'codex-native', model: 'gpt-6.1-sol' } });
       expect(h.seen.flatMap((e) => e.type === 'task.alert' && e.detail.includes('at capacity: retry') ? [e.detail] : [])).toEqual([
         'gpt-6.1-sol at capacity: retry 1/3',

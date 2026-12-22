@@ -24,7 +24,7 @@
 // link and the caches its own, is what `harness/throwaway.ts` already made for a check's checkout; it is made here once.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, statSync, type Dirent } from 'node:fs';
+import { existsSync, statSync, type Dirent } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { platform } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
@@ -35,6 +35,7 @@ import { reached } from './git-pins.js';
 import { real } from './jail-paths.js';
 import { attempt, tryCatch, type Result } from '../core/result.js';
 import type { Compiled } from '../memory/compile.js';
+import { shortWritten } from './jail-written.js';
 
 const run = promisify(execFile);
 
@@ -333,8 +334,8 @@ export type Lock = { readonly file: string; readonly text: string };
 const lockOf = (dir: string): Lock | null => {
   const file = LOCKS.map((l) => join(dir, l)).find((p) => existsSync(p));
   if (file === undefined) return null;
-  const text = attempt(() => readFileSync(file, 'utf8'));
-  return text.ok ? { file, text: text.value } : null;
+  const text = shortWritten(file);
+  return text === null ? null : { file, text: String(text) };
 };
 
 /** What an install Briefy placed carries (`kept-install.ts`): the key of the lockfile it was made from, so it is known

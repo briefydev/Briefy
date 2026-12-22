@@ -8,9 +8,9 @@ import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { connect, DISCONNECTED, LOST, readLine, type Client } from './client.js';
+import { connect, DISCONNECTED, LOST, readLine, type Client, type Clocks } from './client.js';
 import { encode, lineSplitter, request } from '../core/rpc.js';
-import { HOST } from '../core/budgets.js';
+import { CLIENT, HOST } from '../core/budgets.js';
 import type { Stamped } from '../core/events.js';
 import { clientLogFrom } from '../engine/loop-fixture.js';
 import { onHost, onSocket } from '../workers/jail-fixture.js';
@@ -86,7 +86,7 @@ const beforeProbeDeadline = async (st: Stand, counts: Counted['counts']): Promis
 };
 
 /** A server on a socket of its own, its behaviour the test's: `serve` is handed every request line it reads. */
-const stand = async (serve: (socket: Socket, method: string, id: number, params: unknown) => void, behind: (() => boolean) | null = null): Promise<Stand> => {
+const stand = async (serve: (socket: Socket, method: string, id: number, params: unknown) => void, behind: (() => boolean) | null = null, clocks: Clocks = CLOCKS): Promise<Stand> => {
   const dir = await mkdtemp(join(tmpdir(), 'bcl-'));
   const path = join(dir, 's.sock');
   const seen: { readonly method: string; readonly id: number }[] = [];
@@ -106,7 +106,7 @@ const stand = async (serve: (socket: Socket, method: string, id: number, params:
     socket.on('error', () => undefined);
   });
   await once(server.listen(path), 'listening');
-  const connected = await connect(path, CLOCKS, behind);
+  const connected = await connect(path, clocks, behind);
   if (!connected.ok) throw new Error(connected.error);
   const closed: string[] = [];
   connected.value.onClose?.((reason) => closed.push(reason));
@@ -409,12 +409,32 @@ describe('connect — a daemon whose process the socket can look at', () => {
 
 // 2026-10-18: `board.list` (every task row, 9.7 MB) passed the 8 MiB request ceiling, the client dropped it whole and
 // never drew. An answer from the daemon is read up to its own ceiling.
+/** One line written a piece at a time, each once the last has drained: handed over whole, Bun moves all that is left of it
+ *  at every partial write, over a minute for this size on macOS. */
+const inPieces = async (socket: Socket, line: string): Promise<void> => {
+  const piece = 1024 * 1024;
+  for (let at = 0; at < line.length; at += piece) if (!socket.write(line.slice(at, at + piece))) await once(socket, 'drain');
+};
+
 describe('connect — an answer past the request ceiling', () => {
   onHost('reaches its caller whole', async () => {
     const big = 'x'.repeat(HOST.lineChars + 2 * 1024 * 1024);
-    const st = await stand((socket, _method, id) => socket.write(encode({ id, result: big })));
+    const st = await stand((socket, _method, id) => socket.write(encode({ id, result: big })), null, CLIENT);
     const r = await st.client.call('board.list');
     expect(r.ok && typeof r.value === 'string' ? r.value.length : 0).toBe(big.length);
+    await st.close();
+  });
+
+  onHost('past its own ceiling is said to its caller, and the next answer still lands', async () => {
+    // One answer after the other: the long one is said to its caller before the last of it is sent.
+    let sent = Promise.resolve();
+    const st = await stand((socket, method, id) => {
+      const line = encode({ id, result: method === 'board.list' ? 'x'.repeat(HOST.answerChars + 2 * 1024 * 1024) : 'fine' });
+      sent = sent.then(() => inPieces(socket, line));
+    }, null, CLIENT);
+    const r = await st.client.call('board.list');
+    expect(r.ok ? '' : r.error).toContain('was not read');
+    expect(await st.client.call('status')).toEqual({ ok: true, value: 'fine' });
     await st.close();
   });
 });

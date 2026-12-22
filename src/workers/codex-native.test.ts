@@ -39,12 +39,13 @@ import { nativeTokens } from './native-usage-fixture.js';
 import { nativeSessionAuthority } from '../harness/native-authority.js';
 import { requestTaskStop } from '../harness/task-stop.js';
 import { askThroughDir, FACTS_DIR } from './browser-asks.js';
+import { answersOf } from './hooks.js';
 import type { BrowserAccess } from './browser-tool.js';
 const watches = vi.hoisted(() => new Set<(notice: Notice) => void>());
 const listeners = vi.hoisted(() => new Set<(notice: Notice) => void>());
 const threadAsks = vi.hoisted(() => new Map<string, Answerer>());
 const calls = vi.hoisted((): { method: string; params: unknown }[] => []);
-const turnErrors = vi.hoisted((): string[] => []);
+const turnErrors = vi.hoisted((): { readonly message: string; readonly cause?: { readonly kind: 'capacity' } }[] => []);
 const problems = vi.hoisted(() => vi.fn());
 vi.mock('../providers/native-session.js', () => ({ nativeSession: vi.fn(() => Promise.resolve(ok({
   bin: '/pinned/codex', profile: '/private/profile', server: {
@@ -67,7 +68,7 @@ vi.mock('./native-slot.js', () => ({ nativeSlot: vi.fn(() => {
   const { promise: gone, resolve } = Promise.withResolvers<ExecutorExit>();
   return Promise.resolve(ok({ environment: { environmentId: 'briefy-slot-3', cwd: '/task' }, alive: () => true, gone, close: (closedBy: ExecutorCloser = 'caller') => { calls.push({ method: 'executor/closed', params: {} }); resolve({ code: 0, signal: null, closedBy, error: null, stdout: '', stderr: '', outputComplete: true }); return Promise.resolve(); } }));
 }) }));
-vi.mock('./native-turn.js', () => ({ nativeTurn: vi.fn(() => ({ interrupt: () => Promise.resolve(), async *send(): AsyncGenerator<WorkerEvent> { await Promise.resolve(); const message = turnErrors.shift(); yield message === undefined ? { type: 'text', text: 'completed' } : { type: 'error', message }; } })) }));
+vi.mock('./native-turn.js', () => ({ nativeTurn: vi.fn(() => ({ interrupt: () => Promise.resolve(), async *send(): AsyncGenerator<WorkerEvent> { await Promise.resolve(); const failed = turnErrors.shift(); yield failed === undefined ? { type: 'text', text: 'completed' } : { type: 'error', ...failed }; } })) }));
 
 const nativeRefusal = (events: readonly WorkerEvent[], text: string): void => {
   expect(events).toHaveLength(1);
@@ -78,7 +79,7 @@ const nativeRefusal = (events: readonly WorkerEvent[], text: string): void => {
 
 const accountedNativeRefusal = (events: readonly WorkerEvent[], text: string): void => {
   expect(events.map((event) => event.type)).toEqual(['usage', 'error']);
-  expect(events[0]).toEqual({ type: 'usage', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheKnown: false }, contextTokens: null, window: null, costUsd: 0, model: 'gpt-6.1-sol' });
+  expect(events[0]).toEqual({ type: 'usage', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheKnown: false }, contextTokens: null, window: null, costUsd: 0, model: null });
   nativeRefusal(events.slice(1), text);
 };
 
@@ -108,7 +109,7 @@ it.each(['fresh', 'resume', 'kept'] as const)('starts no native work for a task 
 it('reports executor authority refusal without poisoning the shared native login', async () => {
   problems.mockClear();
   const message = `${NATIVE_REFUSED.authority} Current restriction prevents new executor work.`;
-  turnErrors.push(message);
+  turnErrors.push({ message });
   const worker = nativeWorker();
   try {
     expect(await collected(worker.send('work'))).toEqual([{ type: 'error', message }]);
@@ -225,8 +226,8 @@ it('preserves admitted facts replies and refuses later browser/device requests u
   const events = worker.send('work')[Symbol.asyncIterator]();
   try {
     await firstText(events);
-    await vi.waitFor(() => { expect(existsSync(join(dir, 'browser-pending.answer.json'))).toBe(true); });
-    expect(readFileSync(join(dir, 'browser-pending.answer.json'), 'utf8')).toBe('observed browser call');
+    await vi.waitFor(() => { expect(existsSync(join(answersOf(dir), 'browser-pending.answer.json'))).toBe(true); });
+    expect(readFileSync(join(answersOf(dir), 'browser-pending.answer.json'), 'utf8')).toBe('observed browser call');
     expect(access.browser).toHaveBeenCalledTimes(1);
     allowed = false;
     await refusedFactsReplies(dir, (reply) => {
@@ -606,7 +607,7 @@ it.each(['thread not found', 'unknown method thread/resume'])('returns a failed 
 
 it('keeps direct-send missing-report cards while letting the harness recover capacity', async () => {
   calls.length = 0; problems.mockClear();
-  turnErrors.push(NO_REPORT, 'Selected model is at capacity. Please try a different model.', 'model overloaded', 'invalid request');
+  turnErrors.push({ message: NO_REPORT }, { message: 'Selected model is at capacity. Please try a different model.', cause: { kind: 'capacity' } }, { message: 'model overloaded', cause: { kind: 'capacity' } }, { message: 'invalid request' });
   const worker = codexNativeAdapterFor('gpt-x').spawn(rawSpawn({ cwd: '/task', onPermission: () => Promise.resolve('allow') }));
   const errors: string[] = [];
   try {
@@ -634,7 +635,7 @@ it.each([false, true])('attaches bounded metadata without message text to native
     { method: 'turn/completed', params: { turn: { id: 't1', status: 'completed' } } },
   ];
   async function* notices(): AsyncGenerator<Notice> { await Promise.resolve(); for (const frame of frames) yield frame; }
-  const events = await collected(nativeWorkerEvents(notices(), { turnId: 't1', model: null, before: null, resumed }, () => undefined));
+  const events = await collected(nativeWorkerEvents(notices(), { turnId: 't1', asked: null, before: null, resumed }, () => undefined));
   const failure = events.find((event) => event.type === 'error');
   expect(failure).toMatchObject({ message: NO_REPORT });
   if (failure?.type !== 'error' || failure.diagnostic === undefined) throw new Error('missing turn-end evidence');
@@ -676,7 +677,7 @@ it.each(['committed', 'empty', 'base failed', 'checks failed', 'answer', 'checkp
   const declared = vi.spyOn(checks, 'taskChecks').mockResolvedValue(ending === 'checks failed' ? err('checks read failed') : ok({ ref: 'base', checks: [] }));
   const harness = bootHarness();
   expect(harness.store.ensureTask('1', 'native missing report', 'implement').ok).toBe(true);
-  problems.mockClear(); turnErrors.push(NO_REPORT);
+  problems.mockClear(); turnErrors.push({ message: NO_REPORT });
   const worker = nativeWorker();
   const lease = {
     worker, adapter: 'codex-native' as const, model: null, taskId: '1', mode: 'implement' as const,
@@ -722,31 +723,26 @@ it('preserves revoked authority when turn/start fails after executor loss', asyn
   expect(close).toHaveBeenCalledExactlyOnceWith('turn-start-failed');
 });
 
-it('keeps the executor on capacity refusal and includes its exit evidence on other start errors', async () => {
+it('closes the executor on a turn it refused to start, and includes its exit evidence', async () => {
   const { nativeTurn } = await vi.importActual<typeof import('./native-turn.js')>('./native-turn.js');
   const { promise: gone, resolve: ended } = Promise.withResolvers<ExecutorExit>();
-  const close = vi.fn(() => {
+  const close = vi.fn<(by?: string) => Promise<void>>(() => {
     ended({ code: null, signal: 'SIGTERM', closedBy: 'turn-start-failed', error: null, stdout: '', stderr: 'executor final line', outputComplete: true });
     return Promise.resolve();
   }), starts: unknown[] = [];
-  let error = 'Selected model is at capacity. Please try a different model.';
   const server: AppServer = {
     alive: () => true, watch: () => () => undefined, asks: () => () => undefined, listen: () => () => undefined,
-    call: (_method, params) => { starts.push(params); return Promise.resolve(err(error)); },
+    call: (_method, params) => { starts.push(params); return Promise.resolve(err('invalid request')); },
   };
   const lease = { server, id: 'same-thread', slot: { url: '', token: '', environment: { environmentId: 'same-slot', cwd: '/task' }, alive: () => true, gone, close } };
   const errors: string[] = [];
   for (const model of ['gpt-6.1-sol', 'gpt-6-sol']) {
     const turn = nativeTurn(lease, { model, effort: 'high', fast: false, before: null, saved: () => undefined });
     for await (const event of turn.send('continue')) { errors.push(event.type === 'error' ? event.message : 'unexpected event'); }
-    expect(close).toHaveBeenCalledTimes(model === 'gpt-6.1-sol' ? 0 : 1);
-    error = 'invalid request';
   }
-  expect(errors).toEqual([
-    'Selected model is at capacity. Please try a different model.',
-    'invalid request\nExecutor exit: {"code":null,"signal":"SIGTERM","closedBy":"turn-start-failed","error":null,"stdout":"","stderr":"executor final line","outputComplete":true}',
-  ]);
-  expect(close).toHaveBeenCalledExactlyOnceWith('turn-start-failed');
+  const said = 'invalid request\nExecutor exit: {"code":null,"signal":"SIGTERM","closedBy":"turn-start-failed","error":null,"stdout":"","stderr":"executor final line","outputComplete":true}';
+  expect(errors).toEqual([said, said]);
+  expect(close.mock.calls).toEqual([['turn-start-failed'], ['turn-start-failed']]);
   expect(starts).toEqual([
     expect.objectContaining({ threadId: 'same-thread', model: 'gpt-6.1-sol', environments: [lease.slot.environment] }),
     expect.objectContaining({ threadId: 'same-thread', model: 'gpt-6-sol', environments: [lease.slot.environment] }),
@@ -1002,10 +998,10 @@ it.each(['refused', 'thrown'])('starts no replacement after %s lease retirement 
 });
 
 it.each([
-  { name: 'capacity', reason: CAPACITY, started: false, stop: false, interrupts: 1, error: CAPACITY },
-  { name: 'network', reason: 'service unavailable', started: false, stop: false, interrupts: 0, error: null },
-  { name: 'answered', reason: CAPACITY, started: true, stop: false, interrupts: 0, error: null },
-  { name: 'cancelled', reason: CAPACITY, started: false, stop: true, interrupts: 1, error: 'interrupted' },
+  { name: 'capacity', reason: CAPACITY, info: 'serverOverloaded', started: false, stop: false, interrupts: 1, error: { message: CAPACITY, cause: { kind: 'capacity' } } },
+  { name: 'network', reason: 'service unavailable', info: 'other', started: false, stop: false, interrupts: 0, error: null },
+  { name: 'answered', reason: CAPACITY, info: 'serverOverloaded', started: true, stop: false, interrupts: 0, error: null },
+  { name: 'cancelled', reason: CAPACITY, info: 'serverOverloaded', started: false, stop: true, interrupts: 1, error: { message: 'interrupted' } },
 ])('drains a selected model’s capacity wait through recovery, preserving other turns: $name', async (c) => {
   const { nativeTurn } = await vi.importActual<typeof import('./native-turn.js')>('./native-turn.js');
   vi.mocked(openTurn).mockImplementationOnce(nativeTurn).mockImplementationOnce(nativeTurn);
@@ -1018,16 +1014,16 @@ it.each([
     const first = events.next();
     await vi.waitFor(() => { expect(worker.vendorWait?.()).toMatchObject({ model: 'gpt-6.1-sol' }); });
     const reason = c.reason;
-    emit({ method: 'error', params: { turnId: 't1', willRetry: true, error: { message: reason } } });
+    emit({ method: 'error', params: { turnId: 't1', willRetry: true, error: { message: reason, codexErrorInfo: c.info } } });
     expect((await first).value).toMatchObject({ type: 'retry', reason });
-    emit({ method: 'error', params: { turnId: 't1', willRetry: true, error: { message: reason } } });
+    emit({ method: 'error', params: { turnId: 't1', willRetry: true, error: { message: reason, codexErrorInfo: c.info } } });
     if (c.started) emit({ method: 'item/started', params: { item: { id: 'r1', type: 'reasoning' } } });
     expect(await worker.retarget?.('gpt-6-sol')).toEqual(ok('gpt-6-sol'));
     expect(calls.filter((call) => call.method === 'turn/interrupt')).toHaveLength(c.interrupts);
     if (c.stop) await worker.interrupt();
     if (c.interrupts === 0) finish();
     const rest = await collected({ [Symbol.asyncIterator]: () => events });
-    expect(rest.filter((event) => event.type === 'error')).toEqual(c.error === null ? [] : [{ type: 'error', message: c.error }]);
+    expect(rest.filter((event) => event.type === 'error')).toEqual(c.error === null ? [] : [{ type: 'error', ...c.error }]);
     expect(rest.filter((event) => event.type === 'usage')).toHaveLength(1);
     if (!c.stop) expect(problems).not.toHaveBeenCalled();
     const following = collected(worker.send('continue'));
@@ -1202,12 +1198,12 @@ it('does not adopt old facts when a worker id is reused with a new native assign
 
 it('overrides a resumed thread environment with each new executor assignment', async () => {
   const { nativeTurn } = await vi.importActual<typeof import('./native-turn.js')>('./native-turn.js');
-  const call = vi.fn<AppServer['call']>(() => Promise.resolve(err('Selected model is at capacity. Please try a different model.')));
+  const call = vi.fn<AppServer['call']>(() => Promise.resolve(err('invalid request')));
   const server = scriptedNativeServer({ call });
   for (const environmentId of ['prior-executor', 'new-executor']) {
-    const slot = { url: '', token: '', environment: { environmentId, cwd: '/task' }, alive: () => true, gone: Promise.withResolvers<ExecutorExit>().promise, close: () => Promise.resolve() };
+    const slot = { url: '', token: '', environment: { environmentId, cwd: '/task' }, alive: () => true, gone: Promise.resolve<ExecutorExit>({ code: 0, signal: null, closedBy: 'turn-start-failed', error: null, stdout: '', stderr: '', outputComplete: true }), close: () => Promise.resolve() };
     const turn = nativeTurn({ server, id: 'saved-thread', slot }, { model: 'gpt-6.1-sol', effort: 'high', fast: false, before: null, resumed: true, saved: () => undefined });
-    nativeRefusal(await collected(turn.send('continue')), 'Selected model is at capacity');
+    nativeRefusal(await collected(turn.send('continue')), 'invalid request');
   }
   expect(call.mock.calls).toEqual([
     ['turn/start', expect.objectContaining({ threadId: 'saved-thread', environments: [{ environmentId: 'prior-executor', cwd: '/task' }] })],

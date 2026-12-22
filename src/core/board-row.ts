@@ -34,6 +34,8 @@ export const boardRow = z.object({
   workerId: z.string().nullable(),
   adapter: z.string().nullable(),
   model: z.string().nullable(),
+  /** Its last answer's vendor named no model, so `model` is what it was asked for; absent where one was named, and from an older daemon. */
+  modelUnnamed: z.literal(true).optional().catch(undefined),
   contextTokens: z.number(),
   costUsd: z.number(),
   lastAction: z.string(),

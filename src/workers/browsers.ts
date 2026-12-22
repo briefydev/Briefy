@@ -45,14 +45,12 @@ export type BrowsersOptions = {
   readonly open?: typeof openBrowserSession;
   /** What a goal on the paired Chrome runs with (T5); absent — a test's pool — and `goals()` is null. */
   readonly seed?: GoalSeed;
-  /** Whether this task holds a page at all, past its mode; absent, every mode that holds one does. */
-  readonly holds?: (task: { readonly brief: string; readonly mode: string }) => boolean;
 };
 
 type Channels = Pick<SpawnOptions, 'onPermission' | 'onAsk'>;
 /** The one place the two answers a goal needs are made from a worker's channels: a card allowed is one the gate
  *  did not refuse; a question answered with nothing is no answer. */
-const answersOn = (channels: Channels, signal?: AbortSignal): Pick<GoalDeps, 'card' | 'question'> & Required<Pick<GoalDeps, 'choose'>> => ({ card: async (req) => denialOf(await channels.onPermission(req, signal)) === null, question: (what) => channels.onAsk(what, [], signal), choose: (what, options) => channels.onAsk(what, options, signal) });
+const answersOn = (channels: Channels, signal?: AbortSignal): Pick<GoalDeps, 'card' | 'question'> & Required<Pick<GoalDeps, 'choose'>> => ({ card: async (req) => denialOf(await channels.onPermission(req, signal)) === null, question: (what) => channels.onAsk(what, [], signal, 'owner'), choose: (what, options) => channels.onAsk(what, options, signal) });
 /** The goal's model doors, on the task's own worker: a cancelled goal cannot submit another decision into a newer drive
  *  while its old work unwinds. */
 const driveSeed = (worker: WorkerDrive, signal?: AbortSignal): Pick<GoalDeps, 'signal' | 'once' | 'cheap' | 'zoom'> => {
@@ -110,7 +108,7 @@ export const createBrowsers = (o: BrowsersOptions): Browsers => {
   });
   const forTask = async (taskId: string): Promise<Result<BrowserSession, string> | null> => {
       const task = heldTask(taskId);
-      if (task === null || !HOLDS.has(task.mode) || o.holds?.(task) === false) return null;
+      if (task === null || !HOLDS.has(task.mode)) return null;
       if (!sessions.has(taskId) && !(await installed())) return null;
       // Read after the wait: two acts at once share the first one's opening, never a second browser.
       const kept = sessions.get(taskId);
@@ -123,7 +121,7 @@ export const createBrowsers = (o: BrowsersOptions): Browsers => {
   const seedFor = (taskId: string, channels: Channels, signal?: AbortSignal): (GoalSeed & Pick<GoalDeps, 'card' | 'question' | 'mode' | 'caller' | 'signal' | 'once' | 'cheap' | 'zoom'> & Required<Pick<GoalDeps, 'choose'>>) | null => {
     const task = heldTask(taskId);
     // The task is the caller (T42): its own tab, its own lane, beside the other tasks' and the front's.
-    if (task === null || o.seed === undefined || !HOLDS.has(task.mode) || o.holds?.(task) === false) return null;
+    if (task === null || o.seed === undefined || !HOLDS.has(task.mode)) return null;
     const seed = o.seed;
     const drive = driveSeed(driveFor(taskId), signal);
     return { ...seed, ...drive, memory: (origin) => seed.memory(origin, taskId), ...answersOn(channels, drive.signal), mode: task.mode, caller: callerOf(taskId) };

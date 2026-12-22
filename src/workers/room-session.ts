@@ -7,11 +7,12 @@
 //   `assistant` rows its text and `tool_use` blocks, each row with an ISO `timestamp`.
 // - Codex: `<home>/sessions/YYYY/MM/DD/rollout-…-<session>.jsonl`; `response_item` rows hold `message`s (user and
 //   assistant), `function_call` / `custom_tool_call` and their `…_output`s.
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { paths } from '../core/paths.js';
 import { isObject } from '../core/schema.js';
 import { targetOf } from './describe.js';
+import { wholeWritten } from './jail-written.js';
 
 /** One line of the conversation: `you` sent it, it `said`, it ran a `tool`, a tool's `result` came back. */
 type SessionEntry = {
@@ -186,7 +187,7 @@ export const sessionRead = async (found: { readonly file: string; readonly codex
   const now = await stat(found.file);
   let kept = read.get(found.file);
   if (kept?.size !== now.size || kept.mtime !== now.mtimeMs) {
-    const text = await readFile(found.file, 'utf8');
+    const text = String(await wholeWritten(found.file, Infinity));
     kept = { size: now.size, mtime: now.mtimeMs, entries: found.codex ? codexEntries(text) : claudeEntries(text) };
     read.set(found.file, kept);
   }

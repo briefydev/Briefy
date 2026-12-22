@@ -98,9 +98,9 @@ describe('rowsOf', () => {
       { id: '2', state: 'running', brief: 'running one' },
     ] });
     expect(rowsOf('junk')).toEqual({ rows: [] });
-    // Past the last few finished, the panel is told how many there are: only three of them are rows.
+    // Past the last few finished, the panel is told how many of how many they are.
     const many = rowsOf([...Array.from({ length: 5 }, (_, i) => ({ ...BOARD[0], id: `d${String(i)}` })), ...BOARD.slice(1)]);
-    expect([many.rows.map((r) => r.id), many.finished]).toEqual([['d2', 'd3', 'd4', '2'], 5]);
+    expect([many.rows.map((r) => r.id), many.finished]).toEqual([['d2', 'd3', 'd4', '2'], { shown: 3, total: 5 }]);
   });
 
   it('keeps older and fact-bearing board rows compatible across every g144 reader', async () => {
@@ -228,6 +228,25 @@ describe('panelDoor', () => {
     await tick(150);
     expect(c.calls.filter((x) => x.method === 'board.list')).toHaveLength(1);
     expect(p.said.at(-1)).toEqual({ type: 'rows', rows: [{ id: '2', state: 'verifying', brief: 'running one' }] });
+  });
+
+  it.each([['kept row by row', { hello: { wire: 1, build: 'b', capabilities: ['rows'] } }], ['read per burst', {}]])('lists as many finished tasks as the panel asked for, from then on, on a board %s', async (_, hello) => {
+    const many = Array.from({ length: 5 }, (_task, i) => ({ ...BOARD[0], id: `d${String(i)}`, at: i }));
+    const { c, p } = await onDaemon({ 'board.list': many, ...hello });
+    const last = (): unknown => { const said = p.said.at(-1); return [Array.isArray(said?.['rows']) ? said['rows'].length : null, said?.['finished']]; };
+    expect(last()).toEqual([3, { shown: 3, total: 5 }]);
+    p.speak({ type: 'finished', rows: 4 });
+    await tick();
+    expect(last()).toEqual([4, { shown: 4, total: 5 }]);
+    c.emit({ type: 'task.dismissed', taskId: 'x', ...stamp });
+    const newest = boardResult.parse(many)[4];
+    if (newest === undefined) throw new Error('the board fixture holds five rows');
+    c.emit({ type: 'task.row', taskId: 'd4', row: newest, ...stamp });
+    await tick(150);
+    expect(last()).toEqual([4, { shown: 4, total: 5 }]);
+    p.speak({ type: 'finished', rows: 24 });
+    await tick();
+    expect(last()).toEqual([5, undefined]);
   });
 
   it('a line typed is turn.run, a button is question.answer, an error comes back as a line', async () => {

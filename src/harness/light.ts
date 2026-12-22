@@ -31,13 +31,9 @@ export const DEFAULT_REPO_POLICY: RepoPolicy = 'balanced';
 /** Text from the declaration narrowed to a policy we have (R9: parse, never cast). */
 export const asRepoPolicy = (text: string): RepoPolicy | null => REPO_POLICIES.find((p) => p === text) ?? null;
 
-/** Verbs that ask for the network without naming a page. A URL or localhost is `core/intent.ts` `reachesOutward`'s,
- *  and a browser is the `browse` mode's. */
-const NETWORK = /\b(curl|wget|download|upload|publish|deploy|scrape|crawl|webhook|npm (i|install|ci|publish)|yarn add|pnpm add|pip install|brew install|go get|cargo add|git (push|pull|clone|fetch))\b/iu;
-
 /** Does this task need anything beyond the machine? A browse task by definition; anything naming a URL or
- *  localhost; anything asking for the network in words. A light worker's jail denies all three. */
-export const needsOutward = (spec: string, mode: string): boolean => mode === 'browse' || reachesOutward(spec) || NETWORK.test(spec);
+ *  localhost. A light worker's jail denies both; a task that turns out to need more is taken over (`relight.ts`). */
+export const needsOutward = (spec: string, mode: string): boolean => mode === 'browse' || reachesOutward(spec);
 
 export type LightAsk = { readonly spec: string; readonly mode: string; readonly policy: RepoPolicy };
 

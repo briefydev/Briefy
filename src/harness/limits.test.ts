@@ -419,7 +419,7 @@ describe('a vendor that says not yet', () => {
           }
           yield toolEvent('Read', { file_path: 'a.txt' });
           yield { type: 'quota', status: 'rejected', utilization: 1, resetsAt: Date.now() + RESETS_IN_MS, window: 'five_hour' };
-          yield { type: 'error', message: "You've hit your session limit · resets 2:30pm (Asia/Calcutta)" };
+          yield { type: 'error', message: "You've hit your session limit · resets 2:30pm (Asia/Calcutta)", cause: { kind: 'limit', resetsAt: Date.now() + RESETS_IN_MS } };
         },
     );
     const { b, seen } = await observe(limited);

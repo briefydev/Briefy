@@ -62,8 +62,8 @@ describe('the deck', () => {
       { taskId: '5', state: 'failed', waiting: false, goalId: 'g1', brief: 'Read the code and plan goal g1' },
     ];
     expect(deckItems('#4', { ...input, rows: legacy })).toMatchObject([{ label: '#4', insert: '@4' }]);
-    expect(deckItems('#5', { ...input, rows: [...rows, ...legacy] })).toMatchObject([{ label: 'Plan · Retry tests', insert: '@5' }]);
-    expect(argumentItems('/resume #5', { ...input, rows: [...rows, ...legacy] })).toMatchObject([{ label: 'Plan · Retry tests', insert: '/resume 5' }]);
+    expect(deckItems('#5', { ...input, rows: [...rows, ...legacy] })).toMatchObject([{ label: 'Read the code and plan goal g1', insert: '@5' }]);
+    expect(argumentItems('/resume #5', { ...input, rows: [...rows, ...legacy] })).toMatchObject([{ label: 'Read the code and plan goal g1', insert: '/resume 5' }]);
     // F-e59 ledger: e59-01's twoWays (M13.8) keeps every command and its exact
     // empty-row/file fixture, limit 100, here; the standalone Deck loop is duplicate.
     const commands = deckItems('', { rows: [], files: [], limit: 100 }).map((d) => d.label);

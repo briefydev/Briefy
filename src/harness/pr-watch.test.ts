@@ -393,8 +393,8 @@ const failingGit = (verb: string, words: string) => {
   return { spy, ran: () => tried };
 };
 const BAD_GATEWAY = 'The requested URL returned error: 502';
-/** How often a push is sent while its remote answers a fetch and drops the push. */
-const PUSH_ATTEMPTS = 20;
+/** GitHub itself up, whatever one call of it did. */
+const ANSWERING = { everyMs: 0, probe: () => Promise.resolve(true) };
 
 const expectRecordedRepair = (s: Ready, id: string): void => {
   expect(requiredPr(s).fixing).toBe('');
@@ -467,7 +467,7 @@ const stand = async (o: { readonly auto?: boolean; readonly answer?: string; rea
   const said = prLines(bus);
   expect((await prTask({ store: r.store, bus, gh }, r.repo, r.id)).ok).toBe(true);
   const started: string[] = [];
-  const deps: PrWatchDeps = { store: r.store, bus, asker: card.asker, curator: createCurator(r.store, bus, r.repo), cwd: r.repo, repo: r.repo, auto: () => o.auto ?? true, start: (id) => { started.push(id); }, gh, everyMs: 3_600_000, ...(o.publishing === undefined ? {} : { publishing: o.publishing }) };
+  const deps: PrWatchDeps = { store: r.store, bus, asker: card.asker, curator: createCurator(r.store, bus, r.repo), cwd: r.repo, repo: r.repo, auto: () => o.auto ?? true, start: (id) => { started.push(id); }, gh, net: ANSWERING, everyMs: 3_600_000, ...(o.publishing === undefined ? {} : { publishing: o.publishing }) };
   const watch = createPrWatch(deps);
   return { ...r, bus, h, watch, started, said, cards: card.cards, deps };
 };
@@ -936,7 +936,7 @@ describe('the PR watch, on full-auto', () => {
       const selected = stage === 'readback' ? args.includes('--paginate') : args.some((arg) => arg.startsWith('Fixed in'));
       return !waiting && unreachable && selected ? Promise.resolve(err('Could not resolve host: github.com')) : s.deps.gh(cwd, args);
     };
-    const deps = { ...s.deps, gh };
+    const deps = { ...s.deps, gh, net: { everyMs: 0, probe: () => Promise.resolve(!unreachable) } };
     const notices = (): readonly string[] => s.said.filter((line) => line.includes(`fix #${id} could not land`));
     const expected = waiting ? { notices: 1, fixing: `landing:${id}`, replies: 1 } : { notices: 0, fixing: '', replies: 0 };
     let watch = createPrWatch(deps);
@@ -963,11 +963,11 @@ describe('the PR watch, on full-auto', () => {
   });
 
   it.each([
-    { kind: 'refusal that says nothing', words: "failed to push some refs to 'https://github.com/o/r.git'", spent: 0, sent: 1 },
-    { kind: 'refusal that names a ref lock', words: '! [remote rejected] feat/x -> feat/x (cannot lock ref)', spent: 0, sent: 1 },
-    { kind: 'dropped connection', words: BAD_GATEWAY, spent: PUSH_ATTEMPTS - 1, sent: 2 },
-    { kind: 'network word on a remote that answers', words: 'connect ECONNREFUSED 127.0.0.1:5432', spent: PUSH_ATTEMPTS, sent: 1 },
-  ])('stops at a push hook’s $kind, and never sends it without bound', async ({ words, spent, sent }) => {
+    { kind: 'refusal that says nothing', words: "failed to push some refs to 'https://github.com/o/r.git'", spent: 0, sent: 2 },
+    { kind: 'refusal that names a ref lock', words: '! [remote rejected] feat/x -> feat/x (cannot lock ref)', spent: 0, sent: 2 },
+    { kind: 'dropped connection', words: BAD_GATEWAY, spent: 0, sent: 2 },
+    { kind: 'network word on a remote that answers', words: 'connect ECONNREFUSED 127.0.0.1:5432', spent: 1, sent: 1 },
+  ])('stops at a push hook’s $kind after one more try', async ({ words, spent, sent }) => {
     const { s, id } = await replyReady();
     expect(s.store.keepPr(s.id, { tries: { [`push:${id}`]: spent } }).ok).toBe(true);
     const { spy, ran } = failingGit('push', words);
@@ -988,8 +988,9 @@ describe('the PR watch, on full-auto', () => {
       pendingRepair(s, id);
     const gitRun = results.git;
     const interrupt = vi.spyOn(results, 'git').mockImplementation((cwd, args) => args[0] === 'push'
-      ? Promise.reject(new Error('Could not resolve host: github.com (interrupted before pushing the reservation)')) : gitRun(cwd, args));
-    let watch = s.watch;
+      ? Promise.resolve(err('interrupted before pushing the reservation')) : gitRun(cwd, args));
+    let watch = createPrWatch({ ...s.deps, net: { everyMs: 0, probe: () => Promise.resolve(false) } });
+    await s.watch.stop();
     try {
       await watch.tick();
       const pending = kept(s)?.seen.find((mark) => mark.startsWith(`publishing:${id}:`));
@@ -1292,6 +1293,8 @@ describe('the PR watch, on full-auto', () => {
       } else {
         await fixLands(s, fixId, [], pr.pushed);
       }
+      // GitHub answers, so a push it did not take is sent once more on the next look.
+      if (failure === 'push rejection') { await expect.poll(() => kept(s)?.tries[`push:${fixId}`], { timeout: LANDED_MS }).toBe(1); await s.watch.tick(); }
       await expect.poll(() => s.said.find((line) => line.includes(`fix #${fixId} did not push`)), { timeout: LANDED_MS }).toContain(reason);
       expect(kept(s)).toMatchObject({ state: 'stopped', pushed: pr.pushed, fixing: '' });
       expect(kept(s)?.seen.some((mark) => mark.startsWith(`publishing:${fixId}:`))).toBe(false);

@@ -73,15 +73,6 @@ const fixableIn = <F extends Finding>(findings: readonly F[]): readonly F[] => b
 /** A claim or a path as a row can hold it — never a fix brief's: the worker sent to fix a blocker reads it whole (S41). */
 export const clip = (text: string): string => (text.length <= REVIEW.claimChars ? text : `${text.slice(0, REVIEW.claimChars)}…`);
 
-/** How a fix task's line opens, after a review — and, on a row an earlier version filed, after its fix's re-check. One
- *  spelling (R7): the line is built here, and `isFixLine` reads both back — the worker model's `auto` puts a fix round on
- *  opus by it. */
-const AFTER_REVIEW = 'Fix what the review of task #';
-const AFTER_FIX = 'Fix what still stands after fix #';
-
-/** Is this a fix task's line — its brief, spec and all? `briefLine` puts the task first, so a fix's line starts with its opening. */
-export const isFixLine = (line: string): boolean => line.startsWith(AFTER_REVIEW) || line.startsWith(AFTER_FIX);
-
 /** What the fix worker is asked: exactly the blockers, on the branch they were found on — and every constraint
  *  the original task was given. A fix task is a *rewrite* of an ask, and it used to subtract: the developer's
  *  typed "do not touch the fixtures" reached the worker, the reviewer and no further, so the model sent to fix
@@ -99,7 +90,7 @@ export const fixLineOf = (reviewed: Pick<TaskRow, 'id' | 'brief'>, blockers: rea
   // nowhere the worker could read. The task segment is never dropped from a brief, so what is written here arrives.
   // This is the task's one fix round: each blocker's check is run after it, and what it leaves is a note.
   const framed: Intent = {
-    task: [`${AFTER_REVIEW}${reviewed.id} found. This is its one fix round. Blockers:`, ...fixableIn(blockers).map((f) => `- ${f.path}:${String(f.line)} ${f.claim}${checkLine(f.check)}`)].join('\n'),
+    task: [`Fix what the review of task #${reviewed.id} found. This is its one fix round. Blockers:`, ...fixableIn(blockers).map((f) => `- ${f.path}:${String(f.line)} ${f.claim}${checkLine(f.check)}`)].join('\n'),
     constraints: ['change only what these findings require'],
     // The 17-job matrix, 2026-11-30: "existing tests still pass", added here, was no outcome the person asked for; a test
     // that failed before the work contradicted their "plain output unchanged", and the worker stopped on a card. The

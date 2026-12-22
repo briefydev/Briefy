@@ -17,7 +17,7 @@ import { LEFT_BEHIND, pendingJob, SHORT_REVIEW, type JobInput, type ShortJobRequ
 import { quickReview, requestIn, reviewRequest, runReturned, untaken } from './job-request.js';
 import { awaitReviewer, originalReviewer, reviewerRefusal } from './reviewer-answer.js';
 import { ASIDE, spentOnTask } from './spend.js';
-import { isFrom } from '../memory/work-origin.js';
+import { isFrom, writtenBy } from '../memory/work-origin.js';
 import { newestVerdict, onBaseOf } from './nothing-ran.js';
 import { testsSaid } from './test-files.js';
 import { pinnedNote } from '../workers/check-files.js';
@@ -75,7 +75,7 @@ export const reviewLineOf = (row: Pick<TaskRow, 'id' | 'brief' | 'base' | 'origi
     ...settledScope(row.id, at.owner),
     // What the task made leads, beside the owner's words: the reviewer compares the two first (`core/made.ts madeForReview`).
     ...(at.kept === undefined || at.kept === '' ? [] : [at.kept]),
-    ...clausesOf(asked, spec),
+    ...clausesOf(asked, spec), ...writtenBy(row.origin, asked),
     ...line.split('\n').filter((l) => l.startsWith('Scope:')),
     // The spec ends here and the review job begins (`spec.ts REVIEW_HEAD`): the brief caps only the spec above it.
     ...(spec === '' ? [] : [reviewedSpec(spec, asked.doneWhen), REVIEW_HEAD]),
@@ -181,9 +181,8 @@ const answerOf = (store: Store, id: string, wrote: string, answer: 'notes' | 'fi
   return notes.ok ? ok({ text: notes.value, by }) : notes;
 };
 
-const SHORT_JOB = SHORT_REVIEW;
 /** Bounded jobs return their JSON to the waiting caller, which alone files the combined verdict. */
-export const shortReview = (row: Pick<TaskRow, 'brief'>): boolean => row.brief.includes(`\n\n${SHORT_JOB} `);
+export const shortReview = (row: Pick<TaskRow, 'brief'>): boolean => row.brief.includes(`\n\n${SHORT_REVIEW} `);
 
 /** Full sessions publish their refusal on the reviewed row; bounded jobs return it to their waiting caller. */
 export const refusedReview = (store: Store, event: Stamped): { readonly of: string; readonly id: string; readonly why: string } | null => {
@@ -260,7 +259,7 @@ const inSession = (d: SessionDeps, job: ReviewerJob, brief: string): Promise<Ans
 /** Findings share one report, each must-fix with its check; the caller runs a check only after its fix round. */
 const briefFor = (job: ReviewerJob, prompt: string, tokens: number): string => job.replay?.originalRequest ?? [
   prompt,
-  `${SHORT_JOB} Read only the supplied evidence; ${job.proof === true ? 'return test source and focused commands in the requested JSON. Briefy saves and runs those tests in an isolated writable scratch checkout and returns the source and result as evidence; do not write into the reviewed checkout or execute commands yourself' : 'return findings in one report, each must-fix with its check; do not edit files, run checks, or start another review'}. Keep the answer within ${String(tokens)} output tokens.`,
+  `${SHORT_REVIEW} Read only the supplied evidence; ${job.proof === true ? 'return test source and focused commands in the requested JSON. Briefy saves and runs those tests in an isolated writable scratch checkout and returns the source and result as evidence; do not write into the reviewed checkout or execute commands yourself' : 'return findings in one report, each must-fix with its check; do not edit files, run checks, or start another review'}. Keep the answer within ${String(tokens)} output tokens.`,
   job.answer === 'findings'
     ? 'Return one report with the requested findings in report.findings, each blocker and must-fix with its check. Use notes for reasoning, not for the findings JSON. An explicit empty findings list is a clean verdict after reviewing the evidence; confidence may be omitted or null.'
     : 'Return a report with a short summary and the exact requested JSON answer encoded in notes. Use findings: [] on the outer report; the caller reads the answer in notes.',

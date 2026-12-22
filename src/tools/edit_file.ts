@@ -21,17 +21,30 @@ const placeOf = async (cwd: string, path: string): Promise<Result<string, string
 /** How many times `piece` stands in `text`. */
 const timesIn = (text: string, piece: string): number => text.split(piece).length - 1;
 
-type Change = { readonly path: string; readonly old: string; readonly new: string };
+type Piece = { readonly old: string; readonly new: string };
+type Change = Piece & { readonly path: string; readonly more: readonly Piece[] };
 
-/** The file's text with the change made, or why it cannot be: a new file that is there already, a piece of text that
+/** `text` with one piece of it replaced, or why that piece names no one place. */
+const replaced = (path: string, text: string, piece: Piece): Result<string, string> => {
+  if (piece.old === '') return err('`old` is empty: name the text to replace');
+  const times = timesIn(text, piece.old);
+  if (times === 1) return toolOk(text.replace(piece.old, () => piece.new));
+  return err(times === 0 ? `\`old\` does not stand in ${path}: read it again and copy the text exactly` : `\`old\` stands ${String(times)} times in ${path}: give more of the text around it, so it names one place`);
+};
+
+/** The file's text with every change made, or why it cannot be: a new file that is there already, a piece of text that
  *  does not stand in the file once. */
 const changed = (at: string, input: Change): Result<string, string> => {
+  if (input.old === '' && input.more.length > 0) return err('a new file takes its whole text in `new`: leave `more` out');
   if (input.old === '') return existsSync(at) ? err(`${input.path} is there already: name the text to replace in \`old\``) : toolOk(input.new);
   const was = attempt(() => readFileSync(at, 'utf8'));
   if (!was.ok) return err(`${input.path} could not be read: ${was.error.message}`);
-  const times = timesIn(was.value, input.old);
-  if (times === 1) return toolOk(was.value.replace(input.old, () => input.new));
-  return err(times === 0 ? `\`old\` does not stand in ${input.path}: read it again and copy the text exactly` : `\`old\` stands ${String(times)} times in ${input.path}: give more of the text around it, so it names one place`);
+  let text: Result<string, string> = toolOk(was.value);
+  for (const [i, piece] of [input, ...input.more].entries()) {
+    if (text.ok) text = replaced(input.path, text.value, piece);
+    if (!text.ok) return i === 0 ? text : err(`nothing was changed — more[${String(i - 1)}]: ${text.error}`);
+  }
+  return text;
 };
 
 /** The change made, in a line, or why it was not. */
@@ -53,11 +66,11 @@ const change = async (input: Change, ctx: Pick<ToolContext, 'cwd' | 'bus' | 'tur
 export const editFile: UndoableEdit = { ...defineTool({
   name: 'edit_file',
   description: `One small change to a file in this folder, as the user. \`old\` is the exact text it replaces, which must stand in the file once; \`new\` is what goes in its place. \`old\` empty makes a new file holding \`new\`. The dial decides it like any write, and ^Z puts it back. NOT for: a file outside this folder · git’s own files (git).`,
-  schema: z.object({ path: z.string().min(1), old: z.string(), new: z.string() }),
+  schema: z.object({ path: z.string().min(1), old: z.string(), new: z.string(), more: z.array(z.object({ old: z.string().min(1), new: z.string() })).default([]).describe('further changes to the same file, made in order with the first: all of them or none') }),
   permission: 'write',
   permissionOf: (i, place) => editPermission(i.path, place),
   cost: 'io',
   asked: (i) => `change ${i.path}?`,
-  shown: (i) => ({ file_path: i.path, old_string: i.old, new_string: i.new }),
+  shown: (i) => (i.more.length === 0 ? { file_path: i.path, old_string: i.old, new_string: i.new } : { file_path: i.path, edits: [i, ...i.more].map((e) => ({ old_string: e.old, new_string: e.new })) }),
   handler: (input, ctx) => change(input, ctx),
 }), undoable: (raw, cwd) => freeEdit(cwd, typeof raw === 'object' && raw !== null && 'path' in raw && typeof raw.path === 'string' ? raw.path : '') };

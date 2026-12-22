@@ -4,7 +4,7 @@
 // always read — and the Fault rides beside them, on the event or the result that carries them. A screen draws it as it
 // came (`harness/fault.ts faultOf`); words that came with none are said as they are.
 import { z } from 'zod';
-import { err, type Result } from './result.js';
+import type { Result } from './result.js';
 
 export const faultSchema = z.object({
   /** What failed, as a title: `Couldn't push the branch`. */
@@ -25,13 +25,31 @@ export const tryAgain = (what: string, why: string): Fault => ({ what, why, next
 /** A CLI's session that closed before it answered: the chat's (`providers/`) or a worker's (`workers/`). */
 export const SESSION_ENDED = tryAgain('The model’s session ended', 'Its program closed before it answered.');
 
-/** **A failed result with the fault its maker said it in**: the words stay the error, the fault rides beside them, and
- *  every hand-off that passes the result on as it is passes both. Words made again elsewhere are new words, with none. */
-export const faulted = (error: string, fault: Fault | undefined): Result<never, string> => {
-  if (fault === undefined) return err(error);
-  const failed: { readonly ok: false; readonly error: string; readonly fault: Fault } = { ok: false, error, fault };
+/** **What ended a vendor's call**, set where the vendor says it as data — a status, a code, an event of its protocol —
+ *  and never read back off its words, which a file or a test the work is about can hold too.
+ *  - `offline`: no answer came, so the same call may go through once the network is back.
+ *  - `capacity`: the model has no room now; the login is fine.
+ *  - `login`: the login or key was refused.
+ *  - `limit`: a plan's window is shut and opens again by itself, at `resetsAt` where that is known.
+ *  - `spent`: a plan's shared usage is gone, and its vendor asks that nothing more is sent on it until its owner looks.
+ *  - `remote`: git or `gh` failed on what the remote did; whether it can be reached is asked, never read from the words. */
+const CAUSES = ['offline', 'capacity', 'login', 'limit', 'spent', 'remote'] as const;
+const causeSchema = z.object({ kind: z.enum(CAUSES), resetsAt: z.number().nullable().optional() });
+export type Cause = z.infer<typeof causeSchema>;
+/** What rides beside a failure's words: how to say it, and what ended it. Each is absent where its maker did not know. */
+export type Known = { readonly fault?: Fault | undefined; readonly cause?: Cause | undefined };
+
+/** **A failed result with what its maker knew of it**: the words stay the error, the fault and the cause ride beside
+ *  them, and every hand-off that passes the result on as it is passes all three. Words made again elsewhere are new
+ *  words, with neither. */
+export const faulted = (error: string, { fault, cause }: Known): Result<never, string> => {
+  const failed: { readonly ok: false; readonly error: string } & Known = { ok: false, error, ...withFault(fault), ...withCause(cause) };
   return failed;
 };
-/** A fault as the optional field an event or a line carries it in: none where its maker knew none. */
+/** `Known` with only what is there: what an event of exact optional fields takes. */
+export type Caused = { readonly fault?: Fault; readonly cause?: Cause };
+/** A fault, or a cause, as the optional field an event or a line carries it in: none where its maker knew none. */
 export const withFault = (fault: Fault | undefined): { readonly fault?: Fault } => (fault === undefined ? {} : { fault });
+export const withCause = (cause: Cause | undefined): { readonly cause?: Cause } => (cause === undefined ? {} : { cause });
+export const causeIn = (r: Result<unknown, string>): Cause | undefined => (r.ok || !('cause' in r) ? undefined : causeSchema.safeParse(r.cause).data);
 export const faultIn = (r: Result<unknown, string>): Fault | undefined => (r.ok || !('fault' in r) ? undefined : faultSchema.safeParse(r.fault).data);

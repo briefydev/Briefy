@@ -23,7 +23,7 @@ import { basename, dirname } from 'node:path';
 import { attempt } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import type { WorkerScreen } from './adapter.js';
-import { textIn } from './room-home.js';
+import { writtenText } from './jail-written.js';
 import { freshOn } from './room-refusal.js';
 import type { Chosen } from './room-cli.js';
 
@@ -96,7 +96,7 @@ export const stamp = (path: string): string => {
  *  Its first reading is the baseline. */
 const watchFile = (file: NonNullable<ChosenSources['file']>, heard: (c: Chosen) => void): (() => void) => {
   const now = (): Chosen => {
-    const text = textIn(file.path);
+    const text = writtenText(file.path);
     return text === null ? {} : file.read(text);
   };
   let last = now();

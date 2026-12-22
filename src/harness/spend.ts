@@ -124,7 +124,7 @@ export const legForMode = (mode: string): string => (mode === 'implement' ? 'bui
 const spentBefore = (store: Store, taskId: string, legs: number): Result<Omit<Before, 'kept'>, Error> => {
   const rows = store.usage({ taskId });
   if (!rows.ok) return err(rows.error);
-  const spent = rows.value.filter((r) => r.path === 'worker').map((r) => spentOf(r, cachedInputRatio(r.model === '' ? null : r.model)));
+  const spent = rows.value.filter((r) => r.path === 'worker').map((r) => spentOf(r, cachedInputRatio(r.model === '' ? r.askedModel ?? null : r.model)));
   return ok({ legs, weighted: spent.reduce((n, s) => n + s.weighted, 0) });
 };
 

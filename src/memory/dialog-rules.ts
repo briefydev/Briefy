@@ -4,7 +4,7 @@
 // for word, and a spend line only lowers the limit in force: a higher one stays a rule and is named with the command
 // that sets it. A row read off a repo's files never moves. Every other rule stays a rule, and the rules that held an act
 // before are named once, with the commands that hold those acts now.
-import { access, readFile, writeFile } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { keepSetting, readConfig } from '../core/config.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
@@ -165,7 +165,7 @@ export const sayRulesToldOnce = async (o: { readonly home: string; readonly stor
   if ((await tryCatch(() => access(mark))).ok) return null;
   const told = toldRules(o.store);
   if (!told.ok) return `Your kept rules could not be read (${told.error.message}): rules are now told to workers and the chat, and nothing enforces them · ${NOW_HELD_BY}.`;
-  const marked = await tryCatch(() => writeFile(mark, `${new Date().toISOString()}\n`));
+  const marked = await tryCatch(() => writeWhole(mark, `${new Date().toISOString()}\n`));
   const line = told.value.rules.length === 0 ? null : toldLine(told.value);
   return line === null || marked.ok ? line : `${line} This is said again at the next start: ${marked.error.message}`;
 };

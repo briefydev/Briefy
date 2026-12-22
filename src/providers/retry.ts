@@ -4,18 +4,11 @@
 // `thinking`; Codex said `Reconnecting... 2/5` as an *error*, and the turn failed even when the next try got
 // through. Each vendor says it its own way; both are read here into one `retry` event, which the turn puts on the
 // bus and the chat draws under its working row — where the reference CLI draws it, under its spinner.
-import { spentPlanIn } from './keys.js';
+import { withCause } from '../core/fault.js';
+import { claudeCause } from './cause.js';
 import type { StreamEvent } from './types.js';
 
 type Retry = Extract<StreamEvent, { type: 'retry' }>;
-
-/** Capacity is a model's availability, not the login's quota. Bare overload codes are the API's own wording;
- *  prose must name the model or service, so a local CPU being overloaded is not a model signal. */
-export const modelCapacity = (error: string): boolean => {
-  if (/\bat capacity\b|\boverloaded_error\b/iu.test(error)) return true;
-  if (!/\boverloaded\b/iu.test(error)) return false;
-  return /^(?:overloaded\b|529\b|API Error:)/iu.test(error.trim()) || /\b(?:model|API|server|service)\b/iu.test(error);
-};
 
 /** A request that got no answer at all: the network, not the API. Short, so the count beside it fits a dock; the
  *  vendor's last word, when it gives up, says which (`API Error: Can't reach the API server — … (ENOTFOUND)`). */
@@ -31,6 +24,7 @@ export const claudeRetry = (m: { readonly attempt: number; readonly max_retries:
   of: m.max_retries,
   inMs: m.retry_delay_ms,
   reason: m.error_status === null ? UNREACHABLE : `${WORDS[m.error] ?? 'API error'} (${String(m.error_status)})`,
+  ...withCause(claudeCause({ kind: m.error, unanswered: m.error_status === null }, m.error_status)),
 });
 
 /** Codex, on its `error` event: `Reconnecting... 2/5 (stream disconnected …: failed to lookup address …)`, and past
@@ -43,14 +37,13 @@ const RECONNECTING = /^Reconnecting\.\.\.\s*(?:(\d+)\/(\d+)|waiting for network)
  *  login closed at once is that login's concurrency, and slows its next starts (`core/pressure.ts`). */
 export const vendorClosed = (reason: string): boolean => /\bclosed (?:by server )?before response\.completed/iu.test(reason);
 
-/** A Codex error that is only a retry, read as one; null for a real error — and a plan's usage spent is one, whatever
- *  disconnect it rides in on (S206: `stream disconnected` was sent again five times). The reason is Codex's own: the
+/** A Codex error that is only a retry, read as one; null for a real error. The reason is Codex's own: the
  *  words in its brackets, else the `additionalDetails` of its notice, else the state its line names. Which layer failed
  *  is in those words alone, and they are said as they came, never read for a network. */
 const countOf = (attempt: string | undefined, of: string | undefined): Pick<Retry, 'attempt' | 'of'> => (attempt === undefined || of === undefined ? { attempt: null, of: null } : { attempt: Number(attempt), of: Number(of) });
 export const codexRetry = (message: string, details = ''): Retry | null => {
   const m = RECONNECTING.exec(message);
-  if (m === null || spentPlanIn(message) !== undefined) return null;
+  if (m === null) return null;
   const count = countOf(m[1], m[2]);
   const why = (m[3] ?? '').trim() || details.trim();
   const state = count.attempt === null ? 'waiting for network' : 'reconnecting';

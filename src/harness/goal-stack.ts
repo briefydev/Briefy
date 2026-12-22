@@ -1,13 +1,7 @@
 import type { RequestIdentity } from '../memory/invocation-usage.js';
-// **Work that builds on a goal nobody has merged yet starts on that goal** (play-test, 2026-09-30). The coupon engine
-// and its CLI lived on goal g1's branch, unmerged; "fix the receipt on the goal" was filed with no goal and cut
-// from main, where its tester found no engine and its builder wrote a second one from stubs. Then "make the shop
-// production ready" planned hardening for `src/cli.js` and `src/coupons.js` as goal g2 — cut from main too, where
-// neither file exists, so its README task documented that the CLI does not exist.
-//
-// The files the work names are the evidence: one that is not at HEAD but is on an open goal's branch says where
-// the work has to start. A task joins that goal (its branch in, its landing back on it); a new goal is cut from
-// that goal's branch. The front may also name the goal itself (`delegate`'s `onGoal`).
+// **Work that builds on a goal nobody has merged yet starts on that goal**: a task joins it, its branch in and its
+// landing back on it, where the front names the goal itself (`delegate`'s `onGoal`) or a task of it. Cut from main, it
+// would find none of the files it builds on.
 import type { GoalRow, Origin, Store, TaskRow } from '../memory/store.js';
 import type { Mode } from '../core/intent.js';
 import { isGoalId } from '../core/goal.js';
@@ -22,7 +16,7 @@ import { waitsOn } from './goal-block.js';
 import { goalShut } from './goal-waits.js';
 import { outOfCrew } from './crew.js';
 
-export type JoinOptions = { readonly dependsOn: readonly string[]; readonly parentRequest?: RequestIdentity; /** The door a joined task is filed through, where not the goal's own. */ readonly origin?: Origin };
+export type JoinOptions = { readonly dependsOn: readonly string[]; readonly parentRequest?: RequestIdentity; /** The door a joined task is filed through, where not the goal's own. */ readonly origin?: Origin; /** The declared checks it is to turn green. */ readonly mustPass?: readonly string[] };
 export type JoinAfter = readonly string[] | JoinOptions;
 export const joinOptions = (after: JoinAfter = []): JoinOptions => 'dependsOn' in after ? after : { dependsOn: after };
 export type JoinTask = (goalId: string, brief: string, mode: Mode, after?: JoinAfter) => Result<string, string>;

@@ -43,8 +43,8 @@ const threeOnOneFile = async (store = freshStore()): Promise<{ readonly repo: st
 /** `landsOn`: where the goal lands, as `goals.ts` says it (`lands-on.ts landingNow`); `alone`: nobody is asked there. */
 const landingOf = (repo: string, store: ReturnType<typeof freshStore>, fixes: string[] = [], { landsOn, alone }: { readonly landsOn?: () => Promise<string>; readonly alone?: () => boolean } = {}): { readonly landing: ReturnType<typeof createLanding>; readonly seen: ReturnType<typeof recording>['seen'] } => {
   const { bus, seen } = recording();
-  const fileTask = (goalId: string, brief: string, _mode: string, dependsOn: readonly string[]): Result<string, string> => {
-    const id = filedTask({ store }, brief, { goalId, state: 'queued', dependsOn: JSON.stringify(dependsOn) }, { kind: 'merge-fix', ref: dependsOn[0] ?? '' });
+  const fileTask = (goalId: string, brief: string, _mode: string, { of, files }: { readonly of: string; readonly files: readonly string[] }): Result<string, string> => {
+    const id = filedTask({ store }, brief, { goalId, state: 'queued', dependsOn: JSON.stringify([of]) }, { kind: 'merge-fix', ref: of, facts: { files } });
     fixes.push(id);
     return ok(id);
   };

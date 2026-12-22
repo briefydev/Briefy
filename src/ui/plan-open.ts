@@ -6,10 +6,10 @@ import type { Client, There } from './client.js';
 import { editorOn, noEditorThere, type Handed } from './handover.js';
 import { FAILED, type Tell } from './live.js';
 
-export type PlanOpen = { readonly client: Client; readonly say: Tell; readonly io: Handed; readonly env: Readonly<Record<string, string | undefined>>; readonly there?: There };
+export type PlanOpen = { readonly client: Client; readonly say: Tell; readonly io: Handed; readonly env: Readonly<Record<string, string | undefined>>; readonly there?: There; /** The goal whose plan is on screen. */ readonly goalId?: string };
 
 export const openPlan = async (d: PlanOpen): Promise<void> => {
-  const where = await d.client.call('plan.file');
+  const where = await d.client.call('plan.file', d.goalId === undefined ? {} : { goalId: d.goalId });
   if (!where.ok || typeof where.value !== 'string') {
     d.say(where.ok ? 'no plan is waiting for you' : where.error, '', where.ok ? {} : FAILED);
     return;

@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { BUSY, GONE, statusOf, statusSaid, type StatusInput, type StatusLine } from './status.js';
 import { emptyTree, reduceTree, type Tree, type WorkerNode } from './tree.js';
-import { initial } from './state.js';
+import { initial, reduce } from './state.js';
 import type { LiveInput } from './screens/live.js';
 import { actionBar } from './screens/cockpit-bar.js';
 import { dockFieldOf } from './screens/cockpit-live.js';
@@ -232,6 +232,12 @@ describe('the right side: the context gauge, the model and the spend', () => {
     expect(s.ctx).toEqual({ share: 24_000 / 1_000_000, used: '24k', window: '1M' });
     expect(s.model).toBe('✳ short-b');
     expect(statusSaid(s)).toContain('context 2% full, window 1M');
+  });
+
+  it('marks the model in the bar as asked for where the last answer named none, the chat’s and a worker’s', () => {
+    const done = { type: 'turn.done' as const, turnId: 't1', usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1, asked: 'model-a', seq: 2, at: 1, repo: '' };
+    expect(statusOf(inputOf({ subject: null, screen: reduce(initial('plan-a:model-a'), done) })).model).toContain('model-a (asked for)');
+    expect(statusOf(inputOf({ live: liveOf(treeOf({ model: 'model-b', effort: 'high', unnamed: true })) })).model).toContain('model-b (asked for) high');
   });
 
   it('no window the vendor never named, and no count before one was measured', () => {

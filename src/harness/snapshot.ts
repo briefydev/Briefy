@@ -141,32 +141,35 @@ export const takeSnap = async (cwd: string, now = Date.now()): Promise<Result<Sn
 };
 
 /** What `^Z` reads to put a project back, kept beside the copies, never taken from the request that asks: each entry
- *  the line changed, as it was (`was`) and as the line left it (`after`) — and for a folder the line made, everything
+ *  the line changed, as it was (`was`) and as the line left it (`after`) — and for a folder the line made, or made of a file, everything
  *  in it as the line left it (`held`), so later work in it is never taken. */
 const entry = z.object({ path: z.string(), was: z.string(), after: z.string(), held: z.record(z.string(), z.string()).optional() });
 const manifest = z.object({ root: z.string(), command: z.string(), entries: z.array(entry) });
 type Entry = z.infer<typeof entry>;
 const manifestOf = (id: string): string => join(editsDir(), `${id}.json`);
 
+/** One changed path; a folder that was none before is one entry with all the line left in it, as `^Z` removes it whole. */
+const entryOf = (path: string, was: string, now: ReadonlyMap<string, string>): Entry => {
+  const after = now.get(path) ?? 'none';
+  return after === 'dir' ? { path, was, after, held: Object.fromEntries([...now].filter(([r]) => r.startsWith(`${path}${sep}`))) } : { path, was, after };
+};
+
+/** What the line made, but not what is inside a folder that is an entry already. */
+const madeOf = (was: ReadonlyMap<string, string>, now: ReadonlyMap<string, string>): readonly Entry[] => {
+  const made = new Set([...now.keys()].filter((rel) => !was.has(rel)));
+  return [...made].filter((r) => !made.has(dirname(r)) && (was.get(dirname(r)) ?? 'dir') === 'dir').map((rel) => entryOf(rel, 'none', now));
+};
+
 /** **After the line ran**: what it changed, deleted or made, compared with the project kept. The copies of what it
  *  left alone go; a line that changed nothing keeps nothing. Said as `chat.ran`, so `^Z` reaches it. The count of
  *  entries changed, or 0. */
-/** What the line made: removed whole by `^Z`, so a folder it made is one entry, holding what the line left in it. */
-const madeOf = (was: ReadonlyMap<string, string>, now: ReadonlyMap<string, string>): readonly Entry[] => {
-  const made = new Set([...now.keys()].filter((rel) => !was.has(rel)));
-  return [...made].filter((r) => !made.has(dirname(r))).map((rel) => {
-    const after = now.get(rel) ?? 'none';
-    return after === 'dir' ? { path: rel, was: 'none', after, held: Object.fromEntries([...now].filter(([r]) => r.startsWith(`${rel}${sep}`))) } : { path: rel, was: 'none', after };
-  });
-};
-
 export const settleSnap = async (snap: Snap, command: string, bus: EventBus, turnId: string): Promise<number> => {
   // A folder git came to ignore whole while the line ran (an install's, a build's) is no change of the person's.
   const now = (await listed(snap.root, '', null, new Set([...snap.skip, ...(await ignoredDirs(snap.root))]))) ?? new Map<string, string>();
   const entries: Entry[] = [];
   for (const [rel, was] of snap.was) {
     const after = now.get(rel) ?? 'none';
-    if (after !== was) entries.push({ path: rel, was, after });
+    if (after !== was) entries.push(entryOf(rel, was, now));
     else if (was !== 'dir') await rm(join(snap.dir, rel), { force: true });
   }
   entries.push(...madeOf(snap.was, now));

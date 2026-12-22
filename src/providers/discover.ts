@@ -14,6 +14,7 @@ import { homedir } from 'node:os';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 import { withAbort } from '../core/abort.js';
+import { statusOf } from './cause.js';
 import { tryCatch } from '../core/result.js';
 import { keysOf, type AuthStatus, type Endpoint } from './auth.js';
 import { binsAs, catalog, CLIS, compatFamily, type Catalog, type Cli, type Family, type ModelFacts } from './catalog.js';
@@ -196,10 +197,21 @@ const doors = (auth: AuthStatus, p: Probes, bins: Readonly<Partial<Record<Cli, s
   ];
 };
 
+/** `refused`: 401 or 403. `silent`: no HTTP answer at all. A door asked through a CLI has no status, and is `silent` too. */
+type DoorNo = 'refused' | 'silent';
+const UNAUTHORIZED = 401, FORBIDDEN = 403;
+const noOf = (thrown: unknown): DoorNo | undefined => {
+  const status = statusOf(thrown);
+  if (status === undefined) return 'silent';
+  return status === UNAUTHORIZED || status === FORBIDDEN ? 'refused' : undefined;
+};
+
 export type Landed = {
   readonly catalog: Catalog;
   /** One line per door that did not answer, for the daemon's log. */
   readonly failed: readonly string[];
+  /** What each of those doors said by the status it answered with: it refused the login it was asked on, or nothing came. */
+  readonly noes: Readonly<Partial<Record<Family, DoorNo>>>;
   /** The families whose door answered this time: only theirs can say a model is gone (`harness/model-moves.ts`). */
   readonly answered: readonly Family[];
 };
@@ -255,6 +267,7 @@ export const discoverAll = async (auth: AuthStatus, probes: Probes = LIVE_PROBES
   // What a door that did not answer last said stays true until it answers again, like its list does.
   const facts: Record<string, ModelFacts> = { ...previous.facts };
   const failed: string[] = [];
+  const noes: Partial<Record<Family, DoorNo>> = {};
   const answered: Family[] = [];
   const picks = await picked(auth, probes, mode);
   const stamps = stampsOf(picks);
@@ -269,6 +282,8 @@ export const discoverAll = async (auth: AuthStatus, probes: Probes = LIVE_PROBES
         answered.push(door.family);
       } else {
         failed.push(`${door.family}: ${asked.ok ? 'it listed no model' : asked.error.message}`);
+        const no = asked.ok ? undefined : noOf(asked.error);
+        if (no !== undefined) noes[door.family] = no;
         const kept = previous.families[door.family];
         if (kept !== undefined) families[door.family] = kept;
       }
@@ -276,5 +291,5 @@ export const discoverAll = async (auth: AuthStatus, probes: Probes = LIVE_PROBES
   );
   const doorsNow = { asked: new Set(asking.map((d) => d.family)), answered: new Set(answered) };
   const withBins = binsAs(keptWith({ ...doorsNow, fresh: picks, last: previous.bins }), keptWith({ ...doorsNow, fresh: stamps, last: previous.stamps }));
-  return { catalog: { at: new Date().toISOString(), families, ...(Object.keys(facts).length === 0 ? {} : { facts }), ...withBins }, failed, answered };
+  return { catalog: { at: new Date().toISOString(), families, ...(Object.keys(facts).length === 0 ? {} : { facts }), ...withBins }, failed, noes, answered };
 };

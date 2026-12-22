@@ -52,6 +52,9 @@ describe('plan shape', () => {
   it('drops dependencies that point at nothing, at themselves, or into a cycle', () => {
     const plan = parsePlan('{"tasks":[{"line":"a","depends_on":[1]},{"line":"b","depends_on":[0]},{"line":"c","depends_on":[9,2]}]}');
     expect(plan?.tasks.map((t) => t.depends_on)).toEqual([[], [], []]);
+    // A task after the cycle keeps its own waits, on the cycle's tasks too.
+    const after = parsePlan('{"tasks":[{"line":"a","depends_on":[1]},{"line":"b","depends_on":[0]},{"line":"c","depends_on":[1]},{"line":"d","depends_on":[2]}]}');
+    expect(after?.tasks.map((t) => t.depends_on)).toEqual([[], [], [1], [2]]);
     const kept = parsePlan(three);
     expect(kept?.tasks.map((t) => t.depends_on)).toEqual([[], [], [0, 1]]);
     expect(kept?.tasks[2]?.mode).toBe('review');

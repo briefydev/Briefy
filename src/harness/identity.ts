@@ -1,19 +1,10 @@
-// What a task *is*, as a number a machine can compare (§5). The hash is `sha256(repoRoot · baseCommit · brief ·
-// rulesHash · cardHash)` — everything that actually made the task, and nothing that did not — and it does three
-// jobs and one it cannot do.
-//
-//  1. **Filing is idempotent.** The same line on the same base is the same task: a relay retry, a second client,
-//     a re-sent phone message file it twice and the second one costs nothing. Before this it made two tasks, two
-//     worktrees and two workers.
-//  2. **Provenance in git, where the repo asks.** With `.briefy.json` `attribution` `briefy` (or `model`),
-//     `Briefy-Brief: <hash8>` rides every commit a worker writes (`rules-files.ts`), so "which brief produced this
-//     commit" is answerable from `git log` on any machine, without Briefy's store. Off by default (task row 107).
-//  3. **Identity a report has to name.** The brief carries `<hash8>.<mac>`, signed with a key that never leaves
-//     this install, and the verifier refuses a report that names a different one.
-//
-// **What it is not.** A hash identifies; it does not verify. A worker can write anything into its report, and
-// the signature binds the report to a brief, not to the truth — every claim in it is still re-run by the
-// verifier, which is where "done" comes from and always was.
+// What a task *is*, as a number a machine can compare: `sha256(repoRoot · baseCommit · brief · rulesHash · cardHash)`,
+// everything that made the task and nothing that did not.
+//  1. **Filing is idempotent**: the same line on the same base, sent twice, is one task.
+//  2. **Provenance in git, where the repo asks**: with `.briefy.json` `attribution`, `Briefy-Brief: <hash8>` rides every
+//     commit a worker writes (`rules-files.ts`).
+//  3. **Identity a report has to name**: the brief carries `<hash8>.<mac>`, signed with a key that never leaves this
+//     install. The signature binds the report to a brief, never to the truth: every claim in it is still re-run.
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { bindFiledParent } from './accounting-parent.js';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -34,7 +25,7 @@ const HASH_CHARS = 8;
 const MAC_CHARS = 16;
 const KEY_BYTES = 32;
 
-export type Made = { readonly parentRequest?: RequestIdentity; readonly repoRoot: string; readonly base: string; readonly brief: string; readonly rulesHash: string; readonly cardHash: string; /** The tracker issue it is filed for, kept with its row in one write (`memory/store-issues.ts`). */ readonly issue?: IssueRef };
+export type Made = { readonly parentRequest?: RequestIdentity; readonly repoRoot: string; readonly base: string; readonly brief: string; readonly rulesHash: string; readonly cardHash: string; /** The tracker issue it is filed for, kept with its row in one write (`memory/store-issues.ts`). */ readonly issue?: IssueRef; /** The declared checks it is to turn green (`memory/must-pass.ts`). */ readonly mustPass?: readonly string[] };
 
 /** The five things that made this task, joined by a separator none of them can contain. A newline can appear in
  *  a brief, so the joiner is a NUL: two different tuples must never hash the same because one of them happened
@@ -118,7 +109,7 @@ export const fileTask = (store: Store, made: Made & { readonly origin: Origin },
   const forIssue = (id: string): Result<void, Error> => (made.issue === undefined ? ok(undefined) : store.fileIssue(id, made.issue));
   if (already !== undefined) { const kept = forIssue(already.id); return kept.ok ? ok({ id: already.id, hash, existing: true }) : kept; }
   return store.transaction((): Result<Filed, Error> => {
-    const filed = store.addTaskFrom(made.origin, made.brief, mode);
+    const filed = store.addTaskFrom(made.origin, made.brief, mode, { mustPass: made.mustPass });
     if (!filed.ok) return filed;
     const parent = bindFiledParent(store, { kind: 'task', id: filed.value }, made.parentRequest), kept = parent.ok ? forIssue(filed.value) : parent;
     if (!kept.ok) return kept;
@@ -164,11 +155,8 @@ export const identify = (of: { readonly store: Store; readonly repo: string }, s
   return { branch: branchOf({ mode: s.mode, line: s.line, ...namedFor(of.store, s.taskId) }), brief, ...hashes };
 };
 
-/** What a fix's branch is named for: the task it fixes (S27), and a fix by that relation, never by its words. Its own
- *  line opens on Briefy's words, the same for every fix. **And what a review or a plan Briefy filed is named for: the
- *  work it reads** (the first-run walk, 2026-11-28). Their lines are Briefy's own prompts, so seven reviews were cut
- *  `chore/are-reviewing-change…` — "You are reviewing a change" — and a plan `chore/split-goal-into-most`. Nothing for
- *  any other task, whose own line names its work. */
+/** What a fix's branch is named for: the task it fixes, by that relation, never by its words. What a review or a plan
+ *  Briefy filed is named for: the work it reads, for its own line is Briefy's prompt. Nothing for any other task. */
 const namedFor = (store: Pick<Store, 'tasks' | 'goal'>, taskId: string): Pick<BranchInput, 'subject' | 'type'> => {
   const rows = taskRows(store);
   const row = rows.find((r) => r.id === taskId);

@@ -115,9 +115,9 @@ export const newerDaemon = (daemon: string, mine: string): boolean => {
 
 /** One sentence when you are working in one copy of Briefy and running another; null when there is nothing to
  *  say — which is every case except the one that costs an hour. */
-export const otherCopy = (cwd: string): string | null => {
+export const otherCopy = (cwd: string, c: Copy = runningCopy()): string | null => {
   const here = checkoutAt(cwd);
   const running = runningFrom();
-  if (here === null || here === running || installedAs() === 'npm') return null;
+  if (here === null || here === running || installedAs(c) !== 'checkout') return null;
   return `you are in ${here} but running the copy at ${running} — \`npm run link\` here to switch`;
 };

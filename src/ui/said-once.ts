@@ -14,6 +14,8 @@
 // **A stretch cut short is never whole** (walk 5 review): a repeat stopped, or failed, part way never takes the answer's
 // place — it would lose the answer's last words (`/forget 19`) — and news that lands in the middle (a task merged) is no
 // line of the turn's: the hold goes on across it, so the rest of the repeat never starts a second copy under that row.
+import { servedSaid } from '../core/model-said.js';
+import type { Stamped } from '../core/events.js';
 import type { Keyed, Line, Screen } from './state.js';
 
 type Reply = Extract<Keyed, { kind: 'reply' }>;
@@ -146,3 +148,6 @@ export const saidOnce = (s: Screen, turnId: string, o: Ended): Screen => {
 
 /** The bookkeeping mark let go with its turn — at the turn's end, or a new turn under an id begun again since a boot. */
 const unrecorded = (s: Screen, turnId: string): Partial<Screen> => (s.recorded === turnId ? { recorded: null } : {});
+
+/** The model a turn ran on, as its end says it: under the reply, in the bar and in the reader. */
+export const answeredBy = (e: Extract<Stamped, { type: 'turn.done' }>): string => servedSaid(e.model, e.asked);

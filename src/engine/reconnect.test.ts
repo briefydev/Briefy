@@ -220,8 +220,8 @@ describe('createReconnect', () => {
   it('keeps deck projections until row or title context changes, including related and retained names', () => {
     const s = sessionOn(mortal().client, { board: [
       { ...boardRow(6, 'running'), name: 'Improve search', goalId: 'g12' },
-      { ...boardRow(7, 'running'), reviewOf: '7', brief: 'Review the change', goalId: 'g12' },
-      { ...boardRow(8, 'running'), brief: 'Read the code and plan goal g12', goalId: 'g12' },
+      { ...boardRow(7, 'running'), reviewOf: '7', brief: 'Review the change', goalId: 'g12', mode: 'review' },
+      { ...boardRow(8, 'running'), brief: 'Read the code and plan goal g12', goalId: 'g12', mode: 'investigate', origin: { kind: 'answer', ref: 'g12' } },
     ] });
     const rows = keptDeckRows();
     const read = () => rows(s.state().tree, s.state().screen.questions, s.state().screen.names);
@@ -261,7 +261,7 @@ describe('createReconnect', () => {
 
   it('names a hidden card from task and retained context, including missing and front-owned work', () => {
     const s = sessionOn(mortal().client, { board: [
-      { ...boardRow(6, 'running'), brief: 'Read the code and plan goal g12', goalId: 'g12' },
+      { ...boardRow(6, 'running'), brief: 'Read the code and plan goal g12', goalId: 'g12', mode: 'investigate', origin: { kind: 'answer', ref: 'g12' } },
     ] });
     s.patch({ cockpit: { ...s.state().ui.cockpit, front: false } });
     const hint = (): string => statusLineOf(s.state(), liveInputOf(s.state(), { windowTokens: 1, alive: false }, 0)).hint.text;

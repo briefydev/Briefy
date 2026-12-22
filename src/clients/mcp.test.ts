@@ -1,4 +1,5 @@
 // `briefy mcp` (plan step 2b): both eras of the protocol on stdio, and the three tools over a daemon by script.
+import { HOST } from '../core/budgets.js';
 import { describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -106,12 +107,17 @@ const wired = async (d: Pick<McpDeps, 'connect'>, waitMs = 50, options: Partial<
       if (typeof m === 'object' && m !== null && 'id' in m) waiting.get(m.id)?.(Object.fromEntries(Object.entries(m)));
     }
   });
+  /** In a pipe's own pieces: a long message arrives in many. */
+  const piped = (m: unknown): void => {
+    const text = `${JSON.stringify(m)}\n`;
+    for (let at = 0; at < text.length; at += 65_536) input.write(text.slice(at, at + 65_536));
+  };
   return {
     bytes,
-    send: (m) => { input.write(`${JSON.stringify(m)}\n`); },
+    send: piped,
     ask: (m) => new Promise((resolve) => {
       waiting.set(typeof m === 'object' && m !== null && 'id' in m ? m.id : null, resolve);
-      input.write(`${JSON.stringify(m)}\n`);
+      piped(m);
     }),
     end: () => { input.end(); return done; },
   };
@@ -168,6 +174,15 @@ describe('briefy mcp, on stdio', () => {
     const list = await s.ask({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     expect(list['result']).toMatchObject({ tools: [{ name: 'say' }, { name: 'wait' }, { name: 'board' }] });
     expect(JSON.stringify(list['result']).match(/"name"/gu)).toHaveLength(3);
+    await s.end();
+  });
+
+  it('says a message past the line ceiling was not read, and answers the next one', async () => {
+    const s = await wired(scripted());
+    const refused = await s.ask({ jsonrpc: '2.0', id: null, method: 'x'.repeat(HOST.lineChars + 1024 * 1024) });
+    expect(refused['error']).toMatchObject({ code: -32700 });
+    expect(JSON.stringify(refused['error'])).toContain('was not read');
+    expect((await s.ask(call(3, 'board', {})))['result']).toMatchObject({ isError: false });
     await s.end();
   });
 

@@ -7,6 +7,7 @@ import { build } from '../paint/lay.js';
 import { burn } from '../paint/meters.js';
 import { c, owned, p, type Cell, type Ink, type Row, type Screen } from '../paint/model.js';
 import type { WorkerNode } from '../tree.js';
+import { modelOf } from '../worker-model.js';
 import { groupOf, levelsOf, type LiveInput } from './live.js';
 import { clock, clockRunning, kOf, spendOf } from '../paint/units.js';
 import { keysFooter, rightAt, type Hint } from './parts.js';
@@ -28,7 +29,7 @@ const GRAPH_KEYS: readonly Hint[] = [
 const workerCells = (w: WorkerNode): readonly Cell[] => [
   c(WORKER_STATE[w.state], w.state === 'working' ? GLYPH.working : w.state === 'failed' ? GLYPH.failed : GLYPH.done),
   p(' '),
-  c('t2', w.model === '' ? adapterSaid(w.adapter) : `${adapterSaid(w.adapter)} · ${w.model}`),
+  c('t2', w.model === '' ? adapterSaid(w.adapter) : `${adapterSaid(w.adapter)} · ${modelOf(w)}`),
   ...(w.burn.length === 0 ? [] : [p('  '), c('meter', burn(levelsOf(w.burn)))]),
 ];
 

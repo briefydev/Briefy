@@ -19,7 +19,7 @@ import { fields } from '../core/json.js';
 import { meterSchema } from '../core/meter.js';
 import { PASTE_OFF, PASTE_ON } from '../core/vt-talk.js';
 import type { RoomNews, RoomSpawn, SpawnOptions, Worker, WorkerEvent, WorkerScreen } from './adapter.js';
-import { answerAsk, FACTS_ENV, watchAsks } from './browser-asks.js';
+import { answerAsk, factsEnv, watchAsks } from './browser-asks.js';
 import { describePermission } from './describe.js';
 import { watchHooks, type Hook, type HookAnswer, type HookContext, type HookDialect, type PermissionAnswer } from './hooks.js';
 import { walledCall } from './jail-calls.js';
@@ -189,7 +189,7 @@ export const roomTerminal = (o: RoomTerminal): Worker => {
   });
   const { pty, vt, screen, close } = openTerminal({
     ...o,
-    env: { ...o.env, [FACTS_ENV]: o.factsDir },
+    env: { ...o.env, ...factsEnv(o.factsDir) },
     onData: () => {
       wrote = Date.now();
     },

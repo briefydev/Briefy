@@ -3,7 +3,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Event, EventBus, Stamped } from '../core/events.js';
-import { EMPTY_USAGE, type ChatMessage, type ChatRequest, type Provider, type ReplayBlock, type StreamEvent, type Usage } from '../providers/types.js';
+import { EMPTY_USAGE, type ChatMessage, type ChatRequest, type Provider, type Reading, type ReplayBlock, type StreamEvent, type Usage } from '../providers/types.js';
 import { toolCtx } from '../tools/fixture.js';
 import { tools } from '../tools/index.js';
 import type { ToolContext } from '../tools/types.js';
@@ -18,6 +18,9 @@ import { ok } from '../core/result.js';
 import { FRONT, RAW } from '../core/budgets.js';
 import { MASKED } from '../workers/mask.js';
 import { CAPPED } from '../providers/models.js';
+import { onHost } from '../workers/jail-fixture.js';
+import { commitFiles, tempRepo } from '../workers/fixture.js';
+import { CHECKING } from '../providers/turn-check.js';
 
 /** Round 1 calls `recall`, round 2 answers with the result — the shape of every tool-using chat turn. */
 const fakeProvider = (): Provider => {
@@ -164,14 +167,14 @@ describe('runTurn', () => {
 });
 
 /** A path that says what its last request held: two rounds, each with its own reading, the vendor's dated name. */
-const measuring = (): Provider => {
+const measuring = (named: Pick<Reading, 'model' | 'asked'> = { model: 'model-b-20260501' }): Provider => {
   const inner = fakeProvider();
   let round = 0;
   return {
     ...inner,
     async *stream(req: ChatRequest): AsyncGenerator<StreamEvent> {
       round += 1;
-      for await (const ev of inner.stream(req)) yield ev.type === 'done' ? { ...ev, reading: { context: round * 12_000, window: round === 1 ? null : 400_000, model: 'model-b-20260501' } } : ev;
+      for await (const ev of inner.stream(req)) yield ev.type === 'done' ? { ...ev, reading: { context: round * 12_000, window: round === 1 ? null : 400_000, ...named } } : ev;
     },
   };
 };
@@ -217,9 +220,17 @@ describe('what the thread holds, as the vendor said it', () => {
 
   it('the path’s own sum where the vendor said nothing, and no window or model it did not name', async () => {
     const done = await run(fakeProvider(), (u) => u.input + u.output);
-    expect(done).toMatchObject({ held: 30 });
+    expect(done).toMatchObject({ held: 30, asked: 'fake' });
     expect(done).not.toHaveProperty('window');
     expect(done).not.toHaveProperty('model');
+  });
+
+  it('a model its vendor never named is said as the one asked for, the thread’s own before the request’s', async () => {
+    const sum = (u: Usage): number => u.input + u.output;
+    const own = await run(measuring({ model: null, asked: 'thread-model' }), sum);
+    expect(own).toMatchObject({ asked: 'thread-model' });
+    expect(own).not.toHaveProperty('model');
+    expect(await run(measuring({ model: null }), sum)).toMatchObject({ asked: 'fake' });
   });
 });
 
@@ -731,4 +742,36 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
     const own: Step = { id: 'checked-1', name: 'shell', input: { command: 'make check' }, output: 'tests: passed (make check)' };
     expect(await doneOf(acting([edit, own]), 'fix it')).toMatchObject({ receipt: 'checked: make check passed' });
   });
+});
+
+// Every chat path ends its turn through one check of Briefy's own: a CLI with no stop hook is sent the red as one round
+// more, as a key's own loop is.
+describe('a turn whose change leaves a declared check red', () => {
+  onHost.each(['managed', 'dispatch'] as const)('goes on once with the failing output, on a %s path, and ends whatever comes back', async (toolMode) => {
+    const cwd = await tempRepo();
+    await commitFiles(cwd, { 'a.js': 'ok\n', '.briefy.json': JSON.stringify({ checks: [{ name: 'types', run: 'grep -q ok a.js || { echo "a.js is not ok"; exit 1; }' }] }) }, 'the project');
+    const { bus, events, dispatcher } = stand(), heard: string[] = [];
+    const provider: Provider = {
+      id: 'acp', toolMode, keepsHistory: false,
+      async *stream(req): AsyncGenerator<StreamEvent> {
+        const last = req.messages.at(-1);
+        heard.push(last?.role === 'user' ? last.content : '');
+        // The model's own time before its first call: git has read the folder by then.
+        await vi.waitUntil(() => files.mock.settledResults[0]?.type === 'fulfilled', { timeout: 20_000 });
+        const callId = `c${String(heard.length)}`, command = `echo bad${String(heard.length)} > a.js`;
+        bus.emit({ type: 'tool.called', turnId: 't1', callId, name: 'shell', input: { command } });
+        await writeFile(join(cwd, 'a.js'), `bad${String(heard.length)}\n`);
+        bus.emit({ type: 'tool.result', turnId: 't1', callId, name: 'shell', output: '', ms: 1 });
+        yield* [{ type: 'delta', text: `Done ${String(heard.length)}.` }, { type: 'done', finish: 'stop', usage: EMPTY_USAGE, providerTtftMs: null }] satisfies readonly StreamEvent[];
+      },
+      close: () => Promise.resolve(),
+    };
+    const files = vi.spyOn(CHECKING, 'files');
+    try {
+      const r = await runTurn({ turnId: 't1', kind: 'chat', input: 'break it', provider, request: { model: 'm', prefix: '', tools: [], maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus, cwd });
+      expect(heard).toEqual(['break it', expect.stringContaining('a.js is not ok')]);
+      expect(r.ok && [r.value.text, r.value.messages.map((m) => m.role)]).toEqual(['Done 2.', ['user', 'assistant', 'user', 'assistant']]);
+      expect(events.filter((e) => e.type === 'turn.done')).toMatchObject([{ receipt: 'checked: types failed' }]);
+    } finally { files.mockRestore(); }
+  }, 60_000);
 });

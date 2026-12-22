@@ -1,10 +1,11 @@
 // The daemon's reach into a folder a jail writes: what it takes for a file there, and what it leaves alone.
 import { describe, expect, it } from 'vitest';
-import { linkSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { tempDir } from './fixture.js';
-import { jailWritten, LOOK_NAMES, WRITTEN_BYTES } from './jail-written.js';
-import { saidInLog } from './jail-written-fixture.js';
+import { linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { tempDir, until } from './fixture.js';
+import { paths } from '../core/paths.js';
+import { jailWritten, lastWritten, lineWritten, LOOK_NAMES, wholeWritten, WRITTEN_BYTES, writtenText, writtenUnder, writtenUnderSync } from './jail-written.js';
+import { saidInLog, workerFolders } from './jail-written-fixture.js';
 
 const any = (): boolean => true;
 
@@ -51,8 +52,7 @@ describe('a folder a jail writes', () => {
     const { dir, yours } = await withYours('kept');
     symlinkSync(yours, join(dir, 'answer'));
     const into = jailWritten(dir);
-    writeFileSync(join(dir, 'request'), 'asked');
-    expect((await into.write('answer', 'said', 'request')).ok).toBe(true);
+    expect((await into.write('answer', 'said')).ok).toBe(true);
     expect([readFileSync(yours, 'utf8'), readFileSync(join(dir, 'answer'), 'utf8'), readdirSync(dir)]).toEqual(['kept', 'said', ['answer']]);
     await into.remove('answer');
     expect(readdirSync(dir)).toEqual([]);
@@ -76,5 +76,46 @@ describe('a folder a jail writes', () => {
       all.push(reached());
     });
     expect([left, await Promise.all(all), readdirSync(other)]).toEqual([true, [[[], false, false, false]], ['theirs']]);
+  });
+});
+
+describe('a file a worker can write, by its path', () => {
+  /** What each way of reading `path` gives: whole, its text, and its last four bytes. */
+  const readings = async (path: string): Promise<readonly (string | null)[]> => {
+    const whole = await wholeWritten(path).then(String, () => null);
+    return [whole, writtenText(path), lastWritten(path, 4)?.toString('utf8') ?? null];
+  };
+  const NONE = [null, null, null];
+
+  it.each(['home', 'checkout'] as const)('is read where it is a plain file in a %s whose every folder is its own', async (where) => {
+    const { yours } = await withYours('yours');
+    const at = workerFolders('reads').dir, dir = where === 'home' ? at : at.replace(join(paths.home, 'vendor'), paths.worktrees);
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, 'own.jsonl');
+    writeFileSync(file, 'own text');
+    symlinkSync(yours, join(dir, 'link.jsonl'));
+    linkSync(yours, join(dir, 'second.jsonl'));
+    try {
+      expect([await readings(file), await readings(join(dir, 'link.jsonl')), await readings(join(dir, 'second.jsonl')), await readings(join(dir, 'none'))]).toEqual([['own text', 'own text', 'text'], NONE, NONE, NONE]);
+      expect([(await writtenUnder(dirname(dir))).includes(file), writtenUnderSync(dirname(dir)).includes(file)]).toEqual([true, true]);
+      renameSync(dir, `${dir}.aside`);
+      symlinkSync(`${dir}.aside`, dir);
+      expect([await readings(file), await writtenUnder(dir), writtenUnderSync(dir)]).toEqual([NONE, [], []]);
+    } finally { rmSync(dirname(dir), { recursive: true }); }
+  });
+
+  it('is read under a second name where it is yours, in neither', async () => {
+    const { dir, yours } = await withYours('yours');
+    linkSync(yours, join(dir, 'second'));
+    expect(await readings(join(dir, 'second'))).toEqual(['yours', 'yours', 'ours']);
+  });
+
+  it('is left holding the last line written to it, however close together they came', async () => {
+    const { dir, yours } = await withYours('kept');
+    symlinkSync(yours, join(dir, 'dial'));
+    const says = lineWritten(join(dir, 'dial'));
+    for (const word of ['one', 'two', 'three']) says(word);
+    expect(await until(() => readFileSync(join(dir, 'dial'), 'utf8') === 'three', 5000)).toBe(true);
+    expect([readFileSync(yours, 'utf8'), readdirSync(dir)]).toEqual(['kept', ['dial']]);
   });
 });

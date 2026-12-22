@@ -30,11 +30,10 @@ import { onPath, pickedBin, shippedCodex } from '../providers/cli-bins.js';
 import { codexHome } from '../providers/login-homes.js';
 import { untrusted } from '../providers/codex-sealed.js';
 import { recordOf } from '../core/schema.js';
-import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { isObject } from '../core/schema.js';
-import { attempt, ok } from '../core/result.js';
+import { ok } from '../core/result.js';
 import type { Capability, RoomDoor, RoomSignIn, SpawnOptions } from './adapter.js';
 import { tomlChosen, type ChosenSources } from './room-chosen.js';
 import { hooksFileIn, writeRoomHooks, type HookTrust } from './codex-hooks.js';
@@ -47,7 +46,8 @@ import type { Titles } from './room-signals.js';
 import { roomTerminal } from './room-terminal.js';
 import { codexMeter, newestRollout } from './codex-meter.js';
 import { lastOf } from './session-log.js';
-import { heldFile, roomHome, textIn, writeInstructionsTo, writeMade } from './room-home.js';
+import { writtenText, writtenUnderSync } from './jail-written.js';
+import { heldFile, roomHome, writeInstructionsTo, writeMade } from './room-home.js';
 import { readRoomCatalog, roomCatalogFile } from './codex-room-catalog.js';
 import { codexChat } from './room-chat.js';
 import { chosenFlags, firstPrompt, readyCli, type Chosen } from './room-cli.js';
@@ -81,7 +81,7 @@ export const writeInstructions = (home: string, cwd: string, own: string = codex
  *  Codex gives a folder you trust — the worktree is named untrusted, and that default asks before nearly anything. A
  *  line's indent is its own (row 41): `^\s*` read on from every line start, and blank lines cost the square of them. */
 export const approvalFor = (home: string): string | null => {
-  const top = textIn(join(home, 'config.toml'))?.split(/^[^\S\n\r\u2028\u2029]*\[/mu, 1)[0] ?? '';
+  const top = writtenText(join(home, 'config.toml'))?.split(/^[^\S\n\r\u2028\u2029]*\[/mu, 1)[0] ?? '';
   return /^[^\S\n\r\u2028\u2029]*approval_policy\s*[=.]/mu.test(top) ? null : 'on-request';
 };
 
@@ -127,11 +127,8 @@ export const USAGE_LIMIT: Refusal = { where: 'screen', words: /^■ (You(?:’ve
 
 /** A session Codex has written into the room's home — `sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl` — rather than
  *  the id the room held before Codex named one. */
-export const sessionFile = (home: string, session: string): string | undefined => {
-  const listed = session === '' ? null : attempt(() => readdirSync(join(home, 'sessions'), { recursive: true }));
-  const name = listed?.ok === true ? listed.value.map(String).find((n) => n.endsWith(`-${session}.jsonl`)) : undefined;
-  return name === undefined ? undefined : join(home, 'sessions', name);
-};
+export const sessionFile = (home: string, session: string): string | undefined =>
+  session === '' ? undefined : writtenUnderSync(join(home, 'sessions')).find((file) => file.endsWith(`-${session}.jsonl`));
 
 const turnSchema = z.object({ type: z.literal('turn_context'), payload: z.object({ model: z.string().optional(), effort: z.string().nullish() }) });
 

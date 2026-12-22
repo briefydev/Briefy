@@ -91,7 +91,7 @@ export const messagesTo = (chatId: number, out: Outbound): readonly Readonly<Rec
 const RETRY_FIRST_MS = 1000;
 const RETRY_MOST_MS = 60_000;
 const DOUBLE = 2;
-const waitAfter = (failures: number): number => Math.min(RETRY_FIRST_MS * DOUBLE ** failures, RETRY_MOST_MS);
+export const waitAfter = (failures: number): number => Math.min(RETRY_FIRST_MS * DOUBLE ** failures, RETRY_MOST_MS);
 
 /** Where the relay says what went wrong, and how it waits: the runtime's own, or a test's that never sleeps. */
 export type Patience = { readonly log: (line: string) => void; readonly sleep: (ms: number) => Promise<void> };

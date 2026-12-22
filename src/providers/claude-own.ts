@@ -22,7 +22,6 @@ import type { Names } from '../workers/env.js';
 import { jailedCommands } from '../workers/jail-prefix.js';
 import { deltaIn, linesIn } from './calling.js';
 import { ownCallOf, shownOf } from './claude-calls.js';
-import { CHECKED_WAIT_S, doneChecked } from './claude-checked.js';
 import { OWN_SHELLS, whereCommandsRun, type OwnCall, type OwnDoor } from './types.js';
 
 /** The CLI's own tools the chat holds, by name, never its preset: a tool a newer CLI adds is not the chat's until it
@@ -203,15 +202,12 @@ const heardFrom = (own: OwnDoor, calls: Calls) => (m: SDKMessage): void => {
 
 /** What a session in the whole harness is opened with, what it hears in its stream, and which of Briefy's tools it
  *  is given. */
-/** `began`: a turn starts on the session. A turn stopped by Esc may end unheard, so what a turn tracks starts over here,
- *  not on its result alone. `shell`: what the CLI is started with so its commands run in Briefy's sandbox, read before
- *  it starts; `done` ends that sandbox's say on the proxy, as the session closes. */
-export type Harness = { readonly options: Partial<Options>; readonly heard: (m: SDKMessage) => void; readonly hosts: (tool: string) => boolean; readonly began?: () => void; readonly shell?: () => Promise<Shell>; readonly done?: () => void };
+/** `shell`: what the CLI is started with so its commands run in Briefy's sandbox, read before it starts; `done` ends that
+ *  sandbox's say on the proxy, as the session closes. */
+export type Harness = { readonly options: Partial<Options>; readonly heard: (m: SDKMessage) => void; readonly hosts: (tool: string) => boolean; readonly shell?: () => Promise<Shell>; readonly done?: () => void };
 
 export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string): Harness => {
   const calls: Calls = { written: new Map(), shown: new Set(), cwd };
-  const checked = doneChecked(own, cwd);
-  const ownHeard = heardFrom(own, calls);
   const state: Sandboxed = { jailed: false, done: () => undefined };
   const callOf = callIn(state);
   return {
@@ -222,10 +218,9 @@ export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string): Harness
       settingSources: ['user'],
       strictMcpConfig: false,
       canUseTool: gate(own, callOf),
-      hooks: { PreToolUse: [{ hooks: [forbidHook({ forbid: (tool, input) => own.forbid(tool, input, ownCallOf(tool, isObject(input) ? input : {})) }), asksHook(own, callOf), seenHook(own, calls)] }], PostToolUse: [{ hooks: [measuredHook(own)] }], Stop: [{ hooks: [checked.stop], timeout: CHECKED_WAIT_S }] },
+      hooks: { PreToolUse: [{ hooks: [forbidHook({ forbid: (tool, input) => own.forbid(tool, input, ownCallOf(tool, isObject(input) ? input : {})) }), asksHook(own, callOf), seenHook(own, calls)] }], PostToolUse: [{ hooks: [measuredHook(own)] }] },
     },
-    heard: (m) => { checked.heard(m); ownHeard(m); },
-    began: () => { checked.began(); },
+    heard: heardFrom(own, calls),
     hosts: (tool) => !OWN_SHELLS.has(tool),
     shell: sandboxed(own, state),
     done: () => { state.done(); },

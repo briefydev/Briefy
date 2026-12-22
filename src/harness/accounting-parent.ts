@@ -54,11 +54,8 @@ export const fileParentGoal = (store: Store, input: { readonly line: string; rea
   const bound = bindFiledParent(store, { kind: 'goal', id: made.value }, input.parent);
   return bound.ok ? made : bound;
 });
-/** A goal's parts spend the goal's request; a lone task's remainder spends the request of the task it carries on. */
-export const planRequest = (store: Store, goalId: string | null, carried: string | null = null): Result<RequestIdentity | undefined, Error> => {
-  if (goalId !== null) return accountingParent(store, '', { goalId });
-  return carried === null ? ok(undefined) : accountingParent(store, '', { taskId: carried });
-};
+/** A goal's parts spend the goal's request; a lone task's plan has none before its own. */
+export const planRequest = (store: Store, goalId: string | null): Result<RequestIdentity | undefined, Error> => (goalId === null ? ok(undefined) : accountingParent(store, '', { goalId }));
 
 /** Work a child is filed from: a task, or a goal (`core/goal.ts isGoalId`, as a PR row's `workId` says it). */
 type ParentWork = { readonly id: string; readonly repo?: string | null };

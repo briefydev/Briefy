@@ -13,7 +13,7 @@ import { EMPTY_CATALOG, setCatalog } from './catalog.js';
 import type { Answerer, AppServer, Confined, Notice } from './codex-app.js';
 import { unjailed } from '../workers/jail.js';
 import { codexThreadProvider, zeroReasoning } from './codex-thread.js';
-import { SPENT_PLAN, SPENT_SPEC } from './openai-fixture.js';
+import { planOut, plansBack, SPENT_PLAN, SPENT_SPEC } from './openai-fixture.js';
 import { spentSaid } from './keys.js';
 import { fromModelsDev, NO_PRICES, setPrices } from './prices.js';
 import { collectText } from './stream.js';
@@ -70,6 +70,7 @@ const answer = (threadId: string, line: string, tokenUsage: unknown = { total: u
   if (line.includes('ESC')) return;
   // A spent plan, said as a try the server makes again (S206): it would, five times, until the turn is interrupted.
   if (line.includes('SPENT')) {
+    planOut();
     say('error', { error: { message: SPENT_PLAN }, willRetry: true });
     return;
   }
@@ -292,7 +293,7 @@ describe('the installed own-login chat uses the shared Briefy MCP bridge', () =>
       const listed = service?.tools ?? [];
       expect(listed.map((t) => t.name)).toEqual(['delegate']);
       for (const t of listed) expect.soft(instructions).toContain(`\n${t.name}(${typeSaid(t.inputSchema)})`);
-      expect.soft(instructions).toContain('\ndelegate({task: string, doneWhen?: string[], constraints?: string[], tasks?: {task: string, ');
+      expect.soft(instructions).toContain('\ndelegate({task: string, doneWhen?: string[], checks?: string[], constraints?: string[], tasks?: {task: string, ');
     };
     const turn = async (params: unknown) => {
       // Its own commands ask Briefy's door, which says no here: a phone's turn runs no program.
@@ -944,7 +945,8 @@ describe('a codex thread that reconnects', () => {
   it('ends the turn on a spent plan and interrupts it, so the server makes none of its tries (S206)', async () => {
     fresh();
     const out = await events(codexThreadProvider({ model: null, prefix: 'p', cwd: '/tmp' }), request('SPENT plan'));
-    expect(out.at(-1)).toEqual({ type: 'error', message: SPENT_PLAN, fault: spentSaid(SPENT_SPEC) });
+    expect(out.at(-1)).toEqual({ type: 'error', message: SPENT_PLAN, fault: spentSaid(SPENT_SPEC), cause: { kind: 'spent' } });
+    plansBack();
     expect(out.filter((ev) => ev.type === 'retry')).toEqual([]);
     expect(sent('turn/interrupt')).toEqual([{ threadId: 'th1', turnId: 'tu1' }]);
     // A late interrupt from the spent turn must not end the next turn on the stub's reused thread and turn ids.
@@ -970,7 +972,7 @@ describe('a codex thread streams its turn', () => {
   it('prices the turn by what the thread spent in it, and reads its context and window off its last request', async () => {
     fresh();
     const done = (await events(codexThreadProvider({ model: null, prefix: 'p', cwd: '/tmp' }), request('hi'))).find((ev) => ev.type === 'done');
-    expect(done).toMatchObject({ usage: { input: 1000, output: 40, cacheRead: 0, cacheWrite: 0 }, reading: { context: 940, window: 258_400, model: 'gpt-x' } });
+    expect(done).toMatchObject({ usage: { input: 1000, output: 40, cacheRead: 0, cacheWrite: 0 }, reading: { context: 940, window: 258_400, model: null, asked: 'gpt-x' } });
   });
 
   it('interrupts the turn at once on Esc, and ends it as stopped', async () => {

@@ -8,9 +8,8 @@ import { PTY } from '../core/budgets.js';
 import type { Profile } from '../core/profile.js';
 import { fields } from '../core/json.js';
 import { PASTE_OFF, PASTE_ON } from '../core/vt-talk.js';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { attempt } from '../core/result.js';
 import { addUsage, EMPTY_USAGE, type Usage } from '../providers/types.js';
 import { denialOf, type Decision, type SpawnOptions, type Worker, type WorkerEvent } from './adapter.js';
 import { describePermission } from './describe.js';
@@ -24,6 +23,7 @@ import { asMarkdown, type Render } from './render.js';
 import { NO_REPORT_ERROR, outputShapesFor, parseWorkerOutput, type ReportContext, type WorkerOutput } from './report.js';
 import { tailLog, type LogRecord, type LogTail } from './session-log.js';
 import { guardRefusal } from './tool-calls.js';
+import { lineWritten, writtenText } from './jail-written.js';
 
 export type PtyWorkerOptions = SpawnOptions &
   TerminalProgram & {
@@ -135,10 +135,10 @@ type Turn = { usage: Usage; contextTokens: number | null; model: string | null; 
 
 /** The report the worker wrote, or the one it said; the file is consumed so the next leg cannot re-read it. */
 const readReport = (path: string, said: string | undefined, report: ReportContext | undefined): WorkerOutput | null => {
-  const text = attempt(() => readFileSync(path, 'utf8'));
+  const text = writtenText(path);
   rmSync(path, { force: true });
   if (report !== undefined) return parseWorkerOutput(said, report);
-  return (text.ok ? parseWorkerOutput(text.value) : null) ?? (said === undefined ? null : parseWorkerOutput(said));
+  return (text === null ? null : parseWorkerOutput(text)) ?? (said === undefined ? null : parseWorkerOutput(said));
 };
 
 type Waiter = { readonly resolve: (f: Numbered) => void; readonly reject: (e: Error) => void };
@@ -187,11 +187,8 @@ const DISMISS_EVERY_MS = 2000;
 export const ptyWorker = (o: PtyWorkerOptions): Worker => {
   /** The dial, where the CLI's own status line reads it. A write that fails is a status line that keeps the
    *  word it had: the dial is what Briefy enforces through the hook, and this is only what the picture says. */
-  const dial = (profile: Profile): void => {
-    attempt(() => {
-      writeFileSync(o.dialFile, o.dialLine(profile));
-    });
-  };
+  const redial = lineWritten(o.dialFile);
+  const dial = (profile: Profile): void => { redial(o.dialLine(profile)); };
   dial(o.profile);
   const facts = factQueue();
   let started = false;

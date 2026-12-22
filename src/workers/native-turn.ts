@@ -9,7 +9,6 @@ import type { WorkerEvent } from './adapter.js';
 import { nativeHalt } from '../providers/native-control.js';
 import { nativeWorkerEvents } from './native-heard.js';
 import { workerOutputStrictSchema, type ReportContext } from './report.js';
-import { modelCapacity } from '../providers/retry.js';
 import { drainNative, nativeIdOf, type NativeLease } from './native-lease.js';
 import { executorAuthorityRefusal, type ExecutorExit } from './native-executor.js';
 
@@ -24,15 +23,13 @@ const completed = (notice: Notice, turnId: string | null): boolean => notice.met
 const startFailure = (message: string, exit: ExecutorExit): string => executorAuthorityRefusal(exit) ?? `${message}\nExecutor exit: ${JSON.stringify(exit)}`;
 const executorStopped = (exit: ExecutorExit): string => startFailure('Briefy’s jailed Codex executor stopped. Retry this task to resume it in a fresh jail', exit);
 
-/** Keep capacity recovery only while its executor is live; a revoked executor’s receipt takes precedence. */
 const failedStart = async (lease: TurnLease, started: Result<Record<string, unknown>, string>): Promise<string> => {
   const message = started.ok ? 'Codex started no worker turn. Retry the task.' : started.error;
-  if (!started.ok && modelCapacity(started.error) && lease.slot.alive()) return message;
   await lease.slot.close('turn-start-failed');
   return startFailure(message, await lease.slot.gone);
 };
 async function* accountedEvents(inbox: AsyncIterable<Notice>, lease: TurnLease, turnId: string, options: Options): AsyncGenerator<WorkerEvent> {
-  for await (const event of nativeWorkerEvents(inbox, { ...options, turnId, model: options.model ?? null }, options.saved)) {
+  for await (const event of nativeWorkerEvents(inbox, { ...options, turnId, asked: options.model ?? null }, options.saved)) {
     yield event.type === 'usage' && options.accounting !== undefined ? { ...event, nativeMetered: { profile: options.accounting.profile, threadId: lease.id, turnId } } : event;
   }
 }

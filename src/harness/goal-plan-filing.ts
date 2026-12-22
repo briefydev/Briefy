@@ -11,7 +11,6 @@ import { bindFiledParent, planRequest } from './accounting-parent.js';
 import { shutFor } from './goal-waits.js';
 import { pausedByOwner } from './park.js';
 import { INVESTIGATION } from './spec.js';
-import { carriesOn } from './goal-block.js';
 import { moveTask } from './task-row.js';
 
 type Approval = { readonly expected: string; readonly accepted: Plan };
@@ -32,10 +31,7 @@ export const goalApprovalBasis = (store: Store, row: GoalRow): string => hashOf(
   row.id, row.at, row.repo, row.line, row.owner, row.plan, row.report, row.state, ownerRevision(store, row),
   goalParent(store, row), acceptedGoalParts(store, row).map((entry) => entry.key),
 ]));
-const briefFor = (t: Planned, handed: string): string => {
-  const brief = briefOf(t), scoped = t.mode === 'investigate' ? `${brief}\nConstraint: ${INVESTIGATION}` : brief;
-  return handed === '' ? scoped : `${scoped}\n\n${handed}`;
-};
+const briefFor = (t: Planned): string => (t.mode === 'investigate' ? `${briefOf(t)}\nConstraint: ${INVESTIGATION}` : briefOf(t));
 const pin = (o: PlanFiling, id: string, task: Planned): void => {
   if (typeof task.adapter !== 'string' || task.adapter === '') return;
   const pinned = o.pin(id, task.adapter);
@@ -66,12 +62,11 @@ const currentGoal = (o: PlanFiling, goalId: string): GoalRow => {
   approvalCurrent(o, row);
   return row;
 };
-const inserted = (o: PlanFiling, goalId: string | null, plan: Plan, handed: string): readonly string[] => {
-  // A lone task's rest names the task it carries on (`goal-block.ts carriesOn`) and spends that task's request.
-  const carried = carriesOn({ brief: handed }), parent = planRequest(o.store, goalId, carried);
+const inserted = (o: PlanFiling, goalId: string | null, plan: Plan): readonly string[] => {
+  const parent = planRequest(o.store, goalId);
   if (!parent.ok) throw new Error(parent.error.message);
   return plan.tasks.map((task) => {
-    const made = o.store.addTaskFrom({ kind: 'goal', ref: goalId ?? carried ?? '' }, briefFor(task, handed), task.mode);
+    const made = o.store.addTaskFrom({ kind: 'goal', ref: goalId ?? '' }, briefFor(task), task.mode, { mustPass: task.checks });
     if (!made.ok) throw made.error;
     const bound = bindFiledParent(o.store, { kind: 'task', id: made.value }, parent.value);
     if (!bound.ok) throw bound.error;
@@ -96,7 +91,7 @@ const retained = (o: PlanFiling, row: GoalRow, plan: Plan, ids: readonly string[
     parts: text.tasks.map((task, index) => { const filed = taskIn(o.store, ids[index] ?? ''); if (filed === undefined) throw new Error('accepted plan task disappeared'); return { text: acceptedText(task), task: { id: filed.id, at: filed.at }, spec: task }; }),
   });
 };
-type Links = { readonly goalId: string | null; readonly repo: string | null | undefined; readonly plan: Plan; readonly ids: readonly string[]; readonly handed: string; readonly partReceipt: string | null; readonly accepted: Plan; readonly publish: (event: Stamped) => void };
+type Links = { readonly goalId: string | null; readonly repo: string | null | undefined; readonly plan: Plan; readonly ids: readonly string[]; readonly partReceipt: string | null; readonly accepted: Plan; readonly publish: (event: Stamped) => void };
 const partMetadata = (at: Links, index: number, task: Planned) => at.partReceipt === null ? {} : {
   acceptedPart: { receipt: at.partReceipt, index: index + 1, text: acceptedText(at.accepted.tasks[index] ?? task) },
 };
@@ -105,7 +100,7 @@ const link = (o: PlanFiling, at: Links): void => {
   at.plan.tasks.forEach((task, index) => {
     const id = at.ids[index] ?? '';
     const saved = moveTask({ store: o.store, bus: { inject: at.publish } }, id, { goalId: at.goalId, ...(at.repo === undefined ? {} : { repo: at.repo }), dependsOn: mapped(task.depends_on), ...(task.shares_on === undefined ? {} : { sharesOn: mapped(task.shares_on) }), ...o.starting },
-      { type: 'task.created', ...partMetadata(at, index, task), brief: briefFor(task, at.handed), compiled: null, ...plannedFiles(task), ...(at.plan.review === undefined ? {} : { review: at.plan.review }) });
+      { type: 'task.created', ...partMetadata(at, index, task), brief: briefFor(task), compiled: null, ...plannedFiles(task), ...(at.plan.review === undefined ? {} : { review: at.plan.review }) });
     if (!saved.ok) throw saved.error;
   });
 };
@@ -136,13 +131,13 @@ const recordPlan = (o: PlanFiling, at: { readonly row: GoalRow; readonly ids: re
   const approved = o.store.writeRowEvent({ kind: 'goal', id: row.id, patch }, event, publish);
   if (!approved.ok) throw approved.error;
 };
-export const filePlanTasks = (o: PlanFiling, goalId: string | null, plan: Plan, handed = ''): Result<readonly string[], string> => {
+export const filePlanTasks = (o: PlanFiling, goalId: string | null, plan: Plan): Result<readonly string[], string> => {
   const notices: Stamped[] = [];
   const saved = o.store.transaction(() => attempt(() => {
     const row = planGoal(o, goalId, plan);
-    const ids = inserted(o, goalId, plan, handed);
+    const ids = inserted(o, goalId, plan);
     const planReceipt = row === null ? null : retained(o, row, plan, ids);
-    link(o, { goalId, repo: row?.repo, plan, ids, handed, partReceipt: planReceipt, accepted: o.approval?.accepted ?? plan, publish: (event) => { notices.push(event); } });
+    link(o, { goalId, repo: row?.repo, plan, ids, partReceipt: planReceipt, accepted: o.approval?.accepted ?? plan, publish: (event) => { notices.push(event); } });
     if (row !== null && planReceipt !== null) recordPlan(o, { row, ids, receipt: planReceipt }, (event) => { notices.push(event); });
     return ids;
   }), (ids) => {

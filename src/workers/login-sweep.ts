@@ -5,11 +5,11 @@
 // CLI reaches its login its own vendor's way (`vendor-home.ts`). So the first boot of this version removes every
 // copy left in a home, the stored Claude token, and a Copilot token that is not a fine-grained one made for Briefy (a
 // `gh` or `copilot login` token is those CLIs' own); keys you made for its agents stay. It is said once, in words.
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { markTaken } from '../core/paths.js';
-import { attempt } from '../core/result.js';
 import type { Store } from '../memory/store.js';
+import { writtenText } from './jail-written.js';
 import { COPIED_LOGINS, vendorHomes } from './vendor-home.js';
 
 /** The mark that this home was cleared, so it is said once. */
@@ -28,8 +28,7 @@ const GITHUB_TOKEN = /\b(?:gho|ghu|github_pat)_\w{20,}/u;
 /** Each copy in one home removed; how many. */
 const clearHome = (home: string): number => {
   const copies = COPIES.filter((name) => name !== COPILOT_CONFIG && existsSync(join(home, name)));
-  const config = attempt(() => readFileSync(join(home, COPILOT_CONFIG), 'utf8'));
-  const copilot = config.ok && GITHUB_TOKEN.test(config.value) ? [COPILOT_CONFIG] : [];
+  const copilot = GITHUB_TOKEN.test(writtenText(join(home, COPILOT_CONFIG)) ?? '') ? [COPILOT_CONFIG] : [];
   for (const name of [...copies, ...copilot]) rmSync(join(home, name), { force: true });
   return copies.length + copilot.length;
 };

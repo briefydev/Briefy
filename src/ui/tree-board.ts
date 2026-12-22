@@ -147,7 +147,7 @@ export const taskPatch = (r: BoardRow): Partial<TaskNode> => ({
   goal: r.goalId ?? '',
   branch: r.branch ?? '',
   landsOn: r.landsOn ?? '',
-  reviewOf: r.reviewOf ?? null, ...(r.origin === undefined ? {} : { door: r.origin.kind }),
+  reviewOf: r.reviewOf ?? null, ...(r.origin === undefined ? {} : { origin: r.origin }),
   mode: r.mode,
   dismissed: r.dismissedAt > 0,
   // A review still out on the board's own word is the stage `review.priced` set on the live path: a client that opened
@@ -185,8 +185,8 @@ export const livePatch = (was: TaskNode, r: BoardRow): Partial<TaskNode> => {
  *  is filed with no compiled line (`compiled: null`), so its events name no mode and no goal — and the board listed every
  *  finished one under needs you (`board-waits.ts landsElsewhere`), eight rows when one goal waited on a merge. What the
  *  events did name stays. */
-const kindOfRow = (was: TaskNode, r: BoardRow): Pick<TaskNode, 'mode' | 'goal' | 'reviewOf' | 'door'> =>
-  ({ mode: was.mode === '' ? r.mode : was.mode, goal: was.goal === '' ? r.goalId ?? '' : was.goal, reviewOf: was.reviewOf ?? r.reviewOf ?? null, ...(r.origin === undefined ? {} : { door: r.origin.kind }) });
+const kindOfRow = (was: TaskNode, r: BoardRow): Pick<TaskNode, 'mode' | 'goal' | 'reviewOf' | 'origin'> =>
+  ({ mode: was.mode === '' ? r.mode : was.mode, goal: was.goal === '' ? r.goalId ?? '' : was.goal, reviewOf: was.reviewOf ?? r.reviewOf ?? null, ...(r.origin === undefined ? {} : { origin: r.origin }) });
 
 /** **A finish from before the merge the row already holds stays merged** (the first-time walk, 2026-11-28): a goal's
  *  tasks are merged on their rows alone, with no `task.merged`, so the tail replayed over the restored board turned six
