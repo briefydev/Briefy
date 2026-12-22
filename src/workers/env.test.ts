@@ -301,7 +301,14 @@ describe('worker environment', () => {
     // goal's check finds, never your closed `~/.cache`.
     const gate = jailFor({ backend: 'off', worktree: '/merge', writable: [], net: 'local', doors: [], home: '/merge', denied: [], guarded: [], vendor: [] });
     expect(gate.wrap('/bin/true', []).args.slice(-3)).toEqual(['/usr/bin/env', `XDG_CACHE_HOME=${daemonCache()}`, '/bin/true']);
-    expect(gate.wrapOnTty('/bin/true', []).args.filter((a) => a.startsWith('XDG_CACHE_HOME='))).toEqual([]);
+    // On a terminal it is only the default: a room's CLI that names its own keeps it.
+    const tty = gate.wrapOnTty('/bin/true', []);
+    expect(tty.args.slice(-5)).toEqual(['/bin/sh', '-c', ': "${XDG_CACHE_HOME:=$0}"; export XDG_CACHE_HOME; exec "$@"', daemonCache(), '/bin/true']);
+  });
+
+  it('keeps the variables that name where you installed a tool’s browsers or models, as you set them', () => {
+    const named = { PLAYWRIGHT_BROWSERS_PATH: '0', PUPPETEER_CACHE_DIR: '/opt/pptr', HF_HUB_CACHE: 'models', TORCH_HOME: '/opt/torch', HF_HOME: '/opt/hf' };
+    expect(workerEnv({ PATH: '/bin', ...named })).toEqual({ PATH: '/bin', PLAYWRIGHT_BROWSERS_PATH: '0', PUPPETEER_CACHE_DIR: '/opt/pptr', HF_HUB_CACHE: 'models', TORCH_HOME: '/opt/torch' });
   });
 
   it('keeps what a shell needs and drops every secret-shaped name', () => {

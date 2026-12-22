@@ -14,7 +14,7 @@ import { paths } from '../core/paths.js';
 import { mainCheckoutOf } from '../core/repo.js';
 import { ok, tryCatch, type Result } from '../core/result.js';
 import { cutClosed, uncut } from '../workers/daemon-git.js';
-import { installsFor, linkInto, markOf, SPREAD, type Git as Runner } from '../workers/deps.js';
+import { installsFor, linkInto, markOf, recordCut, SPREAD, type Git as Runner } from '../workers/deps.js';
 import { detectJailBackend, jailFor, real } from '../workers/jail.js';
 import { gitWritableOf } from '../workers/worktree.js';
 import { PACKAGE_LOCKS } from '../workers/kept-install.js';
@@ -121,10 +121,12 @@ export const checkoutAt = async (git: Git, of: string, ref: string, o: { readonl
     await rm(home, { recursive: true, force: true });
     return cut;
   }
+  const forget = recordCut(dir, repo);
   if (o.packages !== false) await provide(git, repo, dir);
   return ok({
     dir,
     drop: async () => {
+      forget();
       await uncut(git, repo, dir);
       // What a gate ran here may still be writing its cache as it goes.
       await removeTree(home);

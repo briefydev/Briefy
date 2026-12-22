@@ -27,9 +27,11 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync, type Dirent } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { platform } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { paths } from '../core/paths.js';
+import { commonDirOf } from '../core/repo.js';
+import { cuts } from './git-pins.js';
 import { attempt, tryCatch, type Result } from '../core/result.js';
 import type { Compiled } from '../memory/compile.js';
 
@@ -152,6 +154,20 @@ export const installStamp = async (worktree: string): Promise<readonly string[]>
   }));
   return stamped.flat();
 };
+
+/** A checkout cut from `repo` for checks alone, recorded as it is cut, before anything runs in it: what its jail reads of
+ *  the repo (`gitWritableOf`). The returned call forgets it, as the checkout goes. */
+export const recordCut = (dir: string, repo: string): (() => void) => {
+  const at = resolve(dir), common = commonDirOf(repo);
+  cuts.set(at, { ...(common.ok ? { common: common.value } : {}), from: resolve(repo) });
+  return () => { cuts.delete(at); };
+};
+
+/** **What a checkout reads of the repo it was cut from** (`JailSpec.linked`): the git dir it shares — refs, packs and
+ *  config its git reads past the corners it writes — and the installed folders linked in from that repo's checkout. The
+ *  rest of the repo's checkout is no part of the work, and stays closed with the home. */
+export const linkedOf = ({ common, from }: { readonly common?: string; readonly from?: string | undefined }): readonly string[] =>
+  [...(common === undefined ? [] : [common]), ...(from === undefined ? [] : [...INSTALLED].map((name) => join(from, name)))];
 
 /** Whether a name is one of the installed folders a checkout holds as Briefy's copy of the repo's own. */
 export const isInstalledName = (name: string): boolean => INSTALLED.has(name);

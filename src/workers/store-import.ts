@@ -45,7 +45,8 @@ const takeIn = async (at: string, pin: Pin, closed: readonly string[]): Promise<
   const own = join(pin.gitdir, 'objects');
   const stamp = await stampOf(own);
   if (stamp === '' || taken.get(pin.gitdir) === stamp) return ok(undefined);
-  const reader = jailForCheckout(backendNow(), at, { writable: [], guarded: [] });
+  // It reads the checkout's git dirs as its worker reads them (`gitWritableOf`), and writes nothing.
+  const reader = jailForCheckout(backendNow(), at, { writable: [], guarded: [], linked: [pin.gitdir, pin.common] });
   // The checkout's own store alone: no shared store behind it, so `--local` leaves out whatever an alternate lends.
   const view = { GIT_DIR: pin.gitdir, GIT_COMMON_DIR: pin.common, GIT_OBJECT_DIRECTORY: own };
   const listing = reader.wrap('git', [...closed, 'cat-file', '--batch-all-objects', '--batch-check=%(objectname)']);
