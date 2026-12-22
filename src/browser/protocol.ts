@@ -47,8 +47,9 @@ export type LookWords = z.infer<typeof look>;
  *  `form=` attribute, else the form around a form-associated control — or, with none, the form it stands in, whose
  *  submit its script calls; it submits that form's fields and the frames inside it, by number in `form`. What a
  *  press's script does is not known before it runs, so every press in such a form counts, a radio's too. An element
- *  in no form, and so with no `form`, submits no form and pays nothing. A document's mirror says what it can see; the
- *  daemon adds what its frames hold (`frames.ts merged`), and a frame no script could read counts as one that pays. */
+ *  in no form submits what no form owns and stands in no form, as a checkout's script collects it. A document's
+ *  mirror says what it can see, and an element it could not read pays; the daemon adds what its frames hold
+ *  (`frames.ts merged`), and a frame no script could read counts as one that pays. */
 const ref = z.object({ ref: z.string(), role: z.string(), name: z.string(), box, value: z.string().optional(), checked: z.boolean().optional(), disabled: z.boolean().optional(), path: z.string().optional(), look: look.optional(), nameFrom: z.enum(['code', 'eye']).optional(), guard: z.string().optional(), observation: z.string().optional(), frame: z.number().optional(), holds: z.number().optional(), pays: z.literal(true).optional(), form: z.array(z.number()).optional() });
 export type Ref = z.infer<typeof ref>;
 export type Box = z.infer<typeof box>;

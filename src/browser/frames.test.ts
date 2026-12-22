@@ -33,7 +33,7 @@ describe('merged (T38): the frames\' rows under their iframes\' lines', () => {
     expect(m.text.split('\n').slice(1, 4)).toEqual(['iframe "Payment" [e2]', '  iframe "Inner" [f3.e1]', '    button "Deep" [f5.e1]']);
     expect(m.refs.find((r) => r.ref === 'f5.e1')?.box).toEqual({ x: 11, y: 111, w: 9, h: 9 });
   });
-  it('a press pays where a frame inside its form, at any depth, holds a payment field; one with no form never does', () => {
+  it('a press pays where a frame inside its form, at any depth, holds a payment field; one that submits no frame never does', () => {
     const card = snap([ref('f5.e1', 'textbox', 'Card')], ['textbox "Card" [f5.e1]']);
     const inner = snap([ref('f3.e1', 'iframe', 'Inner', { holds: 5 })], ['iframe "Inner" [f3.e1]']);
     const provider = merged(inner, new Map([[5, { ...card, payment: true }]]));

@@ -308,7 +308,7 @@ describe.skipIf(!(await browserInstalled()).ok)('the real headless shell, on a p
     }
   });
 
-  onHost('reads whether a press submits a payment field: what goes with the form it owns by the platform, in a frame of another origin, or nothing with no form', async () => {
+  onHost('reads whether a press submits a payment field: what goes with the form it owns by the platform, in a frame of another origin, or with no form what no form owns', async () => {
     const provider = await servePage('<input autocomplete="section-card billing CC-CSC">');
     const plain = await servePage('<input autocomplete="email">');
     const elsewhere = (url: string): string => url.replace('127.0.0.1', 'localhost');
@@ -326,6 +326,12 @@ describe.skipIf(!(await browserInstalled()).ok)('the real headless shell, on a p
       <button>Help</button>
       <script>customElements.define('x-card', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<input autocomplete="cc-number">'; } });
       customElements.define('x-pay', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<button>Pay in a component</button>'; } });</script>`);
+    // A checkout with no form: its script collects the card fields and frames that no form owns.
+    const loose = await servePage(`<input autocomplete="cc-number"><button>Pay</button>`);
+    const looseFrame = await servePage(`<div><iframe src="${elsewhere(provider.url)}"></iframe></div><div role="button" tabindex="0">Pay by frame</div>`);
+    const looseShadow = await servePage(`<x-card></x-card><button>Pay by component</button>
+      <script>customElements.define('x-card', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<input autocomplete="cc-number">'; } });</script>`);
+    const owned = await servePage('<form id="kept"></form><input form="kept" autocomplete="cc-number"><form><input autocomplete="cc-exp"></form><button>Help</button>');
     const opened = await openBrowserSession({ allow: () => false, lift: () => '', shots });
     const session = opened.ok ? opened.value : expect.unreachable(opened.error);
     try {
@@ -347,11 +353,20 @@ describe.skipIf(!(await browserInstalled()).ok)('the real headless shell, on a p
       // A press the platform gives no form owner submits the form it stands in, through its script.
       expect(await read('Go to pay')).toMatchObject(ok({ line: 'button "Go to pay"', pays: true }));
       expect(await read('Pay in a component')).toMatchObject(ok({ line: 'button "Pay in a component"', pays: true }));
-      // A press in no form submits no form: it pays nothing, whatever card fields the page holds elsewhere.
+      // A press in no form submits what no form owns: here the frame standing in no form.
+      expect(await read('Help')).toMatchObject(ok({ line: 'button "Help"', pays: true }));
+      await session.open(loose.url);
+      expect(await read('Pay')).toMatchObject(ok({ line: 'button "Pay"', pays: true }));
+      await session.open(looseFrame.url);
+      expect(await read('Pay by frame')).toMatchObject(ok({ line: 'button "Pay by frame"', pays: true }));
+      await session.open(looseShadow.url);
+      expect(await read('Pay by component')).toMatchObject(ok({ line: 'button "Pay by component"', pays: true }));
+      // Card fields a form owns, by `form=` or by standing in it, go with that form, never with a press in no form.
+      await session.open(owned.url);
       expect(await read('Help')).toMatchObject(ok({ line: 'button "Help"', pays: false }));
     } finally {
       await session.close();
-      for (const page of [shop, provider, plain]) page.server.close();
+      for (const page of [shop, provider, plain, loose, looseFrame, looseShadow, owned]) page.server.close();
     }
   });
 

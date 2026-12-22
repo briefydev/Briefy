@@ -5,7 +5,8 @@
 // shadow root, so either goes with the form it stands in, shadow roots crossed. A press submits what goes with its
 // form — its frames by the numbers the frame script gave them (`content-frame.ts`), for the daemon to read, and a
 // frame with no number, which no script could go into, counted as one that pays — and, standing in no form itself,
-// also anything no form owns, which its script collects; a press with no form submits nothing, so it pays nothing.
+// also anything no form owns, which its script collects; a press with no form submits what no form owns and stands
+// in no form, as a checkout's script collects it.
 // The document's payment fields and iframes are walked once a snapshot, through the tree script's mark
 // (`content-tree.ts`), shadow roots and all. The mirror (`content-mirror.ts`) reads each listed element's fact
 // through the mark this leaves.
@@ -54,8 +55,7 @@ export const installPayment = (paymentField: string): void => {
 
   const of = (el: Element): Pick<Ref, 'pays' | 'form'> => {
     const { fields, frames } = scan(), around = standsIn(el), owner = formOf(el) ?? around;
-    if (owner === null) return {};
-    const submitted = (n: Element): boolean => { const own = formOf(n); return own === owner || (own === null && (around === null || standsIn(n) === owner)); };
+    const submitted = (n: Element): boolean => { const own = formOf(n); return own !== null ? own === owner : (around === null && owner !== null) || standsIn(n) === owner; };
     const inForm = frames.filter(submitted), form = inForm.map(frameNumber).filter((n): n is number => n !== null);
     return { ...(fields.some(submitted) || form.length < inForm.length ? { pays: true } : {}), form };
   };

@@ -69,6 +69,9 @@ describe('a press is read by what its model declared, and by the payment fields 
     for (const steps of blind) expect([steps.at(-1)?.step, at(steps, steps.length - 1, holds), at(steps, steps.length - 1, look())]).toEqual([steps.at(-1)?.step, true, false]);
     // A press placed beside the payment fields, and a key that only moves, go by their declaration.
     expect([at([{ step: 'click', ref: 'e2', does: 'reads' }], 0, holds), at([{ step: 'keys', text: 'Tab', does: 'reads' }], 0, holds)]).toEqual([false, false]);
+    // A named press in no form carries the fact the browsers read for it, what no form owns: held as a blind press is.
+    const loose: Look = { ...holds, kept: { ...holds.kept, refs: holds.kept.refs.map((r) => (r.ref === 'e3' ? { ...r, pays: true } : r)) } };
+    expect([at([{ step: 'click', ref: 'e3', does: 'reads' }], 0, loose), at([{ step: 'click', name: 'Place order', does: 'reads' }], 0, loose), at([{ step: 'pointer', path: [{ x: 700, y: 900 }], does: 'reads' }], 0, loose)]).toEqual([true, true, true]);
   });
 
   it('a press declared to remove something is read on this machine too, where no other press is', () => {
