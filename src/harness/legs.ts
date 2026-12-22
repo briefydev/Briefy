@@ -254,7 +254,7 @@ const streamedOn = (bus: LegEnv['bus'], who: { readonly taskId: string; readonly
   else bus.emit({ type: 'worker.progress', ...who, id: ev.id, lines: [...ev.lines] });
 };
 
-const relay = (o: LegEnv, p: Progress, ev: Exclude<WorkerEvent, { type: 'text' }>): void => { if (ev.type === 'error' && ev.diagnostic !== undefined) o.bus.emit({ type: 'task.worker-outcome', taskId: p.taskId, workerId: p.lease.worker.id, outcome: 'no-report', diagnostic: ev.diagnostic }); if (ev.type === 'retry') waiting(o, p.taskId, `${p.lease.model ?? 'selected model'}: ${ev.reason}`, { why: ev.why, dropped: vendorClosed(ev.reason) ? p.lease.adapter : undefined }); else if (ev.type === 'unmodeled') o.bus.emit({ type: 'worker.unmodeled', taskId: p.taskId, workerId: p.lease.worker.id, kind: ev.kind, text: ev.text }); else relayWork(o, p, ev); };
+const relay = (o: LegEnv, p: Progress, ev: Exclude<WorkerEvent, { type: 'text' }>): void => { if (ev.type === 'error' && ev.diagnostic !== undefined) o.bus.emit({ type: 'task.worker-outcome', taskId: p.taskId, workerId: p.lease.worker.id, outcome: 'no-report', diagnostic: ev.diagnostic }); if (ev.type === 'retry') waiting(o, p.taskId, `${p.lease.model ?? 'selected model'}: ${ev.reason}`, { dropped: vendorClosed(ev.reason) ? p.lease.adapter : undefined }); else if (ev.type === 'unmodeled') o.bus.emit({ type: 'worker.unmodeled', taskId: p.taskId, workerId: p.lease.worker.id, kind: ev.kind, text: ev.text }); else relayWork(o, p, ev); };
 
 const relayWork = (o: LegEnv, p: Progress, ev: Exclude<WorkerEvent, { type: 'text' | 'retry' | 'unmodeled' }>): void => {
   const { taskId } = p;

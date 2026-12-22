@@ -130,9 +130,10 @@ const endStep = (n: Notice, h: Heard, t: TurnOf): Step => {
  *  spent ends the turn at once (S206): another try is refused the same way, and the thread stops making them. */
 const retryStep = (n: Notice, h: Heard): Step => {
   if (n.params['willRetry'] !== true) return nothing(h);
-  const said = isObject(n.params['error']) ? text(n.params['error']['message']) : '';
+  const error = isObject(n.params['error']) ? n.params['error'] : {};
+  const said = text(error['message']);
   if (spentPlanIn(said) !== undefined) return ending(h, failedEvent(said));
-  return { heard: h, out: [codexRetry(said) ?? { type: 'retry', attempt: null, of: null, inMs: null, reason: said }], ended: false };
+  return { heard: h, out: [codexRetry(said, text(error['additionalDetails'])) ?? { type: 'retry', attempt: null, of: null, inMs: null, reason: said }], ended: false };
 };
 
 /** An item begun: a line of the person's, a stretch of thought, or a message of the model's. */
