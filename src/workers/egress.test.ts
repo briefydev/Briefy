@@ -213,6 +213,18 @@ describe('the egress proxy', () => {
     for (const t of held) t.socket.destroy();
   });
 
+  // git sends its proxy login only once challenged (`http.proxyAuthMethod` anyauth): refused outright, it reached nothing.
+  it('asks a caller it does not know for its password where it is strict, and lets only the one it knows through', async () => {
+    const p = await proxyOn(() => true, holdingDoor, { tokens: true, tunnels: 0, strict: true });
+    const user = userOf(p.egress, 'chat');
+    try {
+      expect(await connectVia(p.port, 'door.test:443', '')).toBe('HTTP/1.1 407 Proxy Authentication Required');
+      expect(await connectVia(p.port, 'door.test:443', 'chat:wrong')).toBe('HTTP/1.1 407 Proxy Authentication Required');
+      expect(await connectVia(p.port, 'door.test:443', user)).toContain('200');
+      expect(p.asks).toEqual([{ host: 'door.test', workerId: 'chat' }]);
+    } finally { p.egress.close?.(); }
+  });
+
   it('names the worker by its user alone, and limits nothing, where the config turns both off', async () => {
     const p = await proxyOn(() => true, holdingDoor, { tokens: false, tunnels: 0 });
     expect(new URL(p.egress.env('w-5')['HTTPS_PROXY'] ?? '').password).toBe('x');

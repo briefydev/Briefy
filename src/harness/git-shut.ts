@@ -44,7 +44,7 @@ export const SHUT_PAST_CLOSED: readonly string[] = NESTED_SHUT;
 /** **The same settings for a program that starts git itself** (`gh pr create --fill`): git reads `GIT_CONFIG_COUNT`,
  *  `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>` as if each were a `-c` (`git help config`, ENVIRONMENT). `from`: the
  *  pairs the environment already holds, which these follow. */
-export const configEnv = (pairs: readonly (readonly [string, string])[], from = 0): Readonly<Record<string, string>> => Object.fromEntries([
+const configEnv = (pairs: readonly (readonly [string, string])[], from = 0): Readonly<Record<string, string>> => Object.fromEntries([
   ['GIT_CONFIG_COUNT', String(from + pairs.length)], ...pairs.flatMap(([key, value], n): [string, string][] => [[`GIT_CONFIG_KEY_${String(from + n)}`, key], [`GIT_CONFIG_VALUE_${String(from + n)}`, value]])]);
 export const shutEnv = (): Readonly<Record<string, string>> => configEnv(SHUT.filter((a) => a !== '-c').map((kv) => [kv.slice(0, kv.indexOf('=')), kv.slice(kv.indexOf('=') + 1)] as const));
 

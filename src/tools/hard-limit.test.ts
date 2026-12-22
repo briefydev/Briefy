@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { paths } from '../core/paths.js';
 import { fixtureRepo } from '../workers/fixture.js';
 import { toolCtx } from './fixture.js';
-import { hardLimit, namesOwnHome, UNREAD_LINE } from './hard-limit.js';
+import { hardLimit, UNREAD_LINE } from './hard-limit.js';
 import { takesYours } from './yours.js';
 
 /** Those of `lines` that run unasked in a project with a secret and a film in it. */
@@ -79,11 +79,18 @@ describe('the one reading of which commands ask first', () => {
     expect(await hardLimit('cat ~/.zshrc', ctx, null)).toBe('it opens a folder where keys and logins are kept');
     const own = `echo ok >> ${join(paths.home, 'note.txt')}`;
     expect(await hardLimit(own, ctx, null)).toBe('it opens Briefy’s own settings and records');
-    // Behind the wall that keeps that home read-only (`jail.ts ownHomeWall`), a line that names it asks nothing.
+    // In the chat's sandbox (`sandbox.ts`) that home takes no write, so a line that names it asks nothing.
     expect(await hardLimit(own, ctx, null, true)).toBeNull();
-    // What runs behind the wall: a line that names that home anywhere in its text, a program's own text too.
-    const inText = [`python3 -c "open('${join(paths.home, 'note.txt')}','w').write('x')"`, `python3 - <<'E'\nopen('${join(paths.home, 'note.txt')}', 'w')\nE`];
-    expect([own, `sh -c "ls ${paths.home}"`, ...inText, `tail -5 ${paths.log}`, `ls ${join(paths.worktrees, 'app')}`, 'ls ~/Documents'].map((line) => namesOwnHome(ctx.cwd, line))).toEqual([true, true, true, true, false, false, false]);
+  });
+
+  // In the chat's sandbox the code-host door refuses a publish at the request: no word of one is read, an unreadable
+  // line's either. What the sandbox does not decide still asks there.
+  it('reads no publish off a line that runs in the chat’s sandbox, and every other limit as before', async () => {
+    const ctx = toolCtx(await fixtureRepo({ '.env': 'API_KEY=x\n' }, 'base'));
+    const publishing = ['git push', 'npm publish', 'gh repo create x --public', "bash -c 'git push'", 'git push "unclosed'];
+    expect(await Promise.all(publishing.map((line) => hardLimit(line, ctx, null)))).not.toContain(null);
+    expect(await Promise.all(publishing.map((line) => hardLimit(line, ctx, null, true)))).toEqual(publishing.map(() => null));
+    expect(await Promise.all(['cat .env', 'sudo ls', 'git push && cat .env'].map((line) => hardLimit(line, ctx, null, true)))).toEqual(['it reads a secret', 'it runs as the administrator', 'it reads a secret']);
   });
 
   it('asks before a line deletes or replaces a file of yours past the project', async () => {

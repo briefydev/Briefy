@@ -162,8 +162,10 @@ local model on Ollama, or any OpenAI-compatible server (`/model add <name> <url>
 - **One machine.** One daemon and one SQLite file per machine. There is no shared team memory.
 - **One worker CLI's own process runs outside the sandbox.** It must read your login. Every command it starts is in
   the sandbox, and a hook holds its file tools to the same lines.
-- **The chat's own commands run outside the sandbox.** They run as you, with your full reach, as in a terminal agent;
-  a card comes first for one that publishes, spends, reads a secret or deletes past the project; on full-auto a secret is not read, and said so at once. A task's
+- **A signed-in CLI's chat runs its own commands outside the sandbox.** They run as you, as in that CLI; a card
+  comes first for one Briefy reads as publishing, spending, reading a secret or deleting past the project; on full-auto
+  a secret is not read, and said so at once. Briefy's own
+  chat shell (on an API key or a local model) runs in the sandbox, and a command it runs outside is a card. A task's
   `briefy outside` run is outside it too. [The guide](docs/guide.md#safety) says which.
 - **Spend ceilings are advisory.** No agent route enforces a maximum per action, so a running turn can pass a ceiling.
 - **Exported keys.** A program can read keys `export`ed in the shell that started it. No sandbox stops that.

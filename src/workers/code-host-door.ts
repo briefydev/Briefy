@@ -108,11 +108,11 @@ const carry: Carry = (req, res, to) => {
   const host = (req.headers.host ?? to.host).replace(/:\d+$/u, '');
   const write = writeOf(host, req.method ?? 'GET', req.url ?? '/', req.headers['content-type']);
   if (write !== null) {
-    res.writeHead(FORBIDDEN, { 'content-type': 'text/plain' }).end(`Briefy refused ${write} on ${host}: a worker reads code hosts and never writes to them; Briefy delivers the work itself.\n`);
+    res.writeHead(FORBIDDEN, { 'content-type': 'text/plain' }).end(`Briefy refused ${write} on ${host}: nothing in Briefy's sandbox writes to a code host or package registry, and no login rides through.\n`);
     return;
   }
-  // No login rides through: a worker holds none to these hosts (the jail hides gh's and git's), so a header that
-  // carries one is a token it found — it would read a private repo, or write by a POST the rules let through.
+  // No login rides through: nothing in the sandbox holds one to these hosts (the jail hides gh's and git's), so a header
+  // that carries one is a token it found — it would read a private repo, or write by a POST the rules let through.
   const headers = Object.fromEntries(Object.entries(req.headers).filter(([name]) => !LOGIN_HEADERS.has(name)));
   const up = (to.secure ? secure : plain)({ host: to.host, port: to.port, method: req.method, path: loginsOff(req.url ?? '/'), headers, servername: host }, answerInto(res));
   up.on('error', () => res.destroy());
