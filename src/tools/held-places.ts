@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { repoRoot } from '../core/repo.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { configFiles, SHUT } from '../harness/git-shut.js';
-import { FOLDER_SERVERS, FOLDER_SETTINGS } from '../workers/own-config.js';
+import { CONFIG_DIR, FOLDER_SERVERS } from '../workers/own-config.js';
 import { gitIn } from '../workers/worktree.js';
 
 /** The git folder, the shared store, and the hooks folder git runs from, wherever the config points it: three paths
@@ -40,10 +40,10 @@ export const gitHeld = async (root: string): Promise<Result<GitHeld, string>> =>
   return ok({ gitdir, common, hooks: hookDirs, held: [...hookDirs, ...own, ...(file ? [pointer] : [])] });
 };
 
-/** The files the plan's own CLI runs from each folder (`FOLDER_SETTINGS`, `FOLDER_SERVERS`): its settings' `env` and
- *  hooks, and the servers it names. */
+/** What the plan's own CLI runs from each folder: its settings folder whole (`FOLDER_SETTINGS` and what they point at),
+ *  and the servers file (`FOLDER_SERVERS`). */
 export const cliFiles = (folders: readonly string[]): readonly string[] =>
-  [...new Set(folders)].flatMap((f) => [...FOLDER_SETTINGS.map((file) => join(f, file)), join(f, FOLDER_SERVERS)]);
+  [...new Set(folders)].flatMap((f) => [join(f, CONFIG_DIR), join(f, FOLDER_SERVERS)]);
 
 /** **Every place in and around `cwd` that runs as the person**: the CLI's files in the folder and its repo's root, and
  *  what the repo's git holds (`gitHeld`). An error where git could not read the repo, so nothing can be said free. */

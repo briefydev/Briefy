@@ -10,7 +10,7 @@ import type { Profile } from '../core/profile.js';
 import { askingPermits, PLANNED } from '../harness/dispatch.js';
 import { createOwnDoor } from '../harness/own-door.js';
 import { gitIn } from '../workers/fixture.js';
-import { FOLDER_SERVERS, FOLDER_SETTINGS } from '../workers/own-config.js';
+import { CONFIG_DIR, FOLDER_SERVERS, FOLDER_SETTINGS } from '../workers/own-config.js';
 import { editFile } from './edit_file.js';
 import { watchedCtx } from './fixture.js';
 import type { ToolContext } from './types.js';
@@ -168,7 +168,7 @@ describe('an edit of a place in the folder that runs as the person', () => {
     mkdirSync(join(dir, 'sub'));
     return join(dir, 'sub');
   };
-  const HELD = [...FOLDER_SETTINGS, FOLDER_SERVERS, ...[...FOLDER_SETTINGS, FOLDER_SERVERS, '.githooks/pre-commit', 'shared.gitconfig'].map((p) => join('..', p))];
+  const HELD = [...FOLDER_SETTINGS, FOLDER_SERVERS, join(CONFIG_DIR, 'hooks', 'start.sh'), ...[...FOLDER_SETTINGS, FOLDER_SERVERS, '.githooks/pre-commit', 'shared.gitconfig'].map((p) => join('..', p))];
   /** The cards each edit raises on `profile` from the chat's folder, each answered no: the model's own Edit, and `edit_file`. */
   const cards = async (profile: Profile, paths: readonly string[]): Promise<{ readonly own: readonly number[]; readonly editFile: readonly number[] }> => {
     const cwd = heldRepo();
