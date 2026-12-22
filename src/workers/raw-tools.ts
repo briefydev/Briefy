@@ -99,22 +99,23 @@ const fileTool = (t: FileTool): RawTool => ({
 });
 
 /** A file whole where one window holds it, else the window asked for, headed by where it stands and where the rest starts. */
-const windowSaid = (text: string, from: number): string => {
-  const w = readWindow(text, from);
-  if (w.from === 1 && w.next === undefined) return text.trimEnd();
-  return `[lines ${String(w.from)}-${String(w.to)} of ${String(w.lines)}${w.next === undefined ? '' : `; more from from_line ${String(w.next)}`}]\n${w.text}`;
+const windowSaid = (text: string, from: number, char: number): string => {
+  const w = readWindow(text, from, char);
+  if (w.from === 1 && char === 0 && w.next === undefined) return text.trimEnd();
+  const more = w.next === undefined ? '' : `; more from from_line ${String(w.next)}${w.nextChar === undefined ? '' : ` from_char ${String(w.nextChar)}`}`;
+  return `[lines ${String(w.from)}-${String(w.to)} of ${String(w.lines)}${more}]\n${w.text}`;
 };
 
 /** Any part of a file: whole where it fits one read, else a window of numbered lines saying where the next starts. */
 const readTool = fileTool({
   name: 'read_file',
-  description: 'Read a file in the worktree (path relative to it). A long file comes in windows of numbered lines from `from_line` (default 1), each saying the line to read from next.',
-  shape: { from_line: z.number().int().positive().optional() },
+  description: 'Read a file in the worktree (path relative to it). A long file comes in windows of numbered lines from `from_line` (default 1), each saying the line to read from next, and the character in it where one line is longer than a window.',
+  shape: { from_line: z.number().int().positive().optional(), from_char: z.number().int().nonnegative().optional() },
   card: null,
   touch: 'read',
   then: async (full, input, ctx) => {
     const r = await readIn(ctx, full);
-    return r.ok ? ok(windowSaid(r.value, typeof input['from_line'] === 'number' ? input['from_line'] : 1)) : r;
+    return r.ok ? ok(windowSaid(r.value, typeof input['from_line'] === 'number' ? input['from_line'] : 1, typeof input['from_char'] === 'number' ? input['from_char'] : 0)) : r;
   },
 });
 
