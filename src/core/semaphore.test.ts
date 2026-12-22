@@ -17,6 +17,14 @@ const clockOf = (): { now: () => number; tick: (ms: number) => void } => {
 
 const capsOf = (all: number, here: Readonly<Record<string, number>> = {}): SlotCaps => ({ all: () => all, here: (group) => here[group] ?? all });
 
+/** `all` places in each lane on a machine whose budget holds `fit` starts of 1000 MB each, and the order starts were granted in. */
+const weighed = (all: number, fit: number): { readonly s: Semaphore; readonly order: string[]; readonly wait: (p: Promise<void>, id: string) => void } => {
+  const MB = 1_048_576;
+  const order: string[] = [];
+  const s = createSemaphore({ ...capsOf(all), memory: { budget: () => fit * 1000 * MB, cost: () => 1000 * MB } });
+  return { s, order, wait: (p, id) => void p.then(() => { order.push(id); }) };
+};
+
 type World = { readonly s: Semaphore; readonly order: readonly string[]; readonly tick: (ms: number) => void };
 
 /** One slot, held by `repo-a`, with `waiting` queued behind it — the shape the first four cases start from — each in
@@ -741,5 +749,34 @@ describe('review places of their own', () => {
     s.release('repo-a', 'w1');
     await Promise.resolve();
     expect([started, s.reviews().taken, s.state().taken]).toEqual([true, 1, 0]);
+  });
+
+  it('gives a worker’s freed bytes to a review waiting only on memory before the builds behind it', async () => {
+    const { s, order, wait } = weighed(2, 2);
+    await s.take('w1', 'repo-a');
+    await s.take('w2', 'repo-a');
+    wait(s.lane('review').take('r1', 'repo-a', 'review'), 'r1');
+    for (const id of ['w3', 'w4', 'w5']) wait(s.take(id, 'repo-a'), id);
+    await Promise.resolve();
+    expect(s.blockedBy('r1')).toBe('memory');
+    s.release('repo-a', 'w1');
+    await Promise.resolve();
+    expect([order, s.reviews().taken, s.state()]).toEqual([['r1'], 1, { taken: 1, waiting: 3, limit: 2 }]);
+  });
+
+  it('ages a build that reviews keep passing for the machine’s bytes, so it starts within a bounded count', async () => {
+    const { s, order, wait } = weighed(8, 1);
+    await s.lane('review').take('r0', 'repo-a', 'review');
+    wait(s.take('w1', 'repo-a'), 'w1');
+    let holder = 'r0';
+    for (const id of ['r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8']) {
+      if (order.includes('w1')) break;
+      wait(s.lane('review').take(id, 'repo-a', 'review'), id);
+      s.release('repo-a', holder);
+      await Promise.resolve();
+      holder = order.at(-1) ?? holder;
+    }
+    expect(order.filter((id) => id.startsWith('r'))).toHaveLength(4);
+    expect(order.at(-1)).toBe('w1');
   });
 });

@@ -50,6 +50,7 @@
 // while new builds ran, and a build waited behind reviews in turn. So a review counts only against the review places,
 // as many as the daemon's count of workers, and never against a repo's own count, which is its workers' alone. The
 // machine is still one: its bytes, its cores and a login's sessions are shared by both, so neither lane can overrun it.
+// It is still one queue: where both lanes wait on the machine, the better rank goes first and the one passed over ages.
 import { CACHE } from './budgets.js';
 import type { Mode } from './intent.js';
 import type { Start } from './pressure.js';
@@ -71,7 +72,6 @@ const RESERVE_PASSES = AGING_PASSES;
 
 /** Whose places a start takes: a worker's, or a review's. Each is counted against its own copy of the daemon's count. */
 export type Lane = 'work' | 'review';
-const LANES: readonly Lane[] = ['work', 'review'];
 /** A task's lane, by its mode: a review reads work done, and takes a review's place for it. */
 export const laneFor = (mode: Mode): Lane => (mode === 'review' ? 'review' : 'work');
 
@@ -313,15 +313,17 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
 
   /** The rank a waiter stands in now: its own, raised by aging. */
   const standing = (q: Waiter): number => (q.rank === 'first' ? rankAt('first') : Math.max(AGED_TOP, rankAt(q.rank) - Math.floor(q.passed / AGING_PASSES)));
-  /** The best rank a ready waiter of this lane stands in: lanes take turns only for the machine, never for a place. */
-  const inTurn = (lane: Lane): number | null => {
-    const ranks = queue.filter((q) => q.lane === lane && ready(q)).map(standing);
+  /** The best rank a ready waiter stands in, whichever lane it waits in. Being ready means its own lane has a place, so
+   *  a review never holds a build back from a worker's place: ranks meet only where both are short of the machine. */
+  const inTurn = (): number | null => {
+    const ranks = queue.filter(ready).map(standing);
     return ranks.length === 0 ? null : Math.min(...ranks);
   };
-  const canGo = (q: Waiter, lane: Lane, rank: number | null): boolean => q.lane === lane && standing(q) === rank && ready(q);
-  /** A place going to `next` passes over every ready waiter of its lane standing worse: each ages by one. */
-  const passOver = (next: Waiter): void => {
-    for (const q of queue) if (q.lane === next.lane && standing(q) > standing(next) && ready(q)) q.passed += 1;
+  const canGo = (q: Waiter, rank: number | null): boolean => standing(q) === rank && ready(q);
+  /** A place going to a waiter standing in `rank` passes over every ready waiter standing worse, in either lane, as both
+   *  draw on the machine's bytes and cores: each ages by one, so a stream of reviews never holds a build back for ever. */
+  const passOver = (rank: number): void => {
+    for (const q of queue) if (standing(q) > rank && ready(q)) q.passed += 1;
   };
   /** A waiting task and where it stands in the queue's own order; `mine` is undefined when it is not waiting. */
   const waiterOf = (id: string): { readonly at: number; readonly mine: Waiter | undefined } => {
@@ -331,38 +333,34 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
 
   /** This repo may keep the slot: it named itself, its prefix is still in the provider's cache, and its run is
    *  not spent. `-1` when any of the three is false. */
-  const warmAt = (group: string, lane: Lane, rank: number | null): number =>
-    group !== '' && now() - lastAt <= CACHE.windowMs && run < CACHE.runLength ? queue.findIndex((q) => q.group === group && canGo(q, lane, rank)) : -1;
+  const warmAt = (group: string, rank: number | null): number =>
+    group !== '' && now() - lastAt <= CACHE.windowMs && run < CACHE.runLength ? queue.findIndex((q) => q.group === group && canGo(q, rank)) : -1;
 
   /** The switch: of every waiter in turn whose repo has room, the one whose repo was served longest ago — and inside
    *  a repo, the queue's own order. Round-robin, so six of one repo never make another wait out all six. */
-  const fairestAt = (lane: Lane, rank: number | null = inTurn(lane)): number => {
+  const fairestAt = (rank: number | null = inTurn()): number => {
     let best = -1;
     let bestServed = 0;
     for (const [at, q] of queue.entries()) {
       const seen = served.get(q.group) ?? 0;
-      if (!canGo(q, lane, rank) || (best >= 0 && seen >= bestServed)) continue;
+      if (!canGo(q, rank) || (best >= 0 && seen >= bestServed)) continue;
       best = at;
       bestServed = seen;
     }
     return best;
   };
 
-  /** The waiter of this lane whose prefix is still warm, or — the run spent — the one whose repo has waited longest. */
-  const nextAt = (group: string, lane: Lane): number => {
-    const rank = inTurn(lane);
-    const warm = warmAt(group, lane, rank);
-    return warm >= 0 ? warm : fairestAt(lane, rank);
+  /** The waiter whose prefix is still warm, or — the run spent — the one whose repo has waited longest. */
+  const nextAt = (group: string): number => {
+    const rank = inTurn();
+    const warm = warmAt(group, rank);
+    return warm >= 0 ? warm : fairestAt(rank);
   };
-  /** Of each lane's fairest waiter, the one standing best — so where only the machine's bytes are short, the better
-   *  rank still goes first whichever lane it waits in. */
-  const fairestAll = (): number => LANES.map((lane) => fairestAt(lane)).reduce((best, at) => (standsBetter(queue[at], queue[best]) ? at : best), -1);
-  const standsBetter = (q: Waiter | undefined, than: Waiter | undefined): boolean => q !== undefined && (than === undefined || standing(q) < standing(than));
   /** The waiter at `at` out of the queue and into its place. */
   const startAt = (at: number): Waiter | undefined => {
     const next = queue[at];
     if (next === undefined) return undefined;
-    passOver(next);
+    passOver(standing(next));
     queue.splice(at, 1);
     grant(next.group, next.id, next.start, next.lane);
     next.go();
@@ -371,7 +369,7 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
   /** Starts every waiter in turn that has room now, whoever has waited longest first; how many it started. */
   const drain = (): number => {
     let started = 0;
-    for (let at = fairestAll(); at >= 0 && startAt(at) !== undefined; at = fairestAll()) started += 1;
+    for (let at = fairestAt(); at >= 0 && startAt(at) !== undefined; at = fairestAt()) started += 1;
     return started;
   };
   // No repo freed anything, so no prefix is warm: whoever has waited longest, and a fresh run for each.
@@ -384,10 +382,11 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
     const met = capsHeld(lane);
     return { taken: taken[lane], waiting: queue.filter((q) => q.lane === lane).length, limit: met.length === 0 ? caps.all() : Math.max(...met) };
   };
-  /** A place of `lane` freed by `group`: the next of that lane takes it, then any the freed bytes now cover, in either lane. */
-  const freed = (group: string, lane: Lane): void => {
+  /** A place freed by `group`: the best-standing ready waiter of either lane takes it, as the freed bytes may be all a
+   *  waiter of the other lane was short of; then any the freed bytes now cover. */
+  const freed = (group: string): void => {
     // A cap that pressure lowered while this ran is not refilled: the freed slot is the drop it waited for.
-    const at = nextAt(group, lane);
+    const at = nextAt(group);
     const next = queue[at];
     if (next !== undefined) {
       run = next.group !== '' && next.group === group ? run + 1 : 0;
@@ -406,7 +405,7 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
       if (kept < 0) return;
       booked.splice(kept, 1);
       free(unit.group, unit.lane);
-      freed(unit.group, unit.lane);
+      freed(unit.group);
     });
   };
   const lanes = { work: { take: once(enter('new', 'work')), rejoin: once(enter('kept', 'work')) }, review: { take: once(enter('new', 'review')), rejoin: once(enter('kept', 'review')) } };
@@ -425,7 +424,7 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
       const lane = unbook(group, id);
       free(group, lane);
       if (id !== undefined) placed.delete(id);
-      freed(group, lane);
+      freed(group);
     }),
     admit,
     state: once(() => placesOf('work')),

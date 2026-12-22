@@ -1063,7 +1063,8 @@ When you open a CLI yourself, more of it is yours:
 - **The queue goes by need.** Of the waiting tasks that can start now, a freed slot goes first to one you put ahead
   with `/first`, then to a review or a review's fix, filed as its own task or sent back into the task's own session,
   then to build work. A review waits only behind other reviews, for a review place:
-  `queued · review · next for a slot · 4 of 4 reviews running`.
+  `queued · review · next for a slot · 4 of 4 reviews running`. Reviews and workers still share the machine's
+  memory: where it is short, the freed bytes go to the better rank in either lane, so a review goes before new builds.
   Waiting moves a task up: for every four slots that went past it to a better rank while it could have started, it
   climbs one rank, as far as a review's and never to `/first`. So reviews, by rank alone, delay build work
   but never hold it back for ever: a task that has climbed goes before newer work of its repo in that rank. Its row
