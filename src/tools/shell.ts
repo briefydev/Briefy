@@ -72,10 +72,12 @@ const whereOf = async (input: { readonly command: string; readonly outside?: boo
 };
 const boxOf = (where: Where | null): Sandbox | undefined => (where !== null && 'sandbox' in where ? where.sandbox : undefined);
 /** Why a line does not run where it would, or null: a typed line runs; one outside the sandbox asks for that, every
- *  time; any other asks only where the reading's `why` says so. */
+ *  time, its card naming the reading's `why` first — a limit, or no copy kept for ^Z; any other asks only where `why`
+ *  says so. */
 const refusedAt = (where: Where | null, command: string, why: string | null, ctx: ToolContext): Promise<string | null> => {
   if (where === null) return Promise.resolve(null);
-  return refused(command, 'outside' in where ? where.outside : why, ctx);
+  if (!('outside' in where)) return refused(command, why, ctx);
+  return refused(command, why === null || why === '' ? where.outside : `${why}; and ${where.outside}`, ctx);
 };
 /** What the answer says of where the line ran, past its output: a folder the sandbox kept read-only, or no sandbox. */
 const noteOf = (where: Where | null): string | null => {

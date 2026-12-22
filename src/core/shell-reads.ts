@@ -7,16 +7,14 @@ import { spliced } from './shell-scan.js';
 
 /** **Programs with no form that writes a file or runs another**, by what each can do. One that has such a form is no
  *  read whatever flags a line gives it, since a list of its writing flags misses some: `sed 'w f'`, `sort -o f`,
- *  `uniq in out`, `tree -o f`, `xxd -r`, `file -C`, `find -fprint`, `rg --pre`, `ffprobe -report`. `date` sets the
- *  clock only as the administrator, which asks on its own; `env` runs its arguments. */
+ *  `uniq in out`, `tree -o f`, `xxd -r`, `file -C`, `find -fprint`, `rg --pre`, `ffprobe -report`, `printf -v PATH`,
+ *  and git, whose reading verbs write by `--output` and run a program by its config (`diff.external`, a textconv, the
+ *  fsmonitor). `date` sets the clock only as the administrator, which asks on its own; `env` runs its arguments. */
 const PLAIN_PROGRAMS: ReadonlySet<string> = new Set([
   'cat', 'head', 'tail', 'grep', 'wc', 'ls', 'stat', 'nl', 'cut', 'tr', 'comm', 'join', 'paste', 'column', 'strings', 'od',
   'hexdump', 'shasum', 'diff', 'jq', 'du', 'df', 'which', 'whereis', 'type', 'readlink', 'realpath', 'dirname', 'basename',
-  'echo', 'printf', 'pwd', 'date', 'true', 'false',
+  'echo', 'pwd', 'date', 'true', 'false',
 ]);
-/** Git by its reading verbs, with no flag that writes or runs (`--output`, `--ext-diff`, `grep -O<cmd>`). */
-const PLAIN_GIT: ReadonlySet<string> = new Set(['show', 'log', 'diff', 'status', 'blame', 'ls-files', 'ls-tree', 'cat-file', 'rev-parse']);
-const GIT_WRITES_OR_RUNS = /^(?:--ext-diff|--textconv|--output|--open-files-in-pager|-o|-O)/u;
 const SETS_A_VARIABLE = /^\s*[A-Za-z_]\w*=/u;
 export const REDIRECT = /[<>]/u;
 
@@ -27,9 +25,7 @@ const plainSegment = (segment: string): boolean => {
   const head = headOf(words);
   if (head === '') return true;
   // By its bare name alone: `./cat` is a program of the worker's own making.
-  const [program = '', verb = '', ...flags] = words;
-  if (program.includes('/')) return false;
-  return head === 'git' ? PLAIN_GIT.has(verb) && !flags.some((w) => GIT_WRITES_OR_RUNS.test(w)) : PLAIN_PROGRAMS.has(head);
+  return !(words[0] ?? '').includes('/') && PLAIN_PROGRAMS.has(head);
 };
 
 /** A stage whose program the line cannot read runs whatever that expands to, and is not provably anything.
@@ -44,15 +40,10 @@ const programsUnread = (command: string): boolean =>
     return words.slice(0, words.length - unwrapped(words).length + 1).some((word) => UNREAD_PROGRAM.test(word));
   });
 
-/** **A git stage whose words hold an expansion is no proven read** (the read of 2026-11-30): its flags are not on the line.
- *  `git grep -e x $(cat f)` with `-Osh` in f, or `O=-Osh; git grep -e x $O`, ran each matching file as a shell script,
- *  and was allowed on every dial, manual included. */
-const gitExpands = (command: string): boolean => stagesOf(oneSpaced(command)).some((stage) => headOf(wordsOf(stage)) === 'git' && /[$`]/u.test(stage));
-
 /** **Only reads**: no redirection, every program named, and every segment's program one with no way to write a file or
  *  run another. Anything unproven is not. */
 export const readOnlyShell = (command: string): boolean =>
-  !REDIRECT.test(masked(command)) && !programsUnread(command) && !gitExpands(command) && segmentsOf(command).every(plainSegment);
+  !REDIRECT.test(masked(command)) && !programsUnread(command) && segmentsOf(command).every(plainSegment);
 
 /** **A redirect that writes no file**: a descriptor copied or closed (`2>&1`, `>&2`, `2>&-`) or the null device, each
  *  standing as words of its own. Read on the line with its quoted text blanked, so a quoted target is never one; and a

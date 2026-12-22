@@ -39,11 +39,14 @@ export const weighed = async (call: Command, ctx: ToolContext): Promise<{ readon
   return snap.ok ? { why: null, snap: snap.value } : { why: `no copy was kept for ^Z: ${snap.error}`, snap: null };
 };
 
-/** **Whether a call is the person's to answer, whatever the CLI's own settings allow** (2026-12-16): a folder's allow list
- *  let `gh repo create --public` and `cat .env` run with no card. A hard limit, or a secret. */
+/** **Whether a call is Briefy's to decide, whatever the CLI's own settings allow** (2026-12-16): a folder's allow list
+ *  let `gh repo create --public` and `cat .env` run with no card. A hard limit, a secret, or a line that may write on a
+ *  dial that keeps the project for it first (`weighed`): allowed by the CLI alone, it ran with no copy, and with no card
+ *  where none could be kept. On manual the person's own allow list is their yes. */
 export const asksFirst = async (call: OwnCall, ctx: ToolContext): Promise<boolean> => {
-  if (call.kind === 'shell') return (await hardLimit(call.command, ctx, await turnScratch(ctx.cwd, ctx.turnId), call.jailed === true)) !== null;
-  return call.kind === 'read' && secretRead(resolve(ctx.cwd, call.path));
+  if (call.kind !== 'shell') return call.kind === 'read' && secretRead(resolve(ctx.cwd, call.path));
+  if ((await hardLimit(call.command, ctx, await turnScratch(ctx.cwd, ctx.turnId), call.jailed === true)) !== null) return true;
+  return dialOf(ctx) !== null && !plainlyLooks(describePermission('Bash', { command: call.command }, ctx.cwd));
 };
 
 /** **At a look or a secret on full-auto nobody is asked** (the owner, 2026-12-16: "say so once, carry on. Never sit

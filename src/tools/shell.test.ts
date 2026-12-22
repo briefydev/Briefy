@@ -141,7 +141,8 @@ describe('the shell tool', () => {
       expect(await shell.invoke({ command: 'npm publish' }, ctx)).toEqual({ ok: true, value: 'done' });
       expect(await shell.invoke({ command: 'npm publish', outside: true }, ctx)).toEqual({ ok: false, error: 'denied by user: shell' });
       expect(await shell.invoke({ command: 'npm publish', outside: true }, { ...ctx, ask: () => Promise.resolve('y') })).toEqual({ ok: true, value: 'done' });
-      expect(asked).toEqual([`${OUTSIDE}. Run “npm publish”?`]);
+      // Outside it, what the reading finds is named first, as a line with no sandbox has it.
+      expect(asked).toEqual([`It publishes; and ${OUTSIDE.charAt(0).toLowerCase()}${OUTSIDE.slice(1)}. Run “npm publish”?`]);
       // In the sandbox, the proxy and the door's trust go with the line; outside it, neither.
       expect(run.mock.calls.map(([, command, jail, o]) => [command, jail?.backend, o?.env?.['HTTPS_PROXY'] !== undefined])).toEqual([['npm test', 'seatbelt', true], ['npm publish', 'seatbelt', true], ['npm publish', undefined, false]]);
       expect(await shell.invoke({ command: 'npm run dev', background: true }, ctx)).toEqual({ ok: true, value: 'running on, pid 123: shell with stop: 123 stops it' });
@@ -420,8 +421,9 @@ describe('the shell on the dial', () => {
   onHost('keeps the project before every line but a plain look, the writes a look’s reading misses too', async () => {
     const dir = await project();
     const inline = [`python3 -c "open('Exports/py.txt','w').write('x')"`];
-    const writes = ["sed -n 'w tracked.txt' tracked.txt", 'sort -uo tracked.txt tracked.txt', 'uniq tracked.txt out.txt', 'tree -o tracked.txt', 'xxd -r tracked.txt out.bin', 'echo hi > tracked.txt', 'git checkout tracked.txt', "cat > tracked.txt <<'E'\nx\nE", 'find . -name tracked.txt -delete', 'ls | xargs rm', 'git clean -fdx', 'cat a | sh', `awk '{ print > "tracked.txt" }' a`, ...inline];
-    const looks = ['cat tracked.txt', 'ls -la', 'git status', 'git log -1', 'grep -n kept tracked.txt'];
+    // Git's reading verbs among them: `--output` writes, quoted or not, and its config can name a program it runs.
+    const writes = ["sed -n 'w tracked.txt' tracked.txt", 'sort -uo tracked.txt tracked.txt', 'uniq tracked.txt out.txt', 'tree -o tracked.txt', 'xxd -r tracked.txt out.bin', 'echo hi > tracked.txt', 'git checkout tracked.txt', 'git log -1 "--output=tracked.txt"', 'git status', "cat > tracked.txt <<'E'\nx\nE", 'find . -name tracked.txt -delete', 'ls | xargs rm', 'git clean -fdx', 'cat a | sh', `awk '{ print > "tracked.txt" }' a`, ...inline];
+    const looks = ['cat tracked.txt', 'ls -la', 'diff tracked.txt a', 'grep -n kept tracked.txt'];
     const ran = vi.spyOn(runner, 'runShell').mockImplementation((_cwd, command) => Promise.resolve({ command, ok: true, output: 'done' }));
     const kept = vi.spyOn(snapshots, 'takeSnap');
     try {
@@ -612,6 +614,14 @@ describe('an undo snapshot instead of a card', () => {
     expect(await asksFirst({ kind: 'read', path: '.env' }, ctx)).toBe(true);
   });
 
+  // A line the CLI's own allow list lets run never reached the weighing, so it ran with no copy kept, and with no card
+  // where none could be. Where the dial keeps the project first, it is the weighing's; on manual the allow list is a yes.
+  it('weighs a line that may write, though the CLI’s own settings allow it, on a dial that keeps a copy first', async () => {
+    const dir = await folder();
+    const asks = (dial: Profile, command: string): Promise<boolean> => asksFirst({ kind: 'shell', command }, { ...toolCtx(dir), ...dialAt(dial) });
+    expect(await Promise.all([asks('auto-edits', 'rm data.csv'), asks('full-auto', 'npm test'), asks('auto-edits', 'cat data.csv'), asks('manual', 'rm data.csv')])).toEqual([true, true, false, false]);
+  });
+
   // Past the cap there is no copy, so `^Z` could not bring back what a line deletes there: a line that may write is asked
   // first, on every dial, and the card says no copy was kept.
   onHost('asks first past the cap, saying no copy was kept, and once for a delete past the project and for someone else’s line', async () => {
@@ -622,6 +632,10 @@ describe('an undo snapshot instead of a card', () => {
     const at = watched(big, 'auto-edits');
     expect(await at.gate.call('c', 'shell', { command: 'rm data.csv' })).toEqual({ ok: false, error: 'denied by user: shell' });
     expect([at.asked, existsSync(join(big, 'data.csv'))]).toEqual([['No copy was kept for ^Z: the project holds more than 20,000 files or 256 MB, or a folder that cannot be read. Run “rm data.csv”?'], true]);
+    // Outside the sandbox the card still says first that no copy was kept.
+    const outside = watched(big, 'auto-edits');
+    await outside.gate.call('o', 'shell', { command: 'rm data.csv', outside: true });
+    expect(outside.asked).toEqual(['No copy was kept for ^Z: the project holds more than 20,000 files or 256 MB, or a folder that cannot be read; and it runs outside Briefy’s sandbox, as you, with your logins. Run “rm data.csv”?']);
     expect(await cardsFor(big, 'full-auto', { command: `python3 -c "print(1)"` })).toBe(1);
     // A line that only reads needs no copy.
     expect(await cardsFor(big, 'full-auto', { command: 'cat data.csv' })).toBe(0);

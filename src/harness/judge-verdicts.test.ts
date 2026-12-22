@@ -61,7 +61,7 @@ describe('a command inside the wall', () => {
   });
 
   it('is a card on manual, where it does more than look', async () => {
-    expect(await room({ profile: 'manual' }).ask(shell('git status'))).toBe('allow');
+    expect(await room({ profile: 'manual' }).ask(shell('ls src'))).toBe('allow');
     expect(await carded(room({ profile: 'manual' }), shell('npm ci'))).toBe('w1: run: npm ci');
   });
 

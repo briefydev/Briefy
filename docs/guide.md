@@ -613,8 +613,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   there, so a private repo is not fetched either; with the door off (`BRIEFY_CODE_HOST_DOOR=0`) those hosts are cards
   too. Nothing your own git or that CLI runs later is the command's to write: git's settings and every file they
   include, its hooks, the files that point git at another store, a submodule's store, any repo below the project, made
-  later too, and that CLI's settings in the folder (its `settings.json` and `settings.local.json`). Of
-  Briefy's own home it reads the logs alone; your home's dot-files and your logins are closed to it. A folder that is no
+  later too, and what that CLI loads from the folder (its `settings.json` and `settings.local.json`, and the servers
+  `.mcp.json` names). Of Briefy's own home it reads the logs alone; your home's dot-files and your logins are closed to
+  it, and the keys and tokens in the environment Briefy was started with are taken out of its environment. A folder that is no
   repo is written but for the repos in it; a folder that holds your home is read-only, and the chat is told so. To push,
   pull or fetch a private repo, the chat uses its git tool, which asks first and runs as you. On Briefy's own chat
   shell, a command that must run as you, with your logins (a publish you asked for, a program that reaches your desk
@@ -623,7 +624,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   and functions, which your shell's startup files hold.
   On Linux (bubblewrap) the sandbox binds paths, not patterns, so it holds those lines another way: the git store is
   read-only, so the chat commits with its git tool and no repo a command makes below the project becomes a submodule
-  of it; a folder that is no repo is read-only; that CLI's settings folder in the project is read-only whole; and a command has a network
+  of it; a folder that is no repo is read-only; that CLI's settings folder in the project is read-only whole, and its
+  `.mcp.json` where the folder has one; and a command has a network
   of its own, so a server one command leaves running, or a database on your machine's localhost, is not reached from
   the next one (run such a command with `outside`). Where the machine has no sandbox (Windows, or `BRIEFY_JAIL=off`),
   a command runs as you, read as a signed-in CLI's are below, and its answer says it ran outside any sandbox. A line you
@@ -631,7 +633,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   A card also comes first, on every dial, for a command Briefy reads as one that spends, reads a secret, deletes or
   replaces a file past the project, runs as the administrator, changes the machine's settings or reaches another
   machine. A command only reads where each program it runs has no way to write a file or run another (`cat`, `grep`,
-  `ls`, `git log`; not `sed`, `sort`, `find` or `rg`, which can, whatever their flags). At manual and plan every other
+  `ls`, `diff`; not `sed`, `sort`, `find`, `rg`, `printf` or git, which can, whatever their flags). At manual and plan every other
   command is a card; on Briefy's own news, so it is on every dial below full-auto. On the other dials every other line
   is kept first, and `^Z` puts the files back. Where no copy can be kept (a project past 20,000 files or 256 MB, or
   1,024 files and 64 MB on a disk that cannot clone files, or a folder that holds a home), the line is a card that says
@@ -643,8 +645,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   line runs as a script does. Never from a phone.
 - **A chat on Codex, Cursor or Copilot runs its own shell.** Its commands run as you, as in that CLI; Briefy reads each
   one first and holds one that publishes, spends, reads a secret or deletes past the project for your card. That is a
-  reading of the command's text, as above. Codex starts its commands from its own process, with no prefix Briefy
-  could wrap them in. On Cursor and Copilot the card comes only for the calls their CLI asks
+  reading of the command's text, as above. On Cursor and Copilot the card comes only for the calls their CLI asks
   about; what it allows by itself, Briefy shows and does not hold.
 - **The chat does not wait on its workers.** It hands work out and ends its answer. On full-auto, once all the work it
   handed out has ended, it takes one turn by itself: it goes on with what you asked, or says how the work ended. What

@@ -62,7 +62,7 @@ export type OwnDoor = {
   readonly permit: (call: OwnCall, signal?: AbortSignal, /** The call's own id (task row 100): its card names it, so its row says it waits on you. */ callId?: string) => Promise<string | null>;
   /** Why this call may not run from where its turn came (`tools/own.ts ownRefusal`), or null; `call` is what it reads. */
   readonly forbid: (tool: string, input: unknown, call?: OwnCall) => string | null | Promise<string | null>;
-  /** Whether the person answers this call first, even where the CLI's own settings allow it (`tools/weighed.ts asksFirst`). */
+  /** Whether Briefy decides this call, a card or a copy kept first, even where the CLI's own settings allow it (`tools/weighed.ts asksFirst`). */
   readonly asks?: (tool: string, input: unknown, call: OwnCall) => Promise<boolean>;
   /** Briefy's sandbox for the harness's own commands (`tools/sandbox.ts`), or why there is none on this machine. */
   readonly sandbox?: () => Promise<Result<OwnSandbox, string>>;

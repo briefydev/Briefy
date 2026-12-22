@@ -18,6 +18,7 @@ import type { CanUseTool, HookCallback, Options, SDKMessage } from '@anthropic-a
 import { randomUUID } from 'node:crypto';
 import { isObject } from '../core/schema.js';
 import { forbidHook } from '../workers/claude-stream.js';
+import { unkeptOf } from '../workers/env.js';
 import { jailedCommands } from '../workers/jail-prefix.js';
 import { deltaIn, linesIn } from './calling.js';
 import { ownCallOf, shownOf } from './claude-calls.js';
@@ -50,10 +51,11 @@ const HARNESS = [
 const SANDBOXED = 'Your Bash commands run in Briefy’s sandbox: they write this folder, its git store and temp, and nothing else of the user’s; the user’s logins and keys are hidden from them; code hosts and package registries take reads alone, with no login, so a push, a publish or a fetch of a private repo is refused there. Fetch, pull and push with your git tool, which asks the user and runs as them. A site off Briefy’s list asks the user first.';
 const unsandboxed = (why: string): string => `Your Bash commands run as the user, outside any sandbox: ${why}.`;
 
-/** **Every command the CLI starts, in Briefy's sandbox** (`workers/jail-prefix.ts`): its Bash, its hooks, the servers it
- *  starts, through the CLI's own prefix, one caller on the proxy for the session. The CLI itself runs as the person, on
- *  their login. A call of its shell is then `jailed`, so the door reads no publish off its words: the code-host door
- *  refuses one at the request. */
+/** **Every command the CLI starts, in Briefy's sandbox** (`workers/jail-prefix.ts`): its Bash and Monitor, its hooks, the
+ *  servers it starts, through the CLI's own prefix, one caller on the proxy for the session, with a worker's environment.
+ *  Measured on 2.1.355 against a stand-in API: a Bash and a Monitor call, a SessionStart and a PreToolUse hook and a
+ *  stdio server each ran through the prefix. The CLI itself runs as the person, on their login. A call of its shell is
+ *  then `jailed`, so the door reads no publish off its words: the code-host door refuses one at the request. */
 type Sandboxed = { jailed: boolean; done: () => void };
 /** The environment the CLI is started with, and what the chat is told of it. */
 export type Shell = { readonly env: Readonly<Record<string, string>>; readonly said: string };
@@ -64,7 +66,8 @@ const sandboxed = (own: OwnDoor, state: Sandboxed) => async (): Promise<Shell> =
   state.jailed = true;
   state.done = box.value.done;
   const shut = box.value.shut === null ? '' : ` It keeps this folder read-only: ${box.value.shut}.`;
-  return { env: jailedCommands(box.value.jail, `chat-${randomUUID()}`, box.value.env), said: `${SANDBOXED}${shut}` };
+  // The CLI starts with the daemon's whole environment; its commands get a worker's, with the proxy over it.
+  return { env: jailedCommands(box.value.jail, `chat-${randomUUID()}`, { env: box.value.env, unset: unkeptOf() }), said: `${SANDBOXED}${shut}` };
 };
 /** A call as the door reads it: a command of the shell marked as run in the sandbox, where it is. */
 const callIn = (state: Sandboxed) => (tool: string, input: Readonly<Record<string, unknown>>): OwnCall => {
@@ -92,7 +95,7 @@ const gate =
  *  2.1.294, task row 100), so its row is drawn from these when its refusal comes back. */
 type Calls = { readonly written: Map<string, { readonly tool: string; readonly input: Readonly<Record<string, unknown>> }>; readonly shown: Set<string>; readonly cwd: string };
 
-/** **A call the person answers first is asked whatever the CLI's settings say**: an allow list lets a call run with no
+/** **A call Briefy decides goes to `gate` whatever the CLI's settings say**: an allow list lets a call run with no
  *  question, and `gate` never hears of it; this answer sends it there. */
 const asksHook =
   (own: OwnDoor, callOf: CallOf): HookCallback =>

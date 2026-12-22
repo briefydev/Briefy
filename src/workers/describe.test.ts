@@ -33,8 +33,8 @@ describe('describePermission', () => {
   // reads has nothing for git to take back; a write, a redirect into a file, a delete, a move, a push, an install, a
   // fetch, a program with a writing form and a program the line cannot name are each no look.
   it('marks a line that only reads reversible, and every other line irreversible', () => {
-    const looks = ['ls src', 'cat a 2>/dev/null', 'git log --oneline | head', 'grep -rn x src >&2', 'wc -l a b &>/dev/null', 'ls /etc 2>&1 | head -3'];
-    const acts = ['rm -rf dist', 'cat a > b', 'cat a >> /dev/null.log', 'mv a b', 'git push origin main', 'npm install', 'curl https://example.com', 'cat a | tee b', "sed -n 'w f' a", 'sort -of a', 'cat2>&1', 'FOO=1 cat a', '/bin/cat a', '$CMD a', 'ls "$(rm -rf x)"'];
+    const looks = ['ls src', 'cat a 2>/dev/null', 'grep -rn x src >&2', 'wc -l a b &>/dev/null', 'ls /etc 2>&1 | head -3'];
+    const acts = ['git log --oneline | head', 'git diff "--output=a.ts"', 'rm -rf dist', 'cat a > b', 'cat a >> /dev/null.log', 'mv a b', 'git push origin main', 'npm install', 'curl https://example.com', 'cat a | tee b', "sed -n 'w f' a", 'sort -of a', 'cat2>&1', 'FOO=1 cat a', '/bin/cat a', '$CMD a', 'ls "$(rm -rf x)"'];
     const reversible = (command: string): boolean => describePermission('Bash', { command }, '/wt/slot-1').reversible;
     expect([looks.filter(reversible), acts.filter(reversible)]).toEqual([looks, []]);
   });

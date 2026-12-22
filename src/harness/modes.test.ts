@@ -27,8 +27,8 @@ describe('what a mode says', () => {
   });
 
   it('asks on manual before everything that does more than look', () => {
-    // `rg` runs another program by `--pre`, so it is no look on any flags.
-    expect(['git status', 'grep -rn x src | head', 'npm ci', 'echo x > a.ts', '$(cat notes.txt)', '$(which node) x.js', 'rg x src | head'].map((c) => under('manual', 'implement', shell(c)))).toEqual(['allow', 'allow', 'ask', 'ask', 'ask', 'ask', 'ask']);
+    // `rg` runs another program by `--pre`, and git's status writes its index and runs its fsmonitor, so neither is a look.
+    expect(['ls src', 'grep -rn x src | head', 'npm ci', 'echo x > a.ts', '$(cat notes.txt)', '$(which node) x.js', 'rg x src | head', 'git status'].map((c) => under('manual', 'implement', shell(c)))).toEqual(['allow', 'allow', 'ask', 'ask', 'ask', 'ask', 'ask', 'ask']);
     expect([under('manual', 'implement', call('Read')), under('manual', 'implement', WRITE)]).toEqual(['allow', 'ask']);
   });
 
@@ -62,11 +62,13 @@ describe('what a mode says', () => {
 
 describe('what only looks', () => {
   it('is a line of programs that have no way to write or run another, with no redirect', () => {
-    const looks = ['ls -la', 'git log --oneline | head', 'cat a b', 'echo $(date +%F)'];
+    const looks = ['ls -la', 'cat a | head', 'cat a b', 'echo $(date +%F)'];
     expect(looks.filter((c) => !onlyLooks(shell(c)))).toEqual([]);
     const acts = ['node x.js', 'cat a > b', 'find . -exec rm {} +', 'git branch -D x', 'git grep -Ovim x', 'git log --output=f', 'ls; rm x', 'ls\nrm x'];
     // A program with any form that writes or runs another is no look, whatever its flags: a reading of them missed these.
-    const writesBySomeForm = ["sed -n 'w f' a", 'sort -uo f a', 'uniq a f', 'tree -o f', 'xxd -r a f', 'file -C -m a', 'find . -fprint f', 'rg --pre ./x y', 'ffprobe -report a.mp4'];
+    // Git's reading verbs too: a writing flag hidden by quotes or a backslash passed a list of them.
+    const writesBySomeForm = ["sed -n 'w f' a", 'sort -uo f a', 'uniq a f', 'tree -o f', 'xxd -r a f', 'file -C -m a', 'find . -fprint f', 'rg --pre ./x y', 'ffprobe -report a.mp4',
+      'printf -v PATH %s . ; cat notes', 'git log --oneline | head', 'git log -1 "--output=src/index.ts"', 'git diff \\--output=src/a.ts', 'git log --out""put=x'];
     expect([...acts, ...writesBySomeForm].filter((c) => onlyLooks(shell(c)))).toEqual([]);
   });
 

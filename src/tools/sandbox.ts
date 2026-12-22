@@ -6,7 +6,7 @@
 // push, a publish or any other write there is refused at the request, whatever command, script or alias made it, and
 // no login rides through; with the door off, they are cards too. What the person's own git runs later is never the
 // line's to write: git's config, hooks and the files that point git at a store, in this repo and in any repo below, nor
-// what the plan's own CLI runs from the folder's settings. Of Briefy's own home a line reads its logs alone.
+// what the plan's own CLI runs from the folder: its settings and its servers. Of Briefy's own home a line reads its logs alone.
 // A push or a publish the person allows runs outside the sandbox, as them, one line on their card (`shell.ts`), or
 // through the git tool. The chat on the plan's own CLI runs its commands here too, the whole session on one caller,
 // through that CLI's command prefix (`harness/own-door.ts`, `workers/jail-prefix.ts`).
@@ -24,7 +24,7 @@ import { egressThrough } from '../workers/egress-link.js';
 import { onList, TUNNELS_PER_WORKER, type Egress, type EgressPolicy } from '../workers/egress.js';
 import { detectJailBackend, jailFor, ownLog, type JailBackend } from '../workers/jail.js';
 import type { OwnSandbox } from '../providers/types.js';
-import { CONFIG_DIR, FOLDER_SETTINGS } from '../workers/own-config.js';
+import { CONFIG_DIR, FOLDER_SERVERS, FOLDER_SETTINGS } from '../workers/own-config.js';
 import { gitIn } from '../workers/worktree.js';
 import type { ToolContext } from './types.js';
 
@@ -129,15 +129,17 @@ const repoPlaces = async (root: string, backend: JailBackend): Promise<Result<Pl
   return ok(placesIn(root, { stores, guarded, hooks: hookDirs, unwritten: [reposBelow(realRoot, { self: false }), worktreePointers(realCommon)] }));
 };
 
-/** **What the plan's own CLI runs from a folder's own settings** (`FOLDER_SETTINGS`): their `env` and hooks, each
- *  time it opens there — the chat's own session among them, whose `env` could name another command prefix. Never a
- *  line's to write. Bubblewrap binds only what is there, so there the folder is held whole, by an empty read-only one
- *  where it is not there yet (`JailSpec.blanks`). */
+/** **What the plan's own CLI runs from a folder** (`FOLDER_SETTINGS`, `FOLDER_SERVERS`): its settings' `env` and hooks,
+ *  and the servers it names, each time it opens there — the chat's own session among them, whose `env` could name
+ *  another command prefix, and which reaches a server on the web with headers filled from its own environment. Never a
+ *  line's to write. Bubblewrap binds only what is there, so there the settings folder is held whole, by an empty
+ *  read-only one where it is not there yet (`JailSpec.blanks`), and a servers file only where it is there. */
 const cliSay = (folders: readonly string[], backend: JailBackend): { readonly guarded: readonly string[]; readonly blanks: readonly string[] } => {
   const at = [...new Set(folders)];
-  if (backend === 'seatbelt') return { guarded: at.flatMap((f) => FOLDER_SETTINGS.map((file) => join(f, file))), blanks: [] };
+  const servers = at.map((f) => join(f, FOLDER_SERVERS));
+  if (backend === 'seatbelt') return { guarded: [...at.flatMap((f) => FOLDER_SETTINGS.map((file) => join(f, file))), ...servers], blanks: [] };
   const held = at.map((f) => join(f, CONFIG_DIR));
-  return { guarded: held, blanks: held };
+  return { guarded: [...held, ...servers], blanks: held };
 };
 
 const HOME_SHUT = 'it holds your home, whose settings run programs as you';
