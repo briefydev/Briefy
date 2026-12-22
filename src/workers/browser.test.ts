@@ -321,10 +321,10 @@ describe.skipIf(!(await browserInstalled()).ok)('the real headless shell, on a p
     try {
       await session.open(shop.url);
       const read = (name: string) => session.control(`role=button[name="${name}"s]`);
-      expect(await read('Continue')).toEqual(ok({ line: 'button "Continue"', pays: true }));
-      expect(await read('Place')).toEqual(ok({ line: 'button "Place"', pays: true }));
-      expect(await read('Next')).toEqual(ok({ line: 'button "Next"', pays: false }));
-      expect(await read('Buy now')).toEqual(ok({ line: 'button "Buy now"', pays: false }));
+      expect(await read('Continue')).toMatchObject(ok({ line: 'button "Continue"', pays: true }));
+      expect(await read('Place')).toMatchObject(ok({ line: 'button "Place"', pays: true }));
+      expect(await read('Next')).toMatchObject(ok({ line: 'button "Next"', pays: false }));
+      expect(await read('Buy now')).toMatchObject(ok({ line: 'button "Buy now"', pays: false }));
     } finally {
       await session.close();
       for (const page of [shop, provider, plain]) page.server.close();
@@ -356,7 +356,10 @@ describe.skipIf(!(await browserInstalled()).ok)('the real headless shell, on a p
     expect(s.at()).toBe(served.url);
     const del = await s.control('li.todo button.delete');
     expect(del.ok && del.value.line).toBe('button "Delete \\"walk the dog\\"": ×');
-    expect(await s.control('#b')).toEqual(ok({ line: 'button "go"', pays: false }));
+    expect(await s.control('#b')).toEqual(ok({ line: 'button "go"', pays: false, place: '1.1' }));
+    // Its place is the element's: another selector for it reads the same one, another element another.
+    const places = await Promise.all(['#b', 'role=button[name="go"]', 'li.todo button.delete'].map(async (sel) => { const c = await s.control(sel); return c.ok ? c.value.place : ''; }));
+    expect([places[0] === places[1], places[0] === places[2], places.every((p) => p !== '')]).toEqual([true, false, true]);
     // A nameless icon is named by the look script's code name (T6 row 2): its test id.
     const icon = await s.control('.icon-trash');
     expect(icon.ok && icon.value.line).toMatch(/^button "remove all"$/iu);

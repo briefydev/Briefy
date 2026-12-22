@@ -73,6 +73,15 @@ describe('task browser actions used by agents', () => {
     expect(click).toHaveBeenCalledTimes(3);
   });
 
+  it('lets a same-worded button on another row go ahead after one press failed', async () => {
+    const { session } = fakeSession({ where: 'https://notes.example/', controls: { '#save-1': 'button "Save"', '#save-2': 'button "Save"' }, places: { '#save-1': '1.0.0', '#save-2': '1.0.1' } });
+    const click = vi.fn((selector: string) => selector === '#save-1' ? Promise.resolve(err('connection lost')) : session.click(selector));
+    const access = accessWith({ ...session, click }, null).access;
+    expect(await runBrowserAction(access, { action: 'click', selector: '#save-1' })).toContain('connection lost');
+    expect(await runBrowserAction(access, { action: 'click', selector: '#save-1' })).toContain('previous action may have reached');
+    expect(await runBrowserAction(access, { action: 'click', selector: '#save-2' })).toBe('Todos — https://notes.example/');
+  });
+
   it('on this machine a click that failed or missed stops only its own repeat', async () => {
     const { session } = fakeSession();
     const click = vi.fn((selector: string) => selector === '#gone' ? Promise.resolve(err('Timeout 5000ms exceeded.')) : session.click(selector));

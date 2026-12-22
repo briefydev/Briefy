@@ -83,20 +83,20 @@ const withControls = async (s: BrowserSession, error: string): Promise<Result<ne
   const controls = await s.controls();
   return err(controls.ok && controls.value ? `${error}\n${controls.value}` : error);
 };
-/** The control an act addresses, by its own words — '' on this machine, where nothing is read, or when they cannot
- *  be read — and what its press does where it changes the world, else null. Typing and choosing do not: the press
+/** The control an act addresses, by its own words and its place in the page — '' on this machine, where nothing is
+ *  read, or when they cannot be read — and what its press does where it changes the world, else null. Typing and choosing do not: the press
  *  that sends them is judged, and the page reaches only the sites the task or the person's rules name (`browsers.ts allowFor`). */
-type Press = { readonly line: string; readonly where: string; readonly does: Consequence | null };
+type Press = { readonly line: string; readonly place: string; readonly where: string; readonly does: Consequence | null };
 const pressOf = async (s: BrowserSession, act: Act): Promise<Result<Press, string>> => {
   const where = s.at();
-  if (isLoopbackUrl(where)) return ok({ line: '', where, does: null });
+  if (isLoopbackUrl(where)) return ok({ line: '', place: '', where, does: null });
   const control = await s.control(act.selector);
   if (!control.ok && typeof control.error !== 'string') {
     return withControls(s, `${act.action} failed: ${control.error.missing}`);
   }
-  if (!control.ok || act.action !== 'click') return ok({ line: control.ok ? control.value.line : '', where, does: null });
-  const { line, pays } = control.value;
-  return ok({ line, where, does: pays || changesTheWorld(where, line) ? consequenceOf(line, pays) : null });
+  if (!control.ok || act.action !== 'click') return ok({ line: control.ok ? control.value.line : '', place: control.ok ? control.value.place : '', where, does: null });
+  const { line, pays, place } = control.value;
+  return ok({ line, place, where, does: pays || changesTheWorld(where, line) ? consequenceOf(line, pays) : null });
 };
 /** **A press, judged where the page is** (task #81; the owner, 2026-09-20): the reading above, then a card that names
  *  the origin and what the press does. The card is the gate's, on the worker's own channels, so full-auto parks it with the origin named and
@@ -105,14 +105,14 @@ const pressJudged = async (s: BrowserSession, gate: Gate | null, act: Act, { clo
   const target = await clock.time('pageMs', () => pressOf(s, act));
   if (stopped(signal)) return err(BROWSER_STOPPED);
   if (!target.ok) return target;
-  const { line, where, does } = target.value;
-  if (does === null) return ok(line);
+  const { line, place, where, does } = target.value;
+  if (does === null) return ok(place);
   const origin = siteOf(where), step = `click ${line}`;
   if (gate === null) return err(`${step} at ${origin}: not done — this worker holds no task to ask for`);
   const what = `${step} at ${origin} — ${does.said}`;
   const refused = await clock.time('permissionMs', () => gate.card({ tool: BROWSER_TOOL_WIRE, input: act, what, blastRadius: does.reach(origin), reversible: false }));
   if (stopped(signal)) return err(BROWSER_STOPPED);
-  return refused === null ? ok(line) : err(`${what}: not done — ${refused}`);
+  return refused === null ? ok(place) : err(`${what}: not done — ${refused}`);
 };
 const judgedAct = (input: BrowserInput): Act | null => {
   if (input.action === 'click') return { action: 'click', selector: input.selector ?? '' };
@@ -152,7 +152,7 @@ const onPage = async (page: BrowserSession, input: PageInput, gate: Gate | null,
   if (stopped(ctx.signal)) return err(BROWSER_STOPPED);
   if (act !== null && page.at() !== before) return err('The page changed while checking the control. Read the current page before acting.');
   const run = () => dispatch(page, input, ctx.signal);
-  // The same press is the same control by its words; a selector stands for it where none were read.
+  // The same press is the same element by its place in the page; a selector stands for it where that was not read.
   return ctx.clock.time('pageMs', () => act === null ? run() : writeOnce(page, act.action, judged.value === '' ? act.selector : judged.value, run));
 };
 

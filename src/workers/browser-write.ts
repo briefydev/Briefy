@@ -18,8 +18,8 @@ export const observeWrites = (page: BrowserSession): void => {
 const failedWrite = (page: BrowserSession, since: number): boolean => page.network().some((line) =>
   line.at >= since && /^(?:[45]\d\d|failed) (?:POST|PUT|PATCH|DELETE) /u.test(line.text));
 
-/** `press` is the control by its words where they were read, so a second selector for the same submit button
- *  waits too; any other press goes ahead. */
+/** `press` is the control by its place in the page where it was read, so a second selector for the same submit button
+ *  waits too; any other press, a same-worded button on another row too, goes ahead. */
 export const writeOnce = async (page: BrowserSession, action: string, press: string, run: () => Promise<Result<string, string>>): Promise<Result<string, string>> => {
   const state: Writes = writes.get(page) ?? { active: new Set(), uncertain: new Set() };
   writes.set(page, state);
