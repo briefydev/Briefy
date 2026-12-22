@@ -163,6 +163,8 @@ export const routeCan = (capability: Pick<Capability, 'controls'>, control: keyo
  *  outside its route's range says so on its start line, and where nobody is asked Briefy's own check of the route's
  *  controls is made first (`harness/route-proof.ts`); what it found is said there too, and the task starts. A route with no row spawns no CLI of its own for a task. */
 export type TestedOn = { readonly cli: string; readonly oldest: string; readonly newest: string };
+/** A range as the docs' table and the start line print it: one version, or the oldest to the newest. */
+export const rangeOf = (t: TestedOn): string => (t.oldest === t.newest ? t.oldest : `${t.oldest} to ${t.newest}`);
 export const TESTED_ON: Readonly<Partial<Record<AdapterId, TestedOn>>> = {
   // The driver's floor, its recorded control family replayed in its tests (`claude-binary.ts OLDEST`), to the CLI the
   // 2026-11-15 bench ran this route on: 8 of 8 verified, 2.1.325 the only one its home's `cli-versions.json` asked.
