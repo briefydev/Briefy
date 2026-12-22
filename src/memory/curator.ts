@@ -82,6 +82,8 @@ const asReplaced = (m: Memory): Replaced => ({
   was: { kind: m.kind, source: m.source, provenance: m.provenance, confidence: m.confidence, expiresAt: m.expiresAt, why: m.why, tags: m.tags, repo: m.repo },
 });
 
+const longRule = (p: Pick<Proposal, 'kind' | 'text'>): boolean => p.kind === 'rule' && p.text.length > MEMORY.ruleChars;
+
 export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator => {
   /** The ack names the scope the rule actually has, read off the row itself: the repo's name, or '' for everywhere
    *  (`store-memories.ts belongsToRepo`). */
@@ -158,6 +160,7 @@ export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator =
     // is words nobody wrote. `memory.restore` and `/why` have refused past it since 2026-09-05.
     const chars = p.text.length + p.why.length;
     if (chars > MEMORY.textMax) return err(`${String(chars)} characters, past the ${String(MEMORY.textMax)} one memory holds — ${ONE_FACT}`);
+    if (longRule(p)) return err(`a rule goes to every worker, so it is ${String(MEMORY.ruleChars)} characters at most and this is ${String(p.text.length)}: say it in a sentence, or keep it as feedback`);
     if (!SEARCHABLE.test(p.text)) return err('no letters or digits in that — nothing could ever find it again, so say the fact in words');
     if (p.kind === 'workflow' && workflowSubject(p.text) === null) return err('a workflow is learned, not typed: it is what a goal done on two sites shares');
     if (p.kind === 'decision' && p.why === '') return unreasoned(p);

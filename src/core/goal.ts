@@ -35,8 +35,7 @@ const plannedSchema = z.object({
   adapter: z.string().nullish(),
 });
 
-/** `notes`: what Briefy saw beside the plan, said on its card — never a reason to refuse it. A plan
- *  longer than `PLAN.maxTasks` is one of them, no longer a parse failure (the owner, 2026-12-05). */
+/** `notes`: what Briefy saw beside the plan, said on its card — never a reason to refuse it. */
 const planSchema = z.object({ tasks: z.array(plannedSchema), notes: z.array(z.string()).optional().catch(undefined),
   /** `full` where the person asked for the work to be reviewed in depth (`delegate` `review`): each part's review is a session. */
   review: z.literal('full').optional().catch(undefined) });
@@ -79,23 +78,23 @@ const jsonOf = (text: string): unknown => {
   }
 };
 
-/** What may start now: a task whose every dependency is already in the order (Kahn, R10 — the plan is ≤ 8 nodes). */
-const topoOrder = (tasks: readonly Planned[]): readonly number[] => {
-  const done = new Set<number>();
-  const out: number[] = [];
-  for (;;) {
-    const next = tasks.findIndex((t, i) => !done.has(i) && t.depends_on.every((d) => done.has(d)));
-    if (next < 0) return out;
-    done.add(next);
-    out.push(next);
+/** Every task that must be done before task `i`, however far back. */
+const neededBy = (tasks: readonly Planned[], i: number): ReadonlySet<number> => {
+  const needed = new Set<number>();
+  const next = [...(tasks[i]?.depends_on ?? [])];
+  for (let d = next.pop(); d !== undefined; d = next.pop()) {
+    if (needed.has(d)) continue;
+    needed.add(d);
+    next.push(...(tasks[d]?.depends_on ?? []));
   }
+  return needed;
 };
 
-/** A dependency on a task that is not in the plan, on itself, or inside a cycle is dropped: a plan must be runnable. */
+/** A dependency on a task that is not in the plan, on itself, or that needs this one in turn is dropped: a plan must be
+ *  runnable. A task after such a loop keeps its waits. */
 const sanitizePlan = (plan: Plan): Plan => {
   const bounded = plan.tasks.map((t, i) => ({ ...t, depends_on: [...new Set(t.depends_on.filter((d) => d !== i && d < plan.tasks.length))] }));
-  const order = new Set(topoOrder(bounded));
-  return { ...plan, tasks: bounded.map((t, i) => sharesKept(order.has(i) ? t : { ...t, depends_on: [] })) };
+  return { ...plan, tasks: bounded.map((t, i) => sharesKept({ ...t, depends_on: t.depends_on.filter((d) => !neededBy(bounded, d).has(i)) })) };
 };
 
 /** A shared-file wait is one of the task's own waits: one no longer in its depends_on is dropped, and an empty list

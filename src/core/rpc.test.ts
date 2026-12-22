@@ -77,8 +77,10 @@ describe('the wire splitter', () => {
     const over = split('x'.repeat(10));
     expect(over.overflowed).toBe(true);
     expect(over.lines).toEqual([]);
-    // Forgotten, not merely reported: the next line parses on its own rather than carrying the flood with it.
-    expect(split('{"a":1}\n').lines).toEqual(['{"a":1}']);
+    expect(over.cut).toBe('x'.repeat(20));
+    // Forgotten whole, up to its own newline, and said once: the next line parses on its own.
+    expect(split('x'.repeat(20))).toEqual({ lines: [], overflowed: false, cut: '' });
+    expect(split('tail\n{"a":1}\n').lines).toEqual(['{"a":1}']);
   });
 });
 

@@ -18,6 +18,7 @@ import { fit, pageOf, shownOf } from '../core/fit.js';
 import { onAbort, withAbort } from '../core/abort.js';
 import { paths } from '../core/paths.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { HOST } from '../core/budgets.js';
 import { boardResult, frontToolsResult, lineSplitter, prsResult, statusResult, type BoardRow } from '../core/rpc.js';
 import { isObject, toJsonSchema } from '../core/schema.js';
 import { attachFolder } from '../engine/attach.js';
@@ -242,10 +243,12 @@ export const serveStdio = async (s: Served, io: { readonly input: Readable; read
   io.input.setEncoding('utf8');
   try {
     for await (const chunk of io.input) {
-      for (const line of split(String(chunk)).lines) {
+      const { lines, overflowed } = split(String(chunk));
+      for (const line of lines) {
         const call = handle(line).finally(() => { running.delete(call); });
         running.add(call);
       }
+      if (overflowed) write(failed(null, RPC.parse, `a message may be ${String(HOST.lineChars)} characters at most: this one was not read`));
     }
   } finally {
     session.close();

@@ -1,4 +1,5 @@
 // `briefy mcp` (plan step 2b): both eras of the protocol on stdio, and the three tools over a daemon by script.
+import { HOST } from '../core/budgets.js';
 import { describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -168,6 +169,16 @@ describe('briefy mcp, on stdio', () => {
     const list = await s.ask({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     expect(list['result']).toMatchObject({ tools: [{ name: 'say' }, { name: 'wait' }, { name: 'board' }] });
     expect(JSON.stringify(list['result']).match(/"name"/gu)).toHaveLength(3);
+    await s.end();
+  });
+
+  it('says a message past the line ceiling was not read, and answers the next one', async () => {
+    const s = await wired(scripted());
+    const refused = await s.ask({ jsonrpc: '2.0', id: null, method: 'x'.repeat(HOST.lineChars) });
+    expect(refused['error']).toMatchObject({ code: -32700 });
+    expect(JSON.stringify(refused['error'])).toContain('was not read');
+    const list = await s.ask({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+    expect(list['result']).toMatchObject({ tools: [{ name: 'say' }, { name: 'wait' }, { name: 'board' }] });
     await s.end();
   });
 

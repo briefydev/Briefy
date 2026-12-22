@@ -11,7 +11,7 @@ import { bornBack, copiedBack, madeBack } from './made-back.js';
 
 export const UNDO_TAIL = 200;
 /** The events an undo could be about; anything else is noise between them. */
-export const UNDOABLE: readonly string[] = ['task.merged', 'task.failed', 'task.created', 'line.undone', 'repo.initialised', 'files.copied', 'memory.forgotten', 'task.reviewed', 'goal.merged', 'repo.left', 'repo.joined', 'repo.renewed', 'decision.made', 'chat.edited', 'chat.unedited', 'chat.ran', 'chat.unran'];
+export const UNDOABLE: readonly string[] = ['task.merged', 'task.reverted', 'task.failed', 'task.created', 'line.undone', 'repo.initialised', 'files.copied', 'memory.forgotten', 'task.reviewed', 'goal.merged', 'repo.left', 'repo.joined', 'repo.renewed', 'decision.made', 'chat.edited', 'chat.unedited', 'chat.ran', 'chat.unran'];
 
 /** Said where the log moved on under the confirm: nothing is taken back on an answer to a question about the past. */
 const NEWER = 'left as it is: something newer happened — press ^Z again';

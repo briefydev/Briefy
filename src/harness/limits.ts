@@ -8,14 +8,13 @@
 //   4. `limits` in a repo's committed `.briefy.json`, which wins where it speaks.
 //
 // **Money is the settings' (`/budget`).** The **goal's** dollars are enforced by the floors (`floors.ts goalCeiling`),
-// so this only *reports* that number. The **day** is P14's: a file may set it, and the owner's setting sets it over
-// any file, up or down (task row 75).
+// so this only *reports* that number. The **day** may be set in the config file, and the owner's setting sets it over
+// that file, up or down.
 //
 // Two of the fields are the **daemon's** and a repo may not raise them: `workers` is the limit across every
 // repo it serves (§13), and `queued` the most starts its one queue holds. A repo that writes `workers` is read as
-// speaking about itself — it becomes its own `here` — rather than raising a ceiling that is not its to raise. Money
-// is settable from anywhere, because the spend a ceiling is compared against is the whole daemon's day either way
-// (`spend.ts`).
+// speaking about itself — it becomes its own `here` — rather than raising a ceiling that is not its to raise. The
+// day's money it may lower and never raise (`core/limits.ts resolveLimits`).
 import { cpus, totalmem } from 'node:os';
 import { holdsNote, machineBytes, machineCores, machineHolds, resolveLimits, startBytes, type Count, type LimitName, type LimitPatch, type Limits, type Machine } from '../core/limits.js';
 import type { Admission, Start } from '../core/pressure.js';

@@ -53,7 +53,7 @@ const TAKES_ID: ReadonlySet<Verb> = new Set(['kill', 'pause', 'resume', 'drop', 
 
 // The fifth walk, 2026-11-29: the owner wrote why a held task could go on in a plain line; the chat resumed it in its own
 // words, the door refused them as Briefy's, and the chat said "send /resume 15 yourself". The door stays shut to Briefy's
-// words (`retry-limits.ts resumeVerdict`); the owner's go through where the chat passes them as typed (`tell-card.ts ownWords`).
+// words; the owner's go through where the chat passes them as typed (`tell-card.ts ownWords`).
 const HELP = [
   'kill/pause/resume a task (id, or all; resume text: what holds now, when its brief was wrong; for a task that waits for the user’s word, each line of theirs whole, exactly as they typed them, never yours) · drop a task (branch, PR, checkout) · merge a done task',
   '· pr pushes a done task or goal, opens its pull request, and on full-auto merges it once its checks are green',

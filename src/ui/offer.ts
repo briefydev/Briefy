@@ -61,11 +61,14 @@ const ABOUT_WORK: ReadonlySet<string> = new Set(['chat', 'event']);
  *  `chat`, which leaves a daemon's own news able to offer as it always has (the drive's row 11). */
 const inherits = (said: string): boolean => ABOUT_WORK.has(route(said).kind);
 
-/** The task a reply is about: the one Briefy's own news named, else the board row selected where the answer could be
+/** The tasks a reply is about: those Briefy's own news named, else the board row selected where the answer could be
  *  about the work at all. */
-const taskOf = (i: OfferInput): string | null => {
-  if (i.memory === true) return null;
-  return i.news?.[0]?.taskId ?? (inherits(i.said) ? i.selected ?? (i.reopened === true ? waitingTake(i) : null) : null);
+const tasksOf = (i: OfferInput): readonly string[] => {
+  if (i.memory === true) return [];
+  const named = [...new Set((i.news ?? []).flatMap((n) => (n.taskId === undefined ? [] : [n.taskId])))];
+  if (named.length > 0) return named;
+  const one = inherits(i.said) ? i.selected ?? (i.reopened === true ? waitingTake(i) : null) : null;
+  return one === null ? [] : [one];
 };
 
 /** **The one take still waiting on you** (the walk, 2026-11-30): `Your film is ready — …. Keep it as final?` stood only
@@ -127,9 +130,9 @@ export const waitsOnMerge = (row: Merging): boolean => row.state === 'done' && m
 /** Only while the work waits on you (the first-time walk, 2026-11-28: the offer stood on after the merge), and on no card
  *  that asks about it already (`forTask`). */
 const foundIn = (row: OfferInput['tasks'][number] | undefined): number => (row?.state !== 'done' || row.paused || inGoal(row) ? 0 : (row.review?.blocking ?? 0) + (row.review?.other ?? 0));
-const forFindings = (id: string | null, row: OfferInput['tasks'][number] | undefined): readonly Chip[] => {
+const forFindings = (id: string, row: OfferInput['tasks'][number] | undefined): readonly Chip[] => {
   const n = foundIn(row);
-  if (id === null || n === 0 || (row?.fixedBy ?? '') !== '') return [];
+  if (n === 0 || (row?.fixedBy ?? '') !== '') return [];
   const what = `${String(n)} finding${n === 1 ? '' : 's'}`;
   return [{ key: 'y', label: `${what}. Fix ${n === 1 ? 'it' : 'them'}?`, line: `fix the ${what} of #${id}` }];
 };
@@ -140,19 +143,23 @@ const blocks = (row: OfferInput['tasks'][number] | undefined): boolean => (row?.
 /** One key each, first offer wins the key. */
 const oneKeyEach = (chips: readonly Chip[]): readonly Chip[] => chips.filter((chip, i) => chips.findIndex((other) => other.key === chip.key) === i);
 
-export const offersOf = (i: OfferInput): readonly Chip[] => {
-  if (i.reply.trim() === '') return [];
-  const id = taskOf(i);
-  const row = id === null ? undefined : i.tasks.find((t) => t.taskId === id);
+/** One task's chips, in the order they are offered. */
+const offersFor = (i: OfferInput, id: string): readonly Chip[] => {
+  const row = i.tasks.find((t) => t.taskId === id);
   const findings = forFindings(id, row);
-  const failed = i.news?.some((n) => n.failed === true) === true;
+  const failed = i.news?.some((n) => n.failed === true && (n.taskId === undefined || n.taskId === id)) === true;
   const notYet = blocks(row) || failed;
   // A take of what the work made says the file, and keeps it as final: the same key, the same line (the owner, 2026-11-29).
-  const task = id !== null && row !== undefined ? forTask(id, row).filter((chip) => !notYet || chip.key !== 'm').map((chip) => (chip.key === 'm' && row.ask !== undefined ? { ...chip, label: row.ask } : chip)) : [];
+  const task = row !== undefined ? forTask(id, row).filter((chip) => !notYet || chip.key !== 'm').map((chip) => (chip.key === 'm' && row.ask !== undefined ? { ...chip, label: row.ask } : chip)) : [];
+  return blocks(row) ? [...findings, ...task] : [...task, ...findings];
+};
+
+export const offersOf = (i: OfferInput): readonly Chip[] => {
+  if (i.reply.trim() === '') return [];
   // **The answer to a line never offers that line again** (developer drive, 2026-12-10): "Fix them" chosen drew "3 findings.
   // Fix them?" under its own answer, and a refused `/merge 18` drew "Merge #18 into main?" under the refusal.
   const asked = i.said.trim();
-  return oneKeyEach(blocks(row) ? [...findings, ...task] : [...task, ...findings]).filter((chip) => chip.line !== asked);
+  return oneKeyEach(tasksOf(i).flatMap((id) => offersFor(i, id))).filter((chip) => chip.line !== asked);
 };
 
 /** A task as the chips read it: its state, and whether a card is holding its clock. */

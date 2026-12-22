@@ -147,6 +147,12 @@ describe('the next move as a chip (T19 row 2)', () => {
     expect(offersOf({ reply: 'sonnet-5 answers you', said: 'what model', tasks: [], selected: null })).toEqual([]);
     expect(offersOf({ reply: '', said: 'x', tasks: [], selected: '1' })).toEqual([]);
   });
+  it('reads every task its news names, each by its own ending', () => {
+    const tasks = [row('3', 'merged'), row('4', 'done'), row('5', 'done')];
+    expect(offersOf({ reply: 'both landed', said: 'event', news: [{ taskId: '3' }, { taskId: '4' }], tasks, selected: null })).toContainEqual({ key: 'm', label: 'Merge?', line: '/merge 4' });
+    // One task's failure takes no other's merge away.
+    expect(offersOf({ reply: 'one failed', said: 'event', news: [{ taskId: '4', failed: true }, { taskId: '5' }], tasks, selected: null }).filter((c) => c.key === 'm')).toEqual([{ key: 'm', label: 'Merge?', line: '/merge 5' }]);
+  });
   it('gives each key to one chip', () => {
     const keys = offersOf({ reply: '3 issues in #2', said: '', tasks: [row('2', 'done')], selected: '2' }).map((c) => c.key);
     expect(new Set(keys).size).toBe(keys.length);

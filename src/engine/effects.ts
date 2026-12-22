@@ -35,7 +35,8 @@ import { cardEffects } from './card-effects.js';
 import { onTasks } from './readings.js';
 import { tabMarks } from './tab-marks.js';
 
-/** The daemon's transcript cap and the space beside the text. */
+/** The daemon's transcript cap — its last one drawn as the line that says older ones are left out — and the space
+ *  beside the text. */
 const TRANSCRIPT = { limit: 2000, margin: 2 };
 
 const eventsOf = (raw: unknown): readonly Stamped[] =>
@@ -239,7 +240,8 @@ export const createEffects = (s: Session, o: { readonly bell: Notifier; readonly
       if (!r.ok) { failed(`transcript did not load — ${r.error}`); return; }
       const events = eventsOf(r.value);
       if (events.length === 0) return;
-      s.set({ paged: transcriptLines(events.reduce(reduce, initial(s.props.candidate)), Math.max(1, st.size.cols - GUTTERS - TRANSCRIPT.margin), WELCOME, { look: { depth: s.props.caps.depth, theme: st.theme }, verbose: true }) });
+      const older = Array.isArray(r.value) && r.value.length >= TRANSCRIPT.limit;
+      s.set({ paged: transcriptLines({ ...events.slice(older ? 1 : 0).reduce(reduce, initial(s.props.candidate)), ...(older ? { older } : {}) }, Math.max(1, st.size.cols - GUTTERS - TRANSCRIPT.margin), WELCOME, { look: { depth: s.props.caps.depth, theme: st.theme }, verbose: true }) });
       o.changed();
     });
   };

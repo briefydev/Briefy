@@ -36,7 +36,6 @@ export const FRONT = {
 
 /** Goals (A1): the chat files the linked tasks, one card, then git and the verifier do the rest. */
 export const PLAN = {
-  maxTasks: 8, // a plan longer than this is a backlog, not a plan you can read on one card
   predecessorChars: 400, handoffChars: 1200, handoffFiles: 12, // a clipped task line; what a dependent is handed of each predecessor (summary + decisions: #4868's were ~800 chars, lost at 400; then its commit and up to 12 paths): <=7 x ~1.7k chars, ~3.4k tokens worst
 } as const;
 
@@ -205,7 +204,7 @@ export const MEMORY = {
   cardMaxFacts: 12, // facts a repo scan may put on the project card
   cardFactChars: 160, // longest scanned fact
   textMax: 65_536, // a fact is a line someone typed, not a file: `memory.restore` and `/why` refuse past this
-  ruleChars: 500, // a standing rule is a sentence: the longest any test or eval phrases one is 89 (E1's e1-086), so a line past this is a paste, kept as typed, as advice, and never read by the grammar — a 200 KB one held the daemon's loop 89 s there (2026-10-01)
+  ruleChars: 500, // a rule is a sentence every worker is told: the longest any test or eval phrases one is 89
 } as const;
 
 /** Limits on how much runs at once, and for how long (pain 6/9). */

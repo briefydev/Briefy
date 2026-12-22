@@ -3,6 +3,7 @@
 // first against a real daemon on a throwaway BRIEFY_HOME — a daemon started in a folder git does not track
 // handed `.ssh/id_rsa` and `.env` back through `repo.read`, and a symlink at `<worktrees>/escape` took the
 // three rules files out of the home altogether (bugs.md, 2026-09-05).
+import { planPath } from './plan-doc.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -598,6 +599,25 @@ describe('rules.write', () => {
 // saying it had restored the one that had. `repo.restore` takes `{path}` for the neighbouring reason: the wire
 // picks an attachment by `params.repo` (`serve.ts repoOf`), so a call *about* another repo was routed to an
 // attachment that does not exist and answered "no repo attached at …".
+describe('the plan file', () => {
+  it('is the asked goal’s where two plans wait, and any waiting one where none is named', async () => {
+    const booted = await bootFront({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, preferred: null });
+    if (!booted.ok) throw new Error(booted.error);
+    const { store } = booted.value;
+    const [first, second] = ['ship the login', 'add a search'].map((line) => {
+      const added = store.addGoal(line);
+      if (!added.ok) throw added.error;
+      store.updateGoal(added.value, { state: 'awaiting' });
+      return added.value;
+    });
+    const plan = handlersFor(booted.value).handlers.get('plan.file');
+    const said = await Promise.all([{ goalId: first }, { goalId: second }, { goalId: 'g99' }].map(async (p) => plan?.(p)));
+    expect(said.map((r) => (r?.ok === true ? r.value : r?.error))).toEqual([planPath(first ?? '', 'ship the login'), planPath(second ?? '', 'add a search'), 'no plan is waiting for you']);
+    expect((await plan?.({}))?.ok).toBe(true);
+    await booted.value.stop();
+  });
+});
+
 describe('^Z after a project has left briefy', () => {
   it('puts back the project that left, never the one the line was typed in', async () => {
     const here = await tempRepo();

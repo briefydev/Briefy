@@ -157,6 +157,14 @@ describe('curator', () => {
     expect(h.curator.propose({ text: 'b'.repeat(MEMORY.textMax), kind: 'project', tags: [], source: 'you' }).ok).toBe(true);
   });
 
+  it('refuses a rule longer than a sentence every worker is told, and keeps the same words as feedback', () => {
+    const h = bootHarness();
+    const pasted = 'never skip a test '.repeat(MEMORY.ruleChars / 10);
+    const said = h.curator.propose({ text: pasted, kind: 'rule', tags: [], source: 'you' });
+    expect(said.ok ? 'kept' : said.error).toContain('a rule goes to every worker');
+    expect(h.curator.propose({ text: pasted, kind: 'feedback', tags: [], source: 'you' }).ok).toBe(true);
+  });
+
   it('two facts with no word between them are not one fact (bugs.md, 2026-09-05)', () => {
     const h = bootHarness();
     // Every token of either is one letter long, so both word sets are empty and `0/0` used to score a perfect 1.

@@ -127,10 +127,13 @@ export const headOf = (repo: string): { readonly branch: string; readonly born: 
   const branch = HEAD_REF.exec(head.value.trim())?.[1] ?? '';
   // Detached: HEAD is a sha, which is a commit by definition. No name to show, and nothing unborn about it.
   if (branch === '') return { branch: '', born: true };
-  const loose = attempt(() => statSync(join(dir, 'refs', 'heads', branch)).isFile());
+  // A linked worktree's branches are in the store it shares.
+  const shared = commonDirOf(repo);
+  const refs = shared.ok ? shared.value : dir;
+  const loose = attempt(() => statSync(join(refs, 'refs', 'heads', branch)).isFile());
   if (loose.ok && loose.value) return { branch, born: true };
-  const packed = attempt(() => readFileSync(join(dir, 'packed-refs'), 'utf8'));
-  return { branch, born: packed.ok && packed.value.includes(`refs/heads/${branch}`) };
+  const packed = attempt(() => readFileSync(join(refs, 'packed-refs'), 'utf8'));
+  return { branch, born: packed.ok && packed.value.split('\n').some((line) => line.endsWith(` refs/heads/${branch}`)) };
 };
 
 export const branchOf = (repo: string): string => headOf(repo).branch;
