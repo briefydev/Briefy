@@ -69,8 +69,9 @@ bun scripts/blocks.mts     # stops Briefy itself causes; include in every PR
 
 ## Making a change
 
-- Work in a separate git worktree on a branch, and deliver through a pull request into `main`. Related changes share
-  one pull request.
+- Work in a separate git worktree on a branch, and deliver through a pull request into `main`. One fix is one pull
+  request, landed through the merge queue as soon as it is green; do not gather many fixes on an integration branch.
+  Give agents working in parallel separate files where possible.
 - Name the branch `type/what-it-does`, the way Briefy names its own task branches: the type is `feat`, `fix`,
   `refactor`, `docs`, `test`, `chore` or `cut`, then one to six lowercase words joined by hyphens that say what
   changes, as in `fix/review-sees-red`; no ids or tool names. A name already taken gets `-2`. A release branch is
@@ -86,7 +87,9 @@ bun scripts/blocks.mts     # stops Briefy itself causes; include in every PR
 - A bug fix extends the nearest regression test.
 - Do not remove a safeguard until its replacement covers the cases it covered. What a pull request leaves undone is
   stated under what is left; it never explains a weaker safeguard.
-- Do not wait on or poll CI. Fix a red check in the same pull request; never merge past one.
+- Do not wait on or poll CI. Fix a red check in the same pull request; never merge past one. After two correction
+  rounds, stop and report.
+- Correction rounds run CI on Linux only. macOS runs weekly and at release; do not dispatch `macos=true` to check a fix.
 - Keep hooks, required checks and branch protection enabled. Never use `--no-verify`.
 - Inspect the rendered screen for UI changes, including focus and resize.
 - Update the user documentation (`README.md`, `docs/`) when behavior changes.
