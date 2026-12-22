@@ -1,14 +1,13 @@
 // **Linear issues in, merged PRs out**: the GitHub issue door (`issues.ts`) for a team that plans in Linear, on the
 // same look. Off until connected: `/linear connect` keeps the key sealed (`memory/store-secrets.ts`), `/linear team ENG`
 // binds this repo to a team, and only then is Linear asked anything — every two minutes, for the team's open issues
-// labelled `briefy`. Plain `fetch` to its GraphQL API; no SDK. Each issue's line carries `Linear issue ENG-12`, and its
-// PR body says `Fixes ENG-12` from the kept issue (`pr-body.ts`), so Linear's GitHub link names the PR on the issue and
-// closes it at the merge. Another Briefy's answer is read by its words, not the HTML mark GitHub keeps (`OWN_MARK`):
-// Linear's editor may drop an HTML comment.
+// labelled `briefy`. Plain `fetch` to its GraphQL API; no SDK. Its PR body says `Fixes ENG-12` from the kept issue
+// (`pr-body.ts`), so Linear's GitHub link closes it at the merge. Another Briefy's answer is read by its words, not the
+// HTML mark GitHub keeps (`OWN_MARK`): Linear's editor may drop an HTML comment.
 import { z } from 'zod';
 import { err, ok, type Result } from '../core/result.js';
 import { ON_IT, takeFrom, type FileIssue, type Tracker } from './issues.js';
-import { everyLook, type Away, type Looks } from './looks.js';
+import { everyLook, type Looks } from './looks.js';
 
 const API = 'https://api.linear.app/graphql';
 const LABEL = 'briefy';
@@ -72,8 +71,7 @@ const everyIssue = async (d: { readonly key: string; readonly dial: Dial }, quer
 /** The line an issue is filed as: its title, its words, and the reference its PR fixes. */
 const lineOf = (i: Issue): string => [i.title, '', (i.description ?? '').slice(0, BODY_CHARS), '', linearRef(i.identifier)].join('\n');
 
-/** `key` and `team` are read at every look — a key forgotten or a team unbound a minute ago counts now; `file` is the
- *  front's door, and absent — no front up — nothing is taken. */
+/** `key` and `team` are read at every look; `file` is the front's door, and absent — no front up — nothing is taken. */
 export type LinearDeps = Parameters<typeof takeFrom>[0] & { readonly key: () => string | null; readonly team: () => Promise<string | null>; readonly file: () => FileIssue | null; readonly dial?: Dial; readonly everyMs?: number };
 
 /** The team's issues as the intake reads them. Which carry another Briefy's words is asked once a look, of Linear's own filter. */
@@ -91,13 +89,7 @@ const linear = (at: { readonly key: string; readonly dial: Dial }, team: string)
   };
 };
 
-export const takeLinear = (d: LinearDeps): Looks => {
-  const dial = d.dial ?? fetch;
-  const look = async (away: Away): Promise<void> => {
-    const key = d.key();
-    const team = key === null ? null : await away(d.team());
-    const file = d.file();
-    if (key !== null && team !== null && file !== null) await takeFrom(d, linear({ key, dial }, team), file, away);
-  };
-  return everyLook(look, d.everyMs ?? EVERY_MS, 'linear');
-};
+export const takeLinear = (d: LinearDeps): Looks => everyLook(async (away) => {
+  const key = d.key(), team = key === null ? null : await away(d.team()), file = d.file();
+  if (key !== null && team !== null && file !== null) await takeFrom(d, linear({ key, dial: d.dial ?? fetch }, team), file, away);
+}, d.everyMs ?? EVERY_MS, 'linear');

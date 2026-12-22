@@ -243,9 +243,9 @@ const FOOTER = '<sub>Opened by Briefy</sub>';
 /** The line that closes the issue the work was filed for, from the issue the store keeps for it (`memory/store-issues.ts`),
  *  or the line an older filing's event carried: never read off the brief, where an issue's own words can name another. */
 const closing = (store: Store, taskId: string): readonly string[] => {
-  const kept = store.taskIssue(taskId), closes = kept.ok ? kept.value?.closes ?? filedEvent(store, taskId, FILED_READ)?.closes : undefined;
+  const kept = store.taskIssue(taskId);
   if (!kept.ok) throw kept.error;
-  return closes === undefined ? [] : [closes, ''];
+  const closes = kept.value?.closes ?? filedEvent(store, taskId, FILED_READ)?.closes; return closes === undefined ? [] : [closes, ''];
 };
 
 /** The whole body: the summary, the changes, the testing, a video it already carried, and one line at the foot. */

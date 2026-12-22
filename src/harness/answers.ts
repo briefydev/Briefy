@@ -29,16 +29,12 @@ export type Answerer = {
    *  then a card, then parked — and the words alone, for a worker that is waiting on them right now. `signal`: the
    *  worker stopped waiting on them (`workers/adapter.ts onAsk`), and so does the ask (`fromUser`). */
   readonly ask: (by: AskedBy, question: string, options: readonly string[], signal?: AbortSignal) => Promise<string>;
-  /** A worker is gone: the cards and the answers that were its own, as an asker with no task, go with it. */
-  readonly gone: (workerId: string) => void;
+  /** A worker is gone: the cards and answers that were its own, as an asker with no task, go with it. */ readonly gone: (workerId: string) => void;
 };
 
-/** **Who asks.** Its task, where it works on one: every leg of a task is one asker, so an answer outlives a resume.
- *  Else the worker itself. Cards and kept answers are held by asker, so no answer passes from one to another, and they
- *  are let go when the asker ends: a task done or failed, a worker gone. */
-export type AskedBy = Pick<WorkerRef, 'taskId' | 'workerId'>;
+/** **Who asks**: its task, every leg of it one asker, else the worker itself. Cards and kept answers are held by asker and let go when it ends, so none passes to another. */
+type AskedBy = Pick<WorkerRef, 'taskId' | 'workerId'>;
 const askerOf = (by: AskedBy): string => by.taskId ?? `worker ${by.workerId}`;
-
 type Deps = {
   readonly store: Store;
   readonly asker: Asker;
@@ -76,8 +72,7 @@ type Cards = {
   readonly wait: (ref: Ref) => { readonly said: Promise<string>; readonly gaveUp: () => void };
   /** The asker's own cards nothing still waits on, taken down where `done` says their words need no answer now. */
   readonly settle: (by: string, done: (question: string) => boolean) => void;
-  /** Every card of an asker, taken down. */
-  readonly down: (by: string) => void;
+  /** Every card of an asker, taken down. */ readonly down: (by: string) => void;
   /** Every card of a task that has ended, taken down, and none raised for it until it starts again: nothing of that
    *  task reads an answer. Ended is `task.done` or `task.failed`, as is a lighter worker's report handed to the vendor's
    *  worker (`relight.ts`). A pause is not (S112): it never answers, skips or takes down a card, so `task.paused` leaves
@@ -319,16 +314,11 @@ export const createAnswerer = (deps: Deps): Answerer => {
   const delivery = tellAnswers(deps);
   // Only a task has a runner tell channel. Room and spare workers still need the card's answer returned directly.
   const ownerFirst = new Map<string, string>();
-  /** An asker's end: what was kept for it is let go. One reading of when a task ended (R7): its cards stay down until it
-   *  starts again. A worker has no start, so its cards come down and nothing is marked. */
-  const ended = (by: string, o: { readonly task: boolean }): void => {
-    if (o.task) held.cards.end(by); else held.cards.down(by);
-    letGo(held.late, by);
-    letGo(ownerFirst, by);
-  };
-  const gone = (workerId: string): void => { ended(askerOf({ taskId: null, workerId }), { task: false }); };
+  /** An asker's end lets go what was kept for it. A task's end is read once: its cards stay down until it starts again; a worker has no start. */
+  const ended = (by: string, down: (by: string) => void): void => { down(by); letGo(held.late, by); letGo(ownerFirst, by); };
+  const gone = (workerId: string): void => { ended(askerOf({ taskId: null, workerId }), held.cards.down); };
   deps.bus.subscribe((e) => {
-    if (e.type === 'task.done' || e.type === 'task.failed') ended(e.taskId, { task: true });
+    if (e.type === 'task.done' || e.type === 'task.failed') ended(e.taskId, held.cards.end);
     else if (e.type === 'task.started') held.cards.start(e.taskId);
     else if (e.type === 'worker.ended') gone(e.workerId);
   });
