@@ -2,7 +2,6 @@ import { goalApprovalBasis } from './goal-plan-filing.js';
 // A goal is the pieces the chat listed (A1, A2, wave 7): the row and the ack are instant, the plan card is the
 // developer's approval, and from there dependencies — not a model — decide what starts when. Every task of a goal
 // branches from the goal's own branch and lands back on it by git; the goal finishes on its declared checks, once.
-import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { PLAN } from '../core/budgets.js'; import type { EventBus, Stamped } from '../core/events.js';
 import { parsePlan, singlePlan, type Plan } from '../core/goal.js';
 import { asMode, type Mode } from '../core/intent.js';
@@ -17,7 +16,7 @@ import type { Jail } from '../workers/jail.js';
 import type { Worktree } from '../workers/worktree.js';
 import type { Asker } from './ask.js';
 import { creditedWhereTaken } from './credit.js';
-import { FIX_MARKER } from './integrate.js';
+import { isFrom, type PlanFrom } from '../memory/work-origin.js';
 import { git } from './results.js';
 import { worded } from './merge-way.js';
 import { landingNow } from './lands-on.js';
@@ -73,7 +72,7 @@ const OLD_GOAL = 'filed before goals took the chat’s list: its line runs as on
 export type Goals = { /** An admitted planning/advancement chain, rather than the repository attachment. */ readonly owns: (goalId: string) => boolean;
   /** Files the goal with the pieces the chat listed, acks instantly, then puts the plan card up (R1). `owner`: the
    *  owner's own words that made it, as the door knew them — '' where nobody typed any (task row 102). */
-  readonly plan: (line: string, plan: Plan, owner?: string, parent?: RequestIdentity) => Result<Planning, string>;
+  readonly plan: (line: string, plan: Plan, owner: string | undefined, from: PlanFrom) => Result<Planning, string>;
   /** Pick every goal that was running back up: after a restart nothing else would ever land or report it. */
   readonly resume: () => void;
   /** Stop a goal: every live task stopped, the goal dropped — the exit a parked or wedged goal never had (M11.5). */
@@ -132,7 +131,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
 
   const block = (row: TaskRow, on: readonly TaskRow[], why: string): void => { started.add(row.id); blockBehind({ store: o.store, bus: o.bus }, row, on, why); };
 
-  const landing = createLanding({ bus: o.bus, rowsOf, stateOf, fileTask, alone: () => nobodyAskedFor(o.profile()), credit: (message) => creditedWhereTaken({ git, store: o.store, repo: o.repo, inShort: true }, message), worded: (message, at) => worded(git, o.repo, { message, ...at }), landsOn: () => landingNow(o.repo) });
+  const landing = createLanding({ bus: o.bus, rowsOf, stateOf, fileTask: (goalId, brief, mode, dependsOn) => fileTask(goalId, brief, mode, { dependsOn, origin: { kind: 'merge-fix', ref: dependsOn[0] ?? '' } }), alone: () => nobodyAskedFor(o.profile()), credit: (message) => creditedWhereTaken({ git, store: o.store, repo: o.repo, inShort: true }, message), worded: (message, at) => worded(git, o.repo, { message, ...at }), landsOn: () => landingNow(o.repo) });
 
   type Ready = { readonly rows: readonly TaskRow[]; readonly from: string | null; readonly landed: ReadonlySet<string> };
   
@@ -150,7 +149,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     // The plan dial holds every task at the gate; saying so on the row is the difference between a dial and a bug.
     if (o.profile() === 'plan') { o.store.updateTask(row.id, { summary: 'planned, not started (plan profile — Shift+Tab to change, /resume it to start)' }); return; }
     // A fix task is the thing that lands its dependency: it must never wait for it to be landed first.
-    const missing = row.brief.includes(FIX_MARKER) ? [] : deps.filter((d) => !failed.includes(d) && !ready.landed.has(d.id));
+    const missing = isFrom(row, 'merge-fix') ? [] : deps.filter((d) => !failed.includes(d) && !ready.landed.has(d.id));
     // Not landed yet is not the same as never landing: a predecessor whose landing has not been concluded waits.
     const unlanded = missing.filter((d) => !landing.stuck(ready.rows, d));
     if (unlanded.length > 0) { says(o, row, afterRow(unlanded.map((d) => d.id))); return; }
@@ -424,7 +423,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
       if (!goals.ok) return;
       for (const goal of goals.value) revive(goal);
     },
-    plan: (line, plan, owner = line, parent) => planParentGoal(o.store, { line, plan, owner, ...(parent === undefined ? {} : { parent }) }, (id) => { void preparing.run(id, () => shutdown.run(() => run(goalRow(id) ?? { id, line, owner }))); }, { unattended: o.profile() === 'full-auto' }),
+    plan: (line, plan, owner = line, from) => planParentGoal(o.store, { line, plan, owner, ...from }, (id) => { void preparing.run(id, () => shutdown.run(() => run(goalRow(id) ?? { id, line, owner }))); }, { unattended: o.profile() === 'full-auto' }),
     stop: () => { if (stopped) return; stopped = true; conflicts.stop(); unsubscribe(); card.stop(); shutdown.stop(); }, whenIdle: async () => { do { const pending = [...chains]; await Promise.all([preparing.whenIdle(), ...pending.map(([, chain]) => chain)]); for (const [id, chain] of pending) if (chains.get(id) === chain) chains.delete(id); } while (chains.size > 0 || preparing.busy()); await shutdown.drain(); },
   };
 };

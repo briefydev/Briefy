@@ -54,7 +54,7 @@ const accept = (u: Update, link: Link, admit: Gate<number>, d: { readonly client
     if (from !== null) send(d.post, from, { text });
   };
   if (press !== undefined) void answerPress({ post: d.post, press, call: seat === 'drive' ? d.client.call : null, say });
-  else if (seat === 'drive' && u.message?.text !== undefined) void d.client.call('turn.run', { input: u.message.text, door: 'remote' });
+  else if (seat === 'drive' && u.message?.text !== undefined) void d.client.call('turn.run', { input: u.message.text, door: 'remote', via: 'telegram' });
 };
 
 /** The relay, for as long as the process runs: Telegram reached with patience (`telegramOf`), so no outage ends it. */

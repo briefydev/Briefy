@@ -17,7 +17,7 @@ import { LEFT_BEHIND, pendingJob, SHORT_REVIEW, type JobInput, type ShortJobRequ
 import { quickReview, requestIn, reviewRequest, runReturned, untaken } from './job-request.js';
 import { awaitReviewer, originalReviewer, reviewerRefusal } from './reviewer-answer.js';
 import { ASIDE, spentOnTask } from './spend.js';
-import { LAND_MARKER } from './land-fix.js';
+import { isFrom } from '../memory/work-origin.js';
 import { newestVerdict, onBaseOf } from './nothing-ran.js';
 import { testsSaid } from './test-files.js';
 import { pinnedNote } from '../workers/check-files.js';
@@ -52,8 +52,8 @@ export const verifiedRed = (store: Pick<Store, 'events'>, row: Pick<TaskRow, 'id
   return red.length === 0 ? '' : `${red.join(', ')}${onBaseOf(store, row.id) === undefined ? '' : ', red the same way before the task began'}`;
 };
 
-const reviewRange = (row: Pick<TaskRow, 'brief' | 'base'>, at: ReviewAt): string => {
-  const resolution = row.brief.startsWith(LAND_MARKER);
+const reviewRange = (row: Pick<TaskRow, 'origin' | 'base'>, at: ReviewAt): string => {
+  const resolution = isFrom(row, 'land');
   const command = resolution || at.previous !== undefined ? 'git log --first-parent --remerge-diff --sparse --format= -p' : 'git diff';
   const base = at.previous?.tip ?? row.base;
   return base === null || base === '' ? 'Read the branch and the files it touches.' : `Its diff is \`${command} ${base}..HEAD\`; read that and the files it touches.`;
@@ -66,10 +66,10 @@ const earlierReview = (at: ReviewAt): readonly string[] => at.previous === undef
 /** What the verifier saw that the reviewer reads in the diff: tests cut, and files of a declared check the task changed. */
 const verifierSaw = (at: ReviewAt): readonly string[] => [...(at.suite === undefined || at.suite === '' ? [] : [`The verifier saw tests cut — ${at.suite}. Read that part of the diff and say whether the request asked for it.`]), ...(at.pins === undefined || at.pins === '' ? [] : [`The verifier saw that ${at.pins}. Read that part of the diff and say whether the request asked for it and whether the check still holds the work to what it held before.`]), ...(at.red === undefined || at.red === '' ? [] : [`The work was taken with declared checks still red: ${at.red}. Say whether the task asked for them to pass.`])];
 /** Preserve the full review's brief verbatim; short jobs attach their evidence instead of reading git. */
-export const reviewLineOf = (row: Pick<TaskRow, 'id' | 'brief' | 'base'>, diff: 'git' | 'attached' = 'git', at: ReviewAt = {}): string => {
+export const reviewLineOf = (row: Pick<TaskRow, 'id' | 'brief' | 'base' | 'origin'>, diff: 'git' | 'attached' = 'git', at: ReviewAt = {}): string => {
   const { line, spec } = splitSpec(row.brief);
   const asked = parseBriefLine(line);
-  const resolution = row.brief.startsWith(LAND_MARKER);
+  const resolution = isFrom(row, 'land');
   return [
     `Review the change task #${row.id} made on this branch: ${asked.task}`,
     ...settledScope(row.id, at.owner),
@@ -145,7 +145,7 @@ const newRow = (d: SessionDeps, row: { readonly line: string; readonly mode: Mod
   const shut = shutFor(d.store, row.request?.goalId ?? o.of?.goalId);
   if (shut !== null) return err(shut);
   // A review, a fix and a re-check spend the request of the work they answer to (`accounting-parent.ts fileChild`).
-  const filed = fileChild(d.store, o.of ?? o.replay, () => d.store.addTask(row.line, row.mode, row.request, o.replay?.id));
+  const filed = fileChild(d.store, o.of ?? o.replay, () => d.store.addTaskFrom({ kind: 'review', ref: (o.of ?? o.replay)?.id ?? '' }, row.line, row.mode, { request: row.request, replaces: o.replay?.id }));
   return filed.ok ? filed : err(filed.error.message);
 };
 

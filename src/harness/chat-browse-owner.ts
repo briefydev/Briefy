@@ -25,7 +25,7 @@ const reserve = (o: Context, id: string, turn: ChatTurn, line: string): Result<T
   const prior = o.store.task(id);
   if (!prior.ok) return prior;
   if (prior.value !== null) return err(new Error('Browser chat task already exists.'));
-  const made = o.store.ensureTask(id, line, 'browse');
+  const made = o.store.ensureTask(id, line, 'browse', { kind: 'browse', ref: turn.turnId });
   if (!made.ok) return made;
   const saved = board(o, id, { repo: o.repo, state: 'running', fromStates: ['queued'], lastAction: `Browser chat turn ${turn.turnId}` });
   if (!saved.ok) return saved;

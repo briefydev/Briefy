@@ -46,7 +46,7 @@ const publishedOf = (store: Pick<Store, 'events'>, id: string): readonly string[
   const said = read.ok ? read.value[0] : undefined;
   return said?.type === 'task.landing' && said.published !== undefined ? [said.published] : [];
 };
-export const reportText = (store: Pick<Store, 'events' | 'tasks'>, row: { readonly id: string; readonly label: string; readonly review?: RowReview | undefined }, r: Report, o: { readonly reviewed: readonly Finding[]; readonly usage: readonly string[]; readonly time: readonly string[] }): string => {
+export const reportText = (store: Pick<Store, 'events' | 'tasks'>, row: { readonly id: string; readonly label: string; readonly review?: RowReview | undefined }, r: Report, o: { readonly reviewed: readonly Finding[]; readonly usage: readonly string[]; /** Where the work came from (`memory/work-origin.ts originLine`). */ readonly filed?: readonly string[]; readonly time: readonly string[] }): string => {
   const checks = checkLines(store, row.id);
   return [
     `${row.label} · confidence ${confidenceOf(r.confidence, (n) => n.toFixed(1))}`,
@@ -65,6 +65,6 @@ export const reportText = (store: Pick<Store, 'events' | 'tasks'>, row: { readon
     // A line that does not apply (`tickOf` → `moot`) is neither ticked nor crossed.
     ...section('done when', r.done_when.map((d) => `${({ met: '✓', unmet: '✗', moot: '–' } satisfies Record<Tick, string>)[tickOf(d)]} ${d.criterion}${d.evidence === '' ? '' : ` — ${d.evidence}`}`)),
     // The result first, what it used last (walk 3, 2026-11-28, the owner: "same for reports we dont need to show history").
-    ...section('time', o.time), ...section('usage', o.usage),
+    ...section('filed', o.filed ?? []), ...section('time', o.time), ...section('usage', o.usage),
   ].join('\n');
 };

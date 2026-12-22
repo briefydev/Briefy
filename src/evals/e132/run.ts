@@ -183,7 +183,7 @@ const partAccepted = async (d: ReturnType<typeof deps>, goalId: string, taskId: 
 const theGoal = async (): Promise<Checks & { readonly ok: boolean }> => {
   const repo = await repoWith('goal/ship', 'ship.txt');
   const s = store();
-  const id = s.addGoal('ship the thing');
+  const id = s.addGoalFrom({ kind: 'typed', ref: '' }, 'ship the thing');
   if (!id.ok) throw id.error;
   const goalId = id.value;
   const started = s.updateGoal(goalId, { state: 'running', fromStates: ['planning'], branch: 'goal/ship', repo: '' });

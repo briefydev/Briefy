@@ -5,6 +5,7 @@ import { isGoalId } from '../core/goal.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import type { Store } from '../memory/store.js';
+import type { PlanFrom } from '../memory/work-origin.js';
 
 /** **Whose money a call is** (the 2026-09-22 drive, row 6). An aside is the front's own by default and belongs to no
  *  task; a call made on a task's or a goal's behalf is that one's, so `/report` can name it. */
@@ -47,8 +48,8 @@ export const bindFiledParent = (store: Store, work: { readonly kind: 'task' | 'g
   return row.value === null ? err(new Error('newly filed work disappeared')) : store.bindWorkRequest({ ...work, at: row.value.at }, parent);
 };
 
-export const fileParentGoal = (store: Store, input: { readonly line: string; readonly owner: string; readonly parent?: RequestIdentity }): Result<string, Error> => store.transaction(() => {
-  const made = store.addGoal(input.line, input.owner);
+export const fileParentGoal = (store: Store, input: { readonly line: string; readonly owner: string } & PlanFrom): Result<string, Error> => store.transaction(() => {
+  const made = store.addGoalFrom(input.origin, input.line, input.owner);
   if (!made.ok) return made;
   const bound = bindFiledParent(store, { kind: 'goal', id: made.value }, input.parent);
   return bound.ok ? made : bound;

@@ -31,15 +31,19 @@ const DASHBOARD = 'Build an admin dashboard. Features - (1) app shell with a col
 const brief = { task: 'Build only the app shell', doneWhen: [], constraints: [] };
 const startedIds = (s: ReturnType<typeof goalRunnerOn>): readonly string[] => s.started.map((r) => r.taskId);
 
+/** What the tool says of a line: the front adds the door and the turn. */
+type Asked = Omit<Parameters<typeof delegated>[2], 'origin'>;
+/** The door as the front fills it for the chat's turn t1. */
+const fromChat = (options: Asked): Parameters<typeof delegated>[2] => ({ origin: { kind: 'delegated', ref: 't1' }, ...options });
 const filingOn = (h: ReturnType<typeof bootHarness>, join: typeof noTasks.join, repo = process.cwd()) =>
-  (task: string, options: Parameters<typeof delegated>[2] = {}): Promise<string> =>
-    delegated({ ...h, cwd: repo, repo, tasks: { ...noTasks, join }, offer: () => Promise.resolve(err('no setup needed')) }, task, options);
+  (task: string, options: Asked = {}): Promise<string> =>
+    delegated({ ...h, cwd: repo, repo, tasks: { ...noTasks, join }, offer: () => Promise.resolve(err('no setup needed')) }, task, fromChat(options));
 
 /** A real filing door on this checkout whose contract does not parse, so the task it files is parked, never started. */
-const parkedFiling = (h: ReturnType<typeof bootHarness>): { readonly file: (task: string, options?: Parameters<typeof delegated>[2]) => Promise<string>; readonly restore: () => void } => {
+const parkedFiling = (h: ReturnType<typeof bootHarness>): { readonly file: (task: string, options?: Asked) => Promise<string>; readonly restore: () => void } => {
   const git = vi.spyOn(worktree, 'gitIn').mockResolvedValue(ok('base'));
   const contract = vi.spyOn(checks, 'declaredChecks').mockResolvedValue({ source: 'malformed', checks: [], note: 'Leave this filed task parked' });
-  const file = (task: string, options: Parameters<typeof delegated>[2] = {}): Promise<string> => delegated({ ...h, cwd: process.cwd(), repo: process.cwd(), tasks: noTasks, offer: () => Promise.resolve(err('no setup needed')) }, task, options);
+  const file = (task: string, options: Asked = {}): Promise<string> => delegated({ ...h, cwd: process.cwd(), repo: process.cwd(), tasks: noTasks, offer: () => Promise.resolve(err('no setup needed')) }, task, fromChat(options));
   return { file, restore: () => { contract.mockRestore(); git.mockRestore(); h.store.close(); } };
 };
 

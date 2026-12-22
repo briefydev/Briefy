@@ -11,8 +11,7 @@ import { attempt, ok, type Result } from '../core/result.js';
 import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { completionEvidence } from '../memory/task-completion.js';
 import { goalWork } from '../memory/short-jobs.js';
-import { FIX_MARKER } from './integrate.js';
-import { LAND_MARKER } from './land-fix.js';
+import { isFrom } from '../memory/work-origin.js';
 import { clip, DONE_STATES, idsOf, TERMINAL } from './landing.js';
 import { outOfCrew } from './crew.js';
 import { paneOf, runningReview } from './findings.js';
@@ -105,7 +104,7 @@ const carriedBy = (store: Pick<Store, 'tasks' | 'task'>, id: string): readonly T
   const seen = new Map<string, TaskRow>();
   const under = (row: TaskRow): readonly TaskRow[] => {
     const fixed = fixesWhat(all, row);
-    const brought = row.brief.includes(LAND_MARKER) || row.brief.includes(FIX_MARKER) ? idsOf(row.dependsOn).flatMap((d) => all.filter((r) => r.id === d)) : [];
+    const brought = isFrom(row, 'land', 'merge-fix') ? idsOf(row.dependsOn).flatMap((d) => all.filter((r) => r.id === d)) : [];
     return [...(fixed === null ? [] : [fixed]), ...brought];
   };
   const walk = (rows: readonly TaskRow[]): void => {

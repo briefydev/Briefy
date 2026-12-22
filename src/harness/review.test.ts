@@ -26,7 +26,6 @@ import { fixLineOf, fixesIn } from './fix-line.js';
 import { withSpec, type Spec } from './spec.js';
 import { EVIDENCE_RULE } from '../core/worker-instructions.js';
 import { REVIEW } from '../core/budgets.js';
-import { FIX_MARKER } from './integrate.js';
 import * as prove from './prove.js';
 import { NO_CHECK } from './round-check.js';
 
@@ -40,7 +39,6 @@ import type { StartTask } from '../tools/types.js';
 import { proofBody } from './pr-body.js';
 import { diffRead } from './branch-diff.js';
 import * as branchDiff from './branch-diff.js';
-import { LAND_MARKER } from './land-fix.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { createDisposition } from './disposition.js';
 import * as checks from './checks.js';
@@ -623,7 +621,7 @@ describe('the reviewer’s request', () => {
     const reviewId = filedTask(h, 'review the value', { mode: 'review', reviewOf: id, branch: 'HEAD', base, state: 'done', report: JSON.stringify(emptyReport({ summary: 'read the change', findings: [found] })) });
     const started: string[] = [];
     const review = reviewing(h, started, { repo, saved: 'off' });
-    if (name === 'filing') vi.spyOn(h.store, 'addTask').mockReturnValue(err(new Error('disk full')));
+    if (name === 'filing') vi.spyOn(h.store, 'addTaskFrom').mockReturnValue(err(new Error('disk full')));
     try {
       reportDone(h, reviewId);
       expect(await until(() => h.seen.some((e) => e.type === 'task.reviewed'), 10_000)).toBe(true);
@@ -880,10 +878,10 @@ describe('how much review a finished task is worth: the judge’s call for a tri
     } finally { closeGitReview(review, git, h); }
   });
 
-  const REPAIR_WORDS = `${FIX_MARKER}: \`git merge feat/soak\` in this checkout conflicts.`;
+  const FIX_WORDS = 'Resolve the merge into the goal branch', REPAIR_WORDS = `${FIX_WORDS}: \`git merge feat/soak\` in this checkout conflicts.`;
   // #3545 quoted the phrase in a constraint and #4102 in a list of its goal's work: neither was read, and nothing said so.
   it.each([
-    { how: 'quotes the phrase', brief: `Root fix: a merge task inherits rules\nConstraint: keep the words "${FIX_MARKER}"`, patch: {} },
+    { how: 'quotes the phrase', brief: `Root fix: a merge task inherits rules\nConstraint: keep the words "${FIX_WORDS}"`, patch: {} },
     { how: 'opens with it', brief: REPAIR_WORDS, patch: {} },
     { how: 'opens with it inside a goal', brief: REPAIR_WORDS, patch: { goalId: 'g1', dependsOn: '["9"]' } },
   ])('reviews ordinary work whose request $how', async ({ brief, patch }) => {
@@ -1041,7 +1039,7 @@ describe('one call with the diff on the other model (fix 4)', () => {
     gitSync(repo, ['config', 'merge.conflictStyle', 'merge']);
     expect(() => gitSync(repo, ['merge', '--no-ff', main, '-m', 'merge main'])).toThrow();
     await commitFiles(repo, { 'choice.js': 'export const choice = "both";\n' }, 'resolve merge');
-    const id = filedTask(h, withSpec(`${LAND_MARKER}: \`git merge main\``, { ...SPEC, size: 'small' }), { branch: 'HEAD', base, state: 'done', adapter: 'vendor-cli', model: 'model-a' });
+    const id = filedTask(h, withSpec('Bring main in: `git merge main`', { ...SPEC, size: 'small' }), { branch: 'HEAD', base, state: 'done', adapter: 'vendor-cli', model: 'model-a' }, { kind: 'land', ref: '' });
     const asked: string[] = [];
     const started: string[] = [];
     const answer = replying(JSON.stringify({ findings: [] }), asked);

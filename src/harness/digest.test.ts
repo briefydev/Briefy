@@ -31,6 +31,22 @@ describe('a task’s report', () => {
     expect(said).toMatch(/ · confidence 0\.9$/u);
   });
 
+  it('says the door its task was filed through and whose words its done-when and limits are, and says so where none was kept', () => {
+    const store = storeOf([]);
+    const report = JSON.stringify({ kind: 'report', summary: 'Added subtract.', confidence: 0.9 });
+    // Both briefs carry a done-when: whose it is, is the row's door, never the words.
+    const brief = 'add subtract\nDone when: subtract(3, 1) is 2';
+    expect([store.ensureTask('4', brief, 'implement', { kind: 'delegated', ref: 't7' }).ok, fakeDone(store, '4', { report }).ok]).toEqual([true, true]);
+    expect([store.ensureTask('5', brief, 'implement', { kind: 'typed', ref: 't8' }).ok, fakeDone(store, '5', { report }).ok]).toEqual([true, true]);
+    expect([store.ensureTask('6', brief, 'implement').ok, fakeDone(store, '6', { report }).ok]).toEqual([true, true]);
+    const filed = ['4', '5', '6'].map((id) => { const said = reportOf(store, id); return (said.ok ? said.value : said.error).split('\nfiled:\n')[1]?.split('\n')[0]; });
+    expect(filed).toEqual([
+      '  filed by the chat, from the line it answered (t7) · its done-when and limits are the chat’s, not yours',
+      '  filed by your own line (t8) · its done-when and limits are yours',
+      '  filed before Briefy kept where work comes from: its origin, and whose words its done-when and limits are, are unknown',
+    ]);
+  });
+
   // S7 (the plan's second review): where the task's time went, part by part, read off its own events by `/report N`.
   it('says where the task’s time went, each part off its own events', () => {
     const T0 = Date.parse('2026-11-10T09:00:00Z');

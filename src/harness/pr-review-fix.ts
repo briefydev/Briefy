@@ -87,7 +87,7 @@ export const reviewFixes = (d: { readonly gh: Gh; readonly cwd: string; readonly
     }
     await git(d.cwd, ['fetch', '--quiet', 'origin', pr.branch]);
     const brief = await briefOf(d.gh, d.cwd, pr, ask);
-    const filed = d.store.addTask(brief, 'implement');
+    const filed = d.store.addTaskFrom({ kind: 'pr-review', ref: `pr:${String(pr.number)}` }, brief, 'implement');
     if (!filed.ok) return;
     d.store.updateTask(filed.value, { reviewOf: `pr:${String(pr.number)}` });
     fixing.set(filed.value, { pr });

@@ -69,7 +69,7 @@ describe('the Slack door', () => {
     r.hear(dm('e3', 'U2', door?.code ?? ''));
     r.hear(dm('e4', 'U1', 'what is running'));
     await settle();
-    expect(r.calls.filter((c) => c.method !== 'repo.attach')).toEqual([{ method: 'turn.run', params: { input: 'what is running', door: 'remote' } }]);
+    expect(r.calls.filter((c) => c.method !== 'repo.attach')).toEqual([{ method: 'turn.run', params: { input: 'what is running', door: 'remote', via: 'slack' } }]);
     r.bus.emit({ type: 'question.asked', questionId: 'q3', text: 'git push?', options: ['allow', 'deny'], taskId: '7', kind: 'permission' });
     await settle();
     r.hear(press('e5', 'U2', 'q3|allow'));

@@ -7,6 +7,7 @@ import { ok, type Result } from '../core/result.js';
 import type { Store } from './store.js';
 import type { GoalRow } from './store-goals.js';
 import type { TaskRow } from './store-tasks.js';
+import type { ShortJobRequest } from './short-jobs.js';
 
 /** v15 stamped every legacy row with the one repo the store served, or with '' when it served several and nothing
  *  could honestly say whose it was. A row a bare view files is still NULL (below). Both belong to no repo, so this
@@ -39,20 +40,21 @@ export const forRepo = (store: Store, repo: string, stamp: string = repo): Store
   // **A view's tasks are read by the index**: `WHERE repo = ?` finds this repo's rows, where reading every
   // repo's 10,000 and filtering them here held the daemon's loop on each of the hundred callers of `tasks()`.
   const tasksIn: Store['tasksIn'] = (_repo, page) => store.tasksIn(repo, page);
+  // A row filed through this view is this repo's, and so is the request it spends.
+  const mineOf = (request: ShortJobRequest | undefined): ShortJobRequest | undefined => (request === undefined ? undefined : { ...request, repo });
+  const inRepo = (filed: Result<string, Error>): Result<string, Error> => { if (filed.ok) store.updateTask(filed.value, { repo }); return filed; };
+  const goalInRepo = (filed: Result<string, Error>): Result<string, Error> => { if (filed.ok) store.updateGoal(filed.value, { repo }); return filed; };
   return {
     ...store,
-    addTask: (brief, mode, request, replaces) => {
-      const filed = store.addTask(brief, mode, request === undefined ? undefined : { ...request, repo }, replaces);
-      if (filed.ok) store.updateTask(filed.value, { repo });
-      return filed;
-    },
+    addTask: (brief, mode, request, replaces) => inRepo(store.addTask(brief, mode, mineOf(request), replaces)),
+    addTaskFrom: (origin, brief, mode, job = {}) => inRepo(store.addTaskFrom(origin, brief, mode, { ...job, request: mineOf(job.request) })),
     addTasks: (jobs) => {
       const filed = store.addTasks(jobs.map((j) => ({ ...j, request: { ...j.request, repo } })));
       if (filed.ok) for (const id of filed.value) store.updateTask(id, { repo });
       return filed;
     },
-    ensureTask: (id, brief, mode) => {
-      const filed = store.ensureTask(id, brief, mode);
+    ensureTask: (id, brief, mode, origin) => {
+      const filed = store.ensureTask(id, brief, mode, origin);
       store.updateTask(id, { repo });
       return filed;
     },
@@ -66,11 +68,8 @@ export const forRepo = (store: Store, repo: string, stamp: string = repo): Store
     task: (id) => own(store.task(id), repo),
     goalTasks: (goalId) => mine(store.goalTasks(goalId), repo),
     taskCounts: () => store.taskCounts(repo),
-    addGoal: (line, owner) => {
-      const filed = store.addGoal(line, owner);
-      if (filed.ok) store.updateGoal(filed.value, { repo });
-      return filed;
-    },
+    addGoalFrom: (origin, line, owner) => goalInRepo(store.addGoalFrom(origin, line, owner)),
+    addGoal: (line, owner) => goalInRepo(store.addGoal(line, owner)),
     goals: (): Result<readonly GoalRow[], Error> => mine(store.goals(), repo),
     // One goal by its key, shown only where it is this repo's: the view `goals()` is, for one id.
     goal: (id) => own(store.goal(id), repo),

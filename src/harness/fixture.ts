@@ -3,7 +3,7 @@ import { fakeDone, fakeWorkerDone } from './completion-fixture.js';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 import { createBus, type EventBus, type Stamped } from '../core/events.js';
 import { createCurator, type Curator } from '../memory/curator.js';
-import { openStore, type Store, type TaskPatch, type TaskRow } from '../memory/store.js';
+import { openStore, type Origin, type Store, type TaskPatch, type TaskRow } from '../memory/store.js';
 import { forRepo } from '../memory/store-repo.js';
 import { err } from '../core/result.js';
 import type { TaskControls } from '../tools/types.js';
@@ -181,8 +181,8 @@ export const OUTSIDE_REQUEST: PermissionRequest = { tool: 'Write', input: { file
 
 /** A task filed in this store, with whatever the test needs on its row. Two test files were writing the
  *  file-it-and-throw three lines apart, and jscpd is a gate (R7). */
-export const filedTask = (h: Pick<TestHarness, 'store'>, brief: string, patch: TaskPatch = {}): string => {
-  const filed = h.store.addTask(brief, 'implement');
+export const filedTask = (h: Pick<TestHarness, 'store'>, brief: string, patch: TaskPatch = {}, origin?: Origin): string => {
+  const filed = origin === undefined ? h.store.addTask(brief, 'implement') : h.store.addTaskFrom(origin, brief, 'implement');
   if (!filed.ok) throw filed.error;
   const saved = patch.state === 'done' ? fakeDone(h.store, filed.value, patch) : h.store.updateTask(filed.value, patch); if (!saved.ok) throw saved.error;
   return filed.value;
@@ -205,7 +205,7 @@ export const bootHarness = (repo = ''): TestHarness => {
 /** The front's door as an issue intake needs it: a task row filed with its issue in one write, and the ack. `filed`: each
  *  line with what closes its issue. */
 export const issueDoor = (h: Pick<TestHarness, 'store'>, filed: string[]): FileIssue => (line, said) => {
-  const made = fileTask(h.store, { repoRoot: '/r', base: 'b', brief: line, rulesHash: '', cardHash: '', issue: said.issue }, 'implement');
+  const made = fileTask(h.store, { origin: { kind: 'issue', ref: said.issue.id }, repoRoot: '/r', base: 'b', brief: line, rulesHash: '', cardHash: '', issue: said.issue }, 'implement');
   if (made.ok) filed.push(`${line}\n${said.issue.closes}`);
   return Promise.resolve(made.ok ? `→ implement #${made.value.id}` : `could not file the task: ${made.error.message}`);
 };
@@ -296,7 +296,7 @@ export const goalRunnerOn = (h: TestHarness, o: Pick<GoalsOptions, 'worker' | 'r
     ...(o.reviewing === undefined ? {} : { reviewing: o.reviewing }), ...(o.worker === undefined ? {} : { worker: o.worker }), ...(o.running === undefined ? {} : { running: o.running }), ...(o.whenIdle === undefined ? {} : { whenIdle: o.whenIdle }),
   });
   const listed = o.plan === null ? null : parsePlan(o.plan);
-  return { h, started, goals: { ...goals, plan: (line, plan, owner) => goals.plan(line, plan ?? listed ?? singlePlan(line, 'implement'), owner) } };
+  return { h, started, goals: { ...goals, plan: (line, plan, owner) => goals.plan(line, plan ?? listed ?? singlePlan(line, 'implement'), owner, { origin: { kind: 'typed', ref: '' } }) } };
 };
 
 /** A worker coming up on a task, as the runner says it: a `/resume` of it, or a task queued for a slot getting one.

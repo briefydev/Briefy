@@ -8,6 +8,7 @@ import { taskState, type Outcomes } from './task-state.js';
 import { guardLifecycle, lifecycleSources, LIFECYCLE, type LifecyclePatch } from '../core/lifecycle.js';
 import type { TaskCount } from './task-counts.js';
 import { jobFields, shortJobWriter, type JobFields, type ShortJobFiling, type ShortJobRequest } from './short-jobs.js';
+import { originIn, originWriter, selectWithOrigin, type Origin } from './work-origin.js';
 
 export type TaskRow = RowHead &
   RowWork & JobFields & {
@@ -100,6 +101,9 @@ export type TaskRow = RowHead &
   /** **What reopening its worker's session takes** (5a, v51): the JSON its runner kept for the next resume
    *  (`harness/reopen.ts`); absent where none is kept. */
   readonly reopen?: string;
+  /** The door it was filed through and what caused it there (`work-origin.ts`). Absent on a row filed before origins
+   *  were kept, or by an older Briefy: unknown, and never read back off its brief. */
+  readonly origin?: Origin;
 };
 
 /** The brief is patchable: a task that waited for another starts with its predecessors' results in it (A1). */
@@ -115,12 +119,15 @@ export type TaskPage = { readonly rows: readonly TaskRow[]; readonly next: strin
 type RowListener = (id: string, row: TaskRow | null, patch: TaskPatch) => void;
 
 export type TaskStore = {
-  /** Files a task under the next short id ("1", "2", …) and returns it. */
+  /** Files a task under the next short id ("1", "2", …) with where it came from, and returns the id: the door every
+   *  filing takes (`test-policy.test.ts`). */
+  addTaskFrom(origin: Origin, brief: string, mode: string, job?: { readonly request?: ShortJobRequest | undefined; readonly replaces?: string | undefined }): Result<string, Error>;
+  /** The same row with no origin kept, as an older Briefy filed it: for tests and their fixtures alone. */
   addTask(brief: string, mode: string, request?: ShortJobRequest, replaces?: string): Result<string, Error>;
   /** Files short jobs that are parts of one request (a review's batch) in one transaction: every row, or none. */
   addTasks(jobs: readonly ShortJobFiling[]): Result<readonly string[], Error>;
   /** Files a task under a caller-chosen id if it does not exist yet (evals, resumes). */
-  ensureTask(id: string, brief: string, mode: string): Result<void, Error>;
+  ensureTask(id: string, brief: string, mode: string, origin?: Origin): Result<void, Error>;
   updateTask(id: string, patch: TaskPatch): Result<void, Error>;
   /** Write inside a caller's transaction without publishing uncommitted rows to retained listings or listeners.
    *  Invoke the returned, idempotent publication after commit; discard it on rollback. */
@@ -314,6 +321,7 @@ const taskRow = (row: Record<string, unknown>): TaskRow => ({
   ...jobFields(row),
   ...(typeof row['merged_at'] === 'number' ? { mergedAt: row['merged_at'] } : {}),
   ...reopenIn(row),
+  ...originIn(row),
   brief: String(row['brief']),
   mode: String(row['mode']),
   state: String(row['state']),
@@ -357,7 +365,7 @@ export const taskStore = (db: Db, ownerKey?: () => void): TaskStore & {
   // handed that id back as its own: 38–59 of 120 ids handed out twice, three processes adding 40 each.
   const insertNext = shortJobWriter(db);
   const selectTasks = db.prepare('SELECT rowid AS rid, id FROM tasks ORDER BY at ASC, rowid ASC');
-  const selectTask = db.prepare('SELECT rowid AS rid, * FROM tasks WHERE id = ?');
+  const selectTask = db.prepare(`${selectWithOrigin(db, 'task')} WHERE w.id = ?`), origins = originWriter(db);
   // The merge clock changes only on a state transition, in the same write and row news as the state.
   // Other columns are COALESCEd, so one statement serves every partial update without building SQL from keys.
   const updateTask = db.prepare(
@@ -416,21 +424,19 @@ export const taskStore = (db: Db, ownerKey?: () => void): TaskStore & {
     }
     return publication(id, p);
   };
+  // The row and its origin are one write; listeners hear the row once it is committed.
+  const filed = (origin: Origin | undefined, brief: string, mode: string, job: Parameters<TaskStore['addTaskFrom']>[3] = {}): string => {
+    const id = transact(db, () => { const made = insertNext(brief, mode, job.request, job.replaces); origins.keep('task', made, origin); return made; });
+    for (const row of [id, job.replaces]) if (row !== undefined) refresh(row);
+    return id;
+  };
   return {
     // A repo's folder moved (`store.ts rekey`): its rows' keys follow; its clients attach again at the new folder.
     rekeyTasks: kept.rekey,
     removeTask: removed,
-    onRow: (listener) => {
-      listeners.add(listener);
-      return () => { listeners.delete(listener); };
-    },
-    addTask: (brief, mode, request, replaces) =>
-      attempt(() => {
-        const id = insertNext(brief, mode, request, replaces);
-        refresh(id);
-        if (replaces !== undefined) refresh(replaces);
-        return id;
-      }),
+    onRow: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    addTask: (brief, mode, request, replaces) => attempt(() => filed(undefined, brief, mode, { request, replaces })),
+    addTaskFrom: (origin, brief, mode, job) => attempt(() => filed(origin, brief, mode, job)),
     addTasks: (jobs) =>
       attempt(() => {
         if (jobs.length === 0) throw new Error('there are no short jobs to file');
@@ -438,15 +444,12 @@ export const taskStore = (db: Db, ownerKey?: () => void): TaskStore & {
         for (const id of ids) refresh(id);
         return ids;
       }),
-    ensureTask: (id, brief, mode) =>
-      attempt(() => {
-        if (Number(insertTask.run(id, Date.now(), Date.now(), brief, mode).changes) > 0) refresh(id);
-      }),
+    ensureTask: (id, brief, mode, origin) => attempt(() => {
+      if (transact(db, () => { const made = Number(insertTask.run(id, Date.now(), Date.now(), brief, mode).changes) > 0; if (made) origins.keep('task', id, origin); return made; })) refresh(id);
+    }),
     updateTask: (id, patch) => attempt(() => { write(id, patch)(); }),
     updateTaskDeferred: (id, patch) => attempt(() => write(id, patch)),
-    deleteTask: (id) => attempt(() => {
-      if (Number(deleteTask.run(id).changes) > 0) removed(id);
-    }),
+    deleteTask: (id) => attempt(() => { if (Number(deleteTask.run(id).changes) > 0) { origins.forget('task', id); removed(id); } }),
     tasks: () => attempt(kept.tasks),
     taskOutcomes: (repo) => attempt(() => kept.outcomes(repo)),
     task: (id) => attempt(() => find(id)),

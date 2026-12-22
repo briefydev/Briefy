@@ -46,7 +46,7 @@ const onBoot = async (boot: Promise<Booted>, run: (b: Booted) => Promise<Verdict
 const verdict = (said: { readonly ok: boolean; readonly value?: string; readonly error?: string }, then: string, o: { readonly honest: boolean }): Verdict => ({ said: said.ok ? (said.value ?? '') : (said.error ?? ''), then, honest: o.honest });
 
 const queued = (b: Booted): Verdict => {
-  const id = b.store.addTask('never started', 'implement');
+  const id = b.store.addTaskFrom({ kind: 'typed', ref: '' }, 'never started', 'implement');
   const taskId = id.ok ? id.value : '';
   const said = b.tasks.kill(taskId);
   const then = `${taskState(b, taskId)}: ${rowSummary(b, taskId)}`;

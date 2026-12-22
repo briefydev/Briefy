@@ -68,10 +68,10 @@ const currentGoal = (o: PlanFiling, goalId: string): GoalRow => {
 };
 const inserted = (o: PlanFiling, goalId: string | null, plan: Plan, handed: string): readonly string[] => {
   // A lone task's rest names the task it carries on (`goal-block.ts carriesOn`) and spends that task's request.
-  const parent = planRequest(o.store, goalId, carriesOn({ brief: handed }));
+  const carried = carriesOn({ brief: handed }), parent = planRequest(o.store, goalId, carried);
   if (!parent.ok) throw new Error(parent.error.message);
   return plan.tasks.map((task) => {
-    const made = o.store.addTask(briefFor(task, handed), task.mode);
+    const made = o.store.addTaskFrom({ kind: 'goal', ref: goalId ?? carried ?? '' }, briefFor(task, handed), task.mode);
     if (!made.ok) throw made.error;
     const bound = bindFiledParent(o.store, { kind: 'task', id: made.value }, parent.value);
     if (!bound.ok) throw bound.error;

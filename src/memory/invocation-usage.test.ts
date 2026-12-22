@@ -140,7 +140,7 @@ describe('invocation and work request identities', () => {
 
   it('binds newly filed work and refuses reparenting without changing its original root', () => {
     const store = freshStore(), parent = root(store);
-    const filed = fileTask(store, { repoRoot: '/repo', base: 'base', brief: 'the work', cardHash: 'card', rulesHash: 'rules', parentRequest: parent }, 'implement');
+    const filed = fileTask(store, { origin: { kind: 'typed', ref: parent.ref }, repoRoot: '/repo', base: 'base', brief: 'the work', cardHash: 'card', rulesHash: 'rules', parentRequest: parent }, 'implement');
     if (!filed.ok) throw filed.error;
     const row = store.task(filed.value.id);
     if (!row.ok || row.value === null) throw new Error('missing work');

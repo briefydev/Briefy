@@ -94,8 +94,8 @@ export const landBranch = (goal: Worktree, branch: string, message: string): Pro
   });
 });
 
-/** The line that makes a fix task recognisable without a column of its own: one fix per conflict, never a loop. */
-export const FIX_MARKER = 'Resolve the merge into the goal branch';
+/** A merge fix's first words, for its worker: what the row is, is its origin (`goals.ts`, `memory/work-origin.ts`). */
+const FIX_MARKER = 'Resolve the merge into the goal branch';
 
 /** The conflict-resolution task's brief. Everything load-bearing goes in the *task* line or on a prefixed row,
  *  because `parseBriefLine` reads line 0 and the prefixed rows and drops the rest — so the conflicting paths and

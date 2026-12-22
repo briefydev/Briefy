@@ -1,10 +1,10 @@
 import { tmpdir } from 'node:os';
 import { describe, expect, it, vi } from 'vitest';
 import { err } from '../core/result.js';
-import { openStore, type Store } from '../memory/store.js';
+import { openStore, type Origin, type Store } from '../memory/store.js';
 import { alreadyFiled, answersBrief, briefId, fileTask, identify, shortHash, stampIdentity, taskHashOf, type Made } from './identity.js';
 
-const MADE: Made = { repoRoot: '/repo', base: 'abc123', brief: 'add dark mode', rulesHash: 'r', cardHash: 'c' };
+const MADE: Made & { readonly origin: Origin } = { origin: { kind: 'typed', ref: 't1' }, repoRoot: '/repo', base: 'abc123', brief: 'add dark mode', rulesHash: 'r', cardHash: 'c' };
 const KEY = 'a-test-install-key';
 
 it('does not return an identity whose durable stamp failed', () => {

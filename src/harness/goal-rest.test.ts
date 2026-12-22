@@ -11,7 +11,6 @@ import { taskIn, type TaskPatch } from '../memory/store.js';
 import { approveGoal } from './accepted-goal-fixture.js';
 import { removeRow } from './crew.js';
 import { filedTask, goalRunnerOn, goalStateIn, goalSummaryIn, recordedHarness, reportDone, settled, type GoalSession, type TestHarness } from './fixture.js';
-import { FIX_MARKER } from './integrate.js';
 import { pausedOutcome, requeue } from './legs.js';
 import { heldByTheDay, ownerPaused } from './park.js';
 import { afterRestart, goOn } from './restart.js';
@@ -252,7 +251,7 @@ describe('a paused review, and work that waits on its landing', () => {
 
   it('waits on the paused fix a finished task lands with, with what is queued behind that task', async () => {
     const { h } = filed(AFTER_FIRST);
-    const fix = filedTask(h, `${FIX_MARKER}: \`git merge feat/login\` in this checkout conflicts.`, { goalId: 'g1', dependsOn: '["1"]', state: 'running' });
+    const fix = filedTask(h, '`git merge feat/login` in this checkout conflicts.', { goalId: 'g1', dependsOn: '["1"]', state: 'running' }, { kind: 'merge-fix', ref: '1' });
     reportDone(h, '1');
     save(h, fix, { state: 'paused', summary: pausedOutcome('by you') });
     const s = await booted(h);

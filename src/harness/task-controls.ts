@@ -56,7 +56,7 @@ export const taskControls = (workers: Workers, d: TaskDeps): TaskControls => {
   kill: (id, door) => (isGoalId(id) ? (dial.goals?.kill(id) ?? err('no goal runner yet')) : workers ? workers.runner.kill(id, door) : err(noPool)),
   ...roomControls(workers?.rooms ?? null, noPool, () => (d.repo === '' ? greyedClis(roomAdapters(d.installed()).filter((a) => a.room?.onPath?.() !== false)) : [])),
   // A goal on a bare folder is a plan whose every task fails on the spot.
-  plan: (line, plan, owner, parent) => (d.repo === '' ? err(NOT_A_PROJECT) : (dial.goals?.plan(line, plan, owner ?? line, parent) ?? err('the goal runner is not ready yet'))), join: (goalId, brief, mode, after) => dial.goals?.join(goalId, brief, mode, after) ?? err('the goal runner is not ready yet'), recheck: (goalId) => dial.goals?.recheck(goalId) ?? err('the goal runner is not ready yet'),
+  plan: (line, plan, owner, from) => (d.repo === '' ? err(NOT_A_PROJECT) : (dial.goals?.plan(line, plan, owner ?? line, from) ?? err('the goal runner is not ready yet'))), join: (goalId, brief, mode, after) => dial.goals?.join(goalId, brief, mode, after) ?? err('the goal runner is not ready yet'), recheck: (goalId) => dial.goals?.recheck(goalId) ?? err('the goal runner is not ready yet'),
   pin: (target, adapter) => workers?.assign.pin(target, adapter) ?? err(noPool),
   pins: () => workers?.assign.pins() ?? {},
   // **A review already on record is read, not bought again** (2026-09-22 drive, row 2): `/review 6` filed a

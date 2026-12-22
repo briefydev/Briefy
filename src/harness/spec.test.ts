@@ -11,13 +11,12 @@ import { landedTask } from '../memory/fixture.js';
 import { dismissFinding } from './dismiss.js';
 import { createCompiler } from './spec-expand.js';
 import { briefOf } from '../core/goal.js';
-import { briefLine, compileIntent, parseBriefLine, structuredIntent } from '../core/intent.js';
+import { briefLine, compileIntent, parseBriefLine, RACE_LINE, structuredIntent } from '../core/intent.js';
 import { floorSpec, NOTES_ARE, parseSpec, readersBrief, readersSpec, renderSpec, reviewedSpec, splitSpec, withSpec, workerLine, type Spec } from './spec.js';
 import * as checks from './checks.js';
 import { reviewLineOf } from './review-session.js';
 import { fixLineOf } from './fix-line.js';
 import { fixBrief } from './integrate.js';
-import { raceOf } from './race.js';
 
 /** A rendered spec's lines as its readers get them: without how Briefy sized the work. */
 const unsized = (spec: string): readonly string[] => spec.split('\n').filter((v) => !/^(?:Size|Legs): /u.test(v));
@@ -203,7 +202,7 @@ Evidence: report every Accept and Omission line with the command you ran to prov
     expect(w.h.seen.filter((e) => e.type === 'task.compiled')).toEqual([
       expect.objectContaining({ taskId: '1', brief: out.brief, size: 'small', asked: 1, assumed: 1 }),
     ]);
-    expect(raceOf(out.brief)).toBe(race);
+    expect(RACE_LINE.exec(out.brief)?.[1] ?? null).toBe(race);
     // Compiled again (a restart, a resume), the floor comes out the same: nothing grows on reuse.
     expect((await w.compile({ ...ask, line: out.brief })).brief).toBe(out.brief);
   });
