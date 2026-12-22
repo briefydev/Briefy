@@ -261,7 +261,7 @@ export const createGate = (o: GateOptions): Gate => {
       // A call still open is no day's ceiling: neither raising the day nor a day passing lets it go on.
       if (over === PRIOR_OPEN) return over;
       const lift = dayRule(needUsd);
-      o.bus.emit({ type: 'supervisor.decided', taskId: task.taskId, what: pastTheDay(over), outcome: 'parked', rule: '', lift, until: 0, routine: false });
+      o.bus.emit({ type: 'supervisor.decided', taskId: task.taskId, what: pastTheDay(over), outcome: 'parked', lift, until: 0 });
       return heldByTheDay(over, lift);
   };
   const reserved = new Map<string, { readonly taskId: string; readonly workerId: string; readonly dispatchId: string; readonly requestHash: string }>();

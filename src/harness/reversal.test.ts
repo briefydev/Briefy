@@ -1,24 +1,14 @@
 // The digest as somebody coming back reads it (part E item 4): the spend first, `^Z` beside what can still be
-// taken back, routine decisions folded into a count, and the rest ranked by the cost of reversing them.
+// taken back, and the rest ranked by the cost of reversing them.
 import { describe, expect, it } from 'vitest';
-import type { EventBus } from '../core/events.js';
+import { asStamped, type EventBus } from '../core/events.js';
 import { bootHarness, busyDayOverLedger, gateOverLedger, tailOf } from './fixture.js';
 import { digestBody, digestText } from './digest.js';
 import { costOf } from './reversal.js';
 
-/** Twenty is the number the item names, and twenty is what a busy hour of full-auto really looks like. */
-const TWENTY = 20;
-const A_RULE = 'never ask me';
-
-/** A decision as the gate writes it. `routine` is the gate's to say (B4): an edit inside the worktree is, a push
- *  and a park are not, whatever rule is named beside them. */
-const decided = (bus: EventBus, what: string, o: { readonly rule: string; readonly outcome: 'allowed' | 'parked'; readonly routine?: boolean }): void => {
-  bus.emit({ type: 'supervisor.decided', taskId: '3', what, outcome: o.outcome, rule: o.rule, lift: o.outcome === 'parked' ? 'API_KEY may be read' : '', until: 0, routine: o.routine ?? false });
-};
-
-/** A busy hour of ordinary edits under one rule, as the gate writes them. */
-const twentyEdits = (bus: EventBus): void => {
-  for (let i = 0; i < TWENTY; i += 1) decided(bus, `wrote src/a${String(i)}.ts`, { rule: A_RULE, outcome: 'allowed', routine: true });
+/** A decision as the gate writes it. */
+const decided = (bus: EventBus, what: string, o: { readonly outcome: 'allowed' | 'parked' }): void => {
+  bus.emit({ type: 'supervisor.decided', taskId: '3', what, outcome: o.outcome, lift: o.outcome === 'parked' ? 'API_KEY may be read' : '', until: 0 });
 };
 
 describe('what `^Z` stands beside', () => {
@@ -34,7 +24,7 @@ describe('what `^Z` stands beside', () => {
 
   it('stands beside nothing on a park: nothing was done, so there is nothing to put back', () => {
     const parked = tailOf((bus) => {
-      decided(bus, 'would have sent API_KEY out of the jail', { rule: A_RULE, outcome: 'parked' });
+      decided(bus, 'would have sent API_KEY out of the jail', { outcome: 'parked' });
     });
     const one = parked[0];
     expect(one && costOf(one)).toBe('nothing');
@@ -43,7 +33,7 @@ describe('what `^Z` stands beside', () => {
 
   it('stands beside nothing on an act nobody can undo from here', () => {
     const spent = tailOf((bus) => {
-      decided(bus, 'pushed to origin', { rule: '', outcome: 'allowed' });
+      decided(bus, 'pushed to origin', { outcome: 'allowed' });
     });
     const one = spent[0];
     expect(one && costOf(one)).toBe('spent');
@@ -68,40 +58,16 @@ describe('what `^Z` stands beside', () => {
   });
 });
 
-describe('folding the routine', () => {
-  it(`folds ${String(TWENTY)} decisions under one standing rule into one clause`, () => {
-    const many = tailOf((bus) => {
-      twentyEdits(bus);
-    });
-    const body = digestBody(many);
-    expect(body).toHaveLength(1);
-    expect(body[0]).toBe(`${String(TWENTY)} routine decisions under “${A_RULE}”`);
+describe('a decision on its own line', () => {
+  // Stored before rules were text, a routine decision was folded into a count under the rule it named.
+  it('prints one stored with a rule from before plainly, each on its own line, and names no rule', () => {
+    const old = (what: string, seq: number) => asStamped({ type: 'supervisor.decided', taskId: '3', what, outcome: 'allowed', rule: 'never ask me', lift: '', until: 0, routine: true }, { seq });
+    expect(digestBody([old('wrote src/a.ts', 1), old('wrote src/b.ts', 2)])).toEqual(['#3 decided: wrote src/b.ts', '#3 decided: wrote src/a.ts']);
   });
 
-  it('never folds a park, whatever rule is named beside it: a park is still waiting for you', () => {
-    const mixed = tailOf((bus) => {
-      twentyEdits(bus);
-      decided(bus, 'would have sent API_KEY out of the jail', { rule: A_RULE, outcome: 'parked' });
-    });
-    const body = digestBody(mixed);
-    expect(body).toHaveLength(2);
-    expect(body[0]).toContain('API_KEY');
-    expect(body[1]).toContain('routine decisions');
-  });
-
-  it('never folds what the gate did not call routine, under the very same rule — a push stands first (B4)', () => {
+  it('keeps a decision on its own line', () => {
     const body = digestBody(tailOf((bus) => {
-      twentyEdits(bus);
-      decided(bus, 'run: git push --force origin main', { rule: A_RULE, outcome: 'allowed' });
-    }));
-    expect(body).toHaveLength(2);
-    expect(body[0]).toContain('git push --force origin main');
-    expect(body[1]).toBe(`${String(TWENTY)} routine decisions under “${A_RULE}”`);
-  });
-
-  it('keeps a decision nobody had a standing rule for on its own line', () => {
-    const body = digestBody(tailOf((bus) => {
-      decided(bus, 'paid $6.20 against a $5.00 budget', { rule: '', outcome: 'allowed' });
+      decided(bus, 'paid $6.20 against a $5.00 budget', { outcome: 'allowed' });
     }));
     expect(body).toHaveLength(1);
     expect(body[0]).toContain('$6.20');
@@ -111,9 +77,9 @@ describe('folding the routine', () => {
 describe('ranking by the cost of reversal', () => {
   it('puts what nobody can take back above what a keystroke puts back, above what never happened', () => {
     const body = digestBody(tailOf((bus) => {
-      decided(bus, 'would have sent API_KEY out of the jail', { rule: A_RULE, outcome: 'parked' });
+      decided(bus, 'would have sent API_KEY out of the jail', { outcome: 'parked' });
       bus.emit({ type: 'task.merged', taskId: '3', branch: 'briefy/3', files: [], auto: true });
-      decided(bus, 'pushed to origin', { rule: '', outcome: 'allowed' });
+      decided(bus, 'pushed to origin', { outcome: 'allowed' });
     }));
     // Newest last going in; dearest first coming out.
     expect(body[0]).toContain('pushed to origin');
@@ -125,6 +91,8 @@ describe('ranking by the cost of reversal', () => {
 
 const A_DOLLAR = 1;
 const A_DIME = 0.1;
+/** Twenty is what a busy hour of full-auto really looks like. */
+const TWENTY = 20;
 
 describe('the day’s spend', () => {
   it('is the digest’s first line when the day’s ceiling is reached, off a seeded ledger', () => {

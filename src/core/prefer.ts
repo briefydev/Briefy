@@ -8,7 +8,7 @@ import { attempt } from './result.js';
 export const MERGE_WAYS = ['squash', 'merge', 'rebase'] as const;
 export type MergeWay = (typeof MERGE_WAYS)[number];
 
-/** Where a new rule holds while the `fresh` setting says nothing: this project. */
+/** Where a new memory the chat keeps holds while the `fresh` setting says nothing: this project. */
 export const DEFAULT_FRESH = 'here';
 /** What every agent is told while the `coauthor` setting is not on (`memory/compile.ts`). */
 export const COAUTHOR_OFF = 'never add co-author lines';

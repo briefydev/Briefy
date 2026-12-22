@@ -113,12 +113,11 @@ describe('a worker’s question is answered by Briefy’s rule in full-auto, sha
     const { b, cards, raised } = await boot(dial, 'asking');
     const decided: string[] = [];
     b.bus.subscribe((e) => {
-      if (e.type === 'decision.made') decided.push(`${e.answer} · rule “${e.rule}”`);
+      if (e.type === 'decision.made') decided.push(e.answer);
     });
     expect([await ranWithin(runOne(b, '7', 'retry the upstream call'), raised), cards]).toEqual(['ran', []]);
     expect(heard[0]).toContain(`briefy answered this for you: ${SUPERVISED.text}`);
-    // The dial is the reason, not a rule of the owner's: the line names none (`core/events.ts` decision.made).
-    expect(decided).toEqual([`${SUPERVISED.text} · rule “”`]);
+    expect(decided).toEqual([SUPERVISED.text]);
     await b.stop();
   });
 });

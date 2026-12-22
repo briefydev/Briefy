@@ -122,7 +122,6 @@ export const GATE_DEMO: Gate = {
   keys: [
     { key: '↵', label: 'open the fix' },
     { key: 'd', label: 'diff' },
-    { key: 'o', label: 'override once' },
     { key: 'w', label: 'why' },
     { key: 'k', label: 'kill both' },
   ],

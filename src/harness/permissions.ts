@@ -112,10 +112,9 @@ const label = (d: Decision): 'allow' | 'deny' | 'always' | 'edit' => (d === 'ask
  *  card they can see stays theirs to answer. A path past the worktree is the plainest case: a card on every dial. */
 const dialTakes = (deps: Deps, ref: WorkerRef, req: PermissionRequest): { readonly dialTakes?: true } => (!unfenced(deps, req) && rulingUnder('full-auto', ref.mode, req).verdict === 'allow' ? { dialTakes: true } : {});
 
-/** The card the dial took, listed: allowed, as full-auto allows this call, and when. Never folded — `routine` is for
- *  an act nobody was looking at, and this one was on the owner's screen. */
+/** The card the dial took, listed: allowed, as full-auto allows this call, and when. */
 const sayTaken = (deps: Deps, o: { readonly taskId: string; readonly now: number }, req: PermissionRequest): void => {
-  deps.bus.emit({ type: 'supervisor.decided', taskId: o.taskId, what: `${req.what} (allowed when you moved to full-auto)`, outcome: 'allowed', rule: '', lift: '', until: o.now, routine: false });
+  deps.bus.emit({ type: 'supervisor.decided', taskId: o.taskId, what: `${req.what} (allowed when you moved to full-auto)`, outcome: 'allowed', lift: '', until: o.now });
 };
 
 /** The card itself: the request every client renders, the question that answers it, and the grant an "always"
@@ -203,14 +202,13 @@ const PARKED_BECAUSE = 'parked because: ';
 /** **Not done, and nobody asked** (P12; the owner, 2026-09-14): the worker is told why and what lifts it, the digest lists
  *  it with the same lift, and the task carries on. */
 const park = (deps: Deps, at: At, held: Held): Decision => {
-  deps.bus.emit({ type: 'supervisor.decided', taskId: at.id, what: `${at.req.what} (${held.because}: ${held.why})`, outcome: 'parked', rule: '', lift: held.lift, until: at.now + PARK_MS, routine: false });
+  deps.bus.emit({ type: 'supervisor.decided', taskId: at.id, what: `${at.req.what} (${held.because}: ${held.why})`, outcome: 'parked', lift: held.lift, until: at.now + PARK_MS });
   return { refused: `${PARKED_BECAUSE}${held.because} — ${held.why}. not done, and nobody was asked: full-auto asks nobody, so briefy declines this instead. ${NOT_ANOTHER_WAY} — “${held.lift}” lets it through` };
 };
 
-/** **Allowed with nobody asked**, and listed. `routine` is what the digest may fold: never a call nothing fences. */
+/** **Allowed with nobody asked**, and listed. */
 const allowUnasked = (deps: Deps, at: At): Decision => {
-  const routine = at.req.reversible && !unfenced(deps, at.req) && !browserChangesTheWorld(at.req);
-  deps.bus.emit({ type: 'supervisor.decided', taskId: at.id, what: at.req.what, outcome: 'allowed', rule: '', lift: '', until: at.now, routine });
+  deps.bus.emit({ type: 'supervisor.decided', taskId: at.id, what: at.req.what, outcome: 'allowed', lift: '', until: at.now });
   return 'allow';
 };
 

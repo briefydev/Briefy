@@ -1,22 +1,22 @@
-// The full screens the client draws from the daemon's own events (§4a S2, S3, S6; R25 — no second opinion in
-// the client): `/why` puts its record on the bus and the S3 screen draws it; a verification that fails on a
-// rule's check is the S2 gate; a plan card is the S6 plan with its estimate. Each is a pure map from an event
-// to the view model the screens layer already draws — the same functions the recorded screens prove.
+// The full screens the client draws from the daemon's own events (§4a S3, S6; R25 — no second opinion in the client):
+// `/why` puts its record on the bus and the S3 screen draws it; a plan card is the S6 plan with its estimate. Each is
+// a pure map from an event to the view model the screens layer already draws — the same functions the recorded
+// screens prove. A failed check opens no screen: a rule is told text, so no check names one, and a check stored with
+// one from before is read like any other.
 import { goalDropState, type Stamped } from '../../core/events.js';
 import { localDate } from '../../core/time.js';
 import { memoryRef } from '../../memory/rules.js';
-import type { Gate, Why } from './gate.js';
+import type { Why } from './gate.js';
 import { estimateParts, PLAN_ANSWERS, planShape } from '../../core/goal.js';
 import { WORKER } from '../../core/budgets.js';
 import type { Plan } from './plan.js';
-import { c, type Cell } from '../paint/model.js';
+import { c } from '../paint/model.js';
 import { nameOf } from './live.js';
 import { kOf } from '../paint/units.js';
 
-export type ScreenView = { readonly kind: 'why'; readonly why: Why } | { readonly kind: 'gate'; readonly gate: Gate } | { readonly kind: 'plan'; readonly plan: Plan };
+export type ScreenView = { readonly kind: 'why'; readonly why: Why } | { readonly kind: 'plan'; readonly plan: Plan };
 
 type WhyEvent = Extract<Stamped, { type: 'memory.why' }>;
-type VerifiedEvent = Extract<Stamped, { type: 'task.verified' }>;
 type PlannedEvent = Extract<Stamped, { type: 'goal.planned' }>;
 
 /** S3 — `/why`: what was kept, when, from where, and where it holds. */
@@ -32,38 +32,6 @@ const whyModel = (e: WhyEvent): Why => ({
     { key: '/forget', label: 'retire' },
   ],
 });
-
-type Checked = VerifiedEvent['checks'][number];
-const detailOf = (k: Checked): readonly Cell[] => [c(k.ok ? 't4' : 'fail', k.evidence.split('\n').find((l) => l.trim() !== '') ?? '')];
-
-/** The constraint the gate names: the rule behind the failing check, or the repo's own check. */
-const constraintOf = (failing: Checked | undefined): Gate['constraint'] => {
-  if (failing === undefined) return { name: '', text: '', stated: '', command: '/why' };
-  const text = failing.rule === '' ? failing.name : failing.rule;
-  return { name: nameOf(text), text, stated: failing.rule === '' ? "the repo's own check" : 'a rule you stated', command: `/why ${nameOf(text)}` };
-};
-
-/** S2 — the gate refuses: what ran, what held, the rule that did not, and the fix that is now yours. */
-const gateModel = (e: VerifiedEvent): Gate => {
-  const failing = e.checks.find((k) => !k.ok && k.rule !== '') ?? e.checks.find((k) => !k.ok);
-  return {
-    id: e.taskId,
-    elapsed: '',
-    said: 'the worker reported done. briefy ran the checks.',
-    checks: e.checks.map((k) => ({ ok: k.ok, label: k.name, command: k.rule === '' ? k.name : k.rule, exit: null, detail: detailOf(k) })),
-    constraint: constraintOf(failing),
-    outcome: 'the claim did not advance. the judge reads the refusal next.',
-    // The judge's four words (fix 3, `harness/recourse.ts`), not the spent loop's "after two rounds the task fails".
-    fix: { id: e.taskId, brief: 'sent back with a note, accepted, put to you as a card, or the task fails', state: 'running' },
-    stop: 'nothing merges until this is green.',
-    keys: [
-      { key: 'esc', label: 'back' },
-      { key: 'd', label: 'diff' },
-      { key: 'w', label: 'why' },
-      { key: 'k', label: 'kill' },
-    ],
-  };
-};
 
 /** **The plan's estimate in the card's own words** (`core/goal.ts estimateParts`), against the one window an estimate's
  *  share is measured by (`WORKER.estimateWindowTokens`): the dialog read a 1M window and its own words, and said "2% of
@@ -108,7 +76,6 @@ const PLAN_KEYS: readonly Plan['keys'][number][] = [
 /** Which screen, if any, an event opens. */
 export const screenFromEvent = (e: Stamped): ScreenView | null => {
   if (e.type === 'memory.why') return { kind: 'why', why: whyModel(e) };
-  if (e.type === 'task.verified' && !e.passed && e.checks.some((k) => k.rule !== '')) return { kind: 'gate', gate: gateModel(e) };
   if (e.type === 'goal.planned') return { kind: 'plan', plan: planModel(e) };
   return null;
 };

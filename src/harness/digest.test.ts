@@ -68,8 +68,10 @@ describe('a task’s report', () => {
 
 const HOUR_MS = 3_600_000;
 
-/** A decision as a gate writes it, `hours` before now. */
-const decided = (taskId: string, o: { readonly what: string; readonly lift: string; readonly seq: number; readonly hours: number }): Stamped => ({ type: 'supervisor.decided', taskId, what: o.what, outcome: o.lift === '' ? 'allowed' : 'parked', rule: o.lift === '' ? 'never ask me' : '', lift: o.lift, until: 0, routine: false, seq: o.seq, at: Date.now() - o.hours * HOUR_MS, repo: '' });
+/** A decision as a gate wrote it, `hours` before now — read back from the store, so the `rule` one stored before
+ *  rules were text names is parsed as it would be. */
+const decided = (taskId: string, o: { readonly what: string; readonly lift: string; readonly seq: number; readonly hours: number; readonly rule?: string }): Stamped =>
+  asStamped({ type: 'supervisor.decided', taskId, what: o.what, outcome: o.lift === '' ? 'allowed' : 'parked', rule: o.rule ?? '', lift: o.lift, until: 0 }, { seq: o.seq, at: Date.now() - o.hours * HOUR_MS, repo: '' });
 
 /** The park the day's ceiling wrote on `taskId`, as `gate.ts` words it. */
 const dayPark = (taskId: string, o: { readonly seq: number; readonly hours: number }): Stamped => decided(taskId, { what: pastTheDay('$1.00 spent today, of a $0.1 daily ceiling'), lift: 'spend up to $2 a day', ...o });
@@ -78,14 +80,15 @@ const dayPark = (taskId: string, o: { readonly seq: number; readonly hours: numb
 const aBusyHour = (from: number): readonly Stamped[] => Array.from({ length: 50 }, (_, i) => decided('9', { what: `ran check ${String(i)}`, lift: '', seq: from + i, hours: 0 }));
 
 describe('the digest’s reversal promises', () => {
-  it('ranks a same-rule push above a real merge inverse and a park (E86, B4)', () => {
+  // Stored before rules were text, a decision names the rule then read; it prints as plainly as one stored since.
+  it('ranks a push above a real merge inverse and a park, and prints none by a rule from before (E86, B4)', () => {
     const rule = 'never ask me';
-    const push = decided('3', { what: 'pushed to origin', lift: '', seq: 23, hours: 0 });
-    const park = { ...decided('3', { what: 'would have sent API_KEY out of the jail', lift: 'API_KEY may be read', seq: 21, hours: 0 }), rule };
+    const push = decided('3', { what: 'pushed to origin', lift: '', seq: 23, hours: 0, rule });
+    const park = decided('3', { what: 'would have sent API_KEY out of the jail', lift: 'API_KEY may be read', seq: 21, hours: 0, rule });
     const merge: Stamped = { type: 'task.merged', taskId: '3', branch: 'briefy/3', files: ['src/a.ts'], auto: true, seq: 22, at: push.at, repo: '' };
     const body = digestBody([park, merge, push]);
     expect(body).toEqual([
-      '#3 decided: pushed to origin — your rule: never ask me',
+      '#3 decided: pushed to origin',
       '#3 merged briefy/3 on its own — nothing was asked  ^Z',
       '#3 parked: would have sent API_KEY out of the jail — “API_KEY may be read” lets it through',
     ]);
@@ -97,10 +100,6 @@ describe('the digest’s reversal promises', () => {
       { kind: 'none', says: 'nothing to undo' },
       { kind: 'none', says: 'nothing to undo' },
     ]);
-    const edits = Array.from({ length: 20 }, (_, i) => ({
-      ...decided('3', { what: `wrote src/a${String(i)}.ts`, lift: '', seq: i + 1, hours: 0 }), routine: true,
-    }));
-    expect(digestBody([...edits, push])).toEqual([body[0], '20 routine decisions under “never ask me”']);
   });
 });
 

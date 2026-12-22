@@ -109,8 +109,8 @@ export type TaskRunnerOptions = Pick<GateOptions, 'holds' | 'slowed' | 'doors'> 
   readonly spendSettled?: ((p: Progress, dispatch: SpendDispatch) => void) | undefined;
   /** How the network is asked after a leg ended offline (`offline.ts`); a test seam — absent, the vendor's API is. */
   readonly net?: Net | undefined;
-  /** Every harness turn, including checkpoint asks, shares the task's model recovery policy. */
-  readonly recover?: ReturnType<typeof createCapacity<Progress>>['run'];
+  /** Every harness turn, checkpoint asks too, shares the task's model recovery policy; `delivered`: its worker answered. */
+  readonly recover?: (p: Progress, input: string, turn: (p: Progress, input: string, delivered?: () => void) => Promise<Leg>) => Promise<{ readonly p: Progress; readonly leg: Leg }>;
   /** A turn's vendor is retrying or waiting: its model is down, for the fallback card and the next session (`capacity.ts down`). */
   readonly unreachable?: ReturnType<typeof createCapacity<Progress>>['down'];
 };
@@ -304,10 +304,12 @@ const tuned = async (o: LegEnv, p: Progress): Promise<void> => {
   else if (chosen !== null) await p.lease.worker.tune({ effort: legEffort(chosen, p.lease.model) });
 };
 
+/** `reply`, and `delivered` told once, at the worker's first answer to its input: what a daemon killed mid-leg has heard. */
+const firstAnswer = (reply: LegOptions['reply'], delivered?: () => void): LegOptions['reply'] => { let answered = false; return (ev, basis, lease) => { if (!answered && inputResponded(ev)) { answered = true; delivered?.(); } reply?.(ev, basis, lease); }; };
 export const leg = async (o: LegEnv, p: Progress, options: LegOptions): Promise<Leg & { readonly on: Progress }> => {
   // Reopened conversations and checkpoint-fresh sessions may remember an earlier brief. The identity used
   // by the report boundary must reach the model on every leg, including verifier feedback and recovery.
-  const turn = (on: Progress, input: string): Promise<Leg> => { const request = turnRequest(o.store, on, input, options.checkpoint); return request.ok ? oneLeg(o, on, { ...options, input: request.value.input }, request.value) : Promise.resolve(failedLeg(request.error.message)); };
+  const turn = (on: Progress, input: string, delivered?: () => void): Promise<Leg> => { const request = turnRequest(o.store, on, input, options.checkpoint); return request.ok ? oneLeg(o, on, { ...options, input: request.value.input, reply: firstAnswer(options.reply, delivered) }, request.value) : Promise.resolve(failedLeg(request.error.message)); };
   const ran = o.recover === undefined ? { p, leg: await turn(p, options.input) } : await o.recover(p, options.input, turn);
   return { ...await salvageLeg(o, ran.p, ran.leg, options), on: progressAfterTurn(ran.p, ran.leg) };
 };

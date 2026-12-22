@@ -308,11 +308,11 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('task.answered'), taskId: z.string(), question: z.string(), answer: z.string(), from: wireEnum(['memory', 'user', 'supervisor', 'parked']) }),
   /** **Briefy answered something itself, because nobody is asked at full-auto** (P12). One of these per row of the
    *  escalation contract that would otherwise have been a card — a worker's question, a grey-zone action, an
-   *  outward reach — and one per floor that parked instead. It is the digest's whole source: `rule` is empty, and on
-   *  an event stored before rules were text it names the rule then read; `lift` is what would have let a parked act
-   *  through, and `until` is when the park stops waiting for one. A decision carries `lift` empty and
+   *  outward reach — and one per floor that parked instead. It is the digest's whole source, said in its own `what`: the
+   *  `rule` and `routine` an event stored before rules were text carries are not read, so it prints as plainly as any
+   *  other; `lift` is what would have let a parked act through, and `until` is when the park stops waiting for one. A decision carries `lift` empty and
    *  `until` zero. */
-  z.object({ type: z.literal('supervisor.decided'), taskId: z.string(), what: z.string(), outcome: wireEnum(['allowed', 'parked']), rule: z.string(), lift: z.string().default(''), until: z.number().default(0), /** Allowed, and ordinary: inside the worktree, undoable with it, and no other rule of the owner's would have asked. The only decisions the digest folds into a count (R20 pass 6, B4) — written by the gate that knew, never read back off `what`. False on anything stored before it existed, so an old row is shown rather than folded. */ routine: z.boolean().default(false) }),
+  z.object({ type: z.literal('supervisor.decided'), taskId: z.string(), what: z.string(), outcome: wireEnum(['allowed', 'parked']), lift: z.string().default(''), until: z.number().default(0) }),
   /** **The supervisor answered a worker's question on its merits** (part E item 3). `supervisor.decided` says
    *  that briefy decided rather than asked; this says *what it decided and why*, which is the difference between
    *  a log line and something a person can take back. It carries the question, the answer the worker was given,
@@ -321,13 +321,13 @@ const eventSchema = z.discriminatedUnion('type', [
    *
    *  It is the event `core/undo.ts` walks for `^Z` and the one `/decisions` prints, so the record a person reads
    *  and the record a person can reverse are the same fact (R7, R29). */
-  z.object({ type: z.literal('decision.made'), taskId: z.string(), question: z.string(), answer: z.string(), reason: z.string().default(''), until: z.number().default(0), /** The owner's own standing rule that put briefy in the chair, so the digest still says *why* it was answering rather than asking; empty where the dial rather than a rule is the reason. Last, and not beside `supervisor.decided`'s own `rule`/`until` pair: two rows of one union ending in the same six tokens is a clone by jscpd's reading, and the field order is the cheaper thing to move. */ rule: z.string().default('') }),
+  z.object({ type: z.literal('decision.made'), taskId: z.string(), question: z.string(), answer: z.string(), until: z.number().default(0), reason: z.string().default('') }),
   /** **Taken back** (part E item 3). The worker is told the answer it was given is withdrawn and what stands
    *  instead, in one `tell`, and this is the record that it happened — without it a reversal is a message to a
    *  worker and nothing the loop that learns from reversals could ever read (R29, the same gap `task.reverted`
    *  was filed for). */
   z.object({ type: z.literal('decision.reversed'), taskId: z.string(), question: z.string(), withdrawn: z.string(), instead: z.string().default('') }),
-  z.object({ type: z.literal('task.started'), taskId: z.string(), workerId: z.string(), adapter: z.string(), cwd: z.string(), rulesHash: z.string(), cardHash: z.string(), reason: z.string().default(''), /** Briefy's own light worker took this one (P16), rather than the vendor's client: the row says so on its second line. A fact rides its own event (R29) — a `raw-` adapter chosen because the vendor was out of quota is not the same thing and must not read as it. */ light: z.boolean().default(false), /** A room (rooms P1b): your own CLI on its terminal, which stays open through its `/done` and its review. */ room: z.literal(true).optional(), /** The model it spawned on (`Leased.model`, the worker model's pick): the row names it from the start, not only once the vendor reports usage. Null or absent for the adapter's own tier. */ model: z.string().nullable().optional(), /** The commit its branch forked from (S205): the diff pane names it until the first change. Absent from an older build. */ base: z.string().optional() }),
+  z.object({ type: z.literal('task.started'), taskId: z.string(), workerId: z.string(), adapter: z.string(), cwd: z.string(), rulesHash: z.string(), cardHash: z.string(), reason: z.string().default(''), /** Briefy's own light worker took this one (P16), rather than the vendor's client: the row says so on its second line. A fact rides its own event (R29) — a `raw-` adapter chosen because the vendor was out of quota is not the same thing and must not read as it. */ light: z.boolean().default(false), /** A room (rooms P1b): your own CLI on its terminal, which stays open through its `/done` and its review. */ room: z.literal(true).optional(), /** The model it spawned on (`Leased.model`, the worker model's pick): the row names it from the start, not only once the vendor reports usage. Null or absent for the adapter's own tier. */ model: z.string().nullable().optional(), /** The commit its branch forked from (S205): the diff pane names it until the first change. Absent from an older build. */ base: z.string().optional(), /** The words told before this start that its run hands its first leg, not its brief (`tasks.ts opening`): owed until a `task.heard` names them (`tell-card.ts keptTells`). Absent where none were. */ owed: z.array(z.string()).optional() }),
   /** **The spec is written** (M17 E1): the compile that stands between a task being filed and its worker starting
    *  is the longest wait in the room, and it ended in a bare row write — so a client open through it saw nothing
    *  at all, and only the next attach ever read what the compiler had done (R29: a fact rides its own event).
@@ -491,7 +491,9 @@ const eventSchema = z.discriminatedUnion('type', [
   // `by: 'briefy'`: the words are Briefy's, not the person's — its own withdrawal of an answer, or the chat's wording of a
   // line that does not hold it (row 79). `atCard`: told while the task waited on a card (`tell-card.ts`), said in answer
   // to it (S9). `atResume`: the words of a `/resume` (`boot.ts resume`) — a go-ahead for this run, "I authorise it".
-  z.object({ type: z.literal('task.told'), taskId: z.string(), text: z.string(), by: z.literal('briefy').optional(), atCard: z.literal(true).optional(), atResume: z.literal(true).optional(), /** Kept for the next leg of a task not running (`tell-card.ts tellPaused`). */ queued: z.literal(true).optional() }),
+  z.object({ type: z.literal('task.told'), taskId: z.string(), text: z.string(), by: z.literal('briefy').optional(), atCard: z.literal(true).optional(), atResume: z.literal(true).optional(), /** Kept for a later leg: of a task not running (`tell-card.ts tellPaused`), or one its running turn did not take (`tellRunning`) — until a `task.heard` names it. */ queued: z.literal(true).optional() }),
+  /** **The queued words a leg's worker took**, each once: at its first answer to the input that carried them (`tell-card.ts queuedTells`), or as a turn began a line steered into it. What a daemon after this one reads back as still owed (`tell-card.ts keptTells`) leaves these out. */
+  z.object({ type: z.literal('task.heard'), taskId: z.string(), words: z.array(z.string()), /** Taken by a worker whose attempt then did nothing, so the session that takes over never read them: owed again (`tell-card.ts letGo`). */ again: z.literal(true).optional() }),
   /** The complete owner words after an append was kept on this goal, including earlier feedback and settlements. */
   z.object({ type: z.literal('goal.owner'), goalId: z.string(), owner: z.string() }),
   /** An input could not be staged; the goal continues with its words intact. Kept and shown once per source. */

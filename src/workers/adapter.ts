@@ -150,6 +150,9 @@ export type RouteControls = {
    *  process of the route; `commands`, its commands, the agent's own calls leaving directly; `open`, none. Off, none is. */
   readonly egress: 'proxied' | 'commands' | 'open';
 };
+/** What becomes of a line steered into a turn: `taken`, a turn began it, so it is in the session's own transcript;
+ *  `back`, no turn will begin it, and the runner hands it to the next leg. */
+export type SteeredLine = { readonly taken: () => void; readonly back: () => void };
 /** Nothing of a route's running work is Briefy's to control: what a route that drives itself declares. */
 export const NO_CONTROLS: RouteControls = { stop: 'none', steer: 'none', permissions: 'none', usage: 'none', spendCap: 'advisory', confinement: 'none', egress: 'open' };
 /** What each control reads as when a route cannot do it. */
@@ -461,8 +464,9 @@ export type Worker = {
   interrupt(o?: { readonly soft?: true }): Promise<void>;
   /** **A person's line taken into the turn that is running** (`RouteControls.steer`: `mid-turn`), as Claude Code and Codex
    *  take one typed while they work: the turn goes on and answers it. False where no turn took it, and the runner keeps
-   *  it for the next; `back` hands it back where no turn takes it after all. Absent where the route has no way. */
-  readonly steer?: (text: string, back: () => void) => boolean;
+   *  it for the next. Once taken, each line ends in one of `line`'s two: a turn began it, or none will. Absent where the
+   *  route has no way. */
+  readonly steer?: (text: string, line: SteeredLine) => boolean;
   /** **How hard the next turn thinks** (the effort dial, 2026-09-25): set before a leg, on the session that is
    *  already warm, so a spare taken for a small task and one taken for a large one differ without a respawn. Null
    *  asks for the vendor's own default — a model its provider says takes no effort. Absent where the vendor has no

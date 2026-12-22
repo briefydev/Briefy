@@ -26,13 +26,13 @@ export const decisionLine = (e: Stamped): string | null => {
   // **A question the supervisor answered on its merits** (part E item 3) says what it answered and why, because
   // that is the line a person reads before deciding whether to take it back with `^Z`. The event it comes off
   // is the same one `core/undo.ts` walks, so what is printed and what is reversible are one fact (R7).
-  if (e.type === 'decision.made') return `#${e.taskId} answered “${e.question}”: ${e.answer} — ${e.reason}${e.rule === '' ? '' : ` (your rule: ${e.rule})`}`;
+  if (e.type === 'decision.made') return `#${e.taskId} answered “${e.question}”: ${e.answer} — ${e.reason}`;
   if (e.type === 'decision.reversed') return `#${e.taskId} withdrew “${e.withdrawn}” on “${e.question}”${e.instead === '' ? ' — the question is yours again' : `: ${e.instead} stands instead`}`;
   if (e.type !== 'supervisor.decided') return null;
   const who = e.taskId === '' ? '' : `#${e.taskId} `;
   if (e.outcome === 'parked') return `${who}parked: ${e.what} — “${e.lift}” lets it through`;
-  // A decision stored before rules were text names its rule; any other is the dial at full-auto deciding.
-  return `${who}decided: ${e.what} — ${e.rule === '' ? 'full-auto' : `your rule: ${e.rule}`}`;
+  // What was decided says why in its own words; a rule an event stored before rules were text names is not read.
+  return `${who}decided: ${e.what}`;
 };
 
 /** **A merge briefy made on its own** (M16 16.4): a decision taken with nobody asked, exactly like the ones
@@ -53,32 +53,14 @@ export const digestLines = (tail: readonly Stamped[]): readonly string[] => tail
   return line === null ? [] : [line];
 });
 
-/** A decision that was routine **and** names a rule, as one stored before rules were text does: it was allowed,
- *  and that rule was the reason. Twenty of those are not twenty things to read — they are the rule working — so they fold into
- *  one clause per rule, printed with the rule's own words, which is what keeps the count reviewable rather
- *  than merely short. A **park** never folds, whatever rule is named beside it: a park is the half of the
- *  bargain that is still waiting for you.
- *
- *  **Routine is the gate's word, not the rule's** (R20 pass 6, B4). This read "allowed, with a rule named", and
- *  every allowed decision names one — so a `git push --force` folded into "N routine decisions" with the edits,
- *  and the line where two of the owner's rules disagreed went with it. The gate that had the request in hand
- *  says whether it was ordinary; nothing here guesses it from the sentence. */
-const routineUnder = (e: Stamped): string | null =>
-  e.type === 'supervisor.decided' && e.outcome === 'allowed' && e.routine && e.rule !== '' ? e.rule : null;
-
 type Ranked = { readonly cost: Cost; readonly line: string };
 
-type Sorted = { readonly folded: Map<string, number>; readonly days: Ranked[]; readonly ranked: Ranked[] };
+type Sorted = { readonly days: Ranked[]; readonly ranked: Ranked[] };
 
-/** What one decision becomes at `now`: a fold under a rule, the hoisted day's park, or a line to be ranked. */
+/** What one decision becomes at `now`: the hoisted day's park, or a line to be ranked. */
 const sortInto = (e: Stamped, into: Sorted, now: number): void => {
   const said = decisionLine(dayParkAsOf(e, now)) ?? autoLine(e);
   if (said === null) return;
-  const rule = routineUnder(e);
-  if (rule !== null) {
-    into.folded.set(rule, (into.folded.get(rule) ?? 0) + 1);
-    return;
-  }
   const cost = costOf(e);
   const one: Ranked = { cost, line: markUndo(said, cost) };
   if (dayParkStands(e, now)) into.days.push(one);
@@ -86,7 +68,7 @@ const sortInto = (e: Stamped, into: Sorted, now: number): void => {
 };
 
 /** Every decision in this tail as the digest shows it: the day's park, which changes what you have to do next,
- *  hoisted above everything, the routine ones folded into a clause per rule, and the rest ranked by what
+ *  hoisted above everything, and the rest ranked by what
  *  taking them back would cost rather than by when they happened (`reversal.ts`).
  *
  *  **The day's spend is the first line** when the day's ceiling was reached: it is the reason nothing else on
@@ -96,13 +78,12 @@ const sortInto = (e: Stamped, into: Sorted, now: number): void => {
  *  said as that day's (`park.ts` `dayParkAsOf`): the spend it named has left the day, so it is a decision that was
  *  taken, not the reason for anything now. */
 export const digestBody = (tail: readonly Stamped[], now = Date.now()): readonly string[] => {
-  const into: Sorted = { folded: new Map<string, number>(), days: [], ranked: [] };
+  const into: Sorted = { days: [], ranked: [] };
   for (const e of tail) sortInto(e, into, now);
   const today = into.days.at(-1);
   return [
     ...(today === undefined ? [] : [today.line]),
     ...byCost([...into.days.slice(0, -1), ...into.ranked]),
-    ...[...into.folded].map(([rule, n]) => `${plural(n, 'routine decision')} under “${rule}”`),
   ];
 };
 

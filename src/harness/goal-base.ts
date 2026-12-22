@@ -26,7 +26,7 @@ const decided = (d: Deps, goalId: string, f: Freshness, o: { readonly work: stri
   const from = f.ahead === 0 ? f.at : undefined;
   const { work } = o;
   const what = from === undefined ? `cut the branch for ${work} from your ${f.branch}, ${plural(f.behind, 'commit')} behind ${f.upstream} — \`git pull\` brings them in` : `cut the branch for ${work} from ${f.upstream} — your ${f.branch} is ${plural(f.behind, 'commit')} behind it`;
-  d.bus.emit({ type: 'supervisor.decided', taskId: goalId, what: `${what}${o.when}`, outcome: 'allowed', rule: '', lift: '', until: 0, routine: false });
+  d.bus.emit({ type: 'supervisor.decided', taskId: goalId, what: `${what}${o.when}`, outcome: 'allowed', lift: '', until: 0 });
   return from;
 };
 

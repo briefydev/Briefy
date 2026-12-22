@@ -39,9 +39,10 @@ const SEARCHABLE = /[\p{L}\p{N}]/u;
 /** One spelling for one fact, so a rescan can tell what it already wrote from what is new. */
 export const normalise = (text: string): string => text.replace(/\s+/g, ' ').trim().replace(/(?<![.。])[.。]+$/u, '');
 
-/** Least trusted first. A worker infers from one task's context; a scan reads the repo itself; the developer
- *  typed it. Replacement runs down this list, never up (A1). */
-const TRUST: Readonly<Record<Provenance, number>> = { worker: 0, curator: 1, scan: 2, user: 3 };
+/** Least trusted first. A worker infers from one task's context; a scan reads the repo itself; the chat's model wrote
+ *  down what the developer said; the developer typed it or said yes to it. Replacement runs down this list, never up (A1):
+ *  the model's paraphrase never takes the place of the developer's own word. */
+const TRUST: Readonly<Record<Provenance, number>> = { worker: 0, curator: 1, scan: 2, chat: 3, user: 4 };
 
 /** May this proposal replace that memory? Only when its source is at least as trusted, and at that rank at
  *  least as confident. Without this a worker's `lessons` line at 0.89 Jaccard deleted a rule the developer
@@ -51,21 +52,18 @@ const outranks = (p: Proposal, m: Memory): boolean => {
   const theirs = TRUST[m.provenance];
   const ours = TRUST[p.provenance];
   if (ours !== theirs) return ours > theirs;
-  // At equal rank a person correcting themselves is the newest word, not a bid to be scored: `remember` is
+  // At equal rank a person correcting themselves, or the chat its note of them, is the newest word, not a bid: `remember` is
   // `proposalSchema` minus `source`, so `confidence` is a number the model chose, and gating on it threw away
   // the developer's own correction and read it back as "already known" (R20 review).
-  return p.provenance === 'user' || p.confidence >= m.confidence;
+  return ours >= TRUST.chat || p.confidence >= m.confidence;
 };
 
 /** A person's word never expires; what a worker or the curator inferred does, unless it is confirmed again. */
 const expiryFor = (p: Proposal, now: number): number | null => (p.provenance === 'worker' || p.provenance === 'curator' ? now + MEMORY.workerTtlMs : null);
 
-/** What was said in the conversation: a line you typed (`front.ts`), or one the front's `remember` tool kept for you. */
-const SAID = /^(?:turn|tool):/u;
-
 /** A decision proposed as one sentence carries its why after "because"/"since"/"so that". */
-const withWhy = (input: ProposalInput): Proposal => {
-  const parsed: Proposal = proposalSchema.parse(input);
+const withWhy = (input: ProposalInput): ReturnType<typeof proposalSchema.parse> => {
+  const parsed = proposalSchema.parse(input);
   const split = parsed.kind === 'decision' && parsed.why === '' ? splitWhy(parsed.text) : { text: parsed.text, why: parsed.why };
   return { ...parsed, text: normalise(split.text), why: normalise(split.why) };
 };
@@ -147,10 +145,10 @@ export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator =
     const r = proposeOne({ ...p, kind: 'project' });
     return r.ok && r.value.kept ? ok({ ...r.value, ack: `${r.value.ack} ${UNREASONED}` }) : r;
   };
-  /** Where a rule said in the conversation holds: the `fresh` setting, and with none the project it is said in. An undo,
-   *  an import, the settings dialog and a second machine keep the place a row already had. */
-  const byDefault = (said: Proposal): boolean => repo !== '' && SAID.test(said.source) && (settingIn('fresh', repo)?.value ?? DEFAULT_FRESH) === 'here';
-  const proposeRule = (said: Proposal): ReturnType<Curator['propose']> => proposeOne({ ...said, here: said.here || byDefault(said) });
+  /** Where a new line holds, whatever its kind or door: the `fresh` setting, and with none the project it is said in — a
+   *  note kept there is not the person's word in every other project. A caller that names a place keeps it: an undo, an
+   *  import, the settings dialog and a second machine put a row back where it was. */
+  const placed = (said: ReturnType<typeof withWhy>): Proposal => ({ ...said, here: said.here ?? (repo !== '' && (settingIn('fresh', repo)?.value ?? DEFAULT_FRESH) === 'here') });
   const proposeChecked = (p: Proposal): ReturnType<Curator['propose']> => {
     // Validate before deduplication or rule correction can reconfirm or delete an existing row.
     const scope = memoryScopeOf({ repo: null, tags: p.tags });
@@ -163,9 +161,9 @@ export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator =
     if (!SEARCHABLE.test(p.text)) return err('no letters or digits in that — nothing could ever find it again, so say the fact in words');
     if (p.kind === 'workflow' && workflowSubject(p.text) === null) return err('a workflow is learned, not typed: it is what a goal done on two sites shares');
     if (p.kind === 'decision' && p.why === '') return unreasoned(p);
-    return p.kind === 'rule' ? proposeRule(p) : proposeOne(p);
+    return proposeOne(p);
   };
-  const propose: Curator['propose'] = (input) => proposeChecked(withWhy(input));
+  const propose: Curator['propose'] = (input) => proposeChecked(placed(withWhy(input)));
   return {
     propose,
     // What a task leaves in memory, through this curator and one for every repo (row 52, `learn.ts`).

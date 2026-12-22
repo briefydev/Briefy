@@ -8,7 +8,7 @@
 // and fill in, rather than the line appearing to do nothing until the socket answers.
 import { memoryScreen, rowAt, type MemoryView } from './memory-screen.js';
 import { reportScreen, type Report } from './report.js';
-import { gateScreen, whyScreen } from './gate.js';
+import { whyScreen } from './gate.js';
 import { planScreen } from './plan.js';
 import type { Screen } from '../paint/model.js';
 import type { Hint } from './parts.js';
@@ -41,7 +41,7 @@ const OPENED: ReadonlySet<string> = new Set<Opened['kind']>(['report', 'memory']
 export const isOpened = (v: Viewed | null): v is Opened => v !== null && OPENED.has(v.kind);
 
 /** The screen a view draws as — **one owner** (R7). Three surfaces read it: the cockpit's dialog, the reader's
- *  linear text, and `briefy screens`. Leaving any of them to map the kinds itself is how `/why` and the gate
+ *  linear text, and `briefy screens`. Leaving any of them to map the kinds itself is how `/why`
  *  came to announce nothing at all in reader mode (R20 review, blocker). */
 /** Which entry of the memory list each drawn row is, so a press walks the bar to the row under the pointer
  *  (M1). Empty for every other view: they hold no list, and their own actions are the chords on their footer. */
@@ -51,7 +51,7 @@ export const walkOf = (v: Viewed, width?: number): readonly (number | null)[] =>
 export const keysOf = (v: Viewed): readonly Hint[] => {
   if (v.kind === 'report') return [...v.report.keys, { key: 'r', label: 'reading tab' }];
   if (v.kind === 'memory') return v.memory.keys.map((k) => k.key === 'd' ? { ...k, label: rowAt(v.memory)?.kind === 'grant' ? 'revoke grant' : 'forget memory' } : k);
-  return v.kind === 'why' ? v.why.keys.map((k) => k.key === '/forget' ? { key: 'd', label: 'forget memory' } : k) : v.kind === 'gate' ? v.gate.keys : [];
+  return v.kind === 'why' ? v.why.keys.map((k) => k.key === '/forget' ? { key: 'd', label: 'forget memory' } : k) : [];
 };
 
 /** `width` is the room the view is laid out to — a dialog's, less its indent; the report is the one that reads it.
@@ -60,8 +60,6 @@ export const screenOfView = (v: Viewed, width?: number, titles?: Titles, o: { re
   switch (v.kind) {
     case 'why':
       return whyScreen(v.why);
-    case 'gate':
-      return gateScreen(v.gate);
     case 'plan':
       return planScreen(v.plan, titles);
     case 'report':
@@ -78,8 +76,6 @@ export const aboutOf = (v: Viewed | null): string => {
   switch (v.kind) {
     case 'why':
       return `why:${v.why.name}`;
-    case 'gate':
-      return `gate:${v.gate.id}`;
     case 'plan':
       return `plan:${v.plan.id}`;
     case 'report':

@@ -1108,7 +1108,7 @@ When you open a CLI yourself, more of it is yours:
   numbers alone, `slots 3/4  reviews 1/4`, and where those do not fit beside the title either they wrap onto the next
   row. `/study` counts the review places' time apart from the workers', on a `review place time` line of its own.
 - **Settings are keys, not sentences.** The settings dialog keeps its choices — the co-author line, how and where
-  work merges, where a new rule is kept, the worker counts and the two spend limits — under `prefer` in
+  work merges, where new memory is kept, the worker counts and the two spend limits — under `prefer` in
   `~/.briefy/config.json`, by project (`""` for every project). A rule that names one of these is
   told to agents as text and sets nothing. The dialog once kept these as rule lines; each such line it wrote moves to its setting once, at the next start.
 - **The queue goes by need.** Of the waiting tasks that can start now, a freed slot goes first to one you put ahead

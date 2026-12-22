@@ -234,7 +234,7 @@ const learn = async (d: PrFixDeps, pr: PrRow, fix: PrRepair): Promise<readonly s
   if (rule === undefined) return learnt;
   const said = await keepOrAsk(d, { question: `${n}: a reviewer on GitHub taught this. Keep it as a standing line?\n  ${rule}`, taskId: pr.workId }, () => {
     const kept = d.curator.propose({ text: rule, kind: 'feedback', tags: [], source: `github:pr-${String(pr.number)}`, provenance: 'user', confidence: 1 });
-    return Promise.resolve(kept.ok ? ok(`kept as a rule: ${rule}`) : err(kept.error));
+    return Promise.resolve(kept.ok ? ok(kept.value.ack) : err(kept.error));
   });
   return said === null ? learnt : [...learnt, said];
 };

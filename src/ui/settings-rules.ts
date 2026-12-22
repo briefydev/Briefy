@@ -24,21 +24,21 @@ const unsaid = (h: Held | undefined, patch: SettingPatch): readonly Command[] =>
 const fresh: ChoiceRow = {
   kind: 'choice',
   id: 'rules-fresh',
-  name: 'New rules apply to',
+  name: 'New memory applies to',
   standard: 'here',
-  help: 'Where a rule you say in the chat is kept, if it names no place.',
-  applies: 'applies to your next rule',
-  details: 'In a folder without git, rules are kept for every project.',
+  help: 'Where a new rule or note is kept.',
+  applies: 'applies to what is kept next',
+  details: 'In a folder without git, memory is kept for every project.',
   choices: [
     { word: 'here', label: 'this project' },
     { word: 'everywhere', label: 'every project' },
   ],
   current: (s) => s.view?.rules.fresh ?? '',
-  // Kept for every project: where your new rules go is one word for all of your projects.
+  // Kept for every project: where new memory goes is one word for all of your projects.
   choose: (word) => kept(setting({ fresh: word === 'here' ? 'here' : 'everywhere' })),
   means: (word, s) => {
-    if (word === 'here' && s.view?.rules.here === false) return 'this project: this folder has no git, so a rule is kept for every project';
-    return word === 'here' ? 'this project: a rule you say is kept for the project you say it in' : 'every project: a rule you say is kept for all your projects';
+    if (word === 'here' && s.view?.rules.here === false) return 'this project: this folder has no git, so memory is kept for every project';
+    return word === 'here' ? 'this project: a rule or note is kept for the project it is said in' : 'every project: a rule or note is kept for all your projects';
   },
 };
 
