@@ -77,12 +77,17 @@ const withoutBlankEnds = (lines: readonly string[]): readonly string[] => {
   return from < 0 ? [] : lines.slice(from, lines.findLastIndex(kept) + 1);
 };
 
+/** A Markdown code fence opens or closes here: the lines between are code, kept as written, and no label is read in them. */
+const FENCE = /^\s*(?:`{3,}|~{3,})/u;
+
 const byLines = (text: string): readonly Clause[] => {
   const task: string[] = [];
   const out: Clause[] = [];
-  let section: Clause['kind'] = 'task';
+  let section: Clause['kind'] = 'task', fenced = false;
   for (const raw of text.split('\n')) {
-    const read = briefLineOf(raw);
+    const fence = FENCE.test(raw);
+    const read = fenced || fence ? { section: null, body: raw, keep: raw } : briefLineOf(raw);
+    if (fence) fenced = !fenced;
     section = read.section ?? section;
     if (section === 'task') {
       if (read.keep !== null) task.push(read.keep);
