@@ -2,7 +2,7 @@
 // the gauge in the header is that invariant made visible. Grouping is exhaustive — failed is never drawn under
 // done, queued never under working — and a card is a tinted band in the flow, never a window over it.
 import { GLYPH } from '../../core/glyphs.js';
-import { between, build, cellsWide, clipWords, padEnd } from '../paint/lay.js';
+import { between, build, cellsWide, clipWords, padEnd, type Builder } from '../paint/lay.js';
 import { burn, gauge, levels } from '../paint/meters.js';
 import { c, owned, p, row, widthOf, type Cell, type Ink, type Row, type Screen } from '../paint/model.js';
 import { GLYPHS, groupRule, rightAt, RIGHT, RULE_TO, widthOr, type Hint } from './parts.js';
@@ -102,17 +102,62 @@ export type Tasks = {
   readonly groups: readonly { readonly group: Group; readonly note: readonly Cell[]; readonly right: string; readonly tasks: readonly Task[] }[];
 };
 
-/** One lane's places as a gauge: said as a picture and as a number. */
-const placeCells = (name: string, places: { readonly busy: number; readonly of: number }): readonly Cell[] => {
-  const drawn = gauge(places.busy / places.of, SLOT_CELLS);
-  const on = drawn.replaceAll('▱', '');
-  return [c('t3', name), p(' '), c('accent', on), c('t4', drawn.slice(on.length)), p(' '), c('t2', `${String(places.busy)}/${String(places.of)}`), p('    ')];
+type PlacesShown = { readonly busy: number; readonly of: number };
+/** The gap between two of the header's facts, with their gauges drawn and without. */
+const DRAWN_GAP = 4;
+const BARE_GAP = 2;
+
+/** How a lane's places are said: as a gauge beside their number, or as the number alone. */
+type Form = 'gauge' | 'number';
+
+/** One lane's places, in `form`. */
+const placeCells = (name: string, places: PlacesShown, form: Form): readonly Cell[] => {
+  const number = c('t2', `${String(places.busy)}/${String(places.of)}`);
+  if (form === 'number') return [c('t3', name), p(' '), number];
+  const shape = gauge(places.busy / places.of, SLOT_CELLS);
+  const on = shape.replaceAll('▱', '');
+  return [c('t3', name), p(' '), c('accent', on), c('t4', shape.slice(on.length)), p(' '), number];
 };
 
-/** The slot gauge sits inside the header, left of today's spend: capacity, the reviews' beside the workers'. */
-const headCells = (v: Tasks): readonly Cell[] => [...placeCells('slots', v.slots), ...(v.reviews === undefined ? [] : placeCells('reviews', v.reviews)), c('t3', 'today'), p(' ')];
+/** What the header says right of its title: the workers' places, the reviews' beside them, and today's spend. */
+const headFacts = (v: Tasks, form: Form): readonly (readonly Cell[])[] => [
+  placeCells('slots', v.slots, form),
+  ...(v.reviews === undefined ? [] : [placeCells('reviews', v.reviews, form)]),
+  [c('t3', 'today'), p(' '), c('t2', v.today)],
+];
 
-const header = (v: Tasks): Row => rightAt(build('raise').put('plain', ' ').put('t1', 'tasks').put('plain', '  ').put('t3', v.repo), [...headCells(v), c('t2', v.today)], 'raise', widthOr(v.width));
+/** Facts packed onto lines in order: `first` columns on the title's line, `to` on each line after it. */
+const factLines = (facts: readonly (readonly Cell[])[], first: number, to: number): readonly (readonly Cell[])[] => {
+  const lines: (readonly Cell[])[] = [];
+  let line: readonly Cell[] = [];
+  let room = first;
+  for (const fact of facts) {
+    const next = line.length === 0 ? fact : [...line, p(' '.repeat(BARE_GAP)), ...fact];
+    if (cellsWide(next) <= room) {
+      line = next;
+      continue;
+    }
+    // The title's line may be left with none: a fact never pushes the title off its row.
+    lines.push(line);
+    line = fact;
+    room = to;
+  }
+  return [...lines, line];
+};
+
+const title = (v: Tasks): Builder => build('raise').put('plain', ' ').put('t1', 'tasks').put('plain', '  ').put('t3', v.repo);
+
+/** The title with its facts on the right. Where they do not fit at this width the gauges go, as their numbers say the
+ *  same; where the numbers still do not fit, the facts wrap onto rows of their own, so nothing is ever cut. */
+const header = (v: Tasks): readonly Row[] => {
+  const to = widthOr(v.width);
+  // `rightAt` keeps one column between the title and its facts.
+  const first = to - title(v).width() - 1;
+  const drawn = headFacts(v, 'gauge').flatMap((fact, i) => (i === 0 ? fact : [p(' '.repeat(DRAWN_GAP)), ...fact]));
+  if (cellsWide(drawn) <= first) return [rightAt(title(v), drawn, 'raise', to)];
+  const lines = factLines(headFacts(v, 'number'), first, to - 1);
+  return lines.map((line, i) => rightAt(i === 0 ? title(v) : build('raise'), line, 'raise', to));
+};
 
 /** S4 — tasks, needs-you first: every group its own section, and nothing hidden in the wrong one. */
 export const tasksScreen = (v: Tasks): Screen => {
@@ -121,7 +166,7 @@ export const tasksScreen = (v: Tasks): Screen => {
     id: 'S4',
     name: 'briefy — tasks',
     rows: [
-      header(v),
+      ...header(v),
       ...v.groups.flatMap((g, i) => [
         ...(i === 0 ? [row('base', [p(' ')])] : []),
         groupRuleWithNote(g),
@@ -148,7 +193,7 @@ const ruleOf = (g: Tasks['groups'][number]): Row => {
  *  room loses when it is clipped. */
 export const roomRows = (v: Tasks, rows: number): readonly Row[] => {
   const columns = columnsOf(v.groups.flatMap((g) => g.tasks), widthOr(v.width));
-  return [header(v), ...v.groups.flatMap((g) => [groupRuleWithNote(g), ...g.tasks.map((t) => taskRow({ ...t, focused: false }, widthOr(v.width), columns))])].slice(0, rows);
+  return [...header(v), ...v.groups.flatMap((g) => [groupRuleWithNote(g), ...g.tasks.map((t) => taskRow({ ...t, focused: false }, widthOr(v.width), columns))])].slice(0, rows);
 };
 
 export type Card = {

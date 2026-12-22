@@ -74,13 +74,13 @@ const KEYS: readonly (Why | 'beyond')[] = ['slot', 'memory', 'repo', 'held', 'qu
 const isKey = (k: string): k is Why | 'beyond' => KEYS.some((key) => key === k);
 
 const HOUR_MS = 3_600_000;
-const h = (ms: number): string => (ms / HOUR_MS).toFixed(1);
+export const inHours = (ms: number): string => (ms / HOUR_MS).toFixed(1);
 const SAID: Readonly<Record<Why, string>> = {
   slot: 'a slot not handed yet', memory: 'memory', repo: "its repo's own cap", held: 'held by you', quota: 'a vendor window', dependency: 'tasks it builds on', unknown: '',
 };
 const part = (split: Split, whys: readonly Why[]): { readonly ms: number; readonly said: string } => {
   const kept = whys.filter((w) => (split[w] ?? 0) > 0);
-  return { ms: kept.reduce((s, w) => s + (split[w] ?? 0), 0), said: kept.map((w) => `${SAID[w]} ${h(split[w] ?? 0)}`).join(', ') };
+  return { ms: kept.reduce((s, w) => s + (split[w] ?? 0), 0), said: kept.map((w) => `${SAID[w]} ${inHours(split[w] ?? 0)}`).join(', ') };
 };
 
 /** The clause `/study` says it in, or '' with no free slot time while work waited. */
@@ -88,10 +88,10 @@ export const splitLine = (split: Split): string => {
   const take = part(split, ['slot', 'memory']);
   const not = part(split, ['repo', 'held', 'quota', 'dependency']);
   const said = [
-    ...(take.ms > 0 ? [`${h(take.ms)} a free slot could have taken (${take.said})`] : []),
-    ...(not.ms > 0 ? [`${h(not.ms)} it could not take anyway (${not.said})`] : []),
-    ...((split.unknown ?? 0) > 0 ? [`${h(split.unknown ?? 0)} held by a wait of unknown kind`] : []),
-    ...((split.beyond ?? 0) > 0 ? [`${h(split.beyond ?? 0)} more free than what waited`] : []),
+    ...(take.ms > 0 ? [`${inHours(take.ms)} a free slot could have taken (${take.said})`] : []),
+    ...(not.ms > 0 ? [`${inHours(not.ms)} it could not take anyway (${not.said})`] : []),
+    ...((split.unknown ?? 0) > 0 ? [`${inHours(split.unknown ?? 0)} held by a wait of unknown kind`] : []),
+    ...((split.beyond ?? 0) > 0 ? [`${inHours(split.beyond ?? 0)} more free than what waited`] : []),
   ];
   return said.length === 0 ? '' : `of the free slot-hours while work waited: ${said.join('; ')}`;
 };

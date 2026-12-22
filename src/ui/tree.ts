@@ -149,8 +149,9 @@ export type Tree = {
   readonly workers: Readonly<Record<string, WorkerNode>>;
   /** Spend per adapter (tokens in+out, estimated usd) — the quota view. */
   readonly spend: Readonly<Record<string, { readonly tokens: number; readonly costUsd: number }>>;
-  /** How many workers are running and waiting across every repo this daemon serves, and the ceiling (§13). */
-  readonly wip: { readonly taken: number; readonly waiting: number; readonly limit: number }; /** The same three numbers for the review places, which no worker's count holds (`core/semaphore.ts Lane`). */ readonly reviews: Tree['wip'];
+  /** How many workers are running and waiting across every repo this daemon serves, and the ceiling (§13); `reviews`, the
+   *  same for the review places, which no worker's count holds (`core/semaphore.ts Lane`). */
+  readonly wip: { readonly taken: number; readonly waiting: number; readonly limit: number }; readonly reviews: Tree['wip'];
   /** Every card still open, by request id, to the worker waiting on it: a decision names only its request. */
   readonly asking: Readonly<Record<string, string>>;
   /** Every question still open, by its id, to the task it holds: an answer names only its question. */

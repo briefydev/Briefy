@@ -56,7 +56,6 @@
 // reserved its bytes leaves room for nobody, as every other start leaves room for it: who leaves room for whom then has
 // no cycle, so on an idle machine the waiter first in that order always starts.
 import { CACHE } from './budgets.js';
-import type { Mode } from './intent.js';
 import type { Start } from './pressure.js';
 import { plural } from './words.js';
 
@@ -76,8 +75,8 @@ const RESERVE_PASSES = AGING_PASSES;
 
 /** Whose places a start takes: a worker's, or a review's. Each is counted against its own copy of the daemon's count. */
 export type Lane = 'work' | 'review';
-/** A task's lane, by its mode: a review reads work done, and takes a review's place for it. */
-export const laneFor = (mode: Mode): Lane => (mode === 'review' ? 'review' : 'work');
+/** A task's lane, by its mode (a stored row's too): a review reads work done, and takes a review's place for it. */
+export const laneFor = (mode: string): Lane => (mode === 'review' ? 'review' : 'work');
 
 /** What bounds a start, asked at every decision rather than fixed at boot: a limit the owner changes is live
  *  from the next spawn, which is the whole of P14 (`harness/limits.ts` answers both). */

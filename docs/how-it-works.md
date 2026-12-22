@@ -1056,7 +1056,9 @@ When you open a CLI yourself, more of it is yours:
   the machine's memory, its cores and a login's sessions, so a review on a full machine waits and its row says
   `memory budget in use`. `/status details` says both counts: `fleet · 3/4 running · 1 queued` and
   `reviews · 1/4 running · 0 queued`. The tasks screen's header draws the review places beside the workers' while a
-  review runs or waits: `slots ▰▰▰▱ 3/4    reviews ▰▱▱▱ 1/4`.
+  review runs or waits: `slots ▰▰▰▱ 3/4    reviews ▰▱▱▱ 1/4`. On a screen too narrow for the gauges it says the
+  numbers alone, `slots 3/4  reviews 1/4`, and where those do not fit beside the title either they wrap onto the next
+  row. `/study` counts the review places' time apart from the workers', on a `review place time` line of its own.
 - **Settings are keys, not sentences.** The settings dialog keeps its choices — the co-author line, how and where
   work merges, where a new rule is kept, the worker counts and the two spend limits — under `prefer` in
   `~/.briefy/config.json`, by project (`""` for every project). A rule that names one of these is

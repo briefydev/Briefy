@@ -8,9 +8,10 @@
 // semaphore gives a free slot to every waiter with room at once, so work that waited beside one was held by something
 // else — a repo's own cap, the machine's memory, a hold: the typed waits on its alerts say which (`slot-waits.ts`).
 import type { Stamped } from '../core/events.js';
+import type { Lane, Places } from '../core/semaphore.js';
 import { percentOf } from '../core/stats.js';
 import { upSpans, type Span } from './up-marks.js';
-import { added, moveOf, splitLine, splitOf, type Split, type Why } from './slot-waits.js';
+import { added, inHours, moveOf, splitLine, splitOf, type Split, type Why } from './slot-waits.js';
 
 type Slots = Extract<Stamped, { type: 'wip.changed' }>;
 
@@ -21,10 +22,8 @@ export type Idle = { readonly slotMs: number; readonly freeMs: number; readonly 
 
 const NONE: Idle = { slotMs: 0, freeMs: 0, waitedMs: 0, overMs: 0, downMs: 0, unknownMs: 0, noCapMs: 0, why: {} };
 
-const isSlots = (e: Stamped): e is Slots => e.type === 'wip.changed';
-
-/** One stretch of `ms` at the slots `s`, with the waits `open`, added on. */
-const held = (sum: Idle, s: Slots, open: ReadonlyMap<string, Why>, ms: number): Idle => {
+/** One stretch of `ms` at the places `s`, with the waits `open`, added on. */
+const held = (sum: Idle, s: Places, open: ReadonlyMap<string, Why>, ms: number): Idle => {
   if (s.limit <= 0) return { ...sum, noCapMs: sum.noCapMs + ms };
   const free = Math.max(0, s.limit - s.taken);
   const waited = s.waiting > 0 && free > 0 && ms > 0;
@@ -38,8 +37,11 @@ const held = (sum: Idle, s: Slots, open: ReadonlyMap<string, Why>, ms: number): 
   };
 };
 
-/** How it stood over a stretch: the daemon up or not, the slots last recorded, if any, and the waits open. */
-type Now = { readonly up: boolean; readonly slots: Slots | undefined; readonly open: ReadonlyMap<string, Why> };
+/** How it stood over a stretch: the daemon up or not, the places last recorded, if any, and the waits open. */
+type Now = { readonly up: boolean; readonly slots: Places | undefined; readonly open: ReadonlyMap<string, Why> };
+/** Whose places are counted, the workers' or the reviews' (`core/semaphore.ts Lane`), and each task's lane: a lane's free
+ *  places are set against its own tasks' waits. */
+type Of = { readonly lane: Lane; readonly laneOf: (taskId: string) => Lane };
 
 /** One stretch of `ms` as it stood. */
 const stretch = (sum: Idle, now: Now, ms: number): Idle => {
@@ -51,10 +53,10 @@ const stretch = (sum: Idle, now: Now, ms: number): Idle => {
  *  wait opening or closing. */
 type Cut = { readonly at: number; readonly slots?: Slots; readonly up?: number; readonly move?: { readonly id: string; readonly why: Why | null } };
 
-const cutOf = (e: Stamped): Cut[] => {
-  if (isSlots(e)) return [{ at: e.at, slots: e }];
+const cutOf = (e: Stamped, of: Of): Cut[] => {
+  if (e.type === 'wip.changed') return [{ at: e.at, slots: e }];
   const move = moveOf(e);
-  return move === undefined ? [] : [{ at: e.at, move }];
+  return move === undefined || of.laneOf(move.id) !== of.lane ? [] : [{ at: e.at, move }];
 };
 
 const moved = (open: Map<string, Why>, c: Cut): void => {
@@ -63,34 +65,33 @@ const moved = (open: Map<string, Why>, c: Cut): void => {
   else open.set(c.move.id, c.move.why);
 };
 
-/** The slots over `window`: `events` are the records, up marks and waits (`slot-waits.ts WAIT_EVENTS`) at or after its
- *  start, in the order they were written; `before` the newest records and marks before it, and the waits still open. */
-export const idleOf = (events: readonly Stamped[], window: Span, before: readonly Stamped[] = []): Idle => {
+/** `of.lane`'s places over `window`: `events` are the records, up marks and waits (`slot-waits.ts WAIT_EVENTS`) at or
+ *  after its start, in the order written; `before` the newest records and marks before it, and the waits still open. */
+export const idleOf = (events: readonly Stamped[], window: Span, before: readonly Stamped[] = [], of: Of = { lane: 'work', laneOf: () => 'work' }): Idle => {
   const read = [...before, ...events];
   const ups = upSpans(read, window).flatMap((s): Cut[] => [{ at: s.from, up: 1 }, { at: s.to, up: -1 }]);
-  const cuts = [...read.flatMap(cutOf), ...ups].sort((a, b) => a.at - b.at);
+  const cuts = [...read.flatMap((e) => cutOf(e, of)), ...ups].sort((a, b) => a.at - b.at);
   let sum: Idle = NONE;
   let at = window.from;
-  let now: { up: number; slots: Slots | undefined } = { up: 0, slots: undefined };
+  let now: { up: number; slots: Places | undefined } = { up: 0, slots: undefined };
   const open = new Map<string, Why>();
   for (const c of cuts) {
     const until = Math.max(at, Math.min(c.at, window.to));
     sum = stretch(sum, { up: now.up > 0, slots: now.slots, open }, until - at);
     at = until;
-    now = { up: now.up + (c.up ?? 0), slots: c.slots ?? now.slots };
+    // A record from before reviews had places of their own says none of theirs.
+    now = { up: now.up + (c.up ?? 0), slots: c.slots === undefined ? now.slots : of.lane === 'work' ? c.slots : c.slots.reviews };
     moved(open, c);
   }
   return stretch(sum, { up: now.up > 0, slots: now.slots, open }, window.to - at);
 };
 
-const HOUR_MS = 3_600_000;
-const hours = (ms: number): string => `${(ms / HOUR_MS).toFixed(1)} h`;
-const slotHours = (ms: number): string => `${(ms / HOUR_MS).toFixed(1)} slot-hours`;
-const share = percentOf;
+export const hours = (ms: number): string => `${inHours(ms)} h`;
+const slotHours = (ms: number): string => `${inHours(ms)} slot-hours`;
 
-/** The line `/study` says it in. */
-export const idleLine = (idle: Idle, days: number): string => {
-  const head = `slot time, last ${String(days)} days`;
+/** The line `/study` says it in, `name` being whose places. */
+export const idleLine = (idle: Idle, days: number, name = 'slot time'): string => {
+  const head = `${name}, last ${String(days)} days`;
   const gaps = [
     ...(idle.overMs > 0 ? [`${slotHours(idle.overMs)} taken past a lowered cap`] : []),
     ...(idle.noCapMs > 0 ? [`${hours(idle.noCapMs)} at a cap of 0, unavailable`] : []),
@@ -99,7 +100,7 @@ export const idleLine = (idle: Idle, days: number): string => {
   ];
   const counted = idle.slotMs === 0
     ? `${head}: unavailable — no time up with a slot record and a cap above 0`
-    : `${head}: ${share(idle.freeMs, idle.slotMs)} free of ${slotHours(idle.slotMs)} — ${share(idle.waitedMs, idle.slotMs)} while work waited, ${share(idle.freeMs - idle.waitedMs, idle.slotMs)} with nothing waiting`;
+    : `${head}: ${percentOf(idle.freeMs, idle.slotMs)} free of ${slotHours(idle.slotMs)} — ${percentOf(idle.waitedMs, idle.slotMs)} while work waited, ${percentOf(idle.freeMs - idle.waitedMs, idle.slotMs)} with nothing waiting`;
   const why = splitLine(idle.why);
   return [counted, ...(why === '' ? [] : [why]), ...gaps].join(' · ');
 };

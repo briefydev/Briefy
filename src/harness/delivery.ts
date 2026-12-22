@@ -10,9 +10,10 @@ import { z } from 'zod';
 import { err, ok, type Result } from '../core/result.js';
 import { percentile } from '../core/stats.js';
 import { taking, type Handler } from './taking.js';
-import { taskRows, type Store } from '../memory/store.js';
+import { taskRows, type Store, type TaskRow } from '../memory/store.js';
+import { laneFor, type Lane } from '../core/semaphore.js';
 import { byMachine } from './front-actions.js';
-import { idleLine, idleOf, type Idle } from './slot-idle.js';
+import { hours, idleLine, idleOf, type Idle } from './slot-idle.js';
 import { WAIT_EVENTS } from './slot-waits.js';
 
 /** Who sent a line is kept on its `turn.started` from front-door E2 (2026-10-27) on; before it every line reads as yours. */
@@ -32,7 +33,6 @@ const NAMES_A_TASK = /^\/[a-z-]+\s+#?(g?\d+)\b/u;
 const MAX_HOPS = 64;
 const P50 = 0.5;
 const P90 = 0.9;
-const HOUR_MS = 3_600_000;
 
 const rootOf = (rows: ReadonlyMap<string, DeliveryRow>, id: string): string => {
   let at = id;
@@ -123,8 +123,6 @@ export const unitsOf = (rows: readonly DeliveryRow[], events: readonly Stamped[]
   return [...units].map(([id, u]) => ({ id, ...u }));
 };
 
-const hours = (ms: number): string => `${(ms / HOUR_MS).toFixed(1)} h`;
-
 /** A number that cannot be counted, and why — never a 0 that reads as one (front-door E6, C6). */
 type Unavailable = { readonly unavailable: string };
 const NOTHING_LANDED: Unavailable = { unavailable: 'nothing landed yet' };
@@ -171,25 +169,25 @@ const READS: readonly string[] = ['task.merged', 'task.dismissed', 'goal.merged'
 /** The slot record and the daemon's up marks (`up-marks.ts`): slot time counts only while the daemon was up. */
 const SLOTS: readonly string[] = ['wip.changed', 'daemon.up'];
 
-/** The daemon's slots over the window, every repo's: one semaphore serves them all. */
-const slotsOf = (store: Pick<Store, 'recent'>, from: number, now: number): Idle | Unavailable => {
-  const before = SLOTS.flatMap((type) => {
-    const newest = store.recent([type], 1, undefined, { until: from });
-    return newest.ok ? newest.value : [];
-  });
+/** The daemon's places over the window, every repo's, as one semaphore serves them all: the workers' and the reviews'. */
+const placesOf = (store: Pick<Store, 'recent'>, rows: readonly TaskRow[], from: number, now: number): Pick<Metrics, 'slots' | 'reviews'> => {
+  const before = SLOTS.flatMap((type) => [store.recent([type], 1, undefined, { until: from })].flatMap((r) => (r.ok ? r.value : [])));
   const moves = store.recent(SLOTS, READ, undefined, { at: from });
-  if (!moves.ok) return { unavailable: moves.error.message };
   // The waits, from a window's length before it: a wait opened earlier and still open holds at its start.
   const waits = store.recent(WAIT_EVENTS, READ, undefined, { at: from - (now - from) });
-  if (!waits.ok) return { unavailable: waits.error.message };
-  return idleOf([...moves.value, ...waits.value], { from, to: now }, before);
+  const said = [moves, waits].flatMap((r) => (r.ok ? [] : [{ unavailable: r.error.message }]))[0];
+  if (said !== undefined) return { slots: said, reviews: said };
+  const events = [moves, waits].flatMap((r) => (r.ok ? r.value : []));
+  const reviews = new Set(rows.filter((r) => laneFor(r.mode) === 'review').map((r) => r.id));
+  const of = (lane: Lane): Idle => idleOf(events, { from, to: now }, before, { lane, laneOf: (id) => (reviews.has(id) ? 'review' : 'work') });
+  return { slots: of('work'), reviews: of('review') };
 };
 
 /** **The three numbers, versioned** (front-door E6, C6): the shape `study.get` answers, `{version, repo, window, delivery,
- *  slots}` — a field is only ever added, and a change of meaning is a new `version`. `slots` is every repo's: one
- *  semaphore serves them all; its gaps (`downMs`, `unknownMs`, `noCapMs`) are time it could not count. */
+ *  slots, reviews}` — a field is only ever added, and a change of meaning is a new `version`. Every repo's places, the
+ *  workers' and the reviews': one semaphore serves them all; their gaps (`downMs`, `unknownMs`, `noCapMs`) are uncounted. */
 const METRICS_VERSION = 1;
-export type Metrics = { readonly version: typeof METRICS_VERSION; readonly repo: string; readonly window: { readonly from: number; readonly to: number; readonly days: number }; readonly delivery: Delivery; readonly slots: Idle | Unavailable };
+export type Metrics = { readonly version: typeof METRICS_VERSION; readonly repo: string; readonly window: { readonly from: number; readonly to: number; readonly days: number }; readonly delivery: Delivery; readonly slots: Idle | Unavailable; readonly reviews: Idle | Unavailable };
 
 type Read = { readonly store: Pick<Store, 'recent' | 'tasks' | 'goals'>; readonly repo: string };
 
@@ -200,18 +198,19 @@ const metricsOf = (d: Read, o: { readonly now?: number; readonly days?: number }
   const read = d.store.recent(READS, READ, d.repo);
   if (!read.ok) return err(read.error.message);
   const from = now - days * DAY_MS;
-  const rows = taskRows(d.store).filter((r) => r.repo === d.repo);
+  const all = taskRows(d.store);
   const goals = d.store.goals();
   const filed = goals.ok ? goals.value.filter((g) => g.repo === d.repo) : [];
-  return ok({ version: METRICS_VERSION, repo: d.repo, window: { from, to: now, days }, delivery: deliveryOf(unitsOf(rows, read.value, from, filed)), slots: slotsOf(d.store, from, now) });
+  return ok({ version: METRICS_VERSION, repo: d.repo, window: { from, to: now, days }, delivery: deliveryOf(unitsOf(all.filter((r) => r.repo === d.repo), read.value, from, filed)), ...placesOf(d.store, all, from, now) });
 };
 
 /** `/study`'s first lines: the numbers `study.get` answers, in words. */
 export const deliveryText = (d: Read, now = Date.now()): string => {
   const m = metricsOf(d, { now });
   if (!m.ok) return m.error;
-  const { delivery, slots, window } = m.value;
-  return [...deliveryLines(delivery, window.days), 'unavailable' in slots ? `slot time: ${slots.unavailable}` : idleLine(slots, window.days)].join('\n');
+  const { delivery, slots, reviews, window } = m.value;
+  const said = (idle: Idle | Unavailable, name: string): string => ('unavailable' in idle ? `${name}: ${idle.unavailable}` : idleLine(idle, window.days, name));
+  return [...deliveryLines(delivery, window.days), said(slots, 'slot time'), said(reviews, 'review place time')].join('\n');
 };
 
 /** The longest window a `study.get` reads: a month of the store's events, as the sweep keeps them. */

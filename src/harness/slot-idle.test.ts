@@ -10,11 +10,14 @@ import { err } from '../core/result.js';
 import { rowSaved } from './task-row.js';
 import { moveOf } from './slot-waits.js';
 import { recording } from './fixture.js';
+import type { Lane, Places } from '../core/semaphore.js';
 
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
 /** The record at `at`; its seq is its moment, so the order written is the order in time. */
 const slots = (at: number, taken: number, waiting: number, limit: number): Stamped => ({ type: 'wip.changed', taken, waiting, limit, at, seq: at, repo: '' });
+/** A record at `at` with the workers' places and the review places beside them. */
+const lanes = (at: number, work: Places, reviews: Places): Stamped => ({ type: 'wip.changed', ...work, reviews, at, seq: at, repo: '' });
 /** One life of the daemon: started at `since`, its mark there and a beat every `UP.beatMs` until `last`. */
 const life = (since: number, last: number): readonly Stamped[] =>
   Array.from({ length: Math.floor((last - since) / UP.beatMs) + 1 }, (_, i): Stamped => ({ type: 'daemon.up', since, at: since + i * UP.beatMs, seq: since + i * UP.beatMs, repo: '' }));
@@ -55,6 +58,20 @@ describe('slot time left idle', () => {
     const idle = idleOf(written(week, up.filter((m) => m.at >= 0)), { from: 0, to: 10 * HOUR }, [slots(-HOUR, 1, 0, 2), ...up.filter((m) => m.at < 0).slice(-1)]);
     expect(idle).toEqual({ slotMs: 22 * HOUR, freeMs: 11 * HOUR, waitedMs: 9 * HOUR, overMs: HOUR, downMs: 0, unknownMs: 0, noCapMs: 2 * HOUR, why: { unknown: 9 * HOUR } });
     expect(idleLine(idle, 7)).toBe('slot time, last 7 days: 50% free of 22.0 slot-hours — 41% while work waited, 9% with nothing waiting · of the free slot-hours while work waited: 9.0 held by a wait of unknown kind · 1.0 slot-hours taken past a lowered cap · 2.0 h at a cap of 0, unavailable');
+  });
+
+  // Up through 0–2 h. 0–1 h: a record from before reviews had places of their own, 1 of 2 workers' taken and nothing
+  // waiting — 2 slot-hours, 1 free; the reviews' hour is unknown. 1–2 h: 1 of 2 workers' places free while a build waits
+  // on a slot, and 1 of 2 review places free while a review waits on memory. Each lane sets its free place against its
+  // own task's wait: the workers' 4 slot-hours, 2 free, 1 while the build waited; the reviews' 2, 1 free, 1 while the
+  // review waited.
+  it('counts the review places apart from the workers’, each against its own tasks’ waits', () => {
+    const events = written(life(0, 2 * HOUR), [slots(0, 1, 0, 2), lanes(HOUR, { taken: 1, waiting: 1, limit: 2 }, { taken: 1, waiting: 1, limit: 2 })], [alert(HOUR, 'b1', waitFor.capacity('count')), alert(HOUR, 'r1', waitFor.capacity('memory'))]);
+    const laneOf = (id: string): Lane => (id === 'r1' ? 'review' : 'work');
+    expect(idleOf(events, { from: 0, to: 2 * HOUR }, [], { lane: 'work', laneOf })).toEqual({ slotMs: 4 * HOUR, freeMs: 2 * HOUR, waitedMs: HOUR, overMs: 0, downMs: 0, unknownMs: 0, noCapMs: 0, why: { slot: HOUR } });
+    const reviews = idleOf(events, { from: 0, to: 2 * HOUR }, [], { lane: 'review', laneOf });
+    expect(reviews).toEqual({ slotMs: 2 * HOUR, freeMs: HOUR, waitedMs: HOUR, overMs: 0, downMs: 0, unknownMs: HOUR, noCapMs: 0, why: { memory: HOUR } });
+    expect(idleLine(reviews, 7, 'review place time')).toMatch(/^review place time, last 7 days: 50% free of 2\.0 slot-hours — 50% while work waited/u);
   });
 
   // Up through 0–4 h. No record before the window: 0–3 h is unknown, never idle. 3–4 h: 0 of 1 taken, nothing waiting —
