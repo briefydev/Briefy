@@ -35,6 +35,18 @@ describe('a PR body a reviewer reads', () => {
     expect(body(store)).not.toContain('**Changes**');
   });
 
+  // GitHub reads `fix #5` in a body as "close issue 5 of this repo at the merge": Briefy's task numbers are not its issues.
+  it('names a fix round by Briefy’s task number in words GitHub reads as no issue, and closes none', () => {
+    const store = withReport(0);
+    store.ensureTask('5', 'Fix what the review found', 'implement');
+    store.updateTask('5', { reviewOf: '4', summary: 'tightened the guard' });
+    expect(body(store)).toContain('- review: its must-fix were fixed and re-checked clean\n  - fix (Briefy task 5) — tightened the guard\n');
+    store.updateTask('4', { reviewFindings: JSON.stringify([{ severity: 'must-fix', path: 'src/a.ts', line: 3, claim: 'the guard is open', suggestion: '' }]) });
+    const said = body(store);
+    expect(said).toContain('  - fix (Briefy task 5): queued — tightened the guard\n');
+    expect(said).not.toMatch(/#\d/u);
+  });
+
   it('lists five changes and counts the rest', () => {
     const said = body(withReport(8));
     expect(said).toContain('- `src/f4.ts` — part 4\n- and 3 more files');

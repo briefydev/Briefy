@@ -179,14 +179,19 @@ describe('a line naming a file outside its project', () => {
     await f.stop();
   });
 
-  it('carries on the task it files what its filing said beyond the words: the issue it closes and the full review asked for', async () => {
+  it('carries on the task it files what its filing said beyond the words: the issue it is for, kept with its row, and the full review asked for', async () => {
     const f = await repoFiling();
-    const said: (readonly [string | undefined, string | undefined])[] = [];
-    f.o.bus.subscribe((e) => { if (e.type === 'task.created') said.push([e.closes, e.review]); });
-    await delegated(f.o, 'Fix the crash on save\n\nGitHub issue #41', { closes: 'Closes #41' });
+    const said: (readonly [string, string | undefined])[] = [];
+    f.o.bus.subscribe((e) => { if (e.type === 'task.created') said.push([e.taskId, e.review]); });
+    const issue = { tracker: 'github', id: 'I_41', closes: 'Closes #41' };
+    await delegated(f.o, 'Fix the crash on save\n\nGitHub issue #41', { issue });
     await delegated(f.o, 'add the cache', { person: true, review: 'full' });
     await delegated(f.o, 'rename the helper', { person: true });
-    expect(said).toEqual([['Closes #41', undefined], [undefined, 'full'], [undefined, undefined]]);
+    expect(said.map(([, review]) => review)).toEqual([undefined, 'full', undefined]);
+    expect(said.map(([id]) => f.o.store.taskIssue(id))).toEqual([ok(issue), ok(null), ok(null)]);
+    // The same line on the same base is the task already filed: the issue stays that task's, and no second row is made.
+    expect(await delegated(f.o, 'Fix the crash on save\n\nGitHub issue #41', { issue })).toContain(`already filed as #${said[0]?.[0] ?? ''}`);
+    expect(f.o.store.issueTask(issue)).toEqual(ok(said[0]?.[0]));
     await f.stop();
   });
 
