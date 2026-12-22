@@ -112,11 +112,12 @@ describe('/tell a goal', () => {
       ok: false, error: '“rows in the other project” is no project\'s — tell it there',
     });
     read.mockRestore();
-    expect(a.store.goal(mine.value)).toMatchObject({ ok: true, value: { owner: `${kept}\nand the tests say so` } });
+    expect(a.store.goal(mine.value)).toMatchObject({ ok: true, value: { owner: words } });
     expect(b.store.goal(theirs.value)).toMatchObject({ ok: true, value: { owner: '' } });
     expect(seen.filter((e) => e.type === 'goal.owner')).toEqual([
       expect.objectContaining({ goalId: mine.value, owner: kept }),
       expect.objectContaining({ goalId: mine.value, owner: `${kept}\nand the tests say so` }),
+      expect.objectContaining({ goalId: mine.value, owner: words }),
     ]);
     const untitled = a.store.addGoal('');
     if (!untitled.ok) throw new Error('no untitled work filed');
