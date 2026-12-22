@@ -68,6 +68,18 @@ const oneSlot = (o: { readonly quota?: GateOptions['quota']; readonly rank?: Gat
   return { gate, slots, store, seen, said };
 };
 
+/** Work that only ever bills money: what the day's ceiling holds. */
+const BILLED: GateOptions['assign']['rank'] = () => [{ adapter: 'raw-openai', model: null, billed: true }];
+
+/** A gate on `store` for billed work at a `/budget day` of `dayUsd`, over a fleet of one worker. */
+const billedAt = (store: OneSlot['store'], dayUsd: number): { readonly gate: Gate; readonly dayUsd: number } => {
+  holdSettings({ '': { dayUsd } });
+  const fleet = createFleet({ global: () => ({ workers: 1 }), machine: { totalBytes: 2 ** 34, cores: 32 } });
+  fleet.attach(REPO, {});
+  const gate = createGate({ store, bus: recording().bus, slots: createSemaphore(fleet.caps), quota: NO_QUOTA, repo: REPO, limits: () => fleet.of(REPO), holds: fleet.holds, assign: { rank: BILLED }, doors: DOORS });
+  return { gate, dayUsd: fleet.of(REPO).dayUsd };
+};
+
 /** One slot, held, and a gate over it. */
 const held = async (): Promise<OneSlot> => {
   const one = oneSlot();
@@ -204,34 +216,24 @@ describe('a freed slot, by rank', () => {
 
   // The lift the hold offered was the ceiling and a dollar: $51 against $10000 spent, which held the work again.
   it('holds daily spend on billed work, and the lift it offers lets that work on', () => {
-    const billed: GateOptions['assign']['rank'] = () => [{ adapter: 'raw-openai', model: null, billed: true }];
-    const { gate, store, seen } = oneSlot({ rank: billed });
+    const { gate, store, seen } = oneSlot({ rank: BILLED });
     try {
       store.addUsage({ taskId: null, workerId: 'billed', path: 'worker', role: '', input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 10_000 });
       const reason = gate.overToday(asked('1'));
       expect(reason).toBe('— held by the day’s ceiling: $10000.00 spent today, of a $50 daily ceiling, on work that bills money (“/budget day 10001” raises it, or /resume once a day has passed)');
       expect(seen.seen.filter((e) => e.type === 'supervisor.decided')).toMatchObject([{ taskId: '1', outcome: 'parked', lift: '/budget day 10001' }]);
-      holdSettings({ '': { dayUsd: 10_001 } });
       onTestFinished(() => { holdSettings({}); });
-      const fleet = createFleet({ global: () => ({ workers: 1 }), machine: { totalBytes: 2 ** 34, cores: 32 } });
-      fleet.attach(REPO, {});
-      const lifted = createGate({ store, bus: recording().bus, slots: createSemaphore(fleet.caps), quota: NO_QUOTA, repo: REPO, limits: () => fleet.of(REPO), holds: fleet.holds, assign: { rank: billed }, doors: DOORS });
-      expect([fleet.of(REPO).dayUsd, lifted.overToday(asked('1'))]).toEqual([10_001, '']);
+      const lifted = billedAt(store, 10_001);
+      expect([lifted.dayUsd, lifted.gate.overToday(asked('1'))]).toEqual([10_001, '']);
     } finally { store.close(); }
   });
 
   /** The day held on billed work by its claims: a store whose gate reads it at a `/budget day` the case sets, with a
    *  leg's claim granted for each of `open`. `reserve`: what the gate at `dayUsd` says to a task's leg, or its `call`. */
   const claimsDay = (open: readonly string[]) => {
-    const billed: GateOptions['assign']['rank'] = () => [{ adapter: 'raw-openai', model: null, billed: true }];
-    const { store } = oneSlot({ rank: billed });
+    const { store } = oneSlot({ rank: BILLED });
     onTestFinished(() => { holdSettings({}); store.close(); });
-    const gateAt = (dayUsd: number): Gate => {
-      holdSettings({ '': { dayUsd } });
-      const fleet = createFleet({ global: () => ({ workers: 1 }), machine: { totalBytes: 2 ** 34, cores: 32 } });
-      fleet.attach(REPO, {});
-      return createGate({ store, bus: recording().bus, slots: createSemaphore(fleet.caps), quota: NO_QUOTA, repo: REPO, limits: () => fleet.of(REPO), holds: fleet.holds, assign: { rank: billed }, doors: DOORS });
-    };
+    const gateAt = (dayUsd: number): Gate => billedAt(store, dayUsd).gate;
     const reserve = (dayUsd: number, taskId: string, call?: number): string => {
       const dispatch = { ...reservationIdentity(store, taskId), adapter: 'raw-openai', billed: true, ...(call === undefined ? {} : { call }) };
       return gateAt(dayUsd).reserveToday(asked(taskId), dispatch.workerId, dispatch);

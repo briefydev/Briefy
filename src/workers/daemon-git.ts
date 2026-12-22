@@ -48,7 +48,7 @@ import { pins, reached, type Pin } from './git-pins.js';
 import { noteReached } from './deps.js';
 import { ImportFailed, storeTakenIn } from './store-import.js';
 import { commonNamed, layingOut, layOut, markLaying, ownStoreOf } from './checkout-common.js';
-export { pinnedGitdir, pinnedDirs, pinOf } from './git-pins.js';
+export { pinnedGitdir, pinnedDirs } from './git-pins.js';
 
 /** The most of a listing of a checkout's files git writes, read on the process thread where only the records a caller
  *  keeps cross (`Io.keep`): about a hundred bytes a file, so some ten million files. */

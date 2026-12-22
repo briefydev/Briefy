@@ -33,7 +33,7 @@ const cut = async (): Promise<{ readonly repo: string; readonly checkout: string
   const repo = await tempRepo();
   const checkout = join(await tempDir(), 'room-1');
   gitIn(repo, ['worktree', 'add', '-q', '--detach', checkout]);
-  pinFromRepo(checkout, repo);
+  expect((await pinFromRepo(checkout, repo)).ok).toBe(true);
   return { repo, checkout, home: await tempDir() };
 };
 
