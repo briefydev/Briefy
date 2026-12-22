@@ -1,5 +1,5 @@
 // What a task is called where a person and a tool both read it (§5): Conventional Branch — `<type>/<slug>`, a few
-// words a developer would have typed (`feat/orders-page`), under a goal as much as alone. The owner, 2026-09-26: the
+// words of its line (`feat/build-orders-page`), under a goal as much as alone. The owner, 2026-09-26: the
 // goal-nested `feat/build-admin-dashboard-web-app-from/build-orders-page-status-tabs-table-mock` "looks bot created".
 // Briefy's own `briefy/*` namespace is left to the warm slots, which hold no work.
 //
@@ -15,42 +15,26 @@ const CLAUSE_WORDS = 2;
 /** Where a line's head clause ends — what is built, before the detail of how: `Build Orders page with status tabs`
  *  is `Build Orders page`. */
 const CLAUSE = /[:;,(—–]|\s(?:with|using|via|including|that|which|so that)\s/iu;
-/** The verbs `feat/` already says: `add dark mode` is `feat/dark-mode`. */
-const MAKES: ReadonlySet<string> = new Set(['add', 'build', 'create', 'implement', 'make', 'introduce', 'write']);
-
 /** The types every team template already assumes. `chore` is the catch-all the convention itself gives, and the
  *  four modes that produce no commit land there: a branch is still cut for them (the checkout needs one), and it
  *  says plainly that nothing about the product changed on it. */
 export type BranchType = 'feat' | 'fix' | 'refactor' | 'docs' | 'test' | 'chore';
 
-
-/** The verb the developer actually wrote, when it names a type the convention has a word for. Only `implement`
- *  reaches here — the other four modes commit nothing — so this is asking "what kind of change", never "is this
- *  work": `fix` beats `refactor` beats `docs` beats `test`, first match wins, and anything else is a feature. */
-const VERBS: readonly (readonly [BranchType, RegExp])[] = [
-  ['fix', /\b(fix|fixes|repair|bug|bugs|broken|crash|crashes|regression|hotfix|patch)\b/iu],
-  ['refactor', /\b(refactor|rewrite|rename|migrate|tidy|simplify|extract|inline|dedupe|restructure|clean up)\b/iu],
-  ['docs', /\b(docs?|document|documents|documentation|readme|changelog|comment|comments)\b/iu],
-  ['test', /\b(tests?|spec|specs|coverage|fixtures?)\b/iu],
-];
+/** The type as the line itself names it, in the convention's own spelling: `fix: login redirect`, `docs(api): …`. */
+const TYPED = /^(feat|fix|refactor|docs|test|chore)(?:\([^)\n]*\))?!?:/u;
+const TYPES: Readonly<Record<string, BranchType>> = { feat: 'feat', fix: 'fix', refactor: 'refactor', docs: 'docs', test: 'test', chore: 'chore' };
 
 /** The grammar a branch name can drop without losing the sentence. Deliberately **not** `contentWords`: that one
  *  answers "which words are worth searching memory with" and throws away everything under four letters, which
  *  turns `add dark mode` into `mode`. A person reading `git branch` wants the short words back. */
 const SKIP: ReadonlySet<string> = new Set(['a', 'an', 'the', 'to', 'of', 'for', 'in', 'on', 'at', 'by', 'it', 'its', 'is', 'be', 'and', 'or', 'that', 'this', 'with', 'please', 'can', 'you', 'we', 'i', 'my', 'our', 'me', 'so', 'then']);
 
-/** How many words of the line say what kind of change it is (T66 row 4). The whole line said `docs/` for "add a
- *  truncate helper, a CLI and a README line": the kind is the line's head — its verb and its object — and a
- *  README named at the tail is one part of a feature. Grammar words do not count toward it (`SKIP`, above). */
-const HEAD_WORDS = 3;
-
-/** The five modes are the compiler's (`intent.ts`); the six types are the convention's. A mode that writes code
- *  asks the line's head which kind of change it is; a mode that does not is a chore whatever the line says. */
-export const typeOf = (mode: Mode, line: string): BranchType => {
+/** The five modes are the compiler's (`intent.ts`); the six types are the convention's. A mode that writes no code is
+ *  a chore whatever the line says. One that does is the type its filer gave or its line names in the convention's
+ *  spelling, and a feature where neither says: the kind of change is never read off the words of the task. */
+export const typeOf = (mode: Mode, line: string, given?: BranchType): BranchType => {
   if (mode !== 'implement') return 'chore';
-  const words = (line.split('\n')[0] ?? '').split(/\s+/u).filter((w) => w !== '' && !SKIP.has(w.toLowerCase()));
-  const head = words.slice(0, HEAD_WORDS).join(' ');
-  return VERBS.find(([, re]) => re.test(head))?.[0] ?? 'feat';
+  return given ?? TYPES[TYPED.exec(line)?.[1] ?? ''] ?? 'feat';
 };
 
 /** The line's words, ASCII, the grammar dropped. */
@@ -84,17 +68,17 @@ export const slugOf = (line: string): string => {
 };
 
 /** `subject`: the words that name the work, where the line opens on Briefy's framing instead — a fix's `Fix what the
- *  review of task #7 found` named every fix `fix/what-review-task` (S27). The kind is still read off the line. */
-export type BranchInput = { readonly mode: Mode; readonly line: string; readonly subject?: string | undefined };
+ *  review of task #7 found` named every fix `fix/what-review-task` (S27). `type`: the kind of change, where the filer
+ *  knows it: a fix Briefy filed against a task is a fix by that relation. */
+export type BranchInput = { readonly mode: Mode; readonly line: string; readonly subject?: string | undefined; readonly type?: BranchType | undefined };
 
-/** `fix/login-redirect`, `feat/dark-mode`. The type's own word is not repeated in the slug, and nor is a verb the
- *  type already says — `fix/fix-login-redirect` and `feat/add-dark-mode` are how a tool writes it, not a person. */
-export const branchOf = ({ mode, line, subject }: BranchInput): string => {
-  const type = typeOf(mode, line);
+/** `fix/login-redirect`, `feat/add-dark-mode`. The type's own word is not repeated at the head of the slug:
+ *  `fix: login redirect` is `fix/login-redirect`, never `fix/fix-login-redirect`. */
+export const branchOf = ({ mode, line, subject, type: given }: BranchInput): string => {
+  const type = typeOf(mode, line, given);
   const slug = slugOf(subject ?? line);
   const [lead = '', ...rest] = slug.split('-');
-  const said = lead === type || (type === 'feat' && MAKES.has(lead));
-  return `${type}/${said && rest.length > 0 ? rest.join('-') : slug}`;
+  return `${type}/${lead === type && rest.length > 0 ? rest.join('-') : slug}`;
 };
 
 /** The branch a goal's tasks fork from and land on, named as any work is (`feat/checkout-flow`, `fix/login-redirect`):

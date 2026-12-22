@@ -24,7 +24,7 @@ import { paths } from '../core/paths.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { taskRows, type IssueRef, type Store, type TaskRow } from '../memory/store.js';
 import { compileMemory } from '../memory/compile.js';
-import { branchOf } from '../core/branch.js';
+import { branchOf, type BranchInput } from '../core/branch.js';
 import { fixesWhat } from './fix-line.js';
 import type { Mode } from '../core/intent.js';
 
@@ -161,17 +161,20 @@ export const identify = (of: { readonly store: Store; readonly repo: string }, s
   const brief = briefId(hash);
   const branch = had?.branch ?? '';
   if (branch !== '') return { branch, brief, ...hashes };
-  return { branch: branchOf({ mode: s.mode, line: s.line, subject: subjectOf(of.store, s.taskId) }), brief, ...hashes };
+  return { branch: branchOf({ mode: s.mode, line: s.line, ...namedFor(of.store, s.taskId) }), brief, ...hashes };
 };
 
-/** What a fix's branch is named for: the task it fixes (S27). Its own line opens on Briefy's words, the same for every
- *  fix. **And what a review or a plan Briefy filed is named for: the work it reads** (the first-run walk, 2026-11-28).
- *  Their lines are Briefy's own prompts, so seven reviews were cut `chore/are-reviewing-change…` — "You are reviewing a
- *  change" — and a plan `chore/split-goal-into-most`. Undefined for any other task, whose own line names its work. */
-const subjectOf = (store: Pick<Store, 'tasks' | 'goal'>, taskId: string): string | undefined => {
+/** What a fix's branch is named for: the task it fixes (S27), and a fix by that relation, never by its words. Its own
+ *  line opens on Briefy's words, the same for every fix. **And what a review or a plan Briefy filed is named for: the
+ *  work it reads** (the first-run walk, 2026-11-28). Their lines are Briefy's own prompts, so seven reviews were cut
+ *  `chore/are-reviewing-change…` — "You are reviewing a change" — and a plan `chore/split-goal-into-most`. Nothing for
+ *  any other task, whose own line names its work. */
+const namedFor = (store: Pick<Store, 'tasks' | 'goal'>, taskId: string): Pick<BranchInput, 'subject' | 'type'> => {
   const rows = taskRows(store);
   const row = rows.find((r) => r.id === taskId);
-  return row === undefined ? undefined : fixesWhat(rows, row)?.brief ?? readsWhat(store, rows, row);
+  const fixed = row === undefined ? null : fixesWhat(rows, row);
+  if (row === undefined || fixed !== null) return fixed === null ? {} : { subject: fixed.brief, type: 'fix' };
+  return { subject: readsWhat(store, rows, row) };
 };
 const READS: Readonly<Record<string, string>> = { review: 'review', investigate: 'plan' };
 /** `review <the task it reads>`, `plan <the goal it plans>`: for a row that reads another's work, never one you typed. */
