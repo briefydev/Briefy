@@ -283,6 +283,11 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
 
   it('reports a failed boot preference write and boots with the last durable choices', async () => {
     const seed = { ...configFile.DEFAULT_CONFIG, nativeCodex: { ...configFile.DEFAULT_CONFIG.nativeCodex, enabled: true } };
+    // A home's first start reads the config once more, to move the old dialog's rules under the limit in force
+    // (`memory/dialog-rules.ts`). This is a start after it.
+    const first = await bootShared({ cwd: process.cwd(), db: ':memory:', auth: NO_AUTH, workers: 'none' });
+    if (!first.ok) throw new Error(first.error);
+    await first.value.close();
     const read = vi.spyOn(configFile, 'readConfig').mockResolvedValue(seed);
     const write = vi.spyOn(configFile, 'writeConfig').mockResolvedValue({ ok: false, error: 'read-only home' });
     const log = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
