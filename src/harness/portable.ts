@@ -6,20 +6,12 @@ import { z } from 'zod';
 import type { EventBus } from '../core/events.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { createCurator } from '../memory/curator.js';
-import { memoryKind } from '../memory/kinds.js';
+import { memoryKind, proposalSchema } from '../memory/kinds.js';
 import type { Store } from '../memory/store.js';
 import { listMemories } from '../memory/view.js';
 
-const line = z.object({
-  kind: memoryKind,
-  text: z.string().min(1),
-  tags: z.array(z.string()).default([]),
-  source: z.string().default('import'),
-  provenance: z.enum(['user', 'worker', 'scan', 'curator']).default('user'),
-  confidence: z.number().min(0).max(1).default(1),
-  repo: z.string().nullable().default(null),
-  why: z.string().default(''),
-});
+/** A memory as the curator is proposed one, with the kind it was kept as and the repo it holds in. */
+const line = proposalSchema.pick({ text: true, tags: true, provenance: true, confidence: true, why: true }).extend({ kind: memoryKind, source: z.string().default('import'), repo: z.string().nullable().default(null) });
 
 export type Portable = z.infer<typeof line>;
 

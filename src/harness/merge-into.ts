@@ -4,16 +4,12 @@
 // instead of stopping, or landing on whatever branch you happen to stand on.
 //
 // One move that never leaves a half-landed branch: the merge is written as a tree (`git merge-tree --write-tree`), made a
-// commit on dev — a squash keeps dev its one parent, a merge adds the branch — held to the repo's own gate in a checkout of
-// its own (`merge-after.ts ranIn`, the gate every merge already meets), and only then does dev move, by compare-and-swap,
-// so a dev that moved meanwhile is never overwritten. What it cannot do without your checkout it says, with the way there:
+// commit on dev, held to the repo's own gate (`merge-after.ts ranIn`), and only then does dev move, by compare-and-swap. What it cannot do without your checkout it says, with the way there:
 // a rebase, a conflict, and a branch that changes `.briefy.json`, whose change to the team's gate is weighed in your
 // checkout (`declared-ratchet.ts`).
 //
-// **The merge in your checkout is made the same way round** (S121, the owner, 2026-10-15): `/merge 279` merged into main,
-// the gate's test check went red on it, and the revert left merge 1cf3348e and revert bff27488 in main's history. Now the
-// merge is made in a trial — a throwaway checkout of your branch's tip (`throwaway.ts checkoutAt`) — held to the gate
-// there, and your branch moves up to it, fast-forward, only once it is green: a red one leaves main where it was.
+// **The merge in your checkout is made the same way round**: in a trial — a throwaway checkout of your branch's tip
+// (`throwaway.ts checkoutAt`) — held to the gate there, and your branch moves up to it, fast-forward, only once it is green.
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { MergeWay } from '../core/prefer.js';
 import { settingIn } from '../core/setting.js';
@@ -25,6 +21,8 @@ import { checksLine, gatedRecord, ranIn, type Gated } from './merge-after.js';
 import { toQueue } from './merge-queue.js';
 import { checkoutAt } from './throwaway.js';
 import { writeTaskBriefAt } from '../workers/rules-files.js';
+import { secretLanding } from '../workers/landed-secrets.js';
+import { secretsHidden } from '../providers/keys.js';
 import { landWork, wayFor, worded, type Gits, type Landable, type Landed } from './merge-way.js';
 
 type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
@@ -55,7 +53,7 @@ type Placed = Landed & { readonly sha: string; readonly line: string; readonly g
  *  uncredited`); '' where it did not. */
 export type Landed2 = Placed & { readonly omitted: string };
 
-/** **The merge, held to the gate before `into` moves** (S121): the repo's own checks as `into` declared them at `tip` — never
+/** **The merge, held to the gate before `into` moves** (S121): a secret it would land (`landed-secrets.ts`), the repo's own checks as `into` declared them at `tip` — never
  *  the ones the branch brought — on the merge `sha` (`merge-after.ts ranIn`), then what holds it back now, and only then
  *  `move`. A red check or a blocker leaves `into` where it was; nothing is reverted, because nothing landed. Green, the gate's
  *  line and its record of the commit it vouched for (`merge-after.ts gatedRecord`, S2) — none where no check ran.
@@ -65,6 +63,8 @@ export type Landed2 = Placed & { readonly omitted: string };
  *  ~15, and its only two reds that day were timeouts. Queued, the trial merge (a conflict) and the blockers (`still`) still
  *  hold it, as a merge queue's entry needs its branch's checks and no more; the gate is the queue's. */
 const gated = async (git: Git, repo: string, g: { readonly label: string; readonly into: string; readonly tip: string; readonly sha: string; readonly still: Still; readonly queued: boolean; readonly move: () => Promise<Result<string, string>> }): Promise<Result<{ readonly line: string; readonly gated: Gated | undefined }, string>> => {
+  const secret = await secretLanding(git, repo, [`${g.tip}..${g.sha}`]);
+  if (secret !== null) return err(`${g.label} did not merge into ${g.into}: ${secret}; nothing landed`);
   const contract = g.queued ? null : await declaredChecks(repo, g.tip);
   const ran = contract === null || contract.checks.length === 0 ? [] : await ranIn(git, repo, { sha: g.sha, from: g.tip, checks: contract.checks });
   // Only the checks the project declared run here, and a red one holds the merge back.
@@ -181,7 +181,7 @@ export const landWhere = async (o: { readonly gits: Gits; readonly repo: string;
   const credit = await creditOf(o.repo);
   const carried = way === 'squash' ? await carriedTrailers(o.gits.repo, o.repo, `${o.into ?? 'HEAD'}..${row.branch}`) : ok<readonly string[]>([]);
   if (!carried.ok) return err(`${row.label} did not merge: its commits could not be read for the co-authors a squash keeps — ${carried.error.trim()}`);
-  const message = withCredit(withTrailers(o.message, carried.value), credit);
+  const message = secretsHidden(withCredit(withTrailers(o.message, carried.value), credit));
   const landed = o.into === null ? await landHere(o.gits, o.repo, row, { message, preferred, still: o.still, queue }) : await landElsewhere(o.gits.repo, o.repo, { branch: row.branch, id: row.id, label: row.label, into: o.into, way, message, still: o.still, queue, brief: row.brief ?? null });
   return landed.ok ? ok({ ...landed.value, omitted: uncredited(credit) }) : landed;
 };

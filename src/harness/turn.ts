@@ -8,7 +8,8 @@ import type { EventBus, Stamped, TurnKind } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { tryAgain, type Fault } from '../core/fault.js';
 import type { ChatMessage, ChatRequest, Finish, Image, Provider, Reading, ReplayBlock, StreamEvent, ToolCall, Usage } from '../providers/types.js';
-import { bareModel, shortOf } from '../providers/models.js';
+import { bareModel, CAPPED, shortOf } from '../providers/models.js';
+import { WAITS_FOR_MODEL, type ModelTurn } from '../providers/model-turns.js';
 import { addUsage, EMPTY_USAGE } from '../providers/types.js';
 import { CANCELLED, type Dispatcher } from './dispatch.js';
 import { receiptOf, receiptWatch, type Receipt } from './turn-checked.js';
@@ -19,9 +20,8 @@ import { fuller, shownLess } from '../workers/mask.js';
 
 /** What a turn the person stopped (Esc, or the next line taking over) ends as. */
 export const STOPPED = 'stopped — you interrupted it';
-/** What a turn ends as when Briefy itself stops or restarts under it (`front.ts close`): said as a stop, with what it had
- *  done, never as the provider's own "The installed CLI chat is closed." that a restart used to leave on the screen
- *  (owner's walk, 2026-12-04). */
+/** What a turn ends as when Briefy itself stops or restarts under it (`front.ts close`): a stop, with what it had done,
+ *  never the provider's own words for a closed session. */
 export const SHUT_UNDER = 'stopped — Briefy stopped or restarted while it was answering; send the line again';
 
 export type TurnOptions = {
@@ -56,6 +56,8 @@ export type TurnOptions = {
   readonly held?: (u: Usage) => number;
   /** The folder whose declared checks say which shell line was a test run, for the receipt (`turn-checked.ts`). */
   readonly cwd?: string;
+  /** The conversation's turn on the model (`model-turns.ts`), held past this turn for its restart account: waited for here. */
+  readonly turn?: ModelTurn;
 };
 
 export type TurnResult = {
@@ -77,26 +79,15 @@ type Round = { readonly text: string; readonly calls: readonly ToolCall[]; reado
 /** The clock is per round, not per turn: a permission card answered slowly must not abort the next round. */
 const clockMs = (t: TurnOptions): number => (t.provider.toolMode === 'managed' ? LATENCY.managedRoundTimeoutMs : LATENCY.turnTimeoutMs);
 type Clock = { readonly signal: AbortSignal; readonly heard: () => void; readonly stop: () => void };
-/** **A managed round's clock is a silence** (2026-10-15): that round is the vendor's whole tool loop, so a change the
- *  chat makes itself is one round, and a fixed ten minutes cut 5 of the 8 hard tasks at 601 s, two with the work right
- *  (E162 L3). Each event starts it again; a card nobody answers, or a loop that says nothing, still ends at ten
- *  minutes, never sooner than before. A round of ours is one model call, and its clock is a silence too (2026-12-15): a fixed
- *  ninety seconds cut a long answer while its words were still coming. */
+/** **A round's clock is a silence**: each event starts it again, so a managed round (the vendor's whole tool loop) or a
+ *  long answer still coming is never cut, while a card nobody answers or a loop that says nothing still ends at the limit. */
 const roundClock = (t: TurnOptions): Clock => {
   const own = new AbortController();
   // Unref'd as `AbortSignal.timeout`'s is: a pending clock never keeps a process alive.
-  const arm = (): ReturnType<typeof setTimeout> =>
-    setTimeout(() => {
-      own.abort(new DOMException('The operation timed out.', 'TimeoutError'));
-    }, clockMs(t)).unref();
+  const arm = (): ReturnType<typeof setTimeout> => setTimeout(() => { own.abort(new DOMException('The operation timed out.', 'TimeoutError')); }, clockMs(t)).unref();
   let timer = arm();
-  const stop = (): void => {
-    clearTimeout(timer);
-  };
-  const heard = (): void => {
-    stop();
-    timer = arm();
-  };
+  const stop = (): void => { clearTimeout(timer); };
+  const heard = (): void => { stop(); timer = arm(); };
   return { signal: t.signal ? AbortSignal.any([own.signal, t.signal]) : own.signal, heard, stop };
 };
 
@@ -237,6 +228,13 @@ const asKept = (t: TurnOptions, all: readonly ChatMessage[], asked: number): Cha
   all.map((m, i): ChatMessage => (i === asked && m.role === 'user' ? { role: 'user', content: t.input } : m.role === 'assistant' ? { role: 'assistant', content: m.content, toolCalls: m.toolCalls } : m));
 /** Asked once of a chat answer that came back with no words (the owner, 2026-12-13: sixteen reads, then nothing). */
 const NO_WORDS: ChatMessage = { role: 'user', content: 'Your last reply had no words, so the user sees no answer. Give the answer now, from what you found, or go on with the work.' };
+/** Asked once a turn of an answer that stopped at its output cap (`models.ts roundRoom`), the stop said where the answer is. */
+const GO_ON: ChatMessage = { role: 'user', content: CAPPED.told };
+const goesOn = (t: TurnOptions, r: Round, messages: readonly ChatMessage[]): readonly ChatMessage[] => {
+  if (r.finish !== 'length') return [];
+  t.bus.emit({ type: 'turn.unmodeled', turnId: t.turnId, kind: 'output cap', text: CAPPED.said(t.provider.outputCap?.({ ...t.request, messages }) ?? t.request.maxOutputTokens) });
+  return messages.slice(t.history.length).includes(GO_ON) ? [] : [GO_ON];
+};
 /** Where a round that failed stood: what it was sent, what the vendor had taken before it, and the words it got out. */
 type Cut = { readonly messages: readonly ChatMessage[]; readonly taken: readonly ChatMessage[]; readonly asked: number; readonly text: string };
 /** **A turn cut short is still part of the conversation**: its line, its calls and what they found stay for the next
@@ -350,7 +348,7 @@ const heardSince = (t: TurnOptions, cards: HeldByCards): readonly ChatMessage[] 
 const another = async (t: TurnOptions, r: Round, messages: readonly ChatMessage[], cards: HeldByCards): Promise<ChatMessage[] | null> => {
   if (t.provider.toolMode !== 'dispatch') return null;
   await cards.next();
-  const lines = [...cards.since().map((content) => ({ role: 'user' as const, content })), ...saidSince(t)];
+  const lines = [...cards.since().map((content) => ({ role: 'user' as const, content })), ...saidSince(t), ...goesOn(t, r, messages)];
   if (lines.length > 0) return [...messages, ...(r.text.trim() === '' ? [] : [{ role: 'assistant' as const, content: r.text, toolCalls: [] }]), ...lines];
   return r.text.trim() === '' && t.kind === 'chat' && !messages.slice(t.history.length).includes(NO_WORDS) ? [...messages, NO_WORDS] : null;
 };
@@ -367,7 +365,6 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
   const started = performance.now();
   let ttftMs: number | null = null;
   const onFirstToken = (): void => { ttftMs ??= performance.now() - started; };
-  t.bus.emit(startedOf(t));
   const asked = t.history.length;
   let messages: ChatMessage[] = [...t.history, lineOf(t)];
   // The model requests the turn made, or null where its path does not say (a vendor loop that reports none).
@@ -410,9 +407,9 @@ export const runTurn = async (t: TurnOptions): Promise<Result<TurnResult, string
   const calls = ranOf(t);
   const checked = receiptWatch(t.bus, t.turnId, t.cwd === undefined ? undefined : declaredChecks(t.cwd, 'HEAD').then((d) => d.checks));
   try {
+    t.bus.emit(startedOf(t));
+    if (t.turn?.busy === true) t.bus.emit({ type: 'turn.doing', turnId: t.turnId, text: `${t.request.model}: ${WAITS_FOR_MODEL}` });
+    await t.turn?.taken;
     return await turnOf(t, calls.ran, calls.open, checked.take);
-  } finally {
-    calls.off();
-    checked.off();
-  }
+  } finally { calls.off(); checked.off(); }
 };

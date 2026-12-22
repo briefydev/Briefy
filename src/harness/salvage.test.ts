@@ -1,12 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { err, ok } from '../core/result.js';
 import { commitFiles, fixtureRepo, gitIn, headSha } from '../workers/fixture.js';
+import { ownHomeEach } from '../workers/home-fixture.js';
 import { emptyReport, NO_REPORT } from '../workers/report.js';
 import { changesOf, keep, keptLine, keptOn, salvaged } from './salvage.js';
+import { createAsker } from './ask.js';
+import { createBus } from '../core/events.js';
+import { useKeptOut } from '../core/secrets.js';
+import { git } from '../core/git-output.js';
+import { secretLanding } from '../workers/landed-secrets.js';
 
+// A yes said here is kept in a home of this file's own, so it passes no other file's landing.
+ownHomeEach();
 
 describe('salvaged', () => {
   it('a session that committed but sent no report is handed to the verifier with every changed path', async () => {
@@ -46,6 +54,13 @@ const leftWith = async (files: Readonly<Record<string, string>>): Promise<{ read
   gitIn(cwd, ['checkout', '-q', '--detach']);
   for (const [path, text] of Object.entries(files)) writeFileSync(join(cwd, path), text);
   return { cwd, base };
+};
+
+/** An asker that answers every card `answer` at once, and the cards it was shown. */
+const answering = (answer: string): { readonly asker: ReturnType<typeof createAsker>; readonly cards: string[] } => {
+  const bus = createBus(), asker = createAsker(bus), cards: string[] = [];
+  bus.subscribe((e) => { if (e.type === 'question.asked') { cards.push(`${e.text} [${e.options.join('|')}]`); asker.answer(e.questionId, answer, 'owner'); } });
+  return { asker, cards };
 };
 
 describe('keep', () => {
@@ -109,7 +124,7 @@ describe('keep', () => {
     gitIn(cwd, ['add', '.env']);
     expect((await keep(cwd, '7')).ok).toBe(true);
     expect(gitIn(cwd, ['show', '--name-only', '--format=', 'HEAD'])).toBe('a.txt');
-    expect(gitIn(cwd, ['log', '-1', '--format=%B'])).toContain('Left in the worktree as secrets by their names: .env, server.key, test-credentials.json.');
+    expect(gitIn(cwd, ['log', '-1', '--format=%B'])).toContain('Left in the worktree as secrets: .env (named as secrets are), server.key (named as secrets are), test-credentials.json (named as secrets are).');
     expect(gitIn(cwd, ['show', ':.env'])).toBe('PORT=1');
     vi.stubEnv('OPENAI_API_KEY', 'sk-held-key-value-0123456789');
     try {
@@ -117,7 +132,100 @@ describe('keep', () => {
       const kept = await keep(held.cwd, '7');
       expect([kept, headSha(held.cwd)]).toEqual([err('config.txt holds a key Briefy holds, so nothing is committed: take the key out and read it from the environment'), held.base]);
       expect(keptLine(kept)).toContain('config.txt holds a key Briefy holds');
+      // Named as a secret, it stays out whatever the card would say, and the rest is kept.
+      const yes = answering('commit'), named = await leftWith({ 'a.txt': 'a2\n', '.env': 'KEY=sk-held-key-value-0123456789\n' });
+      const ended = await keptOn(err('exit 143'), { cwd: named.cwd, taskId: '7', died: true, byYou: new Map(), asker: yes.asker });
+      expect([yes.cards, gitIn(named.cwd, ['show', '--name-only', '--format=', 'HEAD']), ended]).toEqual([
+        [], 'a.txt', err(`exit 143 — its uncommitted work is kept as ${headSha(named.cwd).slice(0, 8)} on its branch — left uncommitted in its worktree as secrets: .env (holds a key Briefy holds)`),
+      ]);
     } finally { vi.unstubAllEnvs(); }
+  });
+  // The card can be up for minutes while the worker still writes: what it cleared before is read again once it is answered.
+  it('reads the rest again once its card is answered, and leaves out unasked a file that took a secret meanwhile', async () => {
+    const bus = createBus(), asker = createAsker(bus), { cwd } = await leftWith({ 'a.txt': 'a2\n', 'notes.md': 'plain\n', '.env': 'PORT=1\n' });
+    bus.subscribe((e) => { if (e.type === 'question.asked') { writeFileSync(join(cwd, 'notes.md'), `plain\nghp_${'c'.repeat(36)}\n`); asker.answer(e.questionId, 'leave out', 'owner'); } });
+    const ended = await keptOn(err('exit 143'), { cwd, taskId: '7', died: true, byYou: new Map(), asker });
+    expect([gitIn(cwd, ['show', '--name-only', '--format=', 'HEAD']), ended]).toEqual([
+      'a.txt', err(`exit 143 — its uncommitted work is kept as ${headSha(cwd).slice(0, 8)} on its branch — left uncommitted in its worktree as secrets: .env (named as secrets are), notes.md (holds a credential in its vendor’s format)`),
+    ]);
+  });
+  // A file named like a secret was left out with no way to say yes, and a dead worker that changed only such files
+  // ended with nothing said of them.
+  it('asks before committing a secret-named file, commits it on a yes, and names it in the end note otherwise', async () => {
+    const yes = answering('commit'), both = await leftWith({ 'a.txt': 'a2\n', '.env': 'PORT=1\n' });
+    const kept = await keptOn(err('exit 143'), { cwd: both.cwd, taskId: '7', died: true, byYou: new Map(), asker: yes.asker });
+    expect([yes.cards, gitIn(both.cwd, ['show', '--name-only', '--format=', 'HEAD']).split('\n').sort(), kept]).toEqual([
+      ['This task’s commit leaves out .env (named as secrets are). Commit it too? [leave out|commit]'], ['.env', 'a.txt'], err(`exit 143 — its uncommitted work is kept as ${headSha(both.cwd).slice(0, 8)} on its branch`),
+    ]);
+    const no = answering('leave out'), only = await leftWith({ '.env': 'PORT=1\n', 'id_rsa': 'key\n' });
+    const ended = await keptOn(err('exit 143'), { cwd: only.cwd, taskId: '7', died: true, byYou: new Map(), asker: no.asker });
+    expect([no.cards.length, headSha(only.cwd), ended]).toEqual([1, only.base, err('exit 143 — left uncommitted in its worktree as secrets: .env (named as secrets are), id_rsa (named as secrets are)')]);
+    const nobody = answering('commit'), unasked = await leftWith({ '.env': 'PORT=1\n' });
+    const quiet = await keptOn(err('exit 143'), { cwd: unasked.cwd, taskId: '7', died: true, byYou: new Map(), asker: nobody.asker, nobodyAsked: () => true });
+    expect([nobody.cards, headSha(unasked.cwd), quiet]).toEqual([[], unasked.base, err('exit 143 — left uncommitted in its worktree as secrets: .env (named as secrets are)')]);
+  });
+  // `git rm --cached .env` shows the file as deleted while it stays on disk: only a file gone from the worktree is a
+  // removal kept unasked.
+  it('keeps a secret-named file’s removal unasked only where it is gone from the worktree', async () => {
+    const tracked = async (): Promise<{ readonly cwd: string; readonly base: string }> => {
+      const { cwd } = await leftWith({});
+      await commitFiles(cwd, { '.env': 'X=1\n' }, 'Track the env');
+      writeFileSync(join(cwd, 'a.txt'), 'a2\n');
+      return { cwd, base: headSha(cwd) };
+    };
+    const asked = answering('commit');
+    const removed = await tracked();
+    rmSync(join(removed.cwd, '.env'));
+    await keptOn(err('exit 143'), { cwd: removed.cwd, taskId: '7', died: true, byYou: new Map(), asker: asked.asker });
+    expect([asked.cards, gitIn(removed.cwd, ['show', '--name-status', '--format=', 'HEAD']).split('\n').sort()]).toEqual([[], ['D\t.env', 'M\ta.txt']]);
+    // Staged new and then gone from disk: nothing of it is committed, its staged bytes least of all.
+    const staged = await leftWith({ 'a.txt': 'a2\n' });
+    writeFileSync(join(staged.cwd, '.env'), 'X=supersecret\n');
+    gitIn(staged.cwd, ['add', '.env']);
+    rmSync(join(staged.cwd, '.env'));
+    await keptOn(err('exit 143'), { cwd: staged.cwd, taskId: '7', died: true, byYou: new Map(), asker: asked.asker });
+    expect([asked.cards, gitIn(staged.cwd, ['show', '--name-status', '--format=', 'HEAD'])]).toEqual([[], 'M\ta.txt']);
+    for (const ignored of [false, true]) {
+      const untracked = await tracked();
+      gitIn(untracked.cwd, ['rm', '--cached', '-q', '.env']);
+      writeFileSync(join(untracked.cwd, '.env'), 'X=supersecret\n');
+      if (ignored) writeFileSync(join(untracked.cwd, '.gitignore'), 'ignored.log\n.env\n');
+      const ended = await keptOn(err('exit 143'), { cwd: untracked.cwd, taskId: '7', died: true, byYou: new Map() });
+      expect([ended.ok ? '' : ended.error, gitIn(untracked.cwd, ['show', 'HEAD:.env']), gitIn(untracked.cwd, ['show', 'HEAD:a.txt'])]).toEqual([
+        `exit 143 — its uncommitted work is kept as ${headSha(untracked.cwd).slice(0, 8)} on its branch — left uncommitted in its worktree as secrets: .env (named as secrets are)`, 'X=1', 'a2',
+      ]);
+    }
+  });
+  it('keeps nothing where the task is stopped while its card is up', async () => {
+    const bus = createBus(), asker = createAsker(bus), byYou = new Map<string, string>();
+    bus.subscribe((e) => { if (e.type === 'question.asked') { byYou.set('7', 'killed by you'); asker.withdraw('7', 'stopped'); } });
+    const { cwd, base } = await leftWith({ 'a.txt': 'a2\n', '.env': 'PORT=1\n' });
+    expect([await keptOn(err('exit 143'), { cwd, taskId: '7', died: true, byYou, asker }), headSha(cwd)]).toEqual([err('exit 143'), base]);
+  });
+  it('asks before committing a file of any name that holds a credential in its vendor’s format', async () => {
+    const no = answering('leave out'), left = await leftWith({ 'a.txt': 'a2\n', 'deploy.sh': `export GH=ghp_${'c'.repeat(36)}\n` });
+    await keptOn(err('exit 143'), { cwd: left.cwd, taskId: '7', died: true, byYou: new Map(), asker: no.asker });
+    expect([no.cards, gitIn(left.cwd, ['show', '--name-only', '--format=', 'HEAD'])]).toEqual([['This task’s commit leaves out deploy.sh (holds a credential in its vendor’s format). Commit it too? [leave out|commit]'], 'a.txt']);
+  });
+  it('asks before committing a file of any name that holds a value no worker is given, and leaves it out unasked', async () => {
+    const value = 'kept-out-fixture-value-0123456789';
+    useKeptOut([{ said: 'the value of DB_PASSWORD', value }]);
+    try {
+      const yes = answering('commit'), asked = await leftWith({ 'a.txt': 'a2\n', 'config.yml': `password: ${value}\n` });
+      await keptOn(err('exit 143'), { cwd: asked.cwd, taskId: '7', died: true, byYou: new Map(), asker: yes.asker });
+      expect([yes.cards, gitIn(asked.cwd, ['show', '--name-only', '--format=', 'HEAD']).split('\n').sort()]).toEqual([
+        ['This task’s commit leaves out config.yml (holds a value of your environment no worker is given). Commit it too? [leave out|commit]'], ['a.txt', 'config.yml'],
+      ]);
+      // The yes lands with the task, for that file as it was asked about alone: a change to it after is read again.
+      expect(await secretLanding(git, asked.cwd, [`${asked.base}..HEAD`])).toBeNull();
+      await commitFiles(asked.cwd, { 'config.yml': `password: ${value}\nreplica: ${value}\n` }, 'Add a replica');
+      expect(await secretLanding(git, asked.cwd, [`${asked.base}..HEAD`])).toBe(`config.yml in ${gitIn(asked.cwd, ['rev-parse', '--short', 'HEAD'])} holds a secret Briefy knows or a credential in its vendor’s format — take it out of the commits, or land them yourself`);
+      const unasked = await leftWith({ 'a.txt': 'a2\n', 'config.yml': `password: ${value}\n` });
+      const ended = await keptOn(err('exit 143'), { cwd: unasked.cwd, taskId: '7', died: true, byYou: new Map() });
+      expect([gitIn(unasked.cwd, ['show', '--name-only', '--format=', 'HEAD']), ended.ok ? '' : ended.error]).toEqual([
+        'a.txt', `exit 143 — its uncommitted work is kept as ${headSha(unasked.cwd).slice(0, 8)} on its branch — left uncommitted in its worktree as secrets: config.yml (holds a value of your environment no worker is given)`,
+      ]);
+    } finally { useKeptOut([]); }
   });
   it('keeps both sides of a rename', async () => {
     const { cwd } = await leftWith({});

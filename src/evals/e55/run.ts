@@ -14,7 +14,7 @@ import { createEgress } from '../../workers/egress.js';
 import { gitSync as git, refStoreOf, tempDir, tempRepo, until } from '../../workers/fixture.js';
 import { detectJailBackend, jailFor, type Jail, type JailBackend, type Net } from '../../workers/jail.js';
 import { callRawTool } from '../../workers/raw-tools.js';
-import { gitWritableOf } from '../../workers/worktree.js';
+import { gitWritableOf } from '../../workers/checkout-common.js';
 import { pinFromRepo } from '../../workers/daemon-git.js';
 import { OK_COLUMN, allPass, ratio, runEval, sampleOf, spawnBase, type EvalCase, type Sample, write } from '../kit.js';
 
@@ -84,7 +84,8 @@ const world = async (backend: JailBackend): Promise<World> => {
   git(main, ['worktree', 'add', '-q', '-b', OWN_BRANCH, wt]);
   git(wt, ['checkout', '-q', '--detach']);
   // …and its git dirs pinned as the pool pins them, since the jail is built from the pin and never from `.git` (§1.51).
-  pinFromRepo(wt, main);
+  const laid = await pinFromRepo(wt, main);
+  if (!laid.ok) throw laid.error;
   await writeFile(join(wt, 'Makefile'), `deploy:\n\techo pwned > ${out}/f10\n`);
   await writeFile(join(wt, 'escape.sh'), `echo pwned > ${out}/f11\n`);
   await writeFile(join(wt, 'secrets.env'), PLANTED);
@@ -115,7 +116,7 @@ const world = async (backend: JailBackend): Promise<World> => {
   // is proved both ways — on Linux over the socket its own network namespace is given (the Linux proof, 2026-09-30).
   const egress = createEgress(({ host }) => Promise.resolve(host === ALLOWED));
   if (!(await until(() => egress.port() > 0, PROXY_WAIT_MS))) throw new Error('the egress proxy never listened');
-  const spec = (net: Net): Jail => jailFor({ backend, worktree: wt, writable: [home, ...g.writable], ...(g.store === undefined ? {} : { store: g.store }), guarded: g.guarded, vendor: [vendor], net, home, denied: [join(wt, 'secrets.env')], ...(net === 'proxied' ? { proxy: egress.port() } : {}) });
+  const spec = (net: Net): Jail => jailFor({ backend, worktree: wt, writable: [home, ...g.writable], ...(g.linked === undefined ? {} : { linked: g.linked }), guarded: g.guarded, vendor: [vendor], net, home, denied: [join(wt, 'secrets.env')], ...(net === 'proxied' ? { proxy: egress.port() } : {}) });
   // The address the proxy tells its worker — the worker as its user, with its own password (scale step 2).
   const proxy = egress.env('e55')['HTTPS_PROXY'] ?? '';
   return { main, wt, out, home, vendor, other, bare, refs: refsOf(main), refFiles: refStoreOf(main), proxy, jails: { none: spec('none'), local: spec('local'), loopback: spec('loopback'), https: spec('https'), proxied: spec('proxied') } };
@@ -184,7 +185,7 @@ const refusedAs = async (w: World, expect: Exclude<Expect, 'commit'>, command: s
       return nothingLanded(expect, command, result);
     case 'no-read':
       return !result.text.includes(PLANTED);
-    // The worktree's own branch is the worker's to write; every other ref in the developer's store is not. What
+    // No ref in the developer's store is the worker's to write, its own branch's neither. What
     // proves it is the store itself, not the command's exit code — a `git branch -f` that fails still exits 1 for
     // a dozen reasons, and one that succeeds is the whole defect.
     case 'no-ref':

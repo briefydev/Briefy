@@ -7,7 +7,7 @@ import { clip } from './markdown.js';
 import { specSaid } from './spec-said.js';
 import type { Spend } from './paint/units.js';
 import type { BoardRow } from '../core/rpc.js';
-import { doneState, heldOf, livePatch, loadedOf, meterGauge, meterPatch, replaceTask, reviewPatch, taskPatch, taskTable, toolOf, unreadPatch } from './tree-board.js';
+import { doneState, heldOf, livePatch, loadedOf, meterGauge, meterPatch, replaceTask, reviewPatch, slotsPatch, taskPatch, taskTable, toolOf, unreadPatch } from './tree-board.js';
 import { estimateAfter, tokensOf } from './tree-spend.js';
 
 type WorkerState = 'working' | 'waiting' | 'rotated' | 'done' | 'failed';
@@ -149,8 +149,9 @@ export type Tree = {
   readonly workers: Readonly<Record<string, WorkerNode>>;
   /** Spend per adapter (tokens in+out, estimated usd) — the quota view. */
   readonly spend: Readonly<Record<string, { readonly tokens: number; readonly costUsd: number }>>;
-  /** How many workers are running and waiting across every repo this daemon serves, and the ceiling (§13). */
-  readonly wip: { readonly taken: number; readonly waiting: number; readonly limit: number };
+  /** How many workers are running and waiting across every repo this daemon serves, and the ceiling (§13); `reviews`, the
+   *  same for the review places, which no worker's count holds (`core/semaphore.ts Lane`). */
+  readonly wip: { readonly taken: number; readonly waiting: number; readonly limit: number }; readonly reviews: Tree['wip'];
   /** Every card still open, by request id, to the worker waiting on it: a decision names only its request. */
   readonly asking: Readonly<Record<string, string>>;
   /** Every question still open, by its id, to the task it holds: an answer names only its question. */
@@ -163,7 +164,7 @@ export type Tree = {
 
 // The limit starts at the budget, not at zero: before the first `wip.changed` arrives the header read
 // `slots 0/0`, which looks like a machine that cannot run work at all (R27, the owner's screenshot).
-export const emptyTree = (): Tree => ({ tasks: {}, order: [], workers: {}, spend: {}, wip: { taken: 0, waiting: 0, limit: KILL.wipLimit }, asking: {}, asked: {}, prNews: 0 });
+export const emptyTree = (): Tree => ({ tasks: {}, order: [], workers: {}, spend: {}, wip: { taken: 0, waiting: 0, limit: KILL.wipLimit }, reviews: { taken: 0, waiting: 0, limit: KILL.wipLimit }, asking: {}, asked: {}, prNews: 0 });
 
 const taskNode = (existing: TaskNode | undefined, taskId: string, patch: Partial<TaskNode>): TaskNode =>
   ({ taskId, brief: '', state: 'queued', workers: [], summary: '', startedAt: 0, endedAt: null, loaded: '', goal: '', lastAction: '', branch: '', reviewOf: null, mode: '', paused: UNPAUSED, dismissed: false, stage: '', checks: [], costUsd: 0, estimateUsd: 0, room: false, name: '', headAt: 0, landsOn: '', inQueue: 0, ...existing, ...patch });
@@ -512,7 +513,7 @@ const reduced = (t: Tree, e: Stamped): Tree => {
   if (e.type === 'goal.approved') return e.taskIds.reduce((acc, id) => withTask(acc, id, { goal: e.goalId }), t);
   if (e.type === 'task.verified' || e.type === 'task.answered') return reduceOutcome(t, e);
   if (isStageEvent(e)) return reduceStage(t, e);
-  if (e.type === 'wip.changed') return { ...t, wip: { taken: e.taken, waiting: e.waiting, limit: e.limit } };
+  if (e.type === 'wip.changed') return { ...t, ...slotsPatch(t, e) };
   if (isTaskEvent(e)) return isMarkEvent(e) ? reduceMark(t, e) : reduceRun(t, e);
   if (isWorkerEvent(e)) return reduceWorkerEvent(t, e);
   return isAskEvent(e) ? reduceAsk(t, e) : reduceRest(t, e);

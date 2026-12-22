@@ -261,6 +261,26 @@ describe('/repo remove', () => {
     expect(tips()).toBe(before);
   });
 
+  // What git ignores is never in a branch, and the card's look for unsaved work does not see it: a task's film went
+  // with its checkout. It goes aside first, and the answer names it and where.
+  it('keeps aside what git ignores that a task made, and names it in the answer', async () => {
+    const here = checkout();
+    writeFileSync(join(here, '.gitignore'), 'out/\n');
+    execFileSync('git', ['-C', here, 'add', '.gitignore']);
+    execFileSync('git', ['-C', here, 'commit', '-q', '-m', 'ignore out'], { env: WHO });
+    const worktrees = mkdtempSync(join(tmpdir(), 'briefy-wt-ignored-'));
+    const path = join(worktreeRoot(here, worktrees), 'feat', 'film');
+    execFileSync('git', ['-C', here, 'worktree', 'add', '-q', '-b', 'feat/film', path]);
+    mkdirSync(join(path, 'out'));
+    writeFileSync(join(path, 'out', 'demo.mp4'), Buffer.alloc(2048));
+    const o = options(here, store([]), { ...DEFAULT_CONFIG, repos: [here] }, { worktrees });
+    const said = await answering(o, 'remove', repoCommand(o.ask, ['remove', here]));
+    expect(said).toContain('is out of briefy');
+    const folder = /kept 1 file git ignores \(2 KB\) in (.+): out$/u.exec(said)?.[1] ?? '';
+    expect(readdirSync(join(folder, 'out'))).toEqual(['demo.mp4']);
+    expect(readdirSync(worktrees)).toEqual([]);
+  });
+
   // The refusal. A worker is in that checkout; the row may not go out from under it, and the sentence says what
   // to do rather than only saying no (R17).
   it('refuses while a task is still running there, and raises no card at all', async () => {

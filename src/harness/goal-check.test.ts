@@ -15,7 +15,7 @@ import { goalCompletion, verifiedGoal } from './goal-check.js';
 import { beforeGoalReport, goalStatus, saveGoalReport } from './goal-report.js';
 import { publicationEvidence } from './pr-publication-evidence.js';
 import * as results from './results.js';
-import { commitFiles, fixtureRepo, gitSync, headSha, workedCheckout } from '../workers/fixture.js';
+import { commitFiles, fixtureRepo, gitSync, headSha, NO_RULES, workedCheckout } from '../workers/fixture.js';
 import { unjailed } from '../workers/jail.js';
 import * as checkLane from './check-lane.js';
 import * as throwaway from './throwaway.js';
@@ -245,7 +245,10 @@ describe('the goal’s final test check', () => {
   it('picks the tests reaching every file the goal changed, whatever its tasks’ own runs said, and notes a cut run', async () => {
     const checks = [{ name: 'test', run: 'near-tests', full: 'all-tests', scoped: 'tests {tests}', select: 'pick {files}', of: ['.ts'] }];
     const repo = await fixtureRepo({ [DECLARATION]: declarationText(checks), 'src/overlap.ts': 'export const n = 0;\n', 'src/overlap.test.ts': 'it("overlap", () => {});\n', 'src/landing.test.ts': 'it("landing", () => {});\n' }, 'goal-check');
-    const { w: goal } = await workedCheckout('goal/scope', { repo });
+    // Cut as a goal's checkout is cut (`openGoal`): on its branch, keeping your store, the merges below made there.
+    const opened = await integration.openGoal(repo, 'scope', NO_RULES);
+    if (!opened.ok) throw opened.error;
+    const goal = opened.value;
     const h = recordedHarness();
     const g = h.store.addGoal('Check the integrated goal', 'Done when: its tests pass');
     if (!g.ok) throw g.error;

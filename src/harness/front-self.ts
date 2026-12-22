@@ -218,7 +218,7 @@ export const budgetSaid = async (o: FrontOptions, rest: readonly string[]): Prom
 export const fleetText = (o: Pick<FrontOptions, 'fleet'>): string => {
   const f = o.fleet();
   const pressed = f.slowed === undefined || f.slowed === '' ? '' : ` · slowed: ${f.slowed}`;
-  return [`fleet · ${fleetLine(f.wip)}${pressed}${f.quota === '' ? '' : ` · ${f.quota}`}`, ...limitLines(f.view)].join('\n');
+  return [`fleet · ${fleetLine(f.wip)}${pressed}${f.quota === '' ? '' : ` · ${f.quota}`}`, `reviews · ${fleetLine(f.reviews)}`, ...limitLines(f.view)].join('\n');
 };
 
 /** The dial said in words, with where this repo's full-auto stands on the same line. Every route **the daemon**

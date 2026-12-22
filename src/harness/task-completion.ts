@@ -43,6 +43,13 @@ const closingCursor = (row: TaskRow): number | null => {
   const kept = keptOn(row.reopen ?? '');
   return kept?.basis?.request && kept.cwd === row.worktree && pausedBy(kept.why) === CLOSING_TELLS ? kept.basis.told : null;
 };
+/** Of the words no leg took as a run ends, Briefy's own (no owner history holds them), owed to its next leg; all if unread. */
+export const unsaid = (store: Pick<Store, 'events'>, taskId: string, words: readonly string[]): readonly string[] => {
+  const seen = words.length === 0 ? null : store.events(taskId, OWNERS_READ, ['task.told']);
+  if (seen?.ok !== true) return words;
+  const ours = seen.value.flatMap((e) => (e.type === 'task.told' && e.by === 'briefy' ? [e.text] : []));
+  return words.filter((word) => ours.includes(word));
+};
 const steeringLine = (event: Stamped, input: string, pending: number | null): string => {
   if (event.type !== 'task.told' || event.by !== 'briefy') return steeringAtInput(event, input);
   if (pending === null || event.seq <= pending || input.includes(event.text)) return '';

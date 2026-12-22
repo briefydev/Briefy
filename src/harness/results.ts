@@ -15,7 +15,7 @@ import { landWhere, type Landed2 } from './merge-into.js';
 import { caughtUp, evidenceBriefOf, fromQueue, markQueued, queueFor, queueRef } from './merge-queue.js';
 import { landingOf, pastCheckout } from './lands-on.js';
 import { laterFork } from './diff-base.js';
-import { removeWorktree, uncommittedWork, type Worktree } from '../workers/worktree.js';
+import { removeWorktree, uncommittedWork, type Worktree } from '../workers/worktree.js'; import { toTask, type Said } from '../workers/ignored-aside.js'; import type { Pool } from '../workers/pool.js';
 import { rulesEditedIn } from '../workers/rules-files.js';
 import { advanceBranch } from '../workers/head.js';
 import { daemonGit } from '../workers/daemon-git.js';
@@ -142,16 +142,16 @@ const holdsWork = async (path: string): Promise<boolean> => {
 };
 
 /** A clean checkout handed to `recycle` (the warm pool's, `pool.ts`) and taken becomes the next warm slot instead of
- *  being removed: the next task starts with no new checkout (2026-10-20, the disk the checkouts filled). */
-const giveBack = async (store: Store, repo: string | null, row: { readonly id: string; readonly kind: Work['kind']; readonly worktree: string | null; readonly branch?: string | null; readonly uncommitted?: 'discard' }, recycle?: (w: Worktree) => Promise<boolean>): Promise<Reclaimed> => {
+ *  being removed: the next task starts with no new checkout. Either way its task's ignored files go aside (`ignored-aside.ts`). */
+const giveBack = async (store: Store, repo: string | null, row: { readonly id: string; readonly kind: Work['kind']; readonly worktree: string | null; readonly branch?: string | null; readonly uncommitted?: 'discard' }, to: { readonly recycle?: Pool['recycle'] | undefined; readonly said: Said }): Promise<Reclaimed> => {
   if (row.worktree === null || row.worktree === '') return 'refused';
   // The branch travels with the path, because `removeWorktree` advances it before it spends the checkout and a
   // blank here would silently skip that (1.40): after this the branch is the only record of the work there is.
   // Run git from the repo, not from the directory being removed: a checkout already gone from disk made
   // `git -C <path>` fail, so the row kept its stale path and every boot retried it forever (R20 review).
   const w: Worktree = { path: row.worktree, branch: row.branch ?? '', repo: repo ?? '', base: '' };
-  if (await recycled(w, recycle)) return cleared(store, row);
-  const gone = await removeWorktree(w, { uncommitted: row.uncommitted ?? 'keep' });
+  if (await recycled(w, to.recycle, to.said)) return cleared(store, row);
+  const gone = await removeWorktree(w, { uncommitted: row.uncommitted ?? 'keep', said: to.said });
   // A directory git no longer lists is already reclaimed; the row must stop pointing at it either way. One
   // reading of that, not two: "git could not remove it **and** it is still there" is the only failure.
   if (!gone.ok && existsSync(row.worktree)) return (await holdsWork(row.worktree)) ? 'kept' : 'refused';
@@ -161,19 +161,19 @@ const giveBack = async (store: Store, repo: string | null, row: { readonly id: s
 /** **One removal of a checkout at a time.** A merge gives its checkout back and the sweep that merge starts does too: the
  *  second read the folder half removed, took the missing files for uncommitted work, and asked to keep or delete it. */
 const leaving = new Map<string, Promise<Reclaimed>>();
-export const reclaim = async (...[store, repo, row, recycle]: Parameters<typeof giveBack>): Promise<Reclaimed> => {
+export const reclaim = async (store: Store, repo: string | null, row: Parameters<typeof giveBack>[2], to: { readonly recycle?: Pool['recycle']; readonly bus?: Pick<EventBus, 'emit'> | undefined } = {}): Promise<Reclaimed> => {
   const path = row.worktree ?? '';
   for (let going = leaving.get(path); going !== undefined; going = leaving.get(path)) {
     if ((await going.catch(() => 'refused')) === 'gone') return 'gone';
   }
-  const mine = giveBack(store, repo, row, recycle).finally(() => leaving.delete(path));
+  const mine = giveBack(store, repo, row, { recycle: to.recycle, said: toTask(to.bus, row.id) }).finally(() => leaving.delete(path));
   leaving.set(path, mine);
   return mine;
 };
 
 /** A clean checkout still on disk, taken by `recycle` as a warm slot. */
-const recycled = async (w: Worktree, recycle: ((w: Worktree) => Promise<boolean>) | undefined): Promise<boolean> =>
-  recycle !== undefined && w.repo !== '' && existsSync(w.path) && !(await holdsWork(w.path)) && (await recycle(w));
+const recycled = async (w: Worktree, recycle: Pool['recycle'], said: Said): Promise<boolean> =>
+  recycle !== undefined && w.repo !== '' && existsSync(w.path) && !(await holdsWork(w.path)) && (await recycle(w, said));
 
 /** The row stops pointing at a checkout it no longer has. */
 const cleared = (store: Store, row: { readonly id: string; readonly kind: Work['kind'] }): Reclaimed => {
@@ -304,7 +304,7 @@ const offerTheirs = async (deps: MergedDeps, repo: string, row: Work, landed: La
 const landedRow = async (deps: { readonly store: Store; readonly bus: EventBus }, repo: string, row: Landing, o: Parameters<typeof markMerged>[2]): Promise<Result<void, string>> => {
   const saved = await reconcileMerged(deps, repo, row, o);
   if (!rowSaved(deps.bus, row.id, saved)) return err(saved.error.message);
-  await setAsideMerged(git, repo, row, { reclaimed: await reclaim(deps.store, repo, row), sha: o.sha }); return ok(undefined);
+  await setAsideMerged(git, repo, row, { reclaimed: await reclaim(deps.store, repo, row, { bus: deps.bus }), sha: o.sha }); return ok(undefined);
 };
 
 /** Queued (`merge-queue.ts`): the commit kept on the row, and the line says where it waits. */

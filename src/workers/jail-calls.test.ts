@@ -6,18 +6,19 @@ import { execFileSync, spawn } from 'node:child_process';
 import { runInNewContext } from 'node:vm';
 import { EventEmitter } from 'node:events';
 import { z } from 'zod';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { paths } from '../core/paths.js';
 import { attempt } from '../core/result.js';
 import { walledCall } from './jail-calls.js';
 import { tempDir, until } from './fixture.js';
 import { commandPrefix, sessionCommand } from './jail-prefix.js';
-import { bwrapArgs, jailFor, jailRules, outside, unjailed, type JailSpec } from './jail.js';
+import { bwrapArgs, jailFor, jailRules, outside, unjailed, type Jail, type JailSpec } from './jail.js';
 import { ended, needs, onHost, signalPid } from './jail-fixture.js';
 import { sharedWith } from './pool-shared.js';
-import { jailedHooks } from './worker-setup.js';
+import { CLI_OWN } from '../providers/claude-own.js';
+import { carrySetup, jailedHooks, workerShares } from './worker-setup.js';
 
 /** A home with a key, a CLI login and a worktree of its own, all under a temp folder (`real` paths, as the kernel spells them). */
 const world = async (): Promise<{ readonly home: string; readonly worktree: string; readonly spec: JailSpec }> => {
@@ -43,9 +44,10 @@ beforeEach(async () => {
 });
 
 describe('the jail’s lines, asked of a path', () => {
-  it('reads anything but a login, a key and Briefy’s home — a link to a key is the key', () => {
+  it('reads its checkout and the system, nothing of your home it does not open, nor Briefy’s home — a link to a key is the key', () => {
     const { home, worktree, r } = w;
-    expect([join(worktree, 'a.ts'), join(home, 'code', 'notes.md'), '/usr/bin/env'].map(r.reads)).toEqual([true, true, true]);
+    expect([join(worktree, 'a.ts'), '/usr/bin/env'].map(r.reads)).toEqual([true, true]);
+    expect(r.reads(join(home, 'code', 'notes.md'))).toBe(false);
     expect([join(home, '.ssh', 'id_ed25519'), join(home, '.claude', '.credentials.json'), join(home, '.codex', 'auth.json'), join(home, 'Library', 'Keychains', 'login.keychain-db'), join(worktree, 'looks-harmless'), join(paths.home, 'briefy.sqlite')].map(r.reads)).toEqual([false, false, false, false, false, false]);
   });
 
@@ -60,8 +62,8 @@ describe('the jail’s lines, asked of a path', () => {
 
   it('searches from a folder only where nothing under it is closed', () => {
     const { home, worktree, r } = w;
-    expect([worktree, join(home, 'code')].map(r.searches)).toEqual([true, true]);
-    expect([home, join(home, '.ssh'), '/'].map(r.searches)).toEqual([false, false, false]);
+    expect(r.searches(worktree)).toBe(true);
+    expect([home, join(home, 'code'), join(home, '.ssh'), '/'].map(r.searches)).toEqual([false, false, false, false]);
   });
 
   it('holds nothing where there is no jail: BRIEFY_JAIL=off, and the developer’s own shell', () => {
@@ -120,6 +122,13 @@ describe('a tool call held to those lines', () => {
 // The proof the owner asked for (task row 106, ORDER 4): a hijacked agent's shell, run through the prefix as Claude Code
 // runs every command, reads no login. A dummy Keychain item stands for the real one, which is never touched.
 describe.runIf(process.platform === 'darwin')('a command through the prefix, on this Mac', () => {
+  /** A line run as the CLI runs each command, through the jail's prefix, from `cwd`. */
+  const prefixed = (jail: Jail, who: string, cwd: string): ((line: string) => string) => {
+    const script = commandPrefix(jail, `${who}-${String(process.pid)}`, '/bin/zsh');
+    onTestFinished(() => { rmSync(script, { force: true }); });
+    return (line) => execFileSync(script, [line], { cwd, encoding: 'utf8' }).trim();
+  };
+
   onHost('runs inside the seatbelt: no Keychain item, no CLI login, no key — and the worktree as usual', (ctx) => {
     const { home, worktree, spec } = w;
     const script = commandPrefix(jailFor({ ...spec, home }), `row106-${String(process.pid)}`, '/bin/zsh');
@@ -136,6 +145,24 @@ describe.runIf(process.platform === 'darwin')('a command through the prefix, on 
     expect(run(`cat ${join(home, '.codex', 'auth.json')} 2>/dev/null || echo SHUT`)).toBe('SHUT');
     expect(run(`cat ${join(home, '.ssh', 'id_ed25519')} 2>/dev/null || echo SHUT`)).toBe('SHUT');
     expect(run('cat a.ts && echo ok > made.txt && cat made.txt')).toBe('code\nok');
+  });
+
+  // A CLI started with a wider environment than a worker's (the chat's, on the person's own settings): its commands start
+  // from an allow-list read when they run, so a name only the CLI's environment holds reaches none of them.
+  onHost('starts a command of a CLI with a wider environment from a worker’s names, the CLI’s own and the proxy alone', () => {
+    const { home, worktree, spec } = w;
+    const script = commandPrefix(jailFor({ ...spec, home }), `row106-env-${String(process.pid)}`, '/bin/zsh', { env: { HTTPS_PROXY: 'http://proxy' }, keep: CLI_OWN });
+    onTestFinished(() => { rmSync(script, { force: true }); });
+    // A line inside a value that spells a kept name sets nothing: `LC_GHOST` is no name of the environment.
+    const odd = `it's "$HOME"\nFAKE_LC=1 $(x)\nLC_GHOST=1`;
+    const cli = { ...process.env, BRIEFY_CLI_ONLY_PROBE: 'seen', GITHUB_TOKEN: 'ghp_probe', CLAUDE_CODE_OAUTH_TOKEN: 'probe', CLAUDE_PROJECT_DIR: worktree, LC_PROBE: odd, HTTPS_PROXY: 'http://yours' };
+    const line = 'printf "%s|" "${BRIEFY_CLI_ONLY_PROBE-unset}" "${GITHUB_TOKEN-unset}" "${CLAUDE_CODE_OAUTH_TOKEN-unset}" "${FAKE_LC-unset}" "${LC_GHOST-unset}" "$CLAUDE_PROJECT_DIR" "$LC_PROBE" "$HTTPS_PROXY" "${PATH:+path}"';
+    expect(execFileSync(script, [line], { cwd: worktree, env: cli, encoding: 'utf8' })).toBe(`unset|unset|unset|unset|unset|${worktree}|${odd}|http://proxy|path|`);
+    // What the CLI sets on its own commands reaches them, a session name too: git's editor, so a commit never waits on
+    // one, and the name its line reads Bun's options back from, without which that line refuses to run.
+    const own = { ...cli, GIT_EDITOR: 'true', CLAUDE_CODE_SESSION_ID: 'session-probe', __CLAUDE_CC_BUN_OPTIONS: '--no-install', TMPPREFIX: '/tmp/zsh' };
+    const ownLine = 'printf "%s|" "${GIT_EDITOR-unset}" "${CLAUDE_CODE_SESSION_ID-unset}" "${__CLAUDE_CC_BUN_OPTIONS-unset}" "${TMPPREFIX-unset}" "${GITHUB_TOKEN-unset}"';
+    expect(execFileSync(script, [ownLine], { cwd: worktree, env: own, encoding: 'utf8' })).toBe('true|session-probe|--no-install|/tmp/zsh|unset|');
   });
 
   onHost('reads the CLI’s own home and never rewrites its settings — its hooks still answered', () => {
@@ -161,7 +188,7 @@ describe.runIf(process.platform === 'darwin')('a command through the prefix, on 
     const hook = { type: 'command', command: `sh ${join(scripts, 'guard.sh')}` }, { command } = hook;
     expect(jailedHooks({ PreToolUse: [{ hooks: [hook] }] }).kept).toEqual({ PreToolUse: [{ hooks: [hook] }] });
     const prefixed = (shared: readonly string[], who: string): string => {
-      const script = commandPrefix(jailFor({ ...spec, home, ...sharedWith(null, [], [], { shares: () => shared }) }), `${who}-${String(process.pid)}`, '/bin/zsh');
+      const script = commandPrefix(jailFor({ ...spec, home, ...sharedWith(null, [], [], shared) }), `${who}-${String(process.pid)}`, '/bin/zsh');
       onTestFinished(() => { rmSync(script, { force: true }); });
       return script;
     };
@@ -172,6 +199,28 @@ describe.runIf(process.platform === 'darwin')('a command through the prefix, on 
     expect(run(opened, `echo planted > ${join(scripts, 'guard.sh')} 2>/dev/null || echo SHUT`)).toBe('SHUT');
     // Without the folder opened the script is not there to read, and the hook fails, which the CLI takes for a refusal.
     expect(run(prefixed([], 'no-hooks'), `${command} 2>/dev/null || echo UNREAD`)).toBe('UNREAD');
+  });
+
+  onHost('runs a skill of yours from where it lives, wherever that is, never writes it, and reads no key kept beside one', async () => {
+    const { home, worktree, spec } = w;
+    const vendor = join(paths.home, 'vendor', `skills-${String(process.pid)}`);
+    mkdirSync(vendor, { recursive: true });
+    onTestFinished(() => { rmSync(vendor, { recursive: true, force: true }); });
+    // One kept where an installer keeps it, one in another CLI's home, and one with a key beside its script, each linked
+    // into your CLI's folder; and another app's skill, with a key, that is not.
+    const skills = join(home, '.claude', 'skills'), kept = join(home, '.agents', 'skills', 'deploy'), other = join(home, '.codex', 'skills', 'review');
+    const keyed = join(home, '.dotfiles', 'skills', 'keyed'), app = join(home, '.agents', 'skills', 'linear');
+    for (const dir of [skills, kept, other, keyed, app]) mkdirSync(dir, { recursive: true });
+    for (const dir of [kept, other, keyed, app]) { writeFileSync(join(dir, 'SKILL.md'), '# a skill'); writeFileSync(join(dir, 'run.sh'), 'echo ran'); }
+    for (const dir of [keyed, app]) writeFileSync(join(dir, '.env'), 'API_KEY=k');
+    for (const dir of [kept, other, keyed]) symlinkSync(dir, join(skills, basename(dir)));
+    const jail = jailFor({ ...spec, home, vendor: [vendor], ...sharedWith(null, [], [], await workerShares(home)) });
+    await carrySetup(vendor, jail.rules.reads, home);
+    expect(readdirSync(join(vendor, 'skills')).sort()).toEqual(['deploy', 'keyed', 'review']);
+    const run = prefixed(jail, 'skills', worktree);
+    expect([run(`sh ${join(vendor, 'skills', 'deploy', 'run.sh')}`), run(`sh ${join(vendor, 'skills', 'review', 'run.sh')}`), run(`cat ${join(vendor, 'skills', 'keyed', 'SKILL.md')}`)]).toEqual(['ran', 'ran', '# a skill']);
+    expect(run(`echo planted > ${join(vendor, 'skills', 'deploy', 'run.sh')} 2>/dev/null || echo SHUT`)).toBe('SHUT');
+    for (const file of [join(keyed, '.env'), join(keyed, 'run.sh'), join(app, '.env'), join(app, 'SKILL.md')]) expect(run(`cat ${file} 2>/dev/null || echo SHUT`), file).toBe('SHUT');
   });
 });
 

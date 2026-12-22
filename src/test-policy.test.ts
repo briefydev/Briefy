@@ -224,12 +224,29 @@ const bindingOf = (n: ts.Node, name: string): ts.Node | undefined => {
   }
 };
 
-/** Each place a helper is named: by itself, or as the property a stand hands it out by (`s.alive()`) — its own
- *  declaration, the shorthand `{ alive }` that hands it out, and a name another declaration of it shadows aside (a
- *  case's own `const server = '…'` beside a hosted case's `server` helper), so only a case that calls it is held. */
-const callsOf = (name: string, at: ts.Node, r: Reading): readonly ts.Node[] =>
-  r.nodes.filter((n) => ts.isIdentifier(n) && n.text === name && helperOf(n.parent) === null
-    && !ts.isShorthandPropertyAssignment(n.parent) && !ts.isPropertySignature(n.parent) && [at, undefined].includes(bindingOf(n, name)));
+/** Whether the file hands the helper declared at `at` out as a property: `{ alive }` or `{ alive: alive }`. */
+const handedOut = (name: string, at: ts.Node, r: Reading): boolean =>
+  r.nodes.some((n) => ts.isIdentifier(n) && n.text === name && bindingOf(n, name) === at
+    && (ts.isShorthandPropertyAssignment(n.parent) || (ts.isPropertyAssignment(n.parent) && n.parent.initializer === n)));
+
+/** Each place a helper is named: by itself, or as the property a stand hands it out by (`s.alive()`) where the file
+ *  hands it out — not its own declaration, the shorthand `{ alive }` that hands it out, a key of the same name, a
+ *  member of the same name on anything else (`list.push`), or a name another declaration or an import shadows aside
+ *  (a case's own `const server = '…'` beside a hosted case's `server` helper), so only a case that calls it is held. */
+const callsOf = (name: string, at: ts.Node, r: Reading): readonly ts.Node[] => {
+  const handed = handedOut(name, at, r);
+  // A name no scope declares is the file's import of it, where it imports one.
+  const imported = r.source.statements.filter(ts.isImportDeclaration).some((s) => s.importClause !== undefined
+    && [...spacesIn(s.importClause), ...namedIn(s.importClause).map((e) => e.name.text)].includes(name));
+  const reads = (n: ts.Identifier): boolean => {
+    if (ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) return handed;
+    const binding = bindingOf(n, name);
+    return binding === at || (binding === undefined && !imported);
+  };
+  return r.nodes.filter((n) => ts.isIdentifier(n) && n.text === name && helperOf(n.parent) === null
+    && !ts.isShorthandPropertyAssignment(n.parent) && !ts.isPropertySignature(n.parent) && !(ts.isPropertyAssignment(n.parent) && n.parent.name === n)
+    && reads(n));
+};
 
 type Site = { readonly node: ts.Node; readonly what: string; readonly socketOnly: boolean };
 
@@ -283,8 +300,10 @@ describe('a server or program test needs onHost, or onSocket for only a Unix soc
       "const has = (tool: string) => spawnSync(tool).status === 0;",
       "it.skipIf(!has('cargo') || insideJail())('g', () => {});",
       "it('h', () => { serve().listen('/tmp/s.sock'); });",
+      "const keep = () => { const live = () => spawnSync('ps'); return { live: live }; };",
+      "it('i', () => { keep().live(); });",
     ].join('\n');
-    expect(unhosted('a.test.ts', fresh)).toEqual(['a.test.ts:4 a server', 'a.test.ts:5 a process', 'a.test.ts:8 a process', 'a.test.ts:14 a server', 'a.test.ts:7 a server', 'a.test.ts:11 a process', 'a.test.ts:13 a process']);
+    expect(unhosted('a.test.ts', fresh)).toEqual(['a.test.ts:4 a server', 'a.test.ts:5 a process', 'a.test.ts:8 a process', 'a.test.ts:14 a server', 'a.test.ts:7 a server', 'a.test.ts:11 a process', 'a.test.ts:13 a process', 'a.test.ts:16 a process']);
   });
 
   it('refuses onSocket for programs, TCP listeners and servers without a verified string path', () => {
@@ -338,6 +357,12 @@ describe('a server or program test needs onHost, or onSocket for only a Unix soc
       // jail.test.ts, 2026-10-29: a hosted case's `server` helper, and another case's own string of that name.
       "it.skipIf(insideJail())('l', () => { const server = () => net.createServer(); server(); });",
       "it('m', () => { const server = '(global-name)'; expect(server).toBe('(global-name)'); });",
+      // A key of the same name as a hosted case's helper names no helper.
+      "it.each([{ server: 'a' }])('n $server', () => {});",
+      // A member of that name on a value the helper was never handed out on, and an import the helper shadows aside.
+      "it.skipIf(insideJail())('o', () => { const push = () => spawn('ps'); push(); });",
+      "it('p', () => { const list: number[] = []; list.push(1); });",
+      "it.skipIf(insideJail())('q', () => { const execFileSync = () => spawn('ps'); execFileSync(); });",
     ].join('\n');
     expect(unhosted('b.test.ts', held)).toEqual([]);
   });

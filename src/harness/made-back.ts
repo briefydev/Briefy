@@ -5,11 +5,13 @@
 import { readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { paths } from '../core/paths.js';
-import { insidePath, repoKey } from '../core/same-path.js';
+import { insidePath } from '../core/same-path.js';
 import { tryCatch } from '../core/result.js';
 import { gitSaid } from '../core/sentences.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { gitIn } from '../workers/worktree.js';
+import { ownCheckoutsRemoved } from '../workers/cut.js';
+import { toLog, type Said } from '../workers/ignored-aside.js';
 import { emptied } from './copied-in.js';
 import type { Placed } from './project-files.js';
 
@@ -23,22 +25,6 @@ const originalThere = async (copy: MadeHere['copies'][number]): Promise<boolean>
   return now.ok && now.value.size === copy.bytes;
 };
 
-/** The task checkouts cut from the project's safety net — given back where each is one of the line's own tasks' (`own`)
- *  and holds nothing, or false where one holds work or is another task's: those are never removed, and the net stays. */
-const checkoutsGiven = async (folder: string, own: readonly string[]): Promise<boolean> => {
-  const listed = await gitIn(folder, ['worktree', 'list', '--porcelain']);
-  if (!listed.ok) return false;
-  const others = listed.value.split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice('worktree '.length)).slice(1);
-  const mine = new Set(own.map(repoKey));
-  if (others.some((at) => !mine.has(repoKey(at)))) return false;
-  for (const at of others) {
-    const changes = await daemonGit(at, ['status', '--porcelain']);
-    if (!changes.ok || changes.value.trim() !== '') return false;
-  }
-  for (const at of others) await gitIn(folder, ['worktree', 'remove', '--force', at]);
-  return true;
-};
-
 /** Whether every copy the birth names lies inside its folder: a path that leaves it is never removed. */
 const copiesInside = (made: MadeHere): boolean => made.copies.every((c) => insidePath(join(made.folder, c.at), made.folder));
 
@@ -49,8 +35,8 @@ const untouched = async (folder: string): Promise<boolean> => {
 };
 
 /** The folder taken back, or why it stays — said in Finder's words, with the way to do it by hand. `own`: the checkouts of
- *  the line's own tasks, the only ones given back with it. */
-export const madeBack = async (made: MadeHere, own: readonly string[]): Promise<string> => {
+ *  the line's own tasks, the only ones given back with it; `said` hears what was kept of them. */
+export const madeBack = async (made: MadeHere, own: readonly string[], said: Said = toLog): Promise<string> => {
   if (!copiesInside(made)) return `${made.place} stays: its record names a file outside it, so Briefy takes nothing back there`;
   const commits = await gitIn(made.folder, ['rev-list', '--all', '--count']);
   if (!commits.ok || commits.value.trim() !== '1') return `${made.place} stays: something was made there since Briefy set it up — move it to the Trash by hand if you want it gone`;
@@ -58,7 +44,7 @@ export const madeBack = async (made: MadeHere, own: readonly string[]): Promise<
   if (!(await untouched(made.folder))) return `${made.place} stays, with its safety net: you changed or added files there since Briefy made it — move it to the Trash by hand if you want it gone`;
   const only = (await Promise.all(made.copies.map(originalThere))).filter((there) => !there).length;
   if (only > 0) return `${made.place} stays, with its safety net: ${String(only)} of its copies ${only === 1 ? 'is' : 'are'} the only one left — the original is gone, changed or in Briefy’s drops`;
-  if (!(await checkoutsGiven(made.folder, own))) return `${made.place} stays: a task’s own copy there holds work — /diff shows it`;
+  if (!(await ownCheckoutsRemoved(made.folder, own, said))) return `${made.place} stays: a task’s own copy there holds work — /diff shows it`;
   const placed: readonly Placed[] = made.copies.map((c) => ({ ...c, copy: true, keep: true }));
   return (await emptied(made.folder, placed, { copied: true, ignore: made.ignore })) ? `Briefy took back ${made.place}, with its safety net and the copies; your originals stay where they are` : `${made.place} stays: Briefy took back what it made there, and what is left in it is not Briefy’s`;
 };
@@ -75,9 +61,9 @@ const onlyBriefys = async (folder: string): Promise<boolean> => {
 /** **The safety net Briefy set up for a line, taken back with it**: its `.git`, and its `.gitignore` while it still holds
  *  Briefy's bytes — only where it holds Briefy's first commit and nothing else, and no task's checkout there holds work.
  *  Your files stay as they are. */
-export const bornBack = async (born: BornHere, own: readonly string[]): Promise<string> => {
+export const bornBack = async (born: BornHere, own: readonly string[], said: Said = toLog): Promise<string> => {
   if (!(await onlyBriefys(born.folder))) return 'the safety net stays: something else is in it now — another commit, a remote or a stash';
-  if (!(await checkoutsGiven(born.folder, own))) return 'the safety net stays: a task’s own copy there holds work — /diff shows it';
+  if (!(await ownCheckoutsRemoved(born.folder, own, said))) return 'the safety net stays: a task’s own copy there holds work — /diff shows it';
   await rm(join(born.folder, '.git'), { recursive: true, force: true });
   const kept = await tryCatch(() => readFile(join(born.folder, '.gitignore'), 'utf8'));
   if (kept.ok && born.ignore !== '' && kept.value === born.ignore) await rm(join(born.folder, '.gitignore'), { force: true });

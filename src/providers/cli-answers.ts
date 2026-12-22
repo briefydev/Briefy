@@ -4,7 +4,7 @@
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { z } from 'zod';
-import { err, ok, type Result } from '../core/result.js';
+import { attempt, err, ok, type Result } from '../core/result.js';
 import { ON_THE_PLAN } from './claude-binary.js';
 import { onPathAsync } from './cli-bins.js';
 
@@ -31,9 +31,10 @@ type Seams = { readonly find?: () => Promise<string | null>; readonly print?: ty
 
 const said = z.object({ is_error: z.boolean().optional(), result: z.string().optional() });
 /** What a print run answered, whole; or, failed, what it said — its own result line where it gave one ("Not logged in ·
- *  Please run /login"). */
+ *  Please run /login"). Anything but a JSON line is read by its exit code and stderr alone. */
 const answerOf = (p: Printed): Result<string, string> => {
-  const r = (() => { try { return said.safeParse(JSON.parse(p.out)).data; } catch { return undefined; } })();
+  const json = attempt((): unknown => JSON.parse(p.out));
+  const r = json.ok ? said.safeParse(json.value).data : undefined;
   if (p.code === 0 && r?.is_error !== true) return ok(r?.result ?? '');
   const words = (r?.result ?? p.err.trim()).slice(0, SAID_CHARS);
   return err(words === '' ? `the CLI ended ${String(p.code)}` : words);

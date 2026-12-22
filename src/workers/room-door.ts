@@ -123,7 +123,7 @@ export const roomDoor =
   (s: DoorSpec) =>
   (capability: Capability): RoomDoor => ({
     resident: true,
-    ...(s.masked === undefined ? {} : { prepare: () => s.masked?.masks.ready() ?? Promise.resolve() }),
+    ...(s.masked === undefined ? {} : { prepare: async () => { await s.masked?.masks.ready(); return []; } }),
     ready: async () => {
       await s.masked?.masks.ready();
       return readyCli({ cli: s.cli, file: fileOf(s), versions: s.versions, update: s.update });

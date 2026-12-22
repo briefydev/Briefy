@@ -26,7 +26,7 @@ export type PlanStep = BrowserPlanStep | DevicePlanStep;
 export type RunStep = Exclude<PlanStep, { step: 'navigate' } | { step: 'ask' }>;
 
 /** `learned`: a lasting fact about the site the screen or the last try proved (site memory, task row 10), '' for none. */
-export type Planned = { readonly steps: readonly PlanStep[]; readonly note: string; readonly learned: string; /** The plan ends to observe an unknown next choice, not to claim completion. */ readonly observe?: true };
+export type Planned = { readonly steps: readonly PlanStep[]; readonly note: string; readonly learned: string; /** The plan ends to observe an unknown next choice, not to claim completion. */ readonly observe?: true; /** The planner declares that reaching the goal spends money. */ readonly pays?: true };
 
 /** What the driver says to the planner and about the hands: their name in a log line, what the state line is
  *  called (`Page`, `Screen`), what a card says they reach, the rules, the rule a check adds, and the parse of an
@@ -37,15 +37,18 @@ export type Words = { readonly hands: string; readonly where: string; readonly r
  *  so a hands' file says its rules and its grammar and nothing about parsing. */
 export const wordsOf = <S extends RunStep>(w: Omit<Words, 'planned'>, steps: z.ZodType<S>): Words => {
   const planStep = z.union([steps, navigateStep, askStep]);
-  const plan = z.object({ steps: z.array(planStep).max(GOAL.steps), note: z.string().optional(), learned: z.string().optional(), observe: z.boolean().optional() });
+  const plan = z.object({ steps: z.array(planStep).max(GOAL.steps), note: z.string().optional(), learned: z.string().optional(), observe: z.boolean().optional(), pays: z.boolean().optional() });
   return {
     ...w,
     planned: (text) => {
       const shaped = plan.safeParse(objectIn(text));
-      return shaped.success ? { steps: shaped.data.steps, note: shaped.data.note ?? '', learned: (shaped.data.learned ?? '').trim(), ...(shaped.data.observe === true ? { observe: true } : {}) } : null;
+      return shaped.success ? { steps: shaped.data.steps, note: shaped.data.note ?? '', learned: (shaped.data.learned ?? '').trim(), ...(shaped.data.observe === true ? { observe: true } : {}), ...(shaped.data.pays === true ? { pays: true } : {}) } : null;
     },
   };
 };
+
+/** How the planner declares what its presses and its goal do: the fields Briefy holds them by (`simulate.ts`). */
+export const DECLARE_RULE = 'Every press — click, tap, key, keys, swipe, pointer, drag, drop, upload, paste, code — carries "does", what it does where it runs: "reads" when it leaves the site as it was (opens a page, a tab, a menu, a filter, a field; searches; scrolls; puts a file or text into a form that a later press sends), "changes" when it leaves something changed that stays or that others see (sends, saves, posts, moves a card, books, signs up, changes a setting), "removes" when it takes something away (deletes, discards, archives, unfollows, revokes, cancels), "pays" when it spends money. A press that changes, removes or pays also carries "outcome", one sentence on what will happen: {"step":"click","ref":"e9","does":"removes","outcome":"the repository x/y is deleted for good"}. A press with no "does" is taken as a change. Briefy asks the user before every press that changes, removes or pays. When reaching the goal spends money — a purchase, a subscription, an upgrade, a booking that charges — add "pays":true to the plan, whether or not these steps reach that press yet.';
 
 /** What the planner is told about the last try, on a re-plan: the steps that ran, the one that failed and why,
  *  and what the screen did meanwhile. */
@@ -94,7 +97,7 @@ const beforeBlock = (b: Before | undefined): string => {
 /** The person's words over the goal, and where the goal started (2026-09-24: "edit my card" planned as a delete;
  *  a click that left LinkedIn for the linked page stranded the goal there, "the goal names no URL"). */
 const askedBlock = (i: PlanInput): string =>
-  (i.said === undefined || i.said.trim() === '' ? '' : `\n\nThe user's own words (they rule; the goal is a helper's reading of them): ${shownWords(i.said)}\nDo what these words ask and nothing past them; a detail the goal added that they never said is not yours to chase. A removal they did not ask for is planned last, after what they asked is on the page — Briefy asks them before it is pressed.`) +
+  (i.said === undefined || i.said.trim() === '' ? '' : `\n\nThe user's own words (they rule; the goal is a helper's reading of them): ${shownWords(i.said)}\nDo what these words ask and nothing past them; a detail the goal added that they never said is not yours to chase. A removal they did not ask for is planned last, after what they asked is on the page — Briefy asks them before any press declared to remove.`) +
   (i.start === undefined ? '' : `\n\nStarted at: ${i.start} — always yours to navigate back to, when a step left it.`);
 
 /** Rules, goal, memory, what happened, then the state — in that order, so the cacheable part is in front. */

@@ -10,16 +10,17 @@
 // others on a key you made for their agents (`harness/room-login.ts`). What earlier versions put in a home is removed
 // from every home once (`login-sweep.ts`).
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
-import { readdir, rm } from 'node:fs/promises';
+import { readdir, readFile, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { paths } from '../core/paths.js';
-import { attempt, tryCatch } from '../core/result.js';
+import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { codexHome } from '../providers/login-homes.js';
 import type { AdapterId } from './adapter.js';
 import { FACTS_DIR } from './browser-asks.js';
 import { answersOf } from './hooks.js';
 import { foldersMade, writeMade } from './room-home.js';
-import { notLink } from './jail-paths.js';
+import { notLink, putAwayAsync, realFoldersAsync } from './jail-paths.js';
+import { jailWritten } from './jail-written.js';
 
 /** Where each CLI keeps its state in a home of its own: the folder under it. `settings`: a file of your own CLI's that
  *  is no login and that a worker reads as you set it — Codex's `config.toml` (your model, your servers). `gone`: what a
@@ -109,6 +110,31 @@ export const vendorHomeFor = (workerId: string, adapter: AdapterId, assignment?:
   foldersMade(home);
   seedHome(home, adapter);
   return home;
+};
+
+/** Your settings as they are, or null where you have none. */
+const settingsText = async (from: string): Promise<string | null> => {
+  const read = await tryCatch(() => readFile(from, 'utf8'));
+  if (read.ok) return read.value;
+  if ('code' in read.error && read.error.code === 'ENOENT') return null;
+  throw read.error;
+};
+
+/** **A chat's own home for its CLI** (`providers/codex-jail.ts`), made without blocking the daemon: your settings copied
+ *  in as a worker's are, never your login. The CLI writes in it from inside the sandbox, which pins the home itself, so
+ *  every folder down to it is made a folder of its own and the settings are written as a jail-written file is: never
+ *  through a link or a second name left in their place. */
+export const chatHomeFor = async (name: string, adapter: AdapterId): Promise<Result<string, string>> => {
+  const vendor = join(paths.home, 'vendor'), home = join(vendor, name), settings = SEEDS[adapter]?.settings;
+  const made = await tryCatch(async () => {
+    await realFoldersAsync(vendor, home);
+    const text = settings === undefined ? null : await settingsText(settings.from());
+    if (settings === undefined || text === null) return;
+    await putAwayAsync(join(home, settings.file), { file: true });
+    const wrote = await jailWritten(home).write(settings.file, text);
+    if (!wrote.ok) throw wrote.error;
+  });
+  return made.ok ? ok(home) : err(`Briefy could not make the chat’s Codex home: ${made.error.message}`);
 };
 
 /** A worker's home and the folder its hooks and asks write into, made, for the jail to pin: the daemon reaches into

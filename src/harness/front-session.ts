@@ -4,8 +4,9 @@ import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { accountingParent } from './accounting-parent.js';
 import { invocationProvider } from './invocation-stream.js';
 import { carriedTurn } from './front-input.js';
-import { FRONT, RAW } from '../core/budgets.js';
-import { outputRoom } from '../providers/models.js';
+import { FRONT } from '../core/budgets.js';
+import { roundRoom } from '../providers/models.js';
+import { givenBack, modelTurn as takeModel } from '../providers/model-turns.js';
 import { cancellationSignal, createCancellation, onAbort } from '../core/abort.js';
 import type { Stamped, TurnKind } from '../core/events.js';
 import { err, tryCatch, type Result } from '../core/result.js';
@@ -25,7 +26,7 @@ import { KEY_EFFORT, levelFor, type ModelEffort } from './effort.js';
 import type { FrontOptions } from './front.js';
 import { runTurn, startedOf, type TurnOptions, type TurnResult } from './turn.js';
 import { sinceStart } from './chat-start.js';
-import { shownLess } from '../workers/mask.js';
+import { shownLess } from '../workers/mask.js'; import { chatIs } from '../workers/kept-out.js';
 import { picturesFull } from '../providers/picture.js';
 
 export const managed = (registry: Registry): ManagedTool[] =>
@@ -123,6 +124,8 @@ export const reopen = async (s: Session, reason: string, o: { readonly still?: (
 /** A session's provider, newly opened: a path on a warm process boots it while nobody waits on the first line, and a
  *  path that guesses your next line is heard. */
 export const readied = (s: Session): void => {
+  // The model the environment's variable names are asked of (`workers/kept-out.ts`), as any aside is.
+  chatIs(s.candidate, asideFor(s, null));
   s.provider.warm?.();
   s.provider.hears?.((line) => {
     guessed(s, line);
@@ -187,9 +190,7 @@ const accountOf = async (s: Session, parent: RequestIdentity): Promise<string> =
  *  hears it (`front.restarted`). */
 const restart = async (s: Session, held: number, parent: RequestIdentity): Promise<void> => {
   s.accounting = true;
-  const account = await accountOf(s, parent).finally(() => {
-    s.accounting = false;
-  });
+  const account = await accountOf(s, parent).finally(() => { s.accounting = false; });
   open(s, s.candidate, 'restarted to keep the thread short');
   // The ledger's counts are 0: the conversation is the chat CLI's own (`core/events.ts`).
   s.o.bus.emit({ type: 'front.restarted', candidate: s.candidate.id, held, ...carryOver(s, 'to keep it short', account), decisions: 0, facts: 0, asks: 0 });
@@ -258,8 +259,8 @@ const shared = (s: Session, { turnId, kind, input, from, content, images, signal
     model: s.candidate.model,
     prefix: s.prefix,
     tools: s.specs,
-    // The model's own output room, as a plain agent has it: no cap of Briefy's cuts an answer or a call's input.
-    maxOutputTokens: outputRoom(s.candidate.model) ?? RAW.maxOutputTokens,
+    // The model's own output room, as a plain agent has it, or what its server says one answer may hold.
+    maxOutputTokens: roundRoom(s.candidate.model, s.provider),
     effort: effortOf(s),
   },
   dispatcher: s.dispatcher,
@@ -274,10 +275,10 @@ const metered = (s: Session, parent: RequestIdentity, on: { readonly provider: P
   return invocationProvider(on.provider, { store: s.o.store, parent, dispatchId: null, taskId: on.taskId, goalId: null, workerId: 'front', path: candidate.id, role: 'front', model: candidate.model, cost: (usage) => spentOn(candidate, usage), reserve: mostReserved });
 };
 
-/** **One question for a task, outside the conversation**, on the chat's model as it stands (`answers.ts askedOn`): held as
- *  a turn is while its plan's usage is spent, and booked on the task, so a key's spend reaches the day's limit and `/report`. */
-export const asideFor = (s: Session, taskId: string): Once => (prompt, tokens, ms) => {
-  const parent = accountingParent(s.o.store, s.o.repo, { taskId });
+/** **One question outside the conversation**, on the chat's model as it stands (`answers.ts askedOn`): held as a turn is
+ *  while its plan's usage is spent, and booked on its task or else the front, so its spend reaches the limit and `/report`. */
+export const asideFor = (s: Session, taskId: string | null): Once => (prompt, tokens, ms) => {
+  const parent = accountingParent(s.o.store, s.o.repo, taskId === null ? {} : { taskId });
   if (!parent.ok) return Promise.resolve(err(parent.error.message));
   const c = s.candidate;
   return onPlan(c.id, () => askedOn(c, (provider) => metered(s, parent.value, { provider, taskId }))(prompt, tokens, ms));
@@ -311,18 +312,21 @@ const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>>
   const provider = metered(s, parent.value);
   s.inbox.length = 0;
   const keep = (messages: readonly ChatMessage[]): void => { s.carry = null; s.history = kept(s.provider, opened(messages, s.history.length, s.provider.toolMode === 'dispatch' ? null : carry)); };
-  const result = await runTurn({ ...carriedTurn(base, t, carry, held), provider, history: s.history, inbox: () => s.inbox.splice(0), hidden: s.hidden, ...(t.landed === undefined ? {} : { landed: t.landed }), ...(s.provider.keepsHistory ? {} : { cut: keep }) });
-  // A line it never took is still in the client's queue, and is the next turn.
-  s.inbox.length = 0;
-  if (!result.ok) return result;
-  heardBack(s.candidate.id);
-  keep(result.value.messages);
-  s.recent = [...s.recent, { asked: t.input, said: result.value.text }].slice(-FRONT.recapTurns);
-  // The size of a conversation Briefy keeps, as its last request measured it, never the turn's sum; a thread its CLI
-  // keeps is left to the CLI's own compaction.
-  const size = s.provider.keepsHistory ? 0 : (result.value.held ?? 0);
-  if (isFull(s, result.value, size)) await restart(s, size, parent.value);
-  return result;
+  const turn = takeModel(s.provider, s.candidate.model, base.signal);
+  try {
+    const result = await runTurn({ ...carriedTurn(base, t, carry, held), provider, history: s.history, inbox: () => s.inbox.splice(0), hidden: s.hidden, ...(t.landed === undefined ? {} : { landed: t.landed }), ...(s.provider.keepsHistory ? {} : { cut: keep }), turn });
+    // A line it never took is still in the client's queue, and is the next turn.
+    s.inbox.length = 0;
+    if (!result.ok) return result;
+    heardBack(s.candidate.id);
+    keep(result.value.messages);
+    s.recent = [...s.recent, { asked: t.input, said: result.value.text }].slice(-FRONT.recapTurns);
+    // The size of a conversation Briefy keeps, as its last request measured it, never the turn's sum; a thread its CLI
+    // keeps is left to the CLI's own compaction.
+    const size = s.provider.keepsHistory ? 0 : (result.value.held ?? 0);
+    if (isFull(s, result.value, size)) await restart(s, size, parent.value);
+    return result;
+  } finally { givenBack(turn); }
 };
 
 export const modelTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>> => heldOff(s, t) ?? onPlan(s.candidate.id, () => putTurn(s, t));

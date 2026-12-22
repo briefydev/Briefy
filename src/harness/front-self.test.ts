@@ -26,9 +26,12 @@ describe('what has finished, counted as it was asked', () => {
 // and nothing on screen, in the log or in the chat's state said why. The plan's pace had pressed it; the reason was read
 // for queued rows and dropped everywhere else.
 describe('a fleet pressed below its limit', () => {
-  const fleet = (slowed: string) => () => ({ wip: { taken: 0, waiting: 0, limit: 1 }, view: { limits: DEFAULT_LIMITS, asked: 6, holds: 8, note: '', settings: {} }, quota: '', slowed });
+  const fleet = (slowed: string) => () => ({ wip: { taken: 0, waiting: 0, limit: 1 }, reviews: { taken: 1, waiting: 0, limit: 1 }, view: { limits: DEFAULT_LIMITS, asked: 6, holds: 8, note: '', settings: {} }, quota: '', slowed });
   it('says what presses it, beside the number', () => {
     expect(fleetText({ fleet: fleet('plan 96% used') }).split('\n')[0]).toBe('fleet · 0/1 running · 0 queued · slowed: plan 96% used');
     expect(fleetText({ fleet: fleet('') }).split('\n')[0]).toBe('fleet · 0/1 running · 0 queued');
+  });
+  it('counts the review places apart from the workers\'', () => {
+    expect(fleetText({ fleet: fleet('') }).split('\n')[1]).toBe('reviews · 1/1 running · 0 queued');
   });
 });

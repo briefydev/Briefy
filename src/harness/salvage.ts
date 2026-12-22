@@ -1,26 +1,24 @@
-// **Work committed is not lost to a missing report** (the harness research, 2026-10-01, lever 2b). Four of the owner's
-// failed tasks ended `worker returned no report or checkpoint`: the session stopped without the structured last word,
-// and the task failed — whatever the worker had committed on its branch was never even checked. The report is
-// paperwork; the commits are the work. So a leg that ended this way with commits past its base is handed to the
-// verifier as a report the harness writes from git — every changed path, a summary that says what happened, and no
-// confidence — and the repo's own checks decide, exactly as they would for a report the worker wrote. A leg with
-// nothing committed stays the failure it was: there is nothing to judge.
+// **Work committed is not lost to a missing report**: the commits are the work. A leg that ended with no report but
+// commits past its base is handed to the verifier as a report written from git, and the repo's own checks decide.
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { err, mapErr, ok, tryCatch, type Result } from '../core/result.js';
 import { refRootOf } from '../core/branch.js';
 import { wholeSubject } from '../core/phrase.js';
-import { filesHolding, riskOf } from '../core/secrets.js';
-import { keysHeld } from '../providers/keys.js';
+import { secretFiles, type SecretFile } from '../core/secrets.js';
+import { keysHeld, secretsHidden, secretsKnown } from '../providers/keys.js';
 import { taskTrace } from '../workers/coauthor.js';
 import { daemonGit } from '../workers/daemon-git.js';
-import { emptyReport, NO_REPORT, type Report } from '../workers/report.js';
+import { askedKept } from '../workers/secret-yes.js';
+import { answersOnly, emptyReport, NO_REPORT, type Report } from '../workers/report.js';
 import { ensureCommitIdentity, IDENTITY_FAILED, ownPaths, uncommittedWork } from '../workers/worktree.js';
 import { keepRulesOut, leftAlone } from '../workers/rules-files.js';
 import { cased, recentSubjects, styleOf, subjectFits, SUBJECT_MAX, type SubjectStyle } from '../workers/subject-style.js';
 import { commitOnly, taskChecks, taskDiffBase } from './checks.js';
 import { taskIn, type Store } from '../memory/store.js';
-import type { Leg, Progress } from './legs.js';
+import type { Leg, Progress, TaskRunnerOptions } from './legs.js';
+import { cardId } from './ask.js';
+import { cardSaid } from './recourse.js';
 import { named } from './progress.js';
 import { pausedBy } from './legs.js';
 import { leasedCredit, withCredit, withParagraph, withTrailers } from './credit.js';
@@ -69,18 +67,16 @@ const salvageTask = async (store: Store, p: Progress): Promise<Result<Report, st
 
 const UNREPORTED = 'Keep the work left without a report';
 const NEVER_STOPPED = new AbortController().signal;
-/** **What a worker left without a report is kept before anything judges the leg.** Workers are no longer asked to
- *  commit, so the rescue below (`salvaged`) counted no commit and a finished, unreported leg failed with its work on
- *  disk. The same save a report gets (`keepReported`): an implement task's alone, never a read-only session's. A save
- *  git refuses leaves the leg the failure it was, its files where they are. */
-const keptUnreported = async (o: { readonly store: Store; readonly bus: EventBus }, p: Progress, leg: Leg): Promise<Leg> => {
+/** **What a worker left without a report is kept before anything judges the leg**, by the save a report gets
+ *  (`keepReported`). A save git refuses leaves the leg the failure it was, its files where they are. */
+const keptUnreported = async (o: { readonly store: Store; readonly bus: EventBus } & Asking, p: Progress, leg: Leg): Promise<Leg> => {
   const saved = await tryCatch(() => keepReported(o, p, emptyReport({ summary: UNREPORTED }), NEVER_STOPPED));
   return saved.ok && saved.value.ok && saved.value.value !== null ? { ...leg, kept: saved.value.value } : leg;
 };
 
 /** Keep unreported work, then settle only the deferred problem card. Preserve the worker's ending for spec handling
  *  and git provenance. */
-export const salvageLeg = async (o: { readonly store: Store; readonly bus: EventBus }, p: Progress, leg: Leg, options: { readonly checkpoint?: boolean }): Promise<Leg> => {
+export const salvageLeg = async (o: { readonly store: Store; readonly bus: EventBus } & Asking, p: Progress, leg: Leg, options: { readonly checkpoint?: boolean }): Promise<Leg> => {
   if (leg.output !== null || leg.error !== NO_REPORT || options.checkpoint === true) return leg;
   const kept = await keptUnreported(o, p, leg);
   if (!salvageOn(p, options)) return kept;
@@ -92,18 +88,15 @@ export const salvageLeg = async (o: { readonly store: Store; readonly bus: Event
 
 const SHORT = 8;
 
-/** What `git add` may be asked for, of the paths on disk. Left out: a rules file git is told to leave alone, whose
- *  index entry already holds the repo's text (`keepRulesOut`) whether or not the worker kept Briefy's block in it, and
- *  a file the worker untracked and ignored, which is staged as a deletion and refused as an addition. `git add`
- *  refuses either by name, and a good report failed on it. */
+/** What `git add` may be asked for, of the paths on disk: not a rules file git leaves alone (`keepRulesOut`), nor a
+ *  file the worker untracked and ignored, either of which `git add` refuses by name. */
 const addable = async (cwd: string, onDisk: readonly string[]): Promise<Result<readonly string[], string>> => {
   // Without rename pairing: a renamed file's old name is a deletion here too, as the status names it.
   const gone = await daemonGit(cwd, ['diff', '--cached', '--no-renames', '--name-only', '--diff-filter=D', '-z'], { raw: true });
   if (!gone.ok) return err(gone.error.message);
   const untracked = new Set(gone.value.split('\0')), held = await leftAlone(cwd);
   const asked = onDisk.filter((path) => untracked.has(path));
-  // One call for them all. It exits 1 where none is ignored; any other failure reads the same, and `git add` then
-  // refuses the path out loud — a failed report, never a wrong commit.
+  // It exits 1 where none is ignored; any other failure reads the same, and `git add` then refuses the path out loud.
   const said = asked.length === 0 ? null : await daemonGit(cwd, ['check-ignore', '-z', '--stdin'], { raw: true, input: asked.join('\0') });
   const ignored = new Set(said?.ok === true ? said.value.split('\0') : []);
   return ok(onDisk.filter((path) => !held.includes(path) && !ignored.has(path)));
@@ -122,9 +115,8 @@ const reportCommit = async (cwd: string, paths: readonly string[], reported: { r
     const added = await daemonGit(cwd, ['--literal-pathspecs', 'add', '-A', '--', ...present.value]);
     if (!added.ok) return err(added.error.message);
   }
-  // Include staged deletions and the sanitized rules text from keepRulesOut, never its generated block. A staged
-  // deletion is taken whatever its name — untracking a secret-named file is the worker's change to keep — while a
-  // staged addition or edit outside the chosen paths still holds the save.
+  // Staged deletions are taken whatever their name, with the rules text from keepRulesOut; a staged addition or edit
+  // outside the chosen paths still holds the save.
   const staged = await daemonGit(cwd, ['diff', '--cached', '--no-renames', '--name-only', '--diff-filter=d', '-z'], { raw: true });
   if (!staged.ok) return err(staged.error.message);
   const excluded = staged.value.split('\0').filter((p) => p !== '' && !paths.includes(p));
@@ -135,8 +127,7 @@ const reportCommit = async (cwd: string, paths: readonly string[], reported: { r
 };
 
 /** A report's commit message: its headline as the repo writes subjects, cut whole (`core/phrase.ts wholeSubject`, never
- *  `…`: the third walk's history read `add single HTML page and tested page-logic module for the we…`), and the whole
- *  headline as its body where it was cut. */
+ *  `…`), and the whole headline as its body where it was cut. */
 const reportSubject = (p: Pick<Progress, 'lease'>, report: Report, style: SubjectStyle): string => {
   const headline = report.summary.replace(/\s+/gu, ' ').trim().replace(/\.$/u, '') || 'Keep reported task work';
   const conventional = style.kind !== 'plain';
@@ -152,13 +143,10 @@ const OWN_LINE = /^Briefy-[\w-]+:/u;
 /** Past this a wording is no commit message, and not an argument `git commit -m` takes. */
 const WORDING_CHARS = 4000;
 
-/** **The worker's own commit message** (`report.commit`), where it gave one that reads as a message: a subject as the
- *  repo's history asks (`subject-style.ts subjectFits`), a blank line before any body, no NUL, and no more than
- *  `WORDING_CHARS`. How long the subject may be is the repo's own rule, which the worker read. Null where it gave none
- *  or one that does not read so: the headline words the commit (`reportSubject`).
- *  **No hook is asked here**: asked at the report, the worker's own report would start a program outside its jail,
- *  before any review and on every dial, and a hook that hangs would hold the report. The repo's commit-msg hook reads
- *  the message where it always has, at the landing (`merge-way.ts worded`). */
+/** **The worker's own commit message** (`report.commit`), where it reads as one: a subject as the repo's history asks
+ *  (`subject-style.ts subjectFits`, its own length rule), a blank line before any body, no NUL, and no more than
+ *  `WORDING_CHARS`; else null. No hook is asked here: a worker's report would start a program outside its jail, so the
+ *  repo's commit-msg hook reads it at the landing (`merge-way.ts worded`). */
 const ownWording = (report: Report, style: SubjectStyle): string | null => {
   const text = (report.commit ?? '').replace(/\r\n/gu, '\n').split('\n').filter((line) => !OWN_LINE.test(line)).join('\n').trim();
   const [subject = '', gap = ''] = text.split('\n');
@@ -187,12 +175,9 @@ const leftChangedIn = async (cwd: string, base: string): Promise<Left | null> =>
   return committed === null ? null : { uncommitted: work.value.split('\n').filter((l) => l !== '' && !l.startsWith(UNTRACKED)).length, committed: committed.length };
 };
 
-/** What is true of each as the line is said, and nothing about later: nothing here changes what becomes of them. Work
- *  left uncommitted by a task that is not a build is not committed by its report (`keepReported`), so the report lands
- *  none of it. A worker that died after it still has kept what the checkout holds as a commit on the branch, whatever
- *  the filing (`keptOn`), so the line promises nothing Briefy will never do. Its own commits are on its branch with no
- *  check run on them (`verify.ts reported` passes every such task), and that branch lands as any finished task's does,
- *  into its goal's branch with nobody asked, or on `/merge` (`landing.ts eligible`). */
+/** What is true of each as the line is said: a report of a task that is not a build commits none of its work
+ *  (`keepReported`); its own commits are on its branch unchecked (`verify.ts reported`), and land as any finished task's
+ *  do (`landing.ts eligible`). */
 const NONE_BY_ITS_REPORT = 'none is committed or landed by this report';
 const ON_ITS_BRANCH = 'they can land with its planned work, or on /merge';
 const leftSaid = (left: Left): string =>
@@ -201,16 +186,15 @@ const leftSaid = (left: Left): string =>
     left.committed === 0 ? '' : `its commits changed ${plural(left.committed, 'file')}, kept on its branch unchecked: ${ON_ITS_BRANCH}`,
   ].filter((part) => part !== '').join('; ');
 
-/** Whether the task's row already carries a filing line: a second teaches nothing the first did not, in this run of
- *  the daemon or a later one. A store that cannot be read is no reason to stay quiet. */
+/** Whether the task's row already carries a filing line, in this run of the daemon or a later one. A store that
+ *  cannot be read is no reason to stay quiet. */
 const toldItsFiling = (store: Pick<Store, 'events'>, taskId: string): boolean => {
   const alerts = store.events(taskId, Number.MAX_SAFE_INTEGER, ['task.alert']);
   return alerts.ok && alerts.value.some((e) => e.type === 'task.alert' && e.kind === 'misfiled');
 };
 
-/** **A task filed to read that changed tracked files says so** (the owner, 2026-11-25: "Briefy says so if it changed
- *  files"). Said where its work is looked at as it ends, once a task: how many files, and where they stand as it is said. A
- *  task that changed nothing says nothing. */
+/** **A task filed to read that changed tracked files says so**, once, as it ends: how many files, and where they stand.
+ *  A task that changed nothing says nothing. */
 const sayChanged = async (o: { readonly store: Pick<Store, 'events' | 'task'>; readonly bus: EventBus }, p: Pick<Progress, 'lease' | 'mode' | 'taskId'>): Promise<void> => {
   const filed = p.lease.answer === true ? null : filedNotToChange(p.mode);
   if (filed === null) return;
@@ -220,21 +204,20 @@ const sayChanged = async (o: { readonly store: Pick<Store, 'events' | 'task'>; r
   o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'misfiled', detail: `${filed} — ${leftSaid(left)}` });
 };
 
-/** Save before the report's committed-file list and the tester/verifier capture HEAD. Only an implement task is
- *  saved: reviews, answer sessions, run, investigate and browse tasks commit nothing, and one filed to read that
- *  changed tracked files is told so (`sayChanged`) — a line that could not be said never fails the report it is
- *  about. An aborted or replaced owner cannot start this save. */
-export const keepReported = async (o: { readonly store: Pick<Store, 'byKind' | 'events' | 'task'>; readonly bus: EventBus }, p: Pick<Progress, 'lease' | 'mode' | 'taskId' | 'briefId'>, report: Report, signal: AbortSignal): Promise<Result<string | null, string>> => {
-  // Only an implement task claims committed work (`verify.ts`, `task-completion.ts completionTidy`): a run task's
-  // changed lockfile, an investigation's notes or a browse's downloads are reported, never committed and landed.
-  if (p.mode !== 'implement' || p.lease.answer === true) return tryCatch(() => sayChanged(o, p)).then(() => ok(null));
+/** Save before the report's committed-file list and the tester/verifier capture HEAD, for an implement task only; one
+ *  filed to read that changed tracked files is told so (`sayChanged`). An aborted or replaced owner cannot start this
+ *  save, nor finish it past a card. */
+export const keepReported = async (o: { readonly store: Pick<Store, 'byKind' | 'events' | 'task'>; readonly bus: EventBus } & Asking, p: Pick<Progress, 'lease' | 'mode' | 'taskId' | 'briefId'>, report: Report, signal: AbortSignal): Promise<Result<string | null, string>> => {
+  // Only an implement task claims committed work: a run task's lockfile or a browse's downloads are never landed.
+  if (answersOnly({ mode: p.mode, answer: p.lease.answer })) return tryCatch(() => sayChanged(o, p)).then(() => ok(null));
   const credit = await leasedCredit({ ...o, repo: p.lease.worktree.repo }, p.taskId);
   const lines = credit.attribution === 'none' ? [] : [taskTrace(p.taskId), `Briefy-Brief: ${p.briefId}`, ...(credit.attribution === 'model' ? [`Briefy-Model: ${p.lease.model ?? p.lease.adapter}`] : [])];
-  const message = await wordedBy(p, report, (text) => withCredit(withTrailers(text, lines), credit));
-  const allowed = p.lease.ownerCheck?.();
-  if (allowed !== undefined && !allowed.ok) return allowed;
-  if (signal.aborted) return err('reported work stays in its worktree: the turn stopped');
-  return keep(p.lease.worktree.path, p.taskId, { message, told: (said) => { if (said !== '') o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: said }); } });
+  // The worker's words reach a commit that lands: a secret in them is hidden as it is in a brief.
+  const message = await wordedBy(p, report, (text) => withCredit(withTrailers(secretsHidden(text), lines), credit));
+  const still = (): Result<null, string> => { const allowed = p.lease.ownerCheck?.() ?? ok(undefined); return !allowed.ok ? allowed : signal.aborted ? err('reported work stays in its worktree: the turn stopped') : ok(null); };
+  const now = still();
+  if (!now.ok) return now;
+  return keep(p.lease.worktree.path, p.taskId, { message, asked: askedToCommit(o, p.taskId), still, told: (left) => { if (left.length > 0) o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: leftOut(left).trim() }); } });
 };
 
 /** How the work's session ended: stopped by a cap or the watch, or its worker died (an exit, a signal, a silence). */
@@ -245,47 +228,83 @@ const KEPT_AS: Readonly<Record<Ended, { readonly subject: string; readonly why: 
   died: { subject: 'Work in progress: kept when its worker stopped', why: 'The worker ended before it reported, with this uncommitted; nothing checked it. Kept so a correction or a person can take it up.' },
 };
 
-/** The changed paths to keep past those `omitted`, and the secret-named ones (`riskOf`) left out, named; or why none is:
- *  git's refusal, or a file of any name whose bytes hold a key Briefy holds (`keys.ts keysHeld`). */
-const toKeep = async (cwd: string, omitted: readonly string[]): Promise<Result<{ readonly paths: readonly string[]; readonly unkept: string }, string>> => {
-  const status = await daemonGit(cwd, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], { raw: true });
-  if (!status.ok) return err(status.error.message);
-  const changed = named(status.value, true).filter((p) => !omitted.includes(p));
-  const [left, paths] = [changed.filter((p) => riskOf(p) === 'secret'), changed.filter((p) => riskOf(p) !== 'secret')];
-  const keyed = await filesHolding(cwd, paths, keysHeld());
-  if (keyed.length > 0) return err(`${keyed.join(', ')} ${keyed.length === 1 ? 'holds' : 'hold'} a key Briefy holds, so nothing is committed: take the key out and read it from the environment`);
-  return ok({ paths, unkept: left.length === 0 ? '' : ` Left in the worktree as secrets by their names: ${left.join(', ')}.` });
+/** Who a card goes to, and whether nobody is asked here (`never.ts nobodyAskedFor`). */
+type Asking = { readonly asker?: TaskRunnerOptions['asker'] | undefined; readonly nobodyAsked?: TaskRunnerOptions['nobodyAsked'] };
+/** Whether to commit these files too: a yes on the card, and nothing else. */
+type AskedToCommit = (left: readonly SecretFile[]) => Promise<boolean>;
+const LEAVE_OUT = 'leave out', COMMIT = 'commit';
+const saidLeft = (left: readonly SecretFile[]): string => left.map((l) => `${l.path} (${l.why})`).join(', ');
+const leftOut = (left: readonly SecretFile[]): string => (left.length === 0 ? '' : ` Left in the worktree as secrets: ${saidLeft(left)}.`);
+
+/** **A secret's file is committed only on a yes**: one card names them, and every other ending — nobody there, its
+ *  clock, a stop, full-auto — leaves them out. */
+const askedToCommit = (o: Asking, taskId: string): AskedToCommit => async (left) => {
+  if (left.length === 0 || o.asker === undefined || o.nobodyAsked?.() === true) return false;
+  const them = left.length === 1 ? 'it' : 'them';
+  const said = await cardSaid({ asker: o.asker }, { taskId }, { id: cardId('secret-files', taskId), text: `This task’s commit leaves out ${saidLeft(left)}. Commit ${them} too?`, choices: [LEAVE_OUT, COMMIT], does: { [LEAVE_OUT]: 'stays uncommitted in the worktree', [COMMIT]: 'committed on the task’s branch, and lands with it' } });
+  return said === COMMIT;
 };
 
-/** **Work left uncommitted is not lost to a cap** (S110, with S61). #250 was stopped at a cap with twelve files
- *  changed and nothing committed, so its branch held nothing to merge or review. A task the budget or the watch stops
- *  keeps what its worktree holds as one commit on the detached HEAD its branch follows (`head.ts`) — never main's,
- *  never the landing branch's — with none of the checkout's hooks run. An ignored file never shows in the
- *  status, a secret's file (`riskOf`) is left out and named even where staged, and a key Briefy holds stops the keep.
- *  The kept commit's sha, null where nothing was left to keep, or why it could not be kept. */
-export const keep = async (cwd: string, taskId: string, reported?: { readonly message: string; readonly told: (said: string) => void }, ended: Ended = 'stopped'): Promise<Result<string | null, string>> => {
+const keyedSaid = (keyed: readonly string[]): string => `${keyed.join(', ')} ${keyed.length === 1 ? 'holds' : 'hold'} a key Briefy holds, so nothing is committed: take the key out and read it from the environment`;
+
+type Found = { readonly changed: readonly string[]; readonly secret: readonly SecretFile[]; readonly values: { readonly known: readonly string[]; readonly held: readonly string[] } };
+/** The secrets left out: all but those the card said to commit, never one holding a key Briefy holds; and, as the worker
+ *  may still be writing while the card is up, any of the rest found holding one once it is answered, unasked. */
+const leftBy = async (cwd: string, asked: AskedToCommit | undefined, f: Found): Promise<Result<readonly SecretFile[], string>> => {
+  const offered = f.secret.filter((s) => s.held !== true);
+  if (offered.length === 0) return ok(f.secret);
+  const yes = await askedKept(cwd, offered.map((s) => s.path), async () => (await asked?.(offered)) === true), later = await secretFiles(cwd, f.changed.filter((p) => !f.secret.some((s) => s.path === p)), f.values);
+  return later.keyed.length > 0 ? err(keyedSaid(later.keyed)) : ok([...(yes ? f.secret.filter((s) => s.held === true) : f.secret), ...later.secret]);
+};
+
+/** The changed paths to keep past those `omitted`, and the secrets (`core/secrets.ts secretFiles`) `leftBy` the card,
+ *  `told` once `still` lets the keep go on; or why none is kept: a key Briefy holds in a file not named as a secret. */
+const toKeep = async (cwd: string, omitted: readonly string[], o: Keeping): Promise<Result<{ readonly paths: readonly string[]; readonly left: readonly SecretFile[] }, string>> => {
+  const status = await daemonGit(cwd, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], { raw: true });
+  if (!status.ok) return err(status.error.message);
+  // A file untracked but still on disk is named twice: as deleted, and as new.
+  const changed = [...new Set(named(status.value, true))].filter((p) => !omitted.includes(p)), values = { known: secretsKnown().map((k) => k.value), held: keysHeld() };
+  const { secret, keyed } = await secretFiles(cwd, changed, values);
+  if (keyed.length > 0) return err(keyedSaid(keyed));
+  const chosen = await leftBy(cwd, o.asked, { changed, secret, values });
+  if (!chosen.ok) return chosen;
+  const left = chosen.value, still = o.still?.() ?? ok(null);
+  if (!still.ok) return still;
+  o.told?.(left);
+  return ok({ paths: changed.filter((p) => !left.some((l) => l.path === p)), left });
+};
+
+/** **Work left uncommitted is not lost**: kept as one commit on the detached HEAD its branch follows (`head.ts`), no
+ *  hook run, worded by a report's `message` or how the task `ended`, its secrets as `toKeep` leaves them. The kept
+ *  commit's sha, null where nothing was left to keep, or why it could not be kept. */
+type Keeping = { readonly message?: string; readonly ended?: Ended; readonly asked?: AskedToCommit; readonly told?: (left: readonly SecretFile[]) => void; readonly still?: () => Result<null, string> };
+export const keep = async (cwd: string, taskId: string, o: Keeping = {}): Promise<Result<string | null, string>> => {
   if (cwd === '' || taskId === '') return err('no worktree or task to keep work from');
-  // A report leaves out Briefy's own files, past the rules text git keeps (`keepRulesOut`), read first.
-  const omitted = reported === undefined ? [] : await keepRulesOut(cwd).then(async (tracked) => (await ownPaths(cwd)).filter((p) => !tracked.includes(p)));
-  const kept = await toKeep(cwd, omitted);
+  const kept = await toKeep(cwd, await omittedBy(cwd, o.message), o);
   if (!kept.ok) return kept;
-  const { paths, unkept } = kept.value;
-  reported?.told(unkept.trim());
+  const { paths, left } = kept.value, unkept = leftOut(left);
   if (paths.length === 0) return ok(null);
   const identity = await ensureCommitIdentity(cwd);
   if (!identity.ok) return err(`${IDENTITY_FAILED}: ${identity.error.message}`);
-  if (reported !== undefined) return reportCommit(cwd, paths, { message: withParagraph(reported.message, unkept.trim()) });
-  // The repo's hooks read this like any message: a plain subject, and a body citing a rule and the milestone it serves.
-  // Which work it was is its trace, as every commit of a task's carries it — never a number in the subject (2026-10-29).
-  const { subject, why } = KEPT_AS[ended];
-  const message = `${subject}\n\n${why}${unkept} R29. Toward M17.\n\n${taskTrace(taskId)}`;
-  return commitOnly(cwd, paths, message, { worker: true });
+  return o.message === undefined ? stoppedCommit(cwd, taskId, paths, { ended: o.ended, unkept }) : reportCommit(cwd, paths, { message: withParagraph(o.message, unkept.trim()) });
 };
 
-/** What a stopped task's failure text says of it: nothing where nothing was left, the sha, or why it is not kept. */
-export const keptLine = (kept: Result<string | null, string>): string => {
+/** A report leaves out Briefy's own files, past the rules text git keeps (`keepRulesOut`), read first. */
+const omittedBy = async (cwd: string, message: string | undefined): Promise<readonly string[]> =>
+  message === undefined ? [] : keepRulesOut(cwd).then(async (tracked) => (await ownPaths(cwd)).filter((p) => !tracked.includes(p)));
+
+/** A stopped task's commit, in words for how it ended. Which work it was is its trace, never a number in the subject. */
+const stoppedCommit = (cwd: string, taskId: string, paths: readonly string[], o: { readonly ended: Ended | undefined; readonly unkept: string }): Promise<Result<string, string>> => {
+  const { subject, why } = KEPT_AS[o.ended ?? 'stopped'];
+  return commitOnly(cwd, paths, `${subject}\n\n${why}${o.unkept} R29. Toward M17.\n\n${taskTrace(taskId)}`, { worker: true });
+};
+
+/** What a stopped task's failure text says of it: the sha or why it is not kept, and the secrets' files `left` out of
+ *  it, by name; nothing where nothing was left. */
+export const keptLine = (kept: Result<string | null, string>, left: readonly SecretFile[] = []): string => {
   if (!kept.ok) return ` — its uncommitted work was not kept (${kept.error}); it is still in its worktree`;
-  return kept.value === null ? '' : ` — its uncommitted work is kept as ${kept.value.slice(0, SHORT)} on its branch`;
+  const named = left.length === 0 ? '' : ` — left uncommitted in its worktree as secrets: ${saidLeft(left)}`;
+  return `${kept.value === null ? '' : ` — its uncommitted work is kept as ${kept.value.slice(0, SHORT)} on its branch`}${named}`;
 };
 
 type Ending = { readonly byYou: ReadonlyMap<string, string>; readonly taskId: string; readonly died?: boolean };
@@ -296,16 +315,17 @@ const keptFor = (error: string, at: Ending): Ended | null => {
 };
 /** A build task's worker that did something before its session ended: what `keptOn` reads as `died` on a failure. */
 export const diedBuilding = (p: Pick<Progress, 'mode' | 'lease'>, tried: { readonly touched: boolean }): boolean => tried.touched && p.mode === 'implement' && p.lease.answer !== true;
-/** A build whose worker **died** keeps the work its worktree holds (`died`: it did
- *  something, then its session ended in a failure that is not a pause). Bench task h-7f106085 (2026-12-03): the worker
- *  made the fix and its test passed 6/6, then a chained check hung under load and its CLI was ended (exit 143); nothing
- *  was committed, the task failed and its branch held nothing. A kill you asked for, and a pause, leave it as it is. */
-export const keptOn = async <T>(outcome: Result<T, string>, at: Ending & { readonly cwd: string; readonly reported?: string | null | undefined }): Promise<Result<T, string>> => {
+/** A build whose worker **died** keeps the work its worktree holds (`died`: it did something, then its session ended
+ *  in a failure that is not a pause). A kill you asked for, and a pause, leave it as it is, also one made while its
+ *  card was up. */
+export const keptOn = async <T>(outcome: Result<T, string>, at: Ending & Asking & { readonly cwd: string; readonly reported?: string | null | undefined }): Promise<Result<T, string>> => {
   const ended = outcome.ok ? null : keptFor(outcome.error, at);
   if (outcome.ok || ended === null) return outcome;
-  const kept = await keep(at.cwd, at.taskId, undefined, ended);
-  if (kept.ok && pausedBy(outcome.error) !== null) return outcome;
+  let left: readonly SecretFile[] = [];
+  const byYou = (): boolean => at.byYou.has(at.taskId);
+  const kept = await keep(at.cwd, at.taskId, { ended, asked: askedToCommit(at, at.taskId), told: (named) => { left = named; }, still: () => (byYou() ? err('stopped by you while its card was up') : ok(null)) });
+  if (!kept.ok && byYou()) return outcome;
   // A report may have saved the files before this leg's final usage crossed the cap. Keep that receipt in the failure.
   const saved = kept.ok && kept.value === null ? ok(at.reported ?? null) : kept;
-  return err(`${outcome.error}${keptLine(saved)}`);
+  return err(`${outcome.error}${keptLine(saved, left)}`);
 };

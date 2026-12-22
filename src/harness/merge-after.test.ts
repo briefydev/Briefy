@@ -63,11 +63,13 @@ const AT: unknown = expect.any(Number);
 describe('the gate on the merged tree', () => {
   const DECLARED = (checks: readonly { readonly name: string; readonly run: string }[]): string => `${JSON.stringify({ checks })}\n`;
 
-  /** A developer's checkout on `main` declaring `guard`, and a worker's branch of a commit per file, not merged yet. */
+  /** A developer's checkout on `main` declaring `guard`, and a worker's branch of a commit per file, not merged yet.
+   *  `guard.sh` is the check's own, as the file its command runs; `work.sh`, which it runs in turn, is the work's. */
   const branched = async (branch: Readonly<Record<string, string>>): Promise<string> => {
     const repo = await tempRepo(mkdtempSync(join(dirname(tmpdir()), 'regate-')));
     await writeFile(join(repo, '.briefy.json'), DECLARED([{ name: 'guard', run: 'sh guard.sh' }]));
-    await writeFile(join(repo, 'guard.sh'), 'exit 0\n');
+    await writeFile(join(repo, 'guard.sh'), 'sh work.sh\n');
+    await writeFile(join(repo, 'work.sh'), 'exit 0\n');
     commitAll(repo, 'declare the guard');
     gitIn(repo, ['checkout', '-q', '-b', 'briefy/task-1']);
     for (const [path, text] of Object.entries(branch)) {
@@ -178,7 +180,7 @@ describe('the gate on the merged tree', () => {
   });
 
   onHost('runs them jailed, in a checkout of the merge of its own — never as the developer, in theirs', async () => {
-    const repo = await branched({ 'guard.sh': `touch ${JSON.stringify(join(dirname(tmpdir()), 'escaped'))} "$PWD/../ran"; exit 0\n` });
+    const repo = await branched({ 'work.sh': `touch ${JSON.stringify(join(dirname(tmpdir()), 'escaped'))} "$PWD/../ran"; exit 0\n` });
     const escaped = join(dirname(tmpdir()), 'escaped');
     const gated = await landed(repo, 'task');
     expect([gated.ok && gated.value.line, existsSync(escaped), existsSync(join(dirname(repo), 'ran'))]).toEqual(['guard ✓', false, false]);
@@ -189,7 +191,7 @@ describe('the gate on the merged tree', () => {
   // Its red is a check that ran: in a jail the trial's own jail cannot start and runs nothing (S168), so on the host only.
   onHost('leaves main where it was when the checks go red on the trial — no merge commit, and no revert after it', async () => {
     for (const kind of ['task', 'goal'] as const) {
-      const repo = await branched({ 'a.txt': 'a\n', 'guard.sh': 'exit 1\n' });
+      const repo = await branched({ 'a.txt': 'a\n', 'work.sh': 'exit 1\n' });
       const [main, log] = [gitIn(repo, ['rev-parse', 'main']), gitIn(repo, ['log', '--format=%s', 'main'])];
       const gated = await landed(repo, kind);
       expect([kind, gated.ok ? '' : gated.error]).toEqual([kind, expect.stringMatching(/^task #1 did not merge into main: red on the merged tree — guard ✗ .*; nothing landed$/u)]);
@@ -332,16 +334,25 @@ describe('a check run in a throwaway checkout', () => {
 
 // A worker rewrote the script behind the typecheck to pass; the merge's gate runs the one the branch it lands on has.
 describe('the merge gate and a check’s own files', () => {
-  onHost('runs a check with its own files as the landing commit has them, never as the work brought them', async () => {
+  /** A repo of `project`, then the work's commit of `work` over it: where its diff starts, and its commit. */
+  const worked = async (project: Readonly<Record<string, string>>, work: Readonly<Record<string, string>>): Promise<{ readonly repo: string; readonly from: string; readonly sha: string }> => {
     const repo = await tempRepo();
     await mkdir(join(repo, 'scripts'), { recursive: true });
-    await Promise.all([writeFile(join(repo, 'scripts/tsc.sh'), 'grep -q ok types.txt\n'), writeFile(join(repo, 'types.txt'), 'ok\n')]);
-    commitAll(repo, 'the project');
-    const from = gitIn(repo, ['rev-parse', 'HEAD']);
-    await Promise.all([writeFile(join(repo, 'scripts/tsc.sh'), 'exit 0\n'), writeFile(join(repo, 'types.txt'), 'bad\n')]);
-    commitAll(repo, 'the work');
-    const sha = gitIn(repo, ['rev-parse', 'HEAD']), checks = [{ name: 'typecheck', run: 'sh scripts/tsc.sh', own: ['scripts/*.sh'] }];
+    const laid = async (files: Readonly<Record<string, string>>, message: string): Promise<string> => { await Promise.all(Object.entries(files).map(([path, text]) => writeFile(join(repo, path), text))); commitAll(repo, message); return gitIn(repo, ['rev-parse', 'HEAD']); };
+    return { repo, from: await laid(project, 'the project'), sha: await laid(work, 'the work') };
+  };
+
+  onHost('runs a check with its own files as the landing commit has them, never as the work brought them', async () => {
+    const { repo, from, sha } = await worked({ 'scripts/tsc.sh': 'grep -q ok types.txt\n', 'types.txt': 'ok\n' }, { 'scripts/tsc.sh': 'exit 0\n', 'types.txt': 'bad\n' });
+    const checks = [{ name: 'typecheck', run: 'sh scripts/tsc.sh', own: ['scripts/*.sh'] }];
     const held = await ranIn(git, repo, { sha, from, checks }), alone = await ranIn(git, repo, { sha, from: sha, checks });
     expect([held.map((c) => [c.ok, c.pinned]), alone.map((c) => [c.ok, c.pinned]), gitIn(repo, ['worktree', 'list']).split('\n').length]).toEqual([[[false, ['scripts/tsc.sh']]], [[true, undefined]], 1]);
+  }, 60_000);
+
+  // Run only as the landing commit had it, the program a check's command runs passed though the work broke it.
+  onHost('holds the merge to the check as the work left its own files too', async () => {
+    const { repo, from, sha } = await worked({ 'scripts/boot.sh': 'exit 0\n' }, { 'scripts/boot.sh': 'exit 3\n' });
+    const held = await ranIn(git, repo, { sha, from, checks: [{ name: 'boot', run: 'sh scripts/boot.sh' }] });
+    expect(held.map((c) => [c.ok, c.pinned, c.evidence.split('\n', 1)[0]])).toEqual([[false, undefined, "this task changed boot's own files (scripts/boot.sh), and as it left them the check failed"]]);
   }, 60_000);
 });

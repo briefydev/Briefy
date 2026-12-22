@@ -14,15 +14,24 @@ import { ok, err, tryCatch, type Result } from '../core/result.js';
 import { quoted } from '../core/shell.js';
 import { onPathAsync } from '../providers/cli-bins.js';
 import type { Jail } from './jail.js';
-import { OWNER } from './owned.js';
+import { OWNER } from './owner-mark.js';
 import { scratchEnv } from './scratch.js';
+import { INSTALLED_NAMES } from './installed-caches.js';
 import { execOff } from './spawn-off.js';
 import { doorRange, PRODUCTION_DOORS } from './door-range.js';
 import { doorProbes } from './door-probes.js';
-const KEEP: readonly string[] = ['PATH', 'HOME', 'USER', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TERM', 'TMPDIR', 'TZ', 'NODE_OPTIONS', 'NVM_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'CI', 'COLUMNS', 'LINES', 'BRIEFY_OWNER', 'BRIEFY_JAILED', 'BRIEFY_WORKER_PATH', 'BRIEFY_WORKER_SHELL', 'COPILOT_BASH_PATH'];
+const KEEP: readonly string[] = ['PATH', 'HOME', 'USER', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TERM', 'TMPDIR', 'TZ', 'NODE_OPTIONS', 'NVM_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'CI', 'COLUMNS', 'LINES', 'BRIEFY_OWNER', 'BRIEFY_JAILED', 'BRIEFY_WORKER_PATH', 'BRIEFY_WORKER_SHELL', 'COPILOT_BASH_PATH', ...INSTALLED_NAMES];
 const KEEP_PREFIX: readonly string[] = ['LC_', 'NVM_', 'npm_config_'];
-const SECRET = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE|AUTH|COOKIE|SESSION)/iu;
+/** Matched in any case, anywhere in a name. */
+const SECRET_WORDS: readonly string[] = ['KEY', 'TOKEN', 'SECRET', 'PASSWORD', 'PASSWD', 'CREDENTIAL', 'PRIVATE', 'AUTH', 'COOKIE', 'SESSION'];
+const SECRET = new RegExp(`(${SECRET_WORDS.join('|')})`, 'iu');
 const SECRET_PREFIX: readonly string[] = ['AWS_', 'GCP_', 'GOOGLE_', 'AZURE_', 'GH_', 'GITHUB_', 'NPM_', 'DOCKER_', 'VERCEL_', 'SUPABASE_', 'STRIPE_', 'OPENAI_', 'ANTHROPIC_'];
+
+/** Environment names by whole name or by prefix. */
+export type Names = { readonly names: readonly string[]; readonly prefixes: readonly string[] };
+/** **A worker's environment, as rules**: the names it keeps, then the secret-shaped ones it drops though kept — for a
+ *  shell that applies them to an environment Briefy never sees (`jail-prefix.ts`). */
+export const WORKER_NAMES = { kept: { names: KEEP, prefixes: KEEP_PREFIX }, secret: { words: SECRET_WORDS, prefixes: SECRET_PREFIX } } as const;
 
 export const isSecret = (name: string): boolean => SECRET.test(name) || SECRET_PREFIX.some((p) => name.startsWith(p));
 const isKept = (name: string): boolean => KEEP.includes(name) || KEEP_PREFIX.some((p) => name.startsWith(p));

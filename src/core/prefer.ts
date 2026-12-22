@@ -8,7 +8,7 @@ import { attempt } from './result.js';
 export const MERGE_WAYS = ['squash', 'merge', 'rebase'] as const;
 export type MergeWay = (typeof MERGE_WAYS)[number];
 
-/** Where a new rule holds while the `fresh` setting says nothing: this project. */
+/** Where a new memory the chat keeps holds while the `fresh` setting says nothing: this project. */
 export const DEFAULT_FRESH = 'here';
 /** What every agent is told while the `coauthor` setting is not on (`memory/compile.ts`). */
 export const COAUTHOR_OFF = 'never add co-author lines';
@@ -53,8 +53,9 @@ const checkSchema = z.object({
    *  thing: it filters the paths a scoped form is handed, and cannot say a config or a deleted file is read by the check. */
   covers: z.array(z.string().min(1)).min(1).optional(),
   /** **The check's own files** (`workers/check-files.ts`): globs, as `covers` writes them, of the scripts, config and
-   *  specs that make the check what the project approved. A task that changed one is checked with them as its landing
-   *  branch has them, and the change is named to you and to the reviewer. */
+   *  specs that make the check what the project approved: the files its runner loads before any test file, and the
+   *  modules they import, where Briefy does not find them itself. A task that changed one is checked as it left them and
+   *  with them as its landing branch has them, and the change is named to you and to the reviewer. */
   own: z.array(z.string().min(1)).min(1).optional(),
   select: z.string().min(1).refine((s) => s.includes(FILES), { error: `a selection needs ${FILES} where the changed files go` }).optional(),
   /** **The files this check makes, kept** (`harness/kept.ts`): paths in the checkout a green run must leave there — a

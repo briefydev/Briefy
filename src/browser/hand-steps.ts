@@ -30,13 +30,13 @@ export const handStep = z.discriminatedUnion('step', [
    *  (`count` 2 a double-click, `button` right a context menu), more is a drag or a stroke. */
   z.object({ step: z.literal('pointer'), path: z.array(point).min(1), button: button.optional(), count: z.number().int().min(1).max(MAX_CLICKS).optional(), ...foreseen }),
   /** An element carried to another place or element: a card across a board, a slider's thumb, a node on a canvas. */
-  z.object({ step: z.literal('drag'), ...point.shape, to: point }),
+  z.object({ step: z.literal('drag'), ...point.shape, to: point, ...foreseen }),
   /** Files into the picker the press at the point opens — the page's own Upload button, a hidden input's label. */
-  z.object({ step: z.literal('upload'), ...point.shape, files }),
+  z.object({ step: z.literal('upload'), ...point.shape, files, ...foreseen }),
   /** Files dropped on a drop zone, as from the desktop. */
-  z.object({ step: z.literal('drop'), ...point.shape, files }),
+  z.object({ step: z.literal('drop'), ...point.shape, files, ...foreseen }),
   /** A paste where the point is, or where the focus is: text, or files — an image into a chat, a doc, a canvas. */
-  z.object({ step: z.literal('paste'), ...point.shape, text: z.string().optional(), files: files.optional() }),
+  z.object({ step: z.literal('paste'), ...point.shape, text: z.string().optional(), files: files.optional(), ...foreseen }),
   /** Real keys, as a keyboard sends them: one chord (`ctrl+shift+k`, `Delete`, `ArrowDown`), `times` in a row. */
   z.object({ step: z.literal('keys'), text: z.string().min(1), times: z.number().int().min(1).max(MAX_TIMES).optional(), ...foreseen }),
   /** The wheel over a point: a map zoomed, a canvas panned, a list that scrolls inside itself. */

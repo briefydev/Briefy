@@ -11,13 +11,16 @@ import { basename, dirname, join } from 'node:path';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Compiled } from '../memory/compile.js';
 import { isOurDaemon, living } from '../pid.js';
-import { daemonGit, movePin } from './daemon-git.js';
+import { log } from '../core/log.js';
+import { daemonGit, movePin, slotPin, takenInBeforeRemoval, worktreesPruned } from './daemon-git.js';
+import { layOut } from './checkout-common.js';
 import { LOCKS, vacateInstalled } from './deps.js';
 import { advanceBranch } from './head.js';
 import { cutBy } from './reap.js';
 import { BRANCH_NS, clearedFor, furnish, gitIn, pruneUp, removeWorktree, type Worktree } from './worktree.js';
 import { added, ONE_CORE } from './cut.js';
 import { hasUnfaithful } from './unfaithful.js';
+import { keptThrough, toLog, type Said } from './ignored-aside.js';
 
 /** Enough randomness that no two pools over one repo ever cut the same slot name, on a machine that recycles pids. */
 const RUN_TOKEN_BYTES = 4;
@@ -57,17 +60,21 @@ const UNFAITHFUL_HELD = 'it holds files git cannot write on this disk as the com
  *  starts without a `git worktree add` or a new install. Only where its lockfile is the base's — an install for
  *  another lockfile is not the next task's. Its branch is advanced onto the worker's last commit first and stays: it
  *  is the work. The checkout moves to `path`, is detached at the base, and keeps nothing its worker wrote: its git
- *  dir as new, every untracked file gone, its installed folders cloned again from the repo's (`resetTo`). The caller
- *  has read it clean (`results.ts reclaim`). A failure after the move removes it. */
-export const slotFrom = async (w: Worktree, path: string, rules: Compiled): Promise<Result<Worktree, Error>> => {
+ *  dir as new, every untracked file gone, its installed folders cloned again from the repo's (`resetTo`) — what git
+ *  ignores that its task made set aside first, and said to `said` (`ignored-aside.ts`). The caller has read it clean
+ *  (`results.ts reclaim`), and removes it where this refuses, which says what could not be set aside. A failure after
+ *  the move removes it. */
+export const slotFrom = async (w: Worktree, path: string, rules: Compiled, said: Said = toLog): Promise<Result<Worktree, Error>> => {
   if (await hasUnfaithful(w.path)) return err(new Error(UNFAITHFUL_HELD));
   const head = await gitIn(w.repo, ['rev-parse', 'HEAD']);
   if (!head.ok) return head;
   const from = head.value.trim();
   if (!(await daemonGit(w.path, ['diff', '--quiet', from, '--', ...LOCKS])).ok) return err(new Error(LOCK_MOVED));
-  await advanceBranch(w);
-  await clearedFor(w.repo, path);
-  const moved = await gitIn(w.repo, ['worktree', 'move', w.path, path]);
+  const moved = await keptThrough([w.path], said, async () => {
+    await advanceBranch(w);
+    await clearedFor(w.repo, path);
+    return gitIn(w.repo, ['worktree', 'move', w.path, path]);
+  });
   if (!moved.ok) return moved;
   movePin(w.path, path);
   await pruneUp(dirname(w.path));
@@ -80,9 +87,11 @@ export const slotFrom = async (w: Worktree, path: string, rules: Compiled): Prom
 /** What `git worktree add` writes into a checkout's own git dir and a slot keeps: the rest is git's to write again. */
 const FRESH_GITDIR: ReadonlySet<string> = new Set(['commondir', 'gitdir', 'HEAD']);
 
-/** The moved checkout's own git dir, as `git worktree add` makes it. Its worker could write there — a worktree config,
- *  a sparse-checkout list, index bits, a rebase or merge in progress, its reflog — and a slot cut new inherits none of
- *  it (review of #933). The index goes too: `reset` writes it again from the tree, reading the files, writing none. */
+/** The moved checkout's own git dir, as `git worktree add` makes it. Its worker could write there — a sparse-checkout
+ *  list, index bits, a rebase or merge in progress, its reflog, its object store — and a slot cut new inherits none of
+ *  it (review of #933). The index goes too: `reset` writes it again from the tree, reading the files, writing none.
+ *  The folder is then laid out again as a detached worker's (`checkout-common.ts`), its objects long taken in: one cut
+ *  on a branch kept your store, and a slot has its own. */
 const freshGitDir = async (path: string, from: string): Promise<Result<unknown, Error>> => {
   const dir = await daemonGit(path, ['rev-parse', '--absolute-git-dir']);
   if (!dir.ok) return dir;
@@ -91,7 +100,9 @@ const freshGitDir = async (path: string, from: string): Promise<Result<unknown, 
   const names = await tryCatch(() => readdir(at));
   if (!names.ok) return names;
   await Promise.all(names.value.filter((n) => !FRESH_GITDIR.has(n)).map((n) => rm(join(at, n), { recursive: true, force: true })));
-  return daemonGit(path, ['reset', '-q', from]);
+  const pin = slotPin(path);
+  const laid = pin === undefined ? ok(undefined) : await layOut(pin);
+  return laid.ok ? daemonGit(path, ['reset', '-q', from]) : laid;
 };
 
 /** The moved checkout as a fresh slot's: at `from`, its own git dir as new, every untracked file gone, the installed
@@ -143,7 +154,9 @@ const pruneDetached = async (repo: string, paths: readonly string[], o: Prune): 
   const alive = o.alive ?? daemonAlive;
   for (const path of paths) {
     const pid = cutBy(path);
-    if (pid > 0 && !alive(pid) && !rows.has(real(path))) await removeWorktree({ path, branch: '', repo, base: '' }, { uncommitted: 'keep' });
+    if (pid <= 0 || alive(pid) || rows.has(real(path))) continue;
+    const gone = await removeWorktree({ path, branch: '', repo, base: '' }, { uncommitted: 'keep' });
+    if (!gone.ok) log(`${path} stays: ${gone.error.message}`);
   }
 };
 
@@ -156,14 +169,20 @@ export const checkoutsIn = (porcelain: string): readonly { readonly path: string
     return path === undefined ? [] : [{ path, branch }];
   });
 
+/** A slot's checkout removed, its own objects taken into your store first. */
+const dropSlot = async (repo: string, path: string): Promise<void> => {
+  await takenInBeforeRemoval(path, repo);
+  await gitIn(repo, ['worktree', 'remove', '--force', path]);
+};
+
 /** Slots from earlier processes are noise: remove their checkouts — a detached one only once its daemon is gone — then
  *  every `briefy/slot-*` branch nothing uses, the ones slots stood on before task row 107. */
 export const pruneSlots = async (repo: string, o: Prune): Promise<void> => {
   const prefix = `${BRANCH_NS}/slot-`;
-  await gitIn(repo, ['worktree', 'prune']);
+  await worktreesPruned(gitIn, repo);
   const used = await gitIn(repo, ['worktree', 'list', '--porcelain']);
   const checkouts = used.ok ? checkoutsIn(used.value) : [];
-  for (const { path } of checkouts.filter((w) => w.branch?.startsWith(prefix) === true)) await gitIn(repo, ['worktree', 'remove', '--force', path]);
+  for (const { path } of checkouts.filter((w) => w.branch?.startsWith(prefix) === true)) await dropSlot(repo, path);
   await pruneDetached(repo, checkouts.filter((w) => w.branch === '').map((w) => w.path), o);
   const listed = await gitIn(repo, ['branch', '--list', `${prefix}*`, '--format=%(refname:short)']);
   if (!listed.ok) return;

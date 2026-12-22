@@ -324,12 +324,19 @@ describe('a check already red before the task began', () => {
     expect(asked.wanted[0]?.owner).toContain('you said: also make the failing test suite green');
   });
 
-  it('stays apart, said why, where the judge’s model gives no answer', async () => {
+  it('stays the worker’s, said why, where the judge’s model gives no answer, and is asked again the next round', async () => {
+    let asks = 0;
+    const h = bootHarness(), judge = arbiterOn(() => () => { asks += 1; return Promise.resolve(ok('yes, it did')); });
+    await backThenFailed({ ...h, judge, onBase: onBase([{ ...TEST_RUN, tests: 1 }]), nobodyAsked: () => true });
+    const unheard = 'test failed the same way before this task began, and the judge could not say whether the task asked for it to pass (test: its model answered something other than {"asked": true} or {"asked": false}) — the worker’s to answer';
+    expect([asks, alerts(h)]).toEqual([2, [unheard, unheard]]);
+  });
+
+  it('is set apart, said why, where no model is set up for the judge, and nothing is kept, so a later round asks', async () => {
     const h = bootHarness(), l = fresh();
     const next = await afterRefusal({ ...h, onBase: onBase([{ ...TEST_RUN, tests: 1 }]) }, TASK, { v: { passed: false, checks: [RED] }, report: REPORT }, l);
-    // Nothing is kept for a check with no answer, so a later round asks again.
     expect([next, l.retries, l.wanted]).toEqual([{ outcome: ok(REPORT) }, 0, undefined]);
-    expect(alerts(h)).toEqual(['still red, as before: 1 test already failing on main — the verifier: test failed the same way before this task began; the judge could not say whether the task asked for it to pass (test: no model is set up for the judge)']);
+    expect(alerts(h)).toEqual(['still red, as before: 1 test already failing on main — the verifier: test failed the same way before this task began; no model is set up for the judge, so none could be asked whether the task asked for test to pass']);
   });
 });
 

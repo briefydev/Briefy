@@ -8,13 +8,15 @@
 // It lives apart from `repo-rows.ts` because that file is about rows read off the store and the config, and this
 // one is the only place in the harness that measures and removes a directory.
 import { existsSync, type Dirent } from 'node:fs';
-import { readdir, rm, rmdir, stat } from 'node:fs/promises';
+import { readdir, rmdir, stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { repoTextEdited } from '../workers/rules-files.js';
 import { gitDirsOf, ownPaths, worktreeRoot } from '../workers/worktree.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { isInstalledName } from '../workers/deps.js';
-import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { goneWhole, sweptWhole } from '../workers/gone-whole.js';
+import type { Said } from '../workers/ignored-aside.js';
+import { tryCatch, type Result } from '../core/result.js';
 import { taskRows, type Store } from '../memory/store.js';
 import { titleOf, type Titles } from '../ui/work-title.js';
 
@@ -110,16 +112,14 @@ export const unsavedIn = async (dir: string, held: readonly Held[]): Promise<rea
   return each.flat();
 };
 
-/** Give it back: the repo's own directory under `~/.briefy/worktrees`, and nothing else, ever.
+/** Give it back: the repo's own directory under `~/.briefy/worktrees`, and nothing else, ever — what git ignores that
+ *  a task made in its checkouts set aside first and said to `said` (`gone-whole.ts goneWhole`).
  *
  *  `git worktree remove` is deliberately **not** run — it writes into `<repo>/.git/worktrees`, and the card just
  *  promised the repo folder is untouched. Git's record of those checkouts is stale from here and costs nothing:
  *  `git worktree prune` clears it, and git prunes it itself on its next gc. That is the whole price of the
  *  promise, and the sentence says it out loud rather than leaving it to be discovered. */
-export const releaseHoldings = async (h: Holdings): Promise<Result<void, string>> => {
-  const gone = await tryCatch(() => rm(h.dir, { recursive: true, force: true }));
-  return gone.ok ? ok(undefined) : err(gone.error.message);
-};
+export const releaseHoldings = (h: Holdings, said: Said): Promise<Result<unknown, Error>> => goneWhole(h.dir, said);
 
 /** Whether this directory is a checkout git no longer knows: its `.git` names a gitdir that is not there. A
  *  directory with a `.git` of any other shape is a checkout that is somebody's, and is not looked into. */
@@ -136,7 +136,7 @@ const sweepUnder = async (dir: string, held: readonly Held[]): Promise<number> =
   for (const e of (await entriesOf(dir)).filter((x) => x.isDirectory())) {
     const path = join(dir, e.name);
     if (!existsSync(join(path, '.git'))) gone += await sweepUnder(path, held);
-    else if (dangles(path) && heldUnder(held, path).length === 0 && (await tryCatch(() => rm(path, { recursive: true, force: true }))).ok) gone += 1;
+    else if (dangles(path) && heldUnder(held, path).length === 0 && (await sweptWhole(path))) gone += 1;
   }
   await tryCatch(() => rmdir(dir));
   return gone;

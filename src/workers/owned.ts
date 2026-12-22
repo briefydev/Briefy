@@ -8,7 +8,7 @@
 // scrub). The daemon reads the table at boot and on a slow clock, and stops each marked process whose owner is no
 // longer there: asked first, told after a grace, and never a process without a mark or with one it cannot read. What
 // is meant to outlive its starter — a successor daemon, the room holder, a page opened in your own browser — is started
-// with the mark its starter was launched with (`asLaunched`), so it belongs to whoever started the daemon, if anyone did.
+// with the mark its starter was launched with (`owner-mark.ts asLaunched`), so it belongs to whoever started the daemon, if anyone did.
 //
 // The table is `ps` plus KERN_PROCARGS2 on macOS (argv is never ownership), and the kernel's own on Linux. Not
 // `kill(pid, 0)`: a jail may refuse the signal across its wall, and a pid answers whoever holds it now.
@@ -22,14 +22,9 @@ import { megabytes } from '../core/words.js';
 import { cwdsOf, treeUnder, type Proc } from './weigh.js';
 import { darwinVariables } from './process-env.js';
 import { endedState, stateIn } from '../pid.js';
+import { markOf, OWNER, thisOwner, type Owner } from './owner-mark.js';
 
 const run = promisify(execFile);
-
-/** The variable the mark travels in. */
-export const OWNER = 'BRIEFY_OWNER';
-
-/** A process that starts others, by its pid and the second it started (Unix time). */
-export type Owner = { readonly pid: number; readonly start: number };
 
 /** One row of the table: its pid, parent and resident kB (`weigh.ts`), when it started, the mark it carries (null with
  *  none, or one this user cannot read) and a short name for a person. */
@@ -41,9 +36,6 @@ const KB = 1024;
 export const SAME_OWNER_S = 60;
 /** The same process across two readings of the table a few seconds apart, both read to the second. */
 const SAME_ROW_S = 1;
-
-export const thisOwner = (): Owner => ({ pid: process.pid, start: Math.round(performance.timeOrigin / MS) });
-export const markOf = (o: Owner): string => `${String(o.pid)}.${String(o.start)}`;
 
 /** `<pid>.<start>`, and `.<leg>` after it on what a worker's leg started (`legMark`). */
 const MARK = /^(\d+)\.(\d+)(?:\.\d+)?$/u;
@@ -63,24 +55,6 @@ export const ownerOf = (mark: string): Owner | null => {
  *  `RUNNER_TRACKING_ID` lets GitHub Actions end a job's orphans. Each call is a new leg of this process. */
 let legs = 0;
 export const legMark = (): string => `${markOf(thisOwner())}.${String((legs += 1))}`;
-
-/** The mark this process was started with, once it took ownership of its children; null before it did. */
-let launch: { readonly mark: string | undefined } | null = null;
-
-/** From here on, what this process starts is its own: `env` (this process's own, unless a test passes one) carries its
- *  mark, and the one it was started with is kept for `asLaunched`. A second call keeps the first launch mark. */
-export const ownChildren = (env: NodeJS.ProcessEnv = process.env): void => {
-  launch ??= { mark: env[OWNER] };
-  env[OWNER] = markOf(thisOwner());
-};
-
-/** `env` for a process meant to outlive this one: with the mark this process was started with, or none if it had none
- *  — a copy, `env` untouched. Unchanged where this process never took ownership. */
-export const asLaunched = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
-  if (launch === null) return env;
-  const rest = Object.fromEntries(Object.entries(env).filter(([name]) => name !== OWNER));
-  return launch.mark === undefined ? rest : { ...rest, [OWNER]: launch.mark };
-};
 
 const NAME_WORDS = 2;
 /** A short name for a person: the program, and the script or verb after it. */

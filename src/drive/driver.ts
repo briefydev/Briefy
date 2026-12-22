@@ -8,18 +8,18 @@
 // broken flow heals one step"). Every step that ran is kept by its words and its print as it goes, so what a
 // done goal leaves (`keep.ts`) is the flow that got it there whatever plan each step came from.
 import { GOAL } from '../core/budgets.js';
-import { ok, type Result } from '../core/result.js';
+import { err, ok, type Result } from '../core/result.js';
 import { describeGoalRetry, describeGoalWrite, worldChangeReach } from '../workers/describe.js';
 import { isLoopbackUrl } from '../core/hosts.js';
 import { keptStep, type Kept, type Print } from './flows.js';
 import type { Hands, Look, Ran } from './hands.js';
 import { chooseRef } from './choose.js';
 import { failedKind, heal, repeatKey, whyLine, type Healing, type Obstacle, type ObstacleKind, type Rung } from './heal.js';
-import { filesUnasked, gated, outcomeOf, targetOf } from './gate.js';
-import { planSteps, shownWords, stepSaid, type Before, type PlanStep, type RunStep } from './plan.js';
+import { filesUnasked, gated, paysOf, targetOf } from './gate.js';
+import { planSteps, shownWords, stepSaid, type Before, type Planned, type PlanInput, type PlanStep, type RunStep } from './plan.js';
 import { inScope, isWrite, scopeOf, scopeSaid, siteOf, writesAfter, type Scope } from './scope.js';
-import { consequenceOf } from './simulate.js';
-import { removalUnasked, unaskedSaid } from './removal.js';
+import { GOAL_PAYS, goalPaysCard, stepConsequence } from './simulate.js';
+import { yourWords } from './removal.js';
 import { given } from './addresses.js';
 import type { Ask, DriveDeps, Finding } from './drive.js';
 
@@ -41,7 +41,7 @@ const refOf = (s: PlanStep): string | undefined => ('ref' in s ? s.ref : undefin
 export type Stop = { readonly why: string };
 /** A step as it ran, by its words, with its print: what the flow is made of. */
 type FlowStep = { readonly step: PlanStep; readonly print: Print };
-type State = { /** Every page this goal has been on, by its address: where a navigate may go back to. */ been: Set<string>; /** The screen was read again for a planner that said it had not drawn: once a goal. */ reread: boolean; /** Asks answered by the planner itself on full-auto. */ alone: number; /** This plan deliberately ends to observe its next choice. */ observe: boolean; steps: readonly PlanStep[]; at: number; look: Look; /** The look the plan was written against: where a step's ref has its line. */ written: Look; ran: PlanStep[]; flow: FlowStep[]; executed: number; turns: number; replans: number; tried: string[]; rungs: Set<Rung>; seen: Set<string>; stuck: number; findings: Finding[]; asked: boolean; /** The planner asked the user for something: what was typed is not kept. */ askedFor: boolean; simulated: Set<number>; visited: Set<string>; /** The last step that failed on the screen, for a stop that comes after it. */ failed: string; /** The flow this goal ran to done before, if one is kept — the plan, with no turn paid. */ kept: Kept | null; known: boolean; /** What the site module had to say (T8) — on the line, so a row says it. */ note: string };
+type State = { /** Every page this goal has been on, by its address: where a navigate may go back to. */ been: Set<string>; /** The screen was read again for a planner that said it had not drawn: once a goal. */ reread: boolean; /** Asks answered by the planner itself on full-auto. */ alone: number; /** This plan deliberately ends to observe its next choice. */ observe: boolean; steps: readonly PlanStep[]; at: number; look: Look; /** The look the plan was written against: where a step's ref has its line. */ written: Look; ran: PlanStep[]; flow: FlowStep[]; executed: number; turns: number; replans: number; tried: string[]; rungs: Set<Rung>; seen: Set<string>; stuck: number; findings: Finding[]; asked: boolean; /** The planner asked the user for something: what was typed is not kept. */ askedFor: boolean; simulated: Set<number>; visited: Set<string>; /** The last step that failed on the screen, for a stop that comes after it. */ failed: string; /** The flow this goal ran to done before, if one is kept — the plan, with no turn paid. */ kept: Kept | null; known: boolean; /** What the site module had to say (T8) — on the line, so a row says it. */ note: string; /** The person let this goal pay, once its plan said it would. */ paying: boolean };
 
 /** A step that settles the screen: a wait, or a native box answered (T40) — the act before it ends the batch
  *  on the backend, and the screen is read again before anything else runs. */
@@ -91,7 +91,7 @@ export type Driver = Pick<Hands, 'look'> & {
 export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver => {
   const began = Date.now();
   const scope: Scope = scopeOf({ goal: ask.goal, start: ask.start, mode: ask.mode });
-  const s: State = { been: new Set([ask.start]), reread: false, alone: 0, observe: false, steps: [], at: 0, look: o.first, written: o.first, ran: [], flow: [], executed: 0, turns: 0, replans: 0, tried: [], rungs: new Set(), seen: new Set(), stuck: 0, findings: [], asked: false, askedFor: false, simulated: new Set(), visited: new Set([ask.start]), failed: '', kept: o.kept, known: false, note: '' };
+  const s: State = { been: new Set([ask.start]), reread: false, alone: 0, observe: false, steps: [], at: 0, look: o.first, written: o.first, ran: [], flow: [], executed: 0, turns: 0, replans: 0, tried: [], rungs: new Set(), seen: new Set(), stuck: 0, findings: [], asked: false, askedFor: false, simulated: new Set(), visited: new Set([ask.start]), failed: '', kept: o.kept, known: false, note: '', paying: false };
   const elapsed = (): number => Date.now() - began;
   const stop = (why: string): Stop => ({ why: whyLine(why, s.tried, elapsed()) });
   /** The files of step `i` the person never named and this goal never downloaded (`gate.ts`). */
@@ -99,7 +99,7 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
   /** The screen is this machine's: a page on loopback, the task's own app (#81). */
   const own = (): boolean => isLoopbackUrl(hands.where());
   /** Whether step `i` is read before it runs: the gate's press (`gate.ts`), or files nobody named. */
-  const stops = (i: number): boolean => gated(s.steps, i, s.look, { own: own(), full: d.profile() === 'full-auto' }) || unasked(i).length > 0;
+  const stops = (i: number): boolean => gated(s.steps, i, s.look, { own: own() }) || unasked(i).length > 0;
   const relook = async (): Promise<Result<Look, string>> => {
     const looked = await hands.look();
     if (looked.ok) s.look = looked.value;
@@ -109,10 +109,13 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
   const relookOrStop = async (): Promise<Stop | null> => { const looked = await relook(); return looked.ok ? null : stop(looked.error); };
   /** A new program owns its observation request and must earn its own action clearances. */
   const replaceSteps = (steps: readonly PlanStep[], observe = false): void => { s.steps = steps; s.observe = observe; s.simulated.clear(); };
+  /** What the planner is shown: the goal, the site's memory and workflows, the screen, and the last try. */
+  const planInput = (before?: Before): PlanInput => ({ goal: ask.goal, start: ask.start, ...(ask.said === undefined ? {} : { said: ask.said }), kind: ask.kind, memory: d.memory(siteOf(hands.where())), workflows: d.workflows?.offered(d.words.hands, ask.goal) ?? [], where: s.look.where, tree: s.look.kept.lines.join('\n'), text: s.look.text, ...(before === undefined ? {} : { before }) });
   const plan = async (before?: Before): Promise<Result<null, string>> => {
     s.turns += 1;
-    const planned = await planSteps(d.once, d.words, { goal: ask.goal, start: ask.start, ...(ask.said === undefined ? {} : { said: ask.said }), kind: ask.kind, memory: d.memory(siteOf(hands.where())), workflows: d.workflows?.offered(d.words.hands, ask.goal) ?? [], where: s.look.where, tree: s.look.kept.lines.join('\n'), text: s.look.text, ...(before === undefined ? {} : { before }) });
+    const planned = await planSteps(d.once, d.words, planInput(before));
     if (!planned.ok) return planned;
+    if (!(await goalPaying(planned.value))) return err(`not started: ${ask.goal} — ${GOAL_PAYS}`);
     replaceSteps(planned.value.steps, planned.value.observe === true);
     s.at = 0;
     s.written = s.look;
@@ -120,6 +123,13 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
     if (planned.value.note !== '') d.log(`${d.words.hands}: the planner notes — ${planned.value.note}`);
     if (planned.value.learned !== '') d.learn?.(siteOf(hands.where()), planned.value.learned);
     return ok(null);
+  };
+  /** A goal its plan says will pay is money before any step runs: one card a goal, held on full-auto; on the plan dial
+   *  nothing runs, so nothing is asked. */
+  const goalPaying = async (p: Planned): Promise<boolean> => {
+    if (p.pays !== true || s.paying || d.profile() === 'plan') return true;
+    s.paying = await d.card(goalPaysCard(d.words.hands, ask.goal, siteOf(hands.where())));
+    return s.paying;
   };
   /** The kept flow as the plan, with no turn paid (D3): the module's steps when it has them, else the store's. */
   const known = (steps: readonly PlanStep[]): void => {
@@ -250,8 +260,9 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
     s.reread = true;
     return againAfter({ said: 'the planner said the page had not drawn — read again, no card', failed: `you said: ${what} — the page was given time and read again; plan on what it shows now, and never ask the user to wait for a page` });
   };
-  /** An ask the planner answers itself: a decision on full-auto, never a login or a code only the person holds. */
-  const decides = (step: Extract<PlanStep, { step: 'ask' }>): boolean => d.profile() === 'full-auto' && step.for !== 'login' && step.for !== 'code' && !removalUnasked(ask, step.what);
+  /** An ask the planner answers itself: a decision on full-auto, never a login or a code only the person holds. A
+   *  removal it decides on stays the person's: the press it plans is declared `removes`, and carded on every dial. */
+  const decides = (step: Extract<PlanStep, { step: 'ask' }>): boolean => d.profile() === 'full-auto' && step.for !== 'login' && step.for !== 'code';
   /** An `ask` on full-auto (the owner, 2026-09-24: "I'm in fully auto mode and it keeps asking me"): nobody is
    *  asked a decision. The screen is read again and the planner decides as a careful user would — twice at most.
    *  A secret only the person holds — a login nobody kept, a code, a CAPTCHA — is no decision, and is still asked. */
@@ -281,14 +292,12 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
     const files = unasked(s.at);
     if (files.length > 0) return filesIn(step, files, origin);
     const line = targetOf(s.steps, s.at, s.look) ?? stepSaid(step);
-    // A removal the person's words never asked for is theirs to allow on every dial, as money is (`removal.ts`).
-    if (removalUnasked(ask, `${line} ${outcomeOf(step)}`)) return unaskedRemoval(step, line, origin);
     return pressAfterLook(step, { line, origin });
   };
   /** The prediction and its permission outcome, shared by freshly planned and kept steps. */
   const pressAfterLook = async (step: RunStep, at: { readonly line: string; readonly origin: string }): Promise<Stop | null> => {
     const { line, origin } = at;
-    const does = consequenceOf(line);
+    const does = stepConsequence(step, { pays: paysOf(s.steps, s.at, s.look), asked: yourWords(ask) });
     // The worker's unsettled prediction reaches the same gate as its tools: ask, or park on full-auto.
     if (!(await carded(step, `${stepSaid(step)} on ${line} at ${origin} — ${does.said}`, does.reach(origin)))) return stop(`${d.profile() === 'full-auto' ? 'not pressed' : 'you refused'} ${stepSaid(step)}: ${does.said}`);
     return cleared();
@@ -306,11 +315,6 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
     const what = `${stepSaid(step)} at ${origin} — ${files.join(', ')}: a file your words never named`;
     if (d.profile() === 'full-auto') return stop(`not put in: ${what}, and full-auto asks nobody — name it in your own line`);
     return (await carded(step, what, worldChangeReach(origin))) ? cleared() : stop(`you refused ${what}`);
-  };
-  /** A press that takes away what the person never asked to lose: one card, whatever the dial; refused, the goal stops. */
-  const unaskedRemoval = async (step: RunStep, line: string, origin: string): Promise<Stop | null> => {
-    const why = `${outcomeOf(step) || 'it removes something'}; ${unaskedSaid(ask)}`;
-    return (await carded(step, `${stepSaid(step)} on ${line} at ${origin} — ${why}`, worldChangeReach(origin))) ? cleared() : stop(`not pressed: ${stepSaid(step)} — ${why}`);
   };
   /** A settle that ran out: said, the page read as it is, and the plan goes on past the wait — a wait this driver
    *  added to a batch is nobody's step, and the plan's next step is not skipped for it. */

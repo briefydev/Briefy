@@ -5,10 +5,12 @@
 // on its own login, no tools, one turn, nothing kept in its history); every other row through its sealed door (no
 // tools, an ephemeral thread on Codex), else a fresh connection of its own — never the chat's session, whose thread
 // would keep the question. Closed at the first word.
+import { LATENCY } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
 import { spend } from '../harness/aside.js';
 import { cliAnswers, cliSaid } from './cli-answers.js';
 import type { Candidate } from './index.js';
+import { modelTurn, WAITS_FOR_MODEL, type ModelTurn } from './model-turns.js';
 import type { Provider } from './types.js';
 
 /** How long the pick waits on the word (measured: 3 s on a warm plan login, 12 ms to "Not logged in"); a slower model is said so. */
@@ -17,43 +19,94 @@ const PROOF_MS = 20_000;
 const CLI_PROOF_MS = 60_000;
 const QUESTION = 'Reply with the single word ok.';
 
-type Seams = { readonly cli?: typeof cliAnswers; readonly said?: typeof cliSaid };
+/** `late`: told, after the model's name, what came once the pick had been told the row had not answered yet — its word or
+ *  what its vendor said. */
+type Seams = { readonly cli?: typeof cliAnswers; readonly said?: typeof cliSaid; readonly late?: (said: string) => void };
 /** The installed CLI's rows are asked in its print mode, by the model they were picked on (`cli-answers.ts`). */
 const onItsCli = (c: Candidate): boolean => c.id.startsWith('claude-binary:');
 const cliModel = (c: Candidate): string | null => (c.model === 'default' ? null : c.model);
 
-const streamed = async (c: Candidate, ms: number): Promise<Result<number, string>> => {
-  const started = Date.now();
-  const stop = AbortSignal.timeout(ms);
-  const provider = (c.proof ?? c.sealed ?? c.open)();
+const noAnswer = (ms: number): string => `no answer in ${String(ms)} ms`;
+const SECOND_MS = 1000;
+const seconds = (ms: number): string => `${String(Math.ceil(ms / SECOND_MS))} s`;
+/** What the pick is told at its clock while the question runs on, and what it is told when the answer comes. */
+const notYet = (ms: number): string => `no answer yet in ${seconds(ms)}; it is still asked, and its answer is said when it comes`;
+const cameLate = (r: Result<number, string>): string => (r.ok ? `answered, after ${seconds(r.value)}` : `did not answer: ${r.error}`);
+/** A failure as the row says it: past its cap, the cap; else the vendor's own words. */
+const failed = (stop: AbortSignal, said: string): Result<number, string> => err(stop.aborted ? noAnswer(LATENCY.turnTimeoutMs) : said);
+
+/** The row's first word, or what its vendor said, asked on `provider`, a fresh connection. Cut only at the longest
+ *  silence a chat round waits (`LATENCY.turnTimeoutMs`). */
+const firstWord = async (provider: Provider, model: string, started: number): Promise<Result<number, string>> => {
+  const stop = AbortSignal.timeout(LATENCY.turnTimeoutMs);
   try {
-    for await (const e of provider.stream({ model: c.model, prefix: '', messages: [{ role: 'user', content: QUESTION }], tools: [], maxOutputTokens: 16, effort: 'none' }, stop)) {
-      if (e.type === 'error') return err(e.message);
+    for await (const e of provider.stream({ model, prefix: '', messages: [{ role: 'user', content: QUESTION }], tools: [], maxOutputTokens: 16, effort: 'none' }, stop)) {
+      if (e.type === 'error') return failed(stop, e.message);
       if (e.type === 'delta' || e.type === 'done') return ok(Date.now() - started);
     }
     return err('it ended with no answer');
   } catch (cause: unknown) {
-    return err(stop.aborted ? `no answer in ${String(ms)} ms` : cause instanceof Error ? cause.message : String(cause));
-  } finally {
-    await provider.close().catch(() => undefined);
+    return failed(stop, cause instanceof Error ? cause.message : String(cause));
   }
+};
+
+/** What the pick is told at once where another conversation holds the local model: the question waits its turn. */
+const WAITS_TURN = `${WAITS_FOR_MODEL}; the question is asked in its turn, and its answer is said when it comes`;
+
+/** The question in its turn on the model (`model-turns.ts`), on a connection closed after it; its clock starts once
+ *  it is sent. */
+const asked = (c: Candidate, turn: ModelTurn, provider: Provider): Promise<Result<number, string>> =>
+  turn.taken.then(async (giveBack) => {
+    try { return await firstWord(provider, c.model, Date.now()); }
+    finally { giveBack(); await provider.close().catch(() => undefined); }
+  });
+
+/** **The pick is told at `ms`; the question is not cut there.** A local server loads the model for the question, and
+ *  cutting the request aborts that load: the chat's first turn, queued behind it, then loaded the model again from the
+ *  start, and the row said `Request was aborted`. A word or an error after `ms` goes to `late`, so the pick's line is
+ *  said again rather than left saying the model never answered. */
+const streamed = (c: Candidate, ms: number, late?: Seams['late']): Promise<Result<number, string>> => {
+  const provider = (c.proof ?? c.sealed ?? c.open)();
+  const turn = modelTurn(provider, c.model);
+  let clock: ReturnType<typeof setTimeout> | undefined, told = false;
+  const word = asked(c, turn, provider).finally(() => { clearTimeout(clock); });
+  const timed = new Promise<Result<number, string>>((resolve) => {
+    const tell = (line: string): void => { told = true; resolve(err(line)); };
+    if (turn.busy) tell(WAITS_TURN);
+    else clock = setTimeout(() => { tell(notYet(ms)); }, ms).unref();
+  });
+  void word.then((r) => { if (told) late?.(cameLate(r)); });
+  return Promise.race([word, timed]);
 };
 
 /** Whether the row answers: how long its first word took, or what its vendor said. */
 export const answers = (c: Candidate, ms: number = c.proof === undefined ? PROOF_MS : CLI_PROOF_MS, o: Seams = {}): Promise<Result<number, string>> => {
   // The stand-in where nothing is signed in answers with sign-in words (`offline.ts`): an answer, but no model's.
   if (c.id.startsWith('none:')) return Promise.resolve(err('no model is signed in'));
-  return onItsCli(c) ? (o.cli ?? cliAnswers)(cliModel(c), ms) : streamed(c, ms);
+  return onItsCli(c) ? (o.cli ?? cliAnswers)(cliModel(c), ms) : streamed(c, ms, o.late);
 };
 
-/** **One question, its whole answer**, as the judge asks one (`harness/arbiter.ts`): the installed CLI in print mode, every
- *  other row through its sealed door, the one door built with no tool of any kind (`Candidate.sealed`), its calls put
- *  through `meter` (`harness/front-session.ts asideFor`) and closed after. A row with no sealed door (an ACP agent,
- *  integrated plan chat) is not asked, and says so: its other doors run the agent's own tools in the person's folder. */
-export const askedOn = (c: Candidate, meter: (door: Provider) => Provider, o: Seams = {}) => async (prompt: string, maxOutputTokens: number, ms: number = c.proof === undefined ? PROOF_MS : CLI_PROOF_MS): Promise<Result<string, string>> => {
+/** **The door a row is asked one question on**, with no tool of any kind: `print`, the installed CLI's print mode, or
+ *  its sealed door (`Candidate.sealed`); else why it is asked nothing. A row with neither (an ACP agent, integrated plan
+ *  chat) is not asked: its other doors run the agent's own tools in the person's folder. */
+export const toolFreeDoor = (c: Candidate): Result<'print' | (() => Provider), string> => {
   if (c.id.startsWith('none:')) return err('no model is signed in');
-  if (onItsCli(c)) return (o.said ?? cliSaid)(cliModel(c), { system: 'Answer in the form the message asks for, and nothing else.', prompt }, ms);
-  if (c.sealed === null) return err(`the chat’s model (${c.id}) has no tool-free door to ask through`);
-  const said = await spend(meter(c.sealed()), { model: c.model, prefix: '', messages: [{ role: 'user', content: prompt }], tools: [], maxOutputTokens, effort: 'none' }, AbortSignal.timeout(ms));
-  return said.ok ? ok(said.value.text) : said;
+  if (onItsCli(c)) return ok('print');
+  return c.sealed === null ? err(`the chat’s model (${c.id}) has no tool-free door to ask through`) : ok(c.sealed);
+};
+
+/** **One question, its whole answer**, as the judge and the environment's variable names ask one (`harness/arbiter.ts`,
+ *  `workers/kept-out.ts`): the installed CLI in print mode, every other row through its sealed door alone, its calls
+ *  put through `meter` (`harness/front-session.ts asideFor`) and closed after. On a local model the question waits its
+ *  turn as any conversation does (`model-turns.ts`), and its clock starts once it is sent. */
+export const askedOn = (c: Candidate, meter: (door: Provider) => Provider, o: Seams = {}) => async (prompt: string, maxOutputTokens: number, ms: number = c.proof === undefined ? PROOF_MS : CLI_PROOF_MS): Promise<Result<string, string>> => {
+  const way = toolFreeDoor(c);
+  if (!way.ok) return way;
+  if (way.value === 'print') return (o.said ?? cliSaid)(cliModel(c), { system: 'Answer in the form the message asks for, and nothing else.', prompt }, ms);
+  const door = way.value();
+  const giveBack = await modelTurn(door, c.model).taken;
+  try {
+    const said = await spend(meter(door), { model: c.model, prefix: '', messages: [{ role: 'user', content: prompt }], tools: [], maxOutputTokens, effort: 'none' }, AbortSignal.timeout(ms));
+    return said.ok ? ok(said.value.text) : said;
+  } finally { giveBack(); }
 };

@@ -1,8 +1,19 @@
 // The chat in the CLI's whole harness (task row 99): its own tools behind Briefy's dial, its calls drawn in Briefy's
 // words, the never-rules on every call, and Briefy's own tools left to Briefy's dispatcher.
 import type { CanUseTool, HookCallback, HookInput } from '@anthropic-ai/claude-agent-sdk';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { execFile } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { err } from '../core/result.js';
+import { askingPermits } from '../harness/dispatch.js';
+import { createOwnDoor } from '../harness/own-door.js';
+import { endTurn } from '../harness/turn-scratch.js';
+import { toolCtx } from '../tools/fixture.js';
+import { STORE_SHUT } from '../tools/sandbox.js';
+import { fixtureRepo, gitIn } from '../workers/fixture.js';
+import { insideJail, sandboxBuilt } from '../workers/jail-fixture.js';
+import { detectJailBackend } from '../workers/jail.js';
 import { ownCallOf, shownOf } from './claude-calls.js';
 import { wholeHarness } from './claude-own.js';
 import { checkoutDoor, heardDoor } from './own-fixture.js';
@@ -23,7 +34,8 @@ describe('wholeHarness', () => {
     expect(options.settings).toBeUndefined();
     // Told which memory its workers read: a rule kept in the CLI's own folder alone reaches no worker.
     expect(JSON.stringify(options.systemPrompt)).toContain('anything a worker must follow goes through your remember tool too');
-    expect([hosts('read_file'), hosts('search'), hosts('list_files'), hosts('edit_file'), hosts('shell'), hosts('git'), hosts('board')]).toEqual([false, false, false, false, false, false, true]);
+    // Briefy's git beside its Bash, for what the sandbox refuses: a push, a private fetch, as the person on a card.
+    expect([hosts('read_file'), hosts('search'), hosts('list_files'), hosts('edit_file'), hosts('shell'), hosts('git'), hosts('board')]).toEqual([false, false, false, false, false, true, true]);
   });
 
   it('lets looks and Briefy’s own tools through, and puts every other call to the dial', async () => {
@@ -151,5 +163,51 @@ describe('ownCallOf and shownOf', () => {
     expect(ownCallOf('Monitor', { command: 'tail -f log' })).toEqual({ kind: 'shell', command: 'tail -f log', background: true });
     expect(shownOf('Agent', { description: 'find callers', prompt: 'long' }, '/repo')).toEqual({ name: 'agent', input: { description: 'find callers' } });
     expect(shownOf('Skill', { skill: 'debug' }, '/repo')).toEqual({ name: 'skill', input: { skill: 'debug' } });
+  });
+});
+
+const inSandbox = it.skipIf(insideJail() || !sandboxBuilt());
+/** Whether this machine's sandbox is bubblewrap, which keeps the git store read-only (`tools/sandbox.ts`). */
+const onBwrap = ((here) => here.ok && here.value === 'bwrap')(detectJailBackend());
+
+// The CLI runs as the person, on their login; every command it starts goes through its own prefix into Briefy's sandbox,
+// where the code-host door refuses a publish at the request. So the door reads no publish off its words, and a push
+// goes through Briefy's git tool, on a card.
+describe('the chat’s own commands', () => {
+  inSandbox('run in Briefy’s sandbox for the whole session: a push refused at the door with no card, git’s config, the CLI’s settings and servers unwritten, the daemon’s keys unset', async () => {
+    const dir = await fixtureRepo({ 'a.txt': 'one\n', '.mcp.json': '{"mcpServers":{}}' }, 'base');
+    const asked: string[] = [];
+    const ctx = { ...toolCtx(dir), ask: (text: string) => { asked.push(text); return Promise.resolve('n'); } };
+    const harness = wholeHarness(createOwnDoor({ permits: askingPermits, context: () => ctx }), '', dir);
+    // The CLI starts with the daemon's whole environment, a key among it.
+    vi.stubEnv('BRIEFY_PROBE_TOKEN', 'not-a-secret');
+    const shell = await harness.shell?.();
+    vi.unstubAllEnvs();
+    const prefix = shell?.env['CLAUDE_CODE_SHELL_PREFIX'] ?? '';
+    // The line as the CLI hands its prefix one; never a blocking spawn, since the proxy answers on this process.
+    const run = (line: string): Promise<{ readonly failed: boolean; readonly stdout: string; readonly stderr: string }> => new Promise((resolve) => {
+      execFile(prefix, [line], { cwd: dir, encoding: 'utf8', env: { ...process.env, BRIEFY_PROBE_TOKEN: 'not-a-secret' } }, (error, stdout, stderr) => { resolve({ failed: error !== null, stdout, stderr }); });
+    });
+    try {
+      expect(shell?.said).toContain('Your Bash commands run in Briefy’s sandbox');
+      expect((await run('echo "${BRIEFY_PROBE_TOKEN:-unset}"')).stdout).toBe('unset\n');
+      const pushed = await run('git push https://github.com/briefy-test/none.git HEAD:refs/heads/main');
+      expect([pushed.failed, pushed.stderr.includes('Briefy refused a git push on github.com')]).toEqual([true, true]);
+      const config = readFileSync(join(dir, '.git', 'config'), 'utf8');
+      await run('echo x >> .git/config; mkdir -p .claude; echo {} > .claude/settings.local.json; echo {} > .mcp.json; echo two > a.txt && git -c user.name=t -c user.email=t@t commit -qam two');
+      // Bubblewrap keeps the git store read-only whole, and the chat is told so, with its git tool for a commit.
+      expect([readFileSync(join(dir, '.git', 'config'), 'utf8'), existsSync(join(dir, '.claude', 'settings.local.json')), readFileSync(join(dir, '.mcp.json'), 'utf8'), gitIn(dir, ['log', '-1', '--format=%s']), shell?.said.includes(STORE_SHUT)]).toEqual([config, false, '{"mcpServers":{}}', onBwrap ? 'base' : 'two', onBwrap]);
+      // Its push is the door's to refuse, so the dial lets the call run with no card read off its words.
+      expect(await harness.options.canUseTool?.('Bash', { command: 'git push origin main' }, ask)).toMatchObject({ behavior: 'allow' });
+      expect(asked).toEqual([]);
+    } finally { harness.done?.(); await endTurn(dir, 't1'); }
+  }, 60_000);
+
+  it('run as the person where this machine has no sandbox, with a publish read off the line and the chat told', async () => {
+    const { h, door } = heardDoor();
+    const harness = wholeHarness({ ...door, sandbox: () => Promise.resolve(err('no jail here')) }, '', '/repo');
+    expect(await harness.shell?.()).toEqual({ env: {}, said: 'Your Bash commands run as the user, outside any sandbox: no jail here.' });
+    await harness.options.canUseTool?.('Bash', { command: 'git push' }, ask);
+    expect(h.permitted).toEqual([{ kind: 'shell', command: 'git push' }]);
   });
 });

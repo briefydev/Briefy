@@ -27,12 +27,13 @@ describe('what a mode says', () => {
   });
 
   it('asks on manual before everything that does more than look', () => {
-    expect(['git status', 'rg x src | head', 'npm ci', 'echo x > a.ts', '$(cat notes.txt)', '$(which node) x.js'].map((c) => under('manual', 'implement', shell(c)))).toEqual(['allow', 'allow', 'ask', 'ask', 'ask', 'ask']);
+    // `rg` runs another program by `--pre`, and git's status writes its index and runs its fsmonitor, so neither is a look.
+    expect(['ls src', 'grep -rn x src | head', 'npm ci', 'echo x > a.ts', '$(cat notes.txt)', '$(which node) x.js', 'rg x src | head', 'git status'].map((c) => under('manual', 'implement', shell(c)))).toEqual(['allow', 'allow', 'ask', 'ask', 'ask', 'ask', 'ask', 'ask']);
     expect([under('manual', 'implement', call('Read')), under('manual', 'implement', WRITE)]).toEqual(['allow', 'ask']);
   });
 
   it('asks for a run outside the sandbox on every dial but plan’s refusals, even a read, and never for the call that asks for one', () => {
-    for (const dial of EVERY_DIAL) expect(under(dial, 'implement', outsideRequest('ls', '/w')), dial).toBe('ask');
+    for (const dial of EVERY_DIAL) expect(under(dial, 'implement', outsideRequest('ls', '/w', '/copy')), dial).toBe('ask');
     expect(under('auto-edits', 'implement', call(OUTSIDE_TOOL_WIRE))).toBe('allow');
   });
 
@@ -41,10 +42,11 @@ describe('what a mode says', () => {
     for (const dial of ['manual', 'auto-edits', 'full-auto'] as const) expect([under(dial, 'implement', past), under(dial, 'implement', first), under(dial, 'review', past)], dial).toEqual(['ask', 'ask', 'deny']);
   });
 
-  it('allows the browser in every mode but review, and asks only what the browser layer marks or a goal that pays', () => {
+  it('allows the browser in every mode but review, and asks only what the browser layer marks, never a goal for its words', () => {
     for (const mode of EVERY_MODE) expect(ruleFor(mode, DO('open the cart')).verdict, mode).toBe(mode === 'review' ? 'ask' : 'allow');
     const press = { ...call('mcp__briefy__browser_act'), blastRadius: worldChangeReach('https://x.example.com') };
-    for (const dial of ['auto-edits', 'full-auto'] as const) expect([under(dial, 'browse', press), under(dial, 'browse', DO('buy a ticket'))], dial).toEqual(['ask', 'ask']);
+    // The goal's presses are read where the page is, each one that changes the site on its own card.
+    for (const dial of ['auto-edits', 'full-auto'] as const) expect([under(dial, 'browse', press), under(dial, 'browse', DO('buy a ticket'))], dial).toEqual(['ask', 'allow']);
     // A selector, a URL and a call's JSON are addressing, not consequence.
     expect(under('full-auto', 'browse', { ...call('mcp__briefy__browser_act'), input: { selector: 'button.delete', url: 'https://x.example.com/pay' } })).toBe('allow');
   });
@@ -60,11 +62,17 @@ describe('what a mode says', () => {
 });
 
 describe('what only looks', () => {
-  it('is a line of programs that read, with no redirect, no program run and no flag that writes', () => {
-    const looks = ['ls -la', 'git log --oneline | head', 'cat a b', 'echo $(date +%F)'];
+  it('is a line of programs that have no way to write or run another, with no redirect', () => {
+    const looks = ['ls -la', 'cat a | head', 'cat a b', 'echo $(date +%F)'];
     expect(looks.filter((c) => !onlyLooks(shell(c)))).toEqual([]);
     const acts = ['node x.js', 'cat a > b', 'find . -exec rm {} +', 'git branch -D x', 'git grep -Ovim x', 'git log --output=f', 'ls; rm x', 'ls\nrm x'];
-    expect(acts.filter((c) => onlyLooks(shell(c)))).toEqual([]);
+    // A program with any form that writes or runs another is no look, whatever its flags: a reading of them missed these.
+    // Git's reading verbs too: a writing flag hidden by quotes or a backslash passed a list of them.
+    const writesBySomeForm = ["sed -n 'w f' a", 'sort -uo f a', 'uniq a f', 'tree -o f', 'xxd -r a f', 'file -C -m a', 'find . -fprint f', 'rg --pre ./x y', 'ffprobe -report a.mp4',
+      'printf -v PATH %s . ; cat notes', 'git log --oneline | head', 'git log -1 "--output=src/index.ts"', 'git diff \\--output=src/a.ts', 'git log --out""put=x'];
+    // A program by the name the shell looks up, exactly: to a system that tells cases apart, `Cat` is another program.
+    const otherNames = ['Cat notes', 'LS', '"cat" notes', '\\cat notes'];
+    expect([...acts, ...writesBySomeForm, ...otherNames].filter((c) => onlyLooks(shell(c)))).toEqual([]);
   });
 
   it('is plainly a look only where no program of it could write or run another', () => {

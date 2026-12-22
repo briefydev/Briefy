@@ -1,6 +1,7 @@
 // Everything a front needs, built once (R7): store, bus, asker, curator, tools, workers. Daemon, evals and tests boot here.
 // A folder's attachment is two layers: what lives while it is attached — this file's front, bus and dial — and what
 // depends on it being a repo, booted again when a bare folder grows into one (`attach-body.ts`).
+import { reconcileReservations } from './spend-reservations.js';
 import { closeLeftCards } from './cards-left.js';
 import { rowFacts, rowNews } from './row-news.js';
 import { themeOf, type Theme } from '../core/theme.js';
@@ -111,6 +112,8 @@ export const bootShared = async (o: BootOptions): Promise<Result<Shared, string>
   // Delivered though it cannot be kept: the store this is about is the one that would keep it.
   const degraded = (over: { readonly over?: true }) => (detail: string): void => { live?.emit({ type: 'store.degraded', detail, ...over }, { onPersistError: 'deliver' }); }; const store = openStore(o.db, degraded({}), { onBack: degraded({ over: true }) });
   if (!store.ok) return err(store.error.message);
+  // Once a process, before any repo attaches: the claims of the work an attached repo runs are live, not left.
+  reconcileReservations(store.value);
   // Every store-backed emit uses the store's counter and closure guard, including a store in memory.
   // Files persist before publishing; memory keeps its transcript listener and store.degraded on write failure.
   const bus = createBus((event) => store.value.nextSeq(event, { persist: o.db !== ':memory:' }), undefined, { told: store.value.lastSeq() }); live = bus;
@@ -225,8 +228,8 @@ export const attachRepo = async (shared: Shared, o: BootOptions): Promise<Result
     return r.ok ? ok(String(r.value)) : r;
   };
   const front = createFront({
-    answers, auth, cwd: o.cwd, bus, registry: toolsFor(o.registry), preferred, chat: chatChoice(shared), remember: (id) => save({ front: id }), roles, chooseRole, theme, chooseTheme: (t) => shared.save({ theme: t }).then(() => regroundAll(groundOf(t))), context: { servers: () => shared.config().context, keep: (context) => shared.save({ context }) }, elsewhere, addEndpoint: keepEndpoint(shared, { bus: shared.bus, file: catalogPath(), log: () => undefined }), keys,
-    fleet: () => ({ wip: shared.slots.state(), view: shared.limits.view(body.repo), quota: body.workers === null ? '' : body.workers.quota.backoff(body.workers.ids()).line, slowed: shared.limits.slowed() }),
+    answers: (c, late) => answers(c, undefined, { late }), auth, cwd: o.cwd, bus, registry: toolsFor(o.registry), preferred, chat: chatChoice(shared), remember: (id) => save({ front: id }), roles, chooseRole, theme, chooseTheme: (t) => shared.save({ theme: t }).then(() => regroundAll(groundOf(t))), context: { servers: () => shared.config().context, keep: (context) => shared.save({ context }) }, elsewhere, addEndpoint: keepEndpoint(shared, { bus: shared.bus, file: catalogPath(), log: () => undefined }), keys,
+    fleet: () => ({ wip: shared.slots.state(), reviews: shared.slots.reviews(), view: shared.limits.view(body.repo), quota: body.workers === null ? '' : body.workers.quota.backoff(body.workers.ids()).line, slowed: shared.limits.slowed() }),
     growth: { now: () => growth.now, grow: () => grow({ again: true }) }, undo, fileIn: (at, line, said) => shared.fileIn?.current(at, line, said) ?? Promise.resolve(NO_DOOR),
     // Read through to the body the folder has now, never copied: the front outlives a bare folder's body (`grow`).
     get repo() { return body.repo; }, get store() { return body.store; }, get curator() { return body.curator; }, get asker() { return body.asker; },

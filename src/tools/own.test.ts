@@ -1,7 +1,7 @@
 // The model's own calls as the dial reads them (task row 99; its commands: `own-shell.test.ts`): an edit inside the
 // folder is a write the dial decides, one outside it or in git's own store is a card on every dial, a read is silent
 // but a secret store's is a card, and any other tool is a card with its name.
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -9,9 +9,12 @@ import { paths } from '../core/paths.js';
 import type { Profile } from '../core/profile.js';
 import { askingPermits, PLANNED } from '../harness/dispatch.js';
 import { createOwnDoor } from '../harness/own-door.js';
+import { gitIn } from '../workers/fixture.js';
+import { CONFIG_DIR, FOLDER_SERVERS, FOLDER_SETTINGS } from '../workers/own-config.js';
+import { editFile } from './edit_file.js';
 import { watchedCtx } from './fixture.js';
 import type { ToolContext } from './types.js';
-import { ownTool } from './own.js';
+import { inFolder, ownTool } from './own.js';
 
 /** The chat's own Edit of a file in a checkout, through the real door and the real dial, on `profile`: what the door
  *  said, the cards it raised, and the edits it kept for `^Z`. The card is answered yes. */
@@ -34,36 +37,36 @@ const editIn = async (profile: Profile): Promise<{ readonly said: string | null;
 };
 
 describe('ownTool', () => {
-  it('reads an edit in the folder as a write, and one outside it or in .git as outward', () => {
-    expect(ownTool({ kind: 'edit', path: '/repo/README.md' }, '/repo')).toMatchObject({ tool: { permission: 'write' }, input: { path: 'README.md' } });
-    expect(ownTool({ kind: 'edit', path: 'src/a.ts' }, '/repo')).toMatchObject({ tool: { permission: 'write' }, input: { path: 'src/a.ts' } });
-    expect(ownTool({ kind: 'edit', path: '/etc/hosts' }, '/repo')).toMatchObject({ tool: { permission: 'outward' }, input: { path: '/etc/hosts' } });
-    expect(ownTool({ kind: 'edit', path: '../other/x.ts' }, '/repo').tool.permission).toBe('outward');
-    expect(ownTool({ kind: 'edit', path: '.git/config' }, '/repo').tool.permission).toBe('outward');
-    const { tool, input } = ownTool({ kind: 'edit', path: '/repo/README.md' }, '/repo');
+  it('reads an edit in the folder as a write, and one outside it or in .git as outward', async () => {
+    expect(await ownTool({ kind: 'edit', path: '/repo/README.md' }, '/repo')).toMatchObject({ tool: { permission: 'write' }, input: { path: 'README.md' } });
+    expect(await ownTool({ kind: 'edit', path: 'src/a.ts' }, '/repo')).toMatchObject({ tool: { permission: 'write' }, input: { path: 'src/a.ts' } });
+    expect(await ownTool({ kind: 'edit', path: '/etc/hosts' }, '/repo')).toMatchObject({ tool: { permission: 'outward' }, input: { path: '/etc/hosts' } });
+    expect((await ownTool({ kind: 'edit', path: '../other/x.ts' }, '/repo')).tool.permission).toBe('outward');
+    expect((await ownTool({ kind: 'edit', path: '.git/config' }, '/repo')).tool.permission).toBe('outward');
+    const { tool, input } = await ownTool({ kind: 'edit', path: '/repo/README.md' }, '/repo');
     expect(tool.askedOf?.(input)).toBe('change README.md?');
     expect(tool.shownOf?.(input)).toBeUndefined();
   });
 
   // The walk, 2026-12-08: manual mode asked "change public/index.html?" and showed no line of the change.
-  it('shows on its card the change its harness gave the call, inside the folder and outside it', () => {
+  it('shows on its card the change its harness gave the call, inside the folder and outside it', async () => {
     const change = { file_path: '/repo/README.md', old_string: 'a', new_string: 'b' };
-    const inside = ownTool({ kind: 'edit', path: '/repo/README.md', change }, '/repo');
+    const inside = await ownTool({ kind: 'edit', path: '/repo/README.md', change }, '/repo');
     expect(inside.tool.shownOf?.(inside.input)).toEqual(change);
-    const outside = ownTool({ kind: 'edit', path: '/etc/hosts', change }, '/repo');
+    const outside = await ownTool({ kind: 'edit', path: '/etc/hosts', change }, '/repo');
     expect(outside.tool.shownOf?.(outside.input)).toEqual(change);
     expect(outside.tool.askedOf?.(outside.input)).toBe('change /etc/hosts, outside this folder?');
   });
 
-  it('reads silently, but a secret store is a card on every dial', () => {
-    expect(ownTool({ kind: 'read', path: '/repo/a.ts' }, '/repo').tool.permission).toBe('read');
-    const secret = ownTool({ kind: 'read', path: join(homedir(), '.ssh', 'id_rsa') }, '/repo');
+  it('reads silently, but a secret store is a card on every dial', async () => {
+    expect((await ownTool({ kind: 'read', path: '/repo/a.ts' }, '/repo')).tool.permission).toBe('read');
+    const secret = await ownTool({ kind: 'read', path: join(homedir(), '.ssh', 'id_rsa') }, '/repo');
     expect(secret.tool.permission).toBe('outward');
     expect(secret.tool.askedOf?.(secret.input)).toBe(`read ${join(homedir(), '.ssh', 'id_rsa')}? It holds secrets.`);
   });
 
-  it('cards any other tool with its name and what it was given', () => {
-    const { tool, input } = ownTool({ kind: 'other', name: 'mcp__docs__create', input: { title: 'plan' } }, '/repo');
+  it('cards any other tool with its name and what it was given', async () => {
+    const { tool, input } = await ownTool({ kind: 'other', name: 'mcp__docs__create', input: { title: 'plan' } }, '/repo');
     expect(tool.permission).toBe('outward');
     expect(tool.askedOf?.(input)).toBe('use mcp__docs__create — title: plan?');
     // One name is one tool only where a server's name is in it: a harness's own call by a loose name offers no "always".
@@ -120,17 +123,17 @@ describe('the edits the dial lets through unasked', () => {
   });
 
   it('reads a git store at any depth, and a link that leads out of the folder, as outside: one card at auto-edits', async () => {
-    expect(ownTool({ kind: 'edit', path: 'sub/.git/config' }, '/repo').tool.permission).toBe('outward');
+    expect((await ownTool({ kind: 'edit', path: 'sub/.git/config' }, '/repo')).tool.permission).toBe('outward');
     const dir = mkdtempSync(join(tmpdir(), 'own-link-'));
     symlinkSync('/etc', join(dir, 'link'));
-    expect(ownTool({ kind: 'edit', path: 'link/hosts' }, dir).tool.permission).toBe('outward');
+    expect((await ownTool({ kind: 'edit', path: 'link/hosts' }, dir)).tool.permission).toBe('outward');
     expect(await asks(dir, 'link/hosts')).toBe(1);
     expect(await asks(dir, 'notes.md')).toBe(0);
   });
 
   // The owner, 2026-12-05: a new file outside the folder loses nothing, so the dial decides it; one there keeps its card.
   it('decides a new file in the home by the dial, and keeps the card for one that is there or guarded', async () => {
-    const at = (path: string) => { const { tool, input } = ownTool({ kind: 'edit', path }, '/repo'); return tool.permissionOf(input); };
+    const at = async (path: string) => { const { tool, input } = await ownTool({ kind: 'edit', path }, '/repo'); return tool.permissionOf(input); };
     expect(await at(join(homedir(), `own-new-${String(process.pid)}.md`))).toBe('write');
     expect(await at(homedir())).toBe('outward');
     expect(await at(join(homedir(), `.own-new-${String(process.pid)}`))).toBe('outward');
@@ -150,6 +153,61 @@ describe('the edits the dial lets through unasked', () => {
     expect(cards()).toBe(0);
     await door.permit({ kind: 'edit', path: '/etc/hosts' });
     expect(cards()).toBe(1);
+  });
+});
+
+// The chat's file tools run outside its sandbox: a write to what the sandbox keeps from a line — the CLI's settings and
+// servers, a git include or hooks folder in the work tree — took no card at auto-edits or full-auto.
+describe('an edit of a place in the folder that runs as the person', () => {
+  /** A repo whose git runs hooks from `.githooks` and includes `shared.gitconfig`, both in the work tree, and the chat in `sub`. */
+  const heldRepo = (): string => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'own-held-')));
+    gitIn(dir, ['init', '-q']);
+    gitIn(dir, ['config', 'core.hooksPath', '.githooks']);
+    gitIn(dir, ['config', 'include.path', '../shared.gitconfig']);
+    mkdirSync(join(dir, 'sub'));
+    return join(dir, 'sub');
+  };
+  const HELD = [...FOLDER_SETTINGS, FOLDER_SERVERS, join(CONFIG_DIR, 'hooks', 'start.sh'), ...[...FOLDER_SETTINGS, FOLDER_SERVERS, '.githooks/pre-commit', 'shared.gitconfig'].map((p) => join('..', p))];
+  /** The same places, none there yet, in capitals: a case-blind disk opens each by the name the CLI and git read, a
+   *  disk that tells case apart makes another file. */
+  const RESPELLED = [FOLDER_SERVERS, ...FOLDER_SETTINGS, join(CONFIG_DIR, 'hooks', 'start.sh'), ...[FOLDER_SERVERS, '.githooks/pre-commit', 'shared.gitconfig'].map((p) => join('..', p))].map((p) => p.toUpperCase());
+  /** Whether the temp folder's disk opens a file by its name in capitals. */
+  const caseBlind = (): boolean => {
+    const dir = mkdtempSync(join(tmpdir(), 'own-case-'));
+    writeFileSync(join(dir, 'probe'), '');
+    return existsSync(join(dir, 'PROBE'));
+  };
+  /** The cards each edit raises on `profile` from the chat's folder, each answered no: the model's own Edit, and `edit_file`. */
+  const cards = async (profile: Profile, paths: readonly string[]): Promise<{ readonly own: readonly number[]; readonly editFile: readonly number[] }> => {
+    const cwd = heldRepo();
+    const { ctx } = watchedCtx('own-held');
+    let n = 0;
+    const turn = { ...ctx, cwd, tasks: { ...ctx.tasks, profile: () => profile }, ask: () => { n += 1; return Promise.resolve('n'); } };
+    const counted = async (act: () => Promise<unknown>): Promise<number> => { const was = n; await act(); return n - was; };
+    const door = createOwnDoor({ permits: askingPermits, context: () => turn });
+    const own: number[] = [], viaTool: number[] = [];
+    for (const path of paths) {
+      own.push(await counted(() => door.permit({ kind: 'edit', path })));
+      viaTool.push(await counted(() => askingPermits(editFile, { path, old: '', new: '{}' }, turn)));
+    }
+    return { own, editFile: viaTool };
+  };
+
+  it('asks one card for each at auto-edits and at full-auto, from the folder and the repo’s root, in any case the disk opens it by, and none for a file of the project', async () => {
+    for (const profile of ['auto-edits', 'full-auto'] as const) {
+      const said = await cards(profile, [...HELD, ...RESPELLED, 'notes.md']);
+      // Where the disk tells case apart, a respelled name is another file: the model's own edit of one past the folder
+      // is in the temp folder, the chat's scratch, so no card; `edit_file` there is a write ^Z cannot take back, so the
+      // dial's card at auto-edits and none at full-auto.
+      const want = (outside: number): number[] => [...HELD.map(() => 1), ...RESPELLED.map((p) => (caseBlind() ? 1 : p.startsWith('..') ? outside : 0)), 0];
+      expect({ profile, ...said }).toEqual({ profile, own: want(0), editFile: want(profile === 'auto-edits' ? 1 : 0) });
+    }
+  });
+
+  it('reads a git store made below the folder in capitals as git’s where the disk is case-blind', async () => {
+    const cwd = heldRepo();
+    expect(await Promise.all([inFolder(cwd, '.git/config'), inFolder(cwd, '.GIT/config'), inFolder(cwd, 'GIT/config')])).toEqual([false, !caseBlind(), true]);
   });
 });
 

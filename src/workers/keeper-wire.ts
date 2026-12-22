@@ -15,13 +15,13 @@ const jailShape = z.object({
   net: z.enum(['none', 'local', 'loopback', 'https', 'proxied']), home: z.string(), denied: paths, guarded: paths, vendor: paths,
   port: z.number().optional(), proxy: z.number().optional(), closed: optionalPaths,
   shared: optionalPaths, cliOutside: z.object({ open: paths }).optional(), answers: z.string().optional(),
-  pinned: optionalPaths, blanks: optionalPaths, scratch: z.string().optional(), goalFiles: z.string().optional(),
+  pinned: optionalPaths, blanks: optionalPaths, scratch: z.string().optional(), goalFiles: z.string().optional(), linked: optionalPaths,
   // Added in scale step 2, optional: a holder that reads none holds its room's jail open to the whole block, as before.
   doors: z.array(z.number()).optional(),
 });
 type ReadJail = z.infer<typeof jailShape>;
-const jailRoots = (s: ReadJail): Pick<JailSpec, 'closed' | 'shared' | 'pinned' | 'blanks'> => ({
-  ...(s.closed === undefined ? {} : { closed: s.closed }),
+const jailRoots = (s: ReadJail): Pick<JailSpec, 'closed' | 'shared' | 'pinned' | 'blanks' | 'linked'> => ({
+  ...(s.closed === undefined ? {} : { closed: s.closed }), ...(s.linked === undefined ? {} : { linked: s.linked }),
   ...(s.shared === undefined ? {} : { shared: s.shared }), ...(s.pinned === undefined ? {} : { pinned: s.pinned }),
   ...(s.blanks === undefined ? {} : { blanks: s.blanks }),
 });
@@ -57,6 +57,7 @@ const roomNews = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('claimed'), text: z.string() }), z.object({ kind: z.literal('refused'), words: z.string() }),
   z.object({ kind: z.literal('signed-out') }), z.object({ kind: z.literal('model'), model: z.string(), effort: z.string().optional() }),
   z.object({ kind: z.literal('meter'), meter: meterSchema }), z.object({ kind: z.literal('exit'), code: z.number().nullable(), said: z.string() }),
+  z.object({ kind: z.literal('setup'), said: z.string() }),
 ]);
 export const keeperNews = roomNews.transform((news): RoomNews => news.kind === 'model'
   ? { kind: 'model', model: news.model, ...(news.effort === undefined ? {} : { effort: news.effort }) }

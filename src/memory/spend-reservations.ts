@@ -48,7 +48,8 @@ export const reservationStore = (db: Db, keep: <T>(write: () => T) => Result<T, 
   const open = db.prepare('SELECT * FROM spend_reservations WHERE settled_at IS NULL ORDER BY id ASC');
   const reserve = db.prepare('INSERT INTO spend_reservations (task_id, worker_id, dispatch_id, request_hash, at, tokens, proof) VALUES (?, ?, ?, ?, ?, ?, ?)');
   const begin = db.prepare("UPDATE spend_reservations SET producer = 'raw-openai-invocation' WHERE task_id = ? AND worker_id = ? AND dispatch_id = ? AND request_hash = ? AND ended_at IS NULL AND settled_at IS NULL AND producer IS NULL");
-  const end = db.prepare("UPDATE spend_reservations SET ended_at = COALESCE(ended_at, ?) WHERE task_id = ? AND worker_id = ? AND dispatch_id = ? AND request_hash = ? AND producer = 'raw-openai-invocation'");
+  // Ended whether or not a call opened under it: no producer is installed on an ended dispatch (`begin`).
+  const end = db.prepare('UPDATE spend_reservations SET ended_at = COALESCE(ended_at, ?) WHERE task_id = ? AND worker_id = ? AND dispatch_id = ? AND request_hash = ?');
   const settle = db.prepare('UPDATE spend_reservations SET settled_at = ? WHERE id = ? AND task_id = ? AND worker_id = ? AND dispatch_id = ? AND request_hash = ? AND ended_at IS NOT NULL AND settled_at IS NULL');
   const close = db.prepare("UPDATE spend_reservations SET ended_at = COALESCE(ended_at, ?), settled_at = ?, unknown = ? WHERE id = ? AND task_id = ? AND worker_id = ? AND dispatch_id = ? AND request_hash = ? AND (? = 1 OR (proof = 'ledger' AND producer IS NULL)) AND settled_at IS NULL");
   const lostAll = db.prepare('SELECT * FROM spend_reservations WHERE unknown = 1 ORDER BY id ASC');

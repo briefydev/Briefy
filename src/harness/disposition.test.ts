@@ -558,7 +558,7 @@ describe('a verdict no check ran', () => {
     const s = await fullAuto({ name: 'typecheck', run: 'sh scripts/tsc.sh' });
     const id = filedTask(s.h, 'the work, its check script rewritten', { state: 'done', branch: 'briefy/task-pinned', adapter: 'codex', model: 'm1' });
     s.h.bus.emit({ type: 'task.verified', taskId: id, passed: true, checks: [{ name: 'typecheck', ok: true, warning: true, pinned: ['scripts/tsc.sh'], evidence: 'warning: ran with the base’s script', rule: '' }] });
-    expect(await takenClear(s, id)).toEqual(['this task changed files its declared checks run, and they ran as the base has them — typecheck: scripts/tsc.sh', []]);
+    expect(await takenClear(s, id)).toEqual(['this task changed files its declared checks run, and they ran as it left them and as the base has them — typecheck: scripts/tsc.sh', []]);
   });
 
   // Step 4 (#179): full-auto merged a task whose `test` read ✗, because the judge had taken its report. And front-door E5:

@@ -11,7 +11,8 @@ import type { Provider, StreamEvent } from './types.js';
 /** The lines the turn took that no result has answered yet, by the id each was sent under. */
 export type Steered = Map<string, { readonly text: string; readonly begun: boolean }>;
 
-const line = z.object({ type: z.literal('command_lifecycle'), state: z.string(), command_uuid: z.string() });
+/** The CLI's word on one line it holds: begun by a turn (`started`), or cancelled by a stop (`cancelled`). */
+export const lifecycleLine = z.object({ type: z.literal('command_lifecycle'), state: z.string(), command_uuid: z.string() });
 
 /** A line into the turn that is running; false where the CLI cannot take it, and it waits for the next turn. */
 const steerLine = (steered: Steered, session: Pick<ClaudeQuery, 'steer'>, text: string): boolean => {
@@ -35,7 +36,7 @@ export const steersInto = (turn: { readonly steered: Steered; readonly ended: bo
 
 /** What a frame says of the lines: one begun is said as taken in, one a stop cancelled is no longer waited for. */
 export const steeredIn = (steered: Steered, m: SDKMessage): readonly StreamEvent[] => {
-  const said = line.safeParse(m), held = said.success ? steered.get(said.data.command_uuid) : undefined;
+  const said = lifecycleLine.safeParse(m), held = said.success ? steered.get(said.data.command_uuid) : undefined;
   if (!said.success || held === undefined) return [];
   if (said.data.state === 'cancelled') steered.delete(said.data.command_uuid);
   if (said.data.state !== 'started') return [];

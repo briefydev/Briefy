@@ -36,12 +36,13 @@ describe('memory a developer can see', () => {
     if (tags.length > 0) expect(line).not.toContain(' · everywhere');
   });
 
-  it('keeps a repo\'s facts to that repo and rules to everyone', () => {
+  it('keeps a repo\'s facts to that repo, a new rule to the repo it is said in, and one placed everywhere to everyone', () => {
     const { store, bus } = fresh();
     const here = createCurator(store, bus, '/repos/api');
     const there = createCurator(store, bus, '/repos/site');
     here.propose({ text: 'the api boots with npm start', kind: 'project', source: 'scan' });
-    here.propose({ text: 'never push to main', kind: 'rule', source: 'user' });
+    here.propose({ text: 'never push to main', kind: 'rule', source: 'user', here: false });
+    here.propose({ text: 'keep the api changelog', kind: 'rule', source: 'user' });
     there.propose({ text: 'the site is built with vite', kind: 'project', source: 'scan' });
 
     const mine = listMemories(store, { repo: '/repos/api' }).map((m) => m.text);
@@ -52,8 +53,9 @@ describe('memory a developer can see', () => {
     expect(compileMemory(store, '/repos/site').card).toContain('vite');
     expect(compileMemory(store, '/repos/site').card).not.toContain('npm start');
     expect(compileMemory(store, '/repos/site').rules).toContain('never push to main');
+    expect([compileMemory(store, '/repos/api').rules, compileMemory(store, '/repos/site').rules].map((rules) => rules.includes('keep the api changelog'))).toEqual([true, false]);
     // Unscoped reads still see everything: that is what /memory does without a repo.
-    expect(listMemories(store).length).toBe(3);
+    expect(listMemories(store).length).toBe(4);
     // A caller with no repo — a folder git has never seen — sees only what belongs everywhere, and reaches no
     // other repo's fact: the owner's empty folder used to be greeted with another project's card (2026-09-15).
     const bare = store.byKind('project', '');

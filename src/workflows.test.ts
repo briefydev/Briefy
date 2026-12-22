@@ -2,13 +2,16 @@
 // tag points at on the day the job runs, and tags move (tj-actions/changed-files, 2025) — so each is pinned by its
 // full commit, its version in a comment beside it. And the release's write token is not handed to what builds the
 // binary: `npm ci` runs every dependency's install script, and the compiler is a third party's download.
-import { readdirSync, readFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { nightlyDecision } from '../scripts/ci-nightly.mjs';
 import { err, ok } from './core/result.js';
 import type { Gh } from './harness/gh.js';
+import { onHost } from './workers/jail-fixture.js';
 
 const DIR = join(import.meta.dirname, '..', '.github', 'workflows');
 const USES = /^\s*(?:-\s*)?uses:\s*(\S+)/u;
@@ -79,7 +82,7 @@ const missingBranches = (yml: string): string[] => {
     missing.push(`${kind}: ${ref}`);
   };
   for (const body of jobsOf(source).jobs.values()) {
-    // Reusable local workflows receive refs too, including sdks-latest, which the push job creates.
+    // Reusable local workflows receive refs too.
     if (/^ {4}uses: \.\//mu.test(body)) checkRef('workflow', inputOf(body, 'ref'));
     for (const step of body.split(/^ {6}- /mu)) {
       if (!/\buses:\s*actions\/checkout@/u.test(step)) continue;
@@ -429,23 +432,34 @@ jobs:
   });
 
   it('give the daily SDK job its write tokens only where no package runs, and keep none where the registry is asked (row 63)', () => {
-    const { jobs, writers } = granted('sdks.yml', /(contents|pull-requests): write/u);
+    const { jobs, writers } = granted('sdks.yml', /(contents|pull-requests|actions): write/u);
     expect(writers.map(([name]) => name).sort()).toEqual(['pr', 'push']);
     for (const [, body] of writers) expect(body).not.toMatch(/npm |bun |setup-node|setup-bun/u);
     const bump = jobs.get('bump') ?? '';
     expect(bump).toContain('persist-credentials: false');
     expect(bump).toContain('.githooks/commit-msg');
-    // The branch goes through main's own gates before main is asked to take it — and the same versions are not pushed,
-    // gated and asked for again while a request for them is open; a merged or closed one is never the one edited.
-    expect(jobs.get('gates')).toContain('uses: ./.github/workflows/ci.yml');
-    expect(jobs.get('push')).toContain('git diff --quiet FETCH_HEAD');
-    expect(jobs.get('pr')).toContain('--state open');
-    // With no request open the same versions failed the gates or were never asked for: they are cut from main again
-    // and gated again, so a repair that lands on main is tried (2026-11-15: main held the repair, the branch held the
-    // same two files, and nothing was gated). The push job reads the request and holds no write to it.
+    // Every file the bump wrote travels as one patch.
+    expect(bump).toContain('git diff --binary > sdk-bump.patch');
+    expect(jobs.get('push')).toContain('git apply --index bumped/sdk-bump.patch');
+    // The same versions are not pushed and asked for again while a request for them is open; a merged or closed one is
+    // never the one edited. Same is judged on the pins alone, so an owner's commit on the branch or a later edit on
+    // main to a file the bump also wrote does not close the open request. With no request open the branch is cut again
+    // from main. The push job reads the request and holds no write to it. It reads the whole history, so a commit on
+    // the branch that main lacks is told apart (run below on a local origin).
+    expect(jobs.get('push')).toContain('git diff --quiet FETCH_HEAD -- package.json package-lock.json; then');
+    expect(jobs.get('push')).toContain('with: { ref: main, fetch-depth: 0 }');
     expect(jobs.get('push')).toMatch(/open=\$\(gh pr list --head sdks-latest --base main --state open [^\n]*\)\n\s+if \[ -n "\$open" \] && git fetch /u);
     expect(jobs.get('push')).toContain('permissions: { contents: write, pull-requests: read }');
-    expect(text('ci.yml')).toMatch(/^ {2}workflow_call:/mu);
+    // The request opens whatever its checks will say: no gate stands between the push and it, and its checks are main's
+    // CI dispatched on the branch, since a request this token opens starts no workflow itself.
+    expect(jobs.has('gates')).toBe(false);
+    const pr = jobs.get('pr') ?? '';
+    expect(pr).toMatch(/^ {4}needs: push$/mu);
+    expect(pr).toContain("if: needs.push.outputs.pushed == 'yes'");
+    expect(pr).toContain('permissions: { contents: read, pull-requests: write, actions: write }');
+    expect(pr).toContain('gh workflow run ci.yml --ref sdks-latest');
+    expect(pr).toContain('--state open');
+    expect(text('ci.yml')).toMatch(/^ {2}workflow_dispatch:/mu);
   });
 
   // A pull request runs static gates and its nearest tests; main runs the whole suite and evals in a batch.
@@ -532,6 +546,97 @@ jobs:
       const update = body.split('\n').find((line) => line.includes('sudo apt-get update'))?.trim();
       expect(update, `${name}: update only Ubuntu's signed package sources`).toBe('sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-');
       expect(body.indexOf('sudo apt-get update')).toBeLessThan(body.indexOf('sudo apt-get install -y bubblewrap'));
+    }
+  });
+});
+
+/** The run script of a job's step, by the step's id, as the runner hands it to the shell. */
+const stepRun = (job: string, id: string): string => {
+  const step = job.split(/^ {6}- /mu).find((part) => part.startsWith(`id: ${id}\n`)) ?? '';
+  return (/run: \|\n((?: {10}.*\n|\n)+)/u.exec(step)?.[1] ?? '').replace(/^ {10}/gmu, '');
+};
+
+describe('the daily SDK job\'s push, run on a local origin', () => {
+  const JOB = 'sdks@briefy.local', OWNER = 'owner@example.com';
+  const roots: string[] = [];
+  afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+  // Only this run's identities and hooks: never the machine's git config.
+  const quiet = (root: string): NodeJS.ProcessEnv => ({ ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: join(root, 'gitconfig') });
+  const pin = (dir: string, version: string): void => {
+    for (const file of ['package.json', 'package-lock.json']) writeFileSync(join(dir, file), `{ "sdk": "${version}" }\n`);
+  };
+
+  /** Main, and `sdks-latest` cut from it with the job's bump to 2 and, where `owner`, a commit of the owner's on top
+   *  (`landed`: one main holds a copy of too). The step then runs on a checkout of main with the bump's patch to
+   *  `version` and request #7 open. What it printed and returned, and the branch as the origin holds it after. */
+  const push = (o: { readonly version: string; readonly owner?: 'branch' | 'landed' }) => {
+    const root = mkdtempSync(join(tmpdir(), 'sdks-push-'));
+    roots.push(root);
+    writeFileSync(join(root, 'gitconfig'), '');
+    const env = quiet(root);
+    const git = (cwd: string, args: readonly string[], who = OWNER): string =>
+      execFileSync('git', ['-C', cwd, '-c', `user.email=${who}`, '-c', 'user.name=t', ...args], { encoding: 'utf8', env });
+    const origin = join(root, 'origin.git'), seed = join(root, 'seed'), work = join(root, 'work'), bin = join(root, 'bin');
+    for (const dir of [seed, bin]) mkdirSync(dir);
+    git(root, ['init', '-q', '--bare', '-b', 'main', origin]);
+    git(root, ['init', '-q', '-b', 'main', seed]);
+    pin(seed, '1');
+    git(seed, ['add', '-A']);
+    git(seed, ['commit', '-q', '-m', 'main']);
+    git(seed, ['remote', 'add', 'origin', origin]);
+    git(seed, ['push', '-q', 'origin', 'main']);
+    git(seed, ['switch', '-q', '-c', 'sdks-latest']);
+    pin(seed, '2');
+    git(seed, ['commit', '-q', '-am', 'The vendor SDKs move to their latest releases'], JOB);
+    if (o.owner !== undefined) {
+      writeFileSync(join(seed, 'record.md'), 'a run on the new CLI\n');
+      git(seed, ['add', 'record.md']);
+      git(seed, ['commit', '-q', '-m', 'Record a run on the new CLI']);
+    }
+    git(seed, ['push', '-q', 'origin', 'sdks-latest']);
+    git(seed, ['switch', '-q', 'main']);
+    if (o.owner === 'landed') git(seed, ['cherry-pick', 'sdks-latest']);
+    writeFileSync(join(seed, 'other.md'), 'main moves on\n');
+    git(seed, ['add', 'other.md']);
+    git(seed, ['commit', '-q', '-m', 'Main moves on']);
+    git(seed, ['push', '-q', 'origin', 'main']);
+    git(root, ['clone', '-q', origin, work]);
+    const before = git(origin, ['rev-parse', 'sdks-latest']);
+    // The bump job's artifact: its patch on main, and its message.
+    pin(work, o.version);
+    mkdirSync(join(work, 'bumped'));
+    writeFileSync(join(work, 'bumped', 'sdk-bump.patch'), git(work, ['diff', '--binary']));
+    git(work, ['checkout', '--', '.']);
+    writeFileSync(join(work, 'bumped', 'sdk-bump.txt'), 'The vendor SDKs move to their latest releases\n\nnewer\n');
+    writeFileSync(join(bin, 'gh'), '#!/bin/sh\necho 7\n', { mode: 0o755 });
+    const output = join(root, 'output');
+    writeFileSync(output, '');
+    const run = spawnSync('bash', ['-e', '-c', stepRun(jobsOf(text('sdks.yml')).jobs.get('push') ?? '', 'push')], {
+      cwd: work, encoding: 'utf8', env: { ...env, PATH: `${bin}:${process.env['PATH'] ?? ''}`, GITHUB_OUTPUT: output },
+    });
+    const authors = git(origin, ['log', '--format=%ae', 'main..sdks-latest']).trim().split('\n');
+    return { status: run.status, stderr: run.stderr, output: readFileSync(output, 'utf8'), before, after: git(origin, ['rev-parse', 'sdks-latest']), authors };
+  };
+
+  onHost('keeps the open request where the branch already pins these versions, whatever else it holds', () => {
+    const r = push({ version: '2', owner: 'branch' });
+    expect([r.status, r.output, r.after]).toEqual([0, 'pushed=no\n', r.before]);
+  });
+
+  // Cutting the branch again from main would drop the owner's commit from the open request without a word.
+  onHost('stops red, and leaves the branch alone, where newer versions would drop a commit the job did not make', () => {
+    const r = push({ version: '3', owner: 'branch' });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('sdks-latest, the branch of open request #7, holds commits this job did not make:');
+    expect(r.stderr).toMatch(new RegExp(`^${OWNER} [0-9a-f]+ Record a run on the new CLI$`, 'mu'));
+    expect([r.output, r.after]).toEqual(['', r.before]);
+  });
+
+  onHost('cuts the branch again from main for newer versions where it holds only the job\'s commit, or one main holds too', () => {
+    for (const owner of [undefined, 'landed'] as const) {
+      const r = push({ version: '3', ...(owner === undefined ? {} : { owner }) });
+      expect([r.status, r.output, r.authors], owner).toEqual([0, 'pushed=yes\n', [JOB]]);
+      expect(r.after).not.toBe(r.before);
     }
   });
 });

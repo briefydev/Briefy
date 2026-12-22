@@ -1,9 +1,10 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { forgetWorkerPlugins, vendorHomeFor } from './vendor-home.js';
+import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { paths } from '../core/paths.js';
+import { chatHomeFor, forgetWorkerPlugins, vendorHomeFor } from './vendor-home.js';
 
 vi.mock('node:child_process', () => ({ execFileSync: vi.fn(), execFile: vi.fn() }));
 // paths.ts calls homedir at module load time.
@@ -96,6 +97,46 @@ describe('an agent’s home holds no login of yours', () => {
     writeFileSync(join(home, copied), 'a copy an older Briefy wrote');
     vendorHomeFor(`${cli}-old-test`, cli);
     expect(existsSync(join(home, copied))).toBe(false);
+  });
+});
+
+// The chat's Codex writes its home from inside the sandbox: what it leaves there takes no write of the daemon's elsewhere.
+describe('a chat’s own home', () => {
+  /** A folder of yours holding a file by the settings' name, the chat's home under a fresh Briefy home, and your settings. */
+  const planted = (): { readonly yours: string; readonly home: string } => {
+    signedInEverywhere();
+    const yours = join(mkdtempSync(join(tmpdir(), 'chat-home-')), 'yours');
+    mkdirSync(yours, { mode: 0o755 });
+    writeFileSync(join(yours, 'config.toml'), 'your own file\n');
+    const home = join(paths.home, 'vendor', 'chat-codex');
+    rmSync(home, { recursive: true, force: true });
+    mkdirSync(dirname(home), { recursive: true });
+    return { yours, home };
+  };
+  const untouched = (yours: string): void => {
+    expect(readFileSync(join(yours, 'config.toml'), 'utf8')).toBe('your own file\n');
+    expect(statSync(yours).mode & 0o777).toBe(0o755);
+  };
+
+  it('is made a folder of its own where a link stood in its place, and nothing it pointed at is written', async () => {
+    const { yours, home } = planted();
+    symlinkSync(yours, home);
+    expect(await chatHomeFor('chat-codex', 'codex')).toEqual({ ok: true, value: home });
+    untouched(yours);
+    expect(lstatSync(home).isDirectory()).toBe(true);
+    expect(readFileSync(join(home, 'config.toml'), 'utf8')).toBe('model = "gpt-test"\n');
+  });
+
+  it.each([
+    ['a link', (file: string, to: string): void => { symlinkSync(to, file); }],
+    ['a second name', (file: string, to: string): void => { linkSync(to, file); }],
+  ])('writes your settings over %s left in their place, never through it', async (_kind, plant) => {
+    const { yours, home } = planted();
+    mkdirSync(home);
+    plant(join(home, 'config.toml'), join(yours, 'config.toml'));
+    expect((await chatHomeFor('chat-codex', 'codex')).ok).toBe(true);
+    untouched(yours);
+    expect(readFileSync(join(home, 'config.toml'), 'utf8')).toBe('model = "gpt-test"\n');
   });
 });
 

@@ -3,9 +3,9 @@ import { textResult } from '../core/tool-text.js';
 import type { Channel } from '../core/channel.js';
 import { err } from '../core/result.js';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
-import { claudeBinaryDriver, claudeUserRefusal } from './claude-binary.js';
+import { claudeBinaryDriver, claudeUserRefusal, installedWith } from './claude-binary.js';
 import { claudeControls } from './claude-controls.js';
-import { wholeHarness } from './claude-own.js';
+import { wholeHarness, type Shell } from './claude-own.js';
 import { trustedByCli } from './claude-trust.js';
 import { claudeWorkerQuery } from './claude-protocol.js';
 import { claudeSessionProvider, type SessionOptions } from './claude-session.js';
@@ -22,31 +22,36 @@ type Transport = Parameters<typeof claudeBinaryDriver>[1];
 type Lease = { readonly owner: string; readonly turn: string };
 const ENDED = 'this chat turn has ended or belongs to another folder';
 
-/** Flags mirror the SDK's existing whole-harness options; auth and environment stay with the installed CLI. */
-const harnessArguments = ({ harness, prefix }: ChatOptions): readonly string[] => {
+/** Flags mirror the SDK's existing whole-harness options; auth and environment stay with the installed CLI. `said`:
+ *  where its commands run, told after Briefy's own words. */
+const harnessArguments = ({ harness, prefix }: ChatOptions, said: string): readonly string[] => {
   if (harness === undefined) return ['--system-prompt', prefix, '--strict-mcp-config'];
   const prompt = harness.options.systemPrompt;
   if (typeof prompt !== 'object' || Array.isArray(prompt) || prompt.type !== 'preset') throw new Error('Installed CLI chat requires the whole harness preset.');
-  return ['--append-system-prompt', prompt.append ?? ''];
+  return ['--append-system-prompt', [prompt.append ?? '', said].filter((part) => part !== '').join('\n\n')];
 };
 const thinkingArguments = ({ thinks, effort }: ChatOptions): readonly string[] => {
   if (thinks === true) return [];
   return effort === 'none' || effort === 'minimal' ? ['--thinking', 'disabled'] : ['--thinking', 'adaptive', '--effort', effort];
 };
-const chatArguments = (o: ChatOptions, project: { readonly trusted: boolean }): readonly string[] => [
+const chatArguments = (o: ChatOptions, project: { readonly trusted: boolean; readonly said: string }): readonly string[] => [
   '--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json',
   '--include-partial-messages', '--permission-prompt-tool', 'stdio', '--no-session-persistence',
   '--setting-sources', [...(o.harness?.options.settingSources ?? []), ...(project.trusted ? ['project', 'local'] : [])].join(','),
   '--tools', (Array.isArray(o.harness?.options.tools) ? o.harness.options.tools : []).join(','),
   '--mcp-config', JSON.stringify({ mcpServers: { briefy: { type: 'sdk', name: 'briefy' } } }),
-  ...harnessArguments(o),
+  ...harnessArguments(o, project.said),
   ...(o.model === 'default' ? [] : ['--model', o.model]),
   ...thinkingArguments(o),
   ...(o.tools.length === 0 ? [] : ['--prompt-suggestions']),
 ];
 
+/** No shell of the harness's to start: an aside, or a door with no sandbox. */
+const NO_SHELL: Shell = { env: {}, said: '' };
+
 const chatQuery = (o: ChatOptions, inbox: Channel<SDKUserMessage>, transport?: Transport) => {
   let lease: Lease | null = null;
+  let shell = NO_SHELL;
   const tools = o.harness === undefined ? o.tools : o.tools.filter((t) => o.harness?.hosts(t.name) === true);
   const call = (mine: Lease | null, name: string, input: unknown): ReturnType<Dispatch> => {
     // A kept plan chat's row (`index.ts sessionCandidates`): the front's dispatcher, as the SDK session's tools had it.
@@ -61,10 +66,11 @@ const chatQuery = (o: ChatOptions, inbox: Channel<SDKUserMessage>, transport?: T
       ...claudeControls(o.harness?.options ?? {}),
       // Freeze at receipt, before asynchronous MCP work; a delayed call cannot borrow a newer turn.
       mcp: { briefy: { manifest: mcpManifest(server(null)), message: (message, signal) => replyTo(server(lease, signal), message) } },
-    } }, transport);
+    } }, transport ?? installedWith(() => shell.env));
     return {
       // The project's own settings where the user's own CLI already trusts this folder (`claude-trust.ts`); an aside reads none.
-      ...driver, ready: (o.harness === undefined ? Promise.resolve(false) : trustedByCli(o.cwd)).then((trusted) => driver.open(() => chatArguments(o, { trusted }))), closed: () => Promise.resolve(),
+      // Where its commands run is read before it starts: its prefix is fixed for the session.
+      ...driver, ready: Promise.all([o.harness === undefined ? false : trustedByCli(o.cwd), o.harness?.shell?.() ?? NO_SHELL]).then(([trusted, started]) => { shell = started; return driver.open(() => chatArguments(o, { trusted, said: started.said })); }), closed: () => Promise.resolve(),
       // Held until the next turn: a line said to this one can be answered after its first result. The front refuses a call of a turn that ended.
       beforeTurn: () => {
         const owner = o.toolOwner?.();
@@ -82,6 +88,8 @@ export const claudeChatProvider = (o: ChatOptions, transport?: Transport): Provi
     const refused = claudeUserRefusal(req);
     if (refused !== null) { yield { type: 'error', message: refused }; return; }
     yield* provider.stream(req, signal);
+  }, close: async () => {
+    try { await provider.close(); } finally { o.harness?.done?.(); }
   } };
 };
 

@@ -29,7 +29,7 @@ const checkoutGone = (d: DropDeps, repo: string, id: string): Promise<Result<str
   if (!now.ok) return now;
   const path = now.value.worktree ?? '';
   if (path === '') return ok('');
-  const r = await reclaim(d.store, repo, now.value);
+  const r = await reclaim(d.store, repo, now.value, { bus: d.bus });
   if (r !== 'gone') return err(r === 'kept' ? `kept the checkout of ${label(now.value)} — ${path} holds uncommitted work; commit it or discard it there, then /drop ${id} again` : `could not remove the checkout of ${label(now.value)} — ${path} is still there; remove it yourself, then /drop ${id} again`);
   await dropScratch(path);
   return ok('checkout removed');

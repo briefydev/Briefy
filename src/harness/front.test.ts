@@ -84,7 +84,7 @@ describe('the repo’s explicit CLI chat choice', () => {
       theme: () => DEFAULT_THEME, chooseTheme: () => Promise.resolve(0),
       offer: () => Promise.resolve(err('not offered')), context: { servers: () => [], keep: () => Promise.resolve() },
       elsewhere: createElsewhere({ ...settings, store: h.store }), addEndpoint: () => Promise.resolve(err('not added')),
-      fleet: () => ({ wip: { taken: 0, waiting: 0, limit: 1 }, view: { limits: DEFAULT_LIMITS, asked: 1, holds: 1, note: '', settings: {} }, quota: '' }),
+      fleet: () => ({ wip: { taken: 0, waiting: 0, limit: 1 }, reviews: { taken: 0, waiting: 0, limit: 1 }, view: { limits: DEFAULT_LIMITS, asked: 1, holds: 1, note: '', settings: {} }, quota: '' }),
       ...more,
     });
     if (!made.ok) throw new Error(made.error);
@@ -737,6 +737,10 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(a.h.seen.filter((e) => e.type === 'turn.delta').map((e) => e.text).join('')).toBe('same bytes\nsame bytes\n');
   });
 
+  /** The chat of folder `/a` on `first`, a pick asked through `answers`. */
+  const picking = (first: string, answers: (c: providers.Candidate, late: (said: string) => void) => Promise<Result<number, string>>): ReturnType<typeof chat> =>
+    chat(liveConfig({ ...DEFAULT_CONFIG, front: first }, () => Promise.resolve()), '/a', undefined, { more: { answers } });
+
   // Outside test, 2026-12-11: a signed-out CLI was picked as ready, and its first line failed twice. A pick asks one word.
   // Live drive, 2026-12-11: Codex signed in with ChatGPT refused the model its own config names, and the card said
   // "not signed in" — a sign-in card only where the CLI's own status reads signed out.
@@ -746,7 +750,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     vi.spyOn(providers, 'candidates').mockReturnValue([first, second].map((id) => ({ ...offlineCandidate(), id, model: 'test-model', open: () => model(requests), sealed: null, signIn: { command: 'vendor', args: ['login'] } })));
     const asked: string[] = [];
     const answers = (c: providers.Candidate): Promise<Result<number, string>> => { asked.push(c.id); return Promise.resolve(c.id === second ? err('Not logged in · Please run /login') : ok(5)); };
-    const { front, h } = chat(liveConfig({ ...DEFAULT_CONFIG, front: first }, () => Promise.resolve()), '/a', undefined, { more: { answers } });
+    const { front, h } = picking(first, answers);
     // Read when the answer fails, and matched by the sign-in command: `first` is the row whose CLI the status names.
     const status = vi.spyOn(keyStatus, 'cliLoginStatuses').mockResolvedValueOnce({ [first]: { signedIn: true, billing: 'plan', plan: null } }).mockResolvedValueOnce({ [first]: { signedIn: false, billing: null, plan: null } });
     // The pick answers at once, before the model has (2026-12-13: switching was "very laggy"); what it said follows.
@@ -767,6 +771,24 @@ describe('the repo’s explicit CLI chat choice', () => {
     // A server `/model add` wrote that did not answer is a failed line, not an answer (`briefy say` exited 0 on it).
     const added = await front.run('/model add box http://127.0.0.1:9/v1');
     expect([added.ok, turnText(added)]).toEqual([false, 'not added']);
+  });
+
+  // After its clock the pick said a loading local model had not answered, and never said it again once it did.
+  it('says the word of a picked model that came after its clock, on the line that said it had not answered', async () => {
+    const [first, second] = ['ollama:qwen3:8b', 'ollama:llama3:8b'] as const;
+    vi.spyOn(providers, 'candidates').mockReturnValue([first, second].map((id) => ({ ...offlineCandidate(), id, model: id.slice('ollama:'.length), open: () => model([]), sealed: null })));
+    const late: ((said: string) => void)[] = [];
+    const answers = (_c: providers.Candidate, said: (words: string) => void): Promise<Result<number, string>> => { late.push(said); return Promise.resolve(err('no answer yet in 20 s; it is still asked, and its answer is said when it comes')); };
+    const { front, h } = picking(first, answers);
+    const lines = (): readonly string[] => h.seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : []));
+    await front.select(second);
+    await vi.waitFor(() => { expect(lines()).toEqual(['llama3:8b did not answer: no answer yet in 20 s; it is still asked, and its answer is said when it comes']); });
+    late[0]?.('answered, after 41 s');
+    expect(lines().at(-1)).toBe('llama3:8b answered, after 41 s');
+    // A row no longer picked is said nothing of.
+    await front.select(first);
+    late[0]?.('answered, after 50 s');
+    expect(lines().filter((l) => l.includes('50 s'))).toEqual([]);
   });
 
   it.each(['openai-api:gpt-5.6-luna', 'ollama:test-model'])('keeps %s request and reply bytes as the folder’s chat, without a CLI question or role write', async (id) => {

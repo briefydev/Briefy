@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { heldCheckouts, holdingsOf, releaseHoldings, sweepDangling } from './repo-holdings.js';
 import { worktreeRoot } from '../workers/worktree.js';
+import { paths } from '../core/paths.js';
+import { toLog } from '../workers/ignored-aside.js';
 import { freshStore } from './fixture.js';
 import type { Store, TaskRow } from '../memory/store.js';
 
@@ -59,14 +61,14 @@ describe('releaseHoldings', () => {
     const root = home();
     worktreeIn(root, '/Users/dev/code/going', 'task-1', KB);
     const staying = worktreeIn(root, '/Users/dev/code/staying', 'task-1', KB);
-    const given = await releaseHoldings(await holdingsOf('/Users/dev/code/going', root));
+    const given = await releaseHoldings(await holdingsOf('/Users/dev/code/going', root), toLog);
     expect(given.ok).toBe(true);
     expect(existsSync(worktreeRoot('/Users/dev/code/going', root))).toBe(false);
     expect(readdirSync(staying)).toEqual(['blob.bin']);
   });
 
   it('is content with a repo that had nothing to give back', async () => {
-    expect((await releaseHoldings(await holdingsOf('/Users/dev/code/never', home()))).ok).toBe(true);
+    expect((await releaseHoldings(await holdingsOf('/Users/dev/code/never', home()), toLog)).ok).toBe(true);
   });
 });
 
@@ -91,6 +93,18 @@ describe('sweepDangling', () => {
     const nested = checkoutIn(root, REPO, 'feat/goal/task', join(root, 'no', 'such', 'gitdir'));
     expect(await sweepDangling(REPO, [], root)).toBe(2);
     expect([existsSync(kept), existsSync(gone), existsSync(nested), existsSync(join(worktreeRoot(REPO, root), 'feat', 'goal'))]).toEqual([true, false, false, false]);
+  });
+
+  // Its git is gone, so what it ignores is read off its own `.gitignore`: a film a task made there outlives it.
+  it('keeps aside what the checkout’s own ignore files ignore before it goes', async () => {
+    const root = home();
+    const gone = checkoutIn(root, REPO, 'feat/swept-film', join(root, 'no', 'such', 'gitdir'));
+    writeFileSync(join(gone, '.gitignore'), 'out/\n');
+    mkdirSync(join(gone, 'out'));
+    writeFileSync(join(gone, 'out', 'demo.mp4'), Buffer.alloc(KB));
+    expect(await sweepDangling(REPO, [], root)).toBe(1);
+    const kept = readdirSync(paths.setAside).filter((f) => f.startsWith('swept-film-')).map((f) => join(paths.setAside, f));
+    expect([existsSync(gone), kept.flatMap((f) => readdirSync(join(f, 'out')))]).toEqual([false, ['demo.mp4']]);
   });
 
   it('takes the root itself away once nothing in it is anybody’s, and is content with a repo that has none', async () => {

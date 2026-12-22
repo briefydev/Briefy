@@ -1,7 +1,7 @@
 // The shared git runner: preserve stdout, and report failures in git's own words.
 import { err, ok, tryCatch, type Result } from './result.js';
 import { isObject } from './schema.js';
-import { asLaunched } from '../workers/owned.js';
+import { asLaunched } from '../workers/owner-mark.js';
 import { execOff } from '../workers/spawn-off.js';
 
 const BUFFER_MB = 16;
@@ -32,6 +32,12 @@ const reasonIn = (text: string): string => {
   return (named.length > 0 ? named.slice(0, 1) : said.slice(-ERROR_TAIL_LINES)).join(' ');
 };
 
+/** What a failed process said on stderr, or its error where it said nothing there. */
+export const stderrOf = (e: Error): string => {
+  const said = carried(e, 'stderr');
+  return said === '' ? e.message : said;
+};
+
 /** Merge failures speak on stdout; fetch failures on stderr; buffer overflow is never raw output. */
 export const saidBy = (e: Error): string => {
   if (isObject(e) && e['code'] === OVER_BUFFER) return TOO_BIG;
@@ -41,7 +47,7 @@ export const saidBy = (e: Error): string => {
 };
 
 /** **A push hands its hook no owner of ours** (2026-10-27): a repo's pre-push hook may start work meant to outlive the push —
- *  this repo's starts the merge queue's runner and its full run — and the daemon's own mark (`owned.ts ownChildren`) rode
+ *  this repo's starts the merge queue's runner and its full run — and the daemon's own mark (`owner-mark.ts ownChildren`) rode
  *  along, so the next daemon's sweep stopped that run as a stray of a gone owner: "red check killed by signal 15" at
  *  14:56 and 21:13, each just after a restart. A push carries the mark the daemon was started with, as a successor does. */
 export const pushEnv = (args: readonly string[]): { readonly env?: NodeJS.ProcessEnv } => (args[0] === 'push' ? { env: asLaunched(process.env) } : {});

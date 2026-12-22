@@ -1,10 +1,7 @@
-// Progress is repo state (M11.4, plan §0c C). A running task's row used to show the name of the last tool the
-// model called — activity, never correctness — and the verifier ran once, after the report, so a wrong turn at
-// minute two was found at minute forty, fully paid for. Now the cheapest declared check runs after every quiet
-// moment that follows a write, and after each commit: a watch on the worktree that the worker cannot avoid.
-// Red → green is the row's progress; green → red that stays red is a run going backwards, and the runner hears
-// about it in minutes. On a clean, committed tree the run is the gate's own, through the receipt book, so what the
-// verifier would run there has run while the worker writes its report (`gate-run.ts`, 2026-11-16).
+// Progress is repo state: the cheapest declared check runs after every quiet moment that follows a write, and after
+// each commit — a watch on the worktree the worker cannot avoid. Red → green is the row's progress; green → red that
+// stays red is a run going backwards, heard in minutes. On a clean, committed tree the run is the gate's own, through
+// the receipt book, so what the verifier would run there has run while the worker writes its report (`gate-run.ts`).
 import { watch, type FSWatcher } from 'node:fs';
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';

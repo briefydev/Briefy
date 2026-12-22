@@ -35,14 +35,17 @@ import * as diffBase from './diff-base.js';
 import { evidenceBriefOf } from './merge-queue.js';
 import { cleanReviewRecord, recordCleanVerdict } from './review-fixture.js';
 import { holdSettings } from '../core/setting.js';
+import { useKeptOut } from '../core/secrets.js';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
-/** A developer on `main` with `dev` beside it, the repo's gate `guard` passing, and a worker's branch cut from dev. */
+/** A developer on `main` with `dev` beside it, the repo's gate `guard` passing, and a worker's branch cut from dev.
+ *  `guard.sh` is the check's own, as the file its command runs; `work.sh`, which it runs in turn, is the work's. */
 const repoWith = async (branch: Readonly<Record<string, string>>, onDev: Readonly<Record<string, string>> = {}): Promise<string> => {
   const repo = await tempRepo(mkdtempSync(join(dirname(tmpdir()), 'into-')));
   writeFileSync(join(repo, '.briefy.json'), declarationText([{ name: 'guard', run: 'sh guard.sh' }]));
-  writeFileSync(join(repo, 'guard.sh'), 'exit 0\n');
+  writeFileSync(join(repo, 'guard.sh'), 'sh work.sh\n');
+  writeFileSync(join(repo, 'work.sh'), 'exit 0\n');
   writeFileSync(join(repo, 'x.txt'), 'x\n');
   commitAll(repo, 'declare the guard');
   sh(repo, ['branch', 'dev']);
@@ -179,7 +182,7 @@ describe('work lands on the branch your setting names, past your checkout (row 9
   });
 
   onHost('holds the merge to the repo’s gate before dev moves: red, and dev is where it was', async () => {
-    const repo = await repoWith({ 'guard.sh': 'exit 1\n' });
+    const repo = await repoWith({ 'work.sh': 'exit 1\n' });
     const dev = tip(repo, 'dev');
     expect(await landElsewhere(git, repo, landing())).toEqual({ ok: false, error: 'task #1 did not merge into dev: red on the merged tree — guard ✗ (exited 1, saying nothing); nothing landed' });
     expect(tip(repo, 'dev')).toBe(dev);
@@ -192,6 +195,15 @@ describe('work lands on the branch your setting names, past your checkout (row 9
     const dev = tip(repo, 'dev');
     const held = await landElsewhere(git, repo, { ...landing(), still: () => 'task #1 has must-fix fix #2 still running against it' });
     expect([held, tip(repo, 'dev')]).toEqual([{ ok: false, error: 'task #1 did not merge: task #1 has must-fix fix #2 still running against it; nothing landed' }, dev]);
+  });
+
+  // A worker's own commit reaches its branch with no card: what would land is read for secrets before dev moves.
+  it('lands nothing that adds a secret Briefy knows, whoever committed it, and dev is where it was', async () => {
+    useKeptOut([{ said: 'the value of DB_PASSWORD', value: 'kept-out-fixture-value-0123456789' }]);
+    onTestFinished(() => { useKeptOut([]); });
+    const repo = await repoWith({ 'config.yml': 'password: kept-out-fixture-value-0123456789\n' }, { '.briefy.json': declarationText([]) });
+    const dev = tip(repo, 'dev'), held = await landElsewhere(git, repo, landing());
+    expect([held.ok ? '' : held.error, tip(repo, 'dev')]).toEqual([expect.stringMatching(/^task #1 did not merge into dev: config\.yml in [0-9a-f]+ holds a secret Briefy knows or a credential in its vendor’s format — .*; nothing landed$/u), dev]);
   });
 
   it('says what only your checkout can do — a rebase, a conflict, a change to the team’s gate — and lands nothing', async () => {
@@ -291,6 +303,16 @@ describe('the merge queue (root-fix step 1)', () => {
     } finally {
       disposition.stop();
     }
+  });
+
+  // The queue's push publishes everything origin lacks, your own branch's unpushed commits too: all of it is read.
+  it('sends nothing to the queue that would publish a secret Briefy knows past what origin holds', async () => {
+    const r = await queued(), value = 'kept-out-fixture-value-0123456789';
+    writeFileSync(join(r.repo, 'notes.txt'), `${value}\n`);
+    commitAll(r.repo, 'note the value on main');
+    useKeptOut([{ said: 'the value of DB_PASSWORD', value }]);
+    onTestFinished(() => { useKeptOut([]); });
+    expect([said(await mergeTask(r.deps, r.repo, r.id)), onOrigin(r.repo, r.ref)]).toEqual([expect.stringMatching(/did not reach the merge queue: notes\.txt in [0-9a-f]+ holds a secret Briefy knows/u), '']);
   });
 
   // Speed build 4 (2026-10-27): the gate on the trial merge ran the checks the queue's full run runs again — a /merge p90 of

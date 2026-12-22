@@ -20,7 +20,7 @@ import type { EventBus } from '../core/events.js';
 import { realDirIn, within } from '../core/files.js';
 import { megabytes, plural } from '../core/words.js';
 import { underHome } from '../core/repo.js';
-import { toError, tryCatch } from '../core/result.js';
+import { toError, tryCatch, type Result } from '../core/result.js';
 import type { Asker } from './ask.js';
 import { taskRows, type Store } from '../memory/store.js';
 import { awayWork, openGoals, openTasks, setAsideKey } from './gone-away.js';
@@ -28,6 +28,8 @@ import { deleted } from './gone-checkouts.js';
 import { saidDelete, settledIds } from './reclaim.js';
 import { bytesUnder } from './repo-holdings.js';
 import { rowSaved } from './task-row.js';
+import { goneWhole } from '../workers/gone-whole.js';
+import { toTask } from '../workers/ignored-aside.js';
 
 /** One folder Briefy keeps: a task's or a goal's checkout, or a goal's files, at the path the disk resolves. `key`
  *  names it on the card's id. */
@@ -115,13 +117,17 @@ const forget = (o: LeftAsk, item: Left): void => {
   if (item.kind === 'goal') rowSaved(o.bus, item.id, o.store.updateGoal(item.id, { worktree: '' }));
 };
 
+/** A folder the card named, removed: a checkout by `goneWhole`, what its task made kept first; a goal's files whole. */
+const removedItem = (o: LeftAsk, item: Left): Promise<Result<unknown, Error>> =>
+  item.kind === 'files' ? tryCatch(() => rm(item.path, { recursive: true, force: true })) : goneWhole(item.path, item.kind === 'task' ? toTask(o.bus, item.id) : (detail) => { say(o, detail); });
+
 /** Your `delete`, carried out: each folder the card named that is still left by a folder still gone by your word, and
  *  nothing else — each read again just before its own removal, and whatever changed since is kept and said. */
 const remove = async (o: LeftAsk, repo: string, asked: readonly Left[]): Promise<void> => {
   for (const item of asked) {
     const now = (await o.again()).find((l) => l.sure && l.repo === repo)?.items ?? [];
     const same = now.some((i) => i.key === item.key && i.path === item.path);
-    const gone = same ? await tryCatch(() => rm(item.path, { recursive: true, force: true })) : null;
+    const gone = same ? await removedItem(o, item) : null;
     if (gone?.ok === true) forget(o, item);
     else say(o, `the ${named(item)} was kept: ${gone === null ? `${repo} or its row changed since the card` : gone.error.message} (${item.path})`);
   }

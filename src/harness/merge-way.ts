@@ -18,6 +18,7 @@ import type { MergeWay } from '../core/prefer.js';
 import { loosens, movedBy, putBack, type Ratchet } from './declared-ratchet.js';
 import { settleDocs } from './docs-append.js';
 import { checkoutAt } from './throwaway.js';
+import { worktreesPruned } from '../workers/daemon-git.js';
 
 /** Enough of a row to land it: which branch, the checkout to replay in where it still has one, and what to call it
  *  in a sentence the developer reads. */
@@ -295,8 +296,7 @@ export const droppedLine = (l: Pick<Worded, 'dropped' | 'why' | 'own'>): string 
 const replay = async (git: Gits, repo: string, o: { readonly row: Landable; readonly keep: boolean }): Promise<Result<string, string>> => {
   const where = o.row.worktree ?? '';
   if (where !== '' && existsSync(where)) return replayIn(git, repo, where, o);
-  // A checkout gone from disk without git's word still holds its branch for git (`already checked out`).
-  await git.repo(repo, ['worktree', 'prune']);
+  await worktreesPruned(git.repo, repo); // A checkout gone from disk still holds its branch for git (`already checked out`).
   const cut = await checkoutAt(git.repo, repo, o.row.branch, { packages: false });
   if (!cut.ok) return err(`this repo asks for a rebase merge and ${o.row.label}'s checkout was given back; one could not be cut from ${o.row.branch} to replay in: ${cut.error}`);
   try {

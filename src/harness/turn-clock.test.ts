@@ -9,13 +9,20 @@ import { expectNoTaskFailures } from './retry-fixture.js';
 //
 // The first-event clock is shortened here (`vi.hoisted`), never raced: the mechanism is the product's, the minutes the
 // test's. Every worker below says its first word at once, so only a leg that waits on purpose ever meets it.
+import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Stamped } from '../core/events.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
 import { err, ok } from '../core/result.js';
 import { createSemaphore } from '../core/semaphore.js';
+import { givenBack, modelTurn, WAITS_FOR_MODEL } from '../providers/model-turns.js';
+import type { Provider, StreamEvent } from '../providers/types.js';
+import { rawAdapter } from '../workers/raw.js';
+import { standInProvider } from './request-fixture.js';
+import { NO_MID_TURN_STOP } from './pause-hold.js';
+import { vendorWaiting } from './silence.js';
 import { mustBoot, NO_AUTH, rowOf, toolEvent } from '../evals/kit.js';
 import { SCRIPTED } from '../evals/scripted.js';
 import type { AdapterId, Worker, WorkerAdapter, WorkerEvent } from '../workers/adapter.js';
@@ -34,6 +41,7 @@ import { bootHarness, held, NO_DOORS, recording } from './fixture.js';
 import { BACK_ONLINE, type Net } from './offline.js';
 import type { Compiler } from './spec-expand.js';
 import { createTaskRunner } from './tasks.js';
+import { keptTells } from './tell-card.js';
 
 const { FIRST_EVENT_MS } = vi.hoisted(() => ({ FIRST_EVENT_MS: 100 }));
 vi.mock('../core/budgets.js', async (importOriginal) => (await import('../core/budgets-fixture.js')).firstEventAt(await importOriginal(), FIRST_EVENT_MS));
@@ -48,11 +56,11 @@ const READ = { type: 'tool', id: 'read-a', name: 'Read', input: { file_path: 'a.
 const waitForAbort = (signal?: AbortSignal): Promise<unknown> => new Promise((resolve) => { signal?.addEventListener('abort', resolve, { once: true }); });
 
 /** A scripted worker whose every turn is `send`, in the worktree at `cwd`, on the session `id`. */
-const adapterOf = (send: (input: string, signal?: AbortSignal, cwd?: string, id?: string) => AsyncGenerator<WorkerEvent>): WorkerAdapter => {
+const adapterOf = (send: (input: string, signal?: AbortSignal, cwd?: string, id?: string) => AsyncGenerator<WorkerEvent>, more: Pick<Worker, 'waitsTurn'> = {}): WorkerAdapter => {
   const nothing = (): Promise<void> => Promise.resolve();
   return { capability: SCRIPTED, spawn: (o) => {
     const stop = new AbortController();
-    return { id: o.workerId, capability: SCRIPTED, send: (input, signal) => send(input, signal === undefined ? stop.signal : AbortSignal.any([signal, stop.signal]), o.cwd, o.workerId), interrupt: () => { stop.abort(); return Promise.resolve(); }, close: nothing };
+    return { id: o.workerId, capability: SCRIPTED, send: (input, signal) => send(input, signal === undefined ? stop.signal : AbortSignal.any([signal, stop.signal]), o.cwd, o.workerId), interrupt: () => { stop.abort(); return Promise.resolve(); }, close: nothing, ...more };
   } };
 };
 
@@ -79,6 +87,27 @@ const dropsOnce = (sent: string[]): WorkerAdapter =>
     yield toolEvent('Read');
     yield { type: 'output', output: emptyReport({ summary: 'done after the drop' }) };
   });
+
+/** A worker on a local model another conversation holds until `giveBack`: Briefy's own API worker, its server a stand-in
+ *  whose model says its first word `slowMs` after it is asked, then reports. */
+const onLocalModel = (slowMs = 0) => {
+  let legs = 0, asked = 0;
+  const inputs: string[] = [], heard: (readonly string[])[] = [];
+  const provider: Provider = { ...standInProvider(async function* (request): AsyncGenerator<StreamEvent> {
+    asked += 1;
+    heard.push(request.messages.flatMap((m) => (m.role === 'user' ? [m.content] : [])));
+    await new Promise((resolve) => setTimeout(resolve, slowMs));
+    yield { type: 'tool_call', call: { id: 'r1', name: 'report', input: emptyReport({ summary: 'after its turn' }) } };
+    yield { type: 'done', usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, finish: 'tool', providerTtftMs: null };
+  }), local: { server: `http://127.0.0.1:1/v1/${randomUUID()}`, said: () => null, named: (model) => model } };
+  const other = modelTurn(provider, 'qwen3:8b');
+  const raw = rawAdapter({ id: 'raw-ollama', model: 'qwen3:8b', window: 100_000, quota: 'plan', open: () => provider });
+  const adapter: WorkerAdapter = { capability: SCRIPTED, spawn: (o) => {
+    const worker = raw.spawn(o);
+    return { ...worker, capability: SCRIPTED, send: (...sent) => { legs += 1; inputs.push(sent[0]); return worker.send(...sent); } };
+  } };
+  return { adapter, legs: () => legs, asked: () => asked, inputs, heard, giveBack: () => { givenBack(other); } };
+};
 
 /** A network down for `downFor` asks, then up. */
 const net = (downFor: number): Net & { readonly asked: () => number } => {
@@ -107,6 +136,15 @@ const stopped = async (s: Awaited<ReturnType<typeof started>>): Promise<string> 
   const outcome = await s.running;
   await s.b.stop();
   return outcome.ok ? '' : outcome.error;
+};
+
+/** Task 7 on a local model another conversation holds, once its row says it waits for the model. */
+const waitingOnLocalModel = async (slowMs?: number) => {
+  const local = onLocalModel(slowMs);
+  const s = await started(local.adapter, { turnMs: TURN_MS }, 'investigate');
+  onTestFinished(async () => { local.giveBack(); s.b.tasks.kill('7'); await s.b.stop(); });
+  expect(await until(() => s.alerts.some((line) => line.endsWith(WAITS_FOR_MODEL)), WAIT_MS)).toBe(true);
+  return { local, s };
 };
 
 const idle = (): Promise<void> => Promise.resolve();
@@ -230,42 +268,78 @@ it.each(['brief', 'completion'] as const)('contains a closed-store read during %
   }
 });
 
-it('stops fallthrough after two silent attempts and retains the charge on owner resume', async () => {
-  const h = bootHarness();
+/** Three routes whose every worker stays silent until it is stopped — but the `answering` route's, which reports at
+ *  once, and the `thinking` route's, which thinks aloud and fails with nothing done — and the input each was sent. */
+const silentRoutes = (h: ReturnType<typeof bootHarness>, answering?: AdapterId, thinking?: AdapterId): { readonly runner: ReturnType<typeof createTaskRunner>; readonly acquire: ReturnType<typeof vi.fn<Pool['acquire']>>; readonly rotate: ReturnType<typeof vi.fn<Pool['rotate']>>; readonly sent: { readonly adapter: AdapterId; readonly input: string }[]; readonly done: () => void } => {
   const nothing = (): Promise<void> => Promise.resolve();
   const following = vi.spyOn(head, 'followHead').mockReturnValue({ stop: nothing });
   const watching = vi.spyOn(progress, 'watchProgress').mockReturnValue({ stop: () => undefined, history: () => [] });
-  const sent: AdapterId[] = [];
-  const acquire = vi.fn((o: Parameters<Pool['acquire']>[0]) => Promise.resolve(ok({
+  const sent: { adapter: AdapterId; input: string }[] = [];
+  const acquire = vi.fn<Pool['acquire']>((o) => Promise.resolve(ok({
     taskId: o.taskId, adapter: o.adapter, mode: o.mode, model: null, port: 0, warm: false, jail: unjailed(),
     worktree: { path: '/startup', repo: '/startup', branch: '', base: '' },
     worker: {
       id: `${o.adapter}-${String(sent.length)}`, capability: SCRIPTED,
       close: nothing, interrupt: nothing, startup: () => 'opening worker thread and executor',
-      async *send(_input: string, signal?: AbortSignal): AsyncGenerator<WorkerEvent> {
-        sent.push(o.adapter);
+      async *send(input: string, signal?: AbortSignal): AsyncGenerator<WorkerEvent> {
+        sent.push({ adapter: o.adapter, input });
+        if (o.adapter === answering) { yield { type: 'output', output: emptyReport({ summary: 'inspected' }) }; return; }
+        if (o.adapter === thinking) { yield { type: 'thinking', subject: 'Reading the task', ended: true }; yield { type: 'error', message: 'the agent exited with code 1' }; return; }
         await waitForAbort(signal);
         yield { type: 'error', message: 'interrupted' };
       },
     },
   })));
-  const rotate = vi.fn(() => Promise.resolve(err('unexpected rotation')));
+  const rotate = vi.fn<Pool['rotate']>(() => Promise.resolve(err('unexpected rotation')));
   const routes = ['codex', 'raw-ollama', 'codex-native'] satisfies readonly AdapterId[];
   const runner = standIn(h, { acquire, rotate, rank: () => routes.map((adapter) => ({ adapter, model: null })) });
-  const expectAttempts = (): void => {
-    expect(acquire.mock.calls).toHaveLength(2);
-    expect(sent).toEqual(['codex', 'raw-ollama']);
-  };
+  return { runner, acquire, rotate, sent, done: () => { runner.stop(); h.store.close(); following.mockRestore(); watching.mockRestore(); } };
+};
+
+it('stops fallthrough after two silent attempts and retains the charge on owner resume', async () => {
+  const h = bootHarness();
+  const { runner, acquire, rotate, sent, done } = silentRoutes(h);
   try {
     const first = await runner.run('7', 'inspect startup', 'investigate');
     const message = 'paused worker produced no events in 0.1s (no WorkerEvent, including thinking, text, tool or usage); last observed: opening worker thread and executor; cause unknown; startup recovery stopped after two silent attempts; /resume to continue';
     expect(first).toEqual(err(message));
-    expectAttempts();
+    expect(acquire.mock.calls).toHaveLength(2);
+    expect(sent.map((s) => s.adapter)).toEqual(['codex', 'raw-ollama']);
     const retry = h.store.taskRetries('7');
     expect(retry.ok && retry.value.state).toMatchObject({ startup: 1, status: 'failed' });
     expect(rotate).not.toHaveBeenCalled();
     expectNoTaskFailures(h.seen);
-  } finally { runner.stop(); h.store.close(); following.mockRestore(); watching.mockRestore(); }
+  } finally { done(); }
+});
+
+// Words handed to an adapter that never answered were taken as spent: the adapter that took the task over was not
+// handed them, and its start told a restart nothing was owed. Briefy's own words are in no owner history to read back.
+// Where the next adapter answers, it hears them once, and nothing is left owed for a restart to hand on. One that
+// thought aloud and then failed with nothing done heard them, but its session is let go: they are owed again.
+const WORDS = ['use pnpm', 'the answer is yes'];
+it.each([
+  { answering: undefined, thinking: undefined, before: [], heard: [], owed: WORDS },
+  { answering: 'raw-ollama', thinking: undefined, before: [], heard: [WORDS], owed: undefined },
+  { answering: 'raw-ollama', thinking: 'codex', before: [WORDS, { again: WORDS }], heard: [WORDS], owed: undefined },
+] as const)('hands what a silent adapter was told to the adapter that takes over, once each (answering: $answering, thinking: $thinking)', async ({ answering, thinking, before, heard, owed }) => {
+  const h = bootHarness();
+  // Stored as a daemon stores its bus, so a restart's reading of what is owed is read here.
+  h.bus.subscribe((e) => void h.store.appendEvent(e));
+  // What a restart would hand on the moment an attempt is let go, before the next adapter's start says it again.
+  const letGo: (readonly string[] | undefined)[] = [];
+  h.bus.subscribe((e) => { if (e.type === 'task.heard' && e.again === true) letGo.push(keptTells(h.store, h.repo).get('7')); });
+  expect([h.store.ensureTask('7', 'inspect startup', 'investigate').ok, h.store.updateTask('7', { repo: h.repo }).ok]).toEqual([true, true]);
+  const { runner, sent, done } = silentRoutes(h, answering, thinking);
+  try {
+    expect([runner.tell('7', 'use pnpm').ok, runner.tell('7', 'the answer is yes', 'briefy').ok]).toEqual([true, true]);
+    await runner.run('7', 'inspect startup', 'investigate');
+    const told = '## from the user\n- use pnpm\n- the answer is yes';
+    expect(sent.map((s) => [s.adapter, s.input.split(told).length - 1])).toEqual([['codex', 1], ['raw-ollama', 1]]);
+    const events = h.store.events('7', 50, ['task.started', 'task.heard']);
+    expect(events.ok && events.value.map((e) => (e.type === 'task.started' ? e.owed : e.type === 'task.heard' ? (e.again === true ? { again: e.words } : e.words) : null))).toEqual([WORDS, ...before, WORDS, ...heard]);
+    expect(keptTells(h.store, h.repo).get('7')).toEqual(owed);
+    expect(letGo).toEqual(thinking === undefined ? [] : [WORDS]);
+  } finally { done(); }
 });
 
 it('keeps progress readings and asks for the report contract', async () => {
@@ -361,6 +435,55 @@ describe('a turn past its clock', () => {
     expect(ranLong(900_000)).toBe('the turn ran past its 15-minute limit and stopped there — what it changed is still in its worktree');
   }, 60_000);
 
+  // A leg waiting its turn on a local model another conversation holds is not silent: it was cut at the turn limit.
+  it('leaves a leg waiting its turn on the model beyond the turn limit, and it goes on in the same session', async () => {
+    const { local, s } = await waitingOnLocalModel();
+    await new Promise((resolve) => setTimeout(resolve, TURN_MS * 2));
+    expect([local.legs(), local.asked(), s.failed]).toEqual([1, 0, []]);
+    local.giveBack();
+    const outcome = await s.running;
+    expect([outcome.ok && outcome.value.summary, local.legs(), local.asked()]).toEqual(['after its turn', 1, 1]);
+  }, 60_000);
+
+  // The wait was said as a retry, and once the turn came that news stood: a model slow to its first word was then said
+  // to be down, and the owner asked whether the task might move to the next model.
+  it('says nothing of the vendor once its turn came, though the model is slow to its first word', async () => {
+    const { local, s } = await waitingOnLocalModel(FIRST_EVENT_MS * 3);
+    local.giveBack();
+    const outcome = await s.running;
+    expect(outcome.ok && outcome.value.summary).toBe('after its turn');
+    expect(s.alerts.filter((line) => vendorWaiting(line) !== null)).toEqual([]);
+    expect(s.b.asker.pending().filter((q) => q.questionId === 'model-fallback')).toEqual([]);
+  }, 60_000);
+
+  // Nothing stopped a leg waiting its turn: a raw worker's interrupt did nothing, and the wait held the clocks.
+  // Its reply said the stop waits for the turn to end, though the stop ends the wait before anything is sent.
+  it.each([
+    { stop: 'kill', ended: 'killed by you: stopped from the board' },
+    { stop: 'pause', ended: 'paused by you; /resume to continue' },
+  ] as const)('ends a task stopped by $stop while it waits for the model at once, says so, and never asks the model', async ({ stop, ended }) => {
+    const { local, s } = await waitingOnLocalModel();
+    const said = s.b.tasks[stop]('7');
+    const outcome = await s.running;
+    expect([said.ok ? said.value.includes(NO_MID_TURN_STOP) : said.error, outcome.ok ? '' : outcome.error]).toEqual([false, ended]);
+    local.giveBack();
+    await new Promise((resolve) => setTimeout(resolve, FIRST_EVENT_MS));
+    expect(local.asked()).toBe(0);
+  }, 60_000);
+
+  // A tell cut the waiting leg before its brief reached the session, so the model heard only the follow-on leg's words.
+  it('keeps the brief of a leg cut by a tell while it waits for the model, and the next leg is heard with it', async () => {
+    const { local, s } = await waitingOnLocalModel();
+    const said = s.b.tasks.tell('7', 'also look at b');
+    expect(said.ok).toBe(true);
+    expect(await until(() => local.legs() === 2, WAIT_MS)).toBe(true);
+    local.giveBack();
+    await s.running;
+    const [brief, ...rest] = local.inputs;
+    expect([local.heard[0]?.[0], local.heard[0]?.length, rest.every((input) => local.heard[0]?.includes(input))]).toEqual([brief, local.inputs.length, true]);
+    expect(local.inputs[1]).toContain('also look at b');
+  }, 60_000);
+
   // A completed tool no longer holds the clock; a silent vendor is replaced from the checkout.
   it('replaces a silent session after its tool finished without asking it for a checkpoint', async () => {
     const sent: string[] = [];
@@ -369,6 +492,38 @@ describe('a turn past its clock', () => {
     expect(sent).not.toContain(CHECKPOINT_PROMPT);
     expect(s.failed).toEqual([]);
     expect(await stopped(s)).toContain('killed by you');
+  }, 60_000);
+
+  // A tell handed to a session that then fell silent is owed again: the fresh session that goes on from the checkout
+  // is handed it once, in `## from the user`, never in its brief's owner history as well.
+  it('hands the fresh session what its silent predecessor was handed, once', async () => {
+    const sessions: string[] = [], inputs: string[] = [];
+    let working = false;
+    // An interrupt stops the turn it lands in, and only that one.
+    const adapter: WorkerAdapter = { capability: SCRIPTED, spawn: (o) => {
+      let turn = new AbortController();
+      return { id: o.workerId, capability: SCRIPTED, close: idle, interrupt: () => { turn.abort(); return idle(); }, async *send(input, signal) {
+        turn = new AbortController();
+        const stop = signal === undefined ? turn.signal : AbortSignal.any([signal, turn.signal]);
+        sessions.push(o.workerId); inputs.push(input);
+        if (input === CHECKPOINT_PROMPT) { yield CHECKPOINTED; return; }
+        // A running tool holds the clock open, so the first turn lasts until the tell's interrupt however slow the run.
+        if (inputs.length === 1) { yield READ; working = true; }
+        if (inputs.length <= 3) { await waitForAbort(stop); return; }
+        yield toolEvent('Read');
+        yield { type: 'output', output: emptyReport({ summary: 'went on from the checkout' }) };
+      } };
+    } };
+    const s = await started(adapter, { turnMs: TURN_MS }, 'investigate');
+    try {
+      expect(await until(() => working, WAIT_MS)).toBe(true);
+      expect(s.b.runner?.tell('7', 'use pnpm').ok).toBe(true);
+      const outcome = await s.running;
+      expect(outcome.ok && outcome.value.summary).toBe('went on from the checkout');
+      expect(inputs[1]).toBe(CHECKPOINT_PROMPT);
+      expect(sessions[3]).not.toBe(sessions[2]);
+      expect(inputs.map((input) => input.split('use pnpm').length - 1)).toEqual([0, 0, 1, 1]);
+    } finally { await s.b.stop(); }
   }, 60_000);
 
   // The ask the CLI's turn cap leads to goes to the same session; where the vendor stalls that ask too, the task waited

@@ -4,7 +4,7 @@ import { dirname } from 'node:path';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { renderTable, type Column, type Row } from './report.js';
-import { ownChildren } from '../workers/owned.js';
+import { ownChildren } from '../workers/owner-mark.js';
 
 /** Every eval's first metric column is the same one: how many cases passed (R7). */
 export const OK_COLUMN: Column = { key: 'n', label: 'ok/n', align: 'right' };

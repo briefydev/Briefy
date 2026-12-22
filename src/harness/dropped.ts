@@ -10,7 +10,7 @@ import { paths } from '../core/paths.js';
 import { fromHome } from '../core/repo.js';
 import { tryCatch } from '../core/result.js';
 import { riskOf } from '../core/secrets.js';
-import { keptFromWorkers } from '../workers/jail.js';
+import { keptSecret } from '../workers/jail.js';
 import { outsideReferences } from './goal-external-files.js';
 
 /** How the words named the files: each spelling, and the files it names (a glob names several). */
@@ -76,12 +76,12 @@ const readIn = async (words: string, o: Where): Promise<{ readonly named: Named;
   return { named: named.filter((n) => n.sources.length > 0), blocked: (read.unreadable ?? []).map((r) => basename(r.resolved)) };
 };
 
-/** **A login or a key is never copied in** (bugs.md row 4): what the jail keeps from every worker (`jail.ts
- *  keptFromWorkers`: `~/.ssh`, `~/.config/gh`, `~/.npmrc`, the keychains) and what a first commit names a secret
+/** **A login or a key is never copied in** (bugs.md row 4): a secret the jail keeps from every worker (`jail.ts
+ *  keptSecret`: `~/.ssh`, `~/.config/gh`, `~/.npmrc`, the keychains) and what a first commit names a secret
  *  (`secrets.ts riskOf`: a `credentials.json`, a `.pem`), read where the original is — its copy's flat name in `Files/`
  *  escapes both. Briefy's own drops are the one place in its home a person hands files over from. */
 const secretAt = (source: string, home: string): boolean =>
-  [source, basename(source)].some((p) => riskOf(p) === 'secret') || (!inside(join(paths.home, 'drops'), source).ok && keptFromWorkers(source, home));
+  [source, basename(source)].some((p) => riskOf(p) === 'secret') || (!inside(join(paths.home, 'drops'), source).ok && keptSecret(source, home));
 
 /** **The files a person dropped**: those the `@` mentions of the line they typed name — `words[0]`, the owner's line —
  *  with every spelling of those same files in any of the words (the brief's `~/Downloads/a.mov` beside the line's

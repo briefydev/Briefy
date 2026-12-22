@@ -1,6 +1,7 @@
 import { recordExistingGoalParts } from './accepted-goal-fixture.js';
 // Row 1, steps 1–2: `/pr` targets the right base, keeps the PR on the task, and a second `/pr` updates it.
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { useKeptOut } from '../core/secrets.js';
 import { createBus } from '../core/events.js';
 import { err, ok } from '../core/result.js';
 import { answering, bareOrigin, branchOf, commitMore, git, readyTask, type Ready } from './task-fixture.js';
@@ -145,6 +146,23 @@ describe('/pr', () => {
     expect(cards).toEqual([]);
     expect(calls).toEqual([]);
     expect(git(r.repo, ['ls-remote', 'origin', `refs/heads/${branchOf(r)}`])).toBe('');
+  });
+
+  // A worker's own commit reaches its branch with no card: what the push would publish is read for secrets first.
+  it('pushes nothing that adds a secret Briefy knows, whoever committed it', async () => {
+    const value = 'kept-out-fixture-value-0123456789';
+    useKeptOut([{ said: 'the value of DB_PASSWORD', value }]);
+    onTestFinished(() => { useKeptOut([]); });
+    const { r, d, calls } = await publisher();
+    writeFileSync(join(r.path, 'config.yml'), `password: ${value}\n`);
+    git(r.path, ['add', 'config.yml']);
+    git(r.path, ['commit', '-q', '-m', 'Wire the config']);
+    git(r.repo, ['update-ref', `refs/heads/${branchOf(r)}`, git(r.path, ['rev-parse', 'HEAD']).trim()]);
+    reverified(r);
+    const said = await prTask(d, r.repo, r.id);
+    expect([said.ok ? '' : said.error, calls.filter((c) => c[1] === 'create').length, git(r.repo, ['ls-remote', 'origin', `refs/heads/${branchOf(r)}`])]).toEqual([
+      expect.stringMatching(/config\.yml in [0-9a-f]+ holds a secret Briefy knows/u), 0, '',
+    ]);
   });
 
   it('requires recorded completion and fresh verification before publishing a changed artifact', async () => {

@@ -50,7 +50,7 @@ const room = (o: { readonly taskless?: boolean; readonly dial?: Profile } = {}):
   const asker = createAsker(h.bus.forRepo(REPO));
   const told: { taskId: string; text: string; by: 'briefy' }[] = [];
   const interrupt = vi.fn(() => ok('interrupted'));
-  const teller = { asker, bus: h.bus.forRepo(REPO), told: new Map<string, string[]>(), interrupt, between: () => false, steer: () => false };
+  const teller = { asker, bus: h.bus.forRepo(REPO), told: new Map<string, string[]>(), heard: new Map<string, string[]>(), interrupt, between: () => false, steer: () => false };
   let refused: string | null = null;
   const tell = (taskId: string, text: string, by: 'briefy'): Result<string, string> => {
     if (refused === 'is not running') return tellPaused({ bus: teller.bus, kept: new Map(), row: undefined, repo: REPO }, taskId, text, by);
@@ -119,7 +119,6 @@ describe('the supervisor answers where nobody is asked, and the answer is the wo
       taskId: '1',
       question: QUESTION,
       answer: SUPERVISED.text,
-      rule: '',
       // The window `^Z` has, from the moment it was made — not a flag saying it is reversible, the moment it stops being.
       until: NOW + REVERSE_MS,
     });
@@ -174,7 +173,7 @@ describe('a worker’s question goes to a person before its default', () => {
     await r.ask();
     expect(r.made()).toEqual([]);
     await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
-    expect(r.made()).toEqual([expect.objectContaining({ question: QUESTION, answer: SUPERVISED.text, reason: 'nobody answered in 10 min', rule: '', until: NOW + REVERSE_MS })]);
+    expect(r.made()).toEqual([expect.objectContaining({ question: QUESTION, answer: SUPERVISED.text, reason: 'nobody answered in 10 min', until: NOW + REVERSE_MS })]);
     expect(r.told).toHaveLength(1);
     expect(r.told[0]?.text).toContain(SUPERVISED.text);
     expect(r.from()).toEqual(['supervisor']);

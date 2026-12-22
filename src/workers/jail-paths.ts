@@ -1,7 +1,7 @@
 // The paths a jail draws its lines by, as the disk has them (split from `jail.ts` at its cap, task row 119): what is there,
 // what a path really is, a writable root resolved beside itself, a link left where a root was.
 import { existsSync, lstatSync, mkdirSync, readlinkSync, realpathSync, rmSync, type Stats } from 'node:fs';
-import { lstat, mkdir, rm } from 'node:fs/promises';
+import { lstat, mkdir, readdir, rm } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, parse, relative, sep } from 'node:path';
 import { attempt, tryCatch } from '../core/result.js';
 
@@ -49,7 +49,7 @@ export const existing = (dirs: readonly string[]): readonly string[] => dirs.fil
  *  rule written for the symlink matches nothing (E55 found it: ten escapes through a tmp-rooted "outside").
  *  **Asked once, never `existsSync` and then `realpathSync`** (1.43): those are two syscalls with a gap, and one
  *  of the paths every spawn resolves is `packed-refs.lock` — a file that exists only while a git command holds
- *  it, which is the very reason `gitWritableOf` grants it. A worker spawning as any git process dropped that
+ *  it, and which `gitWritableOf` guards. A worker spawning as any git process dropped that
  *  lock saw the file, then failed to resolve it, and the ENOENT left `realpathSync` uncaught: the daemon, or the
  *  eval, died over a lock file that had done its job. A path that will not resolve is used as written — what the
  *  `existsSync` arm already meant — so what the profile says is unchanged. */
@@ -86,13 +86,14 @@ const resolvedAt = (path: string): string | null => {
 
 /** More links than any kernel follows in one path (macOS 32, Linux 40), and more names and letters than one can hold: past any the
  *  walk ends, at once and nowhere, as the kernel's own open does. */
-const MOST = { links: 64, names: 4096, chars: 16_384 } as const;
+export const MOST = { links: 64, names: 4096, chars: 16_384 } as const;
 /** Where a link points, or null where there is none. */
 const linkAt = (path: string): string | null => {
   const read = attempt(() => readlinkSync(path));
   return read.ok ? read.value : null;
 };
-const namesOf = (path: string): string[] => path.split(sep).filter((name) => name !== '' && name !== '.').reverse();
+/** A path's names as a walk takes them, the next one last. */
+export const namesOf = (path: string): string[] => path.split(sep).filter((name) => name !== '' && name !== '.').reverse();
 /** One walk of a path that is not all there, name by name as the kernel walks it, so `..` after a link leaves the place the
  *  link led to: where it ends, and each link it went through. Null past `MOST`. */
 const walked = (path: string): { readonly at: string; readonly through: readonly string[] } | null => {
@@ -131,6 +132,48 @@ export const placeOnDisk = (path: string): { readonly at: string; readonly throu
   return walk === null ? { at: parse(path).root, through: [] } : { at: spelled(walk.at), through: walk.through };
 };
 export const onDiskSoFar = (path: string): string => placeOnDisk(path).at;
+
+/** A name in another case: in capitals, or where it is in capitals already, in small letters. */
+const otherCase = (name: string): string => (name === name.toUpperCase() ? name.toLowerCase() : name.toUpperCase());
+/** Whether `folder` opens `name` in the other case as the same entry, or null where that cannot be asked. */
+const foldsIn = async (folder: string, name: string): Promise<boolean | null> => {
+  const other = otherCase(name);
+  if (other === name) return null;
+  const self = await tryCatch(() => lstat(join(folder, name)));
+  if (!self.ok) return null;
+  const twin = await tryCatch(() => lstat(join(folder, other)));
+  return twin.ok && self.value.dev === twin.value.dev && self.value.ino === twin.value.ino;
+};
+/** **Whether the volume `dir` lies on tells names apart by case**, asked of that volume and never of the platform: a name
+ *  on it, spelled in the other case, is the same entry or none. Where no name there can be asked, it is said to be
+ *  case-blind, so a comparison by it holds more paths, never fewer. Off the daemon's loop (design §4.1). */
+const caseBlind = async (dir: string): Promise<boolean> => {
+  const volume = await tryCatch(() => lstat(dir));
+  if (!volume.ok) return true;
+  for (let at = dir; dirname(at) !== at; at = dirname(at)) {
+    const up = await tryCatch(() => lstat(dirname(at)));
+    // A name is looked up on the volume of the folder it is in: past the volume's own root, another volume answers.
+    if (!up.ok || up.value.dev !== volume.value.dev) break;
+    const folds = await foldsIn(dirname(at), basename(at));
+    if (folds !== null) return folds;
+  }
+  // At the volume's root, a name it holds.
+  const names = await tryCatch(() => readdir(dir));
+  for (const name of names.ok ? names.value : []) {
+    const folds = await foldsIn(dir, name);
+    if (folds !== null) return folds;
+  }
+  return true;
+};
+/** The deepest part of `at` that is there. */
+const thereSoFar = async (at: string): Promise<string> => ((await tryCatch(() => lstat(at))).ok || dirname(at) === at ? at : thereSoFar(dirname(at)));
+/** **A path as its disk tells names apart** (`onDiskSoFar`): where the volume a name not made yet would be made on is
+ *  case-blind, in one case and one Unicode form, since there `.MCP.json` once made is what `.mcp.json` opens. Two paths
+ *  name one place where these are equal, whatever case each was typed in. */
+export const matchedOnDisk = async (path: string): Promise<string> => {
+  const at = onDiskSoFar(path);
+  return (await caseBlind(await thereSoFar(at))) ? at.normalize('NFD').toLowerCase() : at;
+};
 
 /** The folders above `path`, outermost first, the root left out: `/a/b/c` → `/a`, `/a/b`. */
 export const foldersAbove = (path: string): readonly string[] => { const up = dirname(path); return up === path || up === sep ? [] : [...foldersAbove(up), up]; };

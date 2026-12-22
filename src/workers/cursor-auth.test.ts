@@ -48,8 +48,8 @@ const openRoom = async (token: string | null = KEY) => {
   const adapter = roomOnlyAdapter('cursor', 'AGENTS.md', cursorRoom);
   const door = adapter.room;
   if (door === undefined) throw new Error('missing Cursor room');
-  await door.prepare?.();
   const home = await tempDir();
+  await door.prepare?.({ home, reads: () => true });
   const tape: string[] = [];
   const news: RoomNews[] = [];
   const room = door.open({ ...rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }), vendorHome: home, tape: (bytes) => { tape.push(bytes); } }, {

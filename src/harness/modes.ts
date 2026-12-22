@@ -2,13 +2,12 @@
 // refused. Policy is data; the gate applies it before memory and before the user.
 import type { Mode } from '../core/intent.js';
 import type { Profile } from '../core/profile.js';
-import { movesMoney } from '../core/money.js';
 export { DIAL_MARK, type Profile } from '../core/profile.js';
 import type { PermissionRequest } from '../workers/adapter.js';
 import { startsSubagent } from '../workers/subagents.js';
 import { changesTheWorldOn, isUnjailed, OUTSIDE_TOOL_WIRE, sessionReachOf } from '../workers/describe.js';
 import { gitVerbAt, headOf, masked, oneSpaced, segmentsOf, wordsOf } from './shell-line.js';
-import { readOnlyShell, REDIRECT, runsPlainPrograms } from '../core/shell-reads.js';
+import { readOnlyShell, REDIRECT } from '../core/shell-reads.js';
 
 export type Verdict = 'allow' | 'ask' | 'deny';
 
@@ -58,22 +57,11 @@ const READ_TOOLS: ReadonlySet<string> = new Set(['Read', 'Glob', 'Grep', 'LS', '
  *  raw worker's three goal tools (T5, `goal-tools.ts`), and the phone's three (T22) — one reading for every path
  *  a browser or a device call takes: the same table, the same cards. */
 const BROWSER_TOOL = /^(?:mcp__[\w-]*(?:chrome|browser|device)|(?:browser|device)_(?:do|check|read)$)/iu;
-/** A goal tool by its name (T5, T22): the one browser call whose own words are the worker's intent. */
-const GOAL_TOOL = /(?:^|__)(?:browser|device)_do$/iu;
-
-/** **What the gate reads of a browser act, and all it reads** (task #81, 2026-09-20). A click's selector, a URL,
- *  the JSON a call is described by are *addressing*: `button.delete` on the worker's own list app was three
- *  "outward" parks and a leash. Consequence is the browser layer's to name, where the page is — the control's
- *  own words, the origin, the look-ahead (D17) — and it arrives as the reach word `changesTheWorldOn` reads. The
- *  one word-reading kept is the owner's payment floor, on the words the worker *wrote* as its goal: "buy a
- *  ticket" is asked before the driver types anything (§13), never because a URL has `pay` in it. */
-const goalWordsOf = (req: PermissionRequest): string => {
-  const goal: unknown = typeof req.input === 'object' && req.input !== null ? Reflect.get(req.input, 'goal') : undefined;
-  return typeof goal === 'string' ? goal : req.what;
-};
-/** A goal whose own words pay. */
-export const paysByGoal = (req: PermissionRequest): boolean => GOAL_TOOL.test(req.tool) && movesMoney(goalWordsOf(req));
-export const browserChangesTheWorld = (req: PermissionRequest): boolean => changesTheWorldOn(req) !== null || paysByGoal(req);
+/** **What the gate reads of a browser act, and all it reads**: a click's selector, a URL, the JSON a call is described
+ *  by and a goal's own words are addressing. Consequence is the browser layer's to name, where the page is — what the
+ *  press's model declared it does, the origin, the payment fields it submits — and it arrives as the reach
+ *  `changesTheWorldOn` reads. */
+export const browserChangesTheWorld = (req: PermissionRequest): boolean => changesTheWorldOn(req) !== null;
 
 const isShell = (req: PermissionRequest): boolean => req.tool === 'Bash' || req.tool === 'command';
 
@@ -98,18 +86,13 @@ const programsOf = (command: string): readonly string[] =>
     return head === '' ? [] : [head === 'git' ? gitProgram(words) : head];
   });
 
-/** A shell line proven read-only (`core/shell-reads.ts readOnlyShell`): no redirection, every program named, and every
- *  segment's program only looks. Anything unproven is not. */
+/** A call that only looks: a read tool, or a shell line that only reads (`core/shell-reads.ts readOnlyShell`). */
 const isReadShell = (req: PermissionRequest): boolean => isShell(req) && readOnlyShell(commandOf(req));
-/** A call that only looks: a read tool, or a shell proven read-only. */
 export const onlyLooks = (req: PermissionRequest): boolean => READ_TOOLS.has(req.tool) || isReadShell(req);
-
-/** **A look with no way to write in it at all**: the one question that lets a call past a rule about changing a file
- *  (`judge.ts looksOnly`). `onlyLooks` answers the dial's question, where a write it misses still lands inside the jail's
- *  own walls; here a miss is a rule not kept. So: a tool that reads files, or a shell line `onlyLooks` passes whose every
- *  program has no writing form and no way to run another (`core/shell-reads.ts runsPlainPrograms`). */
+/** **A look with no way to write in it at all**, the one question that lets a call past a rule about changing a file
+ *  (`judge.ts looksOnly`): a tool that reads files, or a shell line that only reads. */
 const PLAIN_TOOLS: ReadonlySet<string> = new Set(['Read', 'Glob', 'Grep', 'LS']);
-export const plainlyLooks = (req: PermissionRequest): boolean => PLAIN_TOOLS.has(req.tool) || (isReadShell(req) && runsPlainPrograms(commandOf(req)));
+export const plainlyLooks = (req: PermissionRequest): boolean => PLAIN_TOOLS.has(req.tool) || isReadShell(req);
 
 /** What an "always" on a shell card covers: the programs it runs, because the next `grep` of another file is the same
  *  question (R27, the owner, live). A redirect counts as a program of its own, so an "always" on a filter never quietly
@@ -130,8 +113,8 @@ const writes = (req: PermissionRequest): boolean => sessionReachOf(req) === 'edi
 /** By the reach the request names: a run outside the sandbox, a file past the worktree, or the first commit on your checkout. */ const reachesPast = (req: PermissionRequest): boolean => isUnjailed(req) || req.blastRadius.includes('OUTSIDE');
 /** Held by the wall, or doing nothing itself: a sub-agent's own calls are ruled here, and `outside` only asks. */ const walled = (req: PermissionRequest): boolean => isShell(req) || READ_TOOLS.has(req.tool) || sessionReachOf(req) !== null || req.tool === OUTSIDE_TOOL_WIRE || startsSubagent(req.tool);
 
-/** **Every mode but review holds the browser**: an act the browser layer says changes the world, or a goal whose own words
- *  pay, asks whatever the mode; a review judges a diff and drives nothing. */
+/** **Every mode but review holds the browser**: an act the browser layer says changes the world asks whatever the
+ *  mode; a review judges a diff and drives nothing. */
 const browserRuling = (mode: Mode, req: PermissionRequest): Ruling => plainly(mode === 'review' || browserChangesTheWorld(req) ? 'ask' : 'allow');
 
 /** What one mode says about one request, and why. `ask` means a card, `deny` means the worker is told no. */

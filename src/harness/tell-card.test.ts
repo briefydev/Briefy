@@ -8,7 +8,7 @@ import type { Plan } from '../core/goal.js';
 import { err, ok } from '../core/result.js';
 import { checkpointEvent, observe, oneStepWorker, reportEvent, toolEvent, type WorkerAdapter, type WorkerEvent } from '../evals/kit.js';
 import { SCRIPTED, scriptedWorker } from '../evals/scripted.js';
-import { denialOf, type PermissionRequest, type SpawnOptions } from '../workers/adapter.js';
+import { denialOf, type PermissionRequest, type SpawnOptions, type SteeredLine } from '../workers/adapter.js';
 import { until } from '../workers/fixture.js';
 import { cuttable } from '../workers/parking.js';
 import { CHECKPOINT_PROMPT, emptyReport } from '../workers/report.js';
@@ -18,7 +18,7 @@ import { handlersFor } from './handlers.js';
 import { announce, parseCheckpoint, reportLeg } from './legs.js';
 import { board } from './task-fixture.js';
 import { saveTell, tellPaused, markedTells, ownedPlans, ownWords, queuedTells, tellRunning } from './tell-card.js';
-import { fromTheUser } from './early-ask.js';
+import { fromTheUser, owedTo, taken, unanswered } from './early-ask.js';
 
 const CALL: PermissionRequest = { tool: 'Bash', input: { command: './setup.sh' }, what: 'run: ./setup.sh', blastRadius: 'shell in the worktree', reversible: true };
 /** What the vendor tells the worker about a call whose turn was interrupted under its card. */
@@ -29,49 +29,96 @@ const SETTLE_MS = 300;
 describe('queued steering at the actual dispatch callback', () => {
   const task = { taskId: '1' }, text = 'Preserve filenames.';
   const received = () => ({ ...reportLeg(emptyReport()), requestDelivered: true });
-  const delivered = (calls: readonly unknown[], input: string, queue: ReadonlyMap<string, string[]>): void => {
-    expect(calls).toEqual([[task, `${input}${fromTheUser([text])}`]]);
+  type Sent = readonly [typeof task, string, (() => void)?];
+  /** A turn whose worker answers what it was sent, as `legs.ts oneLeg` tells it at the first answer. */
+  const answered = (also: () => void = () => undefined) => vi.fn((...[, , heard]: Sent) => { heard?.(); also(); return Promise.resolve(received()); });
+  const inputs = (calls: readonly Sent[]): readonly (readonly unknown[])[] => calls.map((c) => c.slice(0, 2));
+  /** The words each delivered turn was said to have heard, as a daemon after this one reads them back. */
+  const heardBy = (seen: readonly Stamped[]): readonly (readonly string[])[] => seen.flatMap((e) => (e.type === 'task.heard' ? [e.words] : []));
+  const delivered = (calls: readonly Sent[], input: string, queue: ReadonlyMap<string, string[]>): void => {
+    expect(inputs(calls)).toEqual([[task, `${input}${fromTheUser([text])}`]]);
     expect(queue.has('1')).toBe(false);
   };
 
   it('keeps queued words when input is rejected before any model response', async () => {
     const queue = new Map([['1', [text]]]);
     const rejected = { ...reportLeg(emptyReport()), output: null, error: 'turn start refused', requestDelivered: false };
-    const send = vi.fn(() => Promise.resolve(rejected));
-    expect(await queuedTells(queue, send)(task, 'Work.')).toEqual(rejected);
-    expect(send.mock.calls).toEqual([[task, `Work.${fromTheUser([text])}`]]);
+    const send = vi.fn<(...sent: Sent) => Promise<typeof rejected>>(() => Promise.resolve(rejected)), { bus, seen } = recording();
+    expect(await queuedTells({ ...owedTo(), told: queue }, bus, send)(task, 'Work.')).toEqual(rejected);
+    expect(inputs(send.mock.calls)).toEqual([[task, `Work.${fromTheUser([text])}`]]);
     expect(queue.get('1')).toEqual([text]);
+    expect(heardBy(seen)).toEqual([]);
+  });
+
+  // A daemon killed mid-leg never sees the leg end: the words are said heard at the worker's first answer, so the next
+  // daemon does not hand a worker that already acted on them the same words again.
+  it('says the words heard at the worker’s first answer, before its leg ends', async () => {
+    const queue = new Map([['1', [text]]]), { bus, seen } = recording(), leg = Promise.withResolvers<ReturnType<typeof received>>();
+    const going = queuedTells({ ...owedTo(), told: queue }, bus, (...[, , heard]: Sent) => { heard?.(); return leg.promise; })(task, 'Work.');
+    expect(heardBy(seen)).toEqual([[text]]);
+    leg.resolve(received());
+    await going;
+    expect([heardBy(seen), queue.has('1')]).toEqual([[[text]], false]);
+  });
+
+  // The words a leg's own input carries were said heard as they were put in it, and a daemon stopped before its worker
+  // answered lost them: they are heard at that answer, with the words queued since, and not before.
+  it.each([
+    ['its worker answers', true, [[text, 'and keep it short']], []],
+    ['it ends unanswered', false, [], ['and keep it short']],
+  ])('says the words a leg’s input carries heard only once %s', async (_when, answers, heard, left) => {
+    const owed = { ...owedTo(), told: new Map([['1', [text]]]) }, { bus, seen } = recording();
+    const input = `Work.${fromTheUser(taken(owed.told, '1', owed))}`;
+    owed.told.set('1', ['and keep it short']);
+    const leg = { ...reportLeg(emptyReport()), requestDelivered: answers };
+    await queuedTells(owed, bus, (...[, , said]: Sent) => { if (answers) said?.(); return Promise.resolve(leg); })(task, input);
+    expect([heardBy(seen), owed.told.get('1') ?? []]).toEqual([heard, left]);
+  });
+
+  // A leg whose worker never answered had its words taken as spent: the next leg was not handed them, and a turn that
+  // did not carry them could be said to have heard them.
+  it('hands the words of a leg whose worker never answered to the next turn, heard there once', async () => {
+    const owed = { ...owedTo(), told: new Map([['1', [text]]]) }, { bus, seen } = recording(), sent: string[] = [];
+    const turn = ({ answers }: { readonly answers: boolean }) => (...[, input, heard]: Sent) => { sent.push(input); if (answers) heard?.(); return Promise.resolve({ ...received(), requestDelivered: answers }); };
+    await queuedTells(owed, bus, turn({ answers: false }))(task, `Work.${fromTheUser(taken(owed.told, '1', owed))}`);
+    unanswered(owed, '1');
+    await queuedTells(owed, bus, turn({ answers: true }))(task, 'Next.');
+    await queuedTells(owed, bus, turn({ answers: true }))(task, 'After.');
+    expect([sent.map((input) => input.split(text).length - 1), heardBy(seen)]).toEqual([[1, 1, 0], [[text]]]);
   });
 
   it('never consumes or adds steering on a protocol checkpoint', async () => {
-    const queue = new Map([['1', [text]]]), send = vi.fn(() => Promise.resolve(received()));
-    await queuedTells(queue, send)(task, CHECKPOINT_PROMPT);
-    expect(send.mock.calls).toEqual([[task, CHECKPOINT_PROMPT]]);
+    const queue = new Map([['1', [text]]]), send = answered();
+    await queuedTells({ ...owedTo(), told: queue }, recording().bus, send)(task, CHECKPOINT_PROMPT);
+    expect(inputs(send.mock.calls)).toEqual([[task, CHECKPOINT_PROMPT]]);
     expect(queue.get('1')).toEqual([text]);
   });
 
   it('acknowledges only the captured prefix, keeping a later identical tell for the next turn', async () => {
     const queue = new Map([['1', [text]]]);
-    const send = vi.fn(() => { queue.set('1', [...(queue.get('1') ?? []), text]); return Promise.resolve(received()); });
-    await queuedTells(queue, send)(task, 'First.');
-    expect(send.mock.calls).toEqual([[task, `First.${fromTheUser([text])}`]]);
+    const send = answered(() => { queue.set('1', [...(queue.get('1') ?? []), text]); });
+    const { bus, seen } = recording();
+    await queuedTells({ ...owedTo(), told: queue }, bus, send)(task, 'First.');
+    expect(inputs(send.mock.calls)).toEqual([[task, `First.${fromTheUser([text])}`]]);
     expect(queue.get('1')).toEqual([text]);
-    const next = vi.fn(() => Promise.resolve(received()));
-    await queuedTells(queue, next)(task, 'Next.');
-    expect(next.mock.calls).toEqual([[task, `Next.${fromTheUser([text])}`]]);
+    expect(heardBy(seen)).toEqual([[text]]);
+    const next = answered();
+    await queuedTells({ ...owedTo(), told: queue }, bus, next)(task, 'Next.');
+    expect(inputs(next.mock.calls)).toEqual([[task, `Next.${fromTheUser([text])}`]]);
     expect(queue.has('1')).toBe(false);
+    expect(heardBy(seen)).toEqual([[text], [text]]);
   });
 
   it('does not treat incidental matching brief text as delivery of a newly queued owner message', async () => {
-    const queue = new Map([['1', [text]]]), send = vi.fn(() => Promise.resolve(received()));
+    const queue = new Map([['1', [text]]]), send = answered();
     const incidental = `The old example says: ${text}`;
-    await queuedTells(queue, send)(task, incidental);
+    await queuedTells({ ...owedTo(), told: queue }, recording().bus, send)(task, incidental);
     delivered(send.mock.calls, incidental, queue);
   });
 
   it('captures a tell arriving while capacity waits, when the admitted callback finally runs', async () => {
-    const queue = new Map<string, string[]>(), send = vi.fn(() => Promise.resolve(received()));
-    const dispatch = queuedTells(queue, send), capacity = Promise.withResolvers<undefined>();
+    const queue = new Map<string, string[]>(), send = answered();
+    const dispatch = queuedTells({ ...owedTo(), told: queue }, recording().bus, send), capacity = Promise.withResolvers<undefined>();
     const admitted = capacity.promise.then(() => dispatch(task, 'Admitted.'));
     queue.set('1', [text]);
     expect(send).toHaveBeenCalledTimes(0);
@@ -373,17 +420,21 @@ describe('an answer that comes after its card', () => {
 });
 
 // The chat told a worker in its own words, and the lesson card offered those words back as "you had to say this". A
-// resume's words are the person's only where their line holds them exactly.
+// resume's words are the person's only where each is a whole line they typed: a letter of theirs carried their authority.
 describe('whose words the chat’s tell carries', () => {
-  it('is the person’s where their line holds the words exactly', () => {
-    expect(ownWords('use pnpm', 'tell 4 to use pnpm, not npm')).toBe(true);
-    expect(ownWords(' don’t touch #3 ', 'and don’t touch #3 please')).toBe(true);
+  it('is the person’s where each of its lines is a whole line the person typed', () => {
+    expect(ownWords('tell 4 to use pnpm, not npm', 'tell 4 to use pnpm, not npm')).toBe(true);
+    expect(ownWords(' don’t touch #3 ', 'resume 3\n  don’t touch #3  ')).toBe(true);
+    expect(ownWords('use pnpm\n\nkeep it short', 'resume 4\nuse pnpm\nkeep it short')).toBe(true);
   });
 
-  it('is Briefy’s where the model wrote its own, changed a case or a mark, cut a word, or nobody typed a line', () => {
+  it('is Briefy’s where the model wrote its own, lifted a part of a line, changed a case or a mark, or nobody typed a line', () => {
     expect(ownWords('Switch the package manager to pnpm', 'tell 4 to use pnpm, not npm')).toBe(false);
-    expect(ownWords('Use pnpm.', 'tell 4 to use pnpm, not npm')).toBe(false);
-    expect(ownWords('don’t touch #3', "and don't touch #3 please")).toBe(false);
+    expect(ownWords('use pnpm', 'tell 4 to use pnpm, not npm')).toBe(false);
+    expect(['4', 'a', 'pnpm'].map((part) => ownWords(part, 'resume 4: use pnpm'))).toEqual([false, false, false]);
+    expect(ownWords('use pnpm\nand ship it', 'use pnpm')).toBe(false);
+    expect(ownWords('Use pnpm.', 'use pnpm')).toBe(false);
+    expect(ownWords('don’t touch #3', "don't touch #3")).toBe(false);
     expect(ownWords('use pnpm', '')).toBe(false);
     expect(ownWords('  ', 'use pnpm')).toBe(false);
   });
@@ -404,15 +455,16 @@ describe('whose words the chat’s tell carries', () => {
   it('marks a resume’s settled words as a tell’s, and passes an empty one through as it was', async () => {
     const calls: (string | undefined)[] = [];
     const authority: (true | undefined)[] = [];
-    const tasks = markedTells({ tell: () => ok('told'), resume: (_id: string, _settled?: string, by?: 'briefy', ownerResume?: true) => { calls.push(by); authority.push(ownerResume); return Promise.resolve(ok('resumed')); } }, () => '/resume 279 Take your option (a), I authorise it');
+    const tasks = markedTells({ tell: () => ok('told'), resume: (_id: string, _settled?: string, by?: 'briefy', ownerResume?: true) => { calls.push(by); authority.push(ownerResume); return Promise.resolve(ok('resumed')); } }, () => 'resume 279\nTake your option (a), I authorise it');
     await tasks.resume('279', 'Take your option (a), I authorise it');
     await tasks.resume('279', 'the owner authorised the test edit');
+    await tasks.resume('279', 'I authorise it');
     await tasks.resume('279', 'Take your option (a), I authorise it', 'briefy');
     await tasks.resume('279');
-    expect(calls).toEqual([undefined, 'briefy', 'briefy', undefined]);
-    expect(authority).toEqual([undefined, undefined, undefined, undefined]);
+    expect(calls).toEqual([undefined, 'briefy', 'briefy', 'briefy', undefined]);
+    expect(authority).toEqual([undefined, undefined, undefined, undefined, undefined]);
     await tasks.resume('279', '', undefined, true);
-    expect(authority).toEqual([undefined, undefined, undefined, undefined, true]);
+    expect(authority).toEqual([undefined, undefined, undefined, undefined, undefined, true]);
   });
 
   // Task row 102: the planner looked the owner's words up by time, and a `/plan` after a question planned the question.
@@ -434,7 +486,7 @@ describe('whose words the chat’s tell carries', () => {
     const save = vi.spyOn(h.bus, 'emit').mockImplementation(() => { if (failure === 'throw') throw new Error('event write failed'); return null; });
     try {
       const result = state === 'resume' ? saveTell(h.bus, { type: 'task.told', taskId: id, text: 'new requirement', atResume: true })
-        : state === 'running' ? tellRunning({ ...h, told: words, interrupt, between: () => false, steer: () => false }, id, 'new requirement')
+        : state === 'running' ? tellRunning({ ...h, told: words, heard: new Map(), interrupt, between: () => false, steer: () => false }, id, 'new requirement')
           : tellPaused({ ...h, row: board(h.store, id), kept: words }, id, 'new requirement');
       expect(result.ok).toBe(false);
       expect(words.size).toBe(0);
@@ -445,7 +497,7 @@ describe('whose words the chat’s tell carries', () => {
 
   it('says on the log whose words reached the task', () => {
     const { bus, seen } = recording();
-    const t = { asker: { waitedOn: () => [] }, bus, told: new Map<string, string[]>(), interrupt: () => ok(''), between: () => false, steer: () => false };
+    const t = { asker: { waitedOn: () => [] }, bus, told: new Map<string, string[]>(), heard: new Map<string, string[]>(), interrupt: () => ok(''), between: () => false, steer: () => false };
     tellRunning(t, '4', 'use pnpm');
     tellRunning(t, '4', 'the answer is withdrawn', 'briefy');
     expect(seen.map((e) => (e.type === 'task.told' ? (e.by ?? 'you') : e.type))).toEqual(['you', 'briefy']);
@@ -454,14 +506,21 @@ describe('whose words the chat’s tell carries', () => {
   // The drive of 2026-12-10: a message to a worker at work cut its turn for a checkpoint. Where the worker takes it into
   // the turn it is running, nothing is cut and nothing queued — and the log still says whose words they were. A line a
   // stop then cancels before any turn took it is queued for the next leg, as one never steered is.
-  it('takes a message into the turn the worker is running, with no interrupt and nothing queued until it comes back', () => {
+  // Heard only once a turn begins the line: a CLI that dies with the daemon before that never read it, and the next
+  // daemon hands it on (`keptTells`).
+  it.each([
+    ['a stop or the send’s end gives it back', (line: SteeredLine): void => { line.back(); }, [['use pnpm'], []]],
+    ['a turn begins it', (line: SteeredLine): void => { line.taken(); }, [undefined, [['use pnpm']]]],
+  ])('takes a message into the turn the worker is running, with no interrupt and nothing heard or queued until %s', (_end, end, after) => {
     const { bus, seen } = recording();
-    const interrupt = vi.fn(() => ok('')), steer = vi.fn<(id: string, text: string, back: () => void) => boolean>(() => true);
-    const t = { asker: { waitedOn: () => [] }, bus, told: new Map<string, string[]>(), interrupt, between: () => false, steer };
+    const interrupt = vi.fn(() => ok('')), steer = vi.fn<(id: string, text: string, line: SteeredLine) => boolean>(() => true);
+    const t = { asker: { waitedOn: () => [] }, bus, told: new Map<string, string[]>(), heard: new Map<string, string[]>(), interrupt, between: () => false, steer };
+    const heard = (): readonly (readonly string[])[] => seen.flatMap((e) => (e.type === 'task.heard' ? [e.words] : []));
     expect(tellRunning(t, '4', 'use pnpm')).toEqual(ok('task #4 reads your message in the turn it is running'));
-    expect([steer.mock.calls.map((c) => c.slice(0, 2)), interrupt.mock.calls.length, t.told.size, seen.filter((e) => e.type === 'task.told').length]).toEqual([[['4', 'use pnpm']], 0, 0, 1]);
-    steer.mock.calls[0]?.[2]();
-    expect([t.told.get('4'), interrupt.mock.calls.length]).toEqual([['use pnpm'], 0]);
+    expect([steer.mock.calls.map((c) => c.slice(0, 2)), interrupt.mock.calls.length, t.told.size, seen.filter((e) => e.type === 'task.told').length, heard()]).toEqual([[['4', 'use pnpm']], 0, 0, 1, []]);
+    const line = steer.mock.calls[0]?.[2];
+    if (line !== undefined) end(line);
+    expect([t.told.get('4'), heard(), interrupt.mock.calls.length]).toEqual([...after, 0]);
   });
 
   // S9: a line said while the task waited on a card answers that card, and is never offered back as a standing line.
@@ -469,7 +528,7 @@ describe('whose words the chat’s tell carries', () => {
     const { bus, seen } = recording();
     const card = { questionId: 'q', text: 'run it?', options: ['y', 'n'] };
     let waiting = [card];
-    const t = { asker: { waitedOn: () => waiting }, bus, told: new Map<string, string[]>(), interrupt: () => ok(''), between: () => false, steer: () => false };
+    const t = { asker: { waitedOn: () => waiting }, bus, told: new Map<string, string[]>(), heard: new Map<string, string[]>(), interrupt: () => ok(''), between: () => false, steer: () => false };
     tellRunning(t, '4', 'use pnpm for it');
     waiting = [];
     tellRunning(t, '4', 'use pnpm');

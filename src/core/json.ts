@@ -33,10 +33,40 @@ const sameKeys = (was: object, now: object): boolean => {
   return keys.length === Object.keys(was).length && keys.every((k) => Object.hasOwn(was, k) && sameData(Reflect.get(was, k), Reflect.get(now, k)));
 };
 
-/** The object in whatever a model answered — fenced, prefaced, or bare (the arbiter, the one-call review): the
- *  first `{` to the last `}`, parsed. Null when there is none. */
-export const objectIn = (text: string): unknown => {
-  const from = text.indexOf('{');
-  const to = text.lastIndexOf('}');
-  return from < 0 || to < from ? null : parsed(text.slice(from, to + 1));
+/** Every balanced `{…}` in the text, as [start, end] in the order each closes. Inside a brace a JSON string's braces
+ *  do not count; outside every brace a quote is prose's, so a quoted word in a sentence never swallows the object after it. */
+const braced = (text: string): (readonly [number, number])[] => {
+  const spans: (readonly [number, number])[] = [], open: number[] = [];
+  let quoted = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '\\') i += 1;
+      else if (ch === '"') quoted = false;
+    } else if (ch === '"') quoted = open.length > 0;
+    else if (ch === '{') open.push(i);
+    else if (ch === '}') {
+      const from = open.pop();
+      if (from !== undefined) spans.push([from, i]);
+    }
+  }
+  return spans;
 };
+
+/** **Each object in whatever a model answered**, wherever it starts — fenced, after a sentence, between two — in the
+ *  order it starts: the outermost `{…}` that parses, else the ones inside it. One pass over the text, then a parse of
+ *  each candidate, so a long answer full of braces stays linear in its scan. */
+export function* objectsIn(text: string): Generator {
+  let through = -1;
+  for (const [from, to] of braced(text).sort((a, b) => a[0] - b[0])) {
+    if (to <= through) continue;
+    const value = parsed(text.slice(from, to + 1));
+    if (value === null) continue;
+    through = to;
+    yield value;
+  }
+}
+
+/** The first object in whatever a model answered (the arbiter, the one-call review): `objectsIn`'s first. Null when
+ *  there is none. */
+export const objectIn = (text: string): unknown => objectsIn(text).next().value ?? null;

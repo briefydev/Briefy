@@ -1,27 +1,21 @@
-// What a step is read by before it runs (security pass, 2026-09-25). The gate reads a control's own words (T51, the
-// look ahead, money, the removal floor) — and a step names its control by a ref, by its words (a kept flow's, a
-// routine's, a plan's next screen), by a hand's points, or not at all: a key goes where the focus is. Each way is
-// read to the line the tree lists the element under — by its words as the runner finds it, the look included — and
-// to the step's own words where the screen does not list it yet, so no way of naming a press passes unread: "Place
-// order" kept by its words had replayed with no card. A key no words can be read for — one sending what a composer
-// holds, a shortcut on the page, a key where the plan never set the focus — is read too, off this machine, and so is
-// code in the page: what it does is in no control's words. A click at pixels the tree lists nothing under is not: it
-// is a canvas, and a look ahead reads no more of a pixel than the gate does — it would stop every stroke's first
-// click. The files a page is given are the ones the person named or this goal downloaded: a path the planner got
-// from a page's words is theirs to allow (Conseca: the policy from the person's own words, `removal.ts`).
+// What a step is read by before it runs. What a press does is the field its model declared (`steps.ts` `does`); the
+// gate reads the page for one fact beside it — whether the press submits a payment field — and for the line its card
+// names. A step names its control by a ref, by its words (a kept flow's, a routine's, a plan's next screen), by a
+// hand's points, or not at all: a key goes where the focus is. Each way is read to the element the tree lists, and a
+// press no element can be named for — a key whose focus no step set, code in the page, a point over nothing listed —
+// carries the page's own payment fact, so no way of naming a press escapes it. The files a page is given are the ones
+// the person named or this goal downloaded: a path the planner got from a page's words is theirs to allow.
 import { homedir } from 'node:os';
 import { basename, extname } from 'node:path';
 import { isHand, pathOf, type HandStep, type Point } from '../browser/hand-steps.js';
-import { REF_IN_LINE } from '../browser/frames.js';
+import { REF_IN_LINE, refOfLine } from '../browser/frames.js';
 import { isLoopbackUrl } from '../core/hosts.js';
 import type { Look } from './hands.js';
 import { lineOf } from './heal.js';
 import type { PlanStep } from './plan.js';
-import { askedWords, removes } from './removal.js';
-import { irreversible } from './simulate.js';
-
-/** What the plan says a step will do (T48), '' when it says nothing. */
-export const outcomeOf = (s: PlanStep): string => ('outcome' in s && typeof s.outcome === 'string' ? s.outcome : '');
+import { askedWords } from './removal.js';
+import { isPress, pressChanges } from './simulate.js';
+import { declaredOf } from './steps.js';
 
 /** What a line lists: the element's role and its name. */
 const LINE = /^\s*(\S+) "([^"]*)"/u;
@@ -51,8 +45,13 @@ const atPoint = (look: Look, p: Point): readonly string[] => {
   return found(under === undefined ? null : lineOf(look, under.ref));
 };
 
-/** Where a hand lands: a pointer at every point of its path, the rest at their one point, keys and code nowhere. */
-const handAt = (s: HandStep, look: Look): readonly string[] => (s.step === 'pointer' ? s.path.flatMap((p) => atPoint(look, p)) : 'ref' in s || 'x' in s ? atPoint(look, s) : []);
+/** Where a hand lands: a pointer at every point of its path, a drag where it takes hold and where it lets go, the rest
+ *  at their one point, keys and code nowhere. */
+const handAt = (s: HandStep, look: Look): readonly string[] => {
+  if (s.step === 'pointer') return s.path.flatMap((p) => atPoint(look, p));
+  if (s.step === 'drag') return [s, s.to].flatMap((p) => atPoint(look, p));
+  return 'ref' in s || 'x' in s ? atPoint(look, s) : [];
+};
 
 /** The lines of what one step names itself: its ref's, else its words', else its hand's points. */
 const namedBy = (s: PlanStep, look: Look): readonly string[] => {
@@ -91,58 +90,44 @@ const focusOf = (steps: readonly PlanStep[], at: number, look: Look): readonly s
   return blind ? [UNNAMED_FIELD] : [];
 };
 
-/** Keys that only move — the focus, the caret, a list's pick — or close what is open: they press nothing. */
+/** Keys, by the hands' own key names, that only move the focus, the caret or a list's pick, or close what is open:
+ *  they submit no form, so they carry no payment fact. */
 const MOVES = /^(?:shift\+)?(?:tab|esc(?:ape)?|(?:arrow)?(?:up|down|left|right)|page ?(?:up|down)|home|end)$/iu;
-/** Enter or Space: a press of the focused control, as a click on it. */
-const PRESSING = /^(?:enter|return|space| )$/iu;
-const ENTER = /^(?:enter|return)$/iu;
-/** Enter with a modifier — ctrl, the command key: the send of a composer, a mail, a comment. */
-const SENDS = /^(?:ctrl|control|mod|cmd|command|meta|alt|option)\+.*(?:enter|return)$/iu;
-/** A box named for searching, in the languages a site's search is most often named in (`browser/discover.ts`). */
-export const SEARCHING = /search|find|query|suche|buscar|rechercher|cerca|pesquisar|zoeken|検索|搜索/iu;
-/** A field whose words say what is typed in it goes to someone: a message, a reply, a comment, a chat. */
-const COMPOSER = /messag|repl(?:y|ies)|comment|chat|tweet|compos/iu;
-/** Whether a key in a field sends what it holds: never from a search — "Search messages" is a search — else Enter
- *  with a modifier, the send of a composer, a mail, a comment; or Enter in a composer or a box with no name. Any
- *  other field's Enter is its form's, a sign-in's, read as a click on it would be. */
-const sendsFrom = (key: string, field: { readonly role: string; readonly name: string }): boolean =>
-  field.role !== 'searchbox' && !SEARCHING.test(field.name) && (SENDS.test(key) || (ENTER.test(key) && (field.name === '' || COMPOSER.test(field.name))));
 
-/** Whether a key lands where no words say what it does: a send from a field, a shortcut on the page — any key on a
- *  control but Enter and Space, which press it — or a key whose focus the plan never set. */
-const unread = (steps: readonly PlanStep[], at: number, look: Look): boolean => {
+const keyOf = (s: PlanStep): string | null => (s.step === 'key' || s.step === 'keys' ? s.text : null);
+const onlyMoves = (s: PlanStep): boolean => MOVES.test(keyOf(s) ?? '');
+
+/** The lines a step will hit, as the tree lists them. */
+const targetLines = (steps: readonly PlanStep[], at: number, look: Look): readonly string[] => {
   const s = steps[at];
-  if ((s?.step !== 'key' && s?.step !== 'keys') || MOVES.test(s.text)) return false;
-  const focus = focusOf(steps, at, look);
-  return focus.length === 0 || focus.some((line) => (isField(line) ? sendsFrom(s.text, elementOf(line)) : !PRESSING.test(s.text)));
+  if (s === undefined || onlyMoves(s)) return [];
+  return keyOf(s) === null ? namedBy(s, look) : focusOf(steps, at, look);
 };
-
-/** The words a step will hit, as the tree lists them — null when it names nothing the screen or the plan can say. */
+/** The words a step will hit — null when it names nothing the screen or the plan can say. */
 export const targetOf = (steps: readonly PlanStep[], at: number, look: Look): string | null => {
-  const s = steps[at];
-  const key = s?.step === 'key' || s?.step === 'keys' ? s.text : null;
-  const lines = s === undefined ? [] : key === null ? namedBy(s, look) : MOVES.test(key) ? [] : focusOf(steps, at, look);
+  const lines = targetLines(steps, at, look);
   return lines.length === 0 ? null : lines.join(' · ');
 };
-
-/** The presses with no words of their own: what their plan says of them is all there is to read. */
-const WORDLESS: ReadonlySet<string> = new Set(['key', 'keys', 'pointer', 'code']);
-
-/** Whether a step off this machine is one to read (`gated`). */
-const readsOff = (s: PlanStep, at: { readonly steps: readonly PlanStep[]; readonly at: number; readonly look: Look; readonly full: boolean }): boolean => {
-  if (s.step === 'code' && !at.full) return true;
-  return irreversible(s, targetOf(at.steps, at.at, at.look), at.look.where) || (outcomeOf(s) !== '' && WORDLESS.has(s.step)) || unread(at.steps, at.at, at.look);
+/** Whether a step's press submits a payment field, as the page itself was read (`protocol.ts` `pays`): any element it
+ *  lands on. A press that lands on no element this screen lists — a key whose focus no step of the plan set, code in
+ *  the page, a point over nothing, words not on this screen — has only the page's own fact: it pays where the page
+ *  holds a payment field or a frame no script could read (`tree.ts payment`). A key that only moves submits nothing.
+ *  A screen that carries no such fact — a phone's — says no. */
+export const paysOf = (steps: readonly PlanStep[], at: number, look: Look): boolean => {
+  const s = steps[at];
+  if (s === undefined || onlyMoves(s)) return false;
+  const hit = targetLines(steps, at, look).map((line) => look.kept.refs.find((r) => r.ref === refOfLine(line)));
+  return hit.length === 0 || hit.includes(undefined) ? look.kept.payment === true : hit.some((r) => r?.pays === true);
 };
 
-/** Whether a step is read before it runs: any step its plan says removes something, and — off this machine (`own`:
- *  a page on loopback, the task's own app, #81) — a press on a control that changes the world, a key no words can
- *  be read for, and a wordless press or code in the page its plan says cannot be taken back. Code its plan says nothing of
- *  is read too where a person answers; on full-auto (`full`) it runs, since most of it only reads. */
-export const gated = (steps: readonly PlanStep[], at: number, look: Look, o: { readonly own?: boolean; readonly full?: boolean } = {}): boolean => {
+/** Whether a step is read before it runs: a press its model declared to remove something, on any page, and — off this
+ *  machine (`own`: a page on loopback, the task's own app, #81) — a press its model did not declare reads only, or one
+ *  that submits a payment field. */
+export const gated = (steps: readonly PlanStep[], at: number, look: Look, o: { readonly own?: boolean } = {}): boolean => {
   const s = steps[at];
-  if (s === undefined) return false;
-  if (removes(outcomeOf(s))) return true;
-  return !(o.own ?? isLoopbackUrl(look.where)) && readsOff(s, { steps, at, look, full: o.full === true });
+  if (s === undefined || !isPress(s)) return false;
+  if (declaredOf(s) === 'removes') return true;
+  return !(o.own ?? isLoopbackUrl(look.where)) && pressChanges(s, { where: look.where, pays: paysOf(steps, at, look) });
 };
 
 const HOME = homedir();

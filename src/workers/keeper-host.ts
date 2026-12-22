@@ -10,7 +10,7 @@ import { logInto } from '../core/log.js';
 import { makeHome, OWNER_ONLY, paths, socketAnswers, writeOwnerOnly } from '../core/paths.js';
 import { err, ok, type Result } from '../core/result.js';
 import { sleep } from '../core/time.js';
-import type { SpawnOptions, WorkerAdapter } from './adapter.js';
+import type { RoomDoor, SpawnOptions, WorkerAdapter } from './adapter.js';
 import { claudeCodeAdapter, claudeCodeKeyAdapter } from './claude-code.js';
 import { codexAdapterFor } from './codex.js';
 import { createEgress, onList, sameSecret, type Egress } from './egress.js';
@@ -118,6 +118,12 @@ export const serveKeeper = async (): Promise<void> => {
     await before.worker.close(); before.closeProxy(); rooms.delete(s.workerId);
     return ok(null);
   };
+  /** The room's home made ready before its CLI starts. What that left out is kept with the room's news: a daemon reads
+   *  it with every answer to an open, so one that attaches later says it on the row again. */
+  const prepared = async (door: RoomDoor, room: { readonly home: string; readonly reads: (path: string) => boolean }, news: HeldRoom['news']): Promise<void> => {
+    const left = (await door.prepare?.(room)) ?? [];
+    if (left.length > 0) news.set('setup', { kind: 'setup', said: left.join(' · ') });
+  };
   const openRoom = async (s: KeeperOpen): Promise<Result<unknown, string>> => {
     if (isStopping()) return err('the holder is stopping');
     const before = await previousRoom(s);
@@ -126,22 +132,22 @@ export const serveKeeper = async (): Promise<void> => {
     await readyMasks();
     const door = adapters.find((a) => a.capability.id === s.adapter)?.room;
     if (door === undefined) return err('this adapter has no resident room');
-    await door.prepare?.();
     const egress = createEgress(async (at) => {
       if (onList(at.host, at.port)) return true;
       const result = await ask('egress', { ...at, workerId: s.workerId });
       return result.ok && result.value === true;
     });
     if (!(await proxyListening(egress))) return err('the resident room proxy did not listen');
+    // Bubblewrap binds existing homes when its profile is built, before the CLI writes its CA and hooks.
+    const { home } = roomHome({ workerId: s.workerId, vendorHome: s.vendorHome }), jail = jailFor(heldJail(s.jail, egress.port()));
+    const news: HeldRoom['news'] = new Map();
+    await prepared(door, { home, reads: jail.rules.reads }, news);
     if (isStopping()) { egress.close?.(); return err('the holder is stopping'); }
     const bus = createBus();
     bus.subscribe((event) => owner?.tell('event', { workerId: s.workerId, event }));
-    const news: HeldRoom['news'] = new Map();
-    // Bubblewrap binds existing homes when its profile is built, before the CLI writes its CA and hooks.
-    roomHome({ workerId: s.workerId, vendorHome: s.vendorHome });
     const worker = door.open({
       workerId: s.workerId, cwd: s.cwd, mode: s.mode, vendorHome: s.vendorHome, port: s.port, profile: s.profile,
-      jail: jailFor(heldJail(s.jail, egress.port())), bus, ...choicesOf(s), egress: egress.env(s.workerId),
+      jail, bus, ...choicesOf(s), egress: egress.env(s.workerId),
       forbid: () => OFFLINE, onPermission: () => Promise.resolve('deny'), onAsk: () => Promise.resolve(OFFLINE),
       judge: async (tool, input) => {
         const result = await ask('judge', { workerId: s.workerId, tool, input });

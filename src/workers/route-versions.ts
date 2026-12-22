@@ -8,10 +8,8 @@
 // and the start line says which ran instead of which.
 import { newer } from '../core/update-check.js';
 import { cliVersion } from '../providers/cli-bins.js';
-import { TESTED_ON, type AdapterId, type TestedOn } from './adapter.js';
+import { rangeOf, TESTED_ON, type AdapterId, type TestedOn } from './adapter.js';
 import { provenHere } from './proven-versions.js';
-
-const rangeOf = (t: TestedOn): string => (t.oldest === t.newest ? t.oldest : `${t.oldest} to ${t.newest}`);
 
 /** Where `version` stands against the range: outside it on one side, or null inside it. */
 const outside = (t: TestedOn, version: string): 'newer' | 'older' | null => {

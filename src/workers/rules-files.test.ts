@@ -149,6 +149,9 @@ describe('what a worker is told to write into its commits', () => {
     expect(rules).toContain('git checkout -b');
     // And it says what to do instead, which is the half a refusal can never carry.
     expect(rules).toContain('If you commit yourself, keep the HEAD you are on.');
+    // And the one line every commit prints in the sandbox, said once, so it never reads as a commit that failed.
+    expect(rules).toContain("`error: Unable to create '…/packed-refs.lock'`: the sandbox keeps git out of the");
+    expect(rules).toContain('the commit has landed all the same. It is not a failure');
   });
 
   it('points a room’s CLI at the file Briefy keeps its branch and landing in, never a name that goes stale (task row 123)', async () => {

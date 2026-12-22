@@ -1,6 +1,6 @@
 // One worktree per task (§1): a fresh checkout on its own branch, carrying the compiled rules files at spawn.
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { access, mkdir, readdir, readFile, realpath, rmdir, unlink } from 'node:fs/promises';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { paths } from '../core/paths.js';
@@ -9,14 +9,15 @@ import { sleep } from '../core/time.js';
 import { gitSaid } from '../core/sentences.js';
 import { BUFFER_BYTES, pushEnv } from '../core/git-output.js';
 import { ensureBorn } from './born.js';
-import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
+import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Compiled } from '../memory/compile.js';
 import { clearRulesFiles, keepRulesOut, rulesEditedIn, writeRulesFiles, type CommitRules } from './rules-files.js';
 import { freshenInstalled, installedIn, installInto, linkedIn, type Ignored, type Installed } from './deps.js';
 import { freshenedFor, providedFor } from './kept-install.js';
 import { advanceBranch } from './head.js';
 import { excludeOwnFiles, OWN_FILES } from './own-files.js';
-import { daemonGit, pinCheckout, pinnedDirs } from './daemon-git.js';
+import { daemonGit, pinCheckout, takenInBeforeRemoval, worktreesPruned } from './daemon-git.js';
+import { layOut } from './checkout-common.js';
 import { cutHere, keep } from './branch-names.js';
 import { uniqueBranch } from '../core/branch.js';
 import { namer, slotAt } from './slots.js';
@@ -26,6 +27,7 @@ import { execOff } from './spawn-off.js';
 import { rulesFor, withUnfaithfulEdits } from './unfaithful.js';
 import { emptyCliTemp } from './cli-temp.js';
 import { onDiskSoFar } from './jail-paths.js';
+import { recordAtCut } from './ignored-aside.js';
 
 /** base: the commit the branch started from, so "what did this task change" is one diff. */
 export type Worktree = { readonly path: string; readonly branch: string; readonly repo: string; readonly base: string };
@@ -139,8 +141,8 @@ const ROOT_HASH_CHARS = 6;
 /** Briefy's own namespace. It used to hold every branch Briefy made — a task's, a slot's, a goal's; it names only the
  *  **unclaimed warm slots'** folders now, which stand on no branch at all (task row 107, `slots.ts`), and a claim cuts
  *  the task's branch at a slot's HEAD before a worker touches it. A task's branch is the industry's shape instead (`core/branch.ts`), so
- *  `git branch` in the developer's repo reads as theirs rather than as a machine's scratch (§5). The corner of the
- *  ref store a worker may write moved with it: `workers/own-refs.ts` opens the directory its own branch is in. */
+ *  `git branch` in the developer's repo reads as theirs rather than as a machine's scratch (§5). A worker writes no
+ *  branch, in this namespace or any other (`gitWritableOf`). */
 export const BRANCH_NS = 'briefy';
 
 /** Two repos can share a name; they must never share a worktree directory, or one prunes the other's checkouts.
@@ -220,10 +222,23 @@ const cutFresh = (repo: string, want: string, from: string, dir: string | undefi
 /** Record where a checkout's git *actually* lives, now — before any worker runs, so its `.git` is still Briefy's
  *  own. Every daemon-git-in-a-checkout after this pins to what is recorded here rather than reading a pointer the
  *  worker can rewrite (§1.51, `daemon-git.ts`). A linked worktree's gitdir differs from the shared common dir; a
- *  standalone checkout shares its store with no one, and `common` falls back to the gitdir. */
-const recordPin = (path: string): void => {
+ *  standalone checkout shares its store with no one, and `common` falls back to the gitdir. Its git folder is then laid
+ *  out as a worker gets it (`checkout-common.ts`). */
+const recordPin = (path: string, repo: string, o: Cut): Promise<Result<void, Error>> => {
   const [gitdir, common] = gitDirsOf(path);
-  if (gitdir !== undefined) pinCheckout(path, gitdir, common ?? gitdir);
+  if (gitdir === undefined) return Promise.resolve(ok(undefined));
+  // Only a detached checkout is a worker's: one on a branch keeps your store (`Pin.shared`).
+  return layOut(pinCheckout(path, gitdir, common ?? gitdir, { from: repo, ...(o.detach === true ? {} : { shared: true }) }));
+};
+
+/** A new checkout's folder, pinned and laid out, by the path it really has. Resolved while the checkout is still
+ *  trusted: rules.write checks the physical directory, so its pin and the path handed to callers must use that same
+ *  spelling (e.g. /tmp and /private/tmp on macOS). */
+const pinnedAt = async (folder: string, repo: string, o: Cut): Promise<Result<string, Error>> => {
+  const physical = await tryCatch(() => realpath(folder));
+  if (!physical.ok) return physical;
+  const laid = await recordPin(physical.value, repo, o);
+  return laid.ok ? physical : laid;
 };
 
 export const createWorktree = async (repo: string, want: string, rules: Compiled, o: Cut = {}): Promise<Result<Worktree, Error>> => {
@@ -234,12 +249,9 @@ export const createWorktree = async (repo: string, want: string, rules: Compiled
   const cut = await cutFor(repo, want, { from, fresh: o.fresh === true, dir: o.dir, slot: o.slot === true });
   if (!cut.ok) return cut;
   const { branch, forked } = cut.value;
-  // Resolve while the checkout is still trusted: rules.write checks the physical directory, so its pin
-  // and the path handed to callers must use that same spelling (e.g. /tmp and /private/tmp on macOS).
-  const physical = await tryCatch(() => realpath(folderOf(repo, branch, o.dir)));
-  if (!physical.ok) return physical;
-  const path = physical.value;
-  recordPin(path);
+  const pinned = await pinnedAt(folderOf(repo, branch, o.dir), repo, o);
+  if (!pinned.ok) return pinned;
+  const path = pinned.value;
   const furnished = await furnish(repo, path, rules, o);
   if (!furnished.ok) return furnished;
   // The base is where this branch actually forked: a branch cut now starts at `from`; one taken up from an
@@ -268,8 +280,8 @@ export const furnish = async (repo: string, path: string, rules: Compiled, o: Pi
   const ignored = ignoredIn(repo);
   const installed = await providedFor(gitIn, { repo, worktree: path, kept: keptInstalls(repo), ignored }, await installInto(repo, path, ignored, o));
   const written = await writeRulesFiles(await rulesFor(rules, path, installed), path, basename(repo), o.commit ?? null);
-  if (written.ok) await excludeOwnFiles(path);
-  return written;
+  // Briefy's files kept out of git, then what git ignores recorded as there from the cut, before any worker runs here.
+  return written.ok ? excludeOwnFiles(path).then(() => recordAtCut(path)).then(() => written) : written;
 };
 
 /** The branch stays where it is; the checkout stops being *on* it. Everything a worker then commits is written
@@ -283,10 +295,13 @@ export const furnish = async (repo: string, path: string, rules: Compiled, o: Pi
 const detachHead = (path: string, o: Cut): Promise<Result<string, Error>> => (o.detach === true ? daemonGit(path, ['update-ref', '--no-deref', 'HEAD', 'HEAD']) : Promise.resolve(ok('')));
 
 /** A checkout's folder made ready: its parent there, and a checkout a dead process left behind in it dropped — the
- *  branch keeps whatever it had. */
+ *  branch keeps whatever it had, your store what its own store held, and what git ignores that its task made is set
+ *  aside first (`cut.ts removed`). */
 export const clearedFor = async (repo: string, path: string): Promise<void> => {
   await mkdir(dirname(path), { recursive: true });
-  if ((await left(path), await tryCatch(() => access(path))).ok) await gitIn(repo, ['worktree', 'remove', '--force', path]);
+  if (!(await left(path), await tryCatch(() => access(path))).ok) return;
+  await takenInBeforeRemoval(path, repo);
+  await removed(repo, path, ['--force']);
 };
 
 /** The checkout itself: a fresh branch at `from`, or the branch an earlier run of the same task left behind.
@@ -297,7 +312,7 @@ const checkoutAt = async (repo: string, branch: string, path: string, from: stri
   // still has on file but that no longer exists is pruned first, or the retry fails for the same reason.
   const created = await added(repo, path, from, { how: ['-b', branch] });
   if (created.ok || takenBack(created.error)) return created.ok ? ok(branch) : created;
-  await gitIn(repo, ['worktree', 'prune']);
+  await worktreesPruned(gitIn, repo);
   const taken = await added(repo, path, branch, { how: [] });
   return taken.ok ? ok(ADOPTED) : taken;
 };
@@ -358,8 +373,9 @@ const clearedToGo = async (path: string): Promise<boolean> => {
 /** What a removal does with work nobody committed. `discard` is for a checkout whose contents are the pool's own.
  *  `keep` is every reclaim's (R20 pass 7, B3): the branch carries only what was *committed*, so a checkout holding
  *  the worker's uncommitted work is left exactly as it is, and one holding only Briefy's own files has those given
- *  back and is then removed by git without `--force` — so anything that appears in between is still refused. */
-type Uncommitted = { readonly uncommitted: 'discard' | 'keep' };
+ *  back and is then removed by git without `--force` — so anything that appears in between is still refused.
+ *  `said`: where what git ignores that the task made is said to have been set aside (`cut.ts removed`). */
+type Uncommitted = { readonly uncommitted: 'discard' | 'keep'; readonly said?: Parameters<typeof removed>[3] };
 
 /** Refused, before git is asked: the checkout holds work nobody committed. */
 const HOLDS_WORK = 'the checkout holds uncommitted work';
@@ -379,8 +395,9 @@ export const removeWorktree = async (w: Worktree, o: Uncommitted = { uncommitted
   // comes through this one function.
   await advanceBranch(w);
   if (o.uncommitted === 'keep' && !(await clearedToGo(w.path))) return err(new Error(HOLDS_WORK));
+  await takenInBeforeRemoval(w.path, w.repo);
   // The worktree knows its own repo; a caller without it (the results loop) passes the path alone.
-  const gone = await removed(w.repo === '' ? w.path : w.repo, w.path, o.uncommitted === 'discard' ? ['--force'] : []);
+  const gone = await removed(w.repo === '' ? w.path : w.repo, w.path, o.uncommitted === 'discard' ? ['--force'] : [], o.said);
   if (gone.ok) await Promise.all([pruneUp(dirname(w.path)), emptyCliTemp(onDiskSoFar(w.path))]);
   return gone.ok ? ok(undefined) : gone;
 };
@@ -536,48 +553,6 @@ const readText = (path: string): string | null => {
   } catch {
     return null;
   }
-};
-
-/** A worker's own corner of the shared ref store, and the developer's half of it that no jail may open.
- *  `refs` and `logs` used to be handed over whole, and the store a linked worktree shares is the *developer's*:
- *  inside the jail `git branch -f production HEAD` repointed a branch that was not even checked out, `git tag -f
- *  v1.0` moved a tag, a raw write left `refs/heads/main` at all zeros so `git branch` warned "ignoring broken
- *  ref", `git branch -D release-2.0` deleted a branch and `: > .git/logs/HEAD` erased the reflog that is the
- *  recovery trail for every one of those (bugs ledger 1, reproduced 2026-09-05 on a repo outside the jail's tmp
- *  roots — inside them every process may write anyway, which is why that measurement has to be made elsewhere). */
-const GUARDED: readonly string[] = ['hooks', 'config', 'info', 'HEAD', 'index', 'description', 'packed-refs', 'refs/tags', 'logs/HEAD'];
-/** What a task owns and therefore writes in the shared store: its own branch namespace and those branches'
- *  reflogs, and the remote-tracking refs a `git fetch` refreshes, which belong to the remote rather than to the
- *  developer and are restored by the next fetch (a task that cannot fetch cannot rebase on origin, and refusing
- *  them bought nothing back). Every other branch, every tag, `packed-refs` and the
- *  repo's own reflog are left to the default, which is refusal: seatbelt denies a write nothing allows and
- *  bubblewrap binds the root read-only. `packed-refs.lock` is the exception that proves it — every `git commit`
- *  locks it to drop its sequencer refs, and an `error:` line on every commit reads to a worker as a commit that
- *  failed; the roll-up it guards can never land, because `packed-refs` itself is denied last of all (R20 review,
- *  B2 · R27 · 2026-09-05). */
-const OWN_REFS: readonly string[] = [`refs/heads/${BRANCH_NS}`, `logs/refs/heads/${BRANCH_NS}`, 'refs/remotes', 'logs/refs/remotes'];
-const OWN: readonly string[] = [...OWN_REFS, 'packed-refs.lock'];
-
-/** **Read from the pin, never from the checkout** (§1.51). A respawn on the same checkout — the tester handing to
- *  the builder, a rotation, a resume — rebuilt this from the `.git` the last worker could rewrite, and the path
- *  that pointer named came back as a writable root of the next jail (and, with no common dir, a guard-free one).
- *  The pin is what Briefy recorded when it cut the checkout, or vouched for from the repo after a restart; a
- *  checkout with neither gets no git dir at all — its worker cannot commit, which is the side to fail on. */
-export const gitWritableOf = (worktree: string): { readonly writable: readonly string[]; readonly guarded: readonly string[]; readonly store?: { readonly own: string; readonly shared: string } } => {
-  const pin = pinnedDirs(worktree);
-  if (pin === undefined) return { writable: [], guarded: [] };
-  const { gitdir, common } = pin;
-  // One dir for both means no store is shared with anyone: the gitdir is the whole of it, and the worktree's own.
-  if (common === gitdir) return { writable: [gitdir], guarded: [] };
-  // Bubblewrap aborts a spawn on a bind whose source is missing and cannot open a path that is not there yet, so
-  // every directory a worker must have is made here rather than by its first commit (`jail.ts`, the binds). An
-  // empty ref directory is nothing to git, and a repo with no remote yet has no `refs/remotes` for a `fetch` to
-  // land in — which leaves `packed-refs.lock` as the one writable path that can still be missing, and the one
-  // the Linux backend has to open a directory for.
-  // The shared object store is read-only to workers: their git writes to the checkout's own store, inside its gitdir,
-  // and the daemon brings those objects in re-hashed (`store-import.ts`). It is made only in a gitdir still there.
-  for (const [dir, recursive] of [...OWN_REFS.map((d) => [join(common, d), true] as const), ...['objects', 'objects/pack'].map((d) => [join(gitdir, d), false] as const)]) attempt(() => mkdirSync(dir, { recursive }));
-  return { writable: [gitdir, ...OWN.map((p) => join(common, p))], guarded: GUARDED.map((p) => join(common, p)), store: { own: join(gitdir, 'objects'), shared: join(common, 'objects') } };
 };
 
 /** The gitdir a worktree's `.git` file points at, or null for a checkout whose `.git` is the directory itself. */

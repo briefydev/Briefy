@@ -11,9 +11,10 @@ import { paths } from '../core/paths.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { putEach } from '../core/undo.js';
 import type { OwnCall, OwnDoor } from '../providers/types.js';
-import { inFolder, inScratch, ownRefusal, ownTool } from '../tools/own.js';
+import { inFolder, inScratch, ownRefusal, ownTool, type OwnDecided } from '../tools/own.js';
 import { nativeCommand } from '../tools/own-shell.js';
 import { asksFirst, skipped, skippedRead, type Snap } from '../tools/weighed.js';
+import { sessionSandbox } from '../tools/sandbox.js';
 import type { ToolContext } from '../tools/types.js';
 import { forCall, type Permits } from './dispatch.js';
 import { editMeasured } from './made-here.js';
@@ -50,8 +51,7 @@ export type OwnDoorOptions = { readonly permits: Permits; readonly context: () =
 
 export const createOwnDoor = (o: OwnDoorOptions): OwnDoor => {
   const open = new Map<string, Open>();
-  /** The files this turn has kept already: a turn's second edit of a file keeps nothing, so `^Z` goes back to
-   *  before the turn's first. */
+  /** The files this turn has kept already: `^Z` goes back to before the turn's first edit of each. */
   const keptIn = new Map<string, Set<string>>();
   const copyFor = (turnId: string, call: OwnCall, cwd: string): Copy | null => {
     if (call.kind !== 'edit') return null;
@@ -67,13 +67,12 @@ export const createOwnDoor = (o: OwnDoorOptions): OwnDoor => {
   };
   /** The edits whose answers have not been measured yet: the file, and whether the edit made it. */
   const edits = new Map<string, { readonly path: string; readonly made: boolean; readonly turnId: string }>();
-  /** **Each edit's measured line, kept for its row** (the 17-job matrix, 2026-11-30: a tightened chapter and a notes file
-   *  came back measured to the model alone, and their rows and the record said only `+24 −24`). The CLI's hook measures
-   *  before the answer comes back (the provider's measured hook), so the answer carries it. */
+  /** **Each edit's measured line, kept for its row**, not for the model alone. The CLI's hook measures before the answer
+   *  comes back, so the answer carries it. */
   const lines = new Map<string, string>();
   /** The project kept before a command that may lose a file, until its answer comes back (`tools/own-shell.ts`). */
   const snaps = new Map<string, { readonly snap: Snap; readonly command: string }>();
-  const dialled = async ({ tool, input }: ReturnType<typeof ownTool>, ctx: ToolContext): Promise<string | null> => {
+  const dialled = async ({ tool, input }: OwnDecided, ctx: ToolContext): Promise<string | null> => {
     const decision = await o.permits(tool, input, ctx);
     return decision === 'allow' ? null : decision.refused;
   };
@@ -83,9 +82,9 @@ export const createOwnDoor = (o: OwnDoorOptions): OwnDoor => {
     if (refused === null && snap !== null && callId !== undefined) snaps.set(callId, { snap, command: call.command });
     return refused;
   };
-  const edited = (call: Extract<OwnCall, { readonly kind: 'edit' }>, ctx: ToolContext): Promise<string | null> => {
-    const scratch = !inFolder(ctx.cwd, call.path) && inScratch(resolve(ctx.cwd, call.path));
-    return dialled(ownTool(call, ctx.cwd, { scratch }), ctx);
+  const edited = async (call: Extract<OwnCall, { readonly kind: 'edit' }>, ctx: ToolContext): Promise<string | null> => {
+    const scratch = !(await inFolder(ctx.cwd, call.path)) && inScratch(resolve(ctx.cwd, call.path));
+    return dialled(await ownTool(call, ctx.cwd, { scratch }), ctx);
   };
   return {
     measured: async (id) => {
@@ -99,9 +98,10 @@ export const createOwnDoor = (o: OwnDoorOptions): OwnDoor => {
     permit: async (call, _signal, callId) => {
       const ctx = callId === undefined ? o.context() : forCall(o.context(), callId);
       if (call.kind === 'shell') return ownRefusal(call, { remote: ctx.turnDoor === 'remote' }) ?? command(call, ctx, callId);
-      return call.kind === 'edit' ? edited(call, ctx) : (call.kind === 'read' ? skippedRead(call.path, ctx) : null) ?? dialled(ownTool(call, ctx.cwd), ctx);
+      return call.kind === 'edit' ? edited(call, ctx) : (call.kind === 'read' ? skippedRead(call.path, ctx) : null) ?? dialled(await ownTool(call, ctx.cwd), ctx);
     },
     asks: async (tool, _input, call) => !tool.startsWith('mcp__briefy__') && asksFirst(call, o.context()),
+    sandbox: (also) => sessionSandbox(o.context, also),
     forbid: (tool, _input, call) => (tool.startsWith('mcp__briefy__') || call === undefined ? null : ownRefusal(call, { remote: o.context().turnDoor === 'remote' })),
     seen: (id, call, shown) => {
       const ctx = o.context();

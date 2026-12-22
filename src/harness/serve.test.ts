@@ -24,6 +24,8 @@ import { paths } from '../core/paths.js';
 import { err, ok, type Result } from '../core/result.js';
 import { until } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
+import { keyVariables, secretsHidden } from '../providers/keys.js';
+import { useKeptOut } from '../core/secrets.js';
 
 /** Each attachment whose chat turn the router asked about, in order. */
 const turnAsked: Booted[] = [];
@@ -391,6 +393,11 @@ describe('a shell\'s keys', () => {
     try {
       const handler = router(stood.repos).route('keys.shell', {});
       expect(await handler?.({})).toEqual(ok([]));
+      // …and its environment, so a secret exported there after the daemon started is one the daemon follows.
+      const env = router(stood.repos).route('env.shell', {});
+      expect(await env?.({ PATH: '/usr/bin:/bin', SHELL_ONLY_SECRET: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY' })).toEqual(ok(1));
+      expect([keyVariables(['SHELL_ONLY_SECRET']), secretsHidden('key wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY')]).toEqual([['SHELL_ONLY_SECRET'], 'key [secret hidden]']);
+      useKeptOut([]);
     } finally {
       await stood.close();
     }

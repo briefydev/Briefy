@@ -76,7 +76,7 @@ describe('a command in the model’s own harness', () => {
 
   it('only looks without asking at manual, and for a line the person did not type', async () => {
     for (const { door, cards } of [at('manual'), at('full-auto', { turnFrom: 'a script' })]) {
-      expect(await door.permit(line('git status'))).toBeNull();
+      expect(await door.permit(line('ls'))).toBeNull();
       expect(await door.permit(line('touch made.txt'))).toBe('denied by user: shell');
       expect(cards).toEqual(['run “touch made.txt”?']);
     }

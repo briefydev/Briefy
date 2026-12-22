@@ -8,7 +8,7 @@ import { paths } from '../core/paths.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { readConfig } from '../core/config.js';
 import { isSecret } from './env.js';
-import { asLaunched } from './owned.js';
+import { asLaunched } from './owner-mark.js';
 import { sleep } from '../core/time.js';
 import { keeperPeer, type KeeperPeer } from './keeper-peer.js';
 import { claimOf, placeOf, PROTOCOL, type Place } from './keeper-place.js';

@@ -1,13 +1,15 @@
-// Which commands ask first, on every route and dial (`hard-limit.ts`): what publishes, spends, reads a secret, deletes past
-// the project or changes the machine. Anything else is ordinary work, and runs.
+// Which commands ask first, on every route and dial (`hard-limit.ts`): what publishes, reads a secret, deletes past the
+// project or changes the machine. Anything else is ordinary work, and runs.
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { paths } from '../core/paths.js';
 import { fixtureRepo } from '../workers/fixture.js';
 import { toolCtx } from './fixture.js';
-import { hardLimit, namesOwnHome, UNREAD_LINE } from './hard-limit.js';
+import { hardLimit, UNREAD_LINE } from './hard-limit.js';
 import { takesYours } from './yours.js';
+import { useKeptOut } from '../core/secrets.js';
+import { learnKeptOut } from '../workers/kept-out.js';
 
 /** Those of `lines` that run unasked in a project with a secret and a film in it. */
 const unasked = async (lines: readonly string[]): Promise<readonly string[]> => {
@@ -65,7 +67,7 @@ describe('the one reading of which commands ask first', () => {
     const ordinary = [
       'grep -rn "git push" src', 'echo "then run git push"', 'git commit -m "git push asks first"', 'git commit -am "stop reading .env"', 'git log --grep="npm publish"', 'rg "npm publish|sudo" docs',
       "cat > notes.md <<'E'\nRun git push, then npm publish. Never sudo. Keep .env out.\nE", "python3 - <<'E'\nt='cat .env'\nopen('a.md','w').write(t)\nE", "python3 - <<'E'\np='.env'\nE", "node -e \"console.log('git push')\"", "cat >> a.md <<'E'\necho $GITHUB_TOKEN\nE",
-      'sed -i "" "s/ssh/mosh/" a.md', 'git diff | grep security', 'ls docs/security', 'git add security scutil', 'npm run security', 'cd ssh && ls', 'git checkout -b ssh', 'python3 -c "print(1)" # sudo', 'npx vitest run src/push.test.ts', 'gh pr view 3', 'gh pr checks 70', 'gh api repos/x/y', 'curl -s https://example.com/a.json', 'curl -s localhost:3000/pay', 'npm run checkout', 'git stash push -m x',
+      'sed -i "" "s/ssh/mosh/" a.md', 'git diff | grep security', 'ls docs/security', 'git add security scutil', 'npm run security', 'cd ssh && ls', 'git checkout -b ssh', 'python3 -c "print(1)" # sudo', 'npx vitest run src/push.test.ts', 'gh pr view 3', 'gh pr checks 70', 'gh api repos/x/y', 'curl -s https://example.com/a.json', 'curl -s localhost:3000/pay', 'npm run checkout', 'curl -d amount=4 https://pay.example.com/v1/charge', 'git stash push -m x',
       'psql $DATABASE_URL -c "select 1"', 'npm run dev', 'docker compose up -d', 'kill 123', 'open index.html',
     ];
     expect(await unasked(ordinary)).toEqual(ordinary);
@@ -76,14 +78,25 @@ describe('the one reading of which commands ask first', () => {
   it('says which of them it is: a secret, a folder where keys are kept, or Briefy’s own home', async () => {
     const ctx = toolCtx(await fixtureRepo({ '.env': 'API_KEY=x\n' }, 'base'));
     expect(await hardLimit('cat .env', ctx, null)).toBe('it reads a secret');
+    // A password has no format: a value of the person's environment no worker is given is one by where it came from.
+    await learnKeptOut({ PATH: '/usr/bin:/bin', DB_PASSWORD: 'correct-Horse-9-battery-staple' });
+    expect(await hardLimit('psql postgres://admin:correct-Horse-9-battery-staple@db.example.com/app', ctx, null)).toBe('it reads a secret');
+    useKeptOut([]);
     expect(await hardLimit('cat ~/.zshrc', ctx, null)).toBe('it opens a folder where keys and logins are kept');
     const own = `echo ok >> ${join(paths.home, 'note.txt')}`;
     expect(await hardLimit(own, ctx, null)).toBe('it opens Briefy’s own settings and records');
-    // Behind the wall that keeps that home read-only (`jail.ts ownHomeWall`), a line that names it asks nothing.
+    // In the chat's sandbox (`sandbox.ts`) that home takes no write, so a line that names it asks nothing.
     expect(await hardLimit(own, ctx, null, true)).toBeNull();
-    // What runs behind the wall: a line that names that home anywhere in its text, a program's own text too.
-    const inText = [`python3 -c "open('${join(paths.home, 'note.txt')}','w').write('x')"`, `python3 - <<'E'\nopen('${join(paths.home, 'note.txt')}', 'w')\nE`];
-    expect([own, `sh -c "ls ${paths.home}"`, ...inText, `tail -5 ${paths.log}`, `ls ${join(paths.worktrees, 'app')}`, 'ls ~/Documents'].map((line) => namesOwnHome(ctx.cwd, line))).toEqual([true, true, true, true, false, false, false]);
+  });
+
+  // In the chat's sandbox the code-host door refuses a publish at the request: no word of one is read, an unreadable
+  // line's either. What the sandbox does not decide still asks there.
+  it('reads no publish off a line that runs in the chat’s sandbox, and every other limit as before', async () => {
+    const ctx = toolCtx(await fixtureRepo({ '.env': 'API_KEY=x\n' }, 'base'));
+    const publishing = ['git push', 'npm publish', 'gh repo create x --public', "bash -c 'git push'", 'git push "unclosed'];
+    expect(await Promise.all(publishing.map((line) => hardLimit(line, ctx, null)))).not.toContain(null);
+    expect(await Promise.all(publishing.map((line) => hardLimit(line, ctx, null, true)))).toEqual(publishing.map(() => null));
+    expect(await Promise.all(['cat .env', 'sudo ls', 'git push && cat .env'].map((line) => hardLimit(line, ctx, null, true)))).toEqual(['it reads a secret', 'it runs as the administrator', 'it reads a secret']);
   });
 
   it('asks before a line deletes or replaces a file of yours past the project', async () => {

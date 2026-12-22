@@ -16,7 +16,6 @@ import { nobodyAskedFor } from './never.js';
 import { decided, tellAnswers, SUPERVISED, type Answer, type Ask, type Supervisor } from './answerer.js';
 import type { Result } from '../core/result.js';
 import { filedWord } from './filed-word.js';
-import { clip } from './landing.js';
 import { secretsHidden } from '../providers/keys.js';
 
 export type Answerer = {
@@ -249,12 +248,9 @@ const answered = (bus: EventBus, ref: Pick<Ref, 'taskId' | 'question'>, o: Param
   return o.answer;
 };
 
-/** How much of the owner's word a later brief and the review carry (S97, S98): the newest six lines, each clipped. */
-const OWNERS_LINES = 6;
-const OWNERS_CHARS = 240;
+/** How many of a task's events a later brief and the review read the owner's word from; past it, they say so. */
 export const OWNERS_READ = 200;
-const oneLine = (text: string): string => secretsHidden(text).replace(/\s+/gu, ' ').trim();
-const flat = (text: string): string => clip(oneLine(text), OWNERS_CHARS);
+const flat = (text: string): string => secretsHidden(text).replace(/\s+/gu, ' ').trim();
 
 /** One event as the owner's word: its key — the question, so a newer answer replaces an older one — and its raw words,
  *  or null for what is not theirs: an answer from memory, the supervisor or the clock, and a tell Briefy wrote. */
@@ -288,9 +284,8 @@ const goalWord = (store: Pick<Store, 'task' | 'goal'>, taskId: string): string =
 
 /** **What the owner said to this task and its goal**: the goal's stored words, the line they typed where the task was
  *  filed from one (`filedWord`), then their own answers on its cards, the newest per question, and their `/tell` and
- *  `/resume` words, dated, clipped, at most six lines, oldest first, secret values hidden; '' for none. Only this task's
- *  events are read. `queued`: the tells still waiting in the runner's queue for the worker's next leg (`tasks.ts proceed`), left out —
- *  they reach it there as `## from the user`, and a brief built after one was said carried it twice, once in the brief. */
+ *  `/resume` words, dated, each whole on one line, oldest first, secret values hidden; '' for none. `queued`: the tells
+ *  still waiting for the worker's next leg (`tasks.ts proceed`), left out, since they reach it there as `## from the user`. */
 export const ownersWord = (store: Pick<Store, 'events' | 'task' | 'goal'>, taskId: string, queued: readonly string[] = [], includeGoal = true): string => {
   const inherited = includeGoal ? goalWord(store, taskId) : '';
   const rows = store.events(taskId, OWNERS_READ, ['task.answered', 'task.told']);
@@ -302,8 +297,10 @@ export const ownersWord = (store: Pick<Store, 'events' | 'task' | 'goal'>, taskI
     said.delete(own.key);
     said.set(own.key, own.line);
   }
-  return [inherited, filedWord(store, taskId, { limit: OWNERS_READ, hide: secretsHidden }), ...[...said.values()].slice(-OWNERS_LINES)].filter((line) => line !== '').join('\n');
+  return [inherited, filedWord(store, taskId, { limit: OWNERS_READ, hide: secretsHidden }), notCarried(rows.value), ...said.values()].filter((line) => line !== '').join('\n');
 };
+/** Where the newest `OWNERS_READ` were not all a task held, a line saying what is not carried. */
+const notCarried = (rows: readonly Stamped[]): string => (rows.length < OWNERS_READ ? '' : `- (Anything you said to this task before ${localMinute(rows[0]?.at ?? 0)} is not carried here: only its newest ${String(OWNERS_READ)} answers and messages are read.)`);
 
 /** **The owner's word as the review reads it** (S98): review #220 asked again what #215's cards had settled at 04:51,
  *  05:12, 05:16 and 05:19 — so it reaches the reviewer as settled scope, a line for `review.ts reviewLineOf`, none for ''. */

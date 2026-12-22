@@ -24,7 +24,8 @@ import * as binaryLookup from './cli-bins.js';
 import * as childProcess from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { unjailed } from '../workers/jail.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CLI_TEMP_ENV } from '../workers/cli-temp.js';
@@ -623,6 +624,17 @@ const chatMcp = (method: string, params: unknown = {}): Record<string, unknown> 
   subtype: 'mcp_message', server_name: 'briefy', message: { jsonrpc: '2.0', id: 1, method, params },
 });
 
+/** The installed CLI, spawned as a stand-in that answers every control request and each line with `reply`. */
+const spawnedCli = (reply: string) => vi.spyOn(childProcess, 'spawn').mockImplementation(() => {
+  const events = new EventEmitter(), stdin = new PassThrough(), stdout = new PassThrough();
+  stdin.on('data', (raw: Buffer) => {
+    const frame = z.object({ type: z.string(), request_id: z.string().optional() }).parse(JSON.parse(raw.toString()));
+    if (frame.type === 'control_request') stdout.write(`${JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: frame.request_id, response: {} } })}\n`);
+    if (frame.type === 'user') stdout.write(`${JSON.stringify(binaryResult(reply))}\n`);
+  });
+  return Object.assign(events, { stdin, stdout, stderr: new PassThrough(), kill: () => { stdout.end(); events.emit('exit', 0, null); return true; } }) as unknown as childProcess.ChildProcessWithoutNullStreams;
+});
+
 describe('the installed-binary front (no plan login is exercised)', () => {
   // The owner, 2026-10-29: a plan row opened the Agent SDK on the plan login, which Anthropic's terms forbid unless
   // approved; every plan row now runs the installed CLI and takes none of Briefy's own calls.
@@ -632,15 +644,7 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     vi.stubEnv('ANTHROPIC_AUTH_TOKEN', 'stand-in-token');
     const installed = vi.spyOn(binaryLookup, 'onPathAsync').mockResolvedValue('/installed/claude');
     const version = vi.spyOn(binaryLookup, 'cliVersion').mockResolvedValue(ok('2.1.311'));
-    const spawn = vi.spyOn(childProcess, 'spawn').mockImplementation(() => {
-      const events = new EventEmitter(), stdin = new PassThrough(), stdout = new PassThrough();
-      stdin.on('data', (raw: Buffer) => {
-        const frame = z.object({ type: z.string(), request_id: z.string().optional() }).parse(JSON.parse(raw.toString()));
-        if (frame.type === 'control_request') stdout.write(`${JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: frame.request_id, response: {} } })}\n`);
-        if (frame.type === 'user') stdout.write(`${JSON.stringify(binaryResult('plan reply'))}\n`);
-      });
-      return Object.assign(events, { stdin, stdout, stderr: new PassThrough(), kill: () => { stdout.end(); events.emit('exit', 0, null); return true; } }) as unknown as childProcess.ChildProcessWithoutNullStreams;
-    });
+    const spawn = spawnedCli('plan reply');
     const before = opened.length;
     let planChat = true;
     const rows = candidates(auth({ sessionLogin: true }), { ...ctx, planChat: () => planChat, planBin: () => '/installed/claude' });
@@ -1032,6 +1036,27 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     }
     await shared.provider.close();
     await legacy.close();
+  });
+
+  // Its commands run in Briefy's sandbox through the CLI's own prefix, fixed as it starts: so the CLI starts with it, is
+  // told where its commands run, and the sandbox's say on the proxy ends as the chat closes.
+  it('starts the CLI with its commands’ sandbox, tells it so, and ends that sandbox as the chat closes', async () => {
+    vi.spyOn(binaryLookup, 'onPathAsync').mockResolvedValue('/installed/claude');
+    vi.spyOn(binaryLookup, 'cliVersion').mockResolvedValue(ok('2.1.311'));
+    const spawn = spawnedCli('hello');
+    const { door } = heardDoor();
+    let ended = 0;
+    const harness = wholeHarness({ ...door, sandbox: () => Promise.resolve(ok({ jail: unjailed(), env: { HTTPS_PROXY: 'http://chat:pw@127.0.0.1:1' }, shut: null, done: () => { ended += 1; } })) }, ctx.prefix, ctx.cwd);
+    const provider = claudeChatProvider({ ...ctx, model: 'm', effort: 'none', binary: '/installed/claude', harness });
+    try {
+      expect(await collectText(provider, asked('auto', 'hi'), new AbortController().signal)).toMatchObject({ ok: true, value: { text: 'hello' } });
+      const [, args, options] = spawn.mock.calls[0] ?? [];
+      const prefix = options?.env?.['CLAUDE_CODE_SHELL_PREFIX'] ?? '';
+      expect([prefix.endsWith('-commands.sh'), readFileSync(prefix, 'utf8').includes("HTTPS_PROXY='http://chat:pw@127.0.0.1:1'")]).toEqual([true, true]);
+      expect(args?.[(args.indexOf('--append-system-prompt')) + 1]).toContain('Your Bash commands run in Briefy’s sandbox');
+      expect(ended).toBe(0);
+    } finally { await provider.close(); vi.restoreAllMocks(); }
+    expect(ended).toBe(1);
   });
 
   it('differences each model across shared-reader turns, retains failed usage and never adds main-loop usage twice', async () => {

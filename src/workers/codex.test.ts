@@ -193,6 +193,7 @@ describe('a codex call on the SDK path, as it runs', () => {
 });
 
 describe('what codex finished with', () => {
+  const HANDOFF = 'Here is the handoff:\n{"kind":"checkpoint","goal":"finish retries","remaining":["check uploads"]}';
   it.each(['claude-code', 'codex', 'codex-native'])('%s applies a report context at its final message', async (source) => {
     const context: ReportContext = { brief: 'current.signed' };
     const cases = [
@@ -208,7 +209,8 @@ describe('what codex finished with', () => {
       { result: '{"summary":', report: context, expected: NO_REPORT_ERROR },
       { result: '', report: context, expected: NO_REPORT_ERROR },
       { result: 'Stopped with checks remaining.', report: { ...context, checkpoint: true }, expected: NO_REPORT_ERROR },
-      { result: 'Here is the handoff:\n{"kind":"checkpoint","goal":"finish retries","remaining":["check uploads"]}', report: { ...context, checkpoint: true }, expected: { type: 'output', source: 'final-message', output: { kind: 'checkpoint', remaining: ['check uploads'] } } },
+      // A checkpoint after a sentence is structured output wherever it starts, read with or without the context.
+      { result: HANDOFF, report: { ...context, checkpoint: true }, expected: { type: 'output', output: { kind: 'checkpoint', remaining: ['check uploads'] } } },
       { result: 'Added retry handling.', report: undefined, expected: NO_REPORT_ERROR },
     ];
     for (const { result, report, expected, failure, warning } of cases) {
@@ -217,7 +219,7 @@ describe('what codex finished with', () => {
       expect(events.at(-1), result).toMatchObject(expected);
       if (warning !== undefined && source === 'codex') expect(events).toContainEqual({ type: 'error', message: warning });
       if (failure !== undefined) expect(events.filter((event) => event.type === 'output'), failure).toEqual([]);
-      if (result === REPORT) expect(events.at(-1)).not.toHaveProperty('source');
+      if (result === REPORT || result === HANDOFF) expect(events.at(-1)).not.toHaveProperty('source');
     }
   });
 
@@ -409,14 +411,31 @@ describe('a Codex worker’s plan-compatible model catalog', () => {
   });
 
   // The packs reached Claude Code's workers alone (`--plugin-dir`); Codex reads `$CODEX_HOME/skills` as yours.
+  /** A worker of `home` handed the video pack, laid out in the folder returned. */
+  const packed = async (home: string): Promise<{ readonly worker: Worker; readonly to: string }> => {
+    const to = await tempDir(), { dirs } = await packsOf(['video'], { to });
+    return { worker: codexAdapterFor(null).spawn({ ...rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }), vendorHome: home, packs: dirs }), to };
+  };
   it('finds the repo’s packs as skills of its home before its first turn', async () => {
-    const home = await tempDir(), to = await tempDir();
-    const { dirs } = await packsOf(['video'], { to });
-    const worker = codexAdapterFor(null).spawn({ ...rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }), vendorHome: home, packs: dirs });
+    const home = await tempDir(), { worker, to } = await packed(home);
     try {
       expect(existsSync(join(home, 'skills', 'briefy-video'))).toBe(false);
       await unmeteredReport(worker, 'cut the reel');
       expect(readFileSync(join(home, 'skills', 'briefy-video', 'make-reel', 'SKILL.md'), 'utf8')).toBe(readFileSync(join(to, 'video', 'skills', 'make-reel', 'SKILL.md'), 'utf8'));
+    } finally { await worker.close(); }
+  });
+
+  it('heads its first turn, and no later one, with what it could not hand its home', async () => {
+    // A folder where the pack's link goes: the link cannot be made.
+    const home = await tempDir();
+    mkdirSync(join(home, 'skills', 'briefy-video'), { recursive: true });
+    const { worker } = await packed(home);
+    const turn = async (): Promise<readonly WorkerEvent[]> => { const events: WorkerEvent[] = []; for await (const event of worker.send('cut the reel')) events.push(event); return events; };
+    try {
+      const [first, second] = [await turn(), await turn()];
+      const head = first[0];
+      expect(head?.type === 'unmodeled' ? [head.kind, head.text.includes('the repo’s packs left out: EEXIST')] : head).toEqual(['setup', true]);
+      expect([first, second].map((events) => events.filter((e) => e.type === 'unmodeled').length)).toEqual([1, 0]);
     } finally { await worker.close(); }
   });
 

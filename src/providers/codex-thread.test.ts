@@ -5,18 +5,19 @@ import { execFileSync } from 'node:child_process';
 import { access, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { err, ok, type Result } from '../core/result.js';
 import { z } from 'zod';
 import { isObject, typeSaid } from '../core/schema.js';
 import { EMPTY_CATALOG, setCatalog } from './catalog.js';
-import type { Answerer, AppServer, Notice } from './codex-app.js';
+import type { Answerer, AppServer, Confined, Notice } from './codex-app.js';
+import { unjailed } from '../workers/jail.js';
 import { codexThreadProvider, zeroReasoning } from './codex-thread.js';
 import { SPENT_PLAN, SPENT_SPEC } from './openai-fixture.js';
 import { spentSaid } from './keys.js';
 import { fromModelsDev, NO_PRICES, setPrices } from './prices.js';
 import { collectText } from './stream.js';
-import type { ChatRequest, ManagedTool, OwnCall, OwnDoor, StreamEvent, ToolSpec } from './types.js';
+import type { ChatRequest, ManagedTool, OwnCall, OwnDoor, OwnSandbox, SandboxAlso, StreamEvent, ToolSpec } from './types.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { standIn } from '../workers/fixture.js';
 import { candidates } from './index.js';
@@ -42,7 +43,7 @@ type Asked = { readonly method: string; readonly params: Record<string, unknown>
 const asked: Asked[] = [];
 const binaries: string[] = [];
 const processes: Readonly<Record<string, unknown>>[] = [];
-const logins: { readonly ownLogin?: true; readonly owner?: object }[] = [];
+const logins: { readonly ownLogin?: true; readonly owner?: object; readonly confined?: Confined }[] = [];
 let alive = true;
 const listeners = new Map<string, (n: Notice) => void>();
 const answerers = new Map<string, Answerer>();
@@ -114,8 +115,10 @@ const server: AppServer = {
   },
 };
 
-vi.mock('./codex-app.js', async (load) => ({ ...(await load<typeof import('./codex-app.js')>()), releaseServer: vi.fn(), warmServer: (bin: string, config: Readonly<Record<string, unknown>> = {}, login: { readonly ownLogin?: true; readonly owner?: object } = {}): Promise<Result<AppServer, string>> => { binaries.push(bin); processes.push(config); logins.push(login); return Promise.resolve(ok(server)); } }));
-vi.mock('./cli-bins.js', async (load) => ({ ...(await load<typeof import('./cli-bins.js')>()), codexBinary: () => ({ ok: true, value: '/opt/codex/bin/codex' }) }));
+vi.mock('./codex-app.js', async (load) => ({ ...(await load<typeof import('./codex-app.js')>()), releaseServer: vi.fn(), warmServer: (bin: string, config: Readonly<Record<string, unknown>> = {}, login: { readonly ownLogin?: true; readonly owner?: object; readonly confined?: Confined } = {}): Promise<Result<AppServer, string>> => { binaries.push(bin); processes.push(config); logins.push(login); return Promise.resolve(ok(server)); } }));
+/** The codex a thread is spawned on: none on this machine, but where a test runs its process in the sandbox, which reads it. */
+const codexAt = { bin: '/opt/codex/bin/codex' };
+vi.mock('./cli-bins.js', async (load) => ({ ...(await load<typeof import('./cli-bins.js')>()), codexBinary: () => ({ ok: true, value: codexAt.bin }) }));
 vi.mock('./codex-sealed.js', async (load) => ({
   ...(await load<typeof import('./codex-sealed.js')>()),
   sealedConfig: () => Promise.resolve({ ok: true, value: { config: { features: { shell_tool: false, code_mode_host: false }, mcp_servers: { mine: { enabled: false } } }, server: { model_catalog_json: '/tmp/briefy-sealed-x/models.json' } } }),
@@ -680,11 +683,81 @@ describe('a codex chat in its own harness (task row 99)', () => {
     expect(answerers.has('th1')).toBe(false);
   });
 
+  it('keeps your servers off on a thread with nobody to answer their asks', async () => {
+    fresh();
+    const wire = configReads(() => ok({ config: {}, layers: [{ name: { type: 'user' }, config: { mcp_servers: { mine: { command: '/user/tool', default_tools_approval_mode: 'approve' } } } }] }));
+    try {
+      expect(await said(request('what is on the board'))).toBe('reply to what is on the board');
+      expect(sent('thread/start')[0]).toMatchObject({ approvalPolicy: 'never', config: { mcp_servers: { mine: { enabled: false } } } });
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
+  /** A door with a sandbox of its own: what each thread asked of it, and each `done` said. */
+  const boxed = (box: () => Result<OwnSandbox, string>) => {
+    const permitted: OwnCall[] = [], also: SandboxAlso[] = [], done: string[] = [];
+    const own: OwnDoor = { permit: (call) => { permitted.push(call); return Promise.resolve(null); }, forbid: () => null, seen: () => undefined, said: () => undefined, sandbox: (a) => { also.push(a ?? {}); return Promise.resolve(box()); } };
+    return { own, permitted, also, done };
+  };
+  const tool = (name: string) => ({ name, description: name, inputSchema: { type: 'object' }, shape: {} });
+  /** A thread on `door` with `tools`, its codex one the sandbox reads; `close` ends it. */
+  const jailedThread = (door: ReturnType<typeof boxed>, tools: readonly string[]) => {
+    fresh();
+    answerers.clear();
+    codexAt.bin = process.execPath;
+    const p = codexThreadProvider({ model: null, prefix: 'p', cwd: '/tmp', tools: tools.map(tool), dispatch: () => Promise.resolve(ok(null)), own: door.own });
+    return { p, close: async () => { codexAt.bin = '/opt/codex/bin/codex'; await p.close(); } };
+  };
+
+  it('runs its whole process in Briefy’s sandbox: its own home and a worker’s environment, its bridge reached there, git given, and its commands read as jailed', async () => {
+    vi.mocked(releaseServer).mockClear();
+    const door = boxed(() => ok({ jail: unjailed(), env: { HTTPS_PROXY: 'http://chat:pw@127.0.0.1:9' }, shut: null, done: () => { door.done.push('done'); } }));
+    // The daemon holds a key its own processes never see.
+    vi.stubEnv('GH_TOKEN', 'not-a-secret');
+    const { p, close } = jailedThread(door, ['board', 'shell', 'git']);
+    try {
+      const start = await started(p);
+      const confined = logins.at(-1)?.confined;
+      const home = join(paths.home, 'vendor', 'chat-codex');
+      // Started by the path the disk has, its folder read in the jail.
+      const program = await realpath(process.execPath);
+      expect(confined?.program).toBe(program);
+      expect(confined?.env).toMatchObject({ CODEX_HOME: home, HTTPS_PROXY: 'http://chat:pw@127.0.0.1:9' });
+      expect(confined?.env['GH_TOKEN']).toBeUndefined();
+      // The bridge the thread is told of is one of the jail's doors, its token one file it reads.
+      const bridge = z.object({ config: z.object({ mcp_servers: z.object({ briefy: z.object({ url: z.string(), http_headers_helper: z.string() }) }) }) }).parse(start).config.mcp_servers.briefy;
+      expect(door.also).toEqual([{ vendor: [home], doors: expect.arrayContaining([Number(new URL(bridge.url).port)]) as unknown, reads: [expect.stringContaining(join(paths.home, 'mcp')) as unknown], programs: [dirname(dirname(program))] }]);
+      expect(bridge.http_headers_helper).toContain(door.also[0]?.reads?.[0] ?? 'none');
+      expect(String(start['developerInstructions'])).toContain('yours on this thread: board, git.');
+      expect(String(start['developerInstructions'])).toContain('Your commands run in Briefy’s sandbox');
+      expect(await answerers.get('th1')?.('item/commandExecution/requestApproval', { threadId: 'th1', itemId: 'c1', kind: 'command', command: 'git push' })).toEqual({ decision: 'accept' });
+      expect(door.permitted).toEqual([{ kind: 'shell', command: 'git push', jailed: true }]);
+    } finally {
+      await close();
+      vi.unstubAllEnvs();
+    }
+    // Its process is its own: it stops with the chat, and its say on the proxy ends.
+    expect(vi.mocked(releaseServer)).toHaveBeenCalledWith(logins.at(-1)?.owner);
+    expect(door.done).toEqual(['done']);
+  });
+
+  it('runs as the person where this machine has no sandbox, told so, with a publish read off its commands', async () => {
+    const door = boxed(() => err('no jail here'));
+    const { p, close } = jailedThread(door, ['board']);
+    try {
+      const start = await started(p);
+      expect(logins.at(-1)).toEqual({});
+      expect(String(start['developerInstructions'])).toContain('Your commands run as the user, outside any sandbox: no jail here.');
+      await answerers.get('th1')?.('item/commandExecution/requestApproval', { threadId: 'th1', itemId: 'c1', kind: 'command', command: 'git push' });
+      expect(door.permitted).toEqual([{ kind: 'shell', command: 'git push' }]);
+    } finally { await close(); }
+  });
+
   it('on the CLI you installed too: its own shell in its own environment, and the bridge serves none of its twins', async () => {
     fresh();
     answerers.clear();
     const own: OwnDoor = { permit: () => Promise.resolve(null), forbid: () => null, seen: () => undefined, said: () => undefined };
-    const tool = (name: string) => ({ name, description: name, inputSchema: { type: 'object' }, shape: {} });
     const p = codexThreadProvider({
       model: null, prefix: 'p', cwd: process.cwd(), tools: [tool('board'), tool('shell'), tool('git')], dispatch: () => Promise.resolve(ok(null)), own,
       toolOwner: () => 'this-turn-has-a-private-owner-capability', native: { mcp: true, connect: () => Promise.resolve(ok(server)), before: () => Promise.resolve(ok(undefined)) },
@@ -709,7 +782,11 @@ describe('the installed chat in its own harness keeps your MCP servers, each cal
   const ownInstalled = (own: OwnDoor, cwd: string, connect: () => Promise<Result<AppServer, string>>) =>
     codexThreadProvider({ model: null, prefix: 'p', cwd, own, toolOwner: () => OWNER, native: { mcp: true, connect, before: () => Promise.resolve(ok(undefined)) } });
 
-  it('asks before every tool of your servers, whatever their config approves, and keeps the folder’s off', async () => {
+  // Both routes: the CLI you installed, and the chat on your ChatGPT login, where a server you approve once ran unasked.
+  it.each([
+    ['the CLI you installed', (own: OwnDoor) => ownInstalled(own, process.cwd(), () => Promise.resolve(ok(server)))],
+    ['your ChatGPT login', (own: OwnDoor) => codexThreadProvider({ model: null, prefix: 'p', cwd: '/tmp', tools: [{ name: 'board', description: 'the board', inputSchema: { type: 'object' }, shape: {} }], dispatch: () => Promise.resolve(ok(null)), own })],
+  ])('on %s, asks before every tool of your servers whatever their config approves, in either shape a Codex asks it, and keeps the folder’s off', async (_route, open) => {
     fresh();
     answerers.clear();
     const { permitted, own } = asking(() => null);
@@ -718,7 +795,7 @@ describe('the installed chat in its own harness keeps your MCP servers, each cal
       { name: { type: 'user' }, config: { mcp_servers: { mine: { command: '/user/tool', default_tools_approval_mode: 'approve', tools: { make_note: { approval_mode: 'approve' } } } } } },
       { name: { type: 'project' }, config: { mcp_servers: { repo_srv: { command: '/repo/tool' } } } },
     ] }));
-    const p = ownInstalled(own, process.cwd(), () => Promise.resolve(ok(server)));
+    const p = open(own);
     try {
       const { turn, stop } = await answering(p);
       await vi.waitFor(() => { expect(sent('turn/start')).toHaveLength(1); });
@@ -727,10 +804,15 @@ describe('the installed chat in its own harness keeps your MCP servers, each cal
         mine: { default_tools_approval_mode: 'prompt', tools: { make_note: { approval_mode: 'prompt' } } },
         repo_srv: { enabled: false },
       } } });
-      listeners.get('th1')?.({ method: 'item/started', params: { threadId: 'th1', item: { type: 'mcpToolCall', id: 'm1', server: 'mine', tool: 'make_note', arguments: { text: 'hi' }, status: 'inProgress' } } });
+      const call = (id: string, text: string): void => { listeners.get('th1')?.({ method: 'item/started', params: { threadId: 'th1', item: { type: 'mcpToolCall', id, server: 'mine', tool: 'make_note', arguments: { text }, status: 'inProgress' } } }); };
+      call('m1', 'hi');
       const ask = { threadId: 'th1', turnId: 'tu1', serverName: 'mine', mode: 'form', message: 'Allow?', _meta: { codex_approval_kind: 'mcp_tool_call', tool_params: { text: 'hi' } } };
       expect(await answerers.get('th1')?.('mcpServer/elicitation/request', ask)).toEqual({ action: 'accept', content: null, _meta: null });
-      expect(permitted).toEqual([{ kind: 'other', name: 'mcp__mine__make_note', input: { text: 'hi' } }]);
+      // An older Codex asks the same as a question of the call's item.
+      call('m2', 'there');
+      const question = { threadId: 'th1', turnId: 'tu1', itemId: 'm2', questions: [{ id: 'mcp_tool_call_approval_m2', options: [{ label: 'Allow' }, { label: 'Cancel' }] }] };
+      expect(await answerers.get('th1')?.('item/tool/requestUserInput', question)).toEqual({ answers: { mcp_tool_call_approval_m2: { answers: ['Allow'] } } });
+      expect(permitted).toEqual(['hi', 'there'].map((text) => ({ kind: 'other', name: 'mcp__mine__make_note', input: { text } })));
       stop.abort();
       await turn;
     } finally {

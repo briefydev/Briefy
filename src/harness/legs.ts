@@ -30,7 +30,7 @@ import { countTool, relayUsage } from './legs-usage.js';
 import type { Quota } from './quota.js';
 import type { GateOptions } from './gate.js';
 import type { Leased, Pool } from '../workers/pool.js';
-import { CUT_SHORT, emptyCheckpoint, FACTS_PROMPT, parseWorkerOutput, reportingEvents, REPORT_PROMPT, REVIEW_PROMPT, type Checkpoint, type Report, type WorkerOutput } from '../workers/report.js';
+import { answersOnly, CUT_SHORT, emptyCheckpoint, FACTS_PROMPT, parseWorkerOutput, reportingEvents, REPORT_PROMPT, REVIEW_PROMPT, type Checkpoint, type Report, type WorkerOutput } from '../workers/report.js';
 import type { Answerer } from './answers.js';
 import type { Asker } from './ask.js';
 import { buildBrief, hostOf, siblingsOf } from './brief.js';
@@ -109,13 +109,13 @@ export type TaskRunnerOptions = Pick<GateOptions, 'holds' | 'slowed' | 'doors'> 
   readonly spendSettled?: ((p: Progress, dispatch: SpendDispatch) => void) | undefined;
   /** How the network is asked after a leg ended offline (`offline.ts`); a test seam — absent, the vendor's API is. */
   readonly net?: Net | undefined;
-  /** Every harness turn, including checkpoint asks, shares the task's model recovery policy. */
-  readonly recover?: ReturnType<typeof createCapacity<Progress>>['run'];
+  /** Every harness turn, checkpoint asks too, shares the task's model recovery policy; `delivered`: its worker answered. */
+  readonly recover?: (p: Progress, input: string, turn: (p: Progress, input: string, delivered?: () => void) => Promise<Leg>) => Promise<{ readonly p: Progress; readonly leg: Leg }>;
   /** A turn's vendor is retrying or waiting: its model is down, for the fallback card and the next session (`capacity.ts down`). */
   readonly unreachable?: ReturnType<typeof createCapacity<Progress>>['down'];
 };
 
-type LegEnv = Pick<TaskRunnerOptions, 'store' | 'bus' | 'effort' | 'turnMs' | 'recover' | 'unreachable' | 'spendAllowed' | 'spendSettled'> & Partial<Pick<TaskRunnerOptions, 'asker'>>;
+type LegEnv = Pick<TaskRunnerOptions, 'store' | 'bus' | 'effort' | 'turnMs' | 'recover' | 'unreachable' | 'spendAllowed' | 'spendSettled'> & Partial<Pick<TaskRunnerOptions, 'asker' | 'nobodyAsked'>>;
 
 /** `touched`: this worker did something for the task. An interrupted turn ends with no output and no usage (a
  *  terminal worker's stop hook does not fire for an interrupt), so work leaves its own trace on the way past. */
@@ -304,10 +304,12 @@ const tuned = async (o: LegEnv, p: Progress): Promise<void> => {
   else if (chosen !== null) await p.lease.worker.tune({ effort: legEffort(chosen, p.lease.model) });
 };
 
+/** `reply`, and `delivered` told once, at the worker's first answer to its input: what a daemon killed mid-leg has heard. */
+const firstAnswer = (reply: LegOptions['reply'], delivered?: () => void): LegOptions['reply'] => { let answered = false; return (ev, basis, lease) => { if (!answered && inputResponded(ev)) { answered = true; delivered?.(); } reply?.(ev, basis, lease); }; };
 export const leg = async (o: LegEnv, p: Progress, options: LegOptions): Promise<Leg & { readonly on: Progress }> => {
   // Reopened conversations and checkpoint-fresh sessions may remember an earlier brief. The identity used
   // by the report boundary must reach the model on every leg, including verifier feedback and recovery.
-  const turn = (on: Progress, input: string): Promise<Leg> => { const request = turnRequest(o.store, on, input, options.checkpoint); return request.ok ? oneLeg(o, on, { ...options, input: request.value.input }, request.value) : Promise.resolve(failedLeg(request.error.message)); };
+  const turn = (on: Progress, input: string, delivered?: () => void): Promise<Leg> => { const request = turnRequest(o.store, on, input, options.checkpoint); return request.ok ? oneLeg(o, on, { ...options, input: request.value.input, reply: firstAnswer(options.reply, delivered) }, request.value) : Promise.resolve(failedLeg(request.error.message)); };
   const ran = o.recover === undefined ? { p, leg: await turn(p, options.input) } : await o.recover(p, options.input, turn);
   return { ...await salvageLeg(o, ran.p, ran.leg, options), on: progressAfterTurn(ran.p, ran.leg) };
 };
@@ -324,10 +326,10 @@ const oneLeg = async (o: LegEnv, p: Progress, { input, onAlert, reply = () => un
   let touched = false, received = false;
   let spent = NOTHING_SPENT;
   const turnMs = o.turnMs ?? WORKER.turnTimeoutMs;
-  const quiet = legWatch(p.lease.worker, { limitMs: turnMs, bus: o.bus }, () => (o.asker?.waitedOn(p.taskId).length ?? 0) > 0, (model, reason) => { waiting(o, p.taskId, vendorLine(p.lease.model ?? model, reason), { wait: waitFor.vendor(p.lease.model ?? model) }); o.unreachable?.(p, reason); });
+  const quiet = legWatch(p.lease.worker, { limitMs: turnMs, bus: o.bus }, () => (o.asker?.waitedOn(p.taskId).length ?? 0) > 0 || p.lease.worker.waitsTurn?.() === true, (model, reason) => { waiting(o, p.taskId, vendorLine(p.lease.model ?? model, reason), { wait: waitFor.vendor(p.lease.model ?? model) }); o.unreachable?.(p, reason); });
   const said = speech(o.bus, { taskId: p.taskId, workerId: p.lease.worker.id });
   const ran = await tryCatch(async () => {
-    for await (const ev of reportingEvents(p.lease.worker, input, { signal: quiet.signal, tree: p.lease.worktree, beforeReport: async (report) => { const saved = await keepReported(o, p, report, quiet.signal); if (saved.ok) kept = saved.value; return saved; }, salvage: salvageOn(p, { checkpoint }), nativeUsage: nativeUsageFor(o, p), invocation: workerInvocation(o, p, dispatch), ...(p.lease.worker.capability.controls.spendCap === 'hard' ? { callRoom: room.check } : {}), nativeRequest: nativeRequestAuthority(o.store, p.taskId, request.request) })) {
+    for await (const ev of reportingEvents(p.lease.worker, input, { signal: quiet.signal, tree: p.lease.worktree, answersOnly: answersOnly({ mode: p.mode, answer: p.lease.answer }), beforeReport: async (report) => { const saved = await keepReported(o, p, report, quiet.signal); if (saved.ok) kept = saved.value; return saved; }, salvage: salvageOn(p, { checkpoint }), nativeUsage: nativeUsageFor(o, p), invocation: workerInvocation(o, p, dispatch), ...(p.lease.worker.capability.controls.spendCap === 'hard' ? { callRoom: room.check } : {}), nativeRequest: nativeRequestAuthority(o.store, p.taskId, request.request) })) {
       quiet.seen(ev);
       received = inputResponded(ev) || received; reply(ev, request, p.lease);
       touched = hasWorked(ev) || touched;

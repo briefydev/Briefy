@@ -1,10 +1,12 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { asStamped, createBus, type Stamped } from '../core/events.js';
 import { err, ok } from '../core/result.js';
 import { cancellationSignal, createCancellation } from '../core/abort.js';
 import { openStore } from '../memory/store.js';
 import type { Candidate } from '../providers/index.js';
 import { KEYS } from '../providers/keys.js';
+import { givenBack, modelTurn as takeModel, WAITS_FOR_MODEL, type ModelTurn } from '../providers/model-turns.js';
 import { planOut, plansBack, SPENT_PLAN, SPENT_SPEC } from '../providers/openai-fixture.js';
 import { planSpent } from '../providers/plan-limits.js';
 import { EMPTY_USAGE, lastUserContent, type ChatMessage, type ChatRequest, type Provider, type StreamEvent } from '../providers/types.js';
@@ -381,6 +383,63 @@ describe('the front\'s thread', () => {
     expect(sent.at(-1)).toMatch(/^This conversation was restarted to keep it short\.\nWhat it held, in its own words:\nthe draft is in notes\.md:732\nIts newest turns/u);
   });
 
+  // Two conversations on one local model took it in turns request by request, each pushing the other's prompt out.
+  it('on a local model, takes turns with another chat on it, the waiting one saying so; another model goes at once', async () => {
+    const answer = Promise.withResolvers<undefined>();
+    const order: string[] = [];
+    const server = `http://127.0.0.1:1/v1/${randomUUID()}`;
+    const on = (who: string, wait?: Promise<undefined>): Provider => ({
+      ...answering(who), local: { server, said: () => null, named: (model) => model },
+      stream: async function* stream() {
+        order.push(who);
+        await wait;
+        yield* [{ type: 'delta', text: who }, { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 }] satisfies StreamEvent[];
+        order.push(`${who} done`);
+      },
+    });
+    const chat = async (id: string, open: Provider): Promise<readonly string[]> => {
+      const { s, seen } = session(candidate(id, () => open));
+      await modelTurn(s, typed('hi'));
+      return seen.flatMap((e) => (e.type === 'turn.doing' ? [e.text] : []));
+    };
+    const first = chat('ollama:qwen3', on('first', answer.promise));
+    await vi.waitFor(() => { expect(order).toEqual(['first']); });
+    const second = chat('ollama:qwen3', on('second'));
+    await chat('ollama:llama3', on('other'));
+    answer.resolve(undefined);
+    expect(await Promise.all([first, second])).toEqual([[], [`qwen3: ${WAITS_FOR_MODEL}`]]);
+    expect(order).toEqual(['first', 'other', 'other done', 'first done', 'second', 'second done']);
+  });
+
+  // A full thread's account of itself was asked after its turn gave the local model back, beside the conversation that
+  // took it then: each pushed the other's prompt out, and the account ran past its deadline.
+  it('on a local model, asks its account in its own turn, before a conversation waiting for the model', async () => {
+    const order: string[] = [];
+    const inner = keptHere(threaded('the draft is in notes.md:732'));
+    const others: ModelTurn[] = [];
+    const provider: Provider = {
+      ...inner, local: { server: `http://127.0.0.1:1/v1/${randomUUID()}`, said: () => null, named: (model) => model },
+      stream: async function* stream(req, signal) {
+        const account = lastUserContent(req.messages).startsWith('This conversation restarts now');
+        order.push(account ? 'account' : 'turn');
+        if (others.length === 0) {
+          const other = takeModel(provider, 'model-a');
+          others.push(other);
+          void other.taken.then(() => { order.push('other'); });
+        }
+        // The account takes a while, as a model's answer does: the conversation waiting is not let in meanwhile.
+        if (account) await new Promise((resolve) => setTimeout(resolve, 20));
+        yield* inner.stream(req, signal);
+        if (account) order.push('account done');
+      },
+    };
+    const { s, seen } = session(candidate('plan-a:model-a', () => provider));
+    await modelTurn(s, typed(`1 ${'x'.repeat(FRONT.threadTokens * 4)}`));
+    await vi.waitFor(() => { expect(order).toEqual(['turn', 'account', 'account done', 'other']); });
+    expect(seen.find((e) => e.type === 'front.restarted')).toMatchObject({ carried: 1 });
+    others.forEach(givenBack);
+  });
+
   // An API key's chat forgot all but its last twelve lines, and its answers were capped at 900 tokens (the owner,
   // 2026-12-13). A conversation kept here is sent whole, as a plain agent's is, until its measured size restarts it.
   it('kept here, sends every turn past twelve at the model’s own output room, until its measured size restarts it', async () => {
@@ -519,5 +578,13 @@ describe('the front chat’s ledger row', () => {
     expect(await asideFor(s, '1')('q', 64, 1000)).toEqual(ok('{"asked": true}'));
     const rows = s.o.store.usage({});
     expect(rows.ok && rows.value.map((r) => [r.taskId, r.workerId, r.path, r.model])).toEqual([['1', 'front', 'plan-a:model-a', 'model-a']]);
+  });
+
+  // The environment's variable names were asked of the chat's model with nothing booked.
+  it('books a question asked for no task as the front’s own', async () => {
+    const { s } = session(candidate('plan-a:model-a', () => answering('{"GOPROXY": false}')));
+    expect(await asideFor(s, null)('q', 64, 1000)).toEqual(ok('{"GOPROXY": false}'));
+    const rows = s.o.store.usage({});
+    expect(rows.ok && rows.value.map((r) => [r.taskId, r.workerId, r.path, r.model])).toEqual([[null, 'front', 'plan-a:model-a', 'model-a']]);
   });
 });

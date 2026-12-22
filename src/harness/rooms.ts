@@ -42,7 +42,7 @@ type Phase = 'open' | 'resuming' | 'ended' | 'closing';
  *  commits, as a worker's is (`head.ts`); `ledger`: its checkout kept at every prompt and every turn's end; `seenAt`:
  *  when you last came to it or left it, 0 before either; `line`: its reading as its row says it; `quiet`: its checks
  *  after each turn (`room-checks.ts`). */
-type Held = { lease: Leased | null; adapter: AdapterId; door: RoomDoor; phase: Phase; resumes: number; since: number; readonly asked: string[]; claimed: string; /** What its CLI said at this turn's end, '' until it says it: the turn ledger keeps it (task row 113). */ said: string; /** The programs started for it so far: the last is the one it holds (task row 113). */ spawns: number; state: RoomState; checked: Checked | null; follow: { readonly stop: () => Promise<void> } | null; ledger: TurnLedger | null; seenAt: number; line: string; quiet: Quiet | null; /** Its CLI showed its own login screen since it last opened or was asked anything (`room-signed-out.ts`). */ out?: boolean; /** What its CLI last said it has left (task row 115) — what the board hands a client that connects later. */ meter?: Extract<RoomNews, { kind: 'meter' }>['meter'] | undefined; /** What its program was last told of where its work lands (task row 123): its next prompt tells it again where that changed. */ told?: string | undefined };
+type Held = { lease: Leased | null; adapter: AdapterId; door: RoomDoor; phase: Phase; resumes: number; since: number; readonly asked: string[]; claimed: string; /** What its CLI said at this turn's end, '' until it says it: the turn ledger keeps it (task row 113). */ said: string; /** The programs started for it so far: the last is the one it holds (task row 113). */ spawns: number; state: RoomState; checked: Checked | null; follow: { readonly stop: () => Promise<void> } | null; ledger: TurnLedger | null; seenAt: number; line: string; quiet: Quiet | null; /** Its CLI showed its own login screen since it last opened or was asked anything (`room-signed-out.ts`). */ out?: boolean; /** What its CLI last said it has left (task row 115) — what the board hands a client that connects later. */ meter?: Extract<RoomNews, { kind: 'meter' }>['meter'] | undefined; /** What its program was last told of where its work lands (task row 123): its next prompt tells it again where that changed. */ told?: string | undefined; /** What its home was made ready without (`RoomNews` `setup`): kept on its row while its program runs. */ setup?: string | undefined };
 
 
 
@@ -89,6 +89,7 @@ export const createRooms = (o: RoomsOptions): Rooms => {
     else if (news.kind === 'session') o.store.updateTask(taskId, { room: news.id });
     else if (ownNews(news)) ownWord(taskId, h, news);
     else if (news.kind === 'move') moved(taskId, h);
+    else if (news.kind === 'setup') setUp(taskId, h, news.said);
     else if (news.kind === 'exit') {
       keptAfter(taskId);
       void ended(taskId, news);
@@ -109,8 +110,11 @@ export const createRooms = (o: RoomsOptions): Rooms => {
     if (h?.phase === 'ended') return;
     if (h !== undefined) Object.assign(h, { state: news.state, line: readingLine(news) });
     if (news.state === 'idle') keptAfter(taskId);
-    if (h === undefined || h.phase === 'open') shown(taskId, news.state, h === undefined ? readingLine(news) : rowLine(h));
+    if (h === undefined || h.phase === 'open') shown(taskId, news.state, h === undefined ? readingLine(news) : rowLineOf(h));
   };
+
+  /** What its home was made ready without, kept on its row while its program runs (`rowLineOf`). */
+  const setUp = (taskId: string, h: Held | undefined, said: string): void => { say(taskId, h === undefined ? said : rowLineOf(Object.assign(h, { setup: said }))); };
 
   /** A room's reading where you see it: its mark (the race, the study) and its row. */
   const shown = (taskId: string, state: RoomState, line: string): void => { marks.state(taskId, state); say(taskId, line); };
@@ -126,12 +130,9 @@ export const createRooms = (o: RoomsOptions): Rooms => {
     else if (news.kind === 'claimed') void Object.assign(h, { claimed: news.text, said: news.text }).ledger?.said(news.text);
     else {
       h.out = true;
-      say(taskId, rowLine(h));
+      say(taskId, rowLineOf(h));
     }
   };
-
-  /** The row's line (`rooms-api.ts rowLineOf`). */
-  const rowLine = rowLineOf;
 
   /** The room's checkout kept before a prompt's turn touches it — what the prompt's hook waits on — or as a turn left
    *  it, and that turn checked. */
@@ -206,10 +207,10 @@ export const createRooms = (o: RoomsOptions): Rooms => {
     await sayLanding(o, taskId, l.worktree);
     h.follow = followHead(l.worktree);
     h.ledger ??= turnLedger(l.worktree);
-    h.quiet ??= roomQuiet({ taskId, asker: o.asker, lease: () => h.lease, base: () => rowOf(taskId)?.base ?? l.worktree.base, resting: () => h.state === 'idle' && h.phase === 'open', closed: () => h.state === 'closed', told: () => { say(taskId, rowLine(h)); }, say: (line) => { say(taskId, line); } });
+    h.quiet ??= roomQuiet({ taskId, asker: o.asker, lease: () => h.lease, base: () => rowOf(taskId)?.base ?? l.worktree.base, resting: () => h.state === 'idle' && h.phase === 'open', closed: () => h.state === 'closed', told: () => { say(taskId, rowLineOf(h)); }, say: (line) => { say(taskId, line); } });
     h.phase = 'open';
     // What its program said while it opened, said now that it takes your keys (`reading`).
-    if (h.state !== 'starting' && h.state !== 'closed') shown(taskId, h.state, rowLine(h));
+    if (h.state !== 'starting' && h.state !== 'closed') shown(taskId, h.state, rowLineOf(h));
   };
 
   /** The room let go: its program, the follow of its branch, and its hold. The checkout and the branch stay. */
@@ -248,8 +249,8 @@ export const createRooms = (o: RoomsOptions): Rooms => {
   const relaunch = async (taskId: string, h: Held, r: { readonly row: TaskRow; readonly cli: RoomCli; readonly first: string | undefined; readonly to: Target | undefined }): Promise<Result<Carried, string>> => {
     const size = h.lease?.worker.screen?.size;
     const spawn = (h.spawns += 1);
-    // What the last program said it had left is not the next one's to show — a switch may hand the room to another CLI.
-    h.meter = undefined;
+    // What the last program had left, or its home lacked, is not the next one's: a switch may hand the room on.
+    Object.assign(h, { meter: undefined, setup: undefined });
     // The ended worker is let go and its checkout kept: the claim below finds it (`pool.ts checkoutFor`).
     if (h.lease !== null) await o.pool.park(h.lease);
     const session = await carriedTo(o, { taskId, session: r.row.room }, h, r.to);

@@ -116,9 +116,38 @@ the branch the task lands on, even with both tips where they were.
 ## Reports
 
 At an implement task's report, Briefy first commits its uncommitted work under the repository's Git identity and the
-owner's attribution preferences. Files with secret-looking names are left out and named, in the commit's body and on
-the task, and the report is refused while one is staged, with the file named. A file of any name that holds a key
-Briefy holds stops the save with the file named. A key from your shell counts as held only in its vendor's key format,
+owner's attribution preferences. A file with a secret-looking name, and a file of any name that holds a secret Briefy
+knows by where it came from (a value of your environment that no worker is given, as it is, percent-encoded or
+JSON-escaped, unless the chat model, asked by the variable's name alone, or you in `envSecrets` called it a setting) or a credential in its vendor's published format, are left out unless you say otherwise: one card names
+them and why, and asks whether to commit them too. Each file is read a piece at a time, a link by its own text and
+never what it points at. Leaving them out is the answer when nobody answers, the card's clock runs
+out or the dial is at full-auto; a stop while the card is up commits nothing at all. One left out is named in the
+commit's body and on the task, and the report is refused while one is staged, with the file named. A secret-named file
+that is gone from the worktree is no secret to commit, so its removal is kept without asking. A task whose worker died
+keeps its uncommitted work the same way, card included, and its end note names any such file left in its worktree,
+also when those were all it changed. The worker can still be writing while the card is up, so the files it cleared are
+read again once the card is answered, and one that took a secret meanwhile is left out without a second card. A file
+that holds a key Briefy holds is never committed: a secret-named one is left out with no choice on the card, and one of
+any other name stops the save with the file named. A file you said to commit lands with the task, and is read where it
+leaves only for a key Briefy holds; once it changes after your answer it is read as any other file. A secret Briefy knows, or a credential in its format, in the
+worker's commit message or summary is hidden in the message Briefy commits, as in the landing's own message.
+
+A worker's own `git commit` reaches its task's branch with no card, so what would leave is read first: before a merge
+moves your branch (or the merge queue's), and before any push Briefy or its chat makes (a pull request's branch, a fix
+to one, the chat's git tool, and a push git starts from the chat's shell line, where git runs hooks set in config),
+each commit's message and the lines it adds are read for a secret Briefy knows or a credential in its format. A line
+that was already there is not read again; a merge of two is read for what it adds past the merge git would make itself,
+and a merge of more parents against each parent in turn, for every line none of its parents holds. Replace refs are
+not followed, and a first commit is read whatever your git config says. The commits are read in batches, a batch git
+cannot show in one read is read again in halves down to one file of one commit, and any part that still cannot be read
+stops the merge or the push, named with git's reason. A push
+reads every commit past the branches the remote itself lists (`git ls-remote`), fetching the ones this repo lacks as
+objects alone, never past `refs/remotes`, which any fetch writes. One that holds one stops the merge or the push,
+naming the file and the commit; nothing lands. A file git takes for binary is read as text too, in a merge as in any
+other commit, so a NUL byte hides nothing after it; a file git still shows only as binary is a part that cannot be
+read, and stops the merge or the push. A file whose name git quotes is read as any other. A push you typed yourself
+is yours and is not read.
+A key from your shell counts as held only in its vendor's key format,
 so a placeholder such as `OPENAI_API_KEY=ollama` for a local server is no key. It runs no checkout hooks. Worker-created commits still work; a clean tree adds no commit.
 Review, answer, run, investigate and browse tasks do not save changes. A failed save leaves the files in the worktree and holds
 the report; staged excluded files must be resolved before saving. Generated rules stay out while edits to the
@@ -135,7 +164,10 @@ is filed on the repo it became in the same call: "… is a repo now — 3 files 
 on a disk inside this machine (apfs or hfs marked local in `mount`; on Linux ext4, btrfs, xfs or zfs), up to 2 GB, and
 outside `/Users/Shared` and an iCloud-synced Desktop or Documents. A network share is refused in words, with nothing
 written; a FAT or exFAT disk, a folder over 2 GB, a repo you `git init`-ed yourself with no commit, `/init`, and a folder
-whose safety net a `^Z` took back keep the card. A secret that would be committed keeps its ⚠ card on every dial; Esc
+whose safety net a `^Z` took back keep the card. A secret that would be committed, by its name or by what the file
+holds (a secret Briefy knows by where it came from, or a credential in its vendor's format), keeps its ⚠ card on every dial,
+and so does a file too large to read for secrets in time: the files are read smallest first up to 256 MiB in all, and
+the card names the largest left unread; Esc
 takes it down as a no. A failed first commit is one line with the reason and the fix. `^Z` takes the line back: its
 tasks stop, and the `.git` Briefy made and its `.gitignore` go, while the safety net holds only Briefy's first commit,
 no remote or stash, and no task's copy holds work; your files stay as they are.
@@ -305,16 +337,40 @@ passed on the same committed tree before is not run again, and still says what t
   check under one of the project's names is the project's, however the task rewrote or removed it, and a
   `.briefy.json` that does not read adds nothing.
 - A check's own files are the project's too: `"own"` lists the globs of the scripts, config and specs that make the
-  check (`"own": ["scripts/**", "tsconfig.json"]`), read on the landing branch, and a command whose first word is a
-  path to a file in the repo (`scripts/tsc.sh`, `./scripts/check.sh`) owns that file unlisted; a word the shell looks
-  up on `PATH`, an interpreter's argument or a package script is not read. Where a task changed one, the verifier cuts
+  check (`"own": ["scripts/**", "tsconfig.json"]`), read on the landing branch, and each simple command of a check's
+  lines owns the file it runs, unlisted: its program where that is a path to a file in the repo (`scripts/tsc.sh`,
+  `./scripts/check.sh`), past `NAME=value` words and wrappers that run a command (`env`, `cross-env`, `nice`, `nohup`,
+  `time`, `exec`), or the operand of a runtime that runs a file, as each one's usage says (`node`, `sh`, `bash`,
+  `python3`, `bun`, `bun run`, `deno run`). A word right after one of its flags may be that flag's value, such as the
+  module `node --import` loads, so it is owned and the next word too; a flag that makes the operand something else
+  (`node --test`, `node -e`, `sh -c`, `python3 -m`) ends it. The other operands are what the program reads, such as a
+  linter's sources, and stay the work's. A command that runs a package script by npm's or bun's own form (`npm run
+  [flags] <name>`, its aliases, `npm test`, `bun run <name>`, `bun <name>`, `bun run --parallel` with several names)
+  reads every word after the runner up to `--` as a name it may run, a flag's value such as `npm run -w app lint`'s
+  among them, and owns the files the definitions it runs run the same way, with their `pre` and `post` scripts and the scripts
+  they run in turn, read from `package.json` at the base; it owns `package.json` only where those definitions differ
+  between the base and the work. It owns the config its runners and runtimes read by themselves from where they run, as
+  each one documents its lookup: npm's per-project `.npmrc` (`npm help npmrc`), which `npx` reads too; bun's
+  `bunfig.toml` and `tsconfig.json`, the defaults `bun --help` gives `--config` and `--tsconfig-override`, and the
+  `.env` files it loads unless `--no-env-file`; deno's `deno.json` and `deno.jsonc` (`deno run --help`). node reads
+  none unless a flag names it. A word the shell looks up on `PATH` that is no such runtime is not read. The task's gate
+  reads, beside what the task committed, every file its checkout holds under a check's own globs that git does not
+  track, ignored ones too, so a `.env` a worker left there is an own file the task changed. Git is asked only where
+  the globs reach, so files ignored elsewhere, however many, are never listed. What Briefy put in the checkout is not
+  the task's: its own files, the installs it links, and a copy `.worktreeinclude` made that still holds your file's
+  bytes, read never through a link. What a file a check runs imports is not read: a file a
+  check runs may be the very program it tests (boot's `src/cli.ts`), so only the project can say which modules make
+  the check, and lists them under `own`. This repo lists every module its test runner and `scripts/near.mts` load
+  before any test file, and `src/workers/check-files.test.ts` fails where one is missing. Where a task
+  changed one, the verifier first runs the check as the task left it, as it would any other: a red there is red, so a
+  check whose command runs the very program the task changed still runs the task's program. Where that passed, it cuts
   a throwaway checkout of the task's commit, lays those files there as the task's base has them, a file the task
   added taken away and one it deleted put back, runs the check whole in it, and removes it. The task's own checkout is
   never written, so a daemon that stops mid-run leaves nothing in it to be saved as the task's work. A red is red; a
-  pass is a note that names the files, so it is never kept as proof of the tree as committed. The progress watch
+  pass of both runs is a note that names the files, so it is never kept as proof of the tree as committed. The progress watch
   leaves such a check to the verifier. The merge gate does the same on the merged tree, with the files as the commit
-  it lands on has them, and the chat's turn-end check runs in a throwaway of your checkout as it stands, those files
-  as `HEAD` has them. The merge line and the reviewer are told which files changed, and the reviewer reads that part
+  it lands on has them, and the chat's turn-end check runs in your checkout, then in a throwaway of it as it stands, those files
+  as `HEAD` has them and a new, untracked file among them taken away. The merge line and the reviewer are told which files changed, and the reviewer reads that part
   of the diff.
 - A task adds three checks at most, the first three it declares, and each runs no longer than the longest of the
   project's own checks may (its `minutes`, or five where it gives none). The line says how many more were not run:
@@ -663,7 +719,8 @@ control a route lacks is stated here rather than silently doing nothing.
   `none` means no universal Briefy permission gate. The other vendor's CLI still applies Briefy's forbid hook and file
   walls, and can ask permission, but allowed reads and vendor auto decisions bypass those permission prompts. This
   declaration does not change its sandbox or permission mode. A worker's shell command that only reads (no write, no
-  redirect into a file, no delete, move, push or install, and no program Briefy cannot tell only looks) is never called
+  redirect into a file, and only programs with no way to write a file or run another: `cat`, `grep`, `ls`, `diff`,
+  but not `sed`, `sort`, `find`, `rg`, `printf` or git, whatever their flags) is never called
   irreversible on its card, and one that reads past the worktree says it reads there.
 - **Usage**: when spend reaches Briefy's ledger. `after-turn` means a long turn is counted only once it ends;
   `none` means Briefy does not meter the CLI at all.
@@ -676,7 +733,11 @@ control a route lacks is stated here rather than silently doing nothing.
   with its work kept. `advisory` means the day's limit stops new work once reported usage reaches it, and a turn already
   running can pass it. Dollar ceilings are advisory on every route. On a plan with nothing billed, no count of tokens
   stops anything. A task the day's limit pauses says the command that lifts it: `/budget day` with a whole dollar past
-  what the day already spent, its tokens counted in dollars as Briefy scales them.
+  what holds the day, its tokens counted in dollars as Briefy scales them: what it already spent, and on a key the
+  tokens other work has reserved and not yet settled, and calls that never said all they spent, plus what the paused
+  work asks. The pause a task meets before it claims, its claim and each call it makes read one token line, said in the
+  same words. The lift the first two offer leaves room for a leg's whole share of the day, so the leg's calls fit in
+  it too; a call's own pause offers room for that call.
 
 Headless workers keep missing cache counts marked as unknown, including when a turn is interrupted. Reports
 show those totals as partial. Missing
@@ -776,7 +837,7 @@ measured.
 | --- | --- | --- |
 | The checkout | private data | — |
 | Browser `open`, `text`, `console`, `network`, `screenshot` on a page not on this machine | untrusted input | The page can only be loopback or a host the brief names |
-| Browser `click` on a page not on this machine | a change outside | Judged by the control's own words, with no look ahead: such a press, a submit among them, asks on a card; full-auto refuses it |
+| Browser `click` on a page not on this machine | a change outside | Judged by what the worker declares the click does, never by its words: one declared to change the site, remove something or pay, or one that declares nothing, asks on a card, and one that submits a card field is money; full-auto refuses it |
 | Browser `type` or `select` on a page not on this machine | a way out (a page can send as you type) | Judged before it acts, as a press is: it asks on a card; full-auto refuses it |
 | Web fetch | untrusted input and a way out (the URL carries data) | Codex worker: the proxy's card. The other vendor's CLI worker, headless: the same egress policy is asked in its hook (the list, a grant for this repo, or a card). Its attach terminal: you are at it, and the CLI's own prompts are yours |
 | Context servers (`/context add`) | untrusted input and a way out (its queries reach its server) | Allowed without a card. A server started by command runs in the jail on every route (on the other vendor's CLI through its command prefix, `jail-prefix.ts`), so a new site is the proxy's card. A server named by URL is reached at that URL alone, which you chose when you added it; on the other vendor's CLI routes that call leaves outside the proxy |
@@ -807,9 +868,12 @@ CLIs.
   when the worker starts; the worker cannot switch it. Neither Codex route has a plan mode to set. A key or local
   model worker has no CLI mode, and Briefy's permission gate reads each of its tool calls instead.
 - **Slash commands and skills**: a worker receives Briefy's brief as plain text, so nothing you type is read as the
-  CLI's command. The other vendor's CLI worker loads none of your settings, skills or commands; on its plan login it is handed
-  Briefy's own packs, all of them or those the repo names ([Packs](#packs)). The native Codex
-  session lists no skills. For the Codex worker it is not established whether your skills load. The fourteen CLIs
+  CLI's command. The worker on the CLI that reads `SKILL.md` skills loads your skills, commands and agents, and each
+  plugin you enabled as its skills, commands, agents and output styles alone, the plugin's folder they name being the
+  one it is installed in. The other vendor's CLI worker loads none of your settings or commands. It reads your skills, those of your
+  Codex home and of `~/.agents/skills`, where they live, through links in its private home, read-only in its sandbox, and on its plan login it is
+  handed Briefy's own packs, all of them or those the repo names ([Packs](#packs)). The native Codex
+  session lists no skills. The fourteen CLIs
   keep their built-in commands; most do not carry your own.
 - **MCP servers**: `works` means the servers you added with `/context`. The worker on the CLI that reads `SKILL.md` skills also starts the
   servers your own CLI starts in that folder: your user-scope ones, and in a folder you trusted, the folder's own and
@@ -879,6 +943,25 @@ When you open a CLI yourself, more of it is yours:
   behind one adapter. One warm spare per adapter, in the repo that last had a task, hides the boot for a task that fits
   it. A spare a crashed daemon left unclaimed is removed at
   the next start; one a task holds, or one with uncommitted work, stays.
+- **A worker's git writes its own checkout and none of your `.git`.** Each task's checkout has a common folder
+  of its own: its objects go to the checkout's own store, which reads your store behind it, and every other entry links
+  to your `.git`, so your branches, config, hooks and remotes stay live in it. Briefy takes the worker's objects into
+  your store, checking each one's hash, before it reads the checkout, and before it removes one, a checkout a stopped
+  Briefy left behind included, and one whose folder is gone before git prunes its git folder. A checkout whose git
+  folder no longer names it back, or whose objects cannot be taken in, is removed all the same with what its own store
+  held, and the daemon log names what that was. Git you run yourself in a task's folder reads what its worker wrote:
+  the folder's `.git` file, and the checkout's own store before yours. Read a task's work from your repo (`/diff`), not
+  through git in its folder. A goal's checkout is on its branch and keeps your store, so a commit you make
+  there by hand moves the branch to a commit your repo holds. The throwaway checkout a gate runs in keeps your store
+  too. A worker writes no branch, not even its task's
+  (Briefy moves that one to the worker's commits), and no remote-tracking ref: a `git fetch` there brings the commits
+  in, says it could not update `origin/…`, and `git fetch --refmap= origin main` fetches into `FETCH_HEAD` alone. Its
+  `config.worktree` is read-only, so `git config --worktree` and `git sparse-checkout set` are refused in a repo with
+  `extensions.worktreeConfig` on. Briefy writes that file again from yours, as `git worktree add` copies it, each time
+  it sets a checkout up, including a checkout from an earlier version when Briefy restarts. A restart waits for those
+  checkouts to be set up before it starts any worker. No lock in your `.git` is writable to a worker, so each of its
+  commits prints git's `error: Unable to create '…/packed-refs.lock'`; the commit lands, and the worker's rules file says
+  so once.
 - **Each work folder gets the packages its own lockfile names.** A task or an agent tab runs in a checkout of its
   own. Where your main folder's install is current for that checkout's lockfile (`package-lock.json`,
   `pnpm-lock.yaml`, `yarn.lock` or `bun.lock`), its packages are linked in. Otherwise Briefy installs them once with
@@ -1051,13 +1134,27 @@ When you open a CLI yourself, more of it is yours:
   whose terminal you opened — is not said. These worker readings do not feed start admission.
 - **The machine sets how many run at once.** Unless a setting or the repo names a number, the daemon runs as
   many workers as this machine holds: the smaller of what its memory share holds and its cores less one.
+- **Reviews have places of their own.** As many reviews may run at once as workers may, counted apart: a review never
+  waits for a worker's place, and a repo's own worker limit counts only its workers. Reviews and workers still share
+  the machine's memory, its cores and a login's sessions, so a review on a full machine waits and its row says
+  `memory budget in use`. `/status details` says both counts: `fleet · 3/4 running · 1 queued` and
+  `reviews · 1/4 running · 0 queued`. The tasks screen's header draws the review places beside the workers' while a
+  review runs or waits: `slots ▰▰▰▱ 3/4    reviews ▰▱▱▱ 1/4`. On a screen too narrow for the gauges it says the
+  numbers alone, `slots 3/4  reviews 1/4`, and where those do not fit beside the title either they wrap onto the next
+  row. `/study` counts the review places' time apart from the workers', on a `review place time` line of its own.
 - **Settings are keys, not sentences.** The settings dialog keeps its choices — the co-author line, how and where
-  work merges, where a new rule is kept, the worker counts and the two spend limits — under `prefer` in
+  work merges, where new memory is kept, the worker counts and the two spend limits — under `prefer` in
   `~/.briefy/config.json`, by project (`""` for every project). A rule that names one of these is
   told to agents as text and sets nothing. The dialog once kept these as rule lines; each such line it wrote moves to its setting once, at the next start.
 - **The queue goes by need.** Of the waiting tasks that can start now, a freed slot goes first to one you put ahead
   with `/first`, then to a review or a review's fix, filed as its own task or sent back into the task's own session,
-  then to build work.
+  then to build work. A review waits only behind other reviews, for a review place:
+  `queued · review · next for a slot · 4 of 4 reviews running`. Reviews and workers still share the machine's
+  memory and cores: where they are short, the freed bytes go to the better rank in either lane, and a new build takes
+  none a waiting review needs. It starts beside the review only where both fit, so a review never waits behind new
+  builds. A heavier task that four lighter starts went past while only memory held it keeps that memory, from a review
+  too, and starts first once it fits: so one heavy task never waits for ever, and two waiting tasks never each wait
+  for the other's memory.
   Waiting moves a task up: for every four slots that went past it to a better rank while it could have started, it
   climbs one rank, as far as a review's and never to `/first`. So reviews, by rank alone, delay build work
   but never hold it back for ever: a task that has climbed goes before newer work of its repo in that rank. Its row
@@ -1106,7 +1203,8 @@ When you open a CLI yourself, more of it is yours:
   check, Briefy asks the judge whether the task asked for that check to pass. The judge reads the task as it was filed
   and everything you have said to it since (your `/tell` and `/resume` words and your answers on its cards, which win
   over the filed words). It is one call on your chat's model, through that model's door with no tools, booked on the
-  task as the chat's own calls are and held while your plan's usage limit is reached. Briefy asks once for each such
+  task as the chat's own calls are, held while your plan's usage limit is reached, and on a local model sent in its
+  turn, as any conversation on it is. Briefy asks once for each such
   check and keeps the answer for the task's later rounds. Once you say more to the task, it asks again. Where the task
   asked, the red is the task's and goes back to the agent like any other (below), and the row says
   `test failed the same way before this task began, and the task asked for it to pass — the worker’s to answer`.
@@ -1114,10 +1212,13 @@ When you open a CLI yourself, more of it is yours:
   `still red, as before: 2 tests already failing on main`. It is still red, so full-auto does not merge it;
   where the run counts no cases, or was stopped at its time limit, it says
   `accepted over red checks: test — the verifier: test failed the same way before this task began`. Where the judge
-  gives no answer, the check is taken as red before, and the row adds why. That happens when the chat is not up yet,
-  when its model has no door without tools (an agent chat such as Cursor or Copilot, or integrated plan chat,
-  `/settings plan-chat on`), when the call fails, or when the answer is neither yes nor no. The row then adds
-  `; the judge could not say whether the task asked for it to pass (test: …)`. A later round asks again.
+  gives no answer, the check stays red and goes back to the agent like any other, and the row says why. That happens
+  when the chat is not up yet, when its model has no door without tools (an agent chat such as Cursor or Copilot, or
+  integrated plan chat, `/settings plan-chat on`), when the call fails, or when the answer is neither yes nor no. The
+  row then says `test failed the same way before this task began, and the judge could not say whether the task asked
+  for it to pass (test: …) — the worker’s to answer`. The next round asks again. Where no model is set up for the
+  judge at all, nobody can be asked: the check is set apart as red before, and the row adds `no model is set up for
+  the judge, so none could be asked whether the task asked for test to pass`.
 - **Any other red goes back to the agent that did the work**, with the check's own output, for at most two more tries:
   a new failing case, a failing test the task itself changed, a check the task's done-when names, a check red before
   that the task asked to pass, or a run on the starting commit that could not be read.
@@ -1212,7 +1313,10 @@ When you open a CLI yourself, more of it is yours:
   the installed producer to close, every exact invocation to persist terminal usage and consumer closure, and
   explicit single observed SDK fetch coverage with no redirect. Hidden or repeated transport attempts and missing
   usage keep a key worker's claim held; a CLI turn's claim closes on the usage it booked, or as unknown and still
-  counted. For a CLI turn this is advisory admission, not a finite per-action cap, and none of it is a statement of all
+  counted. A key worker's claim that no call ever opened under, its leg ended or its process gone, is settled at
+  nothing, since a call installs its producer before it is sent and an ended leg refuses one, so the task's next leg
+  can claim and the day counts nothing for it. A daemon's start closes what the process before it left open, once; attaching another
+  repo leaves the claims of the work already running alone. For a CLI turn this is advisory admission, not a finite per-action cap, and none of it is a statement of all
   remote billing. Chat replies and Briefy's own side calls on a key reserve their most tokens, which the day counts until
   their usage is in; they are never refused for it. A key worker's call the day cannot hold is not sent.
 - **Correction limits belong to one start of a task.** Verifier retries, report/headline rewrites,
@@ -1250,6 +1354,28 @@ When you open a CLI yourself, more of it is yours:
   its row, and no run of it under way, loses its checkout on the next sweep (when the repo attaches, and when work
   merges). Its branch stays at the last commit, and `/resume` cuts a checkout from that branch again. A checkout
   holding uncommitted work is never removed. Rooms keep their checkouts as before.
+- **Files git ignores that a task made outlive its checkout.** Git deletes ignored files with a checkout without a
+  word, and they are not uncommitted work: an `.env` a task was asked to write, an `out/` folder, a video. So when a
+  checkout is cut, Briefy records what git ignores in it (the installs it linked in, its rules files, what
+  `.worktreeinclude` copied), each file with a stamp of its size and times, where no worker can write. When the
+  checkout goes (the task ended, merged, was dropped, or a sweep after a restart gave it back) or becomes the next warm
+  spare, everything else git ignores, and every recorded file the task changed (an `.env` it was asked to edit), is moved into a
+  folder of its own under `~/.briefy/set-aside/`, readable by you alone, and the task's row says how many files, their
+  size, and where they went; past eight it names the first and says where all of them are. A link is moved as a
+  link, never followed, and no file is read; a checkout whose own folder is a link is not looked into, and stays. Three
+  kinds are left, and the note names each: a dependency install with the lockfile that makes it again beside it,
+  committed (`node_modules` beside npm's, pnpm's, yarn's or bun's lockfile, `.venv` beside `uv.lock` or `poetry.lock`), and a folder that marks
+  itself a cache with a `CACHEDIR.TAG` (cargo's `target/`, pytest's and mypy's caches), both made again by the tool
+  that made them (where the repo is gone, a lockfile the checkout holds and git does not ignore counts); and a bulk
+  folder, one git ignores whole that holds more than 1,000 files and folders, such as a build's `.next/`. A smaller
+  folder (`out/`, `dist/`, `venv/`, `__pycache__/`) and a single file of any size are kept, each time a checkout goes. The same happens when `^Z` takes back a line's project with its tasks' checkouts, when
+  `/repo remove` gives back a project's checkouts (the answer names what was kept), when you answer `delete` for a
+  deleted folder's checkouts (said in each task's note), and when a sweep removes checkouts whose repo is gone or that
+  git no longer knows (read by their own `.gitignore` files, said in the daemon's log). A checkout whose removal
+  stopped partway, its `.git` already gone, is still found by Briefy's record of its cut. Where something cannot be
+  moved, or git then refuses to remove the checkout (you locked it, say), the checkout stays with everything put back
+  in it, and the note says what and why. Nothing removes the kept folders; delete them yourself when you are done with
+  them.
   Reopening needs the same CLI that
   wrote the session, one whose sessions Briefy can reopen (both Codex routes and the other vendor's CLI), and the same checkout.
   The context must also be under the 60% / 200k line above; anything else starts a fresh session
@@ -1290,8 +1416,9 @@ When you open a CLI yourself, more of it is yours:
   to disk before a slow step. Briefy makes the commit when the worker reports.
 - **Owner words have a finite budget.** The words you gave planned work, its settled decisions included, travel
   whole in a worker's brief; where they do not fit its budget, the brief is refused and that turn does not start. What
-  you said to one task (card answers, `/tell` and `/resume` words) is repeated in later briefs as its newest six lines,
-  each cut to 240 characters.
+  you said to one task (card answers, `/tell` and `/resume` words) is repeated in later briefs and its review whole,
+  each on one line, from its newest 200 answers and messages; where it had more, a line says that older ones are not
+  carried.
 - **A brief is signed** by a key that never leaves your machine, so a worker cannot claim it answered a different one.
 - **Every feature has a key or a command**, and every daemon method is in [docs/sdk.md](docs/sdk.md): unit tests keep
   the live methods, terminal paths, command and key registries, and SDK tables in step.

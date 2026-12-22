@@ -175,7 +175,8 @@ export const workflowsOn = (o: { readonly store: Pick<MemoryStore, 'byKind'>; re
   learn: (key, flows) => {
     const w = induced(key, flows);
     if (w === null) return null;
-    const r = o.curator.propose({ text: workflowText(w), kind: 'workflow', source: 'workflows', provenance: 'curator', tags: [key.hands, 'workflow'] });
+    // A site's workflow is no project's: kept where its kind puts it, and read back by kind alone.
+    const r = o.curator.propose({ text: workflowText(w), kind: 'workflow', source: 'workflows', provenance: 'curator', tags: [key.hands, 'workflow'], here: false });
     if (!r.ok) return `the workflow for “${key.goal}” was not kept: ${r.error}`;
     if (!r.value.kept) return null;
     const finds = w.slots.filter((s) => 'find' in s).length;

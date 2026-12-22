@@ -8,6 +8,7 @@ import { attempt, err, ok } from '../core/result.js';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { commitFiles, gitSync, headSha, screenText, tempRepo, until } from '../workers/fixture.js';
+import * as roomFixture from '../workers/room-fixture.js';
 import { chosenFile, meterFile } from '../workers/room-fixture.js';
 import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
 import { BACK, fileRoomTask, roomDone, TAKE } from './room-done.js';
@@ -100,6 +101,26 @@ describe('a room', () => {
       expect(h.store.task('1')).toEqual(ok(null));
       expect(h.seen.filter((event) => event.type === 'task.created')).toEqual([]);
     } finally { stamped.mockRestore(); h.store.close(); }
+  });
+
+  // The holder lays out your skills before the CLI starts (`keeper-host.ts`), and says what it left out as the room's news.
+  it('says on its row what its home was made ready without, and keeps it there once its CLI speaks', async () => {
+    const standInDoor = roomFixture.standInDoor, said = 'your skill deploy comes without .env: the sandbox does not read them where they are kept';
+    const door = vi.spyOn(roomFixture, 'standInDoor').mockImplementation((dir, capability) => {
+      const real = standInDoor(dir, capability);
+      return { ...real, open: (o, r) => { void r.told({ kind: 'setup', said }); return real.open(o, r); } };
+    });
+    let h: Held | undefined;
+    try {
+      h = await roomsOn(BACK);
+      const alerts: string[] = [];
+      h.bus.subscribe((e) => { if (e.type === 'task.alert' && e.kind === 'room') alerts.push(e.detail); });
+      const id = await opened(h);
+      expect([alerts.includes(said), h.row(id).lastAction]).toEqual([true, expect.stringMatching(/^idle.* · your skill deploy comes without \.env: /u)]);
+    } finally {
+      await h?.close();
+      door.mockRestore();
+    }
   });
 
   it.each(['raw', 'scoped'] as const)('commits room completion with its filing repo through a %s store', async (scope) => {

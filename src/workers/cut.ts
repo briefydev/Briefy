@@ -4,7 +4,10 @@ import { BUFFER_BYTES } from '../core/git-output.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { execOff } from './spawn-off.js';
 import { settle, unfaithfulForgetter } from './unfaithful.js';
+import { keptThrough, notKept, toLog, type Said } from './ignored-aside.js';
+import { daemonGit } from './daemon-git.js';
 import { gitIn } from './worktree.js';
+import { repoKey } from '../core/same-path.js';
 
 /** Git in a checkout cut a moment ago, which no worker has run in: outside the repo's line, stopped with the daemon.
  *  Stdout as git wrote it; `input` goes to its stdin. */
@@ -71,14 +74,44 @@ export const left = async (path: string): Promise<void> => { await leaving.get(p
  *  checkout's own entry in the store, nothing another command reads; on 1,000,000 files it took 61 to 95 s
  *  (2026-11-12, this machine), and every other git command for the repo waited behind it. Git's own refusal of a
  *  checkout holding uncommitted work is unchanged where `how` holds no `--force`. Its record of the paths it
- *  could not hold goes with it (`unfaithful.ts`). */
-export const removed = (repo: string, path: string, how: readonly string[]): Promise<Result<string, Error>> => {
+ *  could not hold goes with it (`unfaithful.ts`), and so does its record of what git ignored at its cut. **What git
+ *  ignores that its task made is set aside first**, said to `said`, whether or not `how` holds `--force`: git deletes it
+ *  either way without a word. Where it cannot be set aside, or git refuses, the checkout stays with it
+ *  (`ignored-aside.ts keptThrough`). */
+export const removed = (repo: string, path: string, how: readonly string[], said: Said = toLog): Promise<Result<string, Error>> => {
   const run = unfaithfulForgetter(path).then(async (forget) => {
-    const r = await withAbort(tryCatch(() => execOff('git', ['-C', repo, 'worktree', 'remove', ...how, path], { maxBuffer: BUFFER_BYTES })), cancellationSignal());
-    if (!r.ok) return err(r.error);
-    await forget();
-    return ok(r.value.stdout.trim());
+    const gone = await keptThrough([path], said, async () => {
+      const r = await withAbort(tryCatch(() => execOff('git', ['-C', repo, 'worktree', 'remove', ...how, path], { maxBuffer: BUFFER_BYTES })), cancellationSignal());
+      return r.ok ? ok(r.value.stdout.trim()) : err(r.error);
+    });
+    // Git's refusal is its caller's to say; what could not be kept is said here, where its task is known.
+    if (!gone.ok && notKept(gone.error)) said(gone.error.message);
+    if (gone.ok) await forget();
+    return gone;
   });
   leaving.set(path, run.catch(() => undefined).finally(() => { leaving.delete(path); }));
   return run;
+};
+
+/** **Every checkout of `repo` but its own removed, where each is one of `own` and holds no change git sees** — or false,
+ *  and none of them is: those are never removed. Each goes by `removed`, what git ignores that its task made set aside
+ *  and said to `said` first; one that could not go is said, and the rest stay. */
+export const ownCheckoutsRemoved = async (repo: string, own: readonly string[], said: Said): Promise<boolean> => {
+  const listed = await gitIn(repo, ['worktree', 'list', '--porcelain']);
+  if (!listed.ok) return false;
+  const others = listed.value.split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice('worktree '.length)).slice(1);
+  const mine = new Set(own.map(repoKey));
+  if (others.some((at) => !mine.has(repoKey(at)))) return false;
+  for (const at of others) {
+    const changes = await daemonGit(at, ['status', '--porcelain']);
+    if (!changes.ok || changes.value.trim() !== '') return false;
+  }
+  for (const at of others) {
+    const gone = await removed(repo, at, ['--force'], said);
+    if (!gone.ok) {
+      said(`${at} could not be removed: ${gone.error.message}`);
+      return false;
+    }
+  }
+  return true;
 };

@@ -43,7 +43,14 @@ export type LookWords = z.infer<typeof look>;
  *  one Briefy cannot script — listed `(closed)`, never guessed into. A frame's boxes are the page's (T38: the
  *  daemon adds the iframe's own box, frame by frame), so the eye and a real press land where the element is. */
 /** `observation` binds an action to the full guard retained for this document's original snapshot. */
-const ref = z.object({ ref: z.string(), role: z.string(), name: z.string(), box, value: z.string().optional(), checked: z.boolean().optional(), disabled: z.boolean().optional(), path: z.string().optional(), look: look.optional(), nameFrom: z.enum(['code', 'eye']).optional(), guard: z.string().optional(), observation: z.string().optional(), frame: z.number().optional(), holds: z.number().optional() });
+/** `pays`: pressing the element can submit a payment field (`PAYMENT_FIELD`). Its form is its form owner — its
+ *  `form=` attribute, else the form around a form-associated control — or, with none, the form it stands in, whose
+ *  submit its script calls; it submits that form's fields and the frames inside it, by number in `form`. What a
+ *  press's script does is not known before it runs, so every press in such a form counts, a radio's too. An element
+ *  in no form submits what no form owns and stands in no form, as a checkout's script collects it. A document's
+ *  mirror says what it can see, and an element it could not read pays; the daemon adds what its frames hold
+ *  (`frames.ts merged`), and a frame no script could read counts as one that pays. */
+const ref = z.object({ ref: z.string(), role: z.string(), name: z.string(), box, value: z.string().optional(), checked: z.boolean().optional(), disabled: z.boolean().optional(), path: z.string().optional(), look: look.optional(), nameFrom: z.enum(['code', 'eye']).optional(), guard: z.string().optional(), observation: z.string().optional(), frame: z.number().optional(), holds: z.number().optional(), pays: z.literal(true).optional(), form: z.array(z.number()).optional() });
 export type Ref = z.infer<typeof ref>;
 export type Box = z.infer<typeof box>;
 
@@ -126,7 +133,7 @@ export const TAG = { fact: 'fact', shot: 'shot' } as const;
 
 export const answer = z.discriminatedUnion('of', [
   /** `view` (T6): the viewport the boxes are in, in CSS pixels — what a crop for the eye is cut against. */
-  z.object({ of: z.literal('snapshot'), refs: z.array(ref), text: z.string(), more: z.number(), view: z.object({ w: z.number(), h: z.number() }).optional(), /** What the page looks like, that no element's line says (`content-tree.ts page`). */ page: z.string().optional() }),
+  z.object({ of: z.literal('snapshot'), refs: z.array(ref), text: z.string(), more: z.number(), view: z.object({ w: z.number(), h: z.number() }).optional(), /** What the page looks like, that no element's line says (`content-tree.ts page`). */ page: z.string().optional(), /** The document, or a frame below it, holds a payment field, or a frame below it could not be read. */ payment: z.literal(true).optional() }),
   z.object({ of: z.literal('get_text'), title: z.string(), text: z.string(), table: z.array(z.array(z.string())).nullable() }),
   z.object({ of: z.literal('navigate'), tabId: z.number(), url: z.string() }),
   z.object({ of: z.literal('closed'), tabId: z.number() }),
@@ -198,8 +205,9 @@ export type FromExtension = z.infer<typeof fromExtension>;
  *  twice is two numbers. `idleMs` is `IDLE_MS`; `snapshotRefs` and `snapshotChars` cap a snapshot; `waitMs` is
  *  `WAIT_DEFAULT_MS`, what a `wait` step waits when it names no `timeoutMs`. */
 /** `recordBatchMs` and `recordSplitMs` (T7) are `RECORD_BATCH_MS` and `RECORD_SPLIT_MS`. `settleFrames`,
- *  `settleMs` and `optionsMs` (T45) are `SETTLE_FRAMES`, `SETTLE_MS` and `OPTIONS_MS`. */
-const numbers = z.object({ idleMs: z.number(), snapshotRefs: z.number(), snapshotChars: z.number(), waitMs: z.number(), replayChars: z.number(), recordBatchMs: z.number(), recordSplitMs: z.number(), trustMs: z.number(), settleFrames: z.number(), settleMs: z.number(), optionsMs: z.number() });
+ *  `settleMs` and `optionsMs` (T45) are `SETTLE_FRAMES`, `SETTLE_MS` and `OPTIONS_MS`. `paymentField` is
+ *  `PAYMENT_FIELD`, the one selector that is no number. */
+const numbers = z.object({ idleMs: z.number(), snapshotRefs: z.number(), snapshotChars: z.number(), waitMs: z.number(), replayChars: z.number(), recordBatchMs: z.number(), recordSplitMs: z.number(), trustMs: z.number(), settleFrames: z.number(), settleMs: z.number(), optionsMs: z.number(), paymentField: z.string() });
 export type Numbers = z.infer<typeof numbers>;
 
 export const toExtension = z.discriminatedUnion('type', [
@@ -346,6 +354,10 @@ export const TOKEN_BYTES = 32;
  *  planner turn can read; a page with more has a virtual list or a table the text already summarises. Its text
  *  stops at two thousand tokens by the same count `core/tokens.ts` makes. */
 export const SNAPSHOT_REFS = 300;
+/** The fields of a payment, by the autofill names the HTML standard gives them, each matched as a whole token: what
+ *  both browsers read a press's payment fact from (`content-mirror.ts`, `workers/browser.ts`). */
+export const PAYMENT_FIELD = ['cc-name', 'cc-given-name', 'cc-additional-name', 'cc-family-name', 'cc-number', 'cc-exp', 'cc-exp-month', 'cc-exp-year', 'cc-csc', 'cc-type', 'transaction-currency', 'transaction-amount']
+  .map((name) => `[autocomplete~="${name}" i]`).join(', ');
 const SNAPSHOT_TOKENS = 2000;
 const SNAPSHOT_CHARS = SNAPSHOT_TOKENS * CHARS_PER_TOKEN;
 /** A page is idle after this long with no mutation and no request in flight (T4): what `quiet` waits on, and the
@@ -382,4 +394,4 @@ export const CDP_DOMAINS: readonly string[] = ['Input', 'DOM', 'Page', 'Runtime'
 
 /** The wire's numbers as one object: what `welcome` carries to the extension and what the daemon's own Chrome
  *  (T11) puts into its pages — one place, so the two backends never hold two copies (R29). */
-export const NUMBERS: Numbers = { idleMs: IDLE_MS, snapshotRefs: SNAPSHOT_REFS, snapshotChars: SNAPSHOT_CHARS, waitMs: WAIT_DEFAULT_MS, replayChars: REPLAY_CHARS, recordBatchMs: RECORD_BATCH_MS, recordSplitMs: RECORD_SPLIT_MS, trustMs: TRUST_MS, settleFrames: SETTLE_FRAMES, settleMs: SETTLE_MS, optionsMs: OPTIONS_MS };
+export const NUMBERS: Numbers = { idleMs: IDLE_MS, snapshotRefs: SNAPSHOT_REFS, snapshotChars: SNAPSHOT_CHARS, waitMs: WAIT_DEFAULT_MS, replayChars: REPLAY_CHARS, recordBatchMs: RECORD_BATCH_MS, recordSplitMs: RECORD_SPLIT_MS, trustMs: TRUST_MS, settleFrames: SETTLE_FRAMES, settleMs: SETTLE_MS, optionsMs: OPTIONS_MS, paymentField: PAYMENT_FIELD };

@@ -11,8 +11,9 @@ import { configEnv } from '../harness/git-shut.js';
 import { workerEnv } from '../workers/env.js';
 import { answersOf, commandFor, watchHooks, type HookDialect } from '../workers/hooks.js';
 
-const PUSH = z.object({ remote: z.string(), url: z.string(), refs: z.array(z.string()) });
-/** One push as git hands it to the hook: the remote's name, its address, and a line per ref it sends. */
+const PUSH = z.object({ at: z.string(), remote: z.string(), url: z.string(), refs: z.array(z.string()) });
+/** One push as git hands it to the hook: the folder git runs it in, the remote's name, its address, and a line per ref
+ *  it sends (`<local ref> <local sha> <remote ref> <remote sha>`). */
 export type Push = z.infer<typeof PUSH>;
 /** What the hook writes: its arguments and stdin in base64, so any byte a remote's address holds stays JSON. */
 const SENT = z.object({ push: z.string() });
@@ -22,16 +23,17 @@ const DIALECT: HookDialect = {
   read: (_event, raw) => {
     const sent = SENT.safeParse(raw);
     if (!sent.success) return raw;
-    const [remote = '', url = '', ...refs] = Buffer.from(sent.data.push, 'base64').toString('utf8').split('\n');
-    return { hook_event_name: 'PreToolUse', tool_name: 'git push', tool_input: { remote, url, refs: refs.filter((r) => r !== '') } };
+    const [at = '', remote = '', url = '', ...refs] = Buffer.from(sent.data.push, 'base64').toString('utf8').split('\n');
+    return { hook_event_name: 'PreToolUse', tool_name: 'git push', tool_input: { at, remote, url, refs: refs.filter((r) => r !== '') } };
   },
-  answer: (a) => a.permissionDecision,
+  // Anything but an allow is why the push did not go, which the hook says to git's own output.
+  answer: (a) => (a.permissionDecision === ALLOW ? ALLOW : a.permissionDecisionReason ?? a.permissionDecision),
 };
 
 /** The hook git runs. A function, so the arguments git appends (`sh -c '<command> "$@"'`) reach it; it succeeds only on
- *  an allow, so a request taken, unread or unanswered stops the push. */
+ *  an allow, so a request taken, unread or unanswered stops the push, and any other answer is printed as the reason. */
 const hookCommand = (dir: string): string =>
-  `f() { { printf '%s\\n%s\\n' "$1" "$2"; cat; } | base64 | tr -d '\\n' | { b=$(cat); printf '{"push":"%s"}' "$b"; } | { o=$(${commandFor(dir, 'PreToolUse')}); [ "$o" = ${ALLOW} ]; }; }; f`;
+  `f() { { printf '%s\\n%s\\n%s\\n' "$PWD" "$1" "$2"; cat; } | base64 | tr -d '\\n' | { b=$(cat); printf '{"push":"%s"}' "$b"; } | { o=$(${commandFor(dir, 'PreToolUse')}); [ "$o" = ${ALLOW} ] || { printf '%s\\n' "$o" >&2; false; }; }; }; f`;
 
 /** The card's reason: what is sent, and where. */
 export const pushSaid = (p: Push): string => {
@@ -39,14 +41,15 @@ export const pushSaid = (p: Push): string => {
   return `it publishes: git sends ${sent === '' ? 'its refs' : sent} to ${p.remote === p.url ? p.url : `${p.remote} (${p.url})`}`;
 };
 
-/** **Every push of one run, asked as git starts it**: `env` for the run, `close` once it has ended. A push after that is
- *  refused at once: its request folder is gone. */
-export const pushAsks = async (ask: (push: Push) => Promise<boolean>): Promise<{ readonly env: Readonly<Record<string, string>>; readonly pairs: readonly (readonly [string, string])[]; readonly close: () => Promise<void> }> => {
+/** **Every push of one run, decided as git starts it**: `decide` answers null to let it go, else why not. `env` for the
+ *  run, `close` once it has ended. A push after that is refused at once: its request folder is gone. */
+export const pushAsks = async (decide: (push: Push) => Promise<string | null>): Promise<{ readonly env: Readonly<Record<string, string>>; readonly pairs: readonly (readonly [string, string])[]; readonly close: () => Promise<void> }> => {
   const dir = join(await mkdtemp(join(tmpdir(), 'briefy-push-')), 'asks');
   const watch = watchHooks(dir, async (hook) => {
     const push = hook.hook_event_name === 'PreToolUse' ? PUSH.safeParse(hook.tool_input) : null;
     // A card that cannot be raised, its turn over, is a no: never a push that goes on unasked.
-    return { permissionDecision: push?.success === true && (await ask(push.data).catch(() => false)) ? 'allow' : 'deny' };
+    const why = push?.success === true ? await decide(push.data).catch((e: unknown) => `not pushed: ${e instanceof Error ? e.message : String(e)}`) : 'not pushed: git’s request could not be read';
+    return why === null ? { permissionDecision: 'allow' } : { permissionDecision: 'deny', permissionDecisionReason: why };
   }, 'pass', DIALECT);
   const pairs = [['hook.briefy-push.event', 'pre-push'], ['hook.briefy-push.command', hookCommand(dir)]] as const;
   return {
@@ -60,7 +63,7 @@ export const pushAsks = async (ask: (push: Push) => Promise<boolean>): Promise<{
 };
 
 const PROBED = 'briefy-hook-ran';
-export const NO_PUSH_SIGNAL = 'this git runs no hook set in config (git help config: hook.<name>.command), so a push a script or alias makes on the chat’s own shell is not asked; a line that names the push still is';
+export const NO_PUSH_SIGNAL = 'this git runs no hook set in config (git help config: hook.<name>.command), so a push a script or alias makes on the chat’s own shell outside the sandbox is neither read for secrets nor asked; a line that names the push still asks';
 /** Whether `git` runs a hook set in config, as the push signal is: run once in an empty repository with the person's own
  *  git config left out. The mark is printed only by a shell running the hook, never by git saying its arguments back. */
 export const runsConfigHooks = async (git: string): Promise<boolean> => {

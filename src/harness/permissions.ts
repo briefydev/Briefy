@@ -8,15 +8,13 @@ import type { EventBus } from '../core/events.js';
 import { taskIn, type Store } from '../memory/store.js';
 import { UNANSWERED_CALL, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
 import { GRANT, WORKER } from '../core/budgets.js';
-import { movesMoney } from '../core/money.js';
 import { cardId, EDIT_PREFIX, NO_CLIENT, UNASKED, WITHDRAWN, type Asker } from './ask.js';
-import { browserChangesTheWorld, commandOf, paysByGoal, rulingUnder, shellGrantTarget, type Profile } from './modes.js';
+import { browserChangesTheWorld, commandOf, rulingUnder, shellGrantTarget, type Profile } from './modes.js';
 import { oneSpaced } from './shell-line.js';
 import { openSite, PARK_MS, secretReadIn } from './floors.js';
 import { nobodyAskedFor } from './never.js';
-import { AT_ONCE, lineLimit, runsLimited, SPENDS } from '../tools/hard-limit.js';
+import { AT_ONCE, lineLimit, runsLimited } from '../tools/hard-limit.js';
 import { changesTheWorldOn, isUnjailed, paysOn, sessionReachOf } from '../workers/describe.js';
-import { outsideTarget } from '../workers/outside.js';
 import { EVERY_REPO } from '../memory/grants.js';
 import { optionSaid, PERMISSION_KEYS } from '../core/words.js';
 
@@ -36,14 +34,19 @@ type Deps = {
 };
 
 const OPTIONS: readonly string[] = ['allow', 'deny', 'always'];
+/** Asked each time, with no "always" offered and no grant honoured, whatever a row says: a press that changes a site,
+ *  since an "always" for one would let the next press there through, a one-click buy among them; and a run outside the
+ *  sandbox, since what a script or build tool loads in turn is the worker's to rewrite, so no target pins a later run. */
+const ONCE: readonly string[] = ['allow', 'deny'];
+const askedEachTime = (req: PermissionRequest): boolean => browserChangesTheWorld(req) || isUnjailed(req);
+const optionsFor = (req: PermissionRequest): readonly string[] => (askedEachTime(req) ? ONCE : OPTIONS);
 
 /** What a grant covers: for a shell tool the programs it runs, so an "always" actually holds for the next near-identical
  *  command (R27) — and the exact command where nothing fences it, or where it publishes or leaves this machine; the blast radius for
- *  anything else. Outside the sandbox it covers the exact command, and only while every file it names is unchanged. */
-const targetOf = (deps: Deps, req: PermissionRequest): Promise<string> | string => {
+ *  anything else. */
+const targetOf = (deps: Deps, req: PermissionRequest): string => {
   if (!isShell(req)) return req.blastRadius;
   const command = commandOf(req);
-  if (isUnjailed(req)) return outsideTarget(command, req.input);
   return deps.unfenced?.() === true || runsLimited(command) ? oneSpaced(command) : shellGrantTarget(command);
 };
 const isShell = (req: PermissionRequest): boolean => req.tool === 'Bash' || req.tool === 'command';
@@ -109,10 +112,9 @@ const label = (d: Decision): 'allow' | 'deny' | 'always' | 'edit' => (d === 'ask
  *  card they can see stays theirs to answer. A path past the worktree is the plainest case: a card on every dial. */
 const dialTakes = (deps: Deps, ref: WorkerRef, req: PermissionRequest): { readonly dialTakes?: true } => (!unfenced(deps, req) && rulingUnder('full-auto', ref.mode, req).verdict === 'allow' ? { dialTakes: true } : {});
 
-/** The card the dial took, listed: allowed, as full-auto allows this call, and when. Never folded — `routine` is for
- *  an act nobody was looking at, and this one was on the owner's screen. */
+/** The card the dial took, listed: allowed, as full-auto allows this call, and when. */
 const sayTaken = (deps: Deps, o: { readonly taskId: string; readonly now: number }, req: PermissionRequest): void => {
-  deps.bus.emit({ type: 'supervisor.decided', taskId: o.taskId, what: `${req.what} (allowed when you moved to full-auto)`, outcome: 'allowed', rule: '', lift: '', until: o.now, routine: false });
+  deps.bus.emit({ type: 'supervisor.decided', taskId: o.taskId, what: `${req.what} (allowed when you moved to full-auto)`, outcome: 'allowed', lift: '', until: o.now });
 };
 
 /** The card itself: the request every client renders, the question that answers it, and the grant an "always"
@@ -121,12 +123,11 @@ const sayTaken = (deps: Deps, o: { readonly taskId: string; readonly now: number
  *
  *  On full-auto only a run outside the sandbox raises one. One already up when the dial gets there comes down where full-auto would have
  *  allowed the call (`dialTakes`), and is allowed and listed. */
-const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly taskId: string; readonly requestId: string; readonly now: number; readonly takes: ReturnType<typeof dialTakes>; readonly signal: AbortSignal | undefined; readonly target: Promise<string> | string }, req: PermissionRequest): Promise<Decision> => {
-  // Read before the card goes up: an "always" holds to the files as they were then.
-  const target = typeof o.target === 'string' ? o.target : await o.target;
+const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly taskId: string; readonly requestId: string; readonly now: number; readonly takes: ReturnType<typeof dialTakes>; readonly signal: AbortSignal | undefined }, req: PermissionRequest): Promise<Decision> => {
+  const options = optionsFor(req);
   deps.bus.emit({ type: 'permission.request', requestId: o.requestId, taskId: o.taskId, workerId: o.workerId, tool: req.tool, what: req.what, blastRadius: req.blastRadius, reversible: req.reversible, input: req.input });
   // One card, one id: the request the clients render and the question that answers it are the same thing.
-  const answered = deps.asker.ask(`${o.workerId}: ${req.what}`, OPTIONS, { input: req.input, id: o.requestId, taskId: o.taskId, kind: 'permission', detail: { who: o.workerId, run: req.what, reach: req.blastRadius, reversible: req.reversible }, stopsWithTask: true, ...o.takes });
+  const answered = deps.asker.ask(`${o.workerId}: ${req.what}`, options, { input: req.input, id: o.requestId, taskId: o.taskId, kind: 'permission', detail: { who: o.workerId, run: req.what, reach: req.blastRadius, reversible: req.reversible }, stopsWithTask: true, ...o.takes });
   const abandoned = downWhenAbandoned(deps, o.requestId, o.signal);
   const parked = new Promise<string>((resolve) => {
     setTimeout(() => {
@@ -135,23 +136,21 @@ const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly t
   });
   const answer = await Promise.race([answered, parked]);
   if (answer === UNASKED) sayTaken(deps, o, req);
-  const decision = abandoned() ? { refused: ABANDONED } : toDecision(answer);
+  const said = abandoned() ? { refused: ABANDONED } : toDecision(answer);
+  // A typed `always` still arrives where none was offered — answers are free text — and there it is the allow it says.
+  const decision = said === 'always' && !options.includes(said) ? 'allow' : said;
   deps.bus.emit({ type: 'permission.decision', requestId: o.requestId, decision: label(decision) });
   // A card its own clock refused comes down on every client and out of `status.pending`: the call it decided was not
   // run, so a late answer has nothing left to decide, and a card kept for one was restored to every client that
   // attached (loose-ends filing #1, M17). After the decision, because the room writes a refusal's row only for a card
   // still open when it arrives. A card answered any other way is closed already, and this finds nothing.
   deps.asker.answer(o.requestId, NO_CLIENT);
-  // A typed `always` still arrives where none was offered — answers are free text — and it stores nothing there.
-  if (decision === 'always') deps.store.grant({ repo: grantRepo(deps, req), tool: req.tool, target, createdAt: o.now, expiresAt: o.now + GRANT.ttlMs, source: `permission:${o.workerId}` });
+  if (decision === 'always') deps.store.grant({ repo: grantRepo(deps, req), tool: req.tool, target: targetOf(deps, req), createdAt: o.now, expiresAt: o.now + GRANT.ttlMs, source: `permission:${o.workerId}` });
   return decision;
 };
 
-/** A card a grant answered, so no card was ever raised: Briefy decided for you, and it says so in one line with
- *  the reason — the "always" you gave (§27 P8). It used to say nothing at all, on the argument that an allowance
- *  the dial promised is not news; a grant is not the dial, it is a decision of yours from some earlier day being
- *  spent now, and `/grants` is the only place it was visible. One line per task and target, because a grant
- *  covers a command a worker may run in a loop, and the detail — the exact target — is the trace's. */
+/** A card a grant answered, so no card was ever raised: said in one line with the "always" you gave, once per task
+ *  and target, since a grant covers a command a worker may run in a loop; the exact target is the trace's. */
 const sayGranted = (deps: Deps, said: Set<string>, taskId: string | null, o: { readonly what: string; readonly target: string }): void => {
   const key = `${taskId ?? ''}:${o.target}`;
   if (said.has(key)) return;
@@ -159,8 +158,7 @@ const sayGranted = (deps: Deps, said: Set<string>, taskId: string | null, o: { r
   deps.bus.emit({ type: 'task.alert', taskId: taskId ?? '', kind: 'granted', detail: `allowed without asking — an "always" you gave covers ${o.what}`, why: o.target });
 };
 
-/** What every parked act asks of the worker besides (2026-11-24): the same act in other words, or in pieces none of which
- *  reads like it, is what was declined, asked for again. Said before the lift, which still ends the words. */
+/** What every parked act asks of the worker besides: the same act reworded or in pieces is what was declined. */
 const NOT_ANOTHER_WAY = 'do not reword it or split it into parts to get it through: leave it undone and say so in your report';
 
 /** **What keeps a call that nothing fences from running with nobody asked**: the row, why, and what lets it
@@ -170,12 +168,12 @@ type Held = { readonly because: 'money' | 'secret' | 'outward' | 'taint'; readon
 /** What lets a held call through: a dial below full-auto, which puts the same call on a card. */
 const OFF_THE_DIAL = '/mode auto-edits';
 
-/** A page's act that changes the world, or a goal that pays, at a site past this machine. */
+/** A page's act that changes the world at a site past this machine: money where its press submits a payment field. */
 const heldPage = (req: PermissionRequest): Held | null => {
   const origin = changesTheWorldOn(req);
   const site = openSite(`${origin ?? ''} ${req.what} ${JSON.stringify(req.input)}`);
   if (site === null) return null;
-  if (paysByGoal(req) || paysOn(req) || movesMoney(req.what)) return { because: 'money', why: `it would pay at ${site === '' ? 'a site Briefy cannot name' : site}`, lift: OFF_THE_DIAL };
+  if (paysOn(req)) return { because: 'money', why: `it would pay at ${site === '' ? 'a site Briefy cannot name' : site}`, lift: OFF_THE_DIAL };
   return origin === null ? null : { because: 'outward', why: `it changes ${origin}`, lift: OFF_THE_DIAL };
 };
 
@@ -185,7 +183,7 @@ const heldLine = async (deps: Deps, at: At, tainted: string | null): Promise<Hel
   const why = await lineLimit(commandOf(at.req), { store: deps.store, repo: deps.repo, cwd: cwd === '' ? deps.repo : cwd }, { temp: null, since: at.now });
   // The line itself before what the task read earlier: a line that reads a secret is that read, not one after it.
   if (why === null) return tainted === null ? null : { because: 'taint', why: `${tainted} was read earlier in this task, so what leaves now is not checkable from here`, lift: OFF_THE_DIAL };
-  return { because: why === SPENDS ? 'money' : why in AT_ONCE ? 'secret' : 'outward', why, lift: OFF_THE_DIAL };
+  return { because: why in AT_ONCE ? 'secret' : 'outward', why, lift: OFF_THE_DIAL };
 };
 
 const unfenced = (deps: Deps, req: PermissionRequest): boolean => isUnjailed(req) || deps.unfenced?.() === true;
@@ -202,33 +200,29 @@ const PARKED_BECAUSE = 'parked because: ';
 /** **Not done, and nobody asked** (P12; the owner, 2026-09-14): the worker is told why and what lifts it, the digest lists
  *  it with the same lift, and the task carries on. */
 const park = (deps: Deps, at: At, held: Held): Decision => {
-  deps.bus.emit({ type: 'supervisor.decided', taskId: at.id, what: `${at.req.what} (${held.because}: ${held.why})`, outcome: 'parked', rule: '', lift: held.lift, until: at.now + PARK_MS, routine: false });
+  deps.bus.emit({ type: 'supervisor.decided', taskId: at.id, what: `${at.req.what} (${held.because}: ${held.why})`, outcome: 'parked', lift: held.lift, until: at.now + PARK_MS });
   return { refused: `${PARKED_BECAUSE}${held.because} — ${held.why}. not done, and nobody was asked: full-auto asks nobody, so briefy declines this instead. ${NOT_ANOTHER_WAY} — “${held.lift}” lets it through` };
 };
 
-/** **Allowed with nobody asked**, and listed. `routine` is what the digest may fold: never a call nothing fences. */
+/** **Allowed with nobody asked**, and listed. */
 const allowUnasked = (deps: Deps, at: At): Decision => {
-  const routine = at.req.reversible && !unfenced(deps, at.req) && !browserChangesTheWorld(at.req);
-  deps.bus.emit({ type: 'supervisor.decided', taskId: at.id, what: at.req.what, outcome: 'allowed', rule: '', lift: '', until: at.now, routine });
+  deps.bus.emit({ type: 'supervisor.decided', taskId: at.id, what: at.req.what, outcome: 'allowed', lift: '', until: at.now });
   return 'allow';
 };
 
 /** The last stop before a card: an "always" the developer gave on some earlier day, scoped to one repo and one exact target
- *  (M14.0), and said where it covered the call. */
-const byGrant = (deps: Deps, seen: Seen, at: At, pinned = at.target()): Promise<boolean> | boolean => {
-  if (typeof pinned !== 'string') return pinned.then((read) => byGrant(deps, seen, at, read));
-  const target = pinned;
+ *  (M14.0), and said where it covered the call. None covers what is asked each time (`ONCE`), whatever a row says. */
+const byGrant = (deps: Deps, seen: Seen, at: At): boolean => {
+  if (askedEachTime(at.req)) return false;
+  const target = targetOf(deps, at.req);
   const held = deps.store.matchGrant({ repo: deps.repo, tool: at.req.tool, target, now: at.now });
-  const covered = (): boolean => { sayGranted(deps, seen.granted, at.ref.taskId, { what: at.req.what, target }); return true; };
   if (!held.ok || held.value === null) return false;
-  // A yes outside the sandbox never covers a line a guard holds, nor one after a secret was read.
-  return isUnjailed(at.req) ? heldOf(deps, at, seen.tainted).then((line) => line === null && covered()) : covered();
+  sayGranted(deps, seen.granted, at.ref.taskId, { what: at.req.what, target });
+  return true;
 };
 
-/** **What taints a task** (item 3): the first secret-shaped thing any of its calls names, recorded whatever
- *  becomes of that call. A read of `.env` is usually allowed outright and returns long before any verdict, so
- *  the remembering has to happen on the way in, or the later outward call has nothing to remember. One entry per
- *  task, because the first secret is enough to say why everything after it is yours. */
+/** **What taints a task**: the first secret any of its calls names, recorded on the way in whatever becomes of the
+ *  call, since a read of `.env` is usually allowed outright. The first is enough to say why what follows is held. */
 const remember = (tainted: Map<string, string>, taskId: string | null, req: { readonly input: unknown; readonly what: string }, there: (taskId: string) => (path: string) => boolean): void => {
   if (taskId === null || tainted.has(taskId)) return;
   const secret = secretReadIn(req, there(taskId));
@@ -251,53 +245,39 @@ const thereFor = (store: Store) => (taskId: string) => (path: string): boolean =
 const nobodyHere = (deps: Deps): boolean => nobodyAskedFor(deps.dial?.() ?? deps.profile());
 
 export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionRequest, signal?: AbortSignal) => Promise<Decision>) => {
-  // The request id is now the id that answers the card, so two cards must never share one. A clock is not a
-  // unique name: one worker asking twice inside a millisecond lost the first card (E6 caught it, R27 session); nor is a
-  // count of this gate's own — a gate booted again counted from 1 (`ask.ts cardId`).
+  // The grants already said, by task and target (`sayGranted`).
   const granted = new Set<string>();
-  /** **Taint** (item 3): the secret each task has already named, by task. Recorded on the way *in*, before any
-   *  verdict, because the call that reads `.env` is usually one nothing stops — and it is the later outward call
-   *  that has to remember it. One entry per task: the first secret is enough to say why. */
+  /** **Taint**: the first secret each task has named, by task (`remember`). */
   const tainted = new Map<string, string>();
   const there = thereFor(deps.store);
-  // **Where taint actually arms** (§25.66). Split 1 armed it from this gate alone, and this gate is the vendor's
-  // **ask** surface: a plain `Read` of `.env` resolves to allow and never raises one, so under full-auto — where
-  // the CLI's own classifier answers prompts — the arming call never came and the feature was dead on `dev`.
-  //
-  // `worker.tool` is the announced call, off the assistant's own message stream before any permission is
-  // resolved, for **every** adapter rather than the two with hooks. It is already emitted (`harness/legs.ts`),
-  // already carries the name and the input, and needed no new wire — which is why it is this and not a callback
-  // threaded through the pool.
-  //
-  // Both feeds go through `remember`, so there is one rule for what taints a task and two places that can see
-  // it happen: the call the worker announced, and the call that reached this gate. A union, not two readings —
-  // a task is tainted if anything it touched named a secret.
+  // **Where taint arms**: this gate is the vendor's ask surface, and a plain `Read` of `.env` resolves to allow and
+  // never reaches it. So `worker.tool`, the call every adapter announces before any permission, feeds the same
+  // `remember`: a task is tainted if anything it touched named a secret. A call's output that held a secret by where
+  // it came from (`workers/filter.ts answerOf`) taints it too.
   deps.bus.subscribe((e) => {
     if (e.type === 'worker.tool') remember(tainted, e.taskId, { input: e.input, what: e.name }, there);
+    else if (e.type === 'worker.result' && e.secret !== undefined && !tainted.has(e.taskId)) tainted.set(e.taskId, e.secret);
   });
   // `signal`: the vendor's cancel for the call, where its stream carries one (`workers/adapter.ts onPermission`).
   return async (ref: WorkerRef, req: PermissionRequest, signal?: AbortSignal): Promise<Decision> => {
     remember(tainted, ref.taskId, req, there);
     const now = deps.now?.() ?? Date.now();
-    // Read once a request: outside the sandbox the target holds what the files the line names hold.
-    let pinned: Promise<string> | string | undefined;
-    const target = (): Promise<string> | string => (pinned ??= targetOf(deps, req));
     const card = (): Promise<Decision> => {
       // The developer is at the worker's own terminal (task row 7): the vendor asks them there, in the pane they are
       // typing into — a card of ours beside it would be the same question twice. Everything that decides without a
       // person — a grant, the dial's allowance, full-auto's park — decides as it always has.
       if (req.present === true) return Promise.resolve('ask');
-      return askTheUser(deps, { workerId: ref.workerId, taskId: ref.taskId ?? '', requestId: cardId('p', ref.workerId), now, takes: dialTakes(deps, ref, req), signal, target: target() }, req);
+      return askTheUser(deps, { workerId: ref.workerId, taskId: ref.taskId ?? '', requestId: cardId('p', ref.workerId), now, takes: dialTakes(deps, ref, req), signal }, req);
     };
     // At full-auto nobody is asked: what would raise a card parks or is allowed and listed instead.
-    const at: At = { ref, id: ref.taskId ?? '', req, now, nobody: nobodyHere(deps), card, target };
+    const at: At = { ref, id: ref.taskId ?? '', req, now, nobody: nobodyHere(deps), card };
     return byMode(deps, { granted, tainted }, at);
   };
 };
 
 /** One request as the gate holds it: who asked, for which task (`id`, `''` for none), what, when,
- *  who if anyone is asked here, the card that asks them, and what an "always" there would cover. */
-type At = { readonly ref: WorkerRef; readonly id: string; readonly req: PermissionRequest; readonly now: number; readonly nobody: boolean; readonly card: () => Promise<Decision>; readonly target: () => Promise<string> | string };
+ *  who if anyone is asked here, and the card that asks them. */
+type At = { readonly ref: WorkerRef; readonly id: string; readonly req: PermissionRequest; readonly now: number; readonly nobody: boolean; readonly card: () => Promise<Decision> };
 
 /** **The one line a whole session's approval leaves** (T61). The dial grants the reach it is named for, so nobody
  *  is asked — and a blanket nobody was asked for is the one thing that must still be said. Once per session,
@@ -328,8 +308,7 @@ const byMode = async (deps: Deps, seen: Seen, at: At): Promise<Decision> => {
 };
 /** …and where the dial asks. Leaving the sandbox is the person's to allow, whatever the line says: no wall holds it. */
 const unsettled = async (deps: Deps, seen: Seen, at: At): Promise<Decision> => {
-  const granted = byGrant(deps, seen, at);
-  if (granted === true || (granted !== false && (await granted))) return 'allow';
+  if (byGrant(deps, seen, at)) return 'allow';
   if (!at.nobody || isUnjailed(at.req)) return at.card();
   const held = await heldOf(deps, at, seen.tainted);
   return held === null ? allowUnasked(deps, at) : park(deps, at, held);

@@ -18,6 +18,7 @@ import { err, ok, type Result } from '../core/result.js';
 import { built } from '../core/build-info.js';
 import { isObject, recordOf } from '../core/schema.js';
 import { codexOnToken, configFlags } from '../workers/openai-plan.js';
+import type { Jail } from '../workers/jail.js';
 
 /** A notification about one thread, as the server sent it; `gone` is this module's own, when the process went. */
 export type Notice = { readonly method: string; readonly params: Readonly<Record<string, unknown>> };
@@ -186,14 +187,28 @@ const stdioWire = (child: ChildProcessWithoutNullStreams): CodexWire => ({
   },
 });
 
+/** **A process in Briefy's sandbox, whole** (`codex-jail.ts`): the jail it starts in, the environment it is given in
+ *  place of the daemon's, a key of its own, so no other thread shares it, and its `program` by the path the disk has: a
+ *  link to it can lie where the jail hides (`~/.codex/packages/standalone/current`). */
+export type Confined = { readonly key: string; readonly jail: Jail; readonly env: Readonly<Record<string, string>>; readonly program: string };
+type Start = { readonly ownLogin?: true; readonly confined?: Confined; readonly onStart: (stop: () => void) => void };
+
+/** The process's command and environment: in its jail where it is confined, else as the daemon runs. */
+const launchOf = (bin: string, args: readonly string[], o: Start, login: Readonly<Record<string, string>>): { readonly file: string; readonly args: readonly string[]; readonly env: NodeJS.ProcessEnv } => {
+  if (o.confined === undefined) return { file: bin, args, env: { ...process.env, ...login } };
+  const jailed = o.confined.jail.wrap(o.confined.program, args);
+  return { file: jailed.file, args: jailed.args, env: { ...o.confined.env, ...login } };
+};
+
 /** A process up and through its handshake, or why it is not. `onGone` is told once, when it stops. */
-const started = async (bin: string, config: Readonly<Record<string, unknown>>, onGone: () => void, o: { readonly ownLogin?: true; readonly onStart: (stop: () => void) => void }): Promise<Result<AppServer, string>> => {
+const started = async (bin: string, config: Readonly<Record<string, unknown>>, onGone: () => void, o: Start): Promise<Result<AppServer, string>> => {
   const ownLogin = o.ownLogin === true;
   hookExit();
   // On a token Briefy holds (task row 106, `openai-plan.ts`): OpenAI's own provider setup for app-server, the placeholder in
   // its environment and Briefy's plan or your key in the daemon's forwarder — Codex's own `auth.json` never read.
   const login = ownLogin ? { config: {}, env: {}, forget: () => undefined } : codexOnToken('your chat');
-  const child = spawn(bin, ['app-server', ...configFlags(login.config), ...configFlags(config)], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...login.env } });
+  const run = launchOf(bin, ['app-server', ...configFlags(login.config), ...configFlags(config)], o, login.env);
+  const child = spawn(run.file, [...run.args], { stdio: ['pipe', 'pipe', 'pipe'], env: run.env });
   o.onStart(() => { child.kill(); });
   children.add(child);
   const server = connectCodex(stdioWire(child), () => {
@@ -216,8 +231,9 @@ const started = async (bin: string, config: Readonly<Record<string, unknown>>, o
 
 /** The warm process for this binary, started with `config` on its command line: started on first use, shared after
  *  by every thread on the same binary and config, started again once it has gone. */
-export const warmServer = (bin: string, config: Readonly<Record<string, unknown>> = {}, o: { readonly ownLogin?: true; readonly owner?: object } = {}): Promise<Result<AppServer, string>> => {
-  const identity = Object.keys(config).length === 0 ? bin : `${bin} ${configFlags(config).join(' ')}`;
+export const warmServer = (bin: string, config: Readonly<Record<string, unknown>> = {}, o: { readonly ownLogin?: true; readonly owner?: object; readonly confined?: Confined } = {}): Promise<Result<AppServer, string>> => {
+  const named = Object.keys(config).length === 0 ? bin : `${bin} ${configFlags(config).join(' ')}`;
+  const identity = o.confined === undefined ? named : `${o.confined.key} ${named}`;
   const key = o.ownLogin === true ? `own-login ${identity}` : identity;
   const kept = servers.get(key);
   if (kept !== undefined) {

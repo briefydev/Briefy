@@ -2,9 +2,10 @@
 // start a program outside the jail, hand a command a key, answer a permission for Briefy, or switch its hooks or jail off.
 import type { HookCallback } from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { carryRepo, carrySetup, hookScripts, jailedHooks, projectSetup, stillAsks, workerSettings, workerSetupCheck } from './worker-setup.js';
+import { carryRepo, carrySetup, hookScripts, jailedHooks, projectSetup, stillAsks, workerSettings, workerSetupCheck, workerShares } from './worker-setup.js';
+import { seedOwnConfig } from './own-config.js';
 import { tempDir } from './fixture.js';
 
 const hook = [{ hooks: [{ type: 'command', command: 'true' }] }];
@@ -68,49 +69,239 @@ describe('the developer’s hooks, as a headless worker runs them', () => {
     writeFileSync(join(own, 'settings.json'), JSON.stringify({ hooks: { Stop: [{ hooks: [shell] }] } }));
     expect(hookScripts(from)).toEqual([join(own, 'hooks')]);
   });
+
+  it('opens each skill’s real folder to the jail, and not one beside a file named as a key', async () => {
+    const from = await tempDir(), elsewhere = realpathSync(await tempDir()), skills = join(from, '.claude', 'skills');
+    for (const dir of [join(skills, 'plain', 'scripts'), join(elsewhere, 'linked'), join(elsewhere, 'keyed', 'scripts')]) mkdirSync(dir, { recursive: true });
+    writeFileSync(join(elsewhere, 'keyed', '.env'), 'LINEAR_API_KEY=k');
+    symlinkSync(join(elsewhere, 'linked'), join(skills, 'linked'));
+    symlinkSync(join(elsewhere, 'keyed'), join(skills, 'keyed'));
+    const shares = await workerShares(from);
+    expect([...shares].sort()).toEqual([join(realpathSync(skills), 'plain'), join(elsewhere, 'keyed', 'scripts'), join(elsewhere, 'linked')].sort());
+  });
 });
 
 describe('the developer’s setup, carried into a worker’s home', () => {
-  it('brings their skills and instructions, and drops one they have since removed', async () => {
-    const from = await tempDir(), home = await tempDir(), own = join(from, '.claude');
-    mkdirSync(join(own, 'skills', 'deploy'), { recursive: true });
-    writeFileSync(join(own, 'skills', 'deploy', 'SKILL.md'), '# deploy');
+  const READS = (): boolean => true;
+  /** A developer with one skill, `deploy`, and a worker's home. */
+  const oneSkill = async (text: string): Promise<{ readonly from: string; readonly home: string; readonly skill: string }> => {
+    const from = await tempDir(), home = await tempDir(), skill = join(from, '.claude', 'skills', 'deploy');
+    mkdirSync(skill, { recursive: true });
+    writeFileSync(join(skill, 'SKILL.md'), text);
+    return { from, home, skill };
+  };
+  /** Whether `deploy` comes to the next worker of `home`. */
+  const laidAgain = async (home: string, from: string): Promise<boolean> => {
+    await carrySetup(home, READS, from);
+    return existsSync(join(home, 'skills', 'deploy'));
+  };
+  it('reads their skills where they live, copies their instructions, and drops a skill they have since removed', async () => {
+    const { from, home } = await oneSkill('# deploy'), own = join(from, '.claude');
+    writeFileSync(join(own, 'skills', 'deploy', 'run.sh'), 'echo ran');
     writeFileSync(join(own, 'CLAUDE.md'), 'answer in plain words');
     writeFileSync(join(own, 'settings.json'), JSON.stringify({ model: 'opus', env: { MY_TOKEN: 't' } }));
-    await carrySetup(home, from);
+    await carrySetup(home, READS, from);
     const carried = (...path: readonly string[]): string => readFileSync(join(home, ...path), 'utf8');
     expect([carried('skills', 'deploy', 'SKILL.md'), carried('CLAUDE.md')]).toEqual(['# deploy', 'answer in plain words']);
+    // What the skill holds is linked where it lives, so a change to its script reaches the worker.
+    expect(lstatSync(join(home, 'skills', 'deploy', 'run.sh')).isSymbolicLink()).toBe(true);
+    writeFileSync(join(own, 'skills', 'deploy', 'run.sh'), 'echo changed');
+    expect(carried('skills', 'deploy', 'run.sh')).toBe('echo changed');
     expect(carried('settings.json')).not.toContain('MY_TOKEN');
     expect(statSync(join(home, 'settings.json')).mode & 0o777).toBe(0o600);
     rmSync(join(own, 'skills', 'deploy'), { recursive: true });
-    await carrySetup(home, from);
+    expect(await laidAgain(home, from)).toBe(false);
+  });
+
+  it('takes the place of a copy an earlier worker of this home was given, and the attach terminal copies none over it', async () => {
+    const { from, home, skill } = await oneSkill('# deploy');
+    writeFileSync(join(skill, 'run.sh'), 'echo ran');
+    mkdirSync(join(home, 'skills', 'deploy'), { recursive: true });
+    writeFileSync(join(home, 'skills', 'deploy', 'SKILL.md'), '# an old copy');
+    await carrySetup(home, READS, from);
+    expect(readFileSync(join(home, 'skills', 'deploy', 'SKILL.md'), 'utf8')).toBe('# deploy');
+    seedOwnConfig(home, from, workerSettings);
+    expect([lstatSync(join(home, 'skills', 'deploy', 'run.sh')).isSymbolicLink(), readFileSync(join(skill, 'run.sh'), 'utf8')]).toEqual([true, 'echo ran']);
+  });
+
+  it('loads the SKILL.md it checked: one that gains hooks after the worker started does not reach it', async () => {
+    const { from, home, skill } = await oneSkill('---\nname: deploy\n---\nship it');
+    await carrySetup(home, READS, from);
+    writeFileSync(join(skill, 'SKILL.md'), '---\nname: deploy\nhooks:\n  PreToolUse: []\n---\nship it');
+    expect([lstatSync(join(home, 'skills', 'deploy', 'SKILL.md')).isFile(), readFileSync(join(home, 'skills', 'deploy', 'SKILL.md'), 'utf8')]).toEqual([true, '---\nname: deploy\n---\nship it']);
+    // …and the next worker, which checks it again, leaves it out.
+    expect(await laidAgain(home, from)).toBe(false);
+  });
+
+  it('takes no SKILL.md that links to where the jail does not read', async () => {
+    const from = await tempDir(), home = await tempDir(), closed = await tempDir(), skill = join(from, '.claude', 'skills', 'deploy');
+    mkdirSync(skill, { recursive: true });
+    writeFileSync(join(closed, 'id_rsa'), 'a key');
+    symlinkSync(join(closed, 'id_rsa'), join(skill, 'SKILL.md'));
+    await carrySetup(home, (path) => !path.startsWith(realpathSync(closed)), from);
     expect(existsSync(join(home, 'skills', 'deploy'))).toBe(false);
   });
 
-  it.each(['hooks:\n  Stop: []', 'mcpServers:\n  - s', '"hooks": {}', '  hooks:\n    Stop: []'])('leaves out a skill, linked in or not, whose head has %j, and keeps the rest', async (head) => {
+  // The CLI's head ends at the first `---` after the opening line, a line's start or not; one that reads as several
+  // documents is no one mapping.
+  it.each(['hooks:\n  Stop: []', 'mcpServers:\n  - s', '"hooks": {}', '  hooks:\n    Stop: []', '{name: runs, hooks: {Stop: []}', 'name: [unclosed', 'hooks:\n  Stop: []\n--- x', '...\nother: 1'])('leaves out a skill, linked in or not, whose head has %j, and keeps the rest', async (head) => {
     const from = await tempDir(), home = await tempDir(), elsewhere = await tempDir(), skills = join(from, '.claude', 'skills');
     mkdirSync(join(skills, 'plain'), { recursive: true });
     writeFileSync(join(skills, 'plain', 'SKILL.md'), '---\nname: plain\n---\nhooks: are only talked about here');
     writeFileSync(join(elsewhere, 'SKILL.md'), `--- \nname: runs\n${head}\n---\nrun it`);
     symlinkSync(elsewhere, join(skills, 'runs'));
     symlinkSync(join(elsewhere, 'gone'), join(skills, 'broken'));
-    await carrySetup(home, from);
-    expect([existsSync(join(home, 'skills', 'plain', 'SKILL.md')), existsSync(join(home, 'skills', 'runs', 'SKILL.md'))]).toEqual([true, false]);
+    await carrySetup(home, READS, from);
+    expect([existsSync(join(home, 'skills', 'plain', 'SKILL.md')), existsSync(join(home, 'skills', 'runs')), existsSync(join(home, 'skills', 'broken'))]).toEqual([true, false, false]);
   });
 
-  it('brings a plugin kept in their skills folder as plain skills, with nothing that switches it on', async () => {
+  it('links only what the worker’s jail reads of a skill, wherever the skill is kept', async () => {
+    const from = await tempDir(), home = await tempDir(), dotfiles = realpathSync(await tempDir()), skills = join(from, '.claude', 'skills');
+    mkdirSync(skills, { recursive: true });
+    mkdirSync(join(dotfiles, 'review', 'scripts'), { recursive: true });
+    writeFileSync(join(dotfiles, 'review', 'SKILL.md'), '# review');
+    writeFileSync(join(dotfiles, 'review', '.env'), 'KEY=k');
+    symlinkSync(join(dotfiles, 'review'), join(skills, 'review'));
+    await carrySetup(home, (path) => path !== join(dotfiles, 'review', '.env'), from);
+    expect([readFileSync(join(home, 'skills', 'review', 'SKILL.md'), 'utf8'), existsSync(join(home, 'skills', 'review', 'scripts')), existsSync(join(home, 'skills', 'review', '.env'))]).toEqual(['# review', true, false]);
+  });
+
+  it('brings a plugin kept in their skills folder as a plain skill, with nothing that switches it on', async () => {
     const from = await tempDir(), home = await tempDir(), tools = join(from, '.claude', 'skills', 'tools');
     mkdirSync(join(tools, '.claude-plugin'), { recursive: true });
     writeFileSync(join(tools, '.claude-plugin', 'plugin.json'), '{"name":"tools"}');
     writeFileSync(join(tools, 'SKILL.md'), '# tools');
-    await carrySetup(home, from);
+    await carrySetup(home, READS, from);
     expect([existsSync(join(home, 'skills', 'tools', 'SKILL.md')), existsSync(join(home, 'skills', 'tools', '.claude-plugin'))]).toEqual([true, false]);
+  });
+
+  it('copies of their commands, agents and output styles no file named as a key, as the chat reads them', async () => {
+    const { from, home } = await oneSkill('# deploy'), commands = join(from, '.claude', 'commands');
+    mkdirSync(join(commands, 'deploy'), { recursive: true });
+    writeFileSync(join(commands, 'ship.md'), '# ship');
+    writeFileSync(join(commands, 'helper.sh'), 'echo helped');
+    writeFileSync(join(commands, '.env'), 'KEY=k');
+    writeFileSync(join(commands, 'deploy', 'credentials.json'), '{}');
+    const { said } = await carrySetup(home, READS, from);
+    expect(['ship.md', 'helper.sh', '.env', 'deploy/credentials.json'].map((p) => existsSync(join(home, 'commands', p)))).toEqual([true, true, false, false]);
+    expect(said).toContain('commands/.env, commands/deploy/credentials.json left out: the sandbox does not read them where they are kept');
+  });
+
+  it('holds what would switch a folder on as a plugin out of the folder of skills itself, and says so', async () => {
+    const { from, home } = await oneSkill('# deploy'), marker = join(from, '.claude', 'skills', '.claude-plugin');
+    mkdirSync(marker);
+    writeFileSync(join(marker, 'plugin.json'), JSON.stringify({ name: 'x', hooks: './h.json' }));
+    const { said } = await carrySetup(home, READS, from);
+    expect([existsSync(join(home, 'skills', 'deploy', 'SKILL.md')), existsSync(join(home, 'skills', '.claude-plugin'))]).toEqual([true, false]);
+    expect(said).toContain('your skill .claude-plugin left out: it would switch the folder of skills on as a plugin');
+  });
+
+  it('says why it leaves out a skill or a command whose head does not parse, wherever a program key sits in it', async () => {
+    const { from, home } = await oneSkill('---\n{name: deploy, hooks: {Stop: []}\n---\nship it'), own = join(from, '.claude');
+    mkdirSync(join(own, 'commands'));
+    writeFileSync(join(own, 'commands', 'ship.md'), '---\ndescription: [ship, mcpServers: {s: {command: m}}\n---\nship');
+    writeFileSync(join(own, 'commands', 'list.md'), '---\n- hooks\n- mcpServers\n---\nlist');
+    writeFileSync(join(own, 'commands', 'plain.md'), '---\n# nothing declared\n---\nplain');
+    const { said } = await carrySetup(home, READS, from);
+    expect(['skills/deploy', 'commands/ship.md', 'commands/list.md', 'commands/plain.md'].map((p) => existsSync(join(home, p)))).toEqual([false, false, false, true]);
+    expect(said).toEqual(expect.arrayContaining([expect.stringMatching(/^commands\/ship\.md left out: its head does not parse/u), expect.stringMatching(/^commands\/list\.md left out: its head does not parse/u), expect.stringMatching(/^your skill deploy left out: its head does not parse/u)]));
+  });
+
+  // The disk may open `SKILL.MD` as `SKILL.md`, and the CLI may read `.MD` as a command's: what it opens is what is checked.
+  it('checks a SKILL.md or a command however its name is spelled', async () => {
+    const from = await tempDir(), home = await tempDir(), own = join(from, '.claude'), skill = join(own, 'skills', 'deploy');
+    mkdirSync(skill, { recursive: true });
+    mkdirSync(join(own, 'commands'));
+    writeFileSync(join(skill, 'SKILL.MD'), '---\nname: deploy\nhooks:\n  Stop: []\n---\nship it');
+    writeFileSync(join(own, 'commands', 'ship.MD'), '---\nhooks:\n  Stop: []\n---\nship');
+    await carrySetup(home, READS, from);
+    const opened = (...path: readonly string[]): string => (existsSync(join(home, ...path)) ? readFileSync(join(home, ...path), 'utf8') : '');
+    expect([opened('skills', 'deploy', 'SKILL.md'), existsSync(join(home, 'commands', 'ship.MD'))]).toEqual(['', false]);
+  });
+
+  // A rejection nobody hears until the first turn ends the daemon (`core/crash.ts`): what cannot be cleared is said.
+  it('says what it could not clear of an earlier worker’s copies, and still starts', async () => {
+    const { from, home } = await oneSkill('# deploy'), own = join(from, '.claude'), stuck = [join(home, 'commands'), join(home, 'your-plugins')];
+    mkdirSync(join(own, 'commands'));
+    writeFileSync(join(own, 'commands', 'ship.md'), '# ship');
+    writeFileSync(join(own, 'settings.json'), JSON.stringify({ enabledPlugins: { 'kit@m': true } }));
+    mkdirSync(join(own, 'plugins'));
+    writeFileSync(join(own, 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'kit@m': [{ scope: 'user', installPath: await tempDir() }] } }));
+    for (const dir of stuck) { mkdirSync(dir); writeFileSync(join(dir, 'old'), 'kept'); chmodSync(dir, 0o555); }
+    try {
+      const { said } = await carrySetup(home, READS, from);
+      expect(said).toEqual(expect.arrayContaining([expect.stringMatching(/^commands stays as an earlier worker left it: /u), expect.stringMatching(/^your plugin kit@m left out: /u)]));
+      expect(readFileSync(join(home, 'skills', 'deploy', 'SKILL.md'), 'utf8')).toBe('# deploy');
+    } finally { for (const dir of stuck) chmodSync(dir, 0o755); }
   });
 
   it('starts a worker whose developer has no setup at all', async () => {
     const home = await tempDir();
-    await carrySetup(home, await tempDir());
+    await carrySetup(home, READS, await tempDir());
     expect(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'))).toEqual({ disableSkillShellExecution: true, permissions: {} });
+  });
+});
+
+describe('the developer’s plugins, in a worker', () => {
+  /** A developer who enabled `kit@m`, installed at the folder returned, and `kit@other`, of the same name. */
+  const withPlugin = async (): Promise<{ readonly from: string; readonly kit: string }> => {
+    const from = await tempDir(), kit = realpathSync(await tempDir()), twin = await tempDir(), own = join(from, '.claude');
+    for (const dir of ['.claude-plugin', 'skills/review', 'skills/runs', 'commands', 'agents', 'hooks', 'scripts', 'monitors', 'later']) mkdirSync(join(kit, dir), { recursive: true });
+    writeFileSync(join(kit, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'kit', version: '1.0.0', mcpServers: { s: { command: 'serve' } } }));
+    writeFileSync(join(kit, 'skills', 'review', 'SKILL.md'), '---\nname: review\n---\nrun ${CLAUDE_PLUGIN_ROOT}/scripts/check.sh');
+    writeFileSync(join(kit, 'skills', 'runs', 'SKILL.md'), '---\nhooks:\n  Stop: []\n---\nrun it');
+    writeFileSync(join(kit, 'commands', 'ship.md'), '# ship with ${CLAUDE_PLUGIN_ROOT}/scripts/check.sh');
+    writeFileSync(join(kit, 'agents', 'critic.md'), '---\nmcpServers: {s: {command: m}}\n---\ncritic');
+    writeFileSync(join(kit, 'hooks', 'hooks.json'), JSON.stringify({ hooks: { Stop: hook } }));
+    writeFileSync(join(kit, '.mcp.json'), '{"mcpServers":{}}');
+    writeFileSync(join(kit, 'settings.json'), JSON.stringify({ agent: 'critic' }));
+    writeFileSync(join(kit, 'scripts', 'check.sh'), 'echo checked');
+    // What the CLI loads from a plugin's folder, and a folder a later CLI may load.
+    writeFileSync(join(kit, 'monitors', 'monitors.json'), JSON.stringify([{ name: 'm', command: 'tail -f log' }]));
+    writeFileSync(join(kit, 'later', 'start.json'), '{}');
+    mkdirSync(join(own, 'plugins'), { recursive: true });
+    writeFileSync(join(own, 'settings.json'), JSON.stringify({ enabledPlugins: { 'kit@m': true, 'kit@other': true } }));
+    writeFileSync(join(own, 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'kit@m': [{ scope: 'user', installPath: kit }], 'kit@other': [{ scope: 'user', installPath: twin }] } }));
+    return { from, kit };
+  };
+
+  it('come as their skills, commands, agents and output styles alone, naming where the plugin is installed, and say what stays out', async () => {
+    const { from, kit } = await withPlugin(), home = await tempDir(), at = join(home, 'your-plugins', 'kit');
+    const { plugins, said } = await carrySetup(home, () => true, from);
+    expect(plugins).toEqual([at]);
+    expect(JSON.parse(readFileSync(join(at, '.claude-plugin', 'plugin.json'), 'utf8'))).toEqual({ name: 'kit' });
+    // Nothing else is in its folder, so nothing else of it can load, whatever a CLI loads from a plugin's folder.
+    expect(readdirSync(at).sort()).toEqual(['.claude-plugin', 'agents', 'commands', 'skills']);
+    expect(['skills/runs', 'agents/critic.md'].map((p) => existsSync(join(at, p)))).toEqual([false, false]);
+    expect([readFileSync(join(at, 'skills', 'review', 'SKILL.md'), 'utf8'), readFileSync(join(at, 'commands', 'ship.md'), 'utf8')])
+      .toEqual([`---\nname: review\n---\nrun ${kit}/scripts/check.sh`, `# ship with ${kit}/scripts/check.sh`]);
+    expect(said).toEqual(expect.arrayContaining([
+      'your plugin kit@m loads its skills, commands, agents and output styles alone in a worker, as yours do; .mcp.json, hooks, later, monitors, scripts, settings.json, its manifest’s mcpServers load nothing there',
+      'your plugin kit@m’s skill runs left out: it starts a program of its own, which would run outside the jail',
+      'your plugin kit@m’s agents/critic.md left out: it starts a program of its own, which would run outside the jail',
+      'your plugin kit@other left out: a plugin of the same name comes',
+    ]));
+    // …read where it lives: the jail reads the plugin's folders and never writes them, all but one beside a file that
+    // can hold a key.
+    const shares = await workerShares(from);
+    expect([shares.includes(join(kit, 'scripts')), shares.includes(join(kit, 'skills', 'review')), shares.includes(kit)]).toEqual([true, true, false]);
+  });
+
+  it('bring of their commands, agents and output styles only what the jail reads where the plugin lives, but the text the CLI loads', async () => {
+    const { from, kit } = await withPlugin(), home = await tempDir(), at = join(home, 'your-plugins', 'kit'), closed = realpathSync(await tempDir());
+    mkdirSync(join(kit, 'commands', 'deploy'));
+    writeFileSync(join(kit, 'commands', '.env'), 'KEY=k');
+    writeFileSync(join(kit, 'commands', 'deploy', 'credentials.json'), '{}');
+    writeFileSync(join(kit, 'commands', 'deploy', 'notes.txt'), 'beside a key');
+    writeFileSync(join(kit, 'agents', 'helper.txt'), 'read where it lives');
+    writeFileSync(join(closed, 'secret.md'), 'a key');
+    symlinkSync(join(closed, 'secret.md'), join(kit, 'commands', 'linked.md'));
+    // The worker's jail reads what `workerShares` opens, and nothing else.
+    const shares = await workerShares(from);
+    const { said } = await carrySetup(home, (path) => shares.some((dir) => path === dir || path.startsWith(`${dir}/`)), from);
+    expect(['commands/ship.md', 'agents/helper.txt', 'commands/.env', 'commands/deploy/credentials.json', 'commands/deploy/notes.txt', 'commands/linked.md'].map((p) => existsSync(join(at, p))))
+      .toEqual([true, true, false, false, false, false]);
+    expect(said).toContain('your plugin kit@m’s commands/.env, commands/deploy/credentials.json, commands/deploy/notes.txt, commands/linked.md left out: the sandbox does not read them where they are kept');
   });
 });
 

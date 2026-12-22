@@ -1,33 +1,44 @@
 import { describe, expect, it } from 'vitest';
 import { err } from '../core/result.js';
 import { saying } from './fixture.js';
-import { changesTheWorld, irreversible } from './simulate.js';
+import { changesTheSite, consequenceOf, pressChanges } from './simulate.js';
+import { declaredOf } from './steps.js';
+import { paymentReach, worldChangeReach } from '../workers/describe.js';
 import { validate, type Evidence } from './validate.js';
 
 const evidence = (over: Partial<Evidence> = {}): Evidence => ({ goal: 'add milk', kind: 'do', facts: ['idle'], where: 'https://app.example/', tree: 'button "Add" [e1]', text: 'milk', steps: ['click e1'], ...over });
 
-describe('irreversible', () => {
+describe('what a press does, as its model declared it', () => {
   const SITE = 'https://app.example/';
-  it('reads the words that change the world off the element\'s line, for a press only', () => {
-    expect(irreversible({ step: 'click', ref: 'e1' }, 'button "Delete account" [e1]', SITE)).toBe(true);
-    expect(irreversible({ step: 'key', text: 'Enter' }, 'button "Pay now" [e1]', SITE)).toBe(true);
-    expect(irreversible({ step: 'click', ref: 'e1' }, 'button "Save" [e1]', SITE)).toBe(false);
-    expect(irreversible({ step: 'type', ref: 'e1', text: 'delete' }, 'textbox "Delete" [e1]', SITE)).toBe(false);
-    expect(irreversible({ step: 'click', ref: 'e1' }, null, SITE)).toBe(false);
-    // A hover presses nothing (T41): never irreversible, whatever it is over.
-    expect(irreversible({ step: 'hover', ref: 'e1' }, 'button "Delete account" [e1]', SITE)).toBe(false);
+  it('reads the declared field of a press, never its words: a press with none, or one no value names, is a change', () => {
+    const at = { where: SITE, pays: false };
+    expect(pressChanges({ step: 'click', ref: 'e1', does: 'reads' }, at)).toBe(false);
+    expect(pressChanges({ step: 'click', ref: 'e1', does: 'changes' }, at)).toBe(true);
+    expect(pressChanges({ step: 'tap', ref: 'e1', does: 'pays' }, at)).toBe(true);
+    expect(pressChanges({ step: 'click', ref: 'e1' }, at)).toBe(true);
+    expect(pressChanges({ step: 'key', text: 'Tab' }, at)).toBe(true);
+    expect(pressChanges({ step: 'code', js: 'return 1' }, at)).toBe(true);
+    expect(declaredOf({ does: 'spends' })).toBe('changes');
+    // A press the page read as submitting a payment field changes the site whatever was declared.
+    expect(pressChanges({ step: 'click', ref: 'e1', does: 'reads' }, { where: SITE, pays: true })).toBe(true);
+    // A hover or a type presses nothing: never, whatever it declares.
+    expect(pressChanges({ step: 'hover', ref: 'e1' }, at)).toBe(false);
+    expect(pressChanges({ step: 'type', ref: 'e1', text: 'delete' }, at)).toBe(false);
   });
 
-  it('on this machine nothing is irreversible: a Delete on a loopback page is the task\'s own app (task #81)', () => {
+  it('a press declared to pay, or one that submits a payment field, is money; any other change is a decision', () => {
+    expect(consequenceOf({ does: 'pays', pays: false }).reach('https://shop.example')).toBe(paymentReach('https://shop.example'));
+    expect(consequenceOf({ does: 'reads', pays: true }).reach('https://shop.example')).toBe(paymentReach('https://shop.example'));
+    expect(consequenceOf({ does: 'changes', pays: false }).reach('https://shop.example')).toBe(worldChangeReach('https://shop.example'));
+  });
+
+  it('on this machine nothing changes a site: a press on a loopback page is the task\'s own app (task #81)', () => {
     for (const where of ['http://localhost:61570/', 'http://127.0.0.1:3000/todos', 'http://[::1]:8080/']) {
-      expect(changesTheWorld(where, 'button "Delete" [e1]')).toBe(false);
-      expect(changesTheWorld(where, 'button "Pay now" [e1]')).toBe(false);
+      expect(changesTheSite({ does: 'changes', where, pays: false })).toBe(false);
+      expect(changesTheSite({ does: 'pays', where, pays: true })).toBe(false);
     }
-    expect(changesTheWorld('https://github.com/x/y/settings', 'button "Delete this repository" [e1]')).toBe(true);
-    // Words the money floor reads and the irreversible list does not are still a world change on a real site.
-    expect(changesTheWorld('https://shop.example/', 'button "Charge my card" [e1]')).toBe(true);
     // Not a URL at all — an app on a phone — is not this machine.
-    expect(changesTheWorld('com.example.app', 'button "Delete" [e1]')).toBe(true);
+    expect(changesTheSite({ does: 'changes', where: 'com.example.app', pays: false })).toBe(true);
   });
 });
 

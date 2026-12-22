@@ -139,3 +139,14 @@ export const residentOf = async (dir: string): Promise<number | null> => {
   const counted = new Map(roots.flatMap((r) => [r, ...treeUnder(table, r.pid)]).map((p) => [p.pid, p]));
   return bytesOf([...counted.values()]);
 };
+
+/** `dir`'s weight (`residentOf`) heard once `afterMs` has passed, where something there weighs anything. The timer is
+ *  kept in `timers` until it fires, so its owner can clear it on close, and never holds the process open. */
+export const weighAfter = (o: { readonly timers: Set<NodeJS.Timeout>; readonly afterMs: number; readonly dir: string }, heard: (bytes: number) => void): void => {
+  const timer = setTimeout(() => {
+    o.timers.delete(timer);
+    void residentOf(o.dir).then((bytes) => { if (bytes !== null && bytes > 0) heard(bytes); });
+  }, o.afterMs);
+  timer.unref();
+  o.timers.add(timer);
+};

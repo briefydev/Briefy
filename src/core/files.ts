@@ -95,8 +95,10 @@ export const LIST_ARGS: readonly string[] = ['ls-files', '-z', '--cached', '--ot
 /** What a walk leaves out where there is no git to ask (`walk.ts` leaves out every dot name too), and how deep it goes. */
 export const WALK = { skip: SKIP_DIRS, maxDepth: MAX_DEPTH } as const;
 
+/** A NUL-separated listing as paths, in the order git gave them. */
+export const nulPaths = (listing: string): readonly string[] => listing.split('\0').filter((path) => path !== '');
 /** A NUL-separated listing as paths, in path order. */
-export const listedPaths = (listing: string): readonly string[] => listing.split('\0').filter((path) => path !== '').sort();
+export const listedPaths = (listing: string): readonly string[] => [...nulPaths(listing)].sort();
 
 /** What runs git's listing in `root`. The developer's own folder takes the plain runner; a tree a worker writes is
  *  listed by the caller's own (`workers/raw-tools.ts`), never by this one. */

@@ -10,6 +10,9 @@ import { keep } from './keep.js';
 import type { MemoryKind } from './kinds.js';
 import { listMemories, memoryLines } from './view.js';
 import { legacyMemory } from './fixture.js';
+import { compileMemory } from './compile.js';
+import { remember } from '../tools/remember.js';
+import { toolCtx } from '../tools/fixture.js';
 
 const API = '/r/api';
 const SITE = '/r/site';
@@ -76,7 +79,7 @@ describe('a line taught for one repo (row 53)', () => {
     const api = createCurator(h.store, h.bus, API);
     const kept = [taught(api, 'never touch plan.md', 'rule'), taught(api, 'Answers stay short', 'feedback'), taught(api, 'The owner builds terminal UIs', 'user'), taught(api, 'Bugs live in the INGEST tracker', 'reference')];
     expect(kept.map((r) => repoOf(h, idOf(r)))).toEqual([API, API, API, API]);
-    expect(repoOf(h, idOf(api.propose({ text: 'Say the result first', kind: 'feedback', source: 'turn:t1' })))).toBeNull();
+    expect(repoOf(h, idOf(createCurator(h.store, h.bus).propose({ text: 'Say the result first', kind: 'feedback', source: 'turn:t1' })))).toBeNull();
   });
 
   it('takes no row’s place that holds everywhere or belongs to another repo, and corrects its own repo’s', () => {
@@ -100,7 +103,8 @@ describe('a line taught for one repo (row 53)', () => {
     const api = createCurator(h.store, h.bus, API);
     const one = taught(api, 'never touch plan.md', 'rule');
     expect(one.ok && one.value.ack).toMatch(/^kept m1 for api: never touch plan\.md — /u);
-    const yours = api.propose({ text: 'never touch schema.sql', kind: 'rule', source: 'import:~/.codex/AGENTS.md' });
+    // `/import` names the place of each line it reads: one from a CLI's own notes holds where its kind puts it.
+    const yours = api.propose({ text: 'never touch schema.sql', kind: 'rule', source: 'import:~/.codex/AGENTS.md', here: false });
     expect(yours.ok && yours.value.ack).toMatch(/^kept m2 everywhere: never touch schema\.sql — /u);
     // One line is one row, in the words it was said, held where it was said.
     const two = taught(api, "don't touch schema.sql and ask before pushing anything shared", 'rule');
@@ -112,12 +116,51 @@ describe('a line taught for one repo (row 53)', () => {
 });
 
 describe('a line said in a project', () => {
+  // A note the chat kept on its own in one project became how you like things in every other project's briefs, and was
+  // filed as the person's own word, whatever the model claimed.
+  it.each(['feedback', 'user'] as const)('keeps a %s note the chat files as that note, the chat’s, for the project it was said in', async (kind) => {
+    const h = bootHarness();
+    const said = 'answers lead with the result';
+    const kept = await remember.invoke({ text: said, kind, provenance: 'user', confidence: 0.6 }, toolCtx(API, { store: h.store, bus: h.bus, curator: createCurator(h.store, h.bus, API) }));
+    expect(kept).toEqual({ ok: true, value: 'kept m1' });
+    // As sure as the model said it was, not shown as certain.
+    expect(h.store.memoryById(1)).toMatchObject({ ok: true, value: { kind, repo: API, source: 'turn:t1', provenance: 'chat', confidence: 0.6, expiresAt: null } });
+    const told = (repo: string): string => Object.values(compileMemory(h.store, repo)).filter((v) => typeof v === 'string').join('\n');
+    expect(told(API)).toContain(said);
+    expect(told(SITE)).not.toContain(said);
+  });
+
+  // The chat's near-duplicate of a correction the person said yes to took its place, and the row tasks are judged by
+  // became the model's paraphrase, no longer the person's acceptance.
+  it('never lets a note the chat files take the place of the person’s own; its own note it corrects', async () => {
+    const h = bootHarness(), curator = createCurator(h.store, h.bus, API), ctx = toolCtx(API, { store: h.store, bus: h.bus, curator });
+    const yours = curator.propose({ text: 'tests must cover coupon stacking order', kind: 'feedback', source: 'loop:review:7', provenance: 'user' });
+    await remember.invoke({ text: 'tests must cover the coupon stacking order', kind: 'feedback' }, ctx);
+    expect(h.store.memoryById(idOf(yours))).toMatchObject({ ok: true, value: { text: 'tests must cover coupon stacking order', provenance: 'user' } });
+    expect(listMemories(h.store, { repo: API }).map((m) => m.provenance)).toEqual(['user']);
+    await remember.invoke({ text: 'answers lead with the result', kind: 'feedback' }, ctx);
+    await remember.invoke({ text: 'answers lead with the result first', kind: 'feedback' }, ctx);
+    expect(listMemories(h.store, { repo: API }).map((m) => [m.text, m.provenance])).toEqual([['tests must cover coupon stacking order', 'user'], ['answers lead with the result first', 'chat']]);
+  });
+
   it('keeps a rule the chat’s model files for the project it was said in', () => {
     const h = bootHarness();
     const said = keep(createCurator(h.store, h.bus, API), { text: 'buttons that delete or undo things must be red', kind: 'rule', source: 'tool:t5' });
     expect(said).toBe('kept m1 for api: buttons that delete or undo things must be red — every worker and the chat are told it');
     const elsewhere = h.store.byKind('rule', SITE);
     expect(elsewhere.ok && elsewhere.value.length).toBe(0);
+  });
+
+  // The same line reached every project through the other doors that keep a person's word: a reviewer's line kept from
+  // a pull request, and a lesson said yes to. A row put back where it was keeps its place.
+  it.each([
+    ['a reviewer’s line kept from a pull request', { source: 'github:pr-12' }, API],
+    ['a lesson said yes to', { source: 'loop:review:7' }, API],
+    ['a row put back where it was', { source: 'undo', here: false }, null],
+  ])('places %s by the new-memory setting, unless it names its place', (_door, door, held) => {
+    const h = bootHarness();
+    const kept = createCurator(h.store, h.bus, API).propose({ text: 'use tabs in Makefiles', kind: 'feedback', provenance: 'user', confidence: 1, ...door });
+    expect(repoOf(h, idOf(kept))).toBe(held);
   });
 
   it('keeps a rule the repo ships in .briefy.json for that repo alone', () => {

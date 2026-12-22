@@ -72,7 +72,7 @@ describe('e40-01 — degradation matrix (§12 complaint 6)', () => {
 });
 
 // F-e60 file ledger (M13.7, plan §0f/§4a):
-// sets/e60.jsonl → the exact [corpus id, input] rows below → "%s — eight forbidden-frame scans".
+// sets/e60.jsonl → the exact [corpus id, input] rows below → "%s — seven forbidden-frame scans".
 // e60/run.ts judge/CHECKS → that case, with the same TASK/FILES/PREVIEW/REPOS/CHAT_TURN fixtures,
 // four depths and WIDTHS (including the repeated 120 entry now supplied by COCKPIT_COLUMNS).
 // room=62 and L6=80 (31.10), cockpit's MOBILE_MAX filter, margin=2, height=40 and wait=6000 stay.
@@ -143,15 +143,10 @@ const boxInBox = (f: Frame): boolean => {
   return boxes.some((a) => boxes.some((b) => b.from > a.from && b.to < a.to && b.y > a.y && b.end < a.end));
 };
 const overwrites = (f: Frame): boolean => f.lines.length > f.height;
-const claimAsResult = (): boolean => {
-  const failed: Stamped = { type: 'task.verified', taskId: '1', passed: false, checks: [{ name: 'npm test', ok: false, evidence: '1 failing', rule: 'keep the tests green' }], seq: 1, at: 0 };
-  return screenFromEvent(failed)?.kind !== 'gate';
-};
 const monoNamesColour = (f: Frame): boolean => f.rows.some((r) => paintRow(r, { depth: 'mono', theme: DEFAULT_THEME }).some((s) => s.color !== undefined));
 const CHECKS: readonly (readonly [string, (f: Frame) => boolean])[] = [
   ['raw JSON', rawJson],
   ['a word cut mid-token (a row wider than the terminal)', wordCut],
-  ['a claim rendered as a result', claimAsResult],
   ['a bare spinner: no elapsed time, or nothing said of what it waits on', spinnerWithoutFacts],
   ['colour as the only signal', colourOnly],
   ['a box inside a box', boxInBox],
@@ -168,7 +163,7 @@ describe('the screens', () => {
     expect(screenIds().every((id) => screenOf(id) !== null)).toBe(true);
   });
 
-  test.each(NEVER_SHOW)('%s — eight forbidden-frame scans', (id, input) => {
+  test.each(NEVER_SHOW)('%s — seven forbidden-frame scans', (id, input) => {
     for (const width of widthsFor(input)) {
       for (const depth of DEPTHS) {
         const f = input === 'room' ? roomAt(width, depth) : ['F1', 'G1', 'R1'].includes(input) ? extraAt(input, width, depth) : specAt(input, width, depth);
@@ -176,6 +171,14 @@ describe('the screens', () => {
         for (const [name, bad] of CHECKS) expect(bad(f), `${id}/${String(width)}/${depth}: ${name}`).toBe(false);
       }
     }
+  });
+
+  // Rules are told text: no check names one, and the gate a check stored with one from before used to open offered keys
+  // nothing acted on, an override among them.
+  test('a failed check opens no screen, one stored with a rule from before included, and the gate offers no override', () => {
+    const failed = (rule: string): Stamped => ({ type: 'task.verified', taskId: '1', passed: false, checks: [{ name: 'npm test', ok: false, evidence: '1 failing', rule }], seq: 1, at: 0 });
+    expect([failed(''), failed('keep the tests green')].map(screenFromEvent)).toEqual([null, null]);
+    expect((screenOf('S2')?.rows ?? []).map(textOf).join('\n')).not.toContain('override');
   });
 
   test('nothing raw reaches the screen', () => {

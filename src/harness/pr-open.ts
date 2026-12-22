@@ -146,7 +146,7 @@ const ready = async (d: PrDeps, repo: string, row: Branched, base: string): Prom
 /** A branch pushed where no PR can be opened, once the push is allowed: the push alone, and why there is no pull
  *  request, said plainly. */
 const pushOnly = async (d: PrDeps, repo: string, row: Branched, at: { readonly origin: string; readonly why: string }): Promise<Result<string, string>> => {
-  const head = row.named ?? row.branch, tip = await verifiedTip(d.store, repo, { workId: row.id, branch: row.branch });
+  const head = row.named ?? row.branch, tip = await verifiedTip(d.store, repo, { workId: row.id, branch: row.branch, remote: at.origin });
   if (!tip.ok) return tip;
   const pushed = await git(repo, ['push', at.origin, `${tip.value.sha}:refs/heads/${head}`]);
   if (!pushed.ok) return err(`push failed: ${pushed.error}`);

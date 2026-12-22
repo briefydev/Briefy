@@ -75,8 +75,10 @@ const claudeBinaryTransport = (
 });
 
 // Reuse the SDK plan override; the installed CLI keeps its own login and profile.
-const installedTransport = claudeBinaryTransport((bin, args, cwd, signal) =>
-  spawn(bin, [...args], { cwd, env: { ...process.env, ...ON_THE_PLAN }, stdio: ['pipe', 'pipe', 'pipe'], signal, killSignal: 'SIGKILL' }));
+/** The installed CLI, started with `env` over the plan's environment as it starts: the prefix its commands run through. */
+export const installedWith = (env: () => Readonly<Record<string, string>>): Transport => claudeBinaryTransport((bin, args, cwd, signal) =>
+  spawn(bin, [...args], { cwd, env: { ...process.env, ...ON_THE_PLAN, ...env() }, stdio: ['pipe', 'pipe', 'pipe'], signal, killSignal: 'SIGKILL' }));
+const installedTransport = installedWith(() => ({}));
 
 /** Keep the worker's custom spawn, environment and command jail on the shared transport seam. */
 export const claudeWorkerTransport = (options: Pick<SdkOptions, 'spawnClaudeCodeProcess' | 'env'>): Transport => claudeBinaryTransport((bin, args, cwd, signal) => {

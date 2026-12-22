@@ -6,13 +6,12 @@
 import { BUDGET, WORKER } from '../core/budgets.js';
 import { namedIn } from '../workers/describe.js';
 import { hostsIn, isLoopback } from '../core/hosts.js';
-import { movesMoney } from '../core/money.js';
 import { spliced } from './shell-scan.js';
 import { OPENS, optionsOf, piecesOf, type Piece } from '../core/shell-pieces.js';
 import { asRun } from '../core/shell-as-run.js';
 import { ENV_ASSIGN, gitVerbAt, masked, pathWordsOf, stagesOf } from './shell-line.js';
-import { keyVariables } from '../providers/keys.js';
-import { riskOf } from '../core/secrets.js';
+import { keyVariables, secretsKnown } from '../providers/keys.js';
+import { knownIn, riskOf } from '../core/secrets.js';
 import { settingIn } from '../core/setting.js';
 
 /** A floor that fired: what would have happened, and the command that would have let it happen. */
@@ -60,30 +59,26 @@ const ENVIRON = /\/proc\/[^\s/]+\/environ\b/u;
 const SEARCH = new RegExp(String.raw`${START}(?:grep|egrep|fgrep|rg|ag|ack|echo|printf|sed|awk|jq|yq|find|fd|log|diff|blame)(?:\s|$)`, 'u');
 
 /** Where a command starts on a stage the shell's own grammar cut (`stagesOf`, never inside a quote): the stage's start,
- *  and each substitution in it, which runs inside double quotes too. A `|` or `;` in a quoted pattern starts nothing —
- *  `grep -E "foo|op read" src` searched, and read from the raw line it was a read (the review of #277). */
+ *  and each substitution in it, which runs inside double quotes too. A `|` or `;` in a quoted pattern starts nothing. */
 const SUBSTITUTION = /(?<!\\)(?:[$<>]\(|\x60)/gu;
 const commandsIn = (stage: string): readonly string[] => [stage, ...[...stage.matchAll(SUBSTITUTION)].map((m) => stage.slice(m.index + m[0].length))];
 
 /** What a call is about, as a floor has to read it: the fields it names its subject with, else the sentence the
- *  card would have drawn. The same reading the judge's table gets, so the two never disagree about one act. A message
- *  git or `gh` only keeps is no part of it (`asRun`): on 2026-11-15 `-m "stop tracking .env"` on a push read
- *  as `.env` sent, and a URL in a message named the host a permit then lifted the push for. */
+ *  card would have drawn, the reading the judge's table gets. A message git or `gh` only keeps is no part of it (`asRun`). */
 const textOf = (req: Named): string => {
   const named = namedIn(req.input);
   return asRun(named.length > 0 ? named.join(' ') : req.what);
 };
 
-/** The two fields any of this reads: a call's input and the sentence that describes it. Named rather than taken
- *  as a whole `PermissionRequest`, because the **taint** asks the same question of a `worker.tool` event, which
- *  is a different shape carrying the same two facts (§25.66). A function that takes what it reads can be asked
- *  by both without either of them pretending to be the other. */
+/** The two fields any of this reads: a call's input and the sentence that describes it, which a permission request and
+ *  a `worker.tool` event (the taint) both carry. */
 type Named = { readonly input: unknown; readonly what: string };
 
 /** **What a line has read that is a secret**: a variable whose value is a key Briefy holds or a credential by its format
- *  (`keys.ts keyVariables`), read where it stands for its value or printed with the whole environment, or a secret's
- *  file that is there (`there`) and that the line opens, never one it only names (`opened`). A word `there` cannot
- *  settle — a glob — counts, the side to fail on. What a variable is called says nothing: `bun test token` reads none. */
+ *  (`keys.ts keyVariables`), read where it stands for its value or printed with the whole environment, a secret's
+ *  file that is there (`there`) and that the line opens, never one it only names (`opened`), or a value that is a
+ *  secret by where it came from (`keys.ts secretsKnown`) anywhere in the call. A word `there` cannot settle — a glob —
+ *  counts, the side to fail on. What a variable is called says nothing: `bun test token` reads none. */
 export const secretReadIn = (req: Named, there: (path: string) => boolean): string | null => {
   const text = textOf(req), searched = withoutPatterns(text);
   const commands = stagesOf(text).flatMap((s) => commandsIn(s).map((c) => ({ stage: s, c })));
@@ -91,7 +86,7 @@ export const secretReadIn = (req: Named, there: (path: string) => boolean): stri
   const named = keyVariables([...VALUE_READS.flatMap((re) => [...searched.matchAll(re)].flatMap((m) => m[1] ?? [])), ...printed]).at(0);
   const whole = commands.filter(({ stage, c }) => PRINTS_ENV.test(c) || (c === stage && ENVIRON.test(stage) && !SEARCH.test(stage)));
   const all = whole.length > 0 || readsEnviron(text) ? keyVariables().at(0) : undefined;
-  return named ?? all ?? pathWordsOf(opened(searched)).find((w) => riskOf(w) === 'secret' && there(w)) ?? null;
+  return named ?? all ?? pathWordsOf(opened(searched)).find((w) => riskOf(w) === 'secret' && there(w)) ?? knownIn([req.input, req.what], secretsKnown())?.said ?? null;
 };
 
 /** `/proc/…/environ` where a line reads it, never as a search's pattern: told by where the word stands, not its quotes. */
@@ -102,9 +97,6 @@ export const openSite = (text: string): string | null => {
   const hosts = hostsIn(text);
   return hosts.length === 0 ? '' : (hosts.find((h) => !isLoopback(h)) ?? null);
 };
-/** The site a shell line pays at: a word that names one and a payment both, never a word that only talks of money. */
-export const paysAt = (line: string): string | null =>
-  asRun(line).split(/\s+/u).filter(movesMoney).map(openSite).find((h) => h !== null && h !== '') ?? null;
 
 
 /** The programs that take a pattern before their paths. */

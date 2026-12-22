@@ -150,6 +150,9 @@ export type RouteControls = {
    *  process of the route; `commands`, its commands, the agent's own calls leaving directly; `open`, none. Off, none is. */
   readonly egress: 'proxied' | 'commands' | 'open';
 };
+/** What becomes of a line steered into a turn: `taken`, a turn began it, so it is in the session's own transcript;
+ *  `back`, no turn will begin it, and the runner hands it to the next leg. */
+export type SteeredLine = { readonly taken: () => void; readonly back: () => void };
 /** Nothing of a route's running work is Briefy's to control: what a route that drives itself declares. */
 export const NO_CONTROLS: RouteControls = { stop: 'none', steer: 'none', permissions: 'none', usage: 'none', spendCap: 'advisory', confinement: 'none', egress: 'open' };
 /** What each control reads as when a route cannot do it. */
@@ -163,6 +166,8 @@ export const routeCan = (capability: Pick<Capability, 'controls'>, control: keyo
  *  outside its route's range says so on its start line, and where nobody is asked Briefy's own check of the route's
  *  controls is made first (`harness/route-proof.ts`); what it found is said there too, and the task starts. A route with no row spawns no CLI of its own for a task. */
 export type TestedOn = { readonly cli: string; readonly oldest: string; readonly newest: string };
+/** A range as the docs' table and the start line print it: one version, or the oldest to the newest. */
+export const rangeOf = (t: TestedOn): string => (t.oldest === t.newest ? t.oldest : `${t.oldest} to ${t.newest}`);
 export const TESTED_ON: Readonly<Partial<Record<AdapterId, TestedOn>>> = {
   // The driver's floor, its recorded control family replayed in its tests (`claude-binary.ts OLDEST`), to the CLI the
   // 2026-11-15 bench ran this route on: 8 of 8 verified, 2.1.325 the only one its home's `cli-versions.json` asked.
@@ -357,7 +362,7 @@ export type SpawnOptions = {
   /** The developer's code-context servers as they stand at this spawn (`context-servers.ts`); absent is none. */
   readonly context?: readonly ContextServer[];
   /** The folders of the packs this repo declares (`workers/packs.ts`), handed to the CLI the way it takes them:
-   *  plugins, or skills in its home (`codex-skills.ts packSkills`). */
+   *  plugins, or skills in its home (`codex-skills.ts handSkills`). */
   readonly packs?: readonly string[];
   /** Every byte a terminal's program writes, as it writes it: the capture oracle's tape (E159), which records a
    *  vendor CLI as its room sees it. Absent on every spawn but that one. */
@@ -402,10 +407,11 @@ export type WorkerEvent =
   | { readonly type: 'tool'; readonly id: string; readonly name: string; readonly input: unknown; readonly parent: string | null }
   /** What a call gave back, in one line (P1): the pane draws it under the call it belongs to, so a worker's
    *  rendering says what happened and not only what was tried. Only a path that carries tool ids emits it. */
-  | { readonly type: 'result'; readonly id: string; readonly tail: string; readonly ok: boolean; /** …and its last lines (T18 row 2): the block the pane draws under a command, the error a failed call opens on. */ readonly lines: readonly string[]; /** The test run its whole output was (design #286 slice 9), read before its lines were cut. */ readonly tests?: TestRun; /** Only its launch (S136): the call runs on in the background, and its end is a second result. */ readonly background?: true; /** An edit's first changed line, in the file before and after, off the CLI's own patch: the pane numbers its hunk. */ readonly start?: { readonly old: number; readonly new: number } }
+  | { readonly type: 'result'; readonly id: string; readonly tail: string; readonly ok: boolean; /** …and its last lines (T18 row 2): the block the pane draws under a command, the error a failed call opens on. */ readonly lines: readonly string[]; /** The test run its whole output was (design #286 slice 9), read before its lines were cut. */ readonly tests?: TestRun; /** Only its launch (S136): the call runs on in the background, and its end is a second result. */ readonly background?: true; /** An edit's first changed line, in the file before and after, off the CLI's own patch: the pane numbers its hunk. */ readonly start?: { readonly old: number; readonly new: number }; /** A secret by where it came from that its whole output held, named (`filter.ts answerOf`). */ readonly secret?: string }
   /** A picture a call gave back (T18 row 9): the PNG, base64, with its size — drawn under the call in the pane. */
   | { readonly type: 'image'; readonly id: string; readonly png: string; readonly width: number; readonly height: number }
-  /** Vendor output Briefy does not model (`plainly.ts`): its kind and what it carried, shown as a plain row. */
+  /** Vendor output Briefy does not model (`plainly.ts`), or what the worker's setup left out (`setup-said.ts`): its kind
+   *  and what it carried, shown as a plain row. */
   | { readonly type: 'unmodeled'; readonly kind: string; readonly text: string }
   /** contextTokens: the last request's context, when the path exposes it; null means unknown. */
   /** model: what the vendor says actually served the turn — null when it does not say (E13 compares it). */
@@ -416,7 +422,7 @@ export type WorkerEvent =
    *  `claude-stream.ts`) — what the row says `≈` until the turn's `usage` gives the vendor's own figure. */
   | { readonly type: 'context'; readonly contextTokens: number; readonly model: string | null; readonly estimateUsd?: number }
   | { readonly type: 'quota'; readonly status: 'allowed' | 'allowed_warning' | 'rejected'; readonly utilization: number | null; readonly resetsAt: number | null; readonly window: string }
-  | { readonly type: 'output'; readonly output: WorkerOutput; /** `final-message`: a terminal/raw final message, as opposed to SDK or report-tool output, which nothing reads. `prose`: a report written from a worker's words (`report.ts proseReport`), taken only on work left to judge. */ readonly source?: 'final-message' | 'prose' }
+  | { readonly type: 'output'; readonly output: WorkerOutput; /** `final-message`: a terminal/raw final message, as opposed to SDK or report-tool output, which nothing reads. `prose`: a report written from a worker's words (`report.ts proseReport`), taken on work left to judge, or where the answer is the leg's product (`report.ts answersOnly`). */ readonly source?: 'final-message' | 'prose' }
   | { readonly type: 'error'; readonly message: string; /** Bounded protocol metadata only; never agent text. */ readonly diagnostic?: string; /** What failed, why and what to do now, where the worker knows (`core/fault.ts`). */ readonly fault?: Fault };
 
 /** A worker's real terminal (M17 17.2): the grid as it stands, its cursor, and raw keys into it. */
@@ -458,8 +464,9 @@ export type Worker = {
   interrupt(o?: { readonly soft?: true }): Promise<void>;
   /** **A person's line taken into the turn that is running** (`RouteControls.steer`: `mid-turn`), as Claude Code and Codex
    *  take one typed while they work: the turn goes on and answers it. False where no turn took it, and the runner keeps
-   *  it for the next; `back` hands it back where no turn takes it after all. Absent where the route has no way. */
-  readonly steer?: (text: string, back: () => void) => boolean;
+   *  it for the next. Once taken, each line ends in one of `line`'s two: a turn began it, or none will. Absent where the
+   *  route has no way. */
+  readonly steer?: (text: string, line: SteeredLine) => boolean;
   /** **How hard the next turn thinks** (the effort dial, 2026-09-25): set before a leg, on the session that is
    *  already warm, so a spare taken for a small task and one taken for a large one differ without a respawn. Null
    *  asks for the vendor's own default — a model its provider says takes no effort. Absent where the vendor has no
@@ -474,6 +481,9 @@ export type Worker = {
   readonly vendorWait?: () => { readonly model: string | null; readonly since: number } | null;
   /** Last startup step observed by this adapter; absence means diagnostics are unavailable. */
   readonly startup?: () => string | null;
+  /** The leg waits its turn on a local model another conversation holds (`providers/model-turns.ts`): it holds the
+   *  leg's clocks, as a card does, for a wait is not silence. */
+  readonly waitsTurn?: () => boolean;
   /** Native shutdown rejects if remote thread retirement cannot be confirmed. */
   close(): Promise<void>;
   /** The supervised native wrapper already drains this leg and propagates uncertain cleanup. */
@@ -538,6 +548,8 @@ export type RoomNews =
   /** What its CLI says it has left — its context and its plan's windows (task row 115, `room-meter.ts`). */
   | { readonly kind: 'meter'; readonly meter: Meter }
   | { readonly kind: 'exit'; readonly code: number | null; readonly said: string }
+  /** What its home was made ready without (`RoomDoor.prepare`): kept on its row while its CLI runs. */
+  | { readonly kind: 'setup'; readonly said: string }
   /** The daemon's own, never a holder's (scale step 3, `keeper-move.ts`): the room is idle on a holder of an older
    *  protocol — close it there and open it on its session in this daemon's. */
   | { readonly kind: 'move' };
@@ -588,7 +600,9 @@ export type RoomSignIn = { readonly command: string; readonly args: readonly str
 export type RoomDoor = {
   /** Its terminal can be held outside the daemon; custom and embedded doors stay in their caller. */
   readonly resident?: true;
-  readonly prepare?: () => Promise<void>;
+  /** Made ready before it opens, in the room's `home`, as its jail reads (`reads`): your skills, where they live. Returns
+   *  what it left out, and why (`RoomNews` `setup`). */
+  readonly prepare?: (room: { readonly home: string; readonly reads: (path: string) => boolean }) => Promise<readonly string[]>;
   readonly ready: () => Promise<Result<RoomCli, string>>;
   /** Where your own copy of the CLI is, and how it is updated: what the update notice reads (`providers/cli-news.ts`). */
   readonly release?: Omit<CliRelease, 'name'>;
@@ -653,8 +667,10 @@ export type WorkerAdapter = {
    *  (`RoomDoor.held`) — the Codex exec worker's call hook, which every call of its is asked through. */
   readonly held?: (home: string) => readonly HeldHook[];
   /** Folders of yours its CLI's commands read in the jail though a hidden folder holds them, and never write (`jail.ts
-   *  shared`): the scripts your Claude Code hooks run (`worker-setup.ts hookScripts`). Absent for every other adapter. */
-  readonly shares?: (home: string) => readonly string[];
+   *  shared`), found before each spawn (`pool-shared.ts preparedFor`): the scripts your Claude Code hooks run and your
+   *  skills where they live (`worker-setup.ts workerShares`), your Codex skills (`codex-skills.ts codexShares`). Absent
+   *  for every other adapter. */
+  readonly shares?: (home: string) => Promise<readonly string[]>;
   /** Sessions the vendor's own tool left behind for this directory, newest first — what adoption can take over. */
   sessions?(dir: string): Promise<readonly SessionInfo[]>;
   /** Absent where the vendor's CLI cannot host a room yet. */

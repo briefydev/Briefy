@@ -4,7 +4,8 @@ import * as processes from 'node:child_process';
 import { keyAuth, keyIn, keysOf, NOTHING_SIGNED_IN } from './auth.js';
 import { workerFaces } from './index.js';
 import { err, ok, type Result } from '../core/result.js';
-import { apiLimits, cliLogin, cliLoginStatuses, handShellKeys, heardSpent, keyNow, keyRows, KEYS, keysAsked, keysChanged, keysFromSaid, keysHeld, keysHere, keyVariables, keySource, type KeyVendor, keyVendorOf, onKeysChanged, onPlan, parkedWorkers, planBackSaid, sharedKeyFor, specOf, heldFault, spentHold, spentSaid, takeShellKeys, useKeyRing, useSessionPlan } from './keys.js';
+import { apiLimits, cliLogin, cliLoginStatuses, handShellKeys, heardSpent, keyNow, keyRows, KEYS, keysAsked, keysChanged, keysFromSaid, keysHeld, keysHere, keyVariables, secretsHidden, secretsKnown, keySource, type KeyVendor, keyVendorOf, onKeysChanged, onPlan, parkedWorkers, planBackSaid, sharedKeyFor, specOf, heldFault, spentHold, spentSaid, takeShellKeys, useKeyRing, useSessionPlan } from './keys.js';
+import { useKeptOut } from '../core/secrets.js';
 import * as claudeStatus from './claude-status.js';
 import { planOut, plansBack, SPENT_PLAN, SPENT_SPEC } from './openai-fixture.js';
 import { onPlanLimit, planSpent, planTry, USAGE_LIMIT } from './plan-limits.js';
@@ -152,6 +153,16 @@ describe('the key ring', () => {
     expect([keysHeld(), keyVariables(['ANTHROPIC_API_KEY'])]).toEqual([[OPENAI_KEY], []]);
     process.env['ANTHROPIC_API_KEY'] = SHELL_KEY;
     expect([keysHeld(), keyVariables(['ANTHROPIC_API_KEY', 'HOME'])]).toEqual([[SHELL_KEY, OPENAI_KEY], ['ANTHROPIC_API_KEY']]);
+  });
+
+  // A password in the person's words has no format: a value of their environment that no worker is given is hidden by its value.
+  it('hides a held key and a kept-out value of the environment in the person’s words, and leaves the words', () => {
+    process.env['OPENAI_API_KEY'] = '';
+    ring({ 'api-key:openai': OPENAI_KEY });
+    useKeptOut([{ said: 'the value of DB_PASSWORD', value: 'correct-Horse-9-battery-staple' }]);
+    expect(secretsHidden(`use ${OPENAI_KEY} and correct-Horse-9-battery-staple`)).toBe('use [secret hidden] and [secret hidden]');
+    expect(secretsKnown().map((k) => k.said)).toEqual(['a key Briefy holds', 'the value of DB_PASSWORD']);
+    useKeptOut([]);
   });
 
   it('lets your shell win, and says so', () => {

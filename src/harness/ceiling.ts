@@ -39,7 +39,7 @@ const spending = (deps: Dialled, goalId: string, rows: readonly TaskRow[], liste
   if (floor !== null) return { floor, over: `${usd(spentUsd)} of a ${usd(ceiling)} ceiling` };
   if (spentUsd > BUDGET.perGoalUsd && !listed.has(goalId)) {
     listed.add(goalId);
-    deps.bus.emit({ type: 'supervisor.decided', taskId: goalId, what: `paid ${usd(spentUsd)} against a ${usd(ceiling)} budget`, outcome: 'allowed', rule: `/budget raised the ceiling to ${usd(ceiling)} a goal`, lift: '', until: 0, routine: false });
+    deps.bus.emit({ type: 'supervisor.decided', taskId: goalId, what: `paid ${usd(spentUsd)} against a ${usd(ceiling)} budget — /budget raised the ceiling to ${usd(ceiling)} a goal`, outcome: 'allowed', lift: '', until: 0 });
   }
   // **The day is not asked here** —
   // it is the daemon's rather than this goal's, and P14 moved it to the one place every worker passes through,
@@ -62,7 +62,7 @@ type Reached = { readonly floor: Floor; readonly over: string };
 /** The floor reached where nobody is asked: no card, ever. It **parks**, with the default (nothing more is spent), a
  *  deadline, and the digest line naming the command that lifts it. */
 const unattended = (deps: Dialled, goalId: string, o: Reached): boolean => {
-  deps.bus.emit({ type: 'supervisor.decided', taskId: goalId, what: o.floor.would, outcome: 'parked', rule: '', lift: o.floor.lift, until: Date.now() + PARK_MS, routine: false });
+  deps.bus.emit({ type: 'supervisor.decided', taskId: goalId, what: o.floor.would, outcome: 'parked', lift: o.floor.lift, until: Date.now() + PARK_MS });
   park(deps, goalId, `${o.floor.would} — nobody was asked; “${o.floor.lift}” lets it through`);
   return false;
 };

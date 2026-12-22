@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ignoreFor } from './ignore.js';
-import { credentialsHidden, fileHolds, riskOf } from './secrets.js';
+import { credentialsHidden, fileHolds, knownIn, knownSaidHidden, riskOf, secretFiles } from './secrets.js';
 import { tempDir } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
 
@@ -61,9 +61,27 @@ describe('a credential in words someone typed', () => {
     expect(credentialsHidden('use held-value-1 and bun test token', ['held-value-1'])).toBe('use [secret hidden] and bun test token');
   });
 
-  it('hides a model vendor’s sk- key, and leaves a hyphenated name that only starts like one', () => {
-    for (const key of [`sk-proj-${'Ab3'.repeat(20)}`, `sk-ant-api03-${'x9Y'.repeat(30)}`, `sk-${'0f'.repeat(16)}`, 'sk-ZiNIy6AbB7a8tVAYKX-yAQ']) expect(credentialsHidden(`use ${key} now`, []), key).toBe('use [secret hidden] now');
-    expect(credentialsHidden('<div class="sk-folding-cube sk-chasing-dots-wrapper">', [])).toBe('<div class="sk-folding-cube sk-chasing-dots-wrapper">');
+  // Real formats with their length and charset; a word that only starts like a key is none, and a key with no
+  // published format is followed by where it came from instead.
+  it('hides a credential in its vendor’s published format, and leaves a word that only starts like one', () => {
+    const keys = [
+      `sk-ant-api03-${'x9Y-'.repeat(23)}qAA`, `sk-proj-${'Ab3'.repeat(10)}T3BlbkFJ${'Zx9'.repeat(10)}`, `sk-${'a1B2'.repeat(5)}T3BlbkFJ${'c3D4'.repeat(5)}`,
+      `github_pat_${'A1b_'.repeat(20)}xy`, `xoxb-1234567890-0987654321-${'aB3d'.repeat(6)}`, 'AKIAIOSFODNN7EXAMPLE',
+      `sk-ant-oat01-${'Qw3-'.repeat(23)}xAA`, `sk-ant-ort01-${'Qw3_'.repeat(10)}`, `sk-or-v1-${'0f'.repeat(32)}`, `sk-${'0f'.repeat(16)}`,
+    ];
+    for (const key of keys) expect(credentialsHidden(`use ${key} now`, []), key).toBe('use [secret hidden] now');
+    for (const word of ['sk-learn-pipeline-v2', 'sk-folding-cube-2', `sk-${'0f'.repeat(15)}`, 'sk-ant-oat01-short', `sk-ant-api03-${'x9Y'.repeat(30)}`, 'ghp_short1', '<div class="sk-folding-cube sk-chasing-dots-wrapper">']) {
+      expect(credentialsHidden(`use ${word} now`, []), word).toBe(`use ${word} now`);
+    }
+  });
+});
+
+describe('a secret known by where it came from', () => {
+  const known = [{ said: 'the value of DB_PASSWORD', value: 'p@ss/word+9"x!Q-0123' }];
+  it('is followed as it is, percent-encoded in either case of hex, and escaped in a JSON string', () => {
+    const forms = ['p@ss/word+9"x!Q-0123', 'p%40ss%2Fword%2B9%22x!Q-0123', 'p%40ss%2fword%2b9%22x%21Q-0123', 'p@ss/word+9\\"x!Q-0123', 'p@ss\\/word+9\\"x!Q-0123'];
+    for (const form of forms) expect([knownIn({ url: `postgres://admin:${form}@db/app` }, known)?.said, knownSaidHidden(`a ${form} b`, known)], form).toEqual(['the value of DB_PASSWORD', 'a [secret hidden] b']);
+    expect(knownIn('p@ss word 0123', known)).toBeUndefined();
   });
 });
 
@@ -72,16 +90,29 @@ describe('a key in what git would commit', () => {
     const dir = await tempDir(), key = 'k3y-held-by-briefy', at = (name: string): string => join(dir, name);
     await writeFile(at('across'), `${'x'.repeat(65_536 - 4)}${key}`);
     await writeFile(at('clean'), 'nothing here');
+    await writeFile(at('token'), `${'x '.repeat(32_766)}ghp_${'c'.repeat(36)}`);
     await symlink(at('across'), at('to-file'));
     await symlink(key, at('named'));
-    const holds = await Promise.all(['across', 'clean', 'to-file', 'named', 'gone'].map((name) => fileHolds(at(name), [key])));
+    const holds = await Promise.all(['across', 'clean', 'to-file', 'named', 'gone'].map((name) => fileHolds(at(name), { keys: [key] })));
     expect(holds).toEqual([true, false, false, true, false]);
+    expect(await Promise.all(['token', 'clean', 'across'].map((name) => fileHolds(at(name), { keys: [], formats: true })))).toEqual([true, false, false]);
+  });
+
+  it('takes a secret-named file gone from disk as a removal, keeps one holding a held key out without stopping, and sorts what the rest hold', async () => {
+    const dir = await tempDir(), known = 'kept-out/value+0123456789', held = 'k3y-held-by-briefy';
+    const files = { '.env': 'X=1', '.env.local': `KEY=${held}`, 'config.yml': known, 'url.txt': `db://u:${encodeURIComponent(known)}@h`, 'a.txt': held, 'deploy.txt': '-----BEGIN RSA PRIVATE KEY-----\nMIIE\n', 'b.txt': 'plain' };
+    await Promise.all(Object.entries(files).map(([name, body]) => writeFile(join(dir, name), body)));
+    const found = await secretFiles(dir, ['id_rsa', ...Object.keys(files)], { known: [known, held], held: [held] });
+    expect([found.secret.map((f) => `${f.path}: ${f.why}`), found.keyed]).toEqual([[
+      '.env: named as secrets are', '.env.local: holds a key Briefy holds', 'config.yml: holds a value of your environment no worker is given', 'url.txt: holds a value of your environment no worker is given',
+      'a.txt: holds a value of your environment no worker is given', 'deploy.txt: holds a credential in its vendor’s format',
+    ], ['a.txt']]);
   });
 
   onHost('never opens a pipe, so a planted one cannot hang the save', async () => {
     const pipe = join(await tempDir(), 'pipe');
     execFileSync('mkfifo', [pipe]);
-    expect(await fileHolds(pipe, ['k3y-held-by-briefy'])).toBe(false);
+    expect(await fileHolds(pipe, { keys: ['k3y-held-by-briefy'], formats: true })).toBe(false);
   });
 });
 

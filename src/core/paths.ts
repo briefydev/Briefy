@@ -141,6 +141,12 @@ export const paths = {
   /** One small file per checkout whose files git could not write as its commit holds them (`workers/unfaithful.ts`):
    *  which paths, read when it was cut. Outside every checkout, so no worker's jail can write it. */
   unfaithful: join(HOME_DIR, 'unfaithful'),
+  /** One small file per checkout: what git ignored in it when it was cut (`workers/ignored-aside.ts`). Outside every
+   *  checkout, so no worker's jail can write it. */
+  ignoredAtCut: join(HOME_DIR, 'ignored-at-cut'),
+  /** What Briefy moved out of a checkout rather than delete it, one folder per move, for its owner alone: a room's say
+   *  files (`workers/set-aside.ts`), and the files git ignores that a task made (`workers/ignored-aside.ts`). */
+  setAside: join(HOME_DIR, 'set-aside'),
   /** One folder per goal its tasks hand files on in (`workers/scratch.ts goalFilesOf`): open to that goal's workers. */
   goalFiles: join(HOME_DIR, 'goal-files'),
   /** One directory per forwarded port (T12, `workers/forward.ts`): the socket a jailed worker's server is reached

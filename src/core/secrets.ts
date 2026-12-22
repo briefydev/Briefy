@@ -10,9 +10,9 @@
 // them is a key. Naming them does.
 
 import { constants } from 'node:fs';
-import { open, readlink } from 'node:fs/promises';
+import { lstat, open, readlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tryCatch } from './result.js';
+import { attempt, tryCatch } from './result.js';
 
 /** `bulk` is not dangerous, it is just enormous: the directories that make a first commit take minutes and a
  *  repository unusable. Separate from `secret` because the card says a different sentence about each. */
@@ -53,37 +53,105 @@ export const riskOf = (relPath: string): Risk | null => {
   return relPath.split('/').some((seg) => bulk.has(seg)) ? 'bulk' : null;
 };
 
-/** A credential by its vendor's documented format, read off the value itself and never off a name: a model
- *  vendor's API key, a GitHub, Slack or AWS access key, a PEM private key. An `sk-` key's body is random, so it holds a
- *  digit or a capital, which a hyphenated name such as the class `sk-folding-cube` does not. */
-const CREDENTIAL = String.raw`\b(?:sk-(?=[\w-]*[\dA-Z])[\w-]{12,}|gh[opsur]_\w{20,}|github_pat_\w{20,}|xox[abeoprs]-[\w-]{10,}|AKIA[0-9A-Z]{16})|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)`;
+/** A credential by its vendor's published format, read off the value itself and never off a name, each with its real
+ *  length and charset: `sk-ant-` API and admin keys, and that vendor's OAuth tokens (`sk-ant-oat01-`, `sk-ant-ort01-`,
+ *  bounded below only, as the vendor's own CLI bounds them where it redacts); OpenAI's keys (carrying `T3BlbkFJ`, base64 for its name);
+ *  OpenRouter's `sk-or-v1-` and 64 hex; DeepSeek's `sk-` and 32 hex; a GitHub token, a Slack token, an AWS access key id,
+ *  a PEM private key. A word that only starts like one (`sk-learn-pipeline-v2`) is none: a key with no published format
+ *  is followed by where it came from (`Known`), never guessed from its shape. */
+const CREDENTIAL = String.raw`\b(?:sk-ant-(?:(?:api|admin)\d\d-[\w-]{93}AA|(?:oat|ort)\d\d-[\w-]{20,})|sk-(?:or-v1-[0-9a-f]{64}|[0-9a-f]{32})|sk-(?:(?:proj|svcacct|admin)-)?[\w-]{20,80}T3BlbkFJ[\w-]{20,80}|gh[opsur]_[A-Za-z0-9]{36}|github_pat_\w{82}|xox[abeoprs]-(?:\d+-)+[A-Za-z0-9]{24,64}|(?:AKIA|ASIA)[0-9A-Z]{16})\b|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)`;
+/** The most a credential by its format runs before its match is settled: a PEM key's header line, a key's whole length. */
+const CREDENTIAL_SPAN = 256;
 export const isCredential = (value: string): boolean => new RegExp(CREDENTIAL, 'u').test(value);
 
 const SECRET_HIDDEN = '[secret hidden]';
+
+/** **The forms a value is carried in**: as it is, percent-encoded as a URL or a form writes it (every byte past the
+ *  unreserved set, or as `encodeURIComponent` leaves `!'()*`; hex in either case), and escaped inside a JSON string
+ *  (with or without `\/`). Base64 and other encodings are not followed. */
+const HEX = 16;
+const formsOf = (value: string): readonly string[] => {
+  // A lone surrogate has no percent-encoded form; the value is still followed as it is.
+  const encoded = attempt(() => encodeURIComponent(value)), uri = encoded.ok ? encoded.value : value, strict = uri.replace(/[!'()*]/gu, (c) => `%${c.charCodeAt(0).toString(HEX).toUpperCase()}`);
+  const lower = (text: string): string => text.replace(/%[0-9A-F]{2}/gu, (hex) => hex.toLowerCase());
+  const json = JSON.stringify(value).slice(1, -1);
+  return [...new Set([uri, strict, lower(uri), lower(strict), json, json.replaceAll('/', '\\/'), value])];
+};
+
+/** `text` with each of `values`, in each of its forms, said as `[secret hidden]`. */
+const valuesHidden = (text: string, values: readonly string[]): string =>
+  values.flatMap(formsOf).reduce((said, form) => said.replaceAll(form, SECRET_HIDDEN), text);
+
 /** `text` with every credential in it, by its format or as one of `held`, said as `[secret hidden]`; the words stay. */
-export const credentialsHidden = (text: string, held: readonly string[]): string =>
-  held.reduce((said, key) => said.replaceAll(key, SECRET_HIDDEN), text).replace(new RegExp(CREDENTIAL, 'gu'), SECRET_HIDDEN);
+export const credentialsHidden = (text: string, held: readonly string[]): string => valuesHidden(text, held).replace(new RegExp(CREDENTIAL, 'gu'), SECRET_HIDDEN);
+
+/** **A secret by where its value came from**, whatever its format: a key Briefy holds, or a value of the person's
+ *  environment that no worker is given, with the `variable` that held it. `said` names it without its value. */
+export type Known = { readonly said: string; readonly value: string; readonly variable?: string };
+
+/** **A value of the environment is a secret by where it came from only from 16 characters and with no space in it.**
+ *  A shorter one turns up in ordinary text by chance (`hunter2`, a port, `development`), and one with a space is words,
+ *  so following either would take ordinary files, output and code for secrets, and a variable holding one is most often
+ *  a setting (`NODE_ENV`, `EDITOR`). Such a value is still never given to a worker; it is neither followed nor its
+ *  variable's read held. */
+const FOLLOWED_CHARS = 16;
+export const followable = (value: string): boolean => value.length >= FOLLOWED_CHARS && !/\s/u.test(value);
+
+let keptOut: readonly Known[] = [];
+/** The person's environment values no worker is given (`workers/kept-out.ts`): learnt as the daemon starts and from
+ *  each shell `briefy` is opened in. */
+export const useKeptOut = (values: readonly Known[]): void => { keptOut = values; };
+export const keptOutNow = (): readonly Known[] => keptOut;
+
+const plain = (value: unknown): value is object => typeof value === 'object' && value !== null && Object.getPrototypeOf(value) === Object.prototype;
+const stringsIn = (value: unknown): readonly string[] =>
+  typeof value === 'string' ? [value] : Array.isArray(value) ? value.flatMap(stringsIn) : plain(value) ? Object.values(value).flatMap(stringsIn) : [];
+
+/** The first of `known` whose value, in any of its forms, a string of `value` holds, at any depth of a JSON-shaped value. */
+export const knownIn = (value: unknown, known: readonly Known[]): Known | undefined => {
+  const texts = stringsIn(value);
+  return known.find((k) => formsOf(k.value).some((form) => texts.some((t) => t.includes(form))));
+};
+
+/** `text` with each of `known`, in any of its forms, said as `[secret hidden]`. */
+export const knownSaidHidden = (text: string, known: readonly Known[]): string => valuesHidden(text, known.map((k) => k.value));
+
+/** Whether `written` would put `[secret hidden]` over a file whose text `before` holds one of `known`: what reads back
+ *  from it never held the value, so writing the placeholder back can only destroy it. */
+export const hiddenOver = (before: string, written: string, known: readonly Known[]): boolean => written.includes(SECRET_HIDDEN) && knownIn(before, known) !== undefined;
+
+/** `value` with each of `known` in its strings said as `[secret hidden]`, at any depth; everything else as it was. */
+export const knownHidden = (value: unknown, known: readonly Known[]): unknown => {
+  if (typeof value === 'string') return knownSaidHidden(value, known);
+  if (Array.isArray(value)) return value.map((v) => knownHidden(v, known));
+  return plain(value) ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, knownHidden(v, known)])) : value;
+};
+
+/** What a file is searched for: these strings as they are, and with `formats`, a credential by its format too. */
+type Sought = { readonly keys: readonly string[]; readonly formats?: boolean };
+const found = (text: Buffer | string, sought: Sought): boolean =>
+  sought.keys.some((key) => text.includes(key)) || (sought.formats === true && isCredential(typeof text === 'string' ? text : text.toString('latin1')));
 
 const PIECE = 65_536;
-/** Whether what git would commit at `path` holds one of `keys`: a link's own text, never what it points at; a plain
- *  file read a piece at a time, each with the last piece's tail so a key across two is found; nothing else at all. */
-export const fileHolds = async (path: string, keys: readonly string[]): Promise<boolean> => {
-  if (keys.length === 0) return false;
+/** Whether what git would commit at `path` holds what is `sought`: a link's own text, never what it points at; a plain
+ *  file read a piece at a time, each with the last piece's tail so a match across two is found; nothing else at all. */
+export const fileHolds = async (path: string, sought: Sought): Promise<boolean> => {
+  if (sought.keys.length === 0 && sought.formats !== true) return false;
   const opened = await tryCatch(() => open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK));
   if (!opened.ok) {
     const link = await tryCatch(() => readlink(path));
-    return link.ok && keys.some((key) => link.value.includes(key));
+    return link.ok && found(link.value, sought);
   }
   const file = opened.value;
   try {
     if (!(await file.stat()).isFile()) return false;
-    const tail = Math.max(...keys.map((key) => Buffer.byteLength(key))) - 1;
+    const tail = Math.max(sought.formats === true ? CREDENTIAL_SPAN : 1, ...sought.keys.map((key) => Buffer.byteLength(key))) - 1;
     const piece = Buffer.alloc(PIECE + tail);
     for (let kept = 0; ;) {
       const { bytesRead } = await file.read(piece, kept, PIECE, null);
       if (bytesRead === 0) return false;
       const seen = piece.subarray(0, kept + bytesRead);
-      if (keys.some((key) => seen.includes(key))) return true;
+      if (found(seen, sought)) return true;
       kept = Math.min(tail, seen.length);
       piece.copyWithin(0, seen.length - kept, seen.length);
     }
@@ -92,11 +160,57 @@ export const fileHolds = async (path: string, keys: readonly string[]): Promise<
   }
 };
 
-/** The `paths` under `cwd` whose committed form holds one of `keys`, read one file at a time so thousands are never
+/** The `paths` under `cwd` whose committed form holds what is `sought`, read one file at a time so thousands are never
  *  open at once. */
-export const filesHolding = (cwd: string, paths: readonly string[], keys: readonly string[]): Promise<readonly string[]> =>
-  paths.reduce<Promise<readonly string[]>>(async (found, p) => {
-    const before = await found;
-    return (await fileHolds(join(cwd, p), keys)) ? [...before, p] : before;
+const filesHolding = (cwd: string, paths: readonly string[], sought: Sought): Promise<readonly string[]> =>
+  paths.reduce<Promise<readonly string[]>>(async (before, p) => {
+    const held = await before;
+    return (await fileHolds(join(cwd, p), sought)) ? [...held, p] : held;
   }, Promise.resolve([]));
 
+/** Whether `path` is gone, so all git can take of it is its removal. A path that cannot be looked at counts as there. */
+const gone = async (path: string): Promise<boolean> => {
+  const seen = await tryCatch(() => lstat(path));
+  return !seen.ok && 'code' in seen.error && (seen.error.code === 'ENOENT' || seen.error.code === 'ENOTDIR');
+};
+
+/** A file a commit must not take unasked, and why, in words for the person; `held` where it holds a key Briefy holds, so
+ *  it stays out whatever the card says. */
+export type SecretFile = { readonly path: string; readonly why: string; readonly held?: true };
+const WHY = { named: 'named as secrets are', holding: 'holds a value of your environment no worker is given', formatted: 'holds a credential in its vendor’s format', held: 'holds a key Briefy holds' } as const;
+
+/** The `paths` under `cwd` a commit must not take unasked, each once and in this order: named like a secret and still
+ *  on disk (`held` where it holds one of `held`), holding one of `known` in any of its forms, holding a credential by
+ *  its format; and `keyed`, the files not named like a secret that hold one of `held` (which `known` holds too), which
+ *  stop the commit so the worker reads the key from the environment instead. */
+export const secretFiles = async (cwd: string, paths: readonly string[], values: { readonly known: readonly string[]; readonly held: readonly string[] }): Promise<{ readonly secret: readonly SecretFile[]; readonly keyed: readonly string[] }> => {
+  const there = await Promise.all(paths.map(async (p) => riskOf(p) === 'secret' && !(await gone(join(cwd, p)))));
+  const named = paths.filter((_p, i) => there[i] === true), rest = paths.filter((p) => !named.includes(p));
+  // One read of each file for both; only a file that holds either is read again, to say which.
+  const known = { keys: values.known.flatMap(formsOf) }, hits = await filesHolding(cwd, rest, { ...known, formats: true });
+  const holding = await filesHolding(cwd, hits, known), formatted = hits.filter((p) => !holding.includes(p));
+  const heldKeys = { keys: values.held.flatMap(formsOf) }, namedHeld = await filesHolding(cwd, named, heldKeys);
+  const namedAs = (path: string): SecretFile => (namedHeld.includes(path) ? { path, why: WHY.held, held: true } : { path, why: WHY.named });
+  const secret = [...named.map(namedAs), ...holding.map((path) => ({ path, why: WHY.holding })), ...formatted.map((path) => ({ path, why: WHY.formatted }))];
+  return { secret, keyed: await filesHolding(cwd, holding, heldKeys) };
+};
+
+/** The `paths` that fit in `budget` bytes by their `sizes`, smallest first, so one large file never leaves the small
+ *  ones unread; and the rest, largest first, which are not read and must be said. */
+export const withinBudget = (paths: readonly string[], sizes: readonly number[], budget: number): { readonly read: readonly string[]; readonly unread: readonly string[] } => {
+  const bySize = paths.map((path, i) => ({ path, size: sizes[i] ?? 0 })).sort((a, b) => a.size - b.size);
+  const read = new Set<string>();
+  let total = 0;
+  for (const f of bySize) {
+    total += f.size;
+    if (total > budget) break;
+    read.add(f.path);
+  }
+  return { read: paths.filter((p) => read.has(p)), unread: bySize.filter((f) => !read.has(f.path)).reverse().map((f) => f.path) };
+};
+
+/** Whether a text holds one of `known` in any of its forms, or, unless `formats` is false, a credential by its format. */
+export const holdingSecret = (known: readonly string[], { formats = true }: { readonly formats?: boolean } = {}): ((text: string) => boolean) => {
+  const sought = { keys: known.flatMap(formsOf), formats };
+  return (text) => found(text, sought);
+};

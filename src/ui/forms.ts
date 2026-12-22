@@ -207,13 +207,13 @@ const misfiled = (e: Extract<Stamped, { type: 'task.alert' }>): Pair => {
 const ACTED: ReadonlySet<string> = new Set(['model-mismatch', 'rotate', 'granted']);
 
 /** What briefy **decided**, rather than what stopped: the three above, what it read the checks contract as
- *  (`declared`) and the hold it chose (`no-take`). All of them draw, and all of them draw in accent — red is for
- *  work that stopped.
+ *  (`declared`), the hold it chose (`no-take`) and the files git ignores it set aside as a checkout went (`kept`). All
+ *  of them draw, and all of them draw in accent — red is for work that stopped.
  *
  *  **`no-take` joined them** (2026-09-22 drive, row 5). It is the word for "your work stopped short of landing,
  *  and here is where it stands", written to the row and to the bus, and drawn by neither the conversation nor the
  *  front. Under full-auto that is the one line the mode exists to end on. */
-const DECIDED: ReadonlySet<string> = new Set(['declared', 'no-take', 'pr', ...ACTED]);
+const DECIDED: ReadonlySet<string> = new Set(['declared', 'no-take', 'pr', 'kept', ...ACTED]);
 
 /** Which of the rest the room says at all: everything briefy decided, and the one no-start that carries the
  *  vendor's own exit text — or the daemon's own warning, which has no task. A task parked on purpose says

@@ -1,12 +1,21 @@
 // What a first commit would take, counted by git itself and without writing anything into the folder.
 import { describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { countFiles, inspect } from './inspect.js';
 import { repoInside } from '../workers/fixture.js';
+import { useKeptOut } from '../core/secrets.js';
+import { INIT } from '../core/budgets.js';
 
 const NODE_MODULE_FILES = 50;
+const VALUE = 'kept-out-fixture-value-0123456789';
+/** What `inspect` makes of `root` with `src/config.ts` holding `VALUE`, known as a secret's value. */
+const knowingIn = async (root: string): ReturnType<typeof inspect> => {
+  writeFileSync(join(root, 'src', 'config.ts'), `export const db = "${VALUE}";\n`);
+  useKeptOut([{ said: 'the value of DB_PASSWORD', value: VALUE }]);
+  try { return await inspect(root); } finally { useKeptOut([]); }
+};
 
 const fixture = (): string => {
   const root = mkdtempSync(join(tmpdir(), 'briefy-inspect-fx-'));
@@ -31,6 +40,22 @@ describe('what the card is told before the first commit', () => {
     expect(r.protected).toEqual(['.env', 'server.pem']);
     // Nothing the ignore file missed: `risky` is the loud case and this folder is not it.
     expect(r.risky).toEqual([]);
+  });
+
+  // A secret is one by what it holds as well as by its name: a first commit would take it whatever it is called.
+  it('names a file of any name that holds a value of the person’s environment or a credential in its vendor’s format', async () => {
+    const root = fixture();
+    writeFileSync(join(root, 'deploy.sh'), `export GH=ghp_${'c'.repeat(36)}\n`);
+    expect((await knowingIn(root)).risky).toEqual(['src/config.ts', 'deploy.sh']);
+  });
+
+  // The read is bounded while a client waits: the small files first, and what is past the budget named, never read.
+  it('reads the files that fit in its budget, smallest first, and names the larger ones it did not read', async () => {
+    const root = fixture();
+    writeFileSync(join(root, 'data.bin'), '');
+    truncateSync(join(root, 'data.bin'), INIT.secretReadBytes);
+    const r = await knowingIn(root);
+    expect([r.risky, r.unread]).toEqual([['src/config.ts'], ['data.bin']]);
   });
 
   // The daemon was started in a scratch folder the owner then deleted; git read its own cwd before the folder

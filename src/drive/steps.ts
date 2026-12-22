@@ -17,10 +17,20 @@ export const WAIT_DEFAULT_MS = 5000;
 /** How an act names its element. */
 export const named = { ref: z.string().optional(), name: z.string().optional(), role: z.string().optional() };
 
-/** A press that cannot be taken back — Delete, Pay, Send, Publish, Confirm — carries what the site will do when
- *  it runs, one sentence the planner writes in the plan's own turn (T48): the look ahead, with no second call.
- *  On the three steps `drive/simulate.ts irreversible` reads: a click, a tap, a key. */
-export const foreseen = { outcome: z.string().optional() };
+/** What a press does, as the model that plans it declares: `reads` leaves the site as it was, `changes` changes it
+ *  (a send, a save, a booking), `removes` takes something away (a delete, a discard, an unfollow, a revoke), `pays`
+ *  spends money. Briefy reads this field, never the control's words. */
+export const pressDoes = z.enum(['reads', 'changes', 'removes', 'pays']);
+export type Does = z.infer<typeof pressDoes>;
+/** A declaration left out, or one no value names, is a change: nothing says the press only reads. */
+export const declaredOf = (s: object): Does => {
+  const declared = pressDoes.safeParse('does' in s ? s.does : undefined);
+  return declared.success ? declared.data : 'changes';
+};
+
+/** Each press carries its declared consequence, and where it is not `reads` what the site will do when it runs: one
+ *  sentence the planner writes in the plan's own turn (T48), which its card shows. */
+export const foreseen = { does: pressDoes.optional().catch(undefined), outcome: z.string().optional() };
 
 /** `type` replaces what a field holds; `key` is one key or a chord (`Enter`, `Escape`, `ctrl+a`) on what has focus.
  *  `secret` (T43): the site's kept username or password in place of `text` — the value goes from the store into

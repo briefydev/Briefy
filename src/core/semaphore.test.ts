@@ -17,6 +17,30 @@ const clockOf = (): { now: () => number; tick: (ms: number) => void } => {
 
 const capsOf = (all: number, here: Readonly<Record<string, number>> = {}): SlotCaps => ({ all: () => all, here: (group) => here[group] ?? all });
 
+type Recorded = { readonly s: Semaphore; readonly order: string[]; readonly wait: (p: Promise<void>, id: string) => void };
+/** A semaphore on `caps`, and the order starts were granted in. */
+const recorded = (caps: SlotCaps): Recorded => {
+  const order: string[] = [];
+  return { s: createSemaphore(caps), order, wait: (p, id) => void p.then(() => { order.push(id); }) };
+};
+/** `all` places in each lane on a machine whose budget holds `fit` starts of 1000 MB each. */
+const weighed = (all: number, fit: number): Recorded => {
+  const MB = 1_048_576;
+  return recorded({ ...capsOf(all), memory: { budget: () => fit * 1000 * MB, cost: () => 1000 * MB } });
+};
+/** Two workers of repo-a running, and review r1 waiting behind them, placed as `start` says. */
+const reviewBehindTwo = async (m: Recorded, start?: () => Start): Promise<void> => {
+  await m.s.take('w1', 'repo-a');
+  await m.s.take('w2', 'repo-a');
+  m.wait(m.s.lane('review').take('r1', 'repo-a', 'review', start), 'r1');
+};
+/** w1 freed: who has started, how many reviews run, and the workers' places. */
+const w1Freed = async (m: Recorded): Promise<readonly unknown[]> => {
+  m.s.release('repo-a', 'w1');
+  await Promise.resolve();
+  return [m.order, m.s.reviews().taken, m.s.state()];
+};
+
 type World = { readonly s: Semaphore; readonly order: readonly string[]; readonly tick: (ms: number) => void };
 
 /** One slot, held by `repo-a`, with `waiting` queued behind it — the shape the first four cases start from — each in
@@ -452,12 +476,12 @@ describe('the cap a start meets by where it is placed (S213)', () => {
   it('lends a sub-agent unit by the cap its parent task met where it was placed', async () => {
     const s = createSemaphore(slowedPlan);
     await s.take('plan', '', 'build', () => SLOWED);
-    expect(s.borrow('', 'plan')).toBe(false);
+    expect(s.borrow('', 'plan')).toBeNull();
     await s.take('key', '', 'build', () => BILLED);
-    expect(s.borrow('', 'key')).toBe(true);
+    expect(s.borrow('', 'key')).not.toBeNull();
     expect(s.state()).toEqual({ taken: 3, waiting: 0, limit: 3 });
     // A parent it never placed meets the cap a start of unknown placement does.
-    expect(createSemaphore(slowedPlan).borrow('', 'gone')).toBe(true);
+    expect(createSemaphore(slowedPlan).borrow('', 'gone')).not.toBeNull();
   });
 
   it('asks each waiter where it is placed once a call, however many decisions the call makes', async () => {
@@ -574,12 +598,14 @@ describe('one memory budget', () => {
     const { s, wait } = budgeted(3000);
     await wait('a1', 'repo-a');
     await wait('b1', 'repo-b', () => ({ adapter: 'light' }));
-    expect(s.borrow('repo-a', 'a1')).toBe(true);
+    const unit = s.borrow('repo-a', 'a1');
     expect(reservedMb(s)).toBe(3000);
-    expect(s.borrow('repo-b', 'b1')).toBe(false);
-    // The unit goes back with no id, and the task's own booking stays.
-    s.release('repo-a');
+    expect(s.borrow('repo-b', 'b1')).toBeNull();
+    // The unit goes back by its own give-back, once, and the task's own booking stays.
+    unit?.();
+    unit?.();
     expect(reservedMb(s)).toBe(2000);
+    expect(s.state().taken).toBe(2);
     s.release('repo-b', 'b1');
     expect(reservedMb(s)).toBe(1000);
     expect(s.state().taken).toBe(1);
@@ -678,5 +704,141 @@ describe('a bound on how many starts wait', () => {
     void wait('b8');
     await Promise.resolve();
     expect([s.state().waiting, s.positionOf('b8')]).toEqual([3, 3]);
+  });
+});
+
+// A review that waited for a worker's place held its merge while new builds ran (one waited 18 minutes): reviews have
+// places of their own, as many as the daemon's count, which no repo's count of workers holds.
+describe('review places of their own', () => {
+  /** `all` places in each lane, repo-a's workers held to `here`; `wait` takes in the lane it names and records it. */
+  const lanes = (all: number, here = all): { readonly s: Semaphore; readonly order: string[]; readonly wait: (id: string, lane?: 'review') => Promise<void> } => {
+    const s = createSemaphore(capsOf(all, { 'repo-a': here }));
+    const order: string[] = [];
+    const wait = (id: string, lane?: 'review'): Promise<void> => (lane === undefined ? s.take(id, 'repo-a') : s.lane(lane).take(id, 'repo-a', 'review')).then(() => { order.push(id); });
+    return { s, order, wait };
+  };
+
+  it('starts a review while its repo’s workers are at their own cap, and counts it apart from them', async () => {
+    const { s, order, wait } = lanes(2, 1);
+    await wait('w1');
+    void wait('w2');
+    await wait('r1', 'review');
+    expect([order, s.blockedBy('w2')]).toEqual([['w1', 'r1'], 'here']);
+    expect([s.state(), s.reviews(), s.here('repo-a')]).toEqual([{ taken: 1, waiting: 1, limit: 2 }, { taken: 1, waiting: 0, limit: 2 }, { running: 1, limit: 1 }]);
+  });
+
+  it('bounds reviews by their own count, and gives a freed review place to the next review, never to a worker', async () => {
+    const { s, order, wait } = lanes(1);
+    await wait('w1');
+    await wait('r1', 'review');
+    void wait('r2', 'review');
+    void wait('w2');
+    await Promise.resolve();
+    // Each waits first in its own lane, held by its own count.
+    expect([s.positionOf('r2'), s.positionOf('w2'), s.blockedBy('r2'), s.reviews()]).toEqual([1, 1, 'count', { taken: 1, waiting: 1, limit: 1 }]);
+    s.release('repo-a', 'r1');
+    await Promise.resolve();
+    expect([order, s.state()]).toEqual([['w1', 'r1', 'r2'], { taken: 1, waiting: 1, limit: 1 }]);
+    s.release('repo-a', 'w1');
+    await Promise.resolve();
+    expect([order, s.reviews(), s.state()]).toEqual([['w1', 'r1', 'r2', 'w2'], { taken: 1, waiting: 0, limit: 1 }, { taken: 1, waiting: 0, limit: 1 }]);
+  });
+
+  it('lends a review’s sub-agent a review place, and its give-back frees that one', async () => {
+    const { s, wait } = lanes(2);
+    await wait('w1');
+    await wait('r1', 'review');
+    const unit = s.borrow('repo-a', 'r1');
+    expect([s.state().taken, s.reviews().taken, s.here('repo-a').running, s.borrow('repo-a', 'r1')]).toEqual([1, 2, 1, null]);
+    unit?.();
+    expect([s.state().taken, s.reviews().taken]).toEqual([1, 1]);
+  });
+
+  it('shares the machine’s bytes with the workers, so neither lane overruns it', async () => {
+    const MB = 1_048_576;
+    const s = createSemaphore({ ...capsOf(4), memory: { budget: () => 1500 * MB, cost: () => 1000 * MB } });
+    await s.take('w1', 'repo-a');
+    let started = false;
+    void s.lane('review').take('r1', 'repo-a', 'review').then(() => { started = true; });
+    await Promise.resolve();
+    expect([started, s.blockedBy('r1')]).toEqual([false, 'memory']);
+    s.release('repo-a', 'w1');
+    await Promise.resolve();
+    expect([started, s.reviews().taken, s.state().taken]).toEqual([true, 1, 0]);
+  });
+
+  it('gives a worker’s freed bytes to a review waiting only on memory before the builds behind it', async () => {
+    const m = weighed(2, 2);
+    await reviewBehindTwo(m);
+    for (const id of ['w3', 'w4', 'w5']) m.wait(m.s.take(id, 'repo-a'), id);
+    await Promise.resolve();
+    expect(m.s.blockedBy('r1')).toBe('memory');
+    expect(await w1Freed(m)).toEqual([['r1'], 1, { taken: 1, waiting: 3, limit: 2 }]);
+  });
+
+  // A review weighing three units, builds one, on a machine of four: two builds run, so a third fits beside them but
+  // not beside the review as well.
+  const MB = 1_048_576;
+  const units = (start?: Start): number => (start?.adapter === 'big' ? 3 : 1);
+  it.each([
+    ['bytes', 'memory', { memory: { budget: () => 4000 * MB, cost: (start?: Start) => units(start) * 1000 * MB } }],
+    ['cores', 'cpu', { cpu: { budget: () => 4, cost: units } }],
+  ] as const)('leaves the %s a heavier waiting review needs to it, so no lighter new build goes first', async (_, short, machine) => {
+    const m = recorded({ ...capsOf(4), ...machine });
+    await reviewBehindTwo(m, () => ({ adapter: 'big' }));
+    for (const id of ['w3', 'w4']) m.wait(m.s.take(id, 'repo-c'), id);
+    await Promise.resolve();
+    expect([m.order, m.s.blockedBy('r1'), m.s.blockedBy('w3'), m.s.state().taken]).toEqual([[], short, short, 2]);
+    expect(await w1Freed(m)).toEqual([['r1'], 1, { taken: 1, waiting: 2, limit: 4 }]);
+    // Once the review is done, the builds take what is left, as they always did.
+    m.s.release('repo-a', 'r1');
+    await Promise.resolve();
+    expect(m.order).toEqual(['r1', 'w3', 'w4']);
+  });
+
+  it('ages a build that reviews keep passing for the machine’s bytes, so it starts within a bounded count', async () => {
+    const { s, order, wait } = weighed(8, 1);
+    await s.lane('review').take('r0', 'repo-a', 'review');
+    wait(s.take('w1', 'repo-a'), 'w1');
+    let holder = 'r0';
+    for (const id of ['r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8']) {
+      if (order.includes('w1')) break;
+      wait(s.lane('review').take(id, 'repo-a', 'review'), id);
+      s.release('repo-a', holder);
+      await Promise.resolve();
+      holder = order.at(-1) ?? holder;
+    }
+    expect(order.filter((id) => id.startsWith('r'))).toHaveLength(4);
+    expect(order.at(-1)).toBe('w1');
+  });
+
+  // A waiter lighter starts kept passing reserves its bytes, and one standing better than it leaves the machine to the
+  // better ones it has. Where the two together pass the budget, each leaving room for the other held both for ever.
+  type Taker = (s: Semaphore, id: string, start?: () => Start) => Promise<void>;
+  const asBuild: Taker = (s, id, start) => s.take(id, 'repo-b', 'build', start);
+  const asReview: Taker = (s, id, start) => s.lane('review').take(id, 'repo-b', 'review', start);
+  const putFirst: Taker = (s, id, start) => {
+    const taking = asBuild(s, id, start);
+    s.first(id);
+    return taking;
+  };
+  it.each([
+    ['a build', 'a review', asBuild, asReview],
+    ['a review', 'a build put first', asReview, putFirst],
+  ] as const)('starts %s that reserved its bytes before %s standing better, where both do not fit', async (_, __, light, better) => {
+    const m = recorded({ ...capsOf(8), memory: { budget: () => 4000 * MB, cost: (start?: Start) => (start?.adapter === 'big' ? 3 : start?.adapter === 'mid' ? 2 : 1) * 1000 * MB } });
+    for (const id of ['l1', 'l2']) m.wait(light(m.s, id), id);
+    m.wait(light(m.s, 'heavy', () => ({ adapter: 'big' })), 'heavy');
+    for (const [gone, id] of [['', 'l3'], ['', 'l4'], ['l1', 'l5'], ['l2', 'l6']] as const) {
+      if (gone !== '') m.s.release('repo-b', gone);
+      m.wait(light(m.s, id), id);
+    }
+    m.wait(better(m.s, 'better', () => ({ adapter: 'mid' })), 'better');
+    for (const id of ['l3', 'l4', 'l5', 'l6']) m.s.release('repo-b', id);
+    await Promise.resolve();
+    expect([m.order.at(-1), m.s.blockedBy('better')]).toEqual(['heavy', 'memory']);
+    m.s.release('repo-b', 'heavy');
+    await Promise.resolve();
+    expect([m.order.slice(-2), m.s.state().waiting, m.s.reviews().waiting]).toEqual([['heavy', 'better'], 0, 0]);
   });
 });

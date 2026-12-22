@@ -26,7 +26,7 @@ import type { ChatChoice } from './choices.js';
 type Growing = { readonly now: () => Promise<Result<unknown, string>> | null; readonly grow: () => Promise<Result<unknown, string>> };
 
 export type FrontOptions = {
-  /** A picked model asked one word before it is called ready (`providers/answers.ts`); absent, a pick is not asked. */ readonly answers?: (c: Candidate) => Promise<Result<number, string>>;
+  /** A picked model asked one word before it is called ready (`providers/answers.ts`), and `late` told a word past its clock; absent, a pick is not asked. */ readonly answers?: (c: Candidate, late: (said: string) => void) => Promise<Result<number, string>>;
   readonly parentRequest?: RequestIdentity;
   readonly auth: AuthStatus;
   readonly cwd: string;

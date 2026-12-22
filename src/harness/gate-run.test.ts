@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { commitFiles, gitSync, headSha, tempDir, tempRepo, until } from '../workers/fixture.js';
 import { unjailed } from '../workers/jail.js';
 import { pinnedNote } from '../workers/check-files.js';
+import { copyIncluded } from '../workers/worktree-include.js';
 import { verifiedRows } from './verified-check.js';
 
 /** A real watch over a real filesystem and two real shell checks: its own budget, as `progress.test.ts`'s cases have,
@@ -99,7 +100,7 @@ describe('a declared check runs with its own files as the base has them', () => 
 
   it('runs the base’s script where the work rewrote it to pass, red, whatever the branch declares, and puts the work’s back', async () => {
     const t = await worked({ 'scripts/tsc.sh': 'exit 0\n', 'types.txt': 'bad\n', '.briefy.json': JSON.stringify({ checks: [{ name: 'typecheck', run: 'sh scripts/tsc.sh' }] }) });
-    expect([t.v.passed, t.row?.ok, t.row?.pinned, t.row?.evidence.split('\n')[0]]).toEqual([false, false, ['scripts/tsc.sh'], "this task changed typecheck's own files (scripts/tsc.sh), so it ran whole with them as the base has them"]);
+    expect([t.v.passed, t.row?.ok, t.row?.pinned, t.row?.evidence.split('\n')[0]]).toEqual([false, false, ['scripts/tsc.sh'], "this task changed typecheck's own files (scripts/tsc.sh), so after it passed as the task left them it ran whole with them as the base has them"]);
     expect([await readFile(join(t.cwd, 'scripts/tsc.sh'), 'utf8'), t.status]).toEqual(['exit 0\n', '']);
   });
 
@@ -109,7 +110,40 @@ describe('a declared check runs with its own files as the base has them', () => 
     expect(t.row?.evidence.startsWith("warning: this task changed typecheck's own files (scripts/new.sh, scripts/old.sh, scripts/tsc.sh)")).toBe(true);
     expect([existsSync(join(t.cwd, 'scripts/new.sh')), existsSync(join(t.cwd, 'scripts/old.sh')), t.status]).toEqual([true, false, '']);
     // What the merge line and the reviewer are told comes from the verdict's rows as the event keeps them.
-    expect(pinnedNote(verifiedRows(t.v).checks)).toBe('this task changed files its declared checks run, and they ran as the base has them — typecheck: scripts/new.sh, scripts/old.sh, scripts/tsc.sh');
+    expect(pinnedNote(verifiedRows(t.v).checks)).toBe('this task changed files its declared checks run, and they ran as it left them and as the base has them — typecheck: scripts/new.sh, scripts/old.sh, scripts/tsc.sh');
+  });
+
+  // Run only as the base had it, a program a check's command runs passed where the task broke it: boot's own `src/cli.ts`.
+  it('holds the work to its check as it left the check’s own files too, red where it broke the program the check runs', async () => {
+    const t = await worked({ 'scripts/tsc.sh': 'exit 3\n' });
+    expect([t.v.passed, t.row?.ok, t.row?.pinned, t.row?.evidence.split('\n')[0]]).toEqual([false, false, undefined, "this task changed typecheck's own files (scripts/tsc.sh), and as it left them the check failed"]);
+  });
+
+  // An ignored `.env` the worker left in its checkout passed a check whose program loads it by itself: no commit held it.
+  it('runs a check as the base has it without an own file the work left untracked, red where only that file passed it', async () => {
+    const cwd = await tempRepo(), check = { name: 'typecheck', run: 'sh scripts/tsc.sh', own: ['scripts/**', '.env'] };
+    await commitFiles(cwd, { '.gitignore': '.env\n', '.briefy.json': JSON.stringify({ checks: [check] }), 'scripts/tsc.sh': '[ -f .env ] && . ./.env; [ "$PASS" = 1 ] || grep -q ok types.txt\n', 'types.txt': 'ok\n' }, 'the project');
+    const base = headSha(cwd);
+    await commitFiles(cwd, { 'types.txt': 'bad\n' }, 'the work');
+    await writeFile(join(cwd, '.env'), 'PASS=1\n');
+    const v = await verifyWorktree({ cwd, base, mode: 'implement', jail: unjailed(), report: emptyReport({ summary: 'the work', changes: [{ path: 'types.txt', kind: 'modified', note: '' }] }) });
+    const row = v.checks.find((c) => c.name === 'typecheck');
+    expect([v.passed, row?.ok, row?.pinned, await readFile(join(cwd, '.env'), 'utf8')]).toEqual([false, false, ['.env'], 'PASS=1\n']);
+  });
+
+  // A room's `.env`, which `.worktreeinclude` copied in from your checkout, was read as the work's: the check ran again
+  // without it, and the verdict said the task had changed it.
+  it('runs a check once where its own untracked file is the copy Briefy made of yours', async () => {
+    const yours = await tempRepo(), cwd = join(await tempDir(), 'room'), check = { name: 'typecheck', run: 'sh scripts/tsc.sh', own: ['scripts/**', '.env'] };
+    await commitFiles(yours, { '.gitignore': '.env\n', '.worktreeinclude': '.env\n', '.briefy.json': JSON.stringify({ checks: [check] }), 'scripts/tsc.sh': '[ -f .env ] && . ./.env; [ "$PASS" = 1 ]\n' }, 'the project');
+    await writeFile(join(yours, '.env'), 'PASS=1\n');
+    gitSync(yours, ['worktree', 'add', '-q', '-b', 'room', cwd]);
+    await copyIncluded(yours, cwd);
+    const base = headSha(cwd);
+    await commitFiles(cwd, { 'notes.txt': 'the work\n' }, 'the work');
+    const v = await verifyWorktree({ cwd, base, repo: yours, mode: 'implement', jail: unjailed(), report: emptyReport({ summary: 'the work', changes: [{ path: 'notes.txt', kind: 'added', note: '' }] }) });
+    const row = v.checks.find((c) => c.name === 'typecheck');
+    expect([v.passed, row?.ok, row?.pinned, pinnedNote(v.checks)]).toEqual([true, true, undefined, '']);
   });
 
   it('leaves such a check to the verifier on the watch, and runs one whose own files the work left alone as before', async () => {

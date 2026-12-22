@@ -62,12 +62,15 @@ const clearParts = async (root: string, dir: string, budget: { left: number }): 
  *  list `~/.claude/skills`, "Operation not permitted"): read, never written (`jail.ts JailSpec.shared`). A file there named
  *  as a key or a credential stays closed, with the files beside it; what is too large to read whole stays closed. */
 export const agentReads = async (home: string = homedir()): Promise<readonly string[]> => {
+  const there = await Promise.all(sharedDirs(home).map(async (dir) => (await readdir(dir).then(() => true, () => false) ? [dir] : [])));
+  return clearReads(there.flat());
+};
+
+/** **What a jail may read of `dirs`**, one budget for them all: each folder's parts that hold no file named as a key or a
+ *  credential (`clearParts`), the files beside one shut with it. A folder past the budget stays closed whole. */
+export const clearReads = async (dirs: readonly string[]): Promise<readonly string[]> => {
   const budget = { left: READ_ENTRIES };
   const open: string[] = [];
-  for (const dir of sharedDirs(home)) {
-    const there = await readdir(dir).then(() => true, () => false);
-    const parts = there ? await clearParts(dir, dir, budget) : null;
-    open.push(...(parts?.parts ?? []));
-  }
+  for (const dir of dirs) open.push(...((await clearParts(dir, dir, budget))?.parts ?? []));
   return open;
 };

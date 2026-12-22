@@ -16,9 +16,9 @@ const folder = async (): Promise<string> => realpathSync(await tempDir());
 const backAfter = async (dir: string, ran: () => void, later: () => void = () => undefined): Promise<{ readonly said: string; readonly events: readonly Stamped[] }> => {
   const { bus, seen: events } = recording();
   const snap = await takeSnap(dir);
-  if (snap === null) throw new Error('no snapshot');
+  if (!snap.ok) throw new Error(snap.error);
   ran();
-  await settleSnap(snap, 'the line', bus, 't1');
+  await settleSnap(snap.value, 'the line', bus, 't1');
   later();
   const kept = events.find((e) => e.type === 'chat.ran');
   const back = await putProjectBack({ id: kept?.type === 'chat.ran' ? kept.id : '' }, bus);

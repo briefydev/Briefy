@@ -19,7 +19,7 @@ export const deviceStep = z.discriminatedUnion('step', [
   z.object({ step: z.literal('tap'), ...named, ...foreseen }),
   typeStep,
   keyStep,
-  z.object({ step: z.literal('swipe'), ...named, dir: z.enum(['up', 'down', 'left', 'right']).optional() }),
+  z.object({ step: z.literal('swipe'), ...named, dir: z.enum(['up', 'down', 'left', 'right']).optional(), ...foreseen }),
   z.object({ ...waitShape, signal: z.enum(['screen', 'idle', 'text']) }),
   z.object({ ...expectShape, fact: z.enum(['screen', 'text', 'dialog', 'count', 'keyboard']) }),
 ]);

@@ -11,6 +11,8 @@ import { killGroup } from '../core/shell.js';
 import type { SpawnOptions } from './adapter.js';
 import { rawSpawn, tempDir, until } from './fixture.js';
 import { callRawTool, RAW_TOOLS, runCommand } from './raw-tools.js';
+import { learnKeptOut } from './kept-out.js';
+import { useKeptOut } from '../core/secrets.js';
 import { ended, insideJail, onHost, signalPid } from './jail-fixture.js';
 import { jailFor, jailRules, unjailed } from './jail.js';
 
@@ -218,14 +220,40 @@ describe('raw worker tools', () => {
     expect([tail.ok && tail.value.split('\n')[0], tail.ok && tail.value.split('\n').at(-1)]).toEqual(['[lines 1-2 of 2]', '2: end']);
   });
 
-  /** A checkout with links out of it: to a key, to a file that is nobody's secret, to one outside every line, and to one of its own. */
+  it('read a file back with a value of the person’s environment that no worker is given hidden', async () => {
+    const cwd = await tempDir(), PASSWORD = 'correct-Horse-9-battery-staple';
+    await writeFile(join(cwd, 'config.yml'), `user: admin\npassword: ${PASSWORD}\n`);
+    await learnKeptOut({ PATH: '/usr/bin:/bin', DB_PASSWORD: PASSWORD });
+    const read = await callRawTool(spawnOptions(cwd, []), 'read_file', { path: 'config.yml' });
+    useKeptOut([]);
+    expect(read).toEqual({ ok: true, value: 'user: admin\npassword: [secret hidden]' });
+  });
+
+  it('never write the placeholder a read showed back over the secret it stands for', async () => {
+    const cwd = await tempDir(), PASSWORD = 'correct-Horse-9-battery-staple', file = join(cwd, 'config.yml'), was = `user: admin\npassword: ${PASSWORD}\n`;
+    await writeFile(file, was);
+    await learnKeptOut({ PATH: '/usr/bin:/bin', DB_PASSWORD: PASSWORD });
+    try {
+      // No guard that reads words: the placeholder alone refuses these.
+      const o = { ...spawnOptions(cwd, []), forbid: () => null };
+      const whole = await callRawTool(o, 'write_file', { path: 'config.yml', content: 'user: admin\npassword: [secret hidden]\nport: 5432\n' });
+      const edited = await callRawTool(o, 'edit_file', { path: 'config.yml', old: 'user: admin', new: 'user: admin\npassword: [secret hidden]' });
+      expect([whole.ok, edited.ok, await readFile(file, 'utf8')]).toEqual([false, false, was]);
+      expect((await callRawTool(o, 'edit_file', { path: 'config.yml', old: 'user: admin', new: 'user: root' })).ok).toBe(true);
+      expect(await readFile(file, 'utf8')).toBe(`user: root\npassword: ${PASSWORD}\n`);
+    } finally { useKeptOut([]); }
+  });
+
+  /** A checkout with links out of it: to a key, to a note in the home, to a file outside the home that is nobody's
+   *  secret, to one outside every line, and to one of its own. */
   const linked = async (): Promise<{ readonly cwd: string; readonly home: string }> => {
-    const [cwd, home] = [await tempDir(), await tempDir()];
+    const [cwd, home, elsewhere] = [await tempDir(), await tempDir(), await tempDir()];
     await mkdir(join(home, '.ssh'));
     await writeFile(join(home, '.ssh', 'id_ed25519'), 'a key');
     await writeFile(join(home, 'notes.md'), 'yours');
+    await writeFile(join(elsewhere, 'theirs.txt'), 'theirs');
     await writeFile(join(cwd, 'own.txt'), 'mine');
-    for (const [name, to] of [['key', join(home, '.ssh', 'id_ed25519')], ['notes', join(home, 'notes.md')], ['hosts', '/etc/hosts'], ['own', join(cwd, 'own.txt')]] as const) await symlink(to, join(cwd, name));
+    for (const [name, to] of [['key', join(home, '.ssh', 'id_ed25519')], ['notes', join(home, 'notes.md')], ['theirs', join(elsewhere, 'theirs.txt')], ['hosts', '/etc/hosts'], ['own', join(cwd, 'own.txt')]] as const) await symlink(to, join(cwd, name));
     return { cwd, home };
   };
 
@@ -234,10 +262,11 @@ describe('raw worker tools', () => {
     const asked: string[] = [];
     const rules = jailRules({ backend: 'seatbelt', worktree: cwd, writable: [], net: 'none', home, denied: [], guarded: [], vendor: [] });
     const o: SpawnOptions = { ...spawnOptions(cwd, asked), jail: { ...unjailed(), backend: 'seatbelt', rules } };
-    const held = [await callRawTool(o, 'read_file', { path: 'key' }), await callRawTool(o, 'write_file', { path: 'hosts', content: 'x' }), await callRawTool(o, 'edit_file', { path: 'hosts', old: 'localhost', new: 'x' })];
-    expect(held.map((r) => !r.ok && r.error.startsWith('Briefy\'s jail keeps '))).toEqual([true, true, true]);
+    // The home is closed but for what a worker's tools need, so a note of yours there is kept like a key.
+    const held = [await callRawTool(o, 'read_file', { path: 'key' }), await callRawTool(o, 'read_file', { path: 'notes' }), await callRawTool(o, 'write_file', { path: 'hosts', content: 'x' }), await callRawTool(o, 'edit_file', { path: 'hosts', old: 'localhost', new: 'x' })];
+    expect(held.map((r) => !r.ok && r.error.startsWith('Briefy\'s jail keeps '))).toEqual([true, true, true, true]);
     expect(asked).toEqual([]);
-    expect(await callRawTool(o, 'read_file', { path: 'notes' })).toEqual({ ok: true, value: 'yours' });
+    expect(await callRawTool(o, 'read_file', { path: 'theirs' })).toEqual({ ok: true, value: 'theirs' });
     expect((await callRawTool(o, 'write_file', { path: 'own', content: 'changed' })).ok).toBe(true);
     expect(await readFile(join(cwd, 'own.txt'), 'utf8')).toBe('changed');
   });
@@ -305,11 +334,12 @@ describe('raw worker tools', () => {
     expect(await listedBesideOwnStore(spawnOptions(await tempDir(), []), join(await tempDir(), 'FIRED'))).toEqual([{ ok: true, value: 'f.txt' }, false]);
   });
 
-  it('keep a guarded name that is itself a link to what is not there yet', async () => {
+  // A file made where the link points is what the guarded name then reads as, so that place is held too.
+  it('keep a guarded name that is itself a link to what is not there yet, and where it points', async () => {
     const { cwd, home } = await linked();
     await symlink(join(cwd, 'elsewhere.txt'), join(cwd, 'kept'));
     const rules = jailRules({ backend: 'seatbelt', worktree: cwd, writable: [], net: 'none', home, denied: [], guarded: [join(cwd, 'kept')], vendor: [] });
-    expect([rules.writes(join(cwd, 'kept')), rules.writes(join(cwd, 'elsewhere.txt'))]).toEqual([false, true]);
+    expect([rules.writes(join(cwd, 'kept')), rules.writes(join(cwd, 'elsewhere.txt')), rules.writes(join(cwd, 'other.txt'))]).toEqual([false, false, true]);
   });
 
   it('with no jail, still keep to the worktree’s own files', async () => {

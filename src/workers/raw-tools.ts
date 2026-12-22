@@ -10,6 +10,8 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { inside, LIST_ARGS, LIST_BYTES, listedPaths, filesUnder, filePage, readText, readWindow, WALK, type FilePage } from '../core/files.js';
 import { killGroup } from '../core/shell.js';
 import { toJsonSchema } from '../core/schema.js';
+import { hiddenOver, knownSaidHidden } from '../core/secrets.js';
+import { secretsKnown } from '../providers/keys.js';
 import type { ToolSpec } from '../providers/types.js';
 import { denialOf, type Decision, type PermissionRequest, type SpawnOptions } from './adapter.js';
 import { daemonGit } from './daemon-git.js';
@@ -120,6 +122,9 @@ const readTool = fileTool({
   },
 });
 
+/** Why a write is refused where it would put the placeholder a read showed over the secret it stands for. */
+const HIDDEN_OVER = 'not written: this file holds a secret that reads back as [secret hidden], and this text would write that placeholder over it — change the lines around it with edit_file instead';
+
 const writeTool = fileTool({
   name: 'write_file',
   description: 'Create or overwrite a file in the worktree.',
@@ -127,6 +132,8 @@ const writeTool = fileTool({
   card: 'Write',
   touch: 'write',
   then: async (full, input, ctx) => {
+    const before = await readIn(ctx, full);
+    if (before.ok && hiddenOver(before.value, str(input['content']), secretsKnown())) return err(HIDDEN_OVER);
     const r = await writeIn(ctx, full, str(input['content']));
     return r.ok ? ok(`wrote ${str(input['path'])}`) : r;
   },
@@ -144,6 +151,7 @@ const editTool = fileTool({
     const [oldText, newText] = [str(input['old']), str(input['new'])];
     const count = r.value.split(oldText).length - 1;
     if (oldText === '' || count !== 1) return err(`old text must occur exactly once (found ${String(count)})`);
+    if (hiddenOver(r.value, newText, secretsKnown())) return err(HIDDEN_OVER);
     // A replacer, never a pattern: `$$`, `$&` and `$'` in the new text are text.
     const w = await writeIn(ctx, full, r.value.replace(oldText, () => newText));
     return w.ok ? ok(`edited ${str(input['path'])}`) : w;
@@ -287,6 +295,9 @@ const refusedFirst = (o: SpawnOptions, tool: RawTool, record: Record<string, unk
 };
 
 /** Never rules and the jail's lines, then the permission gate, then the handler: the same order every worker gets. */
+/** What the model reads back never holds a secret Briefy knows by where it came from (`keys.ts secretsKnown`). */
+const unread = (r: Result<string, string>, known = secretsKnown()): Result<string, string> => (r.ok ? ok(knownSaidHidden(r.value, known)) : err(knownSaidHidden(r.error, known)));
+
 export const callRawTool = async (o: SpawnOptions, name: string, input: unknown): Promise<Result<string, string>> => {
   const tool = RAW_TOOLS.find((t) => t.spec.name === name);
   if (!tool) return err(`unknown tool: ${name}`);
@@ -297,5 +308,5 @@ export const callRawTool = async (o: SpawnOptions, name: string, input: unknown)
   const decision: Decision = card === null ? 'allow' : await o.onPermission(card);
   const refused = denialOf(decision);
   if (refused !== null) return err(refused);
-  return tool.handler(editedInput(decision, record), { cwd: o.cwd, jail: o.jail, port: o.port, ...(o.leg === undefined ? {} : { leg: o.leg }), ...(o.egress === undefined ? {} : { egress: o.egress }), ...(o.browser === undefined ? {} : { browser: o.browser }) });
+  return unread(await tool.handler(editedInput(decision, record), { cwd: o.cwd, jail: o.jail, port: o.port, ...(o.leg === undefined ? {} : { leg: o.leg }), ...(o.egress === undefined ? {} : { egress: o.egress }), ...(o.browser === undefined ? {} : { browser: o.browser }) }));
 };

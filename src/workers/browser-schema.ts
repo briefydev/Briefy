@@ -1,9 +1,13 @@
 // Shared browser messages: safe to load in a worker CLI without the daemon’s execution code.
 import { z } from 'zod';
 import { GOAL } from '../core/budgets.js';
+import { pressDoes } from '../drive/steps.js';
+
+/** What a click does, as the worker declares it: Briefy asks before every click not declared to only read. */
+const clickDoes = pressDoes.optional().describe('for click: what the click does — reads (only reads or moves around: opens a page, a tab, a menu), changes (leaves something changed: sends, saves, posts, books), removes (takes something away: deletes, discards, unfollows, revokes), pays (spends money). Left out, it is taken as changes; Briefy asks the user before every click that changes, removes or pays.');
 
 const nextField = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('click'), selector: z.string().min(1) }),
+  z.object({ action: z.literal('click'), selector: z.string().min(1), does: clickDoes }),
   z.object({ action: z.enum(['type', 'select']), selector: z.string().min(1), text: z.string() }),
 ]);
 
@@ -12,6 +16,7 @@ export const browserToolShape = {
   url: z.string().optional().describe('for open'),
   selector: z.string().optional().describe('for click, type or select: a selector from Page controls, a CSS selector or text=…'),
   text: z.string().optional().describe('for type: exact text; for select: exact visible option label'),
+  does: clickDoes,
   readAfter: z.boolean().optional().describe('for open, click, type or select: return the updated task page and its controls; false requests just the receipt'),
   then: z.array(nextField).min(1).max(GOAL.steps - 1).optional().describe('After open, type or select, fill known fields on the same page in order. A click can appear only last. Each step checks permissions and stops on failure.'),
   decision: z.string().optional().describe('for answer: the decision returned by a worker-owned drive'),

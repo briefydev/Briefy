@@ -6,24 +6,28 @@ import { permissionGate } from './permissions.js';
 import { bootHarness, keepRule } from './fixture.js';
 import { digestLines } from './digest.js';
 import { denialOf, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
-import { describePermission, worldChangeReach } from '../workers/describe.js';
+import { describePermission, paymentReach, worldChangeReach } from '../workers/describe.js';
 import { fixtureRepo } from '../workers/fixture.js';
 import { outsideRequest } from '../workers/outside.js';
 import { codexApproval } from '../workers/codex.js';
 import type { Profile } from './modes.js';
+import { WORKER } from '../core/budgets.js';
+import { useKeptOut } from '../core/secrets.js';
+import { learnKeptOut } from '../workers/kept-out.js';
+import { answerOf, type Answer } from '../workers/filter.js';
 
 const REF: WorkerRef = { workerId: 'w1', taskId: '7', mode: 'implement' };
 const shell = (command: string): PermissionRequest => describePermission('Bash', { command }, '/w/slot-1');
-const outside = (command: string): PermissionRequest => outsideRequest(command, '/w/slot-1');
+const outside = (command: string): PermissionRequest => outsideRequest(command, '/w/slot-1', '/copy');
 const SWIFT = outside('swift build'), PUSH = outside('git push origin briefy/t7');
 /** A press the browser layer says changes the world, at a site of somebody's. */
 const PRESS: PermissionRequest = { tool: 'mcp__briefy__browser_act', input: { url: 'https://feeds.example.com/x' }, what: 'click "Publish"', blastRadius: worldChangeReach('https://feeds.example.com'), reversible: false };
-const BUY: PermissionRequest = { ...PRESS, what: 'click "Buy" — it pays, and nothing here prices that' };
+const BUY: PermissionRequest = { ...PRESS, what: 'click "Buy" — it pays, and nothing here prices that', blastRadius: paymentReach('https://feeds.example.com') };
 
 /** In shadow the position in force is below the dial asked for. */
 const SHADOW = { profile: 'auto-edits', dial: 'full-auto' } as const;
 const LIVE = { profile: 'full-auto', dial: 'full-auto' } as const;
-type Room = { readonly ask: (req: PermissionRequest, mode?: WorkerRef['mode']) => Promise<Decision>; readonly keep: (text: string) => void; readonly cards: () => readonly string[]; readonly digest: () => readonly string[]; readonly ran: (name: string, input: unknown, taskId?: string) => void };
+type Room = { readonly ask: (req: PermissionRequest, mode?: WorkerRef['mode']) => Promise<Decision>; readonly keep: (text: string) => void; readonly cards: () => readonly string[]; readonly digest: () => readonly string[]; readonly ran: (name: string, input: unknown, taskId?: string) => void; readonly gave: (output: string) => Answer };
 const room = (o: { readonly profile: Profile; readonly dial?: Profile; readonly unfenced?: true; readonly repo?: string } = LIVE): Room => {
   const { store, bus, asker, seen } = bootHarness();
   const repo = o.repo ?? '/repo';
@@ -34,6 +38,7 @@ const room = (o: { readonly profile: Profile; readonly dial?: Profile; readonly 
     cards: () => seen.flatMap((e) => (e.type === 'question.asked' ? [e.text] : [])),
     digest: () => digestLines(seen),
     ran: (name, input, taskId = '7') => { bus.emit({ type: 'worker.tool', taskId, workerId: 'w1', name, input, parent: null, id: '' }); },
+    gave: (output) => { const answer = answerOf(output, { ok: true }); bus.emit({ ...answer, type: 'worker.result', taskId: '7', workerId: 'w1', id: '', lines: [...answer.lines] }); return answer; },
   };
 };
 /** Not done, and no card: what the worker is told. */
@@ -61,7 +66,7 @@ describe('a command inside the wall', () => {
   });
 
   it('is a card on manual, where it does more than look', async () => {
-    expect(await room({ profile: 'manual' }).ask(shell('git status'))).toBe('allow');
+    expect(await room({ profile: 'manual' }).ask(shell('ls src'))).toBe('allow');
     expect(await carded(room({ profile: 'manual' }), shell('npm ci'))).toBe('w1: run: npm ci');
   });
 
@@ -88,6 +93,8 @@ describe('a page’s act that changes the world', () => {
     r.keep('feeds.example.com is fine');
     expect(await parked(r, PRESS)).toContain('parked because: outward');
     expect(await parked(r, BUY)).toContain('parked because: money — it would pay at feeds.example.com');
+    // Money is the reach the browser layer named, never a word in the card: a battery's charge level pays nothing.
+    expect(await parked(r, { ...PRESS, what: 'click "Battery charge level" — it changes the site and needs your decision' })).toContain('parked because: outward');
   });
 
   it('is nothing on this machine’s own page', async () => {
@@ -107,6 +114,23 @@ describe('with the wall off', () => {
     clean.ran('Read', { file_path: 'src/upload.ts' });
     clean.ran('read_file', { path: '.env' }, '99');
     expect(await clean.ask(shell('swift build'))).toBe('allow');
+  });
+
+  it('is held once a call’s whole output held a value of the person’s environment no worker is given, which its lines hide', async () => {
+    const PASSWORD = 'correct-Horse-9-battery-staple';
+    await learnKeptOut({ PATH: '/usr/bin:/bin', DB_PASSWORD: PASSWORD });
+    const r = room({ ...LIVE, unfenced: true });
+    const answer = r.gave([...Array.from({ length: WORKER.resultLines * 2 }, (_, i) => `line ${String(i)}`), `DB_PASSWORD=${PASSWORD}`].join('\n'));
+    expect(JSON.stringify(answer)).not.toContain(PASSWORD);
+    expect(await parked(r, shell('swift build'))).toContain('parked because: taint — the value of DB_PASSWORD was read earlier in this task');
+    useKeptOut([]);
+    const clean = room({ ...LIVE, unfenced: true });
+    clean.gave(`DB_PASSWORD=${PASSWORD}`);
+    expect(await clean.ask(shell('swift build'))).toBe('allow');
+    // A file of any name read back with a credential in its vendor's format in it is a secret read too.
+    const token = `ghp_${'c'.repeat(36)}`, formatted = room({ ...LIVE, unfenced: true });
+    expect(JSON.stringify(formatted.gave(`deploy:\n  token: ${token}`))).not.toContain(token);
+    expect(await parked(formatted, shell('swift build'))).toContain('parked because: taint — a credential in its vendor’s format was read earlier in this task');
   });
 
   it('reads a command and a file tool as it reads a run outside the wall, on every dial', async () => {

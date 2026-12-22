@@ -10,7 +10,8 @@ import { access } from 'node:fs/promises';
 import { quoted } from '../core/shell.js';
 import { splitIdentity, workerOfFront } from '../workers/adapter.js';
 import { keyIn, keysOf, ollamaServing, type AuthStatus } from './auth.js';
-import { windowSaid } from './local-window.js';
+import { OLLAMA_WORDS, windowSaid } from './local-window.js';
+import { endpointRow, endpointWindow } from './server-window.js';
 import type { Config } from '../core/config.js';
 import { claudeLogin } from './claude-status.js';
 import { onPath, planInstallation } from './cli-bins.js';
@@ -101,8 +102,17 @@ const storeStatus = (auth: AuthStatus, plan: Plan): LoginRow => plan.held
 /** A local model needs no sign-in; doctor marks a window Briefy's chat does not fit (`local-window.ts`), which holds no task. */
 const localLogin = async (auth: AuthStatus, model: string): Promise<LoginRow> => {
   if (!auth.ollama || model === '') return { ready: auth.ollama, line: 'local model · no vendor sign-in' };
-  const window = windowSaid(await ollamaServing(model));
+  const window = windowSaid({ window: await ollamaServing(model), words: OLLAMA_WORDS });
   return { ready: window.fits, admits: true, line: `local model · ${window.line}` };
+};
+
+/** A server of yours signs in its own way; doctor marks a window it does not name, or one Briefy's chat does not fit,
+ *  which holds no task either. */
+const endpointLogin = async (auth: AuthStatus, model: string): Promise<LoginRow> => {
+  const on = endpointRow(auth.endpoints, model);
+  if (on === null) return { ready: false, line: 'configured endpoint · its own authentication' };
+  const window = windowSaid(await endpointWindow(on.endpoint, on.model));
+  return { ready: window.fits, admits: true, line: `configured endpoint · its own authentication · ${window.line}` };
 };
 
 /** One probe per distinct login, even when several roles share it. Unknown authentication fails closed.
@@ -127,7 +137,7 @@ export const roleLogins = async (rows: readonly RoleRoute[], auth: AuthStatus, p
     const { adapter, model: named } = splitIdentity(workerOfFront(model) ?? model);
     const check = byAdapter[adapter];
     if (check !== undefined) return check(named);
-    if (model.startsWith('openai-compat:')) return { ready: auth.endpoints.some((e) => model.startsWith(`openai-compat:${e.name}:`)), line: 'configured endpoint · its own authentication' };
+    if (model.startsWith('openai-compat:')) return endpointLogin(auth, model);
     return { ready: false, line: model === '' || model === 'none:no-model' ? 'no route available' : 'installed CLI owns its sign-in · status unknown' };
   };
   return Promise.all(rows.map(async (row) => {

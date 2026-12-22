@@ -161,14 +161,18 @@ describe('repoIdOf', () => {
     expect(repoIdOf(repo)).toEqual(ok('honest'));
   });
 
-  it('follows a linked worktree to the store that holds its git dir, and no further', () => {
-    const repo = marked('honest');
+  /** A linked worktree of `repo`, and the git dir its `.git` file names. */
+  const linked = (repo: string): { readonly wt: string; readonly gitdir: string } => {
     const wt = join(repo, '..', `${basename(repo)}-wt`);
-    execFileSync('git', ['-C', repo, 'worktree', 'add', '-q', wt]);
+    execFileSync('git', ['-C', repo, 'worktree', 'add', '-q', '--detach', wt]);
+    return { wt, gitdir: readFileSync(join(wt, '.git'), 'utf8').trim().slice('gitdir: '.length) };
+  };
+
+  it('follows a linked worktree to the store that holds its git dir, and no further', () => {
+    const { wt, gitdir } = linked(marked('honest'));
     expect(repoIdOf(wt)).toEqual(ok('honest'));
     // The worker rewrites its own commondir at another repo: the id is not read from there — it is not read at all.
     const decoy = marked('decoy');
-    const gitdir = readFileSync(join(wt, '.git'), 'utf8').trim().slice('gitdir: '.length);
     mkdirSync(gitdir, { recursive: true });
     writeFileSync(join(gitdir, 'commondir'), `${decoy}/.git\n`);
     const steered = repoIdOf(wt);
@@ -179,10 +183,19 @@ describe('repoIdOf', () => {
   // S156: a probe's throwaway is cut from the main checkout, never from the task's, whose packages the jail cannot read.
   it('mainCheckoutOf: a linked worktree is its main checkout; the main one is itself', () => {
     const repo = marked('main');
-    const wt = join(repo, '..', `${basename(repo)}-wt`);
-    execFileSync('git', ['-C', repo, 'worktree', 'add', '-q', '--detach', wt]);
+    const { wt } = linked(repo);
     expect(realpathSync(mainCheckoutOf(wt))).toBe(repo);
     expect(mainCheckoutOf(repo)).toBe(repo);
+  });
+
+  // A checkout Briefy cuts names a common folder of its own, inside its git dir (`checkout-common.ts`): its repo is the
+  // store that holds that git dir, not the folder.
+  it('reads a checkout whose commondir names a folder inside its own git dir as the store that holds it', () => {
+    const repo = marked('held');
+    const { wt, gitdir } = linked(repo);
+    mkdirSync(join(gitdir, 'own-common'));
+    writeFileSync(join(gitdir, 'commondir'), 'own-common\n');
+    expect([repoIdOf(wt), realpathSync(mainCheckoutOf(wt))]).toEqual([ok('held'), repo]);
   });
 });
 

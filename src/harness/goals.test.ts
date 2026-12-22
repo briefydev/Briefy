@@ -1069,7 +1069,7 @@ describe('goals', () => {
   it('on the full-auto dial raises no plan card: it approves the plan unattended, says so, and runs it', async () => {
     const { h, goals } = await firstTwoStarted(runnerOn(bootHarness(), null, 'full-auto'));
     expect(h.seen.filter((e) => e.type === 'question.asked')).toEqual([]);
-    expect(h.seen.find((e) => e.type === 'supervisor.decided')).toMatchObject({ taskId: 'g1', what: 'approved the plan — 3 tasks, run unattended', outcome: 'allowed', rule: '' });
+    expect(h.seen.find((e) => e.type === 'supervisor.decided')).toMatchObject({ taskId: 'g1', what: 'approved the plan — 3 tasks, run unattended', outcome: 'allowed', lift: '', until: 0 });
     expect(h.seen.some((e) => e.type === 'goal.planned')).toBe(true);
     goals.stop();
   });
@@ -1236,7 +1236,7 @@ describe('the ceiling at full-auto', () => {
     await vi.waitFor(() => {
       expect(s.h.seen.some((e) => e.type === 'supervisor.decided' && e.outcome === 'parked')).toBe(true);
     }, WAIT);
-    expect(s.h.seen.find((e) => e.type === 'supervisor.decided' && e.outcome === 'parked')).toMatchObject({ what: 'would have paid $40.00, budget is $20.00', lift: '/budget 40', rule: '' });
+    expect(s.h.seen.find((e) => e.type === 'supervisor.decided' && e.outcome === 'parked')).toMatchObject({ what: 'would have paid $40.00, budget is $20.00', lift: '/budget 40' });
     expect(s.h.seen.some((e) => e.type === 'question.asked' && e.text.includes('has spent'))).toBe(false);
     const interruption = s.h.seen.find((e) => e.type === 'goal.dropped');
     expect(interruption).toMatchObject({ state: 'awaiting' });
@@ -1251,7 +1251,7 @@ describe('the ceiling at full-auto', () => {
     const s = await overspendingAt('full-auto', 40);
     const spent = (): Stamped | undefined => s.h.seen.find((e) => e.type === 'supervisor.decided' && e.what.includes('budget'));
     await vi.waitFor(() => { expect(spent()).toBeDefined(); }, WAIT);
-    expect(spent()).toMatchObject({ outcome: 'allowed', what: 'paid $40.00 against a $100.00 budget' });
+    expect(spent()).toMatchObject({ outcome: 'allowed', what: 'paid $40.00 against a $100.00 budget — /budget raised the ceiling to $100.00 a goal', lift: '', until: 0 });
     expect(goalOf(s.h)?.state).toBe('running');
     s.goals.stop();
   });

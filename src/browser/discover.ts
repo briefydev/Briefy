@@ -8,7 +8,6 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SEARCHING } from '../drive/gate.js';
 import type { Look } from '../drive/hands.js';
 import type { PlanStep } from '../drive/plan.js';
 import { siteOf } from '../drive/scope.js';
@@ -26,6 +25,9 @@ const LEARN_CALLER = 'learn';
 export type Discovered = { readonly goal: string; readonly start: string; readonly steps: readonly PlanStep[]; readonly ended: string };
 
 const FIELD_ROLES: ReadonlySet<string> = new Set(['combobox', 'textbox']);
+/** A box named for searching, in the languages a site's search is most often named in: a guess the probe then proves
+ *  or drops by the address the site answers with. */
+const SEARCHING = /search|find|query|suche|buscar|rechercher|cerca|pesquisar|zoeken|検索|搜索/iu;
 
 /** The page's search box: a searchbox, else a field named for searching — or null. */
 export const searchBoxOf = (look: Look): Ref | null => look.kept.refs.find((r) => r.role === 'searchbox') ?? look.kept.refs.find((r) => FIELD_ROLES.has(r.role) && SEARCHING.test(r.name)) ?? null;
@@ -51,7 +53,8 @@ export const discoverSearch = async (backend: Backend, origin: string): Promise<
     const ran = await tab.value.run([{ step: 'type', ref: box.ref, text: PROBE }, { step: 'key', text: 'Enter' }, { step: 'wait', signal: 'route' }]);
     const ended = tab.value.where();
     if (!ran.ok || ran.value.error !== '' || siteOf(ended) !== siteOf(origin) || !ended.toLowerCase().includes(PROBE)) return null;
-    return { goal: `search ${hostOf(origin)} for ${PROBE}`, start: origin, steps: [{ step: 'type', name: box.name, role: box.role, text: PROBE }, { step: 'key', text: 'Enter' }, { step: 'wait', signal: 'route' }], ended };
+    // The probe showed what the Enter does: the site answered with a search address, so the kept step only reads.
+    return { goal: `search ${hostOf(origin)} for ${PROBE}`, start: origin, steps: [{ step: 'type', name: box.name, role: box.role, text: PROBE }, { step: 'key', text: 'Enter', does: 'reads' }, { step: 'wait', signal: 'route' }], ended };
   } finally {
     tab.value.close();
   }

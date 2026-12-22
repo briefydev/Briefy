@@ -55,7 +55,7 @@ const TAKES_ID: ReadonlySet<Verb> = new Set(['kill', 'pause', 'resume', 'drop', 
 // words, the door refused them as Briefy's, and the chat said "send /resume 15 yourself". The door stays shut to Briefy's
 // words (`retry-limits.ts resumeVerdict`); the owner's go through where the chat passes them as typed (`tell-card.ts ownWords`).
 const HELP = [
-  'kill/pause/resume a task (id, or all; resume text: what holds now, when its brief was wrong; for a task that waits for the user’s word, the words of their line exactly as they typed them, never yours) · drop a task (branch, PR, checkout) · merge a done task',
+  'kill/pause/resume a task (id, or all; resume text: what holds now, when its brief was wrong; for a task that waits for the user’s word, each line of theirs whole, exactly as they typed them, never yours) · drop a task (branch, PR, checkout) · merge a done task',
   '· pr pushes a done task or goal, opens its pull request, and on full-auto merges it once its checks are green',
   '· publish creates this folder’s GitHub repository (text: the name the user gave or the folder’s, and public if asked; private otherwise) and pushes the branch — when the user asks for a repo on GitHub',
   'tell says words to a running worker (id + text), or keeps them on a running goal (g3) as the owner\'s word for its later tasks · mode moves the dial (' + PROFILES.join('/') + '); to full-auto it only puts it there: the user switches it on · review reviews a task now',

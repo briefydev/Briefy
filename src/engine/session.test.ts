@@ -8,6 +8,9 @@ import { movedCell } from '../ui/paint/moving.js';
 import { sameData } from '../core/json.js';
 import { advance } from './motion.js';
 import { boardRow } from '../evals/board-fixture.js';
+import { liveTasks } from '../ui/screens/live.js';
+import { tasksScreen } from '../ui/screens/tasks.js';
+import { textOf, widthOf } from '../ui/paint/model.js';
 import { UI } from '../core/budgets.js';
 import type { Attachment } from './attach.js';
 import { fakeClient, frontList, TEST_CAPS, workerStarted } from '../evals/frame-fixture.js';
@@ -58,6 +61,24 @@ describe('session.event across repos', () => {
     expect(s.state().tree.wip).toEqual({ taken: 4, waiting: 1, limit: 6 });
     s.event({ type: 'permission.decision', requestId: 'r1', decision: 'deny', seq: 3, at: 3, repo: '/home/dev/p-limit' });
     expect(s.state().screen.questions).toEqual([]);
+  });
+
+  it('draws the review places the daemon says beside the workers’ on the board, and nothing for an idle review lane', () => {
+    const s = booted();
+    const rows = (width?: number): readonly string[] =>
+      tasksScreen({ ...liveTasks({ tree: s.state().tree, waiting: new Set(), stopping: new Set(), now: 0, windowTokens: 1, selected: null, repo: 'p-map', adapters: [] }), ...(width === undefined ? {} : { width }) }).rows.map(textOf);
+    const header = (): string => rows()[0] ?? '';
+    s.event({ type: 'wip.changed', taken: 4, waiting: 1, limit: 6, reviews: { taken: 0, waiting: 0, limit: 6 }, seq: 1, at: 1, repo: '/home/dev/p-limit' });
+    expect(header()).toMatch(/slots \S+ 4\/6 +today/u);
+    s.event({ type: 'wip.changed', taken: 4, waiting: 1, limit: 6, reviews: { taken: 2, waiting: 1, limit: 6 }, seq: 2, at: 2, repo: '/home/dev/p-limit' });
+    expect(s.state().tree.reviews).toEqual({ taken: 2, waiting: 1, limit: 6 });
+    expect(header()).toMatch(/slots \S+ 4\/6 +reviews \S+ 2\/6 +today/u);
+    // Narrower than the gauges, the numbers stay and the facts wrap: no row is wider than the screen, none is cut.
+    for (const width of [56, 40, 28]) {
+      const top = rows(width).slice(0, rows(width).findIndex((line) => line.includes('today')) + 1);
+      expect(top.filter((line) => widthOf(line) > width)).toEqual([]);
+      expect(top.join(' ')).toMatch(/tasks +p-map +slots 4\/6 +reviews 2\/6 +today \S+/u);
+    }
   });
 });
 

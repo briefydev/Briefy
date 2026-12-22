@@ -651,7 +651,8 @@ const cardsIn = (seen: readonly Stamped[]): readonly { readonly id: string; read
 
 /** A task parked on its one card, and that card left with nobody to answer it: paused, not resumed into a refusal —
  *  the session is not reopened on "nobody answered", and no second card is up. */
-const pausedUnanswered = async (lives: Life[]): Promise<Running> => {
+const pausedUnanswered = async (): Promise<Running & { readonly lives: Life[]; readonly cards: () => ReturnType<typeof cardsIn> }> => {
+  const lives: Life[] = [];
   const r = await runOn(asksOnce(lives), await tempRepo());
   await parkedIn(r.seen);
   r.b.asker.answer(cardsIn(r.seen)[0]?.id ?? '', NO_CLIENT);
@@ -659,14 +660,12 @@ const pausedUnanswered = async (lives: Life[]): Promise<Running> => {
   expect(await ended(r.running)).toMatch(/^paused .*nobody answered/u);
   expect(lives.filter((l) => l.resume !== null)).toEqual([]);
   expect(cardsIn(r.seen)).toHaveLength(1);
-  return r;
+  return { ...r, lives, cards: () => cardsIn(r.seen) };
 };
 
 describe('a parked task whose card nobody answered (S57)', () => {
   onHost('pauses with the card kept, raises that same card again on /resume, and goes on on its session with the answer', async () => {
-    const lives: Life[] = [];
-    const { b, seen } = await pausedUnanswered(lives);
-    const cards = (): ReturnType<typeof cardsIn> => cardsIn(seen);
+    const { b, seen, cards, lives } = await pausedUnanswered();
     expect((await b.tasks.resume('1')).ok).toBe(true);
     expect(await until(() => cards().length === 2, STEP_MS)).toBe(true);
     expect(cards()[1]?.text).toBe(cards()[0]?.text);
@@ -682,6 +681,26 @@ describe('a parked task whose card nobody answered (S57)', () => {
     expect(back[0]?.inputs[0]).toContain('`run: touch proof.txt` is allowed');
     expect(cards()).toHaveLength(2);
   }, caseMs(6));
+
+  // Words a resume took for an opening the park then ended were dropped: the next start owed nothing, and Briefy's own
+  // are in no owner history to read back. Stopped while its card is raised again, the opening ends on the park's word.
+  onHost('hands words told while paused to the resume after one whose opening its park ended, once', async () => {
+    const { b, seen, cards, lives } = await pausedUnanswered();
+    expect([b.tasks.tell('1', 'use pnpm').ok, b.runner?.tell('1', 'the answer is yes', 'briefy').ok]).toEqual([true, true]);
+    const starts = (): number => seen.filter((e) => e.type === 'task.started').length;
+    expect((await b.tasks.resume('1')).ok).toBe(true);
+    expect(await until(() => cards().length === 2 && starts() === 2, STEP_MS)).toBe(true);
+    expect(b.tasks.kill('1').ok).toBe(true);
+    expect(await until(() => board(b.store, '1')?.state !== 'running', STEP_MS)).toBe(true);
+    expect((await b.tasks.resume('1', '', undefined, true)).ok).toBe(true);
+    expect(await until(() => cards().length === 3, STEP_MS)).toBe(true);
+    b.asker.answer(cards()[2]?.id ?? '', 'allow');
+    expect(await until(() => seen.some((e) => e.type === 'task.done'), STEP_MS)).toBe(true);
+    await b.stop();
+    const inputs = lives.flatMap((l) => l.inputs).join('\n');
+    expect(['use pnpm', 'the answer is yes'].map((words) => inputs.split(words).length - 1)).toEqual([1, 1]);
+    expect(seen.flatMap((e) => (e.type === 'task.started' ? [e.owed ?? []] : e.type === 'task.heard' ? [['heard', ...e.words]] : []))).toEqual([[], ['use pnpm', 'the answer is yes'], ['use pnpm', 'the answer is yes'], ['heard', 'use pnpm', 'the answer is yes']]);
+  }, caseMs(8));
 
   // Review of #591: only the builder's own loop shelved such a park; the checkpoint ask resumed into the refusal.
   onHost('pauses the same way when the park was inside the checkpoint the runner asked for', async () => {

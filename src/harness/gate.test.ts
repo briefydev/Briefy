@@ -21,7 +21,8 @@ import { admission, memoryBudget } from '../core/pressure.js';
 import { QUOTA } from '../core/budgets.js';
 import { taskIn } from '../memory/store.js';
 import { boardRowOf } from './board-list.js';
-import { reservationIdentity, closedProducer } from './spend-reservation-fixture.js';
+import { callObserved, openCall, reservationIdentity } from './spend-reservation-fixture.js';
+import { closedUnknown } from './spend-reservations.js';
 import { withTaskOwner } from '../memory/task-owner.js';
 import { fakeDone } from './completion-fixture.js';
 import { requestTaskStop, resumeTaskRow } from './task-stop.js';
@@ -54,15 +55,29 @@ const leasedOne = (worker: Pick<Leased['worker'], 'id' | 'capability' | 'send'>)
 
 type OneSlot = { readonly gate: Gate; readonly slots: ReturnType<typeof createSemaphore>; readonly store: ReturnType<typeof freshStore>; readonly seen: ReturnType<typeof recording>; readonly said: (id: string) => readonly string[] };
 
-/** One slot and a gate over it whose rows a test reads off the bus, on the quota and the ranking the test names. */
-const oneSlot = (o: { readonly quota?: GateOptions['quota']; readonly rank?: GateOptions['assign']['rank'] } = {}): OneSlot => {
-  const fleet = createFleet({ global: () => ({ workers: 1 }), machine: { totalBytes: 2 ** 34, cores: 32 } });
+/** One slot and a gate over it whose rows a test reads off the bus, on the quota and the ranking the test names — or
+ *  `workers` slots, this repo's held to `here`. */
+const oneSlot = (o: { readonly quota?: GateOptions['quota']; readonly rank?: GateOptions['assign']['rank']; readonly workers?: number; readonly here?: number } = {}): OneSlot => {
+  const fleet = createFleet({ global: () => ({ workers: o.workers ?? 1 }), machine: { totalBytes: 2 ** 34, cores: 32 } });
+  if (o.here !== undefined) fleet.attach(REPO, { here: o.here });
   const slots = createSemaphore(fleet.caps);
   const seen = recording();
   const store = freshStore();
   const gate = createGate({ store, bus: seen.bus, slots, quota: o.quota ?? NO_QUOTA, repo: REPO, limits: () => fleet.of(REPO), holds: fleet.holds, assign: { rank: o.rank ?? (() => []) }, doors: DOORS });
   const said = (id: string): readonly string[] => seen.seen.flatMap((e) => (e.type === 'task.alert' && e.taskId === id ? [e.detail] : []));
   return { gate, slots, store, seen, said };
+};
+
+/** Work that only ever bills money: what the day's ceiling holds. */
+const BILLED: GateOptions['assign']['rank'] = () => [{ adapter: 'raw-openai', model: null, billed: true }];
+
+/** A gate on `store` for billed work at a `/budget day` of `dayUsd`, over a fleet of one worker. */
+const billedAt = (store: OneSlot['store'], dayUsd: number): { readonly gate: Gate; readonly dayUsd: number } => {
+  holdSettings({ '': { dayUsd } });
+  const fleet = createFleet({ global: () => ({ workers: 1 }), machine: { totalBytes: 2 ** 34, cores: 32 } });
+  fleet.attach(REPO, {});
+  const gate = createGate({ store, bus: recording().bus, slots: createSemaphore(fleet.caps), quota: NO_QUOTA, repo: REPO, limits: () => fleet.of(REPO), holds: fleet.holds, assign: { rank: BILLED }, doors: DOORS });
+  return { gate, dayUsd: fleet.of(REPO).dayUsd };
 };
 
 /** One slot, held, and a gate over it. */
@@ -127,13 +142,16 @@ describe('a freed slot, by rank', () => {
       const first = { ...reservationIdentity(keyed.store, '1'), adapter: 'raw-openai', billed: true };
       const second = { ...reservationIdentity(keyed.store, '2'), adapter: 'raw-openai', billed: true };
       expect(keyed.gate.reserveToday(asked('1'), first.workerId, first)).toBe('');
-      expect(keyed.gate.reserveToday(asked('2'), second.workerId, second)).toContain('200000 reserved');
+      expect(keyed.gate.reserveToday(asked('2'), second.workerId, second)).toContain('200k of them held by work not yet settled');
       expect(open(keyed)).toEqual(['1']);
+      // A call still open under it when its leg ends keeps the claim on the store's record, never said: no row or reply carries it.
+      expect(keyed.store.beginSpendDispatch(first).ok).toBe(true);
+      const call = openCall(keyed.store, first);
       keyed.gate.settleSpend('1', first);
       expect(open(keyed)).toEqual(['1']);
-      // An unsettled claim stays on the store's record and is never said: no row or reply carries it (the 17-job matrix).
       expect(keyed.seen.seen.filter((e) => e.type === 'task.alert')).toEqual([]);
-      closedProducer(keyed.store, first);
+      callObserved(keyed.store, call, 'single-observed-fetch');
+      expect(keyed.store.endInvocation(call, { outcome: 'success' }).ok).toBe(true);
       keyed.gate.settleSpend('1', first);
       keyed.gate.settleSpend('1', first);
       expect(open(keyed)).toEqual([]);
@@ -198,20 +216,90 @@ describe('a freed slot, by rank', () => {
 
   // The lift the hold offered was the ceiling and a dollar: $51 against $10000 spent, which held the work again.
   it('holds daily spend on billed work, and the lift it offers lets that work on', () => {
-    const billed: GateOptions['assign']['rank'] = () => [{ adapter: 'raw-openai', model: null, billed: true }];
-    const { gate, store, seen } = oneSlot({ rank: billed });
+    const { gate, store, seen } = oneSlot({ rank: BILLED });
     try {
       store.addUsage({ taskId: null, workerId: 'billed', path: 'worker', role: '', input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 10_000 });
       const reason = gate.overToday(asked('1'));
       expect(reason).toBe('— held by the day’s ceiling: $10000.00 spent today, of a $50 daily ceiling, on work that bills money (“/budget day 10001” raises it, or /resume once a day has passed)');
       expect(seen.seen.filter((e) => e.type === 'supervisor.decided')).toMatchObject([{ taskId: '1', outcome: 'parked', lift: '/budget day 10001' }]);
-      holdSettings({ '': { dayUsd: 10_001 } });
       onTestFinished(() => { holdSettings({}); });
-      const fleet = createFleet({ global: () => ({ workers: 1 }), machine: { totalBytes: 2 ** 34, cores: 32 } });
-      fleet.attach(REPO, {});
-      const lifted = createGate({ store, bus: recording().bus, slots: createSemaphore(fleet.caps), quota: NO_QUOTA, repo: REPO, limits: () => fleet.of(REPO), holds: fleet.holds, assign: { rank: billed }, doors: DOORS });
-      expect([fleet.of(REPO).dayUsd, lifted.overToday(asked('1'))]).toEqual([10_001, '']);
+      const lifted = billedAt(store, 10_001);
+      expect([lifted.dayUsd, lifted.gate.overToday(asked('1'))]).toEqual([10_001, '']);
     } finally { store.close(); }
+  });
+
+  /** The day held on billed work by its claims: a store whose gate reads it at a `/budget day` the case sets, with a
+   *  leg's claim granted for each of `open`. `reserve`: what the gate at `dayUsd` says to a task's leg, or its `call`. */
+  const claimsDay = (open: readonly string[]) => {
+    const { store } = oneSlot({ rank: BILLED });
+    onTestFinished(() => { holdSettings({}); store.close(); });
+    const gateAt = (dayUsd: number): Gate => billedAt(store, dayUsd).gate;
+    const reserve = (dayUsd: number, taskId: string, call?: number): string => {
+      const dispatch = { ...reservationIdentity(store, taskId), adapter: 'raw-openai', billed: true, ...(call === undefined ? {} : { call }) };
+      return gateAt(dayUsd).reserveToday(asked(taskId), dispatch.workerId, dispatch);
+    };
+    const spent = (tokens: number): void => { expect(store.addUsage({ taskId: null, workerId: 'raw-openai-9', path: 'worker', role: '', input: tokens, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 }).ok).toBe(true); };
+    expect(open.map((taskId) => reserve(50, taskId))).toEqual(open.map(() => ''));
+    return { store, gateAt, reserve, spent };
+  };
+
+  // A day its unsettled claims filled offered the ceiling and a dollar, which still left no room for the claim asked.
+  it('holds a day its unsettled claims fill, and the lift it offers lets that work on', () => {
+    const { store, reserve, spent } = claimsDay(['1', '2']);
+    // Filled to its line, the day is held, counting the claims open beside it, in the words every pause says it in.
+    spent(7_500_000);
+    expect(reserve(50, '3')).toBe('— held by the day’s ceiling: 8000k tokens on a key today, 500k of them held by work not yet settled, of a 8000k daily ceiling, on work that bills money (“/budget day 52” raises it, or /resume once a day has passed)');
+    // Past its line, it is refused before the claim, counting them the same.
+    spent(400_000);
+    expect(reserve(50, '3')).toBe('— held by the day’s ceiling: 8400k tokens on a key today, 500k of them held by work not yet settled, of a 8000k daily ceiling, on work that bills money (“/budget day 55” raises it, or /resume once a day has passed)');
+    // The ceiling and a dollar still holds it; the lift offered lets the leg on with its whole slice.
+    expect([reserve(51, '3'), reserve(52, '3')].map((held) => held.includes('“/budget day 55” raises it'))).toEqual([true, true]);
+    expect(reserve(55, '3')).toBe('');
+    expect(store.spendReservations()).toMatchObject(ok(expect.arrayContaining([expect.objectContaining({ taskId: '3', tokens: 250_000 })])));
+  });
+
+  // Spent alone past the line, the first hold a task met counted no claim, so its lift paused the task again at its claim.
+  it('counts the unsettled claims in the hold a task meets before it claims, so its lift lets the task on', () => {
+    const day = claimsDay(['1', '2']);
+    day.spent(8_100_000);
+    expect(day.gateAt(50).overToday(asked('3'))).toBe('— held by the day’s ceiling: 8600k tokens on a key today, 500k of them held by work not yet settled, of a 8000k daily ceiling, on work that bills money (“/budget day 56” raises it, or /resume once a day has passed)');
+    expect(day.reserve(53, '3')).toContain('“/budget day 56” raises it');
+    expect([day.gateAt(56).overToday(asked('3')), day.reserve(56, '3')]).toEqual(['', '']);
+  });
+
+  // At its line exactly, the day let a task past the pause it meets first and refused its claim, in other words.
+  it('holds a task at the day’s line before it claims as its claim would, and the one lift offered lets both on', () => {
+    const day = claimsDay(['1', '2']);
+    day.spent(7_500_000);
+    const held = '— held by the day’s ceiling: 8000k tokens on a key today, 500k of them held by work not yet settled, of a 8000k daily ceiling, on work that bills money (“/budget day 52” raises it, or /resume once a day has passed)';
+    expect([day.gateAt(50).overToday(asked('3')), day.reserve(50, '3')]).toEqual([held, held]);
+    expect([day.gateAt(52).overToday(asked('3')), day.reserve(52, '3')]).toEqual(['', '']);
+  });
+
+  // The lift a spawn offered fitted one token, so on a route that bounds each call the leg's first call paused it again.
+  it('offers at the first pause a lift the leg’s first call fits in too', () => {
+    const day = claimsDay([]);
+    day.spent(8_100_000);
+    expect(day.gateAt(50).overToday(asked('5'))).toContain('8100k tokens on a key today, of a 8000k daily ceiling, on work that bills money (“/budget day 53” raises it');
+    expect([day.gateAt(53).overToday(asked('5')), day.reserve(53, '5'), day.reserve(53, '5', 150_000)]).toEqual(['', '', '']);
+  });
+
+  // A leg on a raw route that ended with no call opened left its claim open, and its task's next leg waited for a restart;
+  // then closed it as unknown, so the day counted a slice no call spent.
+  it('settles the claim of a leg that ended with no call opened at nothing, so the task’s next leg claims', () => {
+    const day = claimsDay([]), gate = day.gateAt(50);
+    const first = { ...reservationIdentity(day.store, '4'), adapter: 'raw-openai', billed: true }, next = { ...first, dispatchId: 'dispatch-4-next' };
+    expect(gate.reserveToday(asked('4'), first.workerId, first)).toBe('');
+    gate.settleSpend('4', first);
+    expect([gate.reserveToday(asked('4'), next.workerId, next), closedUnknown(day.store, first), day.store.unknownReservations()]).toEqual(['', false, ok([])]);
+  });
+
+  // A call refused by the day offered no more than a leg's lift, which a call larger than a token never fits.
+  it('offers a call the day refuses a lift its whole size fits, its own leg’s claim aside', () => {
+    const { reserve, spent } = claimsDay(['1']);
+    spent(7_700_000);
+    expect(reserve(50, '1', 400_000)).toContain('7700k tokens on a key today, and a call of up to 400k, of a 8000k daily ceiling, on work that bills money (“/budget day 51” raises it');
+    expect(reserve(51, '1', 400_000)).toBe('');
   });
 
   /** A review's findings sent back into a task's own session, as the runner asks for its slot (`tell-card.ts`). */
@@ -539,6 +627,37 @@ describe('what actually holds a queued row', () => {
     gate.freeSlot('r0');
     await wait;
     expect(taskIn(store, id)?.lastAction).toBe('starting');
+  });
+});
+
+// A review waited 18 minutes for a worker's place while new builds took them: reviews have places of their own, which
+// a repo's own count of workers never holds, and each lane's count is said where the places are.
+describe('review places of their own', () => {
+  /** Two places a lane, this repo's workers held to one, one worker running here. */
+  const repoFull = async (): Promise<OneSlot> => {
+    const one = oneSlot({ workers: 2, here: 1 });
+    await one.gate.slotFor(asked(filedTask(one, 'add a settings screen')));
+    return one;
+  };
+  const reviewing = (gate: Gate, id: string): Promise<void> => gate.slotFor({ taskId: id, mode: 'review' });
+
+  it('starts a review with its repo’s workers at their own limit, and bounds reviews by their own count', async () => {
+    const { gate, slots, store, said } = await repoFull();
+    const build = filedTask({ store }, 'add a profile screen');
+    const waiting = gate.slotFor(asked(build));
+    const review = (of: string): string => filedTask({ store }, `review task #${of}`, { reviewOf: of });
+    const r1 = review('1'), r2 = review('2'), r3 = review('3');
+    await reviewing(gate, r1);
+    await reviewing(gate, r2);
+    const third = reviewing(gate, r3);
+    expect([said(build).at(-1), said(r3).at(-1)]).toEqual(['queued · build · 1 of 1 running here', 'queued · review · next for a slot · 2 of 2 reviews running']);
+    expect([slots.state(), slots.reviews()]).toEqual([{ taken: 1, waiting: 1, limit: 2 }, { taken: 2, waiting: 1, limit: 2 }]);
+    // A freed review place goes to the review waiting, never to the build its repo's limit holds.
+    gate.freeSlot(r1);
+    await third;
+    expect([taskIn(store, r3)?.lastAction, taskIn(store, build)?.state]).toEqual(['starting', 'queued']);
+    gate.cancel(build);
+    await expect(waiting).rejects.toThrow();
   });
 });
 

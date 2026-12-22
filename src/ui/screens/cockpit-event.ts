@@ -1,14 +1,14 @@
-// The dialogs the daemon's own events open (§1): plan mode, `/why`, and the gate that refused.
+// The dialogs the daemon's own events open (§1): plan mode and `/why`.
 //
 // **They used to leave the cockpit.** `screenFromEvent` turned each into a `ScreenView` and `frame.ts` drew it
 // as a *full screen* over everything — the sidebar, the crew, the strip and every pane gone, for a card you were
 // meant to answer about a worker you could no longer see. The cockpit is the only screen (M17), so an event that
 // needs an answer opens a dialog on it, like every other thing that needs an answer.
 //
-// The view models are the ones `from-events.ts` already builds and `briefy screens` still draws as S2, S3 and S6
+// The view models are the ones `from-events.ts` already builds and `briefy screens` still draws as S3 and S6
 // — no second model and no second reading of an event (R7). The plan is laid out here because a dialog is a
-// different shape from a full screen; `/why` and the gate hand their own rows straight through, because those
-// two are *reports* and a report reads the same in a dialog as it does on a page.
+// different shape from a full screen; `/why` hands its own rows straight through, because it is a *report* and a
+// report reads the same in a dialog as it does on a page.
 import { workLabel } from '../../core/goal.js';
 import { bar } from '../paint/meters.js';
 import { bold, c, type Cell } from '../paint/model.js';
@@ -115,20 +115,20 @@ const boxed = (o: { readonly title: string; readonly note?: string; readonly cel
   ...(o.legend ? { keys: [{ key: 'esc', word: 'back' }] } : {}),
 });
 
-/** Every other view hands its own rows through: they are all **reports** — `/why`, the gate, and the three a
+/** Every other view hands its own rows through: they are all **reports** — `/why` and the three a
  *  command opens (pass 4 §2) — and a report reads the same in a dialog as it does on a page. Their footers are
  *  their own screens' (`keysFooter`), so no legend is added here — one was, and `/checks` said `esc back` twice
  *  (drive row 14); the title is the one thing a dialog needs that
  *  a page does not, because a page has a name in its own first row. */
 const TITLE: Readonly<Record<string, string>> = { why: 'why', report: 'report', memory: 'memory' };
 
-const titleOf = (v: Viewed): string => (v.kind === 'gate' ? `#${v.gate.id} · the gate refused` : v.kind === 'report' ? `report · ${workLabel(v.report.id)}` : (TITLE[v.kind] ?? v.kind));
+const titleOf = (v: Viewed): string => (v.kind === 'report' ? `report · ${workLabel(v.report.id)}` : (TITLE[v.kind] ?? v.kind));
 
 const rowsModal = (v: Viewed, wide: number): Modal => {
   const width = Math.max(1, wide - ABOUT_INDENT);
   // The screen's footer is drawn by the dialog itself so actions stay visible while the content scrolls.
   const keys = keysOf(v);
-  const withoutKeys = v.kind === 'report' ? { ...v, report: { ...v.report, keys: [] } } : v.kind === 'memory' ? { ...v, memory: { ...v.memory, keys: [] } } : v.kind === 'why' ? { ...v, why: { ...v.why, keys: [] } } : v.kind === 'gate' ? { ...v, gate: { ...v.gate, keys: [] } } : v;
+  const withoutKeys = v.kind === 'report' ? { ...v, report: { ...v.report, keys: [] } } : v.kind === 'memory' ? { ...v, memory: { ...v.memory, keys: [] } } : v.kind === 'why' ? { ...v, why: { ...v.why, keys: [] } } : v;
   const rows = screenOfView(withoutKeys, width).rows;
   const walk = walkOf(withoutKeys, width);
   const wrapped = rows.flatMap((r, i) => wrapRuns(r.cells, width).map((cells) => ({ cells, pick: walk[i] ?? null })));

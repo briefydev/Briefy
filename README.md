@@ -97,7 +97,7 @@ want first. [The guide](docs/guide.md#uninstall) covers `briefy lid off`, the br
    OS sandbox: seatbelt on macOS, bubblewrap on Linux. Its commands reach the web only through Briefy's proxy, which
    passes model APIs, package registries, git hosts, and hosts you allow. A tool that refuses to run in any sandbox
    (SwiftPM, Bazel) runs one command outside it with `briefy outside`, once you allow it, on
-   full-auto too.
+   full-auto too, in a copy of the task's folder made when you were asked.
 4. **Check.** Briefy runs exactly the test, lint and typecheck commands `.briefy.json` declares, and guesses none.
    Where your repository declares none, the agent may declare them on its branch, and `/checks ci` has it write them.
    `/checks` shows them. A check the task's own branch declares is run and shown as the task's own, and gates nothing
@@ -121,7 +121,8 @@ remember: answer in plain words and say the result first
 ```
 
 The chat's model keeps a rule when you ask it to, in your words, and every worker and the chat it applies to is told
-it as you wrote it. Briefy never reads a rule's words to refuse, hold or allow anything: what must hold is a check
+it as you wrote it. What is kept new — a rule, a note on how you like things, a reviewer's line you keep from a pull
+request — holds in the project it was said in, unless `/settings` keeps new memory for every project. Briefy never reads a rule's words to refuse, hold or allow anything: what must hold is a check
 declared in `.briefy.json`, and what Briefy itself does (where work lands, how it merges, how many workers run, what work
 may spend) is a setting in `/settings` and `/budget`. `/memory` lists what Briefy keeps, `/why` says where a rule came
 from, and `/forget` drops one.
@@ -149,7 +150,8 @@ local model on Ollama, or any OpenAI-compatible server (`/model add <name> <url>
 ## Beyond the terminal
 
 - **Browser.** Briefy works a page through its extension, a Chromium debug port, or a browser of its own
-  (`/browser`). A press like *Delete*, *Send* or *Pay* waits for you.
+  (`/browser`). Each press its model declares changes the site, removes something or pays waits for you, every
+  time: no "always" covers it.
 - **Phone.** `briefy pair` shows a QR code. The board and every card that needs you reach your phone sealed end to
   end (AES-256-GCM), under a key the relay never sees.
 - **Another machine.** `briefy --host you@workstation` opens the cockpit on that machine's daemon, over your own ssh.
@@ -162,9 +164,13 @@ local model on Ollama, or any OpenAI-compatible server (`/model add <name> <url>
 - **One machine.** One daemon and one SQLite file per machine. There is no shared team memory.
 - **One worker CLI's own process runs outside the sandbox.** It must read your login. Every command it starts is in
   the sandbox, and a hook holds its file tools to the same lines.
-- **The chat's own commands run outside the sandbox.** They run as you, with your full reach, as in a terminal agent;
-  a card comes first for one that publishes, spends, reads a secret or deletes past the project; on full-auto a secret is not read, and said so at once. A task's
-  `briefy outside` run is outside it too. [The guide](docs/guide.md#safety) says which.
+- **Some chats run their own commands outside the sandbox.** The chat on your plan's own CLI, the Codex chat on
+  Briefy's ChatGPT plan or your OpenAI key, and Briefy's own chat shell (on an API key or a local model) run each
+  command in the sandbox, and push with Briefy's git tool, on a card. The chats on your own Codex login, Cursor and
+  Copilot run theirs as you, as in that CLI; a card comes first for one Briefy reads as publishing, reading a secret or
+  deleting past the project; on full-auto a secret is not read, and said so at once. On a machine with no sandbox every
+  chat's commands run as you, read the same way. A task's `briefy outside` run is outside it too.
+  [The guide](docs/guide.md#safety) says which.
 - **Spend ceilings are advisory.** No agent route enforces a maximum per action, so a running turn can pass a ceiling.
 - **Exported keys.** A program can read keys `export`ed in the shell that started it. No sandbox stops that.
 - **Aider and Amp have no hooks Briefy can use.** The sandbox is their only wall.

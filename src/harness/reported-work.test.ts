@@ -8,9 +8,10 @@ import { BRIEFY_COAUTHOR } from '../workers/coauthor.js';
 import { commitFiles, fixtureRepo, gitIn, headSha, workedCheckout } from '../workers/fixture.js';
 import { advanceBranch } from '../workers/head.js';
 import { unjailed } from '../workers/jail.js';
-import { emptyCheckpoint, emptyReport, NO_REPORT, type WorkerOutput } from '../workers/report.js';
+import { emptyCheckpoint, emptyReport, NO_REPORT, proseReport, type WorkerOutput } from '../workers/report.js';
 import type { Capability, WorkerEvent } from '../workers/adapter.js';
 import { keepReported, salvaged } from './salvage.js';
+import { useKeptOut } from '../core/secrets.js';
 import { leg } from './legs.js';
 import { holdSettings } from '../core/setting.js';
 import { bootHarness } from './fixture.js';
@@ -25,16 +26,16 @@ const reportedTask = async (o: { readonly mode?: Mode; readonly answer?: true; r
   const h = bootHarness(repo), mode = o.mode ?? 'implement';
   onTestFinished(() => { h.store.close(); });
   h.store.ensureTask('7', 'Update a.txt', mode);
-  let ending: WorkerOutput | null = emptyReport({ summary: 'Keep the update' });
+  let ending: WorkerOutput | null = emptyReport({ summary: 'Keep the update' }), source: 'prose' | undefined;
   const p = { ...legProgress('7', {
     taskId: '7', worktree: w, mode, adapter: SCRIPTED.id, model: 'chosen-model', jail: unjailed(), port: 0, warm: false,
     ...(o.answer === undefined ? {} : { answer: o.answer }),
     worker: {
       id: 'report-worker', capability: o.capability ?? SCRIPTED, interrupt: () => Promise.resolve(), close: () => Promise.resolve(),
-      async *send(): AsyncGenerator<WorkerEvent> { await Promise.resolve(); yield ending === null ? { type: 'error', message: NO_REPORT } : { type: 'output', output: ending }; },
+      async *send(): AsyncGenerator<WorkerEvent> { await Promise.resolve(); yield ending === null ? { type: 'error', message: NO_REPORT } : { type: 'output', output: ending, ...(source === undefined ? {} : { source }) }; },
     },
   }), briefId: 'signed-brief' };
-  return { h, p, repo, w, send: (output: WorkerOutput | null = ending) => { ending = output; return leg(h, p, { input: 'Update a.txt', onAlert: () => undefined }); } };
+  return { h, p, repo, w, send: (output: WorkerOutput | null = ending, from?: 'prose') => { ending = output; source = from; return leg(h, p, { input: 'Update a.txt', onAlert: () => undefined }); } };
 };
 
 it('saves before normalizing the report, keeps file notes, follows HEAD and runs no checkout hooks', async () => {
@@ -107,6 +108,17 @@ it('writes Briefy’s lines itself, whatever the worker’s message says of them
   expect(await committedAs(t, 'Update the note\n\nRefs: SHOP-41\nBriefy-Task: 99\nBriefy-Model: another')).toBe('Update the note\n\nRefs: SHOP-41\nBriefy-Task: 7\nBriefy-Brief: signed-brief\nBriefy-Model: chosen-model');
 });
 
+// The worker's words are a commit's message, and that commit lands: a secret in them is hidden as in a brief.
+it('hides a known secret and a credential by its format in the message it commits from the report', async () => {
+  const t = await reportedTask(), value = 'kept-out-fixture-value-0123456789';
+  useKeptOut([{ said: 'the value of DB_PASSWORD', value }]);
+  try {
+    writeFileSync(join(t.w.path, 'a.txt'), 'deploy wired\n');
+    expect((await t.send(emptyReport({ summary: 'Keep the update', commit: `Wire the deploy\n\nIt uses ghp_${'c'.repeat(36)} and ${value}.` }))).error).toBeNull();
+    expect(gitIn(t.w.path, ['log', '-1', '--format=%B'])).toBe('Wire the deploy\n\nIt uses [secret hidden] and [secret hidden].');
+  } finally { useKeptOut([]); }
+});
+
 it('takes a subject only as the repo’s history writes them: a plain one never stands where the convention is kept', async () => {
   const t = await reportedTask({ subject: 'chore: keep the base' });
   expect(await committedAs(t, 'Update the note\n\nRefs: SHOP-41')).toBe('fix: Keep the update');
@@ -133,14 +145,33 @@ it('retains checkpoint work on disk and saves it at the next reported ending', a
   expect(gitIn(t.w.path, ['show', 'HEAD:a.txt'])).toBe('from the checkpoint');
 });
 
+/** Every filing but implement: a session whose answer is its product. */
+const READ_FILINGS = [{ mode: 'review' as const }, { answer: true as const }, { mode: 'run' as const }, { mode: 'investigate' as const }, { mode: 'browse' as const }];
+
 // Only an implement task claims committed work (`verify.ts`, `task-completion.ts completionTidy`): a run task that
 // changed a lockfile, an investigation or a browse reports and commits nothing, as a review and an answer do.
-it.each([{ mode: 'review' as const }, { answer: true as const }, { mode: 'run' as const }, { mode: 'investigate' as const }, { mode: 'browse' as const }])('does not commit for a session that commits nothing: %j', async (options) => {
+it.each(READ_FILINGS)('does not commit for a session that commits nothing: %j', async (options) => {
   const t = await reportedTask(options);
   writeFileSync(join(t.w.path, 'a.txt'), 'left for the read-only verifier\n');
   await t.send();
   expect(headSha(t.w.path)).toBe(t.w.base);
   expect(readFileSync(join(t.w.path, 'a.txt'), 'utf8')).toContain('left for the read-only verifier');
+});
+
+// A local model answered a read-only task in prose and left nothing in git, so its answer was refused as no report.
+it.each(READ_FILINGS)('takes an answer in prose as the report of a session whose answer is its product: %j', async (options) => {
+  const t = await reportedTask(options);
+  const answer = proseReport(['The retry lives in src/net.ts:40. It tries three times.']);
+  const ran = await t.send(answer, 'prose');
+  expect(ran.error).toBeNull();
+  expect(ran.output).toMatchObject({ kind: 'report', summary: 'The retry lives in src/net.ts:40.', confidence: 0 });
+  expect(headSha(t.w.path)).toBe(t.w.base);
+});
+
+it('ends an implement leg that answered in prose and left no work unreported', async () => {
+  const t = await reportedTask();
+  const ran = await t.send(proseReport(['I added the retry.']), 'prose');
+  expect([ran.output, ran.error]).toEqual([null, NO_REPORT]);
 });
 
 // A good report must not fail on a path `git add` refuses: the worker's own commit used to carry each of these. The
@@ -151,6 +182,7 @@ it.each([
   { name: 'the old name of a rename, written again', files: {}, ignored: 'from.txt', before: (dir: string) => { gitIn(dir, ['mv', 'from.txt', 'to.txt']); writeFileSync(join(dir, 'from.txt'), 'local only\n'); }, keeps: ['.gitignore', 'to.txt'] },
 ])('saves the deletion the worker staged where it also ignored $name', async ({ files, ignored, before, keeps }) => {
   const t = await reportedTask({ files });
+  t.h.bus.subscribe((e) => { if (e.type === 'question.asked') t.h.asker.answer(e.questionId, 'leave out', 'owner'); });
   before(t.w.path);
   const onDisk = readFileSync(join(t.w.path, ignored), 'utf8');
   writeFileSync(join(t.w.path, '.gitignore'), `${ignored}\n`);
@@ -199,14 +231,15 @@ it('carries only the attribution and identity the owner selected', async () => {
   expect(body).toContain(`${BRIEFY_COAUTHOR.slice(0, BRIEFY_COAUTHOR.indexOf(':'))}: Project Helper <helper@example.test>`);
 });
 
-// A secret's name holds the save where it is staged, and a key Briefy holds does in a file of any name.
+// A secret's name holds the save where it is staged and its card leaves it out, and a key Briefy holds does in a file of any name.
 it.each([
-  ['.env', 'SECRET=fixture', 'excluded files are staged (.env)'],
-  ['config.txt', 'key=sk-held-key-value-0123456789', 'config.txt holds a key Briefy holds, so nothing is committed'],
-])('holds a failed save with %s staged, and preserves it and the task files', async (path, body, error) => {
+  ['.env', 'SECRET=fixture', 'excluded files are staged (.env)', 1],
+  ['config.txt', 'key=sk-held-key-value-0123456789', 'config.txt holds a key Briefy holds, so nothing is committed', 0],
+])('holds a failed save with %s staged, and preserves it and the task files', async (path, body, error, asked) => {
   vi.stubEnv('OPENAI_API_KEY', 'sk-held-key-value-0123456789');
   onTestFinished(() => { vi.unstubAllEnvs(); });
-  const t = await reportedTask();
+  const t = await reportedTask(), cards: string[] = [];
+  t.h.bus.subscribe((e) => { if (e.type === 'question.asked') { cards.push(e.text); t.h.asker.answer(e.questionId, 'leave out', 'owner'); } });
   writeFileSync(join(t.w.path, path), `${body}\n`);
   gitIn(t.w.path, ['add', path]);
   writeFileSync(join(t.w.path, 'a.txt'), 'still here\n');
@@ -216,21 +249,53 @@ it.each([
   expect(headSha(t.w.path)).toBe(t.w.base);
   expect(gitIn(t.w.path, ['show', `:${path}`])).toBe(body);
   expect(readFileSync(join(t.w.path, 'a.txt'), 'utf8')).toBe('still here\n');
+  expect(cards).toHaveLength(asked);
 });
 
-// A secret-named file the worker left unstaged stays out of the report's commit, named in its body and on the task.
-it('names a secret-named file it leaves out of a report save, in the commit body and on the task', async () => {
-  const t = await reportedTask({ attribution: 'model' });
-  const said: string[] = [];
-  t.h.bus.subscribe((e) => { if (e.type === 'task.alert' && e.kind === 'declared') said.push(e.detail); });
-  writeFileSync(join(t.w.path, '.env'), 'PORT=1\n');
-  writeFileSync(join(t.w.path, 'a.txt'), 'kept\n');
+/** What the worker leaves: `.env` written and `a.txt` changed. */
+const leaveSecret = (dir: string): void => { writeFileSync(join(dir, '.env'), 'PORT=1\n'); writeFileSync(join(dir, 'a.txt'), 'kept\n'); };
+/** A report whose worker left `.env` (tracked and then untracked, where `untracked` says so) and `a.txt` changed, its card about `.env` answered `answer`: the cards and declared lines. */
+const secretAnswered = async (answer: string, o: { readonly untracked?: true } = {}): Promise<{ readonly t: Awaited<ReturnType<typeof reportedTask>>; readonly cards: readonly string[]; readonly said: readonly string[] }> => {
+  const t = await reportedTask({ attribution: 'model', ...(o.untracked === undefined ? {} : { files: { '.env': 'X=1\n' } }) });
+  if (o.untracked !== undefined) gitIn(t.w.path, ['rm', '-q', '--cached', '.env']);
+  const said: string[] = [], cards: string[] = [];
+  t.h.bus.subscribe((e) => {
+    if (e.type === 'task.alert' && e.kind === 'declared') said.push(e.detail);
+    if (e.type === 'question.asked') { cards.push(e.text); t.h.asker.answer(e.questionId, answer, 'owner'); }
+  });
+  leaveSecret(t.w.path);
   expect((await t.send()).error).toBeNull();
-  const unkept = 'Left in the worktree as secrets by their names: .env.';
-  expect([gitIn(t.w.path, ['show', '--name-only', '--format=', 'HEAD']), said]).toEqual(['a.txt', [unkept]]);
+  return { t, cards, said };
+};
+const SECRET_CARD = 'This task’s commit leaves out .env (named as secrets are). Commit it too?';
+
+// A secret-named file the worker left unstaged is asked about; left out, it is named in the commit body and on the task.
+it('asks about a secret-named file a report save leaves out, and names it in the commit body and on the task', async () => {
+  const { t, cards, said } = await secretAnswered('leave out');
+  const unkept = 'Left in the worktree as secrets: .env (named as secrets are).';
+  expect([cards, gitIn(t.w.path, ['show', '--name-only', '--format=', 'HEAD']), said]).toEqual([[SECRET_CARD], 'a.txt', [unkept]]);
   const body = gitIn(t.w.path, ['log', '-1', '--format=%B']);
   // Before the trailer block, which git still reads as one.
   expect([body.includes(`\n\n${unkept}\n\nBriefy-Task: 7`), gitIn(t.w.path, ['log', '-1', '--format=%(trailers:key=Briefy-Brief,valueonly)']).trim()]).toEqual([true, 'signed-brief']);
+});
+
+it('commits a secret-named file a report save would leave out where its card says so, and says nothing of it', async () => {
+  const { t, cards, said } = await secretAnswered('commit');
+  expect([cards, gitIn(t.w.path, ['show', '--name-only', '--format=', 'HEAD']).split('\n').sort(), said]).toEqual([[SECRET_CARD], ['.env', 'a.txt'], []]);
+});
+
+// `git rm --cached` names a file deleted while it stays on disk: its removal is kept, its new content asked about.
+it('asks about a secret-named file the worker untracked but left on disk, and commits only its removal on leave out', async () => {
+  const { t, cards } = await secretAnswered('leave out', { untracked: true });
+  expect([cards, gitIn(t.w.path, ['ls-tree', '-r', '--name-only', 'HEAD']).split('\n').includes('.env'), readFileSync(join(t.w.path, '.env'), 'utf8')]).toEqual([[SECRET_CARD], false, 'PORT=1\n']);
+});
+
+it('saves nothing where the turn stops while its card is up', async () => {
+  const t = await reportedTask();
+  const stop = new AbortController();
+  t.h.bus.subscribe((e) => { if (e.type === 'question.asked') { stop.abort(); t.h.asker.withdraw('7', 'stopped'); } });
+  leaveSecret(t.w.path);
+  expect([await keepReported(t.h, t.p, emptyReport(), stop.signal), headSha(t.w.path)]).toEqual([err('reported work stays in its worktree: the turn stopped'), t.w.base]);
 });
 
 it('does not save for an aborted turn or a replaced owner', async () => {

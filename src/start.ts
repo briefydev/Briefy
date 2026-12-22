@@ -12,7 +12,7 @@ import { sleep } from './core/time.js';
 import { lockWatch } from './core/flock.js';
 import { daemonBehind } from './pid.js';
 import { connect, type Client } from './ui/client.js';
-import { shellKeysIn } from './providers/shell-keys.js';
+import { shellEnvOf, shellKeysIn } from './providers/shell-keys.js';
 
 const CONNECT_ATTEMPTS = 120;
 const CONNECT_INTERVAL_MS = 250;
@@ -62,12 +62,14 @@ const ownerLives = async (): Promise<(() => boolean) | null> => {
 /** This machine's daemon, on a socket that looks at whether the home is still owned: killed, the socket is gone within
  *  a second; running but answering nothing, it is busy (`ui/client.ts connect`). A daemon from before the lock is
  *  looked at through its pid file instead. Reached, it is handed this shell's API keys first
- *  (`providers/shell-keys.ts`), so a key exported after the daemon started is the one it uses — no restart. A daemon
- *  older than the call answers that it does not know it, and nothing else changes. */
+ *  (`providers/shell-keys.ts`), so a key exported after the daemon started is the one it uses — no restart — and this
+ *  shell's environment, so a secret in it that no worker is given is followed as one (`workers/kept-out.ts
+ *  takeShellEnv`). A daemon older than a call answers that it does not know it, and nothing else changes. */
 export const connectHere = async (): Promise<Result<Client, string>> => {
   const reached = await connect(paths.socket, CLIENT, (await ownerLives()) ?? daemonBehind(paths.pid));
   const keys = shellKeysIn(process.env);
   if (reached.ok && Object.keys(keys).length > 0) await reached.value.call('keys.shell', keys);
+  if (reached.ok) await reached.value.call('env.shell', shellEnvOf(process.env));
   return reached;
 };
 

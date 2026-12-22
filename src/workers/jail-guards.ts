@@ -83,11 +83,20 @@ const plainWayTo = (s: JailSpec, path: string): readonly string[] | null => {
   return root !== null && way.every((d) => existsSync(d) && notLink(d)) ? way : null;
 };
 
-/** **The folders a guarded path there lies in**, as the disk has them: what seatbelt pins (`pinnedIn`), and bubblewrap. */
-export const guardFolders = (s: JailSpec): readonly string[] => [...new Set(existing(s.guarded).flatMap((p) => plainWayTo(s, p) ?? []).map(real))];
+/** **The folders a guarded path lies in, there or not**, as the disk has them: what seatbelt pins (`pinnedIn`), and
+ *  bubblewrap. A path not there is held by the folders down to it that are, so the folder it would be made in stays
+ *  where its reader looks. */
+export const guardFolders = (s: JailSpec): readonly string[] => [...new Set(s.guarded.flatMap((p) => plainWayTo(s, p) ?? []).map(real))];
 
-/** A blank not there with a plain way down to it: what bubblewrap holds by an empty folder. */
-const blanksToHold = (s: JailSpec): readonly string[] => (s.blanks ?? []).filter((b) => !existsSync(b) && plainWayTo(s, b) !== null);
+/** Whether `path` lies in the read-only checkout but none of its openings: nothing there makes it, and bubblewrap could
+ *  not make a mount point there either, so the whole spawn would stop on it. */
+const keptReadOnly = (s: JailSpec, path: string): boolean => {
+  const inside = (d: string): boolean => path === d || path.startsWith(`${d}${sep}`);
+  return s.readOnly !== undefined && inside(s.readOnly.root) && !s.readOnly.writable.some(inside);
+};
+
+/** A blank not there with a plain way down to it, where it could be made: what bubblewrap holds by an empty folder. */
+const blanksToHold = (s: JailSpec): readonly string[] => (s.blanks ?? []).filter((b) => !existsSync(b) && !keptReadOnly(s, b) && plainWayTo(s, b) !== null);
 
 /** A folder on the way down, there or made now — never a link, which the daemon would follow out of the checkout. */
 const folderThere = (d: string): boolean => notLink(d) && (existsSync(d) || attempt(() => { mkdirSync(d); }).ok);
@@ -99,7 +108,7 @@ export const readyBlanks = (s: JailSpec): void => {
   mkdirSync(emptyFolder(), { recursive: true });
   for (const b of s.blanks ?? []) {
     const root = rootOf(s, b);
-    if (root !== null && !existsSync(b)) foldersBetween(root, b).every(folderThere);
+    if (root !== null && !existsSync(b) && !keptReadOnly(s, b)) foldersBetween(root, b).every(folderThere);
   }
 };
 
@@ -109,6 +118,3 @@ export const guardPinMounts = (s: JailSpec): readonly string[] => selfMounts([..
 
 /** Each blank to hold, an empty folder bound read-only where it would be. */
 export const blankMounts = (s: JailSpec): readonly string[] => blanksToHold(s).flatMap((b) => ['--ro-bind', emptyFolder(), realBeside(b)]);
-
-/** A checkout's git writes objects to its own store, never the shared one, which stays behind it to read. */
-export const storeEnv = (store: JailSpec['store']): readonly (readonly [string, string])[] => (store === undefined ? [] : [['GIT_OBJECT_DIRECTORY', store.own], ['GIT_ALTERNATE_OBJECT_DIRECTORIES', store.shared]]);
