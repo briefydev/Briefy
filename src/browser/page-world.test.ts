@@ -207,6 +207,11 @@ const saveNames = async (opened: Awaited<ReturnType<typeof openedFixture>>, chro
   expect(twins).toMatch(/^step 1 click: button "Save" is the exact name of 2: button "Save" \[e\d+\].*; button "Save" \[e\d+\].* — name one by its ref$/u);
   expect(await evaluate(chrome, page, 'window.pressed')).toEqual([]);
   const second = [...twins.matchAll(/\[(e\d+)\]/gu)][1]?.[1] ?? '';
+  // A ref is pressed as a look read it: one only an answer listed is refused, and the next look reads the same ref.
+  expect(ranError(await tab.run([{ step: 'click', ref: second }]))).toContain(`${second} changed since it was read`);
+  expect(await evaluate(chrome, page, 'window.pressed')).toEqual([]);
+  const looked = await tab.look();
+  expect(looked.ok ? looked.value.kept.refs.filter((ref) => ref.name === 'Save').map((ref) => ref.ref) : []).toContain(second);
   expect(ranError(await tab.run([{ step: 'click', ref: second }]))).toBe('');
   expect(await evaluate(chrome, page, 'window.pressed')).toEqual(['exact']);
   await evaluate(chrome, page, `document.querySelector('#draft').textContent = 'Save draft'; window.pressed.length = 0`);
