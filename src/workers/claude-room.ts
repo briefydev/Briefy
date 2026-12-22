@@ -160,7 +160,9 @@ export const claudeRoom = (capability: Capability): RoomDoor => ({
   chat: '2.1.296',
   memory: (checkout, cli) => (newer(MEMORY_FROM, cli.version) ? null : sharedMemoryOf(checkout)),
   prepare: async ({ home, reads }) => {
-    for (const line of await laySkills(ownSkills(), join(home, 'skills'), { reads })) log(`your skills, in a room: ${line}`);
+    const left = await laySkills(ownSkills(), join(home, 'skills'), { reads });
+    for (const line of left) log(`your skills, in a room: ${line}`);
+    return left;
   },
   open: (o, r) => {
     // Its commands and its file tools in the jail (task row 106) — the tools held by a wall the CLI itself asks over HTTP,

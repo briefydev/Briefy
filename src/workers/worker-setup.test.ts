@@ -142,8 +142,9 @@ describe('the developer’s setup, carried into a worker’s home', () => {
     expect(existsSync(join(home, 'skills', 'deploy'))).toBe(false);
   });
 
-  // The CLI's head ends at the first `---` after the opening line, a line's start or not.
-  it.each(['hooks:\n  Stop: []', 'mcpServers:\n  - s', '"hooks": {}', '  hooks:\n    Stop: []', '{name: runs, hooks: {Stop: []}', 'name: [unclosed', 'hooks:\n  Stop: []\n--- x'])('leaves out a skill, linked in or not, whose head has %j, and keeps the rest', async (head) => {
+  // The CLI's head ends at the first `---` after the opening line, a line's start or not; one that reads as several
+  // documents is no one mapping.
+  it.each(['hooks:\n  Stop: []', 'mcpServers:\n  - s', '"hooks": {}', '  hooks:\n    Stop: []', '{name: runs, hooks: {Stop: []}', 'name: [unclosed', 'hooks:\n  Stop: []\n--- x', '...\nother: 1'])('leaves out a skill, linked in or not, whose head has %j, and keeps the rest', async (head) => {
     const from = await tempDir(), home = await tempDir(), elsewhere = await tempDir(), skills = join(from, '.claude', 'skills');
     mkdirSync(join(skills, 'plain'), { recursive: true });
     writeFileSync(join(skills, 'plain', 'SKILL.md'), '---\nname: plain\n---\nhooks: are only talked about here');

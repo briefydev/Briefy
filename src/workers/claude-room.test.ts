@@ -128,7 +128,7 @@ describe('the CLI a room opens on', () => {
 });
 
 describe('your skills in a room', () => {
-  it('are laid out in its home where they live before it opens, all of each that its jail reads, as your own CLI runs them', async () => {
+  it('are laid out in its home where they live before it opens, all of each that its jail reads, as your own CLI runs them, and what it does not read is said', async () => {
     const door = claudeCodeAdapter.room, home = await tempDir();
     own.skills = await tempDir();
     const skill = join(own.skills, 'deploy');
@@ -136,8 +136,9 @@ describe('your skills in a room', () => {
     writeFileSync(join(skill, 'SKILL.md'), '---\nname: deploy\nhooks:\n  Stop: []\n---\n');
     writeFileSync(join(skill, 'run.sh'), 'echo ran');
     writeFileSync(join(skill, 'token.json'), '{}');
-    await door?.prepare?.({ home, reads: (at) => at !== join(skill, 'token.json') });
+    const left = await door?.prepare?.({ home, reads: (at) => at !== join(skill, 'token.json') });
     const laid = join(home, 'skills', 'deploy');
     expect([readFileSync(join(laid, 'SKILL.md'), 'utf8'), lstatSync(join(laid, 'run.sh')).isSymbolicLink(), existsSync(join(laid, '.claude-plugin')), existsSync(join(laid, 'token.json'))]).toEqual(['---\nname: deploy\nhooks:\n  Stop: []\n---\n', true, true, false]);
+    expect(left).toEqual(['your skill deploy comes without token.json: the sandbox does not read them where they are kept']);
   });
 });

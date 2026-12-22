@@ -492,8 +492,7 @@ export const createPool = (o: PoolOptions): Pool => {
       }), (e) => e.message); };
       // A switch to another adapter is handed the folders of yours that one's CLI reads, found while the predecessor
       // retires; a rotation on the same one, its own.
-      const prepared = id === l.adapter ? Promise.resolve(preparedOn(l.jail)) : yoursOf(adapter).then((yours) => ({ ...shellsOf(l.jail), ...yours }));
-      return Promise.all([retired, prepared]).then(([shut, ready]) => shut.ok ? replacement(ready) : err(native ? `${NATIVE_REFUSED.authority} Native predecessor retirement failed: ${shut.error.message}` : cleanupHold(shut.error)));
+      return Promise.all([retired, id === l.adapter ? preparedOn(l.jail) : yoursOf(adapter).then((yours): Prepared => ({ ...shellsOf(l.jail), ...yours }))]).then(([shut, ready]) => shut.ok ? replacement(ready) : err(native ? `${NATIVE_REFUSED.authority} Native predecessor retirement failed: ${shut.error.message}` : cleanupHold(shut.error)));
     },
     release: async (l) => {
       await park(l);

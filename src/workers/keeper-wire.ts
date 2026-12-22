@@ -57,6 +57,7 @@ const roomNews = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('claimed'), text: z.string() }), z.object({ kind: z.literal('refused'), words: z.string() }),
   z.object({ kind: z.literal('signed-out') }), z.object({ kind: z.literal('model'), model: z.string(), effort: z.string().optional() }),
   z.object({ kind: z.literal('meter'), meter: meterSchema }), z.object({ kind: z.literal('exit'), code: z.number().nullable(), said: z.string() }),
+  z.object({ kind: z.literal('setup'), said: z.string() }),
 ]);
 export const keeperNews = roomNews.transform((news): RoomNews => news.kind === 'model'
   ? { kind: 'model', model: news.model, ...(news.effort === undefined ? {} : { effort: news.effort }) }

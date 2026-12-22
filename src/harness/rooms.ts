@@ -89,6 +89,7 @@ export const createRooms = (o: RoomsOptions): Rooms => {
     else if (news.kind === 'session') o.store.updateTask(taskId, { room: news.id });
     else if (ownNews(news)) ownWord(taskId, h, news);
     else if (news.kind === 'move') moved(taskId, h);
+    else if (news.kind === 'setup') say(taskId, news.said);
     else if (news.kind === 'exit') {
       keptAfter(taskId);
       void ended(taskId, news);
@@ -109,7 +110,7 @@ export const createRooms = (o: RoomsOptions): Rooms => {
     if (h?.phase === 'ended') return;
     if (h !== undefined) Object.assign(h, { state: news.state, line: readingLine(news) });
     if (news.state === 'idle') keptAfter(taskId);
-    if (h === undefined || h.phase === 'open') shown(taskId, news.state, h === undefined ? readingLine(news) : rowLine(h));
+    if (h === undefined || h.phase === 'open') shown(taskId, news.state, h === undefined ? readingLine(news) : rowLineOf(h));
   };
 
   /** A room's reading where you see it: its mark (the race, the study) and its row. */
@@ -126,12 +127,9 @@ export const createRooms = (o: RoomsOptions): Rooms => {
     else if (news.kind === 'claimed') void Object.assign(h, { claimed: news.text, said: news.text }).ledger?.said(news.text);
     else {
       h.out = true;
-      say(taskId, rowLine(h));
+      say(taskId, rowLineOf(h));
     }
   };
-
-  /** The row's line (`rooms-api.ts rowLineOf`). */
-  const rowLine = rowLineOf;
 
   /** The room's checkout kept before a prompt's turn touches it — what the prompt's hook waits on — or as a turn left
    *  it, and that turn checked. */
@@ -206,10 +204,10 @@ export const createRooms = (o: RoomsOptions): Rooms => {
     await sayLanding(o, taskId, l.worktree);
     h.follow = followHead(l.worktree);
     h.ledger ??= turnLedger(l.worktree);
-    h.quiet ??= roomQuiet({ taskId, asker: o.asker, lease: () => h.lease, base: () => rowOf(taskId)?.base ?? l.worktree.base, resting: () => h.state === 'idle' && h.phase === 'open', closed: () => h.state === 'closed', told: () => { say(taskId, rowLine(h)); }, say: (line) => { say(taskId, line); } });
+    h.quiet ??= roomQuiet({ taskId, asker: o.asker, lease: () => h.lease, base: () => rowOf(taskId)?.base ?? l.worktree.base, resting: () => h.state === 'idle' && h.phase === 'open', closed: () => h.state === 'closed', told: () => { say(taskId, rowLineOf(h)); }, say: (line) => { say(taskId, line); } });
     h.phase = 'open';
     // What its program said while it opened, said now that it takes your keys (`reading`).
-    if (h.state !== 'starting' && h.state !== 'closed') shown(taskId, h.state, rowLine(h));
+    if (h.state !== 'starting' && h.state !== 'closed') shown(taskId, h.state, rowLineOf(h));
   };
 
   /** The room let go: its program, the follow of its branch, and its hold. The checkout and the branch stay. */

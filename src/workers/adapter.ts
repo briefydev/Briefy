@@ -539,6 +539,8 @@ export type RoomNews =
   /** What its CLI says it has left — its context and its plan's windows (task row 115, `room-meter.ts`). */
   | { readonly kind: 'meter'; readonly meter: Meter }
   | { readonly kind: 'exit'; readonly code: number | null; readonly said: string }
+  /** What its home was made ready without (`RoomDoor.prepare`), said on its row before its CLI starts. */
+  | { readonly kind: 'setup'; readonly said: string }
   /** The daemon's own, never a holder's (scale step 3, `keeper-move.ts`): the room is idle on a holder of an older
    *  protocol — close it there and open it on its session in this daemon's. */
   | { readonly kind: 'move' };
@@ -589,8 +591,9 @@ export type RoomSignIn = { readonly command: string; readonly args: readonly str
 export type RoomDoor = {
   /** Its terminal can be held outside the daemon; custom and embedded doors stay in their caller. */
   readonly resident?: true;
-  /** Made ready before it opens, in the room's `home`, as its jail reads (`reads`): your skills, where they live. */
-  readonly prepare?: (room: { readonly home: string; readonly reads: (path: string) => boolean }) => Promise<void>;
+  /** Made ready before it opens, in the room's `home`, as its jail reads (`reads`): your skills, where they live. Returns
+   *  what it left out, and why (`RoomNews` `setup`). */
+  readonly prepare?: (room: { readonly home: string; readonly reads: (path: string) => boolean }) => Promise<readonly string[]>;
   readonly ready: () => Promise<Result<RoomCli, string>>;
   /** Where your own copy of the CLI is, and how it is updated: what the update notice reads (`providers/cli-news.ts`). */
   readonly release?: Omit<CliRelease, 'name'>;

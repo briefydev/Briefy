@@ -221,7 +221,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   and a change you make reaches the next one opened. A file in it named like a key or a login stays closed, with the
   files beside it. A worker loads the `SKILL.md` it checked when it started, so a skill that later gains hooks does
   not run them there. What a worker leaves out of your setup, and why, is the first row of its first turn in the
-  task's pane, and is in the log.
+  task's pane, and is in the log. What a room's sandbox does not read of your skills is said on the room's row as it
+  opens.
 - **The Codex worker reads your own skills** where you keep them (your Codex home's `skills` folder, and
   `.agents/skills` in your home), in the same way, and says on its first turn what it could not take.
 - **Packs hand a worker the know-how its work needs.** You may have no skill for a film, a workbook or a deck. Every
