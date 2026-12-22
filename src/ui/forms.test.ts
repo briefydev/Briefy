@@ -365,6 +365,16 @@ describe('a store that stopped taking writes', () => {
   });
 });
 
+describe('repositories a line made below the project', () => {
+  it('says where they went, and in the fail ink where one is still there, whatever the chat passed on', () => {
+    const said = 'Briefy moved aside the git repositories this line made below the project’s root, never deleting them, to /h/set-aside/p: sub/.git.';
+    const went = pairOf(ev({ type: 'chat.repos', turnId: 't1', command: 'git init -q sub', folder: '/h/set-aside/p', moved: 1, left: 0, said }));
+    expect(went).toMatchObject({ verb: 'briefy', subject: 'moved aside the repositories a line made below the project', result: said });
+    expect(went.ink).not.toBe('fail');
+    expect(pairOf(ev({ type: 'chat.repos', turnId: 't1', command: 'x', folder: '', moved: 0, left: 1, said: 'Still below the project’s root, not moved: sub/.git (why).' }))).toMatchObject({ ink: 'fail', subject: 'a repository below the project was not moved aside' });
+  });
+});
+
 // The read of 2026-11-30: a look that still asks does so for what it reads, and a read is never undone — "can be
 // undone" told the owner a yes was safe to take back.
 describe('what a card says its run can change', () => {

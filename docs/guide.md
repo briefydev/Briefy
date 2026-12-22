@@ -735,7 +735,14 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   too. Nothing your own git or that CLI runs later is the command's to write: git's settings and every file they
   include, its hooks, the files that point git at another store, a submodule's store, any repo below the project, made
   later too, and what that CLI loads from the folder (its settings folder, whole, and the servers `.mcp.json`
-  names). The chat's own file edits, which run outside the sandbox, ask first for those same files, on every dial,
+  names). A repo a line of Briefy's own chat shell still leaves below the project (one a folder renamed into the
+  project brings, or on Linux one it makes there) is moved after the line into `~/.briefy/set-aside`, never deleted,
+  and the line's answer and a row of yours in the chat say where; one that could not be moved is named on that row,
+  in red, with why. A `.git` you had before the line stays as it is, wherever the line moves the folder that holds it.
+  A line left running is looked at as its start is answered, and again when it ends or is stopped: a repo it makes
+  meanwhile stays until then, and one still running when Briefy stops is not looked at again. A repo anyone makes below
+  the project while a line runs, you too, is taken for the line's. The chat's own file edits, which run outside the
+  sandbox, ask first for those same files, on every dial,
   full-auto too, and on a disk that ignores case (the macOS default) also for those names spelled in another case. Of
   Briefy's own home it reads the logs alone; your home's dot-files and your logins are closed to it.
   Its environment is a worker's: only the names a worker keeps, and on that CLI the names it sets for what it starts
@@ -750,7 +757,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   and functions, which your shell's startup files hold.
   On Linux (bubblewrap) the sandbox binds paths, not patterns, so it holds those lines another way: the git store is
   read-only, and the chat is told so, so it commits with its git tool and no repo a command makes below the project
-  becomes a submodule of it; a folder that is no repo is read-only; a command's `/tmp` is its own, so what a turn keeps
+  becomes a submodule of it; every `.git` already below the project, a repo of yours or a linked worktree's pointer,
+  is read-only too; a folder that is no repo is read-only; a command's `/tmp` is its own, so what a turn keeps
   goes in its `$TMPDIR`; that CLI's settings folder in the project is held by an empty read-only one where it
   was not there, and its `.mcp.json` is held only where the folder has one; the Codex chat's process runs as you, outside the sandbox, since its model and
   Briefy's tools are on your machine's localhost, which that network does not reach; and a command has a network

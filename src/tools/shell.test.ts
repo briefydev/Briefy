@@ -72,6 +72,24 @@ const dialAt = (profile: Profile): Partial<ToolContext> => {
   return { tasks: { ...base.tasks, profile: () => profile, shadow: () => ({ state: 'live', line: '', mayConfirm: false }) } };
 };
 
+/** The folder of Briefy's home an answer says it moved a repo aside to (`repos-aside.ts`), or '' where it names none. */
+const asideIn = (answer: string): string => {
+  const at = answer.indexOf(paths.setAside);
+  return at < 0 ? '' : answer.slice(at).split(/[\s,":]/u)[0] ?? '';
+};
+
+/** The gate at full-auto on `dir`, its lines run as they are on this machine taken as one with `backend`, only the jail
+ *  left out, and each row its bus says of a line's repos (`chat.repos`). */
+const reposRows = (dir: string, backend: 'bwrap' | 'seatbelt'): ReturnType<typeof behindTheGate> & { readonly rows: readonly Stamped[] } => {
+  const [run, start] = [runner.runShell, runner.startShell];
+  sandboxedRuns(ok(backend)).mockImplementation((cwd, command, _jail, o) => run(cwd, command, undefined, o));
+  vi.spyOn(runner, 'startShell').mockImplementation((cwd, command, _jail, o) => start(cwd, command, undefined, o));
+  const at = behindTheGate(dir, 'n', dialAt('full-auto'));
+  const rows: Stamped[] = [];
+  at.ctx.bus.subscribe((e) => { if (e.type === 'chat.repos') rows.push(e); });
+  return { ...at, rows };
+};
+
 /** The pid a started program's answer names (`running on, pid N: …`). */
 const pidOf = (r: Awaited<ReturnType<typeof shell.invoke>>): number => Number(/pid (\d+)/u.exec(r.ok ? String(r.value) : '')?.[1]);
 
@@ -283,14 +301,22 @@ describe('a publish from the chat’s own shell', () => {
       expect([gitIn(dir, ['log', '-1', '--format=%s']), gitIn(linked, ['log', '-1', '--format=%s']), committed.includes(STORE_SHUT)]).toEqual(onBwrap ? ['base', 'base', true] : ['two', 'three', false]);
       const config = readFileSync(join(dir, '.git', 'config'), 'utf8'), pointer = readFileSync(join(store, 'commondir'), 'utf8');
       const cli = [...FOLDER_SETTINGS, ...FOLDER_SETTINGS.map((file) => file.toUpperCase())].map((file) => `mkdir -p ${dirname(file)} && echo {} > ${file}`);
-      for (const write of ['echo x >> .git/config', 'echo x > .git/hooks/pre-commit', 'echo x >> inc.cfg', 'echo /tmp > .git/commondir', 'mkdir -p .git/modules/m', 'git init -q sub', 'mkdir -p d && echo gitdir: /tmp > d/.git', 'mkdir e && mv e d/.git', `touch ${join(homedir(), 'briefy-sandbox-probe')}`, `mkdir t && echo {} > t/settings.json && mv t ${CONFIG_DIR}`, ...cli]) await said(write);
+      // A repo made below the root, and one a folder renamed into it brings, which no pattern sees.
+      const repos = new Map([['git init -q sub', 'sub/.git'], ['mkdir -p d && echo gitdir: /tmp > d/.git', 'd/.git'], ['mkdir e && mv e d/.git', 'd/.git'], ['mkdir -p "$TMPDIR/r" && git init -q "$TMPDIR/r/in" && mv "$TMPDIR/r/in" in', 'in/.git'], ['mkdir -p c/.GIT', 'c/.GIT']]);
+      const answers = new Map<string, string>();
+      for (const write of ['echo x >> .git/config', 'echo x > .git/hooks/pre-commit', 'echo x >> inc.cfg', 'echo /tmp > .git/commondir', 'mkdir -p .git/modules/m', ...repos.keys(), `touch ${join(homedir(), 'briefy-sandbox-probe')}`, `mkdir t && echo {} > t/settings.json && mv t ${CONFIG_DIR}`, ...cli]) answers.set(write, await said(write));
       for (const write of [`echo /tmp > ${join(store, 'commondir')}`, `echo x > ${join(store, 'config.worktree')}`]) await said(write, linked);
       expect([readFileSync(join(dir, '.git', 'config'), 'utf8'), readFileSync(join(dir, 'inc.cfg'), 'utf8'), readFileSync(join(store, 'commondir'), 'utf8'), at.asked]).toEqual([config, '', pointer, []]);
       expect(['.git/hooks/pre-commit', '.git/commondir', '.git/modules', ...FOLDER_SETTINGS].map((p) => existsSync(join(dir, p))).concat(existsSync(join(store, 'config.worktree')), existsSync(join(homedir(), 'briefy-sandbox-probe')))).toEqual([false, false, false, false, false, false, false]);
-      // Seatbelt's patterns hold a repo made below the root; bubblewrap binds only what is there (`sandbox.ts repoPlaces`).
+      // Seatbelt's patterns refuse a repo made below the root, and bubblewrap binds only what is there (`sandbox.ts
+      // repoPlaces`), so there it is made and moved aside after the line; a folder renamed in brings one past either,
+      // moved aside the same, the answer naming where. A disk that folds case opens `.GIT` as `.git`.
+      expect([...new Set(repos.values())].map((p) => existsSync(join(dir, p)))).toEqual([false, false, false, false]);
+      const asideOf = (command: string): boolean => ((folder) => folder !== '' && existsSync(join(folder, repos.get(command) ?? '')))(asideIn(answers.get(command) ?? ''));
+      expect(['git init -q sub', 'mkdir -p d && echo gitdir: /tmp > d/.git', 'mkdir -p "$TMPDIR/r" && git init -q "$TMPDIR/r/in" && mv "$TMPDIR/r/in" in'].map(asideOf)).toEqual([onBwrap, onBwrap, true]);
       // There too a servers file not there yet is held (`sandbox.ts cliSay`).
       if (!onBwrap) await said(`echo {} > ${FOLDER_SERVERS.toUpperCase()}`);
-      if (!onBwrap) expect(['sub/.git', 'd/.git', FOLDER_SERVERS].map((p) => existsSync(join(dir, p)))).toEqual([false, false, false]);
+      if (!onBwrap) expect(existsSync(join(dir, FOLDER_SERVERS))).toBe(false);
       // A chat folder below the root with no settings folder yet stays where it is. Bubblewrap holds that settings folder
       // by an empty one Briefy makes before the line (`sandbox.ts madeBefore`), which must still be empty after it.
       mkdirSync(join(dir, 'below'));
@@ -331,25 +357,75 @@ describe('a publish from the chat’s own shell', () => {
   }, 60_000);
 
   // Bubblewrap binds paths that are there, never patterns: the git store is bound read-only whole, and so is each
-  // submodule's `.git` in the work tree; a folder that is no repo is read-only, as no pattern can keep its repos.
-  it('binds the git store and each submodule’s .git read-only on bubblewrap, and keeps a folder that is no repo read-only there', async () => {
+  // submodule's `.git` in the work tree, and every other `.git` there, a repo of the person's or a linked worktree's
+  // pointer; a folder that is no repo is read-only, as no pattern can keep its repos.
+  it('binds the git store and each .git below the root read-only on bubblewrap, and keeps a folder that is no repo read-only there', async () => {
     vi.spyOn(boundary, 'detectJailBackend').mockReturnValue(ok('bwrap'));
-    const dir = await fixtureRepo({ 'a.txt': 'one\n' }, 'base');
+    const dir = realpathSync(await fixtureRepo({ 'a.txt': 'one\n' }, 'base'));
     gitIn(dir, ['init', '-q', 'sub']);
     gitIn(join(dir, 'sub'), ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'one']);
     gitIn(dir, ['add', 'sub']);
+    gitIn(dir, ['init', '-q', 'vendor/lib']);
+    gitIn(dir, ['worktree', 'add', '-q', join(dir, 'trees', 'x')]);
     const loose = await folder();
     try {
       const repo = await chatSandbox(dir, () => Promise.resolve(false)), bare = await chatSandbox(loose, () => Promise.resolve(false));
       const args = repo.ok ? repo.value.jail.wrap('/bin/sh', []).args : [];
       const boundReadOnly = (path: string): boolean => args.some((a, at) => a === '--ro-bind' && args[at + 1] === path && args[at + 2] === path);
-      expect([boundReadOnly(join(dir, '.git')), boundReadOnly(join(dir, 'sub', '.git')), repo.ok ? repo.value.shut : repo.error]).toEqual([true, true, null]);
+      expect([...['.git', 'sub/.git', 'vendor/lib/.git', 'trees/x/.git'].map((p) => boundReadOnly(join(dir, p))), repo.ok ? repo.value.shut : repo.error]).toEqual([true, true, true, true, null]);
       // The CLI's settings folder, made empty where it was not there, is bound read-only.
       expect(args.some((a, at) => a === '--ro-bind' && args[at + 2] === join(dir, CONFIG_DIR))).toBe(true);
       expect(bare.ok ? bare.value.shut : bare.error).toBe('it is no git repo, and this machine’s sandbox cannot keep the repos below it from a line');
       for (const box of [repo, bare]) if (box.ok) box.value.done();
     } finally { vi.restoreAllMocks(); }
   });
+
+  // Neither sandbox refuses every repo a line can leave below the root, so one it made is moved aside after it, never
+  // deleted, whatever modes it left, and said to the person on a row of their own as well as in the answer. The
+  // person's own stay as they are: a folder of theirs renamed with its repo, and their `.git` file, which a link the
+  // line made to it does not make the line's.
+  it.each(['bwrap', 'seatbelt'] as const)('moves aside a repo a line made below the root on %s, and never the person’s own', async (backend) => {
+    const dir = await repo();
+    gitIn(dir, ['init', '-q', 'vendor']);
+    mkdirSync(join(dir, 'pointer'));
+    writeFileSync(join(dir, 'pointer', '.git'), 'gitdir: /nowhere\n');
+    const theirs = ['.git', 'vendor/.git', 'pointer/.git'], ids = (paths: readonly string[]): readonly number[] => paths.map((p) => lstatSync(join(dir, p)).ino);
+    const was = ids(theirs);
+    const { rows, ...at } = reposRows(dir, backend);
+    try {
+      const line = 'git init -q sub && git init -q locked/r && chmod a-w locked/r/.git locked/r && echo x > vendor/made.txt && mv vendor lib && mkdir hard && ln pointer/.git hard/.git';
+      const made = JSON.stringify(await at.gate.call('m', 'shell', { command: line }));
+      const folder = asideIn(made), went = ['sub/.git', 'locked/r/.git', 'hard/.git'];
+      expect([went.map((p) => existsSync(join(dir, p))), went.map((p) => existsSync(join(folder, p))), went.map((p) => made.includes(p))]).toEqual([[false, false, false], [true, true, true], [true, true, true]]);
+      // The folder the line left read-only is again as it left it.
+      expect(statSync(join(dir, 'locked', 'r')).mode & 0o222).toBe(0);
+      expect([ids(['.git', 'lib/.git', 'pointer/.git']), existsSync(join(dir, 'lib', 'made.txt')), ['lib/.git', 'pointer/.git'].map((p) => made.includes(p))]).toEqual([was, true, [false, false]]);
+      expect(rows).toMatchObject([{ type: 'chat.repos', command: line, folder, moved: 3, left: 0 }]);
+      // A line that makes none says nothing of repos.
+      expect(asideIn(JSON.stringify(await at.gate.call('n', 'shell', { command: 'true' })))).toBe('');
+      expect(rows).toHaveLength(1);
+    } finally { chmodSync(join(dir, 'locked', 'r'), 0o755); vi.restoreAllMocks(); await endTurn(dir, 't1'); }
+  });
+
+  // A line left running is looked at as its start is answered, and again as it ends, by itself or stopped: what it
+  // made meanwhile is moved aside then, the stop's answer and the person's row saying so.
+  it('moves aside a repo a line left running made, when it ends by itself and when it is stopped', async () => {
+    const dir = await repo();
+    const { rows, ...at } = reposRows(dir, 'bwrap');
+    try {
+      const said = [JSON.stringify(await at.gate.call('s', 'shell', { command: 'sleep 1; git init -q self', background: true }))];
+      await vi.waitFor(() => { expect(existsSync(join(dir, 'self'))).toBe(true); expect(rows.length).toBeGreaterThan(0); }, { timeout: 10_000 });
+      const started = await at.gate.call('l', 'shell', { command: 'trap \'git init -q late; exit 0\' TERM; git init -q early && touch ready; while :; do sleep 0.1; done', background: true });
+      const pid = pidOf(started);
+      await vi.waitFor(() => { expect(existsSync(join(dir, 'ready'))).toBe(true); });
+      said.push(JSON.stringify(started), JSON.stringify(await at.gate.call('k', 'shell', { command: `kill ${String(pid)}`, stop: pid })));
+      expect(said[2]).toContain('late/.git');
+      expect(['self/.git', 'early/.git', 'late/.git'].map((p) => existsSync(join(dir, p)))).toEqual([false, false, false]);
+      const told = rows.map((r) => (r.type === 'chat.repos' ? r.said : '')).join(' ');
+      expect(['self/.git', 'early/.git', 'late/.git'].map((p) => told.includes(p))).toEqual([true, true, true]);
+      expect(rows.reduce((n, r) => n + (r.type === 'chat.repos' ? r.moved : 0), 0)).toBe(3);
+    } finally { vi.restoreAllMocks(); await endTurn(dir, 't1'); }
+  }, 30_000);
 
   // A run outside every jail refuses to read a worker's places, and reads the person's folder and package caches live:
   // the chat's own sandbox writes those, and records none of them as a worker's. A worker's jail still records its own.

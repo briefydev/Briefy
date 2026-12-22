@@ -29,11 +29,14 @@ import type { OwnSandbox, SandboxAlso } from '../providers/types.js';
 import { CONFIG_DIR } from '../workers/own-config.js';
 import { gitIn } from '../workers/worktree.js';
 import { cliFiles, gitHeld } from './held-places.js';
+import { reposThere, reposWatched, type ReposAside } from './repos-aside.js';
 import type { ToolContext } from './types.js';
 
 /** A line's sandbox: the jail it runs in, what it is told past its own environment — the proxy and the door's trust —
- *  why its folder is read-only where it is, and `done`, which ends its say on the proxy. */
-export type Sandbox = OwnSandbox;
+ *  why its folder is read-only where it is, and `done`, which ends its say on the proxy. `repos`, where the folder is
+ *  written: called as the line starts, it lists the repos below the root, and what it answers moves aside each one the
+ *  line made, after it (`repos-aside.ts`). */
+export type Sandbox = OwnSandbox & { readonly repos?: () => Promise<() => Promise<ReposAside | null>> };
 /** A line's answer on a site off the list, `host:port`: its card. */
 export type Reach = (site: string) => Promise<boolean>;
 
@@ -85,30 +88,33 @@ const reposBelow = (folder: string, o: { readonly self: boolean }): string => `^
 const worktreePointers = (common: string): string => `^${literally(common)}/worktrees/[^/]+/(commondir|config\\.worktree)$`;
 
 const GITLINK = '160000';
-/** Each submodule's `.git` in the work tree: the superproject's `status` runs git there, with the config it names.
- *  Needed on bubblewrap alone, which binds what is there: on seatbelt, a pattern holds every `.git` below the root. */
-const submodulesOf = async (root: string, backend: JailBackend): Promise<Result<readonly string[], string>> => {
+/** Each submodule's `.git` in the work tree, where the superproject's `status` runs git with the config it names, and
+ *  every other `.git` below the root: a repo of the person's, or a linked worktree's pointer to its store. Needed on
+ *  bubblewrap alone, which binds what is there: on seatbelt, a pattern holds every `.git` below the root. */
+const nestedOf = async (root: string, backend: JailBackend): Promise<Result<readonly string[], string>> => {
   if (backend === 'seatbelt') return ok([]);
-  const staged = await gitIn(root, ['ls-files', '--stage', '-z'], { closed: SHUT });
+  const [staged, there] = await Promise.all([gitIn(root, ['ls-files', '--stage', '-z'], { closed: SHUT }), reposThere(root)]);
   if (!staged.ok) return err(staged.error.message);
-  return ok(staged.value.split('\0').flatMap((entry) => {
+  return ok([...new Set([...staged.value.split('\0').flatMap((entry) => {
     const [head = '', path = ''] = entry.split('\t');
     return head.startsWith(`${GITLINK} `) && path !== '' ? [join(root, path, '.git')] : [];
-  }));
+  }), ...there])]);
 };
 
 /** **What the person's own git runs, or reads to find it, kept from a line**: the config, every file it includes, the
  *  hooks wherever the config points them, a `.git` that is a file, each store's `commondir`, the submodules' stores and
- *  their `.git` in the work tree. On seatbelt, patterns hold what is made later: a repo below the root, a linked
+ *  every `.git` in the work tree. On seatbelt, patterns hold what is made later: a repo below the root, a linked
  *  worktree's pointer. Bubblewrap binds only paths that are there, and a `commondir` made later points git at a store
- *  of the line's — so there the git store is read-only whole, and a commit goes through the git tool. */
+ *  of the line's — so there the git store is read-only whole, and a commit goes through the git tool. Neither holds a
+ *  repo a folder renamed into the root brings, nor bubblewrap one made below it: that is moved aside after the line
+ *  (`repos-aside.ts`). */
 const repoPlaces = async (root: string, backend: JailBackend): Promise<Result<Places, string>> => {
-  const [git, submodules] = await Promise.all([gitHeld(root), submodulesOf(root, backend)]);
+  const [git, nested] = await Promise.all([gitHeld(root), nestedOf(root, backend)]);
   if (!git.ok) return git;
-  if (!submodules.ok) return submodules;
+  if (!nested.ok) return nested;
   const { gitdir, common, hooks, held } = git.value;
   const stores = [...new Set([gitdir, common])];
-  const guarded = [...held, ...submodules.value];
+  const guarded = [...held, ...nested.value];
   if (backend !== 'seatbelt') return ok(placesIn(root, { guarded: [...guarded, ...stores], hooks, storeShut: STORE_SHUT }));
   const [realRoot, realCommon] = await Promise.all([realOf(root), realOf(common)]);
   return ok(placesIn(root, { stores, guarded, hooks, unwritten: [reposBelow(realRoot, { self: false }), worktreePointers(realCommon)] }));
@@ -199,7 +205,7 @@ export const chatSandbox = async (cwd: string, reach: Reach, given: SandboxAlso 
   const caller = `chat-${String(callers)}`;
   lines.set(caller, reach);
   const done = (): void => { lines.delete(caller); egress.release?.(caller); };
-  return ok({ jail, env: egress.env(caller), shut, ...(storeShut === null ? {} : { storeShut }), done });
+  return ok({ jail, env: egress.env(caller), shut, ...(storeShut === null ? {} : { storeShut }), done, ...(shut === null ? { repos: () => reposWatched(root) } : {}) });
 };
 
 /** **The sandbox a harness's own commands run in for its whole session** (`harness/own-door.ts`): one caller on the proxy
