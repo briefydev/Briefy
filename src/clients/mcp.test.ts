@@ -18,6 +18,7 @@ import { EMPTY_USAGE, type Provider, type StreamEvent } from '../providers/types
 import type { CandidateContext } from '../providers/index.js';
 import { onlyModel } from '../harness/model-fixture.js';
 import { bootHarness, noTasks } from '../harness/fixture.js';
+import type { Effort } from '../harness/effort.js';
 import { createFront, type FrontOptions } from '../harness/front.js';
 import { handlersFor } from '../harness/handlers.js';
 import { createElsewhere } from '../harness/repo-rows.js';
@@ -150,10 +151,10 @@ describe('briefy mcp, on stdio', () => {
     await s.ask({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } });
     await s.ask({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
     await s.ask({ jsonrpc: '2.0', id: 1, method: 'server/discover', params: { _meta: META } });
-    // Captured from the unchanged stdio server before B2, and again when its words came to name the review and `tasks`: count the actual wire, including its newline.
+    // Captured from the unchanged stdio server before B2, and again when its words came to name the review and `tasks`, and when the board came to page: count the actual wire, including its newline.
     expect(s.bytes.map((bytes) => [Buffer.byteLength(bytes), createHash('sha256').update(bytes).digest('hex')])).toEqual([
       [456, '230d4c881aa94b6c33362b3d1e645c460772cce8456be9082e94005d8613d7a5'],
-      [2229, 'edba88ade8bafc2cadd28377a0cae5d47eac88f4e971b63f4e7145f4ea415b75'],
+      [2725, 'cae3056900325a4b83987be3a0b8a1a7cada833e2d0b064a82729d5370a71b7d'],
       [537, 'e6e485ca8d6e6ce13a8464644f8c9bfbaa0e73458c27dbc5e27091687b6d5e75'],
     ]);
     expect(connect).toHaveBeenCalledTimes(0);
@@ -191,9 +192,13 @@ describe('briefy mcp, on stdio', () => {
     expect(textOf(await s.ask(call(1, 'say', { line: 'add a --dry-run flag, with a test' })))).toEqual({ text: '→ implement #9', task: '9' });
     expect(d.lines).toEqual(['add a --dry-run flag, with a test']);
     expect(textOf(await s.ask(call(2, 'board', {})))).toEqual({
-      tasks: [{ id: '7', state: 'running', brief: 'add a --dry-run flag', branch: 'briefy/7-flag', checkout: '/w/7', summary: '', pr: 'https://github.com/o/r/pull/4' }, { id: '8', state: 'running', brief: 'push it', branch: null, checkout: null, summary: '', pr: null }, { id: '5', state: 'paused', brief: 'cut over', branch: 'briefy/7-flag', checkout: '/w/7', summary: 'paused by a restart — /resume 5', pr: null }],
+      tasks: [{ id: '7', state: 'running', brief: 'add a --dry-run flag', branch: 'briefy/7-flag', checkout: '/w/7', summary: '', pr: 'https://github.com/o/r/pull/4', more: '[20 of 32 characters of the brief shown; board with task "7" has it whole]' }, { id: '8', state: 'running', brief: 'push it', branch: null, checkout: null, summary: '', pr: null }, { id: '5', state: 'paused', brief: 'cut over', branch: 'briefy/7-flag', checkout: '/w/7', summary: 'paused by a restart — /resume 5', pr: null }],
+      total: 3,
       cards: [{ task: '8', question: 'git push?', options: ['allow', 'deny'] }],
     });
+    // What a row left out is one call away, whole; a task the board does not have is said.
+    expect(textOf(await s.ask(call(3, 'board', { task: '7' })))).toEqual({ tasks: [{ id: '7', state: 'running', brief: 'add a --dry-run flag\nwith a test', branch: 'briefy/7-flag', checkout: '/w/7', summary: '', pr: 'https://github.com/o/r/pull/4' }] });
+    expect(JSON.stringify(await s.ask(call(4, 'board', { task: '99' })))).toContain('no task 99 on the board');
     await s.end();
   });
 
@@ -246,7 +251,10 @@ describe('briefy mcp, on stdio', () => {
 const FLEET: FrontOptions['fleet'] = () => ({ wip: { taken: 0, waiting: 0, limit: 1 }, view: { limits: DEFAULT_LIMITS, asked: 1, holds: 1, note: '', settings: {} }, quota: '' });
 
 /** A real front and dispatcher, with a saved repo choice, a held model stream and no process, network or account. */
-const chatRoom = (cwd: string, empty = false, options: { readonly open?: (ctx: CandidateContext) => Provider; readonly front?: Partial<FrontOptions> } = {}) => {
+/** The level an ACP prompt names, or null where it names none. */
+const effortSaid = (prompt: string): string | null => /Effort preference: (\w+)\./u.exec(prompt)?.[1] ?? null;
+
+const chatRoom = (cwd: string, empty = false, options: { readonly open?: (ctx: CandidateContext) => Provider; readonly front?: Partial<FrontOptions>; readonly effort?: Effort | null } = {}) => {
   const h = bootHarness();
   let feed = channel<StreamEvent>();
   let running: Promise<Result<unknown, string>> | null = null;
@@ -260,7 +268,7 @@ const chatRoom = (cwd: string, empty = false, options: { readonly open?: (ctx: C
       return Promise.resolve(ok({ cwd: ctx.cwd, turnId: ctx.turnId, kind: ctx.turnKind, line: ctx.turnLine, door: ctx.turnDoor, stopped: ctx.signal?.aborted }));
     },
   })]);
-  const tasks = { ...noTasks, resume: (taskId: string) => {
+  const tasks = { ...noTasks, effort: () => options.effort ?? null, resume: (taskId: string) => {
     h.bus.emit({ type: 'task.resumed', taskId });
     return Promise.resolve(ok(`resumed #${taskId}`));
   } };
@@ -423,7 +431,8 @@ describe('the chat’s own tools over stdio', () => {
     } finally { lease.close(); await room.close(); }
   });
 
-  it.each([['Cursor', '/installed/agent', ['acp']], ['Copilot', '/installed/copilot', ['--acp']]])('%s files a task through ACP’s private-file MCP bridge and streams its acknowledgement', async (_name, bin, args) => {
+  // One with no effort chosen in Briefy, one with: the prompt names a level only where the person chose it here.
+  it.each<[string, string, string[], Effort | null]>([['Cursor', '/installed/agent', ['acp'], null], ['Copilot', '/installed/copilot', ['--acp'], 'high']])('%s files a task through ACP’s private-file MCP bridge and streams its acknowledgement', async (_name, bin, args, effort) => {
     const git = vi.spyOn(worktree, 'gitIn').mockResolvedValue(ok('test-head'));
     const identity = vi.spyOn(worktree, 'ensureCommitIdentity').mockResolvedValue(ok('configured'));
     const declared = vi.spyOn(checks, 'declaredChecks').mockResolvedValue({ source: 'none', checks: [], note: 'no checks' });
@@ -432,13 +441,14 @@ describe('the chat’s own tools over stdio', () => {
     const room = chatRoom(cwd, false, {
       open: (ctx) => acpProvider({ ...ctx, bin, args }),
       front: { repo: cwd },
+      effort,
     });
     let bridge: Awaited<ReturnType<typeof wired>> | null = null;
     try {
       room.type('could you explain the implementation?');
       const prompt = await Promise.race([cli.prompts, room.result().then((result) => { throw new Error(`ACP turn ended before prompting: ${JSON.stringify(result)}`); })]);
       const content = z.object({ prompt: z.array(z.object({ type: z.literal('text'), text: z.string() })) }).parse(prompt.params).prompt;
-      expect(content.map((part) => part.text).join('')).toContain('Effort preference: medium.');
+      expect(effortSaid(content.map((part) => part.text).join(''))).toBe(effort);
       const descriptor = z.object({ mcpServers: z.array(z.object({ name: z.string(), env: z.array(z.object({ name: z.string(), value: z.string() })) })) }).parse(cli.calls.find((c) => c.method === 'session/new')?.params).mcpServers[0];
       const file = descriptor?.env.find((e) => e.name === 'BRIEFY_TOOL_OWNER_FILE')?.value;
       if (file === undefined) throw new Error('ACP did not hand MCP its private file');

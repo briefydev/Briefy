@@ -9,10 +9,8 @@ import { hashOf } from '../core/prefix.js';
 import { refRootOf } from '../core/branch.js';
 import { BRIEFY_COAUTHOR } from './coauthor.js';
 import type { Compiled } from '../memory/compile.js';
-import { EVIDENCE_RULE } from '../core/worker-instructions.js';
-import type { Mode } from '../core/intent.js';
 import { daemonGit, pinnedGitdir } from './daemon-git.js';
-import { recentSubjects, styleOf, SUBJECT_MAX, UNKNOWN_STYLE, type SubjectStyle } from './subject-style.js';
+import { recentSubjects, styleOf, UNKNOWN_STYLE, type SubjectStyle } from './subject-style.js';
 
 /** Written into every worktree at spawn — Briefy's own file, or Briefy's block in the repo's own — and never committed:
  *  an untracked one is in the repo's `info/exclude`, a tracked one git is told to leave alone (`keepRulesOut`). */
@@ -42,47 +40,34 @@ export const writeTaskBriefAt = async (gitdir: string, brief: string | undefined
 
 const orNone = (text: string): string => (text === '' ? '- (none yet)' : text);
 
-/** What a report has to carry, said in the worktree rather than only in the spawn's prompt (M17 E1). The
- *  verifier runs the repo's own checks and keeps their output, so a report says only what they cannot: the lines it
- *  did not meet or that do not apply, and why (2026-11-16, `EVIDENCE_RULE`). The assumptions
- *  sentence is the one obligation nothing can re-derive from the repo, because an assumption the worker silently
- *  worked to a different answer on leaves no trace in it at all; the verifier says when one is missing. */
-const REPORTING = `When this task carries a Spec, ${EVIDENCE_RULE}`;
-
-/** What a worker needs to write a commit anyone else can read: the convention, and the two trailers that make
- *  "which brief produced this commit" answerable out of `git log` alone, on any machine, without Briefy's store
- *  (§5). The model trailer is a third and is a **setting**, not a rule — `.briefy.json` `attribution`, empty
- *  when the repo asked for none. Its text arrives from the adapter's own reported identity, so nothing here has
- *  to know whose worker it is (R18).
+/** Briefy's lines in a task's commits, the subject's form where the repo's own log keeps one, and where its branch is.
+ *  The trailers make "which brief produced this commit" answerable out of `git log` alone, and go in only where the
+ *  repo asked (`.briefy.json` `attribution`); the model's text arrives from the adapter's own reported identity, so
+ *  nothing here knows whose worker it is. How a commit is otherwise worded is the repo's own rules', which reach the
+ *  worker as its CLI loads them.
  *
  *  Written into the worktree rather than into the brief: it has to hold for every commit of a long task, and the
  *  brief is read once. A warm slot with no task yet gets no section at all — there is nothing true to put in it. */
 export type CommitRules = {
   readonly taskId: string;
   readonly brief: string;
+  /** The convention's word for the branch, as `core/branch.ts` gave it (`feat/…` → `feat`). */
   readonly type: string;
   readonly model: string;
-  /** **Whether Briefy's lines go in at all** (task row 107): only where the repo asked (`attribution` `briefy` or `model`).
-   *  They rode every commit, rooms too, and an open-source fix carried them upstream; nothing of Briefy's reads them. */
+  /** **Whether Briefy's lines go in at all**: only where the repo asked (`attribution` `briefy` or `model`). */
   readonly trailers: boolean;
-  /** **Whether Briefy's co-author line goes in beside the CLI's own** (the owner, 2026-10-15): read once, where the lease
-   *  is asked for (`harness/credit.ts creditOf`) — your rule on the line and the repo's `attribution` — never here, so
-   *  it stands on its own, with or without `trailers`. The line itself, as the repo's `identity` names it. */
+  /** **Whether Briefy's co-author line goes in beside the CLI's own**: read once, where the lease is asked for
+   *  (`harness/credit.ts creditOf`) — your rule on the line and the repo's `attribution` — never here, so it stands on
+   *  its own, with or without `trailers`. The line itself, as the repo's `identity` names it. */
   readonly coauthor?: string;
-  /** A room's checkout, driven by you: no brief, so no Spec to report on — told the Reporting rule, your own CLI
-   *  ended its replies with "the task had no Spec, so there are no Accept … lines to report" (live, 2026-09-30). */
+  /** A room's checkout, driven by you: its branch is named after your first request, later. */
   readonly driven?: true;
-  /** A review's checkout (root-cause:3bb5be7a): the reviewer reads the report against the spec and writes none. Told
-   *  the Reporting rule, it ran a command per Accept line — the verifier's checks again, inside the review's 2 min. */
-  readonly review?: true;
 };
 
-/** What the worker is told to write into its commits (§5): the task, the brief it answers, the convention's word
- *  for this branch, and — only where the repo asked for it — the model. The model text is the one the role named
- *  or the adapter's own reported id; no file here spells a vendor's name (R18). Moved here from the pool, which
- *  was at its size (rooms task row 4). */
-export const commitRules = (o: { readonly taskId: string; readonly branch: string; readonly model: string; readonly commit: { readonly brief: string; readonly attribution: string; readonly coauthor?: boolean; readonly line?: string } | undefined; readonly driven?: true; readonly mode?: Mode }): CommitRules | null =>
-  o.commit === undefined ? null : { taskId: o.taskId, brief: o.commit.brief, type: refRootOf(o.branch), model: o.commit.attribution === 'model' ? o.model : '', trailers: o.commit.attribution !== 'none', ...(o.commit.coauthor === true ? { coauthor: o.commit.line ?? BRIEFY_COAUTHOR } : {}), ...(o.driven === undefined ? {} : { driven: o.driven }), ...(o.mode === 'review' ? { review: true } : {}) };
+/** The commit rules of one lease: the task and the brief its commits answer, and — only where the repo asked for it —
+ *  the model, as the role named it or the adapter reported it. */
+export const commitRules = (o: { readonly taskId: string; readonly branch: string; readonly model: string; readonly commit: { readonly brief: string; readonly attribution: string; readonly coauthor?: boolean; readonly line?: string } | undefined; readonly driven?: true }): CommitRules | null =>
+  o.commit === undefined ? null : { taskId: o.taskId, brief: o.commit.brief, type: refRootOf(o.branch), model: o.commit.attribution === 'model' ? o.model : '', trailers: o.commit.attribution !== 'none', ...(o.commit.coauthor === true ? { coauthor: o.commit.line ?? BRIEFY_COAUTHOR } : {}), ...(o.driven === undefined ? {} : { driven: o.driven }) };
 
 /** Said before it can be found out the hard way (1.40). This checkout's HEAD is detached on purpose: the worker
  *  commits into its own git directory and Briefy moves the branch from outside, which is what keeps a worker out
@@ -141,10 +126,6 @@ const KEPT_OUT = [
 const copyOf = (name: string): string =>
   ['', '## This file', `Outside this block, this file is a copy of the repo’s own ${name}, for an agent that reads only this name.`, `Edit the repo’s text in ${name}, never here: this copy is never committed.`, ''].join('\n');
 
-/** The convention's word for this branch — or, in a room, the word for the change: a room opens before anything names
- *  its work, and its branch is named after it later (task row 92), so the word cannot be known when this is written. */
-const typeSaid = (c: CommitRules): string => (c.driven === true ? '<feat|fix|refactor|docs|test|chore>' : c.type);
-
 /** Said beside Briefy's co-author line: the CLI's own stays as it writes it, and a hook's no is taken once, not fought. */
 const COAUTHOR_TOO = [
   '',
@@ -160,22 +141,20 @@ const trailersOf = (c: CommitRules): readonly string[] => {
   return ['End every commit message you write here with these trailers, last, one per line, exactly as they are:', '', ...lines.map((t) => `    ${t}`), ...(c.coauthor === undefined ? [] : COAUTHOR_TOO)];
 };
 
-/** The subject, in the style the repo's own log keeps (`subject-style.ts`) and never past `SUBJECT_MAX`. A repo with no
- *  history to read is told the convention Briefy names its branches by, as every repo was before. */
-const subjectSaid = (c: CommitRules, s: SubjectStyle): string => {
-  const rest = `in the imperative, at most ${String(SUBJECT_MAX)} characters, and a body when the change needs one.`;
-  if (s.kind === 'plain') return `Write subjects as this repo’s history does: ${s.capital ? 'a capital' : 'a lower-case'} first letter, ${s.stop ? 'ending in a full stop' : 'no full stop at the end'}, ${rest}`;
-  return `Write Conventional Commits${s.kind === 'conventional' ? ', as this repo’s history does' : ''}: a subject \`${typeSaid(c)}: <summary>\` ${rest}`;
-};
+/** The convention's word for this branch — or, in a room, the word for the change: a room opens before anything names
+ *  its work, and its branch is named after it later, so the word cannot be known when this is written. */
+const typeSaid = (c: CommitRules): string => (c.driven === true ? '<feat|fix|refactor|docs|test|chore>' : c.type);
 
-const committing = (c: CommitRules, s: SubjectStyle): readonly string[] => [
-  '',
-  ...(c.driven === true || c.review === true ? [] : ['Briefy commits when you report, with your report’s `commit` as its message; you do not need git add or git commit. These rules apply to it, and to a commit you make yourself.']),
-  '## Committing',
-  subjectSaid(c, s),
-  ...trailersOf(c),
-  ...(c.driven === true ? ROOM_BRANCH : DETACHED),
-];
+/** The subject's form, only where the repo's own log keeps Conventional Commits (`subject-style.ts`): the report's
+ *  `commit` is taken as the worker wrote it only where it reads so there (`harness/salvage.ts ownWording`). */
+const subjectSaid = (c: CommitRules, s: SubjectStyle): readonly string[] =>
+  s.kind === 'conventional' ? [`This repo’s history writes Conventional Commits: word a commit’s subject \`${typeSaid(c)}: <summary>\`.`] : [];
+
+/** What a commit carries, under its own heading where there is anything to say, then where the branch is. */
+const committing = (c: CommitRules, s: SubjectStyle): readonly string[] => {
+  const said = [...subjectSaid(c, s), ...trailersOf(c)];
+  return [...(said.length === 0 ? [] : ['', '## Committing', ...said]), ...(c.driven === true ? ROOM_BRANCH : DETACHED)];
+};
 
 const rulesFile = (c: Compiled, project: string, commit: CommitRules | null = null, o: { readonly style: SubjectStyle } = { style: UNKNOWN_STYLE }): string =>
   [
@@ -187,7 +166,6 @@ const rulesFile = (c: Compiled, project: string, commit: CommitRules | null = nu
     '## Feedback',
     orNone(c.feedback),
     '', '## Project card', orNone(c.card),
-    ...(commit?.driven === true || commit?.review === true ? [] : ['', '## Reporting', REPORTING]),
     ...(commit === null ? [] : committing(commit, o.style)),
     '',
   ].join('\n');

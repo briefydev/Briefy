@@ -1092,12 +1092,14 @@ describe('durable task completion evidence', () => {
     const capture = vi.spyOn(taskCompletion, 'turnRequest').mockImplementation((...args) => { const result = dispatch(...args); prepared = true; return result; });
     const checks = passingVerifier();
     try {
+      // A leg is tuned only to an effort chosen here; with none, no tune call is made for words to arrive during.
+      if (when === 'tune') await booted.tasks.setEffort('high', { askFast: false });
       await completedInvestigation(booted, report);
       steeredInput(inputs, message);
       expect(inputs[1]).toContain(message);
       expect(checks).toHaveBeenCalledTimes(1);
       expect(taskIn(booted.store, '7')?.state).toBe('done');
-    } finally { capture.mockRestore(); checks.mockRestore(); await booted.stop(); }
+    } finally { capture.mockRestore(); checks.mockRestore(); await booted.tasks.setEffort(null); await booted.stop(); }
   });
 
   it('retains task and goal proofs while bounding unreferenced retries across restart', async () => {

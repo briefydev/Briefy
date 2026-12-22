@@ -93,8 +93,23 @@ describe('the reason a task starts on an adapter', () => {
       expect(quota.backoff(['codex']).line).toBe('');
       expect(quota.load('codex')).toBe(0);
     }
-    expect(quota.refused('codex', '429 rate limited')).toBe(true);
+  });
+
+  // A failed task's words once held its route: a test that expected a 429, or docs about usage limits, paused the task
+  // as a refusal and backed the adapter off.
+  it('holds no route for what a failure says: only the vendor’s own signal, or a plan’s own limit line, is a refusal', () => {
+    const { quota, bus } = spending(0);
+    const said = ['the check failed: expected status 429 but received 200 in api.test.ts', 'tests failed: rate limiting middleware does not reject the 6th request', 'could not finish: the docs page on usage limits is missing a heading', '429 rate limited', 'Too Many Requests', 'quota exceeded for project', 'worker returned no report or checkpoint'];
+    for (const error of said) {
+      expect([error, quota.refused('codex', error), quota.backoff(['codex']).ms, quota.load('codex')]).toEqual([error, false, 0, 0]);
+    }
+    // The API's own 429, as its adapter heard it (`workers/adapter.ts rateLimited`): the failure it ended is a refusal.
+    bus.emit({ type: 'worker.quota', adapter: 'codex', status: 'rejected', utilization: null, resetsAt: null, window: 'rate limit' });
+    expect(quota.refused('codex', 'the request failed')).toBe(true);
     expect(quota.backoff(['codex']).line).toContain('quota: waiting');
+    // …until the vendor says it answers again.
+    bus.emit({ type: 'worker.quota', adapter: 'codex', status: 'allowed', utilization: null, resetsAt: null, window: 'rate limit' });
+    expect([quota.refused('codex', '429 rate limited'), quota.backoff(['codex']).ms]).toEqual([false, 0]);
   });
 });
 

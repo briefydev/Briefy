@@ -4,14 +4,15 @@
 // second half of the pair goes red with the escape it named.
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { existsSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { git as sharedGit } from '../core/git-output.js';
+import { paths } from '../core/paths.js';
 import * as spawnOff from './spawn-off.js';
-import { gitSync as git, NO_RULES, tempRepo, until, workedCheckout as worked } from './fixture.js';
-import { daemonGit, SIGNPOST_MOVED } from './daemon-git.js';
+import { gitSync as git, NO_RULES, tempDir, tempRepo, until, workedCheckout as worked } from './fixture.js';
+import { cutClosed, daemonGit, SIGNPOST_MOVED, uncut, workerTree } from './daemon-git.js';
 import { advanceBranch, followHead } from './head.js';
-import { createWorktree, gitDirsOf, uncommittedWork } from './worktree.js';
+import { createWorktree, gitDirsOf, gitWritableOf, uncommittedWork } from './worktree.js';
 import { onHost } from './jail-fixture.js';
 
 /** A second repo the worker would like the daemon's git to run in instead. */
@@ -94,13 +95,98 @@ describe('daemon-git: the signpost the worker cannot move', () => {
     expect(before.ok && before.value.includes('work.txt')).toBe(true);
   });
 
-  it('runs an unpinned standalone repo in place (a test dir, a pre-restart leftover) — no stronger, no weaker', async () => {
-    // No worker ever ran here and there is no recorded pin, so it runs like the pre-§1.51 code: `-C` and the
-    // closed set. A real repo answers; a path that is no repo errors, as git always did.
+  it('runs a tree Briefy did not cut in place, as the developer’s own', async () => {
+    // A real repo answers; a path that is no repo errors, as git always did.
     const repo = await tempRepo();
     const there = await daemonGit(repo, ['rev-parse', '--is-inside-work-tree']);
     expect(there.ok && there.value === 'true').toBe(true);
     expect((await daemonGit(join(repo, 'nope'), ['status'])).ok).toBe(false);
+    expect(await workerTree(repo)).toBe(false);
+  });
+
+  it('refuses a checkout under Briefy’s worktrees that nothing pinned, and never follows its .git', async () => {
+    const repo = await tempRepo();
+    const d = await decoy();
+    const left = join(paths.worktrees, 'left-by-a-gone-process', 'feat');
+    mkdirSync(join(left, '..'), { recursive: true });
+    git(repo, ['worktree', 'add', '-q', '--detach', left, 'HEAD']);
+    aimGitFileAt(left, join(d, '.git'));
+    const followed = await daemonGit(left, ['update-ref', 'refs/heads/planted', 'HEAD']);
+    expect([followed.ok, !followed.ok && followed.error.message.includes(SIGNPOST_MOVED), await workerTree(left)]).toEqual([false, true, true]);
+    expect(decoyBranches(d)).not.toContain('planted');
+  });
+
+  it('knows a pinned checkout by another spelling of its path', async () => {
+    const { w } = await worked();
+    const d = await decoy();
+    const through = join(await tempDir(), 'link');
+    symlinkSync(join(w.path, '..'), through);
+    const spelled = join(through, w.path.slice(join(w.path, '..').length + 1));
+    expect(await daemonGit(spelled, ['rev-parse', '--absolute-git-dir'])).toEqual(await daemonGit(w.path, ['rev-parse', '--absolute-git-dir']));
+    aimGitFileAt(w.path, join(d, '.git'));
+    const followed = await daemonGit(spelled, ['update-ref', 'refs/heads/planted', 'HEAD']);
+    expect([followed.ok, decoyBranches(d).includes('planted')]).toEqual([false, false]);
+  });
+});
+
+/** A program that leaves `marker` when git runs it as a clean filter, and the config lines that name it. */
+const filterAt = (marker: string): string => {
+  const program = `${marker}.sh`;
+  writeFileSync(program, `#!/bin/sh\ntouch ${marker}\ncat\n`, { mode: 0o755 });
+  return program;
+};
+
+/** Whether plain git in `dir` runs the program that leaves `marker` — the fixture is live — leaving none behind. */
+const plainRuns = (dir: string, marker: string): boolean => {
+  execFileSync('git', ['-C', dir, 'status', '--porcelain']);
+  const ran = existsSync(marker);
+  rmSync(marker, { force: true });
+  return ran;
+};
+
+/** A store of the worker's own at `dir`, one file committed through a filter its config names, then edited to the same size. */
+const ownStoreWith = (dir: string, program: string): void => {
+  mkdirSync(dir, { recursive: true });
+  execFileSync('git', ['-C', dir, 'init', '-q']);
+  writeFileSync(join(dir, 'held.txt'), 'a\n');
+  writeFileSync(join(dir, '.gitattributes'), '* filter=planted\n');
+  git(dir, ['add', '-A']);
+  git(dir, ['commit', '-qm', 'held']);
+  git(dir, ['config', 'filter.planted.clean', program]);
+  writeFileSync(join(dir, 'held.txt'), 'b\n');
+};
+
+describe('daemon-git: a tree every jail writes', () => {
+  it('pins a throwaway from the repo’s side as it is cut, gives no jail its git dir, and refuses it once its .git is replaced', async () => {
+    const repo = await tempRepo();
+    const dir = join(await tempDir(), 'app');
+    const marker = join(await tempDir(), 'FIRED');
+    expect((await cutClosed(sharedGit, repo, dir, 'HEAD')).ok).toBe(true);
+    const pinned = await daemonGit(dir, ['rev-parse', '--absolute-git-dir']);
+    expect(pinned.ok && pinned.value.startsWith(join(git(repo, ['rev-parse', '--absolute-git-dir']), 'worktrees'))).toBe(true);
+    expect([gitWritableOf(dir), await workerTree(dir)]).toEqual([{ writable: [], guarded: [] }, true]);
+    // The tree's own `.git` gone, a store in its place whose config names a program: plain git there runs it.
+    rmSync(join(dir, '.git'));
+    for (const name of ['held.txt', '.gitattributes']) rmSync(join(dir, name), { force: true });
+    ownStoreWith(dir, filterAt(marker));
+    expect(plainRuns(dir, marker)).toBe(true);
+    const read = await daemonGit(dir, ['status', '--porcelain']);
+    expect([read.ok, !read.ok && read.error.message.includes(SIGNPOST_MOVED), existsSync(marker)]).toEqual([false, true, false]);
+    // Removed, its pin goes with it: the path is no one's tree again.
+    rmSync(join(dir, '.git'), { recursive: true });
+    await uncut(sharedGit, repo, dir);
+    expect(await workerTree(dir)).toBe(false);
+  });
+
+  it('reads a folder inside a checkout as that checkout’s: a store its worker made there is never opened', async () => {
+    const { w } = await worked();
+    const marker = join(await tempDir(), 'FIRED');
+    const sub = join(w.path, 'sub');
+    ownStoreWith(sub, filterAt(marker));
+    expect(plainRuns(sub, marker)).toBe(true);
+    const read = await daemonGit(sub, ['rev-parse', '--absolute-git-dir']);
+    expect(read).toEqual(await daemonGit(w.path, ['rev-parse', '--absolute-git-dir']));
+    expect([(await daemonGit(sub, ['status', '--porcelain'])).ok, existsSync(marker)]).toEqual([true, false]);
   });
 });
 

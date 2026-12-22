@@ -162,12 +162,10 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   /** `/again <cli> [task] [n]`: a room's turn tried again in another CLI — a new room from where the turn began, the
    *  same prompt its CLI's first. */
   readonly again: (cli: string, taskId: string, turn: string) => Promise<Result<string, string>>;
-  /** **The effort dial** (the owner, 2026-09-25): how fast this repo's work goes — `low` · `medium` · `high` — read by
-   *  every worker's leg as it starts, so a change holds from the next leg of every running task. */
-  readonly effort: () => Effort;
-  /** Whether the person chose it in this folder: unchosen, a chat on an installed CLI keeps that CLI's own level. */
-  readonly effortChosen?: () => boolean;
-  /** Set it, kept by folder; asks at the first `low` unless an unattended caller passes `askFast: false`. */
+  /** **The effort chosen in this folder**, read by every worker's leg as it starts, so a change holds from the next
+   *  leg of every running task. Null where none is chosen: every CLI keeps its own level. */
+  readonly effort: () => Effort | null;
+  /** Set it, or null for none, kept by folder; asks at the first `low` unless an unattended caller passes `askFast: false`. */
   readonly setEffort: ReturnType<typeof effortSetter>;
   /** The fast-mode answer changed after its card: `ask` · `yes` · `no` (`effort-dial.ts fastSetter`). */
   readonly setFast: (word: string) => Promise<string>;

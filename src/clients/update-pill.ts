@@ -8,6 +8,7 @@ import { UPDATE_SAID } from '../harness/safe-update.js';
 import type { CliNews } from '../providers/cli-news.js';
 import type { NoticeDeps } from './update-notice.js';
 import { err, ok, type Result } from '../core/result.js';
+import { forWord } from '../core/schema.js';
 
 /** The config and this copy's version as the notice takes them, and: */
 export type PillDeps = Pick<NoticeDeps, 'config' | 'save' | 'version'> & {
@@ -109,7 +110,7 @@ export const startUpdatePill = (d: PillDeps): UpdatePill => {
   };
   const inWords = (u: UpdateShown, version: string): string => {
     if (u.kind === 'getting') answeredFor = u.version;
-    return WORDS[u.kind](u, version);
+    return forWord(WORDS, u.kind, WORDS.agents)(u, version);
   };
   const ownAnswer = async (): Promise<string> => {
     const version = d.version();

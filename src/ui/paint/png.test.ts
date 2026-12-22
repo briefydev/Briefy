@@ -26,6 +26,20 @@ describe('a PNG becomes pixels, and pixels become cells', () => {
     expect(Array.from(decoded.value.rgba.subarray(0, FOUR))).toEqual([WHITE, WHITE, WHITE, WHITE]);
     expect(braillePicture(decoded.value, TWO)).toEqual(['⣿⠀']);
   });
+  it('inflates no more than the header declares, and decodes nothing past the pixel budget', () => {
+    const SIDE = 64, WIDTH_AT = 16, HEIGHT_AT = 20;
+    const whole = png(SIDE, SIDE, () => [WHITE, WHITE, WHITE]);
+    expect(decodePng(whole).ok).toBe(true);
+    // The same data under a header that declares one pixel.
+    const small = Buffer.from(whole);
+    small.writeUInt32BE(1, WIDTH_AT);
+    small.writeUInt32BE(1, HEIGHT_AT);
+    expect(decodePng(small).ok).toBe(false);
+    const wide = Buffer.from(whole);
+    wide.writeUInt32BE(SIDE * SIDE, WIDTH_AT);
+    wide.writeUInt32BE(SIDE * SIDE, HEIGHT_AT);
+    expect(decodePng(wide)).toEqual({ ok: false, error: `${String(SIDE * SIDE)}×${String(SIDE * SIDE)} is more than a preview draws` });
+  });
   it('says what it will not draw', () => {
     expect(decodePng(Buffer.from('not a png'))).toEqual({ ok: false, error: 'not a PNG' });
   });

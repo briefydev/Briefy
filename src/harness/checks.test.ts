@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { bentCheckout, commitAll, fixtureRepo, tempDir } from '../workers/fixture.js';
-import { addDeclaredCheck, checkLimitMs, contractHolds, covered, DECLARATION, declarationOf, declaredChecks, declaredPolicy, declaredSelf, declarationText, LOOP_REMOVED, NONE_DECLARED, scopedRun, scopedWith, taskChecks, testsOf, vouchingFor, widerRun } from './checks.js';
+import { bentCheckout, commitAll, fixtureRepo, tempDir, workedCheckout } from '../workers/fixture.js';
+import { addDeclaredCheck, checkLimitMs, commitOnly, contractHolds, covered, DECLARATION, declarationOf, declaredChecks, declaredPolicy, declaredSelf, declarationText, LOOP_REMOVED, NONE_DECLARED, scopedRun, scopedWith, taskChecks, testsOf, vouchingFor, widerRun } from './checks.js';
 import { repoChecks } from './verify.js';
 import { unjailed } from '../workers/jail.js';
 import { onHost } from '../workers/jail-fixture.js';
@@ -150,12 +150,35 @@ describe('the checks contract', () => {
     expect(await vouchingFor(node, null)).toEqual({ declared: 0, added: [] });
   });
 
+  // HEAD's declaration reads, and the one in the checkout is mid-edit: read as empty, it was written over.
+  it('writes nothing over a declaration in the checkout that it cannot read', async () => {
+    const cwd = await fixtureRepo({ [DECLARATION]: '{"checks":[],"policy":"mine"}' }, 'mid-edit');
+    for (const edit of ['{"checks": [', '["not", "an object"]']) {
+      writeFileSync(join(cwd, DECLARATION), edit);
+      const refused = await addDeclaredCheck(cwd, UNIT);
+      expect(!refused.ok && refused.error).toContain('nothing was written over it');
+      expect(readFileSync(join(cwd, DECLARATION), 'utf8')).toBe(edit);
+    }
+  });
+
   it('refuses a folder with no git repo in one plain sentence, never the command it ran', async () => {
     const dir = await tempDir();
     const r = await addDeclaredCheck(dir, UNIT);
     expect(r.ok).toBe(false);
     if (r.ok) return;
     expect(r.error).toBe('briefy could not set its name for commits in this project: this folder is not a git project yet — /init sets one up');
+  });
+
+  it('commits through the repo’s own hooks in your folder, and through none in a checkout Briefy cut, unasked', async () => {
+    const { repo, w } = await workedCheckout();
+    const marker = join(await tempDir(), 'FIRED');
+    writeFileSync(join(repo, '.git', 'hooks', 'pre-commit'), `#!/bin/sh\ntouch ${marker}\n`, { mode: 0o755 });
+    writeFileSync(join(repo, 'yours.txt'), 'yours');
+    expect([(await commitOnly(repo, ['yours.txt'], 'yours')).ok, existsSync(marker)]).toEqual([true, true]);
+    rmSync(marker);
+    writeFileSync(join(w.path, 'its.txt'), 'its');
+    const made = await commitOnly(w.path, ['its.txt'], 'its');
+    expect([made.ok && made.value === head(w.path), existsSync(marker)]).toEqual([true, false]);
   });
 
   it('gives a repo without an author a local Briefy identity for its declaration and workers', async () => {

@@ -11,9 +11,9 @@ import { err, ok, type Result } from '../core/result.js';
 import { freshStore, offlineFront } from './fixture.js';
 import { until } from '../workers/fixture.js';
 import { handlersFor } from './handlers.js';
-import { answerOf, answerSealed, startRelayDial, type Dial } from './relay-dial.js';
+import { answerSealed, startRelayDial, type Dial } from './relay-dial.js';
 import { onceIn, underId, type Once } from './once.js';
-import { commandMemory, localRelay, phoneCall, TEST_TOKENS } from './relay-fixture.js';
+import { answerOf, commandMemory, localRelay, phoneCall, TEST_TOKENS } from './relay-fixture.js';
 import { seal, sealContext, unseal } from '../core/seal.js';
 
 const REFUSED = 'not something a phone may do';

@@ -9,7 +9,7 @@ import type { EventBus, Stamped } from '../core/events.js';
 import { localMinute } from '../core/time.js';
 import { asks } from '../core/words.js';
 import type { Store } from '../memory/store.js';
-import { UNANSWERED_ASK } from '../workers/adapter.js';
+import { UNANSWERED_ASK, type WorkerRef } from '../workers/adapter.js';
 import { cardId, NO_CLIENT, UNASKED, WITHDRAWN, type Asker } from './ask.js';
 import type { Profile } from './modes.js';
 import { nobodyAskedFor } from './never.js';
@@ -28,9 +28,13 @@ export type Answerer = {
   /** One question the worker raised **mid-turn**, with the options it offered (P1): the same path — memory,
    *  then a card, then parked — and the words alone, for a worker that is waiting on them right now. `signal`: the
    *  worker stopped waiting on them (`workers/adapter.ts onAsk`), and so does the ask (`fromUser`). */
-  readonly ask: (taskId: string, question: string, options: readonly string[], signal?: AbortSignal) => Promise<string>;
+  readonly ask: (by: AskedBy, question: string, options: readonly string[], signal?: AbortSignal) => Promise<string>;
+  /** A worker is gone: the cards and answers that were its own, as an asker with no task, go with it. */ readonly gone: (workerId: string) => void;
 };
 
+/** **Who asks**: its task, every leg of it one asker, else the worker itself. Cards and kept answers are held by asker and let go when it ends, so none passes to another. */
+type AskedBy = Pick<WorkerRef, 'taskId' | 'workerId'>;
+const askerOf = (by: AskedBy): string => by.taskId ?? `worker ${by.workerId}`;
 type Deps = {
   readonly store: Store;
   readonly asker: Asker;
@@ -61,13 +65,14 @@ const ASKED = 'The owner is being asked — put the question in open_questions a
  *  words. The reason rides with it — a worker told *why* can tell when the answer stops fitting what it finds. */
 const said = (a: Answer): string => `briefy answered this for you: ${a.text} (${a.reason})`;
 
-/** The cards a task's questions are up on, by the task and the words. */
+/** The cards an asker's questions are up on, by the asker and the words. */
 type Cards = {
   /** The card these words are up on for this task, raised if there is none, and a call for the ask whose clock ran
    *  out waiting on it. */
   readonly wait: (ref: Ref) => { readonly said: Promise<string>; readonly gaveUp: () => void };
-  /** The task's own cards nothing still waits on, taken down where `done` says their words need no answer now. */
-  readonly settle: (taskId: string, done: (question: string) => boolean) => void;
+  /** The asker's own cards nothing still waits on, taken down where `done` says their words need no answer now. */
+  readonly settle: (by: string, done: (question: string) => boolean) => void;
+  /** Every card of an asker, taken down. */ readonly down: (by: string) => void;
   /** Every card of a task that has ended, taken down, and none raised for it until it starts again: nothing of that
    *  task reads an answer. Ended is `task.done` or `task.failed`, as is a lighter worker's report handed to the vendor's
    *  worker (`relight.ts`). A pause is not (S112): it never answers, skips or takes down a card, so `task.paused` leaves
@@ -80,10 +85,12 @@ type Cards = {
 /** One card up: what it resolves with, its name, what it was raised with, and how many asks are waiting on it now. */
 type Card = { readonly said: Promise<string>; readonly id: string; readonly ref: Ref; waiting: number };
 
-const keyOf = (ref: Ref): string => `${ref.taskId}\n${ref.question}`;
+const keyOf = (ref: Pick<Ref, 'by' | 'question'>): string => `${ref.by}\n${ref.question}`;
+/** What was kept for an asker, let go with it. */
+const letGo = (kept: Map<string, unknown>, by: string): void => { for (const key of kept.keys()) if (key.startsWith(`${by}\n`)) kept.delete(key); };
 
-/** **One card per task and words**: the same words from the same task wait on the card already up, and no other task's
- *  ask reads it or its answer. It comes down when its task's checkpoint no longer carries its words, when the task was
+/** **One card per asker and words**: the same words from the same asker wait on the card already up, and no other
+ *  asker's ask reads it or its answer. It comes down when its task's checkpoint no longer carries its words, when the task was
  *  answered those words another way (a late answer, or the supervisor), when the task ends (done or failed, a retake
  *  included, never a pause: the answer given then is kept for the resumed run), and when its asking worker stopped
  *  waiting and no other ask of the task still does. A card the worker carries on past (`ref.waited` false) holds
@@ -111,20 +118,22 @@ const createCards = (asker: Asker): Cards => {
   const close = (pick: (card: Card) => boolean): void => {
     for (const card of up.values()) if (pick(card)) asker.answer(card.id, WITHDRAWN);
   };
+  const down = (by: string): void => { close((card) => card.ref.by === by); };
   return {
+    down,
     wait: (ref) => {
-      if (ended.has(ref.taskId)) return { said: Promise.resolve(WITHDRAWN), gaveUp: () => undefined };
+      if (ended.has(ref.by)) return { said: Promise.resolve(WITHDRAWN), gaveUp: () => undefined };
       const key = keyOf(ref);
       const card = up.get(key) ?? raise(ref, key);
       card.waiting += 1;
       return { said: card.said, gaveUp: () => (card.waiting -= 1) };
     },
-    settle: (taskId, done) => {
-      close((card) => card.ref.taskId === taskId && card.waiting === 0 && done(card.ref.question));
+    settle: (by, done) => {
+      close((card) => card.ref.by === by && card.waiting === 0 && done(card.ref.question));
     },
     end: (taskId) => {
       ended.add(taskId);
-      close((card) => card.ref.taskId === taskId);
+      down(taskId);
     },
     start: (taskId) => {
       ended.delete(taskId);
@@ -132,7 +141,7 @@ const createCards = (asker: Asker): Cards => {
   };
 };
 
-/** What the answerer keeps between asks: the answers given late, by task and words, and the cards still up. */
+/** What the answerer keeps between asks: the answers given late, by asker and words, and the cards still up. */
 type Held = { readonly late: Map<string, string>; readonly cards: Cards };
 
 /** The words a card comes down with that are nobody's answer, and so are kept for nothing: its task took it down
@@ -221,7 +230,7 @@ const decide = (deps: Deps, o: { readonly taskId: string; readonly question: str
 };
 
 /** One question, as every path here names it. */
-type Ref = { readonly taskId: string; readonly question: string; readonly options: readonly string[]; readonly text?: string; readonly waited?: false };
+type Ref = { readonly by: string; readonly taskId: string; readonly question: string; readonly options: readonly string[]; readonly text?: string; readonly waited?: false };
 
 
 /** Who actually answered, in the one word the event carries. A late answer the developer gave to a card that
@@ -300,22 +309,19 @@ export const ownersWord = (store: Pick<Store, 'events' | 'task' | 'goal'>, taskI
  *  05:12, 05:16 and 05:19 — so it reaches the reviewer as settled scope, a line for `review.ts reviewLineOf`, none for ''. */
 export const settledScope = (taskId: string, owner: string | undefined): readonly string[] => (owner === undefined || owner === '' ? [] : [`The owner's decisions on scope for task #${taskId}, from its goal, cards and messages, are settled. They win over the spec's literal words: a change that follows them is not a finding, and none of them is to be asked again. They never lift repository rules, the sandbox, a card or a secret's protection.\n${owner}`]);
 
-/** A task's cards, by the task and the words, taken down when it ends and raised again once it starts: one reading of
- *  when a task ended (R7), for the answerer's questions. */
-const taskCards = (deps: { readonly asker: Asker; readonly bus: EventBus }): Cards => {
-  const cards = createCards(deps.asker);
-  deps.bus.subscribe((e) => {
-    if (e.type === 'task.done' || e.type === 'task.failed') cards.end(e.taskId);
-    else if (e.type === 'task.started') cards.start(e.taskId);
-  });
-  return cards;
-};
-
 export const createAnswerer = (deps: Deps): Answerer => {
-  const held: Held = { late: new Map<string, string>(), cards: taskCards(deps) };
+  const held: Held = { late: new Map<string, string>(), cards: createCards(deps.asker) };
   const delivery = tellAnswers(deps);
   // Only a task has a runner tell channel. Room and spare workers still need the card's answer returned directly.
   const ownerFirst = new Map<string, string>();
+  /** An asker's end lets go what was kept for it. A task's end is read once: its cards stay down until it starts again; a worker has no start. */
+  const ended = (by: string, down: (by: string) => void): void => { down(by); letGo(held.late, by); letGo(ownerFirst, by); };
+  const gone = (workerId: string): void => { ended(askerOf({ taskId: null, workerId }), held.cards.down); };
+  deps.bus.subscribe((e) => {
+    if (e.type === 'task.done' || e.type === 'task.failed') ended(e.taskId, held.cards.end);
+    else if (e.type === 'task.started') held.cards.start(e.taskId);
+    else if (e.type === 'worker.ended') gone(e.workerId);
+  });
   /** Use the same card and wait as every worker question; only its timeout supplies a rule answer. */
   const askOwner = (asked: Ref, signal?: AbortSignal): string => {
     const key = keyOf(asked);
@@ -340,7 +346,7 @@ export const createAnswerer = (deps: Deps): Answerer => {
         // The dial took the card on its way to full-auto: the rule answers as full-auto would have, and the worker is told.
         if (given === UNASKED) delivery.send({ taskId: asked.taskId, question: asked.question, answer: await decidedBy(deps, asked, { note: WHEN_THE_DIAL_MOVED }), from: 'supervisor' });
         ownerFirst.delete(key);
-        held.cards.settle(asked.taskId, (question) => question === asked.question);
+        held.cards.settle(asked.by, (question) => question === asked.question);
         return;
       }
       if (given !== null) {
@@ -360,12 +366,11 @@ export const createAnswerer = (deps: Deps): Answerer => {
     const late = await decidedBy(deps, asked, { note: WHEN_THE_DIAL_MOVED });
     return { decided: late, answer: late };
   };
-  const one = async (taskId: string, question: string, options: readonly string[], signal?: AbortSignal): Promise<string | null> => {
-    const owed = delivery.take(taskId, question);
+  const one = async (asked: Ref, signal?: AbortSignal): Promise<string | null> => {
+    const { taskId, question } = asked, owed = delivery.take(taskId, question);
     if (owed !== null) return owed;
     // No answer is guessed from memory by shared words: the owner's kept rules are in the worker's brief already, and
     // a fact that only shared two words with the question was handed back as the owner's answer (2026-09-25).
-    const asked: Ref = { taskId, question, options };
     const already = held.late.get(keyOf(asked)) ?? null;
     const decidedText = already === null ? await supervised(deps, asked) : null;
     const settled = already ?? decidedText;
@@ -376,18 +381,18 @@ export const createAnswerer = (deps: Deps): Answerer => {
     // already — the task's own card for these words has nothing left to be answered for (`createCards`). The
     // supervisor was missing from this list, and at full-auto its card stayed up (the lane's second R20 review).
     // A worker that stopped waiting has nothing left to read an answer with either (row 41).
-    if (got.answer !== null) held.cards.settle(taskId, (q) => q === question);
+    if (got.answer !== null) held.cards.settle(asked.by, (q) => q === question);
     return answered(deps.bus, { taskId, question }, { decided: got.decided, answer: got.answer });
   };
   return {
-    flush: delivery.flush,
-    ask: async (taskId, question, options, signal) => (await one(taskId, question, options, signal)) ?? PARKED,
+    flush: delivery.flush, gone,
+    ask: async (by, question, options, signal) => (await one({ by: askerOf(by), taskId: by.taskId ?? '', question, options }, signal)) ?? PARKED,
     answer: async (taskId, entries) => {
       // Only an entry that asks is a card: "None — …" was one, and the task's next leg waited on it (row 41).
       const questions = entries.filter(asks);
       held.cards.settle(taskId, (q) => !questions.includes(q));
       if (questions.length === 0) return '';
-      const lines = await Promise.all(questions.map(async (q) => `- Q: ${q}\n  A: ${(await one(taskId, q, [])) ?? PARKED}`));
+      const lines = await Promise.all(questions.map(async (q) => `- Q: ${q}\n  A: ${(await one({ by: taskId, taskId, question: q, options: [] })) ?? PARKED}`));
       return `## answers\n${lines.join('\n')}`;
     },
   };

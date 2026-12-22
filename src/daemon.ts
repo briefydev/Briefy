@@ -1,12 +1,13 @@
 // The resident process (R25): owns the front, the store and the bus; clients only speak RPC and read events.
 import { learning, startLearning } from './browser/learn.js';
 import { stopper } from './daemon-stop.js';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { createServer, type Socket } from 'node:net';
 import type { EventBus, Stamped } from './core/events.js';
 import { homeUnusable, makeHome, paths, socketAnswers, socketTooLong } from './core/paths.js';
 import { homeSocketTooLong } from './workers/scratch.js';
-import { ok, tryCatch, type Result } from './core/result.js';
+import { ok, type Result } from './core/result.js';
+import { claimHome } from './claim.js';
 import { isOurDaemon, living } from './pid.js';
 import { attachRepo, bootShared } from './harness/boot.js';
 import { ownCheckLane } from './harness/check-lane.js'; import { heldIn, ON_YOUR_ANSWER } from './harness/held-work.js'; import { menuFor, openChats } from './harness/menu-bar.js'; import { stopHandler } from './harness/daemon-stop.js'; import { clearStopped, markStopped } from './core/stop-mark.js'; import { TERMINAL_CLIENT } from './core/hello.js';
@@ -30,13 +31,13 @@ import { holdersAtBoot, keeperFiles, keeperRoots, type Holders } from './workers
 import { afterBoot, clearRunFiles, trimLogs } from './harness/earlier-life.js'; import { keepTrimming } from './harness/kept-retention.js';
 import { clearOldLogins } from './workers/login-sweep.js';
 import { sweepCliTemp } from './workers/cli-temp.js'; import { sweepMcpConfigs } from './workers/own-config.js'; import { dropCodeHostBundle } from './workers/code-host-door.js';
-import { setRightOnce } from './memory/old-lines.js'; import { sayRulesToldOnce } from './memory/dialog-rules.js';
+import { setRightOnce } from './memory/old-lines.js'; import { sayMovedOnce, sayRulesToldOnce } from './memory/dialog-rules.js';
 import { dueWithin, schedulesKept } from './harness/every.js';
 import { startRelayDial } from './harness/relay-dial.js';
 import { watchRelay } from './harness/relay-keys.js';
 import type { Doors } from './core/sealed-tokens.js';
 import { phoneReads, phoneRoute, startPhones, type PhoneReads } from './harness/relay-phones.js';
-import { readConfig } from './core/config.js';
+import { onSetAside, readConfig } from './core/config.js';
 import { exitCodeAtStop } from './harness/safe-update.js';
 import { importedBy } from './harness/portable.js';
 import { phoneAttaches } from './harness/phone-attach.js';
@@ -46,7 +47,6 @@ import { guardCrashes } from './core/crash.js';
 import { closeSlack, ensureSlack, slackDepsOf } from './clients/slack.js';
 import { IDLE_MS, idleServer, type Holds } from './harness/idle.js';
 import { laterRunning } from './harness/front-actions.js';
-import { sleep } from './core/time.js';
 import { reconcileRepoKeys } from './harness/repo-reconcile.js';
 import { probeStuck, sameKey } from './core/same-path.js';import { plural } from './core/words.js';
 import { extensionId, openExtensions, openFirefoxDebugging, openInspect, openSafariApp, registerForThisMachine, safariInstalled } from './clients/browser-host.js';
@@ -119,10 +119,16 @@ const start = async (standing: (folder: string) => number, windows: () => number
   // asked for. A line begun in the composer warms one (`draft.begun`), seconds before the task it may file.
   // This host's load and free memory slow new worker starts here, and only here: every other boot states its own
   // (`harness/pressure.ts`).
+  // A settings file set aside is said in the log at once, and to the person once there is a bus to say it on.
+  const aside: string[] = [];
+  let sayAside = (line: string): void => { aside.push(line); };
+  onSetAside((line) => { log(line); sayAside(line); });
   const shared = await bootShared({ cwd, db: paths.db, workers: 'cold', load: machineLoad, memory: machineMemory });
   if (!shared.ok) return shared;
   // The daemon's checks wait in the machine's one line and are weighed into its one budget (`check-lane.ts`).
   ownCheckLane(shared.value); const { bus, asker } = shared.value;
+  sayAside = (detail) => { bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail }); };
+  aside.forEach(sayAside);
   // Cached lists and, on first native activation, its verified local catalog before any front attaches.
   // The native selection must not depend on discovery that only starts after attachment succeeds.
   await loadDiscovered(catalogPath(), { auth: shared.value.auth, bus, log });
@@ -145,7 +151,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   // Your CLIs' sign-ins earlier versions kept (task row 106), lines no agent can act on (task row 114) and rules that held
   // an act: each set right or named once, before any agent or room opens, and said once — in the log and in the chat.
   // What the agent CLI left empty in temp for sessions a stopped daemon ran (`workers/cli-temp.ts`).
-  void sweepCliTemp(); void sweepMcpConfigs(performance.timeOrigin); const once = [await clearOldLogins({ home: paths.home, store: shared.value.store }), setRightOnce({ home: paths.home, store: shared.value.store, bus }), await sayRulesToldOnce({ home: paths.home, store: shared.value.store })];
+  void sweepCliTemp(); void sweepMcpConfigs(performance.timeOrigin); const once = [await clearOldLogins({ home: paths.home, store: shared.value.store }), setRightOnce({ home: paths.home, store: shared.value.store, bus }), await sayMovedOnce({ home: paths.home }), await sayRulesToldOnce({ home: paths.home, store: shared.value.store })];
   for (const said of once.filter((line): line is string => line !== null)) {
     log(said);
     bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: said });
@@ -313,47 +319,24 @@ const RELAY_WATCH_MS = 5000;
 /** A live daemon already owns the socket: connecting succeeds. Then this process must not unlink it. */
 const alreadyRunning = async (): Promise<boolean> => (await socketAnswers(paths.socket)).answering;
 
-/** How long a starting daemon waits on one of ours that holds the pid file and no longer answers — a daemon closing
- *  its work after its socket closed. Inside the client's own wait for a start (`cli.ts CONNECT_ATTEMPTS`, 30 s). */
+/** How long a starting daemon waits on one that holds the home and no longer answers: a daemon closing its work after
+ *  its socket closed. Inside the client's own wait for a start (`start.ts CONNECT_ATTEMPTS`, 30 s). */
 const HANDOVER_MS = 20_000;
-const HANDOVER_POLL_MS = 100;
-const MS_PER_S = 1000;
 
-/** One of ours holds the pid file. **Starting**, its socket will answer, and this one leaves it the daemon. **Shutting
- *  down**, it closed its socket first and goes once its work is closed — this one waits for that, then claims again.
- *  It was obeyed as "starting" either way (the owner's `briefy restart`, 2026-09-25: the old daemon was still closing
- *  its fronts and workers when the new one looked, the new one left, the old one finished — and no daemon ran). */
-const handedOver = async (owner: number, holds: string): Promise<boolean> => {
-  for (let waited = 0; waited < HANDOVER_MS; waited += HANDOVER_POLL_MS) {
-    if (await alreadyRunning()) return false;
-    if (!living(owner)) return true;
-    await sleep(HANDOVER_POLL_MS);
-  }
-  log(`daemon ${String(owner)} holds ${holds} and has not answered or gone in ${String(HANDOVER_MS / MS_PER_S)} s`);
-  return false;
-};
 
-/** Claiming the daemon is one atomic step, before the multi-second boot: two clients starting at the same moment
- *  both saw an empty socket, both booted, and the second one's listen orphaned the first (R20 review). After a
- *  handover the claim is the atomic one again, so two starters that waited on the same old daemon get one daemon.
- *  A daemon of this home still working its checkouts is waited on first, whatever the pid file says: on 2026-10-15
- *  daemon 37977 claimed with no word — so the file named no live daemon — while 51483 still ran its workers, and its
- *  start sweep stopped them (S127, `workers/reap.ts`). */
+/** Claiming the daemon is one step the kernel decides, before the multi-second boot (`claim.ts`). */
 const claimed = async (): Promise<boolean> => {
   await makeHome();
-  const working = await workingDaemon(paths.worktrees, paths.home);
-  if (working !== null) return (await handedOver(working, `checkouts under ${paths.worktrees}`)) && claimed();
-  const held = await tryCatch(() => writeFile(paths.pid, String(process.pid), { flag: 'wx' }));
-  if (held.ok) return true;
-  const owner = Number((await readFile(paths.pid, 'utf8').catch(() => '0')).trim());
-  const alive = living(owner);
-  if (!alive || !isOurDaemon(owner)) {
-    if (alive) log(`${paths.pid} named live pid ${String(owner)}, which is not a briefy daemon — taking the file over`);
-    // The pid file is stale (a killed daemon, or a number the OS gave to something else): take it over.
-    await writeFile(paths.pid, String(process.pid));
-    return true;
-  }
-  return (await handedOver(owner, paths.pid)) && claimed();
+  const home = await claimHome({
+    lock: paths.lock,
+    pid: paths.pid,
+    waitMs: HANDOVER_MS,
+    answers: alreadyRunning,
+    working: () => workingDaemon(paths.worktrees, paths.home),
+    daemon: (pid) => living(pid) && isOurDaemon(pid),
+    log,
+  });
+  return home !== null;
 };
 
 const main = async (): Promise<void> => {
@@ -415,7 +398,7 @@ const main = async (): Promise<void> => {
   });
   server.listen(paths.socket);
   // A daemon listens here again: Briefy is no longer stopped on your word (`core/stop-mark.ts`).
-  await writeFile(paths.pid, String(process.pid)); await clearStopped();
+  await clearStopped();
   // Every repo Briefy has ever touched left a directory behind, empty once its checkouts went; a machine that
   // has run the evals a few times has thousands (R27 session). Swept here so the leak heals itself.
   const swept = await pruneWorktreeRoots();

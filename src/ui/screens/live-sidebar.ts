@@ -15,6 +15,7 @@ import { plural, stepOf } from '../../core/words.js';
 import { momentOf } from './live.js';
 import { clockDue, withDue } from '../paint/living.js';
 import { taskChanges } from '../tree-board.js';
+import { isUnknown } from '../../core/schema.js';
 
 /** A repo's state is the loudest of its workers': one blocked worker makes the repo blocked. A worker on its way
  *  out is quieter than one still working — the work that is left is what the repo's row is about. */
@@ -202,7 +203,7 @@ export const sidebarOf = (f: FrameInput): Sidebar => {
         const here = r.repo === f.repoPath;
         // A folder whose host failed past its restarts wears the failure on its row (`repos.list` `host`), here or not.
         const failed = r.host === 'failed';
-        return { name: r.name, path: r.repo, branch: r.branch, ...(r.git === 'repo' ? {} : { git: r.git }), ...(failed ? { host: 'failed' as const } : {}), ...(shared.has(r.name) ? { parent: r.parent } : {}), state: failed ? 'failed' : here ? stateOf(f) : 'idle', focused: here };
+        return { name: r.name, path: r.repo, branch: r.branch, ...(r.git === 'repo' ? {} : { git: isUnknown(r.git) ? 'unknown' as const : r.git }), ...(failed ? { host: 'failed' as const } : {}), ...(shared.has(r.name) ? { parent: r.parent } : {}), state: failed ? 'failed' : here ? stateOf(f) : 'idle', focused: here };
       }),
       // The paired Chrome, last (T3): only once the daemon has said a word about it, so a fixture with no daemon
       // draws the half exactly as it always did.

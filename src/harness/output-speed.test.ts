@@ -34,7 +34,7 @@ import { hostsIn } from '../core/hosts.js';
 import { onlyLooks } from './modes.js';
 import { ranNothing } from './nothing-ran.js';
 import { plainSummary } from './pr-body.js';
-import { planFrom } from './plan-doc.js';
+import { rejoined } from './plan-doc.js';
 import { proofBody } from './prove.js';
 import { runnerOf, writesAFile } from './shell-line.js';
 import { fill, slowShapes, type Read } from './speed-fixture.js';
@@ -75,7 +75,7 @@ const READERS: Readonly<Record<string, readonly [Read, Shapes]>> = {
   'writesAFile (a worker command)': [writesAFile, { 'a run of digits': (n) => fill('1', n) }],
   'plainSummary (a worker report)': [plainSummary, { 'a run of blanks': (n) => `a${fill(' ', n)}b` }],
   'proofBody (a test a model wrote)': [(content) => proofBody('abc', proved(content)), { 'a run of line breaks': (n) => `${fill('\n', n)}x` }],
-  'planFrom (a plan the owner edited)': [planFrom, { 'blanks and a lone return': (n) => `1. implement · a${fill(' ', n)}\rb` }],
+  'rejoined (a plan the owner edited)': [(text) => rejoined({ tasks: [] }, text), { 'blanks and a lone return': (n) => `1. implement · a${fill(' ', n)}\rb` }],
   'act.namedBy (a publish the owner asked for)': [(line) => act.namedBy?.({ verb: 'publish', id: '', text: 'repo' }, line), { 'a run of stops in a word': (n) => `a${fill('.', n)}b` }],
   'noSuchCommand (a command line)': [noSuchCommand, { 'blanks, a break': (n) => `/x${fill(' ', n)}\nx\ny` }],
   'nameFrom (what the eye said)': [nameFrom, { 'a run of stops': (n) => `a${fill('.', n)}b` }],

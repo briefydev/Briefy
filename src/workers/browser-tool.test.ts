@@ -82,6 +82,31 @@ describe('task browser actions used by agents', () => {
     expect(await runBrowserAction(access, { action: 'click', selector: '#save-2' })).toBe('Todos — https://notes.example/');
   });
 
+  it('holds back only the same act: the control at that place on another page, and other text into the same field, go ahead', async () => {
+    let where = 'https://notes.example/a';
+    const { session } = fakeSession({ where, controls: { '#open': 'button "Open"', '#next': 'button "Next page"', '#title': 'textbox "Title"' }, places: { '#open': '0.1.2', '#next': '0.1.2', '#title': '2.0' } });
+    const typed: string[] = [];
+    const page: BrowserSession = {
+      ...session,
+      at: () => where,
+      open: (url) => { where = url; return Promise.resolve(ok('opened')); },
+      click: (selector) => selector === '#open' ? Promise.resolve(err('connection lost')) : session.click(selector),
+      type: (_selector, text) => { typed.push(text); return Promise.resolve(typed.length === 1 ? err('Timeout 5000ms exceeded.') : ok('typed')); },
+    };
+    const access = accessWith(page, null).access;
+    expect(await runBrowserAction(access, { action: 'click', selector: '#open' })).toContain('connection lost');
+    expect(await runBrowserAction(access, { action: 'type', selector: '#title', text: 'one' })).toContain('Timeout');
+    // The same text into the same field waits for a read; other text does not.
+    expect(await runBrowserAction(access, { action: 'type', selector: '#title', text: 'one' })).toContain('previous action may have reached');
+    expect(await runBrowserAction(access, { action: 'type', selector: '#title', text: 'two' })).toBe('typed');
+    expect(typed).toEqual(['one', 'two']);
+    await runBrowserAction(access, { action: 'open', url: 'https://notes.example/b' });
+    expect(await runBrowserAction(access, { action: 'click', selector: '#next' })).toBe('Todos — https://notes.example/a');
+    // Back on the page where the press failed, that press still waits.
+    await runBrowserAction(access, { action: 'open', url: 'https://notes.example/a' });
+    expect(await runBrowserAction(access, { action: 'click', selector: '#open' })).toContain('previous action may have reached');
+  });
+
   it('on this machine a click that failed or missed stops only its own repeat', async () => {
     const { session } = fakeSession();
     const click = vi.fn((selector: string) => selector === '#gone' ? Promise.resolve(err('Timeout 5000ms exceeded.')) : session.click(selector));

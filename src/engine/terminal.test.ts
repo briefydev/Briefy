@@ -1,7 +1,7 @@
 // UITodo WP-B3: the terminal is always handed back. Every mode that goes on comes off in reverse on close, a
 // resize reaches its listener, the mouse toggles without a restart, and a hand-over leaves the screen and
 // takes it back — all on fake streams, so the test never touches this process's own tty.
-import { interpret } from '../core/vt.js';
+import { interpret } from '../core/vt-fixture.js';
 import { describe, expect, it } from 'vitest';
 import { MOUSE_OFF, MOUSE_ON, openTerminal } from './terminal.js';
 import { Exited, fakeTermIo, spyExit, type FakeIo } from './loop-fixture.js';

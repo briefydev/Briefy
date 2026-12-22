@@ -30,9 +30,9 @@ import type { ShadowStatus } from './shadow.js';
 import type { RoleDeps, Workers } from './booted.js';
 
 /** `dial` is the live holder for what boots after the controls do: the profile knob and the goal runner. */
-export type Dial = { profile: Profile; effort: Effort; goals: Goals | null; review: Review | null; disposition: Disposition | null; loop: Loop | null };
+export type Dial = { profile: Profile; /** The effort chosen here, or null for none. */ effort: Effort | null; goals: Goals | null; review: Review | null; disposition: Disposition | null; loop: Loop | null };
 
-type TaskDeps = { readonly store: Store; readonly bus: EventBus; readonly dial: Dial; readonly noPool: string; readonly folder: string; /** '' on a bare folder: nothing can be planned there, whichever door the line came through. */ readonly repo: string; readonly roles: RoleDeps; /** What this machine has signed in, pool or no pool: what the no-pool role table is answered from. */ readonly installed: () => readonly WorkerAdapter[]; readonly onNoPool: (taskId: string) => void; readonly setProfile: (p: Profile) => void; readonly effortChosen: () => boolean; readonly setEffort: TaskControls['setEffort']; readonly setFast: (word: string) => Promise<string>; /** The `/suggest` word (task row 96). */ readonly suggestMode: () => SuggestMode; readonly setSuggestMode: (m: SuggestMode) => Promise<void>; readonly shadow: () => ShadowStatus; readonly confirmFullAuto: () => Promise<Result<string, string>>; /** A tell this repo's runner refused, given to the project the task is in. */ readonly tellAnywhere: (taskId: string, text: string, said: Result<string, string>, by?: 'briefy') => Result<string, string> };
+type TaskDeps = { readonly store: Store; readonly bus: EventBus; readonly dial: Dial; readonly noPool: string; readonly folder: string; /** '' on a bare folder: nothing can be planned there, whichever door the line came through. */ readonly repo: string; readonly roles: RoleDeps; /** What this machine has signed in, pool or no pool: what the no-pool role table is answered from. */ readonly installed: () => readonly WorkerAdapter[]; readonly onNoPool: (taskId: string) => void; readonly setProfile: (p: Profile) => void; readonly setEffort: TaskControls['setEffort']; readonly setFast: (word: string) => Promise<string>; /** The `/suggest` word (task row 96). */ readonly suggestMode: () => SuggestMode; readonly setSuggestMode: (m: SuggestMode) => Promise<void>; readonly shadow: () => ShadowStatus; readonly confirmFullAuto: () => Promise<Result<string, string>>; /** A tell this repo's runner refused, given to the project the task is in. */ readonly tellAnywhere: (taskId: string, text: string, said: Result<string, string>, by?: 'briefy') => Result<string, string> };
 
 /** **What the plan dial does to a resumed task, said where it resumes** (the walk, 2026-11-30): the chat said "the end card
  *  is going onto the Short", resumed #2 under plan, and learnt only a turn later that plan refused every edit
@@ -65,7 +65,7 @@ export const taskControls = (workers: Workers, d: TaskDeps): TaskControls => {
   review: async (taskId, again) => (await reviewRead(store, d.repo, taskId, again)) ?? dial.review?.review(taskId) ?? err(noPool),
   reviewMode: () => dial.review?.reviewMode() ?? 'off', reviewing: (taskId) => dial.review?.reviewing(taskId) ?? false,
   setReviewMode: (m) => dial.review?.setReviewMode(m) ?? Promise.resolve(),
-  effort: () => dial.effort, effortChosen: d.effortChosen, setEffort: d.setEffort, setFast: d.setFast,
+  effort: () => dial.effort, setEffort: d.setEffort, setFast: d.setFast,
   suggestMode: d.suggestMode, setSuggestMode: d.setSuggestMode,
   profile: () => dial.profile, setProfile: d.setProfile,
   shadow: d.shadow, confirmFullAuto: d.confirmFullAuto,

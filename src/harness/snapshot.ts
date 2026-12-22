@@ -9,11 +9,11 @@
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
-import { copyFile, lstat, mkdir, readFile, readdir, readlink, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readFile, readdir, readlink, rm, symlink } from 'node:fs/promises';
 import { dirname, isAbsolute, join, normalize, sep } from 'node:path';
 import type { EventBus } from '../core/events.js';
 import { repoRoot } from '../core/repo.js';
-import { paths } from '../core/paths.js';
+import { paths, writeOwnerOnly } from '../core/paths.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { realOf } from './git-programs.js';
 import { daemonGit } from '../workers/daemon-git.js';
@@ -169,7 +169,7 @@ export const settleSnap = async (snap: Snap, command: string, bus: EventBus, tur
     await rm(snap.dir, { recursive: true, force: true });
     return 0;
   }
-  await writeFile(manifestOf(snap.id), JSON.stringify({ root: snap.root, command, entries }));
+  await writeOwnerOnly(manifestOf(snap.id), JSON.stringify({ root: snap.root, command, entries }));
   bus.emit({ type: 'chat.ran', turnId, id: snap.id, command, root: snap.root, changed: entries.length, code: entries.some((e) => isCode(e.path)) });
   return entries.length;
 };

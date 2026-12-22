@@ -5,9 +5,10 @@
 // there exactly while Briefy is stopped because you said so. Every window reads it when its knock finds no daemon,
 // whenever that is: nothing has to reach a window in time, and one that was asleep or mid-reconnect at the stop reads
 // the same fact as one that was watching. A restart, an update, a crash and a kill from outside leave none.
-import { rm, stat, writeFile } from 'node:fs/promises';
+import { rm, stat } from 'node:fs/promises';
 import { paths } from './paths.js';
 import { tryCatch } from './result.js';
+import { writeWhole } from '../core/paths.js';
 
 /** What a knock answers where Briefy was stopped on purpose and nothing asked it to start (`revive.ts`, `host.ts`). */
 export const STOPPED_ON_PURPOSE = 'Briefy was stopped on purpose';
@@ -19,7 +20,7 @@ export const KNOCK = '--knock';
 /** A home that cannot be written keeps no record, and its windows start Briefy again as after a crash. Each is a
  *  promise: the daemon's loop holds for no file call (`daemon-loop.test.ts`). */
 export const markStopped = async (file: string = paths.stopped): Promise<void> => {
-  await tryCatch(() => writeFile(file, `${new Date().toISOString()}\n`));
+  await tryCatch(() => writeWhole(file, `${new Date().toISOString()}\n`));
 };
 export const clearStopped = async (file: string = paths.stopped): Promise<void> => {
   await tryCatch(() => rm(file, { force: true }));

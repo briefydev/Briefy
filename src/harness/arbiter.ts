@@ -6,7 +6,7 @@
 //       owner's rule. A spent loop asks where somebody can be asked (not full-auto).
 //   (c) a task done → `none` · `one-call` · `session`: the review the task's size alone earns (`review.ts`).
 import { KILL } from '../core/budgets.js';
-import { testRunOf } from '../core/check-words.js';
+import { unclocked } from '../core/check-words.js';
 
 export type Size = 'trivial' | 'small' | 'large';
 const SIZES: readonly Size[] = ['trivial', 'small', 'large'];
@@ -64,15 +64,12 @@ export const arbiterOn = (): Arbiter => ({
   depth: (ask) => Promise.resolve(defaultDepth(ask.size)),
 });
 
-/** Output as it compares across rounds: numbers vary run to run — a duration, a pid, a port — and the same
- *  failure with a different millisecond count is the same failure. A number is masked whole, its decimals with
- *  it: `0.9ms` one round and `12ms` the next are one duration, not two failures. */
+/** A line measured with every number masked whole, its decimals with it: a duration that grew a digit never moves
+ *  a cut (`verify.ts tail`), and a pid in a temp path is no other failing case (`own-cases.ts`). */
 export const numbersMasked = (text: string): string => text.replaceAll(/\d+(?:\.\d+)?/gu, '#');
 
-/** The line a failed check's evidence is compared on across rounds, its numbers masked but the runner's failed count
- *  kept: 12 failing then 1 is progress, not the same failure. */
+/** What a failed round is compared on across rounds: each red check's words with only its clock masked
+ *  (`check-words.ts unclocked`). Whatever else changed — a count, a name, in any runner's words — is progress, never
+ *  the same failure: a wrong "progress" costs one bounded round, a wrong "same" ends work that was moving. */
 export const failureKey = (checks: readonly { readonly name: string; readonly ok: boolean; readonly evidence: string }[]): string =>
-  checks
-    .filter((c) => !c.ok)
-    .map((c) => `${c.name}: ${numbersMasked(c.evidence)}${[testRunOf(c.evidence)?.failed].flatMap((n) => (n === undefined ? [] : [` · ${String(n)} failed`])).join('')}`)
-    .join('\n');
+  checks.filter((c) => !c.ok).map((c) => `${c.name}: ${unclocked(c.evidence)}`).join('\n');

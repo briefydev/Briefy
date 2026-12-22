@@ -7,7 +7,7 @@ import { screenIds, screenOf } from '../ui/screens/index.js';
 import { cellsIn } from '../core/width.js';
 import type { Painted } from '../ui/screens/frame.js';
 import { emit } from './emit.js';
-import { interpret } from '../core/vt.js';
+import { interpret } from '../core/vt-fixture.js';
 
 const painted = (id: string): readonly Painted[] =>
   (screenOf(id)?.rows ?? []).map((r) => {

@@ -1,16 +1,17 @@
 // The checks contract (M11.3, plan §0c B): what proves a task's work, declared by the repo in `.briefy.json` and
-// read from the task's base commit — never from the worker's branch, whose edits to the checks declared there are inert
-// (a task that rewrites the gate that judges it is the verify.ts mistake in a new costume). A check the branch adds
-// under a name of its own runs beside them, which only adds proof: its result is the verdict's `own`, apart from the
-// project's (`addedAt`, `verify.ts gateOf`). Briefy never guesses a check from the repo's files: where the base
-// declares none, the checks the branch's own declaration names are the gate (`broughtAt`), and where that names none
-// either, nothing gates the task. **Nothing to run is an honest state, not a file** (row 41, 2026-10-01): it holds,
-// with a note that says plainly no check gates the task, and the verdict says `ungated` (`verify.ts`). The one
-// contract that parks a task is a declaration the parser cannot read. A typed line's task, a goal's, a fix task and
-// an adopted session all read it the same way, at their base.
+// read from the branch the task lands on — never from the worker's branch, whose edits to the checks declared there are
+// inert (a task that rewrites the gate that judges it is the verify.ts mistake in a new costume). **`declaredChecks` at
+// that ref is the one answer to which checks are declared**: the gate, what vouches at a merge and what a verdict calls
+// the project's all read it. A check the branch declares under a name of its own runs beside them and is shown, which
+// only adds proof: its result is the verdict's `own`, apart from the project's (`addedAt`, `verify.ts gateOf`), and it
+// gates nothing until it lands — also where the base declares none. Briefy never guesses a check from the repo's files.
+// **Nothing to run is an honest state, not a file** (row 41, 2026-10-01): it holds, with a note that says plainly no
+// check gates the task, and the verdict says `ungated` (`verify.ts`). The one contract that parks a task is a
+// declaration the parser cannot read. A typed line's task, a goal's, a fix task and an adopted session all read it the
+// same way, at their base.
 import { execFile } from 'node:child_process';
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { asLimitPatch, type LimitPatch } from '../core/limits.js';
@@ -22,11 +23,12 @@ import { ensureCommitIdentity, IDENTITY_FAILED } from '../workers/worktree.js';
 import { BRIEFY_COAUTHOR, coauthorLine } from '../workers/coauthor.js';
 import { isObject } from '../core/schema.js';
 import { gitSaid } from '../core/sentences.js';
-import { daemonGit, defaultBranch } from '../workers/daemon-git.js';
+import { daemonGit, defaultBranch, workerTree } from '../workers/daemon-git.js';
 import { globOf } from '../workers/check-files.js';
 import { landedAfter } from './check-words.js';
 import { diffBase, landingTip } from './diff-base.js';
 import { asRepoPolicy, DEFAULT_REPO_POLICY, type RepoPolicy } from './light.js';
+import { writeWhole } from '../core/paths.js';
 
 const run = promisify(execFile);
 
@@ -159,13 +161,6 @@ export const vouchingFor = async (cwd: string, branch: string | null): Promise<{
   return { declared: declared.length, added: own.filter((c) => !names.has(c.name)).map((c) => c.name) };
 };
 
-/** **What a branch brought as its own gate**, where its base declares none (`verify.ts gateOf`): the checks its own
- *  declaration names at its tip, held as the checks a branch adds are (`heldTo`), each in the verifier's own time. */
-export const broughtAt = async (cwd: string): Promise<{ readonly checks: readonly DeclaredCheck[]; readonly more: string }> => {
-  const tip = await declaredChecks(cwd, 'HEAD');
-  return heldTo(tip.checks, KILL.verifyTimeoutMs);
-};
-
 /** Those a branch's declaration names at its tip under a name `declared` — the gate's own, read at `at` or the base — does
  *  not use. A check of one of those names stays the gate's, however the branch rewrote or deleted it; a declaration that
  *  does not read adds none. Nor is one the branch's that its fork point `base` declared already: where the landing branch
@@ -181,8 +176,7 @@ const ownAt = async (cwd: string, o: { readonly declared: readonly DeclaredCheck
 /** The most checks a branch adds beside the project's: each one holds a lane of the machine's one check queue while it
  *  runs, and the read of the first build gave one branch 40 at an hour each. */
 const ADDED_MAX = 3;
-/** How the contract line says the branch added checks beside the base's: never `verify.ts BROUGHT`'s words, which say the
- *  base had none. */
+/** How the contract line says the branch added checks of its own. */
 const ADDED = 'the branch added';
 /** The most characters of a name the branch gave a check that its contract line says. */
 const NAME_CHARS = 40;
@@ -194,16 +188,17 @@ export const nameSaid = (name: string): string => {
   return line.length > NAME_CHARS ? `${line.slice(0, NAME_CHARS - 1)}…` : line;
 };
 
-/** **The checks a branch added of its own**, where its base declares some (`verify.ts gateOf`), and the contract line's
+/** **The checks a branch added of its own**, whatever its base declares (`verify.ts gateOf`), and the contract line's
  *  words for them: the first `ADDED_MAX` it declares (`ownAt`), each held to the longest time one of the project's own
- *  checks may run — its `minutes`, or the verifier's five where it gives none — so a worker's declaration never decides
- *  how long the gate holds the machine. The line says how many more were not run. None where the base declares no check
- *  or its declaration does not read. They only add proof: what they say is the verdict's `own`, never among its
+ *  checks may run — its `minutes`, or the verifier's five where it gives none or the base declares none — so a worker's
+ *  declaration never decides how long the gate holds the machine. The line says how many more were not run. None where
+ *  the base's declaration does not read. They only add proof: what they say is the verdict's `own`, never among its
  *  `checks`, so they never vouch (`verify.ts Verification`). */
 export const addedAt = async (cwd: string, o: { readonly declared: Declared; readonly base: string; readonly at: string | undefined }): Promise<{ readonly checks: readonly DeclaredCheck[]; readonly said: string }> => {
-  if (!contractHolds(o.declared) || o.declared.checks.length === 0) return { checks: [], said: '' };
-  const { checks, more } = heldTo(await ownAt(cwd, { ...o, declared: o.declared.checks }), Math.max(...o.declared.checks.map(checkLimitMs)));
-  return { checks, said: checks.length === 0 ? '' : `${ADDED} ${checks.map((c) => nameSaid(c.name)).join(' · ')}, run beside the project’s checks${more}` };
+  if (!contractHolds(o.declared)) return { checks: [], said: '' };
+  const longest = o.declared.checks.length === 0 ? KILL.verifyTimeoutMs : Math.max(...o.declared.checks.map(checkLimitMs));
+  const { checks, more } = heldTo(await ownAt(cwd, { ...o, declared: o.declared.checks }), longest);
+  return { checks, said: checks.length === 0 ? '' : `${ADDED} ${checks.map((c) => nameSaid(c.name)).join(' · ')}, run as the task’s own: no gate until it lands${more}` };
 };
 
 /** The first `ADDED_MAX` checks a branch declares of its own, each held to `longest`, and the words for those left out. */
@@ -409,7 +404,6 @@ export const declaredSelf = async (cwd: string): Promise<{ readonly policy: Repo
  *  committed it and told to no other repo's agents. */
 export const declaredRule = (text: string): ProposalInput => ({ text, kind: 'rule', tags: [], source: DECLARATION, provenance: 'user', confidence: 1, why: 'declared by this repo', here: true });
 
-
 const INDENT = 2;
 
 export const declarationText = (checks: readonly DeclaredCheck[], slowChecks?: readonly DeclaredSlowCheck[]): string => `${JSON.stringify({ checks, slowChecks }, null, INDENT)}\n`;
@@ -426,12 +420,12 @@ export const commitDeclaration = async (cwd: string, message: string): Promise<R
  *  `ensureCommitIdentity` set: the commit's sha, or git's words — a hook's refusal among them. One way to commit for
  *  the declaration, a stopped task's kept work (`salvage.ts keep`, R7) and files dropped into a project
  *  (`project-files.ts`), which are kept `force`d: a name the ignore file matches was dropped to be worked on. */
-export const commitOnly = async (cwd: string, paths: readonly string[], message: string, o: { readonly force?: true; /** A worker's checkout: through `daemonGit`, which runs none of its programs. */ readonly worker?: true } = {}): Promise<Result<string, string>> => {
+export const commitOnly = async (cwd: string, paths: readonly string[], message: string, o: { readonly force?: true; /** A worker's checkout, said by the caller: through `daemonGit`, which runs none of its programs — as one Briefy cut is without being said. */ readonly worker?: true } = {}): Promise<Result<string, string>> => {
   // Only a path still on disk is added: `add` refuses one a staged rename took out of the index, and `commit --only`
   // takes a deletion on its own. None at all adds nothing, never `add -A` with no path, which is every path.
   const present = paths.filter((p) => attempt(() => lstatSync(join(cwd, p))).ok);
   const git = async (args: readonly string[]): Promise<string> => {
-    if (o.worker !== true) return (await run('git', ['-C', cwd, ...args])).stdout;
+    if (o.worker !== true && !(await workerTree(cwd))) return (await run('git', ['-C', cwd, ...args])).stdout;
     const r = await daemonGit(cwd, args);
     if (!r.ok) throw r.error;
     return r.value;
@@ -465,15 +459,17 @@ const declaredToGrow = async (cwd: string): Promise<Result<Declared, string>> =>
 /** The declaration with one key moved, written and committed on its own (R7): the owner's other keys (`policy`, `ask`,
  *  `merge` …) stay as they are. The sha is the commit it landed in. */
 const patchDeclaration = async (cwd: string, patch: (kept: Readonly<Record<string, unknown>>) => Record<string, unknown>, message: string): Promise<Result<string, string>> => {
-  const written = await tryCatch(() => writeFile(join(cwd, DECLARATION), `${JSON.stringify(patch(onDisk(cwd)), null, INDENT)}\n`));
+  const kept = onDisk(cwd);
+  if (!kept.ok) return kept;
+  const written = await tryCatch(() => writeWhole(join(cwd, DECLARATION), `${JSON.stringify(patch(kept.value), null, INDENT)}\n`));
   if (!written.ok) return err(written.error.message);
   return commitDeclaration(cwd, message);
 };
 
-/** The declaration as it stands in the checkout — what a commit of it would hold — or an empty one. */
-const onDisk = (cwd: string): Readonly<Record<string, unknown>> => {
+/** The declaration as it stands in the checkout, or an empty one where there is none; one that cannot be read is the owner's to fix. */
+const onDisk = (cwd: string): Result<Readonly<Record<string, unknown>>, string> => {
   const path = join(cwd, DECLARATION);
   const had = existsSync(path) ? attempt((): unknown => JSON.parse(readFileSync(path, 'utf8'))) : ok({});
-  return had.ok && isObject(had.value) ? had.value : {};
+  return had.ok && isObject(had.value) ? ok(had.value) : err(`${DECLARATION} in your checkout is not a JSON object, so nothing was written over it — fix it and commit it`);
 };
 

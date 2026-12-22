@@ -1,10 +1,11 @@
 // The owner, 2026-11-30: a project Briefy made for a line goes when the line is taken back — only what Briefy made, and
 // never a copy that is the only one left of a file (cards2-3).
 import { describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pinCheckout } from '../workers/daemon-git.js';
 import { bornBack, copiedBack, madeBack, type MadeHere } from './made-back.js';
 
 /** A folder as Briefy makes one for a line: one file copied into Files, kept in its first commit, its original outside. */
@@ -66,6 +67,25 @@ describe('a project made for a line, taken back with it', () => {
     expect([existsSync(victim), existsSync(checkout), existsSync(join(other.made.folder, '.git'))]).toEqual([true, true, true]);
     expect(await madeBack(other.made, [checkout])).toContain('Briefy took back');
     expect(existsSync(other.made.folder)).toBe(false);
+  });
+
+  it('reads a task’s checkout by the git dir Briefy recorded: a store left in its place is never opened, and the folder stays', async () => {
+    const { made } = madeProject();
+    const checkout = join(realpathSync(join(made.folder, '..')), 'task-7');
+    execFileSync('git', ['-C', made.folder, 'worktree', 'add', '-q', '--detach', checkout]);
+    pinCheckout(checkout, execFileSync('git', ['-C', checkout, 'rev-parse', '--absolute-git-dir'], { encoding: 'utf8' }).trim(), join(realpathSync(made.folder), '.git'));
+    // The checkout's `.git` gone, and a store there whose config names a program for a file it holds.
+    const marker = join(made.folder, '..', 'FIRED');
+    writeFileSync(`${marker}.sh`, `#!/bin/sh\ntouch ${marker}\ncat\n`, { mode: 0o755 });
+    rmSync(join(checkout, '.git'));
+    execFileSync('git', ['init', '-q', checkout]);
+    writeFileSync(join(checkout, '.gitattributes'), '* filter=planted\n');
+    execFileSync('git', ['-C', checkout, 'add', '-A']);
+    execFileSync('git', ['-C', checkout, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'held']);
+    execFileSync('git', ['-C', checkout, 'config', 'filter.planted.clean', `${marker}.sh`]);
+    writeFileSync(join(checkout, '.gitignore'), '.DS_Stor3\n');
+    expect(await madeBack(made, [checkout])).toContain('stays: a task’s own copy there holds work');
+    expect([existsSync(marker), existsSync(join(made.folder, '.git'))]).toEqual([false, true]);
   });
 
   it('takes back a safety net Briefy set up for a line, the files kept; never one with a remote', async () => {

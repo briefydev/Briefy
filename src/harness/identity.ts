@@ -22,7 +22,7 @@ import { dirname } from 'node:path';
 import { hashOf } from '../core/prefix.js';
 import { paths } from '../core/paths.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
-import { taskRows, type Store, type TaskRow } from '../memory/store.js';
+import { taskRows, type IssueRef, type Store, type TaskRow } from '../memory/store.js';
 import { compileMemory } from '../memory/compile.js';
 import { branchOf } from '../core/branch.js';
 import { fixesWhat } from './fix-line.js';
@@ -34,7 +34,7 @@ const HASH_CHARS = 8;
 const MAC_CHARS = 16;
 const KEY_BYTES = 32;
 
-export type Made = { readonly parentRequest?: RequestIdentity; readonly repoRoot: string; readonly base: string; readonly brief: string; readonly rulesHash: string; readonly cardHash: string };
+export type Made = { readonly parentRequest?: RequestIdentity; readonly repoRoot: string; readonly base: string; readonly brief: string; readonly rulesHash: string; readonly cardHash: string; /** The tracker issue it is filed for, kept with its row in one write (`memory/store-issues.ts`). */ readonly issue?: IssueRef };
 
 /** The five things that made this task, joined by a separator none of them can contain. A newline can appear in
  *  a brief, so the joiner is a NUL: two different tuples must never hash the same because one of them happened
@@ -114,12 +114,14 @@ const filedAs = (store: Store, hash: string): TaskRow | undefined => {
 export const fileTask = (store: Store, made: Made, mode: string): Result<Filed, Error> => {
   const hash = taskHashOf(made);
   const already = filedAs(store, hash);
-  if (already !== undefined) return ok({ id: already.id, hash, existing: true });
-  return store.transaction(() => {
+  // The same line on the same base is the task its issue was filed as: the issue is kept on that row, never filed again.
+  const forIssue = (id: string): Result<void, Error> => (made.issue === undefined ? ok(undefined) : store.fileIssue(id, made.issue));
+  if (already !== undefined) { const kept = forIssue(already.id); return kept.ok ? ok({ id: already.id, hash, existing: true }) : kept; }
+  return store.transaction((): Result<Filed, Error> => {
     const filed = store.addTask(made.brief, mode);
     if (!filed.ok) return filed;
-    const parent = bindFiledParent(store, { kind: 'task', id: filed.value }, made.parentRequest);
-    if (!parent.ok) return parent;
+    const parent = bindFiledParent(store, { kind: 'task', id: filed.value }, made.parentRequest), kept = parent.ok ? forIssue(filed.value) : parent;
+    if (!kept.ok) return kept;
     const stamped = store.updateTask(filed.value, { taskHash: hash, base: made.base });
     return stamped.ok ? ok({ id: filed.value, hash, existing: false }) : err(stamped.error);
   });

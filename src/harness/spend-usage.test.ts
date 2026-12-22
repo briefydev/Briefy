@@ -1,16 +1,10 @@
 // **What the ledger's rows add up to, and the words that say it** (the 2026-10-16 usage accounting): every row once,
 // by kind and by the model that served it; tool calls nobody counted said apart from a counted zero.
 import { describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-import { taskBudgetEvidence, taskBudgetFile } from '../../scripts/task-budget.mjs';
-import { seedStore } from '../memory/fixture.js';
-import { openStore, type Store } from '../memory/store.js';
-import { cachedInputRatio, pricedIds, shortOf } from '../providers/models.js';
+import { shortOf } from '../providers/models.js';
+import { pricedIds } from '../providers/models-fixture.js';
 import type { UsageRow } from '../memory/store.js';
 import { callsUnreported, usageLines, usageShort, usageTotals, type UsageTotals } from './spend-usage.js';
-import { preparedDone } from './completion-fixture.js';
-import { ok } from '../core/result.js';
 
 type Booked = Pick<UsageRow, 'input' | 'output' | 'cacheRead' | 'cacheWrite' | 'model' | 'toolCalls' | 'cacheKnown'>;
 const row = (o: Partial<Booked>): Booked => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, model: '', toolCalls: null, ...o });
@@ -20,100 +14,6 @@ const totals = (rows: readonly Booked[]): UsageTotals => {
   if (!summed.ok) throw summed.error;
   return summed.value;
 };
-
-
-describe('read-only task-budget evidence', () => {
-  const window = { repo: '/measurement-fixture', until: Date.parse('2030-01-08T00:00:00Z') };
-  const completed = (store: Store, id: string, patch: Parameters<Store['updateTask']>[1] = {}, at = window.until - 1): void => {
-    const filed = store.ensureTask(id, 'measurement fixture, not an exported task', 'implement');
-    if (!filed.ok) throw filed.error;
-    const { state, ...metadata } = patch;
-    const done = preparedDone(store, id, { repo: window.repo, ...metadata })(at);
-    if (!done.ok) throw done.error;
-    if (state !== undefined && state !== 'done') {
-      const updated = store.updateTask(id, { state });
-      if (!updated.ok) throw updated.error;
-    }
-  };
-  const used = (store: Store, id: string, input: number, patch: Partial<UsageRow> = {}): void => {
-    const wrote = store.addUsage({ taskId: id, workerId: 'fixture', path: 'worker', role: 'builder', input, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0, ...patch });
-    if (!wrote.ok) throw wrote.error;
-  };
-
-  it('measures the exact completion population and all its worker usage with served-model weights', () => {
-    const store = seedStore([]);
-    try {
-      for (const id of ['1', '2', '3', '4', '5']) completed(store, id, id === '2' ? { state: 'merged', tokensSpent: 2_500_000 } : id === '3' ? { tokensSpent: 900_000 } : {});
-      used(store, '1', 100_000);
-      used(store, '2', 2_000_000);
-      used(store, '3', 2_100_000);
-      for (const ratio of [0.05, 0.1]) {
-        const model = pricedIds().find((id) => cachedInputRatio(id) === ratio);
-        if (model === undefined) throw new Error('fixture needs both dated cache price weights');
-        used(store, '4', 1_000_000, { model, cacheRead: 1_000_000 });
-      }
-      used(store, '1', 10_000_000, { path: 'front' });
-      completed(store, 'old', {}, window.until - 7 * 24 * 60 * 60 * 1000 - 1);
-      completed(store, 'end', {}, window.until);
-      completed(store, 'start', {}, window.until - 7 * 24 * 60 * 60 * 1000);
-      completed(store, 'other-repo', { repo: '/another-repo' });
-      completed(store, 'investigate', { mode: 'investigate' });
-      completed(store, 'failed', { state: 'failed' });
-      completed(store, 'room', { room: 'interactive-session' });
-      completed(store, 'resumed');
-      completed(store, 'resumed', {}, window.until);
-      completed(store, '3414', { state: 'failed', legs: 13, checkpoint: 'fixture remaining work' });
-      used(store, '3414', 3_010_000);
-      store.appendEvent({ type: 'task.failed', taskId: '3414', message: 'fixture keep failure; not an exported reason', at: window.until - 1, seq: store.lastSeq() + 1 });
-      store.ensureTask('no-completion', 'fixture', 'implement');
-      expect(store.updateTask('no-completion', { repo: window.repo }).ok).toBe(true);
-      // A historical finished row without its event is a reader fixture, never a permitted write.
-      const report = taskBudgetEvidence({ ...store, tasksIn: (repo) => {
-        const read = store.tasksIn(repo);
-        return read.ok ? ok({ ...read.value, rows: read.value.rows.map((row) => row.id === 'no-completion' ? { ...row, state: 'done' as const } : row) }) : read;
-      } }, window);
-      expect(report).toMatchObject({
-        fromInclusive: '2030-01-01T00:00:00.000Z', untilExclusive: '2030-01-08T00:00:00.000Z',
-        eligible: 6, measured: 4, median: 150_000, p90: 2_100_000, above2M: 1,
-        missingUsage: ['5', 'start'], missingCompletion: ['no-completion'],
-        // The watch's own count, as the budget reads it, beside the ledger's re-weighting: never a row it did not count.
-        budgetCount: { measured: 2, median: 900_000, p90: 2_500_000, above2M: 1, uncounted: ['1', '4', '5', 'start'] },
-      });
-      expect(report.tasks.map((task) => [task.id, task.weightedTokens])).toEqual([
-        ['1', 100_000], ['2', 2_000_000], ['3', 2_100_000], ['4', 150_000], ['5', null], ['start', null],
-      ]);
-      expect(report.failures.find((task) => task.id === '3414')).toMatchObject({
-        legs: 13, weightedTokens: 3_010_000, checkpoint: 'fixture remaining work',
-        events: [{ type: 'task.failed', message: 'fixture keep failure; not an exported reason' }],
-      });
-    } finally {
-      store.close();
-    }
-  });
-
-  it('keeps unavailable statistics null, reads an existing file unchanged, and never creates a missing store', () => {
-    const parent = join(process.cwd(), '.budget-handoff');
-    mkdirSync(parent, { recursive: true });
-    const dir = mkdtempSync(join(parent, 'measurement-'));
-    const file = join(dir, 'fixture.sqlite');
-    try {
-      const store = openStore(file);
-      if (!store.ok) throw store.error;
-      store.value.close();
-      const before = readFileSync(file);
-      expect(taskBudgetFile(file, window)).toMatchObject({
-        source: file, eligible: 0, measured: 0, median: null, p90: null, above2M: 0,
-        failures: [{ id: '3162', unavailable: 'task row missing' }, { id: '3204', unavailable: 'task row missing' }, { id: '3294', unavailable: 'task row missing' }, { id: '3387', unavailable: 'task row missing' }, { id: '3414', unavailable: 'task row missing' }],
-      });
-      expect(readFileSync(file)).toEqual(before);
-      const missing = join(dir, 'missing.sqlite');
-      expect(() => taskBudgetFile(missing, window)).toThrow();
-      expect(existsSync(missing)).toBe(false);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});
 
 describe('the usage of some ledger rows', () => {
   // A task that ran three rounds on two models: the second round switched to the smaller model and back.

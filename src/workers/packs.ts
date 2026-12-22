@@ -17,12 +17,12 @@
 // A pack is shipped as plain files (`packs/<name>/pack.json`, its skills beside it) and laid out under Briefy's home
 // as the first CLI reads a plugin: the same files, and the manifest that CLI looks for written from `pack.json`. One
 // place for a checkout and an installed Briefy alike, read by every worker's jail and written by none.
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { log } from '../core/log.js';
-import { paths } from '../core/paths.js';
+import { paths, writeWhole } from '../core/paths.js';
 import { attempt, tryCatch } from '../core/result.js';
 
 /** Where the packs Briefy ships are, as shipped: beside its source, in a checkout. */
@@ -48,7 +48,7 @@ const written = async (file: string, text: string): Promise<void> => {
   const was = await tryCatch(() => readFile(file, 'utf8'));
   if (was.ok && was.value === text) return;
   await mkdir(dirname(file), { recursive: true });
-  await writeFile(file, text);
+  await writeWhole(file, text);
 };
 
 /** One shipped pack laid out under `to`: every file of it, and the plugin manifest. Its folder, or null where `name`

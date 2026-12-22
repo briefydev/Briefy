@@ -4,6 +4,7 @@
 // token, and the stream goes on to the vendor over HTTP/2, one pooled session per forwarder. A stream with no
 // placeholder of a room's is refused, as a call is.
 import { connect, constants, createServer, type ClientHttp2Session, type Http2Server, type Http2Stream, type IncomingHttpHeaders, type OutgoingHttpHeaders, type ServerHttp2Stream } from 'node:http2';
+import { attempt } from '../core/result.js';
 import type { Upstream } from './login-mask.js';
 
 /** A room's placeholder found in a call's headers, the real token it stands for now, what reads the login again where
@@ -28,15 +29,18 @@ export type Vet = (said: Said, headers: IncomingHttpHeaders) => Promise<Lookup>;
 /** A call's path without its query. */
 const pathOf = (url: string): string => url.split('?')[0] ?? '';
 
-/** Why a call whose path hides a separator in an escape is refused. */
+/** Why a call whose path hides a separator in an escape is refused, and one whose path is no path at all. */
 const ESCAPED = 'an escaped separator in its path';
+const UNPARSED = 'a path that does not parse';
+const BASE = 'http://forwarder.invalid';
 
 /** The path a call goes on with, its dot segments resolved as the vendor's server would resolve them — so the path a
- *  rule checks is the path the vendor is sent — or null for one that hides a slash, a backslash or a dot in an escape,
- *  which no CLI sends. */
-const onwardPath = (url: string): string | null => {
-  if (/%(?:2f|5c|2e)/iu.test(pathOf(url))) return null;
-  const at = new URL(url, 'http://forwarder.invalid');
+ *  rule checks is the path the vendor is sent — or why it goes nowhere: it hides a slash, a backslash or a dot in an
+ *  escape, which no CLI sends, or it does not parse as a path. */
+const onwardPath = (url: string): string | Refused => {
+  if (/%(?:2f|5c|2e)/iu.test(pathOf(url))) return { refused: ESCAPED };
+  if (!URL.canParse(url, BASE)) return { refused: UNPARSED };
+  const at = new URL(url, BASE);
   return `${at.pathname}${at.search}`;
 };
 
@@ -46,13 +50,26 @@ export type Passed = { readonly said: Said; readonly path: string; readonly foun
 /** A call vetted, on either lane: let through, or refused — and why, said to the witness too. */
 export const vetted = async (o: { readonly vet: Vet; readonly witness: Witness }, call: { readonly method: string; readonly url: string; readonly headers: IncomingHttpHeaders }): Promise<Passed | Refused> => {
   const path = onwardPath(call.url);
-  const said = { method: call.method, path: pathOf(path ?? call.url) };
-  if (path === null) {
-    o.witness({ ...said, outcome: ESCAPED });
-    return { refused: ESCAPED };
+  if (typeof path !== 'string') {
+    o.witness({ method: call.method, path: pathOf(call.url), outcome: path.refused });
+    return path;
   }
+  const said = { method: call.method, path: pathOf(path) };
   const found = await o.vet(said, call.headers);
   return 'refused' in found ? found : { said, path, found };
+};
+
+/** What a failure is named by: its code, else its kind. Never its message, which may quote a header's value. */
+const namedBy = (cause: unknown): string => {
+  if (!(cause instanceof Error)) return 'unknown';
+  return 'code' in cause && typeof cause.code === 'string' ? cause.code : cause.name;
+};
+
+/** **A lane's own failure on one call ends that call, never the thread**: the call is closed and said once. Every lane
+ *  starts its work on a call without waiting on it, so a rejection nothing caught would be the whole process's. */
+export const closedOn = (witness: Witness, call: { readonly method: string; readonly url: string }, close: () => void) => (cause: unknown): void => {
+  close();
+  witness({ method: call.method, path: pathOf(call.url), outcome: `closed, the forwarder failed on it (${namedBy(cause)})` });
 };
 
 /** **A refused call says why** (task row 113): the words in the error every vendor's client reads its message from —
@@ -114,10 +131,11 @@ export const h2Lane = (o: { readonly upstream: Upstream; readonly carriers: read
     }
     return session;
   };
-  const carry = async (stream: ServerHttp2Stream, headers: IncomingHttpHeaders): Promise<void> => {
+  const carry = async (stream: ServerHttp2Stream, headers: IncomingHttpHeaders, failed: (cause: unknown) => void): Promise<void> => {
     const passed = await vetted(o, { method: headers[':method'] ?? '', url: headers[':path'] ?? '/', headers });
-    // A room may cancel while its stream is vetted or answered; writing to it then throws and ends the thread.
-    if (stream.closed || stream.destroyed) return;
+    // A room may cancel while its stream is vetted or answered; writing to it then throws.
+    const gone = (): boolean => stream.closed || stream.destroyed;
+    if (gone()) return;
     if ('refused' in passed) {
       stream.respond({ ':status': FORBIDDEN, 'content-type': JSON_TYPE });
       stream.end(refusalBody(o.words(passed.refused)));
@@ -126,19 +144,24 @@ export const h2Lane = (o: { readonly upstream: Upstream; readonly carriers: read
     const { said, path, found } = passed;
     const up = vendor().request({ ...onward(headers, o.carriers, found), ':path': path });
     stream.once('close', () => { if (!up.closed) up.close(constants.NGHTTP2_CANCEL); });
+    /** A write to the room's stream from a listener, where a throw is no rejection of `carry`'s. */
+    const written = (write: () => void): void => {
+      const done = attempt(() => { if (!gone()) write(); });
+      if (!done.ok) failed(done.error);
+    };
     let trailers: IncomingHttpHeaders = {};
     // The vendor's answer untouched, its trailers too: a streaming reply may end in them.
     up.once('response', (h) => {
       const status = h[':status'] ?? BAD_GATEWAY;
       if (turnedAway(status)) o.witness({ ...said, outcome: `${String(status)} from ${o.upstream.host}` });
       if (refusesLogin(status)) found.again();
-      if (!stream.closed && !stream.destroyed) stream.respond(answered(h), { waitForTrailers: true });
+      written(() => { stream.respond(answered(h), { waitForTrailers: true }); });
     });
     up.once('trailers', (t) => {
       trailers = t;
     });
     stream.once('wantTrailers', () => {
-      stream.sendTrailers(plain(trailers));
+      written(() => { stream.sendTrailers(plain(trailers)); });
     });
     up.on('error', () => stream.destroy());
     stream.on('error', () => up.destroy());
@@ -147,7 +170,9 @@ export const h2Lane = (o: { readonly upstream: Upstream; readonly carriers: read
   };
   const server = createServer();
   server.on('stream', (stream, headers) => {
-    if (isServerStream(stream)) void carry(stream, headers);
+    if (!isServerStream(stream)) return;
+    const failed = closedOn(o.witness, { method: headers[':method'] ?? '', url: headers[':path'] ?? '/' }, () => { stream.destroy(); });
+    carry(stream, headers, failed).catch(failed);
   });
   return server;
 };

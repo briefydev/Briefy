@@ -564,6 +564,14 @@ describe('a turn whose connection drops', () => {
     expect(result.ok).toBe(false);
     expect(events.find((e) => e.type === 'turn.error')).toMatchObject({ fault: { what: 'The connection to the model dropped', why: 'Briefy sent the request once more, and it dropped again.', fix: { again: true } } });
   });
+
+  // A reply cannot be resumed where it stopped, so it is not sent again by itself: it is said cut, with the resend.
+  it('says a reply cut after it began was cut, sends nothing again, and offers the resend', async () => {
+    const { result, events } = await asked(rounds([[{ type: 'delta', text: 'node is' }, drop], [{ type: 'delta', text: ' never asked' }]], []));
+    expect(result.ok).toBe(false);
+    expect(events.filter((e) => e.type === 'turn.retry')).toEqual([]);
+    expect(events.find((e) => e.type === 'turn.error')).toMatchObject({ message: 'The socket connection was closed unexpectedly.', fault: { what: 'The reply was cut off', why: 'The connection to the model dropped after the answer had begun.', next: 'Send it again', fix: { again: true } } });
+  });
 });
 
 describe('a turn runs every round its model calls tools in, and never ends in silence (S66)', () => {
@@ -642,8 +650,8 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
     },
     close: () => Promise.resolve(),
   });
-  /** The folder declares these checks: a shell line holding one of their commands is a test run. */
-  const DECLARED = ['npm test', 'npx vitest run', 'cargo test'].map((run) => ({ name: run, run }));
+  /** The folder declares these checks: a shell line that is exactly one's command is that check's run. */
+  const DECLARED = [{ name: 'test', run: 'npm test' }, { name: 'unit', run: 'npx vitest run' }, { name: 'cargo', run: 'cargo test' }, { name: 'lint', run: 'npm run -s lint' }];
   const doneOf = async (provider: (bus: EventBus) => Provider, input: string, declared = DECLARED): Promise<Stamped | undefined> => {
     const { bus, events, dispatcher } = stand();
     const read = vi.spyOn(checks, 'declaredChecks').mockResolvedValue({ checks: declared, source: 'declared', note: '' });
@@ -654,16 +662,16 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
   };
   const edit: Step = { name: 'edit', input: { path: 'src/app.ts' }, output: { added: 3, removed: 1 } };
 
-  it('says the tests that passed after the last change, and the file made with its measures', async () => {
+  it('says the check that passed after the last change by its name, and the file made with its measures', async () => {
     const tested: Step = { name: 'shell', input: { command: 'npm test' }, output: 'Test Files 2 passed\nTests 6 passed (6)' };
     const done = await doneOf(acting([edit, tested], '/work'), 'make a 10-second vertical reel');
-    expect(done).toMatchObject({ receipt: 'checked: tests passed · made reel.mp4 (12.4 s, 1080×1920, 30 fps, sound: yes)' });
+    expect(done).toMatchObject({ receipt: 'checked: test passed · made reel.mp4 (12.4 s, 1080×1920, 30 fps, sound: yes)' });
   });
 
   it('says a failing run as failed, and nothing where it saw no declared check run after the last change', async () => {
     const failing: Step = { name: 'shell', input: { command: 'npx vitest run' }, output: { error: 'exit 1\nTests 2 failed | 4 passed' } };
     expect(await doneOf(acting([failing, edit]), 'fix it')).not.toHaveProperty('receipt');
-    expect(await doneOf(acting([edit, failing]), 'fix it')).toMatchObject({ receipt: 'checked: tests failed' });
+    expect(await doneOf(acting([edit, failing]), 'fix it')).toMatchObject({ receipt: 'checked: unit failed' });
     // Briefy guesses no test run from a line's words: where the folder declares no check, the line is no test run.
     expect(await doneOf(acting([edit, failing]), 'fix it', [])).not.toHaveProperty('receipt');
   });
@@ -674,17 +682,25 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
     expect(await doneOf(acting([edit, piped]), 'fix it')).not.toHaveProperty('receipt');
   });
 
+  // A red check stays red on the line however another check ended after it, and none is called the tests but by its name.
+  it('names each declared check it ran with that check’s own last exit', async () => {
+    const red = (command: string): Step => ({ name: 'shell', input: { command }, output: { error: 'exit 1' } }), green = (command: string): Step => ({ name: 'shell', input: { command }, output: 'ok' });
+    expect(await doneOf(acting([edit, red('npm test'), green('npm run -s lint')]), 'fix it')).toMatchObject({ receipt: 'checked: test failed · lint passed' });
+    expect(await doneOf(acting([edit, green('npm run -s lint')]), 'fix it')).toMatchObject({ receipt: 'checked: lint passed' });
+    expect(await doneOf(acting([edit, red('npm test'), red('npm run -s lint'), green('npm test')]), 'fix it')).toMatchObject({ receipt: 'checked: test passed · lint failed' });
+  });
+
   it('says no test run where a shell line changed code after it', async () => {
     const tested: Step = { name: 'shell', input: { command: 'npm test' }, output: 'Tests 6 passed (6)' };
     const ran = ({ code }: { readonly code: boolean }): Step => ({ name: 'shell', input: { command: 'node scripts/gen.mjs' }, output: '', during: { type: 'chat.ran', turnId: 't1', id: 's1', command: 'node scripts/gen.mjs', root: '/repo', changed: 1, code } });
     expect(await doneOf(acting([edit, tested, ran({ code: true })]), 'fix it')).not.toHaveProperty('receipt');
-    expect(await doneOf(acting([edit, tested, ran({ code: false })]), 'fix it')).toMatchObject({ receipt: 'checked: tests passed' });
-    expect(await doneOf(acting([ran({ code: true }), tested]), 'fix it')).toMatchObject({ receipt: 'checked: tests passed' });
+    expect(await doneOf(acting([edit, tested, ran({ code: false })]), 'fix it')).toMatchObject({ receipt: 'checked: test passed' });
+    expect(await doneOf(acting([ran({ code: true }), tested]), 'fix it')).toMatchObject({ receipt: 'checked: test passed' });
   });
 
   it('says no number of tests: a runner that prints several counts is not guessed at', async () => {
     const cargo: Step = { name: 'shell', input: { command: 'cargo test' }, output: 'test result: ok. 5 passed; 0 failed\n\n   Doc-tests app\ntest result: ok. 0 passed; 0 failed' };
-    expect(await doneOf(acting([edit, cargo]), 'fix it')).toMatchObject({ receipt: 'checked: tests passed' });
+    expect(await doneOf(acting([edit, cargo]), 'fix it')).toMatchObject({ receipt: 'checked: cargo passed' });
   });
 
   it('says plainly that nothing was filed where every delegate call was refused', async () => {
@@ -696,8 +712,9 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
 
   it('carries none where the turn made and changed nothing, and counts Briefy’s own end-of-turn run by its id', async () => {
     expect(await doneOf(acting([]), 'which node?')).not.toHaveProperty('receipt');
-    // The run the chat's checked hook draws: a command no runner's name is in still counts, by the id only Briefy gives.
+    // The run the chat's checked hook draws: a command the turn's start did not read as declared still counts, by the
+    // id only Briefy gives, and is said as that command.
     const own: Step = { id: 'checked-1', name: 'shell', input: { command: 'make check' }, output: 'tests: passed (make check)' };
-    expect(await doneOf(acting([edit, own]), 'fix it')).toMatchObject({ receipt: 'checked: tests passed' });
+    expect(await doneOf(acting([edit, own]), 'fix it')).toMatchObject({ receipt: 'checked: make check passed' });
   });
 });

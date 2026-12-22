@@ -14,7 +14,6 @@ import { costUsd } from '../providers/models.js';
 import { ROLE_LABEL } from '../core/roles.js';
 import { modelSaid, roleRunsSaid, type RoleRow } from './roles.js';
 import { workerFaces } from '../providers/index.js';
-import type { Effort } from './effort.js';
 import { dayStart, dayTokens, spentToday, usageOf } from './spend.js';
 import { NOT_A_REPO } from './booted.js';
 import { usageLines } from './spend-usage.js';
@@ -84,16 +83,12 @@ const roleLine = (front: Front, r: RoleRow, rows: readonly RoleRow[]): string =>
   r.role === 'front' ? `${ROLE_LABEL.front}: ${chatName(front)} — /use changes it` : roleRunsSaid(r, rows);
 
 
-/** When the reviewer runs, by the dial (`review-size.ts`). */
-const FULL = 'a full review of every change';
-const REVIEW_WHEN: Readonly<Record<Effort, string>> = { low: 'one quick read of every change', medium: 'quick on small changes, full on big ones', high: FULL, xhigh: FULL, max: FULL };
-
-/** One role's row with when it runs (task row 60): the reviewer by `/review` and the dial —
+/** One role's row with when it runs: the reviewer by `/review` —
  *  and Briefy's own row says it plans: workers and code rules do the supervisor's work, so it has no row. */
 const rowOf = (o: FrontOptions, front: Front, r: RoleRow, at: { readonly rows: readonly RoleRow[] }): string => {
   const label = ROLE_LABEL[r.role];
   if (r.role === 'reviewer' && o.tasks.reviewMode() === 'off') return `${label}: off · /review on turns it on`;
-  const when = r.role === 'reviewer' ? REVIEW_WHEN[o.tasks.effort()] : r.role === 'front' ? 'plans each task too' : '';
+  const when = r.role === 'front' ? 'plans each task too' : '';
   return when === '' ? roleLine(front, r, at.rows) : `${roleLine(front, r, at.rows)} · ${when}`;
 };
 

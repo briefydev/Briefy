@@ -151,11 +151,14 @@ const checksFor = async (client: Asking, id: string): Promise<readonly VerifiedC
   return verification?.ok === true ? verification.value.verdict?.checks ?? [] : [];
 };
 
+/** A task's events as asked for by type: made once, so each read replaces the count of what it could not read. */
+const taskEvents = eachOf(stampedSchema);
+
 /** **What the reviewer itself said of this task** (walk 2, 2026-11-28: a clean task's `/report` said nothing of its
  *  review, while the board said `no must-fix · 1 note`): its newest `task.reviewed`, in the review row's own words
  *  (`forms.ts verdictSaid`) and by the model that read it — never the worker's claim. '' where no review has spoken. */
 const reviewFor = async (client: Asking, id: string): Promise<string> => {
-  const said = parsed(await client.call('task.events', { taskId: id, types: ['task.reviewed'] }), eachOf(stampedSchema)) ?? [];
+  const said = parsed(await client.call('task.events', { taskId: id, types: ['task.reviewed'] }), taskEvents) ?? [];
   const last = said.findLast((e) => e.type === 'task.reviewed' && e.taskId === id);
   if (last?.type !== 'task.reviewed') return '';
   const verdict = verdictSaid(last);
@@ -168,7 +171,7 @@ const reportKeys = (row: Board[number]): readonly Hint[] =>
   waitsOnMerge({ state: row.state, goal: row.goalId ?? '', mode: row.mode, reviewing: row.reviewing === true }) ? REPORT_KEYS : REPORT_KEYS.filter((k) => k.key !== KEY.merge);
 /** **What the task made** (`core/made.ts`), off its own record: the report's Kept says it in the record's own lines. */
 const madeFor = async (client: Asking, id: string): Promise<readonly string[]> =>
-  madeLines(madeBy(parsed(await client.call('task.events', { taskId: id, types: [...MADE_TYPES] }), eachOf(stampedSchema)) ?? [], id));
+  madeLines(madeBy(parsed(await client.call('task.events', { taskId: id, types: [...MADE_TYPES] }), taskEvents) ?? [], id));
 
 const reportOf = async (client: Asking, arg: string): Promise<Opened> => {
   const answered = await client.call('board.list');

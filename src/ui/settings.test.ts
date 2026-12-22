@@ -51,6 +51,11 @@ const eachRow = (check: (at: { readonly tab: number; readonly row: number }, row
 };
 /** Where a row stands: its tab and its place among the rows on screen for `s`. */
 const rowAt = (tab: string, id: string, s: SettingsInput = SETTINGS_DEMO): { readonly tab: number; readonly row: number } => ({ tab: tabNamed(tab), row: rowsOf(TABS[tabNamed(tab)]).filter(shown(s)).findIndex((r) => r.id === id) });
+/** The dialog's text with the bar at a row: its rows and what is pinned under them. */
+const dialogText = (s: SettingsInput, at: Partial<At>): string => {
+  const m = settingsDialog(s, { ...SETTINGS_OPEN, ...at }, 120);
+  return [...m.cells, ...(m.pinned ?? [])].map((cells) => cells.map((c) => c.text).join('')).join('\n');
+};
 
 describe('moving: the rows, the tabs', () => {
   it('↑↓ walk the rows and stop at the ends; tab and ⇧tab go round the tabs', () => {
@@ -92,7 +97,7 @@ describe('changing: ←→ along a row, ↵ the row\'s one act', () => {
 
   it('↵ steps a choice round; the mode moves by the dial\'s own two commands', () => {
     const max = { ...SETTINGS_DEMO, view: SETTINGS_DEMO.view === null ? null : { ...SETTINGS_DEMO.view, effort: 'max' } };
-    expect(acts(press({ at: WORK_EFFORT, key: { return: true }, s: max }))).toEqual([quietly('/effort low')]);
+    expect(acts(press({ at: WORK_EFFORT, key: { return: true }, s: max }))).toEqual([quietly('/effort own')]);
     expect(acts(press({ key: { rightArrow: true } }))).toEqual([{ type: 'patch', patch: { profile: 'full-auto' } }, { type: 'call', method: 'profile.set', params: { profile: 'full-auto' } }]);
   });
 
@@ -130,25 +135,24 @@ describe('changing: ←→ along a row, ↵ the row\'s one act', () => {
   });
 
   it('⌥N takes the row\'s Nth choice — what a click on that choice presses', () => {
-    expect(acts(press({ at: WORK_EFFORT, key: { meta: true }, input: '1' }))).toEqual([quietly('/effort low')]);
+    expect(acts(press({ at: WORK_EFFORT, key: { meta: true }, input: '2' }))).toEqual([quietly('/effort low')]);
   });
 
   // 2026-12-12 (the owner: settings "extremely vague"): a choice says its default, one set to another wears • after its
   // name, and `r` puts it back; how full-auto sends work to GitHub, once only `/github`, is a row of its own.
   it('says each choice’s default, marks a changed one, and `r` puts it back; Send to GitHub is a row', () => {
-    const drawn = (s: SettingsInput, id: string): string => {
-      const m = settingsDialog(s, { ...SETTINGS_OPEN, ...rowAt('work', id) }, 120);
-      return [...m.cells, ...(m.pinned ?? [])].map((cells) => cells.map((c) => c.text).join('')).join('\n');
-    };
-    const high = answered({ effort: 'high' });
-    expect(drawn(SETTINGS_DEMO, 'effort')).toContain('medium: balances speed and depth · careful on big tasks');
-    expect(drawn(SETTINGS_DEMO, 'effort')).toContain('Default: medium · applies to the next step and message');
-    expect(drawn(SETTINGS_DEMO, 'effort')).not.toContain('r resets');
-    expect(drawn(SETTINGS_DEMO, 'effort')).toMatch(/❯ Effort {2}/u);
+    const drawn = (s: SettingsInput, id: string): string => dialogText(s, rowAt('work', id));
+    // No effort is the default: Briefy passes none, and each CLI keeps the level its own settings give.
+    const own = answered({ effort: 'own' }), high = answered({ effort: 'high' });
+    expect(drawn(own, 'effort')).toContain('own: none chosen · each CLI keeps the level its own settings give');
+    expect(drawn(own, 'effort')).toContain('Default: own · applies to the next step and message');
+    expect(drawn(own, 'effort')).not.toContain('r resets');
+    expect(drawn(own, 'effort')).toMatch(/❯ Effort {2}/u);
     expect(drawn(high, 'effort')).toMatch(/❯ Effort •/u);
-    expect(drawn(high, 'effort')).toContain('Default: medium · applies to the next step and message · r resets');
-    expect(acts(press({ at: WORK_EFFORT, input: 'r', s: high }))).toEqual([quietly('/effort medium')]);
-    expect(press({ at: WORK_EFFORT, input: 'r' })).toEqual([]);
+    expect(drawn(high, 'effort')).toContain('high: deeper reasoning');
+    expect(drawn(high, 'effort')).toContain('Default: own · applies to the next step and message · r resets');
+    expect(acts(press({ at: WORK_EFFORT, input: 'r', s: high }))).toEqual([quietly('/effort own')]);
+    expect(press({ at: WORK_EFFORT, input: 'r', s: own })).toEqual([]);
     const github = rowAt('work', 'publish');
     expect(drawn(SETTINGS_DEMO, 'publish')).toContain('ask: a card asks once, before the first push');
     expect(drawn(SETTINGS_DEMO, 'publish')).toContain('Default: ask · applies to the next finished task');
@@ -236,7 +240,9 @@ describe('the help under the list', () => {
       expect(widthOf(row.help), name).toBeLessThanOrEqual(ROOM);
       if (row.kind !== 'choice') return;
       for (const x of row.choices) expect(widthOf(row.means(x.word, SETTINGS_DEMO)), `${name}/${x.word}`).toBeLessThanOrEqual(ROOM);
-      expect(widthOf(`${thirdLine(row, SETTINGS_DEMO)} · r resets`), name).toBeLessThanOrEqual(ROOM);
+      // The longest it gets: with the reset it offers once the row is changed, which the demo's effort already is.
+      const third = thirdLine(row, SETTINGS_DEMO);
+      expect(widthOf(third.endsWith('r resets') ? third : `${third} · r resets`), name).toBeLessThanOrEqual(ROOM);
     });
   });
 });
@@ -271,11 +277,6 @@ describe('a ceiling: typed, kept as the rule that sets it', () => {
 
 // The owner, 2026-10-10 (task row 127): "it should show composer inside the modal and not take a user to briefy composer".
 describe('a branch and a server: typed in the row, never left in the composer', () => {
-  const lines = (s: SettingsInput, at: Partial<At>): string => {
-    const m = settingsDialog(s, { ...SETTINGS_OPEN, ...at }, 120);
-    return [...m.cells, ...(m.pinned ?? [])].map((cells) => cells.map((c) => c.text).join('')).join('\n');
-  };
-
   it('target branch: ↵ types in the row; a space does not fit a branch; ↵ keeps it for this project; blank takes it back', () => {
     const into = rowAt('rules', 'rules-into');
     expect(press({ at: into, key: { return: true } })).toEqual([settled({ ...into, input: '' })]);
@@ -286,7 +287,7 @@ describe('a branch and a server: typed in the row, never left in the composer', 
     expect(press({ at: { ...into, input: 'dev' }, key: { return: true } })).toEqual([{ type: 'settings-keep', row: 'rules-into', keep: { setting: { into: 'dev' }, here: true } }]);
     const here: SettingsInput = { ...SETTINGS_DEMO, view: SETTINGS_DEMO.view === null ? null : { ...SETTINGS_DEMO.view, rules: { ...SETTINGS_DEMO.view.rules, held: [{ kind: 'into', value: 'main', where: 'here' }] } } };
     expect(press({ at: { ...into, input: 'dev' }, key: { return: true }, s: here })).toEqual([{ type: 'settings-keep', row: 'rules-into', keep: { setting: { into: 'dev' }, here: true } }]);
-    expect(lines(SETTINGS_DEMO, { ...into, input: 'dev' })).toContain('↵ keeps “dev”');
+    expect(dialogText(SETTINGS_DEMO, { ...into, input: 'dev' })).toContain('↵ keeps “dev”');
     // Blank with no setting lets the typing go; blank with one takes it back, so the checkout's branch is used again.
     expect(press({ at: { ...into, input: '' }, key: { return: true } })).toEqual([settled({ ...into, input: null })]);
     expect(press({ at: { ...into, input: '' }, key: { return: true }, s: here })).toEqual([{ type: 'settings-keep', row: 'rules-into', keep: { setting: { into: null }, here: true } }]);
@@ -295,11 +296,11 @@ describe('a branch and a server: typed in the row, never left in the composer', 
   it('model servers: ↵ waits until the words are a server, saying what it wants; then adds it quietly', () => {
     const servers = rowAt('models', 'endpoints');
     expect(press({ at: { ...servers, input: 'box' }, key: { return: true } })).toEqual([]);
-    expect(lines(SETTINGS_DEMO, { ...servers, input: 'box' })).toContain('Type a name, its address');
+    expect(dialogText(SETTINGS_DEMO, { ...servers, input: 'box' })).toContain('Type a name, its address');
     expect(press({ at: { ...servers, input: 'box http://localhost:1/v1 MY_KEY' }, key: { return: true } })).toEqual([{ type: 'settings-keep', row: 'endpoints', keep: { line: '/model add box http://localhost:1/v1 MY_KEY' } }]);
     // A key typed where its variable's name goes is never sent, so never written down.
     expect(press({ at: { ...servers, input: 'box http://localhost:1/v1 sk-live-123' }, key: { return: true } })).toEqual([]);
-    expect(lines(SETTINGS_DEMO, servers)).toContain('↵ add one');
+    expect(dialogText(SETTINGS_DEMO, servers)).toContain('↵ add one');
   });
 
   it('no row of any tab leaves a line in the composer', () => {
@@ -317,7 +318,7 @@ describe('a branch and a server: typed in the row, never left in the composer', 
     const at = pinned.findIndex((cells) => cells.map((c) => c.text).join('').includes(said.text));
     expect(at).toBeGreaterThan(0);
     expect(pinned[at]?.some((c) => c.text.includes('no branch') && c.ink === inkOf('red'))).toBe(true);
-    expect(lines(SETTINGS_DEMO, { ...into, row: into.row + 1, said })).not.toContain(said.text);
+    expect(dialogText(SETTINGS_DEMO, { ...into, row: into.row + 1, said })).not.toContain(said.text);
   });
 
   it('a paste into a typed row takes what fits it: a ceiling\'s digits out of `$20`, a server\'s whole line', () => {
@@ -332,8 +333,8 @@ describe('search, and Esc', () => {
     expect(press({ at: { search: 're' }, input: 'v' })).toEqual([settled({ search: 'rev' })]);
     expect(press({ at: { search: '' }, key: { backspace: true } })).toEqual([settled({ search: null })]);
     expect(found(TABS, 'paper').map((f) => f.row.id)).toEqual(['theme']);
-    // Every word a row uses: the effort reasons and reviews, the theme is previewed.
-    expect(found(TABS, 'rev').map((f) => f.row.id)).toEqual(['effort', 'prs', 'review', 'model:reviewer', 'theme']);
+    // Every word a row uses: a review is its own rows', the theme is previewed.
+    expect(found(TABS, 'rev').map((f) => f.row.id)).toEqual(['prs', 'review', 'model:reviewer', 'theme']);
   });
 
   it('Esc gives up the typing, then the search, then the dialog', () => {

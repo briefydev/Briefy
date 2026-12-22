@@ -106,6 +106,13 @@ export const onRollback = (db: Db, restore: () => void): void => {
   transactions.get(db.inTransaction)?.at(-1)?.rolledBack.push(restore);
 };
 
+/** Statements prepared on first use: a store opened read-only before any daemon made their table has nothing to
+ *  prepare against. */
+export const onFirstUse = <T extends object>(prepare: () => T): (() => T) => {
+  let made: T | undefined;
+  return () => (made ??= prepare());
+};
+
 /** Nested work uses SQLite savepoints. Successful inner work joins the outer commit; failed inner work
  *  discards its publications and restores memory in reverse write order. Callers must use this helper,
  *  rather than raw BEGIN/COMMIT, when they need commit/rollback hooks. Work is synchronous. */

@@ -392,7 +392,8 @@ describe('the repo’s explicit CLI chat choice', () => {
     for (const suffix of ['', ' clear', ' auto', ` ${id}`, ' not-a-model']) {
       expect(turnText(await front.run(`/role supervisor${suffix}`))).toBe('workers and code rules do this work, so there is no supervisor · your saved choice is unchanged');
     }
-    expect(turnText(await front.run('/role unknown'))).toBe('no such role: unknown · front · supervisor · worker · reviewer');
+    // No role by that word: the typed line is a sentence, and a door that runs it as it is hears the refusal.
+    expect(await front.settings.line('/role unknown')).toEqual(ok('no such role: unknown · front · supervisor · worker · reviewer'));
     expect(rows).toHaveBeenCalledTimes(read);
     expect(choose).not.toHaveBeenCalled();
     expect(write).not.toHaveBeenCalled();
@@ -454,7 +455,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     permission.mockRestore();
     const answerer = createAnswerer({ ...h, repo: '/a', supervisor: SUPERVISOR, dial: () => 'full-auto' });
     // On full-auto Briefy's rule answers before anybody is asked (`answers.ts one`).
-    expect(await answerer.ask('1', 'keep the existing format?', ['keep', 'replace'])).toContain(`briefy answered this for you: ${SUPERVISED.text}`);
+    expect(await answerer.ask({ taskId: '1', workerId: 'w' }, 'keep the existing format?', ['keep', 'replace'])).toContain(`briefy answered this for you: ${SUPERVISED.text}`);
     const judge = arbiterOn();
     expect((await judge.recourse({ repeated: false, retries: 0, canAsk: true })).kind).toBe('retry');
     expect(await judge.depth({ size: 'small' })).toBe('one-call');
@@ -1019,7 +1020,9 @@ describe('slash commands', () => {
     expect(await text(`/rename ${id} timer fix`)).toBe(`#${id} is now timer-fix`);
     expect(await text('/trace TIMER-FIX')).toBe(await text(`/trace ${id}`));
     expect(await text('/rename timer-fix flaky')).toBe(`#${id} is now flaky`);
-    expect(await text('/rename timer-fix x')).toBe('no worker here goes by timer-fix');
+    // A name nobody goes by any more stands for no task: typed, the line is a sentence for the chat.
+    expect(route('/rename timer-fix x', { workers: () => ['flaky'] }).kind).toBe('chat');
+    expect(await front.front.settings.line('/rename timer-fix x')).toEqual(err('no worker here goes by timer-fix\nnot read: “x” — /rename ran without these words; say them on a line of their own'));
     await front.stop();
   });
 

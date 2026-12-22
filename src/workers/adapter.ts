@@ -373,6 +373,15 @@ export type KeptSession = { readonly home: string; readonly cwd: string; readonl
 
 export type WorkerRef = { readonly workerId: string; readonly taskId: string | null; readonly mode: Mode };
 
+/** The status an API answers with when it takes no more requests for now, and the window a route it shut is named by. */
+const TOO_MANY_REQUESTS = 429;
+export const RATE_LIMIT = 'rate limit';
+/** **A worker's API said 429** — the status on its own answer, as the SDK or CLI gives it, never the digits in an
+ *  error's words: its route is held, and the failure that follows is that refusal (`harness/quota.ts`). The API names
+ *  no reset here. */
+export const rateLimited = (status: number | null | undefined): readonly WorkerEvent[] =>
+  status === TOO_MANY_REQUESTS ? [{ type: 'quota', status: 'rejected', utilization: null, resetsAt: null, window: RATE_LIMIT }] : [];
+
 export type WorkerEvent =
   | { readonly type: 'modelTime'; readonly sampleId: string; readonly source: 'api' | 'response-item'; readonly ms: number; readonly startedAt?: number }
   | { readonly type: 'text'; readonly text: string; /** Complete prose where the display text was filtered. Never painted or stored separately. */ readonly raw?: string }

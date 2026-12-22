@@ -10,7 +10,7 @@ import { protectedBriefScope } from './goal-requirements.js';
 // and `core/budgets.ts BRIEF` changes only as a decision of the owner's.
 import { assembleBrief, OWNERS_SEGMENT, REVIEW_SEGMENT, type Assembled, type SegmentSpec } from '../core/brief.js';
 import { BRIEF, WORKER } from '../core/budgets.js';
-import type { Intent, Mode } from '../core/intent.js';
+import type { Mode } from '../core/intent.js';
 import { approxTokens, CHARS_PER_TOKEN, contentWords } from '../core/tokens.js';
 import { cited, compileMemory } from '../memory/compile.js';
 import { recallInContext, taskMemoryContext, type Store } from '../memory/store.js';
@@ -22,33 +22,25 @@ import { JAILED } from '../workers/jail-backend.js';
 import type { JailBackend, Net } from '../workers/jail.js';
 import type { Leased } from '../workers/pool.js';
 
-/** Every worker runs in its own checkout, and any server it starts listens on the task's port (`workers/env.ts
- *  freePort`), said as `$PORT` so the bytes stay the same for every task. HEAD stays where it is: a checkout may be
- *  detached on purpose, as Briefy moves the task's branch to its commits. */
-const WORKTREE_RULE = 'Work only inside the current directory: it is your own git worktree. Never cd elsewhere, never touch other checkouts. Keep HEAD where it is, even when detached. Briefy commits your work when you report and moves your branch to it; never check out, create or switch a branch. Any server you start listens on $PORT, the free port this task was given — never a port of your own choosing.';
+/** The worktree isolates the task (`workers/worktree.ts`), Briefy moves the task's branch to the commits on HEAD
+ *  (`head.ts`), and any server listens on the task's port (`workers/env.ts freePort`), said as `$PORT` so the bytes
+ *  stay the same for every task. */
+const WORKTREE_RULE = 'Work only inside the current directory: it is your own git worktree. Never cd elsewhere, never touch other checkouts. Keep HEAD where it is, even when detached: Briefy moves your branch to your commits, so never check out, create or switch a branch. Any server you start listens on $PORT, the free port this task was given — never a port of your own choosing.';
 /** A reviewer reads the same checkout and commits nothing. Nor does it run the checks again: the verifier already ran
  *  them on this tree, and a pass there is kept for it (`receipts.ts`). */
 const REVIEW_RULE = 'Work only inside the current directory: it is a checkout of the branch you are reviewing. Read it, change nothing and commit nothing. Briefy already ran its checks on this tree: never run them again; run one test only to prove a finding.';
-/** Where the rules and the feedback are: one file per vendor name in this worktree. A worker whose harness
- *  loads its own rules file already has them, and is not told this (`Capability.rulesLoaded`): on the 16 November bench
- *  all 8 plan-CLI workers, told it, read AGENTS.md in their first call though their CLI had loaded the same rules under
- *  its own file name. The one whose harness does not opens this. Byte-stable, so the propagation eval can match it. */
+/** Where the project's rules are for a worker whose harness does not load its own rules file
+ *  (`Capability.rulesLoaded`): one that does already has them, and is not told this. Byte-stable, so the propagation
+ *  eval can match it. */
 export const RULES_REFERENCE =
   'Your rules and the feedback you were given before are in AGENTS.md in this directory: it is the authority on how to work here. Read it before you start unless it is already in front of you.';
-/** S179: a safety rule every brief carries. The jail
- *  never shows a login, key, token or keychain (owner's proof, 2026-10-17; `workers/jail.test.ts` pins the keychain),
- *  yet #544's worker probed its agent's login files to learn whether a stand could log in, and the taint guard parked it. */
+/** The jail never shows a login, key, token or keychain (`workers/jail.test.ts` pins the keychain), and a worker that
+ *  probes for one is parked by the taint guard. */
 const SECRETS_RULE =
   'Logins, keys, tokens and the keychain are never visible inside the jail: never probe for one, not even to see whether it exists. Work that needs a logged-in CLI or a real account uses a stand-in, or reports that part as host-only.';
-/** **Checks run once per change**: the verifier is the one full pass and a check passed on the exact tree is not run
- *  again (`receipts.ts`). Said as facts, so the worker tests as the project's own instructions say. A committer's: a
- *  reviewer has `REVIEW_RULE`. Its last lines are the one ask that gets a repo its checks: Briefy guesses none, so the
- *  worker declares one where none proves its change, and that branch's declaration runs as its gate (`checks.ts`). */
-const ONCE_RULE = 'Briefy’s verifier is the one full pass on your commit, and a check passed on that exact tree is never run again. Briefy runs exactly the checks .briefy.json declares at your base. Where none proves this change, add one to its "checks" as {"name","run"} (for a test runner that takes files, also "scoped" with {tests}), in a form that never changes files, and run it once. Never change or remove a check already there.';
-/** Save each finished part on disk so a hand-over or interrupted turn retains it.
- *  Not a reviewer's: it commits nothing (`REVIEW_RULE`). */
-const GREEN_RULE = 'Keep each finished part on disk before any slow step. Briefy retains your worktree across a checkpoint or interruption and commits your changes when you report; you do not need to run git add or git commit.';
-
+/** The gate on the worker's commit is the checks declared at its base (`checks.ts`): the branch's edits to them are
+ *  inert there, and would weaken the gate of every later task once landed. A committer's: a reviewer has `REVIEW_RULE`. */
+const CHECKS_RULE = 'Briefy runs the checks .briefy.json declares at your base on your commit, and their result is the gate: never change or remove one of them.';
 /** **What the worker's machine is**, read by the daemon off the host it runs on and the jail this lease was given
  *  (`legs.ts briefFor`), never assumed: a worker that wrote GNU flags on macOS, or an unquoted glob in zsh, spent turns
  *  on the shell's error rather than the task. The same for every task of this daemon in this mode, so it stays in the
@@ -78,7 +70,7 @@ const NETS: Readonly<Record<Net, string>> = {
   https: 'Its network is https out and loopback.',
   proxied: 'Its network is https out through the daemon’s proxy, and loopback.',
 };
-/** Seatbelt's own limit, measured (S168): macOS refuses a sandbox started inside one, so a check that starts its own
+/** Seatbelt's own limit: macOS refuses a sandbox started inside one, so a check that starts its own
  *  reads as having run nothing. */
 const NESTED: Partial<Record<JailBackend, string>> = { seatbelt: ' macOS refuses a sandbox nested inside it, so a check that starts one cannot run here.' };
 /** The mark and the expected outputs: a check the jail cannot run is the jail's, said as host-only — never a reason to
@@ -109,9 +101,9 @@ const filesOf = (checkpoint: string): string => {
   return files === '' ? 'nothing yet' : files;
 };
 
-/** **The standing rules every worker brief carries**: the secrets rule, the machine and the jail. How to work is the
- *  project's own instructions'. A reviewer commits nothing, so it goes without the check-once and green-work rules. */
-const standingRules = (mode: Mode | undefined, host: HostEvidence | undefined): readonly string[] => [SECRETS_RULE, ...hostRules(host), ...(mode === 'review' ? [] : [ONCE_RULE, GREEN_RULE])];
+/** **The standing rules every worker brief carries**: the secrets rule and the machine, and for a committer the gate.
+ *  How to work is the project's own instructions'. */
+const standingRules = (mode: Mode | undefined, host: HostEvidence | undefined): readonly string[] => [SECRETS_RULE, ...hostRules(host), ...(mode === 'review' ? [] : [CHECKS_RULE])];
 const RECALL_LIMIT = 8;
 const TASK_PRIORITY = 1_000;
 
@@ -134,7 +126,8 @@ const houseRules = ({ mode, host, rulesLoaded }: Pick<BriefInput, 'mode' | 'host
   return [...own, ...reference, ...standingRules(mode, host)].map((text, i) => ({ text, priority: TASK_PRIORITY - i }));
 };
 
-export type Brief = Assembled & { readonly recalled: readonly number[]; readonly intent?: Intent };
+/** `cites`: the brief prints a fact with its #id, so its report is asked which it used (`report.ts FACTS_PROMPT`). */
+export type Brief = Assembled & { readonly recalled: readonly number[]; readonly cites: boolean };
 
 /** Goal instructions inherit without keyword overlap. Broad task/reference facts still follow recall;
  *  project/decision facts are already in the goal-aware card. Shared rules files contain only broad rules. */
@@ -212,12 +205,13 @@ export const buildBrief = (store: Store, input: BriefInput): Brief => {
   const context = taskMemoryContext(store, repo, input.taskId);
   const task = taskRules(store, line, context);
   const carried = scope.words !== '' && line.includes(scope.words);
+  const card = lines(compileMemory(store, repo, { cite: true, goalId: context.goalId ?? null }).card, RECALL_LIMIT);
   const segments: readonly SegmentSpec[] = [
     // Stable first, in cache-key order: the house rules, then this repo's card. `assembleBrief` puts every
     // stable segment in front whatever order they are declared in, so this is the readable order, not the
     // load-bearing one (R7).
     { name: 'rules', cap: BRIEF.rules, items: houseRules(input), stable: true },
-    { name: 'project card', cap: BRIEF.card, items: lines(compileMemory(store, repo, { cite: true, goalId: context.goalId ?? null }).card, RECALL_LIMIT), stable: true },
+    { name: 'project card', cap: BRIEF.card, items: card, stable: true },
     { name: 'checks', cap: WHOLE, items: (input.checks ?? []).map((text, i) => ({ text, priority: TASK_PRIORITY - i })), stable: true },
     // Before the task; protected from global shrinking, with whole-item overflow reported in `droppedItems`.
     { name: OWNERS_SEGMENT, cap: WHOLE, items: ownersWordOf(forRepo(store, repo), input.taskId, input.queued, { goal: scope.words, carried }) },
@@ -229,5 +223,5 @@ export const buildBrief = (store: Store, input: BriefInput): Brief => {
     { name: 'siblings', cap: BRIEF.siblings, items: (input.siblings ?? []).map((text, i) => ({ text: `- ${text}`, priority: RECALL_LIMIT - i })) },
     { name: 'handoff', cap: BRIEF.handoff, items: lines(handoff, RECALL_LIMIT) },
   ];
-  return { ...cutForSize(segments), recalled: task.ids };
+  return { ...cutForSize(segments), recalled: task.ids, cites: card.length + task.items.length > 0 };
 };

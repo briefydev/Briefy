@@ -530,6 +530,10 @@ describe('/pr', () => {
     if (!id.ok) throw id.error;
     store.keepPr(id.value, { repo: '/r', number: 7, url: URL, branch: 'b', base: 'main', state: 'open', pushed: 'a'.repeat(40) });
     for (let tick = 0; tick < 52; tick += 1) sayPr({ store, bus }, id.value, 'PR #7: could not keep CI evidence');
+    // A restart is no news: what was said is the store's, not one process's.
+    const restarted = createBus();
+    restarted.subscribe((e) => { if (e.type === 'task.alert') said.push(`again: ${e.detail}`); });
+    sayPr({ store, bus: restarted }, id.value, 'PR #7: could not keep CI evidence');
     sayPr({ store, bus }, id.value, 'PR #7: GitHub status updated');
     sayPr({ store, bus }, id.value, 'PR #7: could not keep CI evidence');
     store.keepPr(id.value, { pushed: 'b'.repeat(40) });

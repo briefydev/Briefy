@@ -49,9 +49,10 @@ describe('which check a turn’s end runs', () => {
     expect(ranOf(lookOf('npm test', err('sandbox-exec: sandbox_apply: Operation not permitted')))).toBeNull();
   });
 
-  it('says the count a runner printed', () => {
-    expect(factOf('npm test', { ok: true, output: ' Tests  12 passed (12)' })).toBe('tests: 12 passed (npm test)');
-    expect(factOf('npm test', { ok: false, output: 'boom' })).toBe('tests: failed (npm test)');
+  // The check is said by its declared name and its exit: a lint run is no "tests", and no runner's count is read.
+  it('says the check by its name and how it exited, never a count its runner printed', () => {
+    expect(factOf({ name: 'lint', run: 'npm run lint' }, { ok: true, output: ' Tests  12 passed (12)' })).toBe('lint: passed (npm run lint)');
+    expect(factOf({ name: 'test', run: 'npm test' }, { ok: false, output: '3 passed' })).toBe('test: failed (npm test)');
   });
 });
 
@@ -103,7 +104,7 @@ describe('doneChecked', () => {
     expect(await checked.stop(AGAIN, undefined, { signal: AbortSignal.timeout(1000) })).toEqual({});
     expect(checking.runs).toEqual(['npm run -s test', 'npm run -s test']);
     expect(h.said).toHaveLength(2);
-    expect(h.said[0]).toContain('tests: failed (npm run -s test)');
+    expect(h.said[0]).toContain('test: failed (npm run -s test)');
   });
 
   // A turn stopped by Esc may end unheard (the review of #592): a new turn starts with nothing to test, and may send a
@@ -130,7 +131,7 @@ describe('doneChecked', () => {
     editedIn(checked.heard, 'e1');
     expect(await checked.stop(FIRST, undefined, { signal: AbortSignal.timeout(1000) })).toEqual({});
     expect(h.seen).toHaveLength(1);
-    expect(h.said[0]).toContain('"tests: 3 passed (npm run -s test)" false');
+    expect(h.said[0]).toContain('"test: passed (npm run -s test)" false');
   });
 
   it('costs nothing for a refused edit, a file outside the folder, docs alone, or a turn that ran its tests', async () => {

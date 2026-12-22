@@ -8,7 +8,7 @@
 import { createConnection, type Socket } from 'node:net';
 import { z } from 'zod';
 import { CLIENT, HOST } from '../core/budgets.js';
-import { stampedSchema, type Stamped } from '../core/events.js';
+import { readStamped, stampedSchema, type Stamped } from '../core/events.js';
 import { encode, inbound, lineSplitter } from '../core/rpc.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { logClient, UNKNOWN_TYPE, unappliedLine } from '../core/stalls.js';
@@ -147,6 +147,8 @@ export const readLine = (line: string, to: Reader): void => {
   const event = stampedSchema.safeParse(msg.data.params);
   if (!event.success) {
     unapplied(named.safeParse(msg.data.params).data?.type ?? UNKNOWN_TYPE, oneLine(event.error));
+    // Counted too, so the person is told how much this window cannot show.
+    readStamped(msg.data.params);
     return;
   }
   const ran = attempt(() => {

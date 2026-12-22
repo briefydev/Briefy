@@ -7,7 +7,7 @@ import { endsAt } from '../core/pressure.js';
 import type { EventBus } from '../core/events.js';
 import type { Store } from '../memory/store.js';
 import { kOf } from '../ui/paint/units.js';
-import { listOf, type AdapterId, type AdapterList, type WorkerAdapter } from '../workers/adapter.js';
+import { listOf, RATE_LIMIT, type AdapterId, type AdapterList, type WorkerAdapter } from '../workers/adapter.js';
 import { planWindow } from '../workers/room-refusal.js';
 import { modelCapacity } from '../providers/retry.js';
 import { localMinute } from '../core/time.js';
@@ -22,17 +22,14 @@ export type Quota = {
   /** How long to wait before trying **any** of these adapters, and the one line that says so (P14). `0` when at
    *  least one of them can take work now, which is every ordinary moment. */
   readonly backoff: (ids: readonly AdapterId[], now?: number) => { readonly ms: number; readonly line: string; readonly reset?: number | null };
-  /** A vendor said no to this adapter in words rather than in a signal — a 429, a quota message on a spawn that
-   *  produced nothing. Recorded the same way a signal is, so one backoff holds both (P14). */
+  /** This failure was the adapter's vendor refusing more usage: its API answered 429 (`workers/adapter.ts rateLimited`),
+   *  or the failure opens with a plan CLI's own limit line. Recorded the same way a signal is, so one backoff holds both (P14). */
   readonly refused: (id: AdapterId, error: string, now?: number) => boolean;
   readonly view: () => QuotaView;
   /** Stops hearing the vendors' signals: a body whose boot failed after it was made lets go of the bus (`attach-body.ts`). */
   readonly stop?: () => void;
 };
 
-/** A 429, or a vendor saying in prose that the window is shut. Matched on the wire's own words, never on a
- *  vendor's name (R18): every provider this daemon can reach says one of these. */
-const REFUSAL = /\b(429|rate.?limit(?:ed|ing)?|too many requests|quota (?:exceeded|exhausted)|usage limits?)\b/iu;
 /** `included usage is unavailable` is the native login's admission saying its backend's `ordinaryUsageAllowed:
  *  false` (`native-login.ts stopped`): unread, #2391 and #2397 failed on it instead of waiting for the reset. */
 const WINDOW_REFUSAL = /\b(?:included usage is unavailable|you['’]ve hit your usage limits?)\b/iu;
@@ -49,11 +46,10 @@ const resetIn = (error: string, now: number): number | null => {
   return Number.isFinite(at) && at > now ? at : null;
 };
 
-/** A vendor's words that its window is shut, with the reset they name (`null` when they name none); `null` for any
- *  other error. The one reading `refused` holds an adapter on, also read where no adapter is held: the goal planner,
- *  whose turn runs on the same login (`goal-planning.ts settle`). */
+/** A plan's own line that its window is shut, with the reset it names (`null` when it names none); `null` for any
+ *  other error. No other words are a limit: an API's 429 reaches here as its status, a `worker.quota` on the bus. */
 const windowShut = (error: string, now = Date.now()): { readonly resetsAt: number | null } | null =>
-  modelCapacity(error) || (!REFUSAL.test(error) && !shutWords(error)) ? null : { resetsAt: resetIn(error, now) };
+  shutWords(error) ? { resetsAt: resetIn(error, now) } : null;
 
 /** Keep the same call and route across a temporary usage refusal, before it can become a task outcome. */
 export const retryQuota = async <T>(quota: Quota, adapter: AdapterId, call: {
@@ -116,7 +112,7 @@ const spentSince = (store: Store, adapter: AdapterId, since: number): number => 
 const PERCENT = 100;
 
 /** A vendor's signal, and when it was heard: a no that named no reset ends by that clock. */
-type Heard = QuotaView[string] & { readonly heardAt: number };
+type Heard = QuotaView[string] & { readonly heardAt: number; readonly window: string };
 
 /** The reset an undated refusal may borrow from the last reading: one still ahead — past, it would end the hold as it begins
  *  and the call would be made again at once, over and over — and, for a plan's own words, only a window that said no: an
@@ -144,7 +140,7 @@ export const createQuota = (adapters: AdapterList, store: Store, bus: EventBus):
   // A room's CLI that says it is out of quota, and answers again later, is heard here too (`room-quota.ts`, task row 52).
   const unheard = bus.subscribe((e) => {
     if (e.type !== 'worker.quota' || e.window === API_USAGE_LIMIT) return;
-    signals.set(e.adapter, { status: e.status, utilization: e.utilization, resetsAt: e.resetsAt, heardAt: Date.now() });
+    signals.set(e.adapter, { status: e.status, utilization: e.utilization, resetsAt: e.resetsAt, heardAt: Date.now(), window: e.window });
     // A shut window is a "not yet", not a "no": the task queues behind it rather than failing into it (P14).
     if (e.status === 'rejected') hold(e.adapter, e.resetsAt, Date.now());
     else shut.delete(e.adapter);
@@ -155,6 +151,7 @@ export const createQuota = (adapters: AdapterList, store: Store, bus: EventBus):
     const signal = signals.get(id);
     return signal?.status === 'rejected' && endsAt(signal) <= Date.now() ? undefined : signal;
   };
+  const rateLimitedNow = (id: string): boolean => { const signal = signalOf(id); return signal?.status === 'rejected' && signal.window === RATE_LIMIT; };
   /** Vendor signal when there is one; otherwise our own spend in the metering window, as a share of the context window. */
   const fromSignal = (signal: Heard | undefined): number | null => {
     if (signal === undefined) return null;
@@ -198,7 +195,8 @@ export const createQuota = (adapters: AdapterList, store: Store, bus: EventBus):
       if (modelCapacity(error)) return false;
       if (apiLimits.record(id, error, now) !== null) return true;
       const shutBy = windowShut(error, now);
-      if (shutBy === null) return false;
+      // No line of the plan's: a refusal only where the adapter's API answered 429 and has not answered since.
+      if (shutBy === null) return rateLimitedNow(id);
       hold(id, shutBy.resetsAt ?? borrowed(signals.get(id), error, now), now);
       return true;
     },

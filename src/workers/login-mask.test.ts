@@ -61,6 +61,32 @@ describe('a masked login', () => {
     expect(JSON.stringify(everyLease())).not.toContain(m.placeholder);
   });
 
+  onHost('refuses a call whose path does not parse, and carries the next call', async () => {
+    const { api, m } = await maskedBefore('w-unparsed', { deny: ['/api/oauth/'] });
+    expect(await statuses(m, ['//[', '/v1/messages'])).toEqual([403, 200]);
+    expect(api.seen).toEqual([`Bearer ${REAL}`]);
+  });
+
+  onHost('closes a call it fails on itself, says so once without the failure’s words, and carries the next call', async () => {
+    const api = await upstream();
+    const said: string[] = [];
+    const masks = createLoginMask({ upstream: { host: '127.0.0.1', port: api.port, secure: false }, witness: (c) => { said.push(c.outcome); } });
+    await masks.ready();
+    // A token no header can carry: the onward request throws inside the forwarder.
+    const [broken, sound] = [masks.mask(() => Promise.resolve('two\nlines'), { who: 'w-broken', source: 'a test' }), masks.mask(() => Promise.resolve(REAL), { who: 'w-sound', source: 'a test' })];
+    if (broken === null || sound === null) throw new Error('the forwarder is not listening');
+    const ended = await new Promise<string>((resolve) => {
+      const at = new URL(broken.url);
+      const req = request({ host: at.hostname, port: at.port, path: '/v1/messages', method: 'POST', headers: { authorization: `Bearer ${broken.placeholder}` } }, (res) => { resolve(`answered ${String(res.statusCode)}`); });
+      req.once('error', () => { resolve('closed'); });
+      req.end('{}');
+    });
+    expect(ended).toBe('closed');
+    expect(said).toEqual([expect.stringMatching(/^closed, the forwarder failed on it \([\w ]+\)$/u)]);
+    expect((await call(sound, sound.placeholder)).status).toBe(200);
+    expect(api.seen).toEqual([`Bearer ${REAL}`]);
+  });
+
   onHost('takes only the calls an allow list names', async () => {
     const { m } = await maskedBefore('w-allow', { allow: ['/aiserver.v1.', '/agent.v1.'] });
     expect(await statuses(m, ['/aiserver.v1.DashboardService/GetMe', '/agent.v1.AgentService/Run', '/auth/exchange_user_api_key', '/aiserver.v1./../auth/x'])).toEqual([200, 200, 403, 403]);

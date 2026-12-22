@@ -248,20 +248,35 @@ describe('the pieces the chat lists go out as one goal', () => {
     expect(said.map((s) => [s?.review, s?.plan?.review])).toEqual([['full', undefined], ['full', 'full'], [undefined, undefined]]);
   });
 
-  it.each(['Done means:', '## Done means', 'Done when:', 'Acceptance criteria:'])('keeps numbered checks under %s in one task', async (heading) => {
-    await filedOne(`Fix the filing parser\n${heading}\n1. A task is filed once\n2. Every acceptance check reaches its worker`, (h) => {
+  // What the person typed is the task, whole: a heading, a header, a YAML key or a list is never read out of it as a
+  // done-when or a constraint. Those are the delegate's own fields.
+  it.each([
+    'Fix the filing parser\nDone when:\n1. A task is filed once\n2. Every acceptance check reaches its worker',
+    'Fix the filing parser\n## Done means\n- A task is filed once\nAcceptance criteria:\n* every check reaches its worker',
+    'Fix the client so it sends these headers:\nAccept: application/json\nContent-Type: application/json\nthen retry on 500',
+    'Put this in ci.yml:\ntasks:\n  - name: build\n    run: make\nconstraints:\n  - os: linux\ngoal: ship',
+    'Add a cookie banner\nAccept\nReject\nbuttons, side by side',
+    'In the solver module\nconstraints: are stored in a Set, change it to a Map\nand update the tests',
+    'Write this:\n\n    goal: 1\n\tall:\r\n    constraints: none\n\nand test it',
+  ])('files a typed brief of several lines as one task, whole: %j', async (typed) => {
+    await filedOne(typed, (h) => {
       const rows = h.store.tasks();
       if (!rows.ok) throw rows.error;
       expect(rows.value).toHaveLength(1);
-      expect(parseBriefLine(rows.value[0]?.brief ?? '')).toMatchObject({
-        task: 'Fix the filing parser',
-        doneWhen: ['A task is filed once', 'Every acceptance check reaches its worker'],
-      });
-      expect(h.seen.find((e) => e.type === 'task.created')).toMatchObject({
-        brief: rows.value[0]?.brief,
-        compiled: { task: 'Fix the filing parser', doneWhen: ['A task is filed once', 'Every acceptance check reaches its worker'] },
-      });
+      expect(parseBriefLine(rows.value[0]?.brief ?? '')).toEqual({ task: typed, constraints: [], doneWhen: [] });
+      expect(h.seen.find((e) => e.type === 'task.created')).toMatchObject({ brief: rows.value[0]?.brief, compiled: { task: typed, constraints: [], doneWhen: [] } });
     });
+  });
+
+  it('files the delegate’s fields as the done-when and constraints, each as given, beside a task kept whole', async () => {
+    const h = bootHarness();
+    const { file, restore } = parkedFiling(h);
+    const task = 'Send the request with:\nAccept: text/html';
+    try {
+      await delegate.invoke({ task, doneWhen: ['* matches every path', '1. the body is printed'], constraints: ['Goal: 2-1 stays in the ticker'] }, { ...toolCtx(process.cwd(), h), turnLine: task, file });
+      const rows = h.store.tasks();
+      expect(parseBriefLine(rows.ok ? rows.value[0]?.brief ?? '' : '')).toEqual({ task, doneWhen: ['* matches every path', '1. the body is printed'], constraints: ['Goal: 2-1 stays in the ticker'] });
+    } finally { restore(); }
   });
 
   // The owner's plan, wave 4: a call that names no mode files implement, whatever its words say, and its brief is the

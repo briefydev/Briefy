@@ -29,6 +29,7 @@ import type { HintItem, StatusLine } from '../status.js';
 import { contextPercent, levelOf, type Level } from '../usage.js';
 import { WHOLE } from '../../core/meter.js';
 import { GLYPH } from '../../core/glyphs.js';
+import { forWord } from '../../core/schema.js';
 
 /** Which word of the bar the pointer is on: the dial, the hint (only one of the two is ever on the row at a time —
  *  `status.ts` allows one standing hint), and the gauge with the plan's word before it, which opens the card of what the
@@ -167,7 +168,7 @@ const PILL: Readonly<Record<UpdateShown['kind'], { readonly mark: string; readon
   agents: { mark: GLYPH.take, ink: 't2', surface: 'chip' },
 };
 const pillOf = (u: UpdateShown): Cell => {
-  const look = PILL[u.kind];
+  const look = forWord(PILL, u.kind, PILL.agents);
   const cell: Cell = { ...c(look.ink, ` ${look.mark} ${pillWords(u)} `), surface: look.surface };
   return look.loud === true ? bold(cell) : cell;
 };

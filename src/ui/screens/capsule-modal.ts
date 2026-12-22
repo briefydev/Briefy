@@ -6,6 +6,7 @@
 // the panel grows down out of the bar and back into it on the motion clock (`motion.ts`, seven frames), eased out both
 // ways — most of the way in the first frames, the last row landing softly; the status line rides the glass's foot.
 // Motion off — the developer's word, a screen reader, ASCII — every frame is the settled one.
+import { OWN_EFFORT } from '../../harness/effort.js';
 import { iconCell } from '../paint/icons.js';
 import { bold, c, widthOf, type Cell } from '../paint/model.js';
 import { clipWords, takeCells } from '../paint/lay.js';
@@ -146,8 +147,9 @@ const briefyStatus = (f: FrameInput, pick: NewPick): readonly Part[] => {
   if (!briefyReady(f.fronts)) return [part('overlay1', 'does it for you · '), part('accent', 'needs a key ›', 'enter')];
   const name = briefyModel(f, pick);
   const model = barRows(pick, f.fronts).includes('model') ? [choice('model', name, lit(pick, 'model'))] : name === '' ? [] : [[part('subtext0', name)]];
+  // No effort chosen here is nothing to say: the CLI keeps its own.
   const effort = f.extra.settings?.effort ?? '';
-  return joinedBy([...model, ...(effort === '' ? [] : [[part('overlay1', effort)]]), [part('overlay1', MERGES[f.ui.profile])]]);
+  return joinedBy([...model, ...(effort === '' || effort === OWN_EFFORT ? [] : [[part('overlay1', effort)]]), [part('overlay1', MERGES[f.ui.profile])]]);
 };
 
 /** An agent's status: its model and effort to change, then where it works and how its work comes back — agents never

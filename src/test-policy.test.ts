@@ -1,8 +1,12 @@
 // The repo's own test policy (AGENTS.md "Tests and evals", the owner, 2026-10-20), held by the compiler's reading of
 // every test file rather than by review. A test that needs a server or another program is `onHost`; a test that
-// only listens on and connects to a Unix socket is `onSocket` (`workers/jail-fixture.ts`).
-import { readFileSync } from 'node:fs';
+// only listens on and connects to a Unix socket is `onSocket` (`workers/jail-fixture.ts`). No test is committed run
+// alone or switched off: one is left out only on a fact about the machine, by `skipIf`/`runIf` as the file loads or
+// by `needs`, which says what is missing in the run's own output.
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, normalize } from 'node:path';
 import ts from 'typescript';
+import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
 import { type EvalHead, headerOf, policyBreaks } from './test-policy.js';
 
@@ -255,6 +259,13 @@ const unhosted = (file: string, text: string): readonly string[] => {
 
 const MAY_START = /createServer|createSecureServer|child_process/u;
 
+/** What a rule refuses in every test file here; a file is parsed only where the rule's filter finds a line for it. */
+const scanned = (may: RegExp, rule: (file: string, text: string) => readonly string[]): readonly string[] =>
+  ts.sys.readDirectory('src', ['.ts', '.tsx']).filter((f) => /\.test\.tsx?$/u.test(f)).flatMap((f) => {
+    const text = readFileSync(f, 'utf8');
+    return may.test(text) ? rule(f, text) : [];
+  });
+
 describe('a server or program test needs onHost, or onSocket for only a Unix socket (AGENTS.md)', () => {
   it('refuses a fresh one: a server in a case, a program in a hook, a helper a case calls, one the file starts as it loads', () => {
     const fresh = [
@@ -333,8 +344,321 @@ describe('a server or program test needs onHost, or onSocket for only a Unix soc
 
   // A scan of every test file, near-picked for each changed one: 28 s under load at 23:18 on 2026-10-27.
   it('holds every test file here', { timeout: 120_000 }, () => {
-    const tests = ts.sys.readDirectory('src', ['.ts', '.tsx']).filter((f) => /\.test\.tsx?$/u.test(f));
-    expect(tests.flatMap((f) => { const text = readFileSync(f, 'utf8'); return MAY_START.test(text) ? unhosted(f, text) : []; })).toEqual([]);
+    expect(scanned(MAY_START, unhosted)).toEqual([]);
+  });
+});
+
+/** How vitest runs a test alone or leaves it out, as a member of a builder or as an option of its call. */
+const OFF: ReadonlySet<string> = new Set(['only', 'skip', 'todo']);
+const CONDITIONAL: ReadonlySet<string> = new Set(['skipIf', 'runIf']);
+/** What vitest builds tests and suites with, by the names it exports them under. */
+const BUILDERS: ReadonlySet<string> = new Set([...CASES, 'describe', 'suite', 'bench']);
+/** A test helper's module: where a builder with a condition already on it comes from, and the one skip that says why. */
+const FIXTURE = /(?:^|[/-])fixture\.js$/u;
+const NEEDS = 'needs';
+/** Lines worth parsing a file for: a member, a quoted key, an option or a binding of one of the words, or the helper
+ *  called or imported. It only saves the parse of files with none; the cases below hold it to what the parse refuses. */
+const MAY_SWITCH_OFF = /\.\s*(?:only|skip|todo|skipIf|runIf)\b|\[\s*['"`](?:only|skip|todo|skipIf|runIf)\b|\b(?:only|skip|todo)\b['"`]?\s*[:=}),(]|\bneeds\s*(?:[,}(]|as\b)/u;
+
+/** The names a test file builds tests with: vitest's builders, `onHost` and `onSocket`, and a name bound to one;
+ *  `lent` are the names a fixture module lends it, and `needs` the helper however it was imported. */
+type Names = { readonly builders: ReadonlySet<string>; readonly lent: ReadonlySet<string>; readonly needs: ReadonlySet<string> };
+/** The name a declaration binds to a builder: `const each = it.each([1])`. */
+const boundTo = (d: ts.VariableDeclaration, builders: ReadonlySet<string>): string | null =>
+  ts.isIdentifier(d.name) && d.initializer !== undefined && builders.has(rootOf(d.initializer) ?? '') ? d.name.text : null;
+
+const namesOf = (r: Reading): Names => {
+  const imported = r.source.statements.filter(ts.isImportDeclaration).flatMap((s) => {
+    const from = ts.isStringLiteral(s.moduleSpecifier) ? s.moduleSpecifier.text : '';
+    return (s.importClause === undefined ? [] : namedIn(s.importClause)).map((e) => ({ from, as: exportedAs(e), name: e.name.text }));
+  });
+  const named = (keep: (i: { readonly from: string; readonly as: string }) => boolean): Set<string> => new Set(imported.filter(keep).map((i) => i.name));
+  const builders = new Set([...r.hosts, ...r.sockets, ...named((i) => i.from === 'vitest' && BUILDERS.has(i.as))]);
+  // A name bound to a builder is one too, and so is a name bound to that.
+  for (let before = -1; before !== builders.size; ) {
+    before = builders.size;
+    for (const name of r.nodes.filter(ts.isVariableDeclaration).map((d) => boundTo(d, builders))) if (name !== null) builders.add(name);
+  }
+  return { builders, lent: named((i) => FIXTURE.test(i.from) && i.as !== NEEDS), needs: named((i) => FIXTURE.test(i.from) && i.as === NEEDS) };
+};
+
+/** A name an expression reads, as opposed to the member it takes off one. */
+const reads = (n: ts.Node): n is ts.Identifier => ts.isIdentifier(n) && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n);
+
+/** Whether an expression reads nothing about the machine: no name in it but ones this file binds to such an
+ *  expression — `skipIf(true)`, `runIf(OFF)` under `const OFF = false`. A skip on one is a `.skip` spelled longer. */
+const readsNothing = (e: ts.Node | undefined, seen: Set<ts.Node> = new Set()): boolean => {
+  if (e === undefined) return true;
+  const constant = (n: ts.Identifier): boolean => {
+    const d = n.text === 'undefined' ? undefined : bindingOf(n, n.text);
+    if (d === undefined) return n.text === 'undefined';
+    if (!ts.isVariableDeclaration(d) || seen.has(d)) return false;
+    seen.add(d);
+    return readsNothing(d.initializer, seen);
+  };
+  return [e, ...descendants(e)].filter(reads).every(constant);
+};
+
+/** The member a call or an access names: `it.skip`, `it['skip']`. */
+const memberOf = (n: ts.Node): { readonly on: ts.Expression; readonly name: string } | null => {
+  if (ts.isPropertyAccessExpression(n)) return { on: n.expression, name: n.name.text };
+  return ts.isElementAccessExpression(n) && ts.isStringLiteralLike(n.argumentExpression) ? { on: n.expression, name: n.argumentExpression.text } : null;
+};
+
+const keyOf = (p: ts.ObjectLiteralElementLike | ts.BindingElement): string => {
+  const name = ts.isBindingElement(p) ? (p.propertyName ?? p.name) : p.name;
+  return name !== undefined && (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) ? name.text : '';
+};
+
+/** The member taken off a builder or off a name a fixture lends. */
+const builderMember = (n: ts.Node, names: Names): string | null => {
+  const member = memberOf(n);
+  const root = member === null ? '' : rootOf(member.on) ?? '';
+  return names.builders.has(root) || names.lent.has(root) ? member?.name ?? null : null;
+};
+
+/** A member that runs a test alone or leaves it out; and a `skipIf` or `runIf` whose condition reads nothing. */
+const offMember = (n: ts.Node, names: Names): string | null => {
+  const member = builderMember(n, names);
+  if (member === null) return null;
+  if (OFF.has(member)) return `.${member}`;
+  const call = n.parent;
+  const conditional = CONDITIONAL.has(member) && ts.isCallExpression(call) && call.expression === n;
+  return conditional && readsNothing(call.arguments[0]) ? `.${member} on a condition that reads nothing` : null;
+};
+
+/** `it('…', { skip: true }, …)`: the same three as an option of a builder's call. */
+const offOptions = (n: ts.Node, names: Names): readonly string[] => {
+  if (!ts.isCallExpression(n) || !names.builders.has(rootOf(n.expression) ?? '')) return [];
+  return n.arguments.filter(ts.isObjectLiteralExpression).flatMap((o) => o.properties.map(keyOf)).filter((k) => OFF.has(k)).map((k) => `{ ${k} }`);
+};
+
+/** The callback a node is the first parameter of. */
+const callbackOf = (n: ts.Node): ts.ArrowFunction | ts.FunctionExpression | null => {
+  if (!ts.isParameter(n)) return null;
+  const fn = n.parent;
+  return (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) && fn.parameters[0] === n ? fn : null;
+};
+
+/** The function a parameter is the context of: the first one of a callback a builder or a hook was handed. */
+const contextOf = (n: ts.Node, names: Names): ts.ArrowFunction | ts.FunctionExpression | null => {
+  const fn = callbackOf(n);
+  const call = fn?.parent;
+  const root = call !== undefined && ts.isCallExpression(call) ? rootOf(call.expression) ?? '' : '';
+  return fn !== null && (names.builders.has(root) || HOOKS.has(root)) ? fn : null;
+};
+
+/** A case's own skip, taken off its context — `ctx.skip()`, `({ skip })` — in place of the helper that says why. */
+const offContext = (n: ts.Node, names: Names): string | null => {
+  const fn = contextOf(n, names);
+  if (fn === null) return null;
+  const [param] = fn.parameters;
+  if (param === undefined) return null;
+  const skips = (d: ts.Node): boolean => {
+    const m = memberOf(d);
+    return m?.name === 'skip' && ts.isIdentifier(m.on) && bindingOf(m.on, m.on.text) === param;
+  };
+  const taken = ts.isObjectBindingPattern(param.name) ? param.name.elements.some((e) => keyOf(e) === 'skip') : descendants(fn.body).some(skips);
+  return taken ? 'a skip taken off the context' : null;
+};
+
+/** What a fact of the helper's is named by, and what it reads: `'a Keychain': unlocked`, or `{ darwin }`. */
+const factOf = (p: ts.ObjectLiteralElementLike): { readonly words: string | null; readonly value: ts.Node } | null => {
+  if (ts.isShorthandPropertyAssignment(p)) return { words: p.name.text, value: p.name };
+  if (!ts.isPropertyAssignment(p)) return null;
+  // A computed name is words made as the case runs; the helper itself refuses an empty one.
+  return { words: ts.isComputedPropertyName(p.name) ? null : keyOf(p), value: p.initializer };
+};
+
+/** The helper's own call with no words to say, or on a fact that reads nothing. */
+const offNeeds = (n: ts.Node, names: Names): string | null => {
+  if (!ts.isCallExpression(n) || !ts.isIdentifier(n.expression) || !names.needs.has(n.expression.text)) return null;
+  const given = n.arguments[1];
+  const facts = given !== undefined && ts.isObjectLiteralExpression(given) ? given.properties.map(factOf) : [];
+  if (facts.length === 0 || facts.some((f) => f === null || f.words?.trim() === '')) return 'needs with no words for what is missing';
+  return facts.some((f) => f !== null && readsNothing(f.value)) ? 'needs on a fact that reads nothing' : null;
+};
+
+/** Each place a test file runs a test alone or leaves one out with no reason a run can say, as `file:line what`. */
+const switchedOff = (file: string, text: string): readonly string[] => {
+  const r = read(file, text);
+  const names = namesOf(r);
+  const at = (n: ts.Node): string => `${file}:${String(r.source.getLineAndCharacterOfPosition(n.getStart(r.source)).line + 1)}`;
+  return r.nodes.flatMap((n) => [offMember(n, names), ...offOptions(n, names), offContext(n, names), offNeeds(n, names)].filter((what) => what !== null).map((what) => `${at(n)} ${what}`));
+};
+
+/** What the parse refuses in a case's source, each on a line the scan's filter would have had the file parsed for;
+ *  the helper under another name is found by the line that imports it. */
+const refusedIn = (file: string, text: string): readonly string[] => {
+  const refused = switchedOff(file, text);
+  const lines = text.split('\n');
+  const helper = lines.find((l) => l.startsWith('import ') && l.includes(NEEDS)) ?? '';
+  expect(refused.filter((r) => !MAY_SWITCH_OFF.test(r.includes(' needs ') ? helper : lines[Number(/:(\d+) /u.exec(r)?.[1]) - 1] ?? ''))).toEqual([]);
+  return refused;
+};
+
+describe('a test is never run alone, and one left out says what the machine lacks (AGENTS.md)', () => {
+  it('holds every test file here', { timeout: 120_000 }, () => {
+    expect(scanned(MAY_SWITCH_OFF, switchedOff), 'a test is left out only on a fact about the machine: skipIf/runIf as the file loads, or needs() from workers/jail-fixture.ts').toEqual([]);
+  });
+
+  it('refuses .only, .skip and .todo as a member, a quoted key or an option, on a builder, an alias or a fixture’s', () => {
+    const off = [
+      "import { describe, it, test as spec, bench } from 'vitest';",
+      "import { onHost, hostOnly } from './jail-fixture.js';",
+      "it.only('a', () => {});",
+      "describe.skip('b', () => { it('c', () => {}); });",
+      "spec.todo('d');",
+      "it['skip']('e', () => {});",
+      "(process.platform === 'darwin' ? onHost : it.skip)('f', () => {});",
+      "const each = it.each([1]);",
+      "each.only('g', () => {});",
+      "hostOnly.skip('h', () => {});",
+      "it('i', { skip: true }, () => {});",
+      "describe('j', { 'only': true }, () => {});",
+      "bench.todo('k');",
+      "it.concurrent.only('l', () => {});",
+      "it('m', { todo() { return true; } }, () => {});",
+    ].join('\n');
+    expect(refusedIn('off.test.ts', off)).toEqual([
+      'off.test.ts:3 .only', 'off.test.ts:4 .skip', 'off.test.ts:5 .todo', 'off.test.ts:6 .skip', 'off.test.ts:7 .skip', 'off.test.ts:9 .only',
+      'off.test.ts:10 .skip', 'off.test.ts:11 { skip }', 'off.test.ts:12 { only }', 'off.test.ts:13 .todo', 'off.test.ts:14 .only', 'off.test.ts:15 { todo }',
+    ]);
+  });
+
+  it('refuses a condition that reads nothing, a skip taken off the context, and the helper with no words or no fact', () => {
+    const disguised = [
+      "import { beforeEach, describe, it } from 'vitest';",
+      "import { needs as lacks, onHost } from './jail-fixture.js';",
+      'const OFF = true;',
+      'const never = (): boolean => false;',
+      "it.skipIf(true)('a', () => {});",
+      "describe.runIf(!OFF)('b', () => {});",
+      "onHost.runIf(never())('c', () => {});",
+      "it.runIf(undefined)('d', () => {});",
+      "it('e', (ctx) => { ctx.skip(); });",
+      "onHost('f', async ({ skip }) => { skip(); });",
+      "it('g', ({ skip: leave }) => { leave(); });",
+      "beforeEach((ctx) => { ctx['skip']('later'); });",
+      "it('h', (ctx) => { lacks(ctx, { ' ': process.platform === 'darwin' }); });",
+      "it('i', (ctx) => { lacks(ctx, { 'a thing': process.arch === 'arm64', 'another': !OFF }); });",
+      "it['runIf'](false)('j', () => {});",
+      "it('k', ({ skip = () => {} }) => { skip(); });",
+      "it('l', (ctx) => { lacks(ctx, {}); });",
+      "it('m', (ctx) => { lacks(ctx, { ...facts }); });",
+      "it('n', (ctx) => { lacks(ctx, facts); });",
+      "it('o', (ctx) => { const OFF = false; lacks(ctx, { OFF }); });",
+    ].join('\n');
+    expect(refusedIn('disguised.test.ts', disguised)).toEqual([
+      'disguised.test.ts:5 .skipIf on a condition that reads nothing', 'disguised.test.ts:6 .runIf on a condition that reads nothing',
+      'disguised.test.ts:7 .runIf on a condition that reads nothing', 'disguised.test.ts:8 .runIf on a condition that reads nothing',
+      'disguised.test.ts:9 a skip taken off the context', 'disguised.test.ts:10 a skip taken off the context', 'disguised.test.ts:11 a skip taken off the context',
+      'disguised.test.ts:12 a skip taken off the context', 'disguised.test.ts:13 needs with no words for what is missing', 'disguised.test.ts:14 needs on a fact that reads nothing',
+      'disguised.test.ts:15 .runIf on a condition that reads nothing', 'disguised.test.ts:16 a skip taken off the context',
+      'disguised.test.ts:17 needs with no words for what is missing', 'disguised.test.ts:18 needs with no words for what is missing',
+      'disguised.test.ts:19 needs with no words for what is missing', 'disguised.test.ts:20 needs on a fact that reads nothing',
+    ]);
+  });
+
+  it('lets through a condition on the machine, the helper with its words and a fact, and the same words on anything else', () => {
+    const kept = [
+      "import { describe, expect, it } from 'vitest';",
+      "import { existsSync } from 'node:fs';",
+      "import { insideJail, needs, onHost } from './jail-fixture.js';",
+      "import { startTips } from './first-tips.js';",
+      "const darwin = process.platform === 'darwin';",
+      "const has = (tool: string): boolean => existsSync(`/usr/bin/${tool}`);",
+      "it.runIf(darwin)('a', () => {});",
+      "describe.skipIf(insideJail() || !has('ffmpeg'))('b', () => { it('c', () => {}); });",
+      "it.runIf(process.platform === 'darwin' && !insideJail())('d', () => {});",
+      "const hostOnly = describe.skipIf(insideJail());",
+      "hostOnly('e', () => {});",
+      "onHost('f', async (ctx) => { needs(ctx, { 'an unlocked Keychain': await unlocked() }); });",
+      "it('g', (ctx) => { const { arch } = process; needs(ctx, { arch: arch === 'arm64', [`Codex ${VERSION}`]: CI || found() }); expect(ctx.task.name).toBe('g'); });",
+      "it('h', () => { const d = { skip: (ms: number) => ms, only: 1 }; d.skip(5); expect(d).toEqual({ skip: d.skip, only: 1 }); });",
+      "it('i', () => { startTips({ skip: () => false }); expect(['tour.skip']).toHaveLength(1); });",
+      "it.each([{ only: true, todo: 'x' }])('j', (row) => { expect(row.only).toBe(true); });",
+      "it('k', { timeout: 5 }, () => {});",
+    ].join('\n');
+    expect(refusedIn('kept.test.ts', kept)).toEqual([]);
+  });
+});
+
+/** **Git as a folder stands is for the developer's own folder.** These run git wherever they are pointed, reading that
+ *  folder's own `.git` and config: the two shared runners, the name one is exported again by, and any process whose
+ *  program is `git`. A tree a worker writes is read through `daemonGit` (`workers/daemon-git.ts`) or inside its jail. */
+const PLAIN_RUNNERS: ReadonlyMap<string, string> = new Map([['src/core/git-output.ts', 'git'], ['src/workers/worktree.ts', 'gitIn'], ['src/harness/results.ts', 'git']]);
+/** Where each file's count is written: beside the door, in the one folder whose files may name a vendor, as file names do. */
+const PLAIN_GIT = 'src/workers/plain-git.json';
+const plainCounts = z.record(z.string(), z.number().int().positive());
+
+/** The module a relative import names, as a source path. */
+const importedFile = (from: string, spec: string): string => normalize(join(dirname(from), spec)).replace(/\.js$/u, '.ts');
+
+/** The names a file binds to a plain runner. */
+const plainNames = (source: ts.SourceFile): ReadonlySet<string> =>
+  new Set(source.statements.filter(ts.isImportDeclaration).flatMap((s) => {
+    const runner = ts.isStringLiteral(s.moduleSpecifier) ? PLAIN_RUNNERS.get(importedFile(source.fileName, s.moduleSpecifier.text)) : undefined;
+    return runner === undefined || s.importClause === undefined ? [] : namedIn(s.importClause).filter((e) => !e.isTypeOnly && exportedAs(e) === runner).map((e) => e.name.text);
+  }));
+
+/** A name read as a value: not the member of something else, a key, or its own import. */
+const readAsValue = (n: ts.Identifier): boolean => {
+  const p = n.parent;
+  if (ts.isImportSpecifier(p) || (ts.isPropertyAccessExpression(p) && p.name === n)) return false;
+  return !((ts.isPropertyAssignment(p) || ts.isPropertySignature(p) || ts.isBindingElement(p)) && p.name === n && !ts.isShorthandPropertyAssignment(p));
+};
+
+/** A process started by name whose program is `git`. */
+const startsGit = (n: ts.Node): boolean => {
+  if (!ts.isCallExpression(n) || !ts.isIdentifier(n.expression)) return false;
+  const program = n.arguments[0];
+  return program !== undefined && ts.isStringLiteralLike(program) && program.text === 'git';
+};
+
+/** Whether a name at `n` is the file's own top-level one, or one it imports: no scope nearer than the file declares it. */
+const filesOwn = (n: ts.Identifier): boolean => {
+  const d = bindingOf(n, n.text);
+  return d === undefined || (d !== n.parent && ts.isSourceFile(d.parent.parent.parent));
+};
+
+/** How many times a file uses git as a folder stands: each use of a plain runner — one it imports, or its own where it
+ *  is the file that makes one — and each `git` it starts itself. */
+const plainGitIn = (file: string, text: string): number => {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const names = new Set([...plainNames(source), ...[PLAIN_RUNNERS.get(file)].filter((made) => made !== undefined)]);
+  return descendants(source).filter((n) => startsGit(n) || (ts.isIdentifier(n) && names.has(n.text) && readAsValue(n) && filesOwn(n))).length;
+};
+
+/** Product files: not a test, a test's fixture, or an eval, which make repos of their own to run in. */
+const PRODUCT = (file: string): boolean => /\.tsx?$/u.test(file) && !/(?:\.test\.tsx?|fixture\.ts)$/u.test(file) && !file.startsWith('src/evals/');
+
+describe('git in a tree a worker writes goes through daemonGit (workers/daemon-git.ts)', () => {
+  it('counts a use of a plain runner and a git started by name, and nothing that only shares the name', () => {
+    const uses = [
+      "import { git, saidBy } from './git-output.js';",
+      "import { daemonGit } from '../workers/daemon-git.js';",
+      "const a = await git(repo, ['status']);",
+      'const b = cut(git, repo);',
+      "const c = await execOff('git', ['-C', dir, 'status']);",
+      "const d = await daemonGit(dir, ['status']);",
+      'const e = (git: Runner) => git(dir, []);',
+      "const f = { git: 1 }.git + jail.wrap('git', []).args.length;",
+    ].join('\n');
+    expect(plainGitIn('src/core/a.ts', uses)).toBe(3);
+    expect(plainGitIn('src/harness/a.ts', "import { gitIn } from '../workers/worktree.js';\nexport { gitIn };\nvoid gitIn(at, []);")).toBe(2);
+    expect(plainGitIn('src/harness/a.ts', "import { git } from './throwaway.js';\nvoid git(at, []);")).toBe(0);
+    // The file that makes a runner: its own uses of it count, its declaration does not.
+    expect(plainGitIn('src/workers/worktree.ts', "export const gitIn = (repo: string) => execOff('git', ['-C', repo]);\nconst a = gitIn(at);")).toBe(2);
+  });
+
+  it('holds every product file to its count: a new use is a tree to vouch for, or a call to move behind daemonGit', { timeout: 120_000 }, () => {
+    const now = Object.fromEntries(ts.sys.readDirectory('src', ['.ts', '.tsx']).filter(PRODUCT).map((f) => [f, readFileSync(f, 'utf8')] as const).filter(([, text]) => text.includes('git')).map(([f, text]) => [f, plainGitIn(f, text)] as const).filter(([, n]) => n > 0));
+    const kept = plainCounts.parse(JSON.parse(readFileSync(PLAIN_GIT, 'utf8')));
+    const differing = (keep: (n: number, k: number) => boolean): readonly string[] =>
+      [...new Set([...Object.keys(now), ...Object.keys(kept)])].sort().flatMap((f) => (keep(now[f] ?? 0, kept[f] ?? 0) ? [`${f}: ${String(now[f] ?? 0)} (${PLAIN_GIT} says ${String(kept[f] ?? 0)})`] : []));
+    expect(differing((n, k) => n > k), 'git run as a folder stands: where a worker can write that folder, use daemonGit or run it inside the jail; where it is the developer’s own, write the new count').toEqual([]);
+    expect(differing((n, k) => n < k), 'fewer than the count says: write the new count there').toEqual([]);
   });
 });
 
@@ -398,5 +722,148 @@ describe('the test policy', () => {
     expect(headerOf(`${FLOW}\nimport x from 'y';\n// later`)).toBe(FLOW);
     const late = headerOf(`// E9 — what it gates.\nimport x from 'y';\n// User flow: too late.`);
     expect(policyBreaks(script(['e9']), CI, [{ name: 'e9', header: late }])).toEqual(['src/evals/e9 has no "// User flow:" line in its header (a CI eval)']);
+  });
+});
+
+// Never truncate silently (AGENTS.md). `src/clients` is the doors to readers outside Briefy — Telegram, Slack, an MCP
+// host, a script on `briefy say` — so a text or a list cut there to a length fixed in the code leaves the process short
+// with nobody told. Such a cut goes through `core/fit.ts`, which says what was left out or sends every part. A cut at
+// a place found in the text itself (`line.slice(0, at)`) is reading, not shortening, and is let through.
+const CUTTERS: ReadonlySet<string> = new Set(['slice', 'substring', 'substr']);
+
+/** The name a declaration gives a fixed number or a table of them, `as const` or not. */
+const fixedName = (d: ts.VariableDeclaration): readonly string[] => {
+  const made = d.initializer !== undefined && ts.isAsExpression(d.initializer) ? d.initializer.expression : d.initializer;
+  return ts.isIdentifier(d.name) && made !== undefined && (ts.isNumericLiteral(made) || ts.isObjectLiteralExpression(made)) ? [d.name.text] : [];
+};
+
+/** The module's own names for a fixed number or a table of them, and every name it imports. */
+const fixedNames = (source: ts.SourceFile): ReadonlySet<string> => new Set([
+  ...source.statements.filter(ts.isImportDeclaration).flatMap((s) => (s.importClause === undefined ? [] : namedIn(s.importClause).map((e) => e.name.text))),
+  ...source.statements.filter(ts.isVariableStatement).filter((s) => (s.declarationList.flags & ts.NodeFlags.Const) !== 0).flatMap((s) => s.declarationList.declarations.flatMap(fixedName)),
+]);
+
+/** Whether a length was fixed when the code was written: a number, a constant of the module, or a field of a table. */
+const fixedLength = (e: ts.Expression, fixed: ReadonlySet<string>): boolean =>
+  ts.isNumericLiteral(e) || (ts.isIdentifier(e) && fixed.has(e.text)) || (ts.isPropertyAccessExpression(e) && ts.isIdentifier(e.expression) && fixed.has(e.expression.text));
+
+/** `x.slice(0, N)`, `x.substring(0, N)`, `x.substr(0, N)` and `x.slice(-N)` with a fixed `N`: the head or the tail of
+ *  a text or a list, kept to a length the code chose. */
+const tailKept = (only: ts.Expression, fixed: ReadonlySet<string>): boolean =>
+  ts.isPrefixUnaryExpression(only) && only.operator === ts.SyntaxKind.MinusToken && fixedLength(only.operand, fixed);
+const fixedCut = (n: ts.Node, fixed: ReadonlySet<string>): boolean => {
+  if (!ts.isCallExpression(n) || !ts.isPropertyAccessExpression(n.expression) || !CUTTERS.has(n.expression.name.text)) return false;
+  const [first, second] = n.arguments;
+  if (first === undefined) return false;
+  return second === undefined ? n.expression.name.text === 'slice' && tailKept(first, fixed) : ts.isNumericLiteral(first) && first.text === '0' && fixedLength(second, fixed);
+};
+
+const silentCuts = (file: string, text: string): readonly string[] => {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const fixed = fixedNames(source);
+  return descendants(source).filter((n) => fixedCut(n, fixed)).map((n) => `${file}:${String(source.getLineAndCharacterOfPosition(n.getStart()).line + 1)}: ${n.getText()} cuts to a fixed length — go through core/fit.ts, which says what was left out (fitted, pageOf, firstOf) or sends every part (partsOf)`);
+};
+
+describe('a door to an outside reader cuts nothing to a fixed length on its own (AGENTS.md: never truncate silently)', () => {
+  it('refuses a text or a list kept to a constant, a number, a table\'s field or an imported budget — its head or its tail', () => {
+    const cut = [
+      "import { GOAL, CAP } from '../core/budgets.js';",
+      'const MAX_TEXT = 3500;',
+      'const LIMITS = { rows: 30 } as const;',
+      'export const a = (text: string): string => text.slice(0, MAX_TEXT);',
+      'export const b = (text: string): string => text.substring(0, 200);',
+      'export const c = (rows: readonly string[]): readonly string[] => rows.slice(-LIMITS.rows);',
+      'export const d = (text: string): string => text.substr(0, GOAL.textChars);',
+      'export const e = (text: string): string => `${text.slice(0, CAP)}…`;',
+    ].join('\n');
+    expect(silentCuts('src/clients/door.ts', cut).map((line) => line.split(' cuts to')[0])).toEqual([
+      'src/clients/door.ts:4: text.slice(0, MAX_TEXT)', 'src/clients/door.ts:5: text.substring(0, 200)', 'src/clients/door.ts:6: rows.slice(-LIMITS.rows)', 'src/clients/door.ts:7: text.substr(0, GOAL.textChars)', 'src/clients/door.ts:8: text.slice(0, CAP)',
+    ]);
+  });
+
+  it('lets through the shared helper, a cut at a place found in the text, and a text with its last character taken off', () => {
+    const held = [
+      "import { fitted, pageOf, partsOf } from '../core/fit.js';",
+      'const MAX_TEXT = 4096;',
+      'export const a = (text: string): readonly string[] => partsOf(text, MAX_TEXT);',
+      "export const b = (text: string): string => fitted(text, MAX_TEXT, () => 'the rest is in Briefy');",
+      'export const c = (rows: readonly string[], from: number): unknown => pageOf(rows, from, 30);',
+      "export const d = (data: string): string => data.slice(0, data.indexOf('|'));",
+      'export const e = (line: string, at: number): string => line.slice(0, at);',
+      'export const f = (typed: string): string => typed.slice(0, -1);',
+      'export const g = (args: readonly string[]): readonly string[] => args.slice(2);',
+    ].join('\n');
+    expect(silentCuts('src/clients/door.ts', held)).toEqual([]);
+  });
+
+  it('holds every door in src/clients', () => {
+    const doors = ts.sys.readDirectory('src/clients', ['.ts', '.tsx']).filter((f) => !/\.test\.tsx?$/u.test(f));
+    expect(doors.length).toBeGreaterThan(0);
+    expect(doors.flatMap((f) => silentCuts(f, readFileSync(f, 'utf8')))).toEqual([]);
+  });
+});
+
+// A file written in place is half a file to whoever reads it mid-write, and to the next start after a crash or a full
+// disk. Product code writes a file it will read again through `core/paths.ts` (`writeOwnerOnly`, `writeWhole`), which
+// replaces it whole. Every other write is counted here, file by file, against `direct-writes.json` (the worker adapters'
+// folder keeps its own, as only its file names may name a vendor): a count that rises
+// fails, and one that falls fails until it is written there, so a write taken out is never taken back. A write that
+// only ever makes a new file (`flag: 'wx'`) writes over nothing, and is not counted.
+const FS_MODULES: ReadonlySet<string> = new Set(['fs', 'fs/promises']);
+const WRITERS: ReadonlySet<string> = new Set(['writeFile', 'writeFileSync']);
+
+/** Whether a call's options are an object literal that makes a new file or fails: `{ flag: 'wx' }`. */
+const makesNew = (call: ts.CallExpression): boolean =>
+  call.arguments.some((a) => ts.isObjectLiteralExpression(a) && a.properties.some((p) => ts.isPropertyAssignment(p) && p.name.getText() === 'flag' && ts.isStringLiteral(p.initializer) && p.initializer.text === 'wx'));
+
+/** The names a file binds to the file system's writers: each writer it imports, and each module it imports whole. */
+const writerNames = (source: ts.SourceFile): { readonly named: ReadonlySet<string>; readonly spaces: ReadonlySet<string> } => {
+  const named = new Set<string>();
+  const spaces = new Set<string>();
+  for (const s of source.statements) {
+    if (!ts.isImportDeclaration(s) || !ts.isStringLiteral(s.moduleSpecifier) || !FS_MODULES.has(bare(s.moduleSpecifier.text)) || s.importClause === undefined) continue;
+    for (const e of namedIn(s.importClause)) if (WRITERS.has(exportedAs(e))) named.add(e.name.text);
+    for (const space of spacesIn(s.importClause)) spaces.add(space);
+  }
+  return { named, spaces };
+};
+
+/** How many times a file writes a file in place. */
+const directWrites = (file: string, text: string): number => {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const { named, spaces } = writerNames(source);
+  if (named.size === 0 && spaces.size === 0) return 0;
+  const writes = (n: ts.Node): boolean => {
+    if (!ts.isCallExpression(n) || makesNew(n)) return false;
+    const callee = n.expression;
+    if (ts.isIdentifier(callee)) return named.has(callee.text);
+    return ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && spaces.has(callee.expression.text) && WRITERS.has(callee.name.text);
+  };
+  return descendants(source).filter(writes).length;
+};
+
+describe('a file Briefy reads again is replaced whole, never written in place', () => {
+  it('counts a write by name, by an alias and through the module, and not one that only makes a new file', () => {
+    const text = [
+      "import { writeFile, writeFileSync as put } from 'node:fs';",
+      "import * as fs from 'node:fs/promises';",
+      "writeFile('a', 'b'); put('a', 'b'); await fs.writeFile('a', 'b');",
+      "writeFile('new', 'b', { flag: 'wx' }); await handle.writeFile('b'); other.writeFile('a');",
+    ].join('\n');
+    expect(directWrites('src/x.ts', text)).toBe(3);
+    expect(directWrites('src/y.ts', "import { writeOwnerOnly } from './core/paths.js';\nawait writeOwnerOnly('a', 'b');")).toBe(0);
+  });
+
+  it('holds every product file to its count', () => {
+    const counted = Object.fromEntries(
+      readdirSync('src', { recursive: true, encoding: 'utf8' })
+        .map((f) => `src/${f}`)
+        .filter(PRODUCT)
+        .map((f): [string, number] => [f, directWrites(f, readFileSync(f, 'utf8'))])
+        .filter(([, n]) => n > 0)
+        .sort(([a], [b]) => a.localeCompare(b)),
+    );
+    const kept = (file: string): Record<string, number> => z.record(z.string(), z.number()).parse(JSON.parse(readFileSync(file, 'utf8')));
+    expect(counted).toEqual({ ...kept('src/direct-writes.json'), ...kept('src/workers/direct-writes.json') });
   });
 });

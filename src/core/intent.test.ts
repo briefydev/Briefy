@@ -46,19 +46,35 @@ describe('intent compiler', () => {
   });
 
   it('round-trips the brief, so nothing downstream has to re-derive it from line 0 (A4)', () => {
-    const i = compileIntent('add caching to the fetcher\nConstraint: without adding a dependency\nDone when: the suite still passes');
+    const i = structuredIntent({ task: 'add caching to the fetcher', constraints: ['without adding a dependency'], doneWhen: ['the suite still passes'] });
     const back = parseBriefLine(briefLine(i));
     expect(back).toEqual({ task: i.task, constraints: i.constraints, doneWhen: i.doneWhen });
     // The defect it closes: the reviewer used to be handed only this.
     expect(briefLine(i).split('\n')[0]).toBe(i.task);
     expect(back.constraints).toContain('without adding a dependency');
   });
-  it('reads no label inside a code fence: the code stays in the task as written', () => {
-    const code = ['```yaml', 'constraints:', '  - name: lint', 'done when: never', '```'];
-    const i = compileIntent(['fix this config', ...code, 'Done when: the lint job runs'].join('\n'));
-    expect(i.task).toBe(['fix this config', ...code].join('\n'));
-    expect(i.constraints).toEqual([]);
-    expect(i.doneWhen).toEqual(['the lint job runs']);
+  // A typed line was once read for labels: a header `Accept: application/json` became a done-when, a YAML `tasks:` key
+  // was cut out, and only a code fence was spared. No line is read now, fenced or not.
+  it.each([
+    'Fix the client so it sends these headers:\nAccept: application/json\nContent-Type: application/json\nthen retry on 500',
+    'Update the scoreboard copy.\nGoal: 2-1 is shown as "Goal: 2-1" in the ticker\nKeep the font.',
+    'Rework the todo page:\nTasks\n- list is sorted by date\n- empty state says "No tasks"\nConstraints\n- no new dependencies',
+    'In the solver module\nconstraints: are stored in a Set, change it to a Map\nand update the tests',
+    'Add a cookie banner\nAccept\nReject\nbuttons, side by side',
+    'Put this in ci.yml:\ntasks:\n  - name: build\n    run: make\nconstraints:\n  - os: linux\ngoal: ship',
+    'fix this config\n```yaml\nconstraints:\n  - name: lint\ndone when: never\n```\nDone when: the lint job runs',
+    'Example:\n```\ngoal: 1\nthen do it\nDone when: tests pass',
+    'Fix the filing parser\n## Done means\n1. A task is filed once\n## Constraints\n- Keep the guard',
+    'Makefile:\n\tall:\n\t\techo hi\r\n  1. step\n| a | b |',
+    '# Plan\n## Goal\nship it\n## Steps\n1. a\n2) b',
+  ])('keeps every line of what was typed as the task, and reads no done-when or constraint out of it: %j', (typed) => {
+    const whole = { task: typed, constraints: [], doneWhen: [] };
+    expect(compileIntent(typed)).toEqual({ ...whole, mode: 'implement' });
+    expect(structuredIntent(whole)).toEqual({ ...whole, mode: 'implement' });
+    expect(parseBriefLine(briefLine(compileIntent(typed)))).toEqual(whole);
+  });
+  it('drops only the blank lines before what was typed and the whitespace after it', () => {
+    expect(compileIntent('\n \n  indented first line\nsecond  \n\n').task).toBe('  indented first line\nsecond');
   });
   it('does not read a clause out of the task line itself (R20 review)', () => {
     const i = compileIntent('Constraint: never touch the vendored files');
@@ -85,7 +101,7 @@ describe('a brief round-trips whatever shape its task is', () => {
 
   // A brief with no clause of its own ends straight after its task, and the race mark still is not the task's.
   it('ignores race tails, after clauses or straight after the task', () => {
-    for (const intent of [compileIntent('fix the parser'), compileIntent('fix the parser\nDone when: the parser test passes')]) {
+    for (const intent of [compileIntent('fix the parser'), structuredIntent({ task: 'fix the parser', constraints: [], doneWhen: ['the parser test passes'] })]) {
       for (const attempt of [1, 2]) {
         const brief = `${briefLine(intent)}\nRace r1 · attempt ${String(attempt)} of 2 · codex`;
         expect(parseBriefLine(brief)).toEqual({ task: 'fix the parser', constraints: [], doneWhen: intent.doneWhen });
@@ -106,12 +122,9 @@ describe('a brief round-trips whatever shape its task is', () => {
   });
 });
 
-/** The front's delegate wrote a markdown brief and the one-line compiler split it on every comma and kept the
- *  bullets — `Done when: Done when:`, `Constraint: keep dependencies to the minimum needed)` — on the owner's #77
- *  (tasks 2026-09-17 row 4). A brief of several lines is read by its labels; a structured one is never re-split. */
+/** The front's delegate says the task, its done-when and its constraints as fields (tasks 2026-09-17 row 4): each is
+ *  kept as given, and nothing is re-split or moved between them. */
 describe('a brief of several lines, and a structured one (row 4)', () => {
-  const MARKDOWN = ['Goal: create a minimal Vite app in this repo, with a README', 'Done when:', '- `npm run build` passes, with no warnings', '- `vite preview` serves the page, and loading it shows the heading', 'Constraints: keep dependencies to the minimum needed (vite only)', '- do not add a UI framework'].join('\n');
-
   it.each([
     ['One task, fix X', 'fix X'],
     ['One task, investigate only the already-landed fix described as "one PR per planned work (g276)": (1) inspect the guard, (2) report the cause.', 'investigate only the already-landed fix described as "one PR per planned work (g276)": (1) inspect the guard, (2) report the cause.'],
@@ -119,36 +132,17 @@ describe('a brief of several lines, and a structured one (row 4)', () => {
     expect(withoutOneTask(line)).toBe(title);
   });
 
-  it.each(['Done means:', '## Done means', 'Done when:', 'Acceptance criteria:'])('retains numbered acceptance checks under %s without counting tasks', (heading) => {
-    const line = `Fix the filing parser\n${heading}\n1. A task is filed once\n2. Every acceptance check reaches its worker\n## Constraints\n- Keep the multiple-task guard`;
-    expect(compileIntent(line)).toEqual({
-      task: 'Fix the filing parser',
-      doneWhen: ['A task is filed once', 'Every acceptance check reaches its worker'],
-      constraints: ['Keep the multiple-task guard'],
-      mode: 'implement',
-    });
-  });
-
-  it('reads a markdown brief by its lines: labels say what a line is, bullets are dressing, commas are kept', () => {
-    const i = compileIntent(MARKDOWN);
-    expect(i.task).toBe('create a minimal Vite app in this repo, with a README');
-    expect(i.doneWhen).toEqual(['`npm run build` passes, with no warnings', '`vite preview` serves the page, and loading it shows the heading']);
-    expect(i.constraints).toEqual(['keep dependencies to the minimum needed (vite only)', 'do not add a UI framework']);
-    expect(i.mode).toBe('implement');
-    // …and the brief line it becomes reads back as the same three fields.
-    expect(parseBriefLine(briefLine(i))).toEqual({ task: i.task, constraints: i.constraints, doneWhen: i.doneWhen });
-  });
-
-  it('keeps a structured brief exactly as given: the task whole, the fields as fields, nothing added', () => {
-    const i = structuredIntent({ task: 'Goal: add a footer, a header, and a nav', doneWhen: ['- the footer shows the year'], constraints: ['no new dependencies', ''] });
-    expect(i).toEqual({ task: 'add a footer, a header, and a nav', doneWhen: ['the footer shows the year'], constraints: ['no new dependencies'], mode: 'implement' });
+  it('keeps a structured brief exactly as given: the task whole, the fields as fields, nothing added or taken off', () => {
+    const i = structuredIntent({ task: 'Goal: add a footer, a header, and a nav', doneWhen: ['- the footer shows the year', '* matches every path'], constraints: ['no new dependencies', ''] });
+    expect(i).toEqual({ task: 'Goal: add a footer, a header, and a nav', doneWhen: ['- the footer shows the year', '* matches every path'], constraints: ['no new dependencies'], mode: 'implement' });
     expect(structuredIntent({ task: 'why does the build fail', doneWhen: [], constraints: [] })).toEqual({ task: 'why does the build fail', doneWhen: [], constraints: [], mode: 'implement' });
   });
 
-  it('still reads a markdown brief a model put in the task field, and adds the fields after it', () => {
-    const i = structuredIntent({ task: MARKDOWN, doneWhen: ['the README says how to run it'], constraints: [], mode: 'implement' });
-    expect(i.doneWhen).toEqual(['`npm run build` passes, with no warnings', '`vite preview` serves the page, and loading it shows the heading', 'the README says how to run it']);
-    expect(i.constraints).toEqual(['keep dependencies to the minimum needed (vite only)', 'do not add a UI framework']);
+  it('keeps a markdown brief a model put in the task field as the task, and its fields as the only done-when and constraints', () => {
+    const markdown = ['Goal: create a minimal Vite app in this repo, with a README', 'Done when:', '- `npm run build` passes, with no warnings', 'Constraints: keep dependencies to the minimum needed (vite only)', '- do not add a UI framework'].join('\n');
+    const i = structuredIntent({ task: markdown, doneWhen: ['the README says how to run it'], constraints: [], mode: 'implement' });
+    expect(i).toEqual({ task: markdown, doneWhen: ['the README says how to run it'], constraints: [], mode: 'implement' });
+    expect(parseBriefLine(briefLine(i))).toEqual({ task: markdown, doneWhen: ['the README says how to run it'], constraints: [] });
   });
 
   it('reads an unlabelled second line as task, whole: no word makes it a constraint', () => {
@@ -158,8 +152,8 @@ describe('a brief of several lines, and a structured one (row 4)', () => {
 
   it('passes the task on as written: line breaks, indents, bullets, step numbers and code', () => {
     const task = ['Fix the parser:', '', '1. read `src/a.ts`', '   - keep the guard', '2. then make this pass:', '', '```ts', 'if (x) {', '  return y;', '}', '```'].join('\n');
-    const i = compileIntent(`${task}\n\nDone when:\n- the test passes`);
-    expect([i.task, i.doneWhen]).toEqual([task, ['the test passes']]);
+    const i = compileIntent(task);
+    expect([i.task, i.doneWhen]).toEqual([task, []]);
     expect(parseBriefLine(briefLine(i)).task).toBe(task);
     expect(structuredIntent({ task, constraints: [], doneWhen: [] }).task).toBe(task);
   });

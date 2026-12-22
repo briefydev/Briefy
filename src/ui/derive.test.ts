@@ -55,6 +55,12 @@ describe('where one submitted line goes', () => {
     // `/diff <id>` is the client's own act now (§7): it opens the pane rather than asking for the change as text.
     expect(routeLine('/diff 1', { ...empty, question, attached: null, busy: false }).go).toBe('open');
     expect(routeLine('/trace 1', { ...empty, question, attached: null, busy: false }).go).toBe('turn');
+    // A sentence that starts with a command's name opened that command's screen. It is a turn, as the daemon reads it.
+    for (const line of ['/report on the outage', '/report outage', '/memory leak in the worker', '/memory leaks', '/diff is empty']) {
+      expect([line, routeLine(line, { ...empty, question: null, attached: null, busy: false })]).toEqual([line, { go: 'turn', id: '' }]);
+      expect([line, routeLine(line, { ...empty, question: null, attached: null, busy: true })]).toEqual([line, { go: 'queue', id: '' }]);
+    }
+    expect(['/report 1', '/memory', '/memory rule'].map((line) => routeLine(line, { ...empty, question: null, attached: null, busy: false }).go)).toEqual(['open', 'open', 'open']);
     expect(routeLine('!ls', { ...empty, question, attached: null, busy: false }).go).toBe('turn');
     // A kind-less y/n confirmation never eats a chat line — it does not say it takes words (R20 review).
     const confirm: Question = { questionId: 'q9', text: 'undo this?', options: ['y', 'n'] };

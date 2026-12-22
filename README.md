@@ -88,7 +88,8 @@ want first. [The guide](docs/guide.md#uninstall) covers `briefy lid off`, the br
 <img alt="The Briefy cockpit 64 seconds into the filmed run: two workers in the sidebar, the chat with the plan, its three tasks and the first finished task, and the board with three tasks under Working" src="docs/readme/cockpit.svg" width="880">
 
 1. **Route.** A slash command from the command table, with only the words it takes, is handled with no model call.
-   Every other line goes to the chat's model. A question gets an answer. A small change the chat makes itself, in your folder, and <kbd>^Z</kbd> undoes it. Bigger work becomes
+   Every other line goes to the chat's model, a sentence that happens to start with a command's name included.
+   `/publish`, `/race` and a new `/every` schedule ask on a card before they create a repository or spend usage. A question gets an answer. A small change the chat makes itself, in your folder, and <kbd>^Z</kbd> undoes it. Bigger work becomes
    a task.
 2. **Plan.** Larger work becomes several tasks on one shared branch. A task that needs another task's result starts
    when that task has landed there.
@@ -99,11 +100,12 @@ want first. [The guide](docs/guide.md#uninstall) covers `briefy lid off`, the br
    full-auto too.
 4. **Check.** Briefy runs exactly the test, lint and typecheck commands `.briefy.json` declares, and guesses none.
    Where your repository declares none, the agent may declare them on its branch, and `/checks ci` has it write them.
-   `/checks` shows them. A repository with none has no gate, and the task says so. Code that no check proves goes
+   `/checks` shows them. A check the task's own branch declares is run and shown as the task's own, and gates nothing
+   until it lands: a repository with none has no gate, and the task says so. Code that no declared check ran on goes
    back to the agent once, asking it to declare the check that does.
 5. **Review.** Another model reads the diff. A must-fix that comes with a check Briefy can run goes back to
-   the worker once; Briefy runs the check again, and what is still red is a note on the work. A change sized trivial
-   gets no review, and a model family with only one model reviews itself.
+   the worker once; Briefy runs the check again, and what is still red is a note on the work. The reviewer is never the
+   model that wrote the work, except that a model family with only one model reviews itself.
 6. **Land.** A goal finishes on its tasks' own checks and its branch's, and lands as one branch: by Briefy on
    full-auto, or by your `/merge` or `/pr`.
 
@@ -177,6 +179,7 @@ local model on Ollama, or any OpenAI-compatible server (`/model add <name> <url>
 | [docs/how-it-works.md](docs/how-it-works.md) | merges and conflicts, reports, files, packs, what Briefy can control on each route |
 | [docs/sdk.md](docs/sdk.md) | the socket API, with clients in three languages |
 | [AGENTS.md](AGENTS.md) | the rules every change to this repository follows |
+| [docs/releasing.md](docs/releasing.md) | for maintainers: how a change lands on `main`, how a release goes out, and the way back from a bad one |
 
 ## Contributing
 

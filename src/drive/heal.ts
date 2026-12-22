@@ -10,7 +10,6 @@
 // A target whose meaning changed needs a fresh plan. Reading it again refreshes the runner's guard, but
 // does not make the old choice valid. Never retry that choice through a locator or navigation fallback.
 import { REF_IN_LINE } from '../browser/frames.js';
-import type { Ref } from '../browser/protocol.js';
 import type { Look } from './hands.js';
 import { isHand } from '../browser/hand-steps.js';
 import { isAct, stepSaid, type Act, type PlanStep } from './plan.js';
@@ -76,38 +75,16 @@ export const byWords = (step: PlanStep, before: Look): PlanStep | null => {
 /** A URL the goal spells out and the goal has not been to. */
 const directUrl = (goal: string, visited: ReadonlySet<string>): string | null => urlsIn(goal).find((u) => !visited.has(u)) ?? null;
 
-const MIN_WORD = 3;
-/** The words an element's name is matched by: three letters or more, one case. */
-const wordsIn = (name: string): readonly string[] => name.toLowerCase().split(/[^a-z0-9]+/u).filter((w) => w.length >= MIN_WORD);
-
-/** The words an element is known by: its name, and what a person sees of it (T6) — its colour, kind, place
- *  and the text beside it — so a step by "Auto-renew toggle" finds the nameless switch next to "Auto-renew". */
-const knownAs = (r: Ref): readonly string[] => wordsIn([r.name, r.look?.colour ?? '', r.look?.kind ?? '', r.look?.place ?? '', r.look?.near ?? ''].join(' '));
-
-/** A step already by its words that the page no longer has under them (T8: a kept flow's step): the one
- *  element of the same role on the page now that shares a word with it — `Save` for `Save changes`, `Continue`
- *  for `Continue to checkout`, and (T6) the look's words for an element with no name — and the step patched to
- *  that element's words. Null when none or several do: a guess between two buttons is the loop the ladder
- *  exists to refuse. An element found by its look is named by its ref: its words are the page's, not a name. */
-export const nearWords = (step: PlanStep, now: Look): PlanStep | null => {
-  if (!('name' in step) || step.name === undefined) return null;
-  const words = wordsIn(step.name);
-  const role = step.role ?? '';
-  const alike = now.kept.refs.filter((r) => (role === '' || r.role === role) && r.name.toLowerCase() !== step.name?.toLowerCase() && knownAs(r).some((w) => words.includes(w)));
-  const one = alike.length === 1 ? alike[0] : undefined;
-  if (one === undefined) return null;
-  return one.name === '' ? { ...step, ref: one.ref } : { ...step, role: one.role, name: one.name };
-};
-
 /** The two rungs that mend a failed step in place: the page moved, so the same step is tried once more; the
- *  ref went, so the step is tried by the element's words — or, for a step by its words already, by the words
- *  the page has now. Neither for a page that would not move; only the first for a covered element (T37). An
+ *  ref went, so the step is tried by the exact words the tree listed it under. Neither for a page that would not
+ *  move; only the first for a covered element (T37). A step by its words that the page no longer has under them
+ *  is never patched to a name that resembles them: choosing which element it means now is the choose rung's. An
  *  element whose meaning changed is handled before these locator repairs. */
 const mended = (o: Obstacle): Healing | null => {
   if (o.kind === 'stuck') return null;
   if (!o.tried.has('re-read') && o.now.kept.fingerprint !== o.before.kept.fingerprint) return { rung: 're-read' };
   if (o.kind === 'covered') return null;
-  const patched = o.tried.has('text match') ? null : (byWords(o.step, o.written) ?? nearWords(o.step, o.now));
+  const patched = o.tried.has('text match') ? null : byWords(o.step, o.written);
   return patched === null ? null : { rung: 'text match', step: patched };
 };
 

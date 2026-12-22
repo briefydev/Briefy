@@ -116,7 +116,7 @@ const failedUsage = (m: Extract<SDKMessage, { type: 'result' }>, totals?: ModelT
 
 const fromResult = (m: Extract<SDKMessage, { type: 'result' }>, last: Last | null, totals?: ModelTotals): StreamEvent => {
   if (m.subtype !== 'success') return { ...failedEvent(`${m.subtype}: ${m.errors.join('; ')}`), usageObservation: failedUsage(m, totals) };
-  if (m.is_error) return { ...failedEvent(m.result), usageObservation: failedUsage(m, totals) };
+  if (m.is_error) return { ...failedEvent(m.result, { status: m.api_error_status }), usageObservation: failedUsage(m, totals) };
   return {
     type: 'done',
     finish: m.stop_reason === 'max_tokens' ? 'length' : 'stop',

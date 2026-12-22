@@ -13,6 +13,13 @@
 # `.git/config` — `npm ci` runs every dependency's install script — and no bun or npm cache another workflow
 # wrote: the compiler is fetched fresh. Only `publish` can write, and it runs nothing but GitHub's own `gh`.
 #
+# **Nothing is published before the owner approves it.** `publish` and `latest` each wait in the `release`
+# environment for its required reviewer, and `npm` waits for `publish`: the release on GitHub, the packages on npm and
+# what briefy.sh serves all come after an approval. GitHub asks once for each job that names the environment.
+#
+# **The way back** (docs/releasing.md): started by hand on a release's tag with an older `version`, only `latest`
+# runs — behind the same approval — and makes that older release the newest again. Nothing is built.
+#
 # The machines are GitHub's own, as CI's are (`ci.yml`; the owner, 2026-11-28: "dont use Blacksmith ci any more, use
 # github free ci"). While the repository is private they draw on the account's included minutes: on 2026-11-26 GitHub
 # would not start a job here ("recent account payments have failed or your spending limit needs to be increased") and
@@ -20,11 +27,15 @@
 name: release
 on:
   push: { tags: ['v*'] }
+  workflow_dispatch:
+    inputs:
+      version: { type: string, required: true, description: "The way back: an older release to make the newest again, as its tag (v0.3.3)" }
 permissions: {}
 jobs:
   # What CI cannot prove, in seconds: the tag names the manifest's version, the release key is committed, and the tag's
   # commit is on main.
   verify:
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: { contents: read }
@@ -36,6 +47,7 @@ jobs:
   # CI itself on the tag's commit, Linux and macOS: the gates and test shards must pass. Its evals are reported in this
   # run and wait for nothing. CI reads no secret, so none is passed; `actions: read` is the most any of its jobs asks.
   ci:
+    if: github.event_name == 'push'
     permissions: { contents: read, actions: read }
     uses: ./.github/workflows/ci.yml
     with: { ref: "${{ github.sha }}", macos: true, evals: report }
@@ -87,9 +99,11 @@ jobs:
       - if: matrix.name == 'briefy-linux-x64'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: third-party-notices, path: dist/THIRD-PARTY-NOTICES.txt, if-no-files-found: error }
+  # The release appears on GitHub only once approved: it holds no secret, and waits in the environment for the click.
   publish:
     needs: [verify, ci, binaries]
     runs-on: ubuntu-24.04
+    environment: release
     permissions: { contents: write }
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -107,14 +121,20 @@ jobs:
   # release key, and with its `.sig` and `install.sh` committed to the site briefy.sh serves. The push uses a deploy
   # key that may write to that one repository, against GitHub's pinned host key. The release key is decrypted only in
   # the runner's temp folder, gone with the machine. No dependency, compiler or cache runs here.
+  # Started by hand it is the way back: `publish` never ran, and the release made the newest is the older one named.
   latest:
     needs: publish
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.publish.result == 'success') }}
     runs-on: ubuntu-24.04
     environment: release
     permissions: { contents: read }
+    env: { TAG: "${{ inputs.version || github.ref_name }}" }
     steps:
+      # Every tag and main: the way back checks the version it was given against them.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with: { persist-credentials: false }
+        with: { fetch-depth: 0, persist-credentials: false }
+      - if: github.event_name == 'workflow_dispatch'
+        run: scripts/release-back.sh "$TAG"
       - run: |
           [ -n "$KEY" ] && [ -n "$SITE_KEY" ] || { echo "::error::the release environment has no RELEASE_SIGNING_KEY or SITE_DEPLOY_KEY: run scripts/release-key.sh --ci once"; exit 1; }
           umask 077
@@ -129,12 +149,13 @@ jobs:
           # The release's files at dl.briefy.sh too (Cloudflare R2, the owner 2026-12-16: GitHub gave 60 KB a second), before
           # anything names them there. `aws` is the runner image's own, so nothing is installed here.
           if [ -n "$AWS_ACCESS_KEY_ID" ]; then
-            gh release download "$GITHUB_REF_NAME" -p 'briefy-*' -D "$RUNNER_TEMP/files"
-            aws s3 cp --recursive --only-show-errors --content-type application/octet-stream --endpoint-url "$R2_ENDPOINT" "$RUNNER_TEMP/files" "s3://briefy-releases/$GITHUB_REF_NAME/"
+            gh release download "$TAG" -p 'briefy-*' -D "$RUNNER_TEMP/files"
+            aws s3 cp --recursive --only-show-errors --content-type application/octet-stream --endpoint-url "$R2_ENDPOINT" "$RUNNER_TEMP/files" "s3://briefy-releases/$TAG/"
             export BRIEFY_DOWNLOADS=https://dl.briefy.sh
-            curl -fsSIL -o /dev/null "$BRIEFY_DOWNLOADS/$GITHUB_REF_NAME/briefy-darwin-arm64.gz"
+            # Each file put there answers before anything names it: an older release has no gzipped copy to ask for.
+            for file in "$RUNNER_TEMP"/files/briefy-*; do curl -fsSIL -o /dev/null "$BRIEFY_DOWNLOADS/$TAG/${file##*/}"; done
           fi
-          BRIEFY_SIGNING_KEY="$key" scripts/publish-latest.sh "$GITHUB_REF_NAME" "$RUNNER_TEMP/site"
+          BRIEFY_SIGNING_KEY="$key" scripts/publish-latest.sh "$TAG" "$RUNNER_TEMP/site"
           git -C "$RUNNER_TEMP/site" push -q origin HEAD
         env:
           KEY: "${{ secrets.RELEASE_SIGNING_KEY }}"
@@ -158,9 +179,10 @@ jobs:
   # npm (task row 16): the platforms' packages first, so the command never names a version npm has not got. Skipped
   # until the repository has an `NPM_TOKEN` secret — an npm automation token that may publish to the `@briefydev`
   # org. It reads, never writes, the repository; it installs no dependency (the script reads node's own
-  # modules alone), and the token reaches only the publish step.
+  # modules alone), and the token reaches only the publish step. After `publish`, so after its approval: a version on
+  # npm is never replaced.
   npm:
-    needs: [verify, ci, binaries]
+    needs: publish
     runs-on: ubuntu-24.04
     permissions: { contents: read }
     env: { HAS_TOKEN: "${{ secrets.NPM_TOKEN != '' }}" }
@@ -178,4 +200,23 @@ jobs:
         run: node scripts/packages.mjs dist/npm dist/briefy-darwin-arm64:darwin-arm64 dist/briefy-darwin-x64:darwin-x64 dist/briefy-linux-arm64:linux-arm64 dist/briefy-linux-x64:linux-x64
       - if: env.HAS_TOKEN == 'true'
         run: for dir in dist/npm/@briefydev/* dist/npm/briefy; do (cd "$dir" && npm publish --access public); done
+        env: { NODE_AUTH_TOKEN: "${{ secrets.NPM_TOKEN }}" }
+  # The way back on npm: `latest` there names the older version again, so an install takes it. That version's packages
+  # went up with its release and are never replaced; only the name moves. After `latest`, which checked the version
+  # and waited for the approval. A skipped `publish` above would skip this too without the explicit condition.
+  npm-back:
+    needs: latest
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.latest.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions: { contents: read }
+    env: { HAS_TOKEN: "${{ secrets.NPM_TOKEN != '' }}", TAG: "${{ inputs.version }}" }
+    steps:
+      - if: env.HAS_TOKEN == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - if: env.HAS_TOKEN == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version-file: .nvmrc, registry-url: "https://registry.npmjs.org" }
+      - if: env.HAS_TOKEN == 'true'
+        run: npm dist-tag add "@briefydev/briefy@${TAG#v}" latest
         env: { NODE_AUTH_TOKEN: "${{ secrets.NPM_TOKEN }}" }

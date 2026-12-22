@@ -5,7 +5,8 @@
 import { describe, expect, it } from 'vitest';
 import { asStamped } from '../core/events.js';
 import { factOf, argOf } from './fact.js';
-import { tailLines, transcriptRows } from './conversation.js';
+import { transcriptRows } from './conversation.js';
+import { tailLines } from './screen-fixture.js';
 import { statusRowOf } from './front-row.js';
 import { LOOK as LOOKS } from './screen-fixture.js';
 import { initial, reduce, type Screen } from './state.js';

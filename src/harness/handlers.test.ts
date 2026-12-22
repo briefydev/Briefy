@@ -18,6 +18,7 @@ import { err, ok, type Result } from '../core/result.js';
 import { NO_AUTH } from '../evals/scripted.js';
 import { adapterOf, bootScripted, capabilityNamed, mustBoot, quietWorker, reportWith, type WorkerEvent } from '../evals/kit.js';
 import { ADAPTER_IDS, identityOf } from '../workers/adapter.js';
+import { reasonOf, roleRunsSaid } from './roles.js';
 import { commitFiles, tempDir, tempRepo, until, workedCheckout } from '../workers/fixture.js';
 import { RULES_FILES } from '../workers/rules-files.js';
 import { worktreeRoot } from '../workers/worktree.js';
@@ -370,7 +371,7 @@ describe('a pick in the picker', () => {
       const parsed = frontListResult.parse(wire);
       expect(parsed.fronts.map((f) => f.login)).toEqual(logins);
       expect(parsed.fronts.map((f) => [f.id, f.selected, f.quota, f.paid])).toEqual(ids.map((id, i) => [id, i === 0, 'plan', i === 0 ? 'ChatGPT' : 'plan']));
-      expect(parsed.roles).toEqual([{ role: 'worker', model: 'codex-native:default', by: 'chosen for this role', why: '', front: '' }]);
+      expect(parsed.roles).toEqual([{ role: 'worker', model: 'codex-native:default', by: 'chosen for this role', why: '', said: 'you chose it', front: '' }]);
       // One reading at attach and one started behind this open (`keys.ts loginsBehind`); an open never waits on one,
       // even one that never answers.
       expect(status).toHaveBeenCalledTimes(2);
@@ -407,6 +408,26 @@ describe('a pick in the picker', () => {
     await b.stop();
     expect(refused).toEqual({ ok: false, error: NO_SUPERVISOR });
     expect(after).toEqual(before);
+  });
+
+  // The picker's row and `/role` kept a table of reasons each: a reviewer on a CLI with one model read "never the
+  // worker's model" on its row and "reviews itself" in `/role`. The row is sent the reason the role table decided with.
+  it.each([[['m-one']], [['m-one', 'm-two']]])('sends every role row the reason `/role` prints for it: %j', async (models) => {
+    const b = await idleOn(await tempDir(), models);
+    const read = vi.spyOn(config, 'readConfig').mockResolvedValue(config.DEFAULT_CONFIG);
+    try {
+      expect((await handlersFor(b).handlers.get('role.set')?.({ role: 'worker', id: identityOf(ONE, 'm-one') }))?.ok).toBe(true);
+      const listed = await handlersFor(b).handlers.get('front.list')?.({});
+      const rows = b.tasks.roles();
+      const sent = frontListResult.parse(listed?.ok === true ? listed.value : null).roles;
+      expect(sent.map((r) => [r.role, r.said])).toEqual(rows.map((r) => [r.role, reasonOf(r, rows)]));
+      for (const r of rows.filter((row) => row.model !== '' && reasonOf(row, rows) !== '')) expect(roleRunsSaid(r, rows)).toContain(` — ${reasonOf(r, rows)}`);
+      const reviewer = sent.find((r) => r.role === 'reviewer')?.said ?? '';
+      expect(reviewer).toBe(models.length === 1 ? 'this CLI has one model, so it reviews itself — /role reviewer <model> names another' : 'never the writer\'s model');
+    } finally {
+      read.mockRestore();
+      await b.stop();
+    }
   });
 
   // A folder that is not a repo boots no pool, and its role table was answered from no adapters at all: every pick

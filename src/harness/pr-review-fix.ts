@@ -8,6 +8,7 @@
 import type { PublishingDoor } from '../core/config.js';
 import type { EventBus } from '../core/events.js';
 import { briefLine } from '../core/intent.js';
+import { fitted } from '../core/fit.js';
 import { err, ok, type Result } from '../core/result.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
 import type { StartTask } from '../tools/types.js';
@@ -43,14 +44,14 @@ const askOn = async (gh: Gh, cwd: string, pr: Askable, done: ReadonlySet<string>
 
 /** The proof of this head's review (`prove.ts`), if one was posted: its tests, which the fix adds and makes pass. */
 const proofOf = async (gh: Gh, cwd: string, pr: Askable): Promise<string> =>
-  ((await commentBodies(gh, cwd, pr.number)) ?? []).filter((b) => b.startsWith(PROOF_HEADING) && b.includes(pr.head.slice(0, SHORT))).at(-1) ?? '';
+  (await commentBodies(gh, cwd, pr.number).then((said) => (said.ok ? said.value : []))).filter((b) => b.startsWith(PROOF_HEADING) && b.includes(pr.head.slice(0, SHORT))).at(-1) ?? '';
 
 /** What the fix is told: the ask, every line comment on the PR — the review's, with its suggestions — and the tests
  *  that showed the defects, to keep: a defect a review found stays found. */
 const briefOf = async (gh: Gh, cwd: string, pr: Askable, ask: Ask): Promise<string> => {
-  const comments = await gh(cwd, ['api', `repos/{owner}/{repo}/pulls/${String(pr.number)}/comments`, '--jq', '.[] | "- \\(.path):\\(.line) \\(.body)"']);
-  const lines = comments.ok ? comments.value.slice(0, COMMENTS_CHARS) : '';
-  const proof = (await proofOf(gh, cwd, pr)).slice(0, COMMENTS_CHARS);
+  const route = `repos/{owner}/{repo}/pulls/${String(pr.number)}/comments`, comments = await gh(cwd, ['api', route, '--paginate', '--jq', '.[] | "- \\(.path):\\(.line) \\(.body)"']);
+  const lines = comments.ok ? fitted(comments.value, COMMENTS_CHARS, () => `the rest: gh api ${route} --paginate`) : '';
+  const proof = fitted(await proofOf(gh, cwd, pr), COMMENTS_CHARS, () => `the rest is the PR's comment that starts "${PROOF_HEADING}": gh pr view ${String(pr.number)} --comments`);
   const kept = proof === '' ? [] : ['Each must-fix was written as a test and run on this code. Add every test below that failed, at its own path, as written, and make it pass:', proof];
   return briefLine({
     task: [`Fix PR #${String(pr.number)} (${pr.title}) on its own branch, as a teammate asked: "${ask.body.trim()}"`, 'The review on it said:', lines, ...kept].join('\n'),

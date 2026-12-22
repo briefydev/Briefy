@@ -93,11 +93,14 @@ describe('panelOf', () => {
 
 describe('rowsOf', () => {
   it('lists the finished last few and every live task by the brief\'s first line; junk is no rows', () => {
-    expect(rowsOf(BOARD)).toEqual([
+    expect(rowsOf(BOARD)).toEqual({ rows: [
       { id: '1', state: 'done', brief: 'first line' },
       { id: '2', state: 'running', brief: 'running one' },
-    ]);
-    expect(rowsOf('junk')).toEqual([]);
+    ] });
+    expect(rowsOf('junk')).toEqual({ rows: [] });
+    // Past the last few finished, the panel is told how many there are: only three of them are rows.
+    const many = rowsOf([...Array.from({ length: 5 }, (_, i) => ({ ...BOARD[0], id: `d${String(i)}` })), ...BOARD.slice(1)]);
+    expect([many.rows.map((r) => r.id), many.finished]).toEqual([['d2', 'd3', 'd4', '2'], 5]);
   });
 
   it('keeps older and fact-bearing board rows compatible across every g144 reader', async () => {
@@ -107,7 +110,9 @@ describe('rowsOf', () => {
       review: { state: 'reviewed', blocking: 1, other: 2, confidence: 0.8, upTo: 'abc123' },
       plan: { done: 2, total: 5 },
     };
-    expect(boardRow.safeParse({ ...older, ...facts, review: { ...facts.review, state: 'done' } }).success).toBe(false);
+    // A review state this build has no name for is a newer build's word: the row still reads, the word kept as sent.
+    expect(boardRow.parse({ ...older, ...facts, review: { ...facts.review, state: 'done' } }).review?.state).toBe('unknown:done');
+    expect(boardRow.safeParse({ ...older, ...facts, review: { ...facts.review, blocking: -1 } }).success).toBe(false);
     for (const raw of [older, { ...older, ...facts }]) {
       // The eval fixture produces rows; boardRow and the RPC/event readers parse them.
       const parsed = boardRow.parse(raw);
@@ -160,13 +165,13 @@ describe('rowsOf', () => {
 
       const mcp = await served({ cwd: '/r', connect: () => Promise.resolve(ok(fakeClient(answers).client)), waitMs: 0, budget: { roundMs: 1, tries: 0 } });
       expect(await mcp.dispatch('board', {})).toEqual(ok({
-        tasks: [{ id: '1', state: 'running', brief: 'compatibility row', branch: 'briefy/task-1', checkout: '/w', summary: 'did the piece it was given', pr: null }], cards: [],
+        tasks: [{ id: '1', state: 'running', brief: 'compatibility row', branch: 'briefy/task-1', checkout: '/w', summary: 'did the piece it was given', pr: null }], total: 1, cards: [],
       }));
       // MCP wait invokes waitOn's own boardResult snapshot parser; a missing/rejected row fails this.
       expect(await mcp.dispatch('wait', { task: '1' })).toEqual(ok({
         text: 'still working — wait again', task: '1', status: 'working', branch: '', sha: '',
       }));
-      expect(rowsOf([raw])).toEqual([{ id: '1', state: 'running', brief: 'compatibility row' }]);
+      expect(rowsOf([raw])).toEqual({ rows: [{ id: '1', state: 'running', brief: 'compatibility row' }] });
       // The negotiated relay uses keptBoard.fill's separate boardResult call, then typed events.
       const panel = await onDaemon(answers);
       try {

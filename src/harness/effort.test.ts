@@ -1,45 +1,19 @@
-// The effort dial's table (the owner, 2026-09-25): what each word buys, per seat and size, and how a level meets
-// what the provider said a model takes.
+// The effort dial: a word you chose here, or none — and with none, Briefy passes no effort to any CLI.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
 import { offlineFront, turnText } from './fixture.js';
-import type { Size } from './arbiter.js';
+import { adapterOf, bootScripted, reportEvent } from '../evals/kit.js';
+import { fixtureRepo } from '../workers/fixture.js';
+import { onHost } from '../workers/jail-fixture.js';
 import { commandNamed } from '../core/commands.js';
-import { asEffort, DEFAULT_EFFORT, EFFORTS, EFFORT_SAID, effortLine, legEffort, levelFor, wantsFast, workerEffort } from './effort.js';
+import { asEffort, EFFORTS, EFFORT_SAID, effortLine, legEffort, levelFor, OWN_SAID, wantsFast } from './effort.js';
 
-const SIZES: readonly Size[] = ['trivial', 'small', 'large'];
-
-describe('the dial, per seat', () => {
-  it('the builder thinks by the task’s size: low never above medium, high never below medium', () => {
-    expect(SIZES.map((s) => workerEffort('low', 'builder', s))).toEqual(['low', 'low', 'medium']);
-    expect(SIZES.map((s) => workerEffort('medium', 'builder', s))).toEqual(['low', 'medium', 'medium']);
-    expect(SIZES.map((s) => workerEffort('high', 'builder', s))).toEqual(['medium', 'high', 'high']);
-  });
-
-  it('xhigh and max think past high on real work, and at high on a trivial one', () => {
-    expect(SIZES.map((s) => workerEffort('xhigh', 'builder', s))).toEqual(['high', 'xhigh', 'xhigh']);
-    expect(SIZES.map((s) => workerEffort('max', 'builder', s))).toEqual(['high', 'max', 'max']);
-  });
-
-  it('the reviewer reads at high on xhigh and max', () => {
-    expect(workerEffort('xhigh', 'reviewer', 'large')).toBe('high');
-    expect(workerEffort('max', 'reviewer', 'trivial')).toBe('high');
-  });
-
-  it('medium stays the default', () => {
-    expect(DEFAULT_EFFORT).toBe('medium');
-  });
-
-  it('a task with no compiled spec reads as small; a reviewer never reads shallow', () => {
-    expect(workerEffort('medium', 'builder', null)).toBe('medium');
-    expect(workerEffort('low', 'reviewer', 'trivial')).toBe('medium');
-    expect(workerEffort('high', 'reviewer', 'small')).toBe('high');
-  });
-
+describe('the dial', () => {
   it('fast mode only at low, and only once the owner said yes', () => {
     expect(wantsFast('low', 'yes')).toBe(true);
     expect(wantsFast('low', '')).toBe(false);
     expect(wantsFast('medium', 'yes')).toBe(false);
+    expect(wantsFast(null, 'yes')).toBe(false);
   });
 
   it('reads a word it knows, and nothing else', () => {
@@ -48,24 +22,36 @@ describe('the dial, per seat', () => {
     expect(asEffort('MAX')).toBe('max');
     expect(asEffort('ultra')).toBeNull();
   });
+
+  it('promises only how hard a model thinks: no review depth and no task size', () => {
+    for (const said of [...Object.values(EFFORT_SAID), OWN_SAID]) expect(said).not.toMatch(/review|big task|small/u);
+  });
 });
 
-describe('`/effort` takes the new words', () => {
-  it('/effort xhigh is accepted and shown, and /effort says every word', async () => {
+describe('`/effort`', () => {
+  // `medium` stood here unchosen and was passed to every worker, over the level set in the person's own CLI.
+  it('starts with none chosen, takes a word, and `own` puts it back to none', async () => {
     const b = await offlineFront();
+    expect(b.tasks.effort()).toBeNull();
+    expect(turnText(await b.front.run('/effort'))).toBe(effortLine(null));
+    expect(effortLine(null)).toContain(`effort own · ${OWN_SAID} · low = `);
     expect(turnText(await b.front.run('/effort xhigh'))).toBe(effortLine('xhigh'));
     expect(b.tasks.effort()).toBe('xhigh');
-    expect(turnText(await b.front.run('/effort'))).toContain(`effort xhigh · `);
+    expect(turnText(await b.front.run('/effort'))).toContain('effort xhigh · ');
     expect(effortLine('max')).toContain(`xhigh = ${EFFORT_SAID.xhigh} · max = ${EFFORT_SAID.max}`);
     expect(turnText(await b.front.run('/effort max'))).toBe(effortLine('max'));
-    expect(turnText(await b.front.run('/effort ultra'))).toBe(`usage: /effort low|medium|high|xhigh|max — ${effortLine('max')}`);
+    // A word that is no effort is a sentence to the router; the handler refuses it for a door that runs the line as it is.
+    expect(await b.front.settings.line('/effort ultra')).toEqual({ ok: true, value: `usage: /effort low|medium|high|xhigh|max|own — ${effortLine('max')}` });
+    expect(turnText(await b.front.run('/effort own'))).toBe(effortLine(null));
+    expect(b.tasks.effort()).toBeNull();
   });
 
   it('the command list and help advertise every word', () => {
     const row = commandNamed('/effort');
-    expect(row?.args).toBe(`[${EFFORTS.join('|')}]`);
+    expect(row?.args).toBe(`[${[...EFFORTS, 'own'].join('|')}]`);
     // The one line stays short; every word is in what `/help /effort` shows under it.
     expect(row?.more).toContain('xhigh and max');
+    expect(row?.more).toContain('own chooses none');
   });
 });
 
@@ -92,48 +78,44 @@ describe('a level meets what the model takes', () => {
   });
 });
 
-describe('one leg, as the runner tunes it (`legs.ts legEffort`)', () => {
-  const spec = (size: string): string => `Build the overview page\nSpec:\nSize: ${size}`;
+describe('one leg, as the runner tunes it (`legs.ts tuned`)', () => {
   afterEach(() => {
     setCatalog(EMPTY_CATALOG);
+    vi.unstubAllEnvs();
   });
 
-  it('the builder by its spec’s size, a review never shallow', () => {
-    expect(legEffort('medium', { role: 'builder', mode: 'implement', line: spec('large'), model: null })).toBe('medium');
-    expect(legEffort('high', { role: 'builder', mode: 'implement', line: spec('large'), model: null })).toBe('high');
-    expect(legEffort('low', { role: 'review', mode: 'review', line: 'Review #3', model: null })).toBe('medium');
+  it('the chosen word on every leg, whatever its role or its task’s size', () => {
+    for (const chosen of ['low', 'medium', 'high'] as const) expect(legEffort(chosen, null)).toBe(chosen);
   });
 
   it('held to what the model’s provider said it takes: none for a small model that takes no effort', () => {
-    setCatalog({ at: '2026-09-25', families: {}, facts: { 'vendor-small-4-5': { efforts: [], fast: false }, 'vendor-big-5-5': { efforts: ['low', 'medium', 'high', 'xhigh', 'max'], fast: true } } });
+    setCatalog({ at: '2026-09-25', families: {}, facts: { 'vendor-small-4-5': { efforts: [], fast: false }, 'vendor-big-5-5': { efforts: ['low', 'medium', 'high', 'xhigh', 'max'], fast: true }, 'vendor-mid-5': { efforts: ['low', 'medium', 'high'], fast: false } } });
     // Read by its bare name: the dated id a login serves is the same row.
-    expect(legEffort('high', { role: 'builder', mode: 'implement', line: spec('small'), model: 'vendor-small-4-5-20251001' })).toBeNull();
-    expect(legEffort('low', { role: 'builder', mode: 'implement', line: spec('trivial'), model: 'vendor-big-5-5' })).toBe('low');
+    expect(legEffort('high', 'vendor-small-4-5-20251001')).toBeNull();
+    expect(legEffort('low', 'vendor-big-5-5')).toBe('low');
+    expect(legEffort('max', 'vendor-big-5-5')).toBe('max');
+    expect(legEffort('xhigh', 'vendor-mid-5')).toBe('high');
+    expect(legEffort('max', null)).toBe('high');
   });
 
-  it('max where the model lists it, high on a model that offers neither xhigh nor max', () => {
-    setCatalog({ at: '2026-10-15', families: {}, facts: { 'vendor-big-5-5': { efforts: ['low', 'medium', 'high', 'xhigh', 'max'], fast: true }, 'vendor-mid-5': { efforts: ['low', 'medium', 'high'], fast: false } } });
-    expect(legEffort('max', { role: 'builder', mode: 'implement', line: spec('large'), model: 'vendor-big-5-5' })).toBe('max');
-    expect(legEffort('xhigh', { role: 'builder', mode: 'implement', line: spec('small'), model: 'vendor-mid-5' })).toBe('high');
-    expect(legEffort('max', { role: 'builder', mode: 'implement', line: spec('large'), model: null })).toBe('high');
-  });
-});
-
-// The owner's plan, 2026-10-14, step 5 S3: effort where it counts, on its arm (`BRIEFY_AUTO_EFFORT=1`).
-describe('effort by the task’s size, whatever the dial', () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-  it('is quick on what is small and thinks hardest on what is large, on every word of the dial', () => {
-    vi.stubEnv('BRIEFY_AUTO_EFFORT', '1');
-    for (const dial of ['low', 'medium', 'high'] as const) {
-      expect(workerEffort(dial, 'builder', 'trivial')).toBe('low');
-      expect(workerEffort(dial, 'builder', 'small')).toBe('low');
-      expect(workerEffort(dial, 'builder', 'large')).toBe('high');
+  // Counted at the worker: with none chosen the CLI is told no effort at all, so its own configured level stands.
+  onHost('tells a worker no effort while none is chosen here, the chosen one once it is, and none again after `own`', async () => {
+    vi.stubEnv('BRIEFY_JAIL', 'off');
+    const cwd = await fixtureRepo({ 'a.txt': 'a\n' }, 'base');
+    const tuned: (string | null)[] = [];
+    const scripted = adapterOf(() => async function* () { yield await Promise.resolve(reportEvent('done')); });
+    const b = await bootScripted({ ...scripted, spawn: (o) => ({ ...scripted.spawn(o), tune: ({ effort }) => { tuned.push(effort); return Promise.resolve(); } }) }, cwd);
+    try {
+      await b.runner?.run('1', 'add a route', 'implement');
+      expect(tuned).toEqual([]);
+      await b.tasks.setEffort('high', { askFast: false });
+      await b.runner?.run('2', 'add a second route', 'implement');
+      expect(tuned).toEqual(['high']);
+      await b.tasks.setEffort(null);
+      await b.runner?.run('3', 'add a third route', 'implement');
+      expect(tuned).toEqual(['high']);
+    } finally {
+      await b.stop();
     }
-  });
-  it('off its arm, the dial decides as it always has', () => {
-    expect(workerEffort('medium', 'builder', 'large')).toBe('medium');
-    expect(workerEffort('high', 'builder', 'small')).toBe('high');
   });
 });

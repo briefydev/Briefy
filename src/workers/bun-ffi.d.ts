@@ -6,6 +6,10 @@ declare module 'bun:ffi' {
     readonly symbols: { readonly flock: (fd: number, operation: number) => number; readonly __error: () => number };
     readonly close: () => void;
   };
+  export function dlopen(path: string, symbols: { readonly flock: { readonly args: readonly string[]; readonly returns: string }; readonly __errno_location: { readonly args: readonly string[]; readonly returns: string } }): {
+    readonly symbols: { readonly flock: (fd: number, operation: number) => number; readonly __errno_location: () => number };
+    readonly close: () => void;
+  };
   export function dlopen(path: string, symbols: { readonly sysctl: { readonly args: readonly string[]; readonly returns: string } }): {
     readonly symbols: { readonly sysctl: (...args: [mib: Int32Array, count: number, bytes: Uint8Array | Uint32Array, size: BigUint64Array, next: null, length: number]) => number };
     readonly close: () => void;

@@ -66,7 +66,7 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
   const mirror = (): Mirror | null => {
     const call = markOf(MIRROR, ['elementOf', 'find', 'coverOf', 'changed']);
     const guard = (v: unknown): Guard | null => isRecord(v) && Object.values(v).every((x) => typeof x === 'string') ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x)])) : null;
-    return call === null ? null : { nameOf: (el) => asLine(call('nameOf', [el])) ?? '', currentGuard: (el) => guard(call('currentGuard', [el])), elementOf: (ref) => asElement(call('elementOf', [ref])), find: (role, name) => { const v = call('find', [role, name]); return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : asElement(v); }, coverOf: (el) => asLine(call('coverOf', [el])), changed: (ref, el, observation) => asLine(call('changed', [ref, el, observation])), scrolled: (dir) => asLine(call('scrolled', [dir])) };
+    return call === null ? null : { nameOf: (el) => asLine(call('nameOf', [el])) ?? '', currentGuard: (el) => guard(call('currentGuard', [el])), elementOf: (ref) => asElement(call('elementOf', [ref])), find: (role, name) => { const v = call('find', [role, name]); return asElement(v) ?? { same: isRecord(v) && v['same'] === true, said: isRecord(v) ? asLine(v['said']) ?? '' : '' }; }, coverOf: (el) => asLine(call('coverOf', [el])), changed: (ref, el, observation) => asLine(call('changed', [ref, el, observation])), scrolled: (dir) => asLine(call('scrolled', [dir])) };
   };
   const settle = (): Settle | null => {
     const call = markOf(SETTLE, ['settled', 'quiet']);
@@ -90,11 +90,12 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
     if (moved !== null) return { el: null, error: `${ref}${CHANGED}${moved}` };
     return el === null ? null : { el, m, error: null };
   };
-  /** The element a step names by its words, or why not: none, or several that only hold them. */
+  /** The element a step names by its words — the one whose name is exactly them — or why not, with the candidates'
+   *  lines for the author to name one by its ref: a near name or one of two alike is never pressed here. */
   const byName = (n: Named, m: Mirror): Found => {
     const found = m.find(n.role ?? '', n.name ?? '');
-    if (found === null) return { el: null, error: `nothing called ${say(n)} on this page` };
-    return found instanceof Element ? { el: found, m, error: null } : { el: null, error: `${say(n)} could be any of ${String(found.length)}, none by exactly these words: ${found.join(' · ')} — name one by its ref` };
+    const pick = found instanceof Element ? '' : `${found.said} — name one by its ref`;
+    return found instanceof Element ? { el: found, m, error: null } : { el: null, error: found.same ? `${say(n)} is the exact name of ${pick}` : `nothing called ${say(n)} on this page${found.said === '' ? '' : `; the nearest: ${pick}`}` };
   };
   /** The element a step names: by ref while the page still has it, else by its words — or why not. */
   const targetOf = (n: Named, o = { guarded: true }): Found => {

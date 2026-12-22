@@ -10,6 +10,8 @@ import { dismissSaid } from './dismiss.js';
 import { reviewNotes } from './pr-talk.js';
 import { compileMemory } from '../memory/compile.js';
 import { rowNews } from './row-news.js';
+import { route } from '../core/router.js';
+import { NO_INSTALLED_CHAT } from '../providers/logins.js';
 
 const MINE = [
   { severity: 'blocker', path: 'src/cart.ts', line: 40, claim: 'total() counts a removed item twice' },
@@ -103,11 +105,24 @@ describe('/dismiss typed, where there is no review pane (S155)', () => {
     ['an unknown task', (id: string) => `/dismiss 9${id} 1 meant`, 'has 0 findings; there is no 1'],
     ['a number past the task’s list', (id: string) => `/dismiss ${id} 3 meant`, 'has 2 findings; there is no 3'],
     ['another task’s finding, by its number there', (_id: string, other: string) => `/dismiss ${other} 2 meant`, 'has 1 findings; there is no 2'],
-    ['a number that is no number', (id: string) => `/dismiss ${id} first meant`, 'usage: /dismiss <task> <n> <why>'],
     ['finding zero', (id: string) => `/dismiss ${id} 0 meant`, 'usage: /dismiss <task> <n> <why>'],
   ])('refuses %s as a refusal, and changes nothing', async (_what, line, why) => {
     const said = await leftAlone(line);
     expect(said.text).toContain(why);
     expect(said.ok).toBe(false);
+  });
+
+  // A word that is no number fits no way `/dismiss` reads, so the line is a sentence and the chat's (`core/router.ts`);
+  // a door that runs the line as it is still answers the usage.
+  it('hands a line whose number is no number to the chat, refuses it where the line is run as it is, and changes nothing', async () => {
+    const { b, id, other } = await reviewed();
+    const before = record(b, id, other), line = `/dismiss ${id} first meant`;
+    expect([route(line).kind, route(`/dismiss ${id} 1 meant`).kind]).toEqual(['chat', 'command']);
+    const said = await b.front.run(line);
+    expect(said.ok).toBe(false);
+    expect(turnText(said)).toContain(NO_INSTALLED_CHAT);
+    const ran = await b.front.settings.line(line);
+    expect(ran.ok ? '' : ran.error).toContain('usage: /dismiss <task> <n> <why>');
+    expect(record(b, id, other)).toEqual(before);
   });
 });

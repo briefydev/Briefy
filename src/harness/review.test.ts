@@ -744,7 +744,7 @@ describe('the reviewer’s request', () => {
     const told = await briefsAfter('briefy/task-1', [cut]);
     expect(told).toHaveLength(1);
     expect(told[0]).toContain(`The verifier saw tests cut — ${cut.evidence}.`);
-    const quiet = await briefsAfter('briefy/task-2', [{ name: TESTS_CUT, ok: true, evidence: 'no test file cut', rule: '' }]);
+    const quiet = await briefsAfter('briefy/task-2', [{ name: TESTS_CUT, ok: true, evidence: 'no test file of the base changed', rule: '' }]);
     expect(quiet).toHaveLength(1);
     expect(quiet[0]).not.toContain('The verifier saw tests cut');
     expect(quiet[0]).not.toContain('The verifier saw that');

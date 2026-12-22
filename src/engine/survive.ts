@@ -14,6 +14,7 @@ import { logClient, unappliedLine } from '../core/stalls.js';
 import { BUG } from '../harness/fault.js';
 import { FAILED, type Tell } from '../ui/live.js';
 import { stackOf } from './terminal.js';
+import { onUnread } from '../core/schema.js';
 
 /** How many bugs, how fast, close the screen: a frame that throws every time it is drawn would say nothing but bugs. */
 export const BUGS = { closing: 3, windowMs: 10_000 } as const;
@@ -68,9 +69,14 @@ export const applied = (e: { readonly type: string }, run: () => void, later: (b
   }, later);
 };
 
-/** The listener the terminal hands an uncaught bug to (`terminal.ts onCrash`): null while the client goes on. */
+/** What the corner says of what this window was sent and has no reader for (`core/schema.ts unreadTotal`). */
+export const cannotShow = (n: number): string => `${String(n)} item${n === 1 ? '' : 's'} this version cannot show — this window is older than its daemon; run briefy again for the new one`;
+
+/** The listener the terminal hands an uncaught bug to (`terminal.ts onCrash`): null while the client goes on. What the
+ *  window could not read at all is said here too, as its count moves: left out silently, it was never missed. */
 export const survive = (say: Tell, now: () => number = Date.now): ((e: unknown) => string | null) => {
   let seen: readonly number[] = [];
+  onUnread((n) => { if (n > 0) say(cannotShow(n)); });
   return (e) => {
     const at = now();
     logged(at, e);

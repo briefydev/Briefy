@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { stampedSchema } from '../core/events.js';
 import { waitingTasks } from './derive.js';
 import { initial, reduce, reduceClient, type Question } from './state.js';
 import { MAX_TRANSCRIPT_LINES } from './keys.js';
@@ -33,6 +34,14 @@ describe('screen reducer', () => {
     s = reduce(s, { type: 'turn.delta', turnId: 't1', text: 'the lint step', seq: 4, at: 3, repo: '' });
     s = reduce(s, { type: 'turn.done', turnId: 't1', ...DONE, seq: 5, at: 4 });
     expect([s.busy, s.turn]).toEqual([false, null]);
+  });
+  // A card of a kind a newer daemon added still holds its work until answered: it is a card here, with its answers.
+  it('keeps a card of a kind it has no name for on the screen until it is answered', () => {
+    const asked = stampedSchema.parse({ type: 'question.asked', questionId: 'q1', text: 'spend $4 on a bigger model?', options: ['yes', 'no'], kind: 'spend', seq: 1, at: 0, repo: '' });
+    let s = reduce(initial('x'), asked);
+    expect(s.questions.map((q) => [q.questionId, q.text, q.options, q.kind])).toEqual([['q1', 'spend $4 on a bigger model?', ['yes', 'no'], 'unknown:spend']]);
+    s = reduce(s, { type: 'question.answered', questionId: 'q1', answer: 'no', seq: 2, at: 1, repo: '' });
+    expect(s.questions).toEqual([]);
   });
   it('leaves the time a chat card waited on you out of the turn\'s worked time, and keeps it apart', () => {
     const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };

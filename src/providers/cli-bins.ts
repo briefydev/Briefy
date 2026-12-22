@@ -23,14 +23,14 @@
 // a CLI updates itself where it stands, so the lists are asked again once the kept one, or the other of the two, has
 // changed since (`movedBins`), and the binary and its list land together again.
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { access } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { createRequire } from 'node:module';
 import { delimiter, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
-import { paths } from '../core/paths.js';
+import { paths, writeOwnerOnly } from '../core/paths.js';
 import { newer } from '../core/update-check.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { runningFrom } from '../harness/install.js';
@@ -140,9 +140,7 @@ const knownVersion = (id: Stamped | null): string | null => {
 
 const keep = (id: Stamped, version: string): void => {
   kept = { ...keptNow(), [id.at]: { stamp: id.stamp, version } };
-  attempt(() => {
-    writeFileSync(keptFile(), JSON.stringify(kept));
-  });
+  void tryCatch(() => writeOwnerOnly(keptFile(), JSON.stringify(kept)));
 };
 
 /** What `file --version` says. Its own output first; a CLI that keeps stdout for its answers when it is not on a

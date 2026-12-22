@@ -194,12 +194,16 @@ const runRound = async (t: TurnOptions, messages: readonly ChatMessage[], round:
  *  Dropped again, it says so in plain words. Each round has its one resend. */
 const DROPPED_TWICE = tryAgain('The connection to the model dropped', 'Briefy sent the request once more, and it dropped again.');
 const droppedBare = (t: TurnOptions, r: Round): r is Round & { readonly error: string } => r.dropped === true && r.error !== null && t.signal?.aborted !== true && r.text.trim() === '';
+/** A reply the connection cut after it had begun cannot be picked up where it stopped, and sending it again would say
+ *  its first words twice: it is said plainly, with the resend as the person's step. */
+const CUT_SHORT = tryAgain('The reply was cut off', 'The connection to the model dropped after the answer had begun.');
+const cutShort = (t: TurnOptions, r: Round): Round => (r.dropped === true && r.error !== null && t.signal?.aborted !== true ? { ...r, fault: CUT_SHORT } : r);
 const steadyRound = async (t: TurnOptions, messages: readonly ChatMessage[], round: Pick<ChatRequest, 'tools' | 'toolChoice'>, onFirstToken: () => void): Promise<Round> => {
   const r = await runRound(t, messages, round, onFirstToken);
-  if (!droppedBare(t, r)) return r;
+  if (!droppedBare(t, r)) return cutShort(t, r);
   t.bus.emit({ type: 'turn.retry', turnId: t.turnId, attempt: 1, of: 1, inMs: 0, reason: r.error });
   const again = await runRound(t, messages, round, onFirstToken);
-  return droppedBare(t, again) ? { ...again, fault: DROPPED_TWICE } : again;
+  return droppedBare(t, again) ? { ...again, fault: DROPPED_TWICE } : cutShort(t, again);
 };
 /** The round's error as the turn says it, with its maker's fault only while the words are still the maker's. */
 const roundError = (error: string | null, fault: Fault | undefined, say: (error: string) => string): Pick<Round, 'error' | 'fault'> => { const said = error === null ? null : say(error); return said === error ? { error, fault } : { error: said }; };
@@ -404,7 +408,7 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
 
 export const runTurn = async (t: TurnOptions): Promise<Result<TurnResult, string>> => {
   const calls = ranOf(t);
-  const checked = receiptWatch(t.bus, t.turnId, t.cwd === undefined ? undefined : declaredChecks(t.cwd, 'HEAD').then((d) => d.checks.map((c) => c.run)));
+  const checked = receiptWatch(t.bus, t.turnId, t.cwd === undefined ? undefined : declaredChecks(t.cwd, 'HEAD').then((d) => d.checks));
   try {
     return await turnOf(t, calls.ran, calls.open, checked.take);
   } finally {

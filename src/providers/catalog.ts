@@ -6,10 +6,11 @@
 // known (R1), and refreshed behind it (`harness/discovery.ts`), which says so on the bus so an open picker
 // redraws (R29). Answered synchronously, the way `cachedOllamaModels` is: a candidate list and a spawn cannot
 // await. The probes that fill it are `discover.ts`'s; this file is the store, the file and the merge.
-import { writeFile } from 'node:fs/promises';
+
 import { z } from 'zod';
 import { readChecked } from '../core/json-file.js';
 import { bareModel, lineOf } from './models.js';
+import { writeOwnerOnly } from '../core/paths.js';
 
 /** The front families a sign-in feeds — the candidate id's part before the colon (`index.ts`). */
 const FAMILIES = ['claude-session', 'codex-thread', 'anthropic-api', 'openai-api', 'codex-native-thread'] as const;
@@ -120,7 +121,7 @@ export const loadCatalog = async (file: string): Promise<Catalog> => {
 
 /** Indented like `config.json` beside it: a person reads this file to see why a model is or is not listed. */
 const INDENT = 2;
-export const keepCatalog = (file: string, c: Catalog): Promise<void> => writeFile(file, `${JSON.stringify(c, null, INDENT)}\n`);
+export const keepCatalog = (file: string, c: Catalog): Promise<void> => writeOwnerOnly(file, `${JSON.stringify(c, null, INDENT)}\n`);
 
 /** The rows a family lists (task row 58, the owner: "these models should be automatically updated if any providers
  *  update or introduce their new models"): what its sign-in last answered, in the sign-in's own order — a model the

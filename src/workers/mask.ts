@@ -35,16 +35,10 @@ const without = (history: readonly ChatMessage[], oldest: number): readonly Chat
   });
 };
 
-/** **Masking, switched off for a bench arm** (plan S6 lever 2 and S8, a removal test): `BRIEFY_MASK_OUTPUTS=0` shows
- *  every output whole and asks the vendor to clear none. Unset outside a bench run. */
-const maskingOn = (): boolean => process.env['BRIEFY_MASK_OUTPUTS'] !== '0';
-
 /** What a request to `provider` carries of the history: all of it and the count to clear, where the vendor clears;
  *  the outputs masked here, everywhere else. */
-export const shownTo = (provider: Pick<Provider, 'clearsOutputs'>, history: readonly ChatMessage[], keep: number): Pick<ChatRequest, 'messages' | 'clearOutputs'> => {
-  if (!maskingOn()) return { messages: history };
-  return shownLess(provider, history, hiddenIn(history, keep));
-};
+export const shownTo = (provider: Pick<Provider, 'clearsOutputs'>, history: readonly ChatMessage[], keep: number): Pick<ChatRequest, 'messages' | 'clearOutputs'> =>
+  shownLess(provider, history, hiddenIn(history, keep));
 
 /** The same with the count already chosen: a chat hides none until its thread is full, then as many as `fuller` says. */
 export const shownLess = (provider: Pick<Provider, 'clearsOutputs'>, history: readonly ChatMessage[], oldest: number): Pick<ChatRequest, 'messages' | 'clearOutputs'> =>

@@ -2,7 +2,8 @@
 // leans on, the ones that cut across writes, and the edges where emulators disagree (deferred wrap, wide glyphs).
 import { describe, expect, it } from 'vitest';
 import { cellAt, renderGrid, type Grid } from './cell.js';
-import { createTerminal, interpret, type Terminal } from './vt.js';
+import { createTerminal, type Terminal } from './vt.js';
+import { interpret } from './vt-fixture.js';
 import { cellsIn } from './width.js';
 
 const E = '\u001b';
@@ -262,6 +263,49 @@ describe('resize (M17 17.3)', () => {
     t.write(`${E}[?1049l`);
     expect(renderGrid(t.grid()).map((l) => l.trimEnd())).toEqual(['n5', 'n6']);
     expect(t.scrollback().map((row) => row.map((c) => c.ch).join('').trimEnd())).toEqual(['n1', 'n2', 'n3', 'n4']);
+  });
+
+  const past = (t: Terminal): readonly string[] => t.scrollback().map((row) => row.map((c) => c.ch).join('').trimEnd());
+
+  it('keeps the rows a narrower screen pushes off its top: a wrapped line is rewrapped, and what no longer fits is history', () => {
+    const t = createTerminal({ cols: 10, rows: 6 });
+    t.write('AAAAAAAAAABBBBBBBBBBCCCCC\r\nline2\r\nline3\r\nline4');
+    t.resize({ cols: 5, rows: 6 });
+    expect([...past(t), ...shown(t)]).toEqual(['AAAAA', 'AAAAA', 'BBBBB', 'BBBBB', 'CCCCC', 'line2', 'line3', 'line4']);
+    expect([past(t).length, t.retired()]).toEqual([2, 2]);
+    // Narrower and shorter at once is the same path: rewrapped, then the top rows kept.
+    const both = createTerminal({ cols: 10, rows: 6 });
+    both.write(['0123456789ab', 'two', 'three', 'four', 'five'].join('\r\n'));
+    both.resize({ cols: 6, rows: 3 });
+    expect([past(both), shown(both)]).toEqual([['012345', '6789ab', 'two'], ['three', 'four', 'five']]);
+  });
+
+  it('rewraps the line the cursor is on with the rest, cutting nothing off its end', () => {
+    const t = createTerminal({ cols: 10, rows: 4 });
+    t.write('AAAAAAAAAABBBBBBBBBBCCC');
+    t.resize({ cols: 5, rows: 4 });
+    expect([...past(t), ...shown(t)]).toEqual(['AAAAA', 'AAAAA', 'BBBBB', 'BBBBB', 'CCC']);
+  });
+
+  it('rewraps wide glyphs whole: a CJK glyph or an emoji that does not fit a row starts the next', () => {
+    const cjk = createTerminal({ cols: 10, rows: 4 });
+    cjk.write('漢字漢字漢字漢字\r\nx');
+    expect(shown(cjk)).toEqual(['漢字漢字漢', '字漢字', 'x', '']);
+    cjk.resize({ cols: 5, rows: 4 });
+    expect([...past(cjk), ...shown(cjk)]).toEqual(['漢字', '漢字', '漢字', '漢字', 'x']);
+    const emoji = createTerminal({ cols: 10, rows: 3 });
+    emoji.write('😀😀👩‍💻👩‍💻ab\r\nx\r\ny');
+    emoji.resize({ cols: 5, rows: 3 });
+    expect([...past(emoji), ...shown(emoji)]).toEqual(['😀😀', '👩‍💻👩‍💻a', 'b', 'x', 'y']);
+  });
+
+  it('keeps the normal screen’s rewrapped rows a narrower pane pushes off while the program is on the alternate screen', () => {
+    const t = createTerminal({ cols: 10, rows: 3 });
+    t.write(`AAAAAAAAAABBBB\r\nn2${E}[?1049h${E}[Ha1`);
+    t.resize({ cols: 5, rows: 3 });
+    t.write(`${E}[?1049l`);
+    expect([...past(t), ...shown(t)]).toEqual(['AAAAA', 'AAAAA', 'BBBB', 'n2']);
+    expect(past(t)).toHaveLength(1);
   });
 
   it('ends a frame the program was drawing whole: it was drawn for the old size (task row 15)', () => {

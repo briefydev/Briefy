@@ -111,6 +111,15 @@ export const vendorHomeFor = (workerId: string, adapter: AdapterId, assignment?:
   return home;
 };
 
+/** A worker's home and the folder its hooks and asks write into, made, for the jail to pin: the daemon reaches into
+ *  that folder by its path (`jail-written.ts`), so neither may be moved, removed or replaced from inside. */
+export const factsHeld = (home: string | null): readonly string[] => {
+  if (home === null) return [];
+  const facts = join(home, FACTS_DIR);
+  foldersMade(facts);
+  return [home, facts];
+};
+
 /** The jail's line for a worker's home (task row 116): the folder the daemon answers its hooks in, made — a jail is drawn
  *  around what is there — or none for a worker with no home. */
 export const answersFor = (home: string | null): { readonly answers?: string } => {

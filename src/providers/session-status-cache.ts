@@ -1,11 +1,11 @@
 // R1/R22: keep only the CLI's public status facts, never credentials or account identifiers.
 // Keychain changes have no file stamp: a short expiry bounds staleness even when config never moves.
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
-import { OWNER_ONLY, paths } from '../core/paths.js';
+import { paths, writeOwnerOnly } from '../core/paths.js';
 import { attempt, tryCatch } from '../core/result.js';
 import { claudeLogin, type ClaudeLogin } from './claude-status.js';
 import { stampOf } from './file-stamp.js';
@@ -38,6 +38,6 @@ export const sessionStatus = async (bin: string, env: Env = process.env): Promis
   const age = read.ok ? Date.now() - read.value.at : STATUS_TTL_MS;
   if (read.ok && read.value.stamp === stamp && age >= 0 && age < STATUS_TTL_MS && await settled(watched(bin, env), file)) return read.value.login;
   const login = await claudeLogin(bin, env);
-  if (login !== null) attempt(() => { writeFileSync(file, JSON.stringify({ stamp, at: Date.now(), login }), { mode: OWNER_ONLY }); });
+  if (login !== null) await tryCatch(() => writeOwnerOnly(file, JSON.stringify({ stamp, at: Date.now(), login })));
   return login;
 };

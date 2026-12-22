@@ -1,6 +1,7 @@
 // One task's row as a client reads it (moved out of `rpc.ts` in scale step 6b): the board's answer, and since step 6b
 // the `task.row` event that says a row changed, share it — and `events.ts` cannot import `rpc.ts`'s neighbours.
 import { z } from 'zod';
+import { wireEnum } from './schema.js';
 import { meterSchema } from './meter.js';
 import { waitReason } from './wait.js';
 
@@ -12,7 +13,7 @@ const count = z.number().int().nonnegative();
 export const rowChange = z.object({ added: count, removed: count, files: count });
 /** What its review said: `failed` is a review that read nothing (`reviewed.ts`). `other` is neither blocking nor overruled;
  *  `upTo` is the head it read, '' where the review does not know it. */
-export const rowReview = z.object({ state: z.enum(['none', 'reviewed', 'failed']), blocking: count, other: count, confidence: z.number().min(0).max(1).nullable(), upTo: z.string() });
+export const rowReview = z.object({ state: wireEnum(['none', 'reviewed', 'failed']), blocking: count, other: count, confidence: z.number().min(0).max(1).nullable(), upTo: z.string() });
 /** Its worker's plan: the steps done of all it holds (`worker-plan.ts`). */
 export const rowPlan = z.object({ done: count, total: count });
 export type RowChange = z.infer<typeof rowChange>;

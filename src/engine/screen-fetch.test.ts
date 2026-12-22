@@ -24,7 +24,7 @@ const stand = (answer: (method: string) => Result<unknown, string>): { readonly 
       } },
       wanted: () => true,
       changed: () => undefined,
-      copy: () => undefined,
+      copy: () => undefined, say: () => undefined, typing: () => false,
     },
   );
   return { extra: () => held.now, asked, fetch, release: () => { waiting.shift()?.(); } };

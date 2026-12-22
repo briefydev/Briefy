@@ -133,9 +133,9 @@ describe('a choice on a key switched off', () => {
   });
 });
 
-// The worker model: `auto` by default, where a worker runs on your own model and a review on the middle line — on your
-// plan's login, and on a key only where you chose that key for the role and named no model. Made-up models whose lines
-// end in the setting's words (R18).
+// The worker model: `auto` by default, where a worker runs on your own model and a review on another model than its
+// writer's — the first the adapter lists, never a line or a name of Briefy's choosing. Made-up models whose lines end
+// in the setting's words (R18).
 describe('the worker model on the role table', () => {
   const OPUS = 'x-opus-5-5', SONNET = 'x-sonnet-5', HAIKU = 'x-haiku-5-5';
   const plan: RoleInput = { ...machine, measured: [], adapters: [{ id: ONE, models: ['x-opus-4-1', OPUS, SONNET, 'x-haiku-4-5', HAIKU] }], fronts: [frontOn(ONE, SONNET)], front: frontOn(ONE, SONNET) };
@@ -160,11 +160,22 @@ describe('the worker model on the role table', () => {
     expect(row({ ...plan, workerModel: 'haiku' }, 'worker').model).toBe(identityOf(ONE, HAIKU));
   });
 
-  it('puts a review on sonnet, unless that is the writer\'s own model: independence comes first', () => {
-    expect(row(plan, 'reviewer', identityOf(ONE, OPUS)).model).toBe(identityOf(ONE, SONNET));
-    expect(row(plan, 'reviewer', identityOf(ONE, SONNET)).model).not.toBe(identityOf(ONE, SONNET));
-    expect(reviewing(plan, OPUS)).toBe(SONNET);
-    expect(reviewing(plan, SONNET)).not.toBe(SONNET);
+  // A review was put on one line by its role whatever you ran, while its row said it followed your model.
+  it('puts a review on the first model its adapter lists that is not the writer\'s, on no line, whoever wrote', () => {
+    for (const wrote of [OPUS, SONNET, HAIKU, 'x-opus-4-1']) {
+      const first = wrote === 'x-opus-4-1' ? OPUS : 'x-opus-4-1';
+      expect(row(plan, 'reviewer', identityOf(ONE, wrote))).toMatchObject({ model: identityOf(ONE, first), by: 'follows the model you chose' });
+      expect(row(plan, 'reviewer', identityOf(ONE, wrote)).line).toBeUndefined();
+      expect(reviewing(plan, wrote)).toBe(first);
+    }
+  });
+
+  it('puts a review on the line you picked, unless that is the writer\'s own model: independence comes first', () => {
+    const picked: RoleInput = { ...plan, workerModel: 'sonnet' };
+    expect(row(picked, 'reviewer', identityOf(ONE, OPUS))).toMatchObject({ model: identityOf(ONE, SONNET), line: 'sonnet' });
+    expect(row(picked, 'reviewer', identityOf(ONE, SONNET)).model).toBe(identityOf(ONE, 'x-opus-4-1'));
+    expect(reviewing(picked, OPUS)).toBe(SONNET);
+    expect(reviewing(picked, SONNET)).toBe('x-opus-4-1');
   });
 
   it('gives way to an explicit pick', () => {
@@ -188,11 +199,12 @@ describe('the worker model on the role table', () => {
     expect(row({ ...key, workerModel: 'haiku' }, 'worker')).toMatchObject({ model: identityOf(ONE, HAIKU), line: 'haiku' });
   });
 
-  it('puts a review on the key on sonnet, never on the model it reviews', () => {
-    expect(row(key, 'reviewer', identityOf(ONE, OPUS))).toMatchObject({ model: identityOf(ONE, SONNET), line: 'sonnet' });
-    expect(row(key, 'reviewer', identityOf(ONE, SONNET)).model).not.toBe(identityOf(ONE, SONNET));
-    expect(reviewing(key, HAIKU)).toBe(SONNET);
-    expect(reviewing(key, SONNET)).not.toBe(SONNET);
+  it('puts a review on a key you chose without a model on its first model that is not the one it reviews', () => {
+    expect(row(key, 'reviewer', identityOf(ONE, OPUS))).toMatchObject({ model: identityOf(ONE, SONNET), by: 'chosen for this role' });
+    expect(row(key, 'reviewer', identityOf(ONE, OPUS)).line).toBeUndefined();
+    expect(row(key, 'reviewer', identityOf(ONE, SONNET)).model).toBe(identityOf(ONE, OPUS));
+    expect(reviewing(key, HAIKU)).toBe(OPUS);
+    expect(reviewing(key, SONNET)).toBe(OPUS);
   });
 
   it('keeps a model you named on the key over the line, and a key chosen for one role off the other', () => {

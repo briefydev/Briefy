@@ -19,9 +19,8 @@ import { attempt } from './result.js';
  *  RELAY.callMs, or one whose id the daemon has run already, is a replay and is refused. */
 export const relayCall = z.object({ id: z.string().min(1), method: z.string().min(1), params: z.unknown().optional(), at: z.number().default(0) });
 export type RelayCall = z.infer<typeof relayCall>;
-const relayAnswer = z.object({ id: z.string().min(1), result: z.unknown().optional(), error: z.string().optional() });
+export const relayAnswer = z.object({ id: z.string().min(1), result: z.unknown().optional(), error: z.string().optional() });
 export type RelayAnswer = z.infer<typeof relayAnswer>;
-export const relayAnswerSchema = relayAnswer;
 
 /** The three boxes the relay carries and cannot open: an event (by its seq), a call and its answer (by their id). An
  *  answer may carry the relay's own error in the clear instead — the daemon was away — which says nothing a phone

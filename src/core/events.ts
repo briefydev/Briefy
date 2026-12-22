@@ -1,7 +1,12 @@
 // The single event stream (R16): every state change is one of these; TUI, ledger and evals only ever read it.
 // The zod schema is the source of the type, so the socket client parses events with the same definition (R7).
 import { z } from 'zod';
-import { memoryKind, provenance } from '../memory/kinds.js';
+import { exactEnum, isUnknown, rawOf, unreadFrom, wireEnum, type Unknown } from './schema.js';
+export { isUnknown, rawOf, type Unknown };
+import { MEMORY_KINDS, memoryKind as knownKind, provenance } from '../memory/kinds.js';
+
+/** A memory's kind as an event tells it: a newer build may know more kinds. */
+const memoryKind = wireEnum(MEMORY_KINDS);
 import { browserState } from '../browser/protocol.js';
 import { updateShown } from './update-check.js';
 import { attempt } from './result.js';
@@ -16,14 +21,15 @@ const usage = z.object({ input: z.number(), output: z.number(), cacheRead: z.num
 /** `event`: a turn nobody typed — the daemon woke the front with something that landed (a task done, failed,
  *  paused, merged), so it reports first and unasked (tasks 2026-09-17 row 1). The client draws its input as a
  *  quiet note, never as a line of yours. */
-const turnKind = z.enum(['chat', 'task', 'memory', 'command', 'unknown', 'event']).catch('unknown');
+const turnKind = exactEnum(['chat', 'task', 'memory', 'command', 'unknown', 'event']).catch('unknown');
 
 /** A row a memory write took the place of: its id, words and day, and — since task row 76 — the rest of it. */
 const replacedRow = z.object({
   id: z.number(),
   text: z.string(),
   at: z.number(),
-  was: z.object({ kind: memoryKind, source: z.string(), provenance, confidence: z.number(), expiresAt: z.number().nullable(), why: z.string(), tags: z.array(z.string()).readonly(), repo: z.string().nullable() }).optional(),
+  // The row as it was, which a take-back writes into the store again: one this build cannot read whole is none to put back.
+  was: z.object({ kind: knownKind, source: z.string(), provenance, confidence: z.number(), expiresAt: z.number().nullable(), why: z.string(), tags: z.array(z.string()).readonly(), repo: z.string().nullable() }).optional().catch(undefined),
 });
 
 /** **A test run, read off what a command printed** (design #286 slice 9, block 5): its counts, how long it took where
@@ -90,7 +96,7 @@ const copiedFile = z.object({ at: z.string(), source: z.string(), bytes: z.numbe
  *  Either is absent where it is not known: from a daemon older than it, or an event an eval writes by hand. */
 const mergeMade = { sha: z.string().optional(), into: z.string().optional(), /** The take's notes (`disposition.ts`, `dispose-goal.ts`): said on the merge line. */ note: z.string().optional() };
 
-const requestCause = z.enum(['termination', 'specification', 'handoff', 'clarification', 'verification', 'unknown']);
+const requestCause = wireEnum(['termination', 'specification', 'handoff', 'clarification', 'verification', 'unknown']);
 export type RequestCause = z.infer<typeof requestCause>;
 
 /** Vendor output Briefy does not model (`workers/plainly.ts`): its kind and what it carried. */
@@ -103,14 +109,14 @@ export type NewsAbout = z.infer<typeof newsAbout>;
 
 const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('task.correction'), taskId: z.string(), taskAt: z.number(), revision: z.number().int().nonnegative(), retries: z.number().int().nonnegative(), startup: z.number().int().nonnegative(), cause: requestCause }),
-  z.object({ type: z.literal('request.diagnostic'), request: z.object({ repo: z.string(), ref: z.string(), at: z.number(), origin: z.literal('front') }), taskId: z.string().optional(), work: z.object({ kind: z.enum(['task', 'goal']), id: z.string(), at: z.number() }), source: z.object({ seq: z.number().int().positive(), type: z.enum(['task.failed', 'task.correction', 'task.review-decision', 'goal.done', 'goal.dropped']) }), kind: z.enum(['failure', 'correction', 'owner-needed']), cause: requestCause, classification: z.enum(['rule', 'unknown']) }),
+  z.object({ type: z.literal('request.diagnostic'), request: z.object({ repo: z.string(), ref: z.string(), at: z.number(), origin: z.literal('front') }), taskId: z.string().optional(), work: z.object({ kind: wireEnum(['task', 'goal']), id: z.string(), at: z.number() }), source: z.object({ seq: z.number().int().positive(), type: wireEnum(['task.failed', 'task.correction', 'task.review-decision', 'goal.done', 'goal.dropped']) }), kind: wireEnum(['failure', 'correction', 'owner-needed']), cause: requestCause, classification: wireEnum(['rule', 'unknown']) }),
   // `from`: the door a line came by when it is not the person's own client — `briefy say`, an agent, the phone (front-door E2).
   // `news`: on a turn of the daemon's news, what each of its lines is about, in order.
   z.object({ type: z.literal('turn.started'), turnId: z.string(), kind: turnKind, input: z.string(), from: z.string().optional(), news: z.array(newsAbout).optional() }),
   z.object({ type: z.literal('turn.delta'), turnId: z.string(), text: z.string() }),
   /** `held`: what the front's thread holds after the turn — the bar's gauge (T67). `window` and `model`: the model's
    *  window and the model that served the turn, where the vendor said them (`providers/types.ts Reading`). */
-  z.object({ type: z.literal('turn.done'), turnId: z.string(), usage, ttftMs: z.number().nullable(), totalMs: z.number(), /** Model requests, where its path says (`turn.ts`). */ requests: z.number().int().nonnegative().optional(), held: z.number().optional(), window: z.number().optional(), model: z.string().optional(), contextPolicy: z.object({ kind: z.enum(['checkpoint', 'window']), limit: z.number().positive() }).optional(), /** What Briefy itself checked of what the turn made or changed, one line (`harness/turn-checked.ts`); absent where it made nothing. */ receipt: z.string().optional() }),
+  z.object({ type: z.literal('turn.done'), turnId: z.string(), usage, ttftMs: z.number().nullable(), totalMs: z.number(), /** Model requests, where its path says (`turn.ts`). */ requests: z.number().int().nonnegative().optional(), held: z.number().optional(), window: z.number().optional(), model: z.string().optional(), contextPolicy: z.object({ kind: wireEnum(['checkpoint', 'window']), limit: z.number().positive() }).optional(), /** What Briefy itself checked of what the turn made or changed, one line (`harness/turn-checked.ts`); absent where it made nothing. */ receipt: z.string().optional() }),
   /** How a turn ends when it does not answer. `turn.started` is persisted before the turn runs and `turn.done`
    *  only after it, so the one way a turn ends with neither is the process going away mid-turn — and a client
    *  that finds a start with no end after it in the replay completes the history with this rather than reading
@@ -161,7 +167,7 @@ const eventSchema = z.discriminatedUnion('type', [
   /** **A shell card judged first**, until 2026-12-15 (nothing writes one now; kept for the rows on disk): the exact `command`, the judge's `verdict`, `why` the card would
    *  have shown in Briefy's words, the typed `line`, the `door` that answered, whether it `ran` with no card, the `error`
    *  behind an unknown, and what the judge's call `spent` where its CLI said. */
-  z.object({ type: z.literal('chat.judged'), turnId: z.string(), line: z.string(), command: z.string(), door: z.enum(['sealed', 'cli']), verdict: z.enum(['ordinary', 'sensitive', 'unknown']), why: z.string(), ran: z.boolean(), error: z.string().optional(), spent: usage.extend({ ms: z.number() }).optional() }),
+  z.object({ type: z.literal('chat.judged'), turnId: z.string(), line: z.string(), command: z.string(), door: wireEnum(['sealed', 'cli']), verdict: wireEnum(['ordinary', 'sensitive', 'unknown']), why: z.string(), ran: z.boolean(), error: z.string().optional(), spent: usage.extend({ ms: z.number() }).optional() }),
   /** `^Z` took a line back (`core/undo.ts`): its tasks stopped. Spends the line and those stops, so no later `^Z` restarts them. */
   z.object({ type: z.literal('line.undone'), line: z.string(), tasks: z.array(z.string()), /** A folder whose safety net it took back: its next birth asks again (cards2-10). */ folder: z.string().optional() }),
   /** **The folder's conversation starts again here** (task row 104): `/clear`, or the folder leaving the sidebar. Its
@@ -173,9 +179,9 @@ const eventSchema = z.discriminatedUnion('type', [
   /** **The chat's old ledger** (2026-10-17 to 2026-12-13): one item a turn kept — a decision, a promise or a fact — and
    *  below, its settling. Nothing writes or reads either now: the conversation is the CLI's own, and a standing rule is
    *  kept with `remember`. Both stay in the schema so the rows a store already holds still parse. */
-  z.object({ type: z.literal('ledger.noted'), kind: z.enum(['decision', 'commitment', 'fact']), words: z.string(), about: z.string().default(''), turn: z.number(), from: z.enum(['card', 'approval', 'command', 'task', 'goal', 'chat', 'owner']), ref: z.string().default('') }),
-  z.object({ type: z.literal('ledger.marked'), item: z.number(), status: z.enum(['done', 'dropped', 'struck', 'superseded']), by: z.number().nullable().default(null) }),
-  z.object({ type: z.literal('task.created'), acceptedPart: acceptedPartRef.optional(), taskId: z.string(), brief: z.string(), /** The line the person typed, whole, where this task was filed from one and its brief is another's words: the chat's (`tools/delegate.ts`). Absent where the brief is the typed line itself, or nobody typed one. What its worker and its reviewer read as the owner's (`harness/answers.ts filedWord`). */ owner: z.string().optional(), /** What the line compiled to, before anything runs — the S1 block (§4a). Absent for a task another process filed. */ compiled: z.object({ task: z.string(), constraints: z.array(z.string()), doneWhen: z.array(z.string()), mode: z.string() }).nullable().default(null), /** The files the plan says it will touch (S205): its diff pane names them until the first change. Absent where no plan named any. */ files: z.array(z.string()).optional(), /** Reviewer sessions retain their branch and writer exclusion across restart, without a task-row migration. */ start: z.object({ from: z.string().optional(), against: z.string().optional() }).optional(), /** The task a review reviews, said at its filing as `board.list` says it, so a queued review row knows it is one. */ reviewOf: z.string().optional(), /** The line you sent that filed it (`delegated.ts Said.line`): what `^Z` takes back whole. */ line: sentLine.optional(), /** The line its pull request closes an issue with (`Closes #41`, `Fixes ENG-12`), as the issue intake filed it: never read from words. */ closes: z.string().optional(), /** `full` where the person asked for it to be reviewed in depth, as the chat filed it (`delegate` `review`): a reviewer's session reads it, whatever its size. */ review: z.literal('full').optional() }),
+  z.object({ type: z.literal('ledger.noted'), kind: wireEnum(['decision', 'commitment', 'fact']), words: z.string(), about: z.string().default(''), turn: z.number(), from: wireEnum(['card', 'approval', 'command', 'task', 'goal', 'chat', 'owner']), ref: z.string().default('') }),
+  z.object({ type: z.literal('ledger.marked'), item: z.number(), status: wireEnum(['done', 'dropped', 'struck', 'superseded']), by: z.number().nullable().default(null) }),
+  z.object({ type: z.literal('task.created'), acceptedPart: acceptedPartRef.optional(), taskId: z.string(), brief: z.string(), /** The line the person typed, whole, where this task was filed from one and its brief is another's words: the chat's (`tools/delegate.ts`). Absent where the brief is the typed line itself, or nobody typed one. What its worker and its reviewer read as the owner's (`harness/answers.ts filedWord`). */ owner: z.string().optional(), /** What the line compiled to, before anything runs — the S1 block (§4a). Absent for a task another process filed. */ compiled: z.object({ task: z.string(), constraints: z.array(z.string()), doneWhen: z.array(z.string()), mode: z.string() }).nullable().default(null), /** The files the plan says it will touch (S205): its diff pane names them until the first change. Absent where no plan named any. */ files: z.array(z.string()).optional(), /** Reviewer sessions retain their branch and writer exclusion across restart, without a task-row migration. */ start: z.object({ from: z.string().optional(), against: z.string().optional() }).optional(), /** The task a review reviews, said at its filing as `board.list` says it, so a queued review row knows it is one. */ reviewOf: z.string().optional(), /** The line you sent that filed it (`delegated.ts Said.line`): what `^Z` takes back whole. */ line: sentLine.optional(), /** The line its pull request closes an issue with, on a filing made before the store kept the issue itself (`memory/store-issues.ts`): read for those rows, written by nothing. */ closes: z.string().optional(), /** `full` where the person asked for it to be reviewed in depth, as the chat filed it (`delegate` `review`): a reviewer's session reads it, whatever its size. */ review: z.literal('full').optional() }),
   /** A folder became a repo, on the developer's word at the card (§27.1 row 1.33). Everything that read
    *  `repo === ''` at attach time — the pool, the project card, the rail's row — is stale from here, so this
    *  is the event that makes them true again rather than leaving the session to be restarted.
@@ -197,7 +203,7 @@ const eventSchema = z.discriminatedUnion('type', [
    *  project's own stream, `folder`, the `commit` that keeps them, each copy's place in it, original and size (`files`) and the `line` (its key and words, as on `task.created`),
    *  by which `^Z` on the line takes back the copies still as they were copied (`made-back.ts copiedBack`). */
   z.object({ type: z.literal('files.copied'), folder: z.string(), commit: z.string(), files: z.array(copiedFile), line: sentLine.optional() }),
-  z.object({ type: z.literal('repo.initialised'), folder: z.string(), files: z.number(), ignored: z.boolean(), how: z.enum(['card', 'hand']).default('card'), kept: z.literal(true).optional(), /** **Briefy's own setup for a line, with no card** (the owner, 2026-11-30): the line's key and the ignore file Briefy wrote — what `^Z` takes back. Only where Briefy ran `git init` itself. */ setup: z.object({ line: z.string(), ignore: z.string() }).optional(), made: z.object({ place: z.string(), line: z.string(), asked: z.string().optional(), /** The key of the line it was made for (`delegated.ts Said.line`): a later call of that line files here, never makes another. */ key: z.string().optional(), /** What `^Z` here takes back (`undo-door.ts`): each copy, its original and size, and the ignore file Briefy wrote. */ copies: z.array(copiedFile).optional(), ignore: z.string().optional() }).optional() }),
+  z.object({ type: z.literal('repo.initialised'), folder: z.string(), files: z.number(), ignored: z.boolean(), how: wireEnum(['card', 'hand']).default('card'), kept: z.literal(true).optional(), /** **Briefy's own setup for a line, with no card** (the owner, 2026-11-30): the line's key and the ignore file Briefy wrote — what `^Z` takes back. Only where Briefy ran `git init` itself. */ setup: z.object({ line: z.string(), ignore: z.string() }).optional(), made: z.object({ place: z.string(), line: z.string(), asked: z.string().optional(), /** The key of the line it was made for (`delegated.ts Said.line`): a later call of that line files here, never makes another. */ key: z.string().optional(), /** What `^Z` here takes back (`undo-door.ts`): each copy, its original and size, and the ignore file Briefy wrote. */ copies: z.array(copiedFile).optional(), ignore: z.string().optional() }).optional() }),
   /** **A project Briefy made before, chosen for a line on the start card** (the owner's decision, 2026-11-29: `add to Spring
    *  Sale`, `made-project.ts`): `folder` is that project and `place` it in Finder's words; `asked` is the line as typed,
    *  hashed, so the window that sent it knows the line as its own (`engine/file-task.ts sentHere`) and goes there — and
@@ -218,15 +224,15 @@ const eventSchema = z.discriminatedUnion('type', [
    *  was in the config and not on the screen: the sidebar asks for its rows on a change, and a config write
    *  under it is not one (found by driving it, R27). An attach says the same thing by moving the attachment,
    *  which is why this is only ever the undo's — and the phone's, and the second terminal's. */
-  z.object({ type: z.literal('repo.joined'), path: z.string(), name: z.string(), /** `work`: a task line typed in an archived repo put its row back — the one join that is said in the room, because nobody typed `/repo add` (2026-09-15). */ why: z.enum(['work']).optional() }),
+  z.object({ type: z.literal('repo.joined'), path: z.string(), name: z.string(), /** `work`: a task line typed in an archived repo put its row back — the one join that is said in the room, because nobody typed `/repo add` (2026-09-15). */ why: wireEnum(['work']).optional() }),
   /** A path turned out to hold something other than the repo briefy knew there (renew.ts): the old rows were
    *  set aside under `previous`, or came along from `from`, or came back. `path` not `repo`, for the reason
    *  `repo.left` gives. Replayed, and crossing repos: the sentence explains a blank card and an empty board, and
    *  a client attaching *while* it is said would otherwise never hear it (red-team B4, 2026-09-15). */
-  z.object({ type: z.literal('repo.renewed'), path: z.string(), name: z.string(), previous: z.string(), label: z.string(), tasks: z.number(), facts: z.number(), how: z.enum(['new', 'legacy', 'bare', 'moved', 'back']), from: z.string().optional() }),
+  z.object({ type: z.literal('repo.renewed'), path: z.string(), name: z.string(), previous: z.string(), label: z.string(), tasks: z.number(), facts: z.number(), how: wireEnum(['new', 'legacy', 'bare', 'moved', 'back']), from: z.string().optional() }),
   /** `secret` (T43): a card whose words are a password — a client echoes dots, and the answer travels the bus
    *  masked, so the transcript and every replay hold `••••` and never the value. */
-  z.object({ type: z.literal('question.asked'), questionId: z.string(), text: z.string(), options: z.array(z.string()), input: z.unknown().optional(), taskId: z.string().optional(), /** The goal a plan card is of, so its row and dialog show that goal's kept words. */ goalId: z.string().optional(), kind: z.enum(['permission', 'question', 'plan']).optional(), secret: z.literal(true).optional(), consequences: z.record(z.string(), z.string()).optional(), /** What each answer makes true, said in place of its label once taken (drive row 18). */ outcomes: z.record(z.string(), z.string()).optional(), /** What the supervisor would have answered, while this repo is still deciding whether to let it (shadow mode). Absent everywhere else — a card outside shadow has no such line, because nothing was asked. */ shadow: z.string().optional(), /** The front's call the card asks leave for (task row 100): the call's row says it waits on you. */ callId: z.string().optional() }),
+  z.object({ type: z.literal('question.asked'), questionId: z.string(), text: z.string(), options: z.array(z.string()), input: z.unknown().optional(), taskId: z.string().optional(), /** The goal a plan card is of, so its row and dialog show that goal's kept words. */ goalId: z.string().optional(), kind: wireEnum(['permission', 'question', 'plan']).optional(), secret: z.literal(true).optional(), consequences: z.record(z.string(), z.string()).optional(), /** What each answer makes true, said in place of its label once taken (drive row 18). */ outcomes: z.record(z.string(), z.string()).optional(), /** What the supervisor would have answered, while this repo is still deciding whether to let it (shadow mode). Absent everywhere else — a card outside shadow has no such line, because nothing was asked. */ shadow: z.string().optional(), /** The front's call the card asks leave for (task row 100): the call's row says it waits on you. */ callId: z.string().optional() }),
   /** `by` (the ledger, the review of task #704): `owner` where a person answered through the daemon's door
    *  (`handlers.ts question.answer`); absent where Briefy closed the card itself — a sign-in ending, a repo leaving shadow. */
   z.object({ type: z.literal('question.answered'), questionId: z.string(), answer: z.string(), by: z.literal('owner').optional() }),
@@ -241,8 +247,8 @@ const eventSchema = z.discriminatedUnion('type', [
    *  the wire, or the digest and the dial dialog would come to print different numbers about one run (R7). It
    *  rides with the dial moving, with the owner confirming, and with each card answered in shadow, because all
    *  three change what the dialog should say. */
-  z.object({ type: z.literal('shadow.changed'), state: z.enum(['off', 'shadow', 'live']), line: z.string().default(''), mayConfirm: z.boolean().default(false) }),
-  z.object({ type: z.literal('shadow.compared'), taskId: z.string(), question: z.string(), owner: z.string(), supervisor: z.string(), verdict: z.enum(['agreed', 'differed', 'unclear']), rules: z.string().default('') }),
+  z.object({ type: z.literal('shadow.changed'), state: wireEnum(['off', 'shadow', 'live']), line: z.string().default(''), mayConfirm: z.boolean().default(false) }),
+  z.object({ type: z.literal('shadow.compared'), taskId: z.string(), question: z.string(), owner: z.string(), supervisor: z.string(), verdict: wireEnum(['agreed', 'differed', 'unclear']), rules: z.string().default('') }),
   z.object({ type: z.literal('front.selected'), candidate: z.string(), reason: z.string() }),
   /** The front's thread held `held` tokens, past `FRONT.threadTokens`, and was restarted with its newest `carried`
    *  turns in its first message — a worker's checkpoint, never a compaction (T67 row 3) — inside `FRONT.carryTokens`.
@@ -266,7 +272,7 @@ const eventSchema = z.discriminatedUnion('type', [
    *  none. The daemon's, not a repo's: one machine runs one Briefy, so every client hears it. */
   z.object({ type: z.literal('update.changed'), shown: updateShown.nullable() }),
   z.object({ type: z.literal('browser.actionTime'), taskId: z.string(), startedAt: z.number(), endedAt: z.number(), pageMs: z.number().nonnegative(), permissionMs: z.number().nonnegative() }),
-  z.object({ type: z.literal('worker.modelTime'), taskId: z.string(), workerId: z.string(), sampleId: z.string(), source: z.enum(['api', 'response-item']), ms: z.number().nonnegative(), startedAt: z.number().optional() }),
+  z.object({ type: z.literal('worker.modelTime'), taskId: z.string(), workerId: z.string(), sampleId: z.string(), source: wireEnum(['api', 'response-item']), ms: z.number().nonnegative(), startedAt: z.number().optional() }),
   /** A visit to the user's app was recorded and kept as a test (T7, D13): the session's id on the store, the
    *  app it is of, its steps, what its events weigh, and how many sessions the app has now. The repo's — the
    *  one recording was turned on in. */
@@ -299,14 +305,14 @@ const eventSchema = z.discriminatedUnion('type', [
    *  indistinguishable from an obeyed one — the count existed, the names did not, and nothing was emitted. */
   z.object({ type: z.literal('memory.dropped'), taskId: z.string(), rules: z.array(z.string()) }),
   z.object({ type: z.literal('memory.forgotten'), id: z.number(), kind: memoryKind, text: z.string(), /** Kept for its repo alone: ^Z puts it back there, never everywhere (row 53). */ here: z.boolean().default(false), /** Forgotten by the settings dialog, which shows the value where it stands: no line in the chat (task row 97). */ quiet: z.boolean().optional() }),
-  z.object({ type: z.literal('task.answered'), taskId: z.string(), question: z.string(), answer: z.string(), from: z.enum(['memory', 'user', 'supervisor', 'parked']) }),
+  z.object({ type: z.literal('task.answered'), taskId: z.string(), question: z.string(), answer: z.string(), from: wireEnum(['memory', 'user', 'supervisor', 'parked']) }),
   /** **Briefy answered something itself, because nobody is asked at full-auto** (P12). One of these per row of the
    *  escalation contract that would otherwise have been a card — a worker's question, a grey-zone action, an
    *  outward reach — and one per floor that parked instead. It is the digest's whole source: `rule` is empty, and on
    *  an event stored before rules were text it names the rule then read; `lift` is what would have let a parked act
    *  through, and `until` is when the park stops waiting for one. A decision carries `lift` empty and
    *  `until` zero. */
-  z.object({ type: z.literal('supervisor.decided'), taskId: z.string(), what: z.string(), outcome: z.enum(['allowed', 'parked']), rule: z.string(), lift: z.string().default(''), until: z.number().default(0), /** Allowed, and ordinary: inside the worktree, undoable with it, and no other rule of the owner's would have asked. The only decisions the digest folds into a count (R20 pass 6, B4) — written by the gate that knew, never read back off `what`. False on anything stored before it existed, so an old row is shown rather than folded. */ routine: z.boolean().default(false) }),
+  z.object({ type: z.literal('supervisor.decided'), taskId: z.string(), what: z.string(), outcome: wireEnum(['allowed', 'parked']), rule: z.string(), lift: z.string().default(''), until: z.number().default(0), /** Allowed, and ordinary: inside the worktree, undoable with it, and no other rule of the owner's would have asked. The only decisions the digest folds into a count (R20 pass 6, B4) — written by the gate that knew, never read back off `what`. False on anything stored before it existed, so an old row is shown rather than folded. */ routine: z.boolean().default(false) }),
   /** **The supervisor answered a worker's question on its merits** (part E item 3). `supervisor.decided` says
    *  that briefy decided rather than asked; this says *what it decided and why*, which is the difference between
    *  a log line and something a person can take back. It carries the question, the answer the worker was given,
@@ -330,7 +336,7 @@ const eventSchema = z.discriminatedUnion('type', [
    *  full-auto, or a line of the card left blank. One card can produce both (T58 row 3), and the two numbers name
    *  exactly the brief's `Answered:` and `Assumed:` lines: what was answered re-derived the spec's lines, and what
    *  was assumed is what the report still has to restate. */
-  z.object({ type: z.literal('task.compiled'), taskId: z.string(), acceptance: z.number(), assumed: z.number(), asked: z.number(), /** How big the judge read the line (fix 3, `harness/arbiter.ts`): the row's sentence says it, so the event does (R29). `large` for a task compiled before there was a judge. */ size: z.enum(['trivial', 'small', 'large']).default('large'), /** The lessons the task was handed, by id (2026-10-06 to 2026-12-13): unread, kept so old rows parse. Empty since. */ lessons: z.array(z.number()).default([]), /** The brief as compiled, its spec in it (S205): the start card reads its acceptance lines the moment it is written. */ brief: z.string().optional() }),
+  z.object({ type: z.literal('task.compiled'), taskId: z.string(), acceptance: z.number(), assumed: z.number(), asked: z.number(), /** How big the judge read the line (fix 3, `harness/arbiter.ts`): the row's sentence says it, so the event does (R29). `large` for a task compiled before there was a judge. */ size: wireEnum(['trivial', 'small', 'large']).default('large'), /** The lessons the task was handed, by id (2026-10-06 to 2026-12-13): unread, kept so old rows parse. Empty since. */ lessons: z.array(z.number()).default([]), /** The brief as compiled, its spec in it (S205): the start card reads its acceptance lines the moment it is written. */ brief: z.string().optional() }),
   /** **The verifier is running** (fix 5, gates on screen): the checks it is about to run, by name, so a row reads
    *  `verify · test · lint` while they run rather than the worker's last call. The board's `verifying` reached only
    *  the next client to attach; a fact rides its own event (R29). `task.verified` ends it. Empty for a task whose
@@ -359,7 +365,7 @@ const eventSchema = z.discriminatedUnion('type', [
   /** **The row left the crew** (row 20, the owner 2026-09-16: a finished row stays "until a user removes it"). The
    *  removal is written on the row (`dismissed_at`) and said here in the same call, so the open client's crew drops
    *  it now and the next client reads the same crew off the board (R29). Nothing else about the task changes. */
-  z.object({ type: z.literal('task.dismissed'), taskId: z.string(), /** `/remove`, the owner's own (`crew.ts removeRow`): it drops the accepted goal part on that task (`goal-parts-completion.ts`). */ by: z.enum(['owner']).optional() }),
+  z.object({ type: z.literal('task.dismissed'), taskId: z.string(), /** `/remove`, the owner's own (`crew.ts removeRow`): it drops the accepted goal part on that task (`goal-parts-completion.ts`). */ by: wireEnum(['owner']).optional() }),
   /** A task's row as it now stands (scale step 6b: every row change emits), or null for one removed: what the board
    *  answers, sent only to a connection that said it reads rows (`harness/serve.ts forThisClient`). Live: a client that
    *  was away reads the board again, never a replay of these. */
@@ -374,7 +380,7 @@ const eventSchema = z.discriminatedUnion('type', [
    *  Said again as the work finishes where origin is no GitHub (`lands-on.ts sayPublished`): `pushed`, the branch on origin
    *  that already holds its head, so nothing offers that push again; `published`, Briefy's own word on the pull request
    *  the work asked for — none can open there — which the done line says whatever the worker said. */
-  z.object({ type: z.literal('task.landing'), taskId: z.string(), branch: z.string(), landsOn: z.string(), publishes: z.enum(['pr', 'push']).optional(), pushed: z.string().optional(), published: z.string().optional() }),
+  z.object({ type: z.literal('task.landing'), taskId: z.string(), branch: z.string(), landsOn: z.string(), publishes: wireEnum(['pr', 'push']).optional(), pushed: z.string().optional(), published: z.string().optional() }),
   z.object({ type: z.literal('task.merged'), taskId: z.string(), branch: z.string(), /** The paths that just landed in the checkout: the merge is the moment the empty folder fills (R29). */ files: z.array(z.string()).default([]), /** Merged by disposition (M16 16.4) rather than a typed /merge: the line says so, and says why it could. */ auto: z.boolean().default(false), ...mergeMade }),
   /** **What Briefy saved into your project folder** (`harness/kept-saved.ts`): a draft of each file a passing completion's
    *  checks kept, said right after that completion (`as: 'draft'`, `Exports/Drafts/…`), and the version taken, said right
@@ -382,7 +388,7 @@ const eventSchema = z.discriminatedUnion('type', [
    *  from the project folder and never the machine's own path — or null with `why` not; `already`: those bytes were there,
    *  so nothing was written; `gone`: Briefy's own copy is gone or changed too. `folder` is the project folder's own name,
    *  `head` the commit the completion checked, `passed` whether all its checks passed. Read only by `core/made.ts`. */
-  z.object({ type: z.literal('task.saved'), taskId: z.string(), folder: z.string().default(''), head: z.string().default(''), passed: z.boolean().default(true), files: z.array(keptFile.extend({ bytes: z.number().default(0), as: z.enum(['draft', 'final']).default('final'), saved: z.string().nullable(), why: z.string().default(''), already: z.literal(true).optional(), gone: z.literal(true).optional() })) }),
+  z.object({ type: z.literal('task.saved'), taskId: z.string(), folder: z.string().default(''), head: z.string().default(''), passed: z.boolean().default(true), files: z.array(keptFile.extend({ bytes: z.number().default(0), as: wireEnum(['draft', 'final']).default('final'), saved: z.string().nullable(), why: z.string().default(''), already: z.literal(true).optional(), gone: z.literal(true).optional() })) }),
   /** **Briefy's store let its own copies of these of the task's files go** (`harness/kept-retention.ts`): its sweep removed
    *  their folders once no task needed them for thirty days, and says so on each task whose record names one, one event
    *  for each folder, written just before it goes — `fingerprints`, the SHA-256 of each, never a path. Every reading of the task's record then says Briefy's copy
@@ -401,14 +407,14 @@ const eventSchema = z.discriminatedUnion('type', [
   /** One acceptance line the owner should not have to say twice, put to them (part E item 2). It is emitted
    *  **before** the card, so the digest carries the proposal whether or not anybody was there to answer it —
    *  and it is the record "proposed once" is read back from. */
-  z.object({ type: z.literal('feedback.proposed'), taskId: z.string(), shall: z.string(), source: z.enum(['rejection', 'review', 'tell', 'reversal', 'edited']), mode: z.string(), paths: z.array(z.string()).default([]) }),
+  z.object({ type: z.literal('feedback.proposed'), taskId: z.string(), shall: z.string(), source: wireEnum(['rejection', 'review', 'tell', 'reversal', 'edited']), mode: z.string(), paths: z.array(z.string()).default([]) }),
   /** A proposal taken back before anybody answered it: made from a commit that was Briefy's own, not the owner's
    *  correction. The digest no longer shows it waiting on a `y`. */
   z.object({ type: z.literal('feedback.withdrawn'), taskId: z.string(), shall: z.string(), why: z.string() }),
   z.object({ type: z.literal('memory.why'), id: z.number(), kind: z.string(), text: z.string(), bornAt: z.number(), source: z.string(), provenance: z.string(), why: z.string(), /** The repo the fact belongs to — `scope`, because `repo` is the envelope's stamp. */ scope: z.string().nullable() }),
   z.object({ type: z.literal('task.progress'), taskId: z.string(), check: z.string(), ok: z.boolean(), /** The run had no test in it (`harness/nothing-ran.ts`): no failure, and said as itself, never a pass. */ ungated: z.boolean().optional(), /** The run was killed at its time cap: neither a pass nor the work's failure. */ timedOut: z.boolean().optional(), ms: z.number(), runs: z.number(), /** What a red run said, bounded (`progress.ts` `excerpt`): the failing tests, else its first lines. Absent on a green one. */ excerpt: z.string().optional() }),
   /** A PR Briefy did not open, reviewed on GitHub at this head (`harness/pr-review.ts`): a head reviewed is never reviewed again. */
-  z.object({ type: z.literal('pr.reviewed'), number: z.number(), head: z.string(), said: z.string() }),
+  z.object({ type: z.literal('pr.reviewed'), number: z.number(), head: z.string(), said: z.string(), /** The review of this head was tried and failed: `said` is why. The head is done with either way (`harness/pr-review.ts`). */ failed: z.literal(true).optional() }),
   /** A teammate's reply in a Briefy review thread, done with (`harness/pr-talk.ts`): answered, nothing to say, or given
    *  up after a retry. A reply done with is never put to the reviewer again. */
   z.object({ type: z.literal('pr.replied'), number: z.number(), reply: z.number(), said: z.string() }),
@@ -430,7 +436,7 @@ const eventSchema = z.discriminatedUnion('type', [
   /** The shared checkout watch heard writes resume or reach quiet. Live only: row facts count the quiet moment,
    *  independently of tool results or declared checks; resuming writes discard a queued count. */
   z.object({ type: z.literal('task.worktree'), taskId: z.string(), quiet: z.boolean() }),
-  z.object({ type: z.literal('task.alert'), taskId: z.string(), kind: z.enum(['model-mismatch', /** No longer raised (the prose rotation went, 2026-12-13): kept so stored alerts still parse. */ 'trajectory', 'kill', 'rotate', 'no-start', 'no-take', 'declared', 'misfiled', 'granted', /** A worker reached a listed host without a card (`egress-policy.ts`): kept in the trace, never drawn — the list is reached by nearly every task. */ 'reached', 'pr', /** A room's reading (rooms P1b): its row's line, never drawn in the conversation. */ 'room', /** A task's checkout that could not be given back when it ended (`reclaim.ts givenBack`). */ 'reclaim', /** Its merge waits in the merge queue, or the queue sent it back (`merge-queue.ts`). */ 'queued', 'queue-out', /** **A hold said on its row alone** (the sixth walk, 2026-11-29): finished work shadow holds, whose done line already offered its `/merge` — the live row takes it, the conversation never draws it and the front is never told it. */ 'shadow-held', /** A new site's card nobody answered in `WORKER.siteCardMs` while shown (`egress-policy.ts`): the worker went on without it. */ 'skipped']), detail: z.string(), /** The longer form the transcript keeps and the room never draws — a vendor's own exit text under a no-start (UITodo A2: trimmed at the source). */ why: z.string().optional(), /** What holds it and what lifts it (E4, `core/wait.ts`), beside the words in `detail`: absent where the line is no wait. */ wait: waitReason.optional(), routeHold: routeHold.optional(), /** **Its only red was already red on the base** (`recourse.ts unrelated`): the failing tests the throw-probe found failing the same way on the branch the work lands on — said `still red, as before` (`words.ts redAsBefore`), never done. */ onBase: z.object({ tests: z.number().int().nonnegative(), branch: z.string() }).optional(), /** The adapter whose vendor closed this task's stream (`retry.ts vendorClosed`): a burst of them on one login slows its next starts (`core/pressure.ts`). */ dropped: z.string().optional() }),
+  z.object({ type: z.literal('task.alert'), taskId: z.string(), kind: wireEnum(['model-mismatch', /** No longer raised (the prose rotation went, 2026-12-13): kept so stored alerts still parse. */ 'trajectory', 'kill', 'rotate', 'no-start', 'no-take', 'declared', 'misfiled', 'granted', /** A worker reached a listed host without a card (`egress-policy.ts`): kept in the trace, never drawn — the list is reached by nearly every task. */ 'reached', 'pr', /** A room's reading (rooms P1b): its row's line, never drawn in the conversation. */ 'room', /** A task's checkout that could not be given back when it ended (`reclaim.ts givenBack`). */ 'reclaim', /** Its merge waits in the merge queue, or the queue sent it back (`merge-queue.ts`). */ 'queued', 'queue-out', /** **A hold said on its row alone** (the sixth walk, 2026-11-29): finished work shadow holds, whose done line already offered its `/merge` — the live row takes it, the conversation never draws it and the front is never told it. */ 'shadow-held', /** A new site's card nobody answered in `WORKER.siteCardMs` while shown (`egress-policy.ts`): the worker went on without it. */ 'skipped']), detail: z.string(), /** The longer form the transcript keeps and the room never draws — a vendor's own exit text under a no-start (UITodo A2: trimmed at the source). */ why: z.string().optional(), /** What holds it and what lifts it (E4, `core/wait.ts`), beside the words in `detail`: absent where the line is no wait. */ wait: waitReason.optional(), routeHold: routeHold.optional(), /** **Its only red was already red on the base** (`recourse.ts unrelated`): the failing tests the throw-probe found failing the same way on the branch the work lands on — said `still red, as before` (`words.ts redAsBefore`), never done. */ onBase: z.object({ tests: z.number().int().nonnegative(), branch: z.string() }).optional(), /** The adapter whose vendor closed this task's stream (`retry.ts vendorClosed`): a burst of them on one login slows its next starts (`core/pressure.ts`). */ dropped: z.string().optional() }),
   z.object({ type: z.literal('worker.text'), ...workerWords }),
   /** The words a worker is writing that no `worker.text` has said yet (`worker-speech.ts`): all of them each time, so
    *  the latest replaces the one before and a lost one costs nothing. The pane draws them until they are said. */
@@ -478,10 +484,10 @@ const eventSchema = z.discriminatedUnion('type', [
   /** A worker's, a plain row of the pane. */
   z.object({ type: z.literal('worker.unmodeled'), taskId: z.string(), workerId: z.string(), ...plain }),
   z.object({ type: z.literal('permission.request'), requestId: z.string(), taskId: z.string(), workerId: z.string(), tool: z.string(), what: z.string(), blastRadius: z.string(), reversible: z.boolean(), input: z.unknown() }),
-  z.object({ type: z.literal('permission.decision'), requestId: z.string(), decision: z.enum(['allow', 'deny', 'always', 'edit']) }),
+  z.object({ type: z.literal('permission.decision'), requestId: z.string(), decision: wireEnum(['allow', 'deny', 'always', 'edit']) }),
   // `released`: the daemon took this repo's spares back (P15). `residentMb`: what one booted spare of this adapter
   // weighs on this machine, once it has been read — the number the fleet's ceiling uses.
-  z.object({ type: z.literal('pool.state'), adapter: z.string(), state: z.enum(['warming', 'ready', 'empty', 'released']), spares: z.number(), residentMb: z.number().optional() }),
+  z.object({ type: z.literal('pool.state'), adapter: z.string(), state: wireEnum(['warming', 'ready', 'empty', 'released']), spares: z.number(), residentMb: z.number().optional() }),
   // `by: 'briefy'`: the words are Briefy's, not the person's — its own withdrawal of an answer, or the chat's wording of a
   // line that does not hold it (row 79). `atCard`: told while the task waited on a card (`tell-card.ts`), said in answer
   // to it (S9). `atResume`: the words of a `/resume` (`boot.ts resume`) — a go-ahead for this run, "I authorise it".
@@ -495,17 +501,17 @@ const eventSchema = z.discriminatedUnion('type', [
    *  `goal.planned`, and the board said nothing ran. Once as the planner starts and once a step: `step` is what it is on. */
   z.object({ type: z.literal('goal.planning'), goalId: z.string(), line: z.string(), step: z.string().default('') }),
   z.object({ type: z.literal('goal.approved'), goalId: z.string(), taskIds: z.array(z.string()), planReceipt: z.string().optional() }),
-  z.object({ type: z.literal('goal.parts-recorded'), goalId: z.string(), planReceipt: z.string(), /** `recovery`: the owner accepted a legacy goal's current tasks on its card (`goal-part-recovery.ts`). */ source: z.enum(['continuation', 'addition', 'recovery']) }),
+  z.object({ type: z.literal('goal.parts-recorded'), goalId: z.string(), planReceipt: z.string(), /** `recovery`: the owner accepted a legacy goal's current tasks on its card (`goal-part-recovery.ts`). */ source: wireEnum(['continuation', 'addition', 'recovery']) }),
   /** An approved goal carrying on from a stopped task, without approving its plan again. */
   z.object({ type: z.literal('goal.resumed'), goalId: z.string() }),
   /** Historical interruption event: `state` is the persisted outcome; absence means an actual drop. */
-  z.object({ type: z.literal('goal.dropped'), goalId: z.string(), reason: z.string(), state: z.enum(['awaiting', 'failed', 'dropped']).optional() }),
+  z.object({ type: z.literal('goal.dropped'), goalId: z.string(), reason: z.string(), state: wireEnum(['awaiting', 'failed', 'dropped']).optional() }),
   /** **A goal waits on a task that stopped; it does not fail with it** (plan step 3, 2026-10-13). `words`: the user's own
    *  for the goal (`GoalRow.owner`, '' where nobody typed one), so the front can tell a side of a conflict they wrote from
    *  one Briefy's brief added. */
   z.object({ type: z.literal('goal.waiting'), goalId: z.string(), taskId: z.string(), reason: z.string(), words: z.string() }),
   /** The convergence card's durable allowance and owner decision; feedback delivery remains the runner's responsibility. */
-  z.object({ type: z.literal('task.review-decision'), taskId: z.string(), round: z.number(), tip: z.string(), allow: z.number(), deadline: z.number(), timedOut: z.boolean(), choice: z.enum(['waiting', 'more', 'accept', 'split', 'converged']), applied: z.boolean(), result: z.string(), questionId: z.string() }),
+  z.object({ type: z.literal('task.review-decision'), taskId: z.string(), round: z.number(), tip: z.string(), allow: z.number(), deadline: z.number(), timedOut: z.boolean(), choice: wireEnum(['waiting', 'more', 'accept', 'split', 'converged']), applied: z.boolean(), result: z.string(), questionId: z.string() }),
   z.object({ type: z.literal('task.review-accepted'), taskId: z.string(), reviewTaskId: z.string(), adapter: z.string(), upTo: z.string(), followups: z.string(), /** Said where the review's one fix round ended and what it took was set down as a note, not accepted by the owner (`review.ts noted`). */ noted: z.string().optional(), findings: z.array(z.object({ path: z.string(), line: z.number(), severity: z.string(), claim: z.string() })) }),
   z.object({ type: z.literal('task.reviewed'), checkReceipt: z.string().optional(), taskId: z.string(), reviewTaskId: z.string(), adapter: z.string(), /** Legacy acceptance amendment; new owner decisions use task.review-accepted. */ amended: z.literal(true).optional(), /** A new verdict owes a convergence card; historical reviews never acquire one merely by booting. */ decisionRequired: z.literal(true).optional(), /** The findings one fix task takes: the reviewer's own blocking list (`severity.ts`). Briefy's own ledger findings are shown and never auto-fixed, so they are counted by `blocking` alone (T27). */ blockers: z.number(), /** **Everything that stands in the way** (T57 row 1) — the reviewer's and Briefy's together, in one vocabulary. What every screen counts and what the front's line says; 0 on an event stored before T57, where `blockers` was the only number there was. */ blocking: z.number().default(0), /** The fix task the blockers were handed to — empty when none will be filed (the one round is spent) and the branch is the developer's (R29). */ fixTaskId: z.string().default(''), /** **Where the must-fix go, decided once** (the sixth walk, 2026-11-29): `true` where they go back into the session that wrote the work (decision 22, `fix-line.ts fixInSession`), so no fix task is filed and none is the developer's; absent on a verdict stored before it, and wherever they do not. */ inSession: z.literal(true).optional(), findings: z.array(z.object({ path: z.string(), line: z.number(), severity: z.string(), claim: z.string() })) }),
   /** **A finished task nothing will read** (2026-09-22 drive, row 5, second half). The loop closes at the two
@@ -514,8 +520,8 @@ const eventSchema = z.discriminatedUnion('type', [
    *  and `/review off`. Nothing was listening for either, so under full-auto they were neither taken nor
    *  mentioned. The review loop is the one place that knows which of them a task had, so it says so and the
    *  disposition closes on it as it does on a verdict. */
-  z.object({ type: z.literal('task.unreviewed'), taskId: z.string(), /** `waived`: no review was made — the task was sized trivial, or the judge asked for none · `off`: the review dial is off · `unchanged`: the branch changes no file · `quiet`: it changes only files no review reads · `kind`: no review reads work of its kind — a plan, a repair, a fix another row's review covers · `unread`: on full-auto, its review read nothing twice. */ why: z.enum(['waived', 'off', 'unchanged', 'quiet', 'kind', 'unread']) }),
-  z.object({ type: z.literal('goal.landed'), goalId: z.string(), taskId: z.string(), outcome: z.enum(['landed', 'conflict']), detail: z.string(), fixTaskId: z.string().default('') }),
+  z.object({ type: z.literal('task.unreviewed'), taskId: z.string(), /** `waived`: no review was made — the task was sized trivial, or the judge asked for none · `off`: the review dial is off · `unchanged`: the branch changes no file · `quiet`: it changes only files no review reads · `kind`: no review reads work of its kind — a plan, a repair, a fix another row's review covers · `unread`: on full-auto, its review read nothing twice. */ why: wireEnum(['waived', 'off', 'unchanged', 'quiet', 'kind', 'unread']) }),
+  z.object({ type: z.literal('goal.landed'), goalId: z.string(), taskId: z.string(), outcome: wireEnum(['landed', 'conflict']), detail: z.string(), fixTaskId: z.string().default('') }),
   z.object({ type: z.literal('goal.merged'), goalId: z.string(), branch: z.string(), ...mergeMade }),
   /** A merge into your branch refused on a conflict (task row 102): the work, the branch it was going into, and every path
    *  that conflicts — what files the one fix (`land-fix.ts`). */
@@ -523,8 +529,8 @@ const eventSchema = z.discriminatedUnion('type', [
   /** The goal's work all landed and its own branch is being checked now (task row 102): what it waits on, said.
    *  Its stored line travels with it: the client may never have seen its planning. Empty on older events. */
   z.object({ type: z.literal('goal.checking'), goalId: z.string(), branch: z.string(), line: z.string().default('') }),
-  z.object({ type: z.literal('goal.done'), goalId: z.string(), summary: z.string(), done: z.number(), failed: z.number(), notes: z.number().default(0), state: z.enum(['done', 'failed']).optional(), completion: z.string().optional(), /** The review findings its own tasks left standing (`goal-report.ts openNotes`). */ open: z.array(z.string()).optional() }),
-  z.object({ type: z.literal('worker.quota'), adapter: z.string(), status: z.enum(['allowed', 'allowed_warning', 'rejected']), utilization: z.number().nullable(), resetsAt: z.number().nullable(), window: z.string() }),
+  z.object({ type: z.literal('goal.done'), goalId: z.string(), summary: z.string(), done: z.number(), failed: z.number(), notes: z.number().default(0), state: wireEnum(['done', 'failed']).optional(), completion: z.string().optional(), /** The review findings its own tasks left standing (`goal-report.ts openNotes`). */ open: z.array(z.string()).optional() }),
+  z.object({ type: z.literal('worker.quota'), adapter: z.string(), status: exactEnum(['allowed', 'allowed_warning', 'rejected']), utilization: z.number().nullable(), resetsAt: z.number().nullable(), window: z.string() }),
   /** `/theme` wrote the config; every open client repaints in the same commit (R29 — a write alone reaches only the next client). */
   z.object({ type: z.literal('theme.changed'), theme: z.string(), /** Running agents whose CLI read its colours once and keeps them until it starts again (codex): their panes keep the old look, and the client says so (row 90). */ kept: z.number().optional() }),
   /** **A setting moved** — effort, review, marks, a door, anything the settings dialog shows — from a line typed in
@@ -554,6 +560,18 @@ export const MASKED = '••••';
 
 export const stampedSchema = z.intersection(eventSchema, z.object({ seq: z.number(), at: z.number(), repo: z.string().optional() }));
 
+const numbered = z.object({ seq: z.number() });
+/** **One event as a client was sent it: read, or counted.** An event of a type or shape this build has no reader for
+ *  (a newer daemon's) is none, and is counted once under its seq as a thing this build cannot show
+ *  (`schema.ts unreadTotal`), however often it is replayed. */
+export const readStamped = (raw: unknown): readonly Stamped[] => {
+  const read = stampedSchema.safeParse(raw);
+  if (read.success) return [read.data];
+  const seq = numbered.safeParse(raw);
+  unreadFrom(`event:${seq.success ? String(seq.data.seq) : 'unnumbered'}`, 1);
+  return [];
+};
+
 /** An answer that opens with this is an ack for a delegated line (`→ implement #12 · done when: …`). The client
  *  drops it where the task's block already says it (`state.ts appendDelta`), and the store never joins it to the
  *  words around it (`store-events.ts`), or the drop would take them too. One owner for both (R7). */
@@ -574,7 +592,7 @@ export type Stamped = z.infer<typeof stampedSchema>;
 /** Pauses and failures carried by the interruption event are resumable, never an actual drop. */
 /** The task an event is about; '' for one about none. */
 export const taskOfEvent = (e: Event): string => ('taskId' in e && typeof e.taskId === 'string' ? e.taskId : '');
-export const goalDropState = (e: Extract<Event, { type: 'goal.dropped' }>): 'awaiting' | 'failed' | 'dropped' => e.state ?? 'dropped';
+export const goalDropState = (e: Extract<Event, { type: 'goal.dropped' }>): 'awaiting' | 'failed' | 'dropped' | Unknown => e.state ?? 'dropped';
 export const goalWasDropped = (e: Event): e is Extract<Event, { type: 'goal.dropped' }> => e.type === 'goal.dropped' && goalDropState(e) === 'dropped';
 /** An event with its time and repo, ready for the store to allocate a seq and persist it together. */
 export type PendingEvent = Event & { readonly at: number; readonly repo?: string };

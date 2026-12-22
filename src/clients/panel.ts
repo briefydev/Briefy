@@ -14,6 +14,7 @@ import { CLOSE, type Peer } from '../browser/channel.js';
 import { fromPanel, readWire, toPanel, type FromPanel, type PanelRow, type TabContext, type ToPanel } from '../browser/protocol.js';
 import type { Stamped } from '../core/events.js';
 import type { Result } from '../core/result.js';
+import { pageOf } from '../core/fit.js';
 import { CAN } from '../core/hello.js';
 import { senderWords } from '../core/relay.js';
 import { boardResult, statusResult, type BoardRow } from '../core/rpc.js';
@@ -41,20 +42,23 @@ const tell = (peer: Peer, m: ToPanel): void => {
   peer.send(JSON.stringify(toPanel.parse(m)));
 };
 
-/** The board as the panel draws it: every live task, and the last few finished, each by its brief's first line. */
-const drawn = (board: readonly BoardRow[]): readonly PanelRow[] => {
+/** The board as the panel draws it: every live task, and the last few finished, each by its brief's first line —
+ *  and `finished`, how many finished tasks there are in all, where the rows are not all of them. */
+type Drawn = { readonly rows: PanelRow[]; readonly finished?: number };
+const drawn = (board: readonly BoardRow[]): Drawn => {
   const row = (r: BoardRow): PanelRow => ({ id: r.id, state: r.state, brief: r.brief.split('\n')[0] ?? '' });
-  return [...board.filter((r) => TERMINAL.has(r.state)).slice(-FINISHED_ROWS), ...board.filter((r) => !TERMINAL.has(r.state))].map(row);
+  const done = pageOf(board.filter((r) => TERMINAL.has(r.state)).toReversed(), 0, FINISHED_ROWS);
+  return { rows: [...done.items.toReversed(), ...board.filter((r) => !TERMINAL.has(r.state))].map(row), ...(done.next === undefined ? {} : { finished: done.total }) };
 };
-export const rowsOf = (raw: unknown): readonly PanelRow[] => {
+export const rowsOf = (raw: unknown): Drawn => {
   const read = boardResult.safeParse(raw);
-  return read.success ? drawn(read.data) : [];
+  return read.success ? drawn(read.data) : { rows: [] };
 };
 
 /** **The board kept here** (scale step 6b): read once, then each `task.row` applied, where the daemon says rows — the
  *  board is no longer read whole after every burst of task events. A row an event brought before the read came back
  *  is newer than the read's, so the read fills only what is not kept yet; drawn in filing order. */
-const keptBoard = (): { readonly fill: (raw: unknown) => void; readonly apply: (e: Stamped) => boolean; readonly rows: () => readonly PanelRow[] } => {
+const keptBoard = (): { readonly fill: (raw: unknown) => void; readonly apply: (e: Stamped) => boolean; readonly rows: () => Drawn } => {
   const kept = new Map<string, BoardRow>();
   return {
     fill: (raw) => {
@@ -101,11 +105,11 @@ const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text:
   let board: ReturnType<typeof keptBoard> | null = null;
   const rows = async (): Promise<void> => {
     if (board !== null) {
-      tell(peer, { type: 'rows', rows: [...board.rows()] });
+      tell(peer, { type: 'rows', ...board.rows() });
       return;
     }
     const read = await client.call('board.list');
-    if (read.ok) tell(peer, { type: 'rows', rows: [...rowsOf(read.value)] });
+    if (read.ok) tell(peer, { type: 'rows', ...rowsOf(read.value) });
   };
   /** The hello: where the daemon sends rows, the board is read once and kept from then on. */
   const greeted = async (): Promise<void> => {

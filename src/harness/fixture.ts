@@ -8,6 +8,8 @@ import { forRepo } from '../memory/store-repo.js';
 import { err } from '../core/result.js';
 import type { TaskControls } from '../tools/types.js';
 import { createAsker, type Asker } from './ask.js';
+import { fileTask } from './identity.js';
+import type { FileIssue } from './issues.js';
 import { createGate, type Gate } from './gate.js';
 import { createSemaphore } from '../core/semaphore.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
@@ -200,6 +202,14 @@ export const bootHarness = (repo = ''): TestHarness => {
   return { store: store.value, bus, curator: createCurator(store.value, bus, repo), asker: createAsker(bus), seen, repo };
 };
 
+/** The front's door as an issue intake needs it: a task row filed with its issue in one write, and the ack. `filed`: each
+ *  line with what closes its issue. */
+export const issueDoor = (h: Pick<TestHarness, 'store'>, filed: string[]): FileIssue => (line, said) => {
+  const made = fileTask(h.store, { repoRoot: '/r', base: 'b', brief: line, rulesHash: '', cardHash: '', issue: said.issue }, 'implement');
+  if (made.ok) filed.push(`${line}\n${said.issue.closes}`);
+  return Promise.resolve(made.ok ? `→ implement #${made.value.id}` : `could not file the task: ${made.error.message}`);
+};
+
 /** A harness whose bus is written to its store, the way `boot.ts` records it: for what reads the log back. */
 export const recordedHarness = (): TestHarness => {
   const h = bootHarness();
@@ -244,8 +254,8 @@ export const noTasks: TaskControls = {
   resize: () => err('no screen'),
   pause: () => err('no runner'),
   kill: () => err('no runner'), first: () => err('no runner'), hold: () => false,
-  effort: () => 'medium',
-  setEffort: (e) => Promise.resolve(`effort ${e}`),
+  effort: () => null,
+  setEffort: (e) => Promise.resolve(`effort ${e ?? 'own'}`),
   setFast: (word) => Promise.resolve(`fast mode ${word}`),
   profile: () => 'auto-edits',
   capabilities: () => Promise.resolve({ browser: false }), billedStart: () => false,

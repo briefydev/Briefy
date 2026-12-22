@@ -1,30 +1,31 @@
-// **Briefy makes the GitHub repo itself** (the owner's speed drive, 2026-09-25: "make briefy do everything like creating
-// a repo on github"). The chat said "my github tool is read-only … run `gh repo create` yourself", and the plan had
-// already promised the step to a worker whose sandbox cannot read `gh`'s config at all. It is Briefy's own act, as
-// the developer, outside the jail: a private repo by default, named after the folder unless named, the checkout's
-// branch pushed as its first.
+// `/publish`: Briefy makes the GitHub repo itself, as the developer and outside the jail, since a worker's sandbox cannot
+// read `gh`'s config: private by default, the checkout's branch pushed as its first. It leaves the machine, so one card
+// asks first, whoever sent the line: typed, the chat's `act`, a script.
 import { basename } from 'node:path';
 import { err, ok, type Result } from '../core/result.js';
 import { gh as realGh, type Gh } from './gh.js';
 import { originOf, whilePublishing } from './goal-publish.js';
 
-type PublishDeps = { readonly gh?: Gh };
+type PublishDeps = { readonly gh?: Gh; /** The card, and the answer given on it. */ readonly ask: (text: string, options: readonly string[]) => Promise<string> };
+type Asked = { readonly name: string; readonly visibility: 'private' | 'public' };
 
-/** `/publish <name> [public]`: the words after the command, read as a name and a visibility; null with no name. **A
- *  bare `/publish` makes nothing** — an act that leaves the machine is never the default of a word typed alone (and
- *  "every command answers in words" runs each one bare): it says what it would make, with the folder's name. */
-export const publishArgs = (rest: readonly string[]): { readonly name: string; readonly visibility: 'private' | 'public' } | null => {
+const VISIBILITY: readonly string[] = ['public', 'private'];
+/** `/publish <name> [public]`: one name and at most a visibility; null for anything else. A bare `/publish` makes nothing:
+ *  an act that leaves the machine is never the default of a word typed alone. It says what it would make. */
+export const publishArgs = (rest: readonly string[]): Asked | null => {
   const words = rest.map((w) => w.trim()).filter((w) => w !== '');
-  const visibility = words.some((w) => w.toLowerCase() === 'public') ? 'public' : 'private';
-  const name = words.find((w) => !['public', 'private'].includes(w.toLowerCase()));
-  return name === undefined ? null : { name, visibility };
+  const names = words.filter((w) => !VISIBILITY.includes(w.toLowerCase()));
+  const [name] = names;
+  if (name === undefined || names.length > 1 || words.length - names.length > 1) return null;
+  return { name, visibility: words.some((w) => w.toLowerCase() === 'public') ? 'public' : 'private' };
 };
 
+const PUBLISH = 'create and push', CANCEL = 'cancel';
 
 const already = (origin: string): Result<string, string> => ok(`already published — origin is ${origin}`);
 
 /** The folder's one making of a repo, its origin read again inside: of two yeses at once, the second finds the first's. */
-const made = async (d: PublishDeps, cwd: string, { name, visibility }: NonNullable<ReturnType<typeof publishArgs>>): Promise<Result<string, string>> => {
+const made = async (d: PublishDeps, cwd: string, { name, visibility }: Asked): Promise<Result<string, string>> => {
   const origin = await originOf(cwd);
   if (!origin.ok) return err(`no repo was made: this folder's origin could not be read: ${origin.error}`);
   if (origin.value !== '') return already(origin.value);
@@ -42,5 +43,8 @@ export const publishRepo = async (d: PublishDeps, cwd: string, rest: readonly st
   if (origin.ok && origin.value !== '') return already(origin.value);
   const asked = publishArgs(rest);
   if (asked === null) return ok(`/publish ${basename(cwd)} makes a private GitHub repository of this folder and pushes this branch — add public for a public one`);
+  // The card says exactly what is made, where and from which folder.
+  const card = `Create the ${asked.visibility} GitHub repository “${asked.name}” on your account from ${cwd}, and push this branch to it?${asked.visibility === 'public' ? ' Anyone can read a public repository.' : ''}`;
+  if ((await d.ask(card, [PUBLISH, CANCEL])) !== PUBLISH) return err(`nothing was published: no repository was made for ${cwd}`);
   return whilePublishing(cwd, () => made(d, cwd, asked));
 };

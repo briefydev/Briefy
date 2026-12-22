@@ -2,6 +2,7 @@
 // the raw worker's tools. Nothing here writes.
 import { readFile, realpath, rm } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { cutAt, pageOf } from './fit.js';
 import { attempt, err, ok, tryCatch, type Result } from './result.js';
 import { git } from './git-output.js';
 import { walkFiles } from './walk.js';
@@ -65,8 +66,8 @@ export const readWindow = (text: string, from: number, char = 0): ReadWindow => 
   for (const [i, whole] of lines.slice(from - 1, from - 1 + READ_LINES).entries()) {
     const head = `${String(from + i)}: `, line = i === 0 ? whole.slice(char) : whole;
     if (used + head.length + line.length > READ_CHARS) {
-      const room = READ_CHARS - head.length;
-      if (out.length === 0) return { lines: lines.length, from, to: from, text: `${head}${line.slice(0, room)}`, next: from, nextChar: char + room };
+      const cut = cutAt(line, READ_CHARS - head.length);
+      if (out.length === 0) return { lines: lines.length, from, to: from, text: `${head}${line.slice(0, cut)}`, next: from, nextChar: char + cut };
       break;
     }
     out.push(`${head}${line}`);
@@ -79,30 +80,56 @@ export const readWindow = (text: string, from: number, char = 0): ReadWindow => 
 /** Relative paths of files under `dir`, at most `limit`. */
 export const listFiles = async (root: string, dir: string, limit: number): Promise<string[]> => {
   const out: string[] = [];
-  await walkFiles(dir, { skip: SKIP_DIRS, maxDepth: MAX_DEPTH, limit }, (e) => {
+  await walkFiles(dir, { ...WALK, limit }, (e) => {
     if (!e.isDirectory) out.push(relative(root, e.path));
   });
   // The walk takes the shallow files first so the budget is shared; the list is a tree, so it reads in path order.
   return out.sort();
 };
 
-const GIT_LIST_BUFFER = 256_000_000;
+/** A whole listing's bytes: about a hundred a file, so some two million files. */
+export const LIST_BYTES = 256_000_000;
+
+/** git's listing of a folder, as every reader asks it: tracked and untracked, its ignore files heeded, NUL between paths. */
+export const LIST_ARGS: readonly string[] = ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--deduplicate', '--'];
+/** What a walk leaves out where there is no git to ask (`walk.ts` leaves out every dot name too), and how deep it goes. */
+export const WALK = { skip: SKIP_DIRS, maxDepth: MAX_DEPTH } as const;
+
+/** A NUL-separated listing as paths, in path order. */
+export const listedPaths = (listing: string): readonly string[] => listing.split('\0').filter((path) => path !== '').sort();
+
+/** What runs git's listing in `root`. The developer's own folder takes the plain runner; a tree a worker writes is
+ *  listed by the caller's own (`workers/raw-tools.ts`), never by this one. */
+type Lister = (root: string, args: readonly string[], maxBuffer: number) => Promise<Result<string, unknown>>;
 
 /** The files under `dir`, relative to `root`, in path order: what git shows (tracked and untracked, its ignore files
  *  heeded) inside a repo, else every file the walk finds. */
-const filesUnder = async (root: string, dir: string): Promise<readonly string[]> => {
-  const listed = await git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--deduplicate', '--', relative(root, dir) || '.'], GIT_LIST_BUFFER);
-  return listed.ok ? listed.value.split('\0').filter((path) => path !== '').sort() : listFiles(root, dir, Number.POSITIVE_INFINITY);
+export const filesUnder = async (root: string, dir: string, lister: Lister = git): Promise<readonly string[]> => {
+  const listed = await lister(root, [...LIST_ARGS, relative(root, dir) || '.'], LIST_BYTES);
+  return listed.ok ? listedPaths(listed.value) : listFiles(root, dir, Number.POSITIVE_INFINITY);
 };
 
-/** One page of the files under `dir`; `next` is where the following page starts, absent on the last. */
+/** One page of `all`; `next` is where the following page starts, absent on the last. */
 export type FilePage = { readonly files: readonly string[]; readonly total: number; readonly next?: number };
-export const listPage = async (root: string, dir: string, from: number, size: number): Promise<FilePage> => {
-  const all = await filesUnder(root, dir);
-  return { files: all.slice(from, from + size), total: all.length, ...(from + size < all.length ? { next: from + size } : {}) };
+/** One page of file paths: the shared page (`fit.ts`), its items under `files`. */
+export const filePage = (all: readonly string[], from: number, size: number): FilePage => {
+  const { items: files, ...rest } = pageOf(all, from, size);
+  return { files, ...rest };
 };
 
-type Hit = { readonly path: string; readonly line: number; readonly text: string };
+/** One page of the files under `dir`. */
+export const listPage = async (root: string, dir: string, from: number, size: number): Promise<FilePage> => filePage(await filesUnder(root, dir), from, size);
+
+/** `nextChar`: where in its line a hit's text goes on, when the line is longer than a hit shows: a read of that line
+ *  from that character has the rest. */
+type Hit = { readonly path: string; readonly line: number; readonly text: string; readonly nextChar?: number };
+
+/** A matching line as a hit shows it: without the space around it, `SEARCH_LINE_CHARS` of it at most. */
+const hitOf = (path: string, line: number, whole: string): Hit => {
+  const text = whole.trim();
+  const cut = cutAt(text, SEARCH_LINE_CHARS);
+  return { path, line, text: text.slice(0, cut), ...(cut < text.length ? { nextChar: whole.indexOf(text) + cut } : {}) };
+};
 
 /** Inline flags as ripgrep and Python read them — `(?i)`, `(?is)` — which a JavaScript RegExp refuses (task row 95): a
  *  model writes them out of habit, and `(?i)upload|max.?size` fell through to a plain-text search that found nothing in
@@ -139,7 +166,7 @@ export const searchFiles = async (root: string, pattern: string, scope: SearchSc
       seen += 1;
       if (seen <= scope.from) continue;
       if (hits.length === scope.limit) return ok({ hits, plain, next: scope.from + scope.limit });
-      hits.push({ path, line: i + 1, text: line.trim().slice(0, SEARCH_LINE_CHARS) });
+      hits.push(hitOf(path, i + 1, line));
     }
   }
   return ok({ hits, plain });

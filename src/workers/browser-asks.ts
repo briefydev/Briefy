@@ -15,7 +15,7 @@
 // the CLI says once a minute that the daemon is still on it, while it is; a CLI that stops it anyway takes its ask
 // back, and the daemon writes no answer to an ask nobody waits on.
 import { randomBytes } from 'node:crypto';
-import { existsSync, lutimesSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { z } from 'zod';
 import { GOAL } from '../core/budgets.js';
@@ -24,7 +24,8 @@ import { attempt, err, ok, type Result } from '../core/result.js';
 import { browserReplySchema, browserToolShape, type BrowserReply } from './browser-schema.js';
 import type { BrowserAccess } from './browser-tool.js';
 import { objectIn } from '../core/json.js';
-import { readShaped, watchNamed, writeWhole, type HookWatch } from './hooks.js';
+import { watchNamed, writeWhole, type HookWatch } from './hooks.js';
+import { foldersMade, jailWritten, type JailWritten } from './jail-written.js';
 
 /** Where a worker's process learns its facts directory: set on every spawn that has one. */
 export const FACTS_ENV = 'BRIEFY_FACTS';
@@ -99,12 +100,16 @@ export const answerAsk = async (access: BrowserAccess | undefined, ask: BrowserA
   return reply.content.flatMap((part) => part.type === 'text' ? [part.text] : []).join('\n');
 };
 
-const listed = (dir: string, matches: (name: string) => boolean = isRequest): readonly string[] => {
-  const names = attempt(() => readdirSync(dir));
-  return names.ok ? names.value.filter(matches) : [];
+/** The ask a worker left under `name`, or null: unreadable, not JSON, not the shape. */
+const askIn = async (asks: JailWritten, name: string): Promise<BrowserAsk | null> => {
+  const read = await asks.read(name);
+  const json = read.ok ? attempt((): unknown => JSON.parse(read.value.bytes.toString('utf8'))) : read;
+  const parsed = json.ok ? askSchema.safeParse(json.value) : null;
+  return parsed?.success === true ? parsed.data : null;
 };
 
-/** The daemon's side: every `browser-<id>.json` that lands in `dir` is answered beside it, and touched while it is. */
+/** The daemon's side: every `browser-<id>.json` that lands in `dir` is answered beside it, and touched while it is —
+ *  all of it through `jailWritten`, as the folder is the worker's to write. */
 export const watchAsks = (dir: string, answer: (ask: BrowserAsk, signal: AbortSignal) => Promise<string>, beatMs: number = BEAT_MS): HookWatch => {
   const active = new Map<string, { readonly controller: AbortController; readonly beat: ReturnType<typeof setInterval> }>();
   let closed = false;
@@ -115,28 +120,27 @@ export const watchAsks = (dir: string, answer: (ask: BrowserAsk, signal: AbortSi
     clearInterval(held.beat);
     held.controller.abort('the browser ask was taken back before the daemon answered');
   };
-  const watch = watchNamed(dir, () => listed(dir), async (name) => {
+  const asks = jailWritten(dir);
+  foldersMade(dir);
+  const watch = watchNamed(dir, () => asks.names(isRequest), async (name) => {
     if (closed) return;
-    const path = join(dir, name);
     const controller = new AbortController();
     const beat = setInterval(() => {
-      if (active.get(name)?.controller !== controller) return;
-      attempt(() => {
-        lutimesSync(path, new Date(), new Date());
-      });
+      if (active.get(name)?.controller === controller) void asks.touch(name);
     }, beatMs);
     beat.unref();
     const held = { controller, beat };
     active.set(name, held);
     try {
-      const parsed = await readShaped(path, askSchema);
+      const parsed = await askIn(asks, name);
       const said = parsed !== null ? await answer({ ...parsed, replyTo: name }, controller.signal) : UNREAD;
       // Removal/close may retire this request while its old work unwinds, and the filename may be reused.
-      if (active.get(name) !== held || controller.signal.aborted || !existsSync(path)) return;
+      if (active.get(name) !== held || controller.signal.aborted) return;
+      // Taken back while that look was out is the same: nobody waits on it.
+      if (!(await asks.has(name)) || active.get(name) !== held) return;
       // A normal reply releases only this wait, leaving a yielded drive alive for its next answer.
       active.delete(name);
-      writeWhole(path.slice(0, -REQUEST.length) + ANSWER, said);
-      rmSync(path, { force: true });
+      await asks.write(name.slice(0, -REQUEST.length) + ANSWER, said, name);
     } finally {
       clearInterval(beat);
       if (active.get(name) === held) active.delete(name);
@@ -149,6 +153,12 @@ export const watchAsks = (dir: string, answer: (ask: BrowserAsk, signal: AbortSi
       for (const name of active.keys()) cancel(name);
     },
   };
+};
+
+/** The worker's own look at its folder, from inside its jail. */
+const listed = (dir: string, matches: (name: string) => boolean): readonly string[] => {
+  const names = attempt(() => readdirSync(dir));
+  return names.ok ? names.value.filter(matches) : [];
 };
 
 /** The answer beside an ask, taken: read and removed, or null while there is none. */

@@ -11,7 +11,7 @@ import { taskWord as stateWord } from '../core/words.js';
 import { notFromAPhone, RELAY_COMMANDS } from '../core/relay.js';
 import { whyOf, whyText } from './why.js';
 import { dismissSaid } from './dismiss.js';
-import { argSlots, commandNamed, endpointOf, helpText, noSuchCommand, requiredArgs, taskSlot, usageOf, type Command as Spec } from '../core/commands.js';
+import { commandNamed, endpointOf, formOf, helpText, noSuchCommand, requiredArgs, usageOf, type Command as Spec, type Form, type Known } from '../core/commands.js';
 import { namedTask } from '../core/task-name.js';
 import { renameSaid } from './rename.js';
 import { err, orError, type Result } from '../core/result.js';
@@ -23,7 +23,7 @@ import { roleCommand } from './role-command.js';
 import { asProfile, PROFILES, type Profile } from './modes.js';
 import { phoneDialRefusal } from './phone-dial.js';
 import { asReviewMode } from './review.js';
-import { asEffort, EFFORTS, effortLine, FAST_WORDS, fastWordOf } from './effort.js';
+import { asEffort, EFFORTS, effortLine, FAST_WORDS, fastWordOf, OWN_EFFORT } from './effort.js';
 import { asSuggestMode, SUGGEST_MODES, SUGGEST_SAID, suggestLine } from './suggest-mode.js';
 import { marksSaid, settingsCommand } from './settings-said.js'; import { githubSaid, publishingDoor } from '../core/config.js';
 import { publishRepo } from './publish-repo.js';
@@ -65,17 +65,9 @@ import { watched, withUnread } from './unread.js';
 
 const TRACE_LINES = 20, USAGE_ROWS = 8;
 
-
-/** **A command's answer, either way** (2026-09-22 row 7): the words, or a `Result` whose `err` is a **refusal** —
- *  the line was read and nothing happened. Every handler below used to be wrapped in `orError`, which flattens
- *  the two into one string right here, at the door; past it the one fact that decides where an answer belongs —
- *  did it work — is gone, and the client is left to guess the surface from the line that was *typed*. That guess
- *  is right for "merged #1 into main" and wrong for "merge failed and was aborted", which is precisely the answer
- *  you come back to after the corner it was said in has expired. So the refusal is carried, and `front.ts local`
- *  puts it on the wire as the `turn.error` a turn that did not work has always had.
- *
- *  A handler with nothing to refuse still answers with a plain string: most of this table reads state and cannot
- *  fail, and making all forty-five of them wrap an `ok` would be ceremony for the few that can. */
+/** A command's answer: the words, or a `Result` whose `err` is a refusal — the line was read and nothing happened. The
+ *  refusal is carried, and `front.ts local` puts it on the wire as the `turn.error` of a turn that did not work. A handler
+ *  with nothing to refuse answers with a plain string. */
 /** The words before the prompt: `/room race <cli> <cli> <prompt>`. */
 const RACE_WORDS = 3;
 
@@ -124,6 +116,9 @@ const drive: Command = async (o, _front, rest) => {
 const FAST = 'fast';
 const fastSaid = async (o: FrontOptions, word: string): Promise<Answer> =>
   FAST_WORDS.some((w) => w === word) ? o.tasks.setFast(word) : err(`usage: /effort fast ${FAST_WORDS.join('|')} — fast mode is ${fastWordOf((await readConfig(paths.config)).fastMode)} now`);
+
+/** The card a command that publishes or spends asks first, on every dial: your answer to its question. */
+const carded = (o: FrontOptions) => (text: string, options: readonly string[]): Promise<string> => o.asker.ask(text, options, { kind: 'question' });
 
 const COMMANDS: Readonly<Record<string, Command>> = {
   '/model': (o, front, rest) => (rest[0] === 'add' ? addSaid(o, rest.slice(1)) : modelRowsText(o, front, rest[0] ?? '')),
@@ -206,13 +201,9 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   },
   // Briefy's own ChatGPT plan (task row 106): whose, where its usage is managed, how it is signed in and out — never a token.
   '/chatgpt': (o) => chatgptLine(o.store, o.tasks.roles(), o.auth),
-  // At full-auto (P12) no card was raised, so this is the only place the owner sees what was decided in their name —
-  // and which parks still wait on them.
-  // …and, while full-auto is still in shadow, the rate that says whether briefy is ready to be trusted with it
-  // (part E item 3, split 3) — the same sentence the dial dialog offers the switch with, off the same number.
-  // …under the repo's own ledger (T27): what was decided with numbers, newest first, before what briefy decided.
+  // At full-auto no card was raised, so this is where the owner sees what was decided in their name and which parks still
+  // wait on them, under the repo's own ledger; in shadow, also the rate the dial dialog offers the switch with.
   '/decisions': (o) => `${ledgerText(o.store, o.repo)}\n\n${digestText(o.store, o.repo, Date.now(), shadowDigestLine(o.store, o.repo, o.tasks.shadow().state))}`,
-  // Typed, off the menu: the card that was to carry it does not exist yet (`core/commands.ts`).
   // Typed, off the menu (S155): `x` in the review pane, for the chat, `briefy say` and an MCP host, which have no pane.
   '/dismiss': (o, _front, rest) => dismissSaid({ store: o.store, curator: o.curator }, rest),
   '/forget': (o, _front, rest) => {
@@ -225,16 +216,15 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   },
   // What you taught your own CLIs, on one card first (task row 52): read off this machine only once it is asked.
   '/import': (o) => importSaid({ repo: o.repo, store: o.store, curator: o.curator, asker: o.asker, taught: () => taughtFor(o.repo) }),
-  // `/review 6` used to file a *second paid review* over three `must-fix` already in the store — the one command
-  // whose own event line reads "`/review 6` reads them" was the most expensive way not to (row 2). It reads the
-  // record now; `again` is the word that spends.
-  // The effort dial (the owner, 2026-09-25): the word, what it buys, and the fast-mode question the first time it is low.
+  // The effort dial: the word, what it buys, `own` for none chosen, and the fast-mode question the first time it is low.
   '/effort': async (o, _front, rest) => {
-    if (rest.length === 0) return `${effortLine(o.tasks.effort())}${o.tasks.effortChosen?.() === false ? ' · not chosen here: tasks use medium, and a chat on your own CLI keeps that CLI’s level' : ''}`;
+    if (rest.length === 0) return effortLine(o.tasks.effort());
     if (rest[0] === FAST) return fastSaid(o, rest[1] ?? '');
+    if (rest[0] === OWN_EFFORT) return o.tasks.setEffort(null);
     const wanted = asEffort(rest[0] ?? '');
-    return wanted === null ? `usage: /effort ${EFFORTS.join('|')} — ${effortLine(o.tasks.effort())}` : o.tasks.setEffort(wanted);
+    return wanted === null ? `usage: /effort ${[...EFFORTS, OWN_EFFORT].join('|')} — ${effortLine(o.tasks.effort())}` : o.tasks.setEffort(wanted);
   },
+  // `/review <task>` reads the record; `again` is the word that spends.
   '/review': async (o, _front, rest) => {
     const wanted = asReviewMode(rest[0] ?? '');
     if (rest.length === 0) return `automatic review is ${o.tasks.reviewMode()} · ? for the rest`;
@@ -272,14 +262,11 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   // The asker is what turns a dirty checkout into a card instead of a refusal (pass 4 §1), typed or taken from the
   // row's menu alike.
   '/merge': (o, _front, rest) => mergeTask({ store: o.store, bus: o.bus, asker: o.asker, reviewing: o.tasks.reviewing }, o.cwd, rest[0] ?? '', { auto: o.unasked === true }),
-  '/every': (o, _front, rest) => scheduleCommand(folderKey(o.cwd, o.repo), rest, Date.now(), repoKey(o.cwd)),
+  '/every': (o, _front, rest) => scheduleCommand(folderKey(o.cwd, o.repo), rest, { ask: carded(o), cwd: repoKey(o.cwd) }),
   '/context': (o, _front, rest) => contextSaid(o.context, rest),
-  '/race': (o, _front, rest) => {
-    const r = startRace({ store: o.store, bus: o.bus, tasks: o.tasks, parentRequest: o.parentRequest }, rest.join(' '));
-    return r.ok ? r.value : r.error;
-  },
+  '/race': (o, _front, rest) => startRace({ store: o.store, bus: o.bus, tasks: o.tasks, parentRequest: o.parentRequest, ask: carded(o) }, rest.join(' ')),
   '/pr': (o, _front, rest) => prTask({ store: o.store, asker: o.asker, bus: o.bus }, o.cwd, rest[0] ?? ''),
-  '/publish': (o, _front, rest) => publishRepo({}, o.cwd, rest),
+  '/publish': (o, _front, rest) => publishRepo({ ask: carded(o) }, o.cwd, rest),
   '/report': (o, _front, rest) => reportOf(o.store, rest[0] ?? ''),
   '/done': (o, _front, rest) => o.tasks.done(taskWord(rest[0])),
   // A room's turn ledger (task row 6): a turn is its number, after the room's task; none is the one room open.
@@ -298,8 +285,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   '/rename': (o, _front, rest) => renameSaid({ store: o.store, bus: o.bus }, rest),
   // Task row 123: the branch a task lands on when you merge it — kept with it, changed only here (`lands-on.ts`).
   '/into': (o, _front, rest) => intoSaid({ store: o.store, bus: o.bus, repo: o.cwd }, rest),
-  // `/remove` is the row menu's `remove from the crew` (`task.remove`), said in the chat (2026-10-28: g171 waited on
-  // #2348 and no line could take it off the board — only ^A X in the client could).
+  // `/remove` is the row menu's `remove from the crew` (`task.remove`), for a door with no row menu.
   '/drop': (o, _front, rest) => dropTask(o, rest[0] ?? ''), '/remove': (o, _front, rest) => removeRow({ store: o.store, bus: o.bus, ...(o.tasks.roomClose === undefined ? {} : { close: o.tasks.roomClose }) }, (rest[0] ?? '').replace(/^#/u, '')),
   '/pause': (o, _front, rest) => eachOpen(o, rest[0] ?? '', (id) => o.tasks.pause(id)), '/kill': (o, _front, rest) => eachOpen(o, rest[0] ?? '', (id) => o.tasks.kill(id, '/kill')),
   '/first': (o, _front, rest) => o.tasks.first(rest[0] ?? ''), '/recheck': (o, _front, rest) => o.tasks.recheck(rest[0] ?? ''),
@@ -363,14 +349,22 @@ const moved = async (o: FrontOptions, name: string, answer: Promise<Answer> | An
 const OWN_RULES: ReadonlySet<string> = new Set(['/dismiss']);
 const shortLine = (spec: Spec, given: readonly string[]): boolean => !(OWN_RULES.has(spec.name) && given.length > 0) && given.length < requiredArgs(spec).length;
 
+/** The workers on this repo's board, whose names stand where a command takes a task (`core/commands.ts Known`). */
+const crew = (o: Pick<FrontOptions, 'store'>): readonly { readonly id: string; readonly name: string }[] => { const rows = o.store.tasks(); return rows.ok ? rows.value.filter((r) => r.dismissedAt === 0) : []; };
+export const knownTo = (o: Pick<FrontOptions, 'store'>): Known => ({ workers: () => crew(o).map((r) => r.name) });
+
 /** **A worker's name where a command takes a task** (task row 66): swapped for its number once, here, where every command
- *  is read — so `/tell`, `/kill`, `/diff` and every command after them take a name, and no handler reads one. The place is
- *  the registry's own (`taskSlot`); the names are this repo's crew's (`forRepo`). A word that names none is left as typed. */
-const byNumber = (o: FrontOptions, spec: Spec, rest: readonly string[]): readonly string[] => {
-  const at = taskSlot(spec), word = at < 0 ? undefined : rest[at];
-  const rows = word === undefined ? null : o.store.tasks();
-  const id = word === undefined || rows?.ok !== true ? null : namedTask(rows.value.filter((r) => r.dismissedAt === 0), word);
-  return id === null ? rest : rest.map((w, i) => (i === at ? id : w));
+ *  is read, so no handler reads one. The places are the task slots of the form the line fits; a word that names none is
+ *  left as typed. */
+const byNumber = (o: FrontOptions, form: Form | null, rest: readonly string[]): readonly string[] => {
+  const rows = form?.some((slot) => slot.is === 'task') === true ? crew(o) : [];
+  return rows.length === 0 ? rest : rest.map((word, at) => (form?.[at]?.is === 'task' ? (namedTask(rows, word) ?? word) : word));
+};
+
+/** A line's words as its handler takes them: all read where the line fits a form, else only those the handler reads. */
+const wordsOf = (o: FrontOptions, spec: Spec | null, rest: readonly string[]): ReturnType<typeof watched> => {
+  const form = spec === null ? null : formOf(spec, rest, knownTo(o));
+  return watched(byNumber(o, form, rest), form === null ? 0 : rest.length);
 };
 
 export const command = (o: FrontOptions, front: Front, input: string): Promise<Answer> | Answer => {
@@ -379,15 +373,11 @@ export const command = (o: FrontOptions, front: Front, input: string): Promise<A
   const own = REPO_COMMANDS[name];
   // The repo group takes `front` only to file work (`/checks ci`), so it is adapted here.
   const handler = own === undefined ? COMMANDS[name] : (opts: FrontOptions, f: Front, args: readonly string[]) => own(opts, args, f);
-  // `/help` is the one name with no handler of its own: its answer *is* this list. Every other name rode the same
-  // branch and got all forty-five lines — `/hlep`, the `/usage` and `/compact` typed here out of habit, and every
-  // "turn on …" line — with nothing saying the name was wrong and the request gone (bugs.md, R27, 2026-09-05).
+  // `/help` is the one name with no handler of its own: its answer is this list. Any other unknown name is told so.
   if (handler === undefined) return name === '/help' ? helpText(rest.join(' ')) : noSuchCommand(said);
   const spec = commandNamed(name), given = rest.filter((r) => r !== '');
   if (spec !== null && shortLine(spec, given)) return usage(o, spec);
-  const args = spec === null ? watched(rest, 0) : watched(byNumber(o, spec, rest), argSlots(spec));
+  const args = wordsOf(o, spec, rest);
   const answered = async (): Promise<Answer> => withUnread(await handler(o, front, args.words), name, args.unread());
   return MOVES.has(name) && given.length > 0 ? moved(o, name, answered()) : answered();
 };
-
-

@@ -13,7 +13,7 @@ export type ForgetStore = {
 
 // Its correction limits too (`task-retries.ts`): every task is born with a row there keyed by its id and filing time, so
 // a forgotten task's row left behind refused the next task filed with that id in the same millisecond.
-const KEYED = ['tasks WHERE id', 'events WHERE task_id', 'tapes WHERE task_id', 'usage WHERE task_id', 'prs WHERE work_id', 'task_retry_state WHERE task_id'];
+const KEYED = ['tasks WHERE id', 'events WHERE task_id', 'tapes WHERE task_id', 'usage WHERE task_id', 'prs WHERE work_id', 'task_retry_state WHERE task_id', 'task_issues WHERE task_id'];
 
 export const forgetStore = (db: Db, removeTask: (id: string) => void): ForgetStore => {
   const drops = KEYED.map((table) => db.prepare(`DELETE FROM ${table} IN (SELECT value FROM json_each(?))`));

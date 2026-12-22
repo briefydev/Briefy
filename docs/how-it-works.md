@@ -97,7 +97,7 @@ A red CI check stays red whatever step failed: Briefy files its fix, posts nothi
 CI failure evidence stays separate from local-check `tail` evidence so fixes still teach missing gate commands; `seen` caches successful reads per head, check name and job URL until the job's state or URL changes. Unreadable logs retry on later polls, one minute apart, at most three times per head and run (`tries`, deadlines in `seen`); exhaustion files a fix explaining that the job log could not be read. GitHub facts stay red.
 With the queue off, planned work that asks for a new GitHub repository offers to create it on a card when its first
 task finishes, on every dial including full-auto, where the folder has no origin. Only a yes on the card, for exactly
-the name and visibility it shows, or a publish you ask for yourself (`/publish`) creates it. While there is no repository, or GitHub cannot be reached or `gh` is signed out, full-auto
+the name and visibility it shows, creates it; a publish you ask for yourself (`/publish`) asks on the same kind of card, naming the repository, its visibility and the folder, whether you typed it or the chat ran it. While there is no repository, or GitHub cannot be reached or `gh` is signed out, full-auto
 holds the finished work off main, naming `/publish` and `/merge`. A repository made through Briefy, or Briefy's next start,
 has work held this way judged again; only full-auto then opens its pull request, and a lower dial leaves it held. A restart
 keeps a no and asks an unanswered card again.
@@ -298,8 +298,10 @@ passed on the same committed tree before is not run again, and still says what t
 - A check that keeps files runs whole: it takes no `scoped`, `wider` or `select` form. `covers` still decides whether
   it runs at all, so a task that touched none of the files it covers builds nothing and keeps nothing.
 - A task's own new checks run beside the project's: a check the task's `.briefy.json` declares under a name the
-  project's does not use is run the same way, in the same sandbox, and keeps and measures its own files. The checks
-  contract line says so: `.briefy.json: render · the branch added render-short, run beside the project's checks`. A
+  project's does not use is run the same way, in the same sandbox, and keeps and measures its own files. It is the
+  task's own evidence and never the gate until it lands, also where the project declares no check: only the checks
+  declared on the branch the task lands on vouch, and a verdict none of them ran for is `ungated`. The checks
+  contract line says so: `.briefy.json: render · the branch added render-short, run as the task's own: no gate until it lands`. A
   check under one of the project's names is the project's, however the task rewrote or removed it, and a
   `.briefy.json` that does not read adds nothing.
 - A check's own files are the project's too: `"own"` lists the globs of the scripts, config and specs that make the
@@ -420,8 +422,7 @@ fewer, every line counted, tests and docs too; where the request asks for a thor
 settle it, the quick reviewer asks for a session, which then reads the branch. The task's row says why, and promises only what the reviewer can do: it opens
 the picture Briefy drew (a film's frames, a PDF's pages) —
 `review: full · it made a film — a reviewer opens its picture and checks it against what was asked` — or, for a file
-Briefy draws no picture of (a workbook, a .pptx deck), checks what Briefy measured of it. (A folder that turned own
-calls off and set `/effort low` keeps the one quick read it chose for every change.) A fix filed as its own task is
+Briefy draws no picture of (a workbook, a .pptx deck), checks what Briefy measured of it. A fix filed as its own task is
 re-checked in one call; that call is shown what the fix made, in the same words, after what the review had found.
 
 Every review checks each thing the request asks for, in its own words, beside the spec's Accept and Omission lines,
@@ -593,7 +594,7 @@ store, `artifacts/<first two letters>/<SHA-256>/`, and removes the ones nothing 
 
 ### Two results to look at, and you pick
 
-`/race <what to build>` files the same work once per worker model signed in, and the evidence picks the winner: a
+`/race <what to build>` asks on a card that names the work and the models, then files the same work once per worker model signed in, and the evidence picks the winner: a
 failed attempt is out, then the most attempts' tests passed (each attempt is held to the tests it wrote as well as
 to its rivals'), the fewest must-fix left, the faster, the cheaper. That
 says nothing of which of two films is the better one. On one finished video, model judges and human editors agree
@@ -716,6 +717,16 @@ back to Codex's own sandbox, and the native Codex session does not start.
   `scale.pinLocal` is off. On Linux the jail has a local network of its own. `commands` means only the commands are
   held: to the proxy, or for key and local model workers to nothing past loopback. The agent's own calls leave
   directly.
+- **What the daemon does with what a worker wrote**: Briefy's own git in a task's checkout, or in a throwaway copy a
+  check ran in, goes by the git folder Briefy recorded when it cut that checkout, and runs no hook, filter or
+  file-watcher program the checkout names. A checkout under Briefy's worktrees whose git folder was never recorded,
+  or no longer matches, is refused with the reason. A worker on an API key or a local
+  model lists files inside its jail, as it reads and writes them. A worker's hook requests
+  and browser asks are read only from its own folder, as plain files of at most 32 MiB: while that folder or its
+  home is a link, nothing there is read or answered, and the daemon's log says so. A call the login forwarder
+  cannot read is closed and noted, and the forwarder carries the next one. A task's own browser reaches the network
+  only through a proxy of Briefy's, loopback included, which holds every request and every hop of a redirect to the
+  task's hosts and refuses Briefy's reserved ports.
 - **Delivery with the jail off**: while `BRIEFY_JAIL=off`, Briefy does not merge, open a pull request, push or
   deploy on its own. Full-auto's merges and pull requests, a waiting pull request taken up after a restart, and the
   PR watch's merges and repair pushes stop with `the jail is off (BRIEFY_JAIL=off)` on the row. The same command
@@ -809,7 +820,9 @@ CLIs.
 - **Images**: every worker is sent text. An image you drop into the chat reaches the chat's own turn; in a line that
   asks for work it is copied into the project's `Files/` ([Files you drop](#files-you-drop)), where the worker reads
   it. Inside the jail the clipboard is not reachable, so pasting an image into a jailed CLI is
-  blocked; a typed file path has not been tried. Pictures a worker's CLI draws in its own terminal (the kitty graphics protocol, iTerm2's
+  blocked; a typed file path has not been tried. A copy a CLI asks its terminal for (OSC 52) is passed on to your
+  own terminal only from the pane you are typing in, so your terminal's setting decides whether it reaches the
+  clipboard. Each one is said in one line, and one over 65,536 characters is not copied. Pictures a worker's CLI draws in its own terminal (the kitty graphics protocol, iTerm2's
   inline images, sixel) stay on its pane: Briefy reads each one, keeps it on the row it was drawn at as that row
   scrolls back, and draws it again with your terminal's own picture protocol, or as one line with its size where your
   terminal draws none. A pane keeps at most 8 MB of pictures; past that the oldest becomes a line saying it was let go.
@@ -897,6 +910,14 @@ When you open a CLI yourself, more of it is yours:
   checkpoint asks, keeping completed work, token accounting and task limits across retries and live model changes.
   A full or unreachable model gets a two-minute cooldown; once you have said a task may move off a model that is
   down, new tasks start on its listed next model during that time, still limited to the same two models.
+- **A chat reply whose connection drops says so.** When a model's API answers nothing at all (the connection was cut
+  on the way), the same request is sent once more if no word of the reply had arrived, with the reason shown; cut a
+  second time, it says the connection dropped and how to send it again. A reply cut after it began is not sent again
+  by itself, since it cannot be picked up where it stopped: it says `The reply was cut off`, with the resend as your
+  step. A host that was never reached (no address, no route, nothing listening) says `Can't reach the model`. These
+  are read from the error's own code and status, never from its words.
+- **An API's 429 holds its route.** A worker on an API key whose API answers 429 holds that route as a usage refusal;
+  the same digits or the words "rate limit" in a failed task's error hold nothing.
 - **A plan's usage limit holds a task, never fails it.** When a worker's CLI says its included usage is unavailable
   or its plan's limit is hit (session, weekly or a model's own), while its worker starts or mid-turn, the task waits
   on the login you chose, never another one or a key. Its row says `quota: waiting 42 min — resumes 2026-11-02 13:54`
@@ -1066,8 +1087,14 @@ When you open a CLI yourself, more of it is yours:
   one more question is asked of that red, below: was it there before the task began. A failure alone, a run
   with no tests, or missing isolation evidence cannot establish timeout recovery. A whole-check execution timeout
   is not retried through this recovery path.
-- **Nothing committed goes back at once.** A task whose branch changes no file beyond its base is sent back without
-  running any check: they would run on a tree identical to the base.
+- **A branch with no change is never done on its word alone.** Where the report lists changed files and the branch
+  changes none beyond its base, or the checkout holds uncommitted files, the task is sent back at once without running
+  any check. Where the report lists no change, each declared check runs once on the tree as it stands. Only where
+  every one passes, or none is declared, does the task end `nothing to do here`, its note naming the checks that
+  passed. A check red there as it was before the task began holds the task for you, on full-auto too: a card says
+  `finished with no change — test failed the same way before this task began`, and **retry** sends it back to the
+  worker with what failed while **accept** takes it as done with that said. A red check that is the task's own, below,
+  goes back to the worker. A check that only ran past its time limit raises the same card any timed-out check does.
 - **A check that was already red is not the task's.** When a check refuses a report, Briefy runs that check once more on
   the commit the task started from, on the failing files alone where the check names them. Every failing case failing
   there too, by its full name, or the same words from a run that names no case or never started, means the failure was
@@ -1075,9 +1102,17 @@ When you open a CLI yourself, more of it is yours:
   `still red, as before: 2 tests already failing on main`. It is still red, so full-auto does not merge it;
   where the run counts no cases, or was stopped at its time limit, it says
   `accepted over red checks: test — the verifier: test failed the same way before this task began`.
+  A check the task's own done-when names is never set apart this way. When the chat files a task whose ask is to make
+  a failing check pass, it gives that check's name or command as a done-when entry of its own, exactly as
+  `.briefy.json` has it (`test`, `npm test`). That says the task is there to turn the check green, so a red there
+  goes back to the worker however long it has been red. Briefy compares the entry with the declared name and command
+  and reads no other words of the brief for this.
 - **Any other red goes back to the agent that did the work**, with the check's own output, for at most two more tries:
-  a new failing case, a failing test the task itself changed, or a run on the starting commit that could not be read.
-  The same check failing with the same output twice ends the tries. Then a card comes up where you can be asked:
+  a new failing case, a failing test the task itself changed, a check the task's done-when names, or a run on the
+  starting commit that could not be read.
+  The same check failing with the same output twice ends the tries: the two outputs are compared with only their
+  clock masked (times of day, durations, decimals), so a failing count that changed, in any runner's words, is
+  progress and not a repeat. Then a card comes up where you can be asked:
   **retry** sends the work back again and **accept** takes it as done; with nobody to ask the task ends with what the
   check said, its branch kept. Briefy files no other task to find whose fault a failure is, and repairs no branch on its own.
 - **A refused worker route holds its tasks together.** A sign-in or usage refusal pauses the affected tasks on
@@ -1142,7 +1177,9 @@ When you open a CLI yourself, more of it is yours:
   and filing records; older goal completion proofs require a fresh check. A goal finishes on its tasks' declared
   checks and its branch's, with no model judging it, so this does not establish semantic coverage of every requirement.
   On the goal's combined branch, the tests that reach every file the goal changed run, however its tasks' own runs
-  went: a task's passing run says nothing of how its change works with another's.
+  went: a task's passing run says nothing of how its change works with another's. A failing test there is the declared
+  check's red: the goal files one task to fix it, and fails if it is red again. Only a run cut at its time limit
+  before it named a failure is unknown, and is left to the merge's full run.
 - **Accounting parents persist with work.** Direct front inputs and stateless tool calls carry their durable
   request into task/goal filing; compiler calls and existing review bills resolve that parent.
   The parent is bound atomically and cannot be replaced when work resumes. Legacy work receives one explicitly
@@ -1178,7 +1215,8 @@ When you open a CLI yourself, more of it is yours:
   starts no worker turn. The one review follow-up a request has stays spent.
 - **Briefy's own checks send work back once.** A file left uncommitted
   beside the commits and a finding with no line each go back to the worker with the
-  reason. A test file the work deleted or cut down is a note at once. Found again, each is a note on the verdict, for you and the reviewer. Only the project's checks, or a branch
+  reason. A test file of the base that the work deleted, moved or modified at all is a note at once, with git's own
+  line counts (`a.test.ts -270 +270`: lines out, lines in); Briefy does not read what the lines say. Found again, each is a note on the verdict, for you and the reviewer. Only the project's checks, or a branch
   with no work on it, can end a task at its verdict.
 - **Only money stops a task's work.** How many tokens or legs a task uses, a failure it repeats, the words its worker
   uses and a session that keeps going silent (replaced each time from its checkout) never stop it. The limits are
@@ -1225,8 +1263,9 @@ When you open a CLI yourself, more of it is yours:
   membership in that work to choose these instructions. Keeping the same words for other planned work preserves each scope;
   instructions kept without that scope continue to be recalled by topic.
   Briefy keeps no worker lessons and hands none to a task: what the next task should know goes in the repo's
-  AGENTS.md, and each worker CLI keeps its own memory. A report still lists its lessons, shown under "learned"; from an
-  automatic PR fix's lessons Briefy offers a `check <name>: <command>` for the local gate on a card, never unasked. Lessons
+  AGENTS.md, and each worker CLI keeps its own memory. Only an automatic PR fix is asked for lessons; a report that
+  carries any shows them under "learned", and from an automatic PR fix's lessons Briefy offers a
+  `check <name>: <command>` for the local gate on a card, never unasked. Lessons
   kept before this change stay in the store, off the card and out of every brief. Worker decisions stay stored and
   readable, off the settled project card; owner-authored instructions and decisions retain their existing authority.
   A standing-rule or command change requires an actual owner answer.

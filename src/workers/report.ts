@@ -9,7 +9,6 @@ import { findingCheckSchema, REVIEW_CHECK_EXAMPLE } from './review-check.js';
 import type { Mode } from '../core/intent.js';
 import type { Result } from '../core/result.js';
 import { tryAgain } from '../core/fault.js';
-import { DECISION_SHAPE } from '../memory/kinds.js';
 
 const CONFIDENCE_MAX = 1;
 
@@ -260,10 +259,9 @@ const withKinds = (value: unknown): unknown => {
   return { ...value, changes: value['changes'].map((c: unknown) => (isObject(c) && typeof c['kind'] === 'string' ? { ...c, kind: KIND_SYNONYMS[c['kind']] ?? c['kind'] } : c)) };
 };
 
-/** The same forgiveness for the reviewer's list, and for the same reason. `findings` is a *review's* shape, but
- *  `outputShapesFor` shows it to every worker and ends "every field, these types, no others" — while the contract
- *  a non-review worker is given never mentions it. So workers filled it with the nearest meaning of the English
- *  word: sentences, or `{severity: 'info', …}`. The strict item shape then rejected the array, `parseWorkerOutput`
+/** The same forgiveness for the reviewer's list, and for the same reason. `findings` is a *review's* shape, and the
+ *  contract a non-review worker is given never mentions it; workers still filled it with the nearest meaning of the
+ *  English word: sentences, or `{severity: 'info', …}`. The strict item shape then rejected the array, `parseWorkerOutput`
  *  returned null for the *whole* report, and three finished tasks were announced as "worker returned no report
  *  or checkpoint" — each with a complete, correct report on disk, which `readReport` then deleted unread
  *  (2026-09-04, #39 #41 #42; the cause was only visible in the vendor's own transcript). What is a finding is
@@ -371,6 +369,18 @@ const salvaged = <T>(schema: z.ZodType<T>, value: Record<string, unknown>): { re
 const noted = (output: WorkerOutput, dropped: readonly string[]): WorkerOutput =>
   dropped.length === 0 || output.kind !== 'report' ? output : { ...output, notes: [output.notes ?? '', `Briefy dropped what the report schema refused — ${dropped.join('; ')}`].filter((n) => n !== '').join('\n\n') };
 
+/** What stands for the one field a kind cannot be read without, where its worker left it out. */
+export const NO_SUMMARY = 'no headline: the report had no summary';
+const REQUIRED: Readonly<Record<WorkerOutput['kind'], readonly [field: string, standIn: string]>> = { report: ['summary', NO_SUMMARY], checkpoint: ['goal', ''] };
+
+/** **The one required field left out is not the whole output**: everything else the worker said is kept, the field
+ *  stood in for and named. An output that said nothing else is left to be refused: there is nothing to keep. */
+const required = (said: Record<string, unknown>, kind: WorkerOutput['kind']): { readonly value: Record<string, unknown>; readonly dropped: readonly string[] } => {
+  const [field, standIn] = REQUIRED[kind];
+  const alone = Object.keys(said).every((key) => key === 'kind' || key === 'brief' || key === field);
+  return typeof said[field] === 'string' || alone ? { value: said, dropped: [] } : { value: { ...said, [field]: standIn }, dropped: [`${field}: left out`] };
+};
+
 /** Structured SDK output keeps its schema. Only a report context lets a worker finish with prose; no runner path supplies one since the lean loop was removed. */
 export const parseWorkerOutput = (raw: unknown, context?: ReportContext): WorkerOutput | null => {
   const source = withChecks(contextualSource(raw, context));
@@ -380,8 +390,9 @@ export const parseWorkerOutput = (raw: unknown, context?: ReportContext): Worker
   const value: unknown = withFacts(withFindings(withKinds(source)));
   const wire = isObject(value) ? salvaged(wireSchema, value) : null;
   if (wire === null) return null;
-  const parsed = salvaged(workerOutputSchema, { ...defined(wire.data), ...(wire.data.kind === 'report' && !findingsValid ? { findingsSourceValid: false } : {}), ...unheldIn(source) });
-  return parsed === null ? null : contextualOutput(noted(parsed.data, [...wire.dropped, ...parsed.dropped]), context);
+  const said = required(defined(wire.data), wire.data.kind);
+  const parsed = salvaged(workerOutputSchema, { ...said.value, ...(wire.data.kind === 'report' && !findingsValid ? { findingsSourceValid: false } : {}), ...unheldIn(source) });
+  return parsed === null ? null : contextualOutput(noted(parsed.data, [...wire.dropped, ...said.dropped, ...parsed.dropped]), context);
 };
 
 // The worker owns its words; the daemon supplies the committed file list (`committed.ts`).
@@ -420,14 +431,19 @@ export const reportIn = (stored: string | null): Report | null => {
   return output?.kind === 'report' ? output : null;
 };
 
-/** A lesson's one shape, in the words a worker is asked for it: the report shows it (`report-text.ts`), and a PR fix's
- *  `check <name>: <command>` is read off it (`pr-fix.ts`). Kept in memory until 2026-12-13. */
-const LESSON_SHAPE = 'when: <the situation>; cause: <why it happens>; fix: <what to do>; check: <how to see it worked>';
-
-/** What `changes` holds (task row 114), said here once for every worker: a few words a file. Which files, their kinds and
- *  counts are read from the commits (`committed.ts`), so a worker no longer reads its own commit back to count them. */
+/** **What a worker hands back, and nothing about how it works.** Each field is asked for what reads it: `summary` the
+ *  board, the done line and a pull request's title; `changes` the report's file rows and the verifier's claimed-files
+ *  check (`committed.ts`); `commit` the commit Briefy makes (`harness/salvage.ts`); `brief` the verifier's identity
+ *  check; `done_when`, `open_questions` and `risks` the report face; `decisions` what a dependent task is handed
+ *  (`harness/goal-waits.ts`); `notes` an answer's text and the trace; `conflict` the owner's card
+ *  (`harness/conflict.ts`). The push sentence is the publishing gate's, and a checkpoint is how unfinished work is handed
+ *  over (`harness/rotation.ts`). */
 export const REPORT_PROMPT =
-  `Work until done, then output kind "report" (summary, changes, decisions, open_questions, risks, notes, commit, lessons, confidence, done_when, facts_used, facts_wrong, and brief — the brief id you were given, copied exactly). summary is one headline line under ${String(HEADLINE_CHARS)} characters saying what changed — no story, no commit hashes; your reasoning goes in notes. changes gives a few words for each file you changed, and says so on a file where you removed, moved or replaced tests; Briefy reads the files, their kinds and their line counts from your commits, so do not count them. done_when lists only the acceptance lines you did not meet or that do not apply, each with why in evidence; a line you met needs no entry, and no command or output is copied: run the checks your change needs, and Briefy runs the repo's checks again and keeps their output. open_questions holds only what the developer must decide, one line each; risks holds follow-ups, one line each. decisions holds the choices your change made, one line each; one written as ${DECISION_SHAPE}, its because carrying the numbers that decided it, is kept for this repo's later tasks, so what you did not do, did as told or assumed goes in notes. facts_used lists the #ids of the facts in your brief that your work relied on, and facts_wrong lists {id, why} for each of them you found to be wrong. Each lesson is one line, ${LESSON_SHAPE}, and only what the next task here could not already know: a fact your brief shows goes in facts_used, never in lessons again. If the task cannot be done as asked because two of its requirements, or a requirement and a test, contradict each other, do not edit, weaken or special-case a test to get past it: stop and output kind "report" with conflict naming exactly what contradicts what, and conflict_sides holding each side of it, one line each. Keep your work on disk as you go: whatever the task asks you to write into the repo, write each finished part of it, never all of it at the end. Briefy commits your uncommitted work when you report, with commit as its message — ${COMMIT_SAID} — so you do not need to run git add or git commit; a hand-over keeps your files and your checkpoint, not your memory. Do not push or open a pull request yourself, even where the task asks for one: Briefy pushes the branch and opens the pull request after its review, so report instead. If the task is large, stop after a coherent chunk and output kind "checkpoint" (goal, done, remaining, decisions, files_touched, open_questions, failed_attempts — approaches that did not work, so nobody retries them — hypothesis, done_when with a tick against each criterion you have actually proved, and found — {path, line, claim} for each thing you established at a file:line, so the next leg goes straight there); you will be asked to continue.`;
+  `Work until done, then output kind "report": summary, one line saying what changed; changes, a few words for each file you changed; commit, ${COMMIT_SAID}; and brief, the brief id you were given, copied exactly. Briefy commits your uncommitted work with that message when you report and reads the files from your commits, so you do not need to run git add or git commit. Do not push or open a pull request yourself, even where the task asks for one: Briefy pushes the branch and opens the pull request after its review, so report instead. Where they apply, also give done_when, the acceptance lines you did not meet or that do not apply, each with why in evidence; open_questions, what the developer must decide; risks, follow-ups worth knowing; decisions, the choices your change made; and notes, your reasoning. If the task cannot be done as asked because two of its requirements, or a requirement and a test, contradict each other, do not edit, weaken or special-case a test to get past it: stop and output kind "report" with conflict naming exactly what contradicts what, and conflict_sides holding each side of it, one line each. If you have to stop before the task is done, output kind "checkpoint" instead (goal, done, remaining, decisions, files_touched, open_questions, failed_attempts — approaches that did not work, so nobody retries them — hypothesis, done_when with a tick against each criterion you have actually proved, and found — {path, line, claim} for each thing you established at a file:line, so the next leg goes straight there); the next leg continues from what you write there, not from your memory.`;
+
+/** Asked only of a brief that prints a fact with its #id: the report's two lists are what renews the facts it used
+ *  and corrects the ones it found wrong (`memory/use.ts`). */
+export const FACTS_PROMPT = 'The facts in this brief carry #ids: facts_used lists the ids your work relied on, and facts_wrong lists {id, why} for each one you found to be wrong.';
 
 /** **A turn the runner cut short is nobody's refusal** (row 41). The CLI ends the call it cut in the user's name —
  *  "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the
@@ -475,6 +491,6 @@ export const proseReport = (said: readonly string[]): Report | null => {
 /** The two shapes, written out for a worker that has no schema enforced on it — a CLI on a terminal (M17 17.2):
  *  the first real drive wrote `changes` as sentences and the turn ended with no report. Typed, so the example
  *  cannot drift from the schema; `parseWorkerOutput` accepts both, which a test holds. */
-const REPORT_EXAMPLE: Report = { kind: 'report', summary: `one headline line, under ${String(HEADLINE_CHARS)} characters, saying what changed`, changes: [{ path: 'src/a.ts', kind: 'modified', note: 'a few words' }], decisions: ['…'], open_questions: [], risks: [], notes: 'your reasoning, for the trace', commit: COMMIT_SAID, lessons: [], confidence: 0.9, done_when: [{ criterion: '…', met: false, evidence: 'why it does not apply', applies: false }], findings: [], brief: 'the brief id you were given', conflict: '', conflict_sides: [], facts_used: [], facts_wrong: [] };
+const REPORT_EXAMPLE: z.input<typeof reportSchema> = { kind: 'report', summary: 'one line saying what changed', changes: [{ path: 'src/a.ts', kind: 'modified', note: 'a few words' }], commit: COMMIT_SAID, brief: 'the brief id you were given', done_when: [{ criterion: '…', met: false, evidence: 'why it does not apply', applies: false }], open_questions: [], risks: [], decisions: ['…'], notes: 'your reasoning, for the trace', conflict: '', conflict_sides: [] };
 const CHECKPOINT_EXAMPLE: Checkpoint = { kind: 'checkpoint', goal: '…', done: ['…'], remaining: ['…'], decisions: [], files_touched: ['src/a.ts'], open_questions: [], failed_attempts: ['what did not work'], hypothesis: 'what to try next', done_when: [{ criterion: '…', met: false, evidence: '' }], found: [{ path: 'src/a.ts', line: 42, claim: 'what you established there' }] };
-export const outputShapesFor = (mode: Mode): string => `A report is exactly ${JSON.stringify(mode === 'review' ? { ...REPORT_EXAMPLE, findings: [{ path: 'src/a.ts', line: 12, severity: 'must-fix', claim: 'what is wrong, with the evidence', check: REVIEW_CHECK_EXAMPLE }] } : REPORT_EXAMPLE)}; a checkpoint is exactly ${JSON.stringify(CHECKPOINT_EXAMPLE)} — every field, these types, no others; summary is one headline line saying what changed, never a story or a commit hash, and your reasoning goes in notes; a change's kind is one of added, modified, deleted, and its line counts are read from your commits; a done_when line that does not apply to this change is applies: false and met: false with why in evidence — never a tick; ${mode === 'review' ? 'each blocker or must-fix carries check: source {file, content, run} for Briefy to execute after its one fix round, a test that fails while the defect is there; ' : ''}findings is a review's list of defects and stays empty unless you were asked to review; facts_used is the #ids of the facts in your brief your work relied on, and facts_wrong is {"id": 12, "why": "what is true instead"} for each of them you found to be wrong; each lessons entry is one line, ${LESSON_SHAPE}.`;
+export const outputShapesFor = (mode: Mode): string => `A report is ${JSON.stringify(mode === 'review' ? { ...REPORT_EXAMPLE, findings: [{ path: 'src/a.ts', line: 12, severity: 'must-fix', claim: 'what is wrong, with the evidence', check: REVIEW_CHECK_EXAMPLE }] } : REPORT_EXAMPLE)}; a field your task names beyond these goes beside them; a checkpoint is exactly ${JSON.stringify(CHECKPOINT_EXAMPLE)} — in these types; a change's kind is one of added, modified, deleted; a done_when line that does not apply to this change is applies: false and met: false with why in evidence — never a tick${mode === 'review' ? '; each blocker or must-fix carries check: source {file, content, run} for Briefy to execute after its one fix round, a test that fails while the defect is there' : ''}.`;

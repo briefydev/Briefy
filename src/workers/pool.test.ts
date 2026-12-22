@@ -88,7 +88,7 @@ type PoolStand = { readonly pool: Pool; readonly spawned: Spawned[]; /** Every `
 
 /** What P15 adds to a stand: the daemon's warmth shared with other pools, how a spare is weighed, and a real
  *  process per worker running in its checkout, the way every adapter's client does. */
-type Daemonish = { readonly warmth?: Warmth; readonly weigh?: PoolOptions['weigh']; readonly process?: 'real'; readonly jail?: JailBackend; readonly size?: () => number; readonly parkAfterMs?: number; /** A graceful stop lets workers that can be let go run on (scale step 3). */ readonly keepRooms?: boolean; readonly ephemeral?: boolean; readonly fence?: PoolOptions['fence'] } & Pick<PoolOptions, 'onExecutorExit' | 'nativeOwner' | 'sessionAuthority' | 'egress'>;
+type Daemonish = { readonly onGone?: PoolOptions['onGone']; readonly warmth?: Warmth; readonly weigh?: PoolOptions['weigh']; readonly process?: 'real'; readonly jail?: JailBackend; readonly size?: () => number; readonly parkAfterMs?: number; /** A graceful stop lets workers that can be let go run on (scale step 3). */ readonly keepRooms?: boolean; readonly ephemeral?: boolean; readonly fence?: PoolOptions['fence'] } & Pick<PoolOptions, 'onExecutorExit' | 'nativeOwner' | 'sessionAuthority' | 'egress'>;
 
 // **No stand outlives its test** (the owner, 2026-10-18: "it should auto clean its mess"). Only a worker's close
 // stopped its process, so a worker the pool never closed — a spare, a test cut short by a failure or its timeout —
@@ -111,7 +111,8 @@ afterEach(async () => {
   stands.clear();
 });
 
-const fenceOf = (o: Daemonish): Pick<PoolOptions, 'fence' | 'onExecutorExit' | 'nativeOwner' | 'sessionAuthority' | 'egress'> => ({
+const fenceOf = (o: Daemonish): Pick<PoolOptions, 'fence' | 'onExecutorExit' | 'onGone' | 'nativeOwner' | 'sessionAuthority' | 'egress'> => ({
+  ...(o.onGone === undefined ? {} : { onGone: o.onGone }),
   ...(o.egress === undefined ? {} : { egress: o.egress }),
   ...(o.fence === undefined ? {} : { fence: o.fence }),
   ...(o.onExecutorExit === undefined ? {} : { onExecutorExit: o.onExecutorExit }),
@@ -215,6 +216,9 @@ const expectWriteBoundary = ({ worktree, jail, port }: Leased, { readOnly }: { r
   const vendor = jailSpecOf(jail)?.vendor[0];
   if (vendor === undefined) throw new Error('missing private vendor home');
   expect(jail.rules.writes(join(vendor, 'session'))).toBe(true);
+  // The home and the folder its hooks write into are written in, never themselves moved or replaced.
+  const facts = join(vendor, 'briefy');
+  expect([jail.rules.writes(join(facts, 'PreToolUse.aaaaaa.req')), jail.rules.writes(facts), jail.rules.writes(vendor), [vendor, facts].every((dir) => jailSpecOf(jail)?.pinned?.includes(dir))]).toEqual([true, false, false, true]);
 };
 
 /** Warm one spare, then ask for a task on MODEL: was the spare the worker the task got? */
@@ -430,13 +434,17 @@ describe('what a task’s worker is held to before each call', () => {
 describe('a release', () => {
   it('keeps a claimed warm worker’s task attribution after park revokes its live binding', async () => {
     const observed = vi.fn<NonNullable<PoolOptions['onExecutorExit']>>();
-    const { pool } = await poolOn({ spareModel: () => MODEL, onExecutorExit: observed });
+    const gone: string[] = [];
+    const { pool } = await poolOn({ spareModel: () => MODEL, onExecutorExit: observed, onGone: (id) => gone.push(id) });
     try {
       await pool.warm();
       const acquired = await pool.acquire({ adapter: 'codex', taskId: '7', mode: 'implement', model: MODEL, branch: 'feat/exit-evidence' });
       if (!acquired.ok) throw new Error(acquired.error);
       const held = acquired.value;
+      expect(gone).toEqual([]);
       await pool.park(held);
+      // Whoever kept something by this worker's id (`harness/answers.ts gone`) is told it was let go.
+      expect(gone).toEqual([held.worker.id]);
       expect(observed).toHaveBeenCalledExactlyOnceWith(
         { workerId: held.worker.id, taskId: '7', mode: 'implement' },
         { code: 0, signal: null, closedBy: 'lease-retired', error: null, stdout: '', stderr: 'retired\n', outputComplete: true },

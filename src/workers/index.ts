@@ -56,8 +56,6 @@ export { weighBy } from './weigh.js';
 export const ollamaModel = (installed: readonly string[], override: string | null = ollamaOverride()): string =>
   override ?? (installed.includes(OLLAMA_DEFAULT) ? OLLAMA_DEFAULT : (installed[0] ?? OLLAMA_DEFAULT));
 
-export const OLLAMA_MODEL = OLLAMA_DEFAULT;
-
 /** Every model a key offers for work, strongest first (task row 109): each dated slot the newest of its line the key lists,
  *  then the rest it lists — the plan worker's own order (`claude-code.ts`). It ran the price table's first model alone, so
  *  every task on a key ran Haiku 4.5 and a role that named Opus fell back to the plan. */

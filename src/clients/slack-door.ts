@@ -2,10 +2,13 @@
 // buttons; the app's manifest, as the one link that makes it. No network and nothing on load — `slack.ts` is the
 // network half, and runs only while the tokens are kept.
 import { z } from 'zod';
+import { firstOf, partsOf } from '../core/fit.js';
 import type { Outbound } from './outbound.js';
 
-/** Slack's longest section text; a longer card is cut, and says so. */
+/** Under Slack's longest section text (3000), with room for what escaping adds; a longer card is several sections.
+ *  A message holds 50 blocks, one of them the buttons'. */
 const SECTION_CHARS = 2900;
+const SECTIONS = 49;
 
 /** One envelope off the socket (Socket Mode): its kind, the id it is acknowledged by, its payload, and — for a
  *  disconnect — why. */
@@ -58,19 +61,22 @@ export const heardOf = (raw: string): Heard => {
 /** Slack reads three characters as its own markup; each is written the way Slack asks for it. */
 export const escaped = (text: string): string => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
-const section = (text: string): Record<string, unknown> => ({ type: 'section', text: { type: 'mrkdwn', text: text.length <= SECTION_CHARS ? escaped(text) : `${escaped(text.slice(0, SECTION_CHARS))}…` } });
+const section = (text: string): Record<string, unknown> => ({ type: 'section', text: { type: 'mrkdwn', text: escaped(text) } });
+/** The words as sections, nothing left out — past what one message holds, the last says how many are not there. */
+const sections = (text: string): readonly Record<string, unknown>[] =>
+  firstOf(partsOf(text, SECTION_CHARS), SECTIONS, { unit: 'parts of this message', more: 'the whole of it is in Briefy' }).map(section);
 
 /** One message for Slack: its words, and a card's answers as buttons that carry `<questionId>|<answer>` back
  *  (`outbound.ts inboundAnswer` reads it, as it does for Telegram). */
 export const messageOf = (out: Outbound): { readonly text: string; readonly blocks: readonly Record<string, unknown>[] } => {
   const buttons = out.options === undefined || out.questionId === undefined ? [] : [{ type: 'actions', elements: out.options.map((o, i) => ({ type: 'button', text: { type: 'plain_text', text: o }, action_id: `answer-${String(i)}`, value: `${out.questionId ?? ''}|${o}` })) }];
-  return { text: out.text, blocks: [section(out.text), ...buttons] };
+  return { text: out.text, blocks: [...sections(out.text), ...buttons] };
 };
 
 /** The card once answered: its words, the answer under them, no buttons left to press. */
 export const answeredOf = (text: string, answer: string): { readonly text: string; readonly blocks: readonly Record<string, unknown>[] } => {
   const said = `${text}\n→ ${answer}`;
-  return { text: said, blocks: [section(said)] };
+  return { text: said, blocks: sections(said) };
 };
 
 /** The app, as Slack's own manifest: a bot that may write and read its direct messages, on a socket, with buttons —

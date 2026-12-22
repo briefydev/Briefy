@@ -6,7 +6,7 @@
 // go in as the events they are; the board's rows as `task.row`, as a live client hears them. Anything a resume cannot
 // cover — no event heard yet, a gap past the daemon's limit, a store that never gave that seq, a call that did not
 // answer — is the full read it always was (`reconnect.ts refresh`).
-import { LIVE_EVENTS, stampedSchema, type Stamped } from '../core/events.js';
+import { LIVE_EVENTS, type Stamped, readStamped } from '../core/events.js';
 import { boardSince, statusResult, transcriptSince, type BoardRow, type StatusResult } from '../core/rpc.js';
 import { endings, questionOf } from './attach.js';
 import type { Holder } from './reconnect.js';
@@ -53,11 +53,7 @@ const readMissed = async (holder: Holder, folder: string, m: Marks): Promise<Mis
   const board = boardSince.safeParse(rowsSince.ok ? rowsSince.value : null);
   const status = statusResult.safeParse(up.ok ? up.value : null);
   if (!events.success || !board.success || !status.success || events.data.more) return null;
-  return { events: events.data.events.flatMap((e) => stampedOrNone(e)), rows: board.data.rows, ids: new Set(board.data.ids), status: status.data };
-};
-const stampedOrNone = (e: unknown): readonly Stamped[] => {
-  const p = stampedSchema.safeParse(e);
-  return p.success ? [p.data] : [];
+  return { events: events.data.events.flatMap((e) => readStamped(e)), rows: board.data.rows, ids: new Set(board.data.ids), status: status.data };
 };
 
 /** Read what was missed and fold it in: true where the room is the daemon's again, false where it must be read whole. */

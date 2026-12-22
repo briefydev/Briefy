@@ -7,7 +7,7 @@ import { FINAL_MESSAGE_RULE } from '../core/worker-instructions.js';
 import { costUsd, outputRoom } from '../providers/models.js';
 import { asLines } from './render.js';
 import { addUsage, type ChatMessage, type ChatRequest, EMPTY_USAGE, type Provider, type Reading, type ReplayBlock, type StreamEvent, type ToolCall, type Usage } from '../providers/types.js';
-import type { AdapterId, Capability, SpawnOptions, WorkerAdapter, WorkerEvent, SendOptions } from './adapter.js';
+import { rateLimited, type AdapterId, type Capability, type SpawnOptions, type WorkerAdapter, type WorkerEvent, type SendOptions } from './adapter.js';
 import { callRawTool, RAW_TOOLS, REPORT_TOOL } from './raw-tools.js';
 import { shownTo } from './mask.js';
 import { NO_REPORT_ERROR, parseWorkerOutput, proseReport, type ReportContext } from './report.js';
@@ -25,14 +25,11 @@ export type RawSpec = {
   readonly open: () => Provider;
 };
 
-/** Byte-identical across turns and workers (R1): the model's cache sees the same prefix every time. Every mode shares
- *  it, so it names no checks of its own: the brief's rule says which (`brief.ts` ONCE_RULE, REVIEW_RULE), and the
- *  verifier is the one full pass (owner, 2026-10-20). */
-const PREFIX = [
-  'You are a coding worker inside a git worktree that is yours alone. Work only with the tools you are given; every path is relative to the worktree.',
-  'Read before you edit. Keep changes small and committed on the current branch. Run only the checks your brief allows: Briefy’s verifier is the one full pass.',
-].join('\n');
-const REPORT_RULE = 'When the task is done, or when you have done a coherent chunk of a large task, call `report` exactly once with kind "report" or kind "checkpoint". Never answer in prose instead of calling `report`.';
+/** Byte-identical across turns and workers (R1): the model's cache sees the same prefix every time. This loop is the
+ *  worker's whole harness, so it says where the worker is and how it hands back; how to work is the brief's and the
+ *  project's own rules'. */
+const PREFIX = 'You are a coding worker inside a git worktree that is yours alone. Work only with the tools you are given; every path is relative to the worktree.';
+const REPORT_RULE = 'When the task is done, or you have to stop before it is, call `report` exactly once with kind "report" or kind "checkpoint". Never answer in prose instead of calling `report`.';
 /** A round that called nothing and handed nothing back is told this once; a second in a row ends the leg, its words in
  *  prose taken as the report (`proseReport`), or with `NO_REPORT_ERROR` where it said none. No count of rounds ends a
  *  leg, as none ends a plain agent's: each request is held to its task's money room before it is sent (`heldRound`). */
@@ -55,7 +52,7 @@ const TASK_TOOLS = RAW_TOOLS.map((t) => t.spec);
 const TOOLS = [...TASK_TOOLS, REPORT_TOOL];
 const toolsOf = (report: ReportContext | undefined) => report === undefined ? TOOLS : TASK_TOOLS;
 
-type Round = { readonly text: string; readonly calls: readonly ToolCall[]; readonly usage: Usage; readonly reading: Reading | null; readonly replay: readonly ReplayBlock[] | undefined; readonly error: string | null; readonly invocationId: string | null; readonly usageKnown: boolean };
+type Round = { readonly text: string; readonly calls: readonly ToolCall[]; readonly usage: Usage; readonly reading: Reading | null; readonly replay: readonly ReplayBlock[] | undefined; readonly error: string | null; /** The status the API answered the failed round with, where it answered. */ readonly status?: number | undefined; readonly invocationId: string | null; readonly usageKnown: boolean };
 
 /** **A round's room** (task row 53): the vendor's agentic cap where the table knows the model's max (`outputRoom`), the
  *  old small cap where it does not. 4,000 for every model left a round at `medium` little room: a model's thinking, or
@@ -102,7 +99,7 @@ async function* round(provider: Provider, model: string, { shown, signal, report
   let usage = EMPTY_USAGE, usageKnown = false;
   let reading: Reading | null = null;
   let replay: readonly ReplayBlock[] | undefined;
-  let error: string | null = null;
+  let error: string | null = null, status: number | undefined;
   const request = requestOf(model, { shown, report });
   let invocationId: string | null = null;
   try {
@@ -116,12 +113,12 @@ async function* round(provider: Provider, model: string, { shown, signal, report
       // Not `({ usage, reading = null, replay } = ev)`: bun 1.4.2 loses a target after a default in a closure and threw
       // "replay is not defined" (reproduced alone, 2026-10-03).
       else if (ev.type === 'done') { [usage, reading, replay] = [ev.usage, ev.reading ?? null, ev.replay]; usageKnown = ev.usageKnown !== false; }
-      else if (ev.type === 'error') error = ev.message;
+      else if (ev.type === 'error') [error, status] = [ev.message, ev.status];
     }
   } catch (cause: unknown) {
     error = cause instanceof Error ? cause.message : String(cause);
   }
-  return { text, calls, usage, reading, replay, error, invocationId, usageKnown };
+  return { text, calls, usage, reading, replay, error, status, invocationId, usageKnown };
 }
 
 /** **The context is the one the provider measured** (`Reading`), never re-added here: each vendor counts its cache
@@ -160,6 +157,7 @@ async function* leg({ spec, provider, o, history }: Session, input: string, sign
     const r = yield* heldRound(provider, spec.model, { shown: shownTo(provider, history, RAW.keepOutputs), signal, report, invocation, spec, room });
     total = addUsage(total, r.usage);
     if (r.error !== null) {
+      yield* rateLimited(r.status);
       yield { type: 'error', message: r.error };
       return;
     }

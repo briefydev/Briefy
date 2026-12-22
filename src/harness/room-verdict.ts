@@ -1,7 +1,7 @@
 // A room's `/done` and the verdict it waits on (rooms P1b and P4, task rows 4 and 6): its checks run, another model
 // reads its work, and one ready card comes — or, for a room in a race, the verdict is held for the race to judge
 // (`room-race.ts`), and only the winner's card comes. Split from `rooms.ts` at the 300-line rule (R6).
-import type { EventBus } from '../core/events.js';
+import { isUnknown, rawOf, type EventBus, type Unknown } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { TaskRow } from '../memory/store.js';
 import type { Leased } from '../workers/pool.js';
@@ -25,7 +25,8 @@ export type Verdicts = {
 };
 
 /** Why no model read a room's work, as its card says it. */
-const unread = (why: Unread, brief: string): string => {
+const unread = (why: Unread | Unknown, brief: string): string => {
+  if (isUnknown(why)) return `nothing read this: ${rawOf(why)}`;
   if (why === 'waived') return `${notReviewed(brief)} — /review <task> again buys one`;
   return why === 'off' ? 'the review dial is off — /review on turns it on' : NOTHING_TO_READ[why];
 };

@@ -26,7 +26,8 @@ describe('/theme', () => {
     expect(r.value.theme()).toBe('paper');
     expect(themes).toEqual(['paper']);
     expect(await said('/theme')).toBe('theme paper · clay · paper');
-    expect(await said('/theme amber')).toBe('no such theme: amber · clay · paper');
+    // A word that is no theme is a sentence to the router; the handler refuses it for a door that runs the line as it is.
+    expect(await r.value.front.settings.line('/theme amber')).toEqual({ ok: true, value: 'no such theme: amber · clay · paper' });
     expect(themes).toEqual(['paper']);
     await r.value.stop();
   });

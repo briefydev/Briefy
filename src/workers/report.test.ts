@@ -6,7 +6,7 @@ import { rawSpawn } from './fixture.js';
 import type { SendOptions, WorkerEvent } from './adapter.js';
 import { rawAdapter } from './raw.js';
 import { EVIDENCE_RULE } from '../core/worker-instructions.js';
-import { CHECKPOINT_PROMPT, confidenceOf, cutToHeadline, emptyReport, HEADLINE_CHARS, headlineFault, headlineOf, NO_HEADLINE, outputShapesFor, parseWorkerOutput, reportingEvents, REPORT_PROMPT, tickOf, workerOutputJsonSchema, workerOutputStrictSchema, type ReportContext } from './report.js';
+import { CHECKPOINT_PROMPT, confidenceOf, cutToHeadline, emptyReport, FACTS_PROMPT, HEADLINE_CHARS, headlineFault, headlineOf, NO_HEADLINE, outputShapesFor, parseWorkerOutput, reportingEvents, REPORT_PROMPT, tickOf, workerOutputJsonSchema, workerOutputStrictSchema, type ReportContext, NO_SUMMARY } from './report.js';
 
 const OUTPUT_SHAPES = outputShapesFor('implement');
 
@@ -122,7 +122,7 @@ describe('worker output', () => {
     expect(none?.kind === 'checkpoint' ? none.found : null).toEqual([]);
     expect(JSON.stringify(workerOutputStrictSchema)).toContain('"found"');
     expect(REPORT_PROMPT).toContain('found — {path, line, claim}');
-    expect(REPORT_PROMPT).toContain('a hand-over keeps your files and your checkpoint, not your memory');
+    expect(REPORT_PROMPT).toContain('the next leg continues from what you write there, not from your memory');
   });
   it.each(['implement', 'review'] as const)('the shapes written out for a %s terminal worker are accepted by the parser', (mode) => {
     const examples = [...outputShapesFor(mode).matchAll(/\{.*?\}(?=;| —)/gu)].map((m) => m[0]);
@@ -132,7 +132,9 @@ describe('worker output', () => {
   // 2026-11-16: the per-line proof was 53% of a first report on 11 agent legs, and no gate read it. A builder now lists
   // only the lines it did not meet or that do not apply; a checkpoint still ticks what it proved for its successor.
   it('asks a builder for no command or output on the acceptance lines, only the ones it did not meet or that do not apply', () => {
-    expect([EVIDENCE_RULE, REPORT_PROMPT].map((ask) => [/lists? only the a/iu.test(ask), /tail of|the command that proved/u.test(ask)])).toEqual([[true, false], [true, false]]);
+    expect(EVIDENCE_RULE).toMatch(/lists? only the a/iu);
+    expect(REPORT_PROMPT).toContain('done_when, the acceptance lines you did not meet or that do not apply, each with why in evidence');
+    for (const ask of [EVIDENCE_RULE, REPORT_PROMPT]) expect(ask).not.toMatch(/tail of|the command that proved/u);
     expect(CHECKPOINT_PROMPT).toContain('a tick against each criterion you have actually proved');
   });
   // Row 13: drive2's #1 had two words for "does not apply here" and ticked both lines against its own evidence.
@@ -164,7 +166,25 @@ describe('worker output', () => {
     const notes = out?.kind === 'report' ? out.notes ?? '' : '';
     expect(notes.startsWith('why\n\nBriefy dropped what the report schema refused — ')).toBe(true);
     expect(['decisions:', 'changes.0.note:', 'confidence:'].filter((field) => notes.includes(field))).toHaveLength(3);
-    expect(parseWorkerOutput({ kind: 'report', confidence: 0.5 })).toBeNull();
+    expect(parseWorkerOutput({ kind: 'report' })).toBeNull();
+    expect(parseWorkerOutput({ kind: 'report', brief: 'b1', summary: 7 })).toBeNull();
+  });
+
+  // A report with no summary was refused whole: its changes, decisions and findings went with it.
+  it('keeps everything a report said when its summary is left out, and names the field', () => {
+    const said = { changes: [{ path: 'a.ts', kind: 'modified', note: 'retry' }], decisions: ['kept the old limit'], confidence: 0.5 };
+    const read = (raw: Record<string, unknown>): readonly unknown[] | null => {
+      const out = parseWorkerOutput(raw);
+      return out?.kind === 'report' ? [out.summary, out.changes.map((c) => c.path), out.decisions, out.confidence, (out.notes ?? '').split(' — ')[1]] : null;
+    };
+    expect(read({ kind: 'report', ...said })).toEqual(['no headline: the report had no summary', ['a.ts'], ['kept the old limit'], 0.5, 'summary: left out']);
+    expect(read({ kind: 'report', summary: 7, ...said })?.slice(0, 3)).toEqual([NO_SUMMARY, ['a.ts'], ['kept the old limit']]);
+    // With a report asked for, the kind left out too is the asked one, and the rest is kept the same way.
+    const asked = parseWorkerOutput(JSON.stringify(said), { brief: 'b1' });
+    expect(asked?.kind === 'report' ? [asked.summary, asked.decisions, asked.brief] : null).toEqual([NO_SUMMARY, ['kept the old limit'], 'b1']);
+    // A checkpoint without its goal keeps what it did say.
+    const checkpoint = parseWorkerOutput({ kind: 'checkpoint', done: ['read the store'], remaining: ['write the test'], hypothesis: 'the lock is leaked' });
+    expect(checkpoint?.kind === 'checkpoint' ? [checkpoint.goal, checkpoint.done, checkpoint.remaining, checkpoint.hypothesis] : null).toEqual(['', ['read the store'], ['write the test'], 'the lock is leaked']);
   });
 
   // Row 52, item 3: what the work stood on, by the ids its brief printed. A worker writes `#4` as readily as 4, and a
@@ -173,14 +193,28 @@ describe('worker output', () => {
     const out = parseWorkerOutput({ kind: 'report', summary: 's', facts_used: [3, '#4', 'four'], facts_wrong: [{ id: '#5', why: 'gone' }, { why: 'no id' }] });
     expect(out?.kind === 'report' ? [out.facts_used, out.facts_wrong] : null).toEqual([[3, 4], [{ id: 5, why: 'gone' }]]);
     expect(JSON.stringify(workerOutputStrictSchema)).toContain('"facts_used"');
-    expect(REPORT_PROMPT).toContain('facts_used');
-    expect(OUTPUT_SHAPES).toContain('facts_wrong');
+    // Asked only of a brief that prints a fact's #id (`legs.ts contractFor`), never of every worker.
+    for (const field of ['facts_used', 'facts_wrong']) {
+      expect(FACTS_PROMPT).toContain(field);
+      for (const always of [REPORT_PROMPT, OUTPUT_SHAPES]) expect(always).not.toContain(field);
+    }
+  });
+  // A report asks for what something reads and says how the work is taken back; how to work is the project's and the
+  // CLI's own.
+  it('asks a builder only for the fields something reads, how the work is handed back, and no habit of Briefy’s', () => {
+    const asked = ['summary', 'changes', 'commit', 'brief', 'done_when', 'open_questions', 'risks', 'decisions', 'notes', 'conflict', 'conflict_sides'];
+    for (const field of asked) expect(REPORT_PROMPT).toContain(field);
+    const example: unknown = JSON.parse(/\{.*?\}(?=;| —)/u.exec(outputShapesFor('implement'))?.[0] ?? '{}');
+    expect(Object.keys(example ?? {})).toEqual(['kind', ...asked]);
+    for (const habit of ['lessons', 'confidence', 'headline', 'no story', 'commit hashes', 'Keep your work on disk', 'If the task is large', 'when: <the situation>', 'because <Z>']) {
+      for (const said of [REPORT_PROMPT, OUTPUT_SHAPES]) expect(said).not.toContain(habit);
+    }
+    for (const kept of ['Briefy commits your uncommitted work with that message when you report', 'Do not push or open a pull request yourself', 'do not edit, weaken or special-case a test', 'output kind "checkpoint" instead']) expect(REPORT_PROMPT).toContain(kept);
   });
 
   it('keeps a report whose findings list is not a review\'s, and keeps a review\'s findings whole', () => {
-    // `OUTPUT_SHAPES` shows `findings` to every worker and ends "every field, these types, no others", while the
-    // contract a non-review worker gets never mentions it — so workers filled it with sentences and the strict
-    // item shape threw the entire report away. Three finished tasks were announced as having produced nothing
+    // The contract a non-review worker gets never mentions `findings`; workers still filled it with sentences and the
+    // strict item shape threw the entire report away. Three finished tasks were announced as having produced nothing
     // (2026-09-04, #39 #41 #42).
     const base = { kind: 'report', summary: 'did the thing', changes: [], decisions: [], open_questions: [], lessons: [], confidence: 0.9, done_when: [] };
     const sentences = parseWorkerOutput(JSON.stringify({ ...base, findings: ['the function is correct', 'tests pass'] }));
@@ -200,7 +234,7 @@ describe('worker output', () => {
     for (const field of ['"risks"', '"notes"', '"command"']) expect(JSON.stringify(workerOutputStrictSchema)).toContain(field);
     // A file's +a −d come from its commits: the worker is never asked for them, and a stored report keeps them.
     expect(JSON.stringify(workerOutputStrictSchema)).not.toContain('"removed"');
-    for (const said of [REPORT_PROMPT, OUTPUT_SHAPES]) for (const word of ['headline', 'notes']) expect(said).toContain(word);
+    for (const said of [REPORT_PROMPT, OUTPUT_SHAPES]) for (const word of ['one line saying what changed', 'notes']) expect(said).toContain(word);
     expect(REPORT_PROMPT).toContain('risks');
   });
 

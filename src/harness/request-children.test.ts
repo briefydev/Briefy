@@ -71,14 +71,17 @@ describe('a child of existing work spends its request', () => {
     expect(rest === undefined ? null : requestOf(store, rest)).toEqual(line);
   }); });
 
-  it.each([true, false])('files every attempt of a race under one request (a typed line: %s)', (fromLine) => { inStore((store) => {
-    const { line } = typed(store);
-    const tasks = { ...noTasks, adapters: () => RACERS, pin: () => ok('') };
-    const said = value(startRace({ store, bus: recording(store).bus, tasks, ...(fromLine ? { parentRequest: line } : {}) }, 'add a dark mode toggle'));
-    const ids = [...said.matchAll(/#(\d+)/gu)].map((m) => m[1] ?? '');
-    expect(ids).toHaveLength(2);
-    const [first, second] = ids.map((id) => requestOf(store, id));
-    expect(second).toEqual(first);
-    expect(first).toMatchObject(fromLine ? line : { origin: 'legacy-work' });
-  }); });
+  it.each([true, false])('files every attempt of a race under one request (a typed line: %s)', async (fromLine) => {
+    const store = freshStore();
+    try {
+      const { line } = typed(store);
+      const tasks = { ...noTasks, adapters: () => RACERS, pin: () => ok('') };
+      const said = value(await startRace({ store, bus: recording(store).bus, tasks, ask: () => Promise.resolve('race'), ...(fromLine ? { parentRequest: line } : {}) }, 'add a dark mode toggle'));
+      const ids = [...said.matchAll(/#(\d+)/gu)].map((m) => m[1] ?? '');
+      expect(ids).toHaveLength(2);
+      const [first, second] = ids.map((id) => requestOf(store, id));
+      expect(second).toEqual(first);
+      expect(first).toMatchObject(fromLine ? line : { origin: 'legacy-work' });
+    } finally { store.close(); }
+  });
 });

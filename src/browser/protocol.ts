@@ -4,6 +4,7 @@
 // what the heartbeat means is `clients/browser.ts`; what a page looks like as data — refs and facts (T4) — is the
 // second half of this file, and `browser/tree.ts` reads it.
 import { z } from 'zod';
+import { wireEnum } from '../core/schema.js';
 import { attempt } from '../core/result.js';
 import { CHARS_PER_TOKEN } from '../core/tokens.js';
 import { expectShape, foreseen, keyStep, named, typeStep, WAIT_DEFAULT_MS, waitShape } from '../drive/steps.js';
@@ -140,8 +141,9 @@ export const answer = z.discriminatedUnion('of', [
   /** `needsObservation`: the original bound target failed guard preflight before this step sent any input. */
   z.object({ of: z.literal('run'), done: z.number(), error: z.string(), facts: z.array(fact), untrusted: z.number().optional(), real: z.boolean().optional(), box: box.optional(), needsObservation: z.literal(true).optional() }),
   /** `replay` (T8, rung B): each request fetched again by the extension with the user's own cookies — its
-   *  status, and the answer's words (`REPLAY_CHARS` at most): a JSON body's strings, an HTML body's text. */
-  z.object({ of: z.literal('replay'), results: z.array(z.object({ url: z.string(), status: z.number(), text: z.string() })) }),
+   *  status, and the answer's words (`REPLAY_CHARS` at most): a JSON body's strings, an HTML body's text. `left`: how
+   *  many characters of the words came after those, where any did. */
+  z.object({ of: z.literal('replay'), results: z.array(z.object({ url: z.string(), status: z.number(), text: z.string(), left: z.number().optional() })) }),
   /** `record` (T7): how many tabs the recorder is in now. `viewport`: the tab's size once its window was sized. */
   z.object({ of: z.literal('record'), tabs: z.number() }),
   z.object({ of: z.literal('viewport'), ...size.shape }),
@@ -317,7 +319,8 @@ export const toPanel = z.discriminatedUnion('type', [
   z.object({ type: z.literal('turn'), turnId: z.string(), kind: z.string(), input: z.string() }),
   z.object({ type: z.literal('delta'), turnId: z.string(), text: z.string() }),
   z.object({ type: z.literal('done'), turnId: z.string() }),
-  z.object({ type: z.literal('rows'), rows: z.array(panelRow) }),
+  /** `finished`: how many finished tasks the board has, said where `rows` holds only the last few of them. */
+  z.object({ type: z.literal('rows'), rows: z.array(panelRow), finished: z.number().optional() }),
   errorMessage,
 ]);
 export type ToPanel = z.infer<typeof toPanel>;
@@ -330,7 +333,7 @@ export type ToPanel = z.infer<typeof toPanel>;
  *  socket — or 0 while none is up. */
 /** `ours` and `waiting` (T42): how many of the tabs are Briefy's own, and how many callers wait for a turn behind
  *  the `GOAL.tabs` at once. */
-export const browserState = z.object({ state: z.enum(['not paired', 'connected', 'disconnected']), tabs: z.number(), port: z.number(), recording: z.string().default(''), own: z.number().default(0), door: z.string().default(''), doorTabs: z.number().default(0), ours: z.number().default(0), waiting: z.number().default(0) });
+export const browserState = z.object({ state: wireEnum(['not paired', 'connected', 'disconnected']), tabs: z.number(), port: z.number(), recording: z.string().default(''), own: z.number().default(0), door: z.string().default(''), doorTabs: z.number().default(0), ours: z.number().default(0), waiting: z.number().default(0) });
 export type BrowserState = z.infer<typeof browserState>;
 
 /** A ping every twenty seconds: Chrome ≥ 116 keeps a service worker alive while its socket is exchanging messages,

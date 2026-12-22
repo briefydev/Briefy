@@ -14,9 +14,8 @@ import { KEY } from './keys.js';
 const ACTIONS = ['layout', 'transcript', 'agents', 'edit-plan', 'review', 'deck', 'interrupt', 'quit', 'leave'] as const;
 export type Action = (typeof ACTIONS)[number];
 
-/** Where a chord is pressed decides which of its meanings applies. Earlier in this list wins. */
+/** Where a chord is pressed decides which of its meanings applies. */
 export type Where = 'card' | 'review' | 'agents' | 'input' | 'always';
-const PRECEDENCE: readonly Where[] = ['card', 'review', 'agents', 'input', 'always'];
 
 /** The design's own collisions, resolved: the same chord, two meanings, and the focus that decides. */
 export const MEANINGS: readonly { readonly chord: string; readonly where: Where; readonly action: Action; readonly note: string }[] = [
@@ -28,13 +27,6 @@ export const MEANINGS: readonly { readonly chord: string; readonly where: Where;
 
 const configSchema = z.record(z.string(), z.enum(ACTIONS));
 type KeyConfig = Readonly<Record<string, Action>>;
-
-/** Which meaning of a chord applies here: the first row whose `where` matches, in precedence order. */
-export const meaningOf = (chord: string, where: Where): Action | null => {
-  const rows = MEANINGS.filter((m) => m.chord === chord);
-  const ranked = [...rows].sort((a, b) => PRECEDENCE.indexOf(a.where) - PRECEDENCE.indexOf(b.where));
-  return ranked.find((m) => m.where === where)?.action ?? ranked.find((m) => m.where === 'always')?.action ?? null;
-};
 
 export type Parsed = { readonly config: KeyConfig; readonly problems: readonly string[] };
 

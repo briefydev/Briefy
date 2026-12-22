@@ -152,8 +152,8 @@ const onPage = async (page: BrowserSession, input: PageInput, gate: Gate | null,
   if (stopped(ctx.signal)) return err(BROWSER_STOPPED);
   if (act !== null && page.at() !== before) return err('The page changed while checking the control. Read the current page before acting.');
   const run = () => dispatch(page, input, ctx.signal);
-  // The same press is the same element by its place in the page; a selector stands for it where that was not read.
-  return ctx.clock.time('pageMs', () => act === null ? run() : writeOnce(page, act.action, judged.value === '' ? act.selector : judged.value, run));
+  // The same act is on the same element by its place in the page; a selector stands for it where that was not read.
+  return ctx.clock.time('pageMs', () => act === null ? run() : writeOnce(page, { action: act.action, control: judged.value === '' ? act.selector : judged.value, value: act.action === 'click' ? '' : act.text }, run));
 };
 
 /** One browser act, retaining failure separately so image delivery cannot mistake an error for a filename. */

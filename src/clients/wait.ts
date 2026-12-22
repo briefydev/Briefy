@@ -39,11 +39,13 @@ export type Said = {
   readonly sha: string;
   /** The card that stopped the wait, as the room keeps one (`questionOf`). */
   readonly card: Question | null;
+  /** The id the daemon keeps the line under, where a card ended the say before the line's turn answered. */
+  readonly request?: string;
 };
 
 /** The machine shape (`--json`, and every tool of `briefy mcp`): one shape for every program that reads a `say`. A
  *  card says its `kind`, so a caller can tell a permission from a question; a card that never said one is a question. */
-export const sayJson = (s: Said): Record<string, unknown> => ({ text: s.text, task: s.task, ...(s.tasks === undefined ? {} : { tasks: s.tasks }), status: s.status, branch: s.branch, sha: s.sha, ...(s.card === null ? {} : { options: s.card.options, question: s.card.text, kind: s.card.kind ?? 'question' }) });
+export const sayJson = (s: Said): Record<string, unknown> => ({ text: s.text, task: s.task, ...(s.tasks === undefined ? {} : { tasks: s.tasks }), status: s.status, branch: s.branch, sha: s.sha, ...(s.request === undefined ? {} : { request: s.request }), ...(s.card === null ? {} : { options: s.card.options, question: s.card.text, kind: s.card.kind ?? 'question' }) });
 
 /** The branch's tip in this repo, or '' when git has none by that name — or does not say in time. */
 const shaOf = async (cwd: string, branch: string): Promise<string> => {

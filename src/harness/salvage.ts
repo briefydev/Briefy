@@ -153,18 +153,16 @@ const OWN_LINE = /^Briefy-[\w-]+:/u;
 const WORDING_CHARS = 4000;
 
 /** **The worker's own commit message** (`report.commit`), where it gave one that reads as a message: a subject as the
- *  repo's style asks (`subject-style.ts subjectFits`) within `SUBJECT_MAX`, a blank line before any body, no NUL, and
- *  no more than `WORDING_CHARS`. Null where it gave none or one that does not read so: the headline words the commit
- *  (`reportSubject`). The final race, 2026-12-03: a commit worded from a headline knew nothing of the repo's rule for a
- *  body, and five landings titled by such commits were refused by its hook.
- *  **No hook is asked here** (the third read, 2026-12-03): asked at the report, the worker's own report would start a
- *  program outside its jail, before any review and on every dial, and a hook that hangs would hold the report. The
- *  repo's commit-msg hook reads the message where it always has, at the landing (`merge-way.ts worded`), which takes
- *  this commit's whole message where the hook refuses its bare title. */
+ *  repo's history asks (`subject-style.ts subjectFits`), a blank line before any body, no NUL, and no more than
+ *  `WORDING_CHARS`. How long the subject may be is the repo's own rule, which the worker read. Null where it gave none
+ *  or one that does not read so: the headline words the commit (`reportSubject`).
+ *  **No hook is asked here**: asked at the report, the worker's own report would start a program outside its jail,
+ *  before any review and on every dial, and a hook that hangs would hold the report. The repo's commit-msg hook reads
+ *  the message where it always has, at the landing (`merge-way.ts worded`). */
 const ownWording = (report: Report, style: SubjectStyle): string | null => {
   const text = (report.commit ?? '').replace(/\r\n/gu, '\n').split('\n').filter((line) => !OWN_LINE.test(line)).join('\n').trim();
   const [subject = '', gap = ''] = text.split('\n');
-  const reads = subject !== '' && subject.length <= SUBJECT_MAX && gap === '' && text.length <= WORDING_CHARS && !text.includes('\0');
+  const reads = subject !== '' && gap === '' && text.length <= WORDING_CHARS && !text.includes('\0');
   return reads && subjectFits(subject, style) ? text : null;
 };
 

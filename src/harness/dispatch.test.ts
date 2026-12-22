@@ -15,6 +15,9 @@ import { cancellationSignal } from '../core/abort.js';
 import { err, ok } from '../core/result.js';
 import { createAsker } from './ask.js';
 import { managedDoor } from './front-session.js';
+import type { Gh } from './gh.js';
+import { publishRepo } from './publish-repo.js';
+import { tempRepo } from '../workers/fixture.js';
 
 const on = (permission: Permission): ReturnType<typeof defineTool> => defineTool({ name: `t-${permission}`, description: '', schema: z.object({}), permission, cost: 'free', handler: () => Promise.resolve(toolOk('ran')) });
 
@@ -237,8 +240,8 @@ describe('askingPermits', () => {
   });
 });
 
-// The owner's run, 2026-09-26: the model sent `publish` twice in one reply, two cards asked the same question, and
-// the card read `act {"verb":"publish","id":"","text":"admin-dashboard-3"}`.
+// The model sent one outward act twice in one reply, two cards asked the same question, and the card read
+// `act {"verb":…}`.
 describe('the same call sent twice at once', () => {
   it('is one card and one act, its answer handed to both — and the card says the act in words', async () => {
     const asked: string[] = [];
@@ -246,35 +249,32 @@ describe('the same call sent twice at once', () => {
     const base = toolCtx();
     const ctx = { ...base, turnId: 't1', ask: (text: string) => { asked.push(text); return Promise.resolve('y'); }, command: (line: string) => { ran.push(line); return Promise.resolve(ok('published')); } };
     const d = createDispatcher({ registry: createRegistry([act]), bus: createBus(), permits: askingPermits, context: () => ctx });
-    const input = { verb: 'publish', id: '', text: 'admin-dashboard-3 private' };
+    const input = { verb: 'pr', id: '7', text: '' };
     const both = await Promise.all([d.call('m1', 'act', input), d.call('m2', 'act', input)]);
     expect(both.map((r) => r.ok && r.value)).toEqual(['published', 'published']);
-    expect(ran).toEqual(['/publish admin-dashboard-3 private']);
-    // The visibility read apart from the name, as `/publish` reads it (proof run 7 showed “admin-dashboard-7 private”).
-    expect(asked).toEqual(['create the private GitHub repository “admin-dashboard-3” on your account and push this folder to it?']);
+    expect(ran).toEqual(['/pr 7']);
+    expect(asked).toEqual(['push #7’s branch to origin, and open its pull request where origin is on GitHub?']);
   });
 });
 
-// Row 12, proof run 20: the owner typed "create a new private GitHub repo named admin-dashboard-20", and the front's
-// publish asked the same thing on a card — the run's one touch.
-describe('an outward act the typed line named', () => {
-  const LINE = 'First git init, create a new private GitHub repo named admin-dashboard-20 on my account and push main to it.';
-  const run = async (turnLine: string, text: string): Promise<string[]> => {
-    const asked: string[] = [];
-    const base = toolCtx();
-    const ctx = { ...base, turnLine, ask: (q: string) => { asked.push(q); return Promise.resolve('n'); } };
-    await askingPermits(act, { verb: 'publish', id: '', text }, ctx);
-    return asked;
-  };
-  it('runs with no card when the line names that repo on GitHub, private as asked', async () => {
-    expect(await run(LINE, 'admin-dashboard-20 private')).toEqual([]);
-    expect(await run('make a public github repository called "site"', 'site public')).toEqual([]);
-  });
-  it('is still a card for another name, another visibility, or a line that never said GitHub', async () => {
-    expect(await run(LINE, 'admin-dashboard-21')).toHaveLength(1);
-    expect(await run(LINE, 'admin-dashboard-20 public')).toHaveLength(1);
-    expect(await run('put admin-dashboard-20 in a repo', 'admin-dashboard-20')).toHaveLength(1);
-    expect(await run('', 'admin-dashboard-20')).toHaveLength(1);
+// A publish leaves the machine, so it asks on its command's own card, whoever sent the line and whatever the line typed
+// this turn says. The words of that line once took the card away: "do not publish anything to github, my repo is called
+// demo" holds `github`, `repo` and the name.
+describe('the chat’s publish', () => {
+  const LINES = ['do not publish anything to github, my repo is called demo', 'First git init, create a new private GitHub repo named demo on my account and push main to it.', ''];
+  it.each(LINES)('is one card of the command’s, and nothing is made until its yes: “%s”', async (turnLine) => {
+    const cwd = await tempRepo();
+    const cards: string[] = [], calls: string[][] = [];
+    const gh: Gh = (_at, args) => { calls.push([...args]); return Promise.resolve(ok('https://github.com/me/demo\n')); };
+    const answers = ['cancel', 'create and push'];
+    const command = (line: string): ReturnType<ToolContext['command']> => publishRepo({ gh, ask: (text) => { cards.push(text); return Promise.resolve(answers.shift() ?? ''); } }, cwd, line.split(' ').slice(1));
+    const ctx = { ...toolCtx(), turnLine, ask: (text: string) => { cards.push(`the dial: ${text}`); return Promise.resolve('y'); }, command };
+    const d = createDispatcher({ registry: createRegistry([act]), bus: createBus(), permits: askingPermits, context: () => ctx });
+    const card = `Create the private GitHub repository “demo” on your account from ${cwd}, and push this branch to it?`;
+    expect(await d.call('m1', 'act', { verb: 'publish', id: '', text: 'demo' })).toEqual(err(`nothing was published: no repository was made for ${cwd}`));
+    expect([cards, calls]).toEqual([[card], []]);
+    expect((await d.call('m2', 'act', { verb: 'publish', id: '', text: 'demo' })).ok).toBe(true);
+    expect([cards, calls]).toEqual([[card, card], [['repo', 'create', 'demo', '--private', '--source', cwd, '--remote', 'origin', '--push']]]);
   });
 });
 
@@ -288,7 +288,7 @@ describe('a call in hand', () => {
     const base = toolCtx();
     const ctx = { ...base, bus, turnId: 't1', ask: (_text: string, _options: readonly string[], extra?: unknown) => { extras.push(extra); return Promise.resolve('y'); }, command: () => Promise.resolve(ok('published')) };
     const d = createDispatcher({ registry: createRegistry([act]), bus, permits: askingPermits, context: () => ctx });
-    await d.call('m7', 'act', { verb: 'publish', id: '', text: 'a-repo private' });
+    await d.call('m7', 'act', { verb: 'pr', id: '7', text: '' });
     expect(extras).toEqual([{ callId: 'm7' }]);
     const step = forCall(ctx, 'm9');
     step.progress?.('planning the next steps');

@@ -141,6 +141,11 @@ Chat replies, task titles, notices, retry reasons and decision cards reflow to t
 it. Wrapped task titles stay clickable. Tables wrap within their columns, then stack as labelled fields when the
 pane is too narrow.
 
+An agent pane made shorter or narrower keeps what was on it. Lines on the agent's main screen are rewrapped to the
+new width, and the rows that no longer fit move into the pane's scrollback, where you can scroll back to them. Rows
+below the cursor are given up first, as in a terminal, and a full-screen view is redrawn by its program, not rewrapped.
+Rows already in the scrollback keep the width they had and are shown cut to a narrower pane until it is widened.
+
 When a check reports a named failing test and assertion, the work's failure message puts them before the
 counts and keeps their complete wording.
 
@@ -156,8 +161,8 @@ your line
    ↓  worker     builds in its own worktree and branch, every command in the sandbox
    ↓  checks     YOUR test · lint · typecheck, as the branch it lands on declares them
    ↓  reviewer   another model reads the diff; a must-fix goes back for repair
-                 (by default, a family with only one model reviews itself, and a task sized
-                 trivial from its words, like "add an MIT LICENSE", gets no review)
+                 (never the model that wrote it; by default, a family with only one
+                 model reviews itself)
    ↓  you        /diff · /merge · /pr
 ```
 
@@ -166,11 +171,13 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
 - **Done means your checks pass.** Briefy runs exactly the checks `.briefy.json` declares and guesses none from
   your project files; `/checks` shows them. `/checks ci` (or `/checks write`) has your agent read the CI, task runner
   and project files and declare what they run, each check in a form that only reports (`ruff check --no-fix`,
-  `prettier --check`), and the task's own gate runs them before they land. Every worker is also told to add a check
-  where none proves its change, and never to change or remove one already there. A standalone task's check commands
+  `prettier --check`), and the task's own verdict runs them before they land, as the task's own. Every worker is told
+  never to change or remove a declared check. Where none is declared and the branch brings none, the work goes back
+  once to ask for the check that proves it, and then goes on with a note that nothing did. A standalone task's check commands
   are read at the tip of the branch it lands on, so its worker cannot change them by editing `.briefy.json`; a task of
-  planned work, or one with no landing branch, reads them at the commit it started from. Where that base declares
-  none, the checks the task's own branch declares are run as its gate, three at most. The scripts a command calls are
+  planned work, or one with no landing branch, reads them at the commit it started from. A check the task's own
+  branch declares under a new name is run beside them and shown, three at most, as the task's own: red, it sends the
+  work back, but it gates and vouches for nothing until it lands, also where that base declares none. The scripts a command calls are
   the worker's copy unless you name them: give a check `"own"`, the globs of the scripts, config and specs that make
   it what you approved (`"own": ["tsconfig.json", "spec/**"]`, or a spec folder a proof checker reads). A command whose
   first word is a path to a file in the repo, such as `scripts/tsc.sh --noEmit` or `./scripts/check.sh`, owns that
@@ -183,10 +190,15 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   read on the landing branch, like the checks, and names only files that define the check: a file the task must
   change to do its work, such as `package.json` for a new dependency, does not belong in it. Unnamed, a script such as
   `package.json`'s `test` is the worker's copy, so read an edit to it before you merge.
+  A check that was already failing before a task began is not held against that task: the row says
+  `still red, as before`, and the merge waits for you. Where you ask the chat to fix such a check ("make `npm test`
+  pass"), it files the task with that check named in its done-when, by the name or command `.briefy.json` has for it.
+  A red in that check then goes back to the agent until it is green or the tries are spent.
   A repo that declares no checks has no gate, and the task says so: `no checks declared in .briefy.json, so Briefy ran
-  none of this project’s tests`. Where the task changed code and its branch declares no check either, the work goes
-  back once, asking the agent to declare the check that proves it; if it still declares none, the task finishes
-  `ungated` with that said. Nothing is written into your repo to hide that.
+  none of this project’s tests`. Where the task changed code and none of the checks declared where it lands ran on
+  that change, the work goes back once, asking the agent to declare the check that proves it; the task then finishes
+  `ungated` with that said, and a check its own branch added does not change that: the verdict says only the task's
+  own checks ran. Nothing is written into your repo to hide that.
 - **A worker on your plan's own CLI is your own agent** (the one that reads `SKILL.md` skills). It starts with your instructions, skills, commands, agents, output
   styles and deny and ask rules, and never the repo's settings. It also gets the MCP servers your CLI starts in that
   folder: yours, and where you trusted the folder in your own CLI, the folder's own and the `.mcp.json` servers you
@@ -226,6 +238,9 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   matching error text alone does not combine them.
   A worker sign-in or usage refusal holds affected tasks behind one shared card for that incident, keeping their
   selected login and billing route. **Check again** rechecks readiness; **Keep paused** leaves them for you to resume.
+  A usage refusal is the vendor's own word: its plan's limit signal, its CLI's own limit line, or a 429 status on its
+  API's answer. A failed task whose error only mentions a rate limit, a quota or the number 429 is shown as it failed
+  and holds no route.
 - **One loop.** The lean loop was removed. A `.briefy.json` that still says `"loop": "lean"` reads as before: the
   key is ignored, the default path runs, and `briefy doctor` says so in one line.
 - **Bigger work becomes linked tasks.** The chat lists its pieces; Briefy files them as tasks on one goal, run at once
@@ -245,8 +260,12 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   again from the saved list.
 - **Reviews go first.** When a slot frees, a review or a review's fix runs before new build work, unless you have put a
   task ahead with `/first`.
-- **Done needs a change, and so does a review.** A task whose commits change no file is not done: its worker is told so,
-  and where it says there is nothing to do, the task pauses with that reason. Finished work with nothing a review reads —
+- **Done needs a change or your checks' word, and a review needs a change.** A task whose branch changes no file has
+  nothing to merge. Where its report lists changed files, it goes back at once. Where it lists none, your declared
+  checks run on the tree as it stands, and the task ends `nothing to do here` only where they all pass. A check red
+  there as it was before the task holds the task on a card for you, on full-auto too: **retry** sends it back,
+  **accept** takes it as done. A check the task was filed to fix, or one that was not red before, goes back to the agent.
+  Finished work with nothing a review reads —
   a lock file alone, a merge that changed no file — says `review: none · no changes to review`. Automatic reviews,
   `/review` and reviews resumed after a restart all skip it.
 - **One review, one fix round.** A must-fix that comes with a check Briefy can run goes back to the worker once. Briefy
@@ -262,7 +281,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   and never past branch protection; once merged, its branch is deleted on GitHub, never the repo's default or a
   protected one, and a delete that fails is a note), and `local` merges only on your machine. `/github pr|merge|local` or Settings → Work → Send to GitHub changes it,
   `/github ask` asks again before the next push, and `briefy doctor` shows it.
-  `/effort low…max` trades speed for care. `/review off` skips the review.
+  `/effort low…max` sets how hard the models think; until you choose one, each agent CLI keeps the level its own
+  settings give it, and `/effort own` goes back to that. `/review off` skips the review.
 - **Steer while it runs.** For **Add rate limiting to the upload route** (#3), use `/tell 3 <words>`, `/pause 3`,
   `/resume 3`, `/kill 3`; `/switch 3 <model>` moves a running task to another model.
   `/tell` reaches reviewers at a checkpoint too; a resumed reviewer
@@ -273,6 +293,19 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
 - **A clean stop finishes saving.** A normal daemon shutdown waits for active reviews, PR polling and repair
   publication, and finishes saving task and conversation records before closing storage. Review feedback
   interrupted by the stop stays visible on its task as `not delivered`.
+- **One daemon owns the home.** The daemon holds a lock on `~/.briefy/daemon.lock` for as long as it lives, and the
+  system gives the lock up when the process ends, however it ends. A second daemon that finds the lock held leaves, and
+  `briefy` starts a daemon only when nobody holds it. A daemon that holds it but does not answer is named with its
+  process id, so you can stop that process; the next `briefy` starts a new one.
+- **A file Briefy cannot read is never written over.** Briefy replaces its own files whole, so a crash or a full disk
+  leaves the old file or the new one. A `config.json` that is not a JSON object is kept beside it as
+  `config.json.unreadable`, the defaults are written in its place, and you are told once. A `.briefy.json` in your
+  checkout that is not a JSON object is left as it is, and the change that needed it says to fix it and commit it.
+- **A window older than its daemon still shows what it can.** A value, a card or a row this window has no name for is
+  shown as it was sent, and a card of a kind it does not know can still be answered. What it cannot read at all is
+  left out and counted: `2 items this version cannot show`, with the way to get the new window.
+- **A report with its summary left out keeps the rest.** The changes, decisions and findings stay on the task under
+  `no headline: the report had no summary`, and its notes name the field that was missing.
 - **Worker records stay with the task.** Research notes, plans, handoffs and deferred work belong in reports or
   follow-up tasks; commits adding those records are refused. Requested product docs and assets belong in the repo.
 - **A worker that answers in prose is still checked.** A worker on an API key or a local model that ends with
@@ -350,9 +383,10 @@ show the window Ollama will serve each local model at; Briefy's chat needs 32,76
 Ollama picks only as it loads the model (4,096 tokens with less than 23 GiB of GPU memory), is marked with the fix:
 start Ollama with `OLLAMA_CONTEXT_LENGTH=32768`. When the worker you chose for a role is not signed in inside Briefy,
 no longer here, or on an API key you switched off, `/model` says which, and before work runs on another model a card
-asks whether it may. The answer holds for that role moving onto that model in that folder; a move onto another model
+asks whether it may, also where nothing else is named for the role and the work would go to the first worker signed
+in. The answer holds for that role moving onto that model in that folder; a move onto another model
 asks again. `/role worker auto` runs it on what is here. `/model` opens the picker, one
-tab per role; `/models` prints every model and what each role runs on, including the model smaller tasks run on;
+tab per role; `/models` prints every model and what each role runs on;
 `/role reviewer <model>` changes one.
 
 Codex agent tabs check the installed CLI's model settings before opening and send effort settings in the format accepted by
@@ -383,9 +417,12 @@ work lands on, how it merges, how many workers run, what work may spend) is a se
 new rule applies to this repo or to every repo, as `/settings` says. A team's rules are the `ask` lines of its committed
 `.briefy.json`, told the same way.
 
-Rules kept by an earlier version that enforced them are set right on the first start: a rule that reads exactly
-`spend up to $N a day` or `spend up to $N per planned work` becomes that `/budget` limit, and Briefy names once every
-other kept rule that held an act, with the commands that hold such acts now (`/budget`, `/github local`, `/settings`).
+Rules kept by an earlier version that enforced them are set right once, on the first start: a rule you said in the
+chat or set in the old settings dialog that reads exactly `spend up to $N a day` or `spend up to $N per planned work`
+becomes that `/budget` limit when it is at or under the limit in force, and Briefy says which rules it moved. One that
+asks for more stays a rule and is named with the command that raises a limit; a line read off a repo's files never
+becomes a limit. Briefy also names once every other kept rule that held an act, with the commands that hold such acts
+now (`/budget`, `/github local`, `/settings`). After that start no rule's words are read again.
 
 Rules and facts kept for particular planned work apply only to its tasks. Decisions learned from its workers stay with
 that work in briefs and reviews; tasks in other planned work, or standalone tasks, do not inherit them.
@@ -417,25 +454,36 @@ Briefy hands a task no past lessons: put what every task should know in the repo
   Controls marked “select by exact value” can select a requested value from their explicitly linked listbox.
   An already-open listbox can be selected without pressing or editing its hidden or covered opener.
   Duplicate matches, changed targets and unsupported popup styles stop for a fresh decision.
-  A step that names a control takes the control with exactly that name; when several only contain the name, it lists
-  them instead of pressing one. A pop-up over the control is named and left open, never closed for you.
+  A step presses a control by its reference from the page as read. A step that names a control instead takes it
+  only when exactly one control has exactly that name; a name that two controls share, or that others only
+  resemble, presses nothing and lists those controls with their references to choose from. A pop-up over the
+  control is named and left open, never closed for you.
   Pages already open before this feature was installed need a reload to load its browser helpers.
   Saved browser flows need checks of the final page's content to finish without another model check.
   Reaching a URL alone is not proof of success, including when a flow worked before.
   Every answer, a saved flow's included, brings back the words the page showed, to the chat and to agents.
-  In an agent's own browser, a click whose result is unknown holds back only a repeat of that click until the page is
-  read again.
+  In an agent's own browser, a click, a typed text or a choice whose result is unknown holds back only a repeat of
+  that same act (the same control on the same page, with the same text) until the page is read again.
 - **Your phone.** `briefy pair` shows a QR. The board and every card that needs you reach your phone sealed end to end
   (AES-256-GCM), under a key the relay never sees. `briefy relay` runs the relay on your own network instead.
 - **Another machine.** `briefy --host you@workstation` opens the cockpit here on that machine's daemon, over your own
   ssh. Its tasks, sandbox and logins stay there.
 - **Your other agents and scripts.** `briefy mcp` makes Briefy an MCP server (`say`, `wait`, `board`);
-  `briefy say "<line>" --wait --json` files work from a script; [docs/sdk.md](sdk.md) covers the socket API.
-- **Work that arrives by itself.** `/every night <line>` runs a line on a clock; `/linear` turns labelled Linear issues
+  `briefy say "<line>" --wait --json` files work from a script; [docs/sdk.md](sdk.md) covers the socket API. `board`
+  answers the newest 30 tasks with the `total`, and `next` is the `from` that gets the 30 before them; a row shows the
+  first line of its brief and the start of its summary, says in `more` when either is longer, and `task` gets one
+  task's whole.
+- **Work that arrives by itself.** `/every night <line>` runs a line on a clock, once you say yes on its card; `/linear` turns labelled Linear issues
   into tasks; `/slack` brings Briefy into a Slack DM. In a repo on GitHub, every open issue labelled `briefy` becomes a
-  task while Briefy runs there: it looks every two minutes, posts "On it" on the issue under your login, files the
-  issue, and its pull request closes it. An issue already carrying that comment is never taken again; where the comment
-  cannot be posted, nothing is filed. Remove the label to stop it for one issue; `/settings issues off` stops the
+  task while Briefy runs there: it looks every two minutes, at every open issue under the label, files the issue, posts
+  "On it" on it under your login, and its pull request closes it. An issue's words past 4,000 characters are not in the
+  task's brief: the brief ends with a line saying how much of the issue is shown and where the rest is. A card or an
+  answer longer than one Slack or Telegram message arrives as several, nothing left out. Briefy keeps which task it
+  filed for an issue, so an
+  issue is filed once even after that comment is edited or deleted; an issue carrying the comment of a Briefy on another
+  machine is left to that one. Where the issues or their comments cannot be read, nothing is taken and Briefy says so
+  once; where the comment cannot be posted, the task still runs and Briefy says so. `/linear` works the same way on
+  Linear's issues. Remove the label to stop it for one issue; `/settings issues off` stops the
   intake in every repo, and a repo's folder in `"issuesOff": ["/path/to/repo"]` in `~/.briefy/config.json` stops it
   there alone.
 
@@ -455,6 +503,12 @@ Each line answers with what it stops. Suggest next message has its own word (`/s
 ## Commands
 
 Type `/` to find a command. Commands that need a target open a searchable form with the current task, model, or connection details. Enter continues; Esc goes back. Complete commands with arguments still work as shortcuts.
+
+Each command takes a fixed shape of words: a task, a number, one of a few words, or free text where the command is about text (`/tell 3 use the staging db`, `/race <what to build>`). A line that starts with a command's name and does not fit its shape is not run as the command; it goes to the chat as a sentence. `/kill 3` stops task 3, and `/kill 3 processes still hang` is a message to the chat.
+
+`/publish <name> [public]`, `/race <what to build>` and a new `/every <when> <line>` ask on a card first, on every permission mode. The publish card names the repository, its visibility and the folder it is created from; the race card names the work and the models it runs on; the schedule card names the line and its first run. Nothing is created, started or scheduled on any answer but yes, and with no client attached to answer, nothing happens.
+
+When a reply offers numbered next steps, a number takes a step that only reads or can be changed back, such as a diff or a pause. A step that starts paid work, publishes or merges, or deletes (resume, a fix request, merge, a pull request, drop) takes two keys: its number moves onto it, and the same number or Enter runs it.
 
 In `/mode`, arrows preview a choice, Enter applies it, and Esc keeps the current mode. Long results open in reading tabs. Use Page Up/Page Down to read and Esc to return to the form or Settings. Memory and model lists support `/` to search. Settings offers `?` for the full help or error message.
 
@@ -486,7 +540,7 @@ Reloading the client keeps an open form's purpose, selected agent and model, cur
 | `/tell` · `/pause` · `/resume` · `/kill` | steer a running task |
 | `/drive <cli>` · `/done` | drive your own agent CLI, then have it checked |
 | `/review` · `/checks` | a task's review · what a task here must pass |
-| `/mode` · `/effort` | how much a worker may do · how careful |
+| `/mode` · `/effort` | how much a worker may do · how hard the models think |
 | `/model` · `/models` · `/role` · `/key` | which models answer and work · your API keys |
 | `/memory` · `/why` · `/forget` | what Briefy keeps for you |
 | `/budget [day] [usd]` | what was spent and the two spend limits · set the limit for planned work, or with `day` the day's |

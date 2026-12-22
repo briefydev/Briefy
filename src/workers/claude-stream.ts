@@ -20,7 +20,7 @@ import { contextOf, textDelta, thoughtOf, type Thought } from '../providers/clau
 import { writingStep, type Writing } from '../providers/calling.js';
 import { cliNaming } from '../providers/claude-calls.js';
 import { fetchRefusal } from './fetch-site.js';
-import { denialOf, type SpawnOptions, type WorkerEvent } from './adapter.js';
+import { denialOf, rateLimited, type SpawnOptions, type WorkerEvent } from './adapter.js';
 import { walledCall } from './jail-calls.js';
 import { describePermission, inBackground } from './describe.js';
 import { fields } from '../core/json.js';
@@ -206,7 +206,7 @@ const apiTime = (m: Extract<SDKMessage, { type: 'result' }>): WorkerEvent[] =>
 const fromResult = (m: Extract<SDKMessage, { type: 'result' }>, s: Marks, report?: ReportContext): WorkerEvent[] => {
   const accounting = [usageEvent(m, s), ...apiTime(m)];
   if (m.subtype !== 'success') return [...accounting, { type: 'error', message: filterOutput(`${m.subtype}: ${m.errors.join('; ')}`, WORKER.relayedTextChars) }];
-  if (m.is_error) return [...accounting, { type: 'error', message: filterOutput(m.result, WORKER.relayedTextChars) }];
+  if (m.is_error) return [...accounting, ...rateLimited(m.api_error_status), { type: 'error', message: filterOutput(m.result, WORKER.relayedTextChars) }];
   const raw = m.structured_output ?? m.result;
   const structured = parseWorkerOutput(raw);
   // Preserve a structured mismatch for reportingEvents to diagnose against the current turn.

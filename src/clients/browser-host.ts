@@ -41,7 +41,7 @@ export const KEY_FILE = 'browser-key.json';
 /** Touched by the script on every ask: an extension is on its way (`clients/browser.ts coming`). */
 export const ASKED_FILE = 'browser-asked';
 const LENGTH_BYTES = 4;
-const ID_HEX = 32;
+const ID_BYTES = 16;
 const HEX = 16;
 const A = 'a'.charCodeAt(0);
 const EXECUTABLE = 0o755;
@@ -87,7 +87,7 @@ export const extensionId = async (dir: string = EXTENSION_DIR): Promise<string |
   const manifest = read.ok ? attempt((): unknown => JSON.parse(read.value)) : null;
   const key = manifest?.ok === true && typeof manifest.value === 'object' && manifest.value !== null && 'key' in manifest.value && typeof manifest.value.key === 'string' ? manifest.value.key : null;
   if (key === null) return null;
-  const hex = createHash('sha256').update(Buffer.from(key, 'base64')).digest('hex').slice(0, ID_HEX);
+  const hex = createHash('sha256').update(Buffer.from(key, 'base64')).digest().subarray(0, ID_BYTES).toString('hex');
   return hex.replace(/[0-9a-f]/gu, (c) => String.fromCharCode(A + parseInt(c, HEX)));
 };
 

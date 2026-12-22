@@ -417,7 +417,7 @@ describe('the settings — one opened dialog: six tabs as chips, every value on 
   it('says under the list what the row the bar is on is for, and what the value in force means', () => {
     const rows = boxOf(at(f({ row: 2 }), WIDE)).rows;
     const rule = rows.findIndex((r) => r.includes('╌╌╌'));
-    expect(rows.slice(rule + 1, rule + 4)).toEqual([' How deeply the models reason and review. Higher uses more tokens.', ' Reading what is set…', ' Default: medium · applies to the next step and message']);
+    expect(rows.slice(rule + 1, rule + 4)).toEqual([' How deeply the models reason. Higher uses more tokens.', ' Reading what is set…', ' Default: own · applies to the next step and message']);
   });
 
   it('searches every tab, under the line it types into, the tab each row lives on said as its group', () => {

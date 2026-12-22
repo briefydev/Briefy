@@ -27,7 +27,7 @@ import { litMenu } from './menu-open.js';
 import { openLink, openPicture } from './open-in.js';
 import { createPointing, crewOf, regionUnder } from './pointing.js';
 import { boardRestInput } from './board-pointing.js';
-import { copyText } from './select.js';
+import { copyText, sendCopy } from './select.js';
 import { createPicks } from './picks.js';
 import { backToTask, taskModelPicker } from '../ui/task-setup.js';
 import { createReviewer } from '../ui/review-actions.js';
@@ -231,7 +231,7 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
   const painter = createPainter(s, term, bell, { before: anchor, painted: (f) => { watch.painted(f); trace?.painted(f); }, answered: watch.answered });
   const finish = (): void => { painter.stop(); term.close(); finished(); };
   // `say` is the actions' own, bound late: the effects are built first because the actions need them back.
-  const effects = createEffects(s, { bell, changed: painter.schedule, setMouse: term.setMouse, copy: (text) => { copyText(text, { write: term.write, platform: process.platform }); }, say: (text) => { actions.say(text); }, fronts: () => { void actions.frontsChanged(); } });
+  const effects = createEffects(s, { bell, changed: painter.schedule, setMouse: term.setMouse, copy: (text) => { sendCopy(text, term.write); }, say: (text) => { actions.say(text); }, fronts: () => { void actions.frontsChanged(); } });
   const actions = createActions(s, term, painter, { finish, after: () => { effects.run(); painter.schedule(); } });
   // A bug nothing caught is said on its card and survived, not a stack and an exit (task row 117, `survive.ts`) — and
   // one event's or one key's bug is that one's alone: the rest of its frame's events and its chunk's keys still land.

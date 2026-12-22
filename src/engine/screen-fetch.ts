@@ -6,6 +6,7 @@
 import type { Client } from '../ui/client.js';
 import { frameResult, screenResult, type FrameSince, type FrameView, type ScreenView } from '../core/rpc.js';
 import type { Extra } from '../ui/live.js';
+import { paneCopy } from './select.js';
 import type { Session } from './session.js';
 
 type Held = ScreenView & { readonly at: NonNullable<ScreenView['at']> };
@@ -49,7 +50,7 @@ const CALM_MS = 100;
 
 export type ScreenFetch = (taskId: string) => void;
 
-export const screenFetch = (s: { readonly extra: () => Extra; readonly setExtra: Session['setExtra'] }, o: { readonly client: Pick<Client, 'call'>; /** Whether the pane still wants this task's screen: a late answer for one that has gone is dropped. */ readonly wanted: (taskId: string) => boolean; readonly changed: () => void; /** A copy the program asked for: to the clipboard once, if this pane has your keys. */ readonly copy: (taskId: string, text: string) => void }): ScreenFetch => {
+export const screenFetch = (s: { readonly extra: () => Extra; readonly setExtra: Session['setExtra'] }, o: { readonly client: Pick<Client, 'call'>; /** Whether the pane still wants this task's screen: a late answer for one that has gone is dropped. */ readonly wanted: (taskId: string) => boolean; readonly changed: () => void; /** A copy the program asked for (`select.ts paneCopy`): passed on to your terminal if this pane has your keys (`typing`), and said in one line either way. */ readonly copy: (text: string) => void; readonly say: (line: string) => void; readonly typing: (taskId: string) => boolean }): ScreenFetch => {
   const flying = new Set<string>();
   const again = new Set<string>();
   /** A pane whose scrollback the daemon held back while its terminal flooded is asked again once it may have
@@ -60,7 +61,11 @@ export const screenFetch = (s: { readonly extra: () => Extra; readonly setExtra:
   const land = (taskId: string, next: ScreenView): void => {
     const had = s.extra().screens[taskId];
     // The copy that was there when the pane opened is not made again: only a copy newer than the one held.
-    if (had !== undefined && next.clip !== null && next.clip.seq !== had.clip?.seq) o.copy(taskId, next.clip.text);
+    if (had !== undefined && next.clip !== null && next.clip.seq !== had.clip?.seq) {
+      const asked = paneCopy(next.clip, { taskId, typing: o.typing(taskId) });
+      if (asked.text !== null) o.copy(asked.text);
+      o.say(asked.note);
+    }
     s.setExtra((x) => ({ ...x, screens: { ...x.screens, [taskId]: next } }));
     o.changed();
   };

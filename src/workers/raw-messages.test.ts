@@ -241,14 +241,15 @@ describe('a raw round asks the room the vendor gives agentic work', () => {
   });
 });
 
-// Check once (owner, 2026-10-20): the raw worker's own prefix said "Run the checks the repo declares", so beside the
-// brief's check-once rule it got two opposite orders, and ran the full checks the verifier then ran again.
-describe('the raw worker’s prefix leaves the checks to its brief', () => {
-  it('orders no full pass of its own: the verifier is the one', async () => {
+// The raw worker's own prefix said how to work — which checks to run, to read before editing, to keep changes small —
+// beside a brief that may ask for the opposite. It says where the worker is and how it hands back, and nothing else.
+describe('the raw worker’s prefix leaves how to work to its brief', () => {
+  it('orders no checks, no reading order and no size of change', async () => {
     const [first] = await rawLeg(inTurn([[REPORT]]));
     const system = JSON.stringify(first?.body['system']);
-    expect(system).toContain('Run only the checks your brief allows: Briefy’s verifier is the one full pass.');
-    expect(system).not.toContain('Run the checks the repo declares');
+    expect(system).toContain('You are a coding worker inside a git worktree that is yours alone.');
+    expect(system).toContain('call `report` exactly once');
+    for (const habit of ['checks', 'Read before you edit', 'Keep changes small', 'full pass']) expect(system).not.toContain(habit);
   });
 });
 

@@ -5,7 +5,7 @@
 // folder's return, or the attach that finds it somewhere else by its id, carries them on as any restart does.
 //
 // Only your own word ends them: a folder you took out of Briefy (`/repo archive`, `/repo remove`) that is gone too.
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { z } from 'zod';
@@ -16,6 +16,7 @@ import { plural } from '../core/words.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';
 import type { GoalRow } from '../memory/store-goals.js';
 import { TERMINAL } from './landing.js';
+import { writeOwnerOnly } from '../core/paths.js';
 
 /** A folder that is not on this disk, and the open work filed under it. `aside`: not a folder but the key of rows
  *  Briefy set aside, which were said when they were (`repo.renewed`). */
@@ -86,5 +87,5 @@ export const saySwept = async (o: { readonly home: string; readonly bus: Pick<Ev
     o.bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail });
   }
   if (JSON.stringify(now) === JSON.stringify(before)) return;
-  await tryCatch(() => (now.length === 0 ? rm(file, { force: true }) : writeFile(file, JSON.stringify(now))));
+  await tryCatch(() => (now.length === 0 ? rm(file, { force: true }) : writeOwnerOnly(file, JSON.stringify(now))));
 };

@@ -9,7 +9,7 @@ Three ways in, simplest first:
 | Way | For | How |
 |---|---|---|
 | `briefy say "<line>" --wait --json` | a script, a CI step, a skill | one shell line; the JSON answer is `{text, task, status, branch, sha}` — and `tasks` where it waits on several ([how it ends](#how-briefy-say-ends)) |
-| `briefy mcp` | an agent that speaks MCP | tools `say`, `wait`, `board` on stdio; started by Briefy as a chat turn's bridge (with that turn's private owner file), that turn's own registry and permissions instead (see `skills/INSTALL_FOR_AGENTS.md`) |
+| `briefy mcp` | an agent that speaks MCP | tools `say`, `wait`, `board` on stdio (`board` pages with `from` and reads one task whole with `task`); started by Briefy as a chat turn's bridge (with that turn's private owner file), that turn's own registry and permissions instead (see `skills/INSTALL_FOR_AGENTS.md`) |
 | the socket (this page) | a tool of your own | every method below, and every event as it happens |
 
 Two checks hold this page to the code, each with a gap. The method tables (`src/harness/handlers.test.ts`) leave out
@@ -25,7 +25,7 @@ The exit code, `status` in the JSON answer, and what it means:
 | 0 | `answered` | the reply; the line filed no task, or `--wait` was not asked for |
 | 0 | `done` | the task's work is on `branch` at `sha`, and Briefy's own review of it is no longer out. With no review due, one switched off, one that could not be made or one that waits on the person, it is the checks passing. A review that asked for changes sends the work back first, or leaves its must-fix on the task for `/merge` to ask about |
 | 1 | `failed` | the task failed; `text` says why |
-| 1 | `asked` | a card waits on the person: `question`, `options`, and `kind` (`permission`, `question` or `plan`). The person answers it in `briefy` in the repo, or on their phone — never the program that ran `say` |
+| 1 | `asked` | a card waits on the person: `question`, `options`, and `kind` (`permission`, `question` or `plan`). The person answers it in `briefy` in the repo, or on their phone — never the program that ran `say`. Where the card ended the `say` before the line's turn answered, the daemon has still taken the line: `request` is the id it is kept under and `task` what it has filed by then, and `briefy say --request-id <request>` says what became of it — sending the line again is not needed. A `--task` line is filed at once, so only a card asked after it was sent ends it |
 | 75 | `paused` | the task stopped; `text` names the `/resume` that carries it on. A restarted daemon pauses the work it found running (on `full-auto` it then carries it on) and puts a task that only waited for a slot back in its queue; one that waited on a card stays until `/resume`, and so does a task Briefy could not start when it was filed — a `.briefy.json` that does not parse. `briefy say --wait "/resume <id>"` carries it on and waits on it again |
 | 69 | `unreachable` | the daemon went and could not be reached again. With no answer at all, 69 is no daemon reached, or one lost before it answered, and the line may have been taken: ask by its `--request-id` before sending it again; why is on stderr |
 | 124 | `working` | `--timeout <seconds>` ran out with the task still going, its review included; `--timeout 0` reads where it stands once |

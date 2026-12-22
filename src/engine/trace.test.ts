@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { paths } from '../core/paths.js';
-import { createInputTrace, parseTrace, traceFileOf } from './trace.js';
+import { createInputTrace, traceFileOf } from './trace.js';
+import { parseTrace } from './trace-fixture.js';
 
 const ESC = String.fromCharCode(27);
 const WHEEL = `${ESC}[<64;61;31M`;

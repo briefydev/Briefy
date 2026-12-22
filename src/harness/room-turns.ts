@@ -3,6 +3,7 @@
 // how they were before a turn, what was there kept first; `/again` tries a turn in another CLI: a new room that starts
 // where the turn began, with the same prompt as its CLI's first — on its command line, never typed into it — so the two
 // answers to one prompt sit side by side, each its own turn's diff.
+import { fitted } from '../core/fit.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { TaskControls } from '../tools/types.js';
 import { roomAdapterOf } from '../workers/adapter.js';
@@ -62,7 +63,7 @@ const turnIn = async (l: Ledgered, n: number | null): Promise<Result<Turn, strin
 const SAID_MAX_CHARS = 6000;
 /** What a turn's CLI said at its end, as the turn's diff opens with it: every line marked (`> `), so a reader of the
  *  answer — a phone's turn, which shows no screen of the room — tells its words from the diff under them. */
-const saidLines = (said: string): readonly string[] => (said === '' ? [] : ['it said:', ...(said.length > SAID_MAX_CHARS ? `${said.slice(0, SAID_MAX_CHARS)}…` : said).split('\n').map((line) => `> ${line}`)]);
+const saidLines = (said: string, id: string): readonly string[] => (said === '' ? [] : ['it said:', ...fitted(said, SAID_MAX_CHARS, () => `the rest is in #${id}'s room, where it said it`).split('\n').map((line) => `> ${line}`)]);
 
 /** One turn's own diff: what its CLI said at its end, then its checkout after it, read against its checkout before it. */
 const diffed = async (l: Ledgered, n: number): Promise<Result<string, string>> => {
@@ -72,7 +73,7 @@ const diffed = async (l: Ledgered, n: number): Promise<Result<string, string>> =
   const range = `${t.value.before}..${t.value.after}`;
   const [stat, diff] = await Promise.all([git(l.room.repo, ['diff', '--stat', range, ...pathsOf()]), git(l.room.repo, ['diff', range, ...pathsOf()])]);
   if (!diff.ok) return diff;
-  const head = [`#${l.id} · turn ${String(n)} — ${oneLine(t.value.asked)}`, ...saidLines(t.value.said)];
+  const head = [`#${l.id} · turn ${String(n)} — ${oneLine(t.value.asked)}`, ...saidLines(t.value.said, l.id)];
   if (diff.value.trim() === '') return ok([...head, 'it changed no file'].join('\n'));
   return ok([...head, stat.ok ? stat.value.trimEnd() : '', '```diff', within(diff.value, DIFF_MAX_CHARS).text.trimEnd(), '```'].join('\n'));
 };

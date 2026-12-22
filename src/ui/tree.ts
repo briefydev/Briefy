@@ -2,7 +2,7 @@
 import { KILL } from '../core/budgets.js';
 import { joinSaid } from '../core/sentences.js';
 import { isStartingRow, pausedLine, roomHead } from '../core/words.js';
-import type { Stamped } from '../core/events.js';
+import type { Stamped, Unknown } from '../core/events.js';
 import { clip } from './markdown.js';
 import { specSaid } from './spec-said.js';
 import type { Spend } from './paint/units.js';
@@ -119,7 +119,7 @@ export type TaskNode = Readonly<Partial<Pick<BoardRow, 'report' | 'change' | 're
   /** **The branch its work lands on** (task row 123, `task.landing`): what its pane, the diff, the board and the merge box
    *  name — `feat/x → main`. '' until the daemon says it, and for a goal's task, which lands with its goal. Beside it,
    *  what `/pr` does with it (`publishes`): `push` where origin is no GitHub, `pr` where it is; absent where not said. */
-  readonly landsOn: string; readonly publishes?: 'pr' | 'push'; /** The branch on origin that already holds its head, where origin is no GitHub (`lands-on.ts sayPublished`): no push is offered. */ readonly pushed?: string;
+  readonly landsOn: string; readonly publishes?: 'pr' | 'push' | Unknown; /** The branch on origin that already holds its head, where origin is no GitHub (`lands-on.ts sayPublished`): no push is offered. */ readonly pushed?: string;
   /** **Since when its merge waits in the merge queue** (alert `queued`): Briefy's own work in progress, drawn live (the
    *  alive design, 2026-10-23) until it lands or is sent back; 0 while it waits on nothing there. */
   readonly inQueue: number;

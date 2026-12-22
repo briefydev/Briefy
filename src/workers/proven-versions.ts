@@ -5,10 +5,10 @@
 // that lists it. So a version outside the shipped range is proved where it runs — by Briefy's own check of its controls
 // (`harness/route-proof.ts`), or by work that ran on it with someone there to answer — and the proof is kept here, in
 // the home, one file. Unattended work on a version with no proof is held as before (`route-versions.ts`).
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
-import { paths } from '../core/paths.js';
+import { paths, writeWhole } from '../core/paths.js';
 import { attempt, tryCatch } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
 
@@ -45,8 +45,7 @@ const read = async (file: string): Promise<Kept> => {
 const write = async (file: string, kept: Kept): Promise<void> => {
   await tryCatch(async () => {
     await mkdir(dirname(file), { recursive: true });
-    await writeFile(`${file}.new`, `${JSON.stringify(kept, null, INDENT)}\n`);
-    await rename(`${file}.new`, file);
+    await writeWhole(file, `${JSON.stringify(kept, null, INDENT)}\n`);
   });
 };
 /** A change reads the file and writes it back: one at a time for a file, so two tasks ending together lose neither's. */

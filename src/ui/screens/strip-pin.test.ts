@@ -4,7 +4,7 @@
 // arrows count what they hide (task row 80): with twenty-five agents open, half of them were behind a `<` or a `>` that
 // said only that there were some — and nothing said that one of those waited on you.
 import { describe, expect, it } from 'vitest';
-import { interpret } from '../../core/vt.js';
+import { interpret } from '../../core/vt-fixture.js';
 import { emit } from '../../engine/emit.js';
 import { cellAt, compose, type Grid } from '../../engine/grid.js';
 import { frameInput, stamper } from '../../evals/frame-fixture.js';

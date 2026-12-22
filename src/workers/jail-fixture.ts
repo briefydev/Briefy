@@ -1,7 +1,7 @@
 // A test inside one of Briefy's own jails (2026-10-13): a goal's check and a worker's own test run both run this suite
 // in one, and the jail marks what it runs (`jail-backend.ts JAILED`), as Codex marks its own (`CODEX_SANDBOX`).
 import { spawn } from 'node:child_process';
-import { it } from 'vitest';
+import { it, type TestContext } from 'vitest';
 import type { z } from 'zod';
 import { attempt } from '../core/result.js';
 import { ended as unreaped } from '../pid.js';
@@ -19,6 +19,17 @@ export const onHost = it.skipIf(insideJail());
 /** Only a socket fixture using mkdtemp(tmpdir()), with no host process, terminal or nested sandbox. A lease's
  *  scratch opt-in runs it under the real jail; an old jail without that grant keeps it skipped. No permission mock. */
 export const onSocket = it.skipIf(insideJail() && socketScratch() === undefined);
+
+/** **The one way a case is left out as it runs**: each thing it needs of this machine, named in words, against the
+ *  fact of whether it is here. What is missing is said in the run's own output as `not run here: needs …`. For what a
+ *  case cannot know before it starts — a locked Keychain, a pinned binary that is not the one installed.
+ *  `test-policy.test.ts` refuses every other skip, and this one with no words or on a fact that reads nothing. */
+export const needs = (ctx: Pick<TestContext, 'skip'>, facts: Readonly<Record<string, boolean>>): void => {
+  const named = Object.entries(facts);
+  if (named.length === 0 || named.some(([what]) => what.trim() === '')) throw new TypeError('a case left out says what it needs');
+  const missing = named.filter(([, here]) => !here).map(([what]) => what);
+  ctx.skip(missing.length > 0, `not run here: needs ${missing.join(', ')}`);
+};
 
 /** The only PID-based signal in tests: an absent or malformed PID must never address the runner's process group. */
 const checkedPid = (pid: number | undefined): number => {

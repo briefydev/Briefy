@@ -8,15 +8,9 @@ import { windowWord } from '../../providers/local-window.js';
 type Front = FrontListResult['fronts'][number];
 type RoleRow = FrontListResult['roles'][number];
 
-/** What a role row's `by` says on the picker, in three words rather than the ledger's own sentence. Anything
- *  the precedence decides that is not one of these keeps its own words: a row saying `pinned for this repo` is
- *  telling you something you would otherwise go looking for. **Words a first day reads** (first-time walk,
- *  2026-11-28): `follows you` sat on a reviewer that is kept off the worker's model, and `measured in this repo` on a
- *  worker said nothing a newcomer could use. */
-const WHY: Readonly<Record<string, string>> = { 'chosen for this role': 'chosen', 'follows the model you chose': 'same as your chat', 'measured in this repo': 'did the most work here', 'fell back': 'fell back — not installed', 'key off': 'your API key is off', 'signed out': 'not signed in here' };
-/** The reviewer follows your chat's family on a model the worker is not on (`roles.ts independent`). */
-const APART = 'never the worker’s model';
-const whyOf = (row: RoleRow): string => (row.role === 'reviewer' && row.by === 'follows the model you chose' ? APART : WHY[row.by] ?? row.by);
+/** Why a role runs what it does, in the words the daemon decided with (`harness/roles.ts reasonOf`), so a row here
+ *  and `/role` cannot disagree. A daemon older than the word sends its rule instead. */
+const whyOf = (row: RoleRow): string => row.said ?? row.by;
 
 /** Whether a picker row is the **current** one, and why. For **you** it is the front's own selection; for every
  *  other role it is the row that stands for what that role runs on (`fronts.roles[].front`). It used to be

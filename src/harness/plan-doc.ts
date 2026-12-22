@@ -1,9 +1,9 @@
 // The plan as a document on disk (§12 phase 3). A plan you can only read in a card is a plan you cannot argue
 // with: this writes it to `~/.briefy/plans/<slug>.md`, so `^G` opens it in your editor, and reads it back —
 // whatever you did to it — as the plan that runs. The file is the plan; the card is a view of it.
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { paths } from '../core/paths.js';
+import { paths, writeOwnerOnly } from '../core/paths.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { asMode } from '../core/intent.js';
 import { planShape, sharesKept, type Plan, type Planned } from '../core/goal.js';
@@ -81,12 +81,6 @@ const readOf = (text: string): readonly Read[] =>
     .map(taskOf)
     .filter((t): t is Read => t !== null);
 
-/** The document back as a plan. A file with no task lines left is not an empty plan — it is a refusal. */
-export const planFrom = (text: string): Result<Plan, string> => {
-  const tasks = readOf(text).map((r) => r.task);
-  return tasks.length === 0 ? err(NO_TASKS) : ok({ tasks });
-};
-
 /** **What the file cannot hold, kept** (S200): each task the saved file still has takes back the shown task's carries,
  *  rules, files and worker — its mode and its needs are the file's. Read back alone, an approval through the card would
  *  file every task without the goal's words it was planned to carry. The shown task is the one the line's mark names
@@ -116,12 +110,8 @@ export const rejoined = (shown: Plan, text: string): Result<Plan, string> => {
 
 export const writePlan = async (goalId: string, line: string, plan: Plan): Promise<Result<string, string>> => {
   const path = planPath(goalId, line);
-  const written = await tryCatch(async () => {
-    await mkdir(paths.plans, { recursive: true });
-    await writeFile(path, planText(line, plan));
-    return path;
-  });
-  return written.ok ? ok(written.value) : err(written.error.message);
+  const written = await tryCatch(() => writeOwnerOnly(path, planText(line, plan)));
+  return written.ok ? ok(path) : err(written.error.message);
 };
 
 /** The file as it is now, each task in it given back what the shown plan's task it came from carried. */

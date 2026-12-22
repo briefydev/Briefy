@@ -26,6 +26,8 @@ const PASSWORD: Card = { questionId: 'q3', text: 'password for https://app.examp
 const ANSWERED = '#7\'s card is closed — it was already answered';
 
 type End = 'done' | 'failed' | 'asked' | 'secret' | 'paused' | 'queued' | 'parked' | 'never';
+/** A line the daemon took and has not answered, as `action.get` says one, with what it filed by now. */
+const takenRow = (params: unknown, filed: readonly string[]): unknown => ({ ref: typeof params === 'object' && params !== null && 'ref' in params ? params.ref : '', input: 'add it', at: 1, phase: 'taken', answer: '', filed });
 const PAUSED = 'paused by a restart — /resume 7';
 const STRANDED = 'waiting — briefy restarted before anyone picked this up; /resume 7 starts it as you wrote it';
 /** The row the front leaves a task it parks at filing (`harness/delegated.ts parked`): nothing but `/resume` starts it. */
@@ -313,20 +315,44 @@ describe('briefy say (T26)', () => {
     const d = daemonOf('never');
     const card = { type: 'question.asked', questionId: 'c1', text: 'Which installed CLI should provide chat for this repo?', options: ['First CLI', 'Second CLI'] } as const;
     const client: Client = { ...d.client, call: (method, params) => {
+      if (method === 'action.get') return Promise.resolve(ok(takenRow(params, [])));
       if (method !== 'turn.run') return d.client.call(method, params);
       const ask = (questionId: string, repo: string): void => { const e = { ...card, questionId, repo, options: [...card.options] }; d.bus.emit(e); };
       setTimeout(() => { ask('c0', '/elsewhere'); ask('c1', '/r'); }, 10);
       return new Promise(() => undefined);
     } };
-    const r = await ended(said(d, 'never touch the legacy folder', { json: true, connect: () => Promise.resolve(ok(client)) }));
-    expect([r.code, JSON.parse(r.out[0] ?? '')]).toEqual([1, expect.objectContaining({ status: 'asked', task: null, question: card.text, options: card.options })]);
+    const r = await ended(said(d, 'never touch the legacy folder', { json: true, requestId: 'r-held', connect: () => Promise.resolve(ok(client)) }));
+    expect([r.code, JSON.parse(r.out[0] ?? '')]).toEqual([1, expect.objectContaining({ status: 'asked', task: null, request: 'r-held', question: card.text, options: card.options })]);
   });
 
-  it('a card already open here, which the line waits behind, ends the say the same way', async () => {
-    const d = daemonOf('never'), open = { questionId: 'c2', text: 'Which model answers in this folder?', options: ['codex', 'local'], repo: '/r' };
-    const client: Client = { ...d.client, call: (method, params) => (method === 'turn.run' ? new Promise(() => undefined) : method === 'status' ? Promise.resolve(ok({ candidate: 'c', prefixHash: 'h', busy: true, pending: [open] })) : d.client.call(method, params)) };
-    const r = await ended(said(d, 'add a readme', { json: true, connect: () => Promise.resolve(ok(client)) }));
-    expect([r.code, JSON.parse(r.out[0] ?? '')]).toEqual([1, expect.objectContaining({ status: 'asked', question: 'Which model answers in this folder?' })]);
+  /** A daemon with a card of this folder's chat already open, whose `turn.run` is `run` and which keeps a line as `row`. */
+  const cardOpen = (d: ReturnType<typeof daemonOf>, o: { readonly run?: () => Promise<Result<unknown, string>>; readonly row?: (params: unknown) => unknown }): Client => {
+    const open = { questionId: 'c2', text: 'Which model answers in this folder?', options: ['codex', 'local'], repo: '/r' };
+    return { ...d.client, call: (method, params) => {
+      if (method === 'status') return Promise.resolve(ok({ candidate: 'c', prefixHash: 'h', busy: true, pending: [open] }));
+      if (method === 'turn.run' && o.run !== undefined) return o.run();
+      return method === 'action.get' && o.row !== undefined ? Promise.resolve(ok(o.row(params))) : d.client.call(method, params);
+    } };
+  };
+
+  it('a card already open here, which the line waits behind, ends the say the same way — naming the line the daemon took', async () => {
+    const d = daemonOf('never');
+    const r = await ended(said(d, 'add a readme', { connect: () => Promise.resolve(ok(cardOpen(d, { run: () => new Promise(() => undefined), row: (params) => takenRow(params, ['7']) }))), requestId: 'r-behind' }));
+    expect(r.code).toBe(1);
+    expect(r.out[0]).toContain('Which model answers in this folder?');
+    expect(r.out[0]).toContain('your line was taken and filed #7 — briefy say --request-id r-behind says what became of it');
+  });
+
+  // A card open in the chat never held a `--task` line, which is filed at once: the say ended on that card, exit 1 and
+  // no task named, while the daemon filed the task. And a card seen while the turn's answer is on its way never unsays
+  // it: the line as the daemon kept it has answered.
+  it.each([
+    ['--task with a card already open in the chat files and names its task: the card is not its own', 'finish the importer', { task: true }, {}],
+    ['a card seen as the line’s turn answers never unsays the answer: what the daemon kept of the line is the say’s', 'delegate: add it', {}, { run: () => new Promise<Result<unknown, string>>(() => undefined) }],
+  ] as const)('%s', async (_name, line, run, script) => {
+    const d = daemonOf('done');
+    const r = await ended(said(d, line, { json: true, ...run, connect: () => Promise.resolve(ok(cardOpen(d, script))) }));
+    expect([r.code, JSON.parse(r.out[0] ?? '')]).toEqual([0, expect.objectContaining({ task: '7', status: 'answered', text: '→ implement #7' })]);
   });
 });
 
@@ -428,7 +454,8 @@ describe('briefy say --wait on a daemon that sends rows', () => {
     const r = await ended(said(d, 'read a receipt', { wait: true, task: true, json: true, connect: dials(ok(client)) }));
     expect(r.code).toBe(0);
     expect(JSON.parse(r.out[0] ?? '')).toEqual({ task: 'g8', status: 'done', text: 'RECEIPT-48', branch: '', sha: '' });
-    expect(calls).toEqual(['repo.attach', 'turn.run', 'status', 'hello', 'goal.status', 'goal.status']);
+    // A `--task` line reads no open cards: none of them is its own.
+    expect(calls).toEqual(['repo.attach', 'turn.run', 'hello', 'goal.status', 'goal.status']);
   });
 
   it('a named browser goal survives a disconnect and resumes its wait without filing the line again', async () => {

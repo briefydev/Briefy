@@ -158,7 +158,7 @@ describe('/settings as text, for a client with no dialogs', () => {
     try {
       const said = turnText(await b.front.run(`/settings ${tab}`));
       expect(said).toMatch(/^settings for /u);
-      expect(said).toContain('work · mode full-auto · effort medium');
+      expect(said).toContain('work · mode full-auto · effort own');
       expect(said).toContain('work lands squashed, planned work by merge commit');
       expect(said).not.toMatch(/\bgoal\b/u);
       expect(said).toContain(`models · ${PLAN_CHAT_NAME} off · /settings plan-chat on|off`);
@@ -201,7 +201,9 @@ describe('fast mode, changed after its card', () => {
   it('is `/effort fast`, and a word it does not take is refused with the three it does', async () => {
     const b = await offlineFront();
     expect(turnText(await b.front.run('/effort fast no'))).toBe('fast mode off');
-    expect(turnText(await b.front.run('/effort fast maybe'))).toMatch(/^usage: \/effort fast ask\|yes\|no — fast mode is ask now$/u);
+    // Typed, a word it does not take makes the line a sentence; the settings door runs the line as it is and hears the refusal.
+    const refused = await b.front.settings.line('/effort fast maybe');
+    expect(refused.ok ? refused.value : refused.error).toMatch(/^usage: \/effort fast ask\|yes\|no — fast mode is ask now$/u);
   });
 
   it('says each effort in the words the dialog reads, and `/effort` still says every word', () => {
@@ -238,7 +240,7 @@ describe('the dialog\'s door — the command table, no turn, and the event every
     const b = await offlineFront();
     const seen = heard(b);
     await b.front.run('/effort');
-    await b.front.run('/effort fast maybe');
+    await b.front.settings.line('/effort fast maybe');
     expect(seen.filter((e) => e.type === 'settings.changed')).toEqual([]);
     // Not `low`: its first move asks the fast-mode card, and nobody here answers it.
     await b.front.run('/effort high');

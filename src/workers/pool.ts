@@ -20,7 +20,7 @@ import { homedir } from 'node:os';
 import { freePort, prepareWorkerShells, workerGit } from './env.js';
 import { forwardsOn } from './forward.js';
 import { guardedForReview, jailFor, netFor, type Jail, type JailBackend } from './jail.js';
-import { answersFor, vendorHomeFor } from './vendor-home.js';
+import { answersFor, factsHeld, vendorHomeFor } from './vendor-home.js';
 import { existsSync } from 'node:fs';
 import { bornWithConsent } from './born.js';
 import { createWorktree, gitIn, gitWritableOf, movedHead, rebaseWorktree, removeWorktree, renameBranch, worktreeRoot, type Worktree } from './worktree.js';
@@ -54,6 +54,8 @@ export type PoolOptions = Pick<SpawnOptions, 'forbid'> & {
   /** A question a worker raised, with the options it offered (P1): answered from memory, by a card, or parked.
    *  Every adapter gets the same channel, because a question is the developer's whichever vendor asked it. */
   readonly onAsk: (ref: WorkerRef, question: string, options: readonly string[], signal?: AbortSignal) => Promise<string>;
+  /** A worker id the pool has let go of: whoever kept something by it lets go too. */
+  readonly onGone?: (workerId: string) => void;
   /** Re-read explicit standing restrictions for the worker’s current task before a native turn. */
   readonly sessionAuthority?: (ref: WorkerRef) => Result<number, string>; readonly nativeOwner?: NativeOwner;
   /** Evals and tests: parked worktrees go at close; the daemon keeps them for /diff and /merge. */
@@ -220,7 +222,7 @@ export const createPool = (o: PoolOptions): Pool => {
   /** The host's end of every port forwarded into a worker's namespace (T12): opened at spawn, dropped with it. */
   const forwards = forwardsOn();
   /** Everything the pool keeps about one worker id, dropped when that worker is gone for good. */
-  const forget = (workerId: string, why?: string): void => { tools.revoke(workerId); holds.forget(workerId, why); subagents.gone(workerId); forwards.drop(workerId); o.egress?.release?.(workerId); };
+  const forget = (workerId: string, why?: string): void => { tools.revoke(workerId); holds.forget(workerId, why); subagents.gone(workerId); forwards.drop(workerId); o.egress?.release?.(workerId); o.onGone?.(workerId); };
 
   /** The dial, fast mode, the colours and the context servers, as they stand at this spawn (§4). */
   const tuned = (): Pick<SpawnOptions, 'profile' | 'fast' | 'ground' | 'context'> => ({ profile: o.profile(), ...(o.fast?.() === true ? { fast: true } : {}), ...(o.ground === undefined ? {} : { ground: o.ground() }), ...(o.context === undefined ? {} : { context: o.context() }) });
@@ -241,7 +243,7 @@ export const createPool = (o: PoolOptions): Pool => {
     // repo, opened to read alone (task rows 52 and 53, `pool-room.ts memoryOf`), and the scripts your hooks run, for
     // an adapter that declares them (`WorkerAdapter.shares`).
     const git = gitWritableOf(worktree.path), vendor = vendorHomeFor(workerId, adapter.capability.id, assignmentHome(room, leg)), memory = memoryOf(room, worktree.path), held = heldOf(room, vendor, worktree, adapter), net = throughEgress(o.egress, netFor(adapter.capability.network, mode));
-    const jail = jailFor({ backend: o.jail, worktree: worktree.path, ...held, ...git, writable: [...git.writable, tmp], scratch: tmp, ...shellsOf(prepared), ...goalFilesIn(o.goalFiles, taskId), pinned: [...held.pinned, tmp], guarded: [...git.guarded, ...guardedForReview({ review: mode === 'review' || answer === true, worktree: worktree.path }), ...held.guarded], vendor: vendor === null ? [] : [vendor], ...answersFor(vendor), net, home: homedir(), denied: [], port, ...proxyOf(o.egress, net, workerId), ...sharedWith(memory, packs, o.shown?.(taskId), adapter) });
+    const jail = jailFor({ backend: o.jail, worktree: worktree.path, ...held, ...git, writable: [...git.writable, tmp], scratch: tmp, ...shellsOf(prepared), ...goalFilesIn(o.goalFiles, taskId), pinned: [...held.pinned, tmp, ...factsHeld(vendor)], guarded: [...git.guarded, ...guardedForReview({ review: mode === 'review' || answer === true, worktree: worktree.path }), ...held.guarded], vendor: vendor === null ? [] : [vendor], ...answersFor(vendor), net, home: homedir(), denied: [], port, ...proxyOf(o.egress, net, workerId), ...sharedWith(memory, packs, o.shown?.(taskId), adapter) });
     forwards.open(workerId, jail.bridge);
     // The browser is the task's, read at the call: a spare spawned warm is leased to its task later, and a rotation
     // keeps the page the last session opened (row 2).
@@ -409,7 +411,7 @@ export const createPool = (o: PoolOptions): Pool => {
     const ready = await readyFor(id, taskId, mode);
     if (!ready.ok) return ready;
     const adapter = ready.value, named = { ...namedOf(model, room), ...answerSession(asked) };
-    const rules = commitRules({ taskId, branch, model: model ?? adapter.capability.id, commit, mode, ...(room === undefined ? {} : { driven: true }) });
+    const rules = commitRules({ taskId, branch, model: model ?? adapter.capability.id, commit, ...(room === undefined ? {} : { driven: true }) });
     const kept = checkoutFor(taskId);
     // A park whose card nobody answered comes back as itself, its cards raised again, in the checkout it kept (S57):
     // leased first, so the card names its task, and held before any await, so the repo never rests in between.
