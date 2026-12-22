@@ -733,7 +733,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   too. Nothing your own git or that CLI runs later is the command's to write: git's settings and every file they
   include, its hooks, the files that point git at another store, a submodule's store, any repo below the project, made
   later too, and what that CLI loads from the folder (its `settings.json` and `settings.local.json`, and the servers
-  `.mcp.json` names). Of Briefy's own home it reads the logs alone; your home's dot-files and your logins are closed to
+  `.mcp.json` names). The chat's own file edits, which run outside the sandbox, ask first for those same files, on every
+  dial, full-auto too. Of Briefy's own home it reads the logs alone; your home's dot-files and your logins are closed to
   it, and the keys and tokens in the environment Briefy was started with are taken out of its environment. A folder that is no
   repo is written but for the repos in it; a folder that holds your home is read-only, and the chat is told so. To push,
   pull or fetch a private repo, the chat uses its git tool, which asks first and runs as you. On Briefy's own chat

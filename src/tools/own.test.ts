@@ -1,7 +1,7 @@
 // The model's own calls as the dial reads them (task row 99; its commands: `own-shell.test.ts`): an edit inside the
 // folder is a write the dial decides, one outside it or in git's own store is a card on every dial, a read is silent
 // but a secret store's is a card, and any other tool is a card with its name.
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -9,6 +9,9 @@ import { paths } from '../core/paths.js';
 import type { Profile } from '../core/profile.js';
 import { askingPermits, PLANNED } from '../harness/dispatch.js';
 import { createOwnDoor } from '../harness/own-door.js';
+import { gitIn } from '../workers/fixture.js';
+import { FOLDER_SERVERS, FOLDER_SETTINGS } from '../workers/own-config.js';
+import { editFile } from './edit_file.js';
 import { watchedCtx } from './fixture.js';
 import type { ToolContext } from './types.js';
 import { ownTool } from './own.js';
@@ -150,6 +153,44 @@ describe('the edits the dial lets through unasked', () => {
     expect(cards()).toBe(0);
     await door.permit({ kind: 'edit', path: '/etc/hosts' });
     expect(cards()).toBe(1);
+  });
+});
+
+// The chat's file tools run outside its sandbox: a write to what the sandbox keeps from a line — the CLI's settings and
+// servers, a git include or hooks folder in the work tree — took no card at auto-edits or full-auto.
+describe('an edit of a place in the folder that runs as the person', () => {
+  /** A repo whose git runs hooks from `.githooks` and includes `shared.gitconfig`, both in the work tree, and the chat in `sub`. */
+  const heldRepo = (): string => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'own-held-')));
+    gitIn(dir, ['init', '-q']);
+    gitIn(dir, ['config', 'core.hooksPath', '.githooks']);
+    gitIn(dir, ['config', 'include.path', '../shared.gitconfig']);
+    mkdirSync(join(dir, 'sub'));
+    return join(dir, 'sub');
+  };
+  const HELD = [...FOLDER_SETTINGS, FOLDER_SERVERS, ...[...FOLDER_SETTINGS, FOLDER_SERVERS, '.githooks/pre-commit', 'shared.gitconfig'].map((p) => join('..', p))];
+  /** The cards each edit raises on `profile` from the chat's folder, each answered no: the model's own Edit, and `edit_file`. */
+  const cards = async (profile: Profile, paths: readonly string[]): Promise<{ readonly own: readonly number[]; readonly editFile: readonly number[] }> => {
+    const cwd = heldRepo();
+    const { ctx } = watchedCtx('own-held');
+    let n = 0;
+    const turn = { ...ctx, cwd, tasks: { ...ctx.tasks, profile: () => profile }, ask: () => { n += 1; return Promise.resolve('n'); } };
+    const counted = async (act: () => Promise<unknown>): Promise<number> => { const was = n; await act(); return n - was; };
+    const door = createOwnDoor({ permits: askingPermits, context: () => turn });
+    const own: number[] = [], viaTool: number[] = [];
+    for (const path of paths) {
+      own.push(await counted(() => door.permit({ kind: 'edit', path })));
+      viaTool.push(await counted(() => askingPermits(editFile, { path, old: '', new: '{}' }, turn)));
+    }
+    return { own, editFile: viaTool };
+  };
+
+  it('asks one card for each at auto-edits and at full-auto, from the folder and the repo’s root, and none for a file of the project', async () => {
+    for (const profile of ['auto-edits', 'full-auto'] as const) {
+      const said = await cards(profile, [...HELD, 'notes.md']);
+      const want = [...HELD.map(() => 1), 0];
+      expect({ profile, ...said }).toEqual({ profile, own: want, editFile: want });
+    }
   });
 });
 
