@@ -22,13 +22,21 @@ const sent = async (over: Partial<ChatRequest>): Promise<Readonly<Record<string,
 /** The cap one request asked for. */
 const capOf = async (over: Partial<ChatRequest>): Promise<unknown> => (await sent(over))['max_output_tokens'];
 
+const ASK: ChatRequest = { model: 'gpt-5-nano', prefix: 'p', messages: [{ role: 'user', content: 'yes or no?' }], tools: [], toolChoice: 'none', maxOutputTokens: 8, effort: 'minimal' };
+
+/** The last event one request ended on, the server's usage block sent as given under `type`. */
+const endWith = async (usage: Readonly<Record<string, unknown>>, type = 'response.completed'): Promise<StreamEvent | undefined> => {
+  const stand = await standIn(() => eventStream([{ type, response: { id: 'r1', model: 'm', output: [], error: { message: 'failed' }, usage } }]));
+  let last: StreamEvent | undefined;
+  for await (const event of openaiProvider('test-key', `${stand.url}/v1`).stream(ASK)) last = event;
+  stand.close();
+  return last;
+};
+
 /** The usage one request ended on, with the server's input details as given. */
 const usageWith = async (details: Readonly<Record<string, number>>): Promise<unknown> => {
-  const stand = await standIn(() => eventStream([{ type: 'response.completed', response: { id: 'r1', model: 'm', output: [], usage: { input_tokens: 9, output_tokens: 1, total_tokens: 10, input_tokens_details: details, output_tokens_details: { reasoning_tokens: 0 } } } }]));
-  let usage: unknown = 'no done';
-  for await (const event of openaiProvider('test-key', `${stand.url}/v1`).stream({ model: 'gpt-5-nano', prefix: 'p', messages: [{ role: 'user', content: 'yes or no?' }], tools: [], toolChoice: 'none', maxOutputTokens: 8, effort: 'minimal' })) if (event.type === 'done') usage = event.usage;
-  stand.close();
-  return usage;
+  const end = await endWith({ input_tokens: 9, output_tokens: 1, total_tokens: 10, input_tokens_details: details, output_tokens_details: { reasoning_tokens: 0 } });
+  return end?.type === 'done' ? end.usage : end;
 };
 
 describe('the cache count on the Responses API', () => {
@@ -38,6 +46,22 @@ describe('the cache count on the Responses API', () => {
 
   it('is the server’s own where it sent one', async () => {
     expect(await usageWith({ cached_tokens: 7 })).toEqual({ input: 9, output: 1, cacheRead: 7, cacheWrite: 0 });
+  });
+});
+
+describe('a usage block a compatible server cut short', () => {
+  it('ends the turn with its counts and an unknown cache where it sent no input details', async () => {
+    expect(await endWith({ input_tokens: 9, output_tokens: 1 })).toMatchObject({ type: 'done', usage: { input: 9, output: 1, cacheRead: 0, cacheWrite: 0, cacheKnown: false }, reading: { context: 10 } });
+  });
+
+  it('reads as unknown usage, never NaN, where it sent no token counts', async () => {
+    const end = await endWith({ input_tokens_details: { cached_tokens: 2 } });
+    expect(end).toMatchObject({ type: 'done', usageKnown: false, usage: { input: 0, output: 0 } });
+    expect(end).not.toHaveProperty('reading');
+  });
+
+  it('keeps a failed response’s counts where it sent no input details', async () => {
+    expect(await endWith({ input_tokens: 3, output_tokens: 2 }, 'response.failed')).toMatchObject({ type: 'error', message: 'failed', usageObservation: { usage: { input: 3, output: 2, cacheKnown: false }, completeness: 'complete' } });
   });
 });
 
