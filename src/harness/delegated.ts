@@ -11,7 +11,7 @@ import { hashOf } from '../core/prefix.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
 import type { Plan } from '../core/goal.js';
-import { ackOf, briefLine, compileIntent, scopedBrief, structuredIntent, type Intent, type Mode } from '../core/intent.js';
+import { ackOf, briefLine, compileIntent, structuredIntent, type Intent, type Mode } from '../core/intent.js';
 import { paidCard, stopsIt } from './openings.js';
 import type { Store } from '../memory/store.js';
 import type { TaskControls } from '../tools/types.js';
@@ -363,7 +363,7 @@ const beforeFiling = async (o: Filing, input: string, said: Said): Promise<Resul
   if (o.repo === '') return err(await needsRepo(o, input, said));
   const first = await headOf(o.repo);
   if (!first.ok) return err(await needsRepo(o, input, said));
-  const note = needsBrowser(goalWords(input, said).words, said.mode) && !(await o.tasks.capabilities()).browser ? { note: NO_BROWSER_HERE } : {};
+  const note = needsBrowser(input, said.mode) && !(await o.tasks.capabilities()).browser ? { note: NO_BROWSER_HERE } : {};
   const taken = await copiedFor(o, input, said);
   if (!taken.ok) return taken;
   // Files named by their copies were committed just now, or before: HEAD read again is the task's base.
@@ -386,39 +386,30 @@ const onGoal = (o: Filing, on: OnGoal, intent: Intent, after: readonly string[] 
   return joined.ok ? joined.value : `not filed: ${joined.error}`;
 };
 
-/** Keep a matching original brief, scoped to this goal, as its words. A short assent remains owner context for the
- *  supplied ask. Task intent continues to use the explicitly supplied fields. */
-const goalWords = (input: string, said: Said): { readonly words: string; readonly owner: string | undefined } => {
-  if (!isPlan(said) || said.owner?.includes('\n') !== true) return { words: input, owner: said.owner };
-  const words = scopedBrief(input, said.owner);
-  return { words, owner: words };
-};
-
 /** Supplied fields join every goal, including a single-line ask, without rewriting layout or repeating passages. */
 const goalBrief = (words: string, spec: Said['spec']): string =>
   [words, ...(spec?.constraints ?? []).filter((c) => !words.includes(c)).map((c) => `Constraint: ${c}`), ...(spec?.doneWhen ?? []).filter((d) => !words.includes(d)).map((d) => `Done when: ${d}`)].join('\n');
 
-/** What a filing reads before it writes anything: HEAD, the line read as an intent, whether it is a plan, the goal it
- *  joins, and the goal words a plan is given. */
-type Read = Taken & { readonly plan: boolean; readonly intent: Intent; readonly on: OnGoal | null; readonly words: string; readonly owner: string | undefined };
+/** What a filing reads before it writes anything: HEAD, the line read as an intent, whether it is a plan, and the goal
+ *  it joins. */
+type Read = Taken & { readonly plan: boolean; readonly intent: Intent; readonly on: OnGoal | null };
 const readFor = async (o: Filing, typed: string, saidTyped: Said): Promise<Result<Read, string | Born>> => {
   const head = await beforeFiling(o, typed, saidTyped);
   return head.ok ? cards(head.value, () => readOn(o, head.value)) : head;
 };
 const readOn = (o: Filing, taken: Taken): Result<Read, string> => {
   const { input, said } = taken;
-  const { words, owner } = goalWords(input, said);
   // The chat's pieces are a goal: its card decides (A1).
   const plan = isPlan(said);
   const intent = intentOf(input, said);
   const on = goalFor(o, said, { planned: plan });
-  return on.ok ? ok({ ...taken, plan, intent, on: on.value, words, owner }) : on;
+  return on.ok ? ok({ ...taken, plan, intent, on: on.value }) : on;
 };
 
 /** The row it writes — a goal, a join, or a task — and, for a task, what follows its row: its setup. */
 const written = (o: Filing, r: Read): string | (() => Promise<string>) => {
   const { input, said } = r;
-  const goal = r.plan && said.plan !== undefined ? o.tasks.plan(goalBrief(r.words, said.spec), said.plan, r.owner, o.parentRequest) : null;
+  const goal = r.plan && said.plan !== undefined ? o.tasks.plan(goalBrief(input, said.spec), said.plan, said.owner, o.parentRequest) : null;
   if (goal !== null) return goal.ok ? goal.value.ack : goal.error;
   const line = briefLine(r.intent);
   return r.on === null ? fileAlone(o, { input, intent: r.intent, line, base: r.base, waits: said.waits === true, ...typedBy(input, said), ...(said.line === undefined ? {} : { sent: said.line }), ...(said.closes === undefined ? {} : { closes: said.closes }), ...(said.review === undefined ? {} : { review: said.review }) }) : onGoal(o, r.on, r.intent, said.dependsOn);

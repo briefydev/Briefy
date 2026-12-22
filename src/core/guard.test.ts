@@ -3,7 +3,7 @@
 // forbidden thing, because it compared *sorted* words — so a constraint and its own inversion were one key.
 import { describe, expect, it } from 'vitest';
 import { guarded } from './guard.js';
-import { compileIntent, type Intent } from './intent.js';
+import { structuredIntent, type Intent } from './intent.js';
 
 const intent = (over: Partial<Intent> = {}): Intent => ({ task: 'add a health endpoint', constraints: [], doneWhen: ['tests pass'], mode: 'implement', ...over });
 
@@ -15,7 +15,7 @@ describe('a rewrite may add and may never subtract', () => {
     // F-e68 ledger: run.ts + sets/e68.jsonl e68-restored (M16 16.2a).
     // Same compiled owner line, stripped constraints and replaced doneWhen; this case keeps
     // constraint inclusion, nonempty restoration and changed=true, making that eval probe duplicate.
-    const original = compileIntent('delegate: add a health endpoint\nConstraint: do not touch the fixtures\nDone when: ci is green');
+    const original = structuredIntent({ task: 'add a health endpoint', constraints: ['do not touch the fixtures'], doneWhen: ['ci is green'] });
     const held = guarded(original, { ...original, constraints: [], doneWhen: ['something else entirely'] });
     expect(held.intent.constraints).toContain('do not touch the fixtures');
     expect(held.restored.length).toBeGreaterThan(0);

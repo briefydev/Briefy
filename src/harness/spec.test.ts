@@ -11,7 +11,7 @@ import { landedTask } from '../memory/fixture.js';
 import { dismissFinding } from './dismiss.js';
 import { createCompiler } from './spec-expand.js';
 import { briefOf } from '../core/goal.js';
-import { briefLine, compileIntent, parseBriefLine } from '../core/intent.js';
+import { briefLine, compileIntent, parseBriefLine, structuredIntent } from '../core/intent.js';
 import { floorSpec, NOTES_ARE, parseSpec, readersBrief, readersSpec, renderSpec, reviewedSpec, splitSpec, withSpec, workerLine, type Spec } from './spec.js';
 import * as checks from './checks.js';
 import { reviewLineOf } from './review-session.js';
@@ -29,7 +29,7 @@ const TODO = 'add a todo app\nDone when: the change is committed on the task bra
 // These seven named cases replace the standalone HOPS loop; e68-restored goes to guard.test.ts's
 // "restores a constraint the rewrite dropped". No source row or negative is discarded.
 describe('E68 — a typed constraint survives every hop (M16 16.2a)', () => {
-  const brief = briefLine(compileIntent('delegate: add a health endpoint\nConstraint: do not touch the fixtures\nDone when: ci is green'));
+  const brief = briefLine(structuredIntent({ task: 'add a health endpoint', constraints: ['do not touch the fixtures'], doneWhen: ['ci is green'] }));
   const row = { id: '7', brief, base: 'abc123', branch: 'briefy/task-7' };
   const fix = (): string => fixLineOf(row, [{ path: 'src/health.ts', line: 3, severity: 'blocker', claim: 'no error path' }]);
   const conflict = (): string => fixBrief({ goalId: 'g1', taskId: row.id, branch: row.branch, files: ['src/health.ts'], intent: parseBriefLine(brief).task, was: brief });
