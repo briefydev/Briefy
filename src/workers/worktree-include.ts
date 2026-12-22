@@ -6,6 +6,7 @@
 import { constants, copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { nulPaths } from '../core/files.js';
 import { attempt, tryCatch } from '../core/result.js';
 import { daemonGit } from './daemon-git.js';
 import { addAtCut } from './ignored-aside.js';
@@ -13,15 +14,13 @@ import { jailWritten } from './jail-written.js';
 
 const INCLUDE = '.worktreeinclude';
 
-const listed = (out: string): readonly string[] => out.split('\0').filter((p) => p !== '');
-
 /** What `repo`'s `.worktreeinclude` names that `repo` ignores; none where it keeps no such file or git could not say. */
 const includedIn = async (repo: string): Promise<readonly string[]> => {
   const named = await daemonGit(repo, ['ls-files', '-z', '--others', '--ignored', `--exclude-from=${INCLUDE}`], { raw: true });
   if (!named.ok || named.value === '') return [];
   // `check-ignore` says nothing, and fails, where none of them is ignored.
   const ignored = await daemonGit(repo, ['check-ignore', '-z', '--stdin'], { raw: true, input: named.value });
-  return ignored.ok ? listed(ignored.value) : [];
+  return ignored.ok ? nulPaths(ignored.value) : [];
 };
 
 /** What `repo`'s `.worktreeinclude` names that `repo` ignores, copied into the checkout at `to` where it is not there
