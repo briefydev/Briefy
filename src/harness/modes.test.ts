@@ -69,7 +69,9 @@ describe('what only looks', () => {
     // Git's reading verbs too: a writing flag hidden by quotes or a backslash passed a list of them.
     const writesBySomeForm = ["sed -n 'w f' a", 'sort -uo f a', 'uniq a f', 'tree -o f', 'xxd -r a f', 'file -C -m a', 'find . -fprint f', 'rg --pre ./x y', 'ffprobe -report a.mp4',
       'printf -v PATH %s . ; cat notes', 'git log --oneline | head', 'git log -1 "--output=src/index.ts"', 'git diff \\--output=src/a.ts', 'git log --out""put=x'];
-    expect([...acts, ...writesBySomeForm].filter((c) => onlyLooks(shell(c)))).toEqual([]);
+    // A program by the name the shell looks up, exactly: to a system that tells cases apart, `Cat` is another program.
+    const otherNames = ['Cat notes', 'LS', '"cat" notes', '\\cat notes'];
+    expect([...acts, ...writesBySomeForm, ...otherNames].filter((c) => onlyLooks(shell(c)))).toEqual([]);
   });
 
   it('is plainly a look only where no program of it could write or run another', () => {

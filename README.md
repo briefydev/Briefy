@@ -162,9 +162,10 @@ local model on Ollama, or any OpenAI-compatible server (`/model add <name> <url>
 - **One machine.** One daemon and one SQLite file per machine. There is no shared team memory.
 - **One worker CLI's own process runs outside the sandbox.** It must read your login. Every command it starts is in
   the sandbox, and a hook holds its file tools to the same lines.
-- **Some chats run their own commands outside the sandbox.** The chat on your plan's own CLI and Briefy's own chat shell
-  (on an API key or a local model) run each command in the sandbox, and push with Briefy's git tool, on a card. The
-  chats on Codex, Cursor and Copilot run theirs as you, as in that CLI; a card comes first for one Briefy reads as
+- **Some chats run their own commands outside the sandbox.** The chat on your plan's own CLI, the Codex chat on
+  Briefy's ChatGPT plan or your OpenAI key, and Briefy's own chat shell (on an API key or a local model) run each
+  command in the sandbox, and push with Briefy's git tool, on a card. The chats on your own Codex login, Cursor and
+  Copilot run theirs as you, as in that CLI; a card comes first for one Briefy reads as
   publishing, spending, reading a secret or deleting past the project; on full-auto a secret is not read, and said so at
   once. On a machine with no sandbox every chat's commands run as you, read the same way. A task's `briefy outside` run
   is outside it too. [The guide](docs/guide.md#safety) says which.

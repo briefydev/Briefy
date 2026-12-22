@@ -17,15 +17,16 @@ import { LISTS_OURS, OWN_TOOLS_OFF } from './codex-alone.js';
 import { factsOf } from './catalog.js';
 import { codexBinary } from './cli-bins.js';
 import { capabilityOf } from './models.js';
-import { warmServer, type AppServer, type Notice } from './codex-app.js';
+import type { AppServer, Notice } from './codex-app.js';
+import type { Jailing } from './codex-jail.js';
+import { hostingFor, jailingOf, servedOf, toolsOf, type Hosting } from './codex-hosting.js';
 import { ABANDONED, NO_TOKENS, type Breakdown } from './codex-heard.js';
 import { relayed, watchAgents } from './codex-agents.js';
 import { codexHarness, HARNESS_SAID, harnessServers, KEPT_ON, MCP_LAYERS, serversOff, type CodexHarness } from './codex-own.js';
 import { frontFeaturesOff, onOwner, sealedConfig, untrusted, type Sealed } from './codex-sealed.js';
-import { serveTools, type McpHttp } from './mcp-http.js';
 import { failedEvent } from './stream.js';
 import { codexDynamicAnswer, codexDynamicSettings } from './codex-dynamic.js';
-import { fixedToolsRefusal, lastUserContent, lastUserImages, OWN_RUNS, type ChatRequest, type CliTurnOptions, type Dispatch, type Image, type ManagedTool, type OwnDoor, type Provider, type StreamEvent, type Usage } from './types.js';
+import { fixedToolsRefusal, lastUserContent, lastUserImages, type ChatRequest, type CliTurnOptions, type Dispatch, type Image, type ManagedTool, type OwnDoor, type Provider, type StreamEvent, type Usage } from './types.js';
 
 /** `tools` and `dispatch`: the front's own, served to the thread over MCP (`mcp-http.ts`) — none for a thread that
  *  only talks. `sealed`: the aside (B7) — no tool of ours, none of the CLI's, no MCP server of the person's. */
@@ -176,14 +177,6 @@ async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: Abort
   }
 }
 
-/** The front's own tools, where this thread hosts them, and the server they are served on. */
-type Hosting = { readonly tools: readonly ManagedTool[]; readonly dispatch: Dispatch; served: Promise<McpHttp> | null };
-const hostingFor = (opts: CodexOptions, tools: readonly ManagedTool[]): Hosting | null =>
-  opts.sealed !== true && opts.dispatch !== undefined && tools.length > 0 ? { tools, dispatch: opts.dispatch, served: null } : null;
-
-/** Briefy's tools a thread is given: none its own harness does itself (`OWN_RUNS`). */
-const toolsOf = (opts: CodexOptions): readonly ManagedTool[] => (opts.tools ?? []).filter((t) => opts.own === undefined || opts.sealed === true || !OWN_RUNS.has(t.name));
-
 const installedMcp = (opts: CodexOptions): boolean => opts.native?.mcp === true;
 const dynamicNative = (opts: CodexOptions): boolean => opts.native !== undefined && !installedMcp(opts);
 /** Tables merge recursively: the person's servers as the thread's harness runs them (`codex-own.ts`), and a random
@@ -215,10 +208,12 @@ const modelEffort = (opts: CodexOptions): string => zeroReasoning(opts.answersOn
 /** None for the login's own default where its model is not known here: it keeps its own. */
 const namedEffort = (opts: CodexOptions): string | undefined => (opts.model === null && opts.answersOn === undefined ? undefined : modelEffort(opts));
 
-/** What the thread is opened with: its instructions are the first request's prefix, as they were its first message. */
-const settingsOf = async (opts: CodexOptions, hosting: Hosting | null, req: ChatRequest, launch: Launch): Promise<Readonly<Record<string, unknown>>> => {
+/** What the thread is opened with: its instructions are the first request's prefix, as they were its first message, and
+ *  what it is `said` of where its commands run. */
+const settingsOf = async (opts: CodexOptions, hosting: Hosting | null, launch: Launch, o: { readonly req: ChatRequest; readonly said: readonly string[] }): Promise<Readonly<Record<string, unknown>>> => {
+  const { req } = o;
   if (dynamicNative(opts)) return codexDynamicSettings({ cwd: opts.cwd, prefix: req.prefix, tools: hosting?.tools ?? [], effort: namedEffort(opts), config: launch.config });
-  const mcp = hosting === null ? null : await (hosting.served ??= serveTools(hosting.tools, hosting.dispatch));
+  const mcp = await servedOf(hosting);
   // The token comes through the helper, never the config: the config is the CLI's command line (`mcp-http.ts`).
   const config = mcp === null ? launch.config : { features: launch.features, mcp_servers: { briefy: { url: mcp.url, http_headers_helper: mcp.headersHelper, tool_timeout_sec: TOOL_SECONDS, startup_timeout_sec: STARTUP_SECONDS, default_tools_approval_mode: 'approve' } } };
   const h = opts.own !== undefined && opts.sealed !== true ? HARNESSED : LOOKING;
@@ -226,7 +221,7 @@ const settingsOf = async (opts: CodexOptions, hosting: Hosting | null, req: Chat
     cwd: opts.cwd,
     sandbox: h.sandbox,
     approvalPolicy: h.approvalPolicy,
-    developerInstructions: [req.prefix, ...(hosting === null ? [] : [toolsSaid(hosting.tools)]), ...h.said].join('\n\n'),
+    developerInstructions: [req.prefix, ...(hosting === null ? [] : [toolsSaid(hosting.tools)]), ...h.said, ...o.said].join('\n\n'),
     // The repo's AGENTS.md is the prefix's to carry (`prefix-segments.ts` notes, task row 95), on every path alike:
     // codex read it a second time from `cwd` (measured 2026-10-08: its codeword answered; with 0, "NONE").
     config: { model_reasoning_effort: modelEffort(opts), web_search: h.webSearch, project_doc_max_bytes: 0, ...config },
@@ -273,29 +268,34 @@ const threadOf = (server: AppServer, answer: Settings, o: { readonly kept: boole
 const answererFor = (opts: CodexOptions, hosting: Hosting | null, harness: CodexHarness | null) =>
   dynamicNative(opts) && hosting !== null ? codexDynamicAnswer(hosting.tools, hosting.dispatch) : harness?.answer ?? null;
 
-type Opening = { readonly req: ChatRequest; readonly gone: Thread | null; readonly harness: CodexHarness | null; readonly connection?: AppServer; readonly ownerFile: string | undefined };
-const baseFor = async (opts: CodexOptions, hosting: Hosting | null, launch: Launch, o: Opening & { readonly connection: AppServer; readonly bridge: string }): Promise<Settings> =>
-  o.ownerFile === undefined ? o.gone?.settings ?? (await settingsOf(opts, hosting, o.req, launch)) : installedSettings(opts, o.req, { name: o.bridge, file: o.ownerFile }, o.connection);
-/** The thread, on this binary's warm process — a sealed one on its own (`codex-sealed.ts`): its asks answered by its own harness, where it runs in one. */
+/** `jailing`: the sandbox the process starts in, where the thread runs in one (`codex-jail.ts`). */
+type Opening = { readonly req: ChatRequest; readonly gone: Thread | null; readonly harness: CodexHarness | null; readonly connection?: AppServer; readonly ownerFile: string | undefined; readonly jailing: Jailing };
+const baseFor = async (opts: CodexOptions, hosting: Hosting | null, launch: Launch, o: Opening & { readonly connection: AppServer; readonly bridge: string; readonly said: readonly string[] }): Promise<Settings> =>
+  o.ownerFile === undefined ? o.gone?.settings ?? (await settingsOf(opts, hosting, launch, o)) : installedSettings(opts, o.req, { name: o.bridge, file: o.ownerFile }, o.connection);
+/** The thread, on this binary's warm process (in its sandbox, where it has one) — a sealed one on its own (`codex-sealed.ts`): its asks answered by its own harness, where it runs in one. */
 const openThread = async (opts: CodexOptions, hosting: Hosting | null, o: Opening): Promise<Result<Thread, string>> => {
   const launch = await launchOf(opts, o.connection); if (!launch.ok) return launch;
-  const server = o.connection === undefined ? await warmServer(launch.value.bin, launch.value.server) : ok(o.connection); if (!server.ok) return server;
-  const bridge = installedMcp(opts) ? (o.gone === null ? `briefy_${randomUUID().replaceAll('-', '')}` : o.gone.bridge) : ''; const base = await baseFor(opts, hosting, launch.value, { ...o, connection: server.value, bridge });
-  const { r, kept } = await begun(server.value, opts, { base, gone: o.gone });
-  const thread = r.ok ? threadOf(server.value, r.value, { kept, base, bridge, gone: installedMcp(opts) ? o.gone : null }) : r;
+  const started = await o.jailing.start(launch.value, o.connection); if (!started.ok) return started; const { server, said } = started.value;
+  const bridge = installedMcp(opts) ? (o.gone === null ? `briefy_${randomUUID().replaceAll('-', '')}` : o.gone.bridge) : ''; const base = await baseFor(opts, hosting, launch.value, { ...o, connection: server, bridge, said });
+  const { r, kept } = await begun(server, opts, { base, gone: o.gone });
+  const thread = r.ok ? threadOf(server, r.value, { kept, base, bridge, gone: installedMcp(opts) ? o.gone : null }) : r;
   const answerer = answererFor(opts, hosting, o.harness);
-  if (thread.ok && answerer !== null) thread.value.unasked = server.value.asks(thread.value.id, answerer);
+  if (thread.ok && answerer !== null) thread.value.unasked = server.asks(thread.value.id, answerer);
   return thread;
 };
 
 const currentThread = (kept: Thread | null, connection: AppServer | null, o: { readonly refresh: boolean }): Thread | null =>
   !o.refresh && kept?.server.alive() === true && (connection === null || kept.server === connection) ? kept : null;
 
+/** The door the thread's own harness reaches Briefy through, where it runs in one: never sealed, nor on a native profile. */
+const ownOf = (opts: CodexOptions): OwnDoor | null => (opts.sealed === true || dynamicNative(opts) ? null : opts.own ?? null);
+
 export const codexThreadProvider = (opts: CodexOptions): Provider => {
-  const sealed = opts.sealed === true;
-  const harness = !sealed && !dynamicNative(opts) && opts.own !== undefined ? codexHarness(opts.own, opts.cwd) : null;
-  const tools = harness === null ? opts.tools ?? [] : toolsOf(opts);
+  const own = ownOf(opts);
+  const tools = own === null ? opts.tools ?? [] : toolsOf(opts);
   const hosting = hostingFor(opts, tools);
+  const jailing = jailingOf(opts, hosting);
+  const harness = own === null ? null : codexHarness(own, opts.cwd, jailing.inside);
   let open: Promise<Result<Thread, string>> | null = null;
   const active: Active = { current: null };
   let last: Thread | null = null;
@@ -313,7 +313,7 @@ export const codexThreadProvider = (opts: CodexOptions): Provider => {
         if (!connection.ok) return connection;
         const current = currentThread(kept, connection.value, { refresh: ownerFile !== undefined });
         if (current !== null) return ok(current);
-        return await openThread(opts, hosting, { req, gone: kept, harness, ownerFile, ...(connection.value === null ? {} : { connection: connection.value }) });
+        return await openThread(opts, hosting, { req, gone: kept, harness, ownerFile, ...(connection.value === null ? {} : { connection: connection.value }), jailing });
       } catch (cause) {
         if (!installedMcp(opts)) throw cause;
         return err(toError(cause).message);
@@ -371,7 +371,7 @@ export const codexThreadProvider = (opts: CodexOptions): Provider => {
       // a turn asking for no tool ran with the CLI's own shell, plugins and MCP servers. None of those can be
       // taken off one turn, so it refuses before a word reaches the thread.
       // Sealed, it holds nothing, so a no-tools turn is what it is for.
-      const fixed = fixedToolsRefusal(req, sealed ? 'nothing' : 'tools');
+      const fixed = fixedToolsRefusal(req, opts.sealed === true ? 'nothing' : 'tools');
       if (fixed !== null) { yield { type: 'error', message: `codex-thread: ${fixed}` }; return; }
       if (mcp) { yield* installedTurn(req, signal); return; }
       if (opts.native !== undefined) {
@@ -396,6 +396,7 @@ export const codexThreadProvider = (opts: CodexOptions): Provider => {
       const thread = open === null ? null : await open;
       if (thread?.ok === true) { thread.value.unasked?.(); void thread.value.server.call('thread/unsubscribe', { threadId: thread.value.id }); }
       if (hosting !== null && hosting.served !== null) await (await hosting.served).close();
+      await jailing.close();
     },
   };
 };

@@ -2,10 +2,14 @@
 // publishes or sends, spends, reads a secret, deletes past the project, runs as the administrator, changes the
 // machine's settings, or acts on another machine. Read in code, before anything runs; a fetch, an app opened, a
 // screenshot and a script are ordinary work, and run. A line in Briefy's sandbox (`sandbox.ts`) — Briefy's own chat
-// shell's, the plan's own CLI's chat's — is not read for a publish: the code-host door refuses every write to a listed code
-// host at the request, whatever words made it, and any other site is a card that says a yes lets it write there. The
-// reading of a publish stays for a line that runs with neither: the shell of a chat on Codex, Cursor or Copilot, any
-// chat's on a machine with no sandbox, and a worker's where the sandbox is off, which full-auto parks unasked.
+// shell's, the plan's own CLI's chat's, the Codex chat's on a token Briefy holds — is not read for a publish: the
+// code-host door refuses every write to a listed code host at the request, whatever words made it, and any other site is
+// a card that says a yes lets it write there. The reading of a publish decides only where a line runs as the person with
+// neither, and is all that stands before a push there: the shell of a chat on your own Codex login, Cursor or Copilot,
+// whose CLI holds a sign-in a sandbox around it would hand to its commands; any chat's where the machine has no sandbox;
+// and a worker's where the sandbox is off, which a card asks or full-auto parks. It also keeps an "always" from covering
+// a line that publishes: a worker's run outside the sandbox (`permissions.ts byGrant`), and one inside it whose door is
+// off, held to that line alone (`runsLimited`).
 import { access } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, resolve } from 'node:path';

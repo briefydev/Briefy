@@ -101,7 +101,7 @@ export const createOwnDoor = (o: OwnDoorOptions): OwnDoor => {
       return call.kind === 'edit' ? edited(call, ctx) : (call.kind === 'read' ? skippedRead(call.path, ctx) : null) ?? dialled(ownTool(call, ctx.cwd), ctx);
     },
     asks: async (tool, _input, call) => !tool.startsWith('mcp__briefy__') && asksFirst(call, o.context()),
-    sandbox: () => sessionSandbox(o.context),
+    sandbox: (also) => sessionSandbox(o.context, also),
     forbid: (tool, _input, call) => (tool.startsWith('mcp__briefy__') || call === undefined ? null : ownRefusal(call, { remote: o.context().turnDoor === 'remote' })),
     seen: (id, call, shown) => {
       const ctx = o.context();

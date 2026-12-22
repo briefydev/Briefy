@@ -579,7 +579,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 - **Your MCP servers in the chat.** The chat on the Codex CLI you installed starts the MCP servers your own Codex
   config names, outside the sandbox as your CLI does. Each of their tool calls goes to Briefy's permission gate and its card
   first, as in the other chats, whatever approval your config gives that server or tool. The servers the folder's own
-  `.codex/config.toml` names stay off.
+  `.codex/config.toml` names stay off. The Codex chat on Briefy's ChatGPT plan or your OpenAI key starts them inside
+  its sandbox, with a worker's environment.
 - **Your logins, never Briefy's.** See [Your agents](#your-agents). Your own CLIs' login
   files are hidden inside the sandbox. A sign-in you make inside an agent's tab can stay in that agent's own home.
 - **Your home's dot-files are closed.** Every dot-file and dot-folder in your home is hidden from a worker, but package
@@ -603,9 +604,11 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   identity at all, `briefy <briefy@localhost>`. A repository that names its own identity is left as it is. The copy
   stays if you later change your global identity: `git config --local --unset user.name` and the same for `user.email`
   remove it.
-- **The chat's commands run in the sandbox.** On a chat with an API key or a local model (Briefy's own chat shell), and
-  on the chat on your plan's own CLI (its shell, and the hooks and servers it starts, through that CLI's own command
-  prefix), each command the chat runs is in the same sandbox as a worker's, in the project's folder: it can build, test,
+- **The chat's commands run in the sandbox.** On a chat with an API key or a local model (Briefy's own chat shell), on
+  the chat on your plan's own CLI (its shell, and the hooks and servers it starts, through that CLI's own command
+  prefix), and on the Codex chat on Briefy's ChatGPT plan or your OpenAI key (its whole Codex process, as a Codex worker
+  runs, with a Codex home of the chat's own: your `config.toml` copied in, no login, and its threads kept there rather
+  than in `~/.codex`), each command the chat runs is in the same sandbox as a worker's, in the project's folder: it can build, test,
   commit and write the project, your temp folders and package caches, and reach the web through the proxy on a worker's
   terms. A site off the list, a git host or registry of your own or an address by number among them, is a card, once a
   site in a turn; nothing reads what passes there, so the card says a yes lets the command write there too. A code
@@ -625,7 +628,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   On Linux (bubblewrap) the sandbox binds paths, not patterns, so it holds those lines another way: the git store is
   read-only, so the chat commits with its git tool and no repo a command makes below the project becomes a submodule
   of it; a folder that is no repo is read-only; that CLI's settings folder in the project is read-only whole, and its
-  `.mcp.json` where the folder has one; and a command has a network
+  `.mcp.json` where the folder has one; the Codex chat's process runs as you, outside the sandbox, since its model and
+  Briefy's tools are on your machine's localhost, which that network does not reach; and a command has a network
   of its own, so a server one command leaves running, or a database on your machine's localhost, is not reached from
   the next one (run such a command with `outside`). Where the machine has no sandbox (Windows, or `BRIEFY_JAIL=off`),
   a command runs as you, read as a signed-in CLI's are below, and its answer says it ran outside any sandbox. A line you
@@ -643,8 +647,10 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   nothing. Such credentials pasted into what you tell Briefy are hidden before your words reach a brief or a review.
   This is a reading of the command's text: a script can do what its line does not say, and a program written on the
   line runs as a script does. Never from a phone.
-- **A chat on Codex, Cursor or Copilot runs its own shell.** Its commands run as you, as in that CLI; Briefy reads each
-  one first and holds one that publishes, spends, reads a secret or deletes past the project for your card. That is a
+- **A chat on your own Codex login, Cursor or Copilot runs its own shell.** Their CLI holds your own sign-in, which a
+  sandbox around the whole process would hand to every command in it, so their commands run as you, as in that CLI;
+  Briefy reads each one first and holds one that publishes, spends, reads a secret or deletes past the project for
+  your card. That is a
   reading of the command's text, as above. On Cursor and Copilot the card comes only for the calls their CLI asks
   about; what it allows by itself, Briefy shows and does not hold.
 - **The chat does not wait on its workers.** It hands work out and ends its answer. On full-auto, once all the work it

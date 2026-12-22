@@ -23,7 +23,7 @@ import { jailedCommands } from '../workers/jail-prefix.js';
 import { deltaIn, linesIn } from './calling.js';
 import { ownCallOf, shownOf } from './claude-calls.js';
 import { CHECKED_WAIT_S, doneChecked } from './claude-checked.js';
-import { OWN_SHELLS, type OwnCall, type OwnDoor } from './types.js';
+import { OWN_SHELLS, whereCommandsRun, type OwnCall, type OwnDoor } from './types.js';
 
 /** The CLI's own tools the chat holds, by name, never its preset: a tool a newer CLI adds is not the chat's until it
  *  is read here (R23). Its helper agents and its watches are the chat's: each call of theirs passes the same door, and
@@ -47,10 +47,6 @@ const HARNESS = [
   'Your workers never read your memory folder: anything a worker must follow goes through your remember tool too.',
 ].join(' ');
 
-/** What the chat is told of where its commands run: in Briefy's sandbox, or as the person where this machine has none. */
-const SANDBOXED = 'Your Bash commands run in Briefy’s sandbox: they write this folder, its git store and temp, and nothing else of the user’s; the user’s logins and keys are hidden from them; code hosts and package registries take reads alone, with no login, so a push, a publish or a fetch of a private repo is refused there. Fetch, pull and push with your git tool, which asks the user and runs as them. A site off Briefy’s list asks the user first.';
-const unsandboxed = (why: string): string => `Your Bash commands run as the user, outside any sandbox: ${why}.`;
-
 /** **Every command the CLI starts, in Briefy's sandbox** (`workers/jail-prefix.ts`): its Bash and Monitor, its hooks, the
  *  servers it starts, through the CLI's own prefix, one caller on the proxy for the session, with a worker's environment.
  *  Measured on 2.1.355 against a stand-in API: a Bash and a Monitor call, a SessionStart and a PreToolUse hook and a
@@ -62,12 +58,12 @@ export type Shell = { readonly env: Readonly<Record<string, string>>; readonly s
 const sandboxed = (own: OwnDoor, state: Sandboxed) => async (): Promise<Shell> => {
   const box = await own.sandbox?.();
   if (box === undefined) return { env: {}, said: '' };
-  if (!box.ok) return { env: {}, said: unsandboxed(box.error) };
+  const said = whereCommandsRun(box, 'Your Bash commands');
+  if (!box.ok) return { env: {}, said };
   state.jailed = true;
   state.done = box.value.done;
-  const shut = box.value.shut === null ? '' : ` It keeps this folder read-only: ${box.value.shut}.`;
   // The CLI starts with the daemon's whole environment; its commands get a worker's, with the proxy over it.
-  return { env: jailedCommands(box.value.jail, `chat-${randomUUID()}`, { env: box.value.env, unset: unkeptOf() }), said: `${SANDBOXED}${shut}` };
+  return { env: jailedCommands(box.value.jail, `chat-${randomUUID()}`, { env: box.value.env, unset: unkeptOf() }), said };
 };
 /** A call as the door reads it: a command of the shell marked as run in the sandbox, where it is. */
 const callIn = (state: Sandboxed) => (tool: string, input: Readonly<Record<string, unknown>>): OwnCall => {

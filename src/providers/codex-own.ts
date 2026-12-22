@@ -1,7 +1,8 @@
 // **The chat's model in Codex's own harness** (task row 99): its own shell, its own file edits and the web, as its maker
 // runs them. The chat's thread asks of every call (`untrusted`) and each ask is answered here, on Briefy's dial
-// (`harness/own-door.ts`), so no sandbox stands behind that answer (2026-12-15: an allowed command then failed on the
-// network, or on a file outside the folder, where the same CLI in its own terminal would have run it).
+// (`harness/own-door.ts`). Codex's own sandbox stands behind none of it (2026-12-15: an allowed command then failed on
+// the network, or on a file outside the folder, where the same CLI in its own terminal would have run it); Briefy's
+// holds the whole process where this machine has one (`codex-jail.ts`).
 //
 // Measured on codex 0.160 (2026-10-08): under `untrusted` every command asks, `ls` and `cat` too, labelled by the CLI's
 // own reading of it (read, list, search, or unknown); a file change starts its item, with its paths, before it asks, and
@@ -31,10 +32,11 @@ export const HARNESS_SAID = 'You run inside Codex and use its tools.';
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 
-/** The calls a command is decided as: each read the CLI found in it where that is all it does, else the command. */
-const callsOf = (p: Readonly<Record<string, unknown>>): readonly OwnCall[] => {
+/** The calls a command is decided as: each read the CLI found in it where that is all it does, else the command —
+ *  `jailed` where the process runs in Briefy's sandbox (`codex-jail.ts`), whose door refuses a publish at the request. */
+const callsOf = (p: Readonly<Record<string, unknown>>, o: { readonly jailed: boolean }): readonly OwnCall[] => {
   const actions = actionsOf(p);
-  return onlyReads(actions) ? actions.map((a): OwnCall => ({ kind: 'read', path: pathOfAction(a) || '.' })) : [{ kind: 'shell', command: commandOf(p) }];
+  return onlyReads(actions) ? actions.map((a): OwnCall => ({ kind: 'read', path: pathOfAction(a) || '.' })) : [{ kind: 'shell', command: commandOf(p), ...(o.jailed ? { jailed: true } : {}) }];
 };
 
 /** Each call put to the dial, in order, each by the id its row is drawn under (task row 100: its card names it); the
@@ -139,7 +141,8 @@ export const serversOff = (read: McpLayers): Servers => off(namesIn(configsOf(re
 const SERVER_ASK = 'mcpServer/elicitation/request';
 const serverReply = (refused: string | null) => ({ action: refused === null ? 'accept' : 'decline', content: null, _meta: null });
 
-export const codexHarness = (own: OwnDoor, cwd: string): CodexHarness => {
+/** `jailed`: whether the thread's process runs in Briefy's sandbox, read at each ask. */
+export const codexHarness = (own: OwnDoor, cwd: string, jailed: () => boolean = () => false): CodexHarness => {
   /** Each file change's paths, by its item, from its start until its ask is answered. */
   const changes = new Map<string, readonly string[]>();
   const calls: ServerCalls = { started: new Map(), drawn: new Set() };
@@ -149,7 +152,7 @@ export const codexHarness = (own: OwnDoor, cwd: string): CodexHarness => {
     const item = text(p['itemId']);
     if (method === 'item/commandExecution/requestApproval') {
       if (p['kind'] !== undefined && p['kind'] !== 'command') return own.permit({ kind: 'other', name: 'stdin', input: { command: commandOf(p) } }, undefined, item);
-      return refusalOf(own, callsOf(p).map((call) => [call, item] as const));
+      return refusalOf(own, callsOf(p, { jailed: jailed() }).map((call) => [call, item] as const));
     }
     const paths = changes.get(item) ?? [];
     if (paths.length === 0) return 'Briefy could not read which file this changes';

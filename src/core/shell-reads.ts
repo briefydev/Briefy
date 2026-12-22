@@ -2,14 +2,15 @@
 // onlyLooks`), the judge's rule check (`modes.ts plainlyLooks`), the chat's undo copy (`tools/weighed.ts`) and the card a
 // worker's call raises (`workers/describe.ts`). A worker imports nothing of the harness, and a card that read a look
 // apart from the gate would say what the gate does not (R7).
-import { headOf, masked, oneSpaced, segmentsOf, stagesOf, UNREAD_PROGRAM, unwrapped, wordsOf } from './shell-line.js';
+import { masked, oneSpaced, segmentsOf, stagesOf, UNREAD_PROGRAM, unwrapped, wordsOf } from './shell-line.js';
 import { spliced } from './shell-scan.js';
 
-/** **Programs with no form that writes a file or runs another**, by what each can do. One that has such a form is no
- *  read whatever flags a line gives it, since a list of its writing flags misses some: `sed 'w f'`, `sort -o f`,
- *  `uniq in out`, `tree -o f`, `xxd -r`, `file -C`, `find -fprint`, `rg --pre`, `ffprobe -report`, `printf -v PATH`,
- *  and git, whose reading verbs write by `--output` and run a program by its config (`diff.external`, a textconv, the
- *  fsmonitor). `date` sets the clock only as the administrator, which asks on its own; `env` runs its arguments. */
+/** **Programs with no form that writes a file or runs another**, by what each can do, read off their manuals. One that
+ *  has such a form is no read whatever flags a line gives it, since a list of its writing flags misses some: `sed 'w f'`,
+ *  `sort -o f`, `uniq in out`, `tree -o f`, `xxd -r`, `file -C`, `find -fprint`, `rg --pre`, `ffprobe -report`,
+ *  `printf -v PATH`, and git, whose reading verbs write by `--output` and run a program by its config (`diff.external`,
+ *  a textconv, the fsmonitor). `date` sets the clock only as the administrator, which asks on its own; `diff -l` hands
+ *  its output to `pr` by that program's fixed path, which only prints; `env` runs its arguments. */
 const PLAIN_PROGRAMS: ReadonlySet<string> = new Set([
   'cat', 'head', 'tail', 'grep', 'wc', 'ls', 'stat', 'nl', 'cut', 'tr', 'comm', 'join', 'paste', 'column', 'strings', 'od',
   'hexdump', 'shasum', 'diff', 'jq', 'du', 'df', 'which', 'whereis', 'type', 'readlink', 'realpath', 'dirname', 'basename',
@@ -21,11 +22,10 @@ export const REDIRECT = /[<>]/u;
 /** One pipeline segment: a plain program by its bare name, with no variable set in front (`GIT_EXTERNAL_DIFF=… git diff`). */
 const plainSegment = (segment: string): boolean => {
   if (SETS_A_VARIABLE.test(segment)) return false;
-  const words = wordsOf(segment);
-  const head = headOf(words);
-  if (head === '') return true;
-  // By its bare name alone: `./cat` is a program of the worker's own making.
-  return !(words[0] ?? '').includes('/') && PLAIN_PROGRAMS.has(head);
+  const [program = ''] = wordsOf(segment);
+  // By its bare name alone, as the shell looks it up: `./cat` is a program of the worker's own making, and `Cat` or a
+  // quoted name is some other program to a system that tells cases apart.
+  return program === '' || PLAIN_PROGRAMS.has(program);
 };
 
 /** A stage whose program the line cannot read runs whatever that expands to, and is not provably anything.

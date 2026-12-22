@@ -9,7 +9,8 @@
 // what the plan's own CLI runs from the folder: its settings and its servers. Of Briefy's own home a line reads its logs alone.
 // A push or a publish the person allows runs outside the sandbox, as them, one line on their card (`shell.ts`), or
 // through the git tool. The chat on the plan's own CLI runs its commands here too, the whole session on one caller,
-// through that CLI's command prefix (`harness/own-door.ts`, `workers/jail-prefix.ts`).
+// through that CLI's command prefix (`harness/own-door.ts`, `workers/jail-prefix.ts`); the Codex chat on a token
+// Briefy holds runs its whole process here (`providers/codex-jail.ts`).
 import { lstat, readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -23,7 +24,7 @@ import { unguardedCodeHost } from '../workers/code-host-door.js';
 import { egressThrough } from '../workers/egress-link.js';
 import { onList, TUNNELS_PER_WORKER, type Egress, type EgressPolicy } from '../workers/egress.js';
 import { detectJailBackend, jailFor, ownLog, type JailBackend } from '../workers/jail.js';
-import type { OwnSandbox } from '../providers/types.js';
+import type { OwnSandbox, SandboxAlso } from '../providers/types.js';
 import { CONFIG_DIR, FOLDER_SERVERS, FOLDER_SETTINGS } from '../workers/own-config.js';
 import { gitIn } from '../workers/worktree.js';
 import type { ToolContext } from './types.js';
@@ -166,12 +167,25 @@ const ownHomeOf = async (root: string): Promise<{ readonly reads: readonly strin
   return { reads: names.value.map((name) => join(paths.home, name)).filter(ownLog), denied: within(own, folder) ? [paths.home] : [] };
 };
 
-/** **The sandbox for one line of the chat's**, or why there is none: no backend on this machine, or the sandbox turned
- *  off. `reach`: the line's card for a site off the list. */
-export const chatSandbox = async (cwd: string, reach: Reach): Promise<Result<Sandbox, string>> => {
+/** Why a harness that needs Briefy's ports cannot run whole in the sandbox here: bubblewrap gives a jail a loopback of
+ *  its own, and carries only the proxy into it (`workers/forward.ts`). */
+const NO_DOORS = 'this machine’s sandbox (bubblewrap) gives it a network of its own, where Briefy’s login forwarder and tool bridge cannot be reached';
+
+/** The backend a sandbox is drawn on, or why there is none for what it is asked to hold. */
+const backendFor = (also: Required<SandboxAlso>): Result<JailBackend, string> => {
   const backend = detectJailBackend();
   if (!backend.ok) return backend;
   if (backend.value === 'off') return err('Briefy’s sandbox is off on this machine (BRIEFY_JAIL=off)');
+  return backend.value === 'bwrap' && also.doors.length > 0 ? err(NO_DOORS) : backend;
+};
+const NOTHING_ELSE: Required<SandboxAlso> = { vendor: [], doors: [], reads: [], programs: [] };
+
+/** **The sandbox for one line of the chat's**, or why there is none: no backend on this machine, or the sandbox turned
+ *  off. `reach`: the line's card for a site off the list. `given`: what a harness run in it whole needs there. */
+export const chatSandbox = async (cwd: string, reach: Reach, given: SandboxAlso = {}): Promise<Result<Sandbox, string>> => {
+  const also = { ...NOTHING_ELSE, ...given };
+  const backend = backendFor(also);
+  if (!backend.ok) return backend;
   const { root, stores, guarded, hooks, unwritten, shut } = await placesOf(cwd, backend.value);
   const egress = chatProxy();
   const port = (await egress.listening?.()) ?? egress.port();
@@ -179,11 +193,12 @@ export const chatSandbox = async (cwd: string, reach: Reach): Promise<Result<San
   const say = cliSay([cwd, root], backend.value);
   const caches = toolCaches();
   const jail = jailFor({
-    backend: backend.value, worktree: root, home: homedir(), vendor: [], denied: own.denied,
-    writable: [...stores, ...caches], guarded: [...guarded, ...say.guarded], blanks: [...hooks, ...say.blanks], reads: own.reads, unwritten,
+    backend: backend.value, worktree: root, home: homedir(), vendor: also.vendor, denied: own.denied,
+    writable: [...stores, ...caches], guarded: [...guarded, ...say.guarded], blanks: [...hooks, ...say.blanks], reads: [...own.reads, ...also.reads], unwritten,
     ...(shut === null ? {} : { readOnly: { root, writable: caches.filter((cache) => within(cache, root)) } }),
-    // The proxy is its one way out, and of Briefy's own ports the only one it reaches.
-    net: 'proxied', proxy: port, doors: [port],
+    ...(also.programs.length === 0 ? {} : { shared: also.programs }),
+    // The proxy is its one way out, and of Briefy's own ports the only one it reaches but those a harness needs.
+    net: 'proxied', proxy: port, doors: [port, ...also.doors],
   });
   callers += 1;
   const caller = `chat-${String(callers)}`;
@@ -194,4 +209,4 @@ export const chatSandbox = async (cwd: string, reach: Reach): Promise<Result<San
 
 /** **The sandbox a harness's own commands run in for its whole session** (`harness/own-door.ts`): one caller on the proxy
  *  until `done`, and a card for a site asked in the turn that reaches it. */
-export const sessionSandbox = (context: () => ToolContext): Promise<Result<Sandbox, string>> => chatSandbox(context().cwd, siteCards(context, 'A command the chat runs'));
+export const sessionSandbox = (context: () => ToolContext, also?: SandboxAlso): Promise<Result<Sandbox, string>> => chatSandbox(context().cwd, siteCards(context, 'A command the chat runs'), also);
