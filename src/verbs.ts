@@ -84,7 +84,7 @@ export const HELP = [
   'briefy browser do "<goal>" [url]   from inside a task: a goal on the paired Chrome; also check "<claim>" [url], read <url>',
   'briefy browser act --stdio    inside a task, keep one process open for browser actions. Send one JSON action per line and read its JSON reply.',
   'briefy device do "<goal>" [app]    from inside a task: a goal in an app on the booted simulator or emulator; also check "<claim>" [app], read [app]',
-  'briefy outside "<command>"    from inside a task: one command outside the sandbox, in the task’s folder, once you allow it, on full-auto too — for a tool that refuses to run in the sandbox',
+  'briefy outside "<command>"    from inside a task: one command outside the sandbox, in a copy of the task’s folder, once you allow it, on full-auto too — for a tool that refuses to run in the sandbox',
   'briefy install    keep the daemon alive with launchd (macOS) or systemd --user (Linux) · briefy uninstall',
   'briefy lid on [--battery] | off | status   keep work running with the lid closed (macOS, one admin prompt): on the charger only, or on battery too; sleep comes back within 30 s of the work ending, on low battery or when hot',
   'briefy daemon     run the daemon here, in the foreground — what the client and the supervisors start',

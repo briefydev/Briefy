@@ -86,13 +86,14 @@ const resolvedAt = (path: string): string | null => {
 
 /** More links than any kernel follows in one path (macOS 32, Linux 40), and more names and letters than one can hold: past any the
  *  walk ends, at once and nowhere, as the kernel's own open does. */
-const MOST = { links: 64, names: 4096, chars: 16_384 } as const;
+export const MOST = { links: 64, names: 4096, chars: 16_384 } as const;
 /** Where a link points, or null where there is none. */
 const linkAt = (path: string): string | null => {
   const read = attempt(() => readlinkSync(path));
   return read.ok ? read.value : null;
 };
-const namesOf = (path: string): string[] => path.split(sep).filter((name) => name !== '' && name !== '.').reverse();
+/** A path's names as a walk takes them, the next one last. */
+export const namesOf = (path: string): string[] => path.split(sep).filter((name) => name !== '' && name !== '.').reverse();
 /** One walk of a path that is not all there, name by name as the kernel walks it, so `..` after a link leaves the place the
  *  link led to: where it ends, and each link it went through. Null past `MOST`. */
 const walked = (path: string): { readonly at: string; readonly through: readonly string[] } | null => {

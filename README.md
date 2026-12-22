@@ -97,7 +97,7 @@ want first. [The guide](docs/guide.md#uninstall) covers `briefy lid off`, the br
    OS sandbox: seatbelt on macOS, bubblewrap on Linux. Its commands reach the web only through Briefy's proxy, which
    passes model APIs, package registries, git hosts, and hosts you allow. A tool that refuses to run in any sandbox
    (SwiftPM, Bazel) runs one command outside it with `briefy outside`, once you allow it, on
-   full-auto too.
+   full-auto too, in a copy of the task's folder made when you were asked.
 4. **Check.** Briefy runs exactly the test, lint and typecheck commands `.briefy.json` declares, and guesses none.
    Where your repository declares none, the agent may declare them on its branch, and `/checks ci` has it write them.
    `/checks` shows them. A check the task's own branch declares is run and shown as the task's own, and gates nothing

@@ -18,7 +18,7 @@ import { answerOf, type Answer } from '../workers/filter.js';
 
 const REF: WorkerRef = { workerId: 'w1', taskId: '7', mode: 'implement' };
 const shell = (command: string): PermissionRequest => describePermission('Bash', { command }, '/w/slot-1');
-const outside = (command: string): PermissionRequest => outsideRequest(command, '/w/slot-1');
+const outside = (command: string): PermissionRequest => outsideRequest(command, '/w/slot-1', '/copy');
 const SWIFT = outside('swift build'), PUSH = outside('git push origin briefy/t7');
 /** A press the browser layer says changes the world, at a site of somebody's. */
 const PRESS: PermissionRequest = { tool: 'mcp__briefy__browser_act', input: { url: 'https://feeds.example.com/x' }, what: 'click "Publish"', blastRadius: worldChangeReach('https://feeds.example.com'), reversible: false };
