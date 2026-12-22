@@ -2,7 +2,8 @@
 // task's branch with no card (`head.ts advanceBranch`), so the commits are read where they would leave for the person's
 // branch or a remote.
 import { randomUUID } from 'node:crypto';
-import { err, type Result } from '../core/result.js';
+import { log } from '../core/log.js';
+import { err, ok, type Result } from '../core/result.js';
 import { holdingSecret } from '../core/secrets.js';
 import { secretsKnown } from '../providers/keys.js';
 
@@ -18,7 +19,10 @@ const LOG = [
   '--src-prefix=a/', '--dst-prefix=b/', '--diff-merges=remerge',
 ];
 const markOf = (): { readonly format: string; readonly split: string } => { const id = randomUUID(); return { format: `--format=%x00${id}%x00%h%x00${id}%x00%B%x00${id}%x00`, split: `\0${id}\0` }; };
-const NEW_SIDE = '+++ b/';
+const NEW_SIDE = 'b/';
+/** The file a `+++` header names: past git's `b/`, or as git quoted it where the name holds a quote, a backslash or a
+ *  control character. Every header names one, so no file's added lines go unread whatever it is called. */
+const newSideOf = (header: string): string => { const name = header.slice('+++ '.length); return name.startsWith(NEW_SIDE) ? name.slice(NEW_SIDE.length) : name; };
 
 /** Where a patch is read: the file whose new side the lines go to, and whether inside a hunk, where a line always starts
  *  with its sign, so a header (`diff`, `+++`) is only ever read outside one. */
@@ -26,7 +30,7 @@ type Reading = { readonly path: string | null; readonly inHunk: boolean };
 const OUTSIDE: Reading = { path: null, inHunk: false };
 const nextOf = (at: Reading, line: string): Reading => {
   if (line.startsWith('diff ')) return OUTSIDE;
-  if (!at.inHunk && line.startsWith('+++ ')) return { path: line.startsWith(NEW_SIDE) ? line.slice(NEW_SIDE.length) : null, inHunk: false };
+  if (!at.inHunk && line.startsWith('+++ ')) return { path: newSideOf(line), inHunk: false };
   return line.startsWith('@@') ? { ...at, inHunk: true } : at;
 };
 
@@ -64,9 +68,35 @@ export const secretLanding = async (git: Git, repo: string, range: readonly stri
   return held.length === 0 ? null : `${held.join(', ')} ${held.length === 1 ? 'holds' : 'hold'} a secret Briefy knows or a credential in its vendor’s format — take it out of the commits, or land them yourself`;
 };
 
-/** Pushes `sha` to `branch` on `remote` once what it would publish, past every remote branch already fetched, holds no
- *  secret (`secretLanding`); else why not. */
-export const pushChecked = async (git: Git, cwd: string, o: { readonly remote: string; readonly sha: string; readonly branch: string }): Promise<Result<string, string>> => {
-  const secret = await secretLanding(git, cwd, [o.sha, '--not', '--remotes']);
-  return secret === null ? git(cwd, ['push', o.remote, `${o.sha}:refs/heads/${o.branch}`]) : err(secret);
+/** The commits each branch of `remote` is at, as the remote says itself. `refs/remotes` is no record of that: any fetch
+ *  writes it, a worker's own included. */
+const remoteHeads = async (git: Git, cwd: string, remote: string): Promise<Result<readonly string[], string>> => {
+  const listed = await git(cwd, ['ls-remote', '--heads', '--', remote]);
+  return listed.ok ? ok([...new Set(listed.value.split('\n').map((l) => l.split('\t')[0] ?? '').filter((sha) => sha !== ''))]) : listed;
+};
+
+/** Those of `heads` this repo lacks, fetched as objects alone: a fetch by commit writes no ref. Where the fetch fails,
+ *  the history under them is read as new, which can only read more. */
+const fetchedMissing = async (git: Git, cwd: string, remote: string, heads: readonly string[]): Promise<void> => {
+  const here = await git(cwd, ['rev-list', '--no-walk', '--ignore-missing', ...heads]);
+  const present = new Set(here.ok ? here.value.split('\n') : []), missing = heads.filter((h) => !present.has(h));
+  if (missing.length === 0) return;
+  const fetched = await git(cwd, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--', remote, ...missing]);
+  if (!fetched.ok) log(`${String(missing.length)} branch tips of ${remote} could not be fetched, so the history under them is read for secrets as new: ${fetched.error}`);
+};
+
+/** **Why pushing `tips` to `remote` must not go**: what they hold past every branch the remote has now holds a secret
+ *  (`secretLanding`). Null where nothing does. */
+export const secretPushing = async (git: Git, cwd: string, remote: string, tips: readonly string[]): Promise<string | null> => {
+  const heads = await remoteHeads(git, cwd, remote);
+  if (!heads.ok) return `what it would publish could not be read for secrets: ${remote} did not list its branches: ${heads.error.trim()}`;
+  await fetchedMissing(git, cwd, remote, heads.value);
+  return secretLanding(git, cwd, ['--ignore-missing', ...tips, '--not', ...heads.value]);
+};
+
+/** Pushes `sha` to `branch` on `remote`, over what is there where `force`, once what it would publish holds no secret
+ *  (`secretPushing`); else why not. */
+export const pushChecked = async (git: Git, cwd: string, o: { readonly remote: string; readonly sha: string; readonly branch: string; readonly force?: boolean }): Promise<Result<string, string>> => {
+  const secret = await secretPushing(git, cwd, o.remote, [o.sha]);
+  return secret === null ? git(cwd, ['push', ...(o.force === true ? ['--force'] : []), o.remote, `${o.sha}:refs/heads/${o.branch}`]) : err(secret);
 };

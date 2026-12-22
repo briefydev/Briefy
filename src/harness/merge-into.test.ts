@@ -303,6 +303,16 @@ describe('the merge queue (root-fix step 1)', () => {
     }
   });
 
+  // The queue's push publishes everything origin lacks, your own branch's unpushed commits too: all of it is read.
+  it('sends nothing to the queue that would publish a secret Briefy knows past what origin holds', async () => {
+    const r = await queued(), value = 'kept-out-fixture-value-0123456789';
+    writeFileSync(join(r.repo, 'notes.txt'), `${value}\n`);
+    commitAll(r.repo, 'note the value on main');
+    useKeptOut([{ said: 'the value of DB_PASSWORD', value }]);
+    onTestFinished(() => { useKeptOut([]); });
+    expect([said(await mergeTask(r.deps, r.repo, r.id)), onOrigin(r.repo, r.ref)]).toEqual([expect.stringMatching(/did not reach the merge queue: notes\.txt in [0-9a-f]+ holds a secret Briefy knows/u), '']);
+  });
+
   // Speed build 4 (2026-10-27): the gate on the trial merge ran the checks the queue's full run runs again — a /merge p90 of
   // 10.6 min, and its only reds that day were timeouts. A merge the queue takes runs none of the repo's declared checks here.
   it('queues a branch without running a declared check', async () => {

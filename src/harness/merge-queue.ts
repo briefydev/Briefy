@@ -3,14 +3,14 @@
 // With the repo's queue on (`git config briefy.queue on`), a merge into origin's default branch is made and held to the
 // repo's gate as ever (`merge-into.ts`) — and then, instead of moving the branch, its commit goes to the queue as
 // `queue/<work>` on origin. Main moves to it only once the whole suite passed on main with it (GitHub's merge queue). The
-// row stays `done` until then: the queue's own `/merge` finds the commit in main and lands the row, your checkout moved up
-// to main, fast-forward — or finds it sent back, and says so, as a red gate leaves a task today.
+// row stays `done` until then: the queue's own `/merge` lands it once main has the commit, or says it was sent back.
 import { sentBackWhy } from './queue-out.js';
 import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { waitFor } from '../core/wait.js';
 import type { Store } from '../memory/store.js';
 import { defaultBranch } from '../workers/daemon-git.js';
+import { pushChecked } from '../workers/landed-secrets.js';
 import { landedLine, said } from './merge-after.js';
 
 type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
@@ -40,10 +40,10 @@ export const queueOn = async (git: Git, repo: string): Promise<boolean> => {
 /** Whether a merge onto `onto` goes through the queue: the repo's queue on, and `onto` origin's default branch. */
 export const viaQueue = async (git: Git, repo: string, onto: string): Promise<boolean> => (await queueOn(git, repo)) && onto === (await defaultBranch(repo));
 
-/** The merge's commit into the queue, in place of an older entry of the same work. The repo's own pre-push hook runs on
- *  it, and starts the runner. */
+/** The merge's commit into the queue, in place of an older entry, once what it publishes holds no secret. The repo's own
+ *  pre-push hook runs on it, and starts the runner. */
 export const toQueue = async (git: Git, repo: string, o: { readonly label: string; readonly ref: string; readonly sha: string }): Promise<Result<string, string>> => {
-  const pushed = await git(repo, ['push', '--force', 'origin', `${o.sha}:refs/heads/${o.ref}`]);
+  const pushed = await pushChecked(git, repo, { remote: 'origin', sha: o.sha, branch: o.ref, force: true });
   return pushed.ok ? ok('') : err(`${o.label} did not reach the merge queue: ${pushed.error.trim()}; nothing landed`);
 };
 

@@ -43,6 +43,9 @@ const NO = 'n';
 export const OFF = 'declined on the card: git is not set up and nothing changed — chat works; tasks stay off in this folder until it is a repo, and /init offers again, any time';
 
 const NAMED_SKIPS = 3;
+const unreadIn = (what: Inspection): number => what.unread?.length ?? 0;
+/** The ⚠ card's cases, which stand on every dial: a secret, or a file too large to read for one, would be committed. */
+const warns = (what: Inspection): boolean => what.risky.length > 0 || unreadIn(what) > 0;
 /** How much of the card's one line a folder's name may take before it is trimmed to its last two segments. */
 const PATH_CHARS = 40;
 
@@ -101,6 +104,7 @@ const question = (where: string, what: Inspection, state: FolderState, why: Why 
   // none — naming a key that does nothing is the `git init here?` defect over again (R20 review). The answer
   // to a secret that would still be committed is to say so plainly and let them decline.
   if (what.risky.length > 0) return `⚠ ${plural(what.risky.length, 'secret')} in ${where} would be committed — ${what.risky.join(', ')}. add ${what.risky.length === 1 ? 'it' : 'them'} to a .gitignore first, or set up the safety net as it is?`;
+  if (unreadIn(what) > 0) return `⚠ ${plural(unreadIn(what), 'file')} in ${where} ${unreadIn(what) === 1 ? 'is' : 'are'} too large to read for secrets in time and would be committed unread, the largest: ${(what.unread ?? []).slice(0, NAMED_SKIPS).join(', ')}. set up the safety net as it is?`;
   // The question names the reason it was raised: work about to go to workers, or git asked for itself (`/init`, the
   // chat's own `git init` for "commit this"), where no worker is coming and "workers are about to" was untrue.
   if (why === 'git') return state === 'unborn' ? `${where} has no commits yet — make the first commit of what is here?` : `set up git in ${where}, so its work is saved and can be undone?`;
@@ -323,16 +327,14 @@ export const createOffer = (d: OfferDeps): SharedOffer => {
 
   const raise = async (folder: string, by: Asked): Promise<Result<Raised, string>> => {
     if (by.anew === true) return projects.anew(folder, by);
-    // A folder that is already a repo has nothing to be asked, and saying so is not a failure. A folder git could
-    // not answer about is not asked about either: "set it up" over a project git was merely slow on is the one
-    // card that must never go up (R20 review, row 4).
+    // A repo has nothing to be asked, and saying so is no failure. Nor is a folder git could not answer about:
+    // "set it up" over a project git was merely slow on is the one card that must never go up.
     const asked = await d.stateOf(folder);
     if (!asked.ok) return asked;
     const state = asked.value;
     if (state === 'repo') return settledNow(ok(''));
     // The cheap guard first: the walk that answers the size cap is the expensive thing the cap exists to avoid,
     // and the probe below is more expensive still. Neither runs for a folder that can never be offered.
-    //
     // The **place** half of the refusal has already been answered, at the pick (`createPrepare`) — a folder in
     // home or on a whole disk is never added at all. What is left here is the **shape** half: a folder holding
     // repos of its own, and a folder holding more than the cap. Both are fine to be in and only wrong to
@@ -357,7 +359,7 @@ export const createOffer = (d: OfferDeps): SharedOffer => {
     // full-auto as asked for — the folder is set up on the line and the line says so; everywhere else the card. One
     // exception on every dial: a secret the ignore file would not keep out is the one thing nobody may commit for you
     // (bugs.md row 4), so the ⚠ card stands whatever the dial says.
-    const risky = what.risky.length > 0;
+    const risky = warns(what);
     const unasked = risky ? null : await unaskedFor(folder, { state, what, nobody: by.nobody === true, by });
     if (unasked !== null) return unasked;
     const card = cardFor(shorten(folder, d.home), what, state, by.why);

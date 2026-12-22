@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ok } from '../core/result.js';
 import { seedStore } from '../memory/fixture.js';
 import { askedRow, replying } from '../providers/answers-fixture.js';
+import type { StreamEvent } from '../providers/types.js';
 import { tempDir } from './fixture.js';
 import { keptOutOf } from './kept-out.js';
 
@@ -77,5 +78,18 @@ describe('which environment variables hold a secret, asked of the chat model by 
     kept.chatIs(next.c);
     await vi.waitFor(() => { expect(said).toHaveLength(1); });
     expect([keys.secretsHidden(`${GOPROXY} ${TOKEN}`), next.asked]).toEqual([`${GOPROXY} [secret hidden]`, [expect.anything()]]);
+  });
+
+  it('asks again at the next chance where the question failed, and says why the values stay secrets', async () => {
+    const { kept, keys, said } = await judging();
+    await kept.learnKeptOut(SHELL);
+    const events: StreamEvent[] = [{ type: 'error', message: 'the network is down' }], chat = askedRow('openai-api:m', events);
+    kept.chatIs(chat.c);
+    await vi.waitFor(() => { expect(said.map((line) => line.includes('the network is down'))).toEqual([true]); });
+    expect([said[0]?.includes('2 environment variables'), keys.secretsHidden(`${GOPROXY} ${TOKEN}`)]).toEqual([true, '[secret hidden] [secret hidden]']);
+    events.splice(0, events.length, ...replying('{"GOPROXY": false, "DEPLOY_TOKEN": true}'));
+    expect(await kept.takeShellEnv(SHELL)).toEqual(ok(0));
+    await vi.waitFor(() => { expect(said).toHaveLength(2); });
+    expect([keys.secretsHidden(`${GOPROXY} ${TOKEN}`), chat.asked.length]).toEqual([`${GOPROXY} [secret hidden]`, 2]);
   });
 });

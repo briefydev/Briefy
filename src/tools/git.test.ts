@@ -14,6 +14,7 @@ import { checkoutLine } from '../harness/checkout-now.js';
 import * as worktree from '../workers/worktree.js';
 import * as snapshots from '../harness/snapshot.js';
 import { err, ok } from '../core/result.js';
+import { useKeptOut } from '../core/secrets.js';
 import type { Gh } from '../harness/gh.js';
 import { tempDir, tempRepo } from '../workers/fixture.js';
 import { submoduled } from '../workers/submodule-fixture.js';
@@ -154,6 +155,36 @@ describe('a submodule shown inline', () => {
     }
     for (const args of [['diff'], ['diff', 'HEAD'], ['show', 'HEAD'], ['log', '-p', '-1']]) expect((await git.invoke({ args }, c)).ok, args.join(' ')).toBe(true);
     expect(existsSync(marker)).toBe(false);
+  });
+});
+
+// What a push would publish is read for secrets first, however the line names it: past what the remote itself says it
+// has, never what refs/remotes says (`push-secrets.ts`).
+describe('a push that would publish a secret', () => {
+  it('does not go, alone or at the end of a batch, and a clean one does', async () => {
+    const { repo, origin } = await withOrigin(), value = 'kept-out-fixture-value-0123456789';
+    const branches = (): string => execFileSync('git', ['-C', origin, 'branch', '--format=%(refname:short)'], { encoding: 'utf8' }).trim();
+    useKeptOut([{ said: 'the value of DB_PASSWORD', value }]);
+    try {
+      const c = toolCtx(repo);
+      execFileSync('git', ['-C', repo, 'push', '-q', 'origin', 'HEAD:main']);
+      execFileSync('git', ['-C', repo, 'switch', '-q', '-c', 'feat']);
+      await writeFile(join(repo, 'config.yml'), `password: ${value}\n`);
+      execFileSync('git', ['-C', repo, 'add', 'config.yml']);
+      execFileSync('git', ['-C', repo, 'commit', '-q', '-m', 'Wire the config']);
+      execFileSync('git', ['-C', repo, 'update-ref', 'refs/remotes/origin/feat', 'HEAD']);
+      for (const input of [{ args: ['push', '-q', 'origin', 'feat'] }, { args: ['status'], then: [['push', 'origin', 'HEAD:refs/heads/other']] }]) {
+        const r = await git.invoke(input, c);
+        expect(r.ok && String(r.value), JSON.stringify(input)).toContain('not pushed: config.yml in');
+      }
+      expect(branches()).toBe('main');
+      execFileSync('git', ['-C', repo, 'switch', '-q', '-c', 'clean', 'main']);
+      await writeFile(join(repo, 'b.txt'), 'b\n');
+      execFileSync('git', ['-C', repo, 'add', 'b.txt']);
+      execFileSync('git', ['-C', repo, 'commit', '-q', '-m', 'Add b']);
+      const r = await git.invoke({ args: ['push', 'origin', 'clean'] }, c);
+      expect([r.ok && String(r.value).includes('not pushed'), branches()]).toEqual([false, 'clean\nmain']);
+    } finally { useKeptOut([]); }
   });
 });
 

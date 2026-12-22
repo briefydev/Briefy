@@ -1,9 +1,10 @@
 import { afterEach, describe, expect } from 'vitest';
 import { git } from '../core/git-output.js';
 import { useKeptOut } from '../core/secrets.js';
-import { commitFiles, fixtureRepo, gitIn, headSha } from './fixture.js';
+import { join } from 'node:path';
+import { commitFiles, fixtureRepo, gitIn, headSha, tempDir } from './fixture.js';
 import { onHost } from './jail-fixture.js';
-import { secretLanding } from './landed-secrets.js';
+import { pushChecked, secretLanding } from './landed-secrets.js';
 
 const VALUE = 'kept-out-fixture-value-0123456789', TOKEN = `ghp_${'c'.repeat(36)}`;
 const HELD = 'a secret Briefy knows or a credential in its vendor’s format — take it out of the commits, or land them yourself';
@@ -36,6 +37,12 @@ describe('what a landing would add', () => {
     expect(await secretLanding(git, repo, [`${base}..HEAD`])).toBe(`blob.bin in ${short(repo)} holds ${HELD}`);
   });
 
+  onHost('reads a file whose name git quotes in the patch', async () => {
+    const { repo, base } = await knowing('DB_PASSWORD', { 'a.txt': 'a\n' });
+    await commitFiles(repo, { 'a"b.txt': `${VALUE}\n`, 'tab\there.txt': `${VALUE}\n` }, 'Add two oddly named files');
+    expect(await secretLanding(git, repo, [`${base}..HEAD`])).toBe(`"b/a\\"b.txt" in ${short(repo)}, "b/tab\\there.txt" in ${short(repo)} hold ${HELD}`);
+  });
+
   onHost('reads only what the range adds: a value already there, and its removal, land', async () => {
     const { repo, base } = await knowing('GOPROXY', { 'Makefile': `GOPROXY=${VALUE}\nall:\n\techo a\n` });
     await commitFiles(repo, { 'Makefile': `GOPROXY=${VALUE}\nall:\n\techo b\n` }, 'Echo b');
@@ -57,5 +64,22 @@ describe('what a landing would add', () => {
   onHost('says why where git cannot show the range', async () => {
     const repo = await fixtureRepo({ 'a.txt': 'a\n' }, 'base');
     expect(await secretLanding(git, repo, ['no-such-ref..HEAD'])).toMatch(/^what it would land could not be read for secrets: /u);
+  });
+});
+
+// A push leaves out only what the remote says it has: `refs/remotes` is written by any fetch, a worker's own included.
+describe('what a push would publish', () => {
+  onHost('reads every commit past the remote’s own branches, whatever refs/remotes says, and pushes only what holds none', async () => {
+    const { repo, base } = await knowing('DB_PASSWORD', { 'a.txt': 'a\n' });
+    const remote = join(await tempDir(), 'remote.git');
+    gitIn(repo, ['init', '-q', '--bare', remote]);
+    gitIn(repo, ['remote', 'add', 'origin', remote]);
+    gitIn(repo, ['push', '-q', 'origin', `${base}:refs/heads/main`]);
+    await commitFiles(repo, { 'config.yml': 'password: from-the-environment\n' }, 'Read it from the environment');
+    expect((await pushChecked(git, repo, { remote: 'origin', sha: headSha(repo), branch: 'feat' })).ok).toBe(true);
+    await commitFiles(repo, { 'config.yml': `password: ${VALUE}\n` }, 'Wire the config');
+    gitIn(repo, ['update-ref', 'refs/remotes/origin/decoy', 'HEAD']);
+    const pushed = await pushChecked(git, repo, { remote: 'origin', sha: headSha(repo), branch: 'feat' });
+    expect([pushed, gitIn(remote, ['rev-parse', 'feat'])]).toEqual([{ ok: false, error: `config.yml in ${short(repo)} holds ${HELD}` }, gitIn(repo, ['rev-parse', 'HEAD~1'])]);
   });
 });

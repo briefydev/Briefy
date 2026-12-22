@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { INIT } from '../core/budgets.js';
 import { ignoreFor, MANIFEST_NAMES } from '../core/ignore.js';
-import { BULK_DIRS, riskOf, secretFiles } from '../core/secrets.js';
+import { BULK_DIRS, riskOf, secretFiles, withinBudget } from '../core/secrets.js';
 import { secretsKnown } from '../providers/keys.js';
 import { tryCatch } from '../core/result.js';
 import { walkFiles } from '../core/walk.js';
@@ -44,6 +44,8 @@ export type Inspection = {
   /** Secrets that would be committed **anyway**: the ignore file did not match them. Rare and the loud case —
    *  everything else on this card is reassurance, and this is the one line that is not. */
   readonly risky: readonly string[];
+  /** Files it would take that were too large to read for secrets in time (`INIT.secretReadBytes`): never committed unasked. */
+  readonly unread?: readonly string[];
   /** Repositories inside this folder. Any at all and the offer is refused. */
   readonly nested: readonly string[];
   /** The ignore file that produced these numbers, for `e`. */
@@ -118,13 +120,9 @@ const failureOf = (folder: string, e: unknown): ProbeFailure => {
   return { kind: 'git', detail: (said.split('\n').find((l) => l.trim() !== '') ?? said).trim() };
 };
 
-/** git's answer, asked the expensive way first.
- *
- *  `--ignored=traditional` lists every ignored *file*, which is the only way to say "node_modules 12904" —
- *  `--ignored=matching` collapses a wholly-ignored directory to one line and the count is gone (measured: 52
- *  lines against 3 on the same fixture). The cost is one line of stdout per ignored file, so on a tree big
- *  enough to blow the buffer or the deadline it falls back to the cheap form, and the card then names what is
- *  skipped without a number rather than inventing one. */
+/** git's answer, asked the expensive way first. `--ignored=traditional` lists every ignored *file*, the only way to say
+ *  "node_modules 12904" (`matching` collapses a wholly-ignored directory to one line). It costs a line per ignored
+ *  file, so past the buffer or the deadline the cheap form answers, and the card names what is skipped without a number. */
 const statusOf = async (gitDir: string, folder: string): Promise<{ readonly stdout: string } | { readonly failed: unknown }> => {
   const ask = (mode: string): Promise<{ readonly stdout: string }> =>
     // Run **in** the folder it asks about: git reads its own cwd first, and a daemon whose start folder had been
@@ -140,12 +138,10 @@ const statusOf = async (gitDir: string, folder: string): Promise<{ readonly stdo
   return cheap.ok ? { stdout: cheap.value.stdout } : { failed: cheap.error };
 };
 
-/** The proposed ignore file, and git's own answer to what it leaves. Bounded: this runs on the daemon while a
- *  client waits, and `--untracked-files=all` on a large tree is not free. */
+/** The proposed ignore file, and git's own answer to what it leaves; bounded, as a client waits on it. */
 export const inspect = async (folder: string): Promise<Inspection> => {
   const found = await manifestsIn(folder);
-  // A folder's own `.gitignore` is kept exactly as it is, and git honours it in the probe; where it misses a secret,
-  // `risky` says so on the card.
+  // A folder's own `.gitignore` stays as it is and git honours it; where it misses a secret, `risky` says so.
   const ignore = existsSync(join(folder, '.gitignore')) ? '' : ignoreFor(found);
   const made = await tryCatch(() => mkdtemp(join(tmpdir(), 'briefy-inspect-')));
   if (!made.ok) return blindOf(ignore, failureOf(folder, made.error));
@@ -171,8 +167,9 @@ const probed = async (folder: string, ignore: string, gitDir: string): Promise<I
   const nested = taken.filter(isDir).filter((d) => existsSync(join(folder, d, '.git')));
   const files = taken.filter((p) => !isDir(p));
   const sizes = await Promise.all(files.map(async (p) => { const at = await tryCatch(() => stat(join(folder, p))); return at.ok ? at.value.size : 0; }));
-  // A secret is one by its name or by what it holds: a value of the person's environment, or a credential by its format.
-  const risky = await secretFiles(folder, files, { known: secretsKnown().map((k) => k.value), held: [] });
+  // A secret by its name or by what it holds (a value of your environment, a credential's format); past the budget, named.
+  const { read, unread } = withinBudget(files, sizes, INIT.secretReadBytes), named = (p: string): boolean => riskOf(p) === 'secret';
+  const risky = await secretFiles(folder, [...read, ...unread.filter(named)], { known: secretsKnown().map((k) => k.value), held: [] });
   return {
     probed: true,
     bytes: sizes.reduce((sum, n) => sum + n, 0),
@@ -180,6 +177,7 @@ const probed = async (folder: string, ignore: string, gitDir: string): Promise<I
     skips: tally(ignored),
     protected: ignored.filter((p) => riskOf(p) === 'secret'),
     risky: risky.secret.map((f) => f.path),
+    unread: unread.filter((p) => !named(p)),
     nested,
     ignore,
   };

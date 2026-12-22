@@ -684,7 +684,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   is most often a setting (`NODE_ENV=development`). Such a value is still never given to a worker, but neither it nor
   a read of its variable is held. Which of the longer values are settings (`GOPROXY`, a terminal's bundle id) is asked
   of the chat model once per variable, by the variable's name alone, never its value; the answer is kept in Briefy's
-  store and a notice names the variables it called settings. Until the model has answered, a value is a secret. A
+  store and a notice names the variables it called settings. Until the model has answered, a value is a secret. Where
+  the question fails (offline, signed out, a model with no door without tools), a notice says so and it is asked again
+  the next time you open `briefy`. A
   setting's value is no longer hidden or held, and is still never given to a worker. Your word stands over the
   model's: `"envSecrets": { "GOPROXY": false, "DEPLOY_TOKEN": true }` in `~/.briefy/config.json`, read when the daemon
   starts and each time you open `briefy`. A key Briefy holds, and a credential in its vendor's format, stay secrets

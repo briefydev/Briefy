@@ -15,6 +15,7 @@ import { settleSnap } from '../harness/snapshot.js';
 import { defineTool, toolOk, type ToolContext } from './types.js';
 import { namesOwnHome, PUBLISHING, UNREAD_LINE } from './hard-limit.js';
 import { pushAsks, pushSaid } from './push-ask.js';
+import { pushedSecret } from './push-secrets.js';
 import { askedOf, skipped, weighed, type Snap } from './weighed.js';
 
 /** The command in backticks, alone on the line. */
@@ -66,10 +67,16 @@ const wallFor = (command: string, cwd: string, git?: readonly (readonly [string,
 type Pushes = Awaited<ReturnType<typeof pushAsks>>;
 /** A line run here, foreground or left running, behind `jail` where one is given, its pushes asked by `pushes`. */
 type Run = (command: string, ctx: ToolContext, jail?: Jail, pushes?: Pushes) => Promise<Result<string, string>>;
-/** **A push nobody has answered for yet asks as git starts it**, wherever in the line it is: a script's, an alias's.
- *  None where the person typed the line, or said yes to a card that named publishing. */
+/** **A push is decided as git starts it**, wherever in the line it is: a script's, an alias's. What it would publish is
+ *  read for secrets first (`push-secrets.ts`); then one nobody has answered for yet asks. None where the person typed
+ *  the line: that is their own push. */
 const pushesOf = (command: string, ctx: ToolContext, { typed, why }: { readonly typed: boolean; readonly why: string | null }): Promise<Pushes | undefined> =>
-  (typed || why === PUBLISHING || why === UNREAD_LINE ? Promise.resolve(undefined) : pushAsks(async (push) => await ctx.ask(askedOf(command, pushSaid(push)), ['y', 'n']) === 'y'));
+  (typed ? Promise.resolve(undefined) : pushAsks(async (push) => {
+    const held = await pushedSecret(push);
+    if (held !== null) return `not pushed: ${held}`;
+    if (why === PUBLISHING || why === UNREAD_LINE) return null;
+    return await ctx.ask(askedOf(command, pushSaid(push)), ['y', 'n']) === 'y' ? null : 'not pushed: denied by user';
+  }));
 /** Why a line that asks first does not run, or null: answered at once on full-auto at a look or a secret, else the card's no. */
 const refused = async (command: string, why: string | null, ctx: ToolContext): Promise<string | null> =>
   why === null ? null : skipped(why, ctx) ?? (await ctx.ask(askedOf(command, why), ['y', 'n']) === 'y' ? null : 'denied by user: shell');

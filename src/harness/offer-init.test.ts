@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { cancellationSignal, createCancellation, withinStop } from '../core/abort.js';
 import { DEFAULT_CONFIG } from '../core/config.js';
+import { INIT } from '../core/budgets.js';
 import { createBus, type Stamped } from '../core/events.js';
 import { hashOf } from '../core/prefix.js';
 import { ok, orError, type Result } from '../core/result.js';
@@ -169,18 +170,32 @@ describe('the offer to make a folder a repo', () => {
     expect(gitLog(root)).not.toContain('.env');
   });
 
+  /** A folder holding `files`, some made `sizes` long, raised at full-auto and answered not now: the cards' texts, and
+   *  what it settled to. */
+  const atFullAuto = async (files: Readonly<Record<string, string>>, sizes: Readonly<Record<string, number>> = {}): Promise<{ readonly root: string; readonly texts: readonly string[]; readonly said: Result<string, string> }> => {
+    const root = mkdtempSync(join(tmpdir(), 'briefy-offer-warned-'));
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(root, name), text);
+    for (const [name, size] of Object.entries(sizes)) truncateSync(join(root, name), size);
+    const { offer, cards } = withAnswer('not now');
+    const said = await settled(offer, root, { nobody: true });
+    return { root, texts: cards.map((c) => (c.type === 'question.asked' ? c.text : '')), said };
+  };
+
   // The one thing nobody may do for you on any dial: commit a secret. A folder whose own `.gitignore` lets a
   // `.env` through is asked about at full-auto too — the card's ⚠ line — where an empty one is not.
   it('keeps the card on every dial when a secret would be committed', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'briefy-offer-risky-'));
-    writeFileSync(join(root, '.gitignore'), 'dist/\n');
-    writeFileSync(join(root, '.env'), 'SECRET=live\n');
-    const { offer, cards } = withAnswer('not now');
-    const said = await settled(offer, root, { nobody: true });
-    expect(cards).toHaveLength(1);
-    expect(cards[0]?.type === 'question.asked' ? cards[0].text : '').toContain('⚠ 1 secret');
+    const { root, texts, said } = await atFullAuto({ '.gitignore': 'dist/\n', '.env': 'SECRET=live\n' });
+    expect(texts).toHaveLength(1);
+    expect(texts[0]).toContain('⚠ 1 secret');
     expect(said.ok).toBe(false);
     expect(readdirSync(root)).not.toContain('.git');
+  });
+
+  // A file too large to read for secrets in time is never committed unread for you: the card names it on every dial.
+  it('keeps the card on every dial when a file would be committed unread', async () => {
+    const { root, texts, said } = await atFullAuto({ 'notes.txt': 'plain\n', 'data.bin': '' }, { 'data.bin': INIT.secretReadBytes });
+    expect(texts).toEqual([expect.stringMatching(/^⚠ 1 file in .+ is too large to read for secrets in time and would be committed unread, the largest: data\.bin\. /u)]);
+    expect([said.ok, readdirSync(root)]).toEqual([false, expect.not.arrayContaining(['.git'])]);
   });
 
   // The walk of piece 10 (2026-11-30): Esc stopped the chat turn, and the ⚠ card stayed up with no answer — the line typed

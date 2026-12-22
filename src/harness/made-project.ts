@@ -148,7 +148,7 @@ export const createMade = (d: MadeDeps): Made => {
     if (!placed.ok) return placed;
     const what = await d.probed(folder);
     const secrets = what.probed ? [...what.risky, ...what.protected] : [];
-    const refused = what.probed ? (secrets.length > 0 ? secretLine(secrets.map((s) => basename(s))) : null) : d.unread(finderWords(folder, d.home), what.failure);
+    const refused = what.probed && (what.unread ?? []).length === 0 ? (secrets.length > 0 ? secretLine(secrets.map((s) => basename(s))) : null) : d.unread(finderWords(folder, d.home), what.failure);
     if (refused !== null) {
       await emptied(folder, placed.value, { copied: true });
       return err(refused);

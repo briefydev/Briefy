@@ -310,6 +310,7 @@ export const INIT = {
   probeMs: 20_000, // `git status --untracked-files=all` on the folder, from the throwaway git dir
   probeBuffer: 33_554_432, // 32 MiB of stdout: one line per untracked file, and node kills the process past it
   statusPathAt: 3, // `git status --porcelain`: two status characters and a space, then the path
+  secretReadBytes: 268_435_456, // 256 MiB of the files a first commit takes, read for secrets while a client waits
 } as const;
 
 /** The cockpit's own numbers (the herdr brief). The brief cites "the existing 1000 line stream budget"; there
