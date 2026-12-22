@@ -42,7 +42,7 @@ export const isAction = (kind: TurnKind, input: string, here: string | null): bo
  *  that replays the conversation draws it the same way; the composer's own lines carry none and stay `you`. */
 const SAY_FROM = 'briefy say';
 const AGENT_FROM = 'an agent';
-export const lineFrom = (p: { readonly door?: Door | undefined; readonly via?: 'say' | 'mcp' | undefined }): { readonly from?: string } => {
+export const lineFrom = (p: { readonly door?: Door | undefined; readonly via?: 'say' | 'mcp' | 'slack' | 'telegram' | undefined }): { readonly from?: string } => {
   const from = p.door === 'remote' ? PHONE_FROM : p.via === 'say' ? SAY_FROM : p.via === 'mcp' ? AGENT_FROM : undefined;
   return from === undefined ? {} : { from };
 };

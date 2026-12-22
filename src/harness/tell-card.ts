@@ -12,6 +12,7 @@ import type { Plan } from '../core/goal.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { plural } from '../core/words.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';
+import type { PlanFrom } from '../memory/work-origin.js';
 import { answersCard, type Asker } from './ask.js';
 import { fromTheUser } from './early-ask.js';
 import type { TaskRunner } from './tasks.js';
@@ -157,8 +158,8 @@ export const markedTells = <T extends Tells>(tasks: T, line: () => string): T =>
 
 /** **A goal the model files carries the words the owner typed in this turn** (task row 102): the chat line its
  *  `delegate` answers, or none on a turn of the daemon's own news. */
-type Plans = { readonly plan: (line: string, plan: Plan, owner?: string) => Result<{ readonly goalId: string; readonly ack: string }, string> };
+type Plans = { readonly plan: (line: string, plan: Plan, owner: string | undefined, from: PlanFrom) => Result<{ readonly goalId: string; readonly ack: string }, string> };
 export const ownedPlans = <T extends Plans>(tasks: T, owner: () => string): T => ({
   ...tasks,
-  plan: (line: string, plan: Plan, words?: string) => tasks.plan(line, plan, words ?? owner()),
+  plan: (line: string, plan: Plan, words: string | undefined, from: PlanFrom) => tasks.plan(line, plan, words ?? owner(), from),
 });

@@ -59,7 +59,7 @@ import { boardHandlers } from './board-list.js';
 import { resumeHandlers } from './resume.js';
 import { frontRequestValue } from './front-request.js';
 import { requestHandlers, withRequestGoal } from './request-look.js';
-import { lineFrom } from './front-actions.js';
+import { lineFrom } from './front-actions.js'; import { lineSender } from '../memory/work-origin.js';
 import type { Caller } from './front-lane.js';
 import { filesOff, forgetRepo, stateOff } from '../workers/diff-hub.js';
 import { paneHandler } from './diff-pane.js';
@@ -103,7 +103,7 @@ const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]
     const go = async (caller: Caller | undefined): Promise<Result<unknown, string>> => {
       // A phone's pictures become the mentions a dropped one is (`sent-pictures.ts`), before the line waits its turn. No pictures, no wait: the line keeps its place.
       const line = p.data.images === undefined ? ok(p.data.input) : await withSentPictures(paths.home, p.data.input, p.data.images); if (!line.ok) return line; turns.n += 1;
-      const r = await front.run(line.value, { ...lineFrom(p.data), ...(p.data.ref === undefined ? {} : { ref: p.data.ref }), ...(p.data.kind === undefined ? {} : { as: p.data.kind }), ...(p.data.context === undefined ? {} : { context: p.data.context }), ...(p.data.door === undefined ? {} : { door: p.data.door }), ...(p.data.toolOwner === undefined ? {} : { toolOwner: p.data.toolOwner }), ...(caller === undefined ? {} : { signal: caller }) }).finally(() => { turns.n -= 1; });
+      const r = await front.run(line.value, { ...lineFrom(p.data), sender: lineSender(p.data), ...(p.data.ref === undefined ? {} : { ref: p.data.ref }), ...(p.data.kind === undefined ? {} : { as: p.data.kind }), ...(p.data.context === undefined ? {} : { context: p.data.context }), ...(p.data.door === undefined ? {} : { door: p.data.door }), ...(p.data.toolOwner === undefined ? {} : { toolOwner: p.data.toolOwner }), ...(caller === undefined ? {} : { signal: caller }) }).finally(() => { turns.n -= 1; });
       return r.ok ? withRequestGoal(store, repo, p.data.ref, frontRequestValue(r.value)) : r;
     };
     return go(signal);

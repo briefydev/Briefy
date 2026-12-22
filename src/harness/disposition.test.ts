@@ -18,7 +18,7 @@ import { fixInSession } from './fix-line.js';
 import * as mergeWait from './merge-wait.js';
 import * as landed from './landed.js';
 import * as landsOn from './lands-on.js';
-import { createLandFix, LAND_MARKER, refusedLanding } from './land-fix.js';
+import { createLandFix, refusedLanding } from './land-fix.js';
 import type { SessionTeller } from './tell-card.js';
 import { heldInShadow } from './shadow.js';
 import * as mergeCard from './merge-card.js';
@@ -270,7 +270,7 @@ describe('what a restart picks up again', () => {
     const store = freshStore();
     const cwd = await fixtureRepo({ 'README.md': 'base\n' }, 'base');
     const id = await finishedReviewed(store, cwd);
-    const fix = filedTask({ store }, `${LAND_MARKER} (task #${id}): keep both sides`, { state: 'running', repo: cwd });
+    const fix = filedTask({ store }, 'keep both sides', { state: 'running', repo: cwd }, { kind: 'land', ref: id });
     const refs = new Map([['main', 'main-1'], ['task/finished', 'task-1']]);
     vi.spyOn(landed, 'tipOf').mockImplementation((_repo, ref) => Promise.resolve(refs.get(ref) ?? ''));
     const said = `task #${id} did not merge — it conflicts with main in src/engine/attach.ts · task #${fix} brings main into it and keeps both sides — /merge ${fix} lands both once it is checked and reviewed`;
@@ -618,7 +618,7 @@ describe('a race’s winner is taken as a lone task is', () => {
    *  the race said of its winner. */
   const raced = async (dial: Profile): Promise<{ readonly merged: readonly string[]; readonly dials: readonly (() => string | null)[]; readonly won: string }> => {
     const { h, merged, dials, cwd } = await fullAuto({ name: 'test', run: 'true' }, () => dial);
-    const ids = ['1', '2'].map((n) => filedTask(h, `the work\nRace r1 · attempt ${n} of 2 · codex`, { state: 'done', branch: `briefy/task-race-${n}`, adapter: 'codex', model: 'm1' }));
+    const ids = ['1', '2'].map((n) => filedTask(h, `the work\nRace r1 · attempt ${n} of 2 · codex`, { state: 'done', branch: `briefy/task-race-${n}`, adapter: 'codex', model: 'm1' }, { kind: 'race', ref: 'r1' }));
     for (const id of ids) await reviewedClear(h, id, cwd);
     const won = (): string => h.seen.flatMap((e) => (e.type === 'task.alert' && e.detail.startsWith('race r1: won') ? [e.detail] : [])).join('');
     await vi.waitFor(() => { expect(won()).not.toBe(''); });

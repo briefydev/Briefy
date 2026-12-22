@@ -197,7 +197,7 @@ export const createDryRun = (d: DryRunDeps): DryRun => {
       // Briefy's usual done-when lines go in only where a request asks for them: the tour's task says its own.
       const doneWhen = [`${DEMO.test.path} passes`, `${DECLARED} passes`];
       const brief = briefLine({ task: DEMO.line, constraints: [], doneWhen, mode: 'implement' });
-      const filed = fileTask(b.store, { repoRoot: b.repo, base: base.value, brief, rulesHash: '', cardHash: '' }, 'implement');
+      const filed = fileTask(b.store, { origin: { kind: 'tour', ref: '' }, repoRoot: b.repo, base: base.value, brief, rulesHash: '', cardHash: '' }, 'implement');
       if (!filed.ok) return err(`the dry run could not file its task: ${filed.error.message}`);
       const taskId = filed.value.id;
       narrate(b, taskId);

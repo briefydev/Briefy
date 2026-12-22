@@ -244,7 +244,7 @@ export const approvedGoal = (b: Booted, line: string, plan: Plan): string => {
   b.bus.subscribe((e) => {
     if (e.type === 'question.asked') b.asker.answer(e.questionId, 'y');
   });
-  const planned = b.tasks.plan(line, plan);
+  const planned = b.tasks.plan(line, plan, undefined, { origin: { kind: 'typed', ref: '' } });
   return planned.ok ? planned.value.goalId : '';
 };
 

@@ -22,7 +22,7 @@ import { dirname } from 'node:path';
 import { hashOf } from '../core/prefix.js';
 import { paths } from '../core/paths.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
-import { taskRows, type IssueRef, type Store, type TaskRow } from '../memory/store.js';
+import { taskRows, type IssueRef, type Origin, type Store, type TaskRow } from '../memory/store.js';
 import { compileMemory } from '../memory/compile.js';
 import { branchOf, type BranchInput } from '../core/branch.js';
 import { fixesWhat } from './fix-line.js';
@@ -111,14 +111,14 @@ const filedAs = (store: Store, hash: string): TaskRow | undefined => {
  *  anything lands, and a line the developer changed by a word is a new task on its own. To run the *same* line
  *  on the *same* base again — which is what a person means by "try that again" — they say so with `/resume <id>`
  *  on the task this returns. The answer says which task it is, so nothing is silently swallowed. */
-export const fileTask = (store: Store, made: Made, mode: string): Result<Filed, Error> => {
+export const fileTask = (store: Store, made: Made & { readonly origin: Origin }, mode: string): Result<Filed, Error> => {
   const hash = taskHashOf(made);
   const already = filedAs(store, hash);
   // The same line on the same base is the task its issue was filed as: the issue is kept on that row, never filed again.
   const forIssue = (id: string): Result<void, Error> => (made.issue === undefined ? ok(undefined) : store.fileIssue(id, made.issue));
   if (already !== undefined) { const kept = forIssue(already.id); return kept.ok ? ok({ id: already.id, hash, existing: true }) : kept; }
   return store.transaction((): Result<Filed, Error> => {
-    const filed = store.addTask(made.brief, mode);
+    const filed = store.addTaskFrom(made.origin, made.brief, mode);
     if (!filed.ok) return filed;
     const parent = bindFiledParent(store, { kind: 'task', id: filed.value }, made.parentRequest), kept = parent.ok ? forIssue(filed.value) : parent;
     if (!kept.ok) return kept;

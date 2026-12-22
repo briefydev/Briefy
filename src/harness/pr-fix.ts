@@ -130,7 +130,7 @@ const previousFixes = async (d: PrFixDeps, pr: PrRow): Promise<string> => {
 /** The repair's task, on the PR's own branch. */
 const startFix = (d: PrFixDeps, pr: PrRow, brief: string, patch: Partial<PrRow>): Result<string, Error> => {
   // The repair spends the request of the work that opened the PR (`accounting-parent.ts fileChild`).
-  const filed = fileChild(d.store, { id: pr.workId, repo: pr.repo }, () => d.store.addTask(brief, 'implement'));
+  const filed = fileChild(d.store, { id: pr.workId, repo: pr.repo }, () => d.store.addTaskFrom({ kind: 'pr-fix', ref: pr.workId }, brief, 'implement'));
   if (!filed.ok) return filed;
   d.store.updateTask(filed.value, { reviewOf: pr.workId, repo: pr.repo, base: pr.pushed });
   d.store.keepPr(pr.workId, { ...patch, fixing: filed.value });

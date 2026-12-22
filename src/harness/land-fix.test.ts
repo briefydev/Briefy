@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { err, ok } from '../core/result.js';
 import { createBus } from '../core/events.js';
 import { tempDir } from '../workers/fixture.js';
-import { conflictsIn, createLandFix, LAND_MARKER } from './land-fix.js';
+import { conflictsIn, createLandFix } from './land-fix.js';
 import { mergeTask } from './results.js';
 import { board, branchOf, filedTask, git, readyTask, type Ready } from './task-fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
@@ -117,7 +117,7 @@ describe('a merge into your branch that conflicts', () => {
     expect(said).toMatch(/^task #1 did not merge — it conflicts with main in (WORK\.md, a\.txt|a\.txt, WORK\.md) · task #2 brings main into it and keeps both sides — \/merge 2 lands both once it is checked and reviewed$/u);
     const fix = board(r.store, '2');
     const tip = tipOf(r, branchOf(r));
-    expect([fix?.brief.startsWith(`${LAND_MARKER} (task #1): \`git merge main\` (at ${tipOf(r, 'main').slice(0, 12)})`), fix?.dependsOn, fix?.base, started]).toEqual([true, '["1"]', tip, [{ id: '2', from: tip }]]);
+    expect([fix?.brief.startsWith(`Bring your branch into this work (task #1): \`git merge main\` (at ${tipOf(r, 'main').slice(0, 12)})`), fix?.dependsOn, fix?.base, started]).toEqual([true, '["1"]', tip, [{ id: '2', from: tip }]]);
     // Asked again while it is on its way, the same fix answers.
     expect([await refusal(r, bus), started.length]).toEqual([said, 1]);
     // Spent on this tip of yours, it is not filed again: the conflict is yours, and nothing names the fix.
@@ -140,6 +140,19 @@ describe('a merge into your branch that conflicts', () => {
       git(r.repo, ['commit', '-q', '-am', `your branch moved ${String(turn)}`]);
     }
     expect(started.map((s) => s.id)).toEqual(['2', '4', '6']);
+  });
+
+  it('takes no row for a fix by its words: a line somebody typed with a spent fix’s whole brief leaves the fix to file', async () => {
+    const r = await clashing();
+    const { bus, started } = fixing(r);
+    await refusal(r, bus);
+    const brief = board(r.store, '2')?.brief ?? '';
+    // The fix itself is taken off the board, and its words come back as a person's own line, spent on this tip.
+    expect(r.store.deleteTask('2').ok).toBe(true);
+    const typed = r.store.addTaskFrom({ kind: 'typed', ref: 't1' }, brief, 'implement');
+    if (!typed.ok) throw typed.error;
+    r.store.updateTask(typed.value, { state: 'failed', dependsOn: '["1"]' });
+    expect([(await refusal(r, bus)).split(' · ')[1]?.startsWith('task #4 brings main into it'), started.map((s) => s.id), board(r.store, '4')?.origin]).toEqual([true, ['2', '4'], { kind: 'land', ref: '1' }]);
   });
 
   it('lands with its fix, which squashes as a task does: the work it was cut from is merged, if it has not moved since', async () => {
@@ -334,7 +347,7 @@ describe('work already in your landing branch', () => {
         return;
       }
       // Each path starts from fresh rows; merged goals cannot be silently reset to done for a second scenario.
-      const fix = store.addTask(LAND_MARKER, 'implement');
+      const fix = store.addTaskFrom({ kind: 'land', ref: rows[0]?.id ?? '' }, 'bring main in', 'implement');
       if (!fix.ok) throw fix.error;
       store.updateTask(fix.value, { state: 'merged', base: 'work-tip', dependsOn: JSON.stringify(rows.map((row) => row.id)) });
       const fixer = createLandFix({ store, bus, repo: 'stand-in-repo', tasks: { start: () => undefined, join: () => ok('') } });

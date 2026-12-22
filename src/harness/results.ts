@@ -5,7 +5,8 @@ import { checkTaskReversal, restoreTaskCompletion } from './task-completion.js';
 import { err, ok, type Result } from '../core/result.js'; import { BUFFER_BYTES, git, saidBy } from '../core/git-output.js';
 import { parseWorkerOutput } from '../workers/report.js';
 import type { EventBus } from '../core/events.js';
-import { taskIn, type Store } from '../memory/store.js';
+import { taskIn, type Origin, type Store } from '../memory/store.js';
+import { originLine } from '../memory/work-origin.js';
 import { creditUndone, tookBack } from '../memory/undo-credit.js';
 import { existsSync } from 'node:fs';
 import { droppedLine, messageFor } from './merge-way.js';
@@ -45,7 +46,7 @@ export const DIFF_MAX_CHARS = 60_000;
 export const STAT_LINES = 12;
 
 /** A task and a goal are the same thing to this file: work on a branch, in a checkout, with a report (A2). */
-type Row = { readonly id: string; readonly state: string; readonly brief: string; readonly summary: string; readonly worktree: string | null; readonly branch: string | null; readonly report: string | null; readonly base: string | null; readonly repo: string | null; /** The commit that landed this row, where one has (T72). */ readonly landed: string | null };
+type Row = { readonly id: string; readonly state: string; readonly brief: string; readonly summary: string; readonly worktree: string | null; readonly branch: string | null; readonly report: string | null; readonly base: string | null; readonly repo: string | null; /** The commit that landed this row, where one has (T72). */ readonly landed: string | null; readonly origin?: Origin };
 export type Work = Row & { readonly kind: 'task' | 'goal'; readonly goalId?: string | null; readonly review?: RowReview; /** The branch a task lands on (task row 123, `lands-on.ts`); absent for a goal, null on an older row. */ readonly landsOn?: string | null };
 
 export { git, label };
@@ -408,7 +409,7 @@ export const reportOf = (store: Store, id: string): Result<string, string> => {
   const raw = row.value.report;
   if (raw === null || raw === '') return err(`${label(row.value)} has no report yet`);
   const report = parseWorkerOutput(raw);
-  return ok(report?.kind === 'report' ? reportText(store, { id, label: label(row.value), review: row.value.review }, report, { reviewed: findingsOf(store, id), usage: [...taskUsageLines(taskUsage(store, id)), ...requestLines(store, row.value)], time: row.value.kind === 'task' ? timeLines(timeOf(store, id)) : [] }) : raw);
+  return ok(report?.kind === 'report' ? reportText(store, { id, label: label(row.value), review: row.value.review }, report, { reviewed: findingsOf(store, id), usage: [...taskUsageLines(taskUsage(store, id)), ...requestLines(store, row.value)], filed: [originLine(row.value.origin)], time: row.value.kind === 'task' ? timeLines(timeOf(store, id)) : [] }) : raw);
 };
 
 export const openTask = (store: Store, id: string): Promise<Result<string, string>> =>

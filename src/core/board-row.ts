@@ -56,6 +56,8 @@ export const boardRow = z.object({
   dependsOn: z.string().nullable().default(null),
   base: z.string().nullable().default(null),
   reviewOf: z.string().nullable().default(null),
+  /** The door it was filed through and what caused it (`memory/work-origin.ts`); absent where none was kept, and from an older daemon. */
+  origin: z.object({ kind: z.string(), ref: z.string() }).optional(),
   /** When the row was removed from the crew (row 20); 0 while it is in it. */
   dismissedAt: z.number().default(0),
   /** The session a room owns (rooms P1b, task row 4); '' for a task that is not a room, and from an older daemon. */

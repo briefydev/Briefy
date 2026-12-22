@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { delegated, needsBrowser, NO_BROWSER_HERE, type Filing } from './delegated.js';
+import { delegated as filedThrough, needsBrowser, NO_BROWSER_HERE, type Filing, type Said } from './delegated.js';
 import type { Asker } from './ask.js';
 import type { Plan } from '../core/goal.js';
 import type { Offer } from './offer-init.js';
@@ -21,6 +21,9 @@ import { PREPARING_ROW, PREPARING_SAID } from '../core/words.js';
 import { until } from '../workers/fixture.js';
 import { repoKey } from '../core/same-path.js';
 import { DISKS } from './copied-in.js';
+
+// The filing door as these tests take it: each line is the chat's hand-over in turn t1 unless the test names its door.
+const delegated = (o: Filing, input: string, said: Omit<Said, 'origin'> & Partial<Pick<Said, 'origin'>>): Promise<string> => filedThrough(o, input, { origin: { kind: 'delegated', ref: 't1' }, ...said });
 
 /** A front booted in a folder that is not a repo yet. */
 const bareFront = async (): Promise<{ readonly bare: string; readonly r: Extract<Awaited<ReturnType<typeof bootFront>>, { ok: true }> }> => {

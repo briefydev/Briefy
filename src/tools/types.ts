@@ -1,8 +1,8 @@
 // Tools are data (R3): schema, handler, permission, cost. Generics are erased at definition time so the
 // registry holds heterogeneous tools without a single cast.
-import type { RequestIdentity } from '../memory/invocation-usage.js';
 import type { z } from 'zod';
 import type { JoinTask } from '../harness/goal-stack.js';
+import type { PlanFrom } from '../memory/work-origin.js';
 import type { Mode } from '../core/intent.js';
 import type { Plan } from '../core/goal.js';
 import type { Meter } from '../core/meter.js';
@@ -69,7 +69,7 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   readonly warm: () => void;
   /** The pieces the chat listed for a line of several, as linked tasks on one goal: carded, then run in dependency order
    *  (A1). `owner`: the owner's own words that made it (task row 102). */
-  readonly plan: (line: string, plan: Plan, owner?: string, parent?: RequestIdentity) => Result<{ readonly goalId: string; readonly ack: string }, string>;
+  readonly plan: (line: string, plan: Plan, owner: string | undefined, from: PlanFrom) => Result<{ readonly goalId: string; readonly ack: string }, string>;
   /** One more task on a goal not merged yet: from its branch, landing back on it (`goal-stack.ts`). */
   readonly join: JoinTask;
   /** `/recheck gN` and `goal.recheck` (S151/S178): a failed goal's own checks again, nothing new filed (`goal-stack.ts`). */
@@ -234,7 +234,7 @@ export type ToolContext = {
   /** File one line as a task through the front's own door — compiled, hashed, contracted, carded in plan mode —
    *  and answer with the ack (`harness/delegated.ts`). The `delegate` tool's whole handler, so a task the model
    *  files is the task the composer's `+` would have filed (fix 2). */
-  readonly file: (line: string, said?: Said) => Promise<string>;
+  readonly file: (line: string, said?: Omit<Said, 'origin'>) => Promise<string>;
   /** One of Briefy's own slash commands, run as the front and answered in the command's own words — the same
    *  handler the typed line reaches (`harness/front-commands.ts`), so `kill 77` from the model and `/kill 77` from
    *  the composer are one act (R7). The front is an operator, and these are its hands (row 1). */

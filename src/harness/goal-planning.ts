@@ -1,6 +1,6 @@
 // A goal's row, filed with the pieces the chat listed (wave 7: the chat plans, Briefy files).
 import { fileParentGoal } from './accounting-parent.js';
-import type { RequestIdentity } from '../memory/invocation-usage.js';
+import type { PlanFrom } from '../memory/work-origin.js';
 import { PLAN } from '../core/budgets.js';
 import { type Plan } from '../core/goal.js';
 import { err, ok, type Result } from '../core/result.js';
@@ -21,7 +21,7 @@ export { filePlanTasks } from './goal-plan-filing.js';
 
 /** **A goal is filed with the pieces the chat listed** (wave 7): its row keeps them, so a restart before its card puts
  *  the same list up again, and nothing is planned behind the ack. */
-export const planParentGoal = (store: Store, input: { readonly line: string; readonly plan: Plan; readonly owner: string; readonly parent?: RequestIdentity }, start: (id: string) => void, o: { readonly unattended?: boolean } = {}): Result<{ readonly goalId: string; readonly ack: string }, string> => {
+export const planParentGoal = (store: Store, input: { readonly line: string; readonly plan: Plan; readonly owner: string } & PlanFrom, start: (id: string) => void, o: { readonly unattended?: boolean } = {}): Result<{ readonly goalId: string; readonly ack: string }, string> => {
   const filed = store.transaction(() => {
     const made = fileParentGoal(store, input);
     if (!made.ok) return made;

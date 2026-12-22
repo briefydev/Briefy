@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { attempt, ok } from '../core/result.js';
-import { fixBrief, FIX_MARKER, goalReport, isLanded, landBranch, openGoal } from './integrate.js';
+import { fixBrief, goalReport, isLanded, landBranch, openGoal } from './integrate.js';
 import { createWorktree, removeWorktree, type Worktree } from '../workers/worktree.js';
 import { NO_RULES, commitAll, decoyGit, fixtureRepo, tempRepo } from '../workers/fixture.js';
 import { editNotes, git, keptNotes, notedCheckout, NOTES } from './task-fixture.js';
@@ -186,7 +186,7 @@ describe('integration by git', () => {
 
   it('turns a conflict into a brief a worker can act on', () => {
     const brief = fixBrief({ goalId: 'g1', taskId: '7', branch: 'briefy/task-7', files: ['src/a.ts', 'src/b.ts'], intent: 'add the cache' });
-    expect(brief.startsWith(FIX_MARKER)).toBe(true);
+    expect(brief.startsWith('Resolve the merge into the goal branch')).toBe(true);
     expect(brief).toContain('git merge briefy/task-7');
     expect(brief).toContain('src/a.ts, src/b.ts');
     expect(brief).toContain('What task #7 was for: add the cache');

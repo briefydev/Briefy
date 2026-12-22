@@ -6,7 +6,8 @@ import { err, type Result } from '../core/result.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import type { Worktree } from '../workers/worktree.js';
 import { daemonGit } from '../workers/daemon-git.js';
-import { fixBrief, FIX_MARKER, isLanded, landBranch } from './integrate.js';
+import { fixBrief, isLanded, landBranch } from './integrate.js';
+import { isFrom } from '../memory/work-origin.js';
 import { droppedLine, messageFor, type Worded } from './merge-way.js';
 import { inCheckout } from './results.js';
 
@@ -92,8 +93,8 @@ export const createLanding = (o: LandingOptions): Landing => {
   const behindFix = new Map<string, string>();
   /** A fix still open on the goal whose conflicting paths meet `files` (`integrate.ts fixBrief` names them). */
   const openFixOn = (rows: readonly TaskRow[], files: readonly string[]): TaskRow | undefined =>
-    rows.find((r) => r.brief.includes(FIX_MARKER) && !TERMINAL.has(o.stateOf(r)) && fixedPaths(r.brief).some((p) => files.includes(p)));
-  const fixesFor = (rows: readonly TaskRow[], taskId: string): readonly TaskRow[] => rows.filter((r) => r.brief.includes(FIX_MARKER) && idsOf(r.dependsOn).includes(taskId));
+    rows.find((r) => isFrom(r, 'merge-fix') && !TERMINAL.has(o.stateOf(r)) && fixedPaths(r.brief).some((p) => files.includes(p)));
+  const fixesFor = (rows: readonly TaskRow[], taskId: string): readonly TaskRow[] => rows.filter((r) => isFrom(r, 'merge-fix') && idsOf(r.dependsOn).includes(taskId));
   const openFixes = (rows: readonly TaskRow[], taskId: string): readonly TaskRow[] =>
     [...fixesFor(rows, taskId), ...rows.filter((r) => r.id === behindFix.get(taskId))].filter((r) => !TERMINAL.has(o.stateOf(r)));
   const fixPending = (rows: readonly TaskRow[], taskId: string): boolean => fixesFor(rows, taskId).some((r) => !TERMINAL.has(o.stateOf(r)));
@@ -155,8 +156,8 @@ export const createLanding = (o: LandingOptions): Landing => {
 
   /** One fix loop, never a chain: a conflict that a fix task already owns, or a fix task that conflicts in turn, is the
    *  developer's to resolve (R21, E29 caught the duplicate) — with nobody to ask, after one more fix of that fix. */
-  const owns = (goalId: string, row: TaskRow): boolean => row.brief.includes(FIX_MARKER) || fixOwned(o.rowsOf(goalId), row.id);
-  const fixAgain = (goalId: string, row: TaskRow): boolean => o.alone?.() === true && row.brief.includes(FIX_MARKER) && !fixOwned(o.rowsOf(goalId), row.id) && !o.rowsOf(goalId).some((r) => idsOf(row.dependsOn).includes(r.id) && r.brief.includes(FIX_MARKER));
+  const owns = (goalId: string, row: TaskRow): boolean => isFrom(row, 'merge-fix') || fixOwned(o.rowsOf(goalId), row.id);
+  const fixAgain = (goalId: string, row: TaskRow): boolean => o.alone?.() === true && isFrom(row, 'merge-fix') && !fixOwned(o.rowsOf(goalId), row.id) && !o.rowsOf(goalId).some((r) => idsOf(row.dependsOn).includes(r.id) && isFrom(r, 'merge-fix'));
   /** …and never two at once on the same files: each would start from the tip the other moves (g166, 2026-10-28: three
    *  fixes of soak.ts from one tip, and the first to land left the others conflicting for good). This one waits, said
    *  once, and the next landing tries it again on the tip that fix leaves. True where it waits. */

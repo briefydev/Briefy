@@ -1,6 +1,7 @@
 // Goals on disk (A1): one row per commanded line — the plan the developer approved, and the state the AO drives it
 // through. Tasks point back with `goal_id`, so the board stays one table and the tree groups by it.
-import type { Db } from './db.js';
+import { transact, type Db } from './db.js';
+import { originIn, originWriter, selectWithOrigin, type Origin } from './work-origin.js';
 import { attempt, type Result } from '../core/result.js';
 import type { RowHead, RowWork } from './rows.js';
 import { rowHead, rowWork, str } from './rows.js';
@@ -22,11 +23,16 @@ export type GoalRow = RowHead &
      *  typed, the chat line a delegate answered, '' where nobody typed one. Never looked up by time — `/plan` was a
      *  command turn, the lookup took the chat question before it, and the plan built the question. */
     readonly owner: string;
+    /** The door it was filed through and the turn that filed it there (`work-origin.ts`); absent where none was kept. */
+    readonly origin?: Origin;
   };
 
 export type GoalPatch = Partial<Pick<GoalRow, 'state' | 'plan' | 'summary' | 'worktree' | 'branch' | 'base' | 'report' | 'repo' | 'landed' | 'gated' | 'owner'>> & LifecyclePatch;
 
 export type GoalStore = {
+  /** Files a goal with where it came from: the door every goal takes (`test-policy.test.ts`). */
+  addGoalFrom(origin: Origin, line: string, owner?: string): Result<string, Error>;
+  /** The same row with no origin kept: for tests and their fixtures alone. */
   addGoal(line: string, owner?: string): Result<string, Error>;
   updateGoal(id: string, patch: GoalPatch): Result<void, Error>;
   goals(): Result<readonly GoalRow[], Error>;
@@ -84,6 +90,7 @@ const goalRow = (row: Record<string, unknown>): GoalRow => ({
   base: str(row['base']),
   repo: str(row['repo']),
   owner: str(row['owner']) ?? '',
+  ...originIn(row),
 });
 
 /** The columns a patch may set, in the order the update names them. */
@@ -104,20 +111,22 @@ export const GOALS_HIGH_V70: readonly string[] = [
 export const goalStore = (db: Db): GoalStore => {
   const insert = db.prepare('INSERT INTO goals (id, at, updated_at, line, owner) VALUES (?, ?, ?, ?, ?)');
   const nextId = db.prepare(`SELECT MAX(COALESCE(MAX(CAST(SUBSTR(id, 2) AS INTEGER)), 0), COALESCE((SELECT value FROM upkeep WHERE name = '${GOAL_HIGH}'), 0)) + 1 AS next FROM goals WHERE id GLOB 'g[0-9]*'`);
-  const select = db.prepare('SELECT * FROM goals ORDER BY at ASC');
-  const selectOne = db.prepare('SELECT * FROM goals WHERE id = ?');
+  const select = db.prepare(`${selectWithOrigin(db, 'goal')} ORDER BY w.at ASC`), origins = originWriter(db);
+  const selectOne = db.prepare(`${selectWithOrigin(db, 'goal')} WHERE w.id = ?`);
   const update = db.prepare('UPDATE goals SET state = COALESCE(?, state), plan = COALESCE(?, plan), summary = COALESCE(?, summary), worktree = COALESCE(?, worktree), branch = COALESCE(?, branch), base = COALESCE(?, base), report = COALESCE(?, report), repo = COALESCE(?, repo), landed = COALESCE(?, landed), gated = COALESCE(?, gated), owner = COALESCE(?, owner), updated_at = ? WHERE id = ? AND (? IS NULL OR state IN (SELECT value FROM json_each(?)))');
   const read = (id: string): GoalRow | null => {
     const row = selectOne.get(id);
     return row === undefined ? null : goalRow(row);
   };
+  const filed = (line: string, owner: string, origin?: Origin): string => transact(db, () => {
+    const id = `g${String(Number(nextId.get()?.['next'] ?? 1))}`;
+    insert.run(id, Date.now(), Date.now(), line, owner);
+    origins.keep('goal', id, origin);
+    return id;
+  });
   return {
-    addGoal: (line, owner = '') =>
-      attempt(() => {
-        const id = `g${String(Number(nextId.get()?.['next'] ?? 1))}`;
-        insert.run(id, Date.now(), Date.now(), line, owner);
-        return id;
-      }),
+    addGoal: (line, owner = '') => attempt(() => filed(line, owner)),
+    addGoalFrom: (origin, line, owner = '') => attempt(() => filed(line, owner, origin)),
     updateGoal: (id, p) =>
       attempt(() => {
         const allowed = lifecycleSources('goal', p.state, p.fromStates);

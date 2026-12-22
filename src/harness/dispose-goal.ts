@@ -25,7 +25,7 @@ import { NOT_TAKEN } from '../memory/goal-completion.js';
 import { DECLARATION, vouchingFor } from './checks.js';
 import type { DispositionOptions, Verdict } from './disposition.js';
 import type { Profile } from './modes.js';
-import { FIX_MARKER } from './integrate.js';
+import { isFrom } from '../memory/work-origin.js';
 import { markMerged } from './landed.js'; import { rowSaved } from './task-row.js';
 import { dialStill } from './merge-wait.js';
 import { heldInShadow } from './shadow.js';
@@ -124,7 +124,7 @@ const holdGoal = (o: Pick<GoalDeps, 'store' | 'bus'>, row: { readonly id: string
  *  A merge resolved into the goal branch is the goal's plumbing, never a piece of it, and has no PR of its own: counted,
  *  it kept proof run 17's goal from ever being merged after all five of its PRs were (2026-09-26). */
 export const apart = (store: Store, goalId: string): { readonly merged: boolean; readonly numbers: readonly number[] } | null => {
-  const prs = ownTasks(store, goalId).filter((r) => !r.brief.startsWith(FIX_MARKER)).map((r) => {
+  const prs = ownTasks(store, goalId).filter((r) => !isFrom(r, 'merge-fix')).map((r) => {
     const pr = store.prOf(r.id);
     return pr.ok ? pr.value : null;
   });
@@ -134,7 +134,7 @@ export const apart = (store: Store, goalId: string): { readonly merged: boolean;
 
 /** The branch the last of a goal's task PRs went into — what the goal merged into — or '' where none is kept. */
 const apartInto = (store: Store, goalId: string): string => {
-  const last = ownTasks(store, goalId).filter((r) => !r.brief.startsWith(FIX_MARKER)).at(-1);
+  const last = ownTasks(store, goalId).filter((r) => !isFrom(r, 'merge-fix')).at(-1);
   const pr = last === undefined ? null : store.prOf(last.id);
   return pr?.ok === true ? pr.value?.base ?? '' : '';
 };

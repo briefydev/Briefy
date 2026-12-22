@@ -80,7 +80,7 @@ export const REPO_COMMANDS: Readonly<Record<string, RepoCommand>> = {
   },
   '/checks': async (o, rest, front) => {
     // `write` is `ci`'s other name: Briefy never writes a check it guessed — your agent declares them, and the task's gate runs each.
-    if ((rest[0] === 'ci' || rest[0] === 'write') && front !== undefined) return front.file(ciChecksBrief((await declaredChecks(o.cwd, 'HEAD')).note));
+    if ((rest[0] === 'ci' || rest[0] === 'write') && front !== undefined) return front.file(ciChecksBrief((await declaredChecks(o.cwd, 'HEAD')).note), { origin: { kind: 'command', ref: '' } });
     // Every note already names where it came from — the declaration, or that there is none — so a `source:` label in
     // front of it only stuttered (R27).
     return (await declaredChecks(o.cwd, 'HEAD')).note;
