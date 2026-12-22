@@ -35,7 +35,7 @@ const onEdit = onPath.extend({ change: z.unknown().optional() });
  *  its includes and its hooks, in the folder or its repo's root. The sandbox keeps a line from them, so a file tool's
  *  write there is a card on every dial, as one to git's own files is, in any spelling the disk opens it by
  *  (`matchedOnDisk`). Where git cannot read the repo, nothing in the folder is said free. */
-export const heldEdit = async (cwd: string, path: string): Promise<boolean> => {
+const heldEdit = async (cwd: string, path: string): Promise<boolean> => {
   const held = await heldPlaces(cwd), at = matchedOnDisk(resolve(cwd, path));
   return held.ok ? held.value.some((place) => within(matchedOnDisk(place), at)) : inFolder(cwd, path);
 };

@@ -3,6 +3,7 @@
 import { constants } from 'node:fs';
 import { lstat, open, readdir } from 'node:fs/promises';
 import { join, posix } from 'node:path';
+import { nulPaths } from '../core/files.js';
 import { log } from '../core/log.js';
 import { ok, tryCatch, type Result } from '../core/result.js';
 import { daemonGit, LISTING_BYTES, withEmptyStore, type Bounds } from './daemon-git.js';
@@ -36,8 +37,6 @@ export const inCheckout = (path: string): Git => ({ run: (args, bounds = {}) => 
 export const inEmptyStore = <T>(path: string, use: (git: Git) => Promise<Result<T, Error>>): Promise<Result<T, Error>> =>
   withEmptyStore(path, (run) => use({ run, committed: ['--others', '--exclude-standard'] }));
 
-const records = (out: string): readonly string[] => out.split('\0').filter((p) => p !== '');
-
 /** A folder listed with each path under it too: the folder alone is enough. */
 const topmost = (listed: readonly string[]): readonly string[] => {
   const folders = new Set(listed.filter(isFolder));
@@ -55,8 +54,8 @@ export const ignoredIn = async (git: Git): Promise<Result<readonly string[], Err
   if (!folded.ok) return folded;
   const matched = await git.run(MATCHED, { keep: `^${IGNORED_MARK}`, maxBuffer: LISTING_BYTES });
   if (!matched.ok) return matched;
-  const marked = records(matched.value).filter((r) => r.startsWith(IGNORED_MARK)).map((r) => r.slice(IGNORED_MARK.length));
-  return ok(topmost([...records(folded.value), ...marked]));
+  const marked = nulPaths(matched.value).filter((r) => r.startsWith(IGNORED_MARK)).map((r) => r.slice(IGNORED_MARK.length));
+  return ok(topmost([...nulPaths(folded.value), ...marked]));
 };
 
 /** How a walk ended: every entry seen, stopped past its bound, or a folder could not be read. */

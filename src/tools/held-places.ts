@@ -3,8 +3,8 @@
 // chat's file tools ask before writing them (`own.ts heldEdit`): one list, so the tool beside the sandbox is no way past it.
 import { lstat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { repoRoot } from '../core/repo.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { repoRoot } from '../core/repo.js';
 import { configFiles, SHUT } from '../harness/git-shut.js';
 import { CONFIG_DIR, FOLDER_SERVERS } from '../workers/own-config.js';
 import { gitIn } from '../workers/worktree.js';
