@@ -45,7 +45,7 @@ import { PLANS_DIR } from './claude-home.js';
 import { headKeys, headOf } from './front-matter.js';
 import { CONFIG_DIR, objectAt, objectIn, SETTINGS } from './own-config.js';
 import { enabledPlugins, type OwnPlugin } from './own-plugins.js';
-import { clearReads } from './agent-homes.js';
+import { agentShared, clearReads } from './agent-homes.js';
 import { heldOut, laySkills, skillShares } from './skill-links.js';
 
 const SKILLS = 'skills';
@@ -274,7 +274,9 @@ export type Carried = { readonly plugins: readonly string[]; readonly said: read
  *  here stops a worker: it starts without what could not be carried, and what stays out is said. */
 export const carrySetup = async (home: string, reads: (path: string) => boolean, from: string = homedir()): Promise<Carried> => {
   const dir = join(from, CONFIG_DIR);
-  const [copied, skills, plugins] = await Promise.all([copyIn(dir, home, CARRIED, { whose: '' }), laySkills(ownSkills(from), join(home, SKILLS), { reads, vet: headBars, unlinked: [PLUGIN] }), carryPlugins(home, reads, from)]);
+  // Your commands, agents and output styles are held to what the chat reads of them (`agentShared`): a file named as a
+  // key stays out of the home the jail reads.
+  const [copied, skills, plugins] = await Promise.all([copyIn(dir, home, CARRIED, { whose: '', reads: (path) => agentShared(path, from) }), laySkills(ownSkills(from), join(home, SKILLS), { reads, vet: headBars, unlinked: [PLUGIN] }), carryPlugins(home, reads, from)]);
   const settings = await tryCatch(() => writeFile(join(home, SETTINGS), JSON.stringify(workerSettings(objectAt(join(dir, SETTINGS)) ?? {})), { mode: OWNER_ONLY }));
   const lines = [...copied, ...skills, ...plugins.said, ...(settings.ok ? [] : [settings.error.message])].filter((line) => line !== '');
   said(lines);

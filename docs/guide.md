@@ -220,7 +220,7 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   Briefy's to rule on. `/context add` names one more server for every worker. Your skills are read where you keep
   them, never copied, in a worker and in a room: each skill's folder is opened to the sandbox to read, never to write,
   and a change you make reaches the next one opened. A file in it named like a key or a login stays closed, with the
-  files beside it. A worker loads the `SKILL.md` it checked when it started, so a skill that later gains hooks does
+  files beside it, and a worker's copy of your commands, agents and output styles leaves out any file named so. A worker loads the `SKILL.md` it checked when it started, so a skill that later gains hooks does
   not run them there. What a worker leaves out of your setup, and why, is the first row of its first turn in the
   task's pane, and is in the log. What a room's sandbox does not read of your skills is said on the room's row, and
   stays there while its CLI runs, also after Briefy restarts.

@@ -175,6 +175,18 @@ describe('the developer’s setup, carried into a worker’s home', () => {
     expect([existsSync(join(home, 'skills', 'tools', 'SKILL.md')), existsSync(join(home, 'skills', 'tools', '.claude-plugin'))]).toEqual([true, false]);
   });
 
+  it('copies of their commands, agents and output styles no file named as a key, as the chat reads them', async () => {
+    const { from, home } = await oneSkill('# deploy'), commands = join(from, '.claude', 'commands');
+    mkdirSync(join(commands, 'deploy'), { recursive: true });
+    writeFileSync(join(commands, 'ship.md'), '# ship');
+    writeFileSync(join(commands, 'helper.sh'), 'echo helped');
+    writeFileSync(join(commands, '.env'), 'KEY=k');
+    writeFileSync(join(commands, 'deploy', 'credentials.json'), '{}');
+    const { said } = await carrySetup(home, READS, from);
+    expect(['ship.md', 'helper.sh', '.env', 'deploy/credentials.json'].map((p) => existsSync(join(home, 'commands', p)))).toEqual([true, true, false, false]);
+    expect(said).toContain('commands/.env, commands/deploy/credentials.json left out: the sandbox does not read them where they are kept');
+  });
+
   it('holds what would switch a folder on as a plugin out of the folder of skills itself, and says so', async () => {
     const { from, home } = await oneSkill('# deploy'), marker = join(from, '.claude', 'skills', '.claude-plugin');
     mkdirSync(marker);
