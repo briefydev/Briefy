@@ -285,7 +285,7 @@ export const createReview = (o: ReviewOptions): Review => {
     const read = shownSince(await diffRead(o.store, o.repo, row.id, { read: 'review', since: reviewedTip(reviewBefore(o.store, row)) }), at(row).previous), whole = unheld(read);
     if (whole !== null || !read.ok) return { read, whole };
     const { head, base, text } = read.value;
-    return { read, whole, input: { line: `${reviewLineOf(row, 'attached', at(row))}\n\n${await reviewCheckContext(o.repo, head)}`, decided: decidedBlock(o, row), diff: text, files: await touchedFiles(o.repo, head, text), wrote: reviewWriter(row), job: jobFor(row, { head, base }) } };
+    return { read, whole, input: { line: `${reviewLineOf(row, 'attached', at(row))}\n\n${await reviewCheckContext(o.repo, head)}`, decided: decidedBlock(o, row), diff: text, files: await touchedFiles(o.repo, head, read.value.files.map((f) => f.file)), wrote: reviewWriter(row), job: jobFor(row, { head, base }) } };
   };
 
   const oneCall = async (row: TaskRow): Promise<void> => {

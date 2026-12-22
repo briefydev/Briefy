@@ -110,6 +110,10 @@ export const writeOwnerOnly = (file: string, text: string): Promise<void> => rep
 /** A file other programs or people read too (a repo's declaration, an export, a pack): replaced whole, its mode kept. */
 export const writeWhole = (file: string, data: string | Uint8Array): Promise<void> => replaced(file, data, null);
 
+/** The mark that a home took a one-time step, holding when. One that cannot be written leaves the step to be taken
+ *  again at the next boot. */
+export const markTaken = (file: string): Promise<void> => replaced(file, `${new Date().toISOString()}\n`, null).catch(() => undefined);
+
 export const paths = {
   home: HOME_DIR,
   socket: join(HOME_DIR, 'briefy.sock'),

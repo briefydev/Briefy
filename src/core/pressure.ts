@@ -24,6 +24,7 @@
 // daemon that is slow is still going (the reason `machineHolds` is never zero). Pure, so the same readings at the same moment are the same
 // answer (R7: the sources are `harness/pressure.ts`'s).
 import { PRESSURE, QUOTA } from './budgets.js';
+import type { Unknown } from './schema.js';
 
 const DROPS = PRESSURE.drops;
 const LOGINS: Readonly<Record<string, number>> = PRESSURE.logins;
@@ -32,7 +33,8 @@ const LOGINS: Readonly<Record<string, number>> = PRESSURE.logins;
 export type QuotaReading = {
   /** The adapter whose plan this window is (`worker.quota`'s `adapter`): a start weighs it only when it runs there. */
   readonly adapter: string;
-  readonly status: 'allowed' | 'allowed_warning' | 'rejected';
+  /** The vendor's word, or one a newer build sent that this one has no name for: it presses nothing and is shown as sent. */
+  readonly status: 'allowed' | 'allowed_warning' | 'rejected' | Unknown;
   /** The share spent, 0..1, or null where the vendor named none. */
   readonly utilization: number | null;
   /** When the window reopens, in milliseconds, or null where the vendor named no time. */

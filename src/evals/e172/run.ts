@@ -40,7 +40,7 @@ const reviewed = async (c: Seeded, cwd: string, base: string): Promise<Verdict |
   if (REVIEWER === '') return 'none';
   const diff = gitIn(cwd, ['diff', `${base}..HEAD`]);
   const line = reviewLineOf({ id: c.id, brief: c.request, base }, 'attached');
-  const called = commandReview(REVIEWER, { line, diff, files: await touchedFiles(cwd, 'HEAD', diff), wrote: '' });
+  const called = commandReview(REVIEWER, { line, diff, files: await touchedFiles(cwd, 'HEAD', gitIn(cwd, ['diff', '--name-only', '-z', `${base}..HEAD`]).split('\0').filter((path) => path !== '')), wrote: '' });
   if (!called.ok) write(`  ${c.id}: the reviewer gave no verdict — ${called.error}`);
   return called.ok ? verdictOf(called.value.findings) : 'none';
 };

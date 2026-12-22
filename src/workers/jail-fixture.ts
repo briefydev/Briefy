@@ -1,6 +1,6 @@
 // A test inside one of Briefy's own jails (2026-10-13): a goal's check and a worker's own test run both run this suite
 // in one, and the jail marks what it runs (`jail-backend.ts JAILED`), as Codex marks its own (`CODEX_SANDBOX`).
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { it, type TestContext } from 'vitest';
 import type { z } from 'zod';
 import { attempt } from '../core/result.js';
@@ -71,3 +71,23 @@ const answers = (pid: number): boolean => attempt(() => signalPid(pid, 0)).ok;
  *  has no row, which read as alive, and a case's cleanup then killed it and failed ESRCH (raw-tools.test, 2026-11-18). */
 export const ended = (pid: number | undefined): boolean =>
   pid === undefined || !answers(pid) || unreaped(pid) || !answers(pid);
+
+const SAID_MS = 20_000;
+/** Another process of this runtime on `args`, answered once it has printed `word`: what a test kills to see what a
+ *  killed process leaves. One that ends or stays silent instead is stopped, and the test fails there. */
+export const saidBy = async (args: readonly string[], word: string): Promise<ChildProcess> => {
+  const child = spawn(process.execPath, [...args], { stdio: ['ignore', 'pipe', 'inherit'] });
+  let said = '';
+  const heard = await new Promise<'word' | 'none'>((resolve) => {
+    const late = setTimeout(() => { resolve('none'); }, SAID_MS);
+    child.once('exit', () => { resolve('none'); });
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      said += chunk;
+      if (said.trim() === word) resolve('word');
+    });
+    child.once('close', () => { clearTimeout(late); });
+  });
+  if (heard === 'word') return child;
+  child.kill('SIGKILL');
+  throw new Error(`the process never printed ${word}: it printed ${JSON.stringify(said)}`);
+};

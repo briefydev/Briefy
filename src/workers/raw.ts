@@ -126,8 +126,9 @@ async function* round(provider: Provider, model: string, { shown, signal, report
  *  halves beside it — and `input + cacheRead` counted the first twice, so those workers rotated at half the size
  *  they were meant to (task row 52). Null where the provider measured nothing: the watch counts tool calls then.
  *  The window is the one the server says it runs the model at, where it says one (Ollama), else the path's own.
- *  A metered model the table does not price — one a role named off the key's own list — is booked as nothing (D18). */
-const usageEvent = (spec: RawSpec, r: Pick<Round, 'usage' | 'reading' | 'invocationId'>): WorkerEvent => ({ type: 'usage', ...(r.invocationId === null ? {} : { invocationMetered: r.invocationId }), usage: r.usage, contextTokens: r.reading?.context ?? null, costUsd: spec.quota === 'api' ? (costUsd(spec.model, r.usage) ?? 0) : 0, window: r.reading?.window ?? spec.window, model: spec.model });
+ *  A metered model the table does not price — one a role named off the key's own list — is booked as nothing (D18).
+ *  The model is the one the provider's answer named, or none: the price is the asked model's, the name never is. */
+const usageEvent = (spec: RawSpec, r: Pick<Round, 'usage' | 'reading' | 'invocationId'>): WorkerEvent => ({ type: 'usage', ...(r.invocationId === null ? {} : { invocationMetered: r.invocationId }), usage: r.usage, contextTokens: r.reading?.context ?? null, costUsd: spec.quota === 'api' ? (costUsd(spec.model, r.usage) ?? 0) : 0, window: r.reading?.window ?? spec.window, model: r.reading?.model ?? null });
 
 /** The model called `report`: its argument is the leg's output, or the reason it was not. */
 const reported = (raw: unknown, report: ReportContext | undefined, finalMessage = false): WorkerEvent => {
