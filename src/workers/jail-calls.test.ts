@@ -10,11 +10,12 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { paths } from '../core/paths.js';
+import { attempt } from '../core/result.js';
 import { walledCall } from './jail-calls.js';
 import { tempDir, until } from './fixture.js';
 import { commandPrefix, sessionCommand } from './jail-prefix.js';
 import { bwrapArgs, jailFor, jailRules, outside, unjailed, type JailSpec } from './jail.js';
-import { ended, onHost, signalPid } from './jail-fixture.js';
+import { ended, needs, onHost, signalPid } from './jail-fixture.js';
 import { sharedWith } from './pool-shared.js';
 import { jailedHooks } from './worker-setup.js';
 
@@ -124,13 +125,9 @@ describe.runIf(process.platform === 'darwin')('a command through the prefix, on 
     const script = commandPrefix(jailFor({ ...spec, home }), `row106-${String(process.pid)}`, '/bin/zsh');
     onTestFinished(() => { rmSync(script, { force: true }); });
     const item = `briefy-prefix-probe-${String(process.pid)}`;
-    // A locked Keychain (an ssh session) takes no item: said as a skip, never as a pass.
-    try {
-      execFileSync('security', ['add-generic-password', '-U', '-a', 'briefy', '-s', item, '-w', 'not-a-secret'], { stdio: 'ignore' });
-    } catch {
-      ctx.skip('the login Keychain is locked here — no dummy item to look for');
-      return;
-    }
+    // A locked Keychain (an ssh session) takes no item: said as a case left out, never as a pass.
+    const added = attempt(() => execFileSync('security', ['add-generic-password', '-U', '-a', 'briefy', '-s', item, '-w', 'not-a-secret'], { stdio: 'ignore' }));
+    needs(ctx, { 'an unlocked login Keychain, to keep a dummy item to look for': added.ok });
     onTestFinished(() => { execFileSync('security', ['delete-generic-password', '-a', 'briefy', '-s', item]); });
     const run = (line: string): string => execFileSync(script, [line], { cwd: worktree, encoding: 'utf8' }).trim();
     expect(execFileSync('security', ['find-generic-password', '-a', 'briefy', '-s', item, '-w'], { encoding: 'utf8' }).trim()).toBe('not-a-secret');

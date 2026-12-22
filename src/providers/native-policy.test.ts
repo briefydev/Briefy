@@ -1,16 +1,17 @@
 // Native startup refuses unsupported values and linked config before any inspection process can run.
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, type TestContext } from 'vitest';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { chmod, readFile, symlink, writeFile } from 'node:fs/promises';
+import { chmod, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { profileSafety, profileStamp, nativePolicy } from './native-policy.js';
 import { standIn, tempDir, tempRepo } from '../workers/fixture.js';
-import { onHost } from '../workers/jail-fixture.js';
-import { nativeRuntime } from './native-runtime.js';
+import { needs, onHost } from '../workers/jail-fixture.js';
+import { onPath, shippedCodex } from './cli-bins.js';
+import { NATIVE_RUNTIME_IDENTITY, nativeRuntime, verifyRuntime } from './native-runtime.js';
 import { nativeOwner, stopNativeOwner } from './native-owner.js';
 import { codexDynamicSettings } from './codex-dynamic.js';
 import { codexThreadProvider } from './codex-thread.js';
@@ -61,9 +62,24 @@ const imageAsker = (paths: readonly string[]): ReturnType<typeof standIn> => sta
     : { type: 'function_call', id: `fc${String(n)}`, call_id: `c${String(n)}`, name: 'view_image', status: 'completed', arguments: JSON.stringify({ path }) };
   return { status: 200, type: 'text/event-stream', body: [{ type: 'response.created', response: { id: 'r' } }, { type: 'response.output_item.done', item }, { type: 'response.completed', response: { id: 'r', usage: USAGE, output: [item] } }].map(sse).join('') };
 });
+/** Whether the Codex this machine finds is the pinned release, byte for byte: what `nativeRuntime` copies from. */
+const pinnedHere = async (): Promise<boolean> => {
+  const entry = onPath('codex');
+  const source = entry === null ? shippedCodex() : shippedCodex(await realpath(entry));
+  return source !== null && (await verifyRuntime(source, NATIVE_RUNTIME_IDENTITY.sha256)).ok;
+};
+/** CI installs the pinned release beside its Apple Silicon tests (`ci.yml`): there a missing one fails the case. */
+const INSTALLED_FOR_US = process.env['CI'] === 'true';
+/** A case that starts the pinned runtime itself, asked before it starts anything: the platform the native login is
+ *  proven on, and the exact release found. Another Codex on a developer's machine leaves the case out, said so. */
+const needsPinned = async (ctx: Pick<TestContext, 'skip'>): Promise<void> => {
+  needs(ctx, {
+    'macOS on Apple Silicon': process.platform === 'darwin' && process.arch === 'arm64',
+    [`Codex ${NATIVE_RUNTIME_IDENTITY.version} on the PATH`]: INSTALLED_FOR_US || await pinnedHere(),
+  });
+};
 /** The pinned runtime's owner on a fresh profile, under the startup policy, its model at `base`. */
-const policyOwner = async (skip: () => void, base: string, launch?: (bin: string) => Promise<string>): Promise<{ readonly bin: string; readonly profile: string; readonly server: AppServer }> => {
-  if (process.platform !== 'darwin' || process.arch !== 'arm64') skip();
+const policyOwner = async (base: string, launch?: (bin: string) => Promise<string>): Promise<{ readonly bin: string; readonly profile: string; readonly server: AppServer }> => {
   const runtime = await nativeRuntime(await tempDir());
   if (!runtime.ok) throw new Error(runtime.error);
   const profile = await tempDir();
@@ -262,9 +278,10 @@ describe('the native Codex startup policy', () => {
     expect(inspect.getMockImplementation()).toBe(passthrough);
   });
 
-  onHost('a writable native thread never persists project trust or breaks the next profile validation', async ({ skip }) => {
+  onHost('a writable native thread never persists project trust or breaks the next profile validation', async (ctx) => {
+    await needsPinned(ctx);
     // No login and no model turn: any provider traffic can reach only a closed loopback port.
-    const { profile, server } = await policyOwner(skip, 'http://127.0.0.1:9/v1');
+    const { profile, server } = await policyOwner('http://127.0.0.1:9/v1');
     const cwd = await tempRepo();
     try {
       for (let lease = 0; lease < 2; lease += 1) {
@@ -279,20 +296,22 @@ describe('the native Codex startup policy', () => {
 
   // 2026-10-28, after a restart under load 40: the owner's cold start on a grown profile listened after 2.5 s, and the
   // owner was killed at 2 s as "did not start safely" — no native worker could run.
-  onHost('waits for an owner slow to listen while it lives', async ({ skip }) => {
+  onHost('waits for an owner slow to listen while it lives', async (ctx) => {
+    await needsPinned(ctx);
     const slow = async (bin: string): Promise<string> => {
       const file = join(await tempDir(), 'codex');
       await writeFile(file, `#!/bin/sh\nsleep 3\nexec '${bin}' "$@"\n`);
       await chmod(file, 0o700);
       return file;
     };
-    const { server } = await policyOwner(skip, 'http://127.0.0.1:9/v1', slow);
+    const { server } = await policyOwner('http://127.0.0.1:9/v1', slow);
     expect((await stopNativeOwner(server)).ok).toBe(true);
   }, 30000);
 
   // #2300 (2026-10-28): a native worker said "this session cannot display local images" of the frames it drew, and fetched a
   // 12 GB local vision model to look at them — the policy turned `view_image` off with every other feature listed on.
-  onHost('lets a native worker view a picture in its checkout, and none its jail keeps from it', async ({ skip }) => {
+  onHost('lets a native worker view a picture in its checkout, and none its jail keeps from it', async (ctx) => {
+    await needsPinned(ctx);
     const cwd = await tempRepo(), closed = await tempDir(), vendor = await tempDir();
     const [inside, outside] = [join(cwd, 'frame.png'), join(closed, 'frame.png')];
     await Promise.all([writeFile(inside, PIXEL), writeFile(outside, PIXEL)]);
@@ -300,7 +319,7 @@ describe('the native Codex startup policy', () => {
     const cat = jail.wrap('/bin/cat', [outside]);
     expect(() => execFileSync(cat.file, [...cat.args], { stdio: 'pipe' })).toThrow();
     const model = await imageAsker([inside, outside]);
-    const { bin, server } = await policyOwner(skip, `${model.url}/v1`);
+    const { bin, server } = await policyOwner(`${model.url}/v1`);
     const executor = await nativeExecutor({ cwd, jail, vendorHome: vendor, context: [], port: 0, sessionAuthority: () => ok(undefined) } as unknown as SpawnOptions, bin);
     if (!executor.ok) throw new Error(executor.error);
     try {

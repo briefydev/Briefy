@@ -1,6 +1,8 @@
 // The repo's own test policy (AGENTS.md "Tests and evals", the owner, 2026-10-20), held by the compiler's reading of
 // every test file rather than by review. A test that needs a server or another program is `onHost`; a test that
-// only listens on and connects to a Unix socket is `onSocket` (`workers/jail-fixture.ts`).
+// only listens on and connects to a Unix socket is `onSocket` (`workers/jail-fixture.ts`). No test is committed run
+// alone or switched off: one is left out only on a fact about the machine, by `skipIf`/`runIf` as the file loads or
+// by `needs`, which says what is missing in the run's own output.
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
@@ -255,6 +257,13 @@ const unhosted = (file: string, text: string): readonly string[] => {
 
 const MAY_START = /createServer|createSecureServer|child_process/u;
 
+/** What a rule refuses in every test file here; a file is parsed only where the rule's filter finds a line for it. */
+const scanned = (may: RegExp, rule: (file: string, text: string) => readonly string[]): readonly string[] =>
+  ts.sys.readDirectory('src', ['.ts', '.tsx']).filter((f) => /\.test\.tsx?$/u.test(f)).flatMap((f) => {
+    const text = readFileSync(f, 'utf8');
+    return may.test(text) ? rule(f, text) : [];
+  });
+
 describe('a server or program test needs onHost, or onSocket for only a Unix socket (AGENTS.md)', () => {
   it('refuses a fresh one: a server in a case, a program in a hook, a helper a case calls, one the file starts as it loads', () => {
     const fresh = [
@@ -333,8 +342,243 @@ describe('a server or program test needs onHost, or onSocket for only a Unix soc
 
   // A scan of every test file, near-picked for each changed one: 28 s under load at 23:18 on 2026-10-27.
   it('holds every test file here', { timeout: 120_000 }, () => {
-    const tests = ts.sys.readDirectory('src', ['.ts', '.tsx']).filter((f) => /\.test\.tsx?$/u.test(f));
-    expect(tests.flatMap((f) => { const text = readFileSync(f, 'utf8'); return MAY_START.test(text) ? unhosted(f, text) : []; })).toEqual([]);
+    expect(scanned(MAY_START, unhosted)).toEqual([]);
+  });
+});
+
+/** How vitest runs a test alone or leaves it out, as a member of a builder or as an option of its call. */
+const OFF: ReadonlySet<string> = new Set(['only', 'skip', 'todo']);
+const CONDITIONAL: ReadonlySet<string> = new Set(['skipIf', 'runIf']);
+/** What vitest builds tests and suites with, by the names it exports them under. */
+const BUILDERS: ReadonlySet<string> = new Set([...CASES, 'describe', 'suite', 'bench']);
+/** A test helper's module: where a builder with a condition already on it comes from, and the one skip that says why. */
+const FIXTURE = /(?:^|[/-])fixture\.js$/u;
+const NEEDS = 'needs';
+/** Lines worth parsing a file for: a member, a quoted key, an option or a binding of one of the words, or the helper
+ *  called or imported. It only saves the parse of files with none; the cases below hold it to what the parse refuses. */
+const MAY_SWITCH_OFF = /\.\s*(?:only|skip|todo|skipIf|runIf)\b|\[\s*['"`](?:only|skip|todo|skipIf|runIf)\b|\b(?:only|skip|todo)\b['"`]?\s*[:=}),(]|\bneeds\s*(?:[,}(]|as\b)/u;
+
+/** The names a test file builds tests with: vitest's builders, `onHost` and `onSocket`, and a name bound to one;
+ *  `lent` are the names a fixture module lends it, and `needs` the helper however it was imported. */
+type Names = { readonly builders: ReadonlySet<string>; readonly lent: ReadonlySet<string>; readonly needs: ReadonlySet<string> };
+/** The name a declaration binds to a builder: `const each = it.each([1])`. */
+const boundTo = (d: ts.VariableDeclaration, builders: ReadonlySet<string>): string | null =>
+  ts.isIdentifier(d.name) && d.initializer !== undefined && builders.has(rootOf(d.initializer) ?? '') ? d.name.text : null;
+
+const namesOf = (r: Reading): Names => {
+  const imported = r.source.statements.filter(ts.isImportDeclaration).flatMap((s) => {
+    const from = ts.isStringLiteral(s.moduleSpecifier) ? s.moduleSpecifier.text : '';
+    return (s.importClause === undefined ? [] : namedIn(s.importClause)).map((e) => ({ from, as: exportedAs(e), name: e.name.text }));
+  });
+  const named = (keep: (i: { readonly from: string; readonly as: string }) => boolean): Set<string> => new Set(imported.filter(keep).map((i) => i.name));
+  const builders = new Set([...r.hosts, ...r.sockets, ...named((i) => i.from === 'vitest' && BUILDERS.has(i.as))]);
+  // A name bound to a builder is one too, and so is a name bound to that.
+  for (let before = -1; before !== builders.size; ) {
+    before = builders.size;
+    for (const name of r.nodes.filter(ts.isVariableDeclaration).map((d) => boundTo(d, builders))) if (name !== null) builders.add(name);
+  }
+  return { builders, lent: named((i) => FIXTURE.test(i.from) && i.as !== NEEDS), needs: named((i) => FIXTURE.test(i.from) && i.as === NEEDS) };
+};
+
+/** A name an expression reads, as opposed to the member it takes off one. */
+const reads = (n: ts.Node): n is ts.Identifier => ts.isIdentifier(n) && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n);
+
+/** Whether an expression reads nothing about the machine: no name in it but ones this file binds to such an
+ *  expression — `skipIf(true)`, `runIf(OFF)` under `const OFF = false`. A skip on one is a `.skip` spelled longer. */
+const readsNothing = (e: ts.Node | undefined, seen: Set<ts.Node> = new Set()): boolean => {
+  if (e === undefined) return true;
+  const constant = (n: ts.Identifier): boolean => {
+    const d = n.text === 'undefined' ? undefined : bindingOf(n, n.text);
+    if (d === undefined) return n.text === 'undefined';
+    if (!ts.isVariableDeclaration(d) || seen.has(d)) return false;
+    seen.add(d);
+    return readsNothing(d.initializer, seen);
+  };
+  return [e, ...descendants(e)].filter(reads).every(constant);
+};
+
+/** The member a call or an access names: `it.skip`, `it['skip']`. */
+const memberOf = (n: ts.Node): { readonly on: ts.Expression; readonly name: string } | null => {
+  if (ts.isPropertyAccessExpression(n)) return { on: n.expression, name: n.name.text };
+  return ts.isElementAccessExpression(n) && ts.isStringLiteralLike(n.argumentExpression) ? { on: n.expression, name: n.argumentExpression.text } : null;
+};
+
+const keyOf = (p: ts.ObjectLiteralElementLike | ts.BindingElement): string => {
+  const name = ts.isBindingElement(p) ? (p.propertyName ?? p.name) : p.name;
+  return name !== undefined && (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) ? name.text : '';
+};
+
+/** The member taken off a builder or off a name a fixture lends. */
+const builderMember = (n: ts.Node, names: Names): string | null => {
+  const member = memberOf(n);
+  const root = member === null ? '' : rootOf(member.on) ?? '';
+  return names.builders.has(root) || names.lent.has(root) ? member?.name ?? null : null;
+};
+
+/** A member that runs a test alone or leaves it out; and a `skipIf` or `runIf` whose condition reads nothing. */
+const offMember = (n: ts.Node, names: Names): string | null => {
+  const member = builderMember(n, names);
+  if (member === null) return null;
+  if (OFF.has(member)) return `.${member}`;
+  const call = n.parent;
+  const conditional = CONDITIONAL.has(member) && ts.isCallExpression(call) && call.expression === n;
+  return conditional && readsNothing(call.arguments[0]) ? `.${member} on a condition that reads nothing` : null;
+};
+
+/** `it('…', { skip: true }, …)`: the same three as an option of a builder's call. */
+const offOptions = (n: ts.Node, names: Names): readonly string[] => {
+  if (!ts.isCallExpression(n) || !names.builders.has(rootOf(n.expression) ?? '')) return [];
+  return n.arguments.filter(ts.isObjectLiteralExpression).flatMap((o) => o.properties.map(keyOf)).filter((k) => OFF.has(k)).map((k) => `{ ${k} }`);
+};
+
+/** The callback a node is the first parameter of. */
+const callbackOf = (n: ts.Node): ts.ArrowFunction | ts.FunctionExpression | null => {
+  if (!ts.isParameter(n)) return null;
+  const fn = n.parent;
+  return (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) && fn.parameters[0] === n ? fn : null;
+};
+
+/** The function a parameter is the context of: the first one of a callback a builder or a hook was handed. */
+const contextOf = (n: ts.Node, names: Names): ts.ArrowFunction | ts.FunctionExpression | null => {
+  const fn = callbackOf(n);
+  const call = fn?.parent;
+  const root = call !== undefined && ts.isCallExpression(call) ? rootOf(call.expression) ?? '' : '';
+  return fn !== null && (names.builders.has(root) || HOOKS.has(root)) ? fn : null;
+};
+
+/** A case's own skip, taken off its context — `ctx.skip()`, `({ skip })` — in place of the helper that says why. */
+const offContext = (n: ts.Node, names: Names): string | null => {
+  const fn = contextOf(n, names);
+  if (fn === null) return null;
+  const [param] = fn.parameters;
+  if (param === undefined) return null;
+  const skips = (d: ts.Node): boolean => {
+    const m = memberOf(d);
+    return m?.name === 'skip' && ts.isIdentifier(m.on) && bindingOf(m.on, m.on.text) === param;
+  };
+  const taken = ts.isObjectBindingPattern(param.name) ? param.name.elements.some((e) => keyOf(e) === 'skip') : descendants(fn.body).some(skips);
+  return taken ? 'a skip taken off the context' : null;
+};
+
+/** What a fact of the helper's is named by, and what it reads: `'a Keychain': unlocked`, or `{ darwin }`. */
+const factOf = (p: ts.ObjectLiteralElementLike): { readonly words: string | null; readonly value: ts.Node } | null => {
+  if (ts.isShorthandPropertyAssignment(p)) return { words: p.name.text, value: p.name };
+  if (!ts.isPropertyAssignment(p)) return null;
+  // A computed name is words made as the case runs; the helper itself refuses an empty one.
+  return { words: ts.isComputedPropertyName(p.name) ? null : keyOf(p), value: p.initializer };
+};
+
+/** The helper's own call with no words to say, or on a fact that reads nothing. */
+const offNeeds = (n: ts.Node, names: Names): string | null => {
+  if (!ts.isCallExpression(n) || !ts.isIdentifier(n.expression) || !names.needs.has(n.expression.text)) return null;
+  const given = n.arguments[1];
+  const facts = given !== undefined && ts.isObjectLiteralExpression(given) ? given.properties.map(factOf) : [];
+  if (facts.length === 0 || facts.some((f) => f === null || f.words?.trim() === '')) return 'needs with no words for what is missing';
+  return facts.some((f) => f !== null && readsNothing(f.value)) ? 'needs on a fact that reads nothing' : null;
+};
+
+/** Each place a test file runs a test alone or leaves one out with no reason a run can say, as `file:line what`. */
+const switchedOff = (file: string, text: string): readonly string[] => {
+  const r = read(file, text);
+  const names = namesOf(r);
+  const at = (n: ts.Node): string => `${file}:${String(r.source.getLineAndCharacterOfPosition(n.getStart(r.source)).line + 1)}`;
+  return r.nodes.flatMap((n) => [offMember(n, names), ...offOptions(n, names), offContext(n, names), offNeeds(n, names)].filter((what) => what !== null).map((what) => `${at(n)} ${what}`));
+};
+
+/** What the parse refuses in a case's source, each on a line the scan's filter would have had the file parsed for;
+ *  the helper under another name is found by the line that imports it. */
+const refusedIn = (file: string, text: string): readonly string[] => {
+  const refused = switchedOff(file, text);
+  const lines = text.split('\n');
+  const helper = lines.find((l) => l.startsWith('import ') && l.includes(NEEDS)) ?? '';
+  expect(refused.filter((r) => !MAY_SWITCH_OFF.test(r.includes(' needs ') ? helper : lines[Number(/:(\d+) /u.exec(r)?.[1]) - 1] ?? ''))).toEqual([]);
+  return refused;
+};
+
+describe('a test is never run alone, and one left out says what the machine lacks (AGENTS.md)', () => {
+  it('holds every test file here', { timeout: 120_000 }, () => {
+    expect(scanned(MAY_SWITCH_OFF, switchedOff), 'a test is left out only on a fact about the machine: skipIf/runIf as the file loads, or needs() from workers/jail-fixture.ts').toEqual([]);
+  });
+
+  it('refuses .only, .skip and .todo as a member, a quoted key or an option, on a builder, an alias or a fixture’s', () => {
+    const off = [
+      "import { describe, it, test as spec, bench } from 'vitest';",
+      "import { onHost, hostOnly } from './jail-fixture.js';",
+      "it.only('a', () => {});",
+      "describe.skip('b', () => { it('c', () => {}); });",
+      "spec.todo('d');",
+      "it['skip']('e', () => {});",
+      "(process.platform === 'darwin' ? onHost : it.skip)('f', () => {});",
+      "const each = it.each([1]);",
+      "each.only('g', () => {});",
+      "hostOnly.skip('h', () => {});",
+      "it('i', { skip: true }, () => {});",
+      "describe('j', { 'only': true }, () => {});",
+      "bench.todo('k');",
+      "it.concurrent.only('l', () => {});",
+      "it('m', { todo() { return true; } }, () => {});",
+    ].join('\n');
+    expect(refusedIn('off.test.ts', off)).toEqual([
+      'off.test.ts:3 .only', 'off.test.ts:4 .skip', 'off.test.ts:5 .todo', 'off.test.ts:6 .skip', 'off.test.ts:7 .skip', 'off.test.ts:9 .only',
+      'off.test.ts:10 .skip', 'off.test.ts:11 { skip }', 'off.test.ts:12 { only }', 'off.test.ts:13 .todo', 'off.test.ts:14 .only', 'off.test.ts:15 { todo }',
+    ]);
+  });
+
+  it('refuses a condition that reads nothing, a skip taken off the context, and the helper with no words or no fact', () => {
+    const disguised = [
+      "import { beforeEach, describe, it } from 'vitest';",
+      "import { needs as lacks, onHost } from './jail-fixture.js';",
+      'const OFF = true;',
+      'const never = (): boolean => false;',
+      "it.skipIf(true)('a', () => {});",
+      "describe.runIf(!OFF)('b', () => {});",
+      "onHost.runIf(never())('c', () => {});",
+      "it.runIf(undefined)('d', () => {});",
+      "it('e', (ctx) => { ctx.skip(); });",
+      "onHost('f', async ({ skip }) => { skip(); });",
+      "it('g', ({ skip: leave }) => { leave(); });",
+      "beforeEach((ctx) => { ctx['skip']('later'); });",
+      "it('h', (ctx) => { lacks(ctx, { ' ': process.platform === 'darwin' }); });",
+      "it('i', (ctx) => { lacks(ctx, { 'a thing': process.arch === 'arm64', 'another': !OFF }); });",
+      "it['runIf'](false)('j', () => {});",
+      "it('k', ({ skip = () => {} }) => { skip(); });",
+      "it('l', (ctx) => { lacks(ctx, {}); });",
+      "it('m', (ctx) => { lacks(ctx, { ...facts }); });",
+      "it('n', (ctx) => { lacks(ctx, facts); });",
+      "it('o', (ctx) => { const OFF = false; lacks(ctx, { OFF }); });",
+    ].join('\n');
+    expect(refusedIn('disguised.test.ts', disguised)).toEqual([
+      'disguised.test.ts:5 .skipIf on a condition that reads nothing', 'disguised.test.ts:6 .runIf on a condition that reads nothing',
+      'disguised.test.ts:7 .runIf on a condition that reads nothing', 'disguised.test.ts:8 .runIf on a condition that reads nothing',
+      'disguised.test.ts:9 a skip taken off the context', 'disguised.test.ts:10 a skip taken off the context', 'disguised.test.ts:11 a skip taken off the context',
+      'disguised.test.ts:12 a skip taken off the context', 'disguised.test.ts:13 needs with no words for what is missing', 'disguised.test.ts:14 needs on a fact that reads nothing',
+      'disguised.test.ts:15 .runIf on a condition that reads nothing', 'disguised.test.ts:16 a skip taken off the context',
+      'disguised.test.ts:17 needs with no words for what is missing', 'disguised.test.ts:18 needs with no words for what is missing',
+      'disguised.test.ts:19 needs with no words for what is missing', 'disguised.test.ts:20 needs on a fact that reads nothing',
+    ]);
+  });
+
+  it('lets through a condition on the machine, the helper with its words and a fact, and the same words on anything else', () => {
+    const kept = [
+      "import { describe, expect, it } from 'vitest';",
+      "import { existsSync } from 'node:fs';",
+      "import { insideJail, needs, onHost } from './jail-fixture.js';",
+      "import { startTips } from './first-tips.js';",
+      "const darwin = process.platform === 'darwin';",
+      "const has = (tool: string): boolean => existsSync(`/usr/bin/${tool}`);",
+      "it.runIf(darwin)('a', () => {});",
+      "describe.skipIf(insideJail() || !has('ffmpeg'))('b', () => { it('c', () => {}); });",
+      "it.runIf(process.platform === 'darwin' && !insideJail())('d', () => {});",
+      "const hostOnly = describe.skipIf(insideJail());",
+      "hostOnly('e', () => {});",
+      "onHost('f', async (ctx) => { needs(ctx, { 'an unlocked Keychain': await unlocked() }); });",
+      "it('g', (ctx) => { const { arch } = process; needs(ctx, { arch: arch === 'arm64', [`Codex ${VERSION}`]: CI || found() }); expect(ctx.task.name).toBe('g'); });",
+      "it('h', () => { const d = { skip: (ms: number) => ms, only: 1 }; d.skip(5); expect(d).toEqual({ skip: d.skip, only: 1 }); });",
+      "it('i', () => { startTips({ skip: () => false }); expect(['tour.skip']).toHaveLength(1); });",
+      "it.each([{ only: true, todo: 'x' }])('j', (row) => { expect(row.only).toBe(true); });",
+      "it('k', { timeout: 5 }, () => {});",
+    ].join('\n');
+    expect(refusedIn('kept.test.ts', kept)).toEqual([]);
   });
 });
 

@@ -10,7 +10,7 @@ import { killGroup } from '../core/shell.js';
 import type { SpawnOptions } from './adapter.js';
 import { rawSpawn, tempDir, until } from './fixture.js';
 import { callRawTool, RAW_TOOLS, runCommand } from './raw-tools.js';
-import { ended, onHost, signalPid } from './jail-fixture.js';
+import { ended, insideJail, onHost, signalPid } from './jail-fixture.js';
 import { jailFor, jailRules, unjailed } from './jail.js';
 
 // Shared socket helpers can load before this file's process mocks. They must not cache the real PID table reader.
@@ -265,7 +265,7 @@ describe('raw worker tools', () => {
     expect(await readFile(join(cwd, 'later.txt'), 'utf8')).toBe('x');
   });
 
-  (process.platform === 'darwin' ? onHost : it.skip)('move a file’s bytes inside the jail, so a link that passed the check still reaches nothing it closes', async () => {
+  it.runIf(process.platform === 'darwin' && !insideJail())('move a file’s bytes inside the jail, so a link that passed the check still reaches nothing it closes', async () => {
     const { cwd, home } = await linked();
     const jail = jailFor({ backend: 'seatbelt', worktree: cwd, writable: [], net: 'none', home, denied: [], guarded: [], vendor: [] });
     const o: SpawnOptions = { ...spawnOptions(cwd, []), jail: { ...jail, rules: { reads: () => true, writes: () => true, searches: () => true } } };
