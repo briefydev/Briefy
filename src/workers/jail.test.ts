@@ -4,6 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { WORKER } from '../core/budgets.js';
+import { attempt } from '../core/result.js';
 import { paths, toolHome } from '../core/paths.js';
 import { declarationOf, scopedWith } from '../harness/checks.js';
 import { commitAll, tempDir } from './fixture.js';
@@ -12,7 +13,7 @@ import { bwrapArgs, detectJailBackend, guardedForReview, jailFor, jailForCheckou
 import { gitWritableOf } from './worktree.js';
 import { linkedOf, noteReached } from './deps.js';
 import { daemonGit, pinFromRepo, pinnedDirs } from './daemon-git.js';
-import { insideJail, onHost } from './jail-fixture.js';
+import { insideJail, onHost, signalGroup } from './jail-fixture.js';
 import { BLOCK, osShuts, shutIn } from './jail-net-fixture.js';
 import { createScratches, dropGoalFiles, goalFilesOf, makeGoalFiles } from './scratch.js';
 import { checkEnv, DOORS, listenLocal, spawnEnv } from './env.js';
@@ -1176,6 +1177,25 @@ describe("the home's line", () => {
     await ended;
     expect([pid, cache]).toEqual([String(child.pid), expect.stringMatching(/briefy-cache\./u)]);
     await vi.waitFor(() => { expect(existsSync(cache)).toBe(false); }, { timeout: RUN_MS });
+  });
+
+  // A check's group is stopped once its leader ends (`kill-group.ts`), and a jail whose home is closed runs no tool your
+  // PATH puts in it: either one left the cache behind.
+  onHost('removes a daemon jail’s cache when the command’s group is stopped, and from a jail whose home is closed', async () => {
+    const home = realpathSync(await tempDir()), worktree = await tempDir(), out = join(worktree, 'out');
+    mkdirSync(join(home, 'bin'));
+    writeFileSync(join(home, 'bin', 'rm'), '#!/bin/sh\nexec /bin/rm "$@"\n', { mode: 0o755 });
+    vi.stubEnv('PATH', [join(home, 'bin'), process.env['PATH'] ?? ''].join(delimiter));
+    try {
+      const w = jailFor(spec({ backend: hostBackend(), home, worktree, closed: [] })).wrap('/bin/sh', ['-c', `printf %s "$XDG_CACHE_HOME" > ${out}`]);
+      const child = spawn(w.file, [...w.args], { cwd: worktree, detached: true, stdio: 'ignore' });
+      await new Promise((done) => child.on('exit', done));
+      // The group may be gone already: a cleaner in a group of its own leaves the command's empty once it ends.
+      attempt(() => signalGroup(child.pid, 'SIGKILL'));
+      const cache = readFileSync(out, 'utf8');
+      expect(cache).toMatch(/briefy-cache\./u);
+      await vi.waitFor(() => { expect(existsSync(cache)).toBe(false); }, { timeout: RUN_MS });
+    } finally { vi.unstubAllEnvs(); }
   });
 
   onHost('gives a room’s CLI on a terminal its jail’s cache where the CLI’s own environment names none', async () => {

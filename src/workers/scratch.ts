@@ -91,13 +91,15 @@ const cacheHome = (s: Wrapped): string | null => {
 const CACHE_DEFAULT = ': "${XDG_CACHE_HOME:=$0}"; export XDG_CACHE_HOME; exec "$@"';
 /** **One command's own cache**, made inside the jail and removed when the command ends, killed or not. The command is
  *  exec'd, so a caller that stops it by its pid (a timeout) stops the command itself. What removes the folder is a
- *  process of its own, detached, that waits on a pipe the command holds open (fd 9): the pipe ends with the command and
- *  every process it started. In `/tmp`, which bubblewrap makes the jail's own tmpfs, gone with it. `$0` says whether a
- *  cache the environment names is kept (a CLI on a terminal). */
+ *  process of its own, detached in a group of its own (`set -m`) so a stop sent to the command's group spares it, that
+ *  waits on a pipe the command holds open (fd 9): the pipe ends with the command and every process it started. In
+ *  `/tmp`, which bubblewrap makes the jail's own tmpfs, gone with it. The system's own tools (`command -p`): a jail
+ *  whose home is closed cannot run one your PATH puts there. `$0` says whether a cache the environment names is kept (a
+ *  CLI on a terminal). */
 const FRESH = [
   '[ "$0" = kept ] && [ -n "${XDG_CACHE_HOME:-}" ] && exec "$@"',
-  'p=$(mktemp -d /tmp/briefy-cache.XXXXXX) && mkfifo "$p/end" && mkdir "$p/cache" || exit 1',
-  '( (read _ <"$p/end"; rm -rf "$p") </dev/null >/dev/null 2>&1 & )',
+  'p=$(command -p mktemp -d /tmp/briefy-cache.XXXXXX) && command -p mkfifo "$p/end" && command -p mkdir "$p/cache" || exit 1',
+  '( set -m; (read _ <"$p/end"; command -p rm -rf "$p") </dev/null >/dev/null 2>&1 & )',
   'exec 9>"$p/end"',
   'XDG_CACHE_HOME=$p/cache; export XDG_CACHE_HOME; exec "$@"',
 ].join('\n');
