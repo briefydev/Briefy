@@ -4,7 +4,7 @@
 // writers of one store never both take it, and the task's pull request closes the issue from the same row.
 //
 // Made beside the schema, as `store-later.ts` is, not by a version step: an older Briefy still opens this store.
-import type { Db } from './db.js';
+import { onFirstUse, type Db } from './db.js';
 import { attempt, type Result } from '../core/result.js';
 
 /** An issue as its tracker names it: the tracker's own lasting id for it, and the line a pull request closes it with. */
@@ -26,16 +26,11 @@ const SCHEMA = [
 
 export const issueStore = (db: Db, o: { readonly writes: boolean }): IssueStore => {
   if (o.writes) db.exec(SCHEMA.join(';'));
-  // Prepared on first use: a store opened read-only before any daemon made the table has nothing to prepare against.
-  let made: { readonly keep: ReturnType<Db['prepare']>; readonly holder: ReturnType<Db['prepare']>; readonly of: ReturnType<Db['prepare']> } | null = null;
-  const st = (): NonNullable<typeof made> => {
-    made ??= {
-      keep: db.prepare('INSERT OR IGNORE INTO task_issues (tracker, issue, task_id, closes, at) VALUES (?, ?, ?, ?, ?)'),
-      holder: db.prepare('SELECT task_id FROM task_issues WHERE tracker = ? AND issue = ?'),
-      of: db.prepare('SELECT tracker, issue, closes FROM task_issues WHERE task_id = ?'),
-    };
-    return made;
-  };
+  const st = onFirstUse(() => ({
+    keep: db.prepare('INSERT OR IGNORE INTO task_issues (tracker, issue, task_id, closes, at) VALUES (?, ?, ?, ?, ?)'),
+    holder: db.prepare('SELECT task_id FROM task_issues WHERE tracker = ? AND issue = ?'),
+    of: db.prepare('SELECT tracker, issue, closes FROM task_issues WHERE task_id = ?'),
+  }));
   const holderOf = (issue: Pick<IssueRef, 'tracker' | 'id'>): string | null => {
     const row = st().holder.get(issue.tracker, issue.id);
     return row === undefined ? null : String(row['task_id']);

@@ -344,17 +344,14 @@ describe('briefy say (T26)', () => {
   });
 
   // A card open in the chat never held a `--task` line, which is filed at once: the say ended on that card, exit 1 and
-  // no task named, while the daemon filed the task.
-  it('--task with a card already open in the chat files and names its task: the card is not its own', async () => {
+  // no task named, while the daemon filed the task. And a card seen while the turn's answer is on its way never unsays
+  // it: the line as the daemon kept it has answered.
+  it.each([
+    ['--task with a card already open in the chat files and names its task: the card is not its own', 'finish the importer', { task: true }, {}],
+    ['a card seen as the line’s turn answers never unsays the answer: what the daemon kept of the line is the say’s', 'delegate: add it', {}, { run: () => new Promise<Result<unknown, string>>(() => undefined) }],
+  ] as const)('%s', async (_name, line, run, script) => {
     const d = daemonOf('done');
-    const r = await ended(said(d, 'finish the importer', { json: true, task: true, connect: () => Promise.resolve(ok(cardOpen(d, {}))) }));
-    expect([r.code, JSON.parse(r.out[0] ?? '')]).toEqual([0, expect.objectContaining({ task: '7', status: 'answered', text: '→ implement #7' })]);
-  });
-
-  it('a card that comes up as the line’s turn answers never unsays the answer: the daemon’s kept answer is the say’s', async () => {
-    const d = daemonOf('done');
-    // The turn's answer is on its way when the card is seen: the line as the daemon kept it has answered.
-    const r = await ended(said(d, 'delegate: add it', { json: true, connect: () => Promise.resolve(ok(cardOpen(d, { run: () => new Promise(() => undefined) }))) }));
+    const r = await ended(said(d, line, { json: true, ...run, connect: () => Promise.resolve(ok(cardOpen(d, script))) }));
     expect([r.code, JSON.parse(r.out[0] ?? '')]).toEqual([0, expect.objectContaining({ task: '7', status: 'answered', text: '→ implement #7' })]);
   });
 });

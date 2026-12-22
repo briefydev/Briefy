@@ -3,10 +3,10 @@
 // someone with a say asking. Taken is the store's (`memory/store-issues.ts`), kept in the write that files the task: a
 // comment can be edited or deleted. The comment tells people, and a Briefy on another machine, whose store is its own.
 import { z } from 'zod';
-import { attempt, err, ok, type Result } from '../core/result.js';
-import type { EventBus } from '../core/events.js';
-import type { IssueRef, Store } from '../memory/store.js';
 import { featureOn, heldConfig } from '../core/config.js';
+import type { EventBus } from '../core/events.js';
+import { attempt, err, ok, type Result } from '../core/result.js';
+import type { IssueRef, Store } from '../memory/store.js';
 import { paths } from '../core/paths.js';
 import { repoKey } from '../core/same-path.js';
 import type { Gh } from './gh.js';

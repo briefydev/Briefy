@@ -3,9 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ok } from '../core/result.js';
-import { bootHarness, recordedHarness, type TestHarness } from './fixture.js';
-import { fileTask } from './identity.js';
-import type { FileIssue } from './issues.js';
+import { bootHarness, issueDoor, recordedHarness, type TestHarness } from './fixture.js';
 import { linearRef, takeLinear, type Dial } from './linear.js';
 import { linearSaid } from './linear-said.js';
 import { proofBody } from './pr-body.js';
@@ -42,30 +40,26 @@ const linearOf = (o: { readonly refuse?: string } = {}): { readonly dial: Dial; 
   return { dial, sent, down };
 };
 
-/** The front's door as the intake needs it: a task row filed with its issue in one write, and the ack. */
-const door = (h: TestHarness, filed: string[]): FileIssue => (line, said) => {
-  const made = fileTask(h.store, { repoRoot: '/r', base: 'b', brief: line, rulesHash: '', cardHash: '', issue: said.issue }, 'implement');
-  if (made.ok) filed.push(line, said.issue.closes);
-  return Promise.resolve(made.ok ? `→ implement #${made.value.id}` : `could not file the task: ${made.error.message}`);
+/** The Linear look on a new store, with the key and the team bound unless `o` unbinds one. */
+const taking = (l: ReturnType<typeof linearOf>, o: { readonly key?: null; readonly team?: null } = {}) => {
+  const h = bootHarness(), filed: string[] = [];
+  const looks = takeLinear({ store: h.store, bus: h.bus, key: () => (o.key === null ? null : 'lin_api_k'), team: () => Promise.resolve(o.team === null ? null : 'ENG'), file: () => issueDoor(h, filed), dial: l.dial, everyMs: 3_600_000 });
+  return { h, filed, looks };
 };
 const comments = (l: ReturnType<typeof linearOf>): readonly Record<string, unknown>[] => l.sent.filter((s) => s.query.startsWith('mutation Say')).map((s) => s.variables);
 const alerts = (h: TestHarness): readonly string[] => h.seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : []));
 
 describe('the Linear door', () => {
   it('asks Linear nothing until a key and a team are both there', async () => {
-    const l = linearOf(), h = bootHarness();
-    const filed: string[] = [];
-    const file = (): FileIssue => door(h, filed);
-    await takeLinear({ store: h.store, bus: h.bus, key: () => null, team: () => Promise.resolve('ENG'), file, dial: l.dial, everyMs: 3_600_000 }).tick();
-    await takeLinear({ store: h.store, bus: h.bus, key: () => 'lin_api_k', team: () => Promise.resolve(null), file, dial: l.dial, everyMs: 3_600_000 }).tick();
+    const l = linearOf(), keyless = taking(l, { key: null }), teamless = taking(l, { team: null });
+    await keyless.looks.tick();
+    await teamless.looks.tick();
     expect(l.sent).toEqual([]);
-    expect(filed).toEqual([]);
+    expect([keyless.filed, teamless.filed]).toEqual([[], []]);
   });
 
   it('takes each open issue once, on every page: filed through the front, kept with its task, said on it — the key sent as Linear wants it', async () => {
-    const l = linearOf(), h = bootHarness();
-    const filed: string[] = [];
-    const looks = takeLinear({ store: h.store, bus: h.bus, key: () => 'lin_api_k', team: () => Promise.resolve('ENG'), file: () => door(h, filed), dial: l.dial, everyMs: 3_600_000 });
+    const l = linearOf(), { h, filed, looks } = taking(l);
     await looks.tick();
     expect(l.sent.every((s) => s.key === 'lin_api_k')).toBe(true);
     expect(l.sent.slice(0, 2).map((s) => s.variables)).toEqual([{ team: 'ENG', label: 'briefy', after: null }, { team: 'ENG', label: 'briefy', after: 'c2' }]);
@@ -74,31 +68,31 @@ describe('the Linear door', () => {
 
 In settings.
 
-${linearRef('ENG-12')}`, 'Fixes ENG-12', `On the second page
+${linearRef('ENG-12')}
+Fixes ENG-12`, `On the second page
 
 
 
-${linearRef('ENG-14')}`, 'Fixes ENG-14']);
+${linearRef('ENG-14')}
+Fixes ENG-14`]);
     expect(h.store.taskIssue('1')).toEqual(ok({ tracker: 'linear', id: 'i1', closes: 'Fixes ENG-12' }));
     expect(comments(l)).toEqual([{ issueId: 'i1', body: `${ON_IT}, as its task 1; its pull request will close this issue.` }, { issueId: 'i3', body: `${ON_IT}, as its task 2; its pull request will close this issue.` }]);
     // Linear finds Briefy's words on neither issue it took (a comment deleted, or edited): both are still this store's,
     // so nothing is filed or said again.
     await looks.tick();
     looks.stop();
-    expect([filed.length, comments(l).length, alerts(h)]).toEqual([4, 2, []]);
+    expect([filed.length, comments(l).length, alerts(h)]).toEqual([2, 2, []]);
   });
 
   it('says a read Linear refused as a failure, once, and takes nothing', async () => {
-    const l = linearOf({ refuse: 'Authentication required, not authenticated' }), h = bootHarness();
-    const filed: string[] = [];
-    const looks = takeLinear({ store: h.store, bus: h.bus, key: () => 'lin_api_k', team: () => Promise.resolve('ENG'), file: () => door(h, filed), dial: l.dial, everyMs: 3_600_000 });
+    const l = linearOf({ refuse: 'Authentication required, not authenticated' }), { h, filed, looks } = taking(l);
     await looks.tick();
     await looks.tick();
     expect([filed, alerts(h)]).toEqual([[], ['Linear issues of ENG: the open issues could not be read, so none is taken — Linear said: Authentication required, not authenticated']]);
     l.down.why = '';
     await looks.tick();
     looks.stop();
-    expect(filed).toHaveLength(4);
+    expect(filed).toHaveLength(2);
   });
 
   it('closes the issue through its PR: the body says the Fixes line of the issue kept for it, or an older filing’s own', () => {

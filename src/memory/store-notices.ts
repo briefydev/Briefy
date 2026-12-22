@@ -6,7 +6,7 @@
 // Made beside the schema, as `store-later.ts` is, not by a version step: an older Briefy still opens this store.
 import type { EventBus } from '../core/events.js';
 import { attempt, type Result } from '../core/result.js';
-import { transact, type Db } from './db.js';
+import { onFirstUse, transact, type Db } from './db.js';
 
 export type NoticeStore = {
   /** True the first time `detail` is said of `about` while it stands as `state`. A store that cannot keep it says true:
@@ -20,16 +20,11 @@ const SCHEMA = 'CREATE TABLE IF NOT EXISTS notices (about TEXT NOT NULL, detail 
 
 export const noticeStore = (db: Db, o: { readonly writes: boolean }): NoticeStore => {
   if (o.writes) db.exec(SCHEMA);
-  // Prepared on first use: a store opened read-only before any daemon made the table has nothing to prepare against.
-  let made: { readonly moved: ReturnType<Db['prepare']>; readonly keep: ReturnType<Db['prepare']>; readonly drop: ReturnType<Db['prepare']> } | null = null;
-  const st = (): NonNullable<typeof made> => {
-    made ??= {
-      moved: db.prepare('DELETE FROM notices WHERE about = ? AND state <> ?'),
-      keep: db.prepare('INSERT OR IGNORE INTO notices (about, detail, state, at) VALUES (?, ?, ?, ?)'),
-      drop: db.prepare('DELETE FROM notices WHERE about = ?'),
-    };
-    return made;
-  };
+  const st = onFirstUse(() => ({
+    moved: db.prepare('DELETE FROM notices WHERE about = ? AND state <> ?'),
+    keep: db.prepare('INSERT OR IGNORE INTO notices (about, detail, state, at) VALUES (?, ?, ?, ?)'),
+    drop: db.prepare('DELETE FROM notices WHERE about = ?'),
+  }));
   return {
     firstSaid: (about, state, detail) => {
       const first = attempt(() => transact(db, () => {

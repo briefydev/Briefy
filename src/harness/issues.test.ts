@@ -7,9 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Gh } from './gh.js';
 import { issueRef, takeIssues, type FileIssue } from './issues.js';
-import { fileTask } from './identity.js';
 import { proofBody } from './pr-body.js';
-import { bootHarness, recordedHarness, type TestHarness } from './fixture.js';
+import { bootHarness, issueDoor, recordedHarness, type TestHarness } from './fixture.js';
 
 const MARK = '<!-- briefy -->';
 /** A list as `gh api --paginate --slurp` gives it: pages of `per`, `<` escaped as gh writes it. */
@@ -35,17 +34,10 @@ const hubOf = (issues: readonly Listed[]): Hub => {
   return { gh, comments, down };
 };
 
-/** The front's door as the intake needs it: a task row filed with its issue in one write, and the ack. */
-const door = (h: TestHarness, filed: string[]): FileIssue => (line, said) => {
-  const made = fileTask(h.store, { repoRoot: '/r', base: 'b', brief: line, rulesHash: '', cardHash: '', issue: said.issue }, 'implement');
-  if (made.ok) filed.push(`${line}\n${said.issue.closes}`);
-  return Promise.resolve(made.ok ? `→ implement #${made.value.id}` : `could not file the task: ${made.error.message}`);
-};
-
 type Taken = { readonly h: TestHarness; readonly filed: string[]; readonly look: () => Promise<void>; readonly alerts: () => readonly string[] };
 const intake = (hub: Hub, o: { readonly config?: string; readonly file?: FileIssue; readonly h?: TestHarness } = {}): Taken => {
   const h = o.h ?? bootHarness(), filed: string[] = [];
-  const taker = takeIssues({ gh: hub.gh, cwd: '/r', store: h.store, bus: h.bus, file: () => o.file ?? door(h, filed), everyMs: 3_600_000, ...(o.config === undefined ? {} : { config: o.config }) });
+  const taker = takeIssues({ gh: hub.gh, cwd: '/r', store: h.store, bus: h.bus, file: () => o.file ?? issueDoor(h, filed), everyMs: 3_600_000, ...(o.config === undefined ? {} : { config: o.config }) });
   const alerts = (): readonly string[] => h.seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : []));
   return { h, filed, look: taker.tick, alerts };
 };
@@ -116,7 +108,7 @@ describe('an issue labelled briefy', () => {
   it('says nothing on the issue where no task was filed, says why here once, and tries again at the next look', async () => {
     const hub = hubOf([{ number: 12, title: 'Refused' }]);
     const state = { refuse: true }, filed: string[] = [], h = bootHarness();
-    const t = intake(hub, { h, file: (line, said) => (state.refuse ? Promise.resolve('cancelled — nothing was filed') : door(h, filed)(line, said)) });
+    const t = intake(hub, { h, file: (line, said) => (state.refuse ? Promise.resolve('cancelled — nothing was filed') : issueDoor(h, filed)(line, said)) });
     await t.look();
     await t.look();
     expect([hub.comments.get(12), t.alerts()]).toEqual([undefined, ['issue #12 was not filed: cancelled — nothing was filed']]);
