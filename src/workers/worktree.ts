@@ -16,7 +16,7 @@ import { freshenInstalled, installedIn, installInto, linkedIn, type Ignored, typ
 import { freshenedFor, providedFor } from './kept-install.js';
 import { advanceBranch } from './head.js';
 import { excludeOwnFiles, OWN_FILES } from './own-files.js';
-import { daemonGit, pinCheckout, takenInBeforeRemoval } from './daemon-git.js';
+import { daemonGit, pinCheckout, takenInBeforeRemoval, worktreesPruned } from './daemon-git.js';
 import { layOut } from './checkout-common.js';
 import { cutHere, keep } from './branch-names.js';
 import { uniqueBranch } from '../core/branch.js';
@@ -295,23 +295,22 @@ const detachHead = (path: string, o: Cut): Promise<Result<string, Error>> => (o.
 
 /** A checkout's folder made ready: its parent there, and a checkout a dead process left behind in it dropped — the
  *  branch keeps whatever it had, and your store what its own store held. */
-export const clearedFor = async (repo: string, path: string): Promise<Result<void, Error>> => {
+export const clearedFor = async (repo: string, path: string): Promise<void> => {
   await mkdir(dirname(path), { recursive: true });
-  if (!(await left(path), await tryCatch(() => access(path))).ok) return ok(undefined);
-  const kept = await takenInBeforeRemoval(path, repo);
-  return kept.ok ? gitIn(repo, ['worktree', 'remove', '--force', path]).then(() => kept) : kept;
+  if (!(await left(path), await tryCatch(() => access(path))).ok) return;
+  await takenInBeforeRemoval(path, repo);
+  await gitIn(repo, ['worktree', 'remove', '--force', path]);
 };
 
 /** The checkout itself: a fresh branch at `from`, or the branch an earlier run of the same task left behind.
  *  `fresh` says which, because it is what decides where the base is read from. */
 const checkoutAt = async (repo: string, branch: string, path: string, from: string): Promise<Result<string, Error>> => {
-  const cleared = await clearedFor(repo, path);
-  if (!cleared.ok) return cleared;
+  await clearedFor(repo, path);
   // A branch from an earlier run of the same task keeps its work; check it out instead of failing. A path git
   // still has on file but that no longer exists is pruned first, or the retry fails for the same reason.
   const created = await added(repo, path, from, { how: ['-b', branch] });
   if (created.ok || takenBack(created.error)) return created.ok ? ok(branch) : created;
-  await gitIn(repo, ['worktree', 'prune']);
+  await worktreesPruned(gitIn, repo);
   const taken = await added(repo, path, branch, { how: [] });
   return taken.ok ? ok(ADOPTED) : taken;
 };
@@ -393,9 +392,9 @@ export const removeWorktree = async (w: Worktree, o: Uncommitted = { uncommitted
   // comes through this one function.
   await advanceBranch(w);
   if (o.uncommitted === 'keep' && !(await clearedToGo(w.path))) return err(new Error(HOLDS_WORK));
-  const kept = await takenInBeforeRemoval(w.path, w.repo);
+  await takenInBeforeRemoval(w.path, w.repo);
   // The worktree knows its own repo; a caller without it (the results loop) passes the path alone.
-  const gone = kept.ok ? await removed(w.repo === '' ? w.path : w.repo, w.path, o.uncommitted === 'discard' ? ['--force'] : []) : kept;
+  const gone = await removed(w.repo === '' ? w.path : w.repo, w.path, o.uncommitted === 'discard' ? ['--force'] : []);
   if (gone.ok) await Promise.all([pruneUp(dirname(w.path)), emptyCliTemp(onDiskSoFar(w.path))]);
   return gone.ok ? ok(undefined) : gone;
 };

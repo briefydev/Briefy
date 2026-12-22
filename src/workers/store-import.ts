@@ -57,6 +57,14 @@ const namesIn = (listing: string): string => listing.split('\n').flatMap((line) 
   return name === undefined ? [] : [`${name}\n`];
 }).join('');
 
+/** An import that failed, with the objects of the checkout's own store your store lacked, where the listing got that
+ *  far; null where it did not. */
+export class ImportFailed extends Error {
+  constructor(message: string, readonly lacked: readonly string[] | null) {
+    super(message);
+  }
+}
+
 const takeIn = async (at: string, pin: Pin, closed: readonly string[]): Promise<Result<void, Error>> => {
   const own = join(pin.gitdir, 'objects');
   const stamp = await stampOf(own);
@@ -65,18 +73,20 @@ const takeIn = async (at: string, pin: Pin, closed: readonly string[]): Promise<
   // The checkout's own store, for the pack: `--local` leaves out whatever its alternate lends.
   const view = { GIT_DIR: pin.gitdir, GIT_COMMON_DIR: pin.common, GIT_OBJECT_DIRECTORY: own };
   const listing = reader.wrap('/bin/sh', ['-c', OWN_OBJECTS, 'sh', own]);
+  let lacked: readonly string[] | null = null;
   const run = await tryCatch(async () => {
     const held = namesIn((await execOff(listing.file, listing.args, { cwd: at, env: { ...process.env, ...view }, timeout: IMPORT_MS, maxBuffer: LISTING_BYTES })).stdout);
     if (held === '') return;
     const known = (await execOff('git', ['--git-dir', pin.common, 'cat-file', '--batch-check=%(objectname)'], { input: held, timeout: IMPORT_MS, maxBuffer: LISTING_BYTES })).stdout;
     const missing = known.split('\n').filter((line) => line.endsWith(' missing')).map((line) => line.slice(0, -' missing'.length));
+    lacked = missing;
     if (missing.length === 0) return;
     const pack = reader.wrap('git', [...closed, 'pack-objects', '--local', '-q', '--stdout']);
     const packed = ['env', ...Object.entries(view).map(([name, value]) => `${name}=${value}`), pack.file, ...pack.args].map(quoted).join(' ');
     // A pack cut short, or none, is refused by index-pack, so the line fails wherever either side does.
     await execOff('/bin/sh', ['-c', `${packed} | git --git-dir=${quoted(pin.common)} index-pack --stdin`], { cwd: at, input: `${missing.join('\n')}\n`, timeout: IMPORT_MS });
   });
-  if (!run.ok) return err(new Error(`the checkout's git objects could not be taken into the shared store: ${run.error.message}`));
+  if (!run.ok) return err(new ImportFailed(`the checkout's git objects could not be taken into the shared store: ${run.error.message}`, lacked));
   taken.set(pin.gitdir, stamp);
   return ok(undefined);
 };

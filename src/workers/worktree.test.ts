@@ -12,6 +12,8 @@ import { createWorktree, ensureCommitIdentity, gitDirsOf, gitIn, inGitTurn, prun
 import { bornWithConsent, ensureBorn } from './born.js';
 import { gitWritableOf } from './checkout-common.js';
 import { pins } from './git-pins.js';
+import { pruneSlots } from './slots.js';
+import * as logging from '../core/log.js';
 import { createCancellation } from '../core/abort.js';
 import { execOff } from './spawn-off.js';
 import { onHost, ended } from './jail-fixture.js';
@@ -380,6 +382,26 @@ const plainCheckout = async (): Promise<{ readonly repo: string; readonly wt: st
   return { repo, wt };
 };
 
+/** A checkout cut as a worker's, with its git dir. */
+const cutWithGitdir = async (repo: string, branch: string, o: { readonly detach?: boolean; readonly dir?: string } = {}): Promise<{ readonly w: Worktree; readonly gitdir: string }> => {
+  const cut = await createWorktree(repo, branch, NO_RULES, { fresh: true, ...o });
+  if (!cut.ok) throw cut.error;
+  const [gitdir = ''] = gitDirsOf(cut.value.path);
+  return { w: cut.value, gitdir };
+};
+
+/** A checkout whose worker committed on its detached HEAD, left by a process whose pins died with it. */
+const leftWith = async (repo: string, branch: string, dir: string): Promise<{ readonly w: Worktree; readonly gitdir: string; readonly made: string }> => {
+  const { w, gitdir } = await cutWithGitdir(repo, branch, { detach: true, dir });
+  await writeFile(join(w.path, `${dir}.txt`), dir);
+  git(w.path, ['add', '-A']);
+  git(w.path, ['commit', '-qm', 'on no branch yet']);
+  const made = git(w.path, ['rev-parse', 'HEAD']);
+  expect(spawnSync('git', ['-C', repo, 'cat-file', '-e', made]).status).not.toBe(0);
+  pins.delete(w.path);
+  return { w, gitdir, made };
+};
+
 describe('the shared git store a jailed worker is handed', () => {
   it("is its own gitdir alone, never a ref or a lock of yours, not its own branch's nor the remotes' (bugs ledger 1)", async () => {
     const repo = await tempRepo();
@@ -414,40 +436,54 @@ describe('the shared git store a jailed worker is handed', () => {
 
   it('gives a checkout cut on a branch your store, so a commit there never moves a branch of yours past what it holds', async () => {
     const repo = await tempRepo();
-    const cut = await createWorktree(repo, 'goal/on-branch', NO_RULES, { fresh: true });
-    if (!cut.ok) throw cut.error;
-    const [gitdir = ''] = gitDirsOf(cut.value.path);
-    expect([git(cut.value.path, ['rev-parse', '--git-common-dir']), existsSync(join(gitdir, 'own-common'))]).toEqual([realpathSync(join(repo, '.git')), false]);
-    await writeFile(join(cut.value.path, 'by-hand.txt'), 'by hand');
-    git(cut.value.path, ['add', 'by-hand.txt']);
-    git(cut.value.path, ['commit', '-qm', 'by hand on the branch']);
+    const { w, gitdir } = await cutWithGitdir(repo, 'goal/on-branch');
+    expect([git(w.path, ['rev-parse', '--git-common-dir']), existsSync(join(gitdir, 'own-common'))]).toEqual([realpathSync(join(repo, '.git')), false]);
+    await writeFile(join(w.path, 'by-hand.txt'), 'by hand');
+    git(w.path, ['add', 'by-hand.txt']);
+    git(w.path, ['commit', '-qm', 'by hand on the branch']);
     expect(git(repo, ['cat-file', '-t', 'goal/on-branch'])).toBe('commit');
-    expect((await daemonGit(cut.value.path, ['rev-parse', 'HEAD'])).ok).toBe(true);
+    expect((await daemonGit(w.path, ['rev-parse', 'HEAD'])).ok).toBe(true);
   });
 
   it("takes a previous process's checkout's own objects into your store before a sweep or a cut over its folder removes it", async () => {
     const repo = await tempRepo();
-    /** A checkout whose worker committed on its detached HEAD, left by a process whose pins died with it. */
-    const leftWith = async (branch: string, dir: string): Promise<{ readonly w: Worktree; readonly made: string }> => {
-      const cut = await createWorktree(repo, branch, NO_RULES, { fresh: true, detach: true, dir });
-      if (!cut.ok) throw cut.error;
-      await writeFile(join(cut.value.path, `${dir}.txt`), dir);
-      git(cut.value.path, ['add', '-A']);
-      git(cut.value.path, ['commit', '-qm', 'on no branch yet']);
-      const made = git(cut.value.path, ['rev-parse', 'HEAD']);
-      expect(spawnSync('git', ['-C', repo, 'cat-file', '-e', made]).status).not.toBe(0);
-      pins.delete(cut.value.path);
-      return { w: cut.value, made };
-    };
-    const over = await leftWith('feat/left', 'left');
+    const over = await leftWith(repo, 'feat/left', 'left');
     // The same task cut again, at the folder the dead process left its checkout in.
     const again = await createWorktree(repo, over.w.branch, NO_RULES, { detach: true, dir: 'left' });
     if (!again.ok) throw again.error;
     expect(again.value.path).toBe(over.w.path);
     expect(git(repo, ['cat-file', '-t', over.made])).toBe('commit');
-    const slot = await leftWith('feat/slot', 'slot');
+    const slot = await leftWith(repo, 'feat/slot', 'slot');
     expect((await removeWorktree({ ...slot.w, branch: '' }, { uncommitted: 'keep' })).ok).toBe(true);
     expect([existsSync(slot.w.path), git(repo, ['cat-file', '-t', slot.made])]).toEqual([false, 'commit']);
+  });
+
+  it('removes a checkout whose own store cannot be taken in, and says what it drops', async () => {
+    const repo = await tempRepo();
+    const { w, gitdir } = await cutWithGitdir(repo, 'feat/unreadable', { detach: true });
+    // A file named as an object that is none: every import of this store fails, whoever wrote it.
+    const name = `ab${'c'.repeat(38)}`;
+    await mkdir(join(gitdir, 'objects', 'ab'));
+    await writeFile(join(gitdir, 'objects', 'ab', 'c'.repeat(38)), 'garbage');
+    expect((await daemonGit(w.path, ['rev-parse', 'HEAD'])).ok).toBe(false);
+    const logged = vi.spyOn(logging, 'log').mockImplementation(() => undefined);
+    try {
+      expect((await removeWorktree(w, { uncommitted: 'discard' })).ok).toBe(true);
+      expect(existsSync(w.path)).toBe(false);
+      expect(logged.mock.calls.flat().filter((line) => line.includes('goes with the 1 objects') && line.includes(name))).toHaveLength(1);
+    } finally {
+      logged.mockRestore();
+    }
+    // The same folder is cut again.
+    expect((await createWorktree(repo, w.branch, NO_RULES, { detach: true })).ok).toBe(true);
+  });
+
+  it('takes in the store of a checkout whose folder is gone before the sweep prunes its git dir', async () => {
+    const repo = await tempRepo();
+    const { w, gitdir, made } = await leftWith(repo, 'feat/gone', 'gone');
+    await rm(w.path, { recursive: true, force: true });
+    await pruneSlots(repo, { named: () => [] });
+    expect([existsSync(gitdir), git(repo, ['cat-file', '-t', made])]).toEqual([false, 'commit']);
   });
 
   it('grants a checkout still being laid out no git, its guards kept', async () => {

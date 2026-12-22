@@ -33,7 +33,7 @@
 // Briefy did not cut, the developer's own, is run as it stands. `test-policy.test.ts` counts every other way git is
 // run, file by file.
 import { readFileSync } from 'node:fs';
-import { access, realpath } from 'node:fs/promises';
+import { access, lstat, readdir, realpath } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { log } from '../core/log.js';
 import { paths } from '../core/paths.js';
@@ -43,7 +43,7 @@ import { spelledInside } from '../core/same-path.js';
 import { real, realBeside } from './jail.js';
 import { execOff } from './spawn-off.js';
 import { pins, type Pin } from './git-pins.js';
-import { storeTakenIn } from './store-import.js';
+import { ImportFailed, storeTakenIn } from './store-import.js';
 import { commonNamed, layingOut, layOut, markLaying, ownStoreOf } from './checkout-common.js';
 export { pinnedGitdir, pinnedDirs } from './git-pins.js';
 
@@ -168,23 +168,70 @@ const pinOf = async (at: string): Promise<Pin | null | undefined> => {
   return undefined;
 };
 
+/** What a removal drops where an import failed, said in the daemon log: removing the checkout is not held, since what
+ *  its own store holds is its worker's to make unreadable. */
+const sayDropped = (what: string, e: Error): void => {
+  const lacked = e instanceof ImportFailed ? e.lacked : null;
+  const held = lacked === null ? 'whatever its own git store held, which could not be listed' : `the ${String(lacked.length)} objects of its own git store your store lacked: ${lacked.join(' ')}`;
+  log(`${what} goes with ${held} (${e.message})`);
+};
+
 /** **A checkout's own objects taken into your store before git removes it** (`removeWorktree`, and the sweeps of what a
  *  previous process left): its own store goes with its git dir, so what its worker wrote is kept where git's own
  *  recovery (`git fsck --lost-found`) finds it, as before each checkout had a store of its own. Read through its pin, or
  *  one its repo vouches for (`repo`, '' where the caller knows none). A checkout nobody vouches for has no store Briefy
- *  may read: its removal is logged with what it drops. An import that fails holds the removal, and says why. */
-export const takenInBeforeRemoval = async (path: string, repo: string): Promise<Result<void, Error>> => {
+ *  may read, and one whose import fails is removed all the same: either is logged with what it drops. A folder already
+ *  gone with no pin leaves its git dir to the prune, which takes its store in first (`worktreesPruned`). */
+export const takenInBeforeRemoval = async (path: string, repo: string): Promise<void> => {
   const at = resolve(path);
-  if (!(await tryCatch(() => access(at))).ok) return ok(undefined);
+  const there = (await tryCatch(() => access(at))).ok;
   const known = await pinOf(at);
+  if (known === undefined && !there) return;
   const pin = known === undefined ? vouched(at, repo) : known;
   if (pin === null) {
     log(`${at} goes with whatever its own git store held: no git dir of its repo vouches for it, so nothing there is read`);
-    return ok(undefined);
+    return;
   }
-  if (!ownStoreOf(pin)) return ok(undefined);
+  if (!ownStoreOf(pin)) return;
   const laid = await (layingOut(at) ?? ok(undefined));
-  return laid.ok ? storeTakenIn(at, pin, WORKER_CLOSED) : laid;
+  // The import's jail and folder are the checkout's while it is there, its git dir's once it is gone.
+  const taken = laid.ok ? await storeTakenIn(there ? at : pin.gitdir, pin, WORKER_CLOSED) : laid;
+  if (!taken.ok) sayDropped(at, taken.error);
+};
+
+/** The git dirs under your common dir's `worktrees` that hold a store of their own, as plain folders, each with its
+ *  pin; none where the common dir cannot be read. */
+const ownStoresIn = async (common: string): Promise<readonly Pin[]> => {
+  const listed = await tryCatch(() => readdir(join(common, 'worktrees'), { withFileTypes: true }));
+  if (!listed.ok) return [];
+  const dirs = listed.value.filter((d) => d.isDirectory()).map((d) => join(common, 'worktrees', d.name));
+  const stores = await Promise.all(dirs.map(async (gitdir) => {
+    const objects = await tryCatch(() => lstat(join(gitdir, 'objects')));
+    return objects.ok && objects.value.isDirectory() ? [{ gitdir, common }] : [];
+  }));
+  return stores.flat();
+};
+
+/** Whether a checkout this process pinned to `gitdir` is still there: git prunes none of those, and the daemon's
+ *  reads take its store in. */
+const pinnedThere = async (gitdir: string): Promise<boolean> => {
+  const held = [...pins].filter(([, pin]) => pin?.gitdir === gitdir).map(([path]) => path);
+  return (await Promise.all(held.map(async (path) => (await tryCatch(() => access(path))).ok))).some(Boolean);
+};
+
+/** **`git worktree prune`, every store it could drop taken in first.** The prune deletes the git dir of a checkout whose
+ *  folder is gone, and its own store with it. The git dirs are read from your common dir, never from a checkout, and each
+ *  that holds a store of its own is taken in by the jailed import, unless a checkout pinned to it is still there; one
+ *  that fails is logged with what it drops. Run on the caller's runner, as git's other work in the repo is. */
+export const worktreesPruned = async <E>(git: (cwd: string, args: readonly string[]) => Promise<Result<string, E>>, repo: string): Promise<Result<string, E>> => {
+  const common = await git(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+  const stores = common.ok ? await ownStoresIn(common.value.trim()) : [];
+  for (const pin of stores) {
+    if (await pinnedThere(pin.gitdir)) continue;
+    const taken = await storeTakenIn(pin.gitdir, pin, WORKER_CLOSED);
+    if (!taken.ok) sayDropped(pin.gitdir, taken.error);
+  }
+  return git(repo, ['worktree', 'prune']);
 };
 
 /** A pin and the checkout it is for. */

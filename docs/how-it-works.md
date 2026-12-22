@@ -883,8 +883,11 @@ When you open a CLI yourself, more of it is yours:
   of its own: its objects go to the checkout's own store, which reads your store behind it, and every other entry links
   to your `.git`, so your branches, config, hooks and remotes stay live in it. Briefy takes the worker's objects into
   your store, checking each one's hash, before it reads the checkout, and before it removes one, a checkout a stopped
-  Briefy left behind included; a checkout whose git folder no longer names it back is removed with whatever its own
-  store held, and the daemon log says so. A goal's checkout is on its branch and keeps your store, so a commit you make
+  Briefy left behind included, and one whose folder is gone before git prunes its git folder. A checkout whose git
+  folder no longer names it back, or whose objects cannot be taken in, is removed all the same with what its own store
+  held, and the daemon log names what that was. Git you run yourself in a task's folder reads what its worker wrote:
+  the folder's `.git` file, and the checkout's own store before yours. Read a task's work from your repo (`/diff`), not
+  through git in its folder. A goal's checkout is on its branch and keeps your store, so a commit you make
   there by hand moves the branch to a commit your repo holds. The throwaway checkout a gate runs in keeps your store
   too. A worker writes no branch, not even its task's
   (Briefy moves that one to the worker's commits), and no remote-tracking ref: a `git fetch` there brings the commits
