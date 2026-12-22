@@ -134,6 +134,15 @@ describe('the egress thread', () => {
     }
   });
 
+  onHost('refuses a call whose path does not parse on the thread, and answers the next one there', async () => {
+    const { api, m } = await roomBefore('w-thread-unparsed', () => Promise.resolve('real'));
+    const unhandled = await unhandledIn(async () => {
+      expect([(await callThrough(m, m.placeholder, '//[')).status, await statusOf(m)]).toEqual([403, 200]);
+    });
+    expect(unhandled).toEqual([]);
+    expect(api.seen).toEqual(['Bearer real']);
+  });
+
   // The same for a real token that cannot be read — a locked store, a renewal that throws: the thread's question is
   // answered with no token, so the call is refused as one with no login behind it, never left waiting for good.
   onHost('refuses a call whose real token cannot be read, reaches no vendor with it, and leaves no rejection unhandled', async () => {

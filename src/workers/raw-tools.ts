@@ -7,11 +7,12 @@ import { z } from 'zod';
 import { onAbort } from '../core/abort.js';
 import { RAW } from '../core/budgets.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
-import { inside, listPage, readText, readWindow } from '../core/files.js';
+import { inside, LIST_ARGS, LIST_BYTES, listedPaths, filesUnder, pageOf, readText, readWindow, WALK, type FilePage } from '../core/files.js';
 import { killGroup } from '../core/shell.js';
 import { toJsonSchema } from '../core/schema.js';
 import type { ToolSpec } from '../providers/types.js';
 import { denialOf, type Decision, type PermissionRequest, type SpawnOptions } from './adapter.js';
+import { daemonGit } from './daemon-git.js';
 import { describePermission } from './describe.js';
 import { spawnEnv, workerEnv } from './env.js';
 import { filterOutput } from './filter.js';
@@ -69,16 +70,16 @@ type FileTool = {
 };
 
 /** A file read or written by a process inside the jail, so a link swapped in after `placeOf` still meets its lines. */
-const inJail = async (ctx: ToolContext, script: string, full: string, input?: string): Promise<Result<string, string>> => {
+const inJail = async (ctx: ToolContext, script: string, full: string, o: { readonly input?: string; readonly maxBuffer?: number } = {}): Promise<Result<string, string>> => {
   const { file, args } = ctx.jail.wrap('/bin/sh', ['-c', script, 'sh', full]);
-  const r = await tryCatch(() => execOff(file, args, { cwd: ctx.cwd, env: spawnEnv(ctx), maxBuffer: MAX_BUFFER, ...(input === undefined ? {} : { input }) }));
+  const r = await tryCatch(() => execOff(file, args, { cwd: ctx.cwd, env: spawnEnv(ctx), maxBuffer: o.maxBuffer ?? MAX_BUFFER, ...(o.input === undefined ? {} : { input: o.input }) }));
   if (r.ok) return ok(r.value.stdout);
   const said: unknown = Reflect.get(r.error, 'stderr');
   return err(typeof said === 'string' && said.trim() !== '' ? said.trim() : r.error.message);
 };
 const readIn = (ctx: ToolContext, full: string): Promise<Result<string, string>> => (ctx.jail.backend === 'off' ? readText(full) : inJail(ctx, 'cat -- "$1"', full));
 const writeIn = async (ctx: ToolContext, full: string, text: string): Promise<Result<string, string>> => {
-  if (ctx.jail.backend !== 'off') return inJail(ctx, 'mkdir -p -- "$(dirname -- "$1")" && cat > "$1"', full, text);
+  if (ctx.jail.backend !== 'off') return inJail(ctx, 'mkdir -p -- "$(dirname -- "$1")" && cat > "$1"', full, { input: text });
   const r = await tryCatch(async () => {
     await mkdir(dirname(full), { recursive: true });
     await writeFile(full, text);
@@ -149,15 +150,30 @@ const editTool = fileTool({
   },
 });
 
+/** The listing as a process inside the jail makes it: git's own where the folder is in a checkout, else a walk that
+ *  leaves out what the daemon's walk does (`core/files.ts WALK`), to the same depth. */
+const LISTING = `cd -- "$1" || exit 1; if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then git ${LIST_ARGS.join(' ')} .; else find . -mindepth 1 -maxdepth ${String(WALK.maxDepth + 1)} \\( -name '.*' ${[...WALK.skip].map((name) => `-o -name ${name}`).join(' ')} \\) -prune -o ! -type d -print0; fi`;
+/** A path as `find` prints it under `.`, without that lead. */
+const fromHere = (path: string): string => (path.startsWith('./') ? path.slice('./'.length) : path);
+
+/** **One page of the files under a folder the worker chose, listed where a program its folder names can do no more than
+ *  the worker can**: inside the jail, as the other file tools move their bytes; with no jail, through the daemon's one
+ *  door into a worker's tree (`daemonGit`). */
+const listIn = async (ctx: ToolContext, full: string, from: number): Promise<Result<FilePage, string>> => {
+  if (ctx.jail.backend === 'off') return ok(pageOf(await filesUnder(full, full, (root, args, maxBuffer) => daemonGit(root, args, { raw: true, maxBuffer })), from, LIST_LIMIT));
+  const listed = await inJail(ctx, LISTING, full, { maxBuffer: LIST_BYTES });
+  return listed.ok ? ok(pageOf(listedPaths(listed.value).map(fromHere).sort(), from, LIST_LIMIT)) : listed;
+};
+
 const listTool = fileTool({
   name: 'list_files',
   description: 'List files under a directory of the worktree (path, default "."; files git ignores left out), a page at a time from `from` (default 0).',
   shape: { from: z.number().int().nonnegative().optional() },
   card: null,
   touch: 'search',
-  then: async (full, input) => {
-    const page = await listPage(full, full, typeof input['from'] === 'number' ? input['from'] : 0, LIST_LIMIT);
-    return ok([...page.files, ...(page.next === undefined ? [] : [`[${String(page.files.length)} of ${String(page.total)} files shown; more from from ${String(page.next)}]`])].join('\n'));
+  then: async (full, input, ctx) => {
+    const page = await listIn(ctx, full, typeof input['from'] === 'number' ? input['from'] : 0);
+    return page.ok ? ok([...page.value.files, ...(page.value.next === undefined ? [] : [`[${String(page.value.files.length)} of ${String(page.value.total)} files shown; more from from ${String(page.value.next)}]`])].join('\n')) : page;
   },
 });
 

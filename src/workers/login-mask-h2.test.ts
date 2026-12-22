@@ -28,10 +28,10 @@ const vendor = async (revoked: (header: string | undefined) => boolean = () => f
 };
 
 /** One stream through the forwarder over HTTP/2 with prior knowledge: its status, body and trailers. */
-const stream = (m: Masked, bearer: string): Promise<{ readonly status: number; readonly body: string; readonly trailers: IncomingHttpHeaders }> =>
+const stream = (m: Masked, bearer: string, path = '/agent.v1.AgentService/Run'): Promise<{ readonly status: number; readonly body: string; readonly trailers: IncomingHttpHeaders }> =>
   new Promise((resolve) => {
     const client = connect(m.url);
-    const req = client.request({ ':method': 'POST', ':path': '/agent.v1.AgentService/Run', authorization: `Bearer ${bearer}` });
+    const req = client.request({ ':method': 'POST', ':path': path, authorization: `Bearer ${bearer}` });
     let status = 0;
     let body = '';
     let trailers: IncomingHttpHeaders = {};
@@ -82,6 +82,12 @@ describe('the HTTP/2 lane', () => {
     const api = await vendor();
     const next = await maskedRoom({ upstream: { host: '127.0.0.1', port: api.port, secure: false } }, REAL);
     expect((await stream(next, next.placeholder)).status).toBe(200);
+  });
+
+  onHost('refuses a stream whose path does not parse, and carries the next stream', async () => {
+    const api = await vendor(), m = await maskedRoom({ upstream: { host: '127.0.0.1', port: api.port, secure: false } }, REAL);
+    const [refused, carried] = [await stream(m, m.placeholder, '//['), await stream(m, m.placeholder)];
+    expect([refused.status, refused.body, carried.status, api.logins]).toEqual([403, expect.stringContaining('a path that does not parse'), 200, [`Bearer ${REAL}`]]);
   });
 
   onHost('swaps the placeholder on a stream as on a call, and carries the answer back whole', async () => {

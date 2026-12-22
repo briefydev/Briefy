@@ -23,7 +23,7 @@ import { ensureCommitIdentity, IDENTITY_FAILED } from '../workers/worktree.js';
 import { BRIEFY_COAUTHOR, coauthorLine } from '../workers/coauthor.js';
 import { isObject } from '../core/schema.js';
 import { gitSaid } from '../core/sentences.js';
-import { daemonGit, defaultBranch } from '../workers/daemon-git.js';
+import { daemonGit, defaultBranch, workerTree } from '../workers/daemon-git.js';
 import { globOf } from '../workers/check-files.js';
 import { landedAfter } from './check-words.js';
 import { diffBase, landingTip } from './diff-base.js';
@@ -420,12 +420,12 @@ export const commitDeclaration = async (cwd: string, message: string): Promise<R
  *  `ensureCommitIdentity` set: the commit's sha, or git's words — a hook's refusal among them. One way to commit for
  *  the declaration, a stopped task's kept work (`salvage.ts keep`, R7) and files dropped into a project
  *  (`project-files.ts`), which are kept `force`d: a name the ignore file matches was dropped to be worked on. */
-export const commitOnly = async (cwd: string, paths: readonly string[], message: string, o: { readonly force?: true; /** A worker's checkout: through `daemonGit`, which runs none of its programs. */ readonly worker?: true } = {}): Promise<Result<string, string>> => {
+export const commitOnly = async (cwd: string, paths: readonly string[], message: string, o: { readonly force?: true; /** A worker's checkout, said by the caller: through `daemonGit`, which runs none of its programs — as one Briefy cut is without being said. */ readonly worker?: true } = {}): Promise<Result<string, string>> => {
   // Only a path still on disk is added: `add` refuses one a staged rename took out of the index, and `commit --only`
   // takes a deletion on its own. None at all adds nothing, never `add -A` with no path, which is every path.
   const present = paths.filter((p) => attempt(() => lstatSync(join(cwd, p))).ok);
   const git = async (args: readonly string[]): Promise<string> => {
-    if (o.worker !== true) return (await run('git', ['-C', cwd, ...args])).stdout;
+    if (o.worker !== true && !(await workerTree(cwd))) return (await run('git', ['-C', cwd, ...args])).stdout;
     const r = await daemonGit(cwd, args);
     if (!r.ok) throw r.error;
     return r.value;

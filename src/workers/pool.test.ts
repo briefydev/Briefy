@@ -215,6 +215,9 @@ const expectWriteBoundary = ({ worktree, jail, port }: Leased, { readOnly }: { r
   const vendor = jailSpecOf(jail)?.vendor[0];
   if (vendor === undefined) throw new Error('missing private vendor home');
   expect(jail.rules.writes(join(vendor, 'session'))).toBe(true);
+  // The home and the folder its hooks write into are written in, never themselves moved or replaced.
+  const facts = join(vendor, 'briefy');
+  expect([jail.rules.writes(join(facts, 'PreToolUse.aaaaaa.req')), jail.rules.writes(facts), jail.rules.writes(vendor), [vendor, facts].every((dir) => jailSpecOf(jail)?.pinned?.includes(dir))]).toEqual([true, false, false, true]);
 };
 
 /** Warm one spare, then ask for a task on MODEL: was the spare the worker the task got? */

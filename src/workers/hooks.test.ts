@@ -2,18 +2,22 @@
 // (the event's JSON on stdin), against the daemon's watcher on the other side of the directory.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { linkSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { linkSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { fireHook as fire, keptHooks, tempDir } from './fixture.js';
+import { fireHook as fire, keptHooks, tempDir, until } from './fixture.js';
+import { WRITTEN_BYTES } from './jail-written.js';
+import { saidInLog, stoodInPlace, workerFolders } from './jail-written-fixture.js';
 import { attempt } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import { PTY, WORKER } from '../core/budgets.js';
 import { sleep } from '../core/time.js';
 import { answerJson, answersOf, hookSettings, roomHookCommand, roomHookSettings, watchHooks, writeWhole, type Hook, type HookAnswer, type HookDialect, type HookWatch } from './hooks.js';
 import { ended, onHost, signalPid } from './jail-fixture.js';
+
+const WAIT_MS = 5000;
 
 const settingsSchema = z.object({ hooks: z.record(z.string(), z.array(z.object({ hooks: z.array(z.object({ command: z.string(), timeout: z.number() })) }))) });
 
@@ -65,6 +69,40 @@ describe('the hooks channel', () => {
     expect(seen).toEqual([]);
     expect(await readdir(answersOf(dir))).toEqual(['held']);
     watch.close();
+  });
+
+  /** A tool call's request as its hook writes it. */
+  const request = (tool: string): string => JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 's1', transcript_path: '/t', cwd: '/w', tool_name: tool, tool_input: {}, tool_use_id: 'u1' });
+  /** The worker's own next request, written into its folder, and whether the watch heard one. */
+  const ownHeard = (dir: string, seen: readonly Hook[]): Promise<boolean> => {
+    writeFileSync(join(dir, 'PreToolUse.bbbbbb.req'), request('Own'));
+    return until(() => seen.length > 0, WAIT_MS);
+  };
+  const toolsOf = (seen: readonly Hook[]): readonly string[] => seen.flatMap((h) => (h.hook_event_name === 'PreToolUse' ? [h.tool_name] : []));
+
+  it('leaves a worker’s folder alone while it, or its home, is a link: nothing there is read, and it reads on once the folder is its own', async () => {
+    for (const linked of ['facts', 'home'] as const) {
+      const at = workerFolders('hooks');
+      const { seen, watch } = keptHooks(at.dir, () => ({ permissionDecision: 'deny', permissionDecisionReason: 'no' }));
+      const { left } = await stoodInPlace(linked, at, { name: 'PreToolUse.aaaaaa.req', text: request('Other') });
+      const answered = await ownHeard(at.dir, seen);
+      watch.close();
+      const copied = (await readdir(answersOf(at.dir))).filter((name) => name.includes('aaaaaa'));
+      rmSync(at.home, { recursive: true });
+      expect([linked, left, answered, toolsOf(seen), copied]).toEqual([linked, true, true, ['Own'], []]);
+    }
+  });
+
+  it('reads no request past its bound, and copies none of it beside the answers', async () => {
+    const dir = join(await tempDir(), 'h');
+    const { seen, watch } = keptHooks(dir, () => ({ permissionDecision: 'deny', permissionDecisionReason: 'no' }));
+    const refused = await saidInLog('PreToolUse.aaaaaa.req is', () => {
+      writeFileSync(join(dir, 'PreToolUse.aaaaaa.req'), request('Large'));
+      truncateSync(join(dir, 'PreToolUse.aaaaaa.req'), WRITTEN_BYTES + 1);
+    });
+    const answered = await ownHeard(dir, seen);
+    watch.close();
+    expect([refused, answered, toolsOf(seen), (await readdir(answersOf(dir))).filter((name) => name.includes('aaaaaa'))]).toEqual([true, true, ['Own'], []]);
   });
 
   it('writes a file whole without following a link left at its old pending name', async () => {

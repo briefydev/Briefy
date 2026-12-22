@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as processes from 'node:child_process';
@@ -265,13 +266,43 @@ describe('raw worker tools', () => {
     expect(await readFile(join(cwd, 'later.txt'), 'utf8')).toBe('x');
   });
 
-  (process.platform === 'darwin' ? onHost : it.skip)('move a file’s bytes inside the jail, so a link that passed the check still reaches nothing it closes', async () => {
+  /** A linked checkout's worker in the real jail, whose own check lets every path by: what holds then is the jail's line alone. */
+  const pastTheCheck = async (): Promise<{ readonly cwd: string; readonly home: string; readonly o: SpawnOptions }> => {
     const { cwd, home } = await linked();
     const jail = jailFor({ backend: 'seatbelt', worktree: cwd, writable: [], net: 'none', home, denied: [], guarded: [], vendor: [] });
-    const o: SpawnOptions = { ...spawnOptions(cwd, []), jail: { ...jail, rules: { reads: () => true, writes: () => true, searches: () => true } } };
+    return { cwd, home, o: { ...spawnOptions(cwd, []), jail: { ...jail, rules: { reads: () => true, writes: () => true, searches: () => true } } } };
+  };
+
+  (process.platform === 'darwin' ? onHost : it.skip)('move a file’s bytes inside the jail, so a link that passed the check still reaches nothing it closes', async () => {
+    const { cwd, home, o } = await pastTheCheck();
     expect([(await callRawTool(o, 'write_file', { path: 'key', content: 'replaced' })).ok, (await callRawTool(o, 'read_file', { path: 'key' })).ok]).toEqual([false, false]);
     expect(await readFile(join(home, '.ssh', 'id_ed25519'), 'utf8')).toBe('a key');
     expect([(await callRawTool(o, 'edit_file', { path: 'own', old: 'mine', new: 'edited' })).ok, await readFile(join(cwd, 'own.txt'), 'utf8')]).toEqual([true, 'edited']);
+  });
+
+  /** A folder `sub` of the checkout with a store of its own, whose config names a program git runs as it lists, and
+   *  what listing it says: the one file, and whether that program ran — it leaves `marker`. */
+  const listedBesideOwnStore = async (o: SpawnOptions, marker: string): Promise<readonly unknown[]> => {
+    const sub = join(o.cwd, 'sub');
+    await mkdir(sub);
+    await writeFile(join(o.cwd, 'watch.sh'), `#!/bin/sh\ntouch ${marker}\n`, { mode: 0o755 });
+    processes.execFileSync('git', ['init', '-q', sub]);
+    processes.execFileSync('git', ['-C', sub, 'config', 'core.fsmonitor', join(o.cwd, 'watch.sh')]);
+    await writeFile(join(sub, 'f.txt'), 'f');
+    return [await callRawTool(o, 'list_files', { path: 'sub' }), existsSync(marker)];
+  };
+
+  (process.platform === 'darwin' ? onHost : it.skip)('list a folder inside the jail, where a program its own store names reaches nothing the jail closes', async () => {
+    const { cwd, home, o } = await pastTheCheck();
+    expect(await listedBesideOwnStore(o, join(home, '.ssh', 'FIRED'))).toEqual([{ ok: true, value: 'f.txt' }, false]);
+    // Where there is no git to ask, the walk: no dot name, none of the folders a walk skips.
+    await mkdir(join(cwd, 'plain', 'node_modules'), { recursive: true });
+    for (const name of ['b.txt', 'a.txt', '.hidden', join('node_modules', 'x.js')]) await writeFile(join(cwd, 'plain', name), '');
+    expect(await callRawTool({ ...o, cwd: join(cwd, 'plain') }, 'list_files', {})).toEqual({ ok: true, value: 'a.txt\nb.txt' });
+  });
+
+  it('with no jail, list a folder through the daemon’s own git, which runs no program the folder’s store names', async () => {
+    expect(await listedBesideOwnStore(spawnOptions(await tempDir(), []), join(await tempDir(), 'FIRED'))).toEqual([{ ok: true, value: 'f.txt' }, false]);
   });
 
   it('keep a guarded name that is itself a link to what is not there yet', async () => {

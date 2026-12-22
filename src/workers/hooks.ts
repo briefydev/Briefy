@@ -7,15 +7,15 @@
 // answer the daemon writes for its request and prints it, which is how the vendor's own prompt never appears: the
 // card lands first, and the hook's verdict is the CLI's. The answers lie where the jail reads and never writes
 // (`answersOf`, task row 116).
-import { randomBytes } from 'node:crypto';
-import { constants, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher, type Stats } from 'node:fs';
-import { open } from 'node:fs/promises';
+import { mkdirSync, renameSync, rmSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
 import { PTY, WORKER } from '../core/budgets.js';
 import { paths } from '../core/paths.js';
-import { attempt, tryCatch, type Result } from '../core/result.js';
+import { log } from '../core/log.js';
+import { attempt, tryCatch } from '../core/result.js';
 import { quoted } from '../core/shell.js';
+import { foldersMade, jailWritten, pendingOf } from './jail-written.js';
 
 const HOOK_EVENTS = ['SessionStart', 'PreToolUse', 'Stop', 'Notification'] as const;
 
@@ -89,7 +89,6 @@ export const JUDGED = '.judged';
  *  the daemon starts watching. */
 export const HELD = 'held';
 const HELD_ANSWER: HookAnswer = { permissionDecision: 'deny', permissionDecisionReason: 'briefy held this call back: its request was changed or taken before briefy answered it, or briefy did not answer in time — try it again' };
-const PENDING = '.tmp';
 const POLL_S = '0.05';
 /** A hook looks at its own pace this long — the daemon answers most at once — then every `SLOW_S`: each look is a
  *  `sleep` process, and 100 a second for an hour of a card nobody answers is a core's worth of forks. */
@@ -185,37 +184,6 @@ export const roomHookSettings = (dir: string, extra: Readonly<Record<string, unk
 
 export type HookWatch = { readonly close: () => void };
 
-/** The request files in `dir`, oldest first: two hooks that fire together still arrive in the order they landed. */
-const requests = (dir: string): readonly string[] => {
-  const listed = attempt(() => readdirSync(dir));
-  if (!listed.ok) return [];
-  return listed.value
-    .filter((name) => name.endsWith(REQUEST))
-    .map((name) => ({ name, at: attempt(() => statSync(join(dir, name)).mtimeMs) }))
-    .sort((a, b) => (a.at.ok ? a.at.value : 0) - (b.at.ok ? b.at.value : 0))
-    .map((e) => e.name);
-};
-
-/** A file a jail wrote, read only where it is a plain file with one name: never through a link or from a pipe. */
-const readOwn = (path: string): Promise<Result<{ readonly bytes: Buffer; readonly stat: Stats }, Error>> => tryCatch(async () => {
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const stat = await file.stat();
-    if (!stat.isFile() || stat.nlink !== 1) throw new Error(`${path} is not a plain file`);
-    return { bytes: await file.readFile(), stat };
-  } finally {
-    await file.close();
-  }
-});
-
-/** The file at `path` as the schema reads it, or null: unreadable, not JSON, not the shape. */
-export const readShaped = async <T>(path: string, schema: z.ZodType<T>): Promise<T | null> => {
-  const read = await readOwn(path);
-  const json = read.ok ? attempt((): unknown => JSON.parse(read.value.bytes.toString('utf8'))) : read;
-  const parsed = json.ok ? schema.safeParse(json.value) : null;
-  return parsed?.success === true ? parsed.data : null;
-};
-
 /** A request as the room's own event: its payload through the CLI's dialect, under the event its file is named by. */
 const hookIn = (bytes: Buffer, name: string, dialect: HookDialect): Hook | null => {
   const raw = attempt((): unknown => JSON.parse(bytes.toString('utf8')));
@@ -223,22 +191,24 @@ const hookIn = (bytes: Buffer, name: string, dialect: HookDialect): Hook | null 
   return parsed?.success === true ? parsed.data : null;
 };
 
-const PENDING_BYTES = 6;
-/** Written whole: to a new pending file (`wx` never opens a link), then renamed, so the other side never reads half a file. */
+/** Written whole: to a new pending file (`wx` never opens a link), then renamed, so the other side never reads half a
+ *  file. For a folder the writer owns; into one a jail writes the daemon goes through `jailWritten`. */
 export const writeWhole = (path: string, text: string | Uint8Array): void => {
-  const pending = `${path}.${randomBytes(PENDING_BYTES).toString('hex')}${PENDING}`;
+  const pending = pendingOf(path);
   writeFileSync(pending, text, { flag: 'wx' });
   renameSync(pending, path);
 };
 
 /** Watches `dir`: every name `list` returns is handled once, in `list`'s order — and `gone` told of each once it is no
  *  longer listed. fs.watch first, a sweep behind it, so a lost notification costs a poll and never a hung worker. The
- *  hooks' channel and the browser asks' (T5, `browser-asks.ts`) are both this. */
-export const watchNamed = (dir: string, list: () => readonly string[], handle: (name: string) => Promise<void>, gone?: (name: string) => void): HookWatch => {
-  mkdirSync(dir, { recursive: true });
+ *  hooks' channel and the browser asks' (T5, `browser-asks.ts`) are both this. One look at a time: a notification
+ *  that lands during a look starts the next one when it ends. `dir` is there already: its side made it. */
+export const watchNamed = (dir: string, list: () => readonly string[] | Promise<readonly string[]>, handle: (name: string) => Promise<void>, gone?: (name: string) => void): HookWatch => {
   const seen = new Set<string>();
-  const sweep = (): void => {
-    const present = list();
+  let [looking, again, closed] = [false, false, false];
+  const look = async (): Promise<void> => {
+    const present = await list();
+    if (closed) return;
     // A name that is gone may come round again (mktemp's space is finite): forget it, or the next hook to draw it hangs.
     for (const name of seen) {
       if (present.includes(name)) continue;
@@ -251,12 +221,23 @@ export const watchNamed = (dir: string, list: () => readonly string[], handle: (
       void handle(name);
     }
   };
+  const sweep = (): void => {
+    again = looking;
+    if (looking) return;
+    looking = true;
+    void tryCatch(look).then((looked) => {
+      if (!looked.ok) log(`a look at ${dir} failed: ${looked.error.message}`);
+      looking = false;
+      if (again) sweep();
+    });
+  };
   const watcher = attempt((): FSWatcher => watch(dir, sweep));
   const timer = setInterval(sweep, PTY.hookPollMs);
   timer.unref();
   sweep();
   return {
     close: () => {
+      closed = true;
       clearInterval(timer);
       if (watcher.ok) watcher.value.close();
     },
@@ -277,6 +258,8 @@ const answerText = (answer: HookAnswer | HookContext | PermissionAnswer | null, 
 /** `signal`: the request went before its answer — its hook gave up, or its CLI ended it — so nothing waits on it now. */
 export const watchHooks = (dir: string, on: (hook: Hook, at: number, signal?: AbortSignal) => Promise<HookAnswer | HookContext | PermissionAnswer | null>, unanswered: 'deny' | 'pass' = 'deny', dialect: HookDialect = OWN): HookWatch => {
   const answers = answersOf(dir);
+  const requests = jailWritten(dir);
+  foldersMade(dir);
   mkdirSync(answers, { recursive: true });
   writeWhole(join(answers, HELD), dialect.answer(HELD_ANSWER));
   const stemOf = (name: string): string => join(answers, name.slice(0, -REQUEST.length));
@@ -290,12 +273,11 @@ export const watchHooks = (dir: string, on: (hook: Hook, at: number, signal?: Ab
   };
   return watchNamed(
     dir,
-    () => requests(dir),
+    () => requests.names((name) => name.endsWith(REQUEST)),
     async (name) => {
-      const path = join(dir, name);
-      // Read once, as bytes: what is judged is what is echoed back, to the byte. Taken before it could be read, its hook
-      // refuses a tool call by itself (`giveUp`).
-      const read = await readOwn(path);
+      // Read once, as bytes: what is judged is what is echoed back, to the byte — the jail's own file and no other
+      // (`jailWritten`). Taken before it could be read, its hook refuses a tool call by itself (`giveUp`).
+      const read = await requests.read(name);
       if (!read.ok) return;
       const bytes = read.value.bytes;
       const parsed = hookIn(bytes, name, dialect);
@@ -308,14 +290,14 @@ export const watchHooks = (dir: string, on: (hook: Hook, at: number, signal?: Ab
       const answer = parsed !== null ? await on(parsed, read.value.stat.mtimeMs, decided.signal) : waits && unanswered === 'deny' ? { permissionDecision: 'deny' as const, permissionDecisionReason: 'the hook sent something briefy could not read' } : null;
       if (deciding.get(name) === decided) deciding.delete(name);
       if (!waits) {
-        rmSync(path, { force: true });
+        await requests.remove(name);
         return;
       }
       // What was judged first, then the answer: the hook waits on the answer and prints it only for the request it wrote.
       writeWhole(`${stemOf(name)}${JUDGED}`, bytes);
       writeWhole(`${stemOf(name)}${ANSWER}`, answerText(answer, dialect));
       // A hook that gave up while a card was out left nobody to read these.
-      if (!existsSync(path)) takeBack(name);
+      if (!(await requests.has(name))) takeBack(name);
     },
     takeBack,
   );

@@ -12,6 +12,7 @@
 // says which cases failed, which could not run, and which count: red here on an assertion, green for its author, in a
 // file red on the base.
 import { tryCatch, type Result } from '../core/result.js';
+import { daemonGit } from '../workers/daemon-git.js';
 import type { TaskRow } from '../memory/store.js';
 import { declaredChecks, takesTests, type DeclaredCheck } from './checks.js';
 import { runnerIn } from './merge-after.js';
@@ -62,8 +63,8 @@ const laidOver = async (repo: string, dir: string, rival: Attempt, paths: readon
 
 /** The checkout back to its own commit: rivals' files restored where it had them, removed where it did not. */
 const restored = async (dir: string, paths: readonly string[]): Promise<void> => {
-  await git(dir, ['checkout', 'HEAD', '--', '.']);
-  await git(dir, ['clean', '-fq', '--', ...paths]);
+  await daemonGit(dir, ['checkout', 'HEAD', '--', '.']);
+  await daemonGit(dir, ['clean', '-fq', '--', ...paths]);
 };
 
 /** A path's text in the checkout at `dir`, or null: none there, a folder, or a path out of the checkout. Read without

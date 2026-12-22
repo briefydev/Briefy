@@ -79,28 +79,41 @@ export const readWindow = (text: string, from: number, char = 0): ReadWindow => 
 /** Relative paths of files under `dir`, at most `limit`. */
 export const listFiles = async (root: string, dir: string, limit: number): Promise<string[]> => {
   const out: string[] = [];
-  await walkFiles(dir, { skip: SKIP_DIRS, maxDepth: MAX_DEPTH, limit }, (e) => {
+  await walkFiles(dir, { ...WALK, limit }, (e) => {
     if (!e.isDirectory) out.push(relative(root, e.path));
   });
   // The walk takes the shallow files first so the budget is shared; the list is a tree, so it reads in path order.
   return out.sort();
 };
 
-const GIT_LIST_BUFFER = 256_000_000;
+/** A whole listing's bytes: about a hundred a file, so some two million files. */
+export const LIST_BYTES = 256_000_000;
+
+/** git's listing of a folder, as every reader asks it: tracked and untracked, its ignore files heeded, NUL between paths. */
+export const LIST_ARGS: readonly string[] = ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--deduplicate', '--'];
+/** What a walk leaves out where there is no git to ask (`walk.ts` leaves out every dot name too), and how deep it goes. */
+export const WALK = { skip: SKIP_DIRS, maxDepth: MAX_DEPTH } as const;
+
+/** A NUL-separated listing as paths, in path order. */
+export const listedPaths = (listing: string): readonly string[] => listing.split('\0').filter((path) => path !== '').sort();
+
+/** What runs git's listing in `root`. The developer's own folder takes the plain runner; a tree a worker writes is
+ *  listed by the caller's own (`workers/raw-tools.ts`), never by this one. */
+type Lister = (root: string, args: readonly string[], maxBuffer: number) => Promise<Result<string, unknown>>;
 
 /** The files under `dir`, relative to `root`, in path order: what git shows (tracked and untracked, its ignore files
  *  heeded) inside a repo, else every file the walk finds. */
-const filesUnder = async (root: string, dir: string): Promise<readonly string[]> => {
-  const listed = await git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--deduplicate', '--', relative(root, dir) || '.'], GIT_LIST_BUFFER);
-  return listed.ok ? listed.value.split('\0').filter((path) => path !== '').sort() : listFiles(root, dir, Number.POSITIVE_INFINITY);
+export const filesUnder = async (root: string, dir: string, lister: Lister = git): Promise<readonly string[]> => {
+  const listed = await lister(root, [...LIST_ARGS, relative(root, dir) || '.'], LIST_BYTES);
+  return listed.ok ? listedPaths(listed.value) : listFiles(root, dir, Number.POSITIVE_INFINITY);
 };
 
-/** One page of the files under `dir`; `next` is where the following page starts, absent on the last. */
+/** One page of `all`; `next` is where the following page starts, absent on the last. */
 export type FilePage = { readonly files: readonly string[]; readonly total: number; readonly next?: number };
-export const listPage = async (root: string, dir: string, from: number, size: number): Promise<FilePage> => {
-  const all = await filesUnder(root, dir);
-  return { files: all.slice(from, from + size), total: all.length, ...(from + size < all.length ? { next: from + size } : {}) };
-};
+export const pageOf = (all: readonly string[], from: number, size: number): FilePage => ({ files: all.slice(from, from + size), total: all.length, ...(from + size < all.length ? { next: from + size } : {}) });
+
+/** One page of the files under `dir`. */
+export const listPage = async (root: string, dir: string, from: number, size: number): Promise<FilePage> => pageOf(await filesUnder(root, dir), from, size);
 
 type Hit = { readonly path: string; readonly line: number; readonly text: string };
 

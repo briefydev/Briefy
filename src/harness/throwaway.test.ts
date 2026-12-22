@@ -5,6 +5,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, renameSync, symlinkSync, u
 import { tmpdir } from 'node:os';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { daemonGit, SIGNPOST_MOVED, workerTree } from '../workers/daemon-git.js';
 import { commitAll, gitIn, tempRepo } from '../workers/fixture.js';
 import { git } from './results.js';
 import { checkoutAt, reinstallIn } from './throwaway.js';
@@ -137,6 +138,18 @@ describe('a throwaway checkout', () => {
     const out = await checkoutAt(git, repo, 'HEAD');
     if (out.ok) await out.value.drop();
     expect([out.ok, existsSync(ran)]).toEqual([true, false]);
+  });
+
+  // It lies in the scratch every jail writes: the daemon's git there goes by the git dir the repo names for it.
+  it('is the daemon’s to read only by the git dir its repo names, from the cut until it is dropped', async () => {
+    const repo = await tempRepo();
+    const out = await checkoutAt(git, repo, 'HEAD', { packages: false });
+    if (!out.ok) throw new Error(out.error);
+    const cut = await workerTree(out.value.dir);
+    writeFileSync(join(out.value.dir, '.git'), `gitdir: ${join(await tempRepo(), '.git')}\n`);
+    const read = await daemonGit(out.value.dir, ['rev-parse', 'HEAD']);
+    await out.value.drop();
+    expect([cut, read.ok, !read.ok && read.error.message.includes(SIGNPOST_MOVED), await workerTree(out.value.dir)]).toEqual([true, false, true, false]);
   });
 });
 

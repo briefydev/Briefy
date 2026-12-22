@@ -8,6 +8,7 @@ import { paths } from '../core/paths.js';
 import { insidePath, repoKey } from '../core/same-path.js';
 import { tryCatch } from '../core/result.js';
 import { gitSaid } from '../core/sentences.js';
+import { daemonGit } from '../workers/daemon-git.js';
 import { gitIn } from '../workers/worktree.js';
 import { emptied } from './copied-in.js';
 import type { Placed } from './project-files.js';
@@ -31,7 +32,7 @@ const checkoutsGiven = async (folder: string, own: readonly string[]): Promise<b
   const mine = new Set(own.map(repoKey));
   if (others.some((at) => !mine.has(repoKey(at)))) return false;
   for (const at of others) {
-    const changes = await gitIn(at, ['status', '--porcelain']);
+    const changes = await daemonGit(at, ['status', '--porcelain']);
     if (!changes.ok || changes.value.trim() !== '') return false;
   }
   for (const at of others) await gitIn(folder, ['worktree', 'remove', '--force', at]);
@@ -94,7 +95,7 @@ const heldElsewhere = async (folder: string, commit: string, own: readonly strin
   // The line's own task branches hold it too, and go with the line (the walk, 2026-11-30: a Short's own branch kept its copy).
   const mine = new Set([here.value.trim(), ...branches.map((b) => `refs/heads/${b}`)]);
   for (const at of own) {
-    const branch = await gitIn(at, ['symbolic-ref', '-q', 'HEAD']);
+    const branch = await daemonGit(at, ['symbolic-ref', '-q', 'HEAD']);
     if (branch.ok) mine.add(branch.value.trim());
   }
   return listed.value.split('\n').some((ref) => ref.trim() !== '' && !mine.has(ref.trim()));
