@@ -137,15 +137,16 @@ moves your branch (or the merge queue's), and before any push Briefy or its chat
 to one, the chat's git tool, and a push git starts from the chat's shell line, where git runs hooks set in config),
 each commit's message and the lines it adds are read for a secret Briefy knows or a credential in its format. A line
 that was already there is not read again; a merge of two is read for what it adds past the merge git would make itself,
-and a merge of more parents for every line none of its parents holds. Replace refs are not followed, and a first commit
-is read whatever your git config says. The commits are read in batches, a batch git cannot show in one read is read
-again in halves down to one file of one commit, and any part that still cannot be read stops the merge or the push,
-named with git's reason. A push
+and a merge of more parents against each parent in turn, for every line none of its parents holds. Replace refs are
+not followed, and a first commit is read whatever your git config says. The commits are read in batches, a batch git
+cannot show in one read is read again in halves down to one file of one commit, and any part that still cannot be read
+stops the merge or the push, named with git's reason. A push
 reads every commit past the branches the remote itself lists (`git ls-remote`), fetching the ones this repo lacks as
 objects alone, never past `refs/remotes`, which any fetch writes. One that holds one stops the merge or the push,
-naming the file and the commit; nothing lands. A file git takes for binary is read as text too, so a NUL byte hides
-nothing after it, and a file whose name git quotes is read as any other. A push you typed yourself is yours and is not
-read.
+naming the file and the commit; nothing lands. A file git takes for binary is read as text too, in a merge as in any
+other commit, so a NUL byte hides nothing after it; a file git still shows only as binary is a part that cannot be
+read, and stops the merge or the push. A file whose name git quotes is read as any other. A push you typed yourself
+is yours and is not read.
 A key from your shell counts as held only in its vendor's key format,
 so a placeholder such as `OPENAI_API_KEY=ollama` for a local server is no key. It runs no checkout hooks. Worker-created commits still work; a clean tree adds no commit.
 Review, answer, run, investigate and browse tasks do not save changes. A failed save leaves the files in the worktree and holds

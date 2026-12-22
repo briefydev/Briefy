@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { git } from '../core/git-output.js';
 import { useKeptOut } from '../core/secrets.js';
@@ -63,19 +64,43 @@ describe('what a landing would add', () => {
     expect(await secretLanding(git, repo, [`${base}..HEAD`])).toBe(`a.txt in ${short(repo)} holds ${HELD}`);
   });
 
-  onHost('reads what a merge of three parents adds itself', async () => {
+  onHost('reads what a merge of three parents adds itself, a file git takes for binary too, never a line a parent holds', async () => {
     const { repo, base } = await knowing('DB_PASSWORD', { 'a.txt': 'a\n' });
-    for (const side of ['x', 'y']) {
+    for (const [side, line] of [['x', TOKEN], ['y', 'y']] as const) {
       gitIn(repo, ['checkout', '-q', '-b', side, base]);
-      await commitFiles(repo, { [`${side}.txt`]: `${side}\n` }, side);
+      await commitFiles(repo, { [`${side}.txt`]: `${line}\n` }, side);
     }
-    gitIn(repo, ['checkout', '-q', '-']);
     gitIn(repo, ['checkout', '-q', '-b', 'z', base]);
     await commitFiles(repo, { 'z.txt': 'z\n' }, 'z');
     gitIn(repo, ['merge', '-q', '--no-commit', 'x', 'y']);
-    await commitFiles(repo, { 'config.json': `{"token": "${TOKEN}"}\n` }, 'Merge three');
+    await commitFiles(repo, { 'blob.bin': `\0\x01${VALUE}\0`, 'config.json': `{"token": "${TOKEN}"}\n` }, 'Merge three');
     expect(gitIn(repo, ['rev-list', '--parents', '-1', 'HEAD']).split(' ')).toHaveLength(4);
-    expect(await secretLanding(git, repo, [`${base}..HEAD`])).toBe(`config.json in ${short(repo)} holds ${HELD}`);
+    const merge = short(repo);
+    expect(await secretLanding(git, repo, [`${base}..HEAD`])).toBe(`x.txt in ${short(repo, 'x')}, blob.bin in ${merge}, config.json in ${merge} hold ${HELD}`);
+    // x.txt comes from one parent as it is there: the merge adds none of it.
+    expect(await secretLanding(git, repo, ['x..HEAD'])).toBe(`blob.bin in ${merge}, config.json in ${merge} hold ${HELD}`);
+  });
+
+  onHost('names a file git shows as binary with none of its lines, and reads the rest of its commit', async () => {
+    const { repo, base } = await knowing('DB_PASSWORD', { 'a.txt': 'a\n' });
+    await commitFiles(repo, { 'blob.bin': `\0\x01${VALUE}\0`, 'config.yml': `password: ${VALUE}\n` }, 'Wire the config');
+    // A git that shows a file it takes for binary with none of its lines.
+    const asBinary = (cwd: string, args: readonly string[]): ReturnType<typeof git> => git(cwd, args.filter((a) => a !== '--text'));
+    expect(await secretLanding(asBinary, repo, [`${base}..HEAD`])).toBe(`config.yml in ${short(repo)} holds ${HELD}; what it would land could not be read for secrets: blob.bin in ${headSha(repo).slice(0, 10)}: git showed it as binary, with none of its lines`);
+  });
+
+  onHost('reads a long history in batches, one after another', async () => {
+    const { repo, base } = await knowing('DB_PASSWORD', { 'a.txt': 'a\n' });
+    const messages = [`Note the token\n\n${TOKEN}`, ...Array.from({ length: 256 }, (_v, i) => `Step ${String(i)}`)];
+    const stream = messages.map((m, i) => `commit refs/heads/long\ncommitter t <t@t> ${String(i)} +0000\ndata ${String(Buffer.byteLength(m))}\n${m}\n${i === 0 ? `from ${base}\n` : ''}\n`).join('');
+    execFileSync('git', ['-C', repo, 'fast-import', '--quiet'], { input: stream });
+    const batches: number[] = [];
+    const counting = (cwd: string, args: readonly string[]): ReturnType<typeof git> => {
+      if (args.includes('-p')) batches.push(args.filter((a) => /^[0-9a-f]{40}$/u.test(a)).length);
+      return git(cwd, args);
+    };
+    expect(await secretLanding(counting, repo, [`${base}..long`])).toBe(`the message of ${short(repo, 'long~256')} holds ${HELD}`);
+    expect(batches).toEqual([256, 1]);
   });
 
   onHost('reads a first commit whatever log.showRoot says, and the commits a replace ref hides', async () => {
