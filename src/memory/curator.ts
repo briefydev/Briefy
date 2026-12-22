@@ -10,7 +10,7 @@ import { DECISION_SHAPE, ONE_FACT, proposalSchema, splitWhy, workflowSubject, ty
 import { basename } from 'node:path';
 import { names, related, replaceableBy } from './near.js';
 import { heldWhere, keptAs, memoryRef, type Replaced } from './rules.js';
-import { DEFAULT_FRESH } from '../core/prefer.js';
+import { DECLARATION, DEFAULT_FRESH } from '../core/prefer.js';
 import { settingIn } from '../core/setting.js';
 import { learnFrom } from './learn.js';
 import type { Memory, Store } from './store.js';
@@ -82,7 +82,8 @@ const asReplaced = (m: Memory): Replaced => ({
   was: { kind: m.kind, source: m.source, provenance: m.provenance, confidence: m.confidence, expiresAt: m.expiresAt, why: m.why, tags: m.tags, repo: m.repo },
 });
 
-const longRule = (p: Pick<Proposal, 'kind' | 'text'>): boolean => p.kind === 'rule' && p.text.length > MEMORY.ruleChars;
+/** A new rule past its ceiling. One put back, or one the repo's own file declares, was accepted as it stands. */
+const longRule = (p: Pick<Proposal, 'kind' | 'text' | 'source'>): boolean => p.kind === 'rule' && p.text.length > MEMORY.ruleChars && p.source !== 'undo' && p.source !== DECLARATION;
 
 export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator => {
   /** The ack names the scope the rule actually has, read off the row itself: the repo's name, or '' for everywhere

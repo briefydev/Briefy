@@ -1437,7 +1437,7 @@ When you open a CLI yourself, more of it is yours:
   whole in a worker's brief; where they do not fit its budget, the brief is refused and that turn does not start. What
   you said to one task (card answers, `/tell` and `/resume` words) is repeated in later briefs and its review whole,
   each on one line, from its newest 200 answers and messages; where it had more, a line says that older ones are not
-  carried.
+  carried. A message the chat worded for you is carried as the line you typed, with the chat's wording after it.
 - **A brief is signed** by a key that never leaves your machine, so a worker cannot claim it answered a different one.
 - **Every feature has a key or a command**, and every daemon method is in [docs/sdk.md](docs/sdk.md): unit tests keep
   the live methods, terminal paths, command and key registries, and SDK tables in step.

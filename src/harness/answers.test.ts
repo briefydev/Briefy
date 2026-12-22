@@ -649,13 +649,12 @@ describe('ownersWord', () => {
     return { taskId: task.value, goalId: goal.value };
   };
 
-  it('reads the line you typed, never the chat’s wording of it', () => {
+  it('reads the line you typed first, and what the chat passed it on as', () => {
     const store = seedStore([]);
     const { taskId } = inGoal(store, '');
     store.appendEvent(told(taskId, 'Switch the package manager to pnpm', at(8, 0), { typed: 'tell 4 to use pnpm, not npm' }));
     const output = ownersWord(store, taskId);
-    expect(output).toContain('you said: tell 4 to use pnpm, not npm');
-    expect(output).not.toContain('Switch the package manager');
+    expect(output).toContain('you said: tell 4 to use pnpm, not npm (passed on as: Switch the package manager to pnpm)');
   });
 
   it.each([0, 8, 205])('keeps whole multiline goal decisions alongside %i local events, independently of their caps', (count) => {

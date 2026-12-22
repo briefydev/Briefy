@@ -596,6 +596,8 @@ export type Event = z.infer<typeof eventSchema>;
 export type Stamped = z.infer<typeof stampedSchema>;
 /** Whose words a tell carries, where they are not the person's as typed: Briefy's own, or the chat's wording of a line they typed. */
 export type TellBy = 'briefy' | { readonly typed: string };
+/** A tell as its owner's word: as typed, with the chat's wording of it after, which says what a short yes was to. */
+export const toldWords = (e: { readonly text: string; readonly typed?: string | undefined }): string => (e.typed === undefined ? e.text : `${e.typed} (passed on as: ${e.text})`);
 /** Pauses and failures carried by the interruption event are resumable, never an actual drop. */
 /** The task an event is about; '' for one about none. */
 export const taskOfEvent = (e: Event): string => ('taskId' in e && typeof e.taskId === 'string' ? e.taskId : '');

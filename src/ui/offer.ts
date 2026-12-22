@@ -159,7 +159,10 @@ export const offersOf = (i: OfferInput): readonly Chip[] => {
   // **The answer to a line never offers that line again** (developer drive, 2026-12-10): "Fix them" chosen drew "3 findings.
   // Fix them?" under its own answer, and a refused `/merge 18` drew "Merge #18 into main?" under the refusal.
   const asked = i.said.trim();
-  return oneKeyEach(tasksOf(i).flatMap((id) => offersFor(i, id))).filter((chip) => chip.line !== asked);
+  const about = tasksOf(i);
+  // Under news of several tasks a chip says which one it is for.
+  const named = (id: string, chip: Chip): Chip => (about.length > 1 ? { ...chip, label: `#${id}: ${chip.label}` } : chip);
+  return oneKeyEach(about.flatMap((id) => offersFor(i, id).map((chip) => named(id, chip)))).filter((chip) => chip.line !== asked);
 };
 
 /** A task as the chips read it: its state, and whether a card is holding its clock. */

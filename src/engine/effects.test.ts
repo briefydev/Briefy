@@ -724,7 +724,7 @@ describe('the effects', () => {
     expect(words()).toContain('earlier conversation not shown');
     focus('input');
     focus('transcript');
-    answers[1]?.(page(3));
+    answers[1]?.(page(1999));
     await tick();
     expect(words()).toContain('line 0');
     expect(words()).not.toContain('earlier conversation not shown');

@@ -20,16 +20,12 @@ const linkedHead = async (d: PrFixDeps, base: string, sha: string): Promise<stri
   return (await git(d.cwd, ['merge-base', '--is-ancestor', sha, base])).ok ? base : null;
 };
 
-/** A summary with none of Briefy's own command hints (` — /recheck g187 to judge completion again`): a commit is read in
- *  git and on GitHub, where no Briefy command runs. */
-const unhinted = (summary: string): string => summary.replace(/ — \/[a-z]+ [^\n]*$/gmu, '');
-
 type RepairMerge = { readonly base: string; readonly sha: string; readonly fix: PrRepair };
 const commitRepair = async (d: PrFixDeps, tree: string, merge: RepairMerge): Promise<Result<string, string>> => {
   const { base, sha, fix } = merge;
   const identity = await ensureCommitIdentity(d.cwd);
   if (!identity.ok) return err(identity.error.message);
-  const message = withCredit(landingMessage(fix.id, fix.brief, unhinted(fix.summary)), await creditOf(d.cwd));
+  const message = withCredit(landingMessage(fix.id, fix.brief, fix.summary), await creditOf(d.cwd));
   const words = await worded(git, d.cwd, { message, from: base, branch: sha });
   if (!words.ok) return err(words.error.said);
   const made = await git(d.cwd, ['commit-tree', tree.trim().split('\n')[0] ?? '', '-p', base, '-p', sha, '-m', words.value.message]);

@@ -163,6 +163,8 @@ describe('curator', () => {
     const said = h.curator.propose({ text: pasted, kind: 'rule', tags: [], source: 'you' });
     expect(said.ok ? 'kept' : said.error).toContain('a rule goes to every worker');
     expect(h.curator.propose({ text: pasted, kind: 'feedback', tags: [], source: 'you' }).ok).toBe(true);
+    // One forgotten comes back with ^Z, and the team's own file is held to what it says.
+    expect(['undo', '.briefy.json'].map((source) => h.curator.propose({ text: `${pasted} ${source}`, kind: 'rule', tags: [], source }).ok)).toEqual([true, true]);
   });
 
   it('two facts with no word between them are not one fact (bugs.md, 2026-09-05)', () => {

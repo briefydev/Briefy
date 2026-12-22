@@ -3,7 +3,7 @@
 // (`attach-body.ts`).
 import { err, ok, type Result } from '../core/result.js';
 import { isGoalId } from '../core/goal.js';
-import type { EventBus, TellBy } from '../core/events.js';
+import { toldWords, type EventBus, type TellBy } from '../core/events.js';
 import type { Store } from '../memory/store.js';
 import type { TaskControls } from '../tools/types.js';
 import type { WorkerAdapter } from '../workers/adapter.js';
@@ -46,7 +46,7 @@ export const taskControls = (workers: Workers, d: TaskDeps): TaskControls => {
   return {
   roles: (against) => workers?.assign.roles(against) ?? bare(against),
   // `/tell g1 …` keeps your words on the goal (`tell-anywhere.ts tellGoal`); `/tell 3 …` reaches the task wherever it runs.
-  tell: (taskId, text, by) => (isGoalId(taskId) ? tellGoal({ store, bus, repo: d.repo }, taskId, typeof by === 'object' ? by.typed : text, by) : d.tellAnywhere(taskId, text, workers ? workers.runner.tell(taskId, text, by) : err(noPool), by)),
+  tell: (taskId, text, by) => (isGoalId(taskId) ? tellGoal({ store, bus, repo: d.repo }, taskId, typeof by === 'object' ? toldWords({ text, ...by }) : text, by) : d.tellAnywhere(taskId, text, workers ? workers.runner.tell(taskId, text, by) : err(noPool), by)),
   ...screenControls(workers ? workers.runner.screen : null, noPool),
   attach: (taskId) => (workers ? workers.runner.attach(taskId) : err(noPool)),
   detach: (taskId) => (workers ? workers.runner.detach(taskId) : err(noPool)), holding: () => [...(workers?.runner.holding() ?? []), ...(workers?.rooms.holding() ?? [])],

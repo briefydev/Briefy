@@ -18,9 +18,6 @@ describe('scopeOf · inScope', () => {
     expect(inScope(scope, 'https://docs.example.org/guide')).toBe(true);
     expect(inScope(scope, 'https://evil.example/steal')).toBe(false);
     expect(inScope(scope, 'http://localhost:3000/')).toBe(false);
-    // A site is known as named whatever its ending, never by a part of a name or an address in an email.
-    const named = scopeOf({ goal: 'compare prices on shop.xyz, play.tv/live. Mail me@post.xyz', start: null, mode: 'browse' });
-    expect(['https://shop.xyz/a', 'https://play.tv/', 'http://shop.xyz/', 'https://op.xyz/', 'https://post.xyz/', 'https://shop.xyz.evil.example/'].map((url) => inScope(named, url))).toEqual([true, true, false, false, false, false]);
     expect(scopeSaid(scope)).toBe('https://app.example.com, https://docs.example.org');
     const run = scopeOf({ goal: 'test it', start: 'http://127.0.0.1:4173/', mode: 'run' });
     expect(inScope(run, 'http://localhost:9999/api')).toBe(true);

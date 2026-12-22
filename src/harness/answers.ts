@@ -2,7 +2,7 @@
 // worker carries on under; then to the rule's default, when that card's clock runs out. At full-auto nobody is asked, so
 // the default follows the chat, one line in the digest each. An answer kept from this task's own card is given first.
 import { WORKER } from '../core/budgets.js';
-import type { EventBus, Stamped } from '../core/events.js';
+import { toldWords, type EventBus, type Stamped } from '../core/events.js';
 import { localMinute } from '../core/time.js';
 import { asks } from '../core/words.js';
 import type { Store } from '../memory/store.js';
@@ -254,7 +254,7 @@ const flat = (text: string): string => secretsHidden(text).replace(/\s+/gu, ' ')
 const ownersOf = (e: Stamped): { readonly key: string; readonly raw: string; readonly line: string } | null => {
   const when = localMinute(e.at);
   if (e.type === 'task.answered' && e.from === 'user' && e.answer.trim() !== '') return { key: `q\n${e.question}`, raw: `${e.question}\n${e.answer}`, line: `- ${when} you answered "${flat(e.question)}": ${flat(e.answer)}` };
-  if (e.type === 'task.told' && e.by === undefined) return { key: `t\n${String(e.seq)}`, raw: e.typed ?? e.text, line: `- ${when} you said: ${flat(e.typed ?? e.text)}` };
+  if (e.type === 'task.told' && e.by === undefined) return { key: `t\n${String(e.seq)}`, raw: toldWords(e), line: `- ${when} you said: ${flat(toldWords(e))}` };
   return null;
 };
 

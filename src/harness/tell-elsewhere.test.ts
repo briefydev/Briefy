@@ -70,9 +70,9 @@ describe('/tell a goal', () => {
     expect(a.tasks.tell(mine.value, 'and the tests say so')).toEqual({
       ok: true, value: 'kept on “rename the picker rows”: its later tasks read it as your word',
     });
-    // Worded by the chat, the goal keeps the line you typed.
+    // Worded by the chat, the goal keeps the line you typed, and what it was passed on as.
     expect(a.tasks.tell(mine.value, 'Preserve row ids', { typed: 'tell g1 the ids stay' }).ok).toBe(true);
-    expect(a.store.goal(mine.value)).toMatchObject({ ok: true, value: { owner: `${kept}\nand the tests say so\ntell g1 the ids stay` } });
+    expect(a.store.goal(mine.value)).toMatchObject({ ok: true, value: { owner: `${kept}\nand the tests say so\ntell g1 the ids stay (passed on as: Preserve row ids)` } });
     // Briefy's own words are never the owner's; another project's goal and a missing one take nothing.
     const read = vi.spyOn(a.store, 'goal');
     expect(a.tasks.tell(mine.value, 'carried on', 'briefy')).toEqual({ ok: false, error: 'this work keeps only your own words' });

@@ -8,15 +8,13 @@
 import { isLoopbackUrl } from '../core/hosts.js';
 import type { PlanStep } from './plan.js';
 
-/** `hosts`: every bare word of the goal, so a page is known as named whatever ending its address has. */
-export type Scope = { readonly origins: ReadonlySet<string>; readonly hosts: ReadonlySet<string>; readonly loopback: boolean };
+export type Scope = { readonly origins: ReadonlySet<string>; readonly loopback: boolean };
 
 const URL_IN_TEXT = /\bhttps?:\/\/[^\s<>"')\]]+/giu;
 /** A bare host in a goal — `stripe.com`, `app.example.org` — read as https. A word with a dot and a letter after
  *  it: `v1.2` and `file.ts` are not hosts, `docs.stripe.com` is. */
 const HOST_IN_TEXT = /(?<![\w./@-])(?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|app|ai|co|edu|gov|uk|de|fr|jp|in|us|me|sh)\b(?![\w.-])/giu;
 
-const HTTPS = 'https://';
 const originOf = (text: string): string | null => {
   try {
     const u = new URL(text);
@@ -35,24 +33,20 @@ export const urlsIn = (text: string): readonly string[] => [...new Set([...text.
 /** Every origin a text names: its URLs, and its bare hosts as https. */
 export const originsIn = (text: string): readonly string[] => {
   const urls = [...text.matchAll(URL_IN_TEXT)].map((m) => originOf(m[0]));
-  const hosts = [...text.replace(URL_IN_TEXT, ' ').matchAll(HOST_IN_TEXT)].map((m) => originOf(`${HTTPS}${m[0]}`));
+  const hosts = [...text.replace(URL_IN_TEXT, ' ').matchAll(HOST_IN_TEXT)].map((m) => originOf(`https://${m[0]}`));
   return [...new Set([...urls, ...hosts].filter((o): o is string => o !== null))];
 };
-
-/** Each word of a text as it would name a site, any path after it left off. */
-const hostsIn = (text: string): ReadonlySet<string> =>
-  new Set(text.replace(URL_IN_TEXT, ' ').toLowerCase().split(/[^\w.@/-]+/u).map((word) => word.split('/')[0] ?? '').map((host) => (host.endsWith('.') ? host.slice(0, -1) : host)).filter((host) => host.includes('.')));
 
 /** The scope of one goal: where it starts, what it names, and this machine's own servers for a `run` task. */
 export const scopeOf = (o: { readonly goal: string; readonly start: string | null; readonly mode: string }): Scope => {
   const start = o.start === null ? null : originOf(o.start);
   const origins = new Set([...(start === null ? [] : [start]), ...originsIn(o.goal)]);
-  return { origins, hosts: hostsIn(o.goal), loopback: o.mode === 'run' || (o.start !== null && isLoopbackUrl(o.start)) };
+  return { origins, loopback: o.mode === 'run' || (o.start !== null && isLoopbackUrl(o.start)) };
 };
 
 export const inScope = (scope: Scope, url: string): boolean => {
   const origin = originOf(url);
-  return origin !== null && (scope.origins.has(origin) || (origin.startsWith(HTTPS) && scope.hosts.has(origin.slice(HTTPS.length))) || (scope.loopback && isLoopbackUrl(url)));
+  return origin !== null && (scope.origins.has(origin) || (scope.loopback && isLoopbackUrl(url)));
 };
 
 /** The steps that change a page: what makes leaving the scope a card rather than a refusal. */
