@@ -25,7 +25,7 @@ export type Registry = {
 };
 type Moved = Sdk & { readonly from: string; readonly to: string };
 /** A moved SDK's carried CLI and its route's range: `cli` null where the new release's manifest names no version. */
-type Carrying = { readonly sdk: Moved; readonly at: readonly string[]; readonly cli: string | null; readonly tested: TestedOn };
+type Carrying = { readonly sdk: Moved; readonly cli: string | null; readonly tested: TestedOn };
 type Untested = Carrying & { readonly cli: string };
 
 /** The manifest's pins, read with no package of its own: the daily job runs this before any install (`sdks.yml`). */
@@ -38,7 +38,7 @@ const pinsIn = (manifest: unknown): Readonly<Record<string, string>> => {
 const carrying = (sdk: Moved, registry: Registry): readonly Carrying[] => {
   const tested = sdk.carries === undefined ? undefined : TESTED_ON[sdk.carries.route];
   if (sdk.carries === undefined || tested === undefined) return [];
-  return [{ sdk, at: sdk.carries.at, cli: carriedVersion(registry.manifest(sdk.name, sdk.to), sdk.carries.at), tested }];
+  return [{ sdk, cli: carriedVersion(registry.manifest(sdk.name, sdk.to), sdk.carries.at), tested }];
 };
 
 /** The carried CLI where it is older or newer than every version its route was tested on. */
@@ -58,16 +58,20 @@ const message = (moved: readonly Moved[], outside: readonly Untested[], unnamed:
   ]),
   ...(unnamed.length === 0 ? [] : [
     '',
-    'Their new manifests name no CLI version where Briefy reads it, so',
-    'nothing says whether their CLI is one Briefy was tested on:',
-    ...unnamed.map((c) => `- ${c.sdk.label}: nothing at ${c.at.join(' → ')}`),
+    'Their new manifests name no CLI version where Briefy reads it',
+    '(`src/providers/sdks.ts`), so nothing says whether their CLI is one',
+    'Briefy was tested on:',
+    ...unnamed.map((c) => `- ${c.sdk.label}`),
   ]),
   ...(outside.length + unnamed.length === 0 ? [] : [
     '',
     'Their tested range is left as it is, so the range check in',
     '`src/workers/route-versions.test.ts` stays red on this request until',
     'a run on each new CLI is recorded in `TESTED_ON`',
-    '(`src/workers/adapter.ts`) and the docs table, with what it proved.',
+    '(`src/workers/adapter.ts`) and the docs table, with what it proved,',
+    'on this branch, or on main with this branch then updated from it.',
+    'While this branch holds a commit the job did not make, newer releases',
+    'wait until this request merges or closes.',
   ]),
   '',
   'The checks on this request run the gates on these versions, and nothing',
