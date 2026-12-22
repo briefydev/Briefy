@@ -17,8 +17,8 @@ import { releaseServer, warmServer } from './codex-app.js';
 import { codexJail } from './codex-jail.js';
 import { serveTools } from './mcp-http.js';
 
-/** An app-server that answers the handshake, and `probe`: a file written, a file read, a port reached, a name of its
- *  environment, each answered with what happened. */
+/** An app-server that answers the handshake, and `probe`: a file written, a file read, a folder removed, a port reached,
+ *  a name of its environment, each answered with what happened. */
 const STAND = `#!${process.execPath}
 const fs = require('node:fs'), net = require('node:net');
 const out = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
@@ -33,7 +33,7 @@ process.stdin.on('data', async (d) => {
     if (m.method === 'initialize') out({ id: m.id, result: {} });
     else if (m.method === 'probe') {
       const p = m.params;
-      out({ id: m.id, result: { env: process.env[p.env] ?? null, home: process.env.CODEX_HOME ?? null, wrote: p.write.map((f) => tried(() => fs.writeFileSync(f, 'x'))), read: p.read.map((f) => tried(() => fs.readFileSync(f))), reached: await reach(p.port) } });
+      out({ id: m.id, result: { env: process.env[p.env] ?? null, home: process.env.CODEX_HOME ?? null, wrote: p.write.map((f) => tried(() => fs.writeFileSync(f, 'x'))), read: p.read.map((f) => tried(() => fs.readFileSync(f))), removed: tried(() => fs.rmSync(p.remove, { recursive: true })), reached: await reach(p.port) } });
     }
   }
 });
@@ -72,10 +72,11 @@ describe('the chat’s Codex in Briefy’s sandbox', () => {
       const app = await warmServer(bin, {}, { confined, owner });
       if (!app.ok) throw new Error(app.error);
       const home = join(paths.home, 'vendor', 'chat-codex');
-      const probed = await app.value.call('probe', { env: 'GH_TOKEN', write: [join(dir, 'made.txt'), join(home, 'made.txt'), past], read: [bridge.file, other], port: bridge.port });
+      const probed = await app.value.call('probe', { env: 'GH_TOKEN', write: [join(dir, 'made.txt'), join(home, 'made.txt'), past], read: [bridge.file, other], remove: home, port: bridge.port });
       if (!probed.ok) throw new Error(probed.error);
       const said = isObject(probed.value) ? probed.value : {};
-      expect(said).toEqual({ env: null, home, wrote: ['ok', 'ok', 'EPERM'], read: ['ok', 'EPERM'], reached: 'ok' });
+      // Its home is written in but stays where the daemon writes: nothing can take its place.
+      expect(said).toEqual({ env: null, home, wrote: ['ok', 'ok', 'EPERM'], read: ['ok', 'EPERM'], removed: 'EPERM', reached: 'ok' });
       expect(jail.value.said).toEqual([expect.stringContaining('Your commands run in Briefy’s sandbox')]);
     } finally {
       releaseServer(owner);

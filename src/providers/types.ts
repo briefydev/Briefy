@@ -54,8 +54,8 @@ export const OWN_RUNS: ReadonlySet<string> = new Set([...OWN_SHELLS, 'git']);
 /** The sandbox a harness's own commands run in: the jail, what they alone are told (their proxy), and its end. `shut`:
  *  why the folder is read-only there, or null. */
 export type OwnSandbox = { readonly jail: Jail; readonly env: Readonly<Record<string, string>>; readonly shut: string | null; readonly done: () => void };
-/** What a harness that runs inside the sandbox whole needs there past its commands' own: `vendor`, its own home, written;
- *  `doors`, Briefy's ports it reaches (its login forwarder, its tool bridge); `reads`, files of Briefy's home it reads;
+/** What a harness that runs inside the sandbox whole needs there past its commands' own: `vendor`, its own home, written
+ *  and pinned, as a worker's is, since the daemon writes in it by its path; `doors`, Briefy's ports it reaches (its login forwarder, its tool bridge); `reads`, files of Briefy's home it reads;
  *  `programs`, the folder its own program lies in, read where that lies in a hidden folder (`~/.codex/packages`). */
 export type SandboxAlso = { readonly vendor?: readonly string[]; readonly doors?: readonly number[]; readonly reads?: readonly string[]; readonly programs?: readonly string[] };
 

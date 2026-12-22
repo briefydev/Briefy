@@ -637,7 +637,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   A card also comes first, on every dial, for a command Briefy reads as one that spends, reads a secret, deletes or
   replaces a file past the project, runs as the administrator, changes the machine's settings or reaches another
   machine. A command only reads where each program it runs has no way to write a file or run another (`cat`, `grep`,
-  `ls`, `diff`; not `sed`, `sort`, `find`, `rg`, `printf` or git, which can, whatever their flags). At manual and plan every other
+  `ls`, `diff`; not `sed`, `sort`, `find`, `rg`, `printf` or git, which can, whatever their flags). The git tool only reads
+  in git's own reading forms: `log`, `diff`, `status` and the like, or a branch, tag, stash or remote listed; a file named
+  by `--output`, any other subcommand or option of those, and `help`, which starts a program, are writes. At manual and plan every other
   command is a card; on Briefy's own news, so it is on every dial below full-auto. On the other dials every other line
   is kept first, and `^Z` puts the files back. Where no copy can be kept (a project past 20,000 files or 256 MB, or
   1,024 files and 64 MB on a disk that cannot clone files, or a folder that holds a home), the line is a card that says

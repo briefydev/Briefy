@@ -193,7 +193,7 @@ export const chatSandbox = async (cwd: string, reach: Reach, given: SandboxAlso 
   const say = cliSay([cwd, root], backend.value);
   const caches = toolCaches();
   const jail = jailFor({
-    backend: backend.value, worktree: root, home: homedir(), vendor: also.vendor, denied: own.denied,
+    backend: backend.value, worktree: root, home: homedir(), vendor: also.vendor, pinned: also.vendor, denied: own.denied,
     writable: [...stores, ...caches], guarded: [...guarded, ...say.guarded], blanks: [...hooks, ...say.blanks], reads: [...own.reads, ...also.reads], unwritten,
     ...(shut === null ? {} : { readOnly: { root, writable: caches.filter((cache) => within(cache, root)) } }),
     ...(also.programs.length === 0 ? {} : { shared: also.programs }),

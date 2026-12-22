@@ -12,15 +12,15 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { makeHome, paths } from '../core/paths.js';
+import { paths } from '../core/paths.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { codexHome } from '../providers/login-homes.js';
 import type { AdapterId } from './adapter.js';
 import { FACTS_DIR } from './browser-asks.js';
 import { answersOf } from './hooks.js';
 import { foldersMade, writeMade } from './room-home.js';
-import { notLink, putAwayAsync } from './jail-paths.js';
-import { writeOwnFile } from './rules-files.js';
+import { notLink, putAwayAsync, realFoldersAsync } from './jail-paths.js';
+import { jailWritten } from './jail-written.js';
 
 /** Where each CLI keeps its state in a home of its own: the folder under it. `settings`: a file of your own CLI's that
  *  is no login and that a worker reads as you set it — Codex's `config.toml` (your model, your servers). `gone`: what a
@@ -121,17 +121,18 @@ const settingsText = async (from: string): Promise<string | null> => {
 };
 
 /** **A chat's own home for its CLI** (`providers/codex-jail.ts`), made without blocking the daemon: your settings copied
- *  in as a worker's are, never your login. The CLI writes in it from inside the sandbox, so a link left in the settings'
- *  place is put away and never written through. */
+ *  in as a worker's are, never your login. The CLI writes in it from inside the sandbox, which pins the home itself, so
+ *  every folder down to it is made a folder of its own and the settings are written as a jail-written file is: never
+ *  through a link or a second name left in their place. */
 export const chatHomeFor = async (name: string, adapter: AdapterId): Promise<Result<string, string>> => {
-  const home = join(paths.home, 'vendor', name), settings = SEEDS[adapter]?.settings;
+  const vendor = join(paths.home, 'vendor'), home = join(vendor, name), settings = SEEDS[adapter]?.settings;
   const made = await tryCatch(async () => {
-    await makeHome(home);
+    await realFoldersAsync(vendor, home);
     const text = settings === undefined ? null : await settingsText(settings.from());
     if (settings === undefined || text === null) return;
-    const file = join(home, settings.file);
-    await putAwayAsync(file, { file: true });
-    await writeOwnFile(file, text);
+    await putAwayAsync(join(home, settings.file), { file: true });
+    const wrote = await jailWritten(home).write(settings.file, text);
+    if (!wrote.ok) throw wrote.error;
   });
   return made.ok ? ok(home) : err(`Briefy could not make the chat’s Codex home: ${made.error.message}`);
 };
