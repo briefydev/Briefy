@@ -92,6 +92,9 @@ export const paths = {
   home: HOME_DIR,
   socket: join(HOME_DIR, 'briefy.sock'),
   db: join(HOME_DIR, 'briefy.sqlite'),
+  /** Held locked by the daemon for its whole life (`claim.ts`): who owns this home. Never removed. */
+  lock: join(HOME_DIR, 'daemon.lock'),
+  /** The owner's pid, for people and for `stop`: information, never the decision. */
   pid: join(HOME_DIR, 'daemon.pid'),
   /** There while Briefy is stopped because you said so (`stop-mark.ts`): no open window starts it by itself. */
   stopped: join(HOME_DIR, 'daemon.stopped'),

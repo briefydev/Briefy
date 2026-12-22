@@ -293,7 +293,7 @@ describe('a daemon that starts while another finishes its shutdown', () => {
   });
 
   afterAll(async () => {
-    for (const name of ['handover', 'handover-two', 'handover-slots']) await runCli(freshHome(name), ['stop', '--force']);
+    for (const name of ['handover', 'handover-two', 'handover-slots', 'handover-killed']) await runCli(freshHome(name), ['stop', '--force']);
   });
 
   /** An old daemon closing its work: its socket is gone, its pid file names it, and it exits after `ms`. Its command
@@ -344,6 +344,20 @@ describe('a daemon that starts while another finishes its shutdown', () => {
     expect(starters.filter((c) => c.exitCode !== null).map((c) => c.exitCode)).toEqual([0]);
     await runCli(home, ['stop', '--force']);
     expect(slots()).toBe(before);
+  }, HANDOVER_TEST_MS);
+
+  // A killed daemon leaves its pid file naming nobody. Every starter that read it took the file over and booted.
+  onHost('gives three starters that find a killed daemon’s pid file one daemon', async () => {
+    const home = freshHome('handover-killed');
+    await mkdir(home, { recursive: true });
+    await writeFile(join(home, 'daemon.pid'), '2147483646');
+    const where = await away();
+    const starters = [0, 1, 2].map(() => spawn(process.execPath, [cli, 'daemon'], { cwd: where.cwd, env: { ...where.env, BRIEFY_HOME: home }, stdio: 'ignore' }));
+    await answered(home);
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(starters.filter((c) => c.exitCode === null).map((c) => String(c.pid))).toEqual([(await readFile(join(home, 'daemon.pid'), 'utf8')).trim()]);
+    expect(starters.filter((c) => c.exitCode !== null).map((c) => c.exitCode)).toEqual([0, 0]);
+    await runCli(home, ['stop', '--force']);
   }, HANDOVER_TEST_MS);
 
   // S127 (2026-10-15): daemon 37977 claimed with no word while daemon 51483 still ran its workers — so the pid file

@@ -9,6 +9,7 @@ import { homeUnusable, makeHome, paths } from './core/paths.js';
 import { err, ok, tryCatch, type Result } from './core/result.js';
 import { spawnDaemon } from './core/runtime.js';
 import { sleep } from './core/time.js';
+import { lockWatch } from './core/flock.js';
 import { daemonBehind } from './pid.js';
 import { connect, type Client } from './ui/client.js';
 import { shellKeysIn } from './providers/shell-keys.js';
@@ -38,7 +39,7 @@ export const startDaemon = async (): Promise<Result<ChildProcess, string>> => {
 /** Where the boot line is drawn (`boot-line.ts`, which that stream decides how): the terminal the client opens on —
  *  or, for a verb whose stdout is another program's to read (`say --json`, T26), stderr, so stdout stays the answer
  *  alone. */
-type Booting = { readonly to: BootStream };
+type Booting = { readonly to: BootStream; /** How many looks the wait is, where a test shortens it. */ readonly attempts?: number };
 
 /** The one sentence and the log's tail, when the daemon never answered. */
 const didNotStart = async (reason: string): Promise<string> => {
@@ -46,44 +47,79 @@ const didNotStart = async (reason: string): Promise<string> => {
   return `the daemon did not start\n--- ${paths.log} ---\n${tail.trim() === '' ? reason : tail}`;
 };
 
-/** This machine's daemon, on a socket that looks at the process its pid file names: killed or replaced, the socket is
- *  gone within a second; running but answering nothing, it is busy (`ui/client.ts connect`). Reached, it is handed this
- *  shell's API keys first (`providers/shell-keys.ts`), so a key exported after the daemon started is the one it uses —
- *  no restart. A daemon older than the call answers that it does not know it, and nothing else changes. */
+/** Whether a daemon owns this home, asked of the kernel (`core/flock.ts`): the home's lock is held for exactly as long
+ *  as its daemon lives. Null where no daemon holds it now, or this machine cannot ask. */
+let asked: Promise<(() => boolean) | null> | null = null;
+const ownerLives = async (): Promise<(() => boolean) | null> => {
+  // One open file for the client's whole life, however often it asks.
+  asked ??= lockWatch(paths.lock);
+  const held = await asked;
+  // No home yet, so no file to ask on: asked again once a daemon has made it.
+  if (held === null) asked = null;
+  return held?.() === true ? held : null;
+};
+
+/** This machine's daemon, on a socket that looks at whether the home is still owned: killed, the socket is gone within
+ *  a second; running but answering nothing, it is busy (`ui/client.ts connect`). A daemon from before the lock is
+ *  looked at through its pid file instead. Reached, it is handed this shell's API keys first
+ *  (`providers/shell-keys.ts`), so a key exported after the daemon started is the one it uses — no restart. A daemon
+ *  older than the call answers that it does not know it, and nothing else changes. */
 export const connectHere = async (): Promise<Result<Client, string>> => {
-  const reached = await connect(paths.socket, CLIENT, daemonBehind(paths.pid));
+  const reached = await connect(paths.socket, CLIENT, (await ownerLives()) ?? daemonBehind(paths.pid));
   const keys = shellKeysIn(process.env);
   if (reached.ok && Object.keys(keys).length > 0) await reached.value.call('keys.shell', keys);
   return reached;
 };
 
+/** What is said of a daemon that owns the home and never answered: nothing was started beside it. */
+const ownerSilent = async (reason: string): Promise<string> => {
+  const pid = (await readFile(paths.pid, 'utf8').catch(() => '')).trim();
+  return `a daemon${pid === '' ? '' : ` (${pid} by ${paths.pid})`} holds ${paths.lock} and does not answer (${reason}) — stop that process, and the next briefy starts a new one`;
+};
+
+/** What the wait for a daemon reads between looks. */
+type Wait = { child: ChildProcess | null; reason: string; readonly logged: number };
+
+/** One look: a daemon started where nobody owns the home, then the socket tried. The client once reached; an error
+ *  where no daemon could be started; null to look again. A daemon that owns the home is waited on, never joined. */
+const look = async (w: Wait): Promise<Result<Client, string> | null> => {
+  if (w.child === null && (await ownerLives()) === null) {
+    const started = await startDaemon();
+    if (!started.ok) return started;
+    w.child = started.value;
+  }
+  await sleep(CONNECT_INTERVAL_MS);
+  const attempt = await connectHere();
+  if (!attempt.ok) w.reason = attempt.error;
+  return attempt.ok ? attempt : null;
+};
+
+/** A boot that has already failed is not a slow one: the daemon wrote why it could not start in its first second. */
+const bootFailed = async (w: Wait): Promise<boolean> =>
+  w.child !== null && (w.child.exitCode !== null || BOOT_FAILED.test((await readFile(paths.log, 'utf8').catch(() => '')).slice(w.logged)));
+
+/** Looks until a daemon is reached or could not be started; null once the looks ran out or its boot failed. */
+const waited = async (w: Wait, attempts: number, tick: (t: number) => void): Promise<Result<Client, string> | null> => {
+  for (let i = 0; i < attempts; i += 1) {
+    const settled = await look(w);
+    if (settled !== null) return settled;
+    if (await bootFailed(w)) return null;
+    tick(i + 1);
+  }
+  return null;
+};
+
 export const connectOrStart = async (b: Booting = { to: process.stdout }): Promise<Result<Client, string>> => {
   // A home no daemon can be started in is not a daemon that is slow to start, and the wait, the boot line and
-  // the log tail are all the wrong answer to it: one sentence about BRIEFY_HOME, before any of them (bugs #9).
+  // the log tail are all the wrong answer to it: one sentence about BRIEFY_HOME, before any of them.
   const unusable = homeUnusable(paths.home);
   if (unusable !== '') return err(unusable);
   const first = await connectHere();
   if (first.ok) return first;
-  const already = (await readFile(paths.log, 'utf8').catch(() => '')).length;
-  const child = await startDaemon();
-  if (!child.ok) return child;
+  const w: Wait = { child: null, reason: first.error, logged: (await readFile(paths.log, 'utf8').catch(() => '')).length };
   const line = bootWriter(b.to, process.env);
   line.start();
-  let reason = first.error;
-  for (let i = 0; i < CONNECT_ATTEMPTS; i += 1) {
-    await sleep(CONNECT_INTERVAL_MS);
-    const attempt = await connectHere();
-    if (attempt.ok) {
-      line.done();
-      return attempt;
-    }
-    reason = attempt.error;
-    // A boot that has already failed is not a slow one: thirty silent seconds were the wait for a daemon that
-    // had written why it could not start in its first (M11.5, §13 "the first five minutes").
-    const fresh = (await readFile(paths.log, 'utf8').catch(() => '')).slice(already);
-    if (child.value.exitCode !== null || BOOT_FAILED.test(fresh)) break;
-    line.tick(i + 1);
-  }
+  const settled = await waited(w, b.attempts ?? CONNECT_ATTEMPTS, line.tick);
   line.done();
-  return err(await didNotStart(reason));
+  return settled ?? err(w.child === null ? await ownerSilent(w.reason) : await didNotStart(w.reason));
 };
