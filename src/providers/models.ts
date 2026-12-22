@@ -179,9 +179,9 @@ export const outputRoom = (model: string): number | null => {
   return max === null ? null : Math.min(AGENTIC_OUTPUT, max);
 };
 
-/** **The room one round asks**: the table's (`outputRoom`), else what the model's server says one answer there may hold
- *  (a local server's window), else Briefy's own small cap — said where an answer stops at it, and the model asked to go
- *  on (`workers/raw.ts`, `harness/turn.ts`). A local model had 4,000 tokens a round, so a long file never fit one call. */
+/** **The room one round asks**: the table's (`outputRoom`), else the window the model's server says it runs it at, of
+ *  which its path sends what the request leaves (`openai.ts roomIn`), else Briefy's own small cap. An answer that stops at
+ *  its cap is said, and the model asked to go on (`workers/raw.ts`, `harness/turn.ts`). */
 export const roundRoom = (model: string, path: Pick<Provider, 'local'>): number => outputRoom(model) ?? path.local?.said(model) ?? RAW.maxOutputTokens;
 /** **An answer that stopped at its round's cap**: what the model is told, once, so it goes on, and what the person is told. */
 export const CAPPED = {

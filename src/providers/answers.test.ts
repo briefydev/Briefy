@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { err, ok, type Result } from '../core/result.js';
 import { answers } from './answers.js';
+import { givenBack, modelTurn, WAITS_FOR_MODEL } from './model-turns.js';
 import { offlineCandidate } from './offline.js';
 import { EMPTY_USAGE, type ChatRequest, type Provider, type StreamEvent } from './types.js';
 import type { Candidate } from './index.js';
@@ -43,6 +45,20 @@ describe('a picked model asked one word (prove before ready, 2026-12-11)', () =>
     word();
     await vi.waitFor(() => { expect(r.closed()).toBe(1); });
     expect([r.signals[0]?.aborted, late]).toEqual([false, [expect.stringMatching(/^answered, after \d+ s$/u)]]);
+  });
+
+  // The pick's question went to a local model in the middle of another conversation's turn on it.
+  it('asks a local model in its turn, saying it waits, and says the word once its turn came', async () => {
+    const late: string[] = [];
+    const r = row('ollama:m', [{ type: 'delta', text: 'ok' }]);
+    const local = { server: `http://127.0.0.1:1/v1/${randomUUID()}`, window: () => Promise.resolve(null), said: () => null, named: (model: string) => model };
+    const provider = { ...r.c.open(), local };
+    const other = modelTurn(provider, 'm');
+    expect(await answers({ ...r.c, open: () => provider, sealed: () => provider }, 60_000, { late: (said) => late.push(said) })).toEqual(err(`${WAITS_FOR_MODEL}; the question is asked in its turn, and its answer is said when it comes`));
+    expect([r.asked.length, late]).toEqual([0, []]);
+    givenBack(other);
+    await vi.waitFor(() => { expect(r.closed()).toBe(1); });
+    expect([r.asked.length, late]).toEqual([1, [expect.stringMatching(/^answered, after \d+ s$/u)]]);
   });
 
   it('says nothing late of a row that answered inside its clock', async () => {

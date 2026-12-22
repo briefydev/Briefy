@@ -9,6 +9,8 @@ import { LATENCY } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
 import { cliAnswers } from './cli-answers.js';
 import type { Candidate } from './index.js';
+import { modelTurn, WAITS_FOR_MODEL, type ModelTurn } from './model-turns.js';
+import type { Provider } from './types.js';
 
 /** How long the pick waits on the word (measured: 3 s on a warm plan login, 12 ms to "Not logged in"); a slower model is said so. */
 const PROOF_MS = 20_000;
@@ -29,32 +31,46 @@ const cameLate = (r: Result<number, string>): string => (r.ok ? `answered, after
 /** A failure as the row says it: past its cap, the cap; else the vendor's own words. */
 const failed = (stop: AbortSignal, said: string): Result<number, string> => err(stop.aborted ? noAnswer(LATENCY.turnTimeoutMs) : said);
 
-/** The row's first word, or what its vendor said, asked on a fresh connection that is closed after it. Cut only at the
- *  longest silence a chat round waits (`LATENCY.turnTimeoutMs`). */
-const firstWord = async (c: Candidate, started: number): Promise<Result<number, string>> => {
+/** The row's first word, or what its vendor said, asked on `provider`, a fresh connection. Cut only at the longest
+ *  silence a chat round waits (`LATENCY.turnTimeoutMs`). */
+const firstWord = async (provider: Provider, model: string, started: number): Promise<Result<number, string>> => {
   const stop = AbortSignal.timeout(LATENCY.turnTimeoutMs);
-  const provider = (c.proof ?? c.sealed ?? c.open)();
   try {
-    for await (const e of provider.stream({ model: c.model, prefix: '', messages: [{ role: 'user', content: QUESTION }], tools: [], maxOutputTokens: 16, effort: 'none' }, stop)) {
+    for await (const e of provider.stream({ model, prefix: '', messages: [{ role: 'user', content: QUESTION }], tools: [], maxOutputTokens: 16, effort: 'none' }, stop)) {
       if (e.type === 'error') return failed(stop, e.message);
       if (e.type === 'delta' || e.type === 'done') return ok(Date.now() - started);
     }
     return err('it ended with no answer');
   } catch (cause: unknown) {
     return failed(stop, cause instanceof Error ? cause.message : String(cause));
-  } finally {
-    await provider.close().catch(() => undefined);
   }
 };
+
+/** What the pick is told at once where another conversation holds the local model: the question waits its turn. */
+const WAITS_TURN = `${WAITS_FOR_MODEL}; the question is asked in its turn, and its answer is said when it comes`;
+
+/** The question in its turn on the model (`model-turns.ts`), on a connection closed after it; its clock starts once
+ *  it is sent. */
+const asked = (c: Candidate, turn: ModelTurn, provider: Provider): Promise<Result<number, string>> =>
+  turn.taken.then(async (giveBack) => {
+    try { return await firstWord(provider, c.model, Date.now()); }
+    finally { giveBack(); await provider.close().catch(() => undefined); }
+  });
 
 /** **The pick is told at `ms`; the question is not cut there.** A local server loads the model for the question, and
  *  cutting the request aborts that load: the chat's first turn, queued behind it, then loaded the model again from the
  *  start, and the row said `Request was aborted`. A word or an error after `ms` goes to `late`, so the pick's line is
  *  said again rather than left saying the model never answered. */
 const streamed = (c: Candidate, ms: number, late?: Seams['late']): Promise<Result<number, string>> => {
+  const provider = (c.proof ?? c.sealed ?? c.open)();
+  const turn = modelTurn(provider, c.model);
   let clock: ReturnType<typeof setTimeout> | undefined, told = false;
-  const word = firstWord(c, Date.now()).finally(() => { clearTimeout(clock); });
-  const timed = new Promise<Result<number, string>>((resolve) => { clock = setTimeout(() => { told = true; resolve(err(notYet(ms))); }, ms).unref(); });
+  const word = asked(c, turn, provider).finally(() => { clearTimeout(clock); });
+  const timed = new Promise<Result<number, string>>((resolve) => {
+    const tell = (line: string): void => { told = true; resolve(err(line)); };
+    if (turn.busy) tell(WAITS_TURN);
+    else clock = setTimeout(() => { tell(notYet(ms)); }, ms).unref();
+  });
   void word.then((r) => { if (told) late?.(cameLate(r)); });
   return Promise.race([word, timed]);
 };

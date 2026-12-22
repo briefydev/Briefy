@@ -402,9 +402,13 @@ start Ollama with `OLLAMA_CONTEXT_LENGTH=32768`. A model you pick is asked one s
 that is still loading when 20 seconds have passed is said to have not answered yet, and the question runs on so the load
 finishes for your first line rather than starting again; its answer, when it comes, is said too. Conversations on the
 same local model, the chat's and any worker's, take turns, a whole turn each, so each keeps its prompt in the model's
-cache; the one waiting says it waits for the model. A model whose output limit Briefy's price table does not know may
-write as much in one answer as the window its local server reports, else 4,000 tokens; an answer that stops at that cap
-is said, and the model is asked to go on from where it stopped. When the worker you chose for a role is not signed in inside Briefy,
+cache; the one waiting says it waits for the model, and says so again when its turn comes. The chat's turn includes the
+summary it writes of itself when its conversation restarts, and the picker's question waits its turn too. Stopping or
+pausing a worker that waits for the model ends the wait at once, and nothing is sent. A model whose output limit
+Briefy's price table does not know may write in one answer what its request leaves of the window its local server
+reports, else 4,000 tokens; an answer that stops at that cap is said, and the model is asked to go on from where it
+stopped. An answer that still runs past the window, where the server drops the start of the conversation to go on, is
+said as well. When the worker you chose for a role is not signed in inside Briefy,
 no longer here, or on an API key you switched off, `/model` says which, and before work runs on another model a card
 asks whether it may, also where nothing else is named for the role and the work would go to the first worker signed
 in. The answer holds for that role moving onto that model in that folder; a move onto another model

@@ -57,6 +57,43 @@ describe('a local model whose window the chat does not fit', () => {
   });
 });
 
+// A local server fills its window by dropping the start of the conversation and writing on, and says `completed` at
+// the cap: an answer cut either way was cut silently.
+describe('an answer on a local server', () => {
+  const WINDOW = 4096;
+  const server = { window: () => Promise.resolve(WINDOW), said: () => WINDOW, named: (model: string) => model };
+  const ended = (usage: { readonly input: number; readonly output: number }, cap: number) => eventStream([{ type: 'response.completed', response: { id: 'r1', model: 'qwen3:8b', max_output_tokens: cap, output: [], usage: { input_tokens: usage.input, output_tokens: usage.output, total_tokens: usage.input + usage.output, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } } } }]);
+  const request: ChatRequest = { model: 'qwen3:8b', prefix: 'p'.repeat(4000), messages: [{ role: 'user', content: 'write it' }], tools: [], toolChoice: 'auto', maxOutputTokens: WINDOW, effort: 'none' };
+  const answered = async (usage: { readonly input: number; readonly output: number }, cap = 100) => {
+    const stand = await standIn(() => ended(usage, cap));
+    const provider = openaiProvider('test-key', `${stand.url}/v1`, server);
+    const events: StreamEvent[] = [];
+    for await (const event of provider.stream(request)) events.push(event);
+    stand.close();
+    return { events, sent: stand.heard[0]?.body['max_output_tokens'], said: provider.outputCap?.(request) };
+  };
+
+  it('is sent what the request leaves of the window the server said, and that is the cap said for it', async () => {
+    const { sent, said } = await answered({ input: 1000, output: 5 });
+    expect(sent).toBeGreaterThan(WINDOW - 1100);
+    expect(sent).toBeLessThan(WINDOW - 1000);
+    expect(said).toBe(sent);
+  });
+
+  it('ends at its cap where it wrote all of it, though the server said it completed', async () => {
+    expect((await answered({ input: 1000, output: 100 }, 100)).events.at(-1)).toMatchObject({ type: 'done', finish: 'length' });
+    expect((await answered({ input: 1000, output: 99 }, 100)).events.at(-1)).toMatchObject({ type: 'done', finish: 'stop' });
+  });
+
+  it('says an answer that ran past the window, before its end', async () => {
+    const { events } = await answered({ input: 3000, output: 1500 }, 2000);
+    const [note, end] = events.slice(-2);
+    expect(note).toEqual({ type: 'unmodeled', kind: 'context shift', text: 'qwen3:8b ran past its 4,096-token window (4,500 tokens): its server dropped the start of the conversation to go on, so the rest of this answer was written without it' });
+    expect(end?.type === 'done' && end.reading).toEqual({ context: 4500, window: WINDOW, model: 'qwen3:8b' });
+    expect((await answered({ input: 3000, output: 1000 }, 2000)).events.filter((e) => e.type === 'unmodeled')).toEqual([]);
+  });
+});
+
 describe('a side call on the Responses API', () => {
   it('keeps room to reason where it reasons: at least the room the table gives its model', async () => {
     expect(await capOf({})).toBe(64_000);

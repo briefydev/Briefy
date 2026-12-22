@@ -52,8 +52,15 @@ const done = (r: OpenAI.Responses.Response, finish: Finish): StreamEvent => ({
   ...(r.usage ? { reading: { context: r.usage.input_tokens + r.usage.output_tokens, window: windowIn(servedBy(r)), model: servedBy(r) } } : {}),
 });
 
+/** An answer that wrote its whole cap stopped there: a server on this machine says `completed` then, never `incomplete`
+ *  (Ollama, read on its `/v1/responses`). */
+const finishOf = (r: OpenAI.Responses.Response): Finish => {
+  if (r.usage !== undefined && typeof r.max_output_tokens === 'number' && r.usage.output_tokens >= r.max_output_tokens) return 'length';
+  return r.output.some((o) => o.type === 'function_call') ? 'tool' : 'stop';
+};
+
 const onFinish = (ev: OpenAI.Responses.ResponseStreamEvent): StreamEvent | null => {
-  if (ev.type === 'response.completed') return done(ev.response, ev.response.output.some((o) => o.type === 'function_call') ? 'tool' : 'stop');
+  if (ev.type === 'response.completed') return done(ev.response, finishOf(ev.response));
   if (ev.type === 'response.incomplete') return done(ev.response, 'length');
   if (ev.type === 'response.failed') return { type: 'error', message: ev.response.error?.message ?? 'response failed', usageObservation: { usage: ev.response.usage ? { input: ev.response.usage.input_tokens, output: ev.response.usage.output_tokens, ...cacheOf(ev.response.usage.input_tokens_details) } : null, completeness: ev.response.usage ? 'complete' : 'unknown', terminal: true } };
   if (ev.type === 'error') return { type: 'error', message: ev.message };
@@ -109,8 +116,20 @@ const toTool = (t: ToolSpec): OpenAI.Responses.FunctionTool => ({
 /** Reasoning counts toward the cap (openai 7.5.0, responses.d.ts), so a request that reasons keeps room to (row 53). */
 const room = (req: ChatRequest): number => (req.effort === 'none' ? req.maxOutputTokens : roomToReason(req.model, req.maxOutputTokens));
 
+/** A request's own size in tokens, as near as can be told before it is sent. */
+const sizeOf = (req: ChatRequest): number => approxTokens(`${req.prefix}${JSON.stringify(req.messages)}${JSON.stringify(req.tools)}`);
+/** The least room an answer is sent; a request that leaves less does not fit, and its failure says so (`unfitted`). */
+const LEAST_ROOM = 16;
+/** **What is left of a local server's window** (`LocalServer.said`) once the request is in it. Such a server fills its
+ *  window by dropping the start of the conversation and writing on, never by stopping (Ollama, asked a 512-token window:
+ *  a 283-token prompt wrote 1,100 tokens and said it completed), so the cap must end the answer first. */
+const roomIn = (local: LocalServer | undefined) => (req: ChatRequest): number => {
+  const window = local?.said(req.model) ?? null;
+  return window === null ? room(req) : Math.max(LEAST_ROOM, Math.min(room(req), window - sizeOf(req)));
+};
+
 type Client = { readonly client: OpenAI; readonly fetch: FetchTransport };
-async function* streamOpenai(client: () => Promise<Client>, req: ChatRequest, signal?: AbortSignal): AsyncGenerator<StreamEvent> {
+async function* streamOpenai(client: () => Promise<Client>, cap: (req: ChatRequest) => number, req: ChatRequest, signal?: AbortSignal): AsyncGenerator<StreamEvent> {
   const base = await client(), observed = observeFetch(base.fetch);
   const scoped = base.client.withOptions({ fetch: observed.fetch });
   const events = streamOn(
@@ -123,7 +142,7 @@ async function* streamOpenai(client: () => Promise<Client>, req: ChatRequest, si
           input: req.messages.flatMap((m) => toInput(m, req.model)),
           tools: req.tools.map(toTool),
           tool_choice: req.toolChoice === 'none' ? 'none' : 'auto',
-          max_output_tokens: room(req),
+          max_output_tokens: cap(req),
           // Unstored, reasoning comes back encrypted to resend.
           ...(takesReasoning(req.model) ? { reasoning: { effort: req.effort }, include: ['reasoning.encrypted_content' as const] } : {}),
           store: false,
@@ -140,17 +159,27 @@ async function* streamOpenai(client: () => Promise<Client>, req: ChatRequest, si
 
 /** A failed request larger than the window the server says it runs the model at: that, and the fix, in plain words. */
 const unfitted = (window: number | null, req: ChatRequest): Fault | null => {
-  const asked = approxTokens(`${req.prefix}${JSON.stringify(req.messages)}${JSON.stringify(req.tools)}`);
+  const asked = sizeOf(req);
   if (window === null || asked < window) return null;
   const n = (k: number): string => k.toLocaleString('en-US');
   return { what: 'The chat does not fit in this model’s window', why: `${req.model} runs with a ${n(window)}-token window, and this chat needs about ${n(asked)}.`, next: `Start Ollama with ${CONTEXT_SETTING} (or more), or choose a model whose num_ctx is bigger with /use`, fix: null };
 };
 
-/** The answer's reading with the window the server says, where it says one (task row 52), and a failure the window explains. */
+/** What an answer that ran past its window is said with: the server went on without the start of the conversation. */
+const shifted = (model: string, window: number, context: number): StreamEvent => {
+  const n = (k: number): string => k.toLocaleString('en-US');
+  return { type: 'unmodeled', kind: 'context shift', text: `${model} ran past its ${n(window)}-token window (${n(context)} tokens): its server dropped the start of the conversation to go on, so the rest of this answer was written without it` };
+};
+
+/** The answer's reading with the window the server says, where it says one (task row 52); an answer that ran past it,
+ *  said; and a failure the window explains. */
 async function* windowed(events: AsyncIterable<StreamEvent>, windowOf: LocalServer['window'], req: ChatRequest): AsyncGenerator<StreamEvent> {
   for await (const ev of events) {
-    if (ev.type === 'done' && ev.reading !== undefined) yield { ...ev, reading: { ...ev.reading, window: await windowOf(req.model) } };
-    else if (ev.type === 'error' && ev.fault === undefined) {
+    if (ev.type === 'done' && ev.reading !== undefined) {
+      const window = await windowOf(req.model);
+      if (window !== null && ev.reading.context > window) yield shifted(req.model, window, ev.reading.context);
+      yield { ...ev, reading: { ...ev.reading, window } };
+    } else if (ev.type === 'error' && ev.fault === undefined) {
       const fault = unfitted(await windowOf(req.model), req);
       yield fault === null ? ev : { ...ev, fault };
     } else yield ev;
@@ -161,14 +190,15 @@ async function* windowed(events: AsyncIterable<StreamEvent>, windowOf: LocalServ
  *  developer's own, or the vendor's root — always given, never left to the environment. `local`: a server on this
  *  machine, and what it says of the window it runs a model at (Ollama, `auth.ts ollamaServer`); the vendor's API says none. */
 export const openaiProvider = (apiKey: string, baseURL: string, local?: LocalServer): Provider => {
+  const cap = roomIn(local);
   const client = once(() => import('openai').then((m) => { const transport = globalThis.fetch; return { client: new m.default({ apiKey, baseURL, fetch: transport, maxRetries: SDK_RETRIES }), fetch: transport }; }));
   return {
     id: 'openai',
     toolMode: 'dispatch',
     keepsHistory: false,
-    outputCap: room,
+    outputCap: cap,
     ...(local === undefined ? {} : { local: { ...local, server: baseURL } }),
-    stream: (req, signal) => (local === undefined ? streamOpenai(client, req, signal) : windowed(streamOpenai(client, req, signal), local.window, req)),
+    stream: (req, signal) => (local === undefined ? streamOpenai(client, cap, req, signal) : windowed(streamOpenai(client, cap, req, signal), local.window, req)),
     close: () => Promise.resolve(),
   };
 };

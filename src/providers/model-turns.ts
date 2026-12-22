@@ -1,13 +1,22 @@
 // **One conversation at a time on a local model.** A model server on this machine keeps one conversation's prompt in
 // its cache: two conversations sent to one model at once took it in turns request by request, each pushing the
 // other's prompt out, so every request read its whole prompt again. Conversations on the same server and model take
-// turns instead, a whole turn each — the chat's turn, a worker's leg — in the order they asked, and the one waiting
-// says so. Keyed by the server and model a path says it sends to (`Provider.local`), never by a model's name.
+// turns instead, a whole turn each — the chat's turn with its restart account, a worker's leg, the picker's question —
+// in the order they asked, and the one waiting says so. Keyed by the server and model a path says it sends to (`Provider.local`), never by a model's name.
 import { turnOf } from '../core/serialize.js';
 import type { Provider } from './types.js';
 
 /** What a conversation waiting its turn says, after the model's name. */
 export const WAITS_FOR_MODEL = 'waiting for the model: another conversation on it goes first';
+/** What it says once its turn comes, so a wait said is never left standing as news after it ended. */
+export const HAS_THE_MODEL = 'its turn on the model came';
+
+/** A conversation's turn on a model: `busy` where another conversation held or awaited it when asked, and `taken`, the
+ *  function that gives the turn back once it is this one's. */
+export type ModelTurn = { readonly busy: boolean; readonly taken: Promise<() => void> };
+/** Gives `turn` back however its holder ended, a holder that stopped waiting included: a turn that comes after is given
+ *  straight back. */
+export const givenBack = (turn: ModelTurn): void => { void turn.taken.then((giveBack) => { giveBack(); }); };
 
 /** The turn once it comes, or — where `signal` ends the wait first — at once, with nothing to give back: the turn, when
  *  it comes, is given straight back, and the stopped conversation's next request ends as stopped. */
@@ -27,10 +36,9 @@ const untilStopped = (taken: Promise<() => void>, signal: AbortSignal | undefine
   });
 };
 
-/** **A conversation's turn on `model`**: `busy` where another conversation holds or awaits it, and `taken`, the
- *  function that gives the turn back once it is this one's. At once, with nothing to give back, on a path that is no
- *  server on this machine. */
-export const modelTurn = (path: Pick<Provider, 'local'>, model: string, signal?: AbortSignal): { readonly busy: boolean; readonly taken: Promise<() => void> } => {
+/** **A conversation's turn on `model`** (`ModelTurn`). At once, with nothing to give back, on a path that is no server
+ *  on this machine. */
+export const modelTurn = (path: Pick<Provider, 'local'>, model: string, signal?: AbortSignal): ModelTurn => {
   if (path.local === undefined) return { busy: false, taken: Promise.resolve(() => undefined) };
   const turn = turnOf(`model:${path.local.server}\0${path.local.named(model)}`);
   return { busy: turn.busy, taken: untilStopped(turn.taken, signal) };

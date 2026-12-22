@@ -9,6 +9,7 @@ import { expectNoTaskFailures } from './retry-fixture.js';
 //
 // The first-event clock is shortened here (`vi.hoisted`), never raced: the mechanism is the product's, the minutes the
 // test's. Every worker below says its first word at once, so only a leg that waits on purpose ever meets it.
+import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -16,7 +17,11 @@ import type { Stamped } from '../core/events.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
 import { err, ok } from '../core/result.js';
 import { createSemaphore } from '../core/semaphore.js';
-import { WAITS_FOR_MODEL } from '../providers/model-turns.js';
+import { givenBack, modelTurn, WAITS_FOR_MODEL } from '../providers/model-turns.js';
+import type { Provider, StreamEvent } from '../providers/types.js';
+import { rawAdapter } from '../workers/raw.js';
+import { standInProvider } from './request-fixture.js';
+import { vendorWaiting } from './silence.js';
 import { mustBoot, NO_AUTH, rowOf, toolEvent } from '../evals/kit.js';
 import { SCRIPTED } from '../evals/scripted.js';
 import type { AdapterId, Worker, WorkerAdapter, WorkerEvent } from '../workers/adapter.js';
@@ -81,6 +86,25 @@ const dropsOnce = (sent: string[]): WorkerAdapter =>
     yield { type: 'output', output: emptyReport({ summary: 'done after the drop' }) };
   });
 
+/** A worker on a local model another conversation holds until `giveBack`: Briefy's own API worker, its server a stand-in
+ *  whose model says its first word `slowMs` after it is asked, then reports. */
+const onLocalModel = (slowMs = 0) => {
+  let legs = 0, asked = 0;
+  const provider: Provider = { ...standInProvider(async function* (): AsyncGenerator<StreamEvent> {
+    asked += 1;
+    await new Promise((resolve) => setTimeout(resolve, slowMs));
+    yield { type: 'tool_call', call: { id: 'r1', name: 'report', input: emptyReport({ summary: 'after its turn' }) } };
+    yield { type: 'done', usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, finish: 'tool', providerTtftMs: null };
+  }), local: { server: `http://127.0.0.1:1/v1/${randomUUID()}`, window: () => Promise.resolve(null), said: () => null, named: (model) => model } };
+  const other = modelTurn(provider, 'qwen3:8b');
+  const raw = rawAdapter({ id: 'raw-ollama', model: 'qwen3:8b', window: 100_000, quota: 'plan', open: () => provider });
+  const adapter: WorkerAdapter = { capability: SCRIPTED, spawn: (o) => {
+    const worker = raw.spawn(o);
+    return { ...worker, capability: SCRIPTED, send: (...sent) => { legs += 1; return worker.send(...sent); } };
+  } };
+  return { adapter, legs: () => legs, asked: () => asked, giveBack: () => { givenBack(other); } };
+};
+
 /** A network down for `downFor` asks, then up. */
 const net = (downFor: number): Net & { readonly asked: () => number } => {
   let asked = 0;
@@ -108,6 +132,15 @@ const stopped = async (s: Awaited<ReturnType<typeof started>>): Promise<string> 
   const outcome = await s.running;
   await s.b.stop();
   return outcome.ok ? '' : outcome.error;
+};
+
+/** Task 7 on a local model another conversation holds, once its row says it waits for the model. */
+const waitingOnLocalModel = async (slowMs?: number) => {
+  const local = onLocalModel(slowMs);
+  const s = await started(local.adapter, { turnMs: TURN_MS }, 'investigate');
+  onTestFinished(async () => { local.giveBack(); s.b.tasks.kill('7'); await s.b.stop(); });
+  expect(await until(() => s.alerts.some((line) => line.endsWith(WAITS_FOR_MODEL)), WAIT_MS)).toBe(true);
+  return { local, s };
 };
 
 const idle = (): Promise<void> => Promise.resolve();
@@ -364,24 +397,34 @@ describe('a turn past its clock', () => {
 
   // A leg waiting its turn on a local model another conversation holds is not silent: it was cut at the turn limit.
   it('leaves a leg waiting its turn on the model beyond the turn limit, and it goes on in the same session', async () => {
-    const sessions: string[] = [];
-    const turn = Promise.withResolvers<undefined>();
-    let waiting = true;
-    const s = await started(adapterOf(async function* send(_input, _signal, _cwd, id) {
-      sessions.push(id ?? '');
-      yield { type: 'retry', attempt: null, of: null, inMs: null, reason: WAITS_FOR_MODEL };
-      await turn.promise;
-      waiting = false;
-      yield READ;
-      yield { type: 'output', output: emptyReport({ summary: 'after its turn' }) };
-    }, { waitsTurn: () => waiting }), { turnMs: TURN_MS }, 'investigate');
-    onTestFinished(async () => { turn.resolve(undefined); s.b.tasks.kill('7'); await s.b.stop(); });
-    expect(await until(() => sessions.length > 0, WAIT_MS)).toBe(true);
+    const { local, s } = await waitingOnLocalModel();
     await new Promise((resolve) => setTimeout(resolve, TURN_MS * 2));
-    expect([sessions.length, s.failed]).toEqual([1, []]);
-    turn.resolve(undefined);
+    expect([local.legs(), local.asked(), s.failed]).toEqual([1, 0, []]);
+    local.giveBack();
     const outcome = await s.running;
-    expect([outcome.ok && outcome.value.summary, sessions.length]).toEqual(['after its turn', 1]);
+    expect([outcome.ok && outcome.value.summary, local.legs(), local.asked()]).toEqual(['after its turn', 1, 1]);
+  }, 60_000);
+
+  // The wait was said as a retry, and once the turn came that news stood: a model slow to its first word was then said
+  // to be down, and the owner asked whether the task might move to the next model.
+  it('says nothing of the vendor once its turn came, though the model is slow to its first word', async () => {
+    const { local, s } = await waitingOnLocalModel(FIRST_EVENT_MS * 3);
+    local.giveBack();
+    const outcome = await s.running;
+    expect(outcome.ok && outcome.value.summary).toBe('after its turn');
+    expect(s.alerts.filter((line) => vendorWaiting(line) !== null)).toEqual([]);
+    expect(s.b.asker.pending().filter((q) => q.questionId === 'model-fallback')).toEqual([]);
+  }, 60_000);
+
+  // Nothing stopped a leg waiting its turn: a raw worker's interrupt did nothing, and the wait held the clocks.
+  it('ends a task killed while it waits for the model at once, and never asks the model', async () => {
+    const { local, s } = await waitingOnLocalModel();
+    s.b.tasks.kill('7');
+    const outcome = await s.running;
+    expect(outcome.ok ? '' : outcome.error).toBe('killed by you: stopped from the board');
+    local.giveBack();
+    await new Promise((resolve) => setTimeout(resolve, FIRST_EVENT_MS));
+    expect(local.asked()).toBe(0);
   }, 60_000);
 
   // A completed tool no longer holds the clock; a silent vendor is replaced from the checkout.

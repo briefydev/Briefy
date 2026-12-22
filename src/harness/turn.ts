@@ -9,7 +9,7 @@ import { err, ok, type Result } from '../core/result.js';
 import { tryAgain, type Fault } from '../core/fault.js';
 import type { ChatMessage, ChatRequest, Finish, Image, Provider, Reading, ReplayBlock, StreamEvent, ToolCall, Usage } from '../providers/types.js';
 import { bareModel, CAPPED, shortOf } from '../providers/models.js';
-import { modelTurn, WAITS_FOR_MODEL } from '../providers/model-turns.js';
+import { WAITS_FOR_MODEL, type ModelTurn } from '../providers/model-turns.js';
 import { addUsage, EMPTY_USAGE } from '../providers/types.js';
 import { CANCELLED, type Dispatcher } from './dispatch.js';
 import { receiptOf, receiptWatch, type Receipt } from './turn-checked.js';
@@ -56,6 +56,8 @@ export type TurnOptions = {
   readonly held?: (u: Usage) => number;
   /** The folder whose declared checks say which shell line was a test run, for the receipt (`turn-checked.ts`). */
   readonly cwd?: string;
+  /** The conversation's turn on the model (`model-turns.ts`), held past this turn for its restart account: waited for here. */
+  readonly turn?: ModelTurn;
 };
 
 export type TurnResult = {
@@ -401,17 +403,13 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
   return ok({ text, finish, usage, messages, ttftMs, totalMs, ...sizeOf(held) });
 };
 
-/** A turn runs on its turn of the model, waited for where another conversation holds it (`model-turns.ts`). */
 export const runTurn = async (t: TurnOptions): Promise<Result<TurnResult, string>> => {
   const calls = ranOf(t);
   const checked = receiptWatch(t.bus, t.turnId, t.cwd === undefined ? undefined : declaredChecks(t.cwd, 'HEAD').then((d) => d.checks));
-  const turn = modelTurn(t.provider, t.request.model, t.signal);
   try {
     t.bus.emit(startedOf(t));
-    if (turn.busy) t.bus.emit({ type: 'turn.doing', turnId: t.turnId, text: `${t.request.model}: ${WAITS_FOR_MODEL}` });
-    await turn.taken;
+    if (t.turn?.busy === true) t.bus.emit({ type: 'turn.doing', turnId: t.turnId, text: `${t.request.model}: ${WAITS_FOR_MODEL}` });
+    await t.turn?.taken;
     return await turnOf(t, calls.ran, calls.open, checked.take);
-  } finally {
-    void turn.taken.then((giveBack) => { giveBack(); }); calls.off(); checked.off();
-  }
+  } finally { calls.off(); checked.off(); }
 };

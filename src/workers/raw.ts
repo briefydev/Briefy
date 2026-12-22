@@ -5,7 +5,7 @@ import type { WorkerInvocation } from './worker-invocation.js';
 import { RAW } from '../core/budgets.js';
 import { FINAL_MESSAGE_RULE } from '../core/worker-instructions.js';
 import { CAPPED, costUsd, roundRoom } from '../providers/models.js';
-import { modelTurn, WAITS_FOR_MODEL } from '../providers/model-turns.js';
+import { givenBack, HAS_THE_MODEL, modelTurn, WAITS_FOR_MODEL } from '../providers/model-turns.js';
 import { asLines } from './render.js';
 import { addUsage, type ChatMessage, type ChatRequest, EMPTY_USAGE, type Finish, type Provider, type Reading, type ReplayBlock, type StreamEvent, type ToolCall, type Usage } from '../providers/types.js';
 import { rateLimited, type AdapterId, type Capability, type SpawnOptions, type WorkerAdapter, type WorkerEvent, type SendOptions } from './adapter.js';
@@ -60,11 +60,13 @@ const toolsOf = (report: ReportContext | undefined) => report === undefined ? TO
 type Round = { readonly text: string; readonly calls: readonly ToolCall[]; readonly usage: Usage; readonly reading: Reading | null; readonly replay: readonly ReplayBlock[] | undefined; readonly error: string | null; /** The status the API answered the failed round with, where it answered. */ readonly status?: number | undefined; readonly invocationId: string | null; readonly usageKnown: boolean; readonly finish: Finish; readonly cap: number };
 
 /** **What a round streams before it ends** (the owner, 2026-10-23: an API worker's words showed only once its round was
- *  over): its words as they come, the call it is writing (`calling.ts`), and its thought opening and closing — the
- *  chat's own reading of the same stream, said on the worker's pane. Null for what is the round's end, not its news. */
+ *  over): its words as they come, the call it is writing (`calling.ts`), its thought opening and closing, and what its
+ *  path says that Briefy does not model — the chat's own reading of the same stream, said on the worker's pane. Null for
+ *  what is the round's end, not its news. */
 const liveOf = (ev: StreamEvent): WorkerEvent | null => {
   if (ev.type === 'delta') return ev.text === '' ? null : { type: 'text', text: ev.text };
   if (ev.type === 'calling') return { type: 'calling', id: ev.id, name: ev.name, input: ev.input, lines: ev.lines };
+  if (ev.type === 'unmodeled') return { type: 'unmodeled', kind: ev.kind, text: ev.text };
   return ev.type === 'thinking' ? { type: 'thinking', subject: '', ended: ev.ended, tokens: ev.tokens } : null;
 };
 
@@ -147,8 +149,9 @@ const finalOutput = (r: Round, report: ReportContext | undefined): WorkerEvent |
   return output === null ? null : { type: 'output', output, source: 'final-message' };
 };
 
-/** `turn.waiting`: the leg waits its turn on a local model (`model-turns.ts`), which holds its clocks as a card does. */
-type Session = { readonly spec: RawSpec; readonly provider: Provider; readonly o: SpawnOptions; readonly history: ChatMessage[]; readonly turn: { waiting: boolean } };
+/** `wait.cut`: set while the leg waits its turn on a local model (`model-turns.ts`). The wait holds the leg's clocks as
+ *  a card does, and `interrupt` ends it. */
+type Session = { readonly spec: RawSpec; readonly provider: Provider; readonly o: SpawnOptions; readonly history: ChatMessage[]; readonly wait: { cut: AbortController | null } };
 
 async function* leg({ spec, provider, o, history }: Session, input: string, signal: AbortSignal | undefined, options: { readonly report: ReportContext | undefined; readonly invocation: WorkerInvocation | undefined; readonly room: SendOptions['callRoom'] }): AsyncGenerator<WorkerEvent> {
   const { report, invocation, room } = options;
@@ -195,17 +198,21 @@ type SendRaw = { readonly signal: AbortSignal | undefined; readonly report: Repo
 /** What a leg stopped while it waited for its turn on the model ends as: nothing was sent. */
 export const STOPPED_WAITING = 'stopped while it waited for its turn on the model; nothing was sent';
 
-/** A leg runs on its turn of the model, waited for where another conversation holds it, and gives it back at its end. */
+/** A leg runs on its turn of the model, waited for where another conversation holds it, and gives it back at its end.
+ *  Its signal or `interrupt` ends the wait: the wait is Briefy's own, so a stop reaches it though none reaches a round. */
 async function* sendRaw(session: Session, input: string, options: SendRaw): AsyncGenerator<WorkerEvent> {
-  const turn = modelTurn(session.provider, session.spec.model, options.signal);
-  // Given back however the leg ends, a leg closed while it waits included: a turn that comes after is given straight back.
+  const cut = new AbortController();
+  const stop = options.signal === undefined ? cut.signal : AbortSignal.any([options.signal, cut.signal]);
+  const turn = modelTurn(session.provider, session.spec.model, stop);
+  session.wait.cut = cut;
   try {
     if (turn.busy) yield { type: 'retry', attempt: null, of: null, inMs: null, reason: WAITS_FOR_MODEL };
-    session.turn.waiting = true;
-    await turn.taken.finally(() => { session.turn.waiting = false; });
-    if (options.signal?.aborted === true) yield { type: 'error', message: STOPPED_WAITING };
-    else yield* sendOnTurn(session, input, options);
-  } finally { void turn.taken.then((giveBack) => { giveBack(); }); }
+    await turn.taken.finally(() => { session.wait.cut = null; });
+    if (stop.aborted) { yield { type: 'error', message: STOPPED_WAITING }; return; }
+    // The wait was said as a retry, which stands until the next event: said over, so it is never read as the vendor's.
+    if (turn.busy) yield { type: 'unmodeled', kind: 'model turn', text: HAS_THE_MODEL };
+    yield* sendOnTurn(session, input, options);
+  } finally { session.wait.cut = null; givenBack(turn); }
 }
 
 async function* sendOnTurn(session: Session, input: string, options: SendRaw): AsyncGenerator<WorkerEvent> {
@@ -221,8 +228,8 @@ export const rawAdapter = (spec: RawSpec): WorkerAdapter => {
   // tokens on every turn (A12).
   const capability: Capability = {
     // The daemon runs every tool call itself, past the rule and the card (`raw-tools.ts callRawTool`), and books each
-    // model request as it returns. `interrupt` below does nothing — only a leg's own signal ends a round — and nothing
-    // steers a turn. Its cap is hard: each call is asked of its request before it is sent, at its most input and output
+    // model request as it returns. `interrupt` below ends only a leg's wait for its turn on a local model, before
+    // anything is sent — only a leg's own signal ends a round — and nothing steers a turn. Its cap is hard: each call is asked of its request before it is sent, at its most input and output
     // (`mostOf`, `SendOptions.callRoom`), and one that cannot fit is not sent. Its shell runs in the jail with no network
     // past loopback (`raw-tools.ts runCommand`, `jail.ts netFor`); the loop, its file tools and the model calls are the daemon's.
     controls: { stop: 'none', steer: 'none', permissions: 'per-call', usage: 'during-turn', spendCap: 'hard', confinement: 'commands', egress: 'commands' },
@@ -240,13 +247,13 @@ export const rawAdapter = (spec: RawSpec): WorkerAdapter => {
       // used by the next task rather than after a restart (A8). `atSpawn` is absent for every API path, where
       // the model is a dated constant and re-resolving it would mean nothing.
       // A role that named a model wins over both; it is the developer's word (16.5).
-      const session: Session = { spec: { ...spec, model: o.model ?? spec.atSpawn?.() ?? spec.models?.()[0] ?? spec.model }, provider: spec.open(), o, history: [], turn: { waiting: false } };
+      const session: Session = { spec: { ...spec, model: o.model ?? spec.atSpawn?.() ?? spec.models?.()[0] ?? spec.model }, provider: spec.open(), o, history: [], wait: { cut: null } };
       return {
         id: o.workerId,
         capability,
         send: (input, signal, report, options: SendOptions | undefined) => sendRaw(session, input, { signal, report, invocation: options?.invocation, room: options?.callRoom }),
-        interrupt: () => Promise.resolve(),
-        waitsTurn: () => session.turn.waiting,
+        interrupt: () => { session.wait.cut?.abort(); return Promise.resolve(); },
+        waitsTurn: () => session.wait.cut !== null,
         close: () => session.provider.close(),
       };
     },

@@ -4,7 +4,7 @@
 // words in prose taken as the report, so its work is kept and checked.
 import { expect, it, vi } from 'vitest';
 import { RAW } from '../core/budgets.js';
-import { WAITS_FOR_MODEL } from '../providers/model-turns.js';
+import { HAS_THE_MODEL, WAITS_FOR_MODEL } from '../providers/model-turns.js';
 import { CAPPED } from '../providers/models.js';
 import { standInProvider } from '../harness/request-fixture.js';
 import type { ChatRequest, StreamEvent, ToolCall } from '../providers/types.js';
@@ -154,16 +154,18 @@ it('runs one leg at a time on a local model by the name its server reads, the wa
   answer();
   const [one, two] = await Promise.all([first, second]);
   expect([order, b.waitsTurn?.()]).toEqual([['a', 'c', 'b'], false]);
-  expect(two[0]).toEqual({ type: 'retry', attempt: null, of: null, inMs: null, reason: WAITS_FOR_MODEL });
+  expect(two.slice(0, 2)).toEqual([{ type: 'retry', attempt: null, of: null, inMs: null, reason: WAITS_FOR_MODEL }, { type: 'unmodeled', kind: 'model turn', text: HAS_THE_MODEL }]);
   expect([one, two].map((events) => [events.filter((e) => e.type === 'retry').length, events.at(-1)?.type])).toEqual([[0, 'output'], [1, 'output']]);
 });
 
-it('ends a leg stopped while it waits for the model without sending it, and the model goes on to the next', async () => {
+// A raw worker's interrupt did nothing, so a stop never reached a leg waiting for the model.
+it.each(['its signal', 'an interrupt'])('ends a leg stopped by %s while it waits for the model without sending it, and the model goes on to the next', async (by) => {
   const { b, c, order, first, answer } = await holding(['qwen3:8b', 'qwen3:8b', 'qwen3:8b']);
   const stop = new AbortController();
   const [stopped, next] = [legEvents(b, stop.signal), legEvents(c)];
   await vi.waitFor(() => { expect(b.waitsTurn?.()).toBe(true); });
-  stop.abort();
+  if (by === 'its signal') stop.abort();
+  else await b.interrupt();
   expect(await stopped).toEqual([{ type: 'retry', attempt: null, of: null, inMs: null, reason: WAITS_FOR_MODEL }, { type: 'error', message: STOPPED_WAITING }]);
   answer();
   await Promise.all([first, next]);

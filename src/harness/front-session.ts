@@ -6,6 +6,7 @@ import { invocationProvider } from './invocation-stream.js';
 import { carriedTurn } from './front-input.js';
 import { FRONT } from '../core/budgets.js';
 import { roundRoom } from '../providers/models.js';
+import { givenBack, modelTurn as takeModel } from '../providers/model-turns.js';
 import { cancellationSignal, createCancellation, onAbort } from '../core/abort.js';
 import type { Stamped, TurnKind } from '../core/events.js';
 import { err, tryCatch, type Result } from '../core/result.js';
@@ -192,9 +193,7 @@ const accountOf = async (s: Session, parent: RequestIdentity): Promise<string> =
  *  (`front.restarted`). */
 const restart = async (s: Session, held: number, parent: RequestIdentity): Promise<void> => {
   s.accounting = true;
-  const account = await accountOf(s, parent).finally(() => {
-    s.accounting = false;
-  });
+  const account = await accountOf(s, parent).finally(() => { s.accounting = false; });
   open(s, s.candidate, 'restarted to keep the thread short');
   // The ledger's counts are 0 since 2026-12-13: it is the chat CLI's own conversation now (`core/events.ts`).
   s.o.bus.emit({ type: 'front.restarted', candidate: s.candidate.id, held, ...carryOver(s, 'to keep it short', account), decisions: 0, facts: 0, asks: 0 });
@@ -313,18 +312,21 @@ const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>>
   const provider = metered(s, parent.value);
   s.inbox.length = 0;
   const keep = (messages: readonly ChatMessage[]): void => { s.carry = null; s.history = kept(s.provider, opened(messages, s.history.length, s.provider.toolMode === 'dispatch' ? null : carry)); };
-  const result = await runTurn({ ...carriedTurn(base, t, carry, held), provider, history: s.history, inbox: () => s.inbox.splice(0), hidden: s.hidden, ...(t.landed === undefined ? {} : { landed: t.landed }), ...(s.provider.keepsHistory ? {} : { cut: keep }) });
-  // A line it never took is still in the client's queue, and is the next turn.
-  s.inbox.length = 0;
-  if (!result.ok) return result;
-  heardBack(s.candidate.id);
-  keep(result.value.messages);
-  s.recent = [...s.recent, { asked: t.input, said: result.value.text }].slice(-FRONT.recapTurns);
-  // The size of a conversation Briefy keeps, as its last request measured it, never the turn's sum; a thread its CLI
-  // keeps is left to the CLI's own compaction.
-  const size = s.provider.keepsHistory ? 0 : (result.value.held ?? 0);
-  if (isFull(s, result.value, size)) await restart(s, size, parent.value);
-  return result;
+  const turn = takeModel(s.provider, s.candidate.model, base.signal);
+  try {
+    const result = await runTurn({ ...carriedTurn(base, t, carry, held), provider, history: s.history, inbox: () => s.inbox.splice(0), hidden: s.hidden, ...(t.landed === undefined ? {} : { landed: t.landed }), ...(s.provider.keepsHistory ? {} : { cut: keep }), turn });
+    // A line it never took is still in the client's queue, and is the next turn.
+    s.inbox.length = 0;
+    if (!result.ok) return result;
+    heardBack(s.candidate.id);
+    keep(result.value.messages);
+    s.recent = [...s.recent, { asked: t.input, said: result.value.text }].slice(-FRONT.recapTurns);
+    // The size of a conversation Briefy keeps, as its last request measured it, never the turn's sum; a thread its CLI
+    // keeps is left to the CLI's own compaction.
+    const size = s.provider.keepsHistory ? 0 : (result.value.held ?? 0);
+    if (isFull(s, result.value, size)) await restart(s, size, parent.value);
+    return result;
+  } finally { givenBack(turn); }
 };
 
 export const modelTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>> => heldOff(s, t) ?? onPlan(s.candidate.id, () => putTurn(s, t));
