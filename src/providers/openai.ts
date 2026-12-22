@@ -6,7 +6,7 @@ import { once, streamOn, type Step } from './stream.js';
 import { bareModel, capabilityOf, roomToReason, windowIn } from './models.js';
 import { EMPTY_USAGE, parseToolInput, type ReplayBlock, type ChatMessage, type ChatRequest, type Finish, type Image, type Provider, type StreamEvent, type ToolSpec, type Usage } from './types.js';
 import { approxTokens } from '../core/tokens.js';
-import type { ServedWindow } from './local-window.js';
+import { windowOr, type ServedWindow } from './local-window.js';
 import type { Fault } from '../core/fault.js';
 
 /** One cache key per user keeps OpenAI's automatic prefix cache routed to the same shard. */
@@ -168,10 +168,10 @@ const unfitted = ({ window, words }: ServedWindow, req: ChatRequest): Fault | nu
 };
 
 /** The answer's reading with the window the server says, where it says one, else the price list's for the model that
- *  served it; and a failure the server's window explains. */
+ *  served it where the server's words let it stand in (`windowOr`); and a failure the server's window explains. */
 async function* windowed(events: AsyncIterable<StreamEvent>, windowOf: WindowOf, req: ChatRequest): AsyncGenerator<StreamEvent> {
   for await (const ev of events) {
-    if (ev.type === 'done' && ev.reading !== undefined) yield { ...ev, reading: { ...ev.reading, window: (await windowOf(req.model)).window ?? ev.reading.window } };
+    if (ev.type === 'done' && ev.reading !== undefined) yield { ...ev, reading: { ...ev.reading, window: windowOr(await windowOf(req.model), ev.reading.window) } };
     else if (ev.type === 'error' && ev.fault === undefined) {
       const fault = unfitted(await windowOf(req.model), req);
       yield fault === null ? ev : { ...ev, fault };

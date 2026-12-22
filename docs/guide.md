@@ -394,7 +394,8 @@ Ollama and any OpenAI-compatible server (`/model add <name> <url>`) work too; th
 Ollama lists a pulled model, Briefy's picker ends with one row that says how to get one. The picker and `briefy doctor`
 show the window Ollama will serve each local model at; Briefy's chat needs 32,768 tokens, so a smaller window, or one
 Ollama picks only as it loads the model (4,096 tokens with less than 23 GiB of GPU memory), is marked with the fix:
-start Ollama with `OLLAMA_CONTEXT_LENGTH=32768`. A server added with `/model add` is asked for its window where it says
+start Ollama with `OLLAMA_CONTEXT_LENGTH=32768`. Until Ollama names a model's window, the chat never takes one from the
+price list for it, since Ollama picks its own as it loads the model. A server added with `/model add` is asked for its window where it says
 one: vLLM's `/v1/models` (`max_model_len`), llama-server's `/props` (`n_ctx`), LM Studio's `/api/v1/models` (the loaded
 model's `context_length`) and Ollama's own. The picker, `briefy doctor` and the chat's thread use that window, and a
 window too small is marked with that server's fix. A server that names none says `window unknown`, `briefy doctor`

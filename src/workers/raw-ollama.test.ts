@@ -8,6 +8,7 @@ import { servedWindows } from '../providers/server-window.js';
 import { roleLogins } from '../providers/native-chat.js';
 import { candidates } from '../providers/index.js';
 import { openaiProvider } from '../providers/openai.js';
+import { NO_PRICES, setPrices } from '../providers/prices.js';
 import type { StreamEvent } from '../providers/types.js';
 import type { WorkerEvent } from './adapter.js';
 import { eventStream, legOf, rawSpawn, standIn, tempDir, type Heard, type Said } from './fixture.js';
@@ -51,23 +52,34 @@ const ollamaAt =
     return window === null ? { status: 500, type: 'text/plain', body: 'busy' } : { status: 200, type: 'application/json', body: JSON.stringify({ models: [{ name: loaded, model: loaded, size: 1, digest: 'd', context_length: window }] }) };
   };
 
+/** The usage event of the local worker's one leg against an Ollama whose `/api/ps` says `window` (`ollamaAt`). */
+const usageAt = async (window: number | null): Promise<WorkerEvent | undefined> => {
+  const stand = await standIn(ollamaAt(window));
+  vi.stubEnv('OLLAMA_HOST', stand.url);
+  const [local] = adaptersFor({ ...NOTHING_SIGNED_IN, ollama: true, ollamaModels: [MODEL] });
+  const cwd = await tempDir();
+  const events = local === undefined ? [] : await legOf(local.spawn(rawSpawn({ cwd, onPermission: () => Promise.resolve('allow') })));
+  stand.close();
+  return events.find((e) => e.type === 'usage');
+};
+
 afterEach(() => {
   vi.unstubAllEnvs();
+  setPrices(NO_PRICES);
 });
 
 describe('a local worker reads the window Ollama runs its model at', () => {
   it('rotates on the window `/api/ps` says — 32k here — never on a guessed 200k Ollama would truncate under', async () => {
-    const stand = await standIn(ollamaAt(32_768));
-    vi.stubEnv('OLLAMA_HOST', stand.url);
-    const [local] = adaptersFor({ ...NOTHING_SIGNED_IN, ollama: true, ollamaModels: [MODEL] });
-    const cwd = await tempDir();
-    const events = local === undefined ? [] : await legOf(local.spawn(rawSpawn({ cwd, onPermission: () => Promise.resolve('allow') })));
-    stand.close();
-    expect(events.find((e) => e.type === 'usage')).toMatchObject({ window: 32_768 });
+    expect(await usageAt(32_768)).toMatchObject({ window: 32_768 });
   });
 
   it('assumes, until Ollama says, the least it gives a machine: 4,096 under 24 GiB of GPU memory', () => {
     expect(adaptersFor({ ...NOTHING_SIGNED_IN, ollama: true, ollamaModels: [MODEL] })[0]?.capability.window).toBe(4096);
+  });
+
+  it('keeps that least where Ollama names no window, never the price list’s window for a model of the same name', async () => {
+    setPrices({ at: 'today', from: 'models.dev', models: { [MODEL]: { provider: 'openai', usdPerMTok: { input: 1, cachedInput: 0.1, output: 2 }, maxOutput: 8192, context: 128_000, fastestEffort: null } } });
+    expect(await usageAt(null)).toMatchObject({ window: 4096 });
   });
 
   it('names a model with no tag as Ollama lists it, and keeps the last window it said through one answer it did not', async () => {

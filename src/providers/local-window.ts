@@ -11,11 +11,11 @@ const NEED = n(LOCAL_WINDOW_NEED);
 /** The window Ollama picks for a machine with under 23 GiB of GPU memory (ollama server/routes.go, VRAM tiers). */
 const SMALLEST_PICKED = 4096;
 
-/** How a server is started with a bigger window, what is said where it names none, and whether the chat fits then:
- *  each server's own, chosen by the door that answered (`server-window.ts`). Ollama picks a window itself, often too
- *  small; a server that names none leaves the chat the price list's window or its fixed thread size, which is a note,
- *  not a fault. */
-export type WindowWords = { readonly fix: string; readonly unnamed: string; readonly unnamedFits: boolean };
+/** How a server is started with a bigger window, what is said where it names none, and whether the price list's window
+ *  for the model stands in then (`byList`): each server's own, chosen by the door that answered (`server-window.ts`).
+ *  Ollama picks a window itself as it loads the model, often too small, which no list knows; a server that names none
+ *  leaves the chat the price list's window or its fixed thread size, which is a note, not a fault. */
+export type WindowWords = { readonly fix: string; readonly unnamed: string; readonly byList: boolean };
 /** The window a server says it runs a model at, null where it says none, in that server's words. */
 export type ServedWindow = { readonly window: number | null; readonly words: WindowWords };
 
@@ -27,23 +27,27 @@ const ASSUMED = `Briefy uses the model’s window from the price list, or restar
 export const OLLAMA_WORDS: WindowWords = {
   fix: `start Ollama with OLLAMA_CONTEXT_LENGTH=${String(LOCAL_WINDOW_NEED)} (or more)`,
   unnamed: `Ollama picks it as it loads the model, ${n(SMALLEST_PICKED)} tokens with under 23 GiB of GPU memory`,
-  unnamedFits: false,
+  byList: false,
 };
 /** vLLM's `--max-model-len` bounds prompt and output together (vllm engine args). */
-export const VLLM_WORDS: WindowWords = { fix: `start vLLM with --max-model-len ${NEED} (or more)`, unnamed: ASSUMED, unnamedFits: true };
+export const VLLM_WORDS: WindowWords = { fix: `start vLLM with --max-model-len ${NEED} (or more)`, unnamed: ASSUMED, byList: true };
 /** llama-server splits `--ctx-size` across its `--parallel` slots; `/props` says one slot's (llama.cpp tools/server). */
-export const LLAMA_WORDS: WindowWords = { fix: `start llama-server with --ctx-size ${NEED} (or more) for each parallel slot`, unnamed: ASSUMED, unnamedFits: true };
+export const LLAMA_WORDS: WindowWords = { fix: `start llama-server with --ctx-size ${NEED} (or more) for each parallel slot`, unnamed: ASSUMED, byList: true };
 /** LM Studio fixes a model's window as it loads it (`lms load --context-length`). */
-export const LMSTUDIO_WORDS: WindowWords = { fix: `load the model with lms load --context-length ${NEED} (or more)`, unnamed: ASSUMED, unnamedFits: true };
+export const LMSTUDIO_WORDS: WindowWords = { fix: `load the model with lms load --context-length ${NEED} (or more)`, unnamed: ASSUMED, byList: true };
 /** A server none of whose doors names a window. */
-export const UNNAMED_WORDS: WindowWords = { fix: '', unnamed: `the server names none, so ${ASSUMED}`, unnamedFits: true };
+export const UNNAMED_WORDS: WindowWords = { fix: '', unnamed: `the server names none, so ${ASSUMED}`, byList: true };
 
 const fixOf = (words: WindowWords): string => (words.fix === '' ? '' : ` — ${words.fix}`);
 
+/** The window the chat goes by: the server's, else `listed`, the price list's for the model, where the server's words
+ *  let it stand in. */
+export const windowOr = (s: ServedWindow, listed: number | null): number | null => s.window ?? (s.words.byList ? listed : null);
+
 /** A window as a server will serve it, and whether Briefy's chat fits in it. Null is a window the server does not
- *  name: whether the chat fits then is the server's own (`unnamedFits`). */
+ *  name: the chat fits then where the price list stands in (`byList`). */
 export const windowSaid = (s: ServedWindow): { readonly fits: boolean; readonly line: string } => {
-  if (s.window === null) return { fits: s.words.unnamedFits, line: `${windowWord(null)}: ${s.words.unnamed}${fixOf(s.words)}` };
+  if (s.window === null) return { fits: s.words.byList, line: `${windowWord(null)}: ${s.words.unnamed}${fixOf(s.words)}` };
   if (s.window < LOCAL_WINDOW_NEED) return { fits: false, line: `${windowWord(s.window)} for Briefy’s chat${fixOf(s.words)}` };
   return { fits: true, line: windowWord(s.window) };
 };
