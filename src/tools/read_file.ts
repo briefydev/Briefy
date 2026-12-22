@@ -23,7 +23,7 @@ const looksBinary = (buf: Buffer): boolean => buf.subarray(0, SNIFF_BYTES).inclu
 export const readFileTool = defineTool({
   name: 'read_file',
   description: 'Read a file by path — inside the repo, or anywhere else on this machine (e.g. where a dropped screenshot or log file actually lives). Up to 2,000 whole lines a call; when there is more, `next` is the line to read from, and `nextChar` the character in it where one line is longer than a call holds (pass it as `from_char`). A PNG or JPEG is shown to you. Other binary files (PDFs, ...) are refused with a plain reason.',
-  schema: z.object({ path: z.string().min(1), from_line: z.number().int().positive().default(1), from_char: z.number().int().nonnegative().default(0) }),
+  schema: z.object({ path: z.string().min(1), from_line: z.number().int().positive().default(1), from_char: z.number().int().nonnegative().default(0).describe('where in the from_line line to start: a nextChar it gave') }),
   permission: 'read',
   cost: 'io',
   handler: async (input, ctx): Promise<Result<Readonly<Record<string, unknown>>, string>> => {
