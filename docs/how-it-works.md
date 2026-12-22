@@ -1225,8 +1225,9 @@ When you open a CLI yourself, more of it is yours:
   membership in that work to choose these instructions. Keeping the same words for other planned work preserves each scope;
   instructions kept without that scope continue to be recalled by topic.
   Briefy keeps no worker lessons and hands none to a task: what the next task should know goes in the repo's
-  AGENTS.md, and each worker CLI keeps its own memory. A report still lists its lessons, shown under "learned"; from an
-  automatic PR fix's lessons Briefy offers a `check <name>: <command>` for the local gate on a card, never unasked. Lessons
+  AGENTS.md, and each worker CLI keeps its own memory. Only an automatic PR fix is asked for lessons; a report that
+  carries any shows them under "learned", and from an automatic PR fix's lessons Briefy offers a
+  `check <name>: <command>` for the local gate on a card, never unasked. Lessons
   kept before this change stay in the store, off the card and out of every brief. Worker decisions stay stored and
   readable, off the settled project card; owner-authored instructions and decisions retain their existing authority.
   A standing-rule or command change requires an actual owner answer.

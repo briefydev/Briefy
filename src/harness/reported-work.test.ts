@@ -94,7 +94,10 @@ it('commits with the worker’s own message where it reads as one, runs no hook 
   const own = 'Update the note\n\nThe old note was stale.\n\nRefs: SHOP-41';
   expect(await committedAs(t, own)).toBe(own);
   expect(await committedAs(t, 'Update the note\r\n\r\nRefs: SHOP-42\n')).toBe('Update the note\n\nRefs: SHOP-42');
-  const untaken = ['Update the note\nRefs: SHOP-41', `${'Update the note and '.repeat(4)}\n\nRefs: SHOP-41`, `Update the note\n\n${'long '.repeat(900)}`, 'Update the note\n\nA \0 byte', ' \n', ''];
+  // How long a subject may be is the repo's own rule, never Briefy's 60 characters said to every project.
+  const long = 'Update the note and the list of every stale reference that the old one still kept\n\nRefs: SHOP-43';
+  expect(await committedAs(t, long)).toBe(long);
+  const untaken = ['Update the note\nRefs: SHOP-41', `Update the note\n\n${'long '.repeat(900)}`, 'Update the note\n\nA \0 byte', ' \n', ''];
   for (const commit of untaken) expect(await committedAs(t, commit)).toBe('Keep the update');
   expect(existsSync(fired)).toBe(false);
 });

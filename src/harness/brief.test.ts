@@ -5,7 +5,7 @@ import { rewind, seedStore } from '../memory/fixture.js';
 import { openDb } from '../memory/db.js';
 import { forRepo } from '../memory/store-repo.js';
 import { handoff } from '../workers/handoff.js';
-import { emptyCheckpoint } from '../workers/report.js';
+import { emptyCheckpoint, FACTS_PROMPT } from '../workers/report.js';
 import { approxTokens, commonPrefix } from '../core/tokens.js';
 import type { Stamped } from '../core/events.js';
 import { buildBrief, OWNERS_PRECEDENCE, RULES_REFERENCE, type HostEvidence } from './brief.js';
@@ -78,7 +78,6 @@ describe('a goal task’s brief', () => {
       expect(f.scoped.goal(f.goalId)).toEqual(goal);
       expect(f.scoped.task(f.input.taskId)).toEqual(task);
       expect(buildBrief(f.store, f.input)).toEqual(brief);
-      expect(brief.intent).toBeUndefined();
       for (const kept of [f.finding, '## spec', '## project card', '## siblings', '## handoff'])
         expect(brief.text).toContain(kept);
     } finally { f.store.close(); }
@@ -133,6 +132,8 @@ onHost('E5b siblings/pair names the running owner before either worker is releas
     await start(first);
     const firstBrief = first.brief;
     expect(firstBrief).toContain(first.input);
+    // The stored rule is printed with its #id, so this brief's report is asked which facts it used.
+    expect(firstBrief).toContain(FACTS_PROMPT);
     expect(firstBrief).not.toContain('## siblings');
     expect(firstBrief).not.toContain(`task #${second.id}`);
     await start(second);
@@ -230,6 +231,9 @@ describe('E2 brief parity', () => {
     expect((samples.length - failures.length) / samples.length, failures.join(', ')).toBeGreaterThanOrEqual(0.9);
   });
 });
+
+/** Briefy's own working habits and report style: none of them is in a worker's brief. */
+const HABITS = ['Before your first tool call', 'to-do list', 'Keep your work on disk as you go', 'stop after a coherent chunk', 'lessons', 'confidence', 'no story, no commit hashes', 'when: <the situation>'];
 
 describe('buildBrief', () => {
   it('delivers goal rules only to that goal’s planner, implementer, fix and reviewer, while retaining untagged recall', async () => {
@@ -466,17 +470,12 @@ describe('buildBrief', () => {
 
   // S179: #544's worker probed its agent's login files to learn whether a stand could log in and was parked for it.
   // A standing safety rule: every mode carries it.
-  // Briefy's own repo habits go to no project: how to work there is its own instructions'. Keeping green work before a
-  // slow step is a committer's, so a reviewer goes without.
-  // Check once: a committer is told the verifier is the one full pass, never how to test, which is its project's to say;
-  // a reviewer never runs the checks again on the tree the verifier passed.
+  // Briefy's own habits go to no project: how to work there is its own instructions'. A committer is told the gate
+  // and nothing about how to test, save or declare; a reviewer never runs the checks again on the tree the verifier passed.
   it('tells every worker that logins, keys, tokens and the keychain are never probed, and none of Briefy’s own habits', () => {
     const rule = 'Logins, keys, tokens and the keychain are never visible inside the jail: never probe for one, not even to see whether it exists.';
-    const habits = ['run only your touched files’ tests', 'never the whole suite', 'passes when its file runs alone', 'never rerun the whole suite for it', 'Before asking anyone, look', 'gets run: run it once and quote the tail of its output', 'Reject padding: no `expect(true)`'];
-    const green = 'commits your changes when you report';
-    // Briefy guesses no check: every committer is asked, in the same bytes, to declare one where none proves its change.
-    const declare = 'Briefy runs exactly the checks .briefy.json declares at your base. Where none proves this change, add one to its "checks" as {"name","run"} (for a test runner that takes files, also "scoped" with {tests}), in a form that never changes files, and run it once. Never change or remove a check already there.';
-    const once = ['verifier is the one full pass on your commit', 'a check passed on that exact tree is never run again', declare];
+    const habits = ['run only your touched files’ tests', 'never the whole suite', 'passes when its file runs alone', 'never rerun the whole suite for it', 'Before asking anyone, look', 'gets run: run it once and quote the tail of its output', 'Reject padding: no `expect(true)`', 'Keep each finished part on disk', 'Where none proves this change, add one', 'run it once', 'the one full pass'];
+    const gate = 'Briefy runs the checks .briefy.json declares at your base on your commit, and their result is the gate: never change or remove one of them.';
     const reviewed = 'Briefy already ran its checks on this tree: never run them again; run one test only to prove a finding.';
     const store = seedStore([]);
     for (const mode of MODES) {
@@ -485,14 +484,14 @@ describe('buildBrief', () => {
       expect(front).toContain(rule);
       expect(front).toContain('uses a stand-in, or reports that part as host-only');
       for (const habit of habits) expect(brief.text).not.toContain(habit);
-      expect(front.includes(green)).toBe(mode !== 'review');
-      for (const said of once) expect(front.includes(said)).toBe(mode !== 'review');
+      expect(front.includes(gate)).toBe(mode !== 'review');
       expect(front.includes(reviewed)).toBe(mode === 'review');
       expect(front).not.toContain('run its checks');
       expect(front).not.toContain('a gate, a long eval');
       expect(brief.droppedItems['rules']).toEqual([]);
     }
     expect(buildBrief(store, { line: 'add a route' }).text).toContain(rule);
+    expect(buildBrief(store, { line: 'add a route' }).cites).toBe(false);
   });
 
   it('tells the worker the machine, shell and jail it was given, and to read them where it was given none', () => {
@@ -561,8 +560,11 @@ describe('buildBrief', () => {
         expect(sent).toEqual([]);
       } else {
         const machine = process.platform === 'darwin' ? 'This host is macOS' : process.platform === 'linux' ? 'This host is Linux' : `This host is ${process.platform}`;
-        for (const told of ['commits your changes when you report', 'This worker runs unconfined: the jail is off.', machine, 'Your shell is zsh'])
+        // What the hand-back needs: where the work is committed, the report's fields, and that nothing is pushed.
+        for (const told of ['Briefy commits your uncommitted work with that message when you report', 'brief, the brief id you were given, copied exactly', 'Do not push or open a pull request yourself', 'This worker runs unconfined: the jail is off.', machine, 'Your shell is zsh'])
           expect(sent[0], JSON.stringify(started)).toContain(told);
+        // How to work is the project's and the CLI's own: no narration, to-do list, pacing or report style of Briefy's.
+        expect(HABITS.filter((habit) => sent[0]?.includes(habit))).toEqual([]);
         expect(sent[0]).not.toContain('carries no reading of the host');
       }
     } finally {

@@ -66,7 +66,8 @@ describe('what a worker is told to write into its commits', () => {
     // `attribution: none` is the default, and it adds nothing (task row 107): a line nobody asked for rode every commit,
     // rooms too, and an open-source fix carried it upstream — a repo may have a rule against exactly that (this one does).
     const none = await rulesWith({ taskId: '58', brief: 'a1b2c3d4.6f1e2d3c4b5a6978', type: 'feat', model: '', trailers: false }, dir);
-    expect(none).toContain('Write Conventional Commits: a subject `feat: <summary>`');
+    // No history to read, and nothing the repo asked for: Briefy says nothing about how its commits are written.
+    expect(none).not.toContain('## Committing');
     expect(none).not.toContain('Briefy-');
     // `attribution: briefy`: the task and the brief that made each commit, so `git log` alone says where it came from.
     const lined = await rulesWith({ taskId: '58', brief: 'a1b2c3d4.6f1e2d3c4b5a6978', type: 'feat', model: '', trailers: true }, dir);
@@ -78,7 +79,6 @@ describe('what a worker is told to write into its commits', () => {
     // adapter at spawn; nothing in the tree writes a vendor's name down (R18).
     const named = await rulesWith({ taskId: '58', brief: 'a1b2c3d4.6f1e2d3c4b5a6978', type: 'fix', model: 'a-model-id', trailers: true }, dir);
     expect(named).toContain('Briefy-Model: a-model-id');
-    expect(named).toContain('`fix: <summary>`');
 
     // A warm slot has no task yet, so it is told nothing about commits rather than something untrue.
     await writeRulesFiles(compiled, dir, 'x');
@@ -106,43 +106,36 @@ describe('what a worker is told to write into its commits', () => {
     expect(await lease({ attribution: 'briefy', coauthor: false })).not.toMatch(/co-authored-by|co-author line/iu);
   });
 
-  // The subject's style is the repo's own, read off its log, and never past 60 characters whatever the log does.
-  it('says the subject style the checkout’s history keeps, at most 60 characters, and the convention where there is none', async () => {
+  // How a commit is worded is the repo's own rules'. Briefy says only the form its own log keeps where that is the
+  // convention, which is what a report's `commit` is read by (`harness/salvage.ts ownWording`): no length, mood or body.
+  it('says the subject form only where the checkout’s history keeps the convention, and no length or style of Briefy’s', async () => {
     const commit = { taskId: '58', brief: 'a1b2c3d4.6f1e2d3c4b5a6978', type: 'fix', model: '', trailers: false };
-    const subjectOf = (text: string): string => text.split('\n')[text.split('\n').indexOf('## Committing') + 1] ?? '';
     const conventional = await tempRepo();
     await commitFiles(conventional, { 'a.txt': 'a\n' }, 'feat: add a');
     await commitFiles(conventional, { 'b.txt': 'b\n' }, 'docs: say b');
-    expect(subjectOf(await rulesWith(commit, conventional))).toBe('Write Conventional Commits, as this repo’s history does: a subject `fix: <summary>` in the imperative, at most 60 characters, and a body when the change needs one.');
     const plain = await tempRepo();
     await commitFiles(plain, { 'a.txt': 'a\n' }, 'Add the parser.');
     await commitFiles(plain, { 'b.txt': 'b\n' }, 'Keep the order.');
-    expect(subjectOf(await rulesWith(commit, plain))).toBe('Write subjects as this repo’s history does: a capital first letter, ending in a full stop, in the imperative, at most 60 characters, and a body when the change needs one.');
-    // No history to read: the convention Briefy names its branches by, still capped.
-    expect(subjectOf(await rulesWith(commit))).toBe('Write Conventional Commits: a subject `fix: <summary>` in the imperative, at most 60 characters, and a body when the change needs one.');
+    const [kept, sentences, none] = await Promise.all([rulesWith(commit, conventional), rulesWith(commit, plain), rulesWith(commit)]);
+    expect(kept).toContain('## Committing\nThis repo’s history writes Conventional Commits: word a commit’s subject `fix: <summary>`.\n');
+    for (const rules of [sentences, none]) expect(rules).not.toContain('## Committing');
+    for (const rules of [kept, sentences, none]) {
+      for (const habit of ['60 characters', 'imperative', 'a body when the change needs one', 'first letter', 'full stop']) expect(rules).not.toContain(habit);
+    }
   });
 
-  it('tells a room nothing about reporting on a Spec: you drive it, and it has none', async () => {
+  // How a report is written is the brief's contract, said once (`report.ts REPORT_PROMPT`): the rules file repeats none of it.
+  it('says nothing about reporting, to a worker, a review or a room', async () => {
     const worker = await rulesWith({ taskId: '58', brief: 'a1b2c3d4.6f1e2d3c4b5a6978', type: 'feat', model: '', trailers: false });
     const room = await rulesWith({ taskId: '58', brief: 'a1b2c3d4.6f1e2d3c4b5a6978', type: 'feat', model: '', trailers: false, driven: true });
-    expect(worker).toContain('## Reporting');
-    expect(room).not.toContain('## Reporting');
+    const review = await rulesWith(commitRules({ taskId: '58', branch: 'feat/x', model: '', commit: { brief: 'a1b2c3d4.6f1e2d3c4b5a6978', attribution: 'briefy' } }));
+    for (const rules of [worker, room, review]) {
+      expect(rules).not.toContain('## Reporting');
+      expect(rules).not.toContain(EVIDENCE_RULE);
+      expect(rules).not.toContain('Briefy commits when you report');
+    }
     expect(room).not.toContain('Briefy-Task');
-    // A room opens before anything names its work, and its branch is named after it later (task row 92): the type is the
-    // change's to say, never the `feat` a room opens on.
-    expect([worker.includes('a subject `feat: <summary>`'), room.includes('a subject `<feat|fix|refactor|docs|test|chore>: <summary>`')]).toEqual([true, true]);
-  });
-
-  // root-cause:3bb5be7a: a review's AGENTS.md said to report every Accept line with the command run to prove it, so the
-  // reviewer ran the verifier's checks again inside its 2 min (reviews #2371, #2691, #2836 took 2.0–3.1 min).
-  it('tells a review claim nothing about reporting on a Spec, and an implement claim the rule', async () => {
-    const claim = (mode: 'review' | 'implement'): Promise<string> => rulesWith(commitRules({ taskId: '58', branch: 'feat/x', model: '', mode, commit: { brief: 'a1b2c3d4.6f1e2d3c4b5a6978', attribution: 'none' } }));
-    const [review, implement] = await Promise.all([claim('review'), claim('implement')]);
-    expect(review).not.toContain(EVIDENCE_RULE);
     expect(review).toContain('## Committing');
-    expect(implement).toContain(`When this task carries a Spec, ${EVIDENCE_RULE}`);
-    expect(implement).toContain('Briefy commits when you report');
-    expect(review).not.toContain('Briefy commits when you report');
   });
 
   it('says the HEAD is detached on purpose, before git says it in its own words', async () => {
@@ -217,11 +210,11 @@ describe('the repo’s own rules file in a checkout', () => {
       expect(text).toContain('- keep public interfaces stable');
       expect(text).toContain('- owner corrections must not be dismissed');
       expect(text).toContain('review receipt:');
-      expect(text).toContain(EVIDENCE_RULE);
+      expect(text).not.toContain(EVIDENCE_RULE);
       expect(text).toContain('- evidence: a previous task passed its checks');
       expect(text).toContain('- decided: use the existing loop switch — why: keep one source of truth');
       expect(text).toContain('- tsconfig strict: true');
-      expect(text).toContain('## Reporting');
+      expect(text).not.toContain('## Reporting');
       expect(text).toContain('Briefy-Task: 58');
     }
     expect(await rulesEditedIn(w.path)).toEqual([]);

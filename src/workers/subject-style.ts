@@ -2,8 +2,8 @@
 // a worker told "Conventional Commits" in a repo whose log is plain sentences wrote the one subject that stood out.
 import { daemonGit } from './daemon-git.js';
 
-/** The longest subject a worker is told to write: Briefy's own commit-msg hook refuses more (R20), and past it a
- *  one-line log wraps on a terminal. Said to every repo, whatever its history does. */
+/** The longest subject Briefy writes itself (`harness/salvage.ts reportSubject`): past it a one-line log wraps on a
+ *  terminal. A worker's own subject is as long as its repo's rules let it be. */
 export const SUBJECT_MAX = 60;
 /** How far back the style is read: enough that one odd commit does not turn it, few enough to follow a change. */
 const READ = 30;
@@ -29,8 +29,8 @@ export const styleOf = (subjects: readonly string[]): SubjectStyle => {
 };
 
 /** Whether a subject is written as the style asks, as far as code reads one: the convention's `type: summary` where the
- *  repo keeps it, or has no history to say and is told it (`rules-files.ts subjectSaid`); a plain style takes any. */
-export const subjectFits = (subject: string, style: SubjectStyle): boolean => style.kind === 'plain' || CONVENTIONAL.test(subject);
+ *  repo keeps it (`rules-files.ts subjectSaid`); any other history, or none, takes any. */
+export const subjectFits = (subject: string, style: SubjectStyle): boolean => style.kind !== 'conventional' || CONVENTIONAL.test(subject);
 
 /** A word of letters written lower, or with its one capital first: the only kind whose first letter is a style's to set. */
 const PLAIN_WORD = /^\p{L}\p{Ll}*$/u;

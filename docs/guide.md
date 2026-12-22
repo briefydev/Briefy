@@ -166,8 +166,9 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
 - **Done means your checks pass.** Briefy runs exactly the checks `.briefy.json` declares and guesses none from
   your project files; `/checks` shows them. `/checks ci` (or `/checks write`) has your agent read the CI, task runner
   and project files and declare what they run, each check in a form that only reports (`ruff check --no-fix`,
-  `prettier --check`), and the task's own gate runs them before they land. Every worker is also told to add a check
-  where none proves its change, and never to change or remove one already there. A standalone task's check commands
+  `prettier --check`), and the task's own gate runs them before they land. Every worker is told never to change or
+  remove a declared check. Where none is declared and the branch brings none, the work goes back once to ask for the
+  check that proves it, and then goes on with a note that nothing did. A standalone task's check commands
   are read at the tip of the branch it lands on, so its worker cannot change them by editing `.briefy.json`; a task of
   planned work, or one with no landing branch, reads them at the commit it started from. Where that base declares
   none, the checks the task's own branch declares are run as its gate, three at most. The scripts a command calls are
