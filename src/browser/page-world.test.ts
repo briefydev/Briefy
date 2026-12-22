@@ -183,7 +183,7 @@ onHost('descendant names preserve content order, composed children and stale-cli
 
 // The paired browser reads a press's payment fact as the worker's own browser does (`workers/browser.ts`): what goes
 // with the form the press owns by the platform — the fields it owns wherever they stand, a shadow root's field and a
-// frame by the form they stand in, and for a press in no form anything no form owns — and with no form, the whole page.
+// frame by the form they stand in, and for a press in no form anything no form owns. A press with no form pays nothing.
 const checkoutPage = fixturePage('Checkout', `<main>
 <form><input autocomplete="cc-number" aria-label="Card"><button>Continue</button></form>
 <form><iframe src="/card" title="Provider"></iframe><button>Place</button></form>
@@ -196,7 +196,7 @@ const checkoutPage = fixturePage('Checkout', `<main>
 </main>`, `customElements.define('x-card', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<input autocomplete="cc-number" aria-label="Saved card">'; } });`);
 const plainCheckout = fixturePage('Plain checkout', '<main><form><iframe src="/plain" title="Plain"></iframe><button>Next</button></form><a href="/home">Home</a></main>');
 
-onHost('a press pays where its form, the frames inside it, or with no form the page, holds a payment field', async () => {
+onHost('a press pays where its form or the frames inside it hold a payment field, and with no form never', async () => {
   const routes = { '/': checkoutPage, '/plain-checkout': plainCheckout, '/card': fixturePage('Card', '<input autocomplete="section-pay cc-csc" aria-label="CVC">'), '/plain': fixturePage('Plain', '<input autocomplete="email" aria-label="Email">') };
   const groups = await onStand('page-payment', () => serveApp({ routes }), (s, _chrome, f) => [
     ['payment', async () => {
@@ -209,7 +209,7 @@ onHost('a press pays where its form, the frames inside it, or with no form the p
           return look.value.kept.refs.filter((r) => r.role === 'button' || r.role === 'link').map((r) => [r.name, r.pays === true] as const);
         } finally { opened.value.tab.close(); }
       };
-      expect(await paid('/')).toEqual([['Continue', true], ['Place', true], ['Next', false], ['Pay elsewhere', true], ['Save', false], ['Card on file', true], ['Go on', true], ['Home', true]]);
+      expect(await paid('/')).toEqual([['Continue', true], ['Place', true], ['Next', false], ['Pay elsewhere', true], ['Save', false], ['Card on file', true], ['Go on', true], ['Home', false]]);
       expect(await paid('/plain-checkout')).toEqual([['Next', false], ['Home', false]]);
       return held([['payment facts', true]]);
     }],

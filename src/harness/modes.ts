@@ -2,7 +2,6 @@
 // refused. Policy is data; the gate applies it before memory and before the user.
 import type { Mode } from '../core/intent.js';
 import type { Profile } from '../core/profile.js';
-import { movesMoney } from '../core/money.js';
 export { DIAL_MARK, type Profile } from '../core/profile.js';
 import type { PermissionRequest } from '../workers/adapter.js';
 import { startsSubagent } from '../workers/subagents.js';
@@ -58,22 +57,10 @@ const READ_TOOLS: ReadonlySet<string> = new Set(['Read', 'Glob', 'Grep', 'LS', '
  *  raw worker's three goal tools (T5, `goal-tools.ts`), and the phone's three (T22) — one reading for every path
  *  a browser or a device call takes: the same table, the same cards. */
 const BROWSER_TOOL = /^(?:mcp__[\w-]*(?:chrome|browser|device)|(?:browser|device)_(?:do|check|read)$)/iu;
-/** A goal tool by its name (T5, T22): the one browser call whose own words are the worker's intent. */
-const GOAL_TOOL = /(?:^|__)(?:browser|device)_do$/iu;
-
-/** **What the gate reads of a browser act, and all it reads** (task #81, 2026-09-20). A click's selector, a URL,
- *  the JSON a call is described by are *addressing*: `button.delete` on the worker's own list app was three
- *  "outward" parks and a leash. Consequence is the browser layer's to name, where the page is — the control's
- *  own words, the origin, the look-ahead (D17) — and it arrives as the reach word `changesTheWorldOn` reads. The
- *  one word-reading kept is the owner's payment floor, on the words the worker *wrote* as its goal: "buy a
- *  ticket" is asked before the driver types anything (§13), never because a URL has `pay` in it. */
-const goalWordsOf = (req: PermissionRequest): string => {
-  const goal: unknown = typeof req.input === 'object' && req.input !== null ? Reflect.get(req.input, 'goal') : undefined;
-  return typeof goal === 'string' ? goal : req.what;
-};
-/** A goal whose own words pay. */
-export const paysByGoal = (req: PermissionRequest): boolean => GOAL_TOOL.test(req.tool) && movesMoney(goalWordsOf(req));
-export const browserChangesTheWorld = (req: PermissionRequest): boolean => changesTheWorldOn(req) !== null || paysByGoal(req);
+/** **What the gate reads of a browser act, and all it reads**: a click's selector, a URL, the JSON a call is described
+ *  by and a goal's own words are addressing. Consequence is the browser layer's to name, where the page is — the
+ *  control, the origin, the payment fields its press submits — and it arrives as the reach `changesTheWorldOn` reads. */
+export const browserChangesTheWorld = (req: PermissionRequest): boolean => changesTheWorldOn(req) !== null;
 
 const isShell = (req: PermissionRequest): boolean => req.tool === 'Bash' || req.tool === 'command';
 
@@ -130,8 +117,8 @@ const writes = (req: PermissionRequest): boolean => sessionReachOf(req) === 'edi
 /** By the reach the request names: a run outside the sandbox, a file past the worktree, or the first commit on your checkout. */ const reachesPast = (req: PermissionRequest): boolean => isUnjailed(req) || req.blastRadius.includes('OUTSIDE');
 /** Held by the wall, or doing nothing itself: a sub-agent's own calls are ruled here, and `outside` only asks. */ const walled = (req: PermissionRequest): boolean => isShell(req) || READ_TOOLS.has(req.tool) || sessionReachOf(req) !== null || req.tool === OUTSIDE_TOOL_WIRE || startsSubagent(req.tool);
 
-/** **Every mode but review holds the browser**: an act the browser layer says changes the world, or a goal whose own words
- *  pay, asks whatever the mode; a review judges a diff and drives nothing. */
+/** **Every mode but review holds the browser**: an act the browser layer says changes the world asks whatever the
+ *  mode; a review judges a diff and drives nothing. */
 const browserRuling = (mode: Mode, req: PermissionRequest): Ruling => plainly(mode === 'review' || browserChangesTheWorld(req) ? 'ask' : 'allow');
 
 /** What one mode says about one request, and why. `ask` means a card, `deny` means the worker is told no. */

@@ -1,8 +1,7 @@
 // A shell line as the pieces its programs are handed: each word as the program reads it, each redirect's operator, and
 // each end of a command. Read off the scanned line (`shell-scan.ts`), where a quote's inside and an escaped character
-// are blanks and so never cut a word. Moved here from `harness/floors.ts` (2026-11-16) so the money floor's checkout
-// reading, the reading of a line as it runs (`shell-as-run.ts`) and the words it runs as programs (`programsIn`, read by
-// `workers/describe.ts`) cut a line the same way (R7).
+// are blanks and so never cut a word. The reading of a line as it runs (`shell-as-run.ts`) and the words it runs as
+// programs (`programsIn`, read by `workers/describe.ts`) cut a line the same way.
 import { scan, spliced } from './shell-scan.js';
 import { wordText } from './shell-word.js';
 

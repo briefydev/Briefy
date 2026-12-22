@@ -1620,15 +1620,15 @@ describe('driveGoal', () => {
     expect(fromPage.said?.length).toBeGreaterThan(0);
   });
 
-  it('a kept flow\'s press by its words is read like any other: "Place order" is the money card on every dial (security pass 2026-09-25)', async () => {
+  it('a kept flow\'s press by its words is read like any other: "Place order" with no card field is a site change, asked on its own card', async () => {
     const flows = createFlows();
     const shop = (): Page => ({ lines: ['textbox "Quantity" [e1]', 'button "Place order" [e4]'], text: 'Cart' });
     flows.put({ hands: 'browser', origin: 'https://app.example', goal: 'order more filters' }, { start: 'https://app.example/list', steps: [{ step: 'click', role: 'button', name: 'Place order' }, { step: 'wait', signal: 'idle' }], prints: [null, null], requests: [] });
     const r = rig({ page: shop(), plans: [], flows, card: () => false });
     const held = await outcomeOf(r, ask({ goal: 'order more filters' }));
-    expect(held.why).toMatch(/^not pressed click "Place order": it pays/u);
-    expect(r.cards.map((c) => c.what)).toEqual(['browser: click "Place order" on button "Place order" [e4] at https://app.example — it pays, and nothing here prices that']);
-    expect(r.cards.map((c) => c.blastRadius)).toEqual([paymentReach('https://app.example')]);
+    expect(held.why).toMatch(/^not pressed click "Place order": irreversible action needs your decision/u);
+    expect(r.cards.map((c) => c.what)).toEqual(['browser: click "Place order" on button "Place order" [e4] at https://app.example — irreversible action needs your decision']);
+    expect(r.cards.map((c) => c.blastRadius)).toEqual([worldChangeReach('https://app.example')]);
     expect(r.runs).toEqual([]);
   });
 

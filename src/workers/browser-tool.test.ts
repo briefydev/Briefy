@@ -259,11 +259,11 @@ describe('a press, judged where the page is (task #81)', () => {
     expect([gate.cards.length, pressed]).toEqual([1, []]);
   });
 
-  it('money is named as money on its card, and its reach says it pays', async () => {
+  it('a press\'s words never make it money: a one-click "Pay now" with no card field is a site change, asked as one', async () => {
     const { session } = fakeSession({ where: 'https://shop.example/cart', controls: { '#pay': 'button "Pay now"', '#del': 'button "Remove item"' } });
-    const money = gateThat({ refusal: 'parked because: money' });
-    expect(await runBrowserAction(accessWith(session, money).access, { action: 'click', selector: '#pay' })).toContain('click button "Pay now" at https://shop.example — it pays, and nothing here prices that: not done — parked because: money');
-    expect(money.cards[0]?.blastRadius).toBe(paymentReach('https://shop.example'));
+    const gate = gateThat({ refusal: 'parked because: outward' });
+    expect(await runBrowserAction(accessWith(session, gate).access, { action: 'click', selector: '#pay' })).toContain('click button "Pay now" at https://shop.example — irreversible action needs your decision: not done — parked because: outward');
+    expect(gate.cards.map((c) => c.blastRadius)).toEqual([worldChangeReach('https://shop.example')]);
   });
 
   it('a press that submits a payment field pays, whatever its words', async () => {

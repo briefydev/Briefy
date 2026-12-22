@@ -45,8 +45,8 @@ export type LookWords = z.infer<typeof look>;
 /** `observation` binds an action to the full guard retained for this document's original snapshot. */
 /** `pays`: pressing the element submits a payment field (`PAYMENT_FIELD`). A form-associated element with a form
  *  owner — its `form=` attribute, else the form around it — submits that form's fields and the frames inside it, by
- *  number in `form`; an element with no owner, and so no `form`, submits the whole page. A document's mirror says
- *  what it can see; the daemon adds what its frames hold (`frames.ts merged`). */
+ *  number in `form`; an element with no owner, and so no `form`, submits no form and pays nothing. A document's
+ *  mirror says what it can see; the daemon adds what its frames hold (`frames.ts merged`). */
 const ref = z.object({ ref: z.string(), role: z.string(), name: z.string(), box, value: z.string().optional(), checked: z.boolean().optional(), disabled: z.boolean().optional(), path: z.string().optional(), look: look.optional(), nameFrom: z.enum(['code', 'eye']).optional(), guard: z.string().optional(), observation: z.string().optional(), frame: z.number().optional(), holds: z.number().optional(), pays: z.literal(true).optional(), form: z.array(z.number()).optional() });
 export type Ref = z.infer<typeof ref>;
 export type Box = z.infer<typeof box>;

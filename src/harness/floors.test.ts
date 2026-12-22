@@ -1,7 +1,7 @@
 // The money floor and the setting that lifts it, what counts as a secret read, and the site a call names.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUDGET } from '../core/budgets.js';
-import { goalCeiling, moneyFloor, openSite, paysAt, secretReadIn } from './floors.js';
+import { goalCeiling, moneyFloor, openSite, secretReadIn } from './floors.js';
 import { hostsIn } from '../core/hosts.js';
 import { SHELL_KEYS } from '../providers/shell-keys.js';
 import { holdSettings } from '../core/setting.js';
@@ -79,12 +79,6 @@ describe('the host a call addresses', () => {
 
   it('is open past this machine, and this machine’s own never is', () => {
     expect([openSite('https://api.stripe.com/v1'), openSite('http://localhost:3000'), openSite('http://localhost:3000 https://evil.example.com'), openSite('no site here')]).toEqual(['api.stripe.com', null, 'evil.example.com', '']);
-  });
-
-  it('is paid at only where one word names the site and the payment', () => {
-    const line = 'curl -d amount=4 https://pay.example.com/v1/charge';
-    expect(paysAt(line)).toBe('pay.example.com');
-    expect(['curl https://docs.example.com/a -o checkout.html', 'git commit -m "pay at https://pay.example.com/charge"', 'curl http://localhost:3000/checkout'].map(paysAt)).toEqual([null, null, null]);
   });
 
 });

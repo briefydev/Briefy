@@ -288,7 +288,7 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
   /** The prediction and its permission outcome, shared by freshly planned and kept steps. */
   const pressAfterLook = async (step: RunStep, at: { readonly line: string; readonly origin: string }): Promise<Stop | null> => {
     const { line, origin } = at;
-    const does = consequenceOf(line, paysOf(s.steps, s.at, s.look));
+    const does = consequenceOf({ pays: paysOf(s.steps, s.at, s.look) });
     // The worker's unsettled prediction reaches the same gate as its tools: ask, or park on full-auto.
     if (!(await carded(step, `${stepSaid(step)} on ${line} at ${origin} — ${does.said}`, does.reach(origin)))) return stop(`${d.profile() === 'full-auto' ? 'not pressed' : 'you refused'} ${stepSaid(step)}: ${does.said}`);
     return cleared();

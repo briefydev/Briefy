@@ -6,7 +6,6 @@
 import { BUDGET, WORKER } from '../core/budgets.js';
 import { namedIn } from '../workers/describe.js';
 import { hostsIn, isLoopback } from '../core/hosts.js';
-import { movesMoney } from '../core/money.js';
 import { spliced } from './shell-scan.js';
 import { OPENS, optionsOf, piecesOf, type Piece } from '../core/shell-pieces.js';
 import { asRun } from '../core/shell-as-run.js';
@@ -102,9 +101,6 @@ export const openSite = (text: string): string | null => {
   const hosts = hostsIn(text);
   return hosts.length === 0 ? '' : (hosts.find((h) => !isLoopback(h)) ?? null);
 };
-/** The site a shell line pays at: a word that names one and a payment both, never a word that only talks of money. */
-export const paysAt = (line: string): string | null =>
-  asRun(line).split(/\s+/u).filter(movesMoney).map(openSite).find((h) => h !== null && h !== '') ?? null;
 
 
 /** The programs that take a pattern before their paths. */

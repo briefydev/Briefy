@@ -1,8 +1,8 @@
 // Before a step that cannot be taken back (T5, D17) — a press on Delete, Pay, Send, Publish, Confirm — a card is raised
 // with what the step does on it. The worker's own prediction is never permission to press, so no model is asked to
-// look ahead first: every such press asks, or parks under full-auto. Money is named as money (§13).
+// look ahead first: every such press asks, or parks under full-auto, and no standing "always" covers one
+// (`permissions.ts`). Money is named as money only where the page shows the press submits a payment field.
 import { isLoopbackUrl } from '../core/hosts.js';
-import { movesMoney } from '../core/money.js';
 import { paymentReach, worldChangeReach } from '../workers/describe.js';
 import type { PlanStep } from './plan.js';
 
@@ -17,7 +17,7 @@ const SUBMIT = /\bsubmit\b/iu;
 /** A press as it is read: the line the tree lists its control under, where the page is, and whether the page read it
  *  as submitting a payment field. */
 type Press = { readonly line: string | null; readonly where: string; readonly pays: boolean };
-export const changesTheWorld = ({ line, where, pays }: Press): boolean => line !== null && !isLoopbackUrl(where) && (pays || IRREVERSIBLE.test(line) || movesMoney(line) || SUBMIT.test(line));
+export const changesTheWorld = ({ line, where, pays }: Press): boolean => line !== null && !isLoopbackUrl(where) && (pays || IRREVERSIBLE.test(line) || SUBMIT.test(line));
 
 /** Whether a step presses something that cannot be taken back, read from the line the tree lists it under. A
  *  hover (T41) presses nothing: never. */
@@ -30,6 +30,6 @@ export const irreversible = (s: PlanStep, press: Press): boolean => PRESSES.has(
 export type Consequence = { readonly said: string; readonly reach: (origin: string) => string };
 const PAYS: Consequence = { said: 'it pays, and nothing here prices that', reach: paymentReach };
 const DECIDES: Consequence = { said: 'irreversible action needs your decision', reach: worldChangeReach };
-/** A press pays where what it submits holds a payment field, or where its own words say so: no page fact shows a
- *  payment method an account already holds, as a one-click buy uses. */
-export const consequenceOf = (line: string, submitsPayment = false): Consequence => (submitsPayment || movesMoney(line) ? PAYS : DECIDES);
+/** A press pays where what it submits holds a payment field (`protocol.ts` `pays`). A one-click buy with a payment
+ *  method the account already holds shows no such field: it is a decision, asked press by press. */
+export const consequenceOf = ({ pays }: Pick<Press, 'pays'>): Consequence => (pays ? PAYS : DECIDES);

@@ -96,7 +96,7 @@ const pressOf = async (s: BrowserSession, act: Act): Promise<Result<Press, strin
   }
   if (!control.ok || act.action !== 'click') return ok({ line: control.ok ? control.value.line : '', place: control.ok ? control.value.place : '', where, does: null });
   const { line, pays, place } = control.value;
-  return ok({ line, place, where, does: changesTheWorld({ line, where, pays }) ? consequenceOf(line, pays) : null });
+  return ok({ line, place, where, does: changesTheWorld({ line, where, pays }) ? consequenceOf({ pays }) : null });
 };
 /** **A press, judged where the page is** (task #81; the owner, 2026-09-20): the reading above, then a card that names
  *  the origin and what the press does. The card is the gate's, on the worker's own channels, so full-auto parks it with the origin named and

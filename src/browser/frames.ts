@@ -31,7 +31,7 @@ const bodyLines = (s: Snapshot): readonly string[] => {
 };
 
 /** A press's payment fact with its frames' (`protocol.ts` `pays`): one that submits a form pays where a frame inside
- *  that form holds a payment field; one with no form, where anything on the page does. */
+ *  that form holds a payment field; one with no form submits nothing, whatever else the page holds. */
 const paying = (s: Snapshot | null | undefined): boolean => s?.payment === true;
 const formPays = (r: Ref, frames: ReadonlyMap<number, Snapshot | null>): Ref => (r.form?.some((n) => paying(frames.get(n))) === true ? { ...r, pays: true } : r);
 
@@ -59,7 +59,7 @@ export const merged = (top: Snapshot, frames: ReadonlyMap<number, Snapshot | nul
     }
   }
   const payment = paying(top) || [...frames.values()].some(paying);
-  return withFoot({ ...top, ...(payment ? { payment } : {}) }, refs.map((r) => (payment && r.form === undefined ? { ...r, pays: true } : r)), lines, more);
+  return withFoot({ ...top, ...(payment ? { payment } : {}) }, refs, lines, more);
 };
 
 /** The page's caps, once, over the merged tree (T38: `SNAPSHOT_REFS` and `SNAPSHOT_CHARS` are the page's, not a

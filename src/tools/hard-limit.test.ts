@@ -1,5 +1,5 @@
-// Which commands ask first, on every route and dial (`hard-limit.ts`): what publishes, spends, reads a secret, deletes past
-// the project or changes the machine. Anything else is ordinary work, and runs.
+// Which commands ask first, on every route and dial (`hard-limit.ts`): what publishes, reads a secret, deletes past the
+// project or changes the machine. Anything else is ordinary work, and runs.
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -65,7 +65,7 @@ describe('the one reading of which commands ask first', () => {
     const ordinary = [
       'grep -rn "git push" src', 'echo "then run git push"', 'git commit -m "git push asks first"', 'git commit -am "stop reading .env"', 'git log --grep="npm publish"', 'rg "npm publish|sudo" docs',
       "cat > notes.md <<'E'\nRun git push, then npm publish. Never sudo. Keep .env out.\nE", "python3 - <<'E'\nt='cat .env'\nopen('a.md','w').write(t)\nE", "python3 - <<'E'\np='.env'\nE", "node -e \"console.log('git push')\"", "cat >> a.md <<'E'\necho $GITHUB_TOKEN\nE",
-      'sed -i "" "s/ssh/mosh/" a.md', 'git diff | grep security', 'ls docs/security', 'git add security scutil', 'npm run security', 'cd ssh && ls', 'git checkout -b ssh', 'python3 -c "print(1)" # sudo', 'npx vitest run src/push.test.ts', 'gh pr view 3', 'gh pr checks 70', 'gh api repos/x/y', 'curl -s https://example.com/a.json', 'curl -s localhost:3000/pay', 'npm run checkout', 'git stash push -m x',
+      'sed -i "" "s/ssh/mosh/" a.md', 'git diff | grep security', 'ls docs/security', 'git add security scutil', 'npm run security', 'cd ssh && ls', 'git checkout -b ssh', 'python3 -c "print(1)" # sudo', 'npx vitest run src/push.test.ts', 'gh pr view 3', 'gh pr checks 70', 'gh api repos/x/y', 'curl -s https://example.com/a.json', 'curl -s localhost:3000/pay', 'npm run checkout', 'curl -d amount=4 https://pay.example.com/v1/charge', 'git stash push -m x',
       'psql $DATABASE_URL -c "select 1"', 'npm run dev', 'docker compose up -d', 'kill 123', 'open index.html',
     ];
     expect(await unasked(ordinary)).toEqual(ordinary);

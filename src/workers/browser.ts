@@ -148,8 +148,8 @@ const onlyAllowed = async (context: BrowserContext, open: Reach): Promise<void> 
   await context.routeWebSocket(/./u, (socket) => { if (open('WS', socket.url())) socket.connectToServer(); else void socket.close(); });
 };
 
-/** Whether a part of a page, or a frame inside it at any depth and of any origin, holds a payment field. */
-const holdsPaymentField = async (scope: Locator | FrameLocator): Promise<boolean> => {
+/** Whether a frame, or a frame inside it at any depth and of any origin, holds a payment field. */
+const holdsPaymentField = async (scope: FrameLocator): Promise<boolean> => {
   if (await scope.locator(PAYMENT_FIELD).count() > 0) return true;
   for (const frame of await scope.locator('iframe, frame').all()) {
     if (await holdsPaymentField(frame.contentFrame())) return true;
@@ -187,9 +187,7 @@ const submittedWith = (nodes: readonly unknown[], press: unknown): readonly bool
   return nodes.map((n) => { const own = ownerOf(n); return own === owner || (own === null && (loose || standsIn(n) === owner)); });
 };
 
-/** Whether a press submits a payment field. One with a form owner submits what goes with that form; one with none
- *  submits the whole page — a pay button outside a form submits the card fields its script collects, often in a
- *  payment provider's frame. */
+/** Whether a press with a form owner submits a payment field: what goes with that form. */
 const formPays = async (page: Page, press: ElementHandle): Promise<boolean> => {
   if ((await page.locator(PAYMENT_FIELD).evaluateAll(submittedWith, press)).some(Boolean)) return true;
   const frames = page.locator('iframe, frame');
@@ -198,10 +196,12 @@ const formPays = async (page: Page, press: ElementHandle): Promise<boolean> => {
   }
   return false;
 };
+/** Whether a press submits a payment field. One with no form owner submits no form, so it pays nothing whatever
+ *  else the page holds; whether it changes the site is read of the press itself (`drive/simulate.ts`). */
 const submitsPayment = async (page: Page, control: Locator): Promise<boolean> => {
   const press = await control.elementHandle({ timeout: BROWSER.actMs });
   try {
-    return await press.evaluate(hasFormOwner) ? await formPays(page, press) : await holdsPaymentField(page.locator(':root'));
+    return await press.evaluate(hasFormOwner) && await formPays(page, press);
   } finally {
     await press.dispose();
   }

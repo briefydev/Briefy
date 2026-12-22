@@ -3,8 +3,8 @@
 // control. A payment field goes with its own form owner; a frame never has one, nor a field in a shadow root, so either
 // goes with the form it stands in, shadow roots crossed. A press with an owner submits what goes with that form — its
 // frames by the numbers the frame script gave them (`content-frame.ts`), for the daemon to read — and, standing in no
-// form itself, also anything no form owns, which its script collects; a press with no owner submits the whole page. The
-// document's payment fields and iframes are walked once a snapshot, through the tree script's mark
+// form itself, also anything no form owns, which its script collects; a press with no owner submits no form, so it pays
+// nothing. The document's payment fields and iframes are walked once a snapshot, through the tree script's mark
 // (`content-tree.ts`), shadow roots and all. The mirror (`content-mirror.ts`) reads each listed element's fact
 // through the mark this leaves.
 //
@@ -52,7 +52,7 @@ export const installPayment = (paymentField: string): void => {
 
   const of = (el: Element): Pick<Ref, 'pays' | 'form'> => {
     const { fields, frames } = scan(), owner = formOf(el);
-    if (owner === null) return fields.length > 0 ? { pays: true } : {};
+    if (owner === null) return {};
     const loose = standsIn(el) === null;
     const submitted = (n: Element): boolean => { const own = formOf(n); return own === owner || (own === null && (loose || standsIn(n) === owner)); };
     return { ...(fields.some(submitted) ? { pays: true } : {}), form: frames.filter(submitted).flatMap(frameNumber) };

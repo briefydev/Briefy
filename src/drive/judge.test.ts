@@ -27,8 +27,9 @@ describe('irreversible', () => {
       expect(changesTheWorld({ line: 'button "Continue" [e1]', where, pays: true })).toBe(false);
     }
     expect(changesTheWorld({ line: 'button "Delete this repository" [e1]', where: 'https://github.com/x/y/settings', pays: false })).toBe(true);
-    // Words the money floor reads and the irreversible list does not are still a world change on a real site.
-    expect(changesTheWorld({ line: 'button "Charge my card" [e1]', where: 'https://shop.example/', pays: false })).toBe(true);
+    // No word makes a press money: a battery's charge level is no press that changes a site, a card field submitted is.
+    expect(changesTheWorld({ line: 'button "Battery charge level" [e1]', where: 'https://shop.example/', pays: false })).toBe(false);
+    expect(changesTheWorld({ line: 'button "Continue" [e1]', where: 'https://shop.example/', pays: true })).toBe(true);
     // Not a URL at all — an app on a phone — is not this machine.
     expect(changesTheWorld({ line: 'button "Delete" [e1]', where: 'com.example.app', pays: false })).toBe(true);
   });
