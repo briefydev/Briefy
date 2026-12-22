@@ -3,16 +3,16 @@
 // the waiting call as "rejected by the user", and the card's answer a minute later went into nothing. Every door's tell
 // reaches the runner's (`tasks.ts`), so the two rules are kept here, once:
 //
-//  - a line that only answers (`ask.ts answersOnly`) is never a tell to a task waiting on a card: it is refused, with
-//    where that card is answered, in words the front can say back as they are;
-//  - a line with an act in it is kept for the task's next checkpoint, without the interrupt: the card stays the person's
+//  - a line that is one of the card's own answers (`ask.ts answersCard`) is never a tell to the task waiting on it: it
+//    is refused, with where that card is answered, in words the front can say back as they are;
+//  - any other line is kept for the task's next checkpoint, without the interrupt: the card stays the person's
 //    to answer, and the worker reads it once it has gone on; typed at the vendor's own prompt, it never resolves that.
 import type { EventBus } from '../core/events.js';
 import type { Plan } from '../core/goal.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { plural } from '../core/words.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';
-import { answersOnly, type Asker } from './ask.js';
+import { answersCard, type Asker } from './ask.js';
 import { fromTheUser } from './early-ask.js';
 import type { TaskRunner } from './tasks.js';
 import { CHECKPOINT_PROMPT, type Report } from '../workers/report.js';
@@ -69,17 +69,17 @@ export const queuedTells = <P extends { readonly taskId: string }>(queue: Map<st
 /** Where a card is answered: a permission's keys — allow once, always, deny — or any other card's own, in Briefy. */
 const answerAt = (kind: string | undefined): string => (kind === 'permission' ? 'y / a / n in Briefy, or on your phone' : 'in Briefy, or on your phone');
 
-/** What a line that only answers is told while cards wait (row 41): which cards, and where each is answered — never a
+/** What a line that is a waiting card's own answer is told (row 41): which cards, and where each is answered — never a
  *  model's turn, a worker's message or a memory (`front.ts run`). "allow" from a shell reached the model, which read it
  *  as a yes to a keep-card, set about saving a standing rule, and held the front ten minutes on a card of its own. */
 export const cardsWaitLine = (cards: readonly ReturnType<Asker['pending']>[number][]): string =>
   [`${plural(cards.length, 'card')} ${cards.length === 1 ? 'waits' : 'wait'} on your answer, and a message does not answer one:`, ...cards.map((c) => `  ${c.taskId === undefined ? 'briefy' : `#${c.taskId}`}: ${c.text.split('\n')[0] ?? ''} — ${answerAt(c.kind)}`)].join('\n');
 
-/** A tell to a running task: refused when it only answers its card; taken into the turn its worker runs, as an agent CLI
+/** A tell to a running task: refused when it is one of its card's own answers; taken into the turn its worker runs, as an agent CLI
  *  takes a line typed while it works (2026-12-10); else kept, with the interrupt unless a card is up or it is between legs. */
 export const tellRunning = (t: Teller, taskId: string, text: string, by?: 'briefy'): Result<string, string> => {
   const card = t.asker.waitedOn(taskId)[0];
-  if (card !== undefined && answersOnly(text)) return err(`task #${taskId} is waiting on your answer to its card, and a message does not answer it — answer the card itself: ${answerAt(card.kind)}`);
+  if (card !== undefined && answersCard(card, text)) return err(`task #${taskId} is waiting on your answer to its card, and a message does not answer it — answer the card itself: ${answerAt(card.kind)}`);
   // Said while a card waits, it is said in answer to that card, and marked so.
   const saved = saveTell(t.bus, { type: 'task.told', taskId, text, ...(by === undefined ? {} : { by }), ...(card === undefined ? {} : { atCard: true }) });
   if (!saved.ok) return saved;
