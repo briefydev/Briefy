@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Plan } from '../core/goal.js';
-import { planFrom, planText, rejoined, slugOf } from './plan-doc.js';
+import { planText, rejoined, slugOf } from './plan-doc.js';
 
 const plan = {
   tasks: [
@@ -9,6 +9,9 @@ const plan = {
     { line: 'read the findings', mode: 'review' as const, depends_on: [0, 1] },
   ],
 };
+
+/** A document read back with nothing shown beside it: every line is the file's own task. */
+const readBack = (text: string): ReturnType<typeof rejoined> => rejoined({ tasks: [] }, text);
 
 describe('the plan document', () => {
   it('is a file a person can read, edit and hand back', () => {
@@ -22,12 +25,12 @@ describe('the plan document', () => {
     expect(text).toContain('1. **implement** · add the limiter to src/server/auth.ts <!-- task 1 -->');
     expect(text).toContain('2. **implement** · a test that 101 requests in a minute is refused — needs 1 <!-- task 2 -->');
     expect(text).toContain('3. **review** · read the findings — needs 1, 2 <!-- task 3 -->');
-    const back = planFrom(text);
+    const back = readBack(text);
     expect(back.ok && back.value).toEqual(plan);
   });
 
   it('takes a plan a person rewrote by hand, in the shapes people actually type', () => {
-    const back = planFrom(['# whatever', '', '- implement: rename the config loader', '* run - start the app', '2) review · read it — needs 1'].join('\n'));
+    const back = readBack(['# whatever', '', '- implement: rename the config loader', '* run - start the app', '2) review · read it — needs 1'].join('\n'));
     expect(back.ok && back.value.tasks.map((t) => `${t.mode}:${t.line}:${t.depends_on.join()}`)).toEqual([
       'implement:rename the config loader:',
       'run:start the app:',
@@ -105,7 +108,7 @@ describe('the plan document', () => {
   });
 
   it('refuses a document with the tasks deleted rather than running an empty plan', () => {
-    expect(planFrom('# nothing here\n\njust prose').ok).toBe(false);
+    expect(readBack('# nothing here\n\njust prose').ok).toBe(false);
   });
 
   it('names the file after the line, so a directory listing is readable', () => {

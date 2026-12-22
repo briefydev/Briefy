@@ -82,11 +82,9 @@ const liveKey = (e: Stamped, o: { readonly available: boolean }): string | null 
 };
 
 /** What the daemon answers one call — the second half of the refusal: a relay that lied about what a phone may
- *  do still does not get it done here (E7r). Exported so that half can be driven without a relay at all. */
-export const answerOf = async (i: Omit<DialInput, 'once'>, c: Omit<RelayCall, 'at'>): Promise<RelayAnswer> => (await runOf(i, c)).answer;
-
-/** `began`: some of it may have run, so it is never run again — false only for a refusal known to have done nothing. */
-const runOf = async (i: Omit<DialInput, 'once'>, c: Omit<RelayCall, 'at'>): Promise<{ readonly answer: RelayAnswer; readonly began: boolean }> => {
+ *  do still does not get it done here (E7r).
+ *  `began`: some of it may have run, so it is never run again — false only for a refusal known to have done nothing. */
+export const runOf = async (i: Omit<DialInput, 'once'>, c: Omit<RelayCall, 'at'>): Promise<{ readonly answer: RelayAnswer; readonly began: boolean }> => {
   const refused = (error: string): { readonly answer: RelayAnswer; readonly began: boolean } => ({ answer: { id: c.id, error }, began: false });
   if (RELAY_NEVER.has(c.method) || !RELAY_METHODS.has(c.method)) return refused(`${c.method} is not something a phone may do`);
   // A phone's turn is marked here, whatever it says of itself: the front runs it no `!` line and no command

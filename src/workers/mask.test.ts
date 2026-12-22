@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { ChatMessage } from '../providers/types.js';
 import { fuller, MASKED, maskedCount, shownLess, shownTo } from './mask.js';
 
@@ -39,14 +39,5 @@ describe('masked', () => {
     expect(outputs(shownLess({}, h, 3).messages).filter((o) => o === MASKED)).toHaveLength(3);
     expect(shownLess({ clearsOutputs: true }, h, 3)).toEqual({ messages: h, clearOutputs: 3 });
     expect([fuller(h, 10, 0), fuller(h, 10, 20), fuller(trail(12), 10, 0)]).toEqual([10, 20, 0]);
-  });
-  it('shows every output whole and clears none in a bench arm with masking off', () => {
-    const h = trail(25);
-    vi.stubEnv('BRIEFY_MASK_OUTPUTS', '0');
-    try {
-      expect(shownTo({ clearsOutputs: true }, h, 10)).toEqual({ messages: h });
-      expect(shownTo({}, h, 10)).toEqual({ messages: h });
-    } finally { vi.unstubAllEnvs(); }
-    expect(outputs(shownTo({}, h, 10).messages)).toContain(MASKED);
   });
 });

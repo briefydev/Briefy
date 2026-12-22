@@ -179,6 +179,7 @@ local model on Ollama, or any OpenAI-compatible server (`/model add <name> <url>
 | [docs/how-it-works.md](docs/how-it-works.md) | merges and conflicts, reports, files, packs, what Briefy can control on each route |
 | [docs/sdk.md](docs/sdk.md) | the socket API, with clients in three languages |
 | [AGENTS.md](AGENTS.md) | the rules every change to this repository follows |
+| [docs/releasing.md](docs/releasing.md) | for maintainers: how a change lands on `main`, how a release goes out, and the way back from a bad one |
 
 ## Contributing
 

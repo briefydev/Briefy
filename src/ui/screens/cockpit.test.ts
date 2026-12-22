@@ -20,7 +20,7 @@ import { boardRow } from '../../evals/board-fixture.js';
 import { gridOfScreen } from '../../evals/shared/screens/capture.js';
 import { THEMES } from '../../core/theme.js';
 import { emit } from '../../engine/emit.js';
-import { interpret } from '../../core/vt.js';
+import { interpret } from '../../core/vt-fixture.js';
 import type { Grid } from '../../core/cell.js';
 import { emptyCockpit, openingCockpit } from '../cockpit-tree.js';
 import { restoreTree } from '../tree.js';

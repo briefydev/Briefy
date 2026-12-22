@@ -9,7 +9,8 @@ import type { BoardRow, FrontListResult } from '../core/rpc.js';
 import type { ClientProps } from './session.js';
 import type { Stamped } from '../core/events.js';
 import { renderGrid } from '../core/cell.js';
-import { createTerminal, interpret } from '../core/vt.js';
+import { createTerminal } from '../core/vt.js';
+import { interpret } from '../core/vt-fixture.js';
 
 /** The escape byte a terminal puts in front of every report it sends. */
 const ESC_BYTE = 27;

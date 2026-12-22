@@ -11,18 +11,13 @@
 // file Briefy drew a sheet of — a film, a deck — the evidence cannot say which is the better one, so the race asks you:
 // one card, each result with where its sheet is, and your answer is the winner. Nobody answering leaves it to the
 // evidence, said as such. And a machine with one worker model signed in races two tries on it: two cuts to pick from.
-//
-// **Best of two, unasked, where it pays** (the owner's plan, 2026-10-14, step 5 S3; `BRIEFY_AUTO_EFFORT=1`, a bench arm
-// until the ladder measures it). A task the size judge reads as large, on full-auto, gets a second attempt the moment
-// its spec is compiled: the same brief, both marked as one race, so the evidence above picks which goes out and the
-// disposition takes neither alone (`disposition.ts ours`). Two tries on the same model, not two vendors.
 import { WORK_OVER, taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { fixesOf } from './review.js';
 import { REVIEW_FEEDBACK } from './kept-session.js';
 import type { EventBus, Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { briefLine, compileIntent, RACE_LINE as MARK } from '../core/intent.js';
-import type { StartTask, TaskControls } from '../tools/types.js';
+import type { TaskControls } from '../tools/types.js';
 import type { Profile } from './modes.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { fileChild, fileUnder } from './accounting-parent.js';
@@ -37,30 +32,6 @@ export const raceOf = (brief: string): string | null => MARK.exec(brief)?.[1] ??
 
 /** The next race's name: one more than the races this store has seen. */
 const nextRace = (rows: readonly TaskRow[]): string => `r${String(rows.filter((r) => raceOf(r.brief) !== null).length + 1)}`;
-
-/** A large task of its own, compiled on full-auto: never a race's attempt, a goal's part, a review, a fix or a room. */
-const worthTwo = (row: TaskRow | undefined, profile: Profile): row is TaskRow =>
-  row !== undefined && profile === 'full-auto' && row.mode === 'implement' && raceOf(row.brief) === null && row.goalId === null && row.reviewOf === null && row.room === '';
-
-/** The second attempt, filed and started; the first marked as attempt 1 of the same race. */
-const secondAttempt = (d: { readonly store: Store; readonly bus: EventBus; readonly start: StartTask }, row: TaskRow): void => {
-  const race = nextRace(taskRows(d.store));
-  const marked = (n: number): string => `${row.brief}\nRace ${race} · attempt ${String(n)} of ${String(MIN_ATTEMPTS)} · ${row.adapter ?? 'same'}`;
-  d.store.updateTask(row.id, { brief: marked(1) });
-  // Two tries at one task spend one request (`accounting-parent.ts fileChild`).
-  const second = fileChild(d.store, row, () => d.store.addTask(marked(MIN_ATTEMPTS), 'implement'));
-  if (!second.ok) return;
-  d.bus.emit({ type: 'task.created', taskId: second.value, brief: marked(MIN_ATTEMPTS), compiled: null });
-  d.start(second.value, marked(MIN_ATTEMPTS), 'implement');
-  d.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'declared', detail: `large — a second attempt runs beside it as #${second.value}; the better by evidence goes out (race ${race})` });
-};
-
-/** The listener: a large task's compile files its second attempt, on the arm. */
-const autoRaced = (d: { readonly store: Store; readonly bus: EventBus; readonly start: StartTask; readonly profile: () => Profile }) => (e: Stamped): void => {
-  if (process.env['BRIEFY_AUTO_EFFORT'] !== '1' || e.type !== 'task.compiled' || e.size !== 'large') return;
-  const row = taskIn(d.store, e.taskId);
-  if (worthTwo(row, d.profile())) secondAttempt(d, row);
-};
 
 type Racing = { readonly store: Store; readonly bus: EventBus; readonly tasks: TaskControls; readonly parentRequest?: RequestIdentity | undefined; /** The card a race is agreed to on: it spends once per attempt. */ readonly ask: Pick };
 /** Every attempt of one race spends one request: the line's, or else the first attempt's (`accounting-parent.ts`). */
@@ -129,9 +100,9 @@ type Cross = (done: readonly TaskRow[]) => Promise<ReadonlyMap<string, number>>;
 /** A card of yours with these answers, and the one you gave. */
 export type Pick = (text: string, options: readonly string[]) => Promise<string>;
 
-/** `start` and `profile`: where a large task's second attempt is filed from (S3); absent — a test — none is.
- *  `pick`: the card a race of results to look at asks you on; absent, every race is the evidence's to decide. */
-export const createRaces = (d: { readonly store: Store; readonly bus: EventBus; readonly merge: (id: string) => Promise<Result<string, string>>; readonly cross?: Cross; readonly start?: StartTask; readonly profile?: () => Profile; readonly pick?: Pick }): Races => {
+/** `pick`: the card a race of results to look at asks you on; absent, every race is the evidence's to decide.
+ *  `profile`: the dial in force, since full-auto asks nobody. */
+export const createRaces = (d: { readonly store: Store; readonly bus: EventBus; readonly merge: (id: string) => Promise<Result<string, string>>; readonly cross?: Cross; readonly profile?: () => Profile; readonly pick?: Pick }): Races => {
   const blocking = new Map<string, number>();
   const decided = new Set<string>();
   const say = (taskId: string, detail: string): void => {
@@ -223,14 +194,5 @@ export const createRaces = (d: { readonly store: Store; readonly bus: EventBus; 
     const race = raceOf(row.brief);
     if (race !== null) void settle(race);
   };
-  const stopHeard = d.bus.subscribe(heard);
-  const start = d.start;
-  const profile = d.profile;
-  const stopAuto = start === undefined || profile === undefined ? (): void => undefined : d.bus.subscribe(autoRaced({ store: d.store, bus: d.bus, start, profile }));
-  return {
-    stop: () => {
-      stopHeard();
-      stopAuto();
-    },
-  };
+  return { stop: d.bus.subscribe(heard) };
 };

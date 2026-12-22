@@ -21,7 +21,7 @@ import { emptyWatched, reduceWatched } from './live-worker.js';
 import { verificationRead, type Verification } from '../verification.js';
 import { RAN_NOTHING } from '../../core/words.js';
 import { emit } from '../../engine/emit.js';
-import { interpret } from '../../core/vt.js';
+import { interpret } from '../../core/vt-fixture.js';
 import type { Rect } from './layout.js';
 
 const text = (rows: readonly Row[]): string => rows.map((r) => r.cells.map((c) => c.text).join('')).join('\n');

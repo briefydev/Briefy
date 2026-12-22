@@ -12,7 +12,7 @@ import { emptyEditor } from '../ui/editor.js';
 import { initial } from '../ui/state.js';
 import { emptyTree, reduceTree, type Tree } from '../ui/tree.js';
 import { statusOf, type StatusLine } from '../ui/status.js';
-import { askerOf, cardAsks } from '../ui/card-home.js';
+import { cardAsks } from '../ui/card-home.js';
 import { panesIn, showIn } from '../ui/cockpit-tree.js';
 import { barSubject } from '../ui/breakpoint.js';
 import type { LiveInput } from '../ui/screens/live.js';
@@ -120,6 +120,9 @@ export const frameInput = (over: Partial<FrameInput> = {}): FrameInput => {
 
 /** Stood in for while the frame is being built, and replaced by the line the finished frame implies. */
 const EMPTY_STATUS: StatusLine = { dial: { mark: '', word: '' }, subject: { head: '', branch: '', duration: '', next: '' }, ctx: { share: null, used: '', window: '' }, model: '', spend: '', hint: { item: null, text: '' } };
+
+/** Who asks, as a drawn frame's bar names it: `#N`, or Briefy for a card no task raised. */
+const askerOf = (q: Pick<Question, 'taskId'>): string => (q.taskId === undefined ? 'briefy' : `#${q.taskId}`);
 
 /** **The bar's line follows the frame it is drawn on** (P2). A fixture that moves the dial, the tree or the
  *  focused pane and left `status` where it was would draw a bar disagreeing with its own frame — which is the

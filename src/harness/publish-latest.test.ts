@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { describe, expect } from 'vitest';
-import { fixtureRepo, gitIn, tempDir, tempRepo } from '../workers/fixture.js';
+import { commitAll, fixtureRepo, gitIn, tempDir, tempRepo } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { committed, releaseKey } from './release-fixture.js';
 import { latestRelease } from './self-update.js';
@@ -114,5 +114,77 @@ describe('a release made the newest (scripts/publish-latest.sh)', () => {
     expect(r.said).toContain('nothing signed');
     expect(['latest.json', 'latest.json.sig', 'install.sh'].filter((f) => existsSync(join(r.site, f)))).toEqual([]);
     expect(gitIn(r.site, ['log', '--format=%s'])).toBe('init');
+  });
+});
+
+const OLDER = 'v9.9.8';
+/** A tag of the right shape whose commit never reached main. */
+const ASIDE = 'v9.9.7';
+
+/** A checkout at the newest of two releases, as the workflow started by hand on its tag has it: each release with a
+ *  manifest and an install script of its own, both on main, and a third tag on a commit main never took. */
+const twoReleases = async () => {
+  const key = await releaseKey();
+  const pub = committed(key);
+  const installer = (version: string): string => `${script('install.sh').replace(/^KEY='.*'$/mu, `KEY='${pub}'`)}# as ${version} shipped it\n`;
+  const manifest = (version: string): string => `${JSON.stringify({ name: 'briefy', version }, null, 2)}\n`;
+  const repo = await fixtureRepo({
+    'package.json': manifest(OLDER.slice(1)),
+    'src/core/release-sig.ts': `export const RELEASE_KEY = '${pub}';\nexport const BACKUP_KEY = '';\n`,
+    'scripts/install.sh': installer(OLDER),
+    'scripts/publish-latest.sh': script('publish-latest.sh'),
+    'scripts/release-back.sh': script('release-back.sh'),
+  }, 'an older release');
+  gitIn(repo, ['tag', OLDER]);
+  gitIn(repo, ['checkout', '-q', '-b', 'aside']);
+  writeFileSync(join(repo, 'package.json'), manifest(ASIDE.slice(1)));
+  commitAll(repo, 'never on main');
+  gitIn(repo, ['tag', ASIDE]);
+  gitIn(repo, ['checkout', '-q', 'main']);
+  writeFileSync(join(repo, 'package.json'), manifest(VERSION));
+  writeFileSync(join(repo, 'scripts', 'install.sh'), installer(TAG));
+  commitAll(repo, 'the newest release');
+  gitIn(repo, ['tag', TAG]);
+  gitIn(repo, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+  const env = { ...process.env, PATH: `${await hostingCli()}${delimiter}${process.env['PATH'] ?? ''}`, BRIEFY_SIGNING_KEY: key.file };
+  const run = (name: string, args: readonly string[]) => spawnSync('sh', [join(repo, 'scripts', name), ...args], { env, encoding: 'utf8' });
+  return { repo, key, run, older: installer(OLDER) };
+};
+
+describe('the way back from a bad release (scripts/release-back.sh, then scripts/publish-latest.sh)', () => {
+  onHost('makes an older release the newest again: its version, its files and the install script it shipped, signed', async () => {
+    const r = await twoReleases();
+    const back = r.run('release-back.sh', [OLDER]);
+    expect(back.status, back.stderr).toBe(0);
+    const site = await tempRepo();
+    const signed = r.run('publish-latest.sh', [OLDER, site]);
+    expect(signed.status, signed.stderr).toBe(0);
+    const read = await latestRelease({ base: `file://${site}/`, key: r.key.pub });
+    expect(read.ok ? [read.value.version, read.value.files['linux-arm64']?.url] : read.error).toEqual([OLDER.slice(1), `https://github.com/briefydev/Briefy/releases/download/${OLDER}/briefy-linux-arm64`]);
+    expect(readFileSync(join(site, 'install.sh'), 'utf8')).toBe(r.older);
+    expect(gitIn(site, ['log', '--format=%s'])).toBe(`briefy ${OLDER.slice(1)}\ninit`);
+    // Only the install script came from the older release: what signs is still the newest release's own script.
+    expect(gitIn(r.repo, ['status', '--porcelain'])).toBe('M  scripts/install.sh');
+  });
+
+  onHost.each<{ readonly name: string; readonly asked: string; readonly why: string }>([
+    { name: 'a version with no v', asked: OLDER.slice(1), why: 'named by its tag' },
+    { name: 'a pre-release', asked: `${OLDER}-rc.1`, why: 'named by its tag' },
+    { name: 'a branch', asked: 'main', why: 'named by its tag' },
+    { name: 'half a version', asked: 'v9.9', why: 'named by its tag' },
+    { name: 'an option', asked: '--help', why: 'named by its tag' },
+    { name: 'a tag with a second line', asked: `${OLDER}\n::error::x`, why: 'named by its tag' },
+    { name: 'a tag with a command after it', asked: `${OLDER};id`, why: 'named by its tag' },
+    { name: 'a tag this checkout has not got', asked: 'v1.2.3', why: 'no tag v1.2.3' },
+    { name: 'a tag whose commit is not on main', asked: ASIDE, why: `${ASIDE} is not on main` },
+  ])('goes back to nothing for $name, and the checkout is left as it was', async ({ asked, why }) => {
+    const r = await twoReleases();
+    const back = r.run('release-back.sh', [asked]);
+    expect(back.status, back.stderr).toBe(1);
+    expect(back.stderr).toContain(why);
+    expect(back.stderr).toContain('nothing changed');
+    // A value that is not a tag's name is never said back: a runner reads its log for commands.
+    expect(back.stderr.includes('::error::') || back.stdout.includes('::error::')).toBe(false);
+    expect(gitIn(r.repo, ['status', '--porcelain'])).toBe('');
   });
 });

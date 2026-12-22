@@ -73,6 +73,7 @@ const TEST_ONLY = {
   'src/evals/shared/layout/prose.ts': 'retained F-e76 transcript and source scanners for layout/prose tests; the product paints prose, it never judges its own output',
   'src/evals/shared/layout/rules.ts': 'retained F-e76 calibration rules over painted grids for layout tests; the product draws grids, it never scans them for violations',
   'src/evals/shared/prefix-files.ts': 'the recorded F-e79 repository seeded by brief tests after runner retirement; the product reads the owner\'s repository, it never creates this fixture',
+  'src/core/vt-fixture.ts': 'the screen a finished string of bytes leaves, for the tests of what the client writes; the product keeps a terminal open and writes to it as bytes arrive',
   'src/core/budgets-fixture.ts': 'the budgets with one clock shortened, for the tests that drive a clock to its end (2026-10-14); the product runs on its real clocks',
   'src/core/lifecycle-fixture.ts': 'reads production TypeScript writes and their executable preconditions for lifecycle exactness tests; runtime stores enforce transitions directly and never inspect their own source',
   'src/core/voice-fixture.ts': 'F-e78 deterministic verdict over real front replies for voice/front tests; the product uses the voice contract, never grades its own answers',
@@ -83,6 +84,7 @@ const TEST_ONLY = {
   'src/harness/completion-fixture.ts': 'creates synthetic completion receipts with fixed revisions for direct announcement and acceptance tests; production completion records the real checkout revision and primary worker evidence',
   'src/harness/review-fixture.ts': 'records direct calls and completes scripted reviewer tasks for review-family routing tests; the product starts real reviewer workers and never synthesizes their reports',
   'src/memory/fixture.ts': 'the sample facts a store-backed test seeds, and the rewind that takes a store back to an older version by undoing the schema steps (S104); the product only ever migrates forward',
+  'src/providers/models-fixture.ts': 'every priced model id in price order, so a test outside the providers names two rungs without writing a vendor\'s word; the product prices a model it was given, it never lists them',
   'src/providers/acp-fixture.ts': 'a Vitest-only ACP process on in-memory pipes shared by protocol and MCP task-filing tests; the product spawns installed CLIs and never scripts replies',
   'src/providers/openai-fixture.ts': 'OpenAI\'s auth endpoints and a store\'s doors, faked for the tests of Briefy\'s Sign in with ChatGPT (task row 106); the product talks to OpenAI itself',
   'src/harness/model-fixture.ts': 'a front model that writes down what each turn sent it (task row 62); the product never stands a model up to listen',
@@ -108,38 +110,16 @@ const TEST_ONLY = {
   'src/test-home.ts': 'vitest globalSetup — `vitest.config.ts` names it, and no product path may import it',
   'src/test-extension.ts': 'vitest globalSetup — builds extension/dist once a run for the page-world tests; no product path may import it',
   'src/ui/screens/opened-demo.ts': 'one set of demo rows so the model tests and the key tests read the same report',
-  'src/ui/screens/row-menu.ts': 'drawing-only renderer covered by golden tests; awaits second-wave mounting and routing in files this task cannot change; remove this exception when mounted',
   'src/workers/transcripts/headless-turn.ts': 'a recorded turn, typed against the SDK so the compiler checks it still matches',
 };
 
-/** What the gate reports and this pass did **not** delete, each with the reason it stayed (2026-09-12 →
- *  2026-09-12, the deletion pass). Sixteen of the original thirty went; these fourteen are not all dead, so
- *  **read the reason before deleting a line**. The historical list may only shrink. A finding that disappears
- *  fails this gate until its line goes too.
+/** What the gate reports and is kept, each with the reason it stayed. The list may only shrink. A finding that
+ *  disappears fails this gate until its line goes too.
  */
 const KNOWN = [
-  // §12 phase 0's remappable keys, **half-built**: `MEANINGS` is live, and the client reads `~/.briefy/keys.json`
-  // for one action, `leave` (rooms task row 4) — `briefy keys` says the rest are fixed for now. The precedence
-  // resolver is written and tested and unreachable; wiring the rest is the owner's to settle.
-  'src/ui/keymap-config.ts#meaningOf',
-  // R18 made this one: a test over priced models (`harness/budget.test.ts` among them) may not write a model id in a tracked file outside
-  // `src/providers` and `src/workers`, so it names the two ends of the priced table by reading the table.
-  'src/providers/models.ts#pricedIds',
-  // The dated default, named once so the test that proves it is honoured carries no second copy (R7, R23).
-  'src/workers/index.ts#OLLAMA_MODEL',
-  // Each of these had an eval as its one caller beside tests, until the evals were cut to seventeen (2026-12-16). Live
-  // tests still drive the product through them: the terminal interpreter, the voice's filler and path words, the trace
-  // reader, the plan document read back, the relay's answer and its shape, the endpoints a test puts in place
-  // and the live tail painted.
-  'src/core/vt.ts#interpret',
-  'src/core/voice.ts#fillerIn',
-  'src/core/voice.ts#PATH',
-  'src/engine/trace.ts#parseTrace',
-  'src/harness/plan-doc.ts#planFrom',
-  'src/harness/relay-dial.ts#answerOf',
-  'src/core/relay.ts#relayAnswerSchema',
+  // The endpoints are module state that only `detectAuth` and `/model add` fill; a test has no other way to put the
+  // list back to empty between cases.
   'src/providers/auth.ts#setEndpoints',
-  'src/ui/conversation.ts#tailLines',
 ];
 const knip = () => {
   const bin = join(root, 'node_modules', '.bin', 'knip');

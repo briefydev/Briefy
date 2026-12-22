@@ -1,19 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { keysFrom, meaningOf, parseKeys } from './keymap-config.js';
+import { keysFrom, parseKeys } from './keymap-config.js';
 import { burst } from './chords.js';
 import { NO_KEYS } from '../evals/kit.js';
 
 describe('remappable keys', () => {
-  it('resolves the chords that mean two things by where they were pressed', () => {
-    // Shift+Tab approves a card with what you typed; with no card it cycles the dial.
-    expect(meaningOf('Shift+Tab', 'card')).toBe('edit-plan');
-    expect(meaningOf('Shift+Tab', 'input')).toBe('layout');
-    // ^G edits a hunk while reviewing, and the waiting plan everywhere else.
-    expect(meaningOf('^G', 'review')).toBe('review');
-    expect(meaningOf('^G', 'input')).toBe('edit-plan');
-    expect(meaningOf('^Q', 'input')).toBe(null);
-  });
-
   it('takes a config, and refuses one that clashes or names nothing — loudly, never half-applied', () => {
     expect(parseKeys('{"^G":"edit-plan","^B":"transcript"}')).toEqual({ config: { '^G': 'edit-plan', '^B': 'transcript' }, problems: [] });
     // `board` was an action until pass 4 cut `/board`, and a keys.json still binding it is told so rather than

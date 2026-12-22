@@ -4,7 +4,8 @@
 import { describe, expect, it } from 'vitest';
 import { asStamped } from '../core/events.js';
 import type { CommandAction } from '../providers/command-actions.js';
-import { tailLines, transcriptLines } from './conversation.js';
+import { transcriptLines } from './conversation.js';
+import { tailLines } from './screen-fixture.js';
 import { callDoing, frontLook, lookedAt, workerCallPhrases, type WorkerCall } from './doing-words.js';
 
 /** A call's phrases as its row reads them. */

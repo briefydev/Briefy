@@ -11,7 +11,7 @@ import { killGroup } from '../core/shell.js';
 import type { SpawnOptions } from './adapter.js';
 import { rawSpawn, tempDir, until } from './fixture.js';
 import { callRawTool, RAW_TOOLS, runCommand } from './raw-tools.js';
-import { ended, onHost, signalPid } from './jail-fixture.js';
+import { ended, insideJail, onHost, signalPid } from './jail-fixture.js';
 import { jailFor, jailRules, unjailed } from './jail.js';
 
 // Shared socket helpers can load before this file's process mocks. They must not cache the real PID table reader.
@@ -273,7 +273,7 @@ describe('raw worker tools', () => {
     return { cwd, home, o: { ...spawnOptions(cwd, []), jail: { ...jail, rules: { reads: () => true, writes: () => true, searches: () => true } } } };
   };
 
-  (process.platform === 'darwin' ? onHost : it.skip)('move a file’s bytes inside the jail, so a link that passed the check still reaches nothing it closes', async () => {
+  it.runIf(process.platform === 'darwin' && !insideJail())('move a file’s bytes inside the jail, so a link that passed the check still reaches nothing it closes', async () => {
     const { cwd, home, o } = await pastTheCheck();
     expect([(await callRawTool(o, 'write_file', { path: 'key', content: 'replaced' })).ok, (await callRawTool(o, 'read_file', { path: 'key' })).ok]).toEqual([false, false]);
     expect(await readFile(join(home, '.ssh', 'id_ed25519'), 'utf8')).toBe('a key');
@@ -292,7 +292,7 @@ describe('raw worker tools', () => {
     return [await callRawTool(o, 'list_files', { path: 'sub' }), existsSync(marker)];
   };
 
-  (process.platform === 'darwin' ? onHost : it.skip)('list a folder inside the jail, where a program its own store names reaches nothing the jail closes', async () => {
+  it.runIf(process.platform === 'darwin' && !insideJail())('list a folder inside the jail, where a program its own store names reaches nothing the jail closes', async () => {
     const { cwd, home, o } = await pastTheCheck();
     expect(await listedBesideOwnStore(o, join(home, '.ssh', 'FIRED'))).toEqual([{ ok: true, value: 'f.txt' }, false]);
     // Where there is no git to ask, the walk: no dot name, none of the folders a walk skips.

@@ -224,9 +224,3 @@ export const talkingTerminal = (size: Size, ground: Ground): { readonly term: Te
   return { term, answerInto: (write) => { into = write; } };
 };
 
-/** `bytes` applied to a screen that showed `start` (or nothing): what the terminal shows after. */
-export const interpret = (bytes: string, size: Size, start: Grid | null = null): Grid => {
-  const t = createTerminal(size, start);
-  t.write(bytes);
-  return t.grid();
-};

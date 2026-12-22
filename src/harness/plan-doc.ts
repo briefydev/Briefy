@@ -81,12 +81,6 @@ const readOf = (text: string): readonly Read[] =>
     .map(taskOf)
     .filter((t): t is Read => t !== null);
 
-/** The document back as a plan. A file with no task lines left is not an empty plan — it is a refusal. */
-export const planFrom = (text: string): Result<Plan, string> => {
-  const tasks = readOf(text).map((r) => r.task);
-  return tasks.length === 0 ? err(NO_TASKS) : ok({ tasks });
-};
-
 /** **What the file cannot hold, kept** (S200): each task the saved file still has takes back the shown task's carries,
  *  rules, files and worker — its mode and its needs are the file's. Read back alone, an approval through the card would
  *  file every task without the goal's words it was planned to carry. The shown task is the one the line's mark names

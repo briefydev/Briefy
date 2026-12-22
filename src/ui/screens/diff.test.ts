@@ -7,7 +7,7 @@ import { weighed } from '../../harness/speed-fixture.js';
 import { changesRoom, diffDoc, foldKey, type DiffFolds } from './diff.js';
 import { previewRows } from './diff-preview.js';
 import type { ReviewHunk } from '../review.js';
-import { interpret } from '../../core/vt.js';
+import { interpret } from '../../core/vt-fixture.js';
 import { CHANGES, CHANGES_CASES as CASES, CHANGES_SIZES as SIZES, changesFrame, DIFF_HUNKS as HUNKS } from './diff-fixture.js';
 import { cellAt, renderGrid, type Grid } from '../../engine/grid.js';
 import { paintOf, surfaceBackground } from '../paint/paint.js';

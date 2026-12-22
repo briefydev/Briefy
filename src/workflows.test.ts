@@ -141,15 +141,18 @@ describe('the workflows', () => {
       ['schedule', '', 'true', false, true, ['gates', 'tests', 'evals', 'suspects']],
       ['workflow_dispatch', '', 'false', false, false, ['gates', 'tests', 'evals']],
       ['workflow_call', '', 'false', false, false, ['gates', 'tests', 'evals']],
-      ['pull_request', '', 'false', false, false, ['gates', 'near']],
-      ['pull_request', '', 'false', true, false, ['gates', 'near', 'tests']],
+      ['pull_request', '', 'false', false, false, ['gates', 'near', 'landable']],
+      ['pull_request', '', 'false', true, false, ['gates', 'near', 'tests', 'landable']],
+      // The queue's commit is the one main gets: everything a full run has, whatever the batch's switch says.
+      ['merge_group', '', 'false', false, false, ['gates', 'tests', 'evals', 'landable']],
+      ['merge_group', 'true', 'true', false, true, ['gates', 'tests', 'evals', 'landable']],
     ] as const;
     for (const [event, landing, moved, full, red, expected] of cases) {
       const context = {
-        github: { event_name: event }, inputs: { ref: '' }, vars: { FULL_ON_LANDING: landing }, failure: () => red,
+        github: { event_name: event }, inputs: { ref: '' }, vars: { FULL_ON_LANDING: landing }, failure: () => red, always: () => true,
         needs: { nightly: { outputs: { run: moved } }, near: { outputs: { full: String(full) } } },
       };
-      expect(['gates', 'near', 'tests', 'evals', 'suspects'].filter((name) =>
+      expect(['gates', 'near', 'tests', 'evals', 'landable', 'suspects'].filter((name) =>
         enabled(jobs.get(name) ?? '', context)), `${event}/${landing}/${moved}/${String(full)}/${String(red)}`).toEqual(expected);
       expect(enabled(jobs.get('nightly') ?? '', context), `preflight ${event}/${landing}`).toBe(
         event === 'schedule' || (event === 'push' && landing === 'true'),
@@ -160,7 +163,7 @@ describe('the workflows', () => {
     expect(enabled(jobs.get('nightly') ?? '', called)).toBe(false);
     // A called workflow sees its caller's event: the release's tag push, with the tag's commit as its ref.
     const release = { github: { event_name: 'push' }, inputs: { ref: 'a'.repeat(40), macos: true, evals: 'report' }, vars: { FULL_ON_LANDING: 'true' }, failure: () => true, needs: {} };
-    expect(['nightly', 'gates', 'near', 'tests', 'evals', 'suspects'].filter((name) => enabled(jobs.get(name) ?? '', release))).toEqual(['gates', 'tests', 'evals']);
+    expect(['nightly', 'gates', 'near', 'tests', 'evals', 'landable', 'suspects'].filter((name) => enabled(jobs.get(name) ?? '', { ...release, always: () => true }))).toEqual(['gates', 'tests', 'evals']);
     expect(jobs.get('evals')).toContain("continue-on-error: ${{ inputs.evals == 'report' }}");
     expect(top).toMatch(/^ {6}evals: \{ type: string, default: block \}$/mu);
     for (const name of ['gates', 'tests', 'evals', 'suspects']) expect(jobs.get(name)).toMatch(/needs:.*nightly/u);
@@ -311,7 +314,7 @@ jobs:
   it('give the release its write token only in the job that publishes — never where the binary is built', () => {
     const { jobs, writers } = granted('release.yml', /contents: write/u);
     expect(writers.map(([name]) => name)).toEqual(['publish']);
-    for (const [, body] of writers) expect(body).not.toMatch(/npm ci|binary\.sh|setup-bun|actions\/checkout/u);
+    for (const [, body] of writers) expect(body).not.toMatch(/npm ci|binary\.sh|setup-bun|actions\/checkout|secrets\./u);
     // What builds keeps no token in `.git/config` for `npm ci` to find, and no compiler out of a cache another
     // workflow wrote.
     const build = jobs.get('binaries') ?? '';
@@ -329,8 +332,54 @@ jobs:
     expect(latest).toMatch(/^ {4}environment: release$/mu);
     expect(latest).toMatch(/^ {4}needs: publish$/mu);
     expect(latest).toContain('persist-credentials: false');
-    expect(latest).toContain('scripts/publish-latest.sh "$GITHUB_REF_NAME"');
+    expect(latest).toContain('scripts/publish-latest.sh "$TAG"');
     expect(latest).not.toMatch(/npm |binary\.sh|setup-bun|setup-node|cache/u);
+  });
+
+  // The release on GitHub and the packages on npm went out with no approval: only the site's step waited for one.
+  it('publish nothing before the release environment approved it: the release, the site and npm', () => {
+    const { jobs } = jobsOf(text('release.yml'));
+    const approved = [...jobs].filter(([, body]) => /^ {4}environment: release$/mu.test(body)).map(([name]) => name);
+    expect(approved).toEqual(['publish', 'latest']);
+    // What sends anything out: a release's files, the site's push, a package or its name on npm.
+    const sending = [...jobs].filter(([, body]) => /gh release (?:create|upload)|git -C \S+ push|npm publish|npm dist-tag|aws s3 cp/u.test(body.replace(/^\s*#.*$/gmu, ''))).map(([name]) => name);
+    expect(sending).toEqual(['publish', 'latest', 'npm', 'npm-back']);
+    /** The jobs a job waits for, however many steps back. */
+    const waitsFor = (name: string): readonly string[] => {
+      const direct = (/^ {4}needs: \[?([\w, -]+)\]?$/mu.exec(jobs.get(name) ?? '')?.[1] ?? '').split(',').map((n) => n.trim()).filter((n) => n !== '');
+      return [...direct, ...direct.flatMap(waitsFor)];
+    };
+    for (const name of sending) expect(approved.includes(name) || waitsFor(name).some((n) => approved.includes(n)), name).toBe(true);
+    // A job that waits on an approved one runs only where that one passed.
+    expect(enabled(jobs.get('npm-back') ?? '', { github: { event_name: 'workflow_dispatch' }, needs: { latest: { result: 'skipped' } } })).toBe(false);
+    expect(jobs.get('npm')).not.toMatch(/^ {4}if:/mu);
+  });
+
+  it('go back to an older release by hand through the approved job alone, its version checked before anything reads it', () => {
+    const { top, jobs } = jobsOf(text('release.yml'));
+    expect(top).toMatch(/^ {2}workflow_dispatch:\n {4}inputs:\n {6}version: \{ type: string, required: true,/mu);
+    const runs = (event: string, publish: string): readonly string[] => [...jobs.keys()].filter((name) => {
+      const body = jobs.get(name) ?? '';
+      // No condition of its own: a job runs when every job it waits for passed.
+      if (!/^ {4}if:/mu.test(body)) return name === 'binaries' ? event === 'push' : publish === 'success';
+      return enabled(body, { github: { event_name: event }, needs: { publish: { result: publish }, latest: { result: 'success' } } }) === true;
+    });
+    expect(runs('workflow_dispatch', 'skipped')).toEqual(['latest', 'npm-back']);
+    expect(runs('push', 'success')).toEqual(['verify', 'ci', 'binaries', 'publish', 'latest', 'npm']);
+    expect(runs('push', 'failure')).toEqual(['verify', 'ci', 'binaries']);
+    const latest = jobs.get('latest') ?? '';
+    // The typed version reaches the shell as a variable, never as text of the script, and is checked first.
+    expect(latest).toContain('env: { TAG: "${{ inputs.version || github.ref_name }}" }');
+    expect([...latest.matchAll(/\$\{\{ *inputs\.[^}]*\}\}/gu)]).toHaveLength(1);
+    expect(latest).toContain('with: { fetch-depth: 0, persist-credentials: false }');
+    const steps = latest.split(/^ {6}- /mu).slice(1).map((step) => step.replace(/^\s*#.*$/gmu, ''));
+    expect(steps[1]).toBe("if: github.event_name == 'workflow_dispatch'\n        run: scripts/release-back.sh \"$TAG\"\n");
+    expect(steps.findIndex((step) => step.includes('secrets.'))).toBe(2);
+    expect(latest).not.toContain('GITHUB_REF_NAME');
+    const back = jobs.get('npm-back') ?? '';
+    expect(back).toContain('run: npm dist-tag add "@briefydev/briefy@${TAG#v}" latest');
+    expect([...back.matchAll(/\$\{\{ *inputs\.[^}]*\}\}/gu)]).toHaveLength(1);
+    expect(back).toContain('TAG: "${{ inputs.version }}"');
   });
 
   // 2026-11-16: nothing stopped a tag pushed before the release key was committed (binaries that trust no update), or
@@ -356,8 +405,8 @@ jobs:
     expect(ci).toContain('permissions: { contents: read, actions: read }');
     expect(ci).not.toMatch(/secrets/u);
     expect(jobs.get('binaries')).toMatch(/^ {4}needs: \[verify, ci\]$/mu);
-    for (const name of ['publish', 'npm']) expect(jobs.get(name)).toMatch(/^ {4}needs: \[verify, ci, binaries\]$/mu);
-    expect(jobs.get('latest')).toMatch(/^ {4}needs: publish$/mu);
+    expect(jobs.get('publish')).toMatch(/^ {4}needs: \[verify, ci, binaries\]$/mu);
+    for (const name of ['latest', 'npm']) expect(jobs.get(name)).toMatch(/^ {4}needs: publish$/mu);
   });
 
   // A binary carries other projects' code, whose licences ask that their text goes where a copy goes. One machine of
@@ -403,6 +452,41 @@ jobs:
   // Red main names its suspects so they are reverted first. A pull request that changes how
   // the suite is built or picked runs the whole suite. macOS runs on its weekly cron, or on demand beside Linux.
   // Machines: GitHub's own, or the one CI_RUNNER names.
+  it('land on main only what one always-run check saw pass whole: the gates, the suite and the evals of the queue’s own commit', () => {
+    const { top, jobs } = jobsOf(text('ci.yml'));
+    expect(top).toMatch(/^ {2}merge_group:$/mu);
+    const landable = jobs.get('landable') ?? '';
+    // A skipped job passes a required check, so this one is never skipped where it is required.
+    expect(landable).toContain("if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}");
+    expect(landable).toContain('needs: [gates, near, tests, evals]');
+    expect(landable).not.toContain('continue-on-error');
+    const steps = landable.split(/^ {6}- /mu).slice(1);
+    const refusing = steps.filter((step) => step.includes('exit 1'));
+    expect(refusing).toHaveLength(1);
+    const refused = (event: string, results: Readonly<Record<'gates' | 'near' | 'tests' | 'evals', string>>): unknown =>
+      runInNewContext((/^if: \$\{\{ (.+) \}\}$/mu.exec(refusing[0] ?? '')?.[1] ?? ''), {
+        github: { event_name: event },
+        needs: Object.fromEntries(Object.entries(results).map(([name, result]) => [name, { result }])),
+      });
+    const queued = { gates: 'success', near: 'skipped', tests: 'success', evals: 'success' };
+    const asked = { gates: 'success', near: 'success', tests: 'skipped', evals: 'skipped' };
+    expect(refused('merge_group', queued)).toBe(false);
+    expect(refused('pull_request', asked)).toBe(false);
+    expect(refused('pull_request', { ...asked, tests: 'success' })).toBe(false);
+    // In the queue nothing owed may be red, cut short or left out; a request's suite may be left out, never red.
+    for (const job of ['gates', 'tests', 'evals'] as const) {
+      for (const result of ['failure', 'cancelled', 'skipped']) expect(refused('merge_group', { ...queued, [job]: result }), `queue ${job} ${result}`).toBe(true);
+    }
+    for (const job of ['gates', 'near'] as const) {
+      for (const result of ['failure', 'cancelled', 'skipped']) expect(refused('pull_request', { ...asked, [job]: result }), `request ${job} ${result}`).toBe(true);
+    }
+    for (const result of ['failure', 'cancelled']) expect(refused('pull_request', { ...asked, tests: result }), `request tests ${result}`).toBe(true);
+    // An event this job was never meant for lands nothing by it.
+    expect(refused('push', queued)).toBe(true);
+    // The queue's commit, not a branch of the caller's: every job checks out the event's own commit.
+    for (const name of ['gates', 'tests', 'evals']) expect(jobs.get(name)).toContain('ref: "${{ inputs.ref }}"');
+  });
+
   it('preserve PR nearest tests, full-run platforms, Linux setup and concurrency', () => {
     const { top, jobs } = jobsOf(text('ci.yml'));
     expect(top).toMatch(/^ {2}push: \{ branches: \[main\] \}$/mu);
@@ -425,7 +509,7 @@ jobs:
     // A job's log is coloured, and `gh api` prints nothing for a body with escape codes: the red files are read by curl.
     expect(suspects).toContain('curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/$api/jobs/$job/logs"');
     expect(suspects).not.toMatch(/gh api "\$api\/jobs\/\$job\/logs"/u);
-    for (const name of ['near', 'suspects']) expect(jobs.get(name)).toContain(`runs-on: "\${{ ${runner} }}"`);
+    for (const name of ['near', 'landable', 'suspects']) expect(jobs.get(name)).toContain(`runs-on: "\${{ ${runner} }}"`);
     // `tests` is the suite cut into side-by-side jobs (its matrix adds the cut), on the same platforms as the rest.
     for (const name of ['gates', 'tests', 'evals']) {
       const body = jobs.get(name) ?? '';

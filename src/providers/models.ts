@@ -116,14 +116,6 @@ export const lineOf = (model: string): { readonly line: string; readonly version
   return m === null ? { line: bare, version: -1 } : { line: `${m[1] ?? ''}${m[4] ?? ''}`, version: Number(m[2]) * MINORS + Number(m[3] ?? 0) };
 };
 
-/** Every priced model id, cheapest output first. The ladder's own ordering rule as data — and the only way a
- *  test outside `src/providers` can name two rungs at all, since R18 forbids a vendor's word in a tracked file
- *  anywhere else (the pre-commit hook greps for it). */
-export const pricedIds = (): readonly ModelId[] =>
-  Object.keys(MODELS)
-    .filter(isModelId)
-    .sort((a, b) => MODELS[a].usdPerMTok.output - MODELS[b].usdPerMTok.output);
-
 export const modelIds = (provider: ModelCapability['provider']): ModelId[] =>
   Object.keys(MODELS)
     .filter(isModelId)
