@@ -103,14 +103,14 @@ const movedConfig = (home: string): string | null => {
 const ownedBy = (s: JailSpec): readonly string[] => [s.worktree, ...s.writable, ...s.guarded, ...s.vendor, ...(s.linked ?? []), ...(s.readOnly === undefined ? [] : [s.readOnly.root]), ...(s.closed ?? []), ...(s.temps ?? []), ...[s.scratch, s.goalFiles, s.cache].filter((p) => p !== undefined)];
 
 /** **The line drawn through the home**: the `entries` of `homes`, and every entry of a moved `.config`, closed but `open`
- *  (each opened whole) and `through` (the folders above an opened one, passed through to it and never listed). Each
- *  path as written and as resolved, so the kernel's spelling of one is in it. */
-export type HomeLine = { readonly entries: Entries; readonly homes: readonly string[]; readonly configs: readonly string[]; readonly open: readonly string[]; readonly through: readonly string[] };
+ *  (each opened whole) and `through` (the folders above an opened one, passed through to it and never listed, but those
+ *  `shown`). Each path as written and as resolved, so the kernel's spelling of one is in it. */
+export type HomeLine = { readonly entries: Entries; readonly homes: readonly string[]; readonly configs: readonly string[]; readonly open: readonly string[]; readonly through: readonly string[]; readonly shown: readonly string[] };
 
 /** **What the line opens of `home`**: the `OPEN` names, the files your git config reads, what you installed under a
  *  cache, the folders on your PATH and what a link in one runs, and each `owned` path itself: a checkout in
  *  `~/Documents/code` opens that folder, never the rest of `~/Documents`. */
-export const homeLine = (home: string, owned: readonly string[], entries: Entries): HomeLine => {
+export const homeLine = (home: string, owned: readonly string[], entries: Entries, shown: readonly string[] = []): HomeLine => {
   const moved = movedConfig(home);
   const homes = unique([home, real(home)]), configs = moved === null ? [] : unique([moved, real(moved)]);
   const placeOf = (path: string): string | null => {
@@ -125,7 +125,7 @@ export const homeLine = (home: string, owned: readonly string[], entries: Entrie
   const installRoot = (path: string): boolean => { const rel = placeOf(path); return rel !== null && !rel.startsWith('.'); };
   const open = unique([...[...named, ...kept].flatMap(absolute), ...ranFrom(deeper, installRoot)].flatMap((p) => [p, real(p)]).filter((p) => placeOf(p) !== null));
   const through = unique(open.flatMap(foldersAbove).filter((p) => placeOf(p) !== null && !open.some((o) => within(p, o))));
-  return { entries, homes, configs, open, through };
+  return { entries, homes, configs, open, through, shown: unique(shown.flatMap((p) => [p, real(p)])).filter((p) => !homes.includes(p)) };
 };
 
 /** **A folder on your PATH is opened itself**, never the dot folder it lies in: `~/.fly/bin` opens, `~/.fly`'s settings
@@ -140,8 +140,8 @@ const ranFrom = (deeper: (path: string) => boolean, installRoot: (path: string) 
       return [[dirname(dirname(to)), dirname(to)].find(deeper) ?? to];
     }) : [])]);
 
-/** The folders of the line read for their metadata alone: the home, and those passed through. */
-export const listedBy = (line: HomeLine): readonly string[] => [...line.homes, ...line.through];
+/** The folders of the line read for their metadata alone: the home, and those passed through but the ones shown. */
+export const listedBy = (line: HomeLine): readonly string[] => [...line.homes, ...line.through.filter((t) => !line.shown.includes(t))];
 /** Whether the line closes `path`, as the disk has it. */
 export const closedBy = (line: HomeLine) => (path: string): boolean => {
   const at = resolve(path);
@@ -208,8 +208,10 @@ export const secretsOf = (home: string): readonly string[] => {
   return [...new Set([...under(home, named), ...(isAbsolute(moved) && resolve(moved) !== join(home, '.config') ? named.filter((n) => n.startsWith('.config/')).map((n) => join(moved, n.slice('.config/'.length))) : []), ...(isAbsolute(gh) && ![home, '/'].includes(resolve(gh)) ? [resolve(gh)] : [])])];
 };
 /** A jail's line: every entry of the home closed but what it opens, Briefy's own home, which has lines of its own, each
- *  path the jail names as its own (`ownedBy`), and the temp folders it writes, wherever your TMPDIR puts them. */
-export const lineOf = (s: JailSpec): HomeLine => homeLine(s.home, [paths.home, ...ownedBy(s), ...jailTemps(s, () => []).own], 'every');
+ *  path the jail names as its own (`ownedBy`), and the temp folders it writes, wherever your TMPDIR puts them. The folder
+ *  that holds what a checkout reads of its repo is listed, not read: a resolver (Bun's) finds `node_modules` from a linked
+ *  package's real path by listing the folders above it, as bubblewrap's tmpfs lists what it opens. */
+export const lineOf = (s: JailSpec): HomeLine => homeLine(s.home, [paths.home, ...ownedBy(s), ...jailTemps(s, () => []).own], 'every', (s.linked ?? []).map((p) => dirname(p)));
 
 /** The home's line as bubblewrap draws it, where the home is not closed whole: its mounts `before` the jail's writable
  *  roots, or `after` them where one of those holds the home (a test's home in the runner's TMPDIR), with what of them lies

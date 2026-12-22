@@ -1062,8 +1062,21 @@ describe("the home's line", () => {
     const code = '/Users/dev/Documents/code', repo = join(code, 'repo');
     const rules = jailRules(spec({ worktree: join(code, 'wt'), writable: [], linked: [join(repo, '.git'), join(repo, 'node_modules')] }));
     expect(['wt/x', 'repo/.git/HEAD', 'repo/node_modules/a/index.js'].map((f) => rules.reads(join(code, f)))).toEqual([true, true, true]);
-    expect(['repo/.env', 'repo/src/a.ts', 'other/x', 'repo', '', '..', '../notes.txt'].map((f) => rules.reads(join(code, f)))).toEqual([false, false, false, false, false, false, false]);
+    expect(['repo/.env', 'repo/src/a.ts', 'other/x', '', '..', '../notes.txt'].map((f) => rules.reads(join(code, f)))).toEqual([false, false, false, false, false, false]);
     expect([rules.writes(join(code, 'wt', 'y')), rules.writes(join(repo, 'node_modules', 'a', 'y'))]).toEqual([true, false]);
+    // The repo's folder is listed, as a resolver finds `node_modules` from a linked package; the folder above it is not.
+    const listing = seatbeltProfile(spec({ worktree: join(code, 'wt'), writable: [], linked: [join(repo, '.git'), join(repo, 'node_modules')] })).split('\n').find((l) => l.startsWith('(deny file-read-data (literal')) ?? '';
+    expect([rules.reads(repo), listing.includes(`(literal "${repo}")`), listing.includes(`(literal "${code}")`)]).toEqual([true, false, true]);
+  });
+
+  onHost('lists the folder a checkout’s linked packages lie in, and reads nothing else of it', async () => {
+    const home = await homeWith(), worktree = await tempDir(), repo = join(home, 'code', 'repo');
+    for (const file of ['.env', 'node_modules/a/index.js']) { mkdirSync(dirname(join(repo, file)), { recursive: true }); writeFileSync(join(repo, file), 'x'); }
+    const jail = jailFor(spec({ backend: hostBackend(), home, worktree, writable: [], linked: [join(repo, 'node_modules')] }));
+    const run = (file: string, args: readonly string[]) => { const w = jail.wrap(file, args); return spawnSync(w.file, [...w.args], { cwd: worktree, encoding: 'utf8', env: { ...process.env, HOME: home }, timeout: RUN_MS }); };
+    const listed = run('/bin/ls', ['-a', repo]);
+    expect([listed.status, listed.stdout.split('\n').includes('node_modules')], listed.stderr).toEqual([0, true]);
+    expect([run('/bin/cat', [join(repo, 'node_modules', 'a', 'index.js')]).stdout, run('/bin/cat', [join(repo, '.env')]).stdout, run('/bin/ls', [join(home, 'code')]).status === 0]).toEqual(['x', '', false]);
   });
 
   onHost('lets git read its config and the file it includes, a tool what you installed, and nothing else of the home, inside the jail', async () => {

@@ -592,7 +592,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   they include, version managers' settings and installs, and each folder on your `PATH` itself, with the package a
   link in it runs. The rest of a dot-folder a `PATH` folder lies in stays hidden, so `~/.fly/bin` on your `PATH` leaves
   `~/.fly`'s settings closed; a `bin` folder of an install outside the dot-folders opens that install, so
-  `~/miniconda3/bin` opens `~/miniconda3`. Your home, and the folders on the way to what is open, cannot be listed.
+  `~/miniconda3/bin` opens `~/miniconda3`. Your home, and the folders on the way to what is open, cannot be listed; the repository folder
+  the installed dependencies lie in can, names only, since a package resolver such as Bun's finds `node_modules` that way.
   `~/.cache` is hidden whole, since tools keep logins there too. Every command and check in a sandbox gets
   `XDG_CACHE_HOME` in a folder of its own: a task's in its scratch folder, emptied when the task ends, and each command
   of Briefy's own checks and installs (a merge's gate, a goal's check, the chat's look at a page) a new, empty one,
