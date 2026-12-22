@@ -63,8 +63,9 @@ import { BUDGET } from '../core/budgets.js';
 import { heldByTheDay } from './park.js';
 import { SHELVED } from './parking.js';
 import { refusedLogin } from './login-refused.js';
-import { proveRestarts, restartRandom } from './restart-crash-fixture.js';
-import { auditTasks, countsOf, preservedAfterBoot, snapshot } from './restart-proof-fixture.js';
+import { restartRandom, runsIn } from './restart-crash-fixture.js';
+import { CRASH_PARTS } from './restart-crash-part-fixture.js';
+import { auditTasks, countsOf, PROCESS_CUTS, preservedAfterBoot, snapshot } from './restart-proof-fixture.js';
 import { cancellationSignal, createCancellation } from '../core/abort.js';
 
 const REPO = '/repos/a';
@@ -526,24 +527,13 @@ it('permits a terminal change count to be read only where none was read before t
   } finally { store.close(); }
 });
 
-onHost('completes exactly 100 seeded owned-daemon kill/restarts with zero invariant violations', async () => {
-  const proof = await proveRestarts(await tempDir());
-  expect(proof.completedRestarts).toBe(100);
-  expect(Object.values(proof.cuts).every((count) => count >= 9)).toBe(true);
-  expect(proof.counts).toMatchObject({
-    unownedRequests: 0, duplicatePrimaryOwners: 0, lostRecordedStates: 0, completionEvidenceViolations: 0,
-  });
-  expect(proof.counts.recordedStateChecks).toBeGreaterThan(100);
-  expect(proof.counts.terminalStateChecks).toBeGreaterThan(100);
-  expect(proof.counts.duplicateAttempts).toBeGreaterThanOrEqual(200);
-  expect(proof.counts.bootRepairs).toBeGreaterThan(0);
-  expect(proof.counts.queuedReasonChecks).toBeGreaterThan(100);
-  expect(proof.counts.ownerNegativeControls).toBeGreaterThanOrEqual(200);
-  expect(proof.counts.taskOwnerNegativeControls).toBe(200);
-  expect(proof.counts.ownershipChecks).toBeGreaterThan(100);
-  expect(proof.counts.completionEvidenceChecks).toBeGreaterThan(100);
-  process.stdout.write(`${JSON.stringify(proof)}\n`);
-}, 900_000);
+it('cuts the 100 seeded daemon kill/restarts into parts that run each one once, every cut at least 9 times', () => {
+  const whole = runsIn({ part: 1, of: 1 });
+  expect(CRASH_PARTS.flatMap((part) => runsIn({ part, of: CRASH_PARTS.length }))).toEqual(whole);
+  expect(whole).toHaveLength(100);
+  expect(PROCESS_CUTS.every((cut) => whole.filter((run) => run.cut === cut).length >= 9)).toBe(true);
+  expect(readdirSync(import.meta.dirname).filter((f) => /^restart-daemon-.*\.test\.ts$/u.test(f)).sort()).toEqual(CRASH_PARTS.map((part) => `restart-daemon-${String(part)}.test.ts`));
+});
 
 /** Keep the daemon's choices through all boots without reading or writing a developer's config. */
 const keepChoices = (): void => {
