@@ -69,21 +69,50 @@ const serverOf = (e: Pick<Endpoint, 'url' | 'key'>): Server | null => {
 /** The last window each server said for each model: one slow or failed answer is not a smaller window. */
 const last = new Map<string, ServedWindow>();
 const UNNAMED: ServedWindow = { window: null, words: UNNAMED_WORDS };
+const lastOf = (s: Server, model: string): ServedWindow => last.get(`${s.base} ${model}`) ?? UNNAMED;
 
-/** One model's window asked at `doors`, and the doors the server did not refuse. */
-const askDoors = async (s: Server, model: string, doors: readonly Entry[]): Promise<{ readonly served: ServedWindow; readonly open: readonly Entry[] }> => {
+/** The door each server last named a window at, null where none did: a chat turn asks only that one (`turnWindow`). */
+const naming = new Map<string, Entry | null>();
+
+/** One model's asking at `doors`: what it said, the doors the server did not refuse, and the door that named a window. */
+type Asked = { readonly served: ServedWindow; readonly open: readonly Entry[]; readonly named: Entry | null };
+
+const askDoors = async (s: Server, model: string, doors: readonly Entry[]): Promise<Asked> => {
   const said = await Promise.all(doors.map(async (entry) => ({ entry, window: await entry[0](s, model) })));
   const found = said.find((d) => typeof d.window === 'number');
   if (typeof found?.window === 'number') last.set(`${s.base} ${model}`, { window: found.window, words: found.entry[1] });
-  return { served: last.get(`${s.base} ${model}`) ?? UNNAMED, open: said.filter((d) => d.window !== undefined).map((d) => d.entry) };
+  return { served: lastOf(s, model), open: said.filter((d) => d.window !== undefined).map((d) => d.entry), named: found?.entry ?? null };
+};
+
+type Ask = (s: Server, model: string) => Promise<ServedWindow>;
+
+/** `ask` on the server at `e`, or a window unnamed where its URL has no root to ask at. */
+const onServer = async (e: Pick<Endpoint, 'url' | 'key'>, model: string, ask: Ask): Promise<ServedWindow> => {
+  const s = serverOf(e);
+  return s === null ? UNNAMED : ask(s, model);
+};
+
+/** Every door at once, remembering which one named the window for the turns after. */
+const learn: Ask = async (s, model) => {
+  const asked = await askDoors(s, model, DOORS);
+  naming.set(s.base, asked.named);
+  return asked.served;
+};
+
+/** Only the door that last named a window, no door where none did, and every door where none was asked yet. */
+const askNaming: Ask = async (s, model) => {
+  const door = naming.get(s.base);
+  if (door === undefined) return learn(s, model);
+  return door === null ? lastOf(s, model) : (await askDoors(s, model, [door])).served;
 };
 
 /** **The window a server of yours runs `model` at**, asked at every door at once; null in the words of a server that
- *  names none, where the chat keeps its fixed thread size. */
-export const endpointWindow = async (e: Pick<Endpoint, 'url' | 'key'>, model: string): Promise<ServedWindow> => {
-  const s = serverOf(e);
-  return s === null ? UNNAMED : (await askDoors(s, model, DOORS)).served;
-};
+ *  names none, where the chat keeps its fixed thread size. What it learns sets the door a turn asks. */
+export const endpointWindow = (e: Pick<Endpoint, 'url' | 'key'>, model: string): Promise<ServedWindow> => onServer(e, model, learn);
+
+/** The same after each chat turn, at `askNaming`'s doors: a turn does not wait on doors the server lacks. The picker and
+ *  doctor ask every door again. */
+export const turnWindow = (e: Pick<Endpoint, 'url' | 'key'>, model: string): Promise<ServedWindow> => onServer(e, model, askNaming);
 
 /** Every model's window on one server: the first asked at every door, the rest only at the doors it did not refuse, so a
  *  server of many models is not asked at doors it does not have once a model. */
@@ -92,8 +121,9 @@ const serverWindows = async (e: Endpoint, models: readonly string[]): Promise<re
   const [first, ...rest] = models;
   if (s === null || first === undefined) return models.map((m) => [m, null]);
   const head = await askDoors(s, first, DOORS);
-  const tail = await Promise.all(rest.map(async (m) => [m, (await askDoors(s, m, head.open)).served.window] as const));
-  return [[first, head.served.window], ...tail];
+  const tail = await Promise.all(rest.map(async (m) => [m, await askDoors(s, m, head.open)] as const));
+  naming.set(s.base, [head, ...tail.map(([, a]) => a)].find((a) => a.named !== null)?.named ?? null);
+  return [[first, head.served.window], ...tail.map(([m, a]) => [m, a.served.window] as const)];
 };
 
 /** The local Ollama's window for the model it ran, read after an answer (`ollamaWindow`), in its words. */

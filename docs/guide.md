@@ -397,8 +397,9 @@ Ollama picks only as it loads the model (4,096 tokens with less than 23 GiB of G
 start Ollama with `OLLAMA_CONTEXT_LENGTH=32768`. A server added with `/model add` is asked for its window where it says
 one: vLLM's `/v1/models` (`max_model_len`), llama-server's `/props` (`n_ctx`), LM Studio's `/api/v1/models` (the loaded
 model's `context_length`) and Ollama's own. The picker, `briefy doctor` and the chat's thread use that window, and a
-window too small is marked with that server's fix. A server that names none says `window unknown`, and the chat's thread
-restarts at 120,000 tokens as before. When the worker you chose for a role is not signed in inside Briefy,
+window too small is marked with that server's fix. A server that names none says `window unknown`, `briefy doctor`
+notes it without failing, and the chat's thread restarts at 120,000 tokens as before. After each answer the chat asks
+only the door that named the window, and none where no door did, until the picker or doctor asks them all again. When the worker you chose for a role is not signed in inside Briefy,
 no longer here, or on an API key you switched off, `/model` says which, and before work runs on another model a card
 asks whether it may, also where nothing else is named for the role and the work would go to the first worker signed
 in. The answer holds for that role moving onto that model in that folder; a move onto another model

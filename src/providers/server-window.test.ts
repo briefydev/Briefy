@@ -84,7 +84,7 @@ describe('a model server of yours says the window it runs a model at', () => {
       [false, '16,384-token window, too small for Briefy’s chat — start vLLM with --max-model-len 32,768 (or more)'],
       [true, '65,536-token window'],
       [false, '4,096-token window, too small for Briefy’s chat — load the model with lms load --context-length 32,768 (or more)'],
-      [false, 'window unknown: the server names none, so Briefy restarts the chat’s thread at 120,000 tokens'],
+      [true, 'window unknown: the server names none, so Briefy restarts the chat’s thread at 120,000 tokens'],
     ]);
   });
 
@@ -96,6 +96,17 @@ describe('a model server of yours says the window it runs a model at', () => {
     expect(await done()).toMatchObject({ reading: { window: 16_384 } });
     down = true;
     expect(await done()).toMatchObject({ reading: { window: 16_384 } });
+  });
+
+  it('a chat turn asks only the door that named the window, and no door where none did', async () => {
+    const doorsHeard = async (name: string): Promise<readonly string[]> => {
+      const stand = await standIn((h) => (h.url === '/v1/responses' ? answered : SERVERS[name]?.(h) ?? refused));
+      stands.push(stand);
+      for (let turn = 0; turn < 3; turn++) await chatOn({ name, url: `${stand.url}/v1`, key: 'none' }, '');
+      return stand.heard.map((h) => h.url.replace(/\?.*$/u, '')).filter((u) => u !== '/v1/responses');
+    };
+    expect([...(await doorsHeard('vllm'))].sort()).toEqual(['/api/show', '/api/v1/models', '/props', '/v1/models', '/v1/models', '/v1/models']);
+    expect([...(await doorsHeard('bare'))].sort()).toEqual(['/api/show', '/api/v1/models', '/props', '/v1/models']);
   });
 
   it('a failure past that window names the server’s own fix', async () => {

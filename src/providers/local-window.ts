@@ -11,9 +11,10 @@ const NEED = n(LOCAL_WINDOW_NEED);
 /** The window Ollama picks for a machine with under 23 GiB of GPU memory (ollama server/routes.go, VRAM tiers). */
 const SMALLEST_PICKED = 4096;
 
-/** How a server is started with a bigger window, and what is said where it names none: each server's own, chosen by
- *  the door that answered (`server-window.ts`). */
-export type WindowWords = { readonly fix: string; readonly unnamed: string };
+/** How a server is started with a bigger window, what is said where it names none, and whether the chat fits then:
+ *  each server's own, chosen by the door that answered (`server-window.ts`). Ollama picks a window itself, often too
+ *  small; a server that names none leaves the chat its fixed thread size, which is a note, not a fault. */
+export type WindowWords = { readonly fix: string; readonly unnamed: string; readonly unnamedFits: boolean };
 /** The window a server says it runs a model at, null where it says none, in that server's words. */
 export type ServedWindow = { readonly window: number | null; readonly words: WindowWords };
 
@@ -24,22 +25,23 @@ const ASSUMED = `Briefy restarts the chat’s thread at ${n(FRONT.threadTokens)}
 export const OLLAMA_WORDS: WindowWords = {
   fix: `start Ollama with OLLAMA_CONTEXT_LENGTH=${String(LOCAL_WINDOW_NEED)} (or more)`,
   unnamed: `Ollama picks it as it loads the model, ${n(SMALLEST_PICKED)} tokens with under 23 GiB of GPU memory`,
+  unnamedFits: false,
 };
 /** vLLM's `--max-model-len` bounds prompt and output together (vllm engine args). */
-export const VLLM_WORDS: WindowWords = { fix: `start vLLM with --max-model-len ${NEED} (or more)`, unnamed: ASSUMED };
+export const VLLM_WORDS: WindowWords = { fix: `start vLLM with --max-model-len ${NEED} (or more)`, unnamed: ASSUMED, unnamedFits: true };
 /** llama-server splits `--ctx-size` across its `--parallel` slots; `/props` says one slot's (llama.cpp tools/server). */
-export const LLAMA_WORDS: WindowWords = { fix: `start llama-server with --ctx-size ${NEED} (or more) for each parallel slot`, unnamed: ASSUMED };
+export const LLAMA_WORDS: WindowWords = { fix: `start llama-server with --ctx-size ${NEED} (or more) for each parallel slot`, unnamed: ASSUMED, unnamedFits: true };
 /** LM Studio fixes a model's window as it loads it (`lms load --context-length`). */
-export const LMSTUDIO_WORDS: WindowWords = { fix: `load the model with lms load --context-length ${NEED} (or more)`, unnamed: ASSUMED };
+export const LMSTUDIO_WORDS: WindowWords = { fix: `load the model with lms load --context-length ${NEED} (or more)`, unnamed: ASSUMED, unnamedFits: true };
 /** A server none of whose doors names a window. */
-export const UNNAMED_WORDS: WindowWords = { fix: '', unnamed: `the server names none, so ${ASSUMED}` };
+export const UNNAMED_WORDS: WindowWords = { fix: '', unnamed: `the server names none, so ${ASSUMED}`, unnamedFits: true };
 
 const fixOf = (words: WindowWords): string => (words.fix === '' ? '' : ` — ${words.fix}`);
 
 /** A window as a server will serve it, and whether Briefy's chat fits in it. Null is a window the server does not
- *  name, which Briefy cannot count on. */
+ *  name: whether the chat fits then is the server's own (`unnamedFits`). */
 export const windowSaid = (s: ServedWindow): { readonly fits: boolean; readonly line: string } => {
-  if (s.window === null) return { fits: false, line: `${windowWord(null)}: ${s.words.unnamed}${fixOf(s.words)}` };
+  if (s.window === null) return { fits: s.words.unnamedFits, line: `${windowWord(null)}: ${s.words.unnamed}${fixOf(s.words)}` };
   if (s.window < LOCAL_WINDOW_NEED) return { fits: false, line: `${windowWord(s.window)} for Briefy’s chat${fixOf(s.words)}` };
   return { fits: true, line: windowWord(s.window) };
 };
