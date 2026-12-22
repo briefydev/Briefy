@@ -4,12 +4,14 @@
 // the words of the body, so a read-type goal is checked against the site's answers without a tab, a load or a
 // model turn. Never a write: the daemon lists only GETs, and only GET is sent. The words: a JSON body's strings
 // in document order, an HTML body's text with its scripts and styles struck out, any other body as it is —
-// `replayChars` of each at most, the daemon's number (`welcome`).
+// `replayChars` of each at most, the daemon's number (`welcome`), and `left`, how many characters more there were: the
+// daemon says so where it hands the words on (`src/browser/record-net.ts`).
 //
 // `wordsOf` is one function that reaches nothing outside itself: the daemon's own Chrome (T11) takes it from
 // this build and calls it on the bodies it fetched over the DevTools wire, so an answer reads the same on
 // either backend.
 import type { Answer } from '../src/browser/protocol.js';
+import { fit } from '../src/core/fit.js';
 
 const FAILED = 0;
 
@@ -46,11 +48,14 @@ export const wordsOf = (type: string, body: string): string => {
   return type.includes('html') ? htmlWords(body) : body.replace(/\s+/gu, SPACE).trim();
 };
 
-const one = async (url: string, chars: number): Promise<{ readonly url: string; readonly status: number; readonly text: string }> => {
+type Replayed = Extract<Answer, { readonly of: 'replay' }>['results'][number];
+
+const one = async (url: string, chars: number): Promise<Replayed> => {
   try {
     const res = await fetch(url, { method: 'GET', credentials: 'include', redirect: 'follow' });
     const body = await res.text();
-    return { url, status: res.status, text: wordsOf(res.headers.get('content-type') ?? '', body).slice(0, chars) };
+    const words = fit(wordsOf(res.headers.get('content-type') ?? '', body), chars);
+    return { url, status: res.status, text: words.text, ...(words.left === 0 ? {} : { left: words.left }) };
   } catch {
     return { url, status: FAILED, text: '' };
   }

@@ -208,7 +208,7 @@ type Comment = { readonly id: number; readonly body: string; readonly assoc: str
 /** PR #9 on `head`, carrying these comments — the words alone where that is all that is asked — and keeping what Briefy said. */
 const askedOn = (head: string, comments: readonly Comment[], said: string[]): Gh => (_cwd, args) => {
   if (args[1] === 'list') return Promise.resolve(ok(JSON.stringify([{ number: 9, title: 'x', body: '', author: { login: 'them' }, headRefOid: head, headRefName: 'teammate/x', isCrossRepository: false, isDraft: false }])));
-  if (args[0] === 'api' && (args[1] ?? '').includes('/issues/9/comments')) return Promise.resolve(ok(JSON.stringify(args.includes('--slurp') ? [comments] : comments)));
+  if (args[0] === 'api' && (args[1] ?? '').includes('/issues/9/comments')) return Promise.resolve(ok(JSON.stringify([comments.slice(0, 30), comments.slice(30)].map((page) => page.map((c) => ({ ...c, author_association: c.assoc }))))));
   if (args[0] === 'pr' && args[1] === 'comment') said.push(args[args.indexOf('--body') + 1] ?? '');
   return Promise.resolve(ok(listing(args) ? JSON.stringify([FILES]) : ''));
 };
@@ -298,6 +298,11 @@ describe('a teammate asking Briefy to fix their PR', () => {
     expect(started).toHaveLength(1);
     expect(started[0]).toContain('Add every test below that failed');
     expect(started[0]).toContain('Run: `node proof/one.mjs`');
+  });
+
+  it('hears an ask that comes after the first page of comments', async () => {
+    const talk = Array.from({ length: 30 }, (_, i) => ({ id: i + 1, body: 'looks fine', assoc: 'OWNER' }));
+    expect(await fixBriefs(askedOn('feedbeef00', [...talk, { id: 31, body: '@briefy fix please', assoc: 'OWNER' }], []))).toHaveLength(1);
   });
 
   // The review's comments and the proof were each cut at 6,000 characters with nothing said, a test cut mid-line with

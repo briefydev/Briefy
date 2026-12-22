@@ -161,6 +161,18 @@ describe('the checks contract', () => {
     }
   });
 
+  it('keeps every key of the declaration it adds to, and adds nothing over an edit not yet committed', async () => {
+    const cwd = await fixtureRepo({ [DECLARATION]: '{"checks":[{"name":"lint","run":"true","mine":1}],"other":2}' }, 'grown');
+    expect((await addDeclaredCheck(cwd, UNIT)).ok).toBe(true);
+    const grown = readFileSync(join(cwd, DECLARATION), 'utf8');
+    expect(JSON.parse(grown)).toEqual({ checks: [{ name: 'lint', run: 'true', mine: 1 }, UNIT], other: 2 });
+    const edit = grown.replace('"other": 2', '"other": 3');
+    writeFileSync(join(cwd, DECLARATION), edit);
+    const refused = await addDeclaredCheck(cwd, { name: 'types', run: 'true' });
+    expect(!refused.ok && refused.error).toContain('changes not yet committed');
+    expect([readFileSync(join(cwd, DECLARATION), 'utf8'), execFileSync('git', ['-C', cwd, 'show', `HEAD:${DECLARATION}`], { encoding: 'utf8' })]).toEqual([edit, grown]);
+  });
+
   it('refuses a folder with no git repo in one plain sentence, never the command it ran', async () => {
     const dir = await tempDir();
     const r = await addDeclaredCheck(dir, UNIT);

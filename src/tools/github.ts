@@ -37,10 +37,12 @@ export const wordsOf = (text: string): readonly string[] => [...new Set(text.toL
 /** What a PR or an issue has said — a comment, a review with words, and (for a PR) a comment on its lines: a maintainer's verdict is as often a review comment as a comment (2026-09-24, #142: the
  *  SIG member's "this proposal is 3-4 months early" was a review comment, and the first read missed it). */
 const SAID = (kind: string, at: string, author: string): string => `{author: ${author}, at: ${at}, kind: ${kind}, body}`;
-const COMMENTED = `[.comments[] | ${SAID('"comment"', '.createdAt', '.author.login')}]`;
+const DESCRIPTION = 'description';
+const WRITTEN = SAID(`"${DESCRIPTION}"`, '.createdAt', '.author.login');
+const COMMENTED = `[${WRITTEN}] + [.comments[] | ${SAID('"comment"', '.createdAt', '.author.login')}]`;
 const REVIEWED = `[.reviews[] | select(.body != "") | ${SAID('("review, " + (.state | ascii_downcase))', '.submittedAt', '.author.login')}]`;
-const PR_VIEW = { json: 'number,title,state,isDraft,url,updatedAt,reviewDecision,labels,comments,reviews,latestReviews,author', jq: `{number, title, state, draft: .isDraft, url, updated: .updatedAt, author: .author.login, review: .reviewDecision, labels: [.labels[].name], reviewers: [.latestReviews[] | {author: .author.login, state}], said: (${COMMENTED} + ${REVIEWED})}` };
-const ISSUE_VIEW = { json: 'number,title,state,url,updatedAt,labels,comments,author', jq: `{number, title, state, url, updated: .updatedAt, author: .author.login, labels: [.labels[].name], said: ${COMMENTED}}` };
+const PR_VIEW = { json: 'number,title,state,isDraft,url,updatedAt,reviewDecision,labels,comments,reviews,latestReviews,author,createdAt,body', jq: `{number, title, state, draft: .isDraft, url, updated: .updatedAt, author: .author.login, review: .reviewDecision, labels: [.labels[].name], reviewers: [.latestReviews[] | {author: .author.login, state}], said: (${COMMENTED} + ${REVIEWED})}` };
+const ISSUE_VIEW = { json: 'number,title,state,url,updatedAt,labels,comments,author,createdAt,body', jq: `{number, title, state, url, updated: .updatedAt, author: .author.login, labels: [.labels[].name], said: ${COMMENTED}}` };
 /** A PR's comments on its lines, which `gh pr view` does not carry: read from the API, a GET, every page of them. */
 const onLines = z.array(z.array(z.object({ user: z.object({ login: z.string() }).nullable(), created_at: z.string(), path: z.string(), body: z.string() })));
 
@@ -91,14 +93,24 @@ const item = z.object({ author: z.string().nullable(), at: z.string(), kind: z.s
 const view = z.looseObject({ said: z.array(item) });
 
 type Item = z.infer<typeof item>;
+const newestFirst = (said: readonly Item[]): readonly Item[] => [...said].sort((a, b) => b.at.localeCompare(a.at));
 /** Where a read stands in what was said: `from` items in from the newest, `char` characters into that one. */
 type Place = { readonly from: number; readonly char: number };
+
+/** What its author wrote, on the first page read, with where to go on in it when it is long. It is the oldest thing
+ *  said too, so the rest of it pages as any comment's does. */
+const written = (said: readonly Item[], at: Place): Readonly<Record<string, unknown>> => {
+  const own = said.find((c) => c.kind === DESCRIPTION);
+  if (own === undefined || at.from > 0 || at.char > 0) return {};
+  const part = fit(own.body, COMMENT_CHARS, 0);
+  return { description: part.text, ...(part.next === undefined ? {} : { more_description: { from: newestFirst(said).indexOf(own), from_char: part.next } }) };
+};
 
 /** One page of what was said, counted from the newest and shown oldest first: how many there were in all, `next` the
  *  `from` of the page before it in time, and on an item longer than a page shows, `more` — the `from` and `from_char`
  *  that go on with it. */
 const pageSaid = (said: readonly Item[], at: Place): Readonly<Record<string, unknown>> => {
-  const page = pageOf([...said].sort((a, b) => b.at.localeCompare(a.at)), at.from, COMMENTS);
+  const page = pageOf(newestFirst(said), at.from, COMMENTS);
   const latest = page.items.map((c, i) => {
     const part = fit(c.body, COMMENT_CHARS, i === 0 ? at.char : 0);
     return { ...c, body: part.text, ...(part.next === undefined ? {} : { more: { from: at.from + i, from_char: part.next } }) };
@@ -117,7 +129,8 @@ const readOne = async (d: GithubDeps, url: string, place: Place): Promise<Result
   if (!v.success) return err('gh answered in a shape this tool does not read');
   const { said: whole, ...rest } = v.data;
   const lines = at.pr ? await onLinesOf(d, at) : ok([]);
-  return ok({ ...rest, ...pageSaid([...whole, ...(lines.ok ? lines.value : [])], place), ...(lines.ok ? {} : { unread: `the comments on its lines could not be read — ${lines.error}` }) });
+  const said = [...whole, ...(lines.ok ? lines.value : [])];
+  return ok({ ...rest, ...written(said, place), ...pageSaid(said, place), ...(lines.ok ? {} : { unread: `the comments on its lines could not be read — ${lines.error}` }) });
 };
 
 type Parts = { readonly owner: string; readonly repo: string; readonly number: string; readonly pr: boolean };

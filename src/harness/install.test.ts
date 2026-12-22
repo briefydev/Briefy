@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { tempDir } from '../workers/fixture.js';
-import { INSTALL_LINE, installedAs, otherCopy, runningFrom, upgradeWith } from './install.js';
+import { INSTALL_LINE, installedAs, otherCopy, runningCopy, runningFrom, upgradeWith } from './install.js';
 import { installed } from './release-fixture.js';
 
 /** A directory that looks like a Briefy checkout to anything that walks up from inside it. */
@@ -25,6 +25,8 @@ describe('which copy is running', () => {
     // Standing in the copy that is running, or in a repo that is not Briefy at all, is not worth a word.
     expect(otherCopy(runningFrom())).toBeNull();
     expect(otherCopy(await tempDir())).toBeNull();
+    // An installed copy is no checkout to switch: working on Briefy with it is the ordinary way.
+    expect(otherCopy(join(other, 'src', 'harness'), { ...runningCopy(), compiled: true, from: await tempDir() })).toBeNull();
   });
 });
 

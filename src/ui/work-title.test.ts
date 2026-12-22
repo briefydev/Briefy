@@ -8,7 +8,7 @@ import { forRepo } from '../memory/store-repo.js';
 import type { Origin, Store, TaskRow } from '../memory/store.js';
 import { err, ok } from '../core/result.js';
 
-const task = (brief: string, o: { readonly name?: string; readonly reviewOf?: string; readonly goal?: string; readonly door?: string } = {}) => ({ brief, name: o.name ?? '', reviewOf: o.reviewOf ?? null, goal: o.goal ?? '', ...(o.door === undefined ? {} : { door: o.door }) });
+const task = (brief: string, o: { readonly name?: string; readonly reviewOf?: string; readonly goal?: string; readonly mode?: string; readonly door?: string; readonly ref?: string } = {}) => ({ brief, name: o.name ?? '', reviewOf: o.reviewOf ?? null, goal: o.goal ?? '', mode: o.mode ?? (o.reviewOf === undefined || o.door !== undefined ? 'implement' : 'review'), ...(o.door === undefined ? {} : { origin: { kind: o.door, ref: o.ref ?? '' } }) });
 // A fix's opening words, as its filers write them: no title is read off them.
 const LAND_WORDS = 'Bring your branch into this work', FIX_WORDS = 'Resolve the merge into the goal branch';
 const AT: Titles = {
@@ -16,14 +16,14 @@ const AT: Titles = {
   tasks: {
     '2651': task('One task. Film workers end through the event the tree retires workers on (root-cause:dd023afa). More.', { goal: 'g187' }),
     '2652': task('You are reviewing a change, not fixing it. You are shown the task…', { reviewOf: '2651' }),
-    '2653': task('Fix what the review of task #2651 found. Blockers:\n- one'),
+    '2653': task('Fix what the review of task #2651 found. Blockers:\n- one', { reviewOf: '2651', door: 'review', ref: '2651' }),
     '2654': task(`${LAND_WORDS} (goal g187): \`git merge main\` into its branch.`, { goal: 'g187', door: 'land' }),
     '2655': task(`${FIX_WORDS}: a.ts conflicts.`, { goal: 'g187', door: 'merge-fix' }),
-    '2656': task('Review goal g187 against its Done when', { goal: 'g187' }),
-    '2657': task('Read the code and plan goal g187', { goal: 'g187' }),
+    '2656': task('Review goal g187 against its Done when', { goal: 'g187', mode: 'review', door: 'answer', ref: 'g187' }),
+    '2657': task('Read the code and plan goal g187', { goal: 'g187', door: 'answer', ref: 'g187' }),
     '2658': task('add dark mode', { name: 'dark-mode' }),
     '2659': task('You check the findings of a code review…', { reviewOf: '2653' }),
-    '2660': task('Re-check fix #2653 of task #2651: Film workers end.'),
+    '2660': task("Close what goal g187's check found open: the README", { goal: 'g187', door: 'goal-gap', ref: 'g187' }),
   },
 };
 
@@ -78,7 +78,7 @@ describe('what a piece of work is called', () => {
     const ghost = 'Fix the root cause of ghost workers that read "working" for ever';
     expect(['2652', '2653', '2654', '2655', '2656', '2657', '2659', '2660'].map((id) => titleOf(id, AT))).toEqual([
       `Review · ${film}`, `Fix review notes · ${film}`, `Update from main · ${ghost}`, `Resolve merge · ${ghost}`,
-      `Check it is done · ${ghost}`, `Plan · ${ghost}`, `Review · ${film}`, `Re-check · ${film}`,
+      `Check it is done · ${ghost}`, `Plan · ${ghost}`, `Review · ${film}`, `Close what is left · ${ghost}`,
     ]);
   });
 
@@ -87,8 +87,10 @@ describe('what a piece of work is called', () => {
       '2680': task(`${LAND_WORDS} (goal g187): \`git merge main\` into its branch.`, { goal: 'g187', door: 'typed' }),
       '2681': task(`${FIX_WORDS}: a.ts conflicts.`, { goal: 'g187' }),
       '2682': task('Fix PR #125 so it can merge. GitHub found on commit 3c8c3545', { door: 'delegated' }),
+      '2683': task('Fix what the review of task #2651 found. Blockers:\n- one', { door: 'typed' }),
+      '2684': task('Read the code and plan goal g187', { goal: 'g187' }),
     } };
-    expect(['2680', '2681', '2682'].map((id) => titleOf(id, typed))).toEqual([`${LAND_WORDS}: \`git merge main\` into its branch`, `${FIX_WORDS}: a.ts conflicts`, 'Fix PR #125 so it can merge']);
+    expect(['2680', '2681', '2682', '2683', '2684'].map((id) => titleOf(id, typed))).toEqual([`${LAND_WORDS}: \`git merge main\` into its branch`, `${FIX_WORDS}: a.ts conflicts`, 'Fix PR #125 so it can merge', 'Fix what the review of task #2651 found', 'Read the code and plan goal g187']);
   });
 
   // Briefy's own review rows carry a name it wrote (`harness/review-name.ts`, g214): an id in it, so it is titled here.
@@ -96,8 +98,8 @@ describe('what a piece of work is called', () => {
   // fixes `Review · …`.
   it('calls a fix a fix though it is linked as a review is, and a fix of a pull request by the work its link names', () => {
     const linked: Titles = { ...AT, tasks: { ...AT.tasks,
-      '2670': task('Fix what the review of task #2651 found. Blockers:\n- one', { reviewOf: '2652' }),
-      '2671': task('Fix what still stands after fix #2670 of task #2651: its re-check proved these', { reviewOf: '2670' }),
+      '2670': task('Fix what the review of task #2651 found. Blockers:\n- one', { reviewOf: '2652', door: 'review', ref: '2651' }),
+      '2671': task('Fix what still stands after fix #2670 of task #2651: its re-check proved these', { reviewOf: '2670', door: 'review', ref: '2651' }),
       '2672': task('Fix PR #125 so it can merge. GitHub found on commit 3c8c3545:\n- CI check `near` failed', { reviewOf: '2651', door: 'pr-fix' }),
       '2673': task('Fix PR #9 (a title) on its own branch, as a teammate asked: "please"', { reviewOf: 'pr:9', door: 'pr-review' }),
     } };
@@ -120,7 +122,7 @@ describe('what a piece of work is called', () => {
   // The owner, 2026-10-29: "we are no more using term goal … briefy is still using it" — an older goal's planning is never
   // replayed, so its ask was never heard and the chat read `goal g165 failed`.
   it('titles an older goal whose ask was never heard by its first own task, never by Briefy’s work on it', () => {
-    const old: Titles = { goals: undefined, tasks: { '3001': task('Read the code and plan goal g165', { goal: 'g165' }), '3003': task('Say the queue’s red in words. More.', { goal: 'g165' }), '3002': task('One task. Keep the board row live (root-cause:ab12cd34).', { goal: 'g165' }) } };
+    const old: Titles = { goals: undefined, tasks: { '3001': task('Read the code and plan goal g165', { goal: 'g165', door: 'answer', ref: 'g165' }), '3003': task('Say the queue’s red in words. More.', { goal: 'g165' }), '3002': task('One task. Keep the board row live (root-cause:ab12cd34).', { goal: 'g165' }) } };
     expect([titleOf('g165', old), titledText('✕ goal g165 failed', (id) => titleOf(id, old)).text]).toEqual(['Keep the board row live', '✕ Keep the board row live failed']);
   });
 
@@ -229,7 +231,7 @@ describe('what a piece of work is called', () => {
       };
       file('1', `${long}. More.\nConstraint: none`);
       file('2', 'One task. Film workers end (root-cause:dd023afa). More.\nDone when: it ends');
-      file('3', 'Fix what the review of task #1 found. Blockers:\n- one');
+      file('3', 'Fix what the review of task #1 found. Blockers:\n- one', {}, { kind: 'review', ref: '1' });
       file('4', 'Tighten it.\nMore.', { name: 'Tighten retry handling', goalId: 'g99' });
       file('5', 'Read the code and plan goal g99', { goalId: 'g99' });
       file('6', 'Say the queue in words. More.\nDetail', { goalId: 'g98' });
@@ -239,7 +241,7 @@ describe('what a piece of work is called', () => {
       if (!review.ok) throw review.error;
       const [tasks, goals] = [store.tasks(), store.goals()];
       if (!tasks.ok || !goals.ok) throw new Error('the board was not read');
-      const whole: Titles = { tasks: Object.fromEntries(tasks.value.map((t) => [t.id, { brief: t.brief, name: t.name, reviewOf: t.reviewOf, goal: t.goalId ?? '', ...(t.origin === undefined ? {} : { door: t.origin.kind }) }])), goals: Object.fromEntries(goals.value.map((g) => [g.id, g.line])) };
+      const whole: Titles = { tasks: Object.fromEntries(tasks.value.map((t) => [t.id, { brief: t.brief, name: t.name, reviewOf: t.reviewOf, goal: t.goalId ?? '', mode: t.mode, ...(t.origin === undefined ? {} : { origin: t.origin }) }])), goals: Object.fromEntries(goals.value.map((g) => [g.id, g.line])) };
       const reads: string[] = [];
       const fields: string[] = [];
       const listed = (row: TaskRow): TaskRow => new Proxy(row, { get: (kept, field): unknown => { fields.push(`${kept.id} ${String(field)}`); return Reflect.get(kept, field); } });

@@ -19,6 +19,20 @@ describe('a recording read as a document (T7)', () => {
     expect(doc.lines()).toEqual(['List', 'New item Add']);
   });
 
+  it('keeps a header, footer or aside of the content’s own, and leaves the page’s out', () => {
+    let id = 0;
+    const node = (tag: string, ...children: unknown[]): unknown => el((id += 1), tag, {}, children);
+    const said = (tag: string, words: string): unknown => node(tag, text((id += 1), words));
+    const linesOf = (...body: unknown[]): readonly string[] => {
+      const doc = createDoc();
+      doc.apply({ type: 2, timestamp: 0, data: { node: { type: 0, id: 0, childNodes: [node('html', node('body', ...body))] } } });
+      return doc.lines();
+    };
+    const page = [said('header', 'Site'), said('aside', 'Sidebar')];
+    const content = (tag: string): unknown => node(tag, said('header', 'By Ada'), said('nav', 'Contents'), said('p', 'The text'), said('aside', 'A note'), said('footer', 'Sources'));
+    for (const tag of ['article', 'main', 'section']) expect(linesOf(...page, content(tag), said('footer', 'Terms')), tag).toEqual(['By Ada', 'The text', 'A note', 'Sources']);
+  });
+
   it('names an element as the mirror would — its role, its label, its place — by the id the recorder gave it', () => {
     const doc = loaded();
     expect(doc.element(ID.add)).toEqual({ tag: 'button', role: 'button', name: 'Add', path: '#panel-home>button' });

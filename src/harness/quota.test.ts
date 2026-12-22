@@ -11,8 +11,7 @@ import { UNREACHABLE } from '../providers/retry.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
 import { createSemaphore } from '../core/semaphore.js';
 import { createGate } from './gate.js';
-import { createQuota, quotaWaiting, retryQuota } from './quota.js';
-import { NATIVE_REFUSED, usageUntil } from '../core/words.js';
+import { createQuota, quotaWaiting, retryQuota, type Failed } from './quota.js';
 
 const adapter: WorkerAdapter = { capability: capabilityNamed('codex', 'plan'), spawn: vi.fn() };
 
@@ -27,9 +26,9 @@ const spending = (input: number) => {
 
 const ID = adapter.capability.id;
 const HOUR = 3_600_000;
-/** The last words of a turn a plan's own CLI ended at the plan's limit. Its time is read nowhere: its reading, said just
- *  before, names the reset. */
+/** The last words of a turn a plan's own CLI ended at the plan's limit: read by nobody. */
 const PLAN_LIMIT = "You've hit your session limit · resets 1:54pm (Asia/Calcutta)";
+const SHUT: Failed = { error: PLAN_LIMIT, cause: { kind: 'limit', resetsAt: null } };
 /** The vendor's own word on one window of the adapter's plan. */
 const reading = (status: 'rejected' | 'allowed', resetsAt: number | null, window = 'five_hour') => ({ type: 'worker.quota', adapter: ID, status, utilization: null, resetsAt, window }) as const;
 
@@ -100,8 +99,8 @@ describe('the reason a task starts on an adapter', () => {
   // not a quota): holding the route would pause each task on a "refused more usage" card (`login-refused.ts`).
   it('leaves model capacity and a dropped connection out of adapter quota while still holding actual rate limits', () => {
     const { quota } = spending(0);
-    for (const error of ['Selected model is at capacity. Please try a different model.', '529 overloaded', '{"type":"overloaded_error","message":"Overloaded"}', UNREACHABLE, 'stream disconnected before completion: websocket closed by server before response.completed']) {
-      expect(quota.refused('codex', error)).toBe(false);
+    for (const failed of [{ error: 'the model has no room', cause: { kind: 'capacity' } }, { error: UNREACHABLE, cause: { kind: 'offline' } }, { error: 'stream closed' }] as const) {
+      expect(quota.refused('codex', failed)).toBe(false);
       expect(quota.backoff(['codex']).line).toBe('');
       expect(quota.load('codex')).toBe(0);
     }
@@ -109,19 +108,19 @@ describe('the reason a task starts on an adapter', () => {
 
   // A failed task's words once held its route: a test that expected a 429, or docs about usage limits, paused the task
   // as a refusal and backed the adapter off.
-  it('holds no route for what a failure says: only the vendor’s own signal, or a plan’s own limit line, is a refusal', () => {
+  it('holds no route for what a failure says: only the vendor’s own signal is a refusal', () => {
     const { quota, bus } = spending(0);
-    const said = ['the check failed: expected status 429 but received 200 in api.test.ts', 'tests failed: rate limiting middleware does not reject the 6th request', 'could not finish: the docs page on usage limits is missing a heading', '429 rate limited', 'Too Many Requests', 'quota exceeded for project', 'worker returned no report or checkpoint'];
+    const said = ['the check failed: expected status 429 but received 200 in api.test.ts', 'tests failed: rate limiting middleware does not reject the 6th request', 'could not finish: the docs page on usage limits is missing a heading', '429 rate limited', 'Too Many Requests', 'quota exceeded for project', PLAN_LIMIT, 'worker returned no report or checkpoint'];
     for (const error of said) {
-      expect([error, quota.refused('codex', error), quota.backoff(['codex']).ms, quota.load('codex')]).toEqual([error, false, 0, 0]);
+      expect([error, quota.refused('codex', { error }), quota.backoff(['codex']).ms, quota.load('codex')]).toEqual([error, false, 0, 0]);
     }
     // The API's own 429, as its adapter heard it (`workers/adapter.ts rateLimited`): the failure it ended is a refusal.
     bus.emit({ type: 'worker.quota', adapter: 'codex', status: 'rejected', utilization: null, resetsAt: null, window: 'rate limit' });
-    expect(quota.refused('codex', 'the request failed')).toBe(true);
+    expect(quota.refused('codex', { error: 'the request failed' })).toBe(true);
     expect(quota.backoff(['codex']).line).toContain('quota: waiting');
     // …until the vendor says it answers again.
     bus.emit({ type: 'worker.quota', adapter: 'codex', status: 'allowed', utilization: null, resetsAt: null, window: 'rate limit' });
-    expect([quota.refused('codex', '429 rate limited'), quota.backoff(['codex']).ms]).toEqual([false, 0]);
+    expect([quota.refused('codex', { error: '429 rate limited' }), quota.backoff(['codex']).ms]).toEqual([false, 0]);
   });
 });
 
@@ -131,21 +130,21 @@ it('waits out each reported usage cap and keeps the vendor’s named reset on th
   const reset = new Date(2026, 10, 2, 13, 54).getTime();
   const stores: ReturnType<typeof spending>['store'][] = [];
   try {
-    for (const [message, until, heard] of [
-      ['Codex says included usage is unavailable. Check ChatGPT Settings → Usage and wait for its reset, then retry. Briefy has not switched to a key or another login.', start + 15_000, null],
-      ["You've hit your usage limit. … try again at Nov 2nd, 2026 1:54 PM", reset, null],
-      [PLAN_LIMIT, reset, reading('rejected', reset)],
+    for (const [cause, until, heard] of [
+      [{ kind: 'limit' }, start + 15_000, null],
+      [{ kind: 'limit', resetsAt: reset }, reset, null],
+      [{ kind: 'limit', resetsAt: null }, reset, reading('rejected', reset)],
     ] as const) {
       vi.setSystemTime(start);
       const { quota, bus, store } = spending(0);
       stores.push(store);
       const gate = createGate({ store, bus, quota, repo: '', slots: createSemaphore({ all: () => 1, here: () => 1 }), limits: () => DEFAULT_LIMITS, holds: () => 1, assign: { rank: () => [] } });
-      const run = vi.fn<() => Promise<string | null>>().mockImplementationOnce(() => {
+      const run = vi.fn<() => Promise<Failed | null>>().mockImplementationOnce(() => {
         if (heard !== null) bus.emit(heard);
-        return Promise.resolve(message);
+        return Promise.resolve({ error: 'the turn failed', cause });
       }).mockResolvedValue(null);
       store.ensureTask('usage', 'wait for usage', 'investigate');
-      const pending = retryQuota(quota, 'codex', { run, error: (error) => error, wait: () => gate.waitOutQuota('usage', ['codex']), stopped: () => false });
+      const pending = retryQuota(quota, 'codex', { run, failed: (failed) => failed, wait: () => gate.waitOutQuota('usage', ['codex']), stopped: () => false });
       await vi.advanceTimersByTimeAsync(0);
       const held = quota.backoff(['codex']);
       expect(held.ms).toBe(until - start);
@@ -179,8 +178,8 @@ it('keeps a named weekly reset across an undated refusal, and a queued start wai
   const { quota, bus, store } = spending(0);
   try {
     const gate = createGate({ store, bus, quota, repo: '', slots: createSemaphore({ all: () => 1, here: () => 1 }), limits: () => DEFAULT_LIMITS, holds: () => 1, assign: { rank: () => [] } });
-    expect(quota.refused('codex', usageUntil(reset))).toBe(true);
-    expect(quota.refused('codex', NATIVE_REFUSED.usage)).toBe(true);
+    expect(quota.refused('codex', { error: 'shut', cause: { kind: 'limit', resetsAt: reset } })).toBe(true);
+    expect(quota.refused('codex', { error: 'shut', cause: { kind: 'limit', resetsAt: null } })).toBe(true);
     expect(quota.backoff(['codex'])).toMatchObject({ ms: reset - start, reset });
     store.ensureTask('queued', 'queued behind the week', 'investigate');
     let starts = 0;
@@ -201,37 +200,23 @@ const shutFor = (ms: number) => {
   return on;
 };
 
-describe('a plan’s limit in its own CLI’s words', () => {
-  it.each([
-    PLAN_LIMIT,
-    "You've hit your 5-hour limit · resets 2:30pm (Asia/Calcutta) · progress saved",
-    "You've hit your weekly limit · resets Nov 28 at 2pm (Asia/Calcutta)",
-    "You've hit your Acme limit · resets Nov 28 at 2pm (Asia/Calcutta)",
-    "You've reached your weekly limit",
-    "You're out of usage credits · resets 2:30pm (Asia/Calcutta)",
-    "You're out of extra usage · resets 2:30pm (Asia/Calcutta)",
-  ])('holds the adapter to the reset its reading named: %s', (words) => {
+describe('a plan’s window its CLI found shut', () => {
+  it('holds the adapter to the reset its reading named', () => {
     const { quota, start } = shutFor(HOUR);
-    expect(quota.refused(ID, words)).toBe(true);
+    expect(quota.refused(ID, SHUT)).toBe(true);
     expect(quota.backoff([ID])).toMatchObject({ ms: HOUR, reset: start + HOUR });
   });
 
-  // Only buying credits, raising the cap or choosing another model ends these: held as a window they were asked for ever.
-  it.each([
-    "You're out of usage credits. Switch to another model to continue.",
-    "You've hit your monthly spend limit. Switch to another model to continue.",
-    "You've hit your channel's monthly spend limit · resets Nov 28",
-    'Your org is out of usage · contact your admin',
-    'the worker read: You’ve hit your weekly limit',
-  ])('is no window, and fails in its own words: %s', (words) => {
+  // A spend cap, or credits gone, ends by its owner's hand alone: held as a window it was asked for ever.
+  it('is no window in its words alone', () => {
     const { quota } = shutFor(HOUR);
-    expect(quota.refused(ID, words)).toBe(false);
+    expect(quota.refused(ID, { error: PLAN_LIMIT })).toBe(false);
   });
 
-  it('never borrows the reset of a window that is open', () => {
+  it.each([['of a window that is open', (start: number) => reading('allowed', start + HOUR * 24 * 6, 'seven_day'), null], ['already past', null, -HOUR]] as const)('takes no reset %s for the hold’s end', (_, open, named) => {
     const { bus, quota, start } = clocked();
-    bus.emit(reading('allowed', start + HOUR * 24 * 6, 'seven_day'));
-    expect(quota.refused(ID, PLAN_LIMIT)).toBe(true);
+    if (open !== null) bus.emit(open(start));
+    expect(quota.refused(ID, { error: PLAN_LIMIT, cause: { kind: 'limit', resetsAt: named === null ? null : start + named } })).toBe(true);
     expect(quota.backoff([ID])).toMatchObject({ ms: 15_000, reset: null });
   });
 
@@ -258,7 +243,7 @@ it('holds an API spend-limit refusal until the stated date, including plural lim
     const worker: WorkerAdapter = { capability: capabilityNamed(spec.worker, 'api'), spawn: vi.fn() };
     const quota = createQuota([worker], store.value, createBus());
     const reset = Date.parse('2026-11-01T00:00:00Z');
-    expect(quota.refused(spec.worker, 'API Error: 400 You have reached your specified API usage limits. You will regain access on 2026-11-01')).toBe(true);
+    expect(quota.refused(spec.worker, { error: 'API Error: 400 You have reached your specified API usage limits. You will regain access on 2026-11-01' })).toBe(true);
     expect(quota.load(spec.worker)).toBe(Number.POSITIVE_INFINITY);
     expect(quota.backoff([spec.worker]).ms).toBe(reset - start);
     vi.setSystemTime(new Date(reset - 1));
@@ -266,7 +251,7 @@ it('holds an API spend-limit refusal until the stated date, including plural lim
     vi.setSystemTime(new Date(reset));
     expect(quota.backoff([spec.worker]).ms).toBe(0);
     expect(quota.load(spec.worker)).not.toBe(Number.POSITIVE_INFINITY);
-    quota.refused(spec.worker, 'You have reached your specified API usage limits');
+    quota.refused(spec.worker, { error: 'You have reached your specified API usage limits' });
     expect(quota.backoff([spec.worker]).ms).toBe(Number.POSITIVE_INFINITY);
     expect(quota.backoff([spec.worker]).line).toContain('API spend limit reached');
   } finally { store.value.close(); useKeyRing(null); vi.useRealTimers(); }

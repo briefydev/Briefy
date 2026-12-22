@@ -8,9 +8,11 @@ import { taskState, type Outcomes } from './task-state.js';
 import { guardLifecycle, lifecycleSources, LIFECYCLE, type LifecyclePatch } from '../core/lifecycle.js';
 import type { TaskCount } from './task-counts.js';
 import { jobFields, shortJobWriter, type JobFields, type ShortJobFiling, type ShortJobRequest } from './short-jobs.js';
+import { mustPassOn, type WithMustPass } from './must-pass.js';
+import { UNNAMED, type WithUnnamed } from './usage-asked.js';
 import { originIn, originWriter, selectWithOrigin, type Origin } from './work-origin.js';
 
-export type TaskRow = RowHead &
+export type TaskRow = RowHead & WithMustPass & WithUnnamed &
   RowWork & JobFields & {
   readonly brief: string;
   /** Bounded listing metadata; full fields remain available through the row's indexed hydration. */
@@ -107,7 +109,7 @@ export type TaskRow = RowHead &
 };
 
 /** The brief is patchable: a task that waited for another starts with its predecessors' results in it (A1). */
-export type TaskPatch = Partial<Omit<TaskRow, 'id' | 'at' | 'updatedAt' | 'briefTitle' | 'reported' | 'mergedAt' | keyof JobFields>> & LifecyclePatch & { readonly expectedOwnerRevision?: number; readonly expectedOwnerToken?: string };
+export type TaskPatch = Partial<Omit<TaskRow, 'id' | 'at' | 'updatedAt' | 'briefTitle' | 'reported' | 'mergedAt' | 'mustPass' | keyof JobFields>> & LifecyclePatch & { readonly expectedOwnerRevision?: number; readonly expectedOwnerToken?: string };
 
 /** The most rows one page of a repo's tasks holds: one `board.list` answer holds the daemon for this many, never 10,000. */
 const TASK_PAGE_MAX = 500;
@@ -121,7 +123,7 @@ type RowListener = (id: string, row: TaskRow | null, patch: TaskPatch) => void;
 export type TaskStore = {
   /** Files a task under the next short id ("1", "2", …) with where it came from, and returns the id: the door every
    *  filing takes (`test-policy.test.ts`). */
-  addTaskFrom(origin: Origin, brief: string, mode: string, job?: { readonly request?: ShortJobRequest | undefined; readonly replaces?: string | undefined }): Result<string, Error>;
+  addTaskFrom(origin: Origin, brief: string, mode: string, job?: { readonly request?: ShortJobRequest | undefined; readonly replaces?: string | undefined; readonly mustPass?: readonly string[] | undefined }): Result<string, Error>;
   /** The same row with no origin kept, as an older Briefy filed it: for tests and their fixtures alone. */
   addTask(brief: string, mode: string, request?: ShortJobRequest, replaces?: string): Result<string, Error>;
   /** Files short jobs that are parts of one request (a review's batch) in one transaction: every row, or none. */
@@ -365,7 +367,7 @@ export const taskStore = (db: Db, ownerKey?: () => void): TaskStore & {
   // handed that id back as its own: 38–59 of 120 ids handed out twice, three processes adding 40 each.
   const insertNext = shortJobWriter(db);
   const selectTasks = db.prepare('SELECT rowid AS rid, id FROM tasks ORDER BY at ASC, rowid ASC');
-  const selectTask = db.prepare(`${selectWithOrigin(db, 'task')} WHERE w.id = ?`), origins = originWriter(db);
+  const selectTask = db.prepare(`${selectWithOrigin(db, 'task', UNNAMED)} WHERE w.id = ?`), origins = originWriter(db), mustPass = mustPassOn(db);
   // The merge clock changes only on a state transition, in the same write and row news as the state.
   // Other columns are COALESCEd, so one statement serves every partial update without building SQL from keys.
   const updateTask = db.prepare(
@@ -374,11 +376,11 @@ export const taskStore = (db: Db, ownerKey?: () => void): TaskStore & {
   const read = (id: string): TaskRow => {
     const row = selectTask.get(id);
     if (row === undefined) throw new Error(`no task #${id}`);
-    return taskRow(row);
+    return mustPass.on(taskRow(row));
   };
   const find = (id: string): TaskRow | null => {
     const row = selectTask.get(id);
-    return row === undefined ? null : taskRow(row);
+    return row === undefined ? null : mustPass.on(taskRow(row));
   };
   const kept = taskState(db, read);
   for (const row of selectTasks.all()) {
@@ -393,7 +395,7 @@ export const taskStore = (db: Db, ownerKey?: () => void): TaskStore & {
     afterCommit(db, () => {
       const row = selectTask.get(id);
       if (row === undefined) return;
-      const now = taskRow(row);
+      const now = mustPass.on(taskRow(row));
       kept.put(now, Number(row['rid']));
       told(id, now, patch);
     });
@@ -426,7 +428,7 @@ export const taskStore = (db: Db, ownerKey?: () => void): TaskStore & {
   };
   // The row and its origin are one write; listeners hear the row once it is committed.
   const filed = (origin: Origin | undefined, brief: string, mode: string, job: Parameters<TaskStore['addTaskFrom']>[3] = {}): string => {
-    const id = transact(db, () => { const made = insertNext(brief, mode, job.request, job.replaces); origins.keep('task', made, origin); return made; });
+    const id = transact(db, () => { const made = insertNext(brief, mode, job.request, job.replaces); origins.keep('task', made, origin); mustPass.keep(made, job.mustPass); return made; });
     for (const row of [id, job.replaces]) if (row !== undefined) refresh(row);
     return id;
   };
@@ -449,7 +451,7 @@ export const taskStore = (db: Db, ownerKey?: () => void): TaskStore & {
     }),
     updateTask: (id, patch) => attempt(() => { write(id, patch)(); }),
     updateTaskDeferred: (id, patch) => attempt(() => write(id, patch)),
-    deleteTask: (id) => attempt(() => { if (Number(deleteTask.run(id).changes) > 0) { origins.forget('task', id); removed(id); } }),
+    deleteTask: (id) => attempt(() => { if (Number(deleteTask.run(id).changes) > 0) { origins.forget('task', id); mustPass.forget(id); removed(id); } }),
     tasks: () => attempt(kept.tasks),
     taskOutcomes: (repo) => attempt(() => kept.outcomes(repo)),
     task: (id) => attempt(() => find(id)),

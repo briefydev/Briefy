@@ -262,6 +262,11 @@ describe('a ceiling: typed, kept as the rule that sets it', () => {
     expect(press({ at: { ...TASKS_HERE, input: '' }, key: { return: true } })).toEqual([settled({ ...TASKS_HERE, input: null })]);
   });
 
+  it('says where the default count comes from, which is this machine and no fixed number', () => {
+    expect(dialogText(SETTINGS_DEMO, rowAt('work', 'here'))).toContain('Default: the limit for all projects · applies when the next task starts');
+    expect(dialogText(SETTINGS_DEMO, rowAt('work', 'workers'))).toContain('Default: what this machine can hold · applies when the next task starts');
+  });
+
   it('every count and ceiling a row takes is kept as a setting, with no sentence to read', () => {
     expect(typedKeeps(['here', 'workers'])).toEqual([{ setting: { here: 4 }, here: true }, { setting: { workers: 4 }, here: false }]);
     expect(typedKeeps(['goal', 'day'])).toEqual([{ setting: { goalUsd: 8 }, here: false }, { setting: { dayUsd: 8 }, here: false }]);

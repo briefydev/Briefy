@@ -7,6 +7,7 @@ import { FINAL_MESSAGE_RULE } from '../core/worker-instructions.js';
 import { CAPPED, costUsd, roundRoom } from '../providers/models.js';
 import { givenBack, HAS_THE_MODEL, modelTurn, WAITS_FOR_MODEL } from '../providers/model-turns.js';
 import { asLines } from './render.js';
+import { withCause, withFault, type Cause, type Fault } from '../core/fault.js';
 import { addUsage, type ChatMessage, type ChatRequest, EMPTY_USAGE, type Finish, type Provider, type Reading, type ReplayBlock, type StreamEvent, type ToolCall, type Usage } from '../providers/types.js';
 import { rateLimited, type AdapterId, type Capability, type SpawnOptions, type WorkerAdapter, type WorkerEvent, type SendOptions } from './adapter.js';
 import { callRawTool, RAW_TOOLS, REPORT_TOOL } from './raw-tools.js';
@@ -57,7 +58,7 @@ const TASK_TOOLS = RAW_TOOLS.map((t) => t.spec);
 const TOOLS = [...TASK_TOOLS, REPORT_TOOL];
 const toolsOf = (report: ReportContext | undefined) => report === undefined ? TOOLS : TASK_TOOLS;
 
-type Round = { readonly text: string; readonly calls: readonly ToolCall[]; readonly usage: Usage; readonly reading: Reading | null; readonly replay: readonly ReplayBlock[] | undefined; readonly error: string | null; /** The status the API answered the failed round with, where it answered. */ readonly status?: number | undefined; readonly invocationId: string | null; readonly usageKnown: boolean; readonly finish: Finish; readonly cap: number };
+type Round = { readonly text: string; readonly calls: readonly ToolCall[]; readonly usage: Usage; readonly reading: Reading | null; readonly replay: readonly ReplayBlock[] | undefined; readonly error: string | null; /** The status the API answered the failed round with, where it answered. */ readonly status?: number | undefined; readonly fault?: Fault | undefined; readonly cause?: Cause | undefined; readonly invocationId: string | null; readonly usageKnown: boolean; readonly finish: Finish; readonly cap: number };
 
 /** **What a round streams before it ends** (the owner, 2026-10-23: an API worker's words showed only once its round was
  *  over): its words as they come, the call it is writing (`calling.ts`), its thought opening and closing, and what its
@@ -102,7 +103,7 @@ async function* round(provider: Provider, model: string, { shown, signal, report
   let usage = EMPTY_USAGE, usageKnown = false;
   let reading: Reading | null = null;
   let replay: readonly ReplayBlock[] | undefined;
-  let error: string | null = null, status: number | undefined, finish: Finish = 'unknown';
+  let error: string | null = null, status: number | undefined, finish: Finish = 'unknown', fault: Fault | undefined, ended: Cause | undefined;
   const request = requestOf(model, provider, { shown, report });
   let invocationId: string | null = null;
   try {
@@ -116,12 +117,12 @@ async function* round(provider: Provider, model: string, { shown, signal, report
       // Not `({ usage, reading = null, replay } = ev)`: bun 1.4.2 loses a target after a default in a closure and threw
       // "replay is not defined" (reproduced alone, 2026-10-03).
       else if (ev.type === 'done') { [usage, reading, replay, finish] = [ev.usage, ev.reading ?? null, ev.replay, ev.finish]; usageKnown = ev.usageKnown !== false; }
-      else if (ev.type === 'error') [error, status] = [ev.message, ev.status];
+      else if (ev.type === 'error') [error, status, fault, ended] = [ev.message, ev.status, ev.fault, ev.cause];
     }
   } catch (cause: unknown) {
     error = cause instanceof Error ? cause.message : String(cause);
   }
-  return { text, calls, usage, reading, replay, error, status, invocationId, usageKnown, finish, cap: capSent(request, provider) };
+  return { text, calls, usage, reading, replay, error, status, fault, cause: ended, invocationId, usageKnown, finish, cap: capSent(request, provider) };
 }
 
 /** **The context is the one the provider measured** (`Reading`), never re-added here: each vendor counts its cache
@@ -163,7 +164,7 @@ async function* leg({ spec, provider, o, history }: Session, signal: AbortSignal
     total = addUsage(total, r.usage);
     if (r.error !== null) {
       yield* rateLimited(r.status);
-      yield { type: 'error', message: r.error };
+      yield { type: 'error', message: r.error, ...withFault(r.fault), ...withCause(r.cause) };
       return;
     }
     if (!r.usageKnown) { yield { type: 'error', message: 'worker usage totals are unknown; its spend reservation remains held' }; return; }

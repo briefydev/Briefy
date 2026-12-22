@@ -10,7 +10,7 @@
 // The event log uses that shared transaction helper too: its own count excludes the former three direct
 // BEGIN/COMMIT/ROLLBACK calls, which are counted once in memory/db.ts.
 // Native usage receipts, immutable turn attribution, checkpoint and ledger delta likewise commit in that
-// transaction: splitting those writes would allow replay to double-charge after a crash. Their 18 statement
+// transaction: splitting those writes would allow replay to double-charge after a crash. Their 17 statement
 // call sites are accounted in native-usage; the two existing ledger calls moved from store to store-usage.
 // Request intake adds one receipt readback inside its existing transaction before dispatch;
 // it detects trigger-altered words and rolls back the admission before any work can start.
@@ -30,6 +30,8 @@
 // in one transaction so the two agree; v65 indexes what they search (the ledger by task), as it does `requestTasks`.
 // A claim the ledger settles (v66) reads its leg's rows by dispatch in store-usage, and closes, settled or as unknown,
 // in spend-reservations, which reads the unknown claims every balance counts inside the reservation's own transaction.
+// A ledger row whose vendor named no model keeps the one it was asked for with one write beside the row's own, in
+// usage-asked; one delete there drops it where a native turn was moved to another model.
 // This preserves atomicity, not a measured latency bound or permission for unrelated synchronous calls.
 //
 // What a file reaches is its imports, followed from `daemon.ts` (`test-near.ts importersOf`, read the other way): a

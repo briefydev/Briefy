@@ -17,7 +17,7 @@ import { says } from './goal-waits.js';
 import { TERMINAL } from './landing.js';
 import { pausedOutcome } from './legs.js';
 import { workNamed } from './review-name.js';
-import { answerLine } from './worker-answer.js';
+import { answerJob } from './worker-answer.js';
 import { goalHeld, ownerPaused, pausedByOwner } from './park.js';
 import { rowSaved } from './task-row.js';
 
@@ -143,14 +143,13 @@ export const createOwnerPause = (o: OwnerPauseOptions): OwnerPause => {
 };
 
 /** **`/kill gN`**: the goal dropped, and every live task of it asked to stop — and the worker it asked to plan or judge
- *  it, named for it (`worker-answer.ts answerLine`), which is not one of its tasks (5a's list, 2026-10-27: it was left
+ *  it (`worker-answer.ts answerJob`), which is not one of its tasks (5a's list, 2026-10-27: it was left
  *  running). Out of `goals.ts`, which sat at its line cap. */
 export const killGoal = (o: Pick<OwnerPauseOptions, 'bus' | 'rowOf' | 'rowsOf'> & { readonly store: Pick<Store, 'updateGoal' | 'tasks'>; readonly tasks: { readonly kill: (taskId: string) => Result<string, string> }; readonly stateOf: (row: TaskRow) => string }, goalId: string): Result<string, string> => {
   const g = o.rowOf(goalId);
   if (g === null) return err(`no goal ${goalId}`);
   if (WORK_OVER.has(g.state)) return err(`${workNamed(goalId, g.line)} is already ${g.state}; nothing to stop`);
-  const asks = new Set([answerLine('investigate', goalId), answerLine('review', goalId)]);
-  const live = [...o.rowsOf(goalId), ...taskRows(o.store).filter((r) => asks.has(r.brief))].filter((r) => !TERMINAL.has(o.stateOf(r)));
+  const live = [...o.rowsOf(goalId), ...taskRows(o.store).filter((r) => r.goalId === goalId && answerJob(r))].filter((r) => !TERMINAL.has(o.stateOf(r)));
   const stopped = live.map((r) => o.tasks.kill(r.id)).filter((r) => r.ok).length;
   if (!rowSaved(o.bus, goalId, o.store.updateGoal(goalId, { state: 'dropped', fromStates: ['planning', 'awaiting', 'running', 'dropped'], summary: `stopped by you: ${String(stopped)} of ${String(live.length)} live tasks asked to stop` }))) return err('could not save stopped state');
   o.bus.emit({ type: 'goal.dropped', goalId, reason: 'stopped by you' });

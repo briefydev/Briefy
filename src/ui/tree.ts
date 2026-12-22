@@ -9,6 +9,7 @@ import type { Spend } from './paint/units.js';
 import type { BoardRow } from '../core/rpc.js';
 import { doneState, heldOf, livePatch, loadedOf, meterGauge, meterPatch, replaceTask, reviewPatch, slotsPatch, taskPatch, taskTable, toolOf, unreadPatch } from './tree-board.js';
 import { estimateAfter, tokensOf } from './tree-spend.js';
+import { usageModel } from './worker-model.js';
 
 type WorkerState = 'working' | 'waiting' | 'rotated' | 'done' | 'failed';
 /** **`paused` is its own word** (2026-09-22 drive, row 3). It was folded into `queued` here, on the reading that
@@ -38,8 +39,10 @@ export type WorkerNode = {
   readonly burn: readonly number[];
   readonly costUsd: number;
   readonly lastTool: string;
-  /** The model the vendor says served the last turn ('' until known). */
+  /** The model the vendor says served the last turn, else the one it was asked for ('' until known); drawn through `worker-model.ts modelOf`. */
   readonly model: string;
+  /** Its last answer came back with no model named, so `model` is only what it was asked for. */
+  readonly unnamed?: boolean;
   /** The model a live switch asked for until a turn is served on it, while the calls from before it finish; '' or absent otherwise. */
   readonly switching?: string;
   /** The model Briefy assigned it live (`task.started`, a rotation, a live switch); absent on a restored row, whose model is the assignment. */
@@ -83,7 +86,7 @@ export type TaskNode = Readonly<Partial<Pick<BoardRow, 'report' | 'change' | 're
   /** Where finished work waits: the ready row names the branch you /merge (R29). */
   readonly branch: string;
   /** The task this one reviewed, when it is a review: finished, it is not work waiting to be taken. */
-  readonly reviewOf: string | null; /** The door it was filed through, as its board row says; absent where none was kept. */ readonly door?: string;
+  readonly reviewOf: string | null; /** The door it was filed through and what for, as its board row says; absent where none was kept. */ readonly origin?: { readonly kind: string; readonly ref: string };
   /** The mode it was filed in, named by whoever knew it (17.6). `plan` is the one the rail draws differently:
    *  a task that runs and writes nothing wears `▸`, not `●` in the plan ink (31.3). '' until it is known. */
   readonly mode: string;
@@ -234,8 +237,8 @@ const HELD_TYPES: ReadonlySet<string> = new Set(['worker.parked', 'worker.resumi
 const NOW_CHARS = 60;
 /** How `clip` ends a text it cut (`markdown.ts`). */
 const CUT = '…';
-/** The mode the line compiled to, when the event carried one: exact optional types want an absent key. */
-const modeOf = (compiled: Extract<Stamped, { type: 'task.created' }>['compiled']): { readonly mode?: string } => (compiled === null ? {} : { mode: compiled.mode });
+/** The mode it was filed in or its line compiled to, when the event carried one: exact optional types want an absent key. */
+const modeOf = (e: Extract<Stamped, { type: 'task.created' }>): { readonly mode?: string } => { const mode = e.compiled?.mode ?? e.mode; return mode === undefined ? {} : { mode }; };
 
 const isTaskEvent = (e: Stamped): e is TaskEvent => TASK_TYPES.has(e.type);
 const isWorkerEvent = (e: Stamped): e is WorkerEvent => WORKER_TYPES.has(e.type);
@@ -294,7 +297,7 @@ const started = (t: Tree, e: Extract<TaskEvent, { type: 'task.started' }>): Tree
   // One worker id once: a room at work again after its `/done` is the same terminal starting over (rooms P1b).
   const task = withTask(t, e.taskId, { state: 'running', report: null, workers: [...new Set([...(t.tasks[e.taskId]?.workers ?? []), e.workerId])], room: e.room === true || t.tasks[e.taskId]?.room === true, startedAt: e.at, paused: fromStart(t.tasks[e.taskId]?.paused, e.at), endedAt: null, loaded: loadedOf(e.rulesHash, e.cardHash), lastAction: '', dismissed: false, stage: 'worker', checks: [] });
   const replaced = before(task, e.taskId, e.workerId).reduce((acc, id) => withWorker(acc, id, { state: 'rotated' }, e.at), task);
-  return withWorker(replaced, e.workerId, { adapter: e.adapter, taskId: e.taskId, state: 'working', reason: e.reason, light: e.light, ...(e.model === undefined || e.model === null || e.model === '' ? {} : { model: e.model, assigned: e.model }) }, e.at);
+  return withWorker(replaced, e.workerId, { adapter: e.adapter, taskId: e.taskId, state: 'working', reason: e.reason, light: e.light, unnamed: false, ...(e.model === undefined || e.model === null || e.model === '' ? {} : { model: e.model, assigned: e.model }) }, e.at);
 };
 
 /** A row's wait, said on it. An alert's reason belongs on the row (§13, the parked rows) — but the boot's alert carries
@@ -343,7 +346,7 @@ const reduceMark = (t: Tree, e: MarkEvent): Tree => {
 const reduceRun = (t: Tree, e: Exclude<TaskEvent, MarkEvent>): Tree => {
   switch (e.type) {
     case 'task.created':
-      return filed(t, e.taskId, { brief: e.brief, startedAt: e.at, ...modeOf(e.compiled), ...(e.reviewOf === undefined ? {} : { reviewOf: e.reviewOf }) });
+      return filed(t, e.taskId, { brief: e.brief, startedAt: e.at, ...modeOf(e), ...(e.origin === undefined ? {} : { origin: e.origin }), ...(e.reviewOf === undefined ? {} : { reviewOf: e.reviewOf }) });
     case 'task.started':
       return started(t, e);
     case 'task.done': case 'task.failed': case 'task.paused': return ended(t, e);
@@ -355,21 +358,16 @@ const reduceRun = (t: Tree, e: Exclude<TaskEvent, MarkEvent>): Tree => {
 /** How many samples of burn a row keeps. Eight is what fits beside the gauge at any pane width. */
 const BURN_SAMPLES = 8;
 
-/** The node shows the model that served the last turn, apart from the row's assignment a resume reads (`legs-usage.ts`);
- *  after a live switch, the calls from before it finish on the old model under the switched one. */
-const usageModel = (w: WorkerNode | undefined, served: string | null): Pick<WorkerNode, 'model' | 'switching'> =>
-  served === null || !['', served].includes(w?.switching ?? '') ? { model: w?.model ?? '', switching: w?.switching ?? '' } : { model: served, switching: '' };
-
 /** An effort-only switch names the model it is assigned (`task-switch.ts` emits `lease.model`), which the served one
  *  may differ from: it keeps the model it shows and any pending switch, and waits on no call. */
 const retargeted = (t: Tree, { workerId, model, effort, at }: Extract<WorkerEvent, { type: 'worker.retargeted' }>): Tree =>
-  model === (t.workers[workerId]?.assigned ?? t.workers[workerId]?.model) ? withWorker(t, workerId, { effort }, at) : withWorker(t, workerId, { model, assigned: model, effort, switching: model }, at);
+  model === (t.workers[workerId]?.assigned ?? t.workers[workerId]?.model) ? withWorker(t, workerId, { effort }, at) : withWorker(t, workerId, { model, assigned: model, effort, switching: model, unnamed: false }, at);
 
 const usage = (t: Tree, e: Extract<WorkerEvent, { type: 'worker.usage' }>): Tree => {
   const w = t.workers[e.workerId];
   const spent = e.usage.input + e.usage.output;
   const seen = { tokens: tokensOf(w, e.usage), burn: [...(w?.burn ?? []), spent].slice(-BURN_SAMPLES), contextTokens: e.contextTokens, costUsd: (w?.costUsd ?? 0) + e.costUsd, ...(e.window === undefined || e.window === null ? {} : { window: e.window }) };
-  const next = withWorker(t, e.workerId, { ...seen, ...usageModel(w, e.model), held: '' }, e.at);
+  const next = withWorker(t, e.workerId, { ...seen, ...usageModel(w, e.model, e.asked), held: '' }, e.at);
   // The worker's own spend, and the task's (row 6). Both, because both are asked: the pane's instruments are one
   // worker's gauges, and every figure keyed to the *task* — its row, its bar, its ended line — is the whole bill.
   const task = next.tasks[e.taskId];
@@ -491,7 +489,7 @@ const reduceStage = (t: Tree, e: StageEvent): Tree => {
 // a worker's own share is not a thing the row carries, so a restored worker has no price of its own and its
 // gauge draws the context it used instead — the same honest fallback a plan login gets (`units.ts spendOf`).
 /** A board row's worker, as the row says it. */
-const rowWorker = (r: BoardRow): Partial<WorkerNode> => ({ adapter: r.adapter ?? '', taskId: r.id, state: r.state === 'running' ? 'working' : r.state === 'failed' ? 'failed' : 'done', contextTokens: r.contextTokens, lastTool: toolOf(r), model: r.model ?? '', startedAt: r.at, lastAt: r.updatedAt, held: heldOf(r), ...(r.meter === undefined ? {} : { meter: r.meter, ...meterGauge(r.meter) }) });
+const rowWorker = (r: BoardRow): Partial<WorkerNode> => ({ adapter: r.adapter ?? '', taskId: r.id, state: r.state === 'running' ? 'working' : r.state === 'failed' ? 'failed' : 'done', contextTokens: r.contextTokens, lastTool: toolOf(r), model: r.model ?? '', unnamed: r.modelUnnamed === true, startedAt: r.at, lastAt: r.updatedAt, held: heldOf(r), ...(r.meter === undefined ? {} : { meter: r.meter, ...meterGauge(r.meter) }) });
 
 /** One board row into the tree: a `task.row` for a task it has not seen. */
 const restoreRow = (tree: Tree, r: BoardRow): Tree => {

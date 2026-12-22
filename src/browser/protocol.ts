@@ -303,12 +303,13 @@ export type TabContext = z.infer<typeof tabContext>;
 
 /** What the panel says. `hello` first, with its proof; `turn` is a line typed; `answer` is a card's button —
  *  the pair `clients/outbound.ts inboundAnswer` reads off a keyboard tap; `context` is "this tab", or null to
- *  let it go. */
+ *  let it go; `finished` asks for that many of the last finished tasks among the rows, from now on. */
 export const fromPanel = z.discriminatedUnion('type', [
   z.object({ type: z.literal('hello'), proof: z.string() }),
   z.object({ type: z.literal('turn'), input: z.string().min(1) }),
   z.object({ type: z.literal('answer'), questionId: z.string(), answer: z.string() }),
   z.object({ type: z.literal('context'), tabId: z.number(), context: tabContext.nullable() }),
+  z.object({ type: z.literal('finished'), rows: z.number().int().positive() }),
 ]);
 export type FromPanel = z.infer<typeof fromPanel>;
 
@@ -327,8 +328,8 @@ export const toPanel = z.discriminatedUnion('type', [
   z.object({ type: z.literal('turn'), turnId: z.string(), kind: z.string(), input: z.string() }),
   z.object({ type: z.literal('delta'), turnId: z.string(), text: z.string() }),
   z.object({ type: z.literal('done'), turnId: z.string() }),
-  /** `finished`: how many finished tasks the board has, said where `rows` holds only the last few of them. */
-  z.object({ type: z.literal('rows'), rows: z.array(panelRow), finished: z.number().optional() }),
+  /** `finished`: how many finished tasks the rows hold and how many the board has, said where that is not all. */
+  z.object({ type: z.literal('rows'), rows: z.array(panelRow), finished: z.object({ shown: z.number(), total: z.number() }).optional() }),
   errorMessage,
 ]);
 export type ToPanel = z.infer<typeof toPanel>;

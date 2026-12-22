@@ -120,9 +120,9 @@ describe('discovery around the boot', () => {
     const o = { bus: createBus(), file, log: () => undefined, probes: PROBES };
     const openai = KEYS.find((k) => k.vendor === 'openai');
     if (openai === undefined) throw new Error('OpenAI takes a key');
-    await landOne(o, { catalog: EMPTY_CATALOG, answered: [], failed: [`${openai.family}: 401 Incorrect API key provided`] });
+    await landOne(o, { catalog: EMPTY_CATALOG, answered: [], failed: [`${openai.family}: it said no`], noes: { 'openai-api': 'refused' } });
     expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({ refused: ['openai'] });
-    await landOne(o, { catalog: EMPTY_CATALOG, answered: [openai.family], failed: [] });
+    await landOne(o, { catalog: EMPTY_CATALOG, answered: [openai.family], failed: [], noes: {} });
     expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({ refused: [] });
   });
 

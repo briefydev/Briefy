@@ -208,6 +208,7 @@ const FORK = /^fork #\d+ from turn \d+/u;
 const spends = (e: Stamped, spent: Set<string>): void => {
   if (e.type === 'chat.unedited') spent.add(e.id);
   if (e.type === 'chat.unran') spent.add(`ran:${e.id}`);
+  if (e.type === 'task.reverted') spent.add(`merge:${e.taskId}`);
   if (e.type === 'repo.joined') spent.add(`row:${e.path}`);
 };
 /** **A line taken back is spent whole, wherever its events fall** (the owner, 2026-11-30): the stop the undo made may land
@@ -222,6 +223,7 @@ const spentKey = (e: Stamped): string | null => {
   if (e.type === 'chat.edited') return e.id;
   if (e.type === 'chat.ran') return `ran:${e.id}`;
   if (e.type === 'repo.left') return `row:${e.path}`;
+  if (e.type === 'task.merged') return `merge:${e.taskId}`;
   if (e.type === 'task.created' || e.type === 'files.copied') return e.line === undefined ? null : `line:${e.line.id}`;
   return e.type === 'task.failed' ? `task:${e.taskId}` : null;
 };

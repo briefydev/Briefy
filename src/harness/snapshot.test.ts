@@ -65,6 +65,15 @@ describe('an undo snapshot put back', () => {
     expect([said, lstatSync(join(dir, 'docs')).isDirectory(), readFileSync(join(dir, 'docs', 'a.md'), 'utf8')]).toEqual(['', true, 'doc']);
   });
 
+  it('puts a file back where the line left a folder, and keeps that folder once the person has added to it', async () => {
+    const turned = (dir: string) => (): void => { rmSync(join(dir, 'docs')); mkdirSync(join(dir, 'docs')); writeFileSync(join(dir, 'docs', 'a.md'), 'a'); };
+    const [undone, worked] = await Promise.all([folder(), folder()]);
+    for (const dir of [undone, worked]) writeFileSync(join(dir, 'docs'), 'one file');
+    expect([(await backAfter(undone, turned(undone))).said, readFileSync(join(undone, 'docs'), 'utf8')]).toEqual(['', 'one file']);
+    const { said } = await backAfter(worked, turned(worked), () => { writeFileSync(join(worked, 'docs', 'mine.md'), 'mine'); });
+    expect([said, readdirSync(join(worked, 'docs')).sort()]).toEqual(['kept as you changed them: docs', ['a.md', 'mine.md']]);
+  });
+
   it('sweeps a snapshot a day old at the next one, and spends one at its ^Z', async () => {
     const dir = await folder();
     writeFileSync(join(dir, 'a.txt'), 'a');

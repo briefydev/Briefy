@@ -30,7 +30,7 @@ const setup = async () => {
 const rows = (h: Awaited<ReturnType<typeof setup>>) => { const r = h.store.usage({}); if (!r.ok) throw r.error; return r.value; };
 
 type MeterFixture = Awaited<ReturnType<typeof setup>>;
-const begin = (h: MeterFixture, failed: () => void = () => undefined) => h.meter.begin(h.sink('first'), { before: nativeTokens(0), fresh: true, model: 'model-1' }, failed);
+const begin = (h: MeterFixture, failed: () => void = () => undefined) => h.meter.begin(h.sink('first'), { before: nativeTokens(0), fresh: true, askedModel: 'model-1' }, failed);
 const completed = (h: MeterFixture, status = 'completed'): void => { h.emit('turn/completed', { threadId: 'thread-1', turn: { id: 'turn-1', status } }); };
 const observationRow = (h: MeterFixture) => {
   const raw = openDb(h.path);
@@ -65,7 +65,7 @@ it('durably records pre-reply unmapped usage, then binds only the confirmed sour
 it('preserves interrupted and late usage attribution after a later turn starts', async () => {
   const h = await usedFirst();
   completed(h, 'interrupted');
-  h.meter.begin(h.sink('second'), { before: nativeTokens(100), fresh: false, model: 'model-1' }, () => undefined)('turn-2');
+  h.meter.begin(h.sink('second'), { before: nativeTokens(100), fresh: false, askedModel: 'model-1' }, () => undefined)('turn-2');
   h.usage('turn-1', 200);
   expect(rows(h)).toMatchObject([{ taskId: 'first', input: 200 }]);
   h.usage('turn-2', 300);
@@ -94,7 +94,7 @@ it('contains persistence failure and never suppresses an identical retry in memo
 it('keeps missing turns unknown across a new turn without freezing admission', async () => {
   const h = await setup();
   begin(h)('turn-1'); completed(h);
-  const facts = { before: nativeTokens(0), fresh: false, model: 'model-1' };
+  const facts = { before: nativeTokens(0), fresh: false, askedModel: 'model-1' };
   h.meter.begin(h.sink('second'), facts, () => undefined)('turn-2');
   h.emit('turn/completed', { threadId: 'thread-1', turn: { id: 'turn-2', status: 'completed' } });
   h.meter.begin(h.sink('third'), facts, () => undefined)('turn-3');
@@ -108,7 +108,7 @@ it('keeps a resumed worker’s unproven counter unknown after reopening the stor
   const reopened = freshStore(h.path), sink = sinkFor(reopened, 'codex-native-resumed', 'builder');
   const meter = nativeMeter({ id: 'thread-1', server: h.server }, '/canonical/native', sink);
   try {
-    meter.begin(sink, { before: null, fresh: false, model: 'model-1' }, () => undefined)('turn-2');
+    meter.begin(sink, { before: null, fresh: false, askedModel: 'model-1' }, () => undefined)('turn-2');
     h.usage('turn-2', 300); h.usage('turn-2', 300);
     expect(reopened.usage({})).toMatchObject({ value: [{ input: 100 }, { input: 0, cacheKnown: false }] });
     const used = usageOf(reopened, {});
@@ -192,7 +192,7 @@ it('holds a soft cut until the running turn has a usage notice or has ended, and
   await tick();
   expect(settled).toBe(2);
   completed(h);
-  h.meter.begin(h.sink('first'), { before: nativeTokens(100), fresh: false, model: 'model-1' }, () => undefined)('turn-2');
+  h.meter.begin(h.sink('first'), { before: nativeTokens(100), fresh: false, askedModel: 'model-1' }, () => undefined)('turn-2');
   waited();
   await tick();
   expect(settled).toBe(2);

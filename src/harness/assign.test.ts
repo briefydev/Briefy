@@ -145,7 +145,7 @@ const assignOf = (adapters: readonly [WorkerAdapter, ...WorkerAdapter[]], policy
 const SMALL = 'rename the export in src/harness/light.ts and its one call in src/harness/assign.ts';
 const LARGE = 'rework the placement across src/harness/assign.ts, src/harness/light.ts, src/harness/boot.ts and src/harness/tasks.ts';
 /** A spec no light worker takes under any policy: its jail has no network. */
-const OUTWARD = 'rework the placement in src/harness/assign.ts, then deploy it to staging';
+const OUTWARD = 'rework the placement in src/harness/assign.ts, then check it on https://staging.example';
 
 const taskOf = (spec: string, mode: Mode = 'implement'): AssignTask => ({ taskId: '1', mode, spec });
 

@@ -118,6 +118,10 @@ describe('a merge into your branch that conflicts', () => {
     const fix = board(r.store, '2');
     const tip = tipOf(r, branchOf(r));
     expect([fix?.brief.startsWith(`Bring your branch into this work (task #1): \`git merge main\` (at ${tipOf(r, 'main').slice(0, 12)})`), fix?.dependsOn, fix?.base, started]).toEqual([true, '["1"]', tip, [{ id: '2', from: tip }]]);
+    // What it brings in is kept beside the row: the brief's own copy is for its worker, and no reader's.
+    const origin = fix?.origin;
+    expect({ ...origin, facts: { ...origin?.facts, files: [...origin?.facts?.files ?? []].sort() } }).toEqual({ kind: 'land', ref: '1', facts: { tip: tipOf(r, 'main'), files: ['WORK.md', 'a.txt'] } });
+    r.store.updateTask('2', { brief: 'other words' });
     // Asked again while it is on its way, the same fix answers.
     expect([await refusal(r, bus), started.length]).toEqual([said, 1]);
     // Spent on this tip of yours, it is not filed again: the conflict is yours, and nothing names the fix.
@@ -152,7 +156,7 @@ describe('a merge into your branch that conflicts', () => {
     const typed = r.store.addTaskFrom({ kind: 'typed', ref: 't1' }, brief, 'implement');
     if (!typed.ok) throw typed.error;
     r.store.updateTask(typed.value, { state: 'failed', dependsOn: '["1"]' });
-    expect([(await refusal(r, bus)).split(' · ')[1]?.startsWith('task #4 brings main into it'), started.map((s) => s.id), board(r.store, '4')?.origin]).toEqual([true, ['2', '4'], { kind: 'land', ref: '1' }]);
+    expect([(await refusal(r, bus)).split(' · ')[1]?.startsWith('task #4 brings main into it'), started.map((s) => s.id), board(r.store, '4')?.origin?.kind]).toEqual([true, ['2', '4'], 'land']);
   });
 
   it('lands with its fix, which squashes as a task does: the work it was cut from is merged, if it has not moved since', async () => {

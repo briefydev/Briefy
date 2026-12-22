@@ -40,7 +40,8 @@ export const roomsOn = async (answer: string, o: { readonly checks?: readonly { 
   const { asker, bus, cards } = answering(answer);
   // The review loop with its dial off, as the daemon's says it (`review.ts unreviewed`): nothing reads the work.
   bus.subscribe((e) => {
-    if (e.type === 'task.done') bus.emit({ type: 'task.unreviewed', taskId: e.taskId, why: 'off' });
+    // A verdict on record is not asked for again, so nothing is said of it (`review.ts`).
+    if (e.type === 'task.done' && (row(e.taskId).reviewFindings ?? '') === '') bus.emit({ type: 'task.unreviewed', taskId: e.taskId, why: 'off' });
   });
   // Two models, as the `+` form offers them (`rooms.ts clis`): the stand-in says which it was started on.
   const capability = capabilityNamed(CLI, 'api', MODELS);

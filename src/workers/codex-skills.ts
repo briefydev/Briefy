@@ -21,11 +21,12 @@
 import { readdirSync } from 'node:fs';
 import { mkdir, readdir, readlink, symlink, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, join, sep } from 'node:path';
 import { log } from '../core/log.js';
 import { attempt, tryCatch } from '../core/result.js';
 import { onPath } from '../providers/cli-bins.js';
 import { codexHome } from '../providers/login-homes.js';
+import { writtenText } from './jail-written.js';
 import { textIn } from './room-home.js';
 import { laySkills, skillShares, type Laying } from './skill-links.js';
 
@@ -46,7 +47,7 @@ export const unrunnable = (cwd: string, home: string = homedir(), found: (comman
     const dirs = attempt(() => readdirSync(root));
     return (dirs.ok ? dirs.value : [])
       .map((dir) => join(root, dir, 'SKILL.md'))
-      .filter((file) => commandsOf(textIn(file) ?? '').some((c) => !found(c)));
+      .filter((file) => commandsOf((file.startsWith(`${cwd}${sep}`) ? writtenText(file) : textIn(file)) ?? '').some((c) => !found(c)));
   });
 
 /** Those skills off, as one `-c` for the room's command line; nothing where none is. */

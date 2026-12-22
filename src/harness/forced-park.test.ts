@@ -15,6 +15,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { PROGRESS } from '../core/budgets.js';
 import type { Stamped } from '../core/events.js';
 import { ok, type Result } from '../core/result.js';
+import type { Caused } from '../core/fault.js';
 import { capabilityNamed, mustBoot, NO_AUTH, reportWith } from '../evals/kit.js';
 import { SCRIPTED } from '../evals/scripted.js';
 import { ADAPTER_IDS, denialOf, PARKED_CALL, type Capability, type PermissionRequest, type SpawnOptions, type Worker, type WorkerAdapter, type WorkerEvent } from '../workers/adapter.js';
@@ -22,7 +23,7 @@ import { fixtureRepo, tempRepo, until } from '../workers/fixture.js';
 import { CHECKPOINT_PROMPT, emptyCheckpoint, type Checkpoint } from '../workers/report.js';
 import { cuttable } from '../workers/parking.js';
 import type { Booted } from './boot.js';
-import { board, FIRST_JUDGED_MS, JUDGED_MS } from './task-fixture.js';
+import { board, FIRST_JUDGED_MS, JUDGED_MS, OWN_ERRORS } from './task-fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { parseCheckpoint, pausedOutcome } from './legs.js';
 import { BY_YOU } from '../tools/types.js';
@@ -448,14 +449,14 @@ const counted = (interrupts: Interrupts, session: string, send: (s: SpawnOptions
 /** A leg that works until it is interrupted, and a checkpoint ask the vendor ends at once in `ends` — #262's words
  *  unless given others — or, given `release`, one that writes its checkpoint once released, and ends in that error
  *  only if it is interrupted first. */
-const endsAtOnce = (interrupts: Interrupts, { release, ends = EDE }: { readonly release?: Promise<void>; readonly ends?: string } = {}): WorkerAdapter =>
+const endsAtOnce = (interrupts: Interrupts, { release, ends = EDE, known = {} }: { readonly release?: Promise<void>; readonly ends?: string; readonly known?: Caused } = {}): WorkerAdapter =>
   counted(interrupts, 'session-ede', (_s, leg) =>
     async function* (input) {
       leg.sent();
       yield TOOL;
       if (input !== CHECKPOINT_PROMPT) yield await leg.until();
-      else if (release === undefined) yield { type: 'error', message: ends };
-      else yield (await Promise.race([release.then(() => null), leg.until().then(() => ({ type: 'error', message: ends }) satisfies WorkerEvent)])) ?? { type: 'output', output: emptyCheckpoint({ goal: 'g', remaining: ['written'] }) };
+      else if (release === undefined) yield { type: 'error', message: ends, ...known };
+      else yield (await Promise.race([release.then(() => null), leg.until().then(() => ({ type: 'error', message: ends, ...known }) satisfies WorkerEvent)])) ?? { type: 'output', output: emptyCheckpoint({ goal: 'g', remaining: ['written'] }) };
     });
 
 /** The call, run once its card was answered: proof.txt committed, and the call's result. */
@@ -582,12 +583,9 @@ describe('a pause the runner took (S112)', () => {
 
   // #297's re-check: an error of the checkpoint ask that is not the vendor ending a turn it was interrupted in is the
   // worker's, and the task fails with it said — never a clean pause that hides it.
-  onHost.each([
-    ['execution_failed: the process crashed', 'task.failed'],
-    ['authentication_failed: the login expired', 'task.paused'],
-  ])('keeps the checkpoint ask’s own error %s and ends only as %s', async (error, terminal) => {
+  onHost.each(OWN_ERRORS)('keeps the checkpoint ask’s own error %s and ends only as %s', async (error, terminal, known) => {
     const interrupts = { n: 0, spawns: [] };
-    const r = await runOn(endsAtOnce(interrupts, { ends: error }), await tempRepo());
+    const r = await runOn(endsAtOnce(interrupts, { ends: error, known }), await tempRepo());
     pauseIt(r);
     const outcome = await ended(r.running);
     await r.b.stop();

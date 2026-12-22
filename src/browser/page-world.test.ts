@@ -1,15 +1,19 @@
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NUMBERS } from './protocol.js';
+import { ok, type Result } from '../core/result.js';
 import type { Look } from '../drive/hands.js';
-import { attachTab, onStand, ranError, tabRead } from '../evals/browser-stand.js';
+import { attachTab, onStand, ranError, tabRead, untilMs } from '../evals/browser-stand.js';
 import { evaluate } from '../evals/browser-fixture.js';
 import { serveApp } from '../evals/app-fixture.js';
+import { boardRow } from '../evals/board-fixture.js';
 import { fixturePage } from '../evals/list-app.js';
 import { held } from '../evals/kit.js';
 import { e97Cases } from '../evals/shared/page-read/cases.js';
 import { serveFixture } from '../evals/shared/page-read/pages.js';
+import type { Client } from '../ui/client.js';
 import { onHost } from '../workers/jail-fixture.js';
+import { readPage } from './read.js';
 
 const dist = process.env['BRIEFY_TEST_EXTENSION_DIST'];
 if (dist === undefined) throw new Error('test-extension.ts must provide the extension build directory');
@@ -67,6 +71,52 @@ onHost('E97 snapshot, nav-diff and read primitives on their actual pages', async
     ['e97-nav-diff', true, 6, 6],
     ['e97-read', true, 7, 7],
   ]);
+}, 120_000);
+
+const articlePage = fixturePage('An article', `<header>Site name</header><aside>Sidebar</aside>
+<article><header><h1>On engines</h1><p>By Ada</p></header><nav>Contents</nav><p>The text.</p><aside>A note beside it.</aside><footer>Sources</footer></article>
+<footer>Terms</footer>`);
+const LONG = 'word '.repeat(5000).trim();
+const SETTLE_MS = 10_000;
+
+/** The daemon's side of a side panel: five finished tasks on the board, and nothing else. */
+const boardOfFive = (): Promise<Result<Client, string>> => {
+  const board = Array.from({ length: 5 }, (_, i) => ({ ...boardRow(i, 'done'), brief: `finished ${String(i)}` }));
+  return Promise.resolve(ok({ call: (method) => Promise.resolve(ok(method === 'board.list' ? board : {})), attach: () => undefined, onEvent: () => () => undefined, close: () => undefined }));
+};
+
+onHost('the extension reads an article whole, says what a replay left out, and shows how many finished tasks there are', async () => {
+  const groups = await onStand('page-nothing-cut', () => serveApp({ routes: { '/': articlePage }, apis: { '/long': { ms: 0, body: LONG }, '/short': { ms: 0, body: 'short' } } }), (s, chrome, f) => [
+    ['article', async () => {
+      const read = await readPage(s.link(), f.origin);
+      expect(read.ok ? read.value.lines : read.error).toEqual(['On engines', 'By Ada', 'The text.', 'A note beside it.', 'Sources']);
+      return held([['the article came with its own header, aside and footer, and without the page’s', true]]);
+    }],
+    ['replay', async () => {
+      const answered = await s.link().ask({ type: 'replay', requests: [{ url: `${f.origin}/long` }, { url: `${f.origin}/short` }] });
+      const [long, short] = answered.ok && answered.value.of === 'replay' ? answered.value.results : [];
+      expect(short).toEqual({ url: `${f.origin}/short`, status: 200, text: 'short' });
+      expect(long?.text.length).toBeLessThanOrEqual(NUMBERS.replayChars);
+      expect((long?.text.length ?? 0) + (long?.left ?? 0)).toBe(LONG.length);
+      return held([['a cut answer says how much is left, a whole one nothing', true]]);
+    }],
+    ['panel', async () => {
+      const url = `chrome-extension://${chrome.extensionId}/panel.html`;
+      await chrome.cdp.call('Target.createTarget', { url });
+      const page = await attachTab(chrome, url);
+      if (page === null) throw new Error('the panel did not open');
+      const drawn = (): Promise<unknown> => evaluate(chrome, page, `[...document.querySelectorAll('#rows .row')].map((r) => r.classList.contains('older') ? r.querySelector('.state').textContent : r.querySelector('.brief').textContent)`);
+      const settled = async (rows: number): Promise<unknown> => {
+        await untilMs(async () => { const now = await drawn(); return Array.isArray(now) && now.length === rows; }, SETTLE_MS);
+        return drawn();
+      };
+      expect(await settled(4)).toEqual(['3 of 5 finished tasks shown', 'finished 2', 'finished 3', 'finished 4']);
+      await evaluate(chrome, page, `document.querySelector('#rows .older button').click()`);
+      expect(await settled(5)).toEqual(Array.from({ length: 5 }, (_, i) => `finished ${String(i)}`));
+      return held([['the panel says 3 of 5, and one press lists the rest', true]]);
+    }],
+  ], { front: boardOfFive });
+  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['replay', true], ['panel', true]]);
 }, 120_000);
 
 const namedContentPage = fixturePage('Names from content', `<main>

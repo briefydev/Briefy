@@ -2,8 +2,9 @@
 // closed and opened again, or a daemon that went away and came back, shows what was said. A line is one of
 // three voices — what you typed, what the front replied (open while it streams), what the daemon said (a task
 // done, a card) — and a card is a line with the answers under it as buttons, until one is taken anywhere. The
-// buttons are the only thing here that speaks: through `onAnswer`, to the socket the panel holds.
-import type { PanelRow } from '../src/browser/protocol.js';
+// buttons speak through `onAnswer`, to the socket the panel holds; so does the board's own, which asks for more of the
+// finished tasks where its rows are not all of them.
+import type { ToPanel } from '../src/browser/protocol.js';
 
 export type Line = { readonly who: 'you' | 'briefy' | 'daemon'; text: string; readonly turnId?: string; open?: boolean; readonly questionId?: string; readonly options?: readonly string[]; taken?: string };
 
@@ -11,6 +12,8 @@ export type Line = { readonly who: 'you' | 'briefy' | 'daemon'; text: string; re
 const SCROLLBACK_LINES = 400;
 const KEEP = 'scrollback';
 const KEEP_DEBOUNCE_MS = 100;
+/** How many more finished tasks one press asks for. */
+const MORE_FINISHED = 20;
 
 const must = (id: string): HTMLElement => {
   const el = document.getElementById(id);
@@ -21,6 +24,11 @@ const must = (id: string): HTMLElement => {
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 const isLine = (v: unknown): v is Line => isRecord(v) && (v['who'] === 'you' || v['who'] === 'briefy' || v['who'] === 'daemon') && typeof v['text'] === 'string';
 
+type Board = Omit<Extract<ToPanel, { type: 'rows' }>, 'type'>;
+
+/** What the buttons say to the daemon: a card's answer, and how many finished tasks to list from now on. */
+type Said = { readonly onAnswer: (questionId: string, answer: string) => void; readonly onMore: (rows: number) => void };
+
 export type Lines = {
   readonly push: (line: Line) => void;
   /** The open reply of a turn, to append to; null once it is done or was never begun. */
@@ -30,12 +38,12 @@ export type Lines = {
   readonly redraw: (line: Line) => void;
   /** Every reply still open is closed — a daemon that restarted will not finish it. */
   readonly closeAll: () => void;
-  readonly rows: (rows: readonly PanelRow[]) => void;
+  readonly rows: (board: Board) => void;
   /** What the session kept, drawn again. */
   readonly restore: () => Promise<void>;
 };
 
-export const installLines = (onAnswer: (questionId: string, answer: string) => void): Lines => {
+export const installLines = ({ onAnswer, onMore }: Said): Lines => {
   const main = must('lines');
   const board = must('rows');
   const lines: Line[] = [];
@@ -105,8 +113,23 @@ export const installLines = (onAnswer: (questionId: string, answer: string) => v
     if (atBottom()) main.scrollTop = main.scrollHeight;
     keep(line);
   };
-  const rows = (list: readonly PanelRow[]): void => {
+  /** Above the finished rows, where they are not all: how many of how many, and the button for older ones. */
+  const older = ({ shown, total }: NonNullable<Board['finished']>): HTMLElement => {
+    const row = document.createElement('div');
+    row.className = 'row older';
+    const said = document.createElement('span');
+    said.className = 'state';
+    said.textContent = `${String(shown)} of ${String(total)} finished tasks shown`;
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.textContent = 'show more';
+    more.addEventListener('click', () => { onMore(shown + MORE_FINISHED); });
+    row.append(said, more);
+    return row;
+  };
+  const rows = ({ rows: list, finished }: Board): void => {
     board.replaceChildren(
+      ...(finished === undefined ? [] : [older(finished)]),
       ...list.map((r) => {
         const row = document.createElement('div');
         row.className = 'row';

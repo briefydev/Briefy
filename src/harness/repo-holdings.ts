@@ -41,6 +41,8 @@ export const heldCheckouts = (store: Pick<Store, 'tasks' | 'goals'>): readonly H
       get name() { return t.name; },
       get reviewOf() { return t.reviewOf; },
       get goal() { return t.goalId ?? ''; },
+      get mode() { return t.mode; },
+      get origin() { return t.origin; },
     }])),
     goals: Object.fromEntries((goals.ok ? goals.value : []).map((g) => [g.id, g.line])),
   };

@@ -30,7 +30,7 @@ import { realDirIn } from '../core/files.js';
 import { readPreview } from './preview.js'; import { imageHandlers } from './task-image.js';
 import { buildStamp } from './install.js';
 import { goalAsks, readyGoals } from './goal-report.js';
-import { cancelParams, STOP_NAMES_TURN, cockpitSizes, frameParams, answerParams, cardParams, dismissParams, forgetParams, frontParams, goalParams, grantParams, hunkParams, keysIn, keysParams, memoryParams, pinParams, readParams, renewUndoParams, repoPathParams, restoreParams, profileParams, reviewParams, resizeParams, rulesParams, screenParams, tailParams, taskParams, taskEventsParams, TASK_EVENT_LIMIT, timelineParams, TIMELINE_EVENTS, REPLAYED_EVENTS, tellParams, turnParams, joinParams, whyParams } from '../core/rpc.js';
+import { cancelParams, planFileParams, STOP_NAMES_TURN, cockpitSizes, frameParams, answerParams, cardParams, dismissParams, forgetParams, frontParams, goalParams, grantParams, hunkParams, keysIn, keysParams, memoryParams, pinParams, readParams, renewUndoParams, repoPathParams, restoreParams, profileParams, reviewParams, resizeParams, rulesParams, screenParams, tailParams, taskParams, taskEventsParams, TASK_EVENT_LIMIT, timelineParams, TIMELINE_EVENTS, REPLAYED_EVENTS, tellParams, turnParams, joinParams, whyParams } from '../core/rpc.js';
 import { err, mapErr, ok, type Result } from '../core/result.js';
 import { screenTail } from './screen.js';
 import type { Booted } from './boot.js';
@@ -337,12 +337,12 @@ const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]
     return p.success ? inRepo((root) => readPreview(root, p.data.path)) : Promise.resolve(err('repo.read needs {path}'));
   });
   // Which plan document the card that is up belongs to, so `^G` opens the right file (§12 phase 3).
-  handlers.set('plan.file', () => {
+  handlers.set('plan.file', taking(planFileParams, 'plan.file takes {goalId?}', (p) => {
     const goals = store.goals();
-    if (!goals.ok) return Promise.resolve(err(goals.error.message));
-    const waiting = goals.value.find((g) => g.state === 'awaiting');
-    return Promise.resolve(waiting === undefined ? err('no plan is waiting for you') : ok(planPath(waiting.id, waiting.line)));
-  });
+    if (!goals.ok) return err(goals.error.message);
+    const waiting = goals.value.find((g) => g.state === 'awaiting' && g.id === (p.goalId ?? g.id));
+    return waiting === undefined ? err('no plan is waiting for you') : ok(planPath(waiting.id, waiting.line));
+  }));
   handlers.set('rules.export', () => inRepo(async (root) => mapErr(await exportManagedSection(compileMemory(store, b.repo), root, basename(root)), (e) => e.message)));
   handlers.set('question.answer', taking(answerParams, 'question.answer needs {questionId, answer}', (p) => (asker.answer(p.questionId, p.answer, 'owner') ? ok(true) : err(closedLine(asker.closed(p.questionId))))));
   // **Why a card closed** (row 41), for a client that saw it come down with no answer of its own — `briefy say --wait`

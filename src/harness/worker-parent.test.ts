@@ -8,7 +8,7 @@ import type { Store } from '../memory/store.js';
 import { tempDir } from '../workers/fixture.js';
 import { answerLease, answerRunner } from './model-fixture.js';
 import { freshStore, recording, recordedHarness } from './fixture.js';
-import { answerAgain, answerInWorker, answerLine } from './worker-answer.js';
+import { answerAgain, answerInWorker } from './worker-answer.js';
 import { requestIn } from './job-request.js';
 import type { TaskRunner } from './tasks.js';
 
@@ -35,7 +35,7 @@ const noChildPublished = (run: ReturnType<typeof refusal>, seen: readonly Stampe
 };
 const priorAnswer = (store: Store, goalId: string, inputState: Record<string, string>) => {
   const original = shortJobSchema.parse({ originalRequest: 'original plan', operation: 'answer', targetId: null, fixId: null, goalId, repo: '/repo', evidence: 'original plan', inputState });
-  const made = store.addTask(answerLine('investigate', goalId), 'investigate', original);
+  const made = store.addTask(`Read the code and plan goal ${goalId}`, 'investigate', original);
   if (!made.ok) throw made.error;
   return { original, row: taskRow(store, made.value) };
 };

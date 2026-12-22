@@ -2,11 +2,12 @@
 import { z } from 'zod';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import type { Usage } from '../providers/types.js';
+import { askedWriter } from './usage-asked.js';
 import { transact, type Db } from './db.js';
 
 export type RequestIdentity = { readonly repo: string; readonly ref: string; readonly at: number; readonly origin?: 'front' | 'legacy-work' };
 export type InvocationStart = { readonly id: string; readonly parent: RequestIdentity; readonly dispatchId: string | null; readonly requestHash: string; readonly inputHash?: string; readonly taskId: string | null; readonly goalId: string | null; readonly workerId: string; readonly path: string; readonly role: string; readonly model: string };
-export type InvocationObservation = { readonly usage: Usage | null; readonly completeness: 'partial' | 'complete' | 'unknown'; readonly terminal: boolean; readonly model?: string; readonly costUsd?: number; readonly coverage?: 'single-observed-fetch'; readonly incompleteReason?: string };
+export type InvocationObservation = { readonly usage: Usage | null; readonly completeness: 'partial' | 'complete' | 'unknown'; readonly terminal: boolean; readonly model?: string; /** What the call ran on by its path's own setting, where that says more than the request (`Reading.asked`). */ readonly askedModel?: string; readonly costUsd?: number; readonly coverage?: 'single-observed-fetch'; readonly incompleteReason?: string };
 type InvocationOutcome = 'success' | 'error' | 'cancelled' | 'closed' | 'abandoned';
 export type InvocationRecord = InvocationStart & { readonly usageState: 'pending' | 'complete' | 'incomplete' | 'conflict'; readonly usage: Usage | null; readonly terminal: boolean; readonly ledgerId: number | null; readonly consumerOutcome: string | null; readonly issue: string; readonly coverage: 'single-observed-fetch' | null };
 /** A call its request reserved before it was sent (v68): what it may spend, and what it has proven so far; a count whose
@@ -126,7 +127,7 @@ export const invocationStore = (db: Db, keep: <T>(work: () => T) => Result<T, Er
   // Its reservation is lowered where its count is not whole; one that reserved nothing stays so: MIN over a NULL is NULL.
   const ended = db.prepare("UPDATE invocations SET consumer_outcome = ?, reserved = CASE WHEN usage_state = 'complete' THEN reserved ELSE MIN(reserved, ?) END, reserved_usd = CASE WHEN usage_state = 'complete' THEN reserved_usd ELSE MIN(reserved_usd, ?) END, usage_state = CASE WHEN usage_state = 'pending' THEN 'incomplete' ELSE usage_state END WHERE id = ?");
   const ledger = db.prepare('INSERT INTO usage (at, task_id, worker_id, path, role, input, output, cache_read, cache_write, cache_known, cost_usd, model, invocation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-  const updateLedger = db.prepare('UPDATE usage SET input = ?, output = ?, cache_read = ?, cache_write = ?, cache_known = ?, cost_usd = ?, model = ? WHERE id = ? AND invocation_id = ?');
+  const updateLedger = db.prepare("UPDATE usage SET input = ?, output = ?, cache_read = ?, cache_write = ?, cache_known = ?, cost_usd = ?, model = COALESCE(NULLIF(?, ''), model) WHERE id = ? AND invocation_id = ?"), asked = askedWriter(db);
   const tools = db.prepare('UPDATE usage SET tool_calls = ? WHERE invocation_id = ? AND (tool_calls IS NULL OR tool_calls <= ?)');
   // **A task's accounting holds that task's calls** (first-time walk, 2026-11-28): with `OR task_id IS NULL` here, one
   // chat turn cut off before its usage came back was charged to every task's report as theirs. Admission still holds
@@ -144,12 +145,15 @@ export const invocationStore = (db: Db, keep: <T>(work: () => T) => Result<T, Er
     return ids.size === 0 ? [] : since(Math.min(...closed.map((row) => Number(row['at'])))).filter((call) => ids.has(call.id));
   };
   const book = (held: InvocationRecord, observation: InvocationObservation, usage: Usage): number => {
-    const values = [usage.input, usage.output, usage.cacheRead, usage.cacheWrite, usage.cacheKnown === false ? 0 : 1, observation.costUsd ?? 0, observation.model ?? held.model];
+    const values = [usage.input, usage.output, usage.cacheRead, usage.cacheWrite, usage.cacheKnown === false ? 0 : 1, observation.costUsd ?? 0, observation.model ?? ''];
     if (held.ledgerId !== null) {
       if (Number(updateLedger.run(...values, held.ledgerId, held.id).changes) !== 1) throw new Error('invocation ledger link disappeared');
+      asked.keep(held.ledgerId, observation.askedModel);
       return held.ledgerId;
     }
-    return Number(ledger.run(Date.now(), held.taskId ?? held.goalId, held.workerId, held.path, held.role, ...values, held.id).lastInsertRowid);
+    const id = Number(ledger.run(Date.now(), held.taskId ?? held.goalId, held.workerId, held.path, held.role, ...values, held.id).lastInsertRowid);
+    asked.keep(id, observation.askedModel ?? held.model);
+    return id;
   };
   const refuseConflict = (id: string, held: InvocationRecord, prior: unknown): InvocationRecord => {
     save.run(held.usage === null ? null : JSON.stringify(held.usage), 'conflict', held.terminal ? 1 : 0, held.ledgerId, 'invocation usage conflicts with its prior observation', typeof prior === 'string' ? prior : null, held.coverage, id);

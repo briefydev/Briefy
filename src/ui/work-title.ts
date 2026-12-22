@@ -13,8 +13,6 @@ import { isGoalId } from '../core/goal.js';
 import { parseBriefLine, withoutOneTask } from '../core/intent.js';
 import { phraseCut, withoutAsides } from '../core/phrase.js';
 import type { Result } from '../core/result.js';
-import { isFixLine } from '../harness/fix-line.js';
-import { GAP_TASK } from '../harness/goal-gap.js';
 import { ID_REF } from './links.js';
 import { clipWords } from './paint/lay.js';
 import { c, widthOf, type Cell, type Ink } from './paint/model.js';
@@ -25,7 +23,7 @@ export type Titles = {
   readonly tasks: Readonly<Record<string, Held>>;
   readonly goals: Readonly<Record<string, string>> | undefined;
 };
-type Held = { readonly brief: string; readonly name: string; readonly reviewOf: string | null; readonly goal: string; /** The door it was filed through (`memory/work-origin.ts`); absent where none was kept. */ readonly door?: string };
+type Held = { readonly brief: string; readonly name: string; readonly reviewOf: string | null; readonly goal: string; readonly mode: string; /** The door it was filed through and what for (`memory/work-origin.ts`); absent where none was kept. */ readonly origin?: { readonly kind: string; readonly ref: string } | undefined };
 type StoredTitles = Pick<Store, 'task' | 'tasks' | 'goal'>;
 const stored = (at: Titles | StoredTitles): at is StoredTitles => typeof at.tasks === 'function';
 
@@ -42,9 +40,9 @@ const heldIn = (at: Titles): Rows => ({
   ask: (id) => at.goals?.[id] ?? '',
   tasksOf: (id) => Object.entries(at.tasks).filter(([, t]) => t.goal === id),
 });
-/** The four fields a title reads of a row, and no other: a listed row reads each field it does not keep back from the
+/** The few fields a title reads of a row, and no other: a listed row reads each field it does not keep back from the
  *  store, the whole row every time (`task-state.ts`), and a brief of two lines is one of those. */
-const heldRow = (t: TaskRow): Held => ({ brief: t.brief, name: t.name, reviewOf: t.reviewOf, goal: t.goalId ?? '', ...(t.origin === undefined ? {} : { door: t.origin.kind }) });
+const heldRow = (t: TaskRow): Held => ({ brief: t.brief, name: t.name, reviewOf: t.reviewOf, goal: t.goalId ?? '', mode: t.mode, origin: t.origin });
 /** **The daemon's own rows, each read by its key** (2026-11-24): one title copied every task row whole, so each of the
  *  owner's 4,808 was read back from the store once for every field a listing does not keep — 54 MB of saved requests among
  *  them — and the daemon's loop waited. The board is listed only for a goal with no ask of its own (`goalTitle`), and then
@@ -71,27 +69,19 @@ const TAG = / ?\([a-z-]+:[0-9a-f]+\)/gu;
 /** How far `Review · Fix review notes · …` is followed back: the work it is all about is at the end of the chain. */
 const DEPTH = 3;
 
-/** A fix of a pull request (`harness/pr-fix.ts`, `pr-review-fix.ts`): its brief names the PR's number, never a task's, so
- *  the work it is about is the one its link names. */
-const PR_FIX = 'Fix PR';
-
-/** What Briefy's own work does: by the door that filed it where the row keeps one (`memory/work-origin.ts`), else by how
- *  its brief opens. A fix filed before origins were kept is titled by its first sentence. The openings are the ones its filers write (2026-10-29, the
- *  week's briefs): a new opening is titled by its first sentence until it is named here. **Read before the link**
- *  (2026-11-26): a fix carries the same `reviewOf` a review does (`harness/spend.ts`), and read link-first the owner's
- *  board called 107 finished fixes `Review · …` — rows that reviewed nothing. Only a row no opening names is a review. */
-const DOES: readonly (readonly [(brief: string, door?: string) => boolean, string])[] = [
-  [(b) => isFixLine(b), 'Fix review notes'],
-  [(_b, from) => from === 'land', 'Update from main'],
-  [(_b, from) => from === 'merge-fix', 'Resolve merge'],
-  [(b) => b.startsWith('Bring the shared docs up to date with what this goal added'), 'Update docs'],
-  [(b) => /^Read the code and plan (?:the goal|goal g\d+)/u.test(b), 'Plan'],
-  [(b) => /^Review (?:the goal|goal g\d+) against its Done when/u.test(b), 'Check it is done'],
-  [(b) => b.startsWith('Close what the goal judge found unmet') || b.startsWith(GAP_TASK), 'Close what is left'],
-  [(b) => b.startsWith('Fix what the merge queue found'), 'Fix the merge queue’s red'],
-  [(b) => b.startsWith('Re-check fix #'), 'Re-check'],
-  [(_b, from) => from === 'pr-fix' || from === 'pr-review', PR_FIX],
-];
+/** **What Briefy's own work does**, by the door that filed it, never by how its brief opens: anybody can type those words.
+ *  A row whose door was not kept is titled by its first sentence, and one that only links to the work it is about is a
+ *  review where its mode is one. */
+const DOES: Readonly<Partial<Record<string, string>>> = {
+  land: 'Update from main', 'merge-fix': 'Resolve merge', 'goal-gap': 'Close what is left', 'queue-fix': 'Fix the merge queue’s red', 'pr-fix': 'Fix PR', 'pr-review': 'Fix PR',
+};
+/** …and by its mode too, where one door files both a review and other work. */
+const READS: Readonly<Partial<Record<string, readonly [review: string, other: string]>>> = { answer: ['Check it is done', 'Plan'], review: ['Review', 'Fix review notes'] };
+const doesOf = (t: Held): string | null => {
+  const door = t.origin?.kind ?? '';
+  const does = READS[door]?.[t.mode === 'review' ? 0 : 1] ?? DOES[door];
+  return does ?? (t.reviewOf !== null && t.mode === 'review' ? 'Review' : null);
+};
 
 /** **A title is a label, never the whole ask** (the owner, 2026-11-26: "nobody likes to read a lot"): a first sentence
  *  ran to 170 characters, and the chat said it whole — three rows in the link's ink — on every line about that work.
@@ -127,17 +117,10 @@ const asked = (line: string): string => {
 /** The work a title is about: its last part, never `Review · Fix review notes · …`. */
 const about = (title: string): string => title.split(SEP).at(-1) ?? title;
 
-/** The work `brief` is Briefy's own work on — the last it names (`Re-check fix #2 of task #1` is about #1) — else its goal. */
-const workOn = (t: Held): string | null => {
-  const named = [...t.brief.split('\n')[0]?.matchAll(new RegExp(ID_REF.source, 'gu')) ?? []].map((m) => m[1] ?? m[2] ?? '');
-  return named.at(-1) ?? (t.goal === '' ? null : t.goal);
-};
-
+/** Briefy's own work, and the work it is on: the one its row links to, else what its door filed it for, else its goal. */
 const helperOf = (t: Held): { readonly does: string; readonly of: string | null } | null => {
-  const linked = t.reviewOf !== null && t.reviewOf !== '' ? t.reviewOf : null;
-  const does = DOES.find(([opens]) => opens(t.brief, t.door))?.[1];
-  if (does === undefined) return linked === null ? null : { does: 'Review', of: linked };
-  return { does, of: does === PR_FIX ? linked : workOn(t) ?? linked };
+  const does = doesOf(t);
+  return does === null ? null : { does, of: [t.reviewOf, t.origin?.ref, t.goal].find((id) => id !== null && id !== undefined && id !== '') ?? null };
 };
 
 /** A name Briefy wrote on its own review row (`harness/review-name.ts`: `Review #7 · …`, `Re-check #9 for #7 · …`): a

@@ -24,7 +24,7 @@ const EVERY_MS = 120_000;
 const AT_A_LOOK = 2;
 const BODY_CHARS = 4000;
 /** Every page of one of GitHub's lists, or why it cannot be read. As JSON: `gh --jq` writes `<` as `\u003c`, which no text search for the mark matches. */
-const everyPage = async <T>(gh: Gh, cwd: string, path: string, item: z.ZodType<T>): Promise<Result<readonly T[], string>> => {
+export const everyPage = async <T>(gh: Gh, cwd: string, path: string, item: z.ZodType<T>): Promise<Result<readonly T[], string>> => {
   const said = await gh(cwd, ['api', path, '--paginate', '--slurp']);
   if (!said.ok) return said;
   const json = attempt((): unknown => JSON.parse(said.value)), read = json.ok ? z.array(z.array(item)).safeParse(json.value) : null;

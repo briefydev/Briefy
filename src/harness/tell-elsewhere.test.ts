@@ -70,6 +70,11 @@ describe('/tell a goal', () => {
     expect(a.tasks.tell(mine.value, 'and the tests say so')).toEqual({
       ok: true, value: 'kept on “rename the picker rows”: its later tasks read it as your word',
     });
+    // Worded by the chat, the goal keeps the line you typed, and what it was passed on as.
+    expect(a.tasks.tell(mine.value, 'Preserve row ids', { typed: 'tell g1 the ids stay' }).ok).toBe(true);
+    const words = `${kept}\nand the tests say so\ntell g1 the ids stay (passed on as: Preserve row ids)`;
+    const keepsWords = (): void => { expect(a.store.goal(mine.value)).toMatchObject({ ok: true, value: { owner: words } }); };
+    keepsWords();
     // Briefy's own words are never the owner's; another project's goal and a missing one take nothing.
     const read = vi.spyOn(a.store, 'goal');
     expect(a.tasks.tell(mine.value, 'carried on', 'briefy')).toEqual({ ok: false, error: 'this work keeps only your own words' });
@@ -92,7 +97,7 @@ describe('/tell a goal', () => {
     expect(a.tasks.tell(mine.value, 'not written')).toEqual({
       ok: false, error: 'not kept on “rename the picker rows”: write refused',
     });
-    expect(write).toHaveBeenCalledExactlyOnceWith(mine.value, { owner: `${kept}\nand the tests say so\nnot written` });
+    expect(write).toHaveBeenCalledExactlyOnceWith(mine.value, { owner: `${words}\nnot written` });
     write.mockRestore();
     // A goal that ended takes no more words, and a task's id still goes to its task.
     const current = a.store.goal(mine.value);
@@ -108,11 +113,12 @@ describe('/tell a goal', () => {
       ok: false, error: '“rows in the other project” is no project\'s — tell it there',
     });
     read.mockRestore();
-    expect(a.store.goal(mine.value)).toMatchObject({ ok: true, value: { owner: `${kept}\nand the tests say so` } });
+    keepsWords();
     expect(b.store.goal(theirs.value)).toMatchObject({ ok: true, value: { owner: '' } });
     expect(seen.filter((e) => e.type === 'goal.owner')).toEqual([
       expect.objectContaining({ goalId: mine.value, owner: kept }),
       expect.objectContaining({ goalId: mine.value, owner: `${kept}\nand the tests say so` }),
+      expect.objectContaining({ goalId: mine.value, owner: words }),
     ]);
     const untitled = a.store.addGoal('');
     if (!untitled.ok) throw new Error('no untitled work filed');
@@ -125,7 +131,7 @@ describe('/tell a goal', () => {
     // Work filed with no parts of its own is approved through the real door before it can settle done.
     approvedGoalDone({ store: a.store, bus: createBus() }, untitled.value, '');
     expect(a.tasks.tell(untitled.value, 'too late')).toEqual({ ok: false, error: `“${untitled.value}” is done — nothing to tell it` });
-    expect(seen.filter((e) => e.type === 'goal.owner')).toHaveLength(3);
+    expect(seen.filter((e) => e.type === 'goal.owner')).toHaveLength(4);
     expect(a.tasks.tell('99', 'nobody')).toEqual({ ok: false, error: 'task #99 is not running' });
     await b.stop();
     await a.stop();

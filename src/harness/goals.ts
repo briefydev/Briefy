@@ -131,7 +131,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
 
   const block = (row: TaskRow, on: readonly TaskRow[], why: string): void => { started.add(row.id); blockBehind({ store: o.store, bus: o.bus }, row, on, why); };
 
-  const landing = createLanding({ bus: o.bus, rowsOf, stateOf, fileTask: (goalId, brief, mode, dependsOn) => fileTask(goalId, brief, mode, { dependsOn, origin: { kind: 'merge-fix', ref: dependsOn[0] ?? '' } }), alone: () => nobodyAskedFor(o.profile()), credit: (message) => creditedWhereTaken({ git, store: o.store, repo: o.repo, inShort: true }, message), worded: (message, at) => worded(git, o.repo, { message, ...at }), landsOn: () => landingNow(o.repo) });
+  const landing = createLanding({ bus: o.bus, rowsOf, stateOf, fileTask: (goalId, brief, mode, { of, files }) => fileTask(goalId, brief, mode, { dependsOn: [of], origin: { kind: 'merge-fix', ref: of, facts: { files } } }), alone: () => nobodyAskedFor(o.profile()), credit: (message) => creditedWhereTaken({ git, store: o.store, repo: o.repo, inShort: true }, message), worded: (message, at) => worded(git, o.repo, { message, ...at }), landsOn: () => landingNow(o.repo) });
 
   type Ready = { readonly rows: readonly TaskRow[]; readonly from: string | null; readonly landed: ReadonlySet<string> };
   
@@ -187,7 +187,6 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     const done = mine.filter((r) => DONE_STATES.has(stateOf(r))).length;
     // A task you stopped, or removed from the crew, remains failed in the store, but is neither a success nor a failure
     // of the goal's requirements: the goal is read as it stands (`outOfCrew`, the rows `waitedOn` waits on none of).
-    // Nor is a task stopped at its cap whose rest is carried on: the tasks carrying it are counted (`handedOn`).
     const failed = mine.filter((r) => !DONE_STATES.has(stateOf(r)) && !outOfCrew({ ...r, state: stateOf(r) }) && !handedOn(rows, r.id)).length + notes.length;
     const gaps: string[] = [];
     const state = goalCompletion({ ...o, rows, failed, red, ...gapJoin(goalId), noted: (gap) => gaps.push(`note: ${gap}`) }, goalRow(goalId));

@@ -170,7 +170,7 @@ async function* specReply(source: string, text: string | null, report?: ReportCo
     }];
     for (const m of [...prose, { ...end, structured_output: undefined, is_error: failure !== undefined, result: failure ?? result }]) yield* fromMessage(m, marks, report);
   } else if (source === 'codex-native') {
-    yield* nativeWorkerEvents(streamed(nativeReply(text, reply)), { turnId: 'turn', model: null, before: null, report }, () => undefined);
+    yield* nativeWorkerEvents(streamed(nativeReply(text, reply)), { turnId: 'turn', asked: null, before: null, report }, () => undefined);
   } else {
     yield* workerEvents(streamed(sdkReply(text, reply)), report);
   }

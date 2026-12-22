@@ -3,10 +3,10 @@
 // checkout's files or reads its state. Each question takes a seat of its own and lets go once answered, so the thread
 // runs only while it is asked something (`thread-hub.ts`); should it stop first, the question is answered with why,
 // and the next one starts another.
-import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Hunk, Taken, WantedHunk } from '../core/hunks.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { wholeWritten } from './jail-written.js';
 import type { RepoState } from '../core/repo-state.js';
 import { stampNow } from '../providers/file-stamp.js';
 import type { FromThread, ToThread } from './diff-thread.js';
@@ -49,7 +49,7 @@ const HEAD_REF = 'ref: ';
  *  holding the loop (scale step 1): `repo.state`, `repo.files` and the diff pane ask it on every refresh. */
 export const checkoutStamp = async (repo: string): Promise<string> => {
   const [gitdir = join(repo, '.git'), common = gitdir] = await gitDirsNow(repo);
-  const head = await tryCatch(() => readFile(join(gitdir, 'HEAD'), 'utf8'));
+  const head = await tryCatch(async () => String(await wholeWritten(join(gitdir, 'HEAD'))));
   const ref = head.ok && head.value.startsWith(HEAD_REF) ? head.value.slice(HEAD_REF.length).trim() : '';
   const files = [join(gitdir, 'HEAD'), join(gitdir, 'index'), join(gitdir, 'logs', 'HEAD'), join(common, 'packed-refs'), join(common, 'FETCH_HEAD'), ...(ref === '' ? [] : [join(common, ref)])];
   const stamps = await Promise.all(files.map(async (f) => (await stampNow(f))?.stamp ?? null));

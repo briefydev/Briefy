@@ -64,6 +64,19 @@ describe('edit_file', () => {
     expect(lastUndo(events)).toMatchObject({ method: 'chat.unedit', says: 'put README.md back as it was before the chat changed it' });
   });
 
+  it('makes several changes to one file in one go, all of them or none', async () => {
+    const { dir, ctx, events } = folder();
+    writeFileSync(join(dir, 'a.ts'), 'one\ntwo\nthree\n');
+    const more = [{ old: 'two', new: '2' }, { old: 'three', new: '3' }];
+    expect(await editFile.invoke({ path: 'a.ts', old: 'one', new: '1', more }, ctx)).toEqual({ ok: true, value: 'changed a.ts' });
+    expect(readFileSync(join(dir, 'a.ts'), 'utf8')).toBe('1\n2\n3\n');
+    expect(events.filter((e) => e.type === 'chat.edited')).toHaveLength(1);
+    const refused = await editFile.invoke({ path: 'a.ts', old: '1', new: 'one', more: [{ old: 'two', new: '2' }] }, ctx);
+    expect(refused.ok ? '' : refused.error).toContain('nothing was changed — more[0]');
+    expect(readFileSync(join(dir, 'a.ts'), 'utf8')).toBe('1\n2\n3\n');
+    expect(editFile.shownOf?.({ path: 'a.ts', old: 'one', new: '1', more })).toEqual({ file_path: 'a.ts', edits: [{ old_string: 'one', new_string: '1' }, { old_string: 'two', new_string: '2' }, { old_string: 'three', new_string: '3' }] });
+  });
+
   // Walk 8, 2026-12-08: a turn's files go back together. This tool keeps a copy at every change, so a file changed
   // twice goes back through both, to before the first.
   it('names its chat’s run on each change, so one ^Z takes the turn’s files back together', async () => {

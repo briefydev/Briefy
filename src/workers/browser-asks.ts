@@ -1,8 +1,9 @@
 // The goal channel a vendor worker has (T5, T22, D2): `briefy browser do "<goal>"` and `briefy device do
 // "<goal>"` (and `briefy outside "<command>"`, `outside.ts`) from inside the jail, where the daemon's socket is out of reach, so the ask is a file — the hooks' own pattern (`hooks.ts`): the CLI writes
-// `browser-<id>.json` into the task's facts directory, whole and renamed into place, and waits beside it for
-// `browser-<id>.answer.json`; the daemon watches the directory, answers on the paired Chrome with the worker's
-// own goals — its task's scope, its own cards — and writes the answer the same way. The words in the answer are
+// `browser-<id>.json` into the task's facts directory, whole and renamed into place, and waits for
+// `browser-<id>.answer.json` in the folder its hooks are answered in (`hooks.ts answersOf`), which its jail only reads;
+// the daemon watches the directory, answers on the paired Chrome with the worker's own goals — its task's scope, its
+// own cards — and writes the answer there. The words in the answer are
 // the words the SDK worker's tool gets: one line and the findings, never the steps (D12).
 //
 // **A card does not run the clock out** (task row 36, live in a Codex room): the ask waited a goal's budget from the
@@ -16,19 +17,24 @@
 // back, and the daemon writes no answer to an ask nobody waits on.
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { rm } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
 import { GOAL } from '../core/budgets.js';
 import { onAbort } from '../core/abort.js';
-import { attempt, err, ok, type Result } from '../core/result.js';
+import { log } from '../core/log.js';
+import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { browserReplySchema, browserToolShape, type BrowserReply } from './browser-schema.js';
 import type { BrowserAccess } from './browser-tool.js';
 import { objectIn } from '../core/json.js';
-import { watchNamed, writeWhole, type HookWatch } from './hooks.js';
+import { answersOf, watchNamed, writeWhole, type HookWatch } from './hooks.js';
 import { foldersMade, jailWritten, type JailWritten } from './jail-written.js';
 
 /** Where a worker's process learns its facts directory: set on every spawn that has one. */
 export const FACTS_ENV = 'BRIEFY_FACTS';
+/** …and the folder its asks are answered in: named, since its own environment does not say which home Briefy's is. */
+export const ANSWERS_ENV = 'BRIEFY_ANSWERS';
+export const factsEnv = (facts: string): Readonly<Record<string, string>> => ({ [FACTS_ENV]: facts, [ANSWERS_ENV]: answersOf(facts) });
 /** The facts directory's name under a worker's private vendor home: jail-writable, never the worktree. */
 export const FACTS_DIR = 'briefy';
 
@@ -50,6 +56,8 @@ const ANSWER_WAIT_MS = GOAL.ms + GOAL.plannerMs + GOAL.judgeMs;
 const UNREAD = 'briefy could not read the ask: `briefy browser do "<goal>" [url]`, `check "<claim>" [url]`, `read <url>` · `briefy device do "<goal>" [app]`, `check "<claim>" [app]`, `read [app]` · `briefy outside "<command>"`';
 /** How often the daemon touches an ask it is still working on. */
 const BEAT_MS = 5000;
+/** How long an answer stays for its reader, which cannot take it away and looks every `POLL_MS`. */
+const ANSWER_KEPT_MS = 60_000;
 /** How often the CLI says the daemon is still on it, and what it says. */
 const SAY_EVERY_MS = 60_000;
 export const STILL_ON_IT = 'briefy: still working on this in the browser — a card may be waiting on the user in Briefy. This command ends with the answer: keep waiting for it, and do not ask again.';
@@ -108,8 +116,8 @@ const askIn = async (asks: JailWritten, name: string): Promise<BrowserAsk | null
   return parsed?.success === true ? parsed.data : null;
 };
 
-/** The daemon's side: every `browser-<id>.json` that lands in `dir` is answered beside it, and touched while it is —
- *  all of it through `jailWritten`, as the folder is the worker's to write. */
+/** The daemon's side: every `browser-<id>.json` that lands in `dir` is touched while it is worked on, and gone once it is
+ *  answered — through `jailWritten`, as the folder is the worker's to write. Its answer goes where the jail only reads. */
 export const watchAsks = (dir: string, answer: (ask: BrowserAsk, signal: AbortSignal) => Promise<string>, beatMs: number = BEAT_MS): HookWatch => {
   const active = new Map<string, { readonly controller: AbortController; readonly beat: ReturnType<typeof setInterval> }>();
   let closed = false;
@@ -120,8 +128,9 @@ export const watchAsks = (dir: string, answer: (ask: BrowserAsk, signal: AbortSi
     clearInterval(held.beat);
     held.controller.abort('the browser ask was taken back before the daemon answered');
   };
-  const asks = jailWritten(dir);
+  const asks = jailWritten(dir), answers = answersOf(dir);
   foldersMade(dir);
+  mkdirSync(answers, { recursive: true });
   const watch = watchNamed(dir, () => asks.names(isRequest), async (name) => {
     if (closed) return;
     const controller = new AbortController();
@@ -140,7 +149,12 @@ export const watchAsks = (dir: string, answer: (ask: BrowserAsk, signal: AbortSi
       if (!(await asks.has(name)) || active.get(name) !== held) return;
       // A normal reply releases only this wait, leaving a yielded drive alive for its next answer.
       active.delete(name);
-      await asks.write(name.slice(0, -REQUEST.length) + ANSWER, said, name);
+      const file = join(answers, name.slice(0, -REQUEST.length) + ANSWER);
+      const wrote = attempt(() => { writeWhole(file, said); });
+      if (!wrote.ok) log(`the answer to ${name} could not be written: ${wrote.error.message}`);
+      setTimeout(() => { void tryCatch(() => rm(file, { force: true })); }, ANSWER_KEPT_MS).unref();
+      // After the answer: whoever waits reads its clock from the ask, and must not find the ask gone with no answer.
+      await asks.remove(name);
     } finally {
       clearInterval(beat);
       if (active.get(name) === held) active.delete(name);
@@ -161,15 +175,13 @@ const listed = (dir: string, matches: (name: string) => boolean): readonly strin
   return names.ok ? names.value.filter(matches) : [];
 };
 
-/** The answer beside an ask, taken: read and removed, or null while there is none. */
-const answerOf = (stem: string): string | null => {
-  const text = attempt(() => readFileSync(`${stem}${ANSWER}`, 'utf8'));
-  if (!text.ok) return null;
-  rmSync(`${stem}${ANSWER}`, { force: true });
-  return text.value;
+/** The answer to an ask, or null while there is none. */
+const answerIn = (file: string): string | null => {
+  const text = attempt(() => readFileSync(file, 'utf8'));
+  return text.ok ? text.value : null;
 };
 
-type AskOptions = { readonly waitMs?: number; readonly said?: (line: string) => void; readonly sayEveryMs?: number; readonly signal?: AbortSignal; readonly handoff?: (reply: BrowserReply) => Promise<Result<string, string>> };
+type AskOptions = { /** The folder the answer comes in: this home's own for `dir` unless the worker's environment names it. */ readonly answers?: string; readonly waitMs?: number; readonly said?: (line: string) => void; readonly sayEveryMs?: number; readonly signal?: AbortSignal; readonly handoff?: (reply: BrowserReply) => Promise<Result<string, string>> };
 
 /** Bind structured replies to the existing request filename; legacy page/goal text stays untouched. */
 const received = (answer: string, request: string, handoff: AskOptions['handoff']): Promise<Result<string, string>> => {
@@ -179,10 +191,9 @@ const received = (answer: string, request: string, handoff: AskOptions['handoff'
 };
 
 /** Listen before publishing; the ordinary poll still covers a lost filesystem event. */
-const answerWatch = (dir: string, stem: string, signal?: AbortSignal): HookWatch & { readonly wait: () => Promise<void> } => {
+const answerWatch = (file: string, signal?: AbortSignal): HookWatch & { readonly wait: () => Promise<void> } => {
   let wake = (): void => undefined;
-  const answer = basename(stem) + ANSWER;
-  const watch = watchNamed(dir, () => listed(dir, (name) => name === answer), () => { wake(); return Promise.resolve(); });
+  const watch = watchNamed(dirname(file), () => listed(dirname(file), (name) => name === basename(file)), () => { wake(); return Promise.resolve(); });
   const wait = async (): Promise<void> => {
     const ready = Promise.withResolvers<undefined>();
     wake = () => { ready.resolve(undefined); };
@@ -194,48 +205,55 @@ const answerWatch = (dir: string, stem: string, signal?: AbortSignal): HookWatch
   return { wait, close: () => { watch.close(); } };
 };
 
+/** An ask's clock, from when the daemon last touched it: whether it has run out, and whether to say, now and then, that the
+ *  daemon is still on it — once it has touched the ask, which until then is only written. */
+const clockOf = (request: string, o: AskOptions): { readonly late: () => boolean; readonly saysStill: () => boolean } => {
+  const [wait, every, start] = [o.waitMs ?? ANSWER_WAIT_MS, o.sayEveryMs ?? SAY_EVERY_MS, Date.now()];
+  const touched = (): number => {
+    const at = attempt(() => statSync(request).mtimeMs);
+    return at.ok ? at.value : 0;
+  };
+  let saidAt = start;
+  return {
+    late: () => Date.now() >= Math.max(start, touched()) + wait,
+    saysStill: () => {
+      const now = Date.now(), says = now - saidAt >= every && touched() > start;
+      if (says) saidAt = now;
+      return says;
+    },
+  };
+};
+
+/** The answer in `file` once it is there, or why the wait for it ended first. */
+const awaited = async (file: string, o: AskOptions, at: { readonly words: ReturnType<typeof wordsFor>; readonly clock: ReturnType<typeof clockOf>; readonly wait: () => Promise<void> }): Promise<Result<string, string>> => {
+  for (;;) {
+    // The clock before the answer: the daemon removes the ask once its answer is written, so one found gone has it.
+    const late = at.clock.late(), answer = answerIn(file);
+    if (answer !== null) return ok(answer);
+    if (o.signal?.aborted === true) return err(at.words.taken);
+    if (late) return err(at.words.late);
+    if (at.clock.saysStill()) o.said?.(at.words.still);
+    await at.wait();
+  }
+};
+
 /** The worker's side: the ask written into `dir`, and the answer read back — or why not, in time; `said` hears that
  *  the daemon is still on it, and `signal` takes the ask back. */
 export const askThroughDir = async (dir: string, ask: BrowserAsk, o: AskOptions = {}): Promise<Result<string, string>> => {
-  const stopped = (): boolean => o.signal?.aborted === true;
   const words = wordsFor(ask);
-  if (stopped()) return err(words.taken);
+  if (o.signal?.aborted === true) return err(words.taken);
   const made = attempt(() => { mkdirSync(dir, { recursive: true }); });
   if (!made.ok) return err(`cannot write to ${dir}: ${made.error.message}`);
-  const stem = join(dir, `${PREFIX}${randomBytes(ID_BYTES).toString('hex')}`);
-  const watch = answerWatch(dir, stem, o.signal);
-  let answer: string | null;
+  const stem = join(dir, `${PREFIX}${randomBytes(ID_BYTES).toString('hex')}`), request = `${stem}${REQUEST}`;
+  const file = join(o.answers ?? answersOf(dir), basename(stem) + ANSWER);
+  const watch = answerWatch(file, o.signal);
+  let answer: Result<string, string>;
   try {
-    writeWhole(`${stem}${REQUEST}`, JSON.stringify(ask));
-    const [wait, every] = [o.waitMs ?? ANSWER_WAIT_MS, o.sayEveryMs ?? SAY_EVERY_MS];
-    const touched = (): number => {
-      const at = attempt(() => statSync(`${stem}${REQUEST}`).mtimeMs);
-      return at.ok ? at.value : 0;
-    };
-    const start = Date.now();
-    let saidAt = start;
-    // Said only once the daemon has touched the ask: it is working on it, not merely written.
-    const sayStill = (now: number): void => {
-      if (now - saidAt < every || touched() <= start) return;
-      saidAt = now;
-      o.said?.(words.still);
-    };
-    // The answer is looked for before the clock: the daemon removes the ask the moment its answer is written.
-    answer = answerOf(stem);
-    while (answer === null) {
-      if (stopped()) {
-        rmSync(`${stem}${REQUEST}`, { force: true });
-        return err(words.taken);
-      }
-      const now = Date.now();
-      if (now >= Math.max(start, touched()) + wait) {
-        rmSync(`${stem}${REQUEST}`, { force: true });
-        return err(words.late);
-      }
-      sayStill(now);
-      await watch.wait();
-      answer = answerOf(stem);
-    }
-  } finally { watch.close(); }
-  return received(answer, basename(stem) + REQUEST, o.handoff);
+    writeWhole(request, JSON.stringify(ask));
+    answer = await awaited(file, o, { words, clock: clockOf(request, o), wait: watch.wait });
+  } finally {
+    watch.close();
+    rmSync(request, { force: true });
+  }
+  return answer.ok ? received(answer.value, basename(request), o.handoff) : answer;
 };

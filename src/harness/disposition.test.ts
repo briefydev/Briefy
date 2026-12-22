@@ -618,7 +618,7 @@ describe('a race’s winner is taken as a lone task is', () => {
    *  the race said of its winner. */
   const raced = async (dial: Profile): Promise<{ readonly merged: readonly string[]; readonly dials: readonly (() => string | null)[]; readonly won: string }> => {
     const { h, merged, dials, cwd } = await fullAuto({ name: 'test', run: 'true' }, () => dial);
-    const ids = ['1', '2'].map((n) => filedTask(h, `the work\nRace r1 · attempt ${n} of 2 · codex`, { state: 'done', branch: `briefy/task-race-${n}`, adapter: 'codex', model: 'm1' }, { kind: 'race', ref: 'r1' }));
+    const ids = ['1', '2'].map((n) => filedTask(h, 'the work', { state: 'done', branch: `briefy/task-race-${n}`, adapter: 'codex', model: 'm1' }, { kind: 'race', ref: 'r1', facts: { attempts: 2, by: 'codex' } }));
     for (const id of ids) await reviewedClear(h, id, cwd);
     const won = (): string => h.seen.flatMap((e) => (e.type === 'task.alert' && e.detail.startsWith('race r1: won') ? [e.detail] : [])).join('');
     await vi.waitFor(() => { expect(won()).not.toBe(''); });

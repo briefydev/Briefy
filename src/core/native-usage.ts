@@ -2,7 +2,7 @@
 import type { Result } from './result.js';
 
 export type NativeTokens = { readonly inputTokens: number; readonly outputTokens: number; readonly cachedInputTokens: number; readonly cacheWriteInputTokens: number; readonly cacheKnown?: false; readonly totalTokens?: number; readonly reasoningOutputTokens?: number };
-export type NativeUsageObservation = { readonly profile: string; readonly threadId: string; readonly turnId: string; readonly total: NativeTokens | null; readonly last: NativeTokens | null; readonly before: NativeTokens | null; readonly fresh: boolean; readonly mapped: boolean; readonly model: string | null; readonly reason: string };
+export type NativeUsageObservation = { readonly profile: string; readonly threadId: string; readonly turnId: string; readonly total: NativeTokens | null; readonly last: NativeTokens | null; readonly before: NativeTokens | null; readonly fresh: boolean; readonly mapped: boolean; /** What the turn was asked to run on: Codex's app-server names no model that served one. */ readonly askedModel: string | null; readonly reason: string };
 export type NativeUsageSink = (observation: NativeUsageObservation) => Result<void, string>;
 export type NativeUsageIdentity = Pick<NativeUsageObservation, 'profile' | 'threadId' | 'turnId'>;
 export const NATIVE_USAGE_MODEL = 'native turn changed model; per-model attribution is unresolved';

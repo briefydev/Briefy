@@ -2,7 +2,7 @@
 // as rejected, and the card's answer goes into nothing. Every door's tell reaches the runner's (`tasks.ts`), so here a
 // line that is one of the card's own answers (`ask.ts answersCard`) is refused to a task waiting on it, with where that card is
 // answered; any other is kept for the task's next checkpoint, without the interrupt, and never resolves the card.
-import type { EventBus } from '../core/events.js';
+import type { EventBus, TellBy } from '../core/events.js';
 import type { Plan } from '../core/goal.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { plural } from '../core/words.js';
@@ -30,9 +30,9 @@ export const tellSession = async (runner: SessionTeller, taskId: string, text: s
 };
 
 /** Acknowledging steering requires the existing durable task event to have committed. */
-export const saveTell = (bus: EventBus, event: Extract<Parameters<EventBus['emit']>[0], { readonly type: 'task.told' }>): Result<void, string> => {
+export const saveTell = (bus: EventBus, event: Extract<Parameters<EventBus['emit']>[0], { readonly type: 'task.told' }>, by?: TellBy): Result<void, string> => {
   if (event.atResume === true && event.text.trim() === '') return ok(undefined);
-  const saved = attempt(() => bus.emit(event));
+  const saved = attempt(() => bus.emit({ ...event, ...(by === 'briefy' ? { by } : by) }));
   return saved.ok && saved.value !== null ? ok(undefined) : err(`task #${event.taskId}'s message could not be saved; it was not queued`);
 };
 
@@ -79,11 +79,11 @@ export const cardsWaitLine = (cards: readonly ReturnType<Asker['pending']>[numbe
 
 /** A tell to a running task: refused when it is one of its card's own answers; taken into the turn its worker runs, as an agent CLI
  *  takes a line typed while it works; else kept, with the interrupt unless a card is up or it is between legs. */
-export const tellRunning = (t: Teller, taskId: string, text: string, by?: 'briefy'): Result<string, string> => {
+export const tellRunning = (t: Teller, taskId: string, text: string, by?: TellBy): Result<string, string> => {
   const card = t.asker.waitedOn(taskId)[0];
   if (card !== undefined && answersCard(card, text)) return err(`task #${taskId} is waiting on your answer to its card, and a message does not answer it — answer the card itself: ${answerAt(card.kind)}`);
   // Said while a card waits, it is said in answer to that card, and marked so. Queued until a turn begins it (`keptTells`).
-  const saved = saveTell(t.bus, { type: 'task.told', taskId, text, ...(by === undefined ? {} : { by }), ...(card === undefined ? {} : { atCard: true }), queued: true });
+  const saved = saveTell(t.bus, { type: 'task.told', taskId, text, ...(card === undefined ? {} : { atCard: true }), queued: true }, by);
   if (!saved.ok) return saved;
   const keep = (): void => { owe(t.told, taskId, [text]); };
   if (t.steer(taskId, text, { taken: () => { hear(t, taskId, [text]); }, back: keep })) return ok(`task #${taskId} reads your message in the turn it is running`);
@@ -129,11 +129,11 @@ const invalidFeedback = (t: IdleTeller, taskId: string, text: string): Result<st
 /** **A tell to a paused or still queued task is kept for its next leg**, in `kept` for the first leg it runs and on the
  *  bus as every tell is; the task stays as it was. Any other task with no worker is refused, and so is one of another
  *  repo, which `tell-anywhere.ts` hands on. */
-export const tellPaused = (t: IdleTeller, taskId: string, text: string, by?: 'briefy'): Result<string, string> => {
+export const tellPaused = (t: IdleTeller, taskId: string, text: string, by?: TellBy): Result<string, string> => {
   if (!keptHere(t.row, t.repo)) return err(`task #${taskId} is not running`);
   const invalid = invalidFeedback(t, taskId, text);
   if (invalid !== null) return invalid;
-  const saved = saveTell(t.bus, { type: 'task.told', taskId, text, ...(by === undefined ? {} : { by }), queued: true });
+  const saved = saveTell(t.bus, { type: 'task.told', taskId, text, queued: true }, by);
   if (!saved.ok) return saved;
   owe(t.kept, taskId, [text]);
   if (t.row?.state === 'done') return ok(`task #${taskId} keeps your message for its saved session; /resume ${taskId} continues it`);
@@ -145,16 +145,16 @@ const linesOf = (text: string): readonly string[] => text.split('\n').map((l) =>
  *  turn nobody typed (the daemon's news, line ''). A letter or a word lifted out of their line never carries their word. */
 export const ownWords = (text: string, line: string): boolean => linesOf(text).length > 0 && linesOf(text).every((l) => linesOf(line).includes(l));
 
-type Tells = { readonly tell: (taskId: string, text: string, by?: 'briefy') => Result<string, string>; readonly resume?: (taskId: string, settled?: string, by?: 'briefy', ownerResume?: true) => Promise<Result<string, string>> };
+type Tells = { readonly tell: (taskId: string, text: string, by?: TellBy) => Result<string, string>; readonly resume?: (taskId: string, settled?: string, by?: 'briefy', ownerResume?: true) => Promise<Result<string, string>> };
 
-/** The chat's hands: a tell passed on in a turn the person typed is theirs, one on a turn of Briefy's own news is
- *  Briefy's; a resume's settled words are the person's only as they typed them. */
+/** The chat's hands: a tell passed on in a turn the person typed is theirs, with the line they typed beside the chat's
+ *  own wording of it, so nobody is held to words they never said; one on a turn of Briefy's own news is Briefy's; a resume's settled words are the person's only as they typed them. */
 export const markedTells = <T extends Tells>(tasks: T, line: () => string): T => {
   const whose = (text: string, by?: 'briefy'): 'briefy' | undefined => by ?? (ownWords(text, line()) ? undefined : 'briefy');
   const { resume } = tasks;
   return {
     ...tasks,
-    tell: (taskId: string, text: string, by?: 'briefy') => tasks.tell(taskId, text, by ?? (line().trim() === '' ? 'briefy' : undefined)),
+    tell: (taskId: string, text: string, by?: TellBy) => tasks.tell(taskId, text, by ?? (line().trim() === '' ? 'briefy' : ownWords(text, line()) ? undefined : { typed: line().trim() })),
     ...(resume === undefined ? {} : { resume: (taskId: string, settled?: string, by?: 'briefy', ownerResume?: true) => resume(taskId, settled, settled === undefined || settled.trim() === '' ? by : whose(settled, by), ownerResume) }),
   };
 };

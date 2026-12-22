@@ -232,9 +232,11 @@ export const createPrReviews = (d: KeepDeps & { readonly gh: Gh; readonly cwd: s
   };
   // A head tried is a head done, posted or failed: a review is paid, so one that failed is tried again on a new commit
   // or on the person's `/review pr`, never on the timer.
-  const seen = (): ReadonlySet<string> => {
-    const rows = d.store.recent(['pr.reviewed'], REVIEWED_READ, d.repo);
-    return new Set((rows.ok ? rows.value : []).flatMap((e) => (e.type === 'pr.reviewed' ? [`${String(e.number)}:${e.head}`] : [])));
+  // A log that cannot be read ends the look: what it would have said was paid for is not paid for again.
+  const seen = (pr: Pick<Foreign, 'number' | 'head'>): boolean => {
+    const rows = d.store.aboutPr('pr.reviewed', pr.number);
+    if (!rows.ok) throw rows.error;
+    return rows.value.some((e) => e.type === 'pr.reviewed' && e.head === pr.head && (e.repo ?? '') === d.repo);
   };
   const ours = (): ReadonlySet<number> => {
     const rows = d.store.prsOf(d.repo);
@@ -248,7 +250,6 @@ export const createPrReviews = (d: KeepDeps & { readonly gh: Gh; readonly cwd: s
   };
   const look = async (away: Away): Promise<void> => {
     if (!(await away(on()))) return;
-    const done = new Set([...seen(), ...reviewed]);
     const mine = ours();
     const open = (await away(openPrs(d.gh, d.cwd))).filter((p) => !mine.has(p.number));
     // A teammate's `@briefy fix` on any of them (`pr-review-fix.ts`).
@@ -257,7 +258,7 @@ export const createPrReviews = (d: KeepDeps & { readonly gh: Gh; readonly cwd: s
       const talked = await reviewerResult(away(talk.look(pr)), { strict: true });
       if (!talked.ok) noteOnce(d, `${d.folder} PR #${String(pr.number)} threads`, pr.head, `PR #${String(pr.number)} thread reply failed: ${talked.error}`);
     }
-    const due = open.filter((p) => !done.has(`${String(p.number)}:${p.head}`)).slice(0, AT_A_LOOK);
+    const due = open.filter((p) => !reviewed.has(`${String(p.number)}:${p.head}`) && !seen(p)).slice(0, AT_A_LOOK);
     for (const pr of due) {
       const key = `${String(pr.number)}:${pr.head}`;
       if (await away(onGitHub(d.gh, d.cwd, pr))) { reviewed.add(key); continue; }
@@ -274,8 +275,6 @@ export const createPrReviews = (d: KeepDeps & { readonly gh: Gh; readonly cwd: s
     },
   };
 };
-
-const REVIEWED_READ = 500;
 
 const USAGE = 'usage: /review pr <number> · /review prs on|off';
 

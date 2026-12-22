@@ -2,6 +2,8 @@
 // not the work failing: the task pauses with the fix in its words, and nothing moves it to another way of paying.
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { err } from '../core/result.js';
+import { faulted, withCause } from '../core/fault.js';
+import type { Failed } from './quota.js';
 import { plansBack, SPENT_PLAN } from '../providers/openai-fixture.js';
 import { KEYS } from '../providers/keys.js';
 import { createRouteRefusals, noStart, refusedLogin, workerLoginCheck } from './login-refused.js';
@@ -21,7 +23,9 @@ import { ownerPaused } from './park.js';
 import { forRepo } from '../memory/store-repo.js';
 
 /** The CLI's own words for a key its vendor refused (task #180's row). */
-const REFUSED = 'Invalid API key · Fix external API key';
+const REFUSED: Failed = { error: 'Invalid API key · Fix external API key', cause: { kind: 'login' } };
+/** A shared plan's usage gone, as its error reaches the runner. */
+const SPENT: Failed = { error: SPENT_PLAN, cause: { kind: 'spent' } };
 const routeRows = (store: Store) => {
   const tasks = store.tasks();
   if (!tasks.ok) throw tasks.error;
@@ -29,15 +33,15 @@ const routeRows = (store: Store) => {
 };
 
 /** Task 1 on the only worker there is, which fails at once with `error`: the row and what the bus said of it. */
-const endedWith = async (error: string, refused = false, starts = 1) => {
+const endedWith = async ({ error, cause }: Failed, refused = false, starts = 1) => {
   const cwd = await fixtureRepo({ 'a.txt': 'a\n' }, 'base');
   let otherCalls = 0;
   const spare = oneActAdapter(() => { otherCalls += 1; return { type: 'error', message: 'unexpected fallback' }; });
-  const first = oneActAdapter(() => ({ type: 'error', message: error }));
+  const first = oneActAdapter(() => ({ type: 'error', message: error, ...withCause(cause) }));
   const { b, seen } = observed(await mustBoot({ adapters: [{ ...first, capability: { ...first.capability, id: 'codex' } }, { ...spare, capability: { ...spare.capability, id: 'raw-ollama' } }], cwd, db: ':memory:', auth: NO_AUTH, preferred: null, workers: 'cold' }));
   if (b.runner === null) throw new Error('this boot has no runner');
   const selected: Record<string, string> = {};
-  if (refused) b.quota?.refused('codex', error);
+  if (refused) b.quota?.refused('codex', { error, cause });
   for (let n = 1; n <= starts; n += 1) {
     const id = String(n), line = 'inspect a.txt, b.txt, c.txt and d.txt';
     b.store.ensureTask(id, line, 'investigate');
@@ -78,7 +82,7 @@ describe('a login the vendor refused', () => {
   it('holds a sharing refusal and asks without spending on another route', async () => {
     try {
       for (const refused of [false, true]) {
-        const { state, summary, seen, otherCalls } = await endedWith(SPENT_PLAN, refused);
+        const { state, summary, seen, otherCalls } = await endedWith(SPENT, refused);
         expect(state).toBe('paused');
         expect(summary).toContain('choose another login or plan explicitly');
         expect(otherCalls).toBe(0);
@@ -90,9 +94,9 @@ describe('a login the vendor refused', () => {
 
   // S206: "… or use an API key instead" is a plan's usage limit, not a refused key: nothing to sign in to.
   it('never reads a plan’s usage limit as a refused login', () => {
-    const spent = err(SPENT_PLAN);
+    const spent = faulted(SPENT_PLAN, SPENT);
     expect(refusedLogin(spent)).toEqual(err(expect.stringContaining('paused')));
-    expect(noStart('codex', 'x', SPENT_PLAN).detail).toBe("codex → x · couldn't start");
+    expect(noStart('codex', 'x', SPENT).detail).toBe("codex → x · couldn't start");
     expect(noStart('codex', 'x', REFUSED).detail).toBe('codex → x · not signed in — its login lapsed');
   });
 
@@ -100,11 +104,11 @@ describe('a login the vendor refused', () => {
     const message = JSON.stringify({ error: { message: 'Remove unsupported input items or use an API key instead.', type: 'invalid_request_error', param: 'input', code: 'subscription_sharing_unsupported_capability' } }, null, 2);
     const failed = err(message);
     expect(refusedLogin(failed)).toBe(failed);
-    expect(noStart('codex', 'x', message)).toEqual({ detail: "codex → x · couldn't start", why: message });
+    expect(noStart('codex', 'x', { error: message })).toEqual({ detail: "codex → x · couldn't start", why: message });
   });
 
   it('any other start failure is still the task failing', async () => {
-    const { state } = await endedWith('spawn ENOENT: the CLI is not installed');
+    const { state } = await endedWith({ error: 'spawn ENOENT: the CLI is not installed' });
     expect(state).toBe('failed');
   }, 30_000);
 });

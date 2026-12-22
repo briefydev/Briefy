@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import type { Gh } from './gh.js';
+import { remoteErr } from './pr-offline.js';
 
 const sha = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u);
 const repository = z.object({ full_name: z.string() });
@@ -27,7 +28,7 @@ const notAsKept = (number: number): string => `PR #${String(number)} on GitHub i
 export const publicationObservation = async (gh: Gh, repo: string, at: Target, number: number): Promise<Result<{ readonly body: string; readonly state: 'open' | 'closed' | 'merged'; readonly headSha: string; readonly baseSha: string; readonly mergedSha: string | null }, string>> => {
   const [host, ...path] = at.target.split('/');
   const read = await gh(repo, ['api', '--hostname', host ?? '', `repos/${path.join('/')}/pulls/${String(number)}`]);
-  if (!read.ok) return err(`cannot read PR #${String(number)} on GitHub: ${read.error}`);
+  if (!read.ok) return remoteErr(`cannot read PR #${String(number)} on GitHub: ${read.error}`);
   const parsed = attempt(() => remotePr.parse(JSON.parse(read.value)));
   if (!parsed.ok) return err(notAsKept(number));
   const value = parsed.value;
@@ -47,7 +48,7 @@ type Sent = { readonly target: string; readonly head: string; readonly base: str
 /** The open pull request of this branch on GitHub, a fork's branch of the same name aside, or null where there is none. */
 export const findOpen = async (gh: Gh, repo: string, at: Sent): Promise<Result<PublishedPr | null, string>> => {
   const read = await gh(repo, ['pr', 'list', '--repo', at.target, '--head', at.head, '--state', 'open', '--json', 'number,url,baseRefName,isCrossRepository', '--limit', '100']);
-  if (!read.ok) return err(`cannot read the open pull requests of ${at.head}: ${read.error}`);
+  if (!read.ok) return remoteErr(`cannot read the open pull requests of ${at.head}: ${read.error}`);
   const parsed = attempt(() => listed.parse(JSON.parse(read.value)));
   if (!parsed.ok) return err(`cannot read the open pull requests of ${at.head}: GitHub answered in a shape Briefy does not know`);
   const own = parsed.value.filter((row) => !row.isCrossRepository);

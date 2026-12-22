@@ -10,7 +10,7 @@ import type { EventBus } from '../core/events.js';
 import type { CompletionRef } from '../core/completion.js';
 import { parseBriefLine, type Mode } from '../core/intent.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
-import { faulted, faultIn, tryAgain, withFault, type Fault } from '../core/fault.js';
+import { faulted, faultIn, tryAgain, withCause, withFault, type Cause, type Fault } from '../core/fault.js';
 import { board, moveTask, rowSaved } from './task-row.js'; import { waiting } from './row-news.js';
 export { board } from './task-row.js'; export { waiting, requeue } from './row-news.js';
 import type { Semaphore } from '../core/semaphore.js';
@@ -113,13 +113,15 @@ export type TaskRunnerOptions = Pick<GateOptions, 'holds' | 'slowed' | 'doors'> 
   readonly recover?: (p: Progress, input: string, turn: (p: Progress, input: string, delivered?: () => void) => Promise<Leg>) => Promise<{ readonly p: Progress; readonly leg: Leg }>;
   /** A turn's vendor is retrying or waiting: its model is down, for the fallback card and the next session (`capacity.ts down`). */
   readonly unreachable?: ReturnType<typeof createCapacity<Progress>>['down'];
+  /** A turn's vendor says its model has no room and tries again by itself: the owner is asked once what a task may do. */
+  readonly crowded?: ReturnType<typeof createCapacity<Progress>>['crowded'];
 };
 
-type LegEnv = Pick<TaskRunnerOptions, 'store' | 'bus' | 'effort' | 'turnMs' | 'recover' | 'unreachable' | 'spendAllowed' | 'spendSettled'> & Partial<Pick<TaskRunnerOptions, 'asker' | 'nobodyAsked'>>;
+type LegEnv = Pick<TaskRunnerOptions, 'store' | 'bus' | 'effort' | 'turnMs' | 'recover' | 'unreachable' | 'crowded' | 'spendAllowed' | 'spendSettled'> & Partial<Pick<TaskRunnerOptions, 'asker' | 'nobodyAsked'>>;
 
 /** `touched`: this worker did something for the task. An interrupted turn ends with no output and no usage (a
  *  terminal worker's stop hook does not fire for an interrupt), so work leaves its own trace on the way past. */
-export type Leg = { readonly kept?: string | null; readonly cleanup?: string; readonly admission?: string; readonly requestDelivered?: boolean; readonly request?: string; readonly requestBrief?: string; readonly requestTold?: number; readonly output: WorkerOutput | null; readonly error: string | null; readonly contextTokens: number | null; readonly window: number | null; readonly touched: boolean; /** Inactivity expired: replace the session from its checkout without asking it for a checkpoint. */ readonly timedOut?: boolean; /** What its error's maker said it in, beside the error's words (`core/fault.ts`). */ readonly fault?: Fault | undefined; /** What this leg **spent** (`spentOf`), which the task's token budget sums — never `contextTokens`, the size of one request. */ readonly spent: Spent };
+export type Leg = { readonly kept?: string | null; readonly cleanup?: string; readonly admission?: string; readonly requestDelivered?: boolean; readonly request?: string; readonly requestBrief?: string; readonly requestTold?: number; readonly output: WorkerOutput | null; readonly error: string | null; readonly contextTokens: number | null; readonly window: number | null; readonly touched: boolean; /** Inactivity expired: replace the session from its checkout without asking it for a checkpoint. */ readonly timedOut?: boolean; /** What its error's maker said it in, beside the error's words (`core/fault.ts`). */ readonly fault?: Fault | undefined; /** What ended it, where its vendor said so as data. */ readonly cause?: Cause | undefined; /** What this leg **spent** (`spentOf`), which the task's token budget sums — never `contextTokens`, the size of one request. */ readonly spent: Spent };
 
 /** A leg before its first usage event: nothing read, at the table's typical discount rather than a 1 nobody chose. */
 const NOTHING_SPENT: Spent = { raw: 0, weighted: 0, cacheRatio: cachedInputRatio(null) };
@@ -140,7 +142,7 @@ const CHECKOUT_RECOVERY = 'Read git status, git diff and the commits in this che
 export const fromCheckout = (p: Progress, r: Leg): { readonly p: Progress; readonly paused: Paused; readonly leg: Leg } => {
   const remaining = (p.prev?.remaining ?? [splitSpec(p.line).line]).filter((line) => line !== CHECKOUT_RECOVERY);
   const cp = { ...(p.prev ?? emptyCheckpoint({ goal: splitSpec(p.line).line })), open_questions: [], remaining: [CHECKOUT_RECOVERY, ...remaining] };
-  return { p, paused: { cp, contextTokens: r.contextTokens, window: r.window, fresh: true }, leg: { ...r, output: cp, error: null, touched: true } };
+  return { p, paused: { cp, contextTokens: r.contextTokens, window: r.window, fresh: true }, leg: { ...r, output: cp, error: null, cause: undefined, touched: true } };
 };
 /** A silent leg's spend is counted as an ask's, never as a leg. */
 export const charged = (p: Progress, r: Leg): void => { if (r.timedOut === true) p.watch.ask(r.spent); else p.watch.leg(r.spent); };
@@ -148,7 +150,7 @@ export const charged = (p: Progress, r: Leg): void => { if (r.timedOut === true)
 /** A leg that ended on `report` and spent nothing: what checks cut by an update read again (`update-leave.ts`). */
 export const reportLeg = (report: Report): Leg => ({ output: report, error: null, contextTokens: null, window: null, touched: false, spent: NOTHING_SPENT });
 
-export const settled = (r: Leg): Result<Report, string> => (r.output?.kind === 'report' ? ok(r.output) : faulted(r.error ?? 'no output', r.fault));
+export const settled = (r: Leg): Result<Report, string> => (r.output?.kind === 'report' ? ok(r.output) : faulted(r.error ?? 'no output', r));
 
 export const pausedOf = (r: Leg): Paused | null => (r.error === null && r.output?.kind === 'checkpoint' ? { cp: r.output, contextTokens: r.contextTokens, window: r.window } : null);
 
@@ -254,7 +256,11 @@ const streamedOn = (bus: LegEnv['bus'], who: { readonly taskId: string; readonly
   else bus.emit({ type: 'worker.progress', ...who, id: ev.id, lines: [...ev.lines] });
 };
 
-const relay = (o: LegEnv, p: Progress, ev: Exclude<WorkerEvent, { type: 'text' }>): void => { if (ev.type === 'error' && ev.diagnostic !== undefined) o.bus.emit({ type: 'task.worker-outcome', taskId: p.taskId, workerId: p.lease.worker.id, outcome: 'no-report', diagnostic: ev.diagnostic }); if (ev.type === 'retry') waiting(o, p.taskId, `${p.lease.model ?? 'selected model'}: ${ev.reason}`, { dropped: vendorClosed(ev.reason) ? p.lease.adapter : undefined }); else if (ev.type === 'unmodeled') o.bus.emit({ type: 'worker.unmodeled', taskId: p.taskId, workerId: p.lease.worker.id, kind: ev.kind, text: ev.text }); else relayWork(o, p, ev); };
+const retrying = (o: LegEnv, p: Progress, ev: Extract<WorkerEvent, { type: 'retry' }>): void => {
+  if (ev.cause?.kind === 'capacity') o.crowded?.(p, ev.reason);
+  waiting(o, p.taskId, `${p.lease.model ?? 'selected model'}: ${ev.reason}`, { dropped: vendorClosed(ev.reason) ? p.lease.adapter : undefined });
+};
+const relay = (o: LegEnv, p: Progress, ev: Exclude<WorkerEvent, { type: 'text' }>): void => { if (ev.type === 'error' && ev.diagnostic !== undefined) o.bus.emit({ type: 'task.worker-outcome', taskId: p.taskId, workerId: p.lease.worker.id, outcome: 'no-report', diagnostic: ev.diagnostic }); if (ev.type === 'retry') retrying(o, p, ev); else if (ev.type === 'unmodeled') o.bus.emit({ type: 'worker.unmodeled', taskId: p.taskId, workerId: p.lease.worker.id, kind: ev.kind, text: ev.text }); else relayWork(o, p, ev); };
 
 const relayWork = (o: LegEnv, p: Progress, ev: Exclude<WorkerEvent, { type: 'text' | 'retry' | 'unmodeled' }>): void => {
   const { taskId } = p;
@@ -321,7 +327,7 @@ const oneLeg = async (o: LegEnv, p: Progress, { input, onAlert, reply = () => un
   const stopped = workerDispatchHold(o, p, dispatch), room = callRoom(o, p, dispatch);
   if (stopped !== '') return { ...failedLeg(stopped), admission: stopped };
   let output: WorkerOutput | null = null, kept: string | null = null;
-  let error: string | null = null, fault: Fault | undefined;
+  let error: string | null = null, fault: Fault | undefined, cause: Cause | undefined;
   let contextTokens: number | null = null, window: number | null = null;
   let touched = false, received = false;
   let spent = NOTHING_SPENT;
@@ -334,7 +340,7 @@ const oneLeg = async (o: LegEnv, p: Progress, { input, onAlert, reply = () => un
       received = inputResponded(ev) || received; reply(ev, request, p.lease);
       touched = hasWorked(ev) || touched;
       if (ev.type === 'output') output = ev.output;
-      else if (ev.type === 'error') ({ message: error, fault } = ev);
+      else if (ev.type === 'error') ({ message: error, fault, cause } = ev);
       else if (ev.type === 'usage') {
         contextTokens = ev.contextTokens;
         // A turn cut short, as a push cuts one, can name no window: the one named earlier in the leg still holds, so
@@ -353,10 +359,10 @@ const oneLeg = async (o: LegEnv, p: Progress, { input, onAlert, reply = () => un
   said.end();
   quiet.stop(); dispatchEnded(o, p, dispatch);
   const timedOut = quiet.fired() || quiet.startupError() !== null;
-  if (timedOut) [error, fault] = [ranLong(turnMs), undefined];
-  else if (!ran.ok) [error, fault] = [`worker threw: ${ran.error.message}`, tryAgain('The agent’s program stopped', `It quit in the middle of the task (${ran.error.message}).`)];
+  if (timedOut) [error, fault, cause] = [ranLong(turnMs), undefined, undefined];
+  else if (!ran.ok) [error, fault, cause] = [`worker threw: ${ran.error.message}`, tryAgain('The agent’s program stopped', `It quit in the middle of the task (${ran.error.message}).`), undefined];
   error = quiet.startupError() ?? error;
-  return { ...cleanupOf(ran), requestDelivered: received, request: request.request, requestBrief: request.brief, requestTold: request.told, kept, output, error, contextTokens, window, touched, spent, ...(timedOut ? { timedOut } : {}), ...withFault(fault), ...room.refused() };
+  return { ...cleanupOf(ran), requestDelivered: received, request: request.request, requestBrief: request.brief, requestTold: request.told, kept, output, error, contextTokens, window, touched, spent, ...(timedOut ? { timedOut } : {}), ...withFault(fault), ...withCause(cause), ...room.refused() };
 };
 
 /** Said only where the person set a lower limit than Briefy's own. */

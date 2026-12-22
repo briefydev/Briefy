@@ -7,7 +7,7 @@ import type { Duplex } from 'node:stream';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Stamped } from '../core/events.js';
-import { attachedResult, attachParams, encode, lineSplitter, request, type Request } from '../core/rpc.js';
+import { attachedResult, attachParams, encode, idOf, lineSplitter, request, type Request } from '../core/rpc.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { HOST } from '../core/budgets.js';
 import { begin, driftSampler, ranSince, SAMPLE_MS } from '../core/drift.js';
@@ -268,12 +268,6 @@ const send = (socket: Duplex, line: string, b: Bounds = HOST): void => {
   if (socket.destroyed || socket.write(line)) return;
   readerOf(socket, b).behind = true;
   if (socket.writableLength > b.unsentBytes) letGo(socket, `${megabytes(socket.writableLength)} written to it and not read`);
-};
-
-/** The id a line asked with, read without parsing it: the answer to a line refused whole still names it. */
-const idOf = (line: string): number => {
-  const id = /"id"\s*:\s*(\d+)/u.exec(line)?.[1];
-  return id === undefined ? -1 : Number(id);
 };
 
 /** One connection as its calls run on it: where they are answered, the route they are made on, and its wire. */

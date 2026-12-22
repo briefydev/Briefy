@@ -7,8 +7,8 @@ import { err, ok, type Result } from '../core/result.js';
 import { accountingParent, fileChild } from './accounting-parent.js';
 import { carriesOn } from './goal-block.js';
 
-/** The work a task answers to, where it was filed before requests were bound at filing: a review's or a fix's task, a
- *  remainder's carried task, a goal. Null where it answers to none, or where that work is gone. */
+/** The work a task answers to, where it was filed before requests were bound at filing: a review's, a fix's or a
+ *  carried task, a goal. Null where it answers to none, or where that work is gone. */
 type Parent = { readonly id: string; readonly repo?: string | null };
 const taskParent = (store: Store, row: TaskRow): Parent | null => {
   const upId = row.reviewOf !== null && !row.reviewOf.startsWith('pr:') ? row.reviewOf : carriesOn(row);

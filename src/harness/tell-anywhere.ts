@@ -4,7 +4,7 @@
 // refused goes to the repo the task's row names, and the answer says which project took the words, since this
 // board does not show that task. Only the words cross: the room, its tab and its lists stay their project's.
 import { basename } from 'node:path';
-import type { EventBus } from '../core/events.js';
+import type { EventBus, TellBy } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { WORK_OVER, type Store } from '../memory/store.js';
 import { keepOwner } from './plan-card.js';
@@ -16,7 +16,7 @@ export type Tellers = Map<string, TaskRunner['tell']>;
 /** This repo's tells, from every project: its runner's is left here for the others while it is attached (`stop` lets
  *  go of it), and `tell` turns what this repo's own runner `said` into the answer — kept, unless it refused a task
  *  another attached repo holds; then that repo's runner takes the words. */
-export const tellsFrom = (o: { readonly store: Store; readonly tellers: Tellers; readonly repo: string }, workers: { readonly runner: TaskRunner } | null): { readonly tell: (taskId: string, text: string, said: Result<string, string>, by?: 'briefy') => Result<string, string>; readonly stop: () => void } => {
+export const tellsFrom = (o: { readonly store: Store; readonly tellers: Tellers; readonly repo: string }, workers: { readonly runner: TaskRunner } | null): { readonly tell: (taskId: string, text: string, said: Result<string, string>, by?: TellBy) => Result<string, string>; readonly stop: () => void } => {
   const mine = workers?.runner.tell;
   if (mine !== undefined && o.repo !== '') o.tellers.set(o.repo, mine);
   return {
@@ -40,7 +40,7 @@ export const tellsFrom = (o: { readonly store: Store; readonly tellers: Tellers;
  *  its brief and review (`answers.ts ownersWord`) and the goal's row and card show it (`goal.owner`). Only your own
  *  words: Briefy's carried ones are never its owner's. Only a goal of this project that has not ended; and the answer
  *  says kept only once the words are written. A task's id goes on through `tellsFrom` as before. */
-export const tellGoal = (o: { readonly store: Pick<Store, 'goal' | 'updateGoal'>; readonly bus: EventBus; readonly repo: string }, goalId: string, text: string, by?: 'briefy'): Result<string, string> => {
+export const tellGoal = (o: { readonly store: Pick<Store, 'goal' | 'updateGoal'>; readonly bus: EventBus; readonly repo: string }, goalId: string, text: string, by?: TellBy): Result<string, string> => {
   if (by === 'briefy') return err('this work keeps only your own words');
   if (text.trim() === '') return err('say what to tell this work');
   const goal = o.store.goal(goalId);

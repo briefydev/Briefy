@@ -6,8 +6,9 @@ import { handOff } from '../core/env-handoff.js';
 import { paths } from '../core/paths.js';
 import type { Stamped } from '../core/events.js';
 import { sleep } from '../core/time.js';
-import { connect, type Client } from '../ui/client.js';
+import { connect } from '../ui/client.js';
 import { outbound, type Outbound } from './outbound.js';
+import { keepSeat, type Seat } from './seat.js';
 import { answerPress, botOf, chatGate, messagesTo, pairingCode, telegramOf, type Gate, type Post, type Update } from './telegram-door.js';
 import { isSecret } from '../workers/env.js';
 
@@ -47,28 +48,45 @@ const seated = (u: Update, link: Link, admit: Gate<number>): { readonly from: nu
 /** Chat → daemon: a keyboard tap answers a question — every press answered, the seated chat's or not, so no button is
  *  left spinning, and one the card did not take said back in the chat (`answerPress`, row 41); any text is a turn, from
  *  a door away from the machine — no `!` line, and only the commands a phone may run (`RELAY_COMMANDS`). */
-const accept = (u: Update, link: Link, admit: Gate<number>, d: { readonly client: Client; readonly post: Post }): void => {
+const accept = (u: Update, link: Link, admit: Gate<number>, d: { readonly daemon: Seat; readonly post: Post }): void => {
   const { from, seat } = seated(u, link, admit);
   const press = u.callback_query;
   const say = (text: string): void => {
     if (from !== null) send(d.post, from, { text });
   };
-  if (press !== undefined) void answerPress({ post: d.post, press, call: seat === 'drive' ? d.client.call : null, say });
-  else if (seat === 'drive' && u.message?.text !== undefined) void d.client.call('turn.run', { input: u.message.text, door: 'remote', via: 'telegram' });
+  if (press !== undefined) void answerPress({ post: d.post, press, call: seat === 'drive' ? d.daemon.call : null, say });
+  else if (seat === 'drive' && u.message?.text !== undefined) {
+    void d.daemon.line(u.message.text, 'telegram').then((said) => {
+      if (said !== null) say(said);
+    });
+  }
 };
 
-/** The relay, for as long as the process runs: Telegram reached with patience (`telegramOf`), so no outage ends it. */
-const relay = (token: string, client: Client, allowedChat: number | null): Promise<never> => {
-  const telegram = telegramOf(botOf(fetch, token), { log: (line) => { process.stderr.write(`${line}\n`); }, sleep });
+const log = (line: string): void => {
+  process.stderr.write(`${line}\n`);
+};
+
+/** The relay, for as long as the process runs: Telegram (`telegramOf`) and the daemon (`keepSeat`) are each reached with
+ *  patience, so no outage of either ends it. */
+const relay = (token: string, allowedChat: number | null): Promise<never> => {
+  const telegram = telegramOf(botOf(fetch, token), { log, sleep });
   const link: Link = { chatId: allowedChat, reply: '' };
+  const daemon = keepSeat({
+    open: async () => {
+      const c = await connect(paths.socket);
+      if (c.ok) c.value.onEvent((e) => { forward(telegram.post, link, e); });
+      return c;
+    },
+    lost: () => { link.reply = ''; },
+    log: (line) => { log(`telegram relay: ${line}`); },
+    sleep,
+  });
+  void daemon.ready();
   const code = pairingCode();
   const admit = chatGate(allowedChat, code);
   if (allowedChat === null) process.stderr.write(`telegram relay: send ${code} to your bot to pair this chat; no other chat is heard\n`);
-  client.onEvent((e) => {
-    forward(telegram.post, link, e);
-  });
   return telegram.poll((u) => {
-    accept(u, link, admit, { client, post: telegram.post });
+    accept(u, link, admit, { daemon, post: telegram.post });
   });
 };
 
@@ -82,13 +100,7 @@ const main = async (): Promise<void> => {
     process.exitCode = 1;
     return;
   }
-  const client = await connect(paths.socket);
-  if (!client.ok) {
-    process.stderr.write(`telegram relay: ${client.error}\n`);
-    process.exitCode = 1;
-    return;
-  }
-  await relay(token, client.value, chat === undefined || chat === '' ? null : Number(chat));
+  await relay(token, chat === undefined || chat === '' ? null : Number(chat));
 };
 
 await main();

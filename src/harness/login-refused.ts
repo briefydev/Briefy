@@ -5,10 +5,10 @@ import { createHash } from 'node:crypto';
 import { attempt, err, tryCatch, type Result } from '../core/result.js';
 import type { Report } from '../workers/report.js';
 import { NO_WORKER, type Placement } from './assign.js';
-import type { Quota } from './quota.js';
-import { loginFailed } from './front-session.js';
+import type { Failed, Quota } from './quota.js';
+import { causeIn } from '../core/fault.js';
 import { pausedBy, pausedOutcome, waiting, type Progress, type TaskRunnerOptions } from './legs.js';
-import { apiLimits, KEYS, spentPlanIn } from '../providers/keys.js';
+import { apiLimits, KEYS } from '../providers/keys.js';
 import type { Asker } from './ask.js';
 import { roleLogins, type LoginRow } from '../providers/native-chat.js';
 import type { AuthStatus } from '../providers/auth.js';
@@ -28,15 +28,16 @@ const SAID_CHARS = 120;
  *  one fact with one fix (R27, the owner: "my model is selected — why is another one prompting?"). `codex → raw-ollama
  *  · couldn't start`: the pair the conversation draws (UITodo C). The vendor's own exit text is trimmed here, at the
  *  source, and rides `why` to the transcript alone. */
-export const noStart = (adapter: string, next: string, error: string): { readonly detail: string; readonly why: string } =>
-  loginFailed(error) ? { detail: `${adapter} → ${next} · not signed in — its login lapsed`, why: '' } : { detail: `${adapter} → ${next} · couldn't start`, why: error };
+export const noStart = (adapter: string, next: string, { error, cause }: Failed): { readonly detail: string; readonly why: string } =>
+  cause?.kind === 'login' ? { detail: `${adapter} → ${next} · not signed in — its login lapsed`, why: '' } : { detail: `${adapter} → ${next} · couldn't start`, why: error };
 
 /** A refusal at start or mid-task pauses with its fix; anything else stands — and so
  *  does a machine with no worker at all, whose own words already say how to add one (`assign.ts NO_WORKER`). */
 export const refusedLogin = (last: Result<Report, string>, quota = false): Result<Report, string> => {
   if (last.ok || last.error === NO_WORKER) return last;
-  if (quota || spentPlanIn(last.error) !== undefined) return err(pausedOutcome('— the selected route refused more usage; choose another login or plan explicitly, or /resume after its limit resets'));
-  if (!loginFailed(last.error)) return last;
+  const cause = causeIn(last)?.kind;
+  if (quota || cause === 'spent') return err(pausedOutcome('— the selected route refused more usage; choose another login or plan explicitly, or /resume after its limit resets'));
+  if (cause !== 'login') return last;
   const said = (last.error.split('\n')[0] ?? '').trim().slice(0, SAID_CHARS);
   return err(pausedOutcome(`— the vendor refused its login (“${said}”): paste a working key with /key, or sign in again`));
 };
@@ -54,7 +55,7 @@ const askRefused = (asker: Pick<Asker, 'ask' | 'pending'>, signature: string, wh
 
 /** The same hold before spawning and after any refusal, including one after useful work. */
 const quotaRefused = (quota: Quota, adapter: Placement['adapter'], last: Result<Report, string> | undefined): boolean =>
-  last === undefined ? quota.load(adapter) === Number.POSITIVE_INFINITY : !last.ok && quota.refused(adapter, last.error);
+  last === undefined ? quota.load(adapter) === Number.POSITIVE_INFINITY : !last.ok && quota.refused(adapter, { error: last.error, cause: causeIn(last) });
 
 const routeRefused = (o: { readonly pick: Pick<Placement, 'adapter'> | undefined; readonly last?: Result<Report, string>; readonly stopped: boolean; readonly quota: Quota }): Result<Report, string> | null => {
   if (o.stopped || o.pick === undefined) return null;
@@ -252,7 +253,7 @@ export const createRouteRefusals = (o: HoldOptions): RouteRefusals => {
   });
   const quotaIncident = (input: PlacedCheck): boolean => {
     if (input.last === undefined) return true;
-    return (!input.last.ok && spentPlanIn(input.last.error) !== undefined) || o.quota.load(input.pick.adapter) === Number.POSITIVE_INFINITY;
+    return causeIn(input.last)?.kind === 'spent' || o.quota.load(input.pick.adapter) === Number.POSITIVE_INFINITY;
   };
   const recordRefusal = async (input: PlacedCheck, refused: Result<Report, string>): Promise<Refusal> => {
     if (refused.ok || apiLimits.get(input.pick.adapter) !== null) return refused;

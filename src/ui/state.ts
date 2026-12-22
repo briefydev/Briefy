@@ -17,7 +17,7 @@ import { openedBy, type OpenTurns } from './open-turns.js';
 import { planningLast, replanned } from './planning-lines.js';
 import { blockNear, pastLine } from './ack-lines.js';
 import { cardKept, cardSent, deferCard, timedWaits, workedOf, type Wait } from './card-queue.js';
-import { heldFrom, intoReply, opened, saidOnce, settledBy, settledOf } from './said-once.js';
+import { answeredBy, heldFrom, intoReply, opened, saidOnce, settledBy, settledOf } from './said-once.js';
 
 /** What the conversation is made of (UITodo C, the flow map): your turns on a spine, the block a line compiled
  *  to, C2's tool grammar, streamed replies, and — as C2 pairs — the few lifecycle facts worth a row. No kind
@@ -128,8 +128,8 @@ export type Screen = Named & {
   readonly tokens: { readonly input: number; readonly output: number; readonly cacheRead: number };
   /** What the front's thread holds (`turn.done` `held`, T67): the bar's gauge. Null until a turn has said it. */
   readonly held: number | null;
-  /** The front model's window and the model that served its last turn, as the vendor said them (`turn.done`);
-   *  null until one has — the bar then shows no window rather than a default one (the owner, 2026-09-24). */
+  /** The front model's window and the model that served its last turn, as the vendor said them (`turn.done`),
+   *  or the one asked for, said as that; null until one has — the bar then shows no window rather than a default one (the owner, 2026-09-24). */
   readonly window: number | null;
   readonly served: string | null;
   readonly lastTtftMs: number | null;
@@ -255,13 +255,13 @@ const finishReply = (s: Screen, turnId: string, o: { readonly whole: boolean }):
  *  replay that spans two holds an earlier `t1` long done — and a quiet command numbered `t1` in the later one drew
  *  an end under that old answer as if it were its own (task row 104, a `^Z` that put a chat back). */
 const ownWords = (s: Screen, turnId: string): boolean => s.lines.some((l) => l.kind === 'reply' && l.turnId === turnId && !l.done);
-const ended = (s: Screen, e: Extract<TurnEvent, { type: 'turn.done' }>): Screen => push(s, { kind: 'ended', turnId: e.turnId, ...workedOf(s.waits ?? [], e.totalMs, e.at), tokens: e.usage.input + e.usage.output, at: e.at, ...(e.receipt === undefined ? {} : { receipt: e.receipt }), ...(e.model === undefined ? {} : { model: e.model }) });
+const ended = (s: Screen, e: Extract<TurnEvent, { type: 'turn.done' }>): Screen => push(s, { kind: 'ended', turnId: e.turnId, ...workedOf(s.waits ?? [], e.totalMs, e.at), tokens: e.usage.input + e.usage.output, at: e.at, ...(e.receipt === undefined ? {} : { receipt: e.receipt }), ...(answeredBy(e) === '' ? {} : { model: answeredBy(e) }) });
 
 
 type TurnEvent = Extract<Stamped, { type: 'turn.started' | 'turn.delta' | 'turn.done' | 'turn.error' | 'turn.retry' | 'turn.doing' | 'turn.thinking' | 'turn.calling' | 'turn.steered' | 'turn.unmodeled' }>;
 
 /** What the vendor said of the front's thread at the turn's end; a turn that said nothing keeps the last word. */
-const saidOf = (s: Screen, e: Extract<TurnEvent, { type: 'turn.done' }>): Pick<Screen, 'held' | 'window' | 'served' | 'contextPolicy'> => ({ held: e.held ?? s.held, window: e.window ?? s.window, served: e.model ?? s.served, contextPolicy: e.contextPolicy ?? s.contextPolicy });
+const saidOf = (s: Screen, e: Extract<TurnEvent, { type: 'turn.done' }>): Pick<Screen, 'held' | 'window' | 'served' | 'contextPolicy'> => ({ held: e.held ?? s.held, window: e.window ?? s.window, served: answeredBy(e) || s.served, contextPolicy: e.contextPolicy ?? s.contextPolicy });
 const TURN_TYPES: ReadonlySet<string> = new Set(['turn.started', 'turn.delta', 'turn.done', 'turn.error', 'turn.retry', 'turn.doing', 'turn.thinking', 'turn.calling', 'turn.steered', 'turn.unmodeled']);
 const isTurnEvent = (e: Stamped): e is TurnEvent => TURN_TYPES.has(e.type);
 

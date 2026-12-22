@@ -308,7 +308,7 @@ const drawn = (events: readonly Stamped[], titles: Readonly<Record<string, strin
 
 /** Each task's title as the client makes it of its ask (`work-title.ts titleOf`): a label, cut where a phrase ends. */
 const labels = (briefs: Readonly<Record<string, string>>): Readonly<Record<string, string>> =>
-  Object.fromEntries(Object.entries(briefs).map(([id, brief]) => [id, titleOf(id, { goals: {}, tasks: { [id]: { brief, name: '', reviewOf: null, goal: '' } } })]));
+  Object.fromEntries(Object.entries(briefs).map(([id, brief]) => [id, titleOf(id, { goals: {}, tasks: { [id]: { brief, name: '', reviewOf: null, goal: '', mode: 'implement' } } })]));
 /** An ask longer than a label, cut before its `or` (the sixth walk, 2026-11-29). */
 const SEARCH = 'Add a search command that finds links whose title or URL contains all the given words, ignoring case.';
 

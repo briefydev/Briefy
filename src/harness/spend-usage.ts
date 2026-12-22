@@ -9,6 +9,7 @@ import { plural } from '../core/words.js';
 import type { UsageRow } from '../memory/store.js';
 import { humanTokens } from './front-format.js';
 import { shortOf } from '../providers/models.js';
+import { servedSaid } from '../core/model-said.js';
 
 /** The four kinds a vendor counts a call's tokens in, as the ledger keeps them. */
 export type Tokens = { readonly input: number; readonly output: number; readonly cacheRead: number; readonly cacheWrite: number };
@@ -31,8 +32,8 @@ export const usageWire = z.object({
   /** The ledger rows summed: one per model call a vendor billed. */
   turns: tokenCount,
   tokens: tokensWire,
-  /** Per model that served the calls, by name; '' is the rows that named none. */
-  byModel: z.array(tokensWire.extend({ model: z.string(), turns: tokenCount })),
+  /** Per model that served the calls; '' is the rows that named none, by what they `asked` for where that was kept. */
+  byModel: z.array(tokensWire.extend({ model: z.string(), asked: z.string().optional(), turns: tokenCount })),
   /** `count` tool calls over the `measured` of `rows` turns that counted them: the rest were never counted. */
   toolCalls: z.object({ count: tokenCount, measured: tokenCount, rows: tokenCount }),
   /** `read` tokens read from cache of `inputSide` input-side tokens, and the `hitTurns` turns that read any. */
@@ -41,7 +42,7 @@ export const usageWire = z.object({
 export type UsageTotals = z.infer<typeof usageWire>;
 
 /** What a writer's row must hold for the sum to be one: the kinds, the model that served it, its tool calls. */
-type Booked = Pick<UsageRow, 'input' | 'output' | 'cacheRead' | 'cacheWrite' | 'model' | 'toolCalls' | 'cacheKnown'>;
+type Booked = Pick<UsageRow, 'input' | 'output' | 'cacheRead' | 'cacheWrite' | 'model' | 'askedModel' | 'toolCalls' | 'cacheKnown'>;
 
 const NONE: Tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 const plus = (a: Tokens, b: Tokens): Tokens => ({ input: a.input + b.input, output: a.output + b.output, cacheRead: a.cacheRead + b.cacheRead, cacheWrite: a.cacheWrite + b.cacheWrite });
@@ -56,19 +57,18 @@ const refusal = (r: Booked, at: number): string | null => {
   return null;
 };
 
-/** **Every row once**, summed by kind and by the model that served it — never the task's configured model, which
- *  is what it asked for and not what billed it. The models are in name order, so the same rows say the same thing
- *  however the ledger happened to order them. Refused whole when one row is not a count: a total with a hole in
- *  it reads as a total. */
+/** **Every row once**, summed by kind and by the model that served it; a row whose vendor named none is kept
+ *  apart under the model it was asked for. In name order, so the same rows say the same thing however the ledger
+ *  ordered them. Refused whole when one row is not a count: a total with a hole in it reads as a total. */
 export const usageTotals = (rows: readonly Booked[]): Result<UsageTotals, Error> => {
   const bad = rows.map(refusal).find((r): r is string => r !== null);
   if (bad !== undefined) return err(new Error(bad));
-  const by = new Map<string, Tokens & { readonly turns: number }>();
+  const by = new Map<string, UsageTotals['byModel'][number]>();
   for (const r of rows) {
-    const was = by.get(r.model) ?? { ...NONE, turns: 0 };
-    by.set(r.model, { ...plus(was, r), turns: was.turns + 1 });
+    const asked = r.model === '' && r.askedModel !== undefined ? { asked: r.askedModel } : {}, key = servedSaid(r.model, asked.asked), was = by.get(key) ?? { ...NONE, turns: 0 };
+    by.set(key, { model: r.model, ...asked, ...plus(was, r), turns: was.turns + 1 });
   }
-  const byModel = [...by.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([model, t]) => ({ model, ...t }));
+  const byModel = [...by.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, t]) => t);
   const counted = rows.filter((r) => r.toolCalls !== null);
   return ok({
     ...(rows.some((r) => r.cacheKnown === false) ? { incomplete: 'cache counts are unknown for some recorded usage', cacheUnknown: true as const } : {}),
@@ -80,7 +80,7 @@ export const usageTotals = (rows: readonly Booked[]): Result<UsageTotals, Error>
   });
 };
 
-const pct = percentOf;
+const namedModel = (m: UsageTotals['byModel'][number]): string => servedSaid(shortOf(m.model), shortOf(m.asked ?? '')) || 'model not recorded';
 
 /** Nothing on the ledger, said: for a tab you drive, why there is nothing to count. */
 const nothingSaid = (u: UsageTotals): string => (u.driven === true ? 'not counted — Briefy does not meter a tab you drive' : 'no usage recorded');
@@ -96,18 +96,16 @@ const toolsSaid = (t: UsageTotals['toolCalls']): string => {
 
 /** The cache hits, with their unit and denominator: tokens read from cache of the input-side tokens, and turns. */
 const cacheSaid = (c: UsageTotals['cache'], turns: number): string =>
-  c.inputSide === 0 ? `cache hits: no input-side tokens to read from cache over ${plural(turns, 'turn')}` : `cache hits: ${humanTokens(c.read)} of ${humanTokens(c.inputSide)} input-side tokens read from cache (${pct(c.read, c.inputSide)}) · ${String(c.hitTurns)} of ${plural(turns, 'turn')} read from cache`;
+  c.inputSide === 0 ? `cache hits: no input-side tokens to read from cache over ${plural(turns, 'turn')}` : `cache hits: ${humanTokens(c.read)} of ${humanTokens(c.inputSide)} input-side tokens read from cache (${percentOf(c.read, c.inputSide)}) · ${String(c.hitTurns)} of ${plural(turns, 'turn')} read from cache`;
 
 /** **The usage, said**: the kinds over every turn, the tool calls, the cache hits, then a line per model — by the short
- *  name the picker, `/model` and the doctor give it (walk 2, 2026-11-28: the report said `<vendor>-sonnet-5-5` where the
- *  picker said `sonnet-5-5`). Nothing recorded is a sentence that says so — an empty list on a screen reads as a fault. **What is unknown is said once,
- *  in plain words, and stays unknown** (first-time walk, 2026-11-28): a report carried both "cache counts are
- *  incomplete" and "usage incomplete — <a raw call id>: …; recorded totals are partial" for one call it did not make.
- *  The cache line is dropped only where some cache was not reported; the totals are never read as complete. */
+ *  name the picker, `/model` and the doctor give it. Nothing recorded is a sentence that says so: an empty list reads as
+ *  a fault. **What is unknown is said once, in plain words, and stays unknown**: the cache line is dropped only where
+ *  some cache was not reported, and the totals are never read as complete. */
 export const usageLines = (u: UsageTotals): readonly string[] => {
   const warning = u.incomplete === undefined ? [] : [`some usage is unknown: ${u.incomplete} — the totals above may be low`];
   if (u.turns === 0) return [nothingSaid(u), ...warning];
-  return [`${kindsSaid(u.tokens)} over ${plural(u.turns, 'turn')}`, toolsSaid(u.toolCalls), ...(u.cacheUnknown === true ? [] : [cacheSaid(u.cache, u.turns)]), ...u.byModel.map((m) => `${m.model === '' ? 'model not recorded' : shortOf(m.model)} · ${kindsSaid(m)} over ${plural(m.turns, 'turn')}`), ...warning];
+  return [`${kindsSaid(u.tokens)} over ${plural(u.turns, 'turn')}`, toolsSaid(u.toolCalls), ...(u.cacheUnknown === true ? [] : [cacheSaid(u.cache, u.turns)]), ...u.byModel.map((m) => `${namedModel(m)} · ${kindsSaid(m)} over ${plural(m.turns, 'turn')}`), ...warning];
 };
 
 /** Calls whose usage never came back whole (`invocation-usage.ts invocationIssues`), as a reader says them: how many,
@@ -121,14 +119,12 @@ export type UsageRead = UsageTotals | { readonly failed: string };
  *  the two can never say the same task's usage two ways. A ledger that could not be read is that, said. */
 export const taskUsageLines = (u: UsageRead): readonly string[] => ('failed' in u ? [`the ledger could not be read — ${u.failed}`] : usageLines(u));
 
-/** **A task's usage in one short row** (walk 3, 2026-11-28, the owner on the report card: "we dont need to show history
- *  noone wants to read a lot"): the models that served it, its turns, and every token it was billed whole with the
- *  cache's share named, so the row is never a hundred times too small. The
- *  kinds, the tool calls and the cache hits are `taskUsageLines`, which the report's reading tab says. */
+/** **A task's usage in one short row**: the models that served it, its turns, and every token it was billed, with the
+ *  cache's share named. The kinds, the tool calls and the cache hits are `taskUsageLines`, which the report's reading tab says. */
 export const usageShort = (u: UsageRead): string => {
   if ('failed' in u) return `the ledger could not be read — ${u.failed}`;
   if (u.turns === 0) return nothingSaid(u);
-  const models = u.byModel.map((m) => (m.model === '' ? 'model not recorded' : shortOf(m.model))).join(' · ');
+  const models = u.byModel.map(namedModel).join(' · ');
   const cache = u.tokens.cacheRead + u.tokens.cacheWrite;
   const total = u.tokens.input + u.tokens.output + cache;
   const known = u.incomplete === undefined ? '' : ' · some usage is unknown';

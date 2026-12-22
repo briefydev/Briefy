@@ -24,7 +24,7 @@ import type { effortSetter } from '../harness/effort-dial.js';
 import type { SuggestMode } from '../harness/suggest-mode.js';
 import type { Profile } from '../harness/modes.js';
 import type { ShadowStatus } from '../harness/shadow.js';
-import type { EventBus, TurnKind } from '../core/events.js';
+import type { EventBus, TellBy, TurnKind } from '../core/events.js';
 import type { Door } from '../core/relay.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Size } from '../core/cell.js';
@@ -94,8 +94,8 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   /** `settled`: what holds now, said to the worker as it goes on (plan step 3: a brief Briefy got wrong, put right).
    *  `by: 'briefy'` when Briefy wrote those words, as for `tell`: only the person's own ride above the brief (S97). */
   readonly resume: (taskId: string, settled?: string, by?: 'briefy', ownerResume?: true) => Promise<Result<string, string>>;
-  /** `by: 'briefy'` when Briefy wrote the words, not the person (row 79): the worker reads them all the same. */
-  readonly tell: (taskId: string, text: string, by?: 'briefy') => Result<string, string>;
+  /** `by`: whose words they are where they are not the person's as typed. The worker reads them all the same. */
+  readonly tell: (taskId: string, text: string, by?: TellBy) => Result<string, string>;
   /** A running worker's real terminal, as data (M17 17.2): the rows, the cursor, the size, the last line said.
    *  A headless worker has none until you attach, and the pane draws Briefy's own rendering instead (P1). */
   readonly screen: (taskId: string) => Promise<Result<ScreenView, string>>;
@@ -213,6 +213,8 @@ export type ToolContext = {
   readonly turnKind: TurnKind;
   /** The line the person typed this turn, '' on an event turn: what a browser goal is held to (2026-09-24). */
   readonly turnLine?: string;
+  /** Whether this turn was given to the chat to answer that task's own question (`front-follow.ts chatAnswers`). */
+  readonly answering?: (taskId: string) => boolean;
   /** Where the turn was typed: a phone's (the relay, Telegram) runs no program on this machine (security pass 2026-09-25). */
   readonly turnDoor?: Door;
   /** Who sent the turn's line when it was not the person at their own composer — a `briefy say` script, an agent, a
@@ -252,7 +254,7 @@ export type ToolDef<S extends z.ZodRawShape, O> = {
   /** The permission this one call needs, where the input decides it — `git log` is a read and `git reset` is a
    *  write, and one tool holds both. The folder lets an impossible checkout edit refuse without a card.
    *  Absent, `permission` stands for every call. */
-  readonly permissionOf?: (input: z.output<z.ZodObject<S>>, place?: Pick<ToolContext, 'cwd'>) => Permission | Promise<Permission>;
+  readonly permissionOf?: (input: z.output<z.ZodObject<S>>, place?: Pick<ToolContext, 'cwd' | 'answering'>) => Permission | Promise<Permission>;
   readonly cost: Cost;
   /** **The card's sentence for this call**, in words (the owner's run, 2026-09-26: the publish card read
    *  `act {"verb":"publish","id":"","text":"admin-dashboard-3"}`). Absent, the tool's name and its input. */
@@ -290,7 +292,7 @@ export type Tool = {
   /** What this call needs: the input read, or `permission` where the tool is one thing for every call. An input
    *  the schema refuses is read as the tool's own permission, and the handler then refuses it in words.
    *  The dispatcher awaits this answer before deciding whether to raise a card. */
-  readonly permissionOf: (raw: unknown, place?: Pick<ToolContext, 'cwd'>) => Permission | Promise<Permission>;
+  readonly permissionOf: (raw: unknown, place?: Pick<ToolContext, 'cwd' | 'answering'>) => Permission | Promise<Permission>;
   /** What a card asking for this call says (`ToolDef.asked`). */
   readonly askedOf?: (raw: unknown, place?: Pick<ToolContext, 'repo'>) => string | Promise<string>;
   /** What that card shows of the call (`ToolDef.shown`). */
