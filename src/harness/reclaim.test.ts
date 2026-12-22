@@ -1050,7 +1050,7 @@ describe('what git ignores that a task made outlives its checkout', () => {
    *  and a tagged cache. */
   const madeIgnored = async (): Promise<Ready> => {
     const r = await readyTask({ before: (repo) => {
-      writeFileSync(join(repo, '.gitignore'), '.env*\nout/\nnode_modules/\n.venv/\nvenv/\ntarget/\nlatest\n');
+      writeFileSync(join(repo, '.gitignore'), '.env*\nout/\nnode_modules/\n.venv/\nvenv/\ntarget/\nlatest\n.next/\n');
       writeFileSync(join(repo, '.worktreeinclude'), '.env\n');
       writeFileSync(join(repo, 'package-lock.json'), '{}\n');
       writeFileSync(join(repo, 'uv.lock'), 'version = 1\n');
@@ -1127,6 +1127,25 @@ describe('what git ignores that a task made outlives its checkout', () => {
     const back = ['.env.local', 'out/clips/demo.mp4', 'latest', 'venv/bin/pip'].filter((rel) => lstatSync(join(r.path, rel), { throwIfNoEntry: false }) !== undefined);
     expect({ back, said: notes.slice(1).map((n) => n.replace(/ \(.*\)/u, '')), folders: readdirSync(paths.setAside).filter((f) => !before.includes(f)) })
       .toEqual({ back: ['.env.local', 'out/clips/demo.mp4', 'latest', 'venv/bin/pip'], said: [`${r.path} stays: what was set aside is back in it`], folders: [] });
+  });
+
+  // The room's start copied your `.env` in, and the task was asked to add a line to it: the copy is its work now.
+  it('keeps a file there from the cut that the task changed, and leaves yours as it was', async () => {
+    const r = await madeIgnored();
+    writeFileSync(join(r.path, '.env'), 'SECRET=yours\nDATABASE_URL=added by the task\n');
+    const { detail, folder } = await mergedNote(r);
+    expect({ kept: readFileSync(join(folder, '.env'), 'utf8'), yours: readFileSync(join(r.repo, '.env'), 'utf8'), said: detail.includes(': .env, .env.local, latest, out, venv · not kept') })
+      .toEqual({ kept: 'SECRET=yours\nDATABASE_URL=added by the task\n', yours: 'SECRET=yours\n', said: true });
+  });
+
+  // A build's output git ignores whole, thousands of files a build makes again, is not kept with each checkout.
+  it('leaves a bulk folder the task built, and says why', async () => {
+    const r = await madeIgnored();
+    mkdirSync(join(r.path, '.next', 'cache'), { recursive: true });
+    for (let n = 0; n < 1_000; n += 1) writeFileSync(join(r.path, '.next', 'cache', `chunk-${String(n)}.js`), '');
+    const { detail, folder } = await mergedNote(r);
+    expect({ kept: readdirSync(folder).toSorted(), said: detail.endsWith(' · not kept: .next/ (a bulk folder, more than 1,000 files and folders), .venv/ (a dependency install, made again from uv.lock), target/ (a cache by its CACHEDIR.TAG)') })
+      .toEqual({ kept: KEPT.names, said: true });
   });
 
   // A line names a few, says how many of how many, and where all of them are.

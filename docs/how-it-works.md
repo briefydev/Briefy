@@ -1279,17 +1279,18 @@ When you open a CLI yourself, more of it is yours:
 - **Files git ignores that a task made outlive its checkout.** Git deletes ignored files with a checkout without a
   word, and they are not uncommitted work: an `.env` a task was asked to write, an `out/` folder, a video. So when a
   checkout is cut, Briefy records what git ignores in it (the installs it linked in, its rules files, what
-  `.worktreeinclude` copied), where no worker can write. When the checkout goes (the task ended, merged, was dropped,
-  or a sweep after a restart gave it back) or becomes the next warm spare, everything else git ignores is moved into a
+  `.worktreeinclude` copied), each file with a stamp of its size and times, where no worker can write. When the
+  checkout goes (the task ended, merged, was dropped, or a sweep after a restart gave it back) or becomes the next warm
+  spare, everything else git ignores, and every recorded file the task changed (an `.env` it was asked to edit), is moved into a
   folder of its own under `~/.briefy/set-aside/`, readable by you alone, and the task's row says how many files, their
   size, and where they went; past eight it names the first and says where all of them are. A link is moved as a
-  link, never followed, and no file is read; a checkout whose own folder is a link is not looked into, and stays. Two
+  link, never followed, and no file is read; a checkout whose own folder is a link is not looked into, and stays. Three
   kinds are left, and the note names each: a dependency install with the lockfile that makes it again beside it,
   committed (`node_modules` beside npm's, pnpm's, yarn's or bun's lockfile, `.venv` beside `uv.lock` or `poetry.lock`), and a folder that marks
-  itself a cache with a `CACHEDIR.TAG` (cargo's `target/`, pytest's and mypy's caches); the tool that made them makes
-  them again; where the repo is gone, a lockfile the checkout holds and git does not ignore counts. Any other install
-  (`vendor/`, `venv/`, one with no lockfile beside it) and a build's output such as `out/`, `dist/` or `__pycache__/`
-  are kept, each time a checkout goes. The same happens when `^Z` takes back a line's project with its tasks' checkouts, when
+  itself a cache with a `CACHEDIR.TAG` (cargo's `target/`, pytest's and mypy's caches), both made again by the tool
+  that made them (where the repo is gone, a lockfile the checkout holds and git does not ignore counts); and a bulk
+  folder, one git ignores whole that holds more than 1,000 files and folders, such as a build's `.next/`. A smaller
+  folder (`out/`, `dist/`, `venv/`, `__pycache__/`) and a single file of any size are kept, each time a checkout goes. The same happens when `^Z` takes back a line's project with its tasks' checkouts, when
   `/repo remove` gives back a project's checkouts (the answer names what was kept), when you answer `delete` for a
   deleted folder's checkouts (said in each task's note), and when a sweep removes checkouts whose repo is gone or that
   git no longer knows (read by their own `.gitignore` files, said in the daemon's log). A checkout whose removal
