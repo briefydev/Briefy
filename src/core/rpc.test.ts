@@ -85,9 +85,13 @@ describe('an older client reading a newer daemon', () => {
       busy: false,
       pending: [{ questionId: 'q1', text: 'merge?', options: ['yes'], kind: 'a-newer-kind' }, { text: 'no id' }, { questionId: 'q2', text: 'push?', options: [] }],
       shadow: { state: 'a-newer-state' },
+      update: { kind: 'a-newer-kind', version: '9.9.9' },
+      sizes: { sidebar: 30, tree: { dir: 'a-newer-dir', at: 0.5, a: { pane: 'one' }, b: { pane: 'two' } } },
     });
     expect(status.pending.map((q) => [q.questionId, q.kind])).toEqual([['q1', undefined], ['q2', undefined]]);
     expect(status.shadow.state).toBe('off');
+    expect(status.update).toBeNull();
+    expect(status.sizes).toBeUndefined();
     const started = stampedSchema.parse({ type: 'turn.started', turnId: 't1', kind: 'a-newer-kind', input: 'hi', seq: 1, at: 1 });
     expect(started).toMatchObject({ type: 'turn.started', kind: 'unknown', input: 'hi' });
   });
