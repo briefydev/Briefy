@@ -186,12 +186,20 @@ describe('a tell while the task waits on your card', () => {
     await t.b.stop();
   });
 
-  it('refuses a line that only answers, and says where the card is answered', async () => {
+  it('refuses a line that is one of the card’s own answers, and says where the card is answered', async () => {
     const t = await onItsCard();
-    expect(t.b.tasks.tell('1', 'allow')).toEqual(err('task #1 is waiting on your answer to its card, and a message does not answer it — answer the card itself: y / a / n in Briefy, or on your phone'));
+    for (const answer of ['allow', 'y', ' deny ', '3']) expect(t.b.tasks.tell('1', answer), answer).toEqual(err('task #1 is waiting on your answer to its card, and a message does not answer it — answer the card itself: y / a / n in Briefy, or on your phone'));
     stillOnItsCard(t);
     // Nothing was told, so nothing is offered as a lesson either.
     expect(t.seen.some((e) => e.type === 'task.told' || e.type === 'feedback.proposed')).toBe(false);
+    await t.b.stop();
+  });
+
+  it('keeps any other words as a tell, however much they read like an answer', async () => {
+    const t = await onItsCard();
+    for (const words of ['ok', 'yes, go ahead', 'thanks', '4']) expect(t.b.tasks.tell('1', words), words).toEqual(ok('task #1 is waiting on your answer to its card; it reads your message at its next checkpoint, after you answer'));
+    stillOnItsCard(t);
+    expect(t.seen.filter((e) => e.type === 'task.told').map((e) => e.text)).toEqual(['ok', 'yes, go ahead', 'thanks', '4']);
     await t.b.stop();
   });
 });

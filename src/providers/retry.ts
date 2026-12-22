@@ -38,23 +38,21 @@ export const claudeRetry = (m: { readonly attempt: number; readonly max_retries:
 // The blanks after the count are read once, with the reason they precede (row 41): around a reason that was not there,
 // two runs traded them, the square of the run.
 const RECONNECTING = /^Reconnecting\.\.\.\s*(?:(\d+)\/(\d+)|waiting for network)\s*(?:\((.*)\)\s*)?$/su;
-// `\bconnect`, never a bare `connect`: every Codex retry rides in on `stream disconnected before completion: …`, and
-// "disconnected" read as the network called a stream the vendor closed `can’t connect` (2026-10-28, 44 drops).
-const NETWORK = /lookup address|dns|\bconnect|network|timed? ?out|sending request|unreachable|refused|reset/iu;
-
 /** The vendor closed the stream mid-answer, in Codex 0.160's own words (its binary: `websocket closed by server before
  *  response.completed`, `stream closed before response.completed`): DNS, TCP and TLS all held. Several sessions on one
  *  login closed at once is that login's concurrency, and slows its next starts (`core/pressure.ts`). */
 export const vendorClosed = (reason: string): boolean => /\bclosed (?:by server )?before response\.completed/iu.test(reason);
 
 /** A Codex error that is only a retry, read as one; null for a real error — and a plan's usage spent is one, whatever
- *  disconnect it rides in on (S206: `stream disconnected` read "can't connect", and was sent again five times). Where
- *  the reason is the one word, Codex's own words ride beside it (`why`): which layer failed is in them alone. */
-export const codexRetry = (message: string): Retry | null => {
+ *  disconnect it rides in on (S206: `stream disconnected` was sent again five times). The reason is Codex's own: the
+ *  words in its brackets, else the `additionalDetails` of its notice, else the state its line names. Which layer failed
+ *  is in those words alone, and they are said as they came, never read for a network. */
+const countOf = (attempt: string | undefined, of: string | undefined): Pick<Retry, 'attempt' | 'of'> => (attempt === undefined || of === undefined ? { attempt: null, of: null } : { attempt: Number(attempt), of: Number(of) });
+export const codexRetry = (message: string, details = ''): Retry | null => {
   const m = RECONNECTING.exec(message);
   if (m === null || spentPlanIn(message) !== undefined) return null;
-  const why = (m[3] ?? '').trim();
-  const count = m[1] === undefined || m[2] === undefined ? { attempt: null, of: null } : { attempt: Number(m[1]), of: Number(m[2]) };
-  if (why !== '' && !NETWORK.test(why)) return { type: 'retry', ...count, inMs: null, reason: why };
-  return { type: 'retry', ...count, inMs: null, reason: UNREACHABLE, ...(why === '' ? {} : { why }) };
+  const count = countOf(m[1], m[2]);
+  const why = (m[3] ?? '').trim() || details.trim();
+  const state = count.attempt === null ? 'waiting for network' : 'reconnecting';
+  return { type: 'retry', ...count, inMs: null, reason: why === '' ? state : why };
 };

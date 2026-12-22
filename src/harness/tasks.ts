@@ -499,7 +499,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
 
   return {
     run,
-    // A task waiting on your card is not interrupted by a tell, and a line that only answers is sent back to the card
+    // A task waiting on your card is not interrupted by a tell, and a line that is that card's own answer is sent back to the card
     // (`tell-card.ts`), and nor is one between legs: no leg to cut, it is asked to stop or over, or waits on a person (S150).
     // A paused task keeps the words for its next leg (S46).
     tell: (taskId, text, by) => (active.has(taskId) ? tellRunning({ asker: o.asker, bus: o.bus, told, interrupt, steer, between: (id) => holds.isCut(id) || waits(id) }, taskId, text, by) : tellPaused({ bus: o.bus, kept, row: rowOf(taskId), repo: o.repo, resumable }, taskId, text, by)),

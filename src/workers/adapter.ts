@@ -244,7 +244,7 @@ export type PermissionRequest = {
 };
 
 /** edit: allow, but with the input the user rewrote on the card (`e`). deny-with-words: the user typed what to do
- *  instead, and those words are the reason the worker reads (R27); a bare yes or no typed is `allow` or `deny`.
+ *  instead, and those words are the reason the worker reads (R27); only the card's own answer, by its text or its key, allows or denies bare.
  *  refused: no developer was involved — a rule, a mode or an unanswered card refused it, and the rule's own
  *  words are what the worker is told. Every one of those used to arrive as the bare `deny` below, so a task the
  *  developer never saw read "denied by the user" and retried eight times against it (2026-09-03, task #40). */

@@ -275,18 +275,14 @@ export const CONFLICT_WORD = 'conflict';
 const CONFLICT_SETTLED = `${CONFLICT_WORD} settled by `;
 const SETTLED_BY = ': ';
 export const conflictSettled = (by: string, answer: string): string => `${CONFLICT_SETTLED}${by}${SETTLED_BY}${answer}`;
-/** **A bare yes or no, typed on a card** (an allow/deny card read a typed `y` as a refusal): the words alone, in any case,
- *  with any trailing punctuation. Anything longer is the person's own sentence, and the card reads it as theirs. */
-export const YES_WORDS: readonly string[] = ['y', 'yes', 'ok', 'okay', 'sure', 'allow it', 'go ahead'];
-export const NO_WORDS: readonly string[] = ['n', 'no', 'nope'];
-const PUNCT = /\p{P}/u;
-const bareOf = (text: string): string => {
-  let said = text.trim();
-  while (said !== '' && PUNCT.test(said.slice(-1))) said = said.slice(0, -1).trimEnd();
-  return said.split(/\s+/u).join(' ').toLowerCase();
+/** A permission card's answers, and the key that takes each on every surface that answers one (`ui/card-model.ts`). */
+export const PERMISSION_KEYS: Readonly<Record<string, string>> = { allow: 'y', always: 'a', deny: 'n' };
+/** **Which of a card's own answers a typed line is**: an option's exact text, or the key that takes it. Any other line
+ *  is the person's own words and none of the card's answers, however much it reads like one. */
+export const optionSaid = (text: string, options: readonly string[], keys: Readonly<Record<string, string>> = {}): string | undefined => {
+  const said = text.trim();
+  return options.find((o) => o === said || keys[o] === said);
 };
-/** Whether a text says one of `words` and nothing else: `Yes.` says `yes`; `no, use the worktree` says none of them. */
-export const saysOnly = (text: string, words: readonly string[]): boolean => words.includes(bareOf(text));
 
 /** Words without their markdown (task row 107): a card is no renderer, and `**The …` stood raw on one. */
 export const unmarked = (text: string): string => text.replace(/\*\*|__|`/gu, '');

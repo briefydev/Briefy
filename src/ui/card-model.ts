@@ -2,6 +2,7 @@
 // read this, so a key the card shows is a key that works — and each kind asks the way it means (§4a S5, S6).
 import { PLAN_ANSWERS } from '../core/goal.js';
 import { GRANT } from '../core/budgets.js';
+import { PERMISSION_KEYS } from '../core/words.js';
 import type { Ui } from './keymap.js';
 import type { Question } from './state.js';
 import { changeIn, longEdit } from './screens/edit-diff.js';
@@ -80,7 +81,6 @@ const EDIT_PLAN: CardChoice = { key: 'e', answer: '', label: 'edit the plan file
 /** A row reads as the sentence it is, not as a word beside a key: "Yes, once" rather than `y once`. The number
  *  is the key, and the consequence is a line under the row you are on — never a column beside every row. */
 const PERMISSION_LABELS: Readonly<Record<string, string>> = { allow: 'Yes, once', always: 'Yes, and remember this', deny: 'No, nothing runs' };
-const PERMISSION_KEYS: Readonly<Record<string, string>> = { allow: 'y', always: 'a', deny: 'n' };
 /** What `always` does, as the line under its row: a grant, scoped the way `harness/permissions.ts` scopes it —
  *  one repo, one exact target, `GRANT.ttlMs` — then the card comes back. The other two say what they do in
  *  their own label. Said here rather than by the daemon because the daemon's card names no consequence and the

@@ -6,46 +6,41 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { BRANCH_CHARS, branchOf, goalBranchOf, refRootOf, slugOf, typeOf, uniqueBranch } from './branch.js';
 
 describe('a branch a person recognises', () => {
-  it('is <type>/<slug>, the type from the mode and the verb', () => {
-    expect(branchOf({ mode: 'implement', line: 'add dark mode' })).toBe('feat/dark-mode');
-    expect(branchOf({ mode: 'implement', line: 'fix the login redirect' })).toBe('fix/login-redirect');
-    expect(branchOf({ mode: 'implement', line: 'refactor the parser' })).toBe('refactor/parser');
-    expect(branchOf({ mode: 'implement', line: 'update the README' })).toBe('docs/update-readme');
-    // The four modes that commit nothing are chores whatever the line says — including one whose words would
-    // otherwise read as a fix.
+  it('is <type>/<slug>, the type from the mode, the filer or the line’s own conventional prefix', () => {
+    expect(branchOf({ mode: 'implement', line: 'add dark mode' })).toBe('feat/add-dark-mode');
+    expect(branchOf({ mode: 'implement', line: 'fix: the login redirect' })).toBe('fix/login-redirect');
+    expect(branchOf({ mode: 'implement', line: 'docs(api): describe the upload route' })).toBe('docs/api-describe-upload');
+    expect(branchOf({ mode: 'implement', line: 'tidy the parser', type: 'refactor' })).toBe('refactor/tidy-parser');
+    // The four modes that commit nothing are chores whatever the line or its filer says.
     expect(branchOf({ mode: 'investigate', line: 'why is the login broken' })).toBe('chore/why-login-broken');
-    expect(typeOf('review', 'fix the bug')).toBe('chore');
+    expect([typeOf('review', 'fix: the bug'), typeOf('review', 'the bug', 'fix')]).toEqual(['chore', 'chore']);
   });
 
-  it('reads the kind from the line’s head, never a word at its tail (T66 row 4)', () => {
-    // The drive's #2: a helper, a CLI and a README line is a feature that also writes docs, not a docs change.
-    expect(typeOf('implement', 'add a truncate(str, n) helper to src/strings.js, a CLI that calls it, and a README line')).toBe('feat');
-    expect(typeOf('implement', 'add docs for the truncate helper')).toBe('docs');
-    expect(typeOf('implement', 'the login page crashes on submit')).toBe('fix');
-    expect(typeOf('implement', 'add a slug helper and fix the typo in its test')).toBe('feat');
+  it('never reads the kind of change off the words of the task', () => {
+    for (const line of ['fix the login redirect', 'the login page crashes on submit', 'refactor the parser', 'update the README', 'add docs for the truncate helper', 'add tests for the slug helper', 'Fix what the review of task #7 found', 'fix PR #12: merge conflicts with main']) expect(typeOf('implement', line), line).toBe('feat');
+    // Only the convention's own prefix names a type: a word before a colon that is not one names none.
+    expect([typeOf('implement', 'bugfix: the login'), typeOf('implement', 'Fix: the login'), typeOf('implement', 'note the fix: it is in main')]).toEqual(['feat', 'feat', 'feat']);
   });
 
-  it('names a goal’s task as a person would, from its head clause (the owner, 2026-09-26: "looks bot created")', () => {
-    expect(branchOf({ mode: 'implement', line: 'Build Orders page with status tabs and a table of mock orders' })).toBe('feat/orders-page');
-    expect(branchOf({ mode: 'implement', line: 'Build Settings page: an editable profile form (name, email, avatar)' })).toBe('feat/settings-page');
-    expect(branchOf({ mode: 'implement', line: 'Add retry for failed uploads' })).toBe('feat/retry-failed-uploads');
-    expect(branchOf({ mode: 'implement', line: 'fix PR #12: merge conflicts with main' })).toBe('fix/pr-12');
-    // A verb alone is not dropped into an empty name.
+  it('names a goal’s task from its head clause, every word of it kept (the owner, 2026-09-26: "looks bot created")', () => {
+    expect(branchOf({ mode: 'implement', line: 'Build Orders page with status tabs and a table of mock orders' })).toBe('feat/build-orders-page');
+    expect(branchOf({ mode: 'implement', line: 'Build Settings page: an editable profile form (name, email, avatar)' })).toBe('feat/build-settings-page');
+    expect(branchOf({ mode: 'implement', line: 'Add retry for failed uploads' })).toBe('feat/add-retry-failed-uploads');
     expect(branchOf({ mode: 'implement', line: 'add' })).toBe('feat/add');
   });
 
-  // S27: a fix's line opens on Briefy's own words, so every fix was `fix/what-review-task(-N)`. The kind still comes
-  // from the line; the name from the subject of the work it fixes, by the same rules.
-  it('names the work from its subject where the line is Briefy’s framing, not the work’s', () => {
+  // S27: a fix's line opens on Briefy's own words, so every fix was `fix/what-review-task(-N)`. Its filer says it is a
+  // fix, and names it for the work it fixes.
+  it('names a fix from its subject and its filer’s word, where the line is Briefy’s framing', () => {
     const line = 'Fix what the review of task #7 found. Blockers:\n- src/clock.ts:12 the turn clock skips the checkpoint';
-    expect(branchOf({ mode: 'implement', line, subject: 'turn clock checkpoint' })).toBe('fix/turn-clock-checkpoint');
-    expect(branchOf({ mode: 'implement', line, subject: 'Fix the turn clock checkpoint' })).toBe('fix/turn-clock-checkpoint');
-    expect(branchOf({ mode: 'implement', line })).toBe('fix/what-review-task');
+    expect(branchOf({ mode: 'implement', line, subject: 'turn clock checkpoint', type: 'fix' })).toBe('fix/turn-clock-checkpoint');
+    expect(branchOf({ mode: 'implement', line, subject: 'Fix the turn clock checkpoint', type: 'fix' })).toBe('fix/turn-clock-checkpoint');
+    expect(branchOf({ mode: 'implement', line, subject: 'add a turn clock' })).toBe('feat/add-turn-clock');
   });
 
   // The owner, 2026-10-29: "a user may not like to see goal everywhere" — every goal's branch read `goal/…`.
   it('names a goal’s branch as any work is, never goal/, and a task of the same words its own — git cannot hold a ref beside its directory', async () => {
-    expect([goalBranchOf('the checkout flow'), goalBranchOf('Fix the login redirect')]).toEqual(['feat/checkout-flow', 'fix/login-redirect']);
+    expect([goalBranchOf('the checkout flow'), goalBranchOf('Fix the login redirect'), goalBranchOf('fix: the login redirect')]).toEqual(['feat/checkout-flow', 'feat/fix-login-redirect', 'fix/login-redirect']);
     expect(uniqueBranch(branchOf({ mode: 'implement', line: 'the checkout flow' }), [goalBranchOf('the checkout flow')])).toBe('feat/checkout-flow-2');
 
     // Why tasks never nest under their goal's branch: a ref cannot also be the directory another ref lives in, so

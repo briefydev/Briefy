@@ -18,7 +18,7 @@ import { AT_ONCE, lineLimit, runsLimited, SPENDS } from '../tools/hard-limit.js'
 import { changesTheWorldOn, isUnjailed, paysOn, sessionReachOf } from '../workers/describe.js';
 import { outsideTarget } from '../workers/outside.js';
 import { EVERY_REPO } from '../memory/grants.js';
-import { NO_WORDS, saysOnly, YES_WORDS } from '../core/words.js';
+import { optionSaid, PERMISSION_KEYS } from '../core/words.js';
 
 type Deps = {
   readonly store: Store;
@@ -65,7 +65,6 @@ const STOPPED = 'the task was stopped before anyone answered the card, so this w
 const ABANDONED = 'the worker stopped waiting on this call before anyone answered the card, so this was not run';
 
 const toDecision = (answer: string): Decision => {
-  if (answer === 'allow' || answer === 'always') return answer;
   // The dial took the card: only a card full-auto allows outright is marked as its (`dialTakes`), so the answer is allow.
   if (answer === UNASKED) return 'allow';
   if (answer === NO_CLIENT) return { refused: PARKED };
@@ -80,12 +79,10 @@ const toDecision = (answer: string): Decision => {
   return typed(answer);
 };
 
-/** A bare yes word is the allow it means and a bare no word the deny; anything else typed is a refusal that carries
- *  the user's own words: the worker reads why, and what to do instead. */
-const typed = (answer: string): Decision => {
-  if (answer === 'deny' || saysOnly(answer, NO_WORDS)) return 'deny';
-  return saysOnly(answer, YES_WORDS) ? 'allow' : { deny: answer };
-};
+/** The card's own answer, by its text or its key; anything else typed is a refusal that carries the user's own words:
+ *  the worker reads why, and what to do instead. */
+const DECIDED: Readonly<Record<string, 'allow' | 'always' | 'deny'>> = { allow: 'allow', always: 'always', deny: 'deny' };
+const typed = (answer: string): Decision => DECIDED[optionSaid(answer, OPTIONS, PERMISSION_KEYS) ?? ''] ?? { deny: answer };
 
 /** **A card nobody waits on comes down** (a live session, 2026-10-01): the worker's turn was interrupted under the card
  *  and the vendor cancelled the call, so an answer now decides a call nobody makes — "allowed once" a minute later went
