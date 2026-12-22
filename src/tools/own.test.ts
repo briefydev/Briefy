@@ -197,8 +197,11 @@ describe('an edit of a place in the folder that runs as the person', () => {
   it('asks one card for each at auto-edits and at full-auto, from the folder and the repo’s root, in any case the disk opens it by, and none for a file of the project', async () => {
     for (const profile of ['auto-edits', 'full-auto'] as const) {
       const said = await cards(profile, [...HELD, ...RESPELLED, 'notes.md']);
-      const want = [...HELD.map(() => 1), ...RESPELLED.map(() => (caseBlind() ? 1 : 0)), 0];
-      expect({ profile, ...said }).toEqual({ profile, own: want, editFile: want });
+      // Where the disk tells case apart, a respelled name is another file: the model's own edit of one past the folder
+      // is in the temp folder, the chat's scratch, so no card; `edit_file` there is a write ^Z cannot take back, so the
+      // dial's card at auto-edits and none at full-auto.
+      const want = (outside: number): number[] => [...HELD.map(() => 1), ...RESPELLED.map((p) => (caseBlind() ? 1 : p.startsWith('..') ? outside : 0)), 0];
+      expect({ profile, ...said }).toEqual({ profile, own: want(0), editFile: want(profile === 'auto-edits' ? 1 : 0) });
     }
   });
 

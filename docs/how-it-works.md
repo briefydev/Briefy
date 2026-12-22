@@ -1216,7 +1216,9 @@ When you open a CLI yourself, more of it is yours:
   when the chat is not up yet, when its model has no door without tools (an agent chat such as Cursor or Copilot, or
   integrated plan chat, `/settings plan-chat on`), when the call fails, or when the answer is neither yes nor no. The
   row then says `test failed the same way before this task began, and the judge could not say whether the task asked
-  for it to pass (test: …) — the worker’s to answer`. The next round asks again.
+  for it to pass (test: …) — the worker’s to answer`. The next round asks again. Where no model is set up for the
+  judge at all, nobody can be asked: the check is set apart as red before, and the row adds `no model is set up for
+  the judge, so none could be asked whether the task asked for test to pass`.
 - **Any other red goes back to the agent that did the work**, with the check's own output, for at most two more tries:
   a new failing case, a failing test the task itself changed, a check the task's done-when names, a check red before
   that the task asked to pass, or a run on the starting commit that could not be read.

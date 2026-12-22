@@ -44,8 +44,8 @@ export type JudgeModel = (taskId: string) => Once;
 
 export type Arbiter = {
   readonly recourse: (ask: RecourseAsk) => Promise<Recourse>;
-  /** Whether the task asked for this check to pass, or why the judge's model gave no answer. */
-  readonly wanted: (ask: WantedAsk) => Promise<Result<boolean, string>>;
+  /** Whether the task asked for this check to pass; null where no model is set up, so nobody was asked; or why the judge's model gave no answer. */
+  readonly wanted: (ask: WantedAsk) => Promise<Result<boolean | null, string>>;
   readonly depth: (ask: DepthAsk) => Promise<Depth>;
 };
 
@@ -77,9 +77,9 @@ const wantedPrompt = (a: WantedAsk): string => [
   `The check: ${a.check}, which runs \`${a.run}\``,
 ].join('\n\n');
 
-/** Gate (b) on `model`, the judge's, its answer one line of JSON; with no model there is no answer, and the caller says so. */
-const wantedOn = (model: JudgeModel | undefined) => async (a: WantedAsk): Promise<Result<boolean, string>> => {
-  if (model === undefined) return err('no model is set up for the judge');
+/** Gate (b) on `model`, the judge's, its answer one line of JSON; with no model nobody is asked, null, and the caller says so. */
+const wantedOn = (model: JudgeModel | undefined) => async (a: WantedAsk): Promise<Result<boolean | null, string>> => {
+  if (model === undefined) return ok(null);
   const said = await model(a.taskId)(wantedPrompt(a), GOAL.judgeTokens);
   if (!said.ok) return said;
   const answer = reviewJson(said.value, wantedSchema);
