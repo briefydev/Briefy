@@ -1601,6 +1601,24 @@ describe('driveGoal', () => {
     expect(read.said).toEqual(['List', 'nothing yet']);
   });
 
+  // A routine read from the site's own answers came back done with no words when the answers had none.
+  it('reads a routine from the site\'s own answers only when they have words — with none, the page is read instead', async () => {
+    const routine = (): ReturnType<typeof createFlows> => {
+      const flows = createFlows();
+      flows.put({ hands: 'browser', origin: 'https://app.example', goal: 'search the list for milk' }, { start: 'https://app.example/list', steps: [{ step: 'type', ref: 'e1', text: 'milk' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }], prints: [null, null, null], requests: [{ method: 'GET', url: 'https://app.example/api/list?q=milk', type: 'json' }] });
+      return flows;
+    };
+    const worded = rig({ page: page(), plans: [], flows: routine(), replay: () => Promise.resolve({ held: true, words: 'eggs, a dozen' }) });
+    const fromApi = await outcomeOf(worded, ask({ kind: 'check', goal: 'search the list for eggs' }));
+    expect([fromApi.done, fromApi.said, worded.asked.some((c) => c.type === 'navigate')]).toEqual([true, ['eggs, a dozen'], false]);
+    expect(fromApi.line).toContain('from the site\'s own answers');
+    const wordless = rig({ page: page(), plans: [{ steps: [{ step: 'wait', signal: 'idle' }] }], flows: routine(), replay: () => Promise.resolve({ held: true, words: ' \n' }) });
+    const fromPage = await outcomeOf(wordless, ask({ kind: 'check', goal: 'search the list for eggs' }));
+    expect(wordless.logged[0]).toBe('browser: the site\'s own answers fell for a routine — the answers had no words; the page instead');
+    expect([wordless.asked.some((c) => c.type === 'navigate'), fromPage.line.includes('from the site\'s own answers')]).toEqual([true, false]);
+    expect(fromPage.said?.length).toBeGreaterThan(0);
+  });
+
   it('a kept flow\'s press by its words is read like any other: "Place order" is the money card on every dial (security pass 2026-09-25)', async () => {
     const flows = createFlows();
     const shop = (): Page => ({ lines: ['textbox "Quantity" [e1]', 'button "Place order" [e4]'], text: 'Cart' });

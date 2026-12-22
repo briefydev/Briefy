@@ -11,6 +11,7 @@
 // blind.
 import { z } from 'zod';
 import { GOAL } from '../core/budgets.js';
+import { firstOf, fitted } from '../core/fit.js';
 import { objectIn } from '../core/json.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { DriveOnce } from './worker.js';
@@ -69,7 +70,11 @@ export type PlanInput = {
 
 const RE_ASK = 'That was not the schema. Answer with the JSON object only, no prose, no fences.';
 
-const memoryBlock = (lines: readonly string[]): string => (lines.length === 0 ? '' : `\n\nKnown about this site:\n${lines.slice(0, GOAL.memoryLines).map((l) => `- ${l}`).join('\n')}`);
+/** Words as a planner or a validator is shown them: the first `GOAL.textChars`, and where there are more, how many are
+ *  not there — neither can ask for them, and a page read as whole is judged by what it does not say. */
+export const shownWords = (text: string): string => fitted(text, GOAL.textChars, () => 'the rest is not shown here');
+
+const memoryBlock = (lines: readonly string[]): string => (lines.length === 0 ? '' : `\n\nKnown about this site:\n${firstOf(lines, GOAL.memoryLines, { unit: 'lines', more: 'the rest is not shown here' }).map((l) => `- ${l}`).join('\n')}`);
 
 /** What a workflow is to the planner: a plan that worked elsewhere, to be read against this screen — its find
  *  slots what the element was called there, to be found here and named by its ref. */
@@ -82,19 +87,19 @@ const workflowBlock = (where: string, lines: readonly string[]): string => {
 const beforeBlock = (b: Before | undefined): string => {
   if (b === undefined) return '';
   const ran = b.ran.length === 0 ? 'nothing' : b.ran.map((s) => JSON.stringify(s)).join('\n');
-  const diff = b.diff.length === 0 ? 'nothing changed' : b.diff.slice(0, GOAL.diffLines).join('\n');
+  const diff = b.diff.length === 0 ? 'nothing changed' : firstOf(b.diff, GOAL.diffLines, { unit: 'changed lines', more: 'the tree below is the screen as it is now' }).join('\n');
   return `\n\nThe last plan ran these steps:\n${ran}\n\nThen it stopped: ${b.failed}\n\nThe screen changed like this (+ new, - gone, ~ moved):\n${diff}\n\nPlan again from the screen as it is now. Do not repeat what did not work.`;
 };
 
 /** The person's words over the goal, and where the goal started (2026-09-24: "edit my card" planned as a delete;
  *  a click that left LinkedIn for the linked page stranded the goal there, "the goal names no URL"). */
 const askedBlock = (i: PlanInput): string =>
-  (i.said === undefined || i.said.trim() === '' ? '' : `\n\nThe user's own words (they rule; the goal is a helper's reading of them): ${i.said.slice(0, GOAL.textChars)}\nDo what these words ask and nothing past them; a detail the goal added that they never said is not yours to chase. A removal they did not ask for is planned last, after what they asked is on the page — Briefy asks them before it is pressed.`) +
+  (i.said === undefined || i.said.trim() === '' ? '' : `\n\nThe user's own words (they rule; the goal is a helper's reading of them): ${shownWords(i.said)}\nDo what these words ask and nothing past them; a detail the goal added that they never said is not yours to chase. A removal they did not ask for is planned last, after what they asked is on the page — Briefy asks them before it is pressed.`) +
   (i.start === undefined ? '' : `\n\nStarted at: ${i.start} — always yours to navigate back to, when a step left it.`);
 
 /** Rules, goal, memory, what happened, then the state — in that order, so the cacheable part is in front. */
 const planPrompt = (w: Words, i: PlanInput): string =>
-  [...w.rules, ...(i.kind === 'check' ? [w.check] : [])].join('\n') + `\n\nGoal: ${i.goal}` + askedBlock(i) + memoryBlock(i.memory) + workflowBlock(w.where, i.workflows) + beforeBlock(i.before) + `\n\n${w.where}: ${i.where}\n\nTree:\n${i.tree}\n\nWords:\n${i.text.slice(0, GOAL.textChars)}`;
+  [...w.rules, ...(i.kind === 'check' ? [w.check] : [])].join('\n') + `\n\nGoal: ${i.goal}` + askedBlock(i) + memoryBlock(i.memory) + workflowBlock(w.where, i.workflows) + beforeBlock(i.before) + `\n\n${w.where}: ${i.where}\n\nTree:\n${i.tree}\n\nWords:\n${shownWords(i.text)}`;
 
 /** One planner turn; asked once more when the answer is not the schema. */
 export const planSteps = async (once: DriveOnce, w: Words, i: PlanInput): Promise<Result<Planned, string>> => {

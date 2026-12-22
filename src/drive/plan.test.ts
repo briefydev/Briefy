@@ -109,6 +109,25 @@ describe('planSteps', () => {
     expect(wide.ok).toBe(false);
   });
 
+  // The planner saw the first 4,000 characters of a page's words and nothing said there were more.
+  it('says how much of the page\'s words, the person\'s words, the memory and the last diff it is shown, where any is left out', async () => {
+    const prompts: string[] = [];
+    const text = `${'a row of the table 😀\n'.repeat(250)}the total is 42`;
+    const diff = Array.from({ length: 45 }, (_, i) => `+ row ${String(i)}`);
+    await planSteps(saying('{"steps":[]}', prompts), BROWSER_WORDS, input({ text, said: 's'.repeat(5000), memory: Array.from({ length: 8 }, (_, i) => `fact ${String(i)}`), before: { ran: [], failed: 'stuck', diff } }));
+    const p = prompts[0] ?? '';
+    const words = p.slice(p.indexOf('Words:\n') + 'Words:\n'.length);
+    expect(words.length).toBeLessThanOrEqual(4000);
+    expect(words.split('\n').at(-1)).toBe(`[3938 of ${String(text.length)} characters shown; the rest is not shown here]`);
+    expect([text.startsWith(words.split('\n[')[0] ?? 'no'), p.isWellFormed()]).toEqual([true, true]);
+    expect(p).toContain('of 5000 characters shown; the rest is not shown here]\nDo what these words ask');
+    expect(p).toContain('- fact 5\n- [6 of 8 lines shown; the rest is not shown here]');
+    expect(p).toContain('+ row 39\n[40 of 45 changed lines shown; the tree below is the screen as it is now]');
+    // A page that fits is shown as it is.
+    await planSteps(saying('{"steps":[]}', prompts), BROWSER_WORDS, input({ text: 'Todos' }));
+    expect(prompts[1]?.endsWith('Words:\nTodos')).toBe(true);
+  });
+
   it('tells a check from a goal, and a re-plan what happened', async () => {
     const prompts: string[] = [];
     await planSteps(saying('{"steps":[]}', prompts), BROWSER_WORDS, input({ kind: 'check', before: { ran: [{ step: 'click', ref: 'e2' }], failed: 'wait idle: idle did not come within 5000 ms', diff: ['+ button "Retry" [e3]'] } }));

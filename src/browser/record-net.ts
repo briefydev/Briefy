@@ -7,6 +7,7 @@
 // request answered otherwise than 2xx, or a check's words missing from every answer, falls to rung C with the
 // reason said. Writes are recorded so the flow is known to make them, and never replayed.
 import { GOAL } from '../core/budgets.js';
+import { shownOf } from '../core/fit.js';
 import type { Replayed } from '../drive/drive.js';
 import type { Kept, Request } from '../drive/flows.js';
 import type { PlanStep } from '../drive/plan.js';
@@ -41,6 +42,11 @@ export const fell = (kept: Kept, results: readonly { readonly url: string; reado
   return missing?.step === 'expect' ? `“${missing.value}” is in none of the ${String(results.length)} answers` : null;
 };
 
+/** An answer's words as they are read on: where the door cut them, how many are missing and where they are — said
+ *  only after the checks were looked for, so no check is found in these words of Briefy's. */
+const wordsOf = (r: { readonly url: string; readonly text: string; readonly left?: number | undefined }): string =>
+  r.left === undefined ? r.text : `${r.text}\n${shownOf({ shown: r.text.length, total: r.text.length + r.left, unit: 'characters', more: `the rest is at ${r.url}` })}`;
+
 /** Rung B on the paired Chrome: the kept flow's requests made again by the extension, as the user. */
 export const replayOn =
   (link: Link, start: string) =>
@@ -52,5 +58,5 @@ export const replayOn =
     if (!answered.ok) return { held: false, why: answered.error };
     if (answered.value.of !== 'replay') return { held: false, why: answered.value.of === 'error' ? answered.value.text : 'the wrong answer came back' };
     const why = fell(kept, answered.value.results);
-    return why === null ? { held: true, words: answered.value.results.map((r) => r.text).join('\n') } : { held: false, why };
+    return why === null ? { held: true, words: answered.value.results.map(wordsOf).join('\n') } : { held: false, why };
   };

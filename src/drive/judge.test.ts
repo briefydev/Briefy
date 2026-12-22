@@ -43,6 +43,14 @@ describe('validate', () => {
     }
   });
 
+  // The validator judged a page by its first 4,000 characters as if they were all of it.
+  it('is told how much of the screen\'s words it is shown when they are not all there', async () => {
+    const prompts: string[] = [];
+    const text = `${'a row of the table\n'.repeat(300)}the total is 42`;
+    await validate(saying('{"pass": true}', prompts), evidence({ text }));
+    expect(prompts[0]).toMatch(new RegExp(`\\[\\d+ of ${String(text.length)} characters shown; the rest is not shown here\\]\\n\\nEnd of screen evidence`, 'u'));
+  });
+
   it('passes, fails with the reason, or says it could not verify — never a pass by silence', async () => {
     expect(await validate(saying('{"pass": true}'), evidence())).toEqual({ verdict: 'pass', reason: '' });
     expect(await validate(saying('{"pass": false, "reason": "the list is empty"}'), evidence())).toEqual({ verdict: 'fail', reason: 'the list is empty' });

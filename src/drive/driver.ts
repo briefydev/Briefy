@@ -16,7 +16,7 @@ import type { Hands, Look, Ran } from './hands.js';
 import { chooseRef } from './choose.js';
 import { failedKind, heal, repeatKey, whyLine, type Healing, type Obstacle, type ObstacleKind, type Rung } from './heal.js';
 import { filesUnasked, gated, outcomeOf, targetOf } from './gate.js';
-import { planSteps, stepSaid, type Before, type PlanStep, type RunStep } from './plan.js';
+import { planSteps, shownWords, stepSaid, type Before, type PlanStep, type RunStep } from './plan.js';
 import { inScope, isWrite, scopeOf, scopeSaid, siteOf, writesAfter, type Scope } from './scope.js';
 import { consequenceOf } from './simulate.js';
 import { removalUnasked, unaskedSaid } from './removal.js';
@@ -116,7 +116,7 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
     replaceSteps(planned.value.steps, planned.value.observe === true);
     s.at = 0;
     s.written = s.look;
-    d.decided?.({ goal: ask.goal, where: s.look.where, tree: s.look.kept.lines.join('\n'), text: s.look.text.slice(0, GOAL.textChars), steps: s.steps });
+    d.decided?.({ goal: ask.goal, where: s.look.where, tree: s.look.kept.lines.join('\n'), text: shownWords(s.look.text), steps: s.steps });
     if (planned.value.note !== '') d.log(`${d.words.hands}: the planner notes — ${planned.value.note}`);
     if (planned.value.learned !== '') d.learn?.(siteOf(hands.where()), planned.value.learned);
     return ok(null);
