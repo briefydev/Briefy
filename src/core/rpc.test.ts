@@ -76,7 +76,7 @@ describe('the wire splitter', () => {
     const pieces = [...Array.from({ length: 500 }, () => 'x'.repeat(100)), '\n'];
     const read = vi.spyOn(String.prototype, 'split');
     const lines = pieces.flatMap((piece) => split(piece).lines);
-    const chars = read.mock.contexts.reduce((sum, text) => sum + text.length, 0);
+    const chars = read.mock.contexts.map(String).join('').length;
     read.mockRestore();
     expect(lines).toEqual(['x'.repeat(50_000)]);
     expect(chars).toBe(50_001);

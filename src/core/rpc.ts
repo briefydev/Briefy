@@ -46,30 +46,45 @@ export type Split = { readonly lines: readonly string[]; readonly overflowed: bo
  *  a newline grew the shared daemon without limit and slowed every other client on it (R27, 2026-09-04). What is left
  *  of a dropped line goes with it, up to its newline: read as a line of its own it was garbage. */
 export const lineSplitter = (max: number = HOST.lineChars): ((chunk: string) => Split) => {
-  // The unfinished line in the pieces it came in, joined once at its newline: joined at each piece, a long line cost
-  // its length squared where a socket hands over a few KB at a time.
+  const { take, size, start, clear } = pieces();
+  let dropping = false;
+  return (chunk) => {
+    const lines = take(chunk);
+    if (dropping && lines.length > 0) {
+      lines.shift();
+      dropping = false;
+    }
+    const overflowed = !dropping && size() > max;
+    const cut = overflowed ? start() : '';
+    dropping ||= overflowed;
+    if (dropping) clear();
+    return { lines: lines.filter((l) => l !== ''), overflowed, cut };
+  };
+};
+
+/** The unfinished line in the pieces it came in, joined once at its newline: joined at each piece, a long line cost its
+ *  length squared where a socket hands over a few KB at a time. */
+const pieces = (): { readonly take: (chunk: string) => string[]; readonly size: () => number; readonly start: () => string; readonly clear: () => void } => {
   let held: string[] = [];
   let size = 0;
-  let dropping = false;
   const hold = (rest: string): void => {
     held = [rest];
     size = rest.length;
   };
-  return (chunk) => {
-    const parts = chunk.includes('\n') ? (held.join('') + chunk).split('\n') : null;
-    if (parts === null) {
-      held.push(chunk);
-      size += chunk.length;
-    } else hold(parts.pop() ?? '');
-    if (dropping && parts !== null) {
-      parts.shift();
-      dropping = false;
-    }
-    const overflowed = !dropping && size > max;
-    const cut = overflowed ? held.join('').slice(0, CUT_CHARS) : '';
-    dropping ||= overflowed;
-    if (dropping) hold('');
-    return { lines: (parts ?? []).filter((l) => l !== ''), overflowed, cut };
+  return {
+    take: (chunk) => {
+      if (!chunk.includes('\n')) {
+        held.push(chunk);
+        size += chunk.length;
+        return [];
+      }
+      const lines = [...held, chunk].join('').split('\n');
+      hold(lines.pop() ?? '');
+      return lines;
+    },
+    size: () => size,
+    start: () => held.join('').slice(0, CUT_CHARS),
+    clear: () => { hold(''); },
   };
 };
 
