@@ -228,6 +228,8 @@ const refiled = async (o: Filing, input: string, said: Said, { born }: Born): Pr
 export type Said = {
   /** Original owner words, carried by the filing door rather than recovered from its rewritten task. */
   readonly owner?: string;
+  /** The line its pull request closes an issue with, from the issue intake that filed it (`issues.ts`, `linear.ts`). */
+  readonly closes?: string;
   readonly mode?: Mode;
   /** The pieces the chat listed for a line of several (its `delegate` `tasks`): two or more are a goal's linked tasks. */
   readonly plan?: Plan;
@@ -417,7 +419,7 @@ const written = (o: Filing, r: Read): string | (() => Promise<string>) => {
   const goal = r.plan && said.plan !== undefined ? o.tasks.plan(goalBrief(r.words, said.spec), said.plan, r.owner, o.parentRequest) : null;
   if (goal !== null) return goal.ok ? goal.value.ack : goal.error;
   const line = briefLine(r.intent);
-  return r.on === null ? fileAlone(o, { input, intent: r.intent, line, base: r.base, waits: said.waits === true, ...typedBy(input, said), ...(said.line === undefined ? {} : { sent: said.line }) }) : onGoal(o, r.on, r.intent, said.dependsOn);
+  return r.on === null ? fileAlone(o, { input, intent: r.intent, line, base: r.base, waits: said.waits === true, ...typedBy(input, said), ...(said.line === undefined ? {} : { sent: said.line }), ...(said.closes === undefined ? {} : { closes: said.closes }) }) : onGoal(o, r.on, r.intent, said.dependsOn);
 };
 
 /** **File one line as a task and say what happened, in the ack's own words** — its reads beside every other filing's,
@@ -457,7 +459,7 @@ const typedBy = (input: string, said: Said): { readonly owner?: string } => {
   const typed = said.person === true ? (said.owner ?? '').trim() : '';
   return typed === '' || typed === input.trim() ? {} : { owner: typed };
 };
-const fileAlone = (o: Filing, { input, intent, line, base, owner, sent, ...how }: How & { readonly input: string; readonly intent: Intent; readonly line: string; readonly base: string; readonly owner?: string; readonly sent?: Said['line'] }): string | (() => Promise<string>) => {
+const fileAlone = (o: Filing, { input, intent, line, base, owner, sent, closes, ...how }: How & { readonly input: string; readonly intent: Intent; readonly line: string; readonly base: string; readonly owner?: string; readonly sent?: Said['line']; readonly closes?: string }): string | (() => Promise<string>) => {
   // What actually made this task, hashed: the same line on the same base *is* the task that already exists, and
   // filing it twice — a relay retry, a second client, a re-sent phone message — now costs nothing (§5).
   const compiled = compileMemory(o.store, o.repo);
@@ -465,7 +467,7 @@ const fileAlone = (o: Filing, { input, intent, line, base, owner, sent, ...how }
   if (!filed.ok) return `could not file the task: ${filed.error.message}`;
   if (filed.value.existing) return alreadyFiled(filed.value.id, filed.value.hash);
   const id = filed.value.id;
-  o.bus.emit({ type: 'task.created', taskId: id, brief: line, ...(owner === undefined ? {} : { owner }), compiled: { task: intent.task, constraints: [...intent.constraints], doneWhen: [...intent.doneWhen], mode: intent.mode }, ...(sent === undefined ? {} : { line: sent }) });
+  o.bus.emit({ type: 'task.created', taskId: id, brief: line, ...(owner === undefined ? {} : { owner }), compiled: { task: intent.task, constraints: [...intent.constraints], doneWhen: [...intent.doneWhen], mode: intent.mode }, ...(sent === undefined ? {} : { line: sent }), ...(closes === undefined ? {} : { closes }) });
   return () => {
     const setup = setUp(o, intent, { id, input, line }, how);
     return o.news === undefined ? setup.then((r) => (r.ok ? r.value : r.error)) : preparing({ store: o.store, bus: o.bus, news: o.news }, { id, ack: ackOf(intent, { said: input, id }) }, setup);
