@@ -11,6 +11,7 @@ import type { SpawnOptions, WorkerAdapter, WorkerEvent } from '../workers/adapte
 import { commitFiles, gitIn, headSha, tempRepo } from '../workers/fixture.js';
 import { emptyReport } from '../workers/report.js';
 import { board, roomDoneAt } from './task-fixture.js';
+import { DECLARATION, declarationText } from './checks.js';
 import { reclaimSpent } from './reclaim.js';
 import { turnLedger } from './room-ledger.js';
 
@@ -38,9 +39,16 @@ const booted = async (adapter: WorkerAdapter, repo: string, seam: { readonly tur
   return observed(b);
 };
 
+/** A fresh repo on `main` that declares a check, so code its tasks write is held to one rather than sent back for none. */
+const declaredRepo = async (): Promise<string> => {
+  const repo = await tempRepo();
+  await commitFiles(repo, { [DECLARATION]: declarationText([{ name: 'ran', run: 'true' }]) }, 'checks');
+  return repo;
+};
+
 /** A daemon on one scripted worker over a fresh repo on `main`, everything it said heard, and task 1 started. */
 const started = async (adapter: (repo: string) => WorkerAdapter, seam: { readonly turnMs?: number } = {}) => {
-  const repo = await tempRepo();
+  const repo = await declaredRepo();
   const { b, seen } = await booted(adapter(repo), repo, seam);
   if (b.runner === null) throw new Error('this boot has no runner');
   return { b, seen, running: b.runner.run('1', 'write mine.ts', 'implement') };
@@ -70,7 +78,7 @@ describe('the verifier reads a task’s diff from where its branch left main', (
 // `/resume 2 <the answer>` failed on it: "fatal: not a valid object name: 'feat/function-discount'".
 describe('a task stopped with nothing committed, its empty branch cleared from the list', () => {
   it('has its branch back and works on when it is resumed with the answer', async () => {
-    const repo = await tempRepo(), branch = 'feat/mine-ts';
+    const repo = await declaredRepo(), branch = 'feat/mine-ts';
     gitIn(repo, ['branch', branch]);
     const { b } = await booted(adapterOf(async function* send(o) {
       yield toolEvent('Edit', { file_path: 'mine.ts' });

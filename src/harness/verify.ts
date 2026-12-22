@@ -11,6 +11,7 @@ import type { Mode } from '../core/intent.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { numbersMasked } from './arbiter.js';
 import { ranNothing } from './nothing-ran.js';
+import { isCode } from '../core/changes.js';
 import { addedAt, broughtAt, checkLimitMs, contractHolds, DECLARATION, declaredChecks, nameSaid, type DeclaredCheck } from './checks.js';
 import { isFlaky } from './steady.js';
 import { lateAlone, saidTimedOut, timedOutBeside } from './verify-scope.js';
@@ -23,9 +24,7 @@ import { freshenInstalls, uncommittedWork } from '../workers/worktree.js';
 import { unfaithfulNames, unfaithfulSaid } from '../workers/unfaithful.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { countedOutput, executionOf, failedBy, failingOf, vitestStartupError } from './check-words.js';
-import { contentWords } from '../core/tokens.js';
 import { CHECKS_REFUSED, RAN_NOTHING, UNGATED, UNGATED_OWN } from '../core/words.js';
-import { parseSpec, type Spec } from './spec.js';
 import { notRead, reviewRan } from './reviewed.js';
 import { saidNo, testsCut, TESTS_CUT } from './test-files.js';
 import { inSeries } from '../core/series.js';
@@ -243,43 +242,20 @@ const summarised = (changed: readonly string[], report: Report): Check => {
 const NAME_CHARS = 90;
 const clip = (text: string): string => (text.length <= NAME_CHARS ? text : `${text.slice(0, NAME_CHARS)}…`);
 
-/** Half the assumption's own words, and never fewer than two: a report that restates it in its own words passes,
- *  one that never mentions it does not. */
-const MIN_OVERLAP = 2;
-const HALF = 2;
-
-const restates = (said: ReadonlySet<string>, assumption: string): boolean => {
-  const words = contentWords(assumption);
-  if (words.length === 0) return true;
-  const hit = words.filter((w) => said.has(w)).length;
-  return hit >= Math.min(MIN_OVERLAP, words.length) && hit * HALF >= words.length;
-};
-
-/** The assumptions the brief carried, against the report that came back. A spec built under full-auto answers
- *  its own open questions rather than asking the developer (`spec-expand.ts`), so the assumption is the only
- *  record of a decision nobody made deliberately — and a worker that quietly worked to a different one, and did
- *  not say so, is how the owner finds out a week later. Restating is the whole obligation; the verifier does not
- *  judge the assumption, only that the report carried it back — and says so, rather than failing a round on it. */
-const assumptions = (spec: Spec | null, report: Report): readonly Check[] => {
-  // The developer's own answers are carried back too (T58): they no longer stand under `Assumed:`, and a report
-  // that never mentions what its Accept lines were re-derived from is the same silence by another name.
-  const carried = [...(spec?.assumptions ?? []), ...(spec?.answers ?? [])];
-  if (carried.length === 0) return [];
-  const said = new Set([report.summary, ...report.decisions, ...report.open_questions, ...report.done_when.map((d) => d.criterion)].flatMap((t) => contentWords(t)));
-  const missing = carried.filter((a) => !restates(said, a));
-  return [warned('assumptions', missing.length === 0 ? null : `the report does not restate: ${missing.join(' · ')}`, `${String(carried.length)} assumption${carried.length === 1 ? '' : 's'} restated`)];
-};
+/** **Code that nothing declared proves** goes back once with the brief's own ask (`brief.ts ONCE_RULE`), then on as
+ *  `ungated` with this note (`onceOnly`): Briefy never guesses a project's tests, the worker who ran them declares them. */
+export const UNPROVEN = `no check is declared in ${DECLARATION} and the branch brought none, so nothing Briefy runs proves this change: add the check that does to its "checks", or say in your report why none can`;
 
 /** What the branch changed, judged: the summary check first — it is the one the caller places among the others —
- *  then what the change cut from the test files. A diff that could not be read is one check and nothing more. */
-const whatChanged = async (o: { readonly cwd: string; readonly base: string; readonly report: Report }): Promise<readonly Check[]> => {
+ *  then what the change cut from the test files, and code no check ran on. A diff that could not be read is one check. */
+const whatChanged = async (o: { readonly cwd: string; readonly base: string; readonly report: Report; readonly nothingRan: boolean }): Promise<readonly Check[]> => {
   const changed = o.base === '' ? null : await changedIn(o.cwd, `${o.base}..HEAD`);
   if (changed === null) return [{ name: 'summary', ok: o.base === '', evidence: o.base === '' ? 'no base recorded' : 'could not read the diff' }];
-  const cut = await testsCut(o.cwd, o.base, changed);
-  return [summarised(changed, o.report), warned(TESTS_CUT, cut === '' ? null : `${cut} — read why before you merge`, 'no test file cut')];
+  const cut = await testsCut(o.cwd, o.base, changed), unproven = o.nothingRan && changed.some(isCode);
+  return [summarised(changed, o.report), warned(TESTS_CUT, cut === '' ? null : `${cut} — read why before you merge`, 'no test file cut'), ...(unproven ? [{ name: 'proven', ok: false, evidence: UNPROVEN }] : [])];
 };
 
-export type VerifyInput = { readonly cwd: string; /** Whether the worker has heard this check of Briefy's own already: what it finds now is a note (`onceOnly`). */ readonly sentBack?: ((check: string) => boolean) | undefined; readonly base: string; readonly mode: Mode; readonly report: Report; readonly jail: Jail; /** The task's own brief: its constraints and its request's lines. */ readonly brief?: string; /** This task's signed identity (§5): a report may answer this brief or say nothing, never another one. */ readonly briefId?: string; /** The repository the checkout was cut from (`Worktree.repo`, Briefy's own record): the one place a sparse checkout is read from. Absent — an eval, a daemon with no goals — and a run task verifies as it always did. */ readonly repo?: string; /** A run task's checks in the paired Chrome (T5, `browse-run.ts`): the app on the task's port, driven on the brief. Absent — an eval, a daemon with no goals — and a run task verifies as it always did. */ readonly browse?: () => Promise<readonly Check[]>; /** Every check's full form, its scoped form never — what `/merge` runs on the merged tree (`merge-after.ts`). */ readonly full?: true; /** Every file a goal changed, for the declared test check to reach on its combined branch; empty where it changed none. */ readonly goalTests?: readonly string[]; /** The commit the checks are read at — the tip of the branch the task lands on (`checks.ts taskChecks`); absent, the base. */ readonly checksRef?: string; /** A task's own checkout: its packages brought to its lockfile before its checks run (`worktree.ts freshenInstalls`), said on the contract's line; `before` is called just before what it holds is swapped. A goal's is reinstalled by its caller (`goal-check.ts`); a room's is left as it is, for nothing tells Briefy what the person runs there. */ readonly ownInstall?: { readonly before: () => void } };
+export type VerifyInput = { readonly cwd: string; /** Whether the worker has heard this check of Briefy's own already: what it finds now is a note (`onceOnly`). */ readonly sentBack?: ((check: string) => boolean) | undefined; readonly base: string; readonly mode: Mode; readonly report: Report; readonly jail: Jail; /** This task's signed identity (§5): a report may answer this brief or say nothing, never another one. */ readonly briefId?: string; /** The repository the checkout was cut from (`Worktree.repo`, Briefy's own record): the one place a sparse checkout is read from. Absent — an eval, a daemon with no goals — and a run task verifies as it always did. */ readonly repo?: string; /** A run task's checks in the paired Chrome (T5, `browse-run.ts`): the app on the task's port, driven on the brief. Absent — an eval, a daemon with no goals — and a run task verifies as it always did. */ readonly browse?: () => Promise<readonly Check[]>; /** Every check's full form, its scoped form never — what `/merge` runs on the merged tree (`merge-after.ts`). */ readonly full?: true; /** Every file a goal changed, for the declared test check to reach on its combined branch; empty where it changed none. */ readonly goalTests?: readonly string[]; /** The commit the checks are read at — the tip of the branch the task lands on (`checks.ts taskChecks`); absent, the base. */ readonly checksRef?: string; /** A task's own checkout: its packages brought to its lockfile before its checks run (`worktree.ts freshenInstalls`), said on the contract's line; `before` is called just before what it holds is swapped. A goal's is reinstalled by its caller (`goal-check.ts`); a room's is left as it is, for nothing tells Briefy what the person runs there. */ readonly ownInstall?: { readonly before: () => void } };
 
 /** Is this report an answer to the brief that was sent? The signature is HMAC'd with a key that never leaves the
  *  install, so a worker cannot mint one for a brief it was not given — it can only copy the string it was handed,
@@ -387,29 +363,14 @@ const reviewed = async ({ cwd, base, report, repo, sentBack }: Pick<VerifyInput,
   return { passed: checks.every((c) => c.ok), checks };
 };
 
-/** The gate: the checks the base declares, and the contract row that says where they came from.
- *
- *  **A project the task itself created has its own gate** (tasks 2026-09-17 row 11): the base declares none —
- *  an empty repo declares nothing when the task is filed — so #76 and #77 went verify → done with `checks: []` and
- *  vitest never ran. The checks the branch declares at its tip run as the gate (`checks.ts broughtAt`): the work's own
- *  contract, and red there refuses the report. Where the base declares checks, they are the developer's: the branch
- *  may add checks of its own, which only add proof, and may never narrow or replace the project's.
- *
- *  **What the branch brought is the checks it declares** (the owner, 2026-11-29: "always think as a new user").
- *  A person who opens Briefy in a folder of clips and asks for a Reel has no checks; the task that sets the project up
- *  declares the render that keeps the film, and that declaration is what runs.
- *
- *  **So does what it adds beside the project's** (2026-11-29, the same person's second film). The project declared the
- *  render of its first Reel; the task for a 30-second Short declared `render-short` to keep the Short. Only the base's
- *  ran, so the Short was never rendered, measured or kept, and the take offered the old Reel's very bytes for a
- *  30-second ask. A check the branch declares at its tip under a name the base does not declare now runs beside the
- *  base's, as a declared check runs (`checks.ts addedAt`). One under a base check's name is the base's, a base check
- *  the branch deleted still runs, and a declaration that does not read adds nothing. A branch adds three at most, each
- *  in the longest time a project check may run, and `added` names them (`gate-run.ts`): **an added check only adds
- *  proof** — red, it refuses the work; green, it keeps its files — and what it says is the verdict's `own`, never among
- *  its `checks` (`Verification`), so it never vouches: where none of the project's ran for real the verdict is
- *  `ungated` and full-auto holds it (the read of the first build: a worker's own `"run": "true"` beside a project check
- *  that did not apply had full-auto merge a diff no project check ran on). */
+/** The gate: the checks the base declares, and the contract row that says where they came from. Where the base
+ *  declares none, such as a project the task itself sets up, the checks the branch declares at its tip are the gate
+ *  (`checks.ts broughtAt`), and red there refuses the report. Where it declares some, they are the developer's: a check
+ *  the branch declares under a new name runs beside them (`checks.ts addedAt`), at most three, each in a project
+ *  check's longest time. One under a base check's name is the base's, and a base check the branch deleted still runs.
+ *  **An added check only adds proof**: red, it refuses the work; green, it keeps its files. What it says is the
+ *  verdict's `own`, never among its `checks`, so it never vouches: where none of the project's ran for real the verdict
+ *  is `ungated`, and the merge says so. */
 /** How a gate's line says the work brought its own checks. */
 export const BROUGHT = 'the branch brought';
 export const gateOf = async (cwd: string, base: string, at?: string): Promise<{ readonly contract: Check; readonly gate: readonly DeclaredCheck[]; readonly declared: readonly DeclaredCheck[]; readonly added: readonly DeclaredCheck[] }> => {
@@ -465,7 +426,7 @@ const installedFor = (cwd: string, repo: string | undefined, own: VerifyInput['o
 /** The contract's line, with what was installed for the checks where anything was. */
 const saidInstalled = (contract: Check, installed: string): Check => (installed === '' ? contract : { ...contract, evidence: `${contract.evidence} · ${installed}` });
 
-export const verifyWorktree = async ({ cwd, base, mode, report, jail, brief = '', briefId = '', repo, browse, full, goalTests, checksRef, ownInstall, sentBack }: VerifyInput): Promise<Verification> => {
+export const verifyWorktree = async ({ cwd, base, mode, report, jail, briefId = '', repo, browse, full, goalTests, checksRef, ownInstall, sentBack }: VerifyInput): Promise<Verification> => {
   const answers = answersIts(briefId, report);
   if (mode === 'review') return reviewed({ cwd, base, report, repo, sentBack });
   if (mode !== 'implement') return reported(mode, browse);
@@ -478,10 +439,10 @@ export const verifyWorktree = async ({ cwd, base, mode, report, jail, brief = ''
   // The tree is read before any check runs, so what a check leaves behind (`.build/`, `__pycache__`) is never the work's.
   // The checks read the checkout and never the report (`gate-run.ts`), each pass on this tree taken from its receipt.
   const tidy = await clean(cwd, repo), { contract, ran, own, keep } = await gateChecks({ cwd, base, jail, repo, full, goalTests, checksRef });
-  const [summary, ...deeper] = await whatChanged({ cwd, base, report });
+  const [summary, ...deeper] = await whatChanged({ cwd, base, report, nothingRan: ran.length === 0 && contract.ok });
   // Nothing on the branch is no work, whatever is said of it; a file left beside the commits is a note once it was sent back.
   const committed = onceOnly(treeAndLog('committed', tidy, log), { sentBack: log.ok ? sentBack : undefined }); const said = gatedBy(saidInstalled(contract, installed), ran, own);
-  const checks = [...answers, committed, ...(summary === undefined ? [] : [summary]), said, ...ran, ...ownRefused(own), ...assumptions(parseSpec(brief), report), ...deeper.map((c) => onceOnly(c, { sentBack }))];
+  const checks = [...answers, committed, ...(summary === undefined ? [] : [summary]), said, ...ran, ...ownRefused(own), ...deeper.map((c) => onceOnly(c, { sentBack }))];
   await keep(ran, checks); return { passed: [...checks, ...own].every((c) => c.ok), checks, ...(own.length === 0 ? {} : { own }), ...ungatedIf(said), ...timedOutBeside(checks, own) };
 };
 

@@ -116,7 +116,7 @@ afterEach(() => {
 });
 
 /** A key Briefy holds: hidden by where it came from, never by its look. */
-const HELD_KEY = `sk-${'a'.repeat(20)}`;
+const HELD_KEY = `sk-${'a1'.repeat(10)}`;
 const holdKey = (): void => { vi.stubEnv('OPENAI_API_KEY', HELD_KEY); };
 
 describe('worker questions', () => {
@@ -611,7 +611,7 @@ describe('ownersWord', () => {
     expect(ownersWord(store, short).split('\n')).toEqual(['When this task was filed, the owner typed this to Briefy’s chat:', ...typed.split('\n'), expect.stringMatching(/^The chat, which had read the conversation before it, wrote the task below from that line for a worker\. .* the line wins\. What the line asks beyond the task is other work/u), expect.stringMatching(/you said: make it 15 seconds$/u)]);
     holdKey();
     const keyed = filedTask({ store }, 'Upload the film');
-    store.appendEvent(created(keyed, `upload it, the key sk-${'a'.repeat(20)} is for the uploader`, filedAt(keyed)));
+    store.appendEvent(created(keyed, `upload it, the key sk-${'a1'.repeat(10)} is for the uploader`, filedAt(keyed)));
     expect(ownersWord(store, keyed).split('\n')[1]).toBe('upload it, the key [secret hidden] is for the uploader');
   });
 
@@ -687,7 +687,7 @@ describe('ownersWord', () => {
     const store = storeOf([
       told('215', 'read the value out of .env and use it', at(7, 0)),
       told('215', 'Fix the login: redirect loop', at(7, 1)),
-      told('215', `use sk-${'a'.repeat(20)}`, at(7, 2)),
+      told('215', `use sk-${'a1'.repeat(10)}`, at(7, 2)),
       told('215', `keep it ${'long '.repeat(100)}`, at(7, 4)),
     ]);
     const said = ownersWord(store, '215').split('\n');
@@ -698,9 +698,11 @@ describe('ownersWord', () => {
 
   it('delivers a pending tell whole, however long and whatever secret it names, a key Briefy holds hidden', () => {
     holdKey();
-    const text = `read the database URL from .env, keep API_KEY as it is, the key is sk-${'a'.repeat(20)}; ${'and keep going '.repeat(30)}`;
+    const text = `read the database URL from .env, keep API_KEY as it is, the key is sk-${'a1'.repeat(10)}; ${'and keep going '.repeat(30)}`;
     const line = steeringAtInput(told('215', text, at(7, 0)), 'the brief');
     expect([line.length > 240, line.includes('from .env, keep API_KEY as it is, the key is [secret hidden];'), line.endsWith('and keep going')]).toEqual([true, true, true]);
+    // A snippet or a numbered list keeps its lines.
+    expect(steeringAtInput(told('215', 'apply this:\n1. rename foo\n  2. keep  bar', at(7, 0)), 'the brief')).toBe('- 2026-10-15 07:00 you said: apply this:\n1. rename foo\n  2. keep  bar');
   });
 
   // E26: a tell still queued for the worker's next leg reaches it there, as `## from the user` — never in a brief too.

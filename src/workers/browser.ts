@@ -45,7 +45,8 @@ export type BrowserSession = {
 
 /** A control by its own words — the browser's accessible name (`ariaSnapshot`), else the code name the look script
  *  gives a nameless icon (T6 row 2), else '' — and whether the part of the page its press submits holds a payment field. */
-type Control = { readonly line: string; readonly pays: boolean };
+/** `place`: where the element sits in its document, '' where that could not be read: two selectors for one button share it. */
+type Control = { readonly line: string; readonly pays: boolean; readonly place: string };
 
 export type SessionOptions = {
   /** Whether a host may be reached from this task's page: loopback, the brief's hosts, the owner's permits. */
@@ -154,6 +155,14 @@ const holdsPaymentField = async (scope: Locator | FrameLocator): Promise<boolean
   return false;
 };
 
+/** An element's place in its document: its index among its parent's elements, and each ancestor's, from the root. Run in
+ *  the page, so it reads the DOM through `Reflect`. */
+const placeIn = (node: unknown): string => {
+  const at: number[] = [];
+  for (let n = node, up: unknown = Reflect.get(Object(n), 'parentElement'); typeof up === 'object' && up !== null; n = up, up = Reflect.get(up, 'parentElement')) at.unshift(Array.prototype.indexOf.call(Reflect.get(up, 'children'), n));
+  return at.join('.');
+};
+
 /** What a press submits: the control's form, else its whole page — a pay button outside a form submits the card
  *  fields its script collects, often in a payment provider's frame. */
 const submittedBy = async (page: Page, control: Locator): Promise<Locator> => {
@@ -215,8 +224,8 @@ export const openBrowserSession = async (o: SessionOptions): Promise<Result<Brow
       if (!named.ok && await el.count().catch(() => undefined) === 0) return err({ missing: named.error });
       if (!named.ok) return named;
       // A press whose page cannot be read for payment fields is held as one that pays: nothing shows it does not.
-      const pays = await tryCatch(async () => holdsPaymentField(await submittedBy(page, el)));
-      return ok({ line: named.value, pays: !pays.ok || pays.value });
+      const pays = await tryCatch(async () => holdsPaymentField(await submittedBy(page, el))), place = await tryCatch(() => el.evaluate(placeIn));
+      return ok({ line: named.value, pays: !pays.ok || pays.value, place: place.ok ? place.value : '' });
     },
     type: (selector, text) => said(async () => {
       await page.fill(selector, text, { timeout: BROWSER.actMs, strict: selector.startsWith('role=') });

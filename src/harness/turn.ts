@@ -190,17 +190,16 @@ const runRound = async (t: TurnOptions, messages: readonly ChatMessage[], round:
   clock.stop();
   return { text, calls, usage, finish, ...roundError(error, fault, (e) => gaveUp(e, trying, signal, t)), dropped, reading, replay, requests: requestsOf(t, requests) };
 };
-/** A round whose connection dropped before it said a word is sent once more in its turn, the reason shown; its calls had
- *  not run. Dropped again, it says so in plain words. */
-const resent = new WeakSet<TurnOptions>();
+/** A round whose connection dropped before it said a word is sent once more, the reason shown; its calls had not run.
+ *  Dropped again, it says so in plain words. Each round has its one resend. */
 const DROPPED_TWICE = tryAgain('The connection to the model dropped', 'Briefy sent the request once more, and it dropped again.');
+const droppedBare = (t: TurnOptions, r: Round): r is Round & { readonly error: string } => r.dropped === true && r.error !== null && t.signal?.aborted !== true && r.text.trim() === '';
 const steadyRound = async (t: TurnOptions, messages: readonly ChatMessage[], round: Pick<ChatRequest, 'tools' | 'toolChoice'>, onFirstToken: () => void): Promise<Round> => {
   const r = await runRound(t, messages, round, onFirstToken);
-  if (r.dropped !== true || r.error === null || t.signal?.aborted === true || r.text.trim() !== '') return r;
-  if (resent.has(t)) return { ...r, fault: DROPPED_TWICE };
-  resent.add(t);
+  if (!droppedBare(t, r)) return r;
   t.bus.emit({ type: 'turn.retry', turnId: t.turnId, attempt: 1, of: 1, inMs: 0, reason: r.error });
-  return steadyRound(t, messages, round, onFirstToken);
+  const again = await runRound(t, messages, round, onFirstToken);
+  return droppedBare(t, again) ? { ...again, fault: DROPPED_TWICE } : again;
 };
 /** The round's error as the turn says it, with its maker's fault only while the words are still the maker's. */
 const roundError = (error: string | null, fault: Fault | undefined, say: (error: string) => string): Pick<Round, 'error' | 'fault'> => { const said = error === null ? null : say(error); return said === error ? { error, fault } : { error: said }; };

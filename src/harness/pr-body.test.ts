@@ -48,10 +48,10 @@ describe('a PR body a reviewer reads', () => {
     const goal = store.addGoal('Ship orders. More detail.');
     if (!goal.ok) throw goal.error;
     const said = proofBody(store, { id: '4', brief: 'GitHub issue #7', summary: `Finished goal ${goal.value} with task #4; the goal branch passed. Checks for goals pass; g999 is unavailable.\nRun \`/pr ${goal.value}\` or /pr ${goal.value}; see [goal ${goal.value}](https://example.com/${goal.value}).\n<!-- briefy:goal ${goal.value} -->\nChanged \`src/harness/goal-check.ts\` and goal-check.ts, goal.ts and src/goal/check.ts in PR #7.\nRefs #4 and #12; see #4 and #12 (#4) (#12). Fixes #4; Resolves #12; pull request #4; issue #12.\nFinished the goal. Checks for goals. Use goal-based and goals-based planning.` });
-    expect(said).toContain('Closes #7\n\nFinished Ship orders with Orders page; the goal branch passed. Checks for goals pass; g999 is unavailable.');
-    // Only Briefy's own last line names the issue closed; an issue body that mentions another one does not.
-    const quoted = proofBody(store, { id: '4', brief: 'Fix login\n\nSame as GitHub issue #3, which was closed.\nGitHub issue #3 is related\n\nGitHub issue #9', summary: 'Fixed it.' });
-    expect([quoted.startsWith('Closes #9\n'), quoted.includes('Closes #3')]).toEqual([true, false]);
+    expect(said.startsWith('Finished Ship orders with Orders page; the goal branch passed. Checks for goals pass; g999 is unavailable.')).toBe(true);
+    // Only the filing's own field closes an issue (`issues.test.ts`): issues a brief names, in any words, close none.
+    const quoted = proofBody(store, { id: '4', brief: 'Fix login\n\nSame as GitHub issue #3, which was closed.\nGitHub issue #3\n\nGitHub issue #9', summary: 'Fixed it.' });
+    expect(quoted).not.toContain('Closes #');
     expect(said).toContain(`Run \`/pr ${goal.value}\` or /pr ${goal.value}; see [Ship orders](https://example.com/${goal.value}).`);
     expect(said).toContain(`<!-- briefy:goal ${goal.value} -->\nChanged \`src/harness/goal-check.ts\` and goal-check.ts, goal.ts and src/goal/check.ts in PR #7.`);
     expect.soft(said).toContain('Refs #4 and #12; see #4 and #12 (#4) (#12). Fixes #4; Resolves #12; pull request #4; issue #12.');

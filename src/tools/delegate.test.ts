@@ -18,6 +18,14 @@ import { taskIn, taskRows } from '../memory/store.js';
 import { branchedRepo, gitSync } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
 
+/** What the filing door hears from each call, each made on its typed line. */
+const doorHears = async (calls: readonly (readonly [Parameters<typeof delegate.invoke>[0], string])[]) => {
+  const ctx = toolCtx();
+  const file = vi.fn(ctx.file);
+  for (const [input, turnLine] of calls) await delegate.invoke(input, { ...ctx, file, turnLine });
+  return file.mock.calls.map((call) => call[1]);
+};
+
 /** The owner's own line from the proof runs, as typed. */
 const DASHBOARD = 'Build an admin dashboard. Features - (1) app shell with a collapsible sidebar, (2) Overview page with 4 KPI cards, (3) Users page with a table, (4) Orders page with status tabs, (5) Settings page with a profile form. Ship it as separate pull requests, one per feature with the shell first, and merge each PR into main before starting the next one.';
 const brief = { task: 'Build only the app shell', doneWhen: [], constraints: [] };
@@ -226,13 +234,18 @@ describe('the pieces the chat lists go out as one goal', () => {
 
   // Piece 5 of the cards step: the chat names where the work belongs, and the filing door hears it.
   it('hands the project it names to the filing door, and nothing where it names none', async () => {
-    const ctx = toolCtx();
-    const file = vi.fn(ctx.file);
-    await delegate.invoke({ task: 'cut a reel for Rosie', project: 'new' }, { ...ctx, file, turnLine: 'cut a reel for Rosie' });
-    await delegate.invoke({ task: 'cut a reel' }, { ...ctx, file, turnLine: 'cut a reel' });
     // The chat names a new project's folder itself: the name rides to the door as it gave it.
-    await delegate.invoke({ task: 'cut the wedding film', project: 'new: Wedding film' }, { ...ctx, file, turnLine: 'cut the wedding film' });
-    expect(file.mock.calls.map((call) => call[1]?.project)).toEqual(['new', undefined, 'new: Wedding film']);
+    const said = await doorHears([[{ task: 'cut a reel for Rosie', project: 'new' }, 'cut a reel for Rosie'], [{ task: 'cut a reel' }, 'cut a reel'], [{ task: 'cut the wedding film', project: 'new: Wedding film' }, 'cut the wedding film']]);
+    expect(said.map((s) => s?.project)).toEqual(['new', undefined, 'new: Wedding film']);
+  });
+
+  it('hands the full review the user asked for to the filing door, on the task and on every part of a goal', async () => {
+    const said = await doorHears([
+      [{ task: 'add the cache', review: 'full' }, 'add the cache and have someone review it properly'],
+      [{ task: 'add a cache, then use it', review: 'full', tasks: [{ task: 'add the cache' }, { task: 'use it', after: [1] }] }, 'add a cache, then use it; review it properly'],
+      [{ task: 'add the cache' }, 'add the cache'],
+    ]);
+    expect(said.map((s) => [s?.review, s?.plan?.review])).toEqual([['full', undefined], ['full', 'full'], [undefined, undefined]]);
   });
 
   it.each(['Done means:', '## Done means', 'Done when:', 'Acceptance criteria:'])('keeps numbered checks under %s in one task', async (heading) => {

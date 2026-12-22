@@ -2,7 +2,7 @@
 // once — said on the issue first, filed through the front's door, answered with the ack — and its PR fixes it.
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { bootHarness } from './fixture.js';
+import { bootHarness, recordedHarness } from './fixture.js';
 import { linearRef, takeLinear, type Dial } from './linear.js';
 import { linearSaid } from './linear-said.js';
 import { proofBody } from './pr-body.js';
@@ -45,19 +45,22 @@ describe('the Linear door', () => {
   it('takes each open issue once: said on it first, filed through the front, answered with the ack — the key sent as Linear wants it', async () => {
     const l = linearOf();
     const filed: string[] = [];
-    const looks = takeLinear({ key: () => 'lin_api_k', team: () => Promise.resolve('ENG'), file: () => (line) => Promise.resolve((filed.push(line), '→ implement #7: Add a dark mode toggle; the brief follows')), dial: l.dial, everyMs: 3_600_000 });
+    const looks = takeLinear({ key: () => 'lin_api_k', team: () => Promise.resolve('ENG'), file: () => (line, said) => Promise.resolve((filed.push(line, said.closes), '→ implement #7: Add a dark mode toggle; the brief follows')), dial: l.dial, everyMs: 3_600_000 });
     await looks.tick();
     looks.stop();
     expect(l.sent.every((s) => s.key === 'lin_api_k')).toBe(true);
     expect(l.sent[0]?.variables).toEqual({ team: 'ENG', label: 'briefy' });
-    expect(filed).toEqual([`Add a dark mode toggle\n\nIn settings.\n\n${linearRef('ENG-12')}`]);
+    expect(filed).toEqual([`Add a dark mode toggle\n\nIn settings.\n\n${linearRef('ENG-12')}`, 'Fixes ENG-12']);
     const said = l.sent.filter((s) => s.query.startsWith('mutation Say')).map((s) => s.variables);
     expect(said).toEqual([{ issueId: 'i1', body: 'On it — Briefy is working on this; its pull request will close this issue.' }, { issueId: 'i1', body: '→ implement #7: Add a dark mode toggle' }]);
   });
 
-  it('closes the issue through its PR: the body says Fixes ENG-12', () => {
-    const h = bootHarness();
-    expect(proofBody(h.store, { id: '7', brief: `Add a dark mode toggle\n\n${linearRef('ENG-12')}`, summary: 'Added it.' }).startsWith('Fixes ENG-12')).toBe(true);
+  it('closes the issue through its PR: the body says the Fixes line its filing carries', () => {
+    const h = recordedHarness();
+    const brief = `Add a dark mode toggle\n\n${linearRef('ENG-12')}`;
+    if (!h.store.ensureTask('7', brief, 'implement').ok) throw new Error('no task row');
+    h.bus.emit({ type: 'task.created', taskId: '7', brief, compiled: null, closes: 'Fixes ENG-12' });
+    expect(proofBody(h.store, { id: '7', brief, summary: 'Added it.' }).startsWith('Fixes ENG-12')).toBe(true);
   });
 });
 

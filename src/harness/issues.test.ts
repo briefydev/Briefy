@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import type { Gh } from './gh.js';
 import { issueRef, takeIssues } from './issues.js';
 import { proofBody } from './pr-body.js';
-import { bootHarness } from './fixture.js';
+import { recordedHarness } from './fixture.js';
 
 /** The comments as `gh api --paginate --slurp` gives them: GitHub's pages of 30, `<` escaped as gh writes it. */
 const paged = (comments: readonly string[]): string =>
@@ -27,9 +27,10 @@ const oneIssue = (issue: { readonly title: string; readonly body: string }, comm
 };
 
 /** The lines filed over two looks, with the config at `config` where one is given. */
+/** The lines filed, each followed by the line its PR closes the issue with. */
 const filedOver = async (gh: Gh, ack: string, config?: string): Promise<readonly string[]> => {
   const filed: string[] = [];
-  const taker = takeIssues({ gh, cwd: '/r', file: () => (line) => { filed.push(line); return Promise.resolve(ack); }, everyMs: 3_600_000, ...(config === undefined ? {} : { config }) });
+  const taker = takeIssues({ gh, cwd: '/r', file: () => (line, said) => { filed.push(`${line}\n${said.closes}`); return Promise.resolve(ack); }, everyMs: 3_600_000, ...(config === undefined ? {} : { config }) });
   await taker.tick();
   await taker.tick();
   taker.stop();
@@ -64,12 +65,21 @@ describe('an issue labelled briefy', () => {
     expect(filed).toHaveLength(1);
     expect(filed[0]).toContain('Add a dark mode toggle');
     expect(filed[0]).toContain(issueRef(12));
+    expect(filed[0]?.endsWith('\nCloses #12')).toBe(true);
     expect(comments.map((c) => c.split(' <!--')[0])).toEqual(['On it — Briefy is working on this; its pull request will close this issue.', '→ implement #7: Add a dark mode toggle']);
   });
 
-  it('gives its PR a Closes line, so the merge closes the issue', () => {
-    const h = bootHarness();
-    const body = proofBody(h.store, { id: '7', brief: `Add a dark mode toggle\n\n${issueRef(12)}`, summary: 'Added it.' });
-    expect(body.startsWith('Closes #12')).toBe(true);
+  it('gives its PR the Closes line its filing carries, never one the words of a brief name', () => {
+    const h = recordedHarness();
+    const brief = `Fix the crash on save\n\nSame root cause as\n${issueRef(3)}\n\n${issueRef(41)}`;
+    const filed = (id: string, closes?: string): void => {
+      if (!h.store.ensureTask(id, brief, 'implement').ok) throw new Error('no task row');
+      h.bus.emit({ type: 'task.created', taskId: id, brief, compiled: null, ...(closes === undefined ? {} : { closes }) });
+    };
+    filed('7', 'Closes #41');
+    filed('8');
+    const body = proofBody(h.store, { id: '7', brief, summary: 'Fixed it.' });
+    expect([body.startsWith('Closes #41'), body.includes('Closes #3')]).toEqual([true, false]);
+    expect(proofBody(h.store, { id: '8', brief, summary: 'Fixed it.' })).not.toContain('Closes #');
   });
 });

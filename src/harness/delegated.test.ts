@@ -179,6 +179,17 @@ describe('a line naming a file outside its project', () => {
     await f.stop();
   });
 
+  it('carries on the task it files what its filing said beyond the words: the issue it closes and the full review asked for', async () => {
+    const f = await repoFiling();
+    const said: (readonly [string | undefined, string | undefined])[] = [];
+    f.o.bus.subscribe((e) => { if (e.type === 'task.created') said.push([e.closes, e.review]); });
+    await delegated(f.o, 'Fix the crash on save\n\nGitHub issue #41', { closes: 'Closes #41' });
+    await delegated(f.o, 'add the cache', { person: true, review: 'full' });
+    await delegated(f.o, 'rename the helper', { person: true });
+    expect(said).toEqual([['Closes #41', undefined], [undefined, 'full'], [undefined, undefined]]);
+    await f.stop();
+  });
+
   // The owner's answer 2: in a repo the person made, nothing is copied or committed; the brief names the file where it is.
   it('copies and commits nothing in a repo the person made, and starts the work with the file where it is', async () => {
     const f = await repoFiling();

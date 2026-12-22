@@ -255,6 +255,15 @@ describe('resize (M17 17.3)', () => {
     expect(t.retired()).toBe(4);
   });
 
+  it('keeps the normal screen’s rows a shorter pane pushes off while the program is on the alternate screen', () => {
+    const t = createTerminal({ cols: 10, rows: 6 });
+    t.write(`n1\r\nn2\r\nn3\r\nn4\r\nn5\r\nn6${E}[?1049h${E}[Ha1`);
+    t.resize({ cols: 10, rows: 2 });
+    t.write(`${E}[?1049l`);
+    expect(renderGrid(t.grid()).map((l) => l.trimEnd())).toEqual(['n5', 'n6']);
+    expect(t.scrollback().map((row) => row.map((c) => c.ch).join('').trimEnd())).toEqual(['n1', 'n2', 'n3', 'n4']);
+  });
+
   it('ends a frame the program was drawing whole: it was drawn for the old size (task row 15)', () => {
     const t = createTerminal({ cols: 10, rows: 3 });
     t.write(`${E}[?2026hhalf a fra`);

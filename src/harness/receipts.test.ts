@@ -1052,7 +1052,6 @@ describe('durable task completion evidence', () => {
       expect(inputs[0]).toContain(message);
       if (change === 'two tells') expect(inputs[0]).toContain('Never change the public API');
       expect(checks).toHaveBeenCalledTimes(1);
-      if (change === 'brief') expect(checks.mock.calls[0]?.[0].brief).toBe(message);
     } finally { capture.mockRestore(); checks.mockRestore(); await booted.stop(); }
   });
 

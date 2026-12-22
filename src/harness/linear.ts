@@ -22,9 +22,8 @@ export const LINEAR_DOOR = 'linear';
 /** Briefy's first words on an issue it takes — and how a later look knows it was taken. */
 const ON_IT = 'On it — Briefy is working on this';
 
-/** The line a task filed from an issue carries: what `pr-body.ts` turns into `Fixes ENG-12`. */
+/** The line a task filed from an issue carries, so its worker knows the issue; its PR closes it from `Said.closes`. */
 export const linearRef = (identifier: string): string => `Linear issue ${identifier}`;
-export const LINEAR_REF = /^Linear issue ([A-Z][A-Z0-9]*-\d+)$/gmu;
 
 const OPEN = 'query Open($team: String!, $label: String!) { issues(first: 30, filter: { team: { key: { eq: $team } }, labels: { name: { eqIgnoreCase: $label } }, state: { type: { nin: ["completed", "canceled"] } } }) { nodes { id identifier title description comments(first: 50) { nodes { body } } } } }';
 const COMMENT = 'mutation Say($issueId: String!, $body: String!) { commentCreate(input: { issueId: $issueId, body: $body }) { success } }';
@@ -70,7 +69,7 @@ const lineOf = (i: Issue): string => [i.title, '', (i.description ?? '').slice(0
 
 /** `key` and `team` are read at every look — a key forgotten or a team unbound a minute ago counts now; `file` is the
  *  front's door, and absent — no front up — nothing is taken. */
-export type LinearDeps = { readonly key: () => string | null; readonly team: () => Promise<string | null>; readonly file: () => ((line: string) => Promise<string>) | null; readonly dial?: Dial; readonly everyMs?: number };
+export type LinearDeps = { readonly key: () => string | null; readonly team: () => Promise<string | null>; readonly file: () => ((line: string, said: { readonly closes: string }) => Promise<string>) | null; readonly dial?: Dial; readonly everyMs?: number };
 
 export const takeLinear = (d: LinearDeps): Looks => {
   const dial = d.dial ?? fetch;
@@ -85,7 +84,7 @@ export const takeLinear = (d: LinearDeps): Looks => {
     for (const issue of open.slice(0, AT_A_LOOK)) {
       // Said first, so the issue is taken before the work is: a look that overlaps this one sees the words.
       await say(issue.id, `${ON_IT}; its pull request will close this issue.`);
-      const ack = await away(file(lineOf(issue)));
+      const ack = await away(file(lineOf(issue), { closes: `Fixes ${issue.identifier}` }));
       await say(issue.id, (ack.split('\n')[0] ?? ack).split('; ')[0] ?? ack);
     }
   };

@@ -139,13 +139,14 @@ const refIn = (prefix: string, record: string): { readonly n: number; readonly k
 /** A turn read back, or none where it has no `before`: nothing could be undone to. */
 const turnFrom = (n: number, t: Partial<Held>): Turn[] => (t.before === undefined ? [] : [{ n, asked: t.asked ?? '', at: t.at ?? 0, before: t.before, after: t.after ?? null, endedAt: t.endedAt ?? null, said: t.said ?? '', undone: t.undone ?? null }]);
 
-/** The turns a room's refs hold, oldest first. */
-export const readTurns = async (room: Pick<Room, 'branch' | 'repo'>): Promise<readonly Turn[]> => {
+/** The turns a room's refs hold, oldest first, or null where git could not list them: never read as none. */
+export const readTurns = async (room: Pick<Room, 'branch' | 'repo'>): Promise<readonly Turn[] | null> => {
   const prefix = `${NS}/${room.branch}/`;
   // git's own escapes: a NUL cannot ride in an argument, only come back in the output.
   const listed = await git(room.repo, ['for-each-ref', '--format=%(refname)%00%(objectname)%00%(creatordate:unix)%00%(contents:body)%1e', prefix]);
+  if (!listed.ok) return null;
   const turns = new Map<number, Partial<Held>>();
-  for (const r of (listed.ok ? listed.value.split(RECORD) : []).map((record) => refIn(prefix, record))) {
+  for (const r of listed.value.split(RECORD).map((record) => refIn(prefix, record))) {
     if (r === null) continue;
     const t = turns.get(r.n) ?? {};
     if (r.kind === 'before') Object.assign(t, { before: r.sha, at: r.at, asked: r.body.trim() });
@@ -198,7 +199,8 @@ export const turnLedger = (opened: Room): TurnLedger => {
     return next;
   };
   let known: Held[] | null = null;
-  const all = async (): Promise<Held[]> => (known ??= (await readTurns(room)).map((t) => ({ ...t })));
+  // A listing that failed is read again next time: taken as none, the next turn would be numbered over kept ones.
+  const all = async (): Promise<Held[] | null> => (known ??= (await readTurns(room))?.map((t) => ({ ...t })) ?? null);
   const keep = async (n: number, kind: Kind, sha: string): Promise<boolean> => (await inRoom(room.path, ['update-ref', turnRef(room.branch, n, kind), sha])).ok;
 
   const close = async (t: Held, said = ''): Promise<Turn | null> => {
@@ -213,6 +215,7 @@ export const turnLedger = (opened: Room): TurnLedger => {
   /** Turn `n`'s `before`: the files' tree first — the prompt waits on that alone (`taken`) — then its commit and ref. */
   const begin = async (prompt: string, taken: () => void): Promise<void> => {
     const turns = await all();
+    if (turns === null) return;
     const last = turns.at(-1);
     if (last?.after === null) await close(last);
     const n = (last?.n ?? 0) + 1;
@@ -256,24 +259,24 @@ export const turnLedger = (opened: Room): TurnLedger => {
     },
     ended: (said) =>
       inTurn(async () => {
-        const last = (await all()).at(-1);
+        const last = (await all())?.at(-1);
         if (last?.after === null) return close(last, said?.() ?? '');
         await treeIn(room.path, await keptIndex(room));
         return null;
       }),
     said: (text) =>
       inTurn(async () => {
-        const last = (await all()).at(-1);
+        const last = (await all())?.at(-1);
         if (text === '' || last === undefined || last.after === null || last.said !== '') return;
         const tree = await inRoom(room.path, ['rev-parse', `${last.after}^{tree}`]);
         const after = tree.ok ? await commitOf(room.path, tree.value.trim(), last.before, message(last.n, 'after', text)) : tree;
         if (after.ok && (await keep(last.n, 'after', after.value))) Object.assign(last, { after: after.value, said: text });
       }),
-    turns: () => inTurn(async () => (await all()).map((t) => ({ ...t }))),
-    undo: (n) => inTurn(async () => undo(await all(), n)),
+    turns: () => inTurn(async () => (await all() ?? []).map((t) => ({ ...t }))),
+    undo: (n) => inTurn(async () => { const turns = await all(); return turns === null ? err('this room’s turns could not be read, so nothing was undone') : undo(turns, n); }),
     renamed: (rename) =>
       inTurn(async () => {
-        const to = await rename(movesOf(await all(), room.branch));
+        const turns = await all(), to = turns === null ? null : await rename(movesOf(turns, room.branch));
         if (to === null) return null;
         await tryCatch(() => move(keptIndexOf(room), keptIndexOf({ ...room, branch: to })));
         room = { ...room, branch: to };

@@ -27,19 +27,26 @@ const fixedOn = async (repo: string, fix: Readonly<Record<string, string>>): Pro
 
 /** A finished task on a real branch, sized as `size`, and what its depth comes to — with whether the judge was asked.
  *  `kept`: the files its verdict's passing check kept, as the runner records them. */
-const measured = async (then: Readonly<Record<string, string>>, size: Spec['size'], repoOverride?: string, o: { readonly callable?: boolean; readonly own?: boolean; readonly owed?: boolean; readonly kept?: readonly KeptFile[]; readonly fix?: Readonly<Record<string, string>>; readonly since?: string; readonly found?: readonly Finding[] } = {}): Promise<{ readonly depth: string; readonly said: readonly string[]; readonly asked: number }> => {
-  const { kept = [], fix, since, found = [], ...deps } = o;
+const measured = async (then: Readonly<Record<string, string>>, size: Spec['size'], repoOverride?: string, o: { readonly callable?: boolean; readonly full?: boolean; readonly own?: boolean; readonly owed?: boolean; readonly kept?: readonly KeptFile[]; readonly fix?: Readonly<Record<string, string>>; readonly since?: string; readonly found?: readonly Finding[] } = {}): Promise<{ readonly depth: string; readonly said: readonly string[]; readonly asked: number }> => {
+  const { kept = [], fix, since, found = [], full, ...deps } = o;
   const h = bootHarness();
   const { repo, base } = await branchedRepo({ ...BRANCHED, then });
   const reviewed = fix === undefined ? undefined : await fixedOn(repo, fix);
   const read = reviewed === undefined ? {} : { previous: { tip: since ?? reviewed, findings: found } };
   const id = filedTask(h, withSpec('add the thing', { ...SPEC, size }), { branch: 'briefy/task-1', base, state: 'done', summary: 'done' });
+  if (full === true) askedFull(h, id);
   if (kept.length > 0) h.store.appendEvent({ type: 'task.verified', taskId: id, passed: true, checks: [{ name: 'render', ok: true, evidence: 'rendered', rule: '', kept: [...kept] }], seq: 1, at: 1 });
   const { judge, asked } = judgeSaying({ depth: 'none' });
   const { bus, seen } = recording();
   const depth = await depthOf({ store: h.store, repo: repoOverride ?? repo, bus, judge, callable: true, ...read, ...deps }, rowOf(h, id));
   return { depth, said: seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : [])), asked: asked.depth.length };
 };
+
+/** The chat filed this task with the person's ask for a full review (`delegate` `review`). */
+const askedFull = (h: ReturnType<typeof bootHarness>, id: string): void => {
+  h.store.appendEvent({ type: 'task.created', taskId: id, brief: 'add the thing', compiled: null, review: 'full', seq: 9, at: rowOf(h, id).at, repo: '' });
+};
+const ASKED = 'review: full · you asked for a full review — a reviewer’s session reads the branch';
 
 describe('how much review a finished change gets at medium: measured past a trivial one (task row 60)', () => {
   // A 328-line change was sized as 169 lines with its tests left out, and got a quick review: every line counts.
@@ -135,6 +142,16 @@ describe('a task that made a file is read by a reviewer session, whatever its li
   it('a trivial task that kept a film is still a session’s: no judge asked, its diff unread', async () => {
     expect(await measured(SHORT, 'trivial', undefined, { kept: [FILM] })).toEqual({ depth: 'session', said: [madeSaid('film')], asked: 0 });
     expect(await measured(SHORT, 'trivial', '/nonexistent-repo-for-a-film', { kept: [FILM] })).toEqual({ depth: 'session', said: [madeSaid('film')], asked: 0 });
+  });
+
+  // "Have someone review it properly" got a 19-second quick read of a small change, and a trivial one is waived unread.
+  it('a change the person asked to have reviewed in depth: a session however small, and a trivial one is not waived', async () => {
+    expect(await measured({ ...BRANCHED.then, 'src/a.js': lines(20) }, 'small', undefined, { full: true })).toEqual({ depth: 'session', said: [ASKED], asked: 0 });
+    const h = bootHarness();
+    const id = filedTask(h, withSpec('trim the film', { ...SPEC, size: 'trivial' }), { branch: 'briefy/task-1', state: 'done' });
+    expect(waivedTrivial(h.store, rowOf(h, id))).toBe(true);
+    askedFull(h, id);
+    expect(waivedTrivial(h.store, rowOf(h, id))).toBe(false);
   });
 
   // With own calls on, a trivial task is waived before any depth is read (`review.ts bySize`): only while it made nothing.

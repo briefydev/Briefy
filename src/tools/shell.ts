@@ -17,13 +17,11 @@ import { namesOwnHome, PUBLISHING, UNREAD_LINE } from './hard-limit.js';
 import { pushAsks, pushSaid } from './push-ask.js';
 import { askedOf, skipped, weighed, type Snap } from './weighed.js';
 
-/** "run …", "please run: …": the words a person puts before the command they mean. */
-const RUN_LEAD = /^(?:please\s+)?run\s*:?\s+/iu;
 /** The command in backticks, alone on the line. */
 const TICKED = /^`+([^`]+)`+$/u;
 const spaced = (s: string): string => s.trim().replace(/\s+/gu, ' ');
-/** The typed line as a command: what is left once its lead word and backticks are off. */
-const typedAs = (line: string): string => spaced(spaced(line).replace(RUN_LEAD, '').replace(TICKED, '$1'));
+/** The typed line as a command: the line itself, its backticks off. */
+const typedAs = (line: string): string => spaced(spaced(line).replace(TICKED, '$1'));
 
 export const shell = measuring(defineTool({
   name: 'shell',

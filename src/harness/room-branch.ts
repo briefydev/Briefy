@@ -101,10 +101,13 @@ export const dropEmpty = async (d: { readonly store: Store; readonly repo: strin
   return true;
 };
 
+/** Whether a room holds an undone turn, or turns git could not list: either keeps its branch. */
+const keepsTurns = async (room: { readonly branch: string; readonly repo: string }): Promise<boolean> => (await readTurns(room))?.some((t) => t.undone !== null) ?? true;
+
 /** The tip of a room's branch where it holds no commit of its own — it is where the room began, or behind it — or null. */
 const emptyTip = async (repo: string, row: TaskRow): Promise<string | null> => {
   const branch = row.branch ?? '';
-  if (branch === '' || (row.worktree ?? '') === '' || row.base === null || (await readTurns({ branch, repo })).some((t) => t.undone !== null)) return null;
+  if (branch === '' || (row.worktree ?? '') === '' || row.base === null || (await keepsTurns({ branch, repo }))) return null;
   await advanceBranch({ path: row.worktree ?? '', branch, repo });
   const tip = await git(repo, ['rev-parse', `refs/heads/${branch}`]);
   if (!tip.ok) return null;

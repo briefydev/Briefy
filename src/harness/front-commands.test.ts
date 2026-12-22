@@ -413,17 +413,20 @@ describe('/memory names what never reaches a worker', () => {
   });
 });
 
-// S22: a line that starts with a /command and goes on with sentences runs the command bare and drops the words. Either
-// hand the whole line to the chat, or run the command and say the words were not read.
+// S22: a line that starts with a /command and goes on with sentences runs the command bare and drops the words. A command
+// that reads a fixed count hands a longer line to the chat whole; one that reads a varying count runs and says the rest.
 describe('a /command line that goes on with sentences (S22)', () => {
-  it('runs the command and says back the words its handler never read', async () => {
+  it('hands the chat a line longer than its command reads, and runs nothing', async () => {
     const b = await offlineFront();
-    const status = text(await b.front.run('/status what is running? Also, why did task 3 fail?'));
-    expect(status).toContain('unknown status view: what — use /status or /status details');
-    expect(status.split('\n').at(-1)).toBe('not read: “is running? Also, why did task 3 fail?” — /status ran without these words; say them on a line of their own');
-    // The words it did read are not said back: `manual` set the dial, and only the sentence after it went unread.
-    expect(text(await b.front.run('/mode manual and then start the login work. It is urgent.'))).toBe('Mode: manual\nnot read: “and then start the login work. It is urgent.” — /mode ran without these words; say them on a line of their own');
-    expect(b.tasks.profile()).toBe('manual');
+    const before = b.tasks.profile();
+    expect(text(await b.front.run('/status what is running? Also, why did task 3 fail?'))).toMatch(/^no chat here yet/u);
+    expect(text(await b.front.run('/mode manual and then start the login work. It is urgent.'))).toMatch(/^no chat here yet/u);
+    expect([before, b.tasks.profile()]).toEqual(['full-auto', 'full-auto']);
+    await b.stop();
+  });
+
+  it('runs a command that reads a varying count and says back the words its handler never read', async () => {
+    const b = await offlineFront();
     // `/model [add <name> <url> [KEY_ENV]]` declares one word, not the four its group holds: `what` is the one read.
     const model = text(await b.front.run('/model what is sonnet doing'));
     expect(model).toMatch(/^no such role: what — /u);

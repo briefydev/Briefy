@@ -52,16 +52,6 @@ export const splitWhy = (text: string): { readonly text: string; readonly why: s
   return m?.index === undefined ? { text, why: '' } : { text: text.slice(0, m.index), why: text.slice(m.index + m[0].length) };
 };
 
-/** **A worker's account of its own task is not a fact about the repo** (T68 row 1). What it did not do and what
- *  it did as told are report text: on the developer drive #1's builder kept *"Did not edit, rename, or delete
- *  test/slug.test.js…"* and *"Did not change the package.json test script…"* as project memory, and both rode into
- *  #2's and #3's specs as `Note:` lines. **Nor is its guess, or what its checkout lacked** (play-test, 2026-09-30):
- *  a task cut from the wrong base kept *"Assumed (no coupons.json format exists in the repo): …"* as a decision
- *  at 0.85 for fourteen days, while the goal beside it held exactly that file. An assumption is this task's, and
- *  "X does not exist" is true of one checkout at one moment. */
-const TASK_LOCAL = /^(?:did not|didn['’]t)\b|\b(?:per|as per) (?:the |my |your )?(?:instructions?|brief|task|spec)\b|\bas (?:instructed|asked|told)\b|^assum(?:ed|ing|ption)\b|\b(?:does not|doesn['’]t|do not|don['’]t) (?:yet )?exist\b|\b(?:no|neither|none of)\b[^;\n]{0,60}\bexists?\b/iu;
-export const taskLocal = (text: string): boolean => TASK_LOCAL.test(text.trim());
-
 /** A worker's decision is kept only with numbers in its because — the `/decisions` shape (`DECISION_SHAPE`).
  *  One without them is a choice this task made, and it stays on this task's own report, never in the next brief. */
 export const measured = (why: string): boolean => /\d/u.test(why);

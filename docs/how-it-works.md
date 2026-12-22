@@ -255,7 +255,7 @@ at every start, so a change to it reaches the start after next.
   itself. A task's own new checks, under names yours do not use, run beside yours on that task: a second film's task
   declares `render-short` beside your `render`, so its Short is rendered, measured and kept too. A task's checks can
   only add proof; they never change, replace or remove one of yours, and they never vouch for the work: where none of
-  yours ran for real, the task is `ungated` and full-auto does not take it, however green its own checks are.
+  yours ran for real, the task is `ungated`, however green its own checks are, and full-auto's merge says so.
 - A pack carries no general advice. On a public test of 87 tasks hand-picked skills raised agents' pass rate from
   33.9% to 50.5%, focused ones most; the skills an agent wrote for itself lowered it; and on a test of video agents
   1,909 words of editing advice made no real difference.
@@ -324,8 +324,8 @@ passed on the same committed tree before is not run again, and still says what t
   row, `the task’s own checks`. One that only ran past its time is the owner's to run again or take, as a project
   check's timeout is, never a failure for the judge; and on full-auto it holds the work for the owner.
   Where none of the project's checks ran for real (a `covers` the task's change missed), the verdict is `ungated`, its
-  line says `ungated — none of the project’s checks ran`, and full-auto does not take the work, saying the same; what
-  a green check of the task's own kept is still saved as a draft.
+  line says `ungated — none of the project’s checks ran`, and full-auto's merge says the same; what a green check of
+  the task's own kept is still saved as a draft.
 - The board shows a task's own checks on a line of their own under the project's, `the task’s own  ✓ render-short …`,
   and the chat's report in a section of their own, `the task’s own checks:`, each name on one line.
 - A file the project's check and the task's own both kept is saved once, by its path and bytes. The offer leads with
@@ -413,10 +413,11 @@ there too.
 **A reviewer session reads it, and is shown it.** A change whose result is a film or a deck is not reviewed by reading
 its diff: a slide's diff is markup, and whether the slide reads is seen. So a task that made a file — a film, a deck,
 a workbook, a PDF — is always read by a reviewer session, whatever its size and however few code lines it moved: the
-lines say how likely code is to hide a bug, not whether a film is what was asked. The quick read, one call on another
-model, is for changes that made no file and moved 250 lines or fewer, every line counted, tests and docs too; the
-quick reviewer reads the request, and where it asks for a thorough review, or the diff alone cannot settle it, the
-reviewer asks for a session, which then reads the branch. The task's row says why, and promises only what the reviewer can do: it opens
+lines say how likely code is to hide a bug, not whether a film is what was asked. Where you ask the chat to have the
+work reviewed carefully, it says so when it files the work, and a reviewer session reads it however small it is, a
+trivial change too. The quick read, one call on another model, is for changes that made no file and moved 250 lines or
+fewer, every line counted, tests and docs too; where the request asks for a thorough review, or the diff alone cannot
+settle it, the quick reviewer asks for a session, which then reads the branch. The task's row says why, and promises only what the reviewer can do: it opens
 the picture Briefy drew (a film's frames, a PDF's pages) —
 `review: full · it made a film — a reviewer opens its picture and checks it against what was asked` — or, for a file
 Briefy draws no picture of (a workbook, a .pptx deck), checks what Briefy measured of it. (A folder that turned own

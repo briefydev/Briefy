@@ -183,8 +183,10 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   read on the landing branch, like the checks, and names only files that define the check: a file the task must
   change to do its work, such as `package.json` for a new dependency, does not belong in it. Unnamed, a script such as
   `package.json`'s `test` is the worker's copy, so read an edit to it before you merge.
-  A repo that declares no checks has no gate, and the task says so: `no checks declared in .briefy.json — commit and
-  summary are the gate; /checks ci has your agent declare them`. Nothing is written into your repo to hide that.
+  A repo that declares no checks has no gate, and the task says so: `no checks declared in .briefy.json, so Briefy ran
+  none of this project’s tests`. Where the task changed code and its branch declares no check either, the work goes
+  back once, asking the agent to declare the check that proves it; if it still declares none, the task finishes
+  `ungated` with that said. Nothing is written into your repo to hide that.
 - **A worker on your plan's own CLI is your own agent** (the one that reads `SKILL.md` skills). It starts with your instructions, skills, commands, agents, output
   styles and deny and ask rules, and never the repo's settings. It also gets the MCP servers your CLI starts in that
   folder: yours, and where you trusted the folder in your own CLI, the folder's own and the `.mcp.json` servers you

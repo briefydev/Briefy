@@ -6,12 +6,20 @@
 // Two rules now. **The list is git's own and never cut**: `--numstat` names every file with its counts, whatever
 // the size. **The bodies are read in pieces**: whole files, up to a budget, and any one file on request. And a
 // file nobody reads is not in either: the owner, on the lock file — "remove package lock, no one cares".
+import { extname } from 'node:path';
 import { ok, type Result } from './result.js';
 
 type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 
 /** One changed file, as git counts it. A binary file counts `-` on both sides, which is 0 here. */
 export type Changed = { readonly file: string; readonly added: number; readonly removed: number };
+
+/** The extensions of source code. Docs, media, data and settings are not here: a change to them alone is not code. */
+const CODE: ReadonlySet<string> = new Set([
+  'ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs', 'vue', 'svelte', 'py', 'rb', 'go', 'rs', 'java', 'kt', 'kts', 'scala',
+  'swift', 'm', 'mm', 'c', 'h', 'cc', 'cpp', 'hpp', 'cs', 'fs', 'vb', 'php', 'ex', 'exs', 'erl', 'zig', 'dart', 'lua', 'clj', 'hs', 'ml', 'sh',
+]);
+export const isCode = (path: string): boolean => CODE.has(extname(path).slice(1).toLowerCase());
 
 /** The lock files a package manager writes and nobody reads: one list, for what a diff leaves out here and for the
  *  installs kept by lockfile (`workers/kept-install.ts`). */

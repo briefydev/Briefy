@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { bootHarness } from '../harness/fixture.js';
 import { emptyReport } from '../workers/report.js';
-import { measured, taskLocal } from './kinds.js';
+import { measured } from './kinds.js';
 import { listMemories } from './view.js';
 
 /** #1's three lines, as its report gave them. */
@@ -40,18 +40,7 @@ describe("a worker's notes on its own task", () => {
     expect(listMemories(h.store, { kind: 'decision' }).map((m) => m.text)).toEqual(['node:test over vitest']);
   });
 
-  it('reads a report line by what it says, not by where it sits', () => {
-    expect(taskLocal('Did not touch the lockfile')).toBe(true);
-    expect(taskLocal("didn't rename the export")).toBe(true);
-    expect(taskLocal('Kept the old API, as instructed')).toBe(true);
-    expect(taskLocal('Per the brief, only src/a.ts changed')).toBe(true);
-    expect(taskLocal('the router did not exist before v2')).toBe(false);
-    expect(taskLocal('builds need node 24')).toBe(false);
-    // A guess, and what one checkout lacked, are this task's (play-test, 2026-09-30).
-    expect(taskLocal('Assumed (no coupons.json format exists in the repo): codes parse by pattern')).toBe(true);
-    expect(taskLocal('src/cli.js does not exist yet, so the README says so')).toBe(true);
-    expect(taskLocal('Neither the CLI nor coupons.json exists in src')).toBe(true);
-    expect(taskLocal('money is integer cents because 0.1 + 0.2 drifts in 3 of 5 totals')).toBe(false);
+  it('reads a because for its numbers', () => {
     expect(measured('it is simpler')).toBe(false);
     expect(measured('40 ms against 900 ms, 5 runs')).toBe(true);
   });

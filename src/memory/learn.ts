@@ -5,7 +5,7 @@
 import type { EventBus } from '../core/events.js';
 import type { Report } from '../workers/report.js';
 import type { Curator } from './curator.js';
-import { measured, splitWhy, taskLocal } from './kinds.js';
+import { measured, splitWhy } from './kinds.js';
 import { anchorsOf } from './anchors.js';
 import { taskMemoryContext, type Store } from './store.js';
 import { byUse } from './use.js';
@@ -32,15 +32,13 @@ const count = (results: readonly Kept[]): number => results.filter((r) => r.ok &
 const UNSURE = 0.5;
 const factConfidence = (report: Report): number => report.confidence ?? UNSURE;
 
-/** What a report's decisions left in memory, counted for the result card ("kept 1 decision", A7; `facts` counted a
- *  report's lessons until 2026-12-13, and old rows still say how many). What the worker said about its own task stays on its report (T68 row 1): a "did not…" or "per instruction…"
- *  line is never project memory, and a decision without numbers in its because is this task's choice, not the
- *  repo's — the report's `decisions` block already carries it, and nothing carries it into another brief. */
+/** What a report's decisions left in memory, counted for the result card. A decision without numbers in its because
+ *  is this task's choice, not the repo's: it stays on the report, and nothing carries it into another brief. */
 export const learnFrom = (report: Report, o: Learn): { readonly facts: number; readonly decisions: number } => {
   const { goalId = null } = taskMemoryContext(o.store, o.repo, o.taskId);
   const goal = goalId === null ? [] : [`goal:${goalId}`];
   const decisions = report.decisions
-    .filter((d) => !taskLocal(d) && measured(splitWhy(d).why))
+    .filter((d) => measured(splitWhy(d).why))
     // Kept with the files its task changed: it lives until one of them changes once the task lands (`anchors.ts`).
     .map((d) => o.here({ ...splitWhy(d), kind: 'decision', tags: [...goal, ...anchorsOf(o.files(d), report.changes)], source: o.source, provenance: 'worker', confidence: factConfidence(report) }));
   // The facts the brief showed it, by id: used ones live on, wrong ones are shortened or said (`use.ts`).

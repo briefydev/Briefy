@@ -99,7 +99,8 @@ want first. [The guide](docs/guide.md#uninstall) covers `briefy lid off`, the br
    full-auto too.
 4. **Check.** Briefy runs exactly the test, lint and typecheck commands `.briefy.json` declares, and guesses none.
    Where your repository declares none, the agent may declare them on its branch, and `/checks ci` has it write them.
-   `/checks` shows them. A repository with none has no gate, and the task says so.
+   `/checks` shows them. A repository with none has no gate, and the task says so. Code that no check proves goes
+   back to the agent once, asking it to declare the check that does.
 5. **Review.** Another model reads the diff. A must-fix that comes with a check Briefy can run goes back to
    the worker once; Briefy runs the check again, and what is still red is a note on the work. A change sized trivial
    gets no review, and a model family with only one model reviews itself.

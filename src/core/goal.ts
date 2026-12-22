@@ -35,7 +35,9 @@ const plannedSchema = z.object({
 
 /** `notes`: what Briefy saw beside the plan, said on its card — never a reason to refuse it. A plan
  *  longer than `PLAN.maxTasks` is one of them, no longer a parse failure (the owner, 2026-12-05). */
-const planSchema = z.object({ tasks: z.array(plannedSchema), notes: z.array(z.string()).optional().catch(undefined) });
+const planSchema = z.object({ tasks: z.array(plannedSchema), notes: z.array(z.string()).optional().catch(undefined),
+  /** `full` where the person asked for the work to be reviewed in depth (`delegate` `review`): each part's review is a session. */
+  review: z.literal('full').optional().catch(undefined) });
 
 export type Planned = z.infer<typeof plannedSchema>;
 export type Plan = z.infer<typeof planSchema>;

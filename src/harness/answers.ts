@@ -261,7 +261,7 @@ export const steeringAtInput = (event: Stamped | undefined, input: string): stri
   if (event?.type !== 'task.told' || event.text === '' || input.includes(event.text)) return '';
   const own = ownersOf(event);
   if (own === null) return '';
-  const whole = `- ${localMinute(event.at)} you said: ${oneLine(own.raw)}`;
+  const whole = `- ${localMinute(event.at)} you said: ${secretsHidden(own.raw).trim()}`;
   return input.includes(whole) ? '' : whole;
 };
 

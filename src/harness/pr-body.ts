@@ -12,8 +12,7 @@ import { parseWorkerOutput } from '../workers/report.js';
 import type { Finding } from '../core/hunks.js';
 import { findingsOf, foundLines } from './findings.js';
 import { fixesOf } from './review.js';
-import { ISSUE_REF } from './issues.js';
-import { LINEAR_REF } from './linear.js';
+import { FILED_READ, filedEvent } from './filed-word.js';
 import { namesWork } from '../ui/links.js';
 import { REVIEW_UNREAD } from './reviewed.js';
 import { TESTS_CUT } from './test-files.js';
@@ -239,19 +238,15 @@ const testing = (store: Store, row: TaskRow): readonly string[] => [`- checks: $
  *  (`/report`), never the repo's (the owner, 2026-12-13: "ugly footer" on a public pull request). */
 const FOOTER = '<sub>Opened by Briefy</sub>';
 
-/** The issue the work closes, from the line Briefy itself wrote last when it filed the issue: `Closes #7` from GitHub
- *  (`issues.ts`), `Fixes ENG-12` from Linear (`linear.ts`); the issue's own words never name it. */
-const closing = (brief: string): readonly string[] => {
-  const issue = [...brief.matchAll(ISSUE_REF)].at(-1)?.[1];
-  const linear = [...brief.matchAll(LINEAR_REF)].at(-1)?.[1];
-  return [...(issue === undefined ? [] : [`Closes #${issue}`, '']), ...(linear === undefined ? [] : [`Fixes ${linear}`, ''])];
-};
+/** The line that closes the issue the work was filed from, as its intake filed it (`Said.closes`): never read off the
+ *  brief, where an issue's own words can name another. */
+const closing = (store: Store, taskId: string): readonly string[] => { const closes = filedEvent(store, taskId, FILED_READ)?.closes; return closes === undefined ? [] : [closes, '']; };
 
 /** The whole body: the summary, the changes, the testing, a video it already carried, and one line at the foot. */
 export const proofBody = (store: Store, work: BodyInput): string => {
   const row = taskRows(store).find((r) => r.id === work.id);
   const body = [
-    ...closing(work.brief),
+    ...closing(store, work.id),
     plainSummary(work.summary) || wholeTitleOf(work.id, store) || 'Planned work',
     ...(row === undefined ? [] : [...section('Changes', changesOf(row)), ...section('Testing', testing(store, row)), ...reviewNotes(store, row)]),
     ...((work.video ?? '') === '' ? [] : ['', work.video ?? '']),

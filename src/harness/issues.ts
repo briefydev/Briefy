@@ -1,6 +1,6 @@
 // **Issues in, merged PRs out** (the owner, 2026-09-26: ahead of Agent Orchestrator). Briefy took work only from its
 // chat. Now an open issue labelled `briefy` is work: filed through the one door every line takes (`delegated.ts`, the
-// front's `file`), answered on the issue at once, and its PR carries `Closes #N` (`pr-body.ts`) — GitHub links the two,
+// front's `file`), answered on the issue at once, and its PR carries `Closes #N` (`Said.closes`) — GitHub links the two,
 // and the merge closes the issue. Applying a label takes triage rights, so the label is someone with a say asking.
 // Taken is on GitHub itself — Briefy's own comment on the issue — so a restart or a second daemon never takes it twice.
 import { z } from 'zod';
@@ -13,9 +13,8 @@ import { OWN_MARK } from './pr-read.js';
 import { everyLook, type Away, type Looks } from './looks.js';
 
 const ISSUE_LABEL = 'briefy';
-/** The line a task filed from an issue carries: what `pr-body.ts` turns into `Closes #N`. */
+/** The line a task filed from an issue carries, so its worker knows the issue; its PR closes it from the filing's own field. */
 export const issueRef = (n: number): string => `GitHub issue #${String(n)}`;
-export const ISSUE_REF = /^GitHub issue #(\d+)$/gmu;
 
 const EVERY_MS = 120_000;
 /** Issues taken at one look: a burst is taken over several, not all at once. */
@@ -56,7 +55,7 @@ const intakeOn = async (path: string, folder: string): Promise<boolean> => { con
 
 /** `file` is the front's door, in words it answers with (`→ implement #7 …`); absent — no front up — nothing is taken.
  *  The config is read at each look, so turning the intake off counts at the next one. */
-export const takeIssues = (d: { readonly gh: Gh; readonly cwd: string; readonly file: (() => ((line: string) => Promise<string>) | null); readonly everyMs?: number; readonly config?: string }): IssueTaker => {
+export const takeIssues = (d: { readonly gh: Gh; readonly cwd: string; readonly file: (() => ((line: string, said: { readonly closes: string }) => Promise<string>) | null); readonly everyMs?: number; readonly config?: string }): IssueTaker => {
   const look = async (away: Away): Promise<void> => {
     const file = d.file();
     if (file === null || !(await away(intakeOn(d.config ?? paths.config, repoKey(d.cwd))))) return;
@@ -67,7 +66,7 @@ export const takeIssues = (d: { readonly gh: Gh; readonly cwd: string; readonly 
       took += 1;
       // Said first, so the issue is taken before the work is: a look that overlaps this one sees the mark. One that did not post files nothing.
       if (!(await away(d.gh(d.cwd, ['issue', 'comment', String(issue.number), '--body', `On it — Briefy is working on this; its pull request will close this issue. ${OWN_MARK}`]))).ok) continue;
-      const ack = await away(file(lineOf(issue)));
+      const ack = await away(file(lineOf(issue), { closes: `Closes #${String(issue.number)}` }));
       // The ack's head alone — `→ implement #28: <title>` — never the whole brief the line carried after it.
       await away(d.gh(d.cwd, ['issue', 'comment', String(issue.number), '--body', `${(ack.split('\n')[0] ?? ack).split('; ')[0] ?? ack} ${OWN_MARK}`]));
     }
