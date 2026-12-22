@@ -701,6 +701,8 @@ describe('ownersWord', () => {
     const text = `read the database URL from .env, keep API_KEY as it is, the key is sk-${'a'.repeat(20)}; ${'and keep going '.repeat(30)}`;
     const line = steeringAtInput(told('215', text, at(7, 0)), 'the brief');
     expect([line.length > 240, line.includes('from .env, keep API_KEY as it is, the key is [secret hidden];'), line.endsWith('and keep going')]).toEqual([true, true, true]);
+    // A snippet or a numbered list keeps its lines.
+    expect(steeringAtInput(told('215', 'apply this:\n1. rename foo\n  2. keep  bar', at(7, 0)), 'the brief')).toBe('- 2026-10-15 07:00 you said: apply this:\n1. rename foo\n  2. keep  bar');
   });
 
   // E26: a tell still queued for the worker's next leg reaches it there, as `## from the user` — never in a brief too.
