@@ -6,6 +6,7 @@ import { mayBriefy, unattendedIf } from './own-delivery.js';
 import { prSnapshot, sayPrState } from './pr-open.js';
 import { WATCHED } from './pr-outside.js';
 import { git } from './results.js';
+import { pushChecked } from '../workers/landed-secrets.js';
 import { ensureCommitIdentity } from '../workers/worktree.js';
 import { landingMessage, worded } from './merge-way.js';
 import { creditOf, withCredit } from './credit.js';
@@ -106,6 +107,6 @@ export const pushFix = async (d: PrFixDeps, pr: PrRow, fix: PrRepair): Promise<R
     if (resumed.value.published) return ok(resumed.value.sha);
     sha = resumed.value.sha;
   }
-  const pushed = await git(d.cwd, ['push', 'origin', `${sha}:refs/heads/${pr.branch}`]);
+  const pushed = await pushChecked(git, d.cwd, { remote: 'origin', sha, branch: pr.branch });
   return pushed.ok ? ok(sha) : err(`push failed: ${pushed.error}`);
 };

@@ -88,6 +88,7 @@ const TEST_ONLY = {
   'src/memory/fixture.ts': 'the sample facts a store-backed test seeds, and the rewind that takes a store back to an older version by undoing the schema steps (S104); the product only ever migrates forward',
   'src/providers/models-fixture.ts': 'every priced model id in price order, so a test outside the providers names two rungs without writing a vendor\'s word; the product prices a model it was given, it never lists them',
   'src/providers/acp-fixture.ts': 'a Vitest-only ACP process on in-memory pipes shared by protocol and MCP task-filing tests; the product spawns installed CLIs and never scripts replies',
+  'src/providers/answers-fixture.ts': 'a row whose door without tools answers as a test tells it and counts its closes, for the tests of a question put outside the conversation; the product asks the rows you signed in to',
   'src/providers/openai-fixture.ts': 'OpenAI\'s auth endpoints and a store\'s doors, faked for the tests of Briefy\'s Sign in with ChatGPT (task row 106); the product talks to OpenAI itself',
   'src/harness/model-fixture.ts': 'a front model that writes down what each turn sent it (task row 62); the product never stands a model up to listen',
   'src/workers/jail-fixture.ts': 'whether a test runs inside one of Briefy\'s jails, and the skip for a test that needs the machine itself (2026-10-13), a program such a test runs in a process of its own, and whether a process it ran has ended; the product sets the mark, it never reads it',

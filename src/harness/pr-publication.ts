@@ -9,6 +9,7 @@ import type { Gh } from './gh.js';
 import { publicationEvidence, type PublicationProof } from './pr-publication-evidence.js';
 import { originPlace } from './pr-publication-remote.js';
 import { git } from './results.js';
+import { secretLanding } from '../workers/landed-secrets.js';
 
 const remote = z.object({ nameWithOwner: z.string().regex(/^[\w.-]+\/[\w.-]+$/u), url: z.url() });
 export type Publication = {
@@ -75,7 +76,8 @@ export const publicationOf = async (d: { readonly store: Store }, gh: Gh, repo: 
 export const verifiedTip = async (store: Store, repo: string, at: { readonly workId: string; readonly branch: string }): Promise<Result<PublicationProof & { readonly sha: string }, string>> => {
   const tip = await git(repo, ['rev-parse', '--verify', '--end-of-options', `${at.branch}^{commit}`]);
   if (!tip.ok) return tip;
-  const sha = tip.value.trim(), evidence = publicationEvidence(store, at.workId, sha);
+  const sha = tip.value.trim(), evidence = publicationEvidence(store, at.workId, sha), secret = await secretLanding(git, repo, [sha, '--not', '--remotes']);
+  if (secret !== null) return err(`not published: ${secret}`);
   return evidence.ok ? ok({ ...evidence.value, sha }) : err(evidence.error.message);
 };
 /** The commit its evidence verified, never whatever the branch moved to meanwhile. The repo's own pre-push hook runs. */

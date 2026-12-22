@@ -623,9 +623,10 @@ describe('ownersWord', () => {
     const output = ownersWord(store, taskId, ['queued correction']);
     expect(output).toContain(`For goal ${goalId}, you said:\n${owner}`);
     expect(output).not.toContain('queued correction');
-    expect(output.split('\n').filter((line) => line.includes('you said: local'))).toHaveLength(Math.min(count, 6));
+    // Every line read is carried; past the newest 200 events, a line says what is not.
+    expect(output.split('\n').filter((line) => line.includes('you said: local'))).toHaveLength(Math.min(count, 199));
     if (count > 0) expect(output).toContain(`you said: local ${String(count - 1)}`);
-    if (count > 6) expect(output).not.toContain('you said: local 0\n');
+    expect([output.includes('you said: local 0\n'), output.includes('is not carried here: only its newest 200 answers and messages are read.')]).toEqual(count > 199 ? [false, true] : [count > 0, false]);
     expect(read.mock.calls).toEqual([[taskId, 200, ['task.answered', 'task.told']], [taskId, 200, ['task.created']]]);
   });
 
@@ -707,16 +708,15 @@ describe('ownersWord', () => {
     expect(ownersWord(store, '215')).toBe(`- 2026-10-15 04:51 you answered "${IDS}": Yes: keep R7, R14 and M11 in it`);
   });
 
-  it('keeps the newest answer per question, and the newest six lines of all', () => {
+  it('keeps the newest answer per question, and every line the person said', () => {
     const answers = [answered('215', [IDS, 'drop them'], 'user', at(4, 0)), answered('215', [IDS, 'keep them'], 'user', at(4, 51))];
     const store = storeOf([...answers, ...[1, 2, 3, 4, 5, 6, 7].map((n) => told('215', `tell ${String(n)}`, at(6, n)))]);
     const lines = ownersWord(store, '215').split('\n');
-    expect(lines).toHaveLength(6);
-    expect(lines[0]).toBe('- 2026-10-15 06:02 you said: tell 2');
+    expect([lines.length, lines[1], lines[7]]).toEqual([8, '- 2026-10-15 06:01 you said: tell 1', '- 2026-10-15 06:07 you said: tell 7']);
     expect(ownersWord(storeOf(answers), '215')).toBe(`- 2026-10-15 04:51 you answered "${IDS}": keep them`);
   });
 
-  it('keeps a line that names a secret, hides a key Briefy holds, and clips a long one', () => {
+  it('keeps a line that names a secret, hides a key Briefy holds, and carries a long one whole', () => {
     holdKey();
     const store = storeOf([
       told('215', 'read the value out of .env and use it', at(7, 0)),
@@ -726,7 +726,7 @@ describe('ownersWord', () => {
     ]);
     const said = ownersWord(store, '215').split('\n');
     expect(said.slice(0, 3)).toEqual(['- 2026-10-15 07:00 you said: read the value out of .env and use it', '- 2026-10-15 07:01 you said: Fix the login: redirect loop', '- 2026-10-15 07:02 you said: use [secret hidden]']);
-    expect([said.length, said[3]?.startsWith('- 2026-10-15 07:04 you said: keep it long'), (said[3] ?? '').length < 300]).toEqual([4, true, true]);
+    expect([said.length, said[3]]).toEqual([4, `- 2026-10-15 07:04 you said: keep it ${'long '.repeat(100).trim()}`]);
     expect(ownersWord(store, '999')).toBe('');
   });
 

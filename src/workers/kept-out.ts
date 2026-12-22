@@ -1,0 +1,152 @@
+// What a worker is never given of the person's environment, known by its values: a secret by where it came from.
+// Which variables hold a secret and which a setting is asked of the chat model by name alone, once per name, and kept;
+// the person's word stands over its answer. Until either has answered, a value is a secret.
+import { lstat } from 'node:fs/promises';
+import { delimiter, isAbsolute } from 'node:path';
+import { z } from 'zod';
+import { log } from '../core/log.js';
+import { paths } from '../core/paths.js';
+import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
+import { followable, useKeptOut, type Known } from '../core/secrets.js';
+import type { EnvNameStore } from '../memory/store-env-names.js';
+import { askedOf, type Question } from '../providers/answers.js';
+import type { Candidate } from '../providers/index.js';
+import { workerEnv } from './env.js';
+
+/** A path, or a list of them, that is on disk: the name of a place a worker can look at, never what it holds. */
+const placeOnDisk = async (value: string): Promise<boolean> => {
+  const pieces = value.split(delimiter).filter((p) => p !== '');
+  const there = await Promise.all(pieces.map(async (p) => isAbsolute(p) && (await tryCatch(() => lstat(p))).ok));
+  return pieces.length > 0 && there.every(Boolean);
+};
+
+/** **The values of `base` no worker is given**, by the variable that held them: a secret by where it came from, so
+ *  whatever its format. Left out: one a worker is given anyway, inside a value it gets, a place on disk, and one too
+ *  short or wordy to follow (`core/secrets.ts followable`). */
+export const keptOutOf = async (base: NodeJS.ProcessEnv = process.env): Promise<readonly Known[]> => {
+  const given = Object.values(workerEnv(base));
+  const out = Object.entries(base).filter((e): e is [string, string] => typeof e[1] === 'string').filter(([, value]) => followable(value) && !given.some((g) => g.includes(value)));
+  const places = await Promise.all(out.map(([, value]) => placeOnDisk(value)));
+  return out.filter((_e, i) => places[i] !== true).map(([name, value]) => ({ said: `the value of ${name}`, value, variable: name }));
+};
+
+/** Every value learnt, before any variable's answer is applied. */
+let learnt: readonly Known[] = [];
+/** The chat model's answers, as the store keeps them, and the person's word (`config.envSecrets`). */
+let judged = new Map<string, boolean>();
+let yours: Readonly<Record<string, boolean>> = {};
+const holdsSecret = (name: string): boolean => yours[name] ?? judged.get(name) ?? true;
+const publish = (): void => { useKeptOut(learnt.filter((k) => k.variable === undefined || holdsSecret(k.variable))); };
+
+/** What asking needs: where answers are kept, the person's word read now, and where a verdict is said. */
+export type Judge = {
+  readonly store: Pick<EnvNameStore, 'envNamesJudged' | 'judgeEnvName'>;
+  readonly yours: () => Promise<Readonly<Record<string, boolean>>>;
+  readonly said: (line: string) => void;
+};
+let judge: Judge | null = null;
+let chat: Candidate | null = null;
+/** Names being asked now, and names a model left unanswered in this daemon's life: asked again of the next model. */
+const flying = new Set<string>(), unanswered = new Set<string>();
+
+/** How many names one question carries, and how long it may take. */
+const NAMES_A_QUESTION = 50;
+const ASK_MS = 120_000;
+const ANSWER_TOKENS = 2_000;
+const questionOf = (names: readonly string[]): Question => ({
+  system: [
+    'You sort environment variable names. Answer with one JSON object and nothing else. Each name given is a key.',
+    'Its value is true where the variable may hold a secret: a password, a token, an API key, a private key, a session',
+    'cookie, a connection string with a password in it, or anything else that grants access. It is false where the',
+    'variable holds a setting: a path, a plain URL, a host, an identifier, a mode, a preference. When unsure, true.',
+  ].join(' '),
+  prompt: `The names: ${JSON.stringify(names)}`,
+  maxOutputTokens: ANSWER_TOKENS,
+});
+
+const ANSWER = z.record(z.string(), z.boolean());
+/** The answers the reply gives for `names`, read from its JSON object; a name it does not answer is left unanswered. */
+const answersIn = (reply: string, names: readonly string[]): ReadonlyMap<string, boolean> => {
+  const json = attempt((): unknown => JSON.parse(reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1)));
+  const read = json.ok ? ANSWER.safeParse(json.value) : null;
+  const answers = new Map<string, boolean>();
+  if (read?.success !== true) return answers;
+  for (const name of names) {
+    const secret = read.data[name];
+    if (secret !== undefined) answers.set(name, secret);
+  }
+  return answers;
+};
+
+const settingsSaid = (names: readonly string[]): string =>
+  `The chat model judged ${names.join(', ')} ${names.length === 1 ? 'a setting' : 'settings'}, not secrets: Briefy no longer hides their values or holds work that shows them. Workers are still not given them. To make one a secret again, set "envSecrets": { "<NAME>": true } in ${paths.config}.`;
+
+const askBatch = async (c: Candidate, j: Judge, names: readonly string[]): Promise<void> => {
+  const asked = await tryCatch(() => askedOf(c, questionOf(names), ASK_MS));
+  names.forEach((n) => { flying.delete(n); unanswered.add(n); });
+  const reply = asked.ok ? asked.value : err(asked.error.message);
+  if (!reply.ok) { log(`${String(names.length)} environment variable names were not answered by ${c.id}, so their values stay secrets: ${reply.error}`); return; }
+  const answers = answersIn(reply.value, names);
+  for (const [name, secret] of answers) {
+    const kept = j.store.judgeEnvName(name, secret);
+    if (!kept.ok) log(`the answer for ${name} was not kept, so it is asked again at the next start: ${kept.error.message}`);
+    judged.set(name, secret);
+    unanswered.delete(name);
+  }
+  if (answers.size < names.length) log(`${c.id} answered ${String(answers.size)} of ${String(names.length)} environment variable names; the rest stay secrets`);
+  publish();
+  const settings = [...answers].filter(([name, secret]) => !secret && yours[name] === undefined).map(([name]) => name);
+  if (settings.length > 0) j.said(settingsSaid(settings));
+};
+
+/** Every learnt name no one has answered, put to the chat model, a batch at a time. */
+const askNames = async (): Promise<void> => {
+  const c = chat, j = judge;
+  if (c === null || j === null) return;
+  const names = [...new Set(learnt.flatMap((k) => k.variable ?? []))].filter((n) => yours[n] === undefined && !judged.has(n) && !flying.has(n) && !unanswered.has(n));
+  names.forEach((n) => flying.add(n));
+  const batches = Array.from({ length: Math.ceil(names.length / NAMES_A_QUESTION) }, (_v, i) => names.slice(i * NAMES_A_QUESTION, (i + 1) * NAMES_A_QUESTION));
+  await batches.reduce((before, batch) => before.then(() => askBatch(c, j, batch)), Promise.resolve());
+};
+const asking = (): void => { void askNames().catch((cause: unknown) => { log(`environment variable names were not asked about: ${cause instanceof Error ? cause.message : String(cause)}`); }); };
+
+/** **Where answers are kept and asked**, from the daemon's store and config: the kept answers apply at once, and the
+ *  names still unanswered are asked once there is a chat model. */
+export const judgeEnvNames = async (j: Judge): Promise<void> => {
+  judge = j;
+  const kept = j.store.envNamesJudged();
+  if (!kept.ok) log(`the kept answers on environment variable names could not be read, so every value stays a secret: ${kept.error.message}`);
+  judged = new Map(kept.ok ? kept.value : []);
+  yours = await j.yours();
+  publish();
+  asking();
+};
+
+/** **The chat model now** (`harness/front-session.ts readied`): what the names are asked of. A new one asks again what the
+ *  last one left unanswered. */
+export const chatIs = (c: Candidate): void => {
+  if (chat?.id === c.id) return;
+  chat = c;
+  unanswered.clear();
+  asking();
+};
+
+/** Learnt from the environment the daemon started in. */
+export const learnKeptOut = async (base: NodeJS.ProcessEnv = process.env): Promise<void> => { learnt = await keptOutOf(base); publish(); };
+
+/** **A shell's environment, handed over** (`env.shell`, sent by `start.ts connectHere`): what it keeps out of workers
+ *  joins what the daemon's own start did, so a secret exported after the daemon started is followed too. Nothing is
+ *  forgotten until the daemon stops. The person's word is read again, and new names are asked about. */
+export const takeShellEnv = async (params: unknown): Promise<Result<number, string>> => {
+  const given = z.record(z.string(), z.string()).safeParse(params);
+  if (!given.success) return err('env.shell needs {VARIABLE: value}');
+  const [shell, word] = await Promise.all([keptOutOf(given.data), judge?.yours()]);
+  // Read after the wait, so two shells handed over at once both count.
+  const seen = new Set(learnt.map((k) => `${k.variable ?? ''}\0${k.value}`));
+  const added = shell.filter((k) => !seen.has(`${k.variable ?? ''}\0${k.value}`));
+  learnt = [...learnt, ...added];
+  if (word !== undefined) yours = word;
+  publish();
+  asking();
+  return ok(added.length);
+};

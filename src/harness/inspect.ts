@@ -1,15 +1,9 @@
 // What a first commit would take, and what it would leave — counted before the folder is touched.
 //
-// Two rules shape this file.
-//
-// The numbers are **git's**, not ours. A hand-rolled ignore matcher would disagree with `git add -A` at the
-// edges, and the card would be promising something the commit does not do. So the count comes from `git status`
-// itself, run from a throwaway git dir with the developer's folder as its work tree.
-//
-// And nothing is written into the folder to produce them. "not now" has to leave it bit-identical — that is the
-// whole meaning of the word — so the proposed ignore lines go into the *probe's* `info/exclude`, never into a
-// `.gitignore` in the folder. `info/exclude` is also why `-c core.excludesFile` is wrong here: that option
-// *replaces* the developer's own global excludes, so the count would differ from what the commit takes.
+// The numbers are **git's**: a hand-rolled ignore matcher would disagree with `git add -A` at the edges. So the count
+// comes from `git status`, run from a throwaway git dir with the developer's folder as its work tree. And nothing is
+// written into the folder: "not now" leaves it bit-identical, so the proposed ignore lines go into the *probe's*
+// `info/exclude` — not `-c core.excludesFile`, which *replaces* the developer's own global excludes.
 import { execFile } from 'node:child_process';
 import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -18,7 +12,8 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { INIT } from '../core/budgets.js';
 import { ignoreFor, MANIFEST_NAMES } from '../core/ignore.js';
-import { BULK_DIRS, riskOf } from '../core/secrets.js';
+import { BULK_DIRS, riskOf, secretFiles } from '../core/secrets.js';
+import { secretsKnown } from '../providers/keys.js';
 import { tryCatch } from '../core/result.js';
 import { walkFiles } from '../core/walk.js';
 
@@ -149,10 +144,8 @@ const statusOf = async (gitDir: string, folder: string): Promise<{ readonly stdo
  *  client waits, and `--untracked-files=all` on a large tree is not free. */
 export const inspect = async (folder: string): Promise<Inspection> => {
   const found = await manifestsIn(folder);
-  // A folder that already has a `.gitignore` keeps it exactly as it is — briefy proposes one only where there
-  // is none. Appending a "managed section" to a file the developer wrote would contradict the one promise this
-  // whole change is built on, and git honours theirs in the probe either way, so the numbers still match the
-  // commit. If their file misses a secret, `risky` is what says so, out loud, on the card.
+  // A folder's own `.gitignore` is kept exactly as it is, and git honours it in the probe; where it misses a secret,
+  // `risky` says so on the card.
   const ignore = existsSync(join(folder, '.gitignore')) ? '' : ignoreFor(found);
   const made = await tryCatch(() => mkdtemp(join(tmpdir(), 'briefy-inspect-')));
   if (!made.ok) return blindOf(ignore, failureOf(folder, made.error));
@@ -178,13 +171,15 @@ const probed = async (folder: string, ignore: string, gitDir: string): Promise<I
   const nested = taken.filter(isDir).filter((d) => existsSync(join(folder, d, '.git')));
   const files = taken.filter((p) => !isDir(p));
   const sizes = await Promise.all(files.map(async (p) => { const at = await tryCatch(() => stat(join(folder, p))); return at.ok ? at.value.size : 0; }));
+  // A secret is one by its name or by what it holds: a value of the person's environment, or a credential by its format.
+  const risky = await secretFiles(folder, files, { known: secretsKnown().map((k) => k.value), held: [] });
   return {
     probed: true,
     bytes: sizes.reduce((sum, n) => sum + n, 0),
     takes: files.length,
     skips: tally(ignored),
     protected: ignored.filter((p) => riskOf(p) === 'secret'),
-    risky: files.filter((p) => riskOf(p) === 'secret'),
+    risky: risky.secret.map((f) => f.path),
     nested,
     ignore,
   };

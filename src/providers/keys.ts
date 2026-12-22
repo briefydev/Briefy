@@ -12,7 +12,7 @@
 // (code.claude.com/docs/en/legal-and-compliance). OpenAI: "store them in a secure location" (developers.openai.com/api/docs/
 // guides/production-best-practices). Never a key Briefy ships; never one person's key for another.
 import { createKeyLimits } from './key-limits.js';
-import { credentialsHidden, isCredential } from '../core/secrets.js';
+import { credentialsHidden, isCredential, keptOutNow, type Known } from '../core/secrets.js';
 import type { AdapterId } from '../workers/adapter.js';
 import { z } from 'zod';
 import { attempt, err, ok, type Result } from '../core/result.js';
@@ -219,16 +219,21 @@ export const keptKeyNow = (vendor: KeyVendor): string | null => (keyOff(vendor) 
 const shellKey = (spec: KeySpec): string | null => { const k = fromEnv(spec); return k !== null && spec.shape.test(k) ? k : null; };
 export const keysHeld = (): readonly string[] => [...new Set(KEYS.flatMap((spec) => [shellKey(spec), sealedOf(spec)]).filter((k): k is string => k !== null))];
 
-/** A key Briefy holds or a pasted credential by its format, hidden where the person's words are carried (a brief, a
- *  review); the words around it stay. */
-export const secretsHidden = (text: string): string => credentialsHidden(text, keysHeld());
+/** Every value Briefy knows to be a secret by where it came from: a key it holds, and a value of the person's
+ *  environment that no worker is given (`core/secrets.ts keptOutNow`). */
+export const secretsKnown = (): readonly Known[] => [...keysHeld().map((value) => ({ said: 'a key Briefy holds', value })), ...keptOutNow()];
+
+/** A secret Briefy knows by where it came from or a pasted credential by its format, hidden where the person's words
+ *  are carried (a brief, a review); the words around it stay. */
+export const secretsHidden = (text: string): string => credentialsHidden(text, secretsKnown().map((k) => k.value));
 
 /** The variables named here whose value, in this daemon's environment or a shell's hand-over, is a key Briefy holds or a
- *  credential by its format (`core/secrets.ts isCredential`), the held ones first; with none named, every variable there. */
+ *  credential by its format (`core/secrets.ts isCredential`), or that the person's environment holds and no worker is
+ *  given (`keptOutNow`), wherever its value was seen: the held ones first; with none named, every variable there. */
 export const keyVariables = (names?: readonly string[]): readonly string[] => {
-  const held = new Set(keysHeld());
-  const valued = (names ?? [...new Set([...Object.keys(process.env), ...handed.keys()])]).map((name) => ({ name, value: handed.get(name) ?? process.env[name] ?? '' }));
-  return [...valued.filter((v) => held.has(v.value)), ...valued.filter((v) => !held.has(v.value) && isCredential(v.value))].map((v) => v.name);
+  const held = new Set(keysHeld()), keptOut = new Set(keptOutNow().flatMap((k) => k.variable ?? []));
+  const valued = (names ?? [...new Set([...Object.keys(process.env), ...handed.keys(), ...keptOut])]).map((name) => ({ name, value: handed.get(name) ?? process.env[name] ?? '' }));
+  return [...valued.filter((v) => held.has(v.value)), ...valued.filter((v) => !held.has(v.value) && (isCredential(v.value) || keptOut.has(v.name)))].map((v) => v.name);
 };
 
 /** Whether Briefy holds a ChatGPT plan now — the ring's word; false before the boot set one. */

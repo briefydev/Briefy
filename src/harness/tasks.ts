@@ -145,7 +145,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
    *  verdict that is about to be replaced (R20 review). */
   const spent = (taskId: string): void => { pauses.delete(taskId); holds.end(taskId); told.delete(taskId); switches.delete(taskId); active.delete(taskId); };
   const finish = async (p: Progress, tried: Attempt, l: Loop): Promise<Attempt | Next> => {
-    p.progress.stop(); let outcome = !tried.outcome.ok && cleanupHeld(tried.outcome.error) ? tried.outcome : await keptOn((tried.touched ? await refusals.check({ taskId: p.taskId, pick: workerRoute(p), mode: p.mode, last: tried.outcome, killed: userKills.has(p.taskId) }) : null) ?? tried.outcome, { byYou: userKills, cwd: p.lease.worktree.path, taskId: p.taskId, reported: tried.kept, died: diedBuilding(p, tried) });
+    p.progress.stop(); let outcome = !tried.outcome.ok && cleanupHeld(tried.outcome.error) ? tried.outcome : await keptOn((tried.touched ? await refusals.check({ taskId: p.taskId, pick: workerRoute(p), mode: p.mode, last: tried.outcome, killed: userKills.has(p.taskId) }) : null) ?? tried.outcome, { byYou: userKills, cwd: p.lease.worktree.path, taskId: p.taskId, reported: tried.kept, died: diedBuilding(p, tried), asker: o.asker, nobodyAsked: o.nobodyAsked });
     // Stopping the follow is also its last word: whatever the worker left, the branch is on it before anything
     // reads the result (1.40).
     await p.head.stop();

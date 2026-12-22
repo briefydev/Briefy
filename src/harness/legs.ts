@@ -115,7 +115,7 @@ export type TaskRunnerOptions = Pick<GateOptions, 'holds' | 'slowed' | 'doors'> 
   readonly unreachable?: ReturnType<typeof createCapacity<Progress>>['down'];
 };
 
-type LegEnv = Pick<TaskRunnerOptions, 'store' | 'bus' | 'effort' | 'turnMs' | 'recover' | 'unreachable' | 'spendAllowed' | 'spendSettled'> & Partial<Pick<TaskRunnerOptions, 'asker'>>;
+type LegEnv = Pick<TaskRunnerOptions, 'store' | 'bus' | 'effort' | 'turnMs' | 'recover' | 'unreachable' | 'spendAllowed' | 'spendSettled'> & Partial<Pick<TaskRunnerOptions, 'asker' | 'nobodyAsked'>>;
 
 /** `touched`: this worker did something for the task. An interrupted turn ends with no output and no usage (a
  *  terminal worker's stop hook does not fire for an interrupt), so work leaves its own trace on the way past. */

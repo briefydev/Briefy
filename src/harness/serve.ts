@@ -26,6 +26,7 @@ import { homedir } from 'node:os';
 import { megabytes } from '../core/words.js';
 import { laterRunning } from './front-actions.js';
 import { takeShellKeys } from '../providers/keys.js';
+import { takeShellEnv } from '../workers/kept-out.js';
 
 export type Route = (method: string, params: unknown) => Handler | null;
 
@@ -66,6 +67,9 @@ const removedSaid = (where: string, l: Landing, b: Pick<Booted, 'repo' | 'folder
 
 /** What an attach answers with beside its note (`core/rpc.ts attachedResult`). */
 type Joined = Omit<z.infer<typeof attachedResult>, 'note'>;
+
+/** The daemon's own methods, not a repo's: what a shell hands over as it connects, before any attach (`start.ts`). */
+const HANDED_OVER = new Map<string, Handler>([['keys.shell', takeShellKeys], ['env.shell', takeShellEnv]]);
 
 /** One handler table per attachment, built once and kept: a client's calls land in its own repo (A8). */
 type RouterOptions = {
@@ -167,7 +171,8 @@ export const router = (repos: Repos, o: RouterOptions = {}): { readonly route: R
       if (method === 'repo.attach') return attach;
       if (method === 'daemon.update') return async (asked) => ok(await update.request({ ifNoCard: ifNoCard(asked) }));
       if (method === 'client.frame') return (input) => frameOff(input);
-      if (method === 'keys.shell') return takeShellKeys; // the daemon's, not a repo's: sent before any attach (`start.ts`)
+      const own = HANDED_OVER.get(method);
+      if (own !== undefined) return own;
       const wanted = repoOf(params);
       const attached = repos.of(wanted);
       // "unknown method: board.list" was the answer to every call naming a repo this daemon has not attached —

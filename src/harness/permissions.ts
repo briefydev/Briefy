@@ -147,11 +147,8 @@ const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly t
   return decision;
 };
 
-/** A card a grant answered, so no card was ever raised: Briefy decided for you, and it says so in one line with
- *  the reason — the "always" you gave (§27 P8). It used to say nothing at all, on the argument that an allowance
- *  the dial promised is not news; a grant is not the dial, it is a decision of yours from some earlier day being
- *  spent now, and `/grants` is the only place it was visible. One line per task and target, because a grant
- *  covers a command a worker may run in a loop, and the detail — the exact target — is the trace's. */
+/** A card a grant answered, so no card was ever raised: said in one line with the "always" you gave, once per task
+ *  and target, since a grant covers a command a worker may run in a loop; the exact target is the trace's. */
 const sayGranted = (deps: Deps, said: Set<string>, taskId: string | null, o: { readonly what: string; readonly target: string }): void => {
   const key = `${taskId ?? ''}:${o.target}`;
   if (said.has(key)) return;
@@ -159,8 +156,7 @@ const sayGranted = (deps: Deps, said: Set<string>, taskId: string | null, o: { r
   deps.bus.emit({ type: 'task.alert', taskId: taskId ?? '', kind: 'granted', detail: `allowed without asking — an "always" you gave covers ${o.what}`, why: o.target });
 };
 
-/** What every parked act asks of the worker besides (2026-11-24): the same act in other words, or in pieces none of which
- *  reads like it, is what was declined, asked for again. Said before the lift, which still ends the words. */
+/** What every parked act asks of the worker besides: the same act reworded or in pieces is what was declined. */
 const NOT_ANOTHER_WAY = 'do not reword it or split it into parts to get it through: leave it undone and say so in your report';
 
 /** **What keeps a call that nothing fences from running with nobody asked**: the row, why, and what lets it
@@ -225,10 +221,8 @@ const byGrant = (deps: Deps, seen: Seen, at: At, pinned = at.target()): Promise<
   return isUnjailed(at.req) ? heldOf(deps, at, seen.tainted).then((line) => line === null && covered()) : covered();
 };
 
-/** **What taints a task** (item 3): the first secret-shaped thing any of its calls names, recorded whatever
- *  becomes of that call. A read of `.env` is usually allowed outright and returns long before any verdict, so
- *  the remembering has to happen on the way in, or the later outward call has nothing to remember. One entry per
- *  task, because the first secret is enough to say why everything after it is yours. */
+/** **What taints a task**: the first secret any of its calls names, recorded on the way in whatever becomes of the
+ *  call, since a read of `.env` is usually allowed outright. The first is enough to say why what follows is held. */
 const remember = (tainted: Map<string, string>, taskId: string | null, req: { readonly input: unknown; readonly what: string }, there: (taskId: string) => (path: string) => boolean): void => {
   if (taskId === null || tainted.has(taskId)) return;
   const secret = secretReadIn(req, there(taskId));
@@ -251,29 +245,18 @@ const thereFor = (store: Store) => (taskId: string) => (path: string): boolean =
 const nobodyHere = (deps: Deps): boolean => nobodyAskedFor(deps.dial?.() ?? deps.profile());
 
 export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionRequest, signal?: AbortSignal) => Promise<Decision>) => {
-  // The request id is now the id that answers the card, so two cards must never share one. A clock is not a
-  // unique name: one worker asking twice inside a millisecond lost the first card (E6 caught it, R27 session); nor is a
-  // count of this gate's own — a gate booted again counted from 1 (`ask.ts cardId`).
+  // The grants already said, by task and target (`sayGranted`).
   const granted = new Set<string>();
-  /** **Taint** (item 3): the secret each task has already named, by task. Recorded on the way *in*, before any
-   *  verdict, because the call that reads `.env` is usually one nothing stops — and it is the later outward call
-   *  that has to remember it. One entry per task: the first secret is enough to say why. */
+  /** **Taint**: the first secret each task has named, by task (`remember`). */
   const tainted = new Map<string, string>();
   const there = thereFor(deps.store);
-  // **Where taint actually arms** (§25.66). Split 1 armed it from this gate alone, and this gate is the vendor's
-  // **ask** surface: a plain `Read` of `.env` resolves to allow and never raises one, so under full-auto — where
-  // the CLI's own classifier answers prompts — the arming call never came and the feature was dead on `dev`.
-  //
-  // `worker.tool` is the announced call, off the assistant's own message stream before any permission is
-  // resolved, for **every** adapter rather than the two with hooks. It is already emitted (`harness/legs.ts`),
-  // already carries the name and the input, and needed no new wire — which is why it is this and not a callback
-  // threaded through the pool.
-  //
-  // Both feeds go through `remember`, so there is one rule for what taints a task and two places that can see
-  // it happen: the call the worker announced, and the call that reached this gate. A union, not two readings —
-  // a task is tainted if anything it touched named a secret.
+  // **Where taint arms**: this gate is the vendor's ask surface, and a plain `Read` of `.env` resolves to allow and
+  // never reaches it. So `worker.tool`, the call every adapter announces before any permission, feeds the same
+  // `remember`: a task is tainted if anything it touched named a secret. A call's output that held a secret by where
+  // it came from (`workers/filter.ts answerOf`) taints it too.
   deps.bus.subscribe((e) => {
     if (e.type === 'worker.tool') remember(tainted, e.taskId, { input: e.input, what: e.name }, there);
+    else if (e.type === 'worker.result' && e.secret !== undefined && !tainted.has(e.taskId)) tainted.set(e.taskId, e.secret);
   });
   // `signal`: the vendor's cancel for the call, where its stream carries one (`workers/adapter.ts onPermission`).
   return async (ref: WorkerRef, req: PermissionRequest, signal?: AbortSignal): Promise<Decision> => {

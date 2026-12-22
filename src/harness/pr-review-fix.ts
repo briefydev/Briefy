@@ -18,6 +18,7 @@ import { OWN_MARK } from './pr-read.js';
 import { PROOF_HEADING } from './prove.js';
 import { commentBodies } from './issues.js';
 import { git } from './results.js';
+import { pushChecked } from '../workers/landed-secrets.js';
 import { mayBriefy } from './own-delivery.js';
 import { sayPr } from './pr-open.js';
 
@@ -131,6 +132,6 @@ const pushTo = async (cwd: string, row: TaskRow, branch: string): Promise<Result
   const tip = await git(cwd, ['rev-parse', row.branch]);
   if (!tip.ok) return tip;
   const sha = tip.value.trim();
-  const pushed = await git(cwd, ['push', 'origin', `${sha}:refs/heads/${branch}`]);
+  const pushed = await pushChecked(git, cwd, { remote: 'origin', sha, branch });
   return pushed.ok ? ok(sha) : err(pushed.error.split('\n')[0] ?? pushed.error);
 };

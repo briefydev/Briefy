@@ -35,6 +35,7 @@ import * as diffBase from './diff-base.js';
 import { evidenceBriefOf } from './merge-queue.js';
 import { cleanReviewRecord, recordCleanVerdict } from './review-fixture.js';
 import { holdSettings } from '../core/setting.js';
+import { useKeptOut } from '../core/secrets.js';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
@@ -192,6 +193,15 @@ describe('work lands on the branch your setting names, past your checkout (row 9
     const dev = tip(repo, 'dev');
     const held = await landElsewhere(git, repo, { ...landing(), still: () => 'task #1 has must-fix fix #2 still running against it' });
     expect([held, tip(repo, 'dev')]).toEqual([{ ok: false, error: 'task #1 did not merge: task #1 has must-fix fix #2 still running against it; nothing landed' }, dev]);
+  });
+
+  // A worker's own commit reaches its branch with no card: what would land is read for secrets before dev moves.
+  it('lands nothing that adds a secret Briefy knows, whoever committed it, and dev is where it was', async () => {
+    useKeptOut([{ said: 'the value of DB_PASSWORD', value: 'kept-out-fixture-value-0123456789' }]);
+    onTestFinished(() => { useKeptOut([]); });
+    const repo = await repoWith({ 'config.yml': 'password: kept-out-fixture-value-0123456789\n' }, { '.briefy.json': declarationText([]) });
+    const dev = tip(repo, 'dev'), held = await landElsewhere(git, repo, landing());
+    expect([held.ok ? '' : held.error, tip(repo, 'dev')]).toEqual([expect.stringMatching(/^task #1 did not merge into dev: config\.yml in [0-9a-f]+ holds a secret Briefy knows or a credential in its vendor’s format — .*; nothing landed$/u), dev]);
   });
 
   it('says what only your checkout can do — a rebase, a conflict, a change to the team’s gate — and lands nothing', async () => {

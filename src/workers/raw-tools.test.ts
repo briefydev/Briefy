@@ -11,6 +11,8 @@ import { killGroup } from '../core/shell.js';
 import type { SpawnOptions } from './adapter.js';
 import { rawSpawn, tempDir, until } from './fixture.js';
 import { callRawTool, RAW_TOOLS, runCommand } from './raw-tools.js';
+import { learnKeptOut } from './kept-out.js';
+import { useKeptOut } from '../core/secrets.js';
 import { ended, insideJail, onHost, signalPid } from './jail-fixture.js';
 import { jailFor, jailRules, unjailed } from './jail.js';
 
@@ -216,6 +218,30 @@ describe('raw worker tools', () => {
     expect(wide.ok && wide.value.split('\n')[0]).toBe('[lines 1-1 of 2; more from from_line 1 from_char 39997]');
     const tail = await callRawTool(spawnOptions(cwd, []), 'read_file', { path: 'min.js', from_line: 1, from_char: 39_997 });
     expect([tail.ok && tail.value.split('\n')[0], tail.ok && tail.value.split('\n').at(-1)]).toEqual(['[lines 1-2 of 2]', '2: end']);
+  });
+
+  it('read a file back with a value of the person’s environment that no worker is given hidden', async () => {
+    const cwd = await tempDir(), PASSWORD = 'correct-Horse-9-battery-staple';
+    await writeFile(join(cwd, 'config.yml'), `user: admin\npassword: ${PASSWORD}\n`);
+    await learnKeptOut({ PATH: '/usr/bin:/bin', DB_PASSWORD: PASSWORD });
+    const read = await callRawTool(spawnOptions(cwd, []), 'read_file', { path: 'config.yml' });
+    useKeptOut([]);
+    expect(read).toEqual({ ok: true, value: 'user: admin\npassword: [secret hidden]' });
+  });
+
+  it('never write the placeholder a read showed back over the secret it stands for', async () => {
+    const cwd = await tempDir(), PASSWORD = 'correct-Horse-9-battery-staple', file = join(cwd, 'config.yml'), was = `user: admin\npassword: ${PASSWORD}\n`;
+    await writeFile(file, was);
+    await learnKeptOut({ PATH: '/usr/bin:/bin', DB_PASSWORD: PASSWORD });
+    try {
+      // No guard that reads words: the placeholder alone refuses these.
+      const o = { ...spawnOptions(cwd, []), forbid: () => null };
+      const whole = await callRawTool(o, 'write_file', { path: 'config.yml', content: 'user: admin\npassword: [secret hidden]\nport: 5432\n' });
+      const edited = await callRawTool(o, 'edit_file', { path: 'config.yml', old: 'user: admin', new: 'user: admin\npassword: [secret hidden]' });
+      expect([whole.ok, edited.ok, await readFile(file, 'utf8')]).toEqual([false, false, was]);
+      expect((await callRawTool(o, 'edit_file', { path: 'config.yml', old: 'user: admin', new: 'user: root' })).ok).toBe(true);
+      expect(await readFile(file, 'utf8')).toBe(`user: root\npassword: ${PASSWORD}\n`);
+    } finally { useKeptOut([]); }
   });
 
   /** A checkout with links out of it: to a key, to a file that is nobody's secret, to one outside every line, and to one of its own. */

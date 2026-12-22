@@ -173,6 +173,9 @@ const schema = z.object({
   /** Your own API keys switched off, by vendor (task row 109, `providers/keys.ts`): `{ "<vendor>": "off" }`, written by
    *  `/key off`. Absent is on. The key itself is never here — it is sealed in the store, or your shell's variable. */
   keys: z.record(z.string(), z.string()).default({}),
+  /** Your word on which of your environment's variables hold a secret (`workers/kept-out.ts`): `{ "GOPROXY": false,
+   *  "DEPLOY_TOKEN": true }`. It stands over the chat model's answer; a name in neither is a secret. */
+  envSecrets: z.record(z.string(), z.boolean()).default({}),
   /** API refusals survive a restart: reset times only; null waits for an explicit provider fix. */
   keyLimits: z.record(z.string(), z.number().int().positive().nullable()).default({}),
   /** What you said once to do when a plan or a credit runs out (task row 125): `<vendor>.plan` → `key`, `<vendor>.credit` → `plan`. */

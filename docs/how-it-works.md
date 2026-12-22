@@ -116,9 +116,28 @@ the branch the task lands on, even with both tips where they were.
 ## Reports
 
 At an implement task's report, Briefy first commits its uncommitted work under the repository's Git identity and the
-owner's attribution preferences. Files with secret-looking names are left out and named, in the commit's body and on
-the task, and the report is refused while one is staged, with the file named. A file of any name that holds a key
-Briefy holds stops the save with the file named. A key from your shell counts as held only in its vendor's key format,
+owner's attribution preferences. A file with a secret-looking name, and a file of any name that holds a secret Briefy
+knows by where it came from (a value of your environment that no worker is given, as it is, percent-encoded or
+JSON-escaped, unless the chat model, asked by the variable's name alone, or you in `envSecrets` called it a setting) or a credential in its vendor's published format, are left out unless you say otherwise: one card names
+them and why, and asks whether to commit them too. Each file is read a piece at a time, a link by its own text and
+never what it points at. Leaving them out is the answer when nobody answers, the card's clock runs
+out or the dial is at full-auto; a stop while the card is up commits nothing at all. One left out is named in the
+commit's body and on the task, and the report is refused while one is staged, with the file named. A secret-named file
+that is gone from the worktree is no secret to commit, so its removal is kept without asking. A task whose worker died
+keeps its uncommitted work the same way, card included, and its end note names any such file left in its worktree,
+also when those were all it changed. The worker can still be writing while the card is up, so the files it cleared are
+read again once the card is answered, and one that took a secret meanwhile is left out without a second card. A file
+that holds a key Briefy holds is never committed: a secret-named one is left out with no choice on the card, and one of
+any other name stops the save with the file named. A secret Briefy knows, or a credential in its format, in the
+worker's commit message or summary is hidden in the message Briefy commits, as in the landing's own message.
+
+A worker's own `git commit` reaches its task's branch with no card, so what would leave is read first: before a merge
+moves your branch (or the merge queue's), and before Briefy pushes a pull request's branch or a fix to one, each
+commit's message and the lines it adds are read for a secret Briefy knows or a credential in its format. A line that was
+already there is not read again; a merge is read for what it adds past the merge git would make itself. One that holds
+one stops the merge or the push, naming the file and the commit; nothing lands. A file git takes for binary is read as
+text too, so a NUL byte hides nothing after it.
+A key from your shell counts as held only in its vendor's key format,
 so a placeholder such as `OPENAI_API_KEY=ollama` for a local server is no key. It runs no checkout hooks. Worker-created commits still work; a clean tree adds no commit.
 Review, answer, run, investigate and browse tasks do not save changes. A failed save leaves the files in the worktree and holds
 the report; staged excluded files must be resolved before saving. Generated rules stay out while edits to the
@@ -135,7 +154,8 @@ is filed on the repo it became in the same call: "… is a repo now — 3 files 
 on a disk inside this machine (apfs or hfs marked local in `mount`; on Linux ext4, btrfs, xfs or zfs), up to 2 GB, and
 outside `/Users/Shared` and an iCloud-synced Desktop or Documents. A network share is refused in words, with nothing
 written; a FAT or exFAT disk, a folder over 2 GB, a repo you `git init`-ed yourself with no commit, `/init`, and a folder
-whose safety net a `^Z` took back keep the card. A secret that would be committed keeps its ⚠ card on every dial; Esc
+whose safety net a `^Z` took back keep the card. A secret that would be committed, by its name or by what the file
+holds (a secret Briefy knows by where it came from, or a credential in its vendor's format), keeps its ⚠ card on every dial; Esc
 takes it down as a no. A failed first commit is one line with the reason and the fix. `^Z` takes the line back: its
 tasks stop, and the `.git` Briefy made and its `.gitignore` go, while the safety net holds only Briefy's first commit,
 no remote or stash, and no task's copy holds work; your files stay as they are.
@@ -1317,8 +1337,9 @@ When you open a CLI yourself, more of it is yours:
   to disk before a slow step. Briefy makes the commit when the worker reports.
 - **Owner words have a finite budget.** The words you gave planned work, its settled decisions included, travel
   whole in a worker's brief; where they do not fit its budget, the brief is refused and that turn does not start. What
-  you said to one task (card answers, `/tell` and `/resume` words) is repeated in later briefs as its newest six lines,
-  each cut to 240 characters.
+  you said to one task (card answers, `/tell` and `/resume` words) is repeated in later briefs and its review whole,
+  each on one line, from its newest 200 answers and messages; where it had more, a line says that older ones are not
+  carried.
 - **A brief is signed** by a key that never leaves your machine, so a worker cannot claim it answered a different one.
 - **Every feature has a key or a command**, and every daemon method is in [docs/sdk.md](docs/sdk.md): unit tests keep
   the live methods, terminal paths, command and key registries, and SDK tables in step.
