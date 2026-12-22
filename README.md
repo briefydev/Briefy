@@ -165,7 +165,8 @@ local model on Ollama, or any OpenAI-compatible server (`/model add <name> <url>
 - **A signed-in CLI's chat runs its own commands outside the sandbox.** They run as you, as in that CLI; a card
   comes first for one Briefy reads as publishing, spending, reading a secret or deleting past the project; on full-auto
   a secret is not read, and said so at once. Briefy's own
-  chat shell (on an API key or a local model) runs in the sandbox, and a command it runs outside is a card. A task's
+  chat shell (on an API key or a local model) runs in the sandbox, and a command it runs outside is a card; on a machine
+  with no sandbox it runs as you, read the same way. A task's
   `briefy outside` run is outside it too. [The guide](docs/guide.md#safety) says which.
 - **Spend ceilings are advisory.** No agent route enforces a maximum per action, so a running turn can pass a ceiling.
 - **Exported keys.** A program can read keys `export`ed in the shell that started it. No sandbox stops that.

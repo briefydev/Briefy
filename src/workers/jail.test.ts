@@ -181,6 +181,16 @@ describe('the jail', () => {
     expect(bwrapArgs(spec({ backend: 'bwrap', reads: [paths.home] }))).toEqual(bwrapArgs(spec({ backend: 'bwrap' })));
   });
 
+  // What no list of paths holds — a `.git` made later at any depth — is held by a pattern, on seatbelt alone.
+  it('never writes a path a pattern names, by the profile and by the rules alike, and binds no pattern on bubblewrap', () => {
+    const nested = '^/wt/task-1/.+/\\.git(/|$)';
+    const rules = jailFor(spec({ unwritten: [nested] })).rules;
+    expect(['/wt/task-1/a.txt', '/wt/task-1/.git/index', '/wt/task-1/sub/.git', '/wt/task-1/sub/.git/config', '/wt/task-1/sub/x.git'].map((p) => rules.writes(p))).toEqual([true, true, false, false, true]);
+    const before = seatbeltProfile(spec()).split('\n');
+    expect(seatbeltProfile(spec({ unwritten: [nested] })).split('\n').filter((line) => !before.includes(line))).toEqual(['(deny file-write* (regex "^/wt/task-1/.+/\\\\.git(/|$)"))']);
+    expect(bwrapArgs(spec({ backend: 'bwrap', unwritten: [nested] }))).toEqual(bwrapArgs(spec({ backend: 'bwrap' })));
+  });
+
   it('limits worker sockets to private scratch', () => {
     expect(seatbeltProfile(spec({ net: 'loopback' }))).not.toContain('(local unix-socket');
     const worker = seatbeltProfile(spec({ scratch: '/worker/private' }));

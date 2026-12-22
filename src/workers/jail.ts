@@ -114,6 +114,10 @@ export type JailSpec = {
    *  the person does (`tools/sandbox.ts`). Seatbelt alone, where a socket there stays closed by the network rules; on
    *  bubblewrap a socket is reached on a read-only mount, so there the home stays hidden. Absent for every other jail. */
   readonly reads?: readonly string[];
+  /** **Paths never written, by pattern** (regular expressions over the path as the disk has it): what no list of paths
+   *  can hold, such as a `.git` made later at any depth. Seatbelt alone; bubblewrap binds paths, never patterns, so a
+   *  jail that needs these on Linux holds what they cover another way (`tools/sandbox.ts`). */
+  readonly unwritten?: readonly string[];
   /** **Guarded paths bubblewrap holds by an empty read-only folder while they are not there** (task row 124,
    *  `jail-guards.ts`): a room's CLI's say in the checkout, where that CLI reads an empty folder there as nothing. Seatbelt
    *  needs none: its rule on a guarded path holds one made later. */
@@ -304,6 +308,7 @@ export const seatbeltProfile = (s: JailSpec): string => {
     // unjailed at the developer's next commit (R20 review, B2) — and the developer's own tags, `packed-refs` and
     // reflog, which stayed writable through the shared store until 2026-09-05 (bugs ledger 1).
     ...(neverWritten(s).length === 0 ? [] : [`(deny file-write* ${subpaths(neverWritten(s))})`]),
+    ...(s.unwritten ?? []).map((pattern) => `(deny file-write* (regex ${sbString(pattern)}))`),
     ...readOnlyRules(s),
     // A pinned folder's own path, never what is in it: a rename, a removal or a link in its place is a write to the folder.
     ...(pinnedIn(s).length === 0 ? [] : [`(deny file-write* ${pinnedIn(s).map((d) => `(literal ${sbString(d)})`).join(' ')})`]),
@@ -343,6 +348,7 @@ export const jailRules = (s: JailSpec): JailRules => {
   const guarded = neverWritten(s);
   const readOnly = s.readOnly === undefined ? null : { root: real(s.readOnly.root), writable: s.readOnly.writable.map(realBeside) };
   const pinned = new Set(pinnedIn(s));
+  const patterns = (s.unwritten ?? []).map((pattern) => new RegExp(pattern, 'u'));
   const inside = (at: string, dirs: readonly string[]): boolean => dirs.some((d) => at === d || at.startsWith(d.endsWith(sep) ? d : `${d}${sep}`));
   const owners = [real(paths.toolOwners)];
   const secret = (at: string): boolean => inside(at, owners) || ((inside(at, secrets) || homeClosed(at)) && !inside(at, shared));
@@ -356,7 +362,7 @@ export const jailRules = (s: JailSpec): JailRules => {
   const writes = (path: string): boolean => {
     const { at, through } = placeOnDisk(path);
     const checkout = readOnly === null || !inside(at, [readOnly.root]) || (inside(at, readOnly.writable) && !readOnly.writable.includes(at));
-    return checkout && (inside(at, own) || (inside(at, scratch) && !inside(at, [briefy]))) && [at, ...through].every((p) => !inside(p, secrets) && !homeClosed(p) && !inside(p, guarded) && !pinned.has(p));
+    return checkout && (inside(at, own) || (inside(at, scratch) && !inside(at, [briefy]))) && [at, ...through].every((p) => !inside(p, secrets) && !homeClosed(p) && !inside(p, guarded) && !pinned.has(p) && !patterns.some((re) => re.test(p)));
   };
   // A search from a folder reads every file under it: one that holds a secret, or Briefy's home, is closed to it whole.
   const closedBelow = [...secrets.filter((d) => !inside(d, shared)), briefy];

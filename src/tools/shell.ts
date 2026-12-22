@@ -1,8 +1,8 @@
 // One command on this machine, for a chat whose model has no shell of its own: a key's, a local model's. One reading
 // decides every route's commands (`weighed.ts`), and a line it lets through runs once. A line the person did not type
 // runs in Briefy's sandbox (`sandbox.ts`), where what it would publish is refused at the request; one the person allows
-// on its card runs outside it, as them, with their logins. A phone's turn runs nothing here (`program`, read before any
-// card).
+// on its card runs outside it, as them, with their logins. Where the machine has no sandbox, a line runs as the person,
+// read for a publish as every unsandboxed line is. A phone's turn runs nothing here (`program`, read before any card).
 import { z } from 'zod';
 import { attempt, err, type Result } from '../core/result.js';
 import { sleep } from '../core/time.js';
@@ -12,7 +12,7 @@ import { measuring } from '../harness/made-here.js';
 import { scratchEnv, turnScratch } from '../harness/turn-scratch.js';
 import { settleSnap } from '../harness/snapshot.js';
 import { defineTool, toolOk, type ToolContext } from './types.js';
-import { chatSandbox, type Sandbox } from './sandbox.js';
+import { chatSandbox, type Reach, type Sandbox } from './sandbox.js';
 import { askedOf, skipped, weighed, type Snap } from './weighed.js';
 
 /** The command in backticks, alone on the line. */
@@ -23,7 +23,7 @@ const typedAs = (line: string): string => spaced(spaced(line).replace(TICKED, '$
 
 export const shell = measuring(defineTool({
   name: 'shell',
-  description: 'One command on this machine, run by /bin/sh in this folder, in a sandbox: tests, builds, git status and commits, files and media (ffmpeg), the web. It writes this folder, its git store and temp, and nothing else of the user’s; their logins and keys are hidden; code hosts and package registries take reads alone, so a push or a publish is refused there. outside: true runs the one line outside the sandbox, as the user, with their logins, once they allow it on a card: a push or publish they asked for, or a tool the sandbox stops (ssh, a database past this machine, an app). Push a branch with the git tool where you can. One that spends, reads a secret, or deletes past the project asks the user first; what another deletes or replaces in the project is kept for ^Z, unless the project is too big to copy; for a command in the background, only what it changes as it starts. A command that keeps running goes with background: true. $TMPDIR is emptied when the turn ends.',
+  description: 'One command on this machine, run by /bin/sh in this folder, in a sandbox: tests, builds, git status and commits, files and media (ffmpeg), the web. It writes this folder, its git store and temp, and nothing else of the user’s: never git’s config or hooks, or a repo below this one; their logins and keys are hidden; code hosts and package registries take reads alone, so a push or a publish is refused there, and a site off Briefy’s list asks the user first. outside: true runs the one line outside the sandbox, as the user, with their logins, once they allow it on a card: a push or publish they asked for, or a tool the sandbox stops (ssh, a database past this machine, an app). Push a branch with the git tool where you can. One that spends, reads a secret, or deletes past the project asks the user first; what another deletes or replaces in the project is kept for ^Z, unless the project is too big to copy; for a command in the background, only what it changes as it starts. A command that keeps running goes with background: true. $TMPDIR is emptied when the turn ends.',
   schema: z.object({
     command: z.string().min(1).describe('one shell line, as typed at a terminal'),
     background: z.boolean().optional().describe('true for a command that keeps running: started, left running, answered with its pid'),
@@ -48,31 +48,54 @@ export const shell = measuring(defineTool({
     const box = boxOf(where);
     const { why, snap } = await weighed({ kind: 'shell', command: input.command, ...(background ? { background } : {}) }, ctx, box !== undefined);
     const no = await refusedAt(where, input.command, why, ctx);
-    if (no !== null) return err(no);
+    if (no !== null) { box?.done(); return err(no); }
     // A line left running is settled a beat after its start: later, the copy would take the person's own edits back too.
-    if (background) return kept(await startedOn(input.command, ctx, box), snap, input.command, ctx);
-    return kept(await ran(input.command, ctx, box), snap, input.command, ctx);
+    const run = background ? startedOn : ran;
+    return kept(noted(await run(input.command, ctx, box), noteOf(where)), snap, input.command, ctx);
   },
 }));
 
 const OUTSIDE = 'it runs outside Briefy’s sandbox, as you, with your logins';
-/** **Where a line runs**: in the chat's sandbox, or outside it as the person once they say yes to `outside`, the card's
- *  reason. A program that reaches the desk goes outside: the sandbox closes the desk to it, and the program says nothing
- *  of being turned away (`harness/shell.ts DESK`). Where this machine has no sandbox, every line is outside it. */
-type Where = { readonly sandbox: Sandbox } | { readonly outside: string };
+/** **Where a line runs**: in the chat's sandbox; outside it as the person once they say yes to `outside`, the card's
+ *  reason; or, where this machine has none, as the person, read as before (`open`, why there is none). A program that
+ *  reaches the desk goes outside on a card: the sandbox closes the desk to it, the program says nothing of being turned
+ *  away (`harness/shell.ts DESK`), and outside it nothing stops what else the line runs. */
+type Where = { readonly sandbox: Sandbox } | { readonly outside: string } | { readonly open: string };
 const whereOf = async (input: { readonly command: string; readonly outside?: boolean | undefined }, ctx: ToolContext): Promise<Where> => {
   if (input.outside === true) return { outside: OUTSIDE };
+  const sandbox = await chatSandbox(ctx.cwd, reachOf(input.command, ctx));
+  if (!sandbox.ok) return { open: sandbox.error };
   const desk = deskProgram(input.command);
-  if (desk !== undefined) return { outside: `${OUTSIDE}: ${desk} reaches your desk, which the sandbox closes` };
-  const sandbox = await chatSandbox(ctx.cwd);
-  return sandbox.ok ? { sandbox: sandbox.value } : { outside: `${OUTSIDE}: ${sandbox.error}` };
+  if (desk === undefined) return { sandbox: sandbox.value };
+  sandbox.value.done();
+  return { outside: `${OUTSIDE}: ${desk} reaches your desk, which the sandbox closes` };
+};
+/** **A site off the list is the line's card**, as a worker's is (`harness/egress-policy.ts`): asked once a site, while
+ *  the line runs. */
+const reachOf = (command: string, ctx: ToolContext): Reach => {
+  const said = new Map<string, Promise<boolean>>();
+  return (site) => {
+    const asked = said.get(site) ?? ctx.ask(askedOf(command, `it reaches ${site}, a site off Briefy’s list`), ['y', 'n']).then((answer) => answer === 'y');
+    said.set(site, asked);
+    return asked;
+  };
 };
 const boxOf = (where: Where | null): Sandbox | undefined => (where !== null && 'sandbox' in where ? where.sandbox : undefined);
 /** Why a line does not run where it would, or null: a typed line runs; one outside the sandbox asks for that, every
- *  time; one in it asks only where the reading's `why` says so. */
+ *  time; any other asks only where the reading's `why` says so. */
 const refusedAt = (where: Where | null, command: string, why: string | null, ctx: ToolContext): Promise<string | null> => {
   if (where === null) return Promise.resolve(null);
   return 'outside' in where ? refused(command, where.outside, ctx, { whole: true }) : refused(command, why, ctx);
+};
+/** What the answer says of where the line ran, past its output: a folder the sandbox kept read-only, or no sandbox. */
+const noteOf = (where: Where | null): string | null => {
+  if (where !== null && 'open' in where) return `Ran as the user, outside any sandbox: ${where.open}.`;
+  const shut = boxOf(where)?.shut ?? null;
+  return shut === null ? null : `Briefy’s sandbox kept this folder read-only: ${shut}. A change here runs with outside: true, on the user’s yes.`;
+};
+const noted = (answer: Result<string, string>, note: string | null): Result<string, string> => {
+  if (note === null) return answer;
+  return answer.ok ? toolOk(`${answer.value}\n${note}`) : err(`${answer.error}\n${note}`);
 };
 /** Why a line that asks first does not run, or null: answered at once on full-auto at a look or a secret, else the card's
  *  no. A line outside the sandbox is a card on every dial, its every word on it (`whole`). */
@@ -108,8 +131,8 @@ const stopLeft = async (pid: number, cwd: string, signal: 'SIGTERM' | 'SIGKILL' 
 const startedOn: Run = async (command, ctx, box) => {
   // A program that ended by itself is forgotten at once: its number may be another program's later.
   const run = { over: false };
-  const started = await startShell(ctx.cwd, command, box?.jail, { ended: (pid) => { run.over = true; leftOn.delete(pid); }, ...(box === undefined ? {} : { env: box.env }) });
-  if (!started.ok) return started;
+  const started = await startShell(ctx.cwd, command, box?.jail, { ended: (pid) => { run.over = true; leftOn.delete(pid); box?.done(); }, ...(box === undefined ? {} : { env: box.env }) });
+  if (!started.ok) { box?.done(); return started; }
   if (!run.over) leftOn.set(started.value, ctx.cwd);
   const pid = String(started.value);
   // One beat first: a line that puts its own program in the background (`server &`) ends its shell at once, and Briefy
@@ -128,7 +151,7 @@ const WINDOWED: ReadonlySet<string> = new Set(['open', 'osascript']);
 const ran: Run = async (command, ctx, box) => {
   const temp = await tempOf(ctx);
   const env = { ...(temp === null ? {} : scratchEnv(temp)), ...box?.env };
-  const run = answered(await runShell(ctx.cwd, command, box?.jail, { ...(ctx.signal === undefined ? {} : { signal: ctx.signal }), env }));
+  const run = answered(await runShell(ctx.cwd, command, box?.jail, { ...(ctx.signal === undefined ? {} : { signal: ctx.signal }), env }).finally(() => box?.done()));
   return run.ok && WINDOWED.has(deskProgram(command) ?? '') ? toolOk(`${run.value}\n${SEEN}`) : run;
 };
 

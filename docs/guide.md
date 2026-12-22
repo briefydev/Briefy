@@ -605,13 +605,23 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   remove it.
 - **Briefy's own chat shell runs in the sandbox.** On a chat with an API key or a local model, each command the chat
   runs is in the same sandbox as a worker's, in the project's folder: it can build, test, commit and write the project,
-  your temp folders and package caches, and read the web through the proxy. Git's hooks and settings, Briefy's own
-  home, your home's dot-files and your logins are closed to it, so a push or a publish from it is refused at the code
-  host whatever script, alias or program makes it. To push, the chat uses its git tool, which asks first. A command
-  that must run as you, with your logins (a publish you asked for, a program that reaches your desk such as `open`,
-  `osascript` or `pgrep`), runs outside the sandbox once you say yes on a card, on every dial, full-auto too; the card
-  shows the whole command. Where the machine has no sandbox (Windows, or `BRIEFY_JAIL=off`), every command the chat
-  runs is that card. A line you typed yourself runs as you, as it would in your terminal.
+  your temp folders and package caches, and reach the web through the proxy on a worker's terms. A site off the list,
+  a git host or registry of your own among them, is a card for that command, once a site; a code host's or registry's
+  write is refused at the request whatever script, alias or program makes it, and with the door off
+  (`BRIEFY_CODE_HOST_DOOR=0`) those hosts are cards too. Nothing your own git runs later is the command's to write:
+  git's settings and every file they include, its hooks, the files that point git at another store, a submodule's
+  store, and any repo below the project, made later too. Briefy's own home, your home's dot-files and your logins are
+  closed to it. A folder that is no repo is written but for the repos in it; a folder that holds your home is read-only,
+  and the answer says so. To push, the chat uses its git tool, which asks first. A command that must run as you, with
+  your logins (a publish you asked for, a program that reaches your desk such as `open`, `osascript` or `pgrep`), runs
+  outside the sandbox once you say yes on a card, on every dial, full-auto too; the card shows the whole command.
+  On Linux (bubblewrap) the sandbox binds paths, not patterns, so it holds those lines another way: the git store is
+  read-only, so the chat commits with its git tool and no repo a command makes below the project becomes a submodule
+  of it; a folder that is no repo is read-only; and a command has a network
+  of its own, so a server one command leaves running, or a database on your machine's localhost, is not reached from
+  the next one (run such a command with `outside`). Where the machine has no sandbox (Windows, or `BRIEFY_JAIL=off`),
+  a command runs as you, read as a signed-in CLI's are below, and its answer says it ran outside any sandbox. A line you
+  typed yourself runs as you, as it would in your terminal.
   A card also comes first, on every dial, for a command Briefy reads as one that spends, reads a secret, deletes or
   replaces a file past the project, runs as the administrator, changes the machine's settings or reaches another
   machine. At manual and plan every command that does more than look is a card; on Briefy's own news, so it is on

@@ -98,7 +98,7 @@ const PAIR = 2;
 const included = (value: string, from: string): string => (value.startsWith('~/') ? join(homedir(), value.slice('~/'.length)) : isAbsolute(value) ? value : resolve(dirname(from), value));
 /** The config files git read, and the files their includes name (`git help config`, "Includes"). A relative origin is
  *  the top folder's: git moves there before it reads its config, wherever it was started. */
-const configFiles = (listed: string, repo: string): readonly string[] =>
+export const configFiles = (listed: string, repo: string): readonly string[] =>
   listedOf(listed).flatMap(({ origin, key, value }) => {
     if (!origin.startsWith('file:')) return [];
     const from = resolve(repo, origin.slice('file:'.length));

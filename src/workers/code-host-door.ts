@@ -121,6 +121,8 @@ const carry: Carry = (req, res, to) => {
 
 /** Every code host, and every subdomain of one. */
 const HOSTS = new RegExp(`(?:^|\\.)(?:${CODE_HOSTS.map((d) => d.replaceAll('.', '\\.')).join('|')})$`, 'u');
+/** Whether `host` is a code host no door meets: with the door off, a call there is tunnelled unread. */
+export const unguardedCodeHost = (host: string): boolean => codeHostAuthority() === null && HOSTS.test(host);
 
 /** The door for a proxy: what takes a connection to a code host, or null for any other host. `reach` is where a
  *  host's calls go — the host itself; a stand-in in a test. */

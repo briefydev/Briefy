@@ -1,10 +1,12 @@
 // **The chat's own shell, in the workers' sandbox.** A line the person did not type runs in the OS's sandbox
 // (`workers/jail.ts`) on the chat's folder: the folder and its git store written, the person's logins and keys hidden,
-// and the web reached only through a proxy of Briefy's own (`workers/egress.ts`). The proxy lets every host through, as
-// the person's own shell reaches them, but meets the code hosts and package registries at the code-host door
-// (`workers/code-host-door.ts`): a push, a publish or any other write there is refused at the request, whatever command,
-// script or alias made it, and no login rides through. A push or a publish the person allows runs outside the sandbox,
-// as them, one line on their card (`shell.ts`).
+// and the web reached only through a proxy of Briefy's own (`workers/egress.ts`), on the workers' terms: a host on the
+// list passes, and any other — a git host or registry of the person's own, an address by number — is the line's card.
+// The code hosts and package registries on the list are met at the code-host door (`workers/code-host-door.ts`): a
+// push, a publish or any other write there is refused at the request, whatever command, script or alias made it, and
+// no login rides through; with the door off, they are cards too. What the person's own git runs later is never the
+// line's to write: git's config, hooks and the files that point git at a store, in this repo and in any repo below.
+// A push or a publish the person allows runs outside the sandbox, as them, one line on their card (`shell.ts`).
 import { lstat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -12,58 +14,114 @@ import { paths } from '../core/paths.js';
 import { repoRoot } from '../core/repo.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { realOf, within } from '../harness/git-programs.js';
+import { configFiles, SHUT } from '../harness/git-shut.js';
 import { toolCaches } from '../harness/typed-reach.js';
+import { unguardedCodeHost } from '../workers/code-host-door.js';
 import { egressThrough } from '../workers/egress-link.js';
-import { TUNNELS_PER_WORKER, type Egress } from '../workers/egress.js';
+import { onList, TUNNELS_PER_WORKER, type Egress, type EgressPolicy } from '../workers/egress.js';
 import { detectJailBackend, jailFor, type Jail, type JailBackend } from '../workers/jail.js';
 import { gitIn } from '../workers/worktree.js';
 
-/** A line's sandbox: the jail it runs in, and what it is told past its own environment — the proxy and the door's trust. */
-export type Sandbox = { readonly jail: Jail; readonly env: Readonly<Record<string, string>> };
+/** A line's sandbox: the jail it runs in, what it is told past its own environment — the proxy and the door's trust —
+ *  why its folder is read-only where it is, and `done`, which ends its say on the proxy. */
+export type Sandbox = { readonly jail: Jail; readonly env: Readonly<Record<string, string>>; readonly shut: string | null; readonly done: () => void };
+/** A line's answer on a site off the list, `host:port`: its card, asked once a site. */
+export type Reach = (site: string) => Promise<boolean>;
 
-/** The proxy's one caller: every line of the chat's, by the password only it is told. */
-const CHAT = 'chat';
+/** Each running line's own caller on the proxy, by the password only it is told, and its card for a site. */
+const lines = new Map<string, Reach>();
+let callers = 0;
+const HTTPS = 443;
+const siteOf = (host: string, port = HTTPS): string => `${host.includes(':') ? `[${host}]` : host}:${String(port)}`;
+/** The workers' terms (`harness/egress-policy.ts`): the list passes, but a code host no door meets; any other site is
+ *  the line's card, and a caller no line holds reaches nothing. */
+const policy: EgressPolicy = ({ host, workerId, port }) =>
+  (onList(host, port) && !unguardedCodeHost(host) ? Promise.resolve(true) : lines.get(workerId)?.(siteOf(host, port)) ?? Promise.resolve(false));
 let proxy: Egress | null = null;
-/** Every host, for the chat's lines alone: `strict` lets no caller without the password through, so a worker that
- *  reaches this port gains nothing it was not given. */
+/** `strict`: no caller without a line's password gets through, so a worker that reaches this port gains nothing. */
 const chatProxy = (): Egress => {
-  proxy ??= egressThrough(() => Promise.resolve(true), { tokens: true, tunnels: TUNNELS_PER_WORKER, strict: true });
+  proxy ??= egressThrough(policy, { tokens: true, tunnels: TUNNELS_PER_WORKER, strict: true });
   return proxy;
 };
 
-/** What a line writes and what git runs from there unasked. */
-type Places = { readonly root: string; readonly stores: readonly string[]; readonly guarded: readonly string[]; readonly hooks: readonly string[] };
+/** What a line writes and what git runs from there unasked. `unwritten`: patterns no line writes (`JailSpec.unwritten`);
+ *  `shut`: why the folder is read-only, or null. */
+type Places = { readonly root: string; readonly stores: readonly string[]; readonly guarded: readonly string[]; readonly hooks: readonly string[]; readonly unwritten: readonly string[]; readonly shut: string | null };
+const placesIn = (root: string, o: Partial<Omit<Places, 'root'>>): Places => ({ root, stores: [], guarded: [], hooks: [], unwritten: [], shut: null, ...o });
+const readOnly = (root: string, why: string): Places => placesIn(root, { shut: why });
 
-/** One path git names from the repo's root. */
-const gitPath = async (root: string, args: readonly string[]): Promise<Result<string, string>> => {
-  const said = await gitIn(root, ['rev-parse', ...args]);
-  return said.ok ? ok(resolve(root, said.value)) : err(said.error.message);
-};
+/** A path as a pattern matches it literally. */
+const literally = (path: string): string => path.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+/** Every `.git` below `folder`, a folder or a file, there or made later: a repo of its own, whose config the person's
+ *  git reads when they work there, and the superproject's `status` when it is a submodule. `self`: the folder's own too. */
+const reposBelow = (folder: string, o: { readonly self: boolean }): string => `^${literally(folder)}/${o.self ? '(.+/)?' : '.+/'}\\.git(/|$)`;
+/** Each linked worktree's pointer to its store and its own config, there or made later. */
+const worktreePointers = (common: string): string => `^${literally(common)}/worktrees/[^/]+/(commondir|config\\.worktree)$`;
 
-/** The git folder, the shared store, and the hooks folder git runs from, wherever the config points it. */
+/** The git folder, the shared store, and the hooks folder git runs from, wherever the config points it: three paths
+ *  git names from the repo's root, in one call. */
 const gitPlaces = async (root: string): Promise<Result<{ readonly gitdir: string; readonly common: string; readonly hooks: string }, string>> => {
-  const [gitdir, common, hooks] = await Promise.all([gitPath(root, ['--absolute-git-dir']), gitPath(root, ['--git-common-dir']), gitPath(root, ['--git-path', 'hooks'])]);
-  if (!gitdir.ok) return gitdir;
-  if (!common.ok) return common;
-  return hooks.ok ? ok({ gitdir: gitdir.value, common: common.value, hooks: hooks.value }) : hooks;
+  const said = await gitIn(root, ['rev-parse', '--absolute-git-dir', '--git-common-dir', '--git-path', 'hooks']);
+  if (!said.ok) return err(said.error.message);
+  const [gitdir, common, hooks] = said.value.split('\n').map((line) => resolve(root, line.trim()));
+  return gitdir === undefined || common === undefined || hooks === undefined ? err(`git named no store: ${said.value}`) : ok({ gitdir, common, hooks });
 };
 
-/** **The folder a line writes, and what stays the person's**: the repo's root where the chat's folder is in one, with its
- *  git folder and shared store (a linked worktree keeps them elsewhere), so a commit runs. Never written: the config,
- *  which can name a program, and the hooks, wherever the config points them — each runs as the person at their next git
- *  command outside the sandbox — and a `.git` that is a file, which names the git folder. */
-const placesOf = async (cwd: string): Promise<Result<Places, string>> => {
-  const top = await repoRoot(cwd);
-  if (!top.ok) return top;
-  if (top.value === '') return ok({ root: cwd, stores: [], guarded: [], hooks: [] });
-  const root = top.value;
-  const git = await gitPlaces(root);
+/** Every config file the person's git reads here, and every file its includes name, there yet or not. */
+const configsOf = async (root: string): Promise<Result<readonly string[], string>> => {
+  const listed = await gitIn(root, ['config', '--list', '--show-origin', '-z'], { closed: SHUT });
+  return listed.ok ? ok(configFiles(listed.value, root)) : err(listed.error.message);
+};
+
+const GITLINK = '160000';
+/** Each submodule's `.git` in the work tree: the superproject's `status` runs git there, with the config it names.
+ *  Needed on bubblewrap alone, which binds what is there: on seatbelt, a pattern holds every `.git` below the root. */
+const submodulesOf = async (root: string, backend: JailBackend): Promise<Result<readonly string[], string>> => {
+  if (backend === 'seatbelt') return ok([]);
+  const staged = await gitIn(root, ['ls-files', '--stage', '-z'], { closed: SHUT });
+  if (!staged.ok) return err(staged.error.message);
+  return ok(staged.value.split('\0').flatMap((entry) => {
+    const [head = '', path = ''] = entry.split('\t');
+    return head.startsWith(`${GITLINK} `) && path !== '' ? [join(root, path, '.git')] : [];
+  }));
+};
+
+/** **What the person's own git runs, or reads to find it, kept from a line**: the config, every file it includes, the
+ *  hooks wherever the config points them, a `.git` that is a file, each store's `commondir`, the submodules' stores and
+ *  their `.git` in the work tree. On seatbelt, patterns hold what is made later: a repo below the root, a linked
+ *  worktree's pointer. Bubblewrap binds only paths that are there, and a `commondir` made later points git at a store
+ *  of the line's — so there the git store is read-only whole, and a commit goes through the git tool. */
+const repoPlaces = async (root: string, backend: JailBackend): Promise<Result<Places, string>> => {
+  const [git, configs, submodules] = await Promise.all([gitPlaces(root), configsOf(root), submodulesOf(root, backend)]);
   if (!git.ok) return git;
+  if (!configs.ok) return configs;
+  if (!submodules.ok) return submodules;
   const { gitdir, common, hooks } = git.value;
   const pointer = join(root, '.git'), at = await tryCatch(() => lstat(pointer));
   const file = at.ok && !at.value.isDirectory();
   const hookDirs = [...new Set([hooks, join(common, 'hooks')])];
-  return ok({ root, stores: [...new Set([gitdir, common])], hooks: hookDirs, guarded: [...hookDirs, join(common, 'config'), join(gitdir, 'config.worktree'), ...(file ? [pointer] : [])] });
+  const stores = [...new Set([gitdir, common])];
+  const own = [...configs.value, join(gitdir, 'config.worktree'), join(gitdir, 'commondir'), join(common, 'commondir'), join(common, 'modules'), ...submodules.value];
+  const guarded = [...hookDirs, ...own, ...(file ? [pointer] : [])];
+  if (backend !== 'seatbelt') return ok(placesIn(root, { guarded: [...guarded, ...stores], hooks: hookDirs }));
+  const [realRoot, realCommon] = await Promise.all([realOf(root), realOf(common)]);
+  return ok(placesIn(root, { stores, guarded, hooks: hookDirs, unwritten: [reposBelow(realRoot, { self: false }), worktreePointers(realCommon)] }));
+};
+
+const HOME_SHUT = 'it holds your home, whose settings run programs as you';
+const NO_PATTERNS = 'it is no git repo, and this machine’s sandbox cannot keep the repos below it from a line';
+/** **The folder a line writes, and what stays the person's**: the repo's root where the chat's folder is in one. A
+ *  folder that holds the home is read-only: its dot-files and settings run as the person. One that is no repo is
+ *  written but for every repo below it, where patterns can hold them. One git could not read is read-only, with why. */
+const placesOf = async (cwd: string, backend: JailBackend): Promise<Places> => {
+  const top = await repoRoot(cwd);
+  if (!top.ok) return readOnly(cwd, top.error);
+  const root = top.value === '' ? cwd : top.value;
+  const [home, folder] = await Promise.all([realOf(homedir()), realOf(root)]);
+  if (within(home, folder)) return readOnly(root, HOME_SHUT);
+  if (top.value === '') return backend === 'seatbelt' ? placesIn(root, { unwritten: [reposBelow(folder, { self: true })] }) : readOnly(root, NO_PATTERNS);
+  const repo = await repoPlaces(root, backend);
+  return repo.ok ? repo.value : readOnly(root, `git could not read it: ${repo.error}`);
 };
 
 /** **Briefy's own home, read and never written**: the settings and records the person's shell reads (`JailSpec.reads`).
@@ -74,23 +132,27 @@ const ownHomeOf = async (backend: JailBackend, root: string): Promise<{ readonly
   return { reads: [paths.home], guarded: within(own, folder) ? [paths.home] : [] };
 };
 
-/** **The sandbox for one line of the chat's**, or why there is none: no backend on this machine, the sandbox turned off,
- *  or a checkout git could not read. */
-export const chatSandbox = async (cwd: string): Promise<Result<Sandbox, string>> => {
+/** **The sandbox for one line of the chat's**, or why there is none: no backend on this machine, or the sandbox turned
+ *  off. `reach`: the line's card for a site off the list. */
+export const chatSandbox = async (cwd: string, reach: Reach): Promise<Result<Sandbox, string>> => {
   const backend = detectJailBackend();
   if (!backend.ok) return backend;
   if (backend.value === 'off') return err('Briefy’s sandbox is off on this machine (BRIEFY_JAIL=off)');
-  const places = await placesOf(cwd);
-  if (!places.ok) return places;
-  const { root, stores, guarded, hooks } = places.value;
+  const { root, stores, guarded, hooks, unwritten, shut } = await placesOf(cwd, backend.value);
   const egress = chatProxy();
   const port = (await egress.listening?.()) ?? egress.port();
   const own = await ownHomeOf(backend.value, root);
+  const caches = toolCaches();
   const jail = jailFor({
     backend: backend.value, worktree: root, home: homedir(), vendor: [], denied: [],
-    writable: [...stores, ...toolCaches()], guarded: [...guarded, ...own.guarded], blanks: hooks, reads: own.reads,
+    writable: [...stores, ...caches], guarded: [...guarded, ...own.guarded], blanks: hooks, reads: own.reads, unwritten,
+    ...(shut === null ? {} : { readOnly: { root, writable: caches.filter((cache) => within(cache, root)) } }),
     // The proxy is its one way out, and of Briefy's own ports the only one it reaches.
     net: 'proxied', proxy: port, doors: [port],
   });
-  return ok({ jail, env: egress.env(CHAT) });
+  callers += 1;
+  const caller = `chat-${String(callers)}`;
+  lines.set(caller, reach);
+  const done = (): void => { lines.delete(caller); egress.release?.(caller); };
+  return ok({ jail, env: egress.env(caller), shut, done });
 };

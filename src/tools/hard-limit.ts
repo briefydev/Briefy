@@ -2,8 +2,9 @@
 // publishes or sends, spends, reads a secret, deletes past the project, runs as the administrator, changes the
 // machine's settings, or acts on another machine. Read in code, before anything runs; a fetch, an app opened, a
 // screenshot and a script are ordinary work, and run. A line in the chat's sandbox (`sandbox.ts`) is not read for a
-// publish: the code-host door refuses every write there at the request, whatever words made it. The reading of a
-// publish stays for a line that runs with no door: a worker's outside the sandbox, a CLI's own shell.
+// publish: the code-host door refuses every write to a listed code host at the request, whatever words made it, and
+// any other site is the line's card. The reading of a publish stays for a line that runs with neither: a worker's
+// outside the sandbox, a CLI's own shell, a chat's on a machine with no sandbox.
 import { access } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, resolve } from 'node:path';

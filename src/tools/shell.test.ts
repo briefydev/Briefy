@@ -23,6 +23,7 @@ import * as boundary from '../workers/jail.js';
 import { SEEN } from '../harness/show-file.js';
 import { recording } from '../harness/fixture.js';
 import { askedOf, asksFirst } from './weighed.js';
+import { chatSandbox } from './sandbox.js';
 
 /** What a card for a line outside the sandbox says first. */
 const OUTSIDE = 'It runs outside Briefy’s sandbox, as you, with your logins';
@@ -231,10 +232,12 @@ describe('the shell tool', () => {
 
 /** Whether this machine builds the chat's sandbox: a backend, and not turned off. */
 const sandboxed = (): boolean => { const here = boundary.detectJailBackend(); return here.ok && here.value !== 'off'; };
+/** A test that runs lines in the real sandbox: skipped where there is none, or inside one already. */
+const inSandbox = it.skipIf(insideJail() || !sandboxed());
 
 describe('a publish from the chat’s own shell', () => {
   // The door reads git's protocol, not the line: a push made by a script asks nothing in the sandbox and never leaves it.
-  it.skipIf(insideJail() || !sandboxed())('refuses a push to a code host at the request, from a script too, with no card; outside the sandbox it asks first', async () => {
+  inSandbox('refuses a push to a code host at the request, from a script too, with no card; outside the sandbox it asks first', async () => {
     const dir = await fixtureRepo({ 'ship.sh': '#!/bin/sh\ngit push https://github.com/briefy-test/none.git HEAD:refs/heads/main\n' }, 'base');
     chmodSync(join(dir, 'ship.sh'), 0o755);
     const at = behindTheGate(dir, 'n', dialAt('auto-edits'));
@@ -247,18 +250,75 @@ describe('a publish from the chat’s own shell', () => {
     } finally { await endTurn(dir, 't1'); }
   }, 60_000);
 
-  // The sandbox is the project's: a commit runs in it, and what git would run as the person afterwards stays theirs.
-  it.skipIf(insideJail() || !sandboxed())('commits in the sandbox, and leaves git’s config and hooks and the home outside the project unwritten', async () => {
-    const dir = await fixtureRepo({ 'a.txt': 'one\n' }, 'base');
+  // The sandbox is the project's: a commit runs in it, and what git would run as the person afterwards stays theirs —
+  // the config and every file it includes, the hooks, a store's pointer to another store, a repo made below the root,
+  // and in a linked worktree its pointer and config in the shared store.
+  inSandbox('commits in the sandbox, and leaves unwritten all git would later run as the person', async () => {
+    const dir = await fixtureRepo({ 'a.txt': 'one\n', 'inc.cfg': '' }, 'base');
+    gitIn(dir, ['config', 'include.path', '../inc.cfg']);
+    const linked = join(await folder(), 'linked');
+    gitIn(dir, ['worktree', 'add', '-q', linked]);
     const at = behindTheGate(dir, 'n', dialAt('full-auto'));
-    const said = async (command: string): Promise<string> => JSON.stringify(await at.gate.call('c', 'shell', { command }));
+    const said = async (command: string, cwd = dir): Promise<string> => JSON.stringify(await (cwd === dir ? at : behindTheGate(cwd, 'n', dialAt('full-auto'))).gate.call('c', 'shell', { command }));
+    const store = join(dir, '.git', 'worktrees', 'linked');
     try {
       await said('echo two > a.txt && git -c user.name=t -c user.email=t@t commit -qam two');
-      expect(gitIn(dir, ['log', '-1', '--format=%s'])).toBe('two');
-      const config = readFileSync(join(dir, '.git', 'config'), 'utf8');
-      for (const write of ['echo x >> .git/config', 'echo x > .git/hooks/pre-commit', `touch ${join(homedir(), 'briefy-sandbox-probe')}`]) await said(write);
-      expect([readFileSync(join(dir, '.git', 'config'), 'utf8'), existsSync(join(dir, '.git', 'hooks', 'pre-commit')), existsSync(join(homedir(), 'briefy-sandbox-probe')), at.asked]).toEqual([config, false, false, []]);
+      await said('echo three > a.txt && git -c user.name=t -c user.email=t@t commit -qam three', linked);
+      expect([gitIn(dir, ['log', '-1', '--format=%s']), gitIn(linked, ['log', '-1', '--format=%s'])]).toEqual(['two', 'three']);
+      const config = readFileSync(join(dir, '.git', 'config'), 'utf8'), pointer = readFileSync(join(store, 'commondir'), 'utf8');
+      for (const write of ['echo x >> .git/config', 'echo x > .git/hooks/pre-commit', 'echo x >> inc.cfg', 'echo /tmp > .git/commondir', 'mkdir -p .git/modules/m', 'git init -q sub', 'mkdir -p d && echo gitdir: /tmp > d/.git', 'mkdir e && mv e d/.git', `touch ${join(homedir(), 'briefy-sandbox-probe')}`]) await said(write);
+      for (const write of [`echo /tmp > ${join(store, 'commondir')}`, `echo x > ${join(store, 'config.worktree')}`]) await said(write, linked);
+      expect([readFileSync(join(dir, '.git', 'config'), 'utf8'), readFileSync(join(dir, 'inc.cfg'), 'utf8'), readFileSync(join(store, 'commondir'), 'utf8'), at.asked]).toEqual([config, '', pointer, []]);
+      expect(['.git/hooks/pre-commit', '.git/commondir', '.git/modules', 'sub/.git', 'd/.git'].map((p) => existsSync(join(dir, p))).concat(existsSync(join(store, 'config.worktree')), existsSync(join(homedir(), 'briefy-sandbox-probe')))).toEqual([false, false, false, false, false, false, false]);
+    } finally { await endTurn(dir, 't1'); await endTurn(linked, 't1'); }
+  }, 60_000);
+
+  // A folder that is no repo is written, but no repo below it; one that holds the home is not written at all.
+  inSandbox('writes a folder that is no repo but never the repos below it, and keeps a folder that holds the home read-only', async () => {
+    const dir = await folder();
+    gitIn(dir, ['init', '-q', 'inner']);
+    const at = behindTheGate(dir, 'n', dialAt('full-auto'));
+    try {
+      await at.gate.call('w', 'shell', { command: 'echo x >> inner/.git/config; touch inner/.git/hooks/pre-commit; git init -q other; touch made.txt' });
+      expect(['inner/.git/hooks/pre-commit', 'other/.git', 'made.txt'].map((p) => existsSync(join(dir, p)))).toEqual([false, false, true]);
+      expect(readFileSync(join(dir, 'inner', '.git', 'config'), 'utf8')).not.toContain('x\n');
+      const box = await chatSandbox(homedir(), () => Promise.resolve(false));
+      if (box.ok) box.value.done();
+      expect(box.ok ? box.value.shut : box.error).toBe('it holds your home, whose settings run programs as you');
     } finally { await endTurn(dir, 't1'); }
+  }, 60_000);
+
+  // Bubblewrap binds paths that are there, never patterns: the git store is bound read-only whole, and so is each
+  // submodule's `.git` in the work tree; a folder that is no repo is read-only, as no pattern can keep its repos.
+  it('binds the git store and each submodule’s .git read-only on bubblewrap, and keeps a folder that is no repo read-only there', async () => {
+    vi.spyOn(boundary, 'detectJailBackend').mockReturnValue(ok('bwrap'));
+    const dir = await fixtureRepo({ 'a.txt': 'one\n' }, 'base');
+    gitIn(dir, ['init', '-q', 'sub']);
+    gitIn(join(dir, 'sub'), ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'one']);
+    gitIn(dir, ['add', 'sub']);
+    const loose = await folder();
+    try {
+      const repo = await chatSandbox(dir, () => Promise.resolve(false)), bare = await chatSandbox(loose, () => Promise.resolve(false));
+      const args = repo.ok ? repo.value.jail.wrap('/bin/sh', []).args : [];
+      const boundReadOnly = (path: string): boolean => args.some((a, at) => a === '--ro-bind' && args[at + 1] === path && args[at + 2] === path);
+      expect([boundReadOnly(join(dir, '.git')), boundReadOnly(join(dir, 'sub', '.git')), repo.ok ? repo.value.shut : repo.error]).toEqual([true, true, null]);
+      expect(bare.ok ? bare.value.shut : bare.error).toBe('it is no git repo, and this machine’s sandbox cannot keep the repos below it from a line');
+      for (const box of [repo, bare]) if (box.ok) box.value.done();
+    } finally { vi.restoreAllMocks(); }
+  });
+
+  // A site off Briefy's list is the line's card, as a worker's is, once a site; so is a code host with the door off.
+  // Refused, the proxy answers before any connection is made.
+  inSandbox('asks once a site before a line reaches one off the list, and a code host where no door meets it', async () => {
+    const dir = await folder();
+    const at = behindTheGate(dir, 'n', dialAt('full-auto'));
+    const fetch = (host: string): string => `curl -s -o /dev/null https://${host}/; curl -s -o /dev/null https://${host}/again`;
+    try {
+      await at.gate.call('s', 'shell', { command: fetch('example.invalid') });
+      vi.stubEnv('BRIEFY_CODE_HOST_DOOR', '0');
+      await at.gate.call('g', 'shell', { command: fetch('github.com') });
+      expect(at.asked).toEqual([askedOf(fetch('example.invalid'), 'it reaches example.invalid:443, a site off Briefy’s list'), askedOf(fetch('github.com'), 'it reaches github.com:443, a site off Briefy’s list')]);
+    } finally { vi.unstubAllEnvs(); await endTurn(dir, 't1'); }
   }, 60_000);
 });
 
@@ -430,15 +490,16 @@ describe('Briefy’s own home, read-only in the chat’s sandbox', () => {
     }
   });
 
-  it('asks before every line where this machine has no sandbox, on every dial, and runs it as the person on a yes', async () => {
+  // Where the machine has no sandbox, a line runs as the person as it did before there was one: read for a publish, and
+  // a card for that alone, with the answer saying it ran outside any sandbox. A card on every line held ordinary work.
+  it('runs a line as the person where this machine has no sandbox, reading it for a publish, and says so', async () => {
     const run = sandboxedRuns(err('no jail here'));
-    const dir = await folder(), command = 'npm test';
+    const dir = await folder();
     try {
       const full = behindTheGate(dir, 'n', dialAt('full-auto'));
-      expect(await full.gate.call('l', 'shell', { command })).toEqual({ ok: false, error: 'denied by user: shell' });
-      expect([full.asked, run.mock.calls.length]).toEqual([[`${OUTSIDE}: no jail here. Run “${command}”?`], 0]);
-      expect((await behindTheGate(dir, 'y', dialAt('auto-edits')).gate.call('l', 'shell', { command })).ok).toBe(true);
-      expect(run.mock.calls.map(([, line, jail]) => [line, jail])).toEqual([[command, undefined]]);
+      expect(await full.gate.call('l', 'shell', { command: 'npm test' })).toEqual({ ok: true, value: 'done\nRan as the user, outside any sandbox: no jail here.' });
+      expect(await full.gate.call('p', 'shell', { command: 'git push origin main' })).toEqual({ ok: false, error: 'denied by user: shell' });
+      expect([full.asked, run.mock.calls.map(([, line, jail]) => [line, jail])]).toEqual([['It publishes. Run “git push origin main”?'], [['npm test', undefined]]]);
     } finally { vi.restoreAllMocks(); await endTurn(dir, 't1'); }
   });
 
