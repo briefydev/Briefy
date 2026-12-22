@@ -1038,8 +1038,10 @@ describe("the home's line", () => {
       expect(profile).toContain(`(deny file-read-data (literal "${home}")`);
       const list = bwrapArgs({ ...spec({ home }), backend: 'bwrap' }), args = list.join(' ');
       expect(args).toContain(`--tmpfs ${home} `);
-      // The home's tmpfs takes no new entry once every mount into it is made, and lies over any root that holds it.
-      const sealed = list.findIndex((a, i) => a === '--chmod' && list[i + 1] === '0555' && list[i + 2] === home);
+      // The home's tmpfs takes no new entry once every mount into it is made, and lies over any root that holds it; it and
+      // a folder passed through cannot be listed, as seatbelt reads them.
+      const sealed = list.findIndex((a, i) => a === '--chmod' && list[i + 2] === home);
+      expect([list[sealed + 1], args.includes(`--chmod 0111 ${join(home, '.cache')} `)]).toEqual(['0111', true]);
       const laid = list.findIndex((a, i) => a === home && list[i - 1] === '--tmpfs');
       expect(list.flatMap((a, i) => (a === '--bind' && `${home}/`.startsWith(`${list[i + 1] ?? ''}/`) ? [i] : [])).every((i) => i < laid)).toBe(true);
       const into = (a: string, i: number): boolean => a.startsWith(`${home}/`) && (['--ro-bind', '--bind', '--symlink'].includes(list[i - 2] ?? '') || list[i - 1] === '--tmpfs');

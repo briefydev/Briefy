@@ -206,6 +206,8 @@ describe('the shell tool', () => {
         if (!look.ok) throw new Error('shell jail unavailable');
         expect(look.value.rules.reads(join(cwd, 'new-file.txt'))).toBe(true);
         expect(look.value.rules.writes(join(cwd, 'new-file.txt'))).toBe(false);
+        // A look on the home itself reads its own folder, never a tool's settings in a dot folder of it.
+        expect(look.value.rules.reads(join(home, '.config', 'some-tool', 'settings.json'))).toBe(false);
       }
     } finally { vi.restoreAllMocks(); }
   });

@@ -141,7 +141,7 @@ const ranFrom = (deeper: (path: string) => boolean, installRoot: (path: string) 
     }) : [])]);
 
 /** The folders of the line read for their metadata alone: the home, and those passed through but the ones shown. */
-export const listedBy = (line: HomeLine): readonly string[] => [...line.homes, ...line.through.filter((t) => !line.shown.includes(t))];
+export const listedBy = (line: HomeLine): readonly string[] => [...(line.entries === 'every' ? line.homes : []), ...line.through.filter((t) => !line.shown.includes(t))];
 /** Whether the line closes `path`, as the disk has it. */
 export const closedBy = (line: HomeLine) => (path: string): boolean => {
   const at = resolve(path);
@@ -163,7 +163,8 @@ const sbRegex = (path: string): string => `#"^${path.replace(/[.^$*+?()[\]{}|\\"
 export const homeRule = (line: HomeLine): readonly string[] => {
   const roots = [...line.homes.map((h) => `(regex ${sbRegex(h)}${line.entries === 'dots' ? '\\.' : ''}")`), ...line.configs.map((c) => `(regex ${sbRegex(c)}")`)];
   const opened = [...line.open.map((o) => `(require-not (subpath ${sbString(o)}))`), ...line.through.map((t) => `(require-not (literal ${sbString(t)}))`)];
-  return [`(deny file-read* file-write* (require-all (require-any ${roots.join(' ')}) ${opened.join(' ')}))`, `(deny file-read-data ${listedBy(line).map((p) => `(literal ${sbString(p)})`).join(' ')})`];
+  const listed = listedBy(line);
+  return [`(deny file-read* file-write* (require-all (require-any ${roots.join(' ')}) ${opened.join(' ')}))`, ...(listed.length === 0 ? [] : [`(deny file-read-data ${listed.map((p) => `(literal ${sbString(p)})`).join(' ')})`])];
 };
 
 /** **The line on bubblewrap**: the home a fresh tmpfs, the opened entries bound back read-only, a link made again as the
@@ -171,7 +172,7 @@ export const homeRule = (line: HomeLine): readonly string[] => {
  *  `sealed` goes after the last mount into the home: its tmpfs takes no new entry, so a write to the home is refused as
  *  the root's read-only bind refused it, and the binds in it keep their own modes.
  *  Not a read-only remount: bubblewrap refused that one on the runner ("Unable to remount destination"). */
-const homeLayout = (line: HomeLine): { readonly roots: readonly string[]; readonly mounts: readonly string[]; readonly sealed: readonly string[] } => {
+const homeLayout = (line: HomeLine, own: readonly string[]): { readonly roots: readonly string[]; readonly mounts: readonly string[]; readonly sealed: readonly string[] } => {
   const home = real(line.homes[0] ?? sep);
   if (home === sep || !isDir(home)) return { roots: [], mounts: [], sealed: [] };
   const configs = unique(line.configs.map(real)).filter((c) => isDir(c) && !within(home, c));
@@ -182,7 +183,19 @@ const homeLayout = (line: HomeLine): { readonly roots: readonly string[]; readon
     return found?.isDirectory() === true || found?.isFile() === true ? ['--ro-bind', p, p] : [];
   };
   const opened = [...line.open].filter(inLine).sort((a, b) => a.length - b.length).filter((p, i, all) => !all.slice(0, i).some((o) => within(p, o) && notLink(o)));
-  return { roots: [home, ...configs], mounts: ['--tmpfs', home, ...configs.flatMap((c) => ['--tmpfs', c]), ...opened.flatMap(show)], sealed: [home, ...configs].flatMap((d) => ['--chmod', '0555', d]) };
+  // A line of the dot entries alone shows the rest of the home again.
+  const others = line.entries === 'dots' ? entriesOf(home).filter((name) => !name.startsWith('.')).map((name) => join(home, name)) : [];
+  const shown = [...others, ...opened].filter((p) => show(p).length > 0);
+  return { roots: [home, ...configs], mounts: ['--tmpfs', home, ...others.flatMap(show), ...configs.flatMap((c) => ['--tmpfs', c]), ...opened.flatMap(show)], sealed: sealedOf(line, home, [...shown, ...own.filter((o) => o !== home && within(o, home))], configs) };
+};
+
+/** **The home's tmpfs sealed**, after every mount into it: it and, where every entry is closed, the folders made in it on
+ *  the way to what is bound there take no new entry, and those the line lists for their metadata alone (`listedBy`)
+ *  cannot be listed either, as seatbelt reads them: each still passed through to what it holds. */
+const sealedOf = (line: HomeLine, home: string, bound: readonly string[], configs: readonly string[]): readonly string[] => {
+  const listed = new Set(listedBy(line));
+  const made = line.entries === 'dots' ? [] : unique(bound.flatMap(foldersAbove).filter((d) => d !== home && within(d, home) && !bound.some((b) => within(d, b))));
+  return [home, ...made, ...configs].flatMap((d) => ['--chmod', listed.has(d) ? '0111' : '0555', d]);
 };
 
 /** Never readable by a worker, whatever the home's line opens — a folder on your PATH, a file your git config includes,
@@ -207,17 +220,24 @@ export const secretsOf = (home: string): readonly string[] => {
   const named = [...SECRET_DIRS, ...SECRET_FILES], moved = process.env['XDG_CONFIG_HOME'] ?? '', gh = process.env['GH_CONFIG_DIR'] ?? '';
   return [...new Set([...under(home, named), ...(isAbsolute(moved) && resolve(moved) !== join(home, '.config') ? named.filter((n) => n.startsWith('.config/')).map((n) => join(moved, n.slice('.config/'.length))) : []), ...(isAbsolute(gh) && ![home, '/'].includes(resolve(gh)) ? [resolve(gh)] : [])])];
 };
+/** Whether the folder a jail was opened on is the home itself — the chat's look started there: its own folder is what
+ *  it reads, so only the dot entries are closed to it, as they are to a secret's reading. */
+const onHome = (s: JailSpec): boolean => {
+  const homes = [resolve(s.home), real(s.home)];
+  return [s.worktree, ...(s.readOnly === undefined ? [] : [s.readOnly.root])].some((own) => homes.includes(resolve(own)) || homes.includes(real(own)));
+};
+
 /** A jail's line: every entry of the home closed but what it opens, Briefy's own home, which has lines of its own, each
  *  path the jail names as its own (`ownedBy`), and the temp folders it writes, wherever your TMPDIR puts them. The folder
  *  that holds what a checkout reads of its repo is listed, not read: a resolver (Bun's) finds `node_modules` from a linked
  *  package's real path by listing the folders above it, as bubblewrap's tmpfs lists what it opens. */
-export const lineOf = (s: JailSpec): HomeLine => homeLine(s.home, [paths.home, ...ownedBy(s), ...jailTemps(s, () => []).own], 'every', (s.linked ?? []).map((p) => dirname(p)));
+export const lineOf = (s: JailSpec): HomeLine => homeLine(s.home, [paths.home, ...ownedBy(s), ...jailTemps(s, () => []).own], onHome(s) ? 'dots' : 'every', (s.linked ?? []).map((p) => dirname(p)));
 
 /** The home's line as bubblewrap draws it, where the home is not closed whole: its mounts `before` the jail's writable
  *  roots, or `after` them where one of those holds the home (a test's home in the runner's TMPDIR), with what of them lies
  *  in the home bound again; its seal; and whether a path is there to be hidden at all. */
 export const homeOnBwrap = (s: JailSpec, own: readonly string[]): { readonly line: HomeLine; readonly before: readonly string[]; readonly after: readonly string[]; readonly sealed: readonly string[]; readonly there: (path: string) => boolean } => {
-  const line = lineOf(s), { roots, mounts, sealed } = s.closed === undefined ? homeLayout(line) : { roots: [], mounts: [], sealed: [] }, shut = closedBy(line);
+  const line = lineOf(s), { roots, mounts, sealed } = s.closed === undefined ? homeLayout(line, own) : { roots: [], mounts: [], sealed: [] }, shut = closedBy(line);
   const held = roots.some((r) => own.some((o) => within(r, o)));
   const rebound = own.filter((o) => roots.some((r) => o !== r && within(o, r))).flatMap((o) => ['--bind', o, o]);
   return { line, before: held ? [] : mounts, after: held ? [...mounts, ...rebound] : [], sealed, there: (path) => mounts.length === 0 || !shut(path) };
