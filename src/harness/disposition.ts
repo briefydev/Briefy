@@ -9,7 +9,7 @@
 // cannot vouch for it, and a repo whose contract declares no checks has nothing mechanical vouching either —
 // both hold, with the reason said on the row rather than a silent nothing.
 import { crossPassed } from './race-cross.js';
-import type { EventBus, Stamped } from '../core/events.js';
+import { isUnknown, type EventBus, type Stamped, type Unknown } from '../core/events.js';
 import { attempt, err, tryCatch, type Result } from '../core/result.js';
 import { ADAPTER_IDS, collide, identityOf, splitIdentity } from '../workers/adapter.js';
 import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
@@ -404,9 +404,9 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
    *  produces, and a waived review or an off dial produces none — so the loop was over and said nothing, which
    *  is the drive's task #3 exactly. The review loop names which ending it was (`task.unreviewed`); this is the
    *  same closing word, with the reason nothing read the change in front of it. */
-  const nobodyRead = (taskId: string, why: Unread): void => {
-    // Work of a kind no review reads ends unread too, and stands no more for it than it did before it said so.
-    if (o.profile() !== 'full-auto' || why === 'kind') return;
+  const nobodyRead = (taskId: string, why: Unread | Unknown): void => {
+    // Work of a kind no review reads ends unread too, and stands no more for it than it did; nor does an unknown reason.
+    if (o.profile() !== 'full-auto' || why === 'kind' || isUnknown(why)) return;
     const row = taskIn(o.store, taskId);
     // A goal's own task is the goal's to land and to say (`dispose-goal.ts`): it is not handed back, and no /merge is its.
     if (ours(row) && row.goalId === null) void unreadTaken(row, why).catch((error: unknown) => { held(taskId, error instanceof Error ? error.message : String(error)); });

@@ -6,7 +6,7 @@
 // table, so the reason on the row and `/models` cannot disagree — they did, for a day (plan.md 25.18).
 import type { Mode } from '../core/intent.js';
 import { err, ok, type Result } from '../core/result.js';
-import { asAdapterId, isRawAdapter, listOf, splitIdentity, type AdapterId, type AdapterList, type WorkerAdapter } from '../workers/adapter.js';
+import { asAdapterId, identityOf, isRawAdapter, listOf, splitIdentity, type AdapterId, type AdapterList, type WorkerAdapter } from '../workers/adapter.js';
 import { LIGHT_NOTE, lightFits, type RepoPolicy } from './light.js';
 import { parkedWorkers, sameKey } from '../providers/keys.js';
 import type { Quota } from './quota.js';
@@ -267,9 +267,12 @@ export const createAssign = (o: AssignOptions): Assign => {
       const lost = fallsBack(task);
       if (lost !== null) await fitDiscovered([lost]);
     },
+    // A lost choice is a move wherever a route will run that is not the one chosen; the row names the route that runs.
     lost: (task) => {
-      const want = wantOf(task);
-      return want.model !== '' && LOST_BY.has(want.by) ? want : null;
+      const want = wantOf(task), first = ranked(task)[0], chose = splitIdentity(inputFor(task).chosen[roleOfMode(task.mode)] ?? '');
+      if (!LOST_BY.has(want.by) || first === undefined) return null;
+      const same = chose.adapter === first.adapter && (chose.model === '' || chose.model === (first.model ?? ''));
+      return same ? null : { ...want, model: identityOf(first.adapter, first.model) };
     },
     reason: (id, task) => {
       const want = wantOf(task);

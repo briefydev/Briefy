@@ -11,7 +11,7 @@
 // same way, at their base.
 import { execFile } from 'node:child_process';
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { asLimitPatch, type LimitPatch } from '../core/limits.js';
@@ -28,6 +28,7 @@ import { globOf } from '../workers/check-files.js';
 import { landedAfter } from './check-words.js';
 import { diffBase, landingTip } from './diff-base.js';
 import { asRepoPolicy, DEFAULT_REPO_POLICY, type RepoPolicy } from './light.js';
+import { writeWhole } from '../core/paths.js';
 
 const run = promisify(execFile);
 
@@ -403,7 +404,6 @@ export const declaredSelf = async (cwd: string): Promise<{ readonly policy: Repo
  *  committed it and told to no other repo's agents. */
 export const declaredRule = (text: string): ProposalInput => ({ text, kind: 'rule', tags: [], source: DECLARATION, provenance: 'user', confidence: 1, why: 'declared by this repo', here: true });
 
-
 const INDENT = 2;
 
 export const declarationText = (checks: readonly DeclaredCheck[], slowChecks?: readonly DeclaredSlowCheck[]): string => `${JSON.stringify({ checks, slowChecks }, null, INDENT)}\n`;
@@ -459,15 +459,17 @@ const declaredToGrow = async (cwd: string): Promise<Result<Declared, string>> =>
 /** The declaration with one key moved, written and committed on its own (R7): the owner's other keys (`policy`, `ask`,
  *  `merge` …) stay as they are. The sha is the commit it landed in. */
 const patchDeclaration = async (cwd: string, patch: (kept: Readonly<Record<string, unknown>>) => Record<string, unknown>, message: string): Promise<Result<string, string>> => {
-  const written = await tryCatch(() => writeFile(join(cwd, DECLARATION), `${JSON.stringify(patch(onDisk(cwd)), null, INDENT)}\n`));
+  const kept = onDisk(cwd);
+  if (!kept.ok) return kept;
+  const written = await tryCatch(() => writeWhole(join(cwd, DECLARATION), `${JSON.stringify(patch(kept.value), null, INDENT)}\n`));
   if (!written.ok) return err(written.error.message);
   return commitDeclaration(cwd, message);
 };
 
-/** The declaration as it stands in the checkout — what a commit of it would hold — or an empty one. */
-const onDisk = (cwd: string): Readonly<Record<string, unknown>> => {
+/** The declaration as it stands in the checkout, or an empty one where there is none; one that cannot be read is the owner's to fix. */
+const onDisk = (cwd: string): Result<Readonly<Record<string, unknown>>, string> => {
   const path = join(cwd, DECLARATION);
   const had = existsSync(path) ? attempt((): unknown => JSON.parse(readFileSync(path, 'utf8'))) : ok({});
-  return had.ok && isObject(had.value) ? had.value : {};
+  return had.ok && isObject(had.value) ? ok(had.value) : err(`${DECLARATION} in your checkout is not a JSON object, so nothing was written over it — fix it and commit it`);
 };
 

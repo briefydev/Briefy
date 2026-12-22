@@ -150,6 +150,17 @@ describe('the checks contract', () => {
     expect(await vouchingFor(node, null)).toEqual({ declared: 0, added: [] });
   });
 
+  // HEAD's declaration reads, and the one in the checkout is mid-edit: read as empty, it was written over.
+  it('writes nothing over a declaration in the checkout that it cannot read', async () => {
+    const cwd = await fixtureRepo({ [DECLARATION]: '{"checks":[],"policy":"mine"}' }, 'mid-edit');
+    for (const edit of ['{"checks": [', '["not", "an object"]']) {
+      writeFileSync(join(cwd, DECLARATION), edit);
+      const refused = await addDeclaredCheck(cwd, UNIT);
+      expect(!refused.ok && refused.error).toContain('nothing was written over it');
+      expect(readFileSync(join(cwd, DECLARATION), 'utf8')).toBe(edit);
+    }
+  });
+
   it('refuses a folder with no git repo in one plain sentence, never the command it ran', async () => {
     const dir = await tempDir();
     const r = await addDeclaredCheck(dir, UNIT);

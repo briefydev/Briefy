@@ -6,7 +6,7 @@
 // What was read and heard is kept as the task's window, which a pane scrolled to its top pages back through
 // (`timeline-pages.ts`).
 import { WORKER } from '../core/budgets.js';
-import { stampedSchema, type Stamped } from '../core/events.js';
+import { type Stamped, readStamped } from '../core/events.js';
 import type { Client } from '../ui/client.js';
 import { tabOf, type Cockpit } from '../ui/cockpit-tree.js';
 import { isTimeline, withHistory, type Watched } from '../ui/screens/live-worker.js';
@@ -43,7 +43,7 @@ const retainedOf = (st: Reads): ReadonlySet<string> => new Set([
 type Out = { readonly taskId: string; readonly win: Window; taken: boolean };
 type Held = { readonly windows: number; readonly raw: number; readonly reads: number; readonly buffered: number };
 
-const eventsOf = (raw: readonly unknown[]): readonly Stamped[] => raw.flatMap((e) => { const p = stampedSchema.safeParse(e); return p.success ? [p.data] : []; });
+const eventsOf = (raw: readonly unknown[]): readonly Stamped[] => raw.flatMap(readStamped);
 const runOf = (task: TaskNode): string => JSON.stringify([task.startedAt, task.endedAt, task.workers, task.state]);
 type ReportRead = { readonly run: string };
 

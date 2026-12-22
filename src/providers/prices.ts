@@ -6,11 +6,12 @@
 // wins wherever it has a row (`models.ts capabilityOf`); this fills the rest. Fetched once a day behind the daemon's
 // boot (`harness/pricing.ts`) and kept beside the model catalog, read synchronously like it: a price is asked inside
 // a spawn and a candidate list, which cannot await. Never a fetch in a test or an eval.
-import { writeFile } from 'node:fs/promises';
+
 import { z } from 'zod';
 import { readChecked } from '../core/json-file.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Effort } from './types.js';
+import { writeOwnerOnly } from '../core/paths.js';
 
 /** Whose API serves a model — what decides how a usage is billed (`models.ts fullPriced`). */
 export type Vendor = 'openai' | 'anthropic';
@@ -208,4 +209,4 @@ export const loadPrices = async (file: string): Promise<Prices> => {
   return { at: data.at, from: data.from, models };
 };
 
-export const keepPrices = (file: string, p: Prices): Promise<void> => writeFile(file, `${JSON.stringify(p)}\n`);
+export const keepPrices = (file: string, p: Prices): Promise<void> => writeOwnerOnly(file, `${JSON.stringify(p)}\n`);

@@ -5,11 +5,11 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
-import { rename, rm, writeFile } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { cpus, loadavg } from 'node:os';
 import { join } from 'node:path';
 import { CHECK_BYTES, checkLanes } from '../core/limits.js';
-import { paths } from '../core/paths.js';
+import { paths, writeWhole } from '../core/paths.js';
 import { tryCatch } from '../core/result.js';
 import { createSemaphore, type Rank, type Semaphore } from '../core/semaphore.js';
 import { endedGroupIn, endedState } from '../pid.js';
@@ -37,8 +37,7 @@ const tell = (queue: Semaphore): void => {
   at.said = waiting;
   at.written = at.written.then(() => tryCatch(async () => {
     if (waiting === 0) { await rm(at.file, { force: true }); return; }
-    await writeFile(`${at.file}.new`, `${String(waiting)} ${String(process.pid)}\n`);
-    await rename(`${at.file}.new`, at.file);
+    await writeWhole(at.file, `${String(waiting)} ${String(process.pid)}\n`);
   }));
 };
 

@@ -32,6 +32,7 @@ import { tabNamed } from './settings-rows.js';
 import { namedTask } from '../core/task-name.js';
 import type { Known } from '../core/commands.js';
 import { misfit } from '../core/router.js';
+import { isUnknown } from '../core/schema.js';
 
 /** Nothing on screen moves by itself: the clock can stop (2.1d iv). Nothing is in progress — the one list of what is
  *  (`live-fact.ts activitiesOf`); finished things do not tick. */
@@ -67,7 +68,7 @@ export const uiMoved = (e: Stamped, asProfile: (word: string) => Profile | null)
   const moved = e.type === 'profile.changed' ? asProfile(e.profile) : null;
   if (moved !== null) return { profile: moved };
   if (e.type === 'room.away') return { away: { taskId: e.taskId, lines: e.lines } };
-  return e.type === 'shadow.changed' ? { shadow: { state: e.state, line: e.line, mayConfirm: e.mayConfirm } } : null;
+  return e.type === 'shadow.changed' ? { shadow: { state: isUnknown(e.state) ? 'off' : e.state, line: e.line, mayConfirm: e.mayConfirm } } : null;
 };
 
 /** A repo nobody has said is in shadow. */

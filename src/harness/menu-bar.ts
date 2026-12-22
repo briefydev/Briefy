@@ -20,10 +20,11 @@
 // leaves `menu-bar.off` in the home and the item goes; `briefy menu on` takes that file away and it is back within seconds.
 import { spawn } from 'node:child_process';
 import type { Stamped } from '../core/events.js';
-import { access, rename, rm, writeFile } from 'node:fs/promises';
+import { access, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { self, type Command } from '../core/runtime.js';
+import { writeWhole } from '../core/paths.js';
 
 /** How often the daemon writes what it is doing, and the script reads it and checks its parent. */
 const MENU_TICK_MS = 3000;
@@ -210,7 +211,7 @@ export const keepMenuBar = (o: MenuBarOptions): MenuBar => {
     const now = written(o.state());
     if (now !== last) {
       last = now;
-      await writeFile(`${file}.new`, now).then(() => rename(`${file}.new`, file)).catch(() => undefined);
+      await writeWhole(file, now).catch(() => undefined);
     }
     const hidden = await exists(off);
     if (stopped) return;

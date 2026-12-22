@@ -13,6 +13,7 @@ import type { Key } from './dialog.js';
 import { GLASS_SIDE } from './glass.js';
 import { telemetryRows } from './usage-facts.js';
 import { wrapRuns } from './wrap.js';
+import { isUnknown } from '../../core/schema.js';
 
 const SIDES = 2;
 /** The widest the card's words run, and the fewest: the drawn card is this and its glass. */
@@ -180,7 +181,7 @@ const paymentOf = (f: FrameInput, a: About): 'api' | 'local' | 'unknown' | 'plan
 };
 
 const workerPayment = (w: WorkerNode): ReturnType<typeof paymentOf> => {
-  if (w.meter?.billing !== undefined) return w.meter.billing;
+  if (w.meter?.billing !== undefined) return isUnknown(w.meter.billing) ? 'unknown' : w.meter.billing;
   if (onKey(w.adapter)) return 'api';
   return w.adapter === 'raw-ollama' ? 'local' : 'unknown';
 };

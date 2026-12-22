@@ -3,7 +3,7 @@ import { keptCommandReads } from './command-read.js';
 // same session (M17 17.1 "spaces"). One place, so the launcher and the switch cannot restore different things.
 import type { Client } from '../ui/client.js';
 import { attachedResult, frontListResult, reposResult, statusResult, tourOffered, type BoardRow, type FrontListResult, type RepoSummaryWire, type StatusResult } from '../core/rpc.js';
-import { stampedSchema, type Stamped } from '../core/events.js';
+import { type Stamped, readStamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Profile } from '../harness/modes.js';
 import type { Question, Screen } from '../ui/state.js';
@@ -262,14 +262,13 @@ export type Tail = { readonly events: readonly Stamped[]; readonly older: boolea
 const tailOf = async (client: Pick<Client, 'call'>): Promise<Tail | null> => {
   const r = await client.call('transcript.tail', { limit: TAIL_EVENTS + 1 });
   if (!r.ok || !Array.isArray(r.value)) return null;
-  const events = r.value.map((e) => stampedSchema.safeParse(e)).flatMap((p) => (p.success ? [p.data] : []));
+  const events = r.value.flatMap(readStamped);
   return { events: events.slice(-TAIL_EVENTS), older: r.value.length > TAIL_EVENTS };
 };
 
 /** What a client replays of this folder's conversation, from where it starts (task row 104): on connect, and again
  *  when `^Z` puts it back. */
 export const chatTail = async (client: Pick<Client, 'call'>): Promise<Tail> => (await tailOf(client)) ?? { events: [], older: false };
-
 
 /** What the room says about a turn the daemon never got to finish: the store keeps a turn's start before the
  *  turn runs and its end only after, so a daemon killed or restarted mid-turn leaves a `turn.started` that

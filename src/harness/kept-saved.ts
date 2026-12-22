@@ -19,14 +19,14 @@
 // `core/made.ts` alone.
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
-import { chmod, copyFile, link, lstat, mkdir, open, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, link, lstat, mkdir, open, readFile, realpath, rename, rm } from 'node:fs/promises';
 import { basename, join, relative, resolve, sep } from 'node:path';
 import type { EventBus, KeptFile } from '../core/events.js';
 import { CARRIED_UNCHECKED, carriedSave, checkedAt, CHECKS_RED, isSaved, keptAny, keptOf, keptOnce, landedDraft, madeTail, namesMade, NO_CHECKED_COMMIT, NOT_CHECKED, NOT_CHECKED_ALONE, type Saved } from '../core/made.js';
 import { fixIdsOf } from '../core/fixes.js';
 import { git } from '../core/git-output.js';
 import { madeOf } from './made-of.js';
-import { paths } from '../core/paths.js';
+import { paths, writeWhole } from '../core/paths.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { inSeries } from '../core/series.js';
 import { oneAtATime } from '../core/serialize.js';
@@ -88,7 +88,7 @@ const CALLS: Calls = {
   exclude: (repo, names) => excludeOwnFiles(repo, names),
   unexclude: async (repo, line) => {
     const where = await git(repo, ['rev-parse', '--git-path', 'info/exclude']), file = resolve(repo, where.ok ? where.value.trim() : '.git/info/exclude');
-    await writeFile(file, (await readFile(file, 'utf8')).split('\n').filter((one) => one !== line).join('\n'));
+    await writeWhole(file, (await readFile(file, 'utf8')).split('\n').filter((one) => one !== line).join('\n'));
   },
   // EXCL: never onto a file that is there. FICLONE: the disk shares the bytes where it can, and copies them where not —
   // the copy is fingerprinted either way, so nothing rests on which (`native-runtime.ts` makes the same call).

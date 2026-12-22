@@ -5,6 +5,7 @@
 // the restart, the version it updated to, or an update that failed. A press on it runs `/update`, which checks now and
 // says where it stands. Everything here is pure: the state is the config's `update` block and the caller's clock.
 import { z } from 'zod';
+import { wireEnum, forWord, wordOf } from './schema.js';
 import type { Config } from './config.js';
 
 export type UpdateState = Config['update'];
@@ -31,7 +32,7 @@ export const noticed = (s: UpdateState, latest: string, now: number): UpdateStat
  *  `restart` one installed and waiting for the daemon's safe point, `updated` the version this daemon came up on, and
  *  `failed` an update that did not install (`how` says why). `agents`: nothing of Briefy's own, but an agent CLI's update
  *  or a new model, counted in `version` (`providers/cli-news.ts`). The daemon's word, on `status` and `update.changed`. */
-export const updateShown = z.object({ kind: z.enum(['out', 'getting', 'restart', 'updated', 'failed', 'agents']), version: z.string(), how: z.string().default('') });
+export const updateShown = z.object({ kind: wireEnum(['out', 'getting', 'restart', 'updated', 'failed', 'agents']), version: z.string(), how: z.string().default('') });
 export type UpdateShown = z.infer<typeof updateShown>;
 
 /** The release out that this copy has not taken, or null: the check on, and the latest newer than what runs. */
@@ -43,4 +44,4 @@ export const notesOf = (version: string): string => `https://github.com/briefyde
 
 /** The pill's words, short enough for the status line. */
 export const pillWords = (u: UpdateShown): string =>
-  ({ out: `${u.version} available`, getting: `Updating to ${u.version}${u.how === '' ? '' : ` · ${u.how}`}`, restart: `${u.version} ready`, updated: `Updated to ${u.version}`, failed: 'Update failed', agents: u.version })[u.kind];
+  forWord({ out: `${u.version} available`, getting: `Updating to ${u.version}${u.how === '' ? '' : ` · ${u.how}`}`, restart: `${u.version} ready`, updated: `Updated to ${u.version}`, failed: 'Update failed', agents: u.version }, u.kind, `${wordOf(u.kind)} ${u.version}`);

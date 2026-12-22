@@ -2,9 +2,9 @@
 // one JSONL file and proposed back through the curator there (M15.3). One writer (scale step 4; the owner 2026-10-22:
 // "Through the daemon"): an export opens the store for reading alone, and an import is the daemon's to write where one
 // runs (`memory.import`); with none running, this process is the only one there, and opens the store as the daemon would.
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { createBus } from '../core/events.js';
-import { paths } from '../core/paths.js';
+import { paths, writeWhole } from '../core/paths.js';
 import { err, type Result } from '../core/result.js';
 import { exportMemories, importMemories, type Imported } from '../harness/portable.js';
 import { openStore } from '../memory/store.js';
@@ -22,7 +22,7 @@ const exported = async (file: string | undefined): Promise<Result<string, string
   const text = exportMemories(store.value);
   store.value.close();
   if (file === undefined) return { ok: true, value: text };
-  await writeFile(file, text);
+  await writeWhole(file, text);
   return { ok: true, value: `${String(text.split('\n').length - 1)} memories written to ${file}\n` };
 };
 

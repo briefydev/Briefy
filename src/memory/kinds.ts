@@ -2,7 +2,9 @@
 import { z } from 'zod';
 import { goalKey } from './store-flows.js';
 
-export const memoryKind = z.enum(['rule', 'feedback', 'project', 'user', 'reference', 'task', 'decision', 'workflow']);
+/** Every kind, in the order the docs say them. */
+export const MEMORY_KINDS = ['rule', 'feedback', 'project', 'user', 'reference', 'task', 'decision', 'workflow'] as const;
+export const memoryKind = z.enum(MEMORY_KINDS);
 export type MemoryKind = z.infer<typeof memoryKind>;
 
 /** One sentence per kind; tool descriptions and docs are built from this, never retyped. */

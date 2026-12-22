@@ -1,9 +1,9 @@
 // What each agent CLI sends that Briefy shows only plainly, counted by CLI, version and kind and kept in the home, so the
 // update pill and `briefy doctor` can say what a new version sends that Briefy does not show yet (`cli-news.ts`).
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { paths } from '../core/paths.js';
+import { paths, writeOwnerOnly } from '../core/paths.js';
 import { tryCatch } from '../core/result.js';
 
 const shape = z.record(z.string(), z.record(z.string(), z.record(z.string(), z.number())));
@@ -31,7 +31,7 @@ export const countPlain = (cli: string, version: string | (() => Promise<string>
     kinds[kind] = (kinds[kind] ?? 0) + 1;
     due ??= setTimeout(() => {
       due = null;
-      void tryCatch(() => writeFile(file, JSON.stringify(counts)));
+      void tryCatch(() => writeOwnerOnly(file, JSON.stringify(counts)));
     }, WRITE_AFTER_MS);
     due.unref();
   });

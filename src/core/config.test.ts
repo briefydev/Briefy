@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { githubSaid, publishingDoor, PUBLISHING_SAID } from './config.js';
-import { featureOff, featureOn, featureSaid, featuresSaid, heldConfig, rolesIn, PHONE_OFF, readConfig, relayOf, unreadFields, writeConfig } from './config.js';
+import { featureOff, featureOn, featureSaid, featuresSaid, heldConfig, rolesIn, onSetAside, PHONE_OFF, readConfig, relayOf, unreadFields, writeConfig } from './config.js';
 import { featureWord, FEATURES } from './features.js';
 import { KEYS } from '../providers/keys.js';
 import { isPlanChat } from '../providers/logins.js';
@@ -186,6 +186,36 @@ describe('config', () => {
       expect((await writeConfig(path, { browser: { port: 4, token: 't', always: '' } })).ok).toBe(true);
       expect((await stat(path)).mode & 0o777).toBe(0o600);
     }
+  });
+
+  // A file that parses and is no object is as unreadable as one that does not parse: written over with the defaults,
+  // whatever it held was gone. Each is kept under a name of its own, and said once.
+  it('keeps a file it cannot read as settings under its own name, says so once, and never writes over an earlier one', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'briefy-cfg-aside-'));
+    const path = join(dir, 'config.json');
+    const said: string[] = [];
+    const stop = onSetAside((line) => said.push(line));
+    for (const before of ['[{"front":"x:y"}]', '"a word"', 'not json']) {
+      await writeFile(path, before);
+      expect((await writeConfig(path, { marks: 'symbols' })).ok).toBe(true);
+      expect(await readConfig(path)).toMatchObject({ marks: 'symbols' });
+    }
+    stop();
+    const kept = (await readdir(dir)).filter((name) => name !== 'config.json').sort();
+    expect(kept).toHaveLength(3);
+    expect(kept[0]).toBe('config.json.unreadable');
+    expect((await Promise.all(kept.map((name) => readFile(join(dir, name), 'utf8')))).sort()).toEqual(['"a word"', '[{"front":"x:y"}]', 'not json']);
+    expect(said).toHaveLength(3);
+    expect(said[0]).toBe(`${path} could not be read as settings: it is kept as ${path}.unreadable, and a new file was written with the defaults`);
+  });
+
+  it('writes nothing over a file it cannot read and cannot set aside', async () => {
+    const path = join(await mkdtemp(join(tmpdir(), 'briefy-cfg-stuck-')), 'config.json');
+    await writeFile(path, '[1]');
+    vi.mocked(rename).mockRejectedValueOnce(new Error('EPERM'));
+    const refused = await writeConfig(path, { marks: 'symbols' });
+    expect(!refused.ok && refused.error).toContain('so nothing was written over it');
+    expect(await readFile(path, 'utf8')).toBe('[1]');
   });
 
   it('answers from memory while the file is unchanged, and reads it again once it changed', async () => {

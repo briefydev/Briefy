@@ -293,6 +293,19 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
 - **A clean stop finishes saving.** A normal daemon shutdown waits for active reviews, PR polling and repair
   publication, and finishes saving task and conversation records before closing storage. Review feedback
   interrupted by the stop stays visible on its task as `not delivered`.
+- **One daemon owns the home.** The daemon holds a lock on `~/.briefy/daemon.lock` for as long as it lives, and the
+  system gives the lock up when the process ends, however it ends. A second daemon that finds the lock held leaves, and
+  `briefy` starts a daemon only when nobody holds it. A daemon that holds it but does not answer is named with its
+  process id, so you can stop that process; the next `briefy` starts a new one.
+- **A file Briefy cannot read is never written over.** Briefy replaces its own files whole, so a crash or a full disk
+  leaves the old file or the new one. A `config.json` that is not a JSON object is kept beside it as
+  `config.json.unreadable`, the defaults are written in its place, and you are told once. A `.briefy.json` in your
+  checkout that is not a JSON object is left as it is, and the change that needed it says to fix it and commit it.
+- **A window older than its daemon still shows what it can.** A value, a card or a row this window has no name for is
+  shown as it was sent, and a card of a kind it does not know can still be answered. What it cannot read at all is
+  left out and counted: `2 items this version cannot show`, with the way to get the new window.
+- **A report with its summary left out keeps the rest.** The changes, decisions and findings stay on the task under
+  `no headline: the report had no summary`, and its notes name the field that was missing.
 - **Worker records stay with the task.** Research notes, plans, handoffs and deferred work belong in reports or
   follow-up tasks; commits adding those records are refused. Requested product docs and assets belong in the repo.
 - **A worker that answers in prose is still checked.** A worker on an API key or a local model that ends with
@@ -370,7 +383,8 @@ show the window Ollama will serve each local model at; Briefy's chat needs 32,76
 Ollama picks only as it loads the model (4,096 tokens with less than 23 GiB of GPU memory), is marked with the fix:
 start Ollama with `OLLAMA_CONTEXT_LENGTH=32768`. When the worker you chose for a role is not signed in inside Briefy,
 no longer here, or on an API key you switched off, `/model` says which, and before work runs on another model a card
-asks whether it may. The answer holds for that role moving onto that model in that folder; a move onto another model
+asks whether it may, also where nothing else is named for the role and the work would go to the first worker signed
+in. The answer holds for that role moving onto that model in that folder; a move onto another model
 asks again. `/role worker auto` runs it on what is here. `/model` opens the picker, one
 tab per role; `/models` prints every model and what each role runs on;
 `/role reviewer <model>` changes one.

@@ -6,7 +6,7 @@ import { rawSpawn } from './fixture.js';
 import type { SendOptions, WorkerEvent } from './adapter.js';
 import { rawAdapter } from './raw.js';
 import { EVIDENCE_RULE } from '../core/worker-instructions.js';
-import { CHECKPOINT_PROMPT, confidenceOf, cutToHeadline, emptyReport, FACTS_PROMPT, HEADLINE_CHARS, headlineFault, headlineOf, NO_HEADLINE, outputShapesFor, parseWorkerOutput, reportingEvents, REPORT_PROMPT, tickOf, workerOutputJsonSchema, workerOutputStrictSchema, type ReportContext } from './report.js';
+import { CHECKPOINT_PROMPT, confidenceOf, cutToHeadline, emptyReport, FACTS_PROMPT, HEADLINE_CHARS, headlineFault, headlineOf, NO_HEADLINE, outputShapesFor, parseWorkerOutput, reportingEvents, REPORT_PROMPT, tickOf, workerOutputJsonSchema, workerOutputStrictSchema, type ReportContext, NO_SUMMARY } from './report.js';
 
 const OUTPUT_SHAPES = outputShapesFor('implement');
 
@@ -166,7 +166,25 @@ describe('worker output', () => {
     const notes = out?.kind === 'report' ? out.notes ?? '' : '';
     expect(notes.startsWith('why\n\nBriefy dropped what the report schema refused — ')).toBe(true);
     expect(['decisions:', 'changes.0.note:', 'confidence:'].filter((field) => notes.includes(field))).toHaveLength(3);
-    expect(parseWorkerOutput({ kind: 'report', confidence: 0.5 })).toBeNull();
+    expect(parseWorkerOutput({ kind: 'report' })).toBeNull();
+    expect(parseWorkerOutput({ kind: 'report', brief: 'b1', summary: 7 })).toBeNull();
+  });
+
+  // A report with no summary was refused whole: its changes, decisions and findings went with it.
+  it('keeps everything a report said when its summary is left out, and names the field', () => {
+    const said = { changes: [{ path: 'a.ts', kind: 'modified', note: 'retry' }], decisions: ['kept the old limit'], confidence: 0.5 };
+    const read = (raw: Record<string, unknown>): readonly unknown[] | null => {
+      const out = parseWorkerOutput(raw);
+      return out?.kind === 'report' ? [out.summary, out.changes.map((c) => c.path), out.decisions, out.confidence, (out.notes ?? '').split(' — ')[1]] : null;
+    };
+    expect(read({ kind: 'report', ...said })).toEqual(['no headline: the report had no summary', ['a.ts'], ['kept the old limit'], 0.5, 'summary: left out']);
+    expect(read({ kind: 'report', summary: 7, ...said })?.slice(0, 3)).toEqual([NO_SUMMARY, ['a.ts'], ['kept the old limit']]);
+    // With a report asked for, the kind left out too is the asked one, and the rest is kept the same way.
+    const asked = parseWorkerOutput(JSON.stringify(said), { brief: 'b1' });
+    expect(asked?.kind === 'report' ? [asked.summary, asked.decisions, asked.brief] : null).toEqual([NO_SUMMARY, ['kept the old limit'], 'b1']);
+    // A checkpoint without its goal keeps what it did say.
+    const checkpoint = parseWorkerOutput({ kind: 'checkpoint', done: ['read the store'], remaining: ['write the test'], hypothesis: 'the lock is leaked' });
+    expect(checkpoint?.kind === 'checkpoint' ? [checkpoint.goal, checkpoint.done, checkpoint.remaining, checkpoint.hypothesis] : null).toEqual(['', ['read the store'], ['write the test'], 'the lock is leaked']);
   });
 
   // Row 52, item 3: what the work stood on, by the ids its brief printed. A worker writes `#4` as readily as 4, and a

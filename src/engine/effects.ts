@@ -3,7 +3,7 @@
 // checkout on attachment, completed turns and merges, the file under the cursor, every repo when that screen opens, a
 // task's stored events when you replay it, the whole transcript when `^O` opens. Pure bookkeeping around calls.
 import { z } from 'zod';
-import { stampedSchema, type Stamped } from '../core/events.js';
+import { type Stamped, readStamped } from '../core/events.js';
 import { foldersResult, keysCall, previewResult, reposResult } from '../core/rpc.js';
 import { screenFetch } from './screen-fetch.js';
 import { focusReports } from './pty-input.js';
@@ -39,10 +39,7 @@ import { tabMarks } from './tab-marks.js';
 const TRANSCRIPT = { limit: 2000, margin: 2 };
 
 const eventsOf = (raw: unknown): readonly Stamped[] =>
-  Array.isArray(raw) ? raw.flatMap((e) => {
-    const shaped = stampedSchema.safeParse(e);
-    return shaped.success ? [shaped.data] : [];
-  }) : [];
+  Array.isArray(raw) ? raw.flatMap(readStamped) : [];
 
 type Effects = {
   /** Run after every change: whatever moved is asked for. */
@@ -399,7 +396,6 @@ export const createEffects = (s: Session, o: { readonly bell: Notifier; readonly
     mouse = on;
     o.setMouse(on);
   };
-
 
   /** Everything asked once a change has settled, in order. Each keys on what it watches and returns at once when
    *  that has not moved, so running the whole list every pass costs one comparison apiece. A **list**, because a

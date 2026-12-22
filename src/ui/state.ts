@@ -1,5 +1,5 @@
 // Pure reducer from daemon events to what the screen shows. No IO, fully testable.
-import { goalDropState, ACK, type NewsAbout, type Stamped } from '../core/events.js';
+import { goalDropState, ACK, type NewsAbout, type Stamped, type Unknown } from '../core/events.js';
 import { PHONE_FROM } from '../core/relay.js';
 import { withFault, type Fault } from '../core/fault.js';
 import type { BrowserState } from '../browser/protocol.js';
@@ -71,7 +71,7 @@ export type Question = {
   /** `goalId`: the goal a plan card is of — its row and dialog show that goal's kept words (`live-worker.ts owners`). */
   readonly taskId?: string; readonly goalId?: string;
   /** What the card is about: a permission wants a decision, a question wants words, a plan wants an approval. */
-  readonly kind?: 'permission' | 'question' | 'plan';
+  readonly kind?: 'permission' | 'question' | 'plan' | Unknown;
   /** The words are a password (T43): the composer echoes dots, the corner and the transcript say `••••`. */
   readonly secret?: true;
   /** What each answer costs, keyed by the answer. A card that names its own consequences is drawn with them
@@ -134,7 +134,7 @@ export type Screen = Named & {
   readonly served: string | null;
   readonly lastTtftMs: number | null;
   /** The daemon's actual history policy for this chat, not the model's advertised capacity. */
-  readonly contextPolicy: { readonly kind: 'checkpoint' | 'window'; readonly limit: number } | null;
+  readonly contextPolicy: { readonly kind: 'checkpoint' | 'window' | Unknown; readonly limit: number } | null;
   /** The daemon's relay is reachable: a phone can reach this daemon (`phone ✓` on the floor's strip). */
   readonly relay: boolean;
   /** The paired Chrome as the daemon last said it (T3): the sidebar's `browser` row. Null where the daemon never

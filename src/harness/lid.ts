@@ -12,9 +12,10 @@
 // heat — puts `disablesleep 0` back within `FRESH_S + RUN_EVERY_S` seconds. The script never runs or evaluates what
 // the files hold, writes nothing in the home, and calls pmset only when the state should change. No socket, no sudoers
 // line: the one admin prompt is the install (`briefy lid on`), and `briefy lid off` takes it all away again.
-import { mkdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import { readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Hold } from './awake.js';
+import { writeWhole } from '../core/paths.js';
 
 /** The two answers `briefy lid on` gives: on the charger only (the default), or on battery too (`--battery`). */
 export type LidWant = 'plugged' | 'battery';
@@ -109,8 +110,7 @@ export const lidHold = (home: string, every = BEAT_EVERY_MS): Hold => () => {
   const beat = async (): Promise<void> => {
     const want = await lidMode(home);
     if (want === null || stopped) return;
-    await mkdir(f.dir, { recursive: true });
-    await writeFile(f.want, want);
+    await writeWhole(f.want, want);
     const now = new Date();
     await utimes(f.beat, now, now).catch(async () => writeFile(f.beat, ''));
   };
