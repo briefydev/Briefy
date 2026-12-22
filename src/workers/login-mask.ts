@@ -23,7 +23,7 @@ import { createServer as tcpServer } from 'node:net';
 import { PTY } from '../core/budgets.js';
 import { log } from '../core/log.js';
 import { doorAgain } from './env.js';
-import { h2Lane, refusalBody, refusesLogin, turnedAway, vetted, type Found, type Lookup, type Said, type Witness } from './login-mask-h2.js';
+import { closedOn, h2Lane, refusalBody, refusesLogin, turnedAway, vetted, type Found, type Lookup, type Said, type Witness } from './login-mask-h2.js';
 import { tlsDoor, type Door, type Entry } from './login-mask-tls.js';
 import { wsLane } from './login-mask-ws.js';
 import { quotaReaderOf } from './quota-readers.js';
@@ -303,8 +303,10 @@ export const localLoginMask = (profile: Profile, used?: Used): LoginMask => {
     out.once('error', () => res.destroy());
     req.pipe(out);
   };
+  /** What ends one call the forwarder itself failed on (`closedOn`). */
+  const failedOn = (req: IncomingMessage, close: () => void): ((cause: unknown) => void) => closedOn(witness, { method: req.method ?? 'GET', url: req.url ?? '/' }, close);
   const h1 = createServer((req, res) => {
-    void carry(req, res);
+    carry(req, res).catch(failedOn(req, () => { res.destroy(); }));
   });
   const h2 = h2Lane({ upstream, carriers, vet, witness, words });
   // A WebSocket is vetted once, at its handshake, and a CLI keeps one open across turns (Codex does): a lease cut
@@ -328,10 +330,10 @@ export const localLoginMask = (profile: Profile, used?: Used): LoginMask => {
       : tlsDoor(
           profile.door,
           (req, res, to, paths) => {
-            void carry(req, res, to, paths);
+            carry(req, res, to, paths).catch(failedOn(req, () => { res.destroy(); }));
           },
           (req, socket, head, to) => {
-            void lift(req, socket, head, to);
+            lift(req, socket, head, to).catch(failedOn(req, () => { socket.destroy(); }));
           },
         );
   // One port for both: a connection that opens with HTTP/2's preface is the lane's, any other the HTTP/1.1 forwarder's.
