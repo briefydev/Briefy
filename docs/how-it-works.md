@@ -422,8 +422,7 @@ fewer, every line counted, tests and docs too; where the request asks for a thor
 settle it, the quick reviewer asks for a session, which then reads the branch. The task's row says why, and promises only what the reviewer can do: it opens
 the picture Briefy drew (a film's frames, a PDF's pages) —
 `review: full · it made a film — a reviewer opens its picture and checks it against what was asked` — or, for a file
-Briefy draws no picture of (a workbook, a .pptx deck), checks what Briefy measured of it. (A folder that turned own
-calls off and set `/effort low` keeps the one quick read it chose for every change.) A fix filed as its own task is
+Briefy draws no picture of (a workbook, a .pptx deck), checks what Briefy measured of it. A fix filed as its own task is
 re-checked in one call; that call is shown what the fix made, in the same words, after what the review had found.
 
 Every review checks each thing the request asks for, in its own words, beside the spec's Accept and Omission lines,
@@ -1264,8 +1263,9 @@ When you open a CLI yourself, more of it is yours:
   membership in that work to choose these instructions. Keeping the same words for other planned work preserves each scope;
   instructions kept without that scope continue to be recalled by topic.
   Briefy keeps no worker lessons and hands none to a task: what the next task should know goes in the repo's
-  AGENTS.md, and each worker CLI keeps its own memory. A report still lists its lessons, shown under "learned"; from an
-  automatic PR fix's lessons Briefy offers a `check <name>: <command>` for the local gate on a card, never unasked. Lessons
+  AGENTS.md, and each worker CLI keeps its own memory. Only an automatic PR fix is asked for lessons; a report that
+  carries any shows them under "learned", and from an automatic PR fix's lessons Briefy offers a
+  `check <name>: <command>` for the local gate on a card, never unasked. Lessons
   kept before this change stay in the store, off the card and out of every brief. Worker decisions stay stored and
   readable, off the settled project card; owner-authored instructions and decisions retain their existing authority.
   A standing-rule or command change requires an actual owner answer.

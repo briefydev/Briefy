@@ -79,7 +79,7 @@ const seedOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'curator'>, profile: () =
 });
 
 /** Low effort grants implement tasks a page only when their brief asks for one. */
-const pageless = (effort: Effort, task: { readonly brief: string; readonly mode: string }): boolean =>
+const pageless = (effort: Effort | null, task: { readonly brief: string; readonly mode: string }): boolean =>
   effort === 'low' && task.mode === 'implement' && !needsBrowser(task.brief);
 
 export const browsersOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'bus' | 'curator' | 'effort'>, profile: () => Profile): Browsers =>

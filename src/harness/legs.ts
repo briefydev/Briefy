@@ -30,7 +30,7 @@ import { countTool, relayUsage } from './legs-usage.js';
 import type { Quota } from './quota.js';
 import type { GateOptions } from './gate.js';
 import type { Leased, Pool } from '../workers/pool.js';
-import { CUT_SHORT, emptyCheckpoint, parseWorkerOutput, reportingEvents, REPORT_PROMPT, REVIEW_PROMPT, type Checkpoint, type Report, type WorkerOutput } from '../workers/report.js';
+import { CUT_SHORT, emptyCheckpoint, FACTS_PROMPT, parseWorkerOutput, reportingEvents, REPORT_PROMPT, REVIEW_PROMPT, type Checkpoint, type Report, type WorkerOutput } from '../workers/report.js';
 import type { Answerer } from './answers.js';
 import type { Asker } from './ask.js';
 import { buildBrief, hostOf, siblingsOf } from './brief.js';
@@ -98,9 +98,9 @@ export type TaskRunnerOptions = Pick<GateOptions, 'holds' | 'slowed' | 'doors'> 
   /** A run task's checks in the paired Chrome at its report (T5, `browse-run.ts`), on the task's port and brief.
    *  Absent — an eval, a test — and a run task verifies as it always did. */
   readonly browse?: (p: { readonly taskId: string; readonly port: number; readonly brief: string; readonly cwd: string; readonly mode: Mode; readonly drive?: Result<DriveTurn, string> }) => Promise<readonly Check[]>;
-  /** **The repo's effort dial** (2026-09-25), read as every leg starts: how hard that leg's model thinks. Absent — an
-   *  eval, a test — and a leg runs on whatever its spawn chose, as every leg did before the dial. */
-  readonly effort?: () => Effort;
+  /** **The effort chosen for this repo**, read as every leg starts; null where none is, and the leg's CLI keeps the
+   *  level its own settings give it. Absent — an eval, a test — reads the same. */
+  readonly effort?: () => Effort | null;
   /** How long a turn may go silent before its session is replaced from its checkout (`WORKER.turnTimeoutMs`); a test seam. */
   readonly turnMs?: number | undefined;
   /** Current worker allowance, reread after tuning and immediately before dispatch. */
@@ -298,8 +298,10 @@ export type LegOptions = { readonly input: string; readonly onAlert: (a: Alert) 
 
 const tuned = async (o: LegEnv, p: Progress): Promise<void> => {
   if (p.lease.worker.tune === undefined) return;
+  // The task's own effort, else the one chosen here; with neither, no call at all, so the CLI keeps its own level.
+  const chosen = o.effort?.() ?? null;
   if (p.effort !== undefined) await p.lease.worker.tune({ effort: p.effort });
-  else if (o.effort !== undefined) await p.lease.worker.tune({ effort: legEffort(o.effort(), { role: p.role, mode: p.mode, line: p.line, model: p.lease.model }) });
+  else if (chosen !== null) await p.lease.worker.tune({ effort: legEffort(chosen, p.lease.model) });
 };
 
 export const leg = async (o: LegEnv, p: Progress, options: LegOptions): Promise<Leg & { readonly on: Progress }> => {
@@ -358,14 +360,8 @@ const oneLeg = async (o: LegEnv, p: Progress, { input, onAlert, reply = () => un
 /** Said only where the person set a lower limit than Briefy's own. */
 const fanOutRule = (fanOut: number): readonly string[] => fanOut >= KILL.fanOut ? [] : [`You may start at most ${plural(fanOut, 'subagent')}; one more is refused.`];
 
-/** **Say what you do, and keep a list** (the owner, 2026-10-22: check the reference CLIs' own way): the
- *  reference CLI's own words to its model — one sentence before the first call, a short update at the moments that matter —
- *  and its to-do rule for work of three steps or more. A worker's pane reads its words as the spine of the run and its list
- *  as the plan row and `Next:` (`worker-plan.ts`); a worker that said six sentences in 204 calls left a log. */
-const NARRATE = 'Before your first tool call, say in one sentence what you are about to do. While working, give a short update when you find something, change direction or hit a blocker: one sentence each.';
-const TODO = 'For work of three or more steps, keep a short to-do list (3 to 7 items) with your to-do tool: mark a step in progress before you start it and done when it is.';
-
-const contractFor = (mode: Mode): string => mode === 'review' ? REVIEW_PROMPT : REPORT_PROMPT;
+/** What the worker hands back: a review's findings, else the report — with the facts it used where its brief cites any. */
+const contractFor = (mode: Mode, brief: { readonly cites: boolean }): string => mode === 'review' ? REVIEW_PROMPT : brief.cites ? `${REPORT_PROMPT} ${FACTS_PROMPT}` : REPORT_PROMPT;
 
 const generatedContext = async (o: TaskRunnerOptions, p: Progress): Promise<{ readonly siblings: readonly string[]; readonly checks: readonly string[] }> => {
   const { repo, base, path } = p.lease.worktree;
@@ -393,14 +389,12 @@ export const briefFor = async (o: TaskRunnerOptions, p: Progress, queued: () => 
   const structured: StructuredBrief = {
     // From the task's own line, not the assembled text whose line 0 is the `## task` heading; without the spec,
     // which `buildBrief` already gave its own segment.
-    intent: brief.intent ?? { ...parseBriefLine(splitSpec(p.line).line), mode: p.mode },
+    intent: { ...parseBriefLine(splitSpec(p.line).line), mode: p.mode },
     ...parts,
     // After the task: the brief id differs for every task, and the bytes in front of the ask are what a vendor's cache hits.
     context: [...parts.context, ...(p.briefId === '' ? [] : [{ name: 'brief', text: briefLabel(p.briefId) }])],
-    ...(brief.intent === undefined ? {
-      rules: [...linesOfRules(brief.text), ...fanOutRule(o.limits().fanOut), NARRATE, TODO],
-      contract: contractFor(p.mode),
-    } : { rules: [], contract: '' }),
+    rules: [...linesOfRules(brief.text), ...fanOutRule(o.limits().fanOut)],
+    contract: contractFor(p.mode, brief),
   };
   return (p.lease.worker.capability.render ?? asMarkdown)(structured);
 };

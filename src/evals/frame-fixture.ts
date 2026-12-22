@@ -216,8 +216,9 @@ export const paneOnWorker = (o: { readonly events: readonly Stamped[]; readonly 
 };
 
 /** A `front.list` answer with two candidates and the four role rows: what the picker draws from. Two tests were
- *  each writing it out (R7), and what they differ in is which row a role points at and why. */
-export const frontList = (o: { readonly worker: string; readonly by: string; readonly chosen?: boolean } = { worker: 'v:small', by: 'follows the model you chose' }): FrontListResult => ({
+ *  each writing it out (R7), and what they differ in is which row a role points at and why. `said`: the reason the
+ *  daemon sends for the worker's row (`harness/roles.ts reasonOf`). */
+export const frontList = (o: { readonly worker: string; readonly by: string; readonly chosen?: boolean; readonly said?: string } = { worker: 'v:small', by: 'follows the model you chose' }): FrontListResult => ({
   chosen: o.chosen ?? true,
   fronts: [
     { id: 'v:small', model: 'small', mark: '', short: 'small', quota: 'plan', priced: true, selected: true },
@@ -226,8 +227,8 @@ export const frontList = (o: { readonly worker: string; readonly by: string; rea
   roles: [
     { role: 'front', model: 'v:small', by: 'chosen for this role', why: '', front: 'v:small' },
     { role: 'supervisor', model: 'v:small', by: 'follows the model you chose', why: '', front: 'v:small' },
-    { role: 'worker', model: 'w', by: o.by, why: '', front: o.worker },
-    { role: 'reviewer', model: 'w:big', by: 'fell back', why: '', front: 'v:big' },
+    { role: 'worker', model: 'w', by: o.by, why: '', front: o.worker, ...(o.said === undefined ? {} : { said: o.said }) },
+    { role: 'reviewer', model: 'w:big', by: 'fell back', why: '', front: 'v:big', said: 'w:big is not installed any more' },
   ],
 });
 

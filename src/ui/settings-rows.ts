@@ -5,7 +5,7 @@
 // reviewer reads the diff) — so the dialog and the rest of Briefy never explain one thing two ways.
 import { asProfile, DIAL_SAID, PROFILES } from '../harness/modes.js';
 import { DEFAULT_PROFILE } from '../harness/shadow.js';
-import { asEffort, DEFAULT_EFFORT, EFFORT_SAID, EFFORTS, FAST_WORDS, fastWordOf } from '../harness/effort.js';
+import { asEffort, EFFORT_SAID, EFFORTS, FAST_WORDS, fastWordOf, OWN_EFFORT, OWN_SAID } from '../harness/effort.js';
 import { asSuggestMode, DEFAULT_SUGGEST, SUGGEST_MODES, SUGGEST_SAID, suggestModeOf } from '../harness/suggest-mode.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
 import { SHOWN_ROLES, type Role } from '../core/roles.js';
@@ -42,20 +42,21 @@ const mode: ChoiceRow = {
   enter: (s) => (s.ui.shadow.mayConfirm && s.ui.profile === 'full-auto' ? { verb: 'switch full-auto on', commands: [{ type: 'call', method: 'profile.confirm' }] } : null),
 };
 
-/** The effort's own words, but `xhigh` said as people say it. */
-const EFFORT_LABEL: Readonly<Record<string, string>> = { xhigh: 'extra high' };
+/** What a word of the effort row means: a level's own words, or what no choice leaves in force. */
+const effortMeans = (word: string): string => ((e) => (e === null ? OWN_SAID : EFFORT_SAID[e]))(asEffort(word));
 const effort: ChoiceRow = {
   kind: 'choice',
   id: 'effort',
   name: 'Effort',
-  standard: DEFAULT_EFFORT,
-  help: 'How deeply the models reason and review. Higher uses more tokens.',
+  standard: OWN_EFFORT,
+  help: 'How deeply the models reason. Higher uses more tokens.',
   applies: 'applies to the next step and message',
-  details: 'It sets the chat model’s effort too. A model without extra high or max uses its highest level.',
-  choices: EFFORTS.map((e) => ({ word: e, label: EFFORT_LABEL[e] ?? e })),
+  details: 'It sets the chat model’s effort too. A model without xhigh or max uses its highest level.',
+  // Each by the word `/effort` takes: six of them fit the row only so.
+  choices: [OWN_EFFORT, ...EFFORTS].map((e) => ({ word: e, label: e })),
   current: (s) => s.view?.effort ?? '',
   choose: (word) => kept(`/effort ${word}`),
-  means: (word) => `${EFFORT_LABEL[word] ?? word}: ${EFFORT_SAID[asEffort(word) ?? DEFAULT_EFFORT]}`,
+  means: (word) => `${word}: ${effortMeans(word)}`,
 };
 
 /** The guess at your next line (task row 96), every repo: the chat model's own, on or off. A word an older daemon says

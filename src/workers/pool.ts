@@ -411,7 +411,7 @@ export const createPool = (o: PoolOptions): Pool => {
     const ready = await readyFor(id, taskId, mode);
     if (!ready.ok) return ready;
     const adapter = ready.value, named = { ...namedOf(model, room), ...answerSession(asked) };
-    const rules = commitRules({ taskId, branch, model: model ?? adapter.capability.id, commit, mode, ...(room === undefined ? {} : { driven: true }) });
+    const rules = commitRules({ taskId, branch, model: model ?? adapter.capability.id, commit, ...(room === undefined ? {} : { driven: true }) });
     const kept = checkoutFor(taskId);
     // A park whose card nobody answered comes back as itself, its cards raised again, in the checkout it kept (S57):
     // leased first, so the card names its task, and held before any await, so the repo never rests in between.

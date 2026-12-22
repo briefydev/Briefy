@@ -23,7 +23,7 @@ import { roleCommand } from './role-command.js';
 import { asProfile, PROFILES, type Profile } from './modes.js';
 import { phoneDialRefusal } from './phone-dial.js';
 import { asReviewMode } from './review.js';
-import { asEffort, EFFORTS, effortLine, FAST_WORDS, fastWordOf } from './effort.js';
+import { asEffort, EFFORTS, effortLine, FAST_WORDS, fastWordOf, OWN_EFFORT } from './effort.js';
 import { asSuggestMode, SUGGEST_MODES, SUGGEST_SAID, suggestLine } from './suggest-mode.js';
 import { marksSaid, settingsCommand } from './settings-said.js'; import { githubSaid, publishingDoor } from '../core/config.js';
 import { publishRepo } from './publish-repo.js';
@@ -216,12 +216,13 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   },
   // What you taught your own CLIs, on one card first (task row 52): read off this machine only once it is asked.
   '/import': (o) => importSaid({ repo: o.repo, store: o.store, curator: o.curator, asker: o.asker, taught: () => taughtFor(o.repo) }),
-  // The effort dial (the owner, 2026-09-25): the word, what it buys, and the fast-mode question the first time it is low.
+  // The effort dial: the word, what it buys, `own` for none chosen, and the fast-mode question the first time it is low.
   '/effort': async (o, _front, rest) => {
-    if (rest.length === 0) return `${effortLine(o.tasks.effort())}${o.tasks.effortChosen?.() === false ? ' · not chosen here: tasks use medium, and a chat on your own CLI keeps that CLI’s level' : ''}`;
+    if (rest.length === 0) return effortLine(o.tasks.effort());
     if (rest[0] === FAST) return fastSaid(o, rest[1] ?? '');
+    if (rest[0] === OWN_EFFORT) return o.tasks.setEffort(null);
     const wanted = asEffort(rest[0] ?? '');
-    return wanted === null ? `usage: /effort ${EFFORTS.join('|')} — ${effortLine(o.tasks.effort())}` : o.tasks.setEffort(wanted);
+    return wanted === null ? `usage: /effort ${[...EFFORTS, OWN_EFFORT].join('|')} — ${effortLine(o.tasks.effort())}` : o.tasks.setEffort(wanted);
   },
   // `/review <task>` reads the record; `again` is the word that spends.
   '/review': async (o, _front, rest) => {

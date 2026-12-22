@@ -161,8 +161,8 @@ your line
    ↓  worker     builds in its own worktree and branch, every command in the sandbox
    ↓  checks     YOUR test · lint · typecheck, as the branch it lands on declares them
    ↓  reviewer   another model reads the diff; a must-fix goes back for repair
-                 (by default, a family with only one model reviews itself, and a task sized
-                 trivial from its words, like "add an MIT LICENSE", gets no review)
+                 (never the model that wrote it; by default, a family with only one
+                 model reviews itself)
    ↓  you        /diff · /merge · /pr
 ```
 
@@ -171,8 +171,9 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
 - **Done means your checks pass.** Briefy runs exactly the checks `.briefy.json` declares and guesses none from
   your project files; `/checks` shows them. `/checks ci` (or `/checks write`) has your agent read the CI, task runner
   and project files and declare what they run, each check in a form that only reports (`ruff check --no-fix`,
-  `prettier --check`), and the task's own verdict runs them before they land, as the task's own. Every worker is also told to add a check
-  where none proves its change, and never to change or remove one already there. A standalone task's check commands
+  `prettier --check`), and the task's own verdict runs them before they land, as the task's own. Every worker is told
+  never to change or remove a declared check. Where none is declared and the branch brings none, the work goes back
+  once to ask for the check that proves it, and then goes on with a note that nothing did. A standalone task's check commands
   are read at the tip of the branch it lands on, so its worker cannot change them by editing `.briefy.json`; a task of
   planned work, or one with no landing branch, reads them at the commit it started from. A check the task's own
   branch declares under a new name is run beside them and shown, three at most, as the task's own: red, it sends the
@@ -280,7 +281,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   and never past branch protection; once merged, its branch is deleted on GitHub, never the repo's default or a
   protected one, and a delete that fails is a note), and `local` merges only on your machine. `/github pr|merge|local` or Settings → Work → Send to GitHub changes it,
   `/github ask` asks again before the next push, and `briefy doctor` shows it.
-  `/effort low…max` trades speed for care. `/review off` skips the review.
+  `/effort low…max` sets how hard the models think; until you choose one, each agent CLI keeps the level its own
+  settings give it, and `/effort own` goes back to that. `/review off` skips the review.
 - **Steer while it runs.** For **Add rate limiting to the upload route** (#3), use `/tell 3 <words>`, `/pause 3`,
   `/resume 3`, `/kill 3`; `/switch 3 <model>` moves a running task to another model.
   `/tell` reaches reviewers at a checkpoint too; a resumed reviewer
@@ -370,7 +372,7 @@ start Ollama with `OLLAMA_CONTEXT_LENGTH=32768`. When the worker you chose for a
 no longer here, or on an API key you switched off, `/model` says which, and before work runs on another model a card
 asks whether it may. The answer holds for that role moving onto that model in that folder; a move onto another model
 asks again. `/role worker auto` runs it on what is here. `/model` opens the picker, one
-tab per role; `/models` prints every model and what each role runs on, including the model smaller tasks run on;
+tab per role; `/models` prints every model and what each role runs on;
 `/role reviewer <model>` changes one.
 
 Codex agent tabs check the installed CLI's model settings before opening and send effort settings in the format accepted by
@@ -524,7 +526,7 @@ Reloading the client keeps an open form's purpose, selected agent and model, cur
 | `/tell` · `/pause` · `/resume` · `/kill` | steer a running task |
 | `/drive <cli>` · `/done` | drive your own agent CLI, then have it checked |
 | `/review` · `/checks` | a task's review · what a task here must pass |
-| `/mode` · `/effort` | how much a worker may do · how careful |
+| `/mode` · `/effort` | how much a worker may do · how hard the models think |
 | `/model` · `/models` · `/role` · `/key` | which models answer and work · your API keys |
 | `/memory` · `/why` · `/forget` | what Briefy keeps for you |
 | `/budget [day] [usd]` | what was spent and the two spend limits · set the limit for planned work, or with `day` the day's |

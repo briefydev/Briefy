@@ -34,7 +34,7 @@ export const browseRefusal = (c: Pick<Capability, 'id' | 'hostsTools' | 'roomOnl
   return c.hostsTools === true || c.id === 'codex' || c.id === 'codex-native' ? null : `cannot browse in ${c.id}: its tool loop cannot receive screenshots and answer drive continuations; use a worker CLI with those tools`;
 };
 
-type ChatDeps = { readonly repo: string; readonly store: Store; readonly effort?: () => Effort };
+type ChatDeps = { readonly repo: string; readonly store: Store; readonly effort?: () => Effort | null };
 const chatStopped = (turn: ChatTurn): boolean => turn.signal?.aborted === true;
 const stopLine = 'the originating turn stopped';
 
@@ -45,8 +45,9 @@ const chatPick = (o: BrowseWorkers, id: string): Placement | undefined =>
     return adapter !== undefined && browseRefusal(adapter.capability) === null;
   });
 
-const tuneChat = async (d: ChatDeps, turn: ChatTurn, lease: Leased): Promise<void> => {
-  if (d.effort !== undefined) await lease.worker.tune?.({ effort: legEffort(d.effort(), { role: 'worker', mode: 'browse', line: turn.line ?? '', model: lease.model }) });
+const tuneChat = async (d: ChatDeps, lease: Leased): Promise<void> => {
+  const chosen = d.effort?.() ?? null;
+  if (chosen !== null) await lease.worker.tune?.({ effort: legEffort(chosen, lease.model) });
 };
 
 /** Book worker usage against the chat; native supervision retains its separate request evidence. */
@@ -55,7 +56,7 @@ const chatTurn = (d: ChatDeps, turn: ChatTurn, lease: Leased, nativeRequest?: Na
   const options = nativeRequest === undefined ? undefined : { nativeRequest };
   return async (input) => {
     const ran = await tryCatch(async () => {
-      await tuneChat(d, turn, lease);
+      await tuneChat(d, lease);
       for await (const event of lease.worker.send(input, turn.signal, undefined, options)) {
         if (event.type === 'error') return err(event.message);
         if (event.type === 'tool') tools += 1;

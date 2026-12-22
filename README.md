@@ -104,8 +104,8 @@ want first. [The guide](docs/guide.md#uninstall) covers `briefy lid off`, the br
    until it lands: a repository with none has no gate, and the task says so. Code that no declared check ran on goes
    back to the agent once, asking it to declare the check that does.
 5. **Review.** Another model reads the diff. A must-fix that comes with a check Briefy can run goes back to
-   the worker once; Briefy runs the check again, and what is still red is a note on the work. A change sized trivial
-   gets no review, and a model family with only one model reviews itself.
+   the worker once; Briefy runs the check again, and what is still red is a note on the work. The reviewer is never the
+   model that wrote the work, except that a model family with only one model reviews itself.
 6. **Land.** A goal finishes on its tasks' own checks and its branch's, and lands as one branch: by Briefy on
    full-auto, or by your `/merge` or `/pr`.
 

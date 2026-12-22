@@ -25,14 +25,11 @@ export type RawSpec = {
   readonly open: () => Provider;
 };
 
-/** Byte-identical across turns and workers (R1): the model's cache sees the same prefix every time. Every mode shares
- *  it, so it names no checks of its own: the brief's rule says which (`brief.ts` ONCE_RULE, REVIEW_RULE), and the
- *  verifier is the one full pass (owner, 2026-10-20). */
-const PREFIX = [
-  'You are a coding worker inside a git worktree that is yours alone. Work only with the tools you are given; every path is relative to the worktree.',
-  'Read before you edit. Keep changes small and committed on the current branch. Run only the checks your brief allows: Briefy’s verifier is the one full pass.',
-].join('\n');
-const REPORT_RULE = 'When the task is done, or when you have done a coherent chunk of a large task, call `report` exactly once with kind "report" or kind "checkpoint". Never answer in prose instead of calling `report`.';
+/** Byte-identical across turns and workers (R1): the model's cache sees the same prefix every time. This loop is the
+ *  worker's whole harness, so it says where the worker is and how it hands back; how to work is the brief's and the
+ *  project's own rules'. */
+const PREFIX = 'You are a coding worker inside a git worktree that is yours alone. Work only with the tools you are given; every path is relative to the worktree.';
+const REPORT_RULE = 'When the task is done, or you have to stop before it is, call `report` exactly once with kind "report" or kind "checkpoint". Never answer in prose instead of calling `report`.';
 /** A round that called nothing and handed nothing back is told this once; a second in a row ends the leg, its words in
  *  prose taken as the report (`proseReport`), or with `NO_REPORT_ERROR` where it said none. No count of rounds ends a
  *  leg, as none ends a plain agent's: each request is held to its task's money room before it is sent (`heldRound`). */

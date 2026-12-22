@@ -1,9 +1,7 @@
-// The worker model: `auto` runs a worker on your own model and a review on the middle line; an explicit pick wins.
+// The worker model: `auto` names no line, so a worker runs on your own model; an explicit pick wins.
 // Vendor names stay out (R18): made-up models whose lines end in the words the setting knows.
 import { describe, expect, it } from 'vitest';
-import { asWorkerModel, DEFAULT_WORKER_MODEL, lineWanted, newestOfLine, workerModelOf, type Work } from './worker-model.js';
-
-const work = (o: Partial<Work> = {}): Work => ({ role: 'worker', ...o });
+import { asWorkerModel, DEFAULT_WORKER_MODEL, lineWanted, newestOfLine, workerModelOf } from './worker-model.js';
 
 describe('the worker model word', () => {
   it('reads the four words it knows, in any case, and refuses everything else', () => {
@@ -24,15 +22,16 @@ describe('the worker model word', () => {
 });
 
 describe('what auto picks', () => {
-  it('puts a worker on your own model, with no guess at the task’s size, and a review on sonnet', () => {
-    expect(lineWanted('auto', work())).toBeNull();
-    expect(lineWanted('auto', work({ role: 'reviewer' }))).toEqual({ line: 'sonnet', why: 'auto: a review reads, so it runs on sonnet' });
+  // A review on a line by its role put it on one named model whatever you ran: the reviewer is another model than the
+  // writer's (`roles.ts independent`), and nothing here names one.
+  it('names no line for any role: a worker runs your own model, and the role table keeps a review off it', () => {
+    expect(lineWanted('auto')).toBeNull();
   });
 
-  it('gives way to an explicit pick, whatever the role', () => {
-    expect(lineWanted('sonnet', work())).toEqual({ line: 'sonnet', why: 'sonnet: your worker model' });
-    expect(lineWanted('haiku', work())).toEqual({ line: 'haiku', why: 'haiku: your worker model' });
-    expect(lineWanted('opus', work({ role: 'reviewer' }))?.line).toBe('opus');
+  it('gives way to an explicit pick', () => {
+    expect(lineWanted('sonnet')).toEqual({ line: 'sonnet', why: 'sonnet: your worker model' });
+    expect(lineWanted('haiku')).toEqual({ line: 'haiku', why: 'haiku: your worker model' });
+    expect(lineWanted('opus')?.line).toBe('opus');
   });
 });
 
