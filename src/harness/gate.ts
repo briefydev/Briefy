@@ -132,9 +132,8 @@ const rankOf = (store: Store, taskId: string, asked?: Rank): Rank => {
   return asked === 'review' || row.reviewOf !== null || isFixLine(row.brief) ? 'review' : 'build';
 };
 
-/** The command that lifts the day's ceiling (`/budget day`): a whole dollar past what holds the day — what it already
- *  spent (`spend.ts dayHeld`), or that with every claim not yet settled and the one asked (`spend-reservations.ts
- *  reserveDayTokens`) — so keeping it lets the held task on. */
+/** The command that lifts the day's ceiling (`/budget day`): a whole dollar past what holds the day, its unsettled
+ *  claims and the one asked among it (`spend.ts dayHeld`, `spend-reservations.ts`), so keeping it lets the task on. */
 const dayRule = (needUsd: number): string => `/budget day ${String(Math.floor(needUsd) + 1)}`;
 
 /** What holds a task of a goal the owner paused (S197), or '': read at the take, so one launched or resumed while its
@@ -258,7 +257,9 @@ export const createGate = (o: GateOptions): Gate => {
     return read.value.over === '' ? '' : parkedByDay(task, read.value.over, read.value.needUsd);
   };
   const overToday = (task: AssignTask): string => { const placed = o.assign.rank(task); return todayFor(task, placed.some((p) => p.billed === true) ? undefined : placed.map((p) => p.adapter)); };
-  const parkedByDay = (task: AssignTask, over: string, needUsd: number): string => {
+  const parkedByDay = (task: AssignTask, over: string, needUsd: number | undefined): string => {
+      // A refusal that is not the day's (a call still open) is said as it is: no ceiling, and no day passing, lifts it.
+      if (needUsd === undefined) return over;
       const lift = dayRule(needUsd);
       o.bus.emit({ type: 'supervisor.decided', taskId: task.taskId, what: pastTheDay(over), outcome: 'parked', rule: '', lift, until: 0, routine: false });
       return heldByTheDay(over, lift);
@@ -276,8 +277,7 @@ export const createGate = (o: GateOptions): Gate => {
     const claim = dispatch.call === undefined ? reserveDayTokens(o.store, askOf(identity, dispatch), o.limits().dayUsd, Date.now()) : callFit(o.store, askOf(identity, dispatch), dispatch.call, { dayUsd: o.limits().dayUsd, now: Date.now() });
     if (!claim.ok) return allowanceUnavailable(claim.error);
     if (claim.value.id !== null) reserved.set(dispatch.dispatchId, identity);
-    // A refusal that is not the day's (a call still open) is said as it is: no ceiling, and no day passing, lifts it.
-    return claim.value.held === '' || claim.value.needUsd === undefined ? claim.value.held : parkedByDay(task, claim.value.held, claim.value.needUsd);
+    return claim.value.held === '' ? '' : parkedByDay(task, claim.value.held, claim.value.needUsd);
   };
   const settleSpend = (taskId: string, dispatch: SpendDispatch): void => {
     const identity = reserved.get(dispatch.dispatchId);

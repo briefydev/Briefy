@@ -81,12 +81,11 @@ const dayRoom = (store: Store, claims: Claims, at: Day): Room => {
   const others = lostTokens(store, [...claims.open.filter((row) => row.id !== claims.current?.id), ...claims.lost.filter((row) => row.at >= dayStart(at.now))].filter((row) => workerOnAKey(row.workerId))) + callsToday(store, at.now);
   return { room: dayTokens(at.dayUsd) - spent - others, holding: spent + others, over: `${String(spent)} tokens spent and ${String(others)} reserved by unresolved dispatches; nothing of the day's token limit on a key is left` };
 };
-/** A claim's answer: `held` '' where it was granted; `needUsd`, on a refusal by the day, the ceiling past which the day
- *  holds every open claim and this one too, so the lift offered lets the work on (`gate.ts dayRule`). */
+/** A claim's answer: `held` '' where it was granted; `needUsd` only where the day's room refused it, the ceiling past
+ *  which the day holds every open claim and this one too (`gate.ts dayRule`). Any other refusal no ceiling lifts. */
 type Claimed<Id> = { readonly held: string; readonly id: Id; readonly needUsd?: number };
-/** A refused claim. `needUsd` is set only where the day's room refused it: any other refusal is not the day's, and no
- *  ceiling lifts it. */
-const refused = (held: string, needUsd: number | undefined): Claimed<null> => (needUsd === undefined ? { held, id: null } : { held, id: null, needUsd });
+const answered = <Id>(saved: Result<SpendReservation | string, Error>, needUsd: number | undefined, id: (claim: SpendReservation) => Id): Result<Claimed<Id | null>, Error> =>
+  !saved.ok ? saved : ok(typeof saved.value !== 'string' ? { held: '', id: id(saved.value) } : needUsd === undefined ? { held: saved.value, id: null } : { held: saved.value, id: null, needUsd });
 
 /** Every unresolved claim stays in the balance, irrespective of its age. Exact source receipts alone credit it. A claim
  *  closed as unknown stays in the day it was made. */
@@ -104,7 +103,7 @@ export const reserveDayTokens = (store: Store, ask: Ask, dayUsd: number, now: nu
     needUsd = dayUsdOf(day.holding + 1);
     return day.over;
   });
-  return saved.ok ? ok(typeof saved.value === 'string' ? refused(saved.value, needUsd) : { held: '', id: saved.value.id }) : saved;
+  return answered(saved, needUsd, (claim) => claim.id);
 };
 
 /** **One call of a running leg, on a route that bounds each call** (`workers/raw.ts`): `call`, its most input and output,
@@ -118,7 +117,7 @@ export const callFit = (store: Store, ask: Ask, call: number, at: Day): Result<C
     needUsd = dayUsdOf(day.holding + call);
     return day.over;
   });
-  return saved.ok ? ok(typeof saved.value === 'string' ? refused(saved.value, needUsd) : { held: '', id: null }) : saved;
+  return answered(saved, needUsd, () => null);
 };
 
 /** **A ledger claim closes when its leg ends**: settled where the leg booked rows under its dispatch, each with its cache

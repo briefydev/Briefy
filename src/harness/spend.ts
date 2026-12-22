@@ -233,30 +233,14 @@ export const dayUsdOf = (tokens: number): number => (tokens * BUDGET.perDayUsd) 
 /** Everything this daemon has run today, against the two ceilings a day has: dollars where a vendor prices them, tokens
  *  where nothing does. `over`: '' while both hold; `needUsd`: what a ceiling must pass to let the work on.
  *
- *  **What each half bounds** (S115, the owner's day of 2026-10-15). The dollar half bounds money billed — a key, a
- *  metered endpoint, a plan's extra usage (`BUDGET.perDayUsd`, `core/budgets.ts`). The token half was written as
- *  the ceiling "where nothing is billed" (M17 E6), scaled by the day's dollar limit so raising it raised both.
- *  Read together over every row, that put a dollar limit on work that costs no dollars: with every role moved to a
- *  plan the key spent $1.00 in four hours, yet the day held each new worker — first on $182 of the key's spend
- *  from before the move, against $50, then at 18:20 on 32252k plan tokens against the 32000k a $200 limit scaled to
- *  — and the owner raised a spend limit to run free work.
+ *  The dollar half bounds money billed: a key, a metered endpoint, a plan's extra usage (`BUDGET.perDayUsd`). The token
+ *  half bounds only the rows on a key no price is known for, which book `$0` (`providers/index.ts spentOn`). `plan`,
+ *  the adapters a spawn on no key could land on, reads the day as that work's own: the dollars its own workers billed,
+ *  and no token line, since a plan's tokens are bounded by its own window (`quota.ts`). Read over every row, free plan
+ *  tokens would hold work that costs no dollar.
  *
- *  So `plan`, the adapters a spawn on no key could land on, reads the day as that work's own: the dollars its own
- *  workers billed (a plan's extra usage — nothing, on a plan inside its window), and no token line. A plan's tokens
- *  are bounded by the plan's own window alone (`quota.ts`, the gate's `waitOutQuota`). Work that can bill a
- *  key meets its dollars exactly as before, over every row, and the token line over the rows on a key that no price is known for: an
- *  unpriced key model books `$0` (`providers/index.ts spentOn`), and the token line is the only one that ever reaches
- *  it. Summed over every row, a day of free plan tokens held the first task a role then pointed at a key put up (R20
- *  review of S115): the dollar rule's line, filled by work that cost no dollar.
- *
- *  **The day is the daemon's, deliberately across every repo.** `forRepo` does not scope `usage`, and here that
- *  is the right reading rather than the defect it is on `/cost` (§25.26 row 10): "everything this daemon runs in
- *  a day" is one number for the machine, and a ceiling that reset itself per repo would be six ceilings.
- *
- *  **One owner** (R7): the spawn gate asks this before every worker starts (`harness/gate.ts`), and that is
- *  every task there is — a goal's tasks are filed through the same runner, so they meet it too. The gate is the
- *  only caller, which is the point: two readings of what a day costs is how they come to disagree. Until now
- *  nothing asked it at all — `BUDGET.perDayUsd` appeared nowhere outside its own definition (§25.26 row 10). */
+ *  The day is the daemon's, across every repo: a ceiling that reset itself per repo would be one per repo. The spawn
+ *  gate is the only caller (`harness/gate.ts`), so there is one reading of what a day costs. */
 export const dayHeld = (store: Store, dayUsd: number, now: number, plan?: readonly string[]): Result<{ readonly over: string; readonly needUsd: number }, Error> => {
   const rows = store.usage({ since: dayStart(now) });
   if (!rows.ok) return rows;
