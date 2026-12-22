@@ -4,8 +4,8 @@ import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { accountingParent } from './accounting-parent.js';
 import { invocationProvider } from './invocation-stream.js';
 import { carriedTurn } from './front-input.js';
-import { FRONT, RAW } from '../core/budgets.js';
-import { outputRoom } from '../providers/models.js';
+import { FRONT } from '../core/budgets.js';
+import { roundRoom } from '../providers/models.js';
 import { cancellationSignal, createCancellation, onAbort } from '../core/abort.js';
 import type { Stamped, TurnKind } from '../core/events.js';
 import { err, tryCatch, type Result } from '../core/result.js';
@@ -268,8 +268,8 @@ const shared = (s: Session, { turnId, kind, input, from, content, images, signal
     model: s.candidate.model,
     prefix: s.prefix,
     tools: s.specs,
-    // The model's own output room, as a plain agent has it: no cap of Briefy's cuts an answer or a call's input.
-    maxOutputTokens: outputRoom(s.candidate.model) ?? RAW.maxOutputTokens,
+    // The model's own output room, as a plain agent has it, or what its server says one answer may hold.
+    maxOutputTokens: roundRoom(s.candidate.model, s.provider),
     effort: effortOf(s),
   },
   dispatcher: s.dispatcher,

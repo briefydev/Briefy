@@ -180,6 +180,10 @@ export type Provider = {
    *  room to, `roomToReason`): what a call held to its room reserves before it is sent (`workers/raw.ts mostOf`) reads it
    *  here, so the two cannot differ. Absent on a path that sends the cap asked, or none. */
   readonly outputCap?: (req: ChatRequest) => number;
+  /** **A model server on this machine** (`LocalServer`): where it sends, so conversations on one of its models take
+   *  turns (`model-turns.ts`), and the window it last said it runs a model at, which is the most one answer there may
+   *  write (`models.ts roundRoom`). Absent on a vendor's API and an endpoint of the developer's own. */
+  readonly local?: LocalServer & { readonly server: string };
   stream(req: ChatRequest, signal?: AbortSignal): AsyncIterable<StreamEvent>;
   /** **The effort dial reaches the chat** (2026-09-25): a path whose session is fixed at creation takes a new level
    *  mid-session here. A path that is sent the effort on every request needs none of this and leaves it out. */
@@ -199,6 +203,11 @@ export type Provider = {
   readonly speaks?: (listener: (words: string) => void) => void;
   close(): Promise<void>;
 };
+
+/** What a model server on this machine says of a model it serves: the window it runs it at, asked once an answer is
+ *  in; the last one it said, read without asking (null until it has said one); and the name it lists the model by, so
+ *  two names it reads as one model are one. */
+export type LocalServer = { readonly window: (model: string) => Promise<number | null>; readonly said: (model: string) => number | null; readonly named: (model: string) => string };
 
 /** **Why a path whose tools are fixed when it opens cannot take this request as asked**, or null when it can
  *  (R20 pass 6, B7; 27.1 row 1.50). A session or a thread takes its tools at creation, so a request can neither

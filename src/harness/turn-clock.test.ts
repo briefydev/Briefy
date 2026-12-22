@@ -11,11 +11,12 @@ import { expectNoTaskFailures } from './retry-fixture.js';
 // test's. Every worker below says its first word at once, so only a leg that waits on purpose ever meets it.
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Stamped } from '../core/events.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
 import { err, ok } from '../core/result.js';
 import { createSemaphore } from '../core/semaphore.js';
+import { WAITS_FOR_MODEL } from '../providers/model-turns.js';
 import { mustBoot, NO_AUTH, rowOf, toolEvent } from '../evals/kit.js';
 import { SCRIPTED } from '../evals/scripted.js';
 import type { AdapterId, Worker, WorkerAdapter, WorkerEvent } from '../workers/adapter.js';
@@ -48,11 +49,11 @@ const READ = { type: 'tool', id: 'read-a', name: 'Read', input: { file_path: 'a.
 const waitForAbort = (signal?: AbortSignal): Promise<unknown> => new Promise((resolve) => { signal?.addEventListener('abort', resolve, { once: true }); });
 
 /** A scripted worker whose every turn is `send`, in the worktree at `cwd`, on the session `id`. */
-const adapterOf = (send: (input: string, signal?: AbortSignal, cwd?: string, id?: string) => AsyncGenerator<WorkerEvent>): WorkerAdapter => {
+const adapterOf = (send: (input: string, signal?: AbortSignal, cwd?: string, id?: string) => AsyncGenerator<WorkerEvent>, more: Pick<Worker, 'waitsTurn'> = {}): WorkerAdapter => {
   const nothing = (): Promise<void> => Promise.resolve();
   return { capability: SCRIPTED, spawn: (o) => {
     const stop = new AbortController();
-    return { id: o.workerId, capability: SCRIPTED, send: (input, signal) => send(input, signal === undefined ? stop.signal : AbortSignal.any([signal, stop.signal]), o.cwd, o.workerId), interrupt: () => { stop.abort(); return Promise.resolve(); }, close: nothing };
+    return { id: o.workerId, capability: SCRIPTED, send: (input, signal) => send(input, signal === undefined ? stop.signal : AbortSignal.any([signal, stop.signal]), o.cwd, o.workerId), interrupt: () => { stop.abort(); return Promise.resolve(); }, close: nothing, ...more };
   } };
 };
 
@@ -359,6 +360,28 @@ describe('a turn past its clock', () => {
     expect(await stopped(s)).not.toContain('timed out');
     // Its words promise nothing: they are the task's only where no checkpoint carried it on (#173).
     expect(ranLong(900_000)).toBe('the turn ran past its 15-minute limit and stopped there — what it changed is still in its worktree');
+  }, 60_000);
+
+  // A leg waiting its turn on a local model another conversation holds is not silent: it was cut at the turn limit.
+  it('leaves a leg waiting its turn on the model beyond the turn limit, and it goes on in the same session', async () => {
+    const sessions: string[] = [];
+    const turn = Promise.withResolvers<undefined>();
+    let waiting = true;
+    const s = await started(adapterOf(async function* send(_input, _signal, _cwd, id) {
+      sessions.push(id ?? '');
+      yield { type: 'retry', attempt: null, of: null, inMs: null, reason: WAITS_FOR_MODEL };
+      await turn.promise;
+      waiting = false;
+      yield READ;
+      yield { type: 'output', output: emptyReport({ summary: 'after its turn' }) };
+    }, { waitsTurn: () => waiting }), { turnMs: TURN_MS }, 'investigate');
+    onTestFinished(async () => { turn.resolve(undefined); s.b.tasks.kill('7'); await s.b.stop(); });
+    expect(await until(() => sessions.length > 0, WAIT_MS)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, TURN_MS * 2));
+    expect([sessions.length, s.failed]).toEqual([1, []]);
+    turn.resolve(undefined);
+    const outcome = await s.running;
+    expect([outcome.ok && outcome.value.summary, sessions.length]).toEqual(['after its turn', 1]);
   }, 60_000);
 
   // A completed tool no longer holds the clock; a silent vendor is replaced from the checkout.

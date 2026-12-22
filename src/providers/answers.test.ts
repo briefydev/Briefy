@@ -32,15 +32,23 @@ describe('a picked model asked one word (prove before ready, 2026-12-11)', () =>
     expect(await answers(row('none:offline', []).c)).toEqual(err('no model is signed in'));
   });
 
-  // A local model still loading when the pick's clock ran out had its load aborted, and the chat's first turn loaded it again.
-  it('says a slow row did not answer in time, and lets its question run on to the word, unaborted, closing it after', async () => {
+  // A local model still loading when the pick's clock ran out had its load aborted, and the chat's first turn loaded it
+  // again; then the pick said it had not answered and never said it again when it did.
+  it('says a slow row has not answered yet, lets its question run on to the word, unaborted, and says the word when it comes', async () => {
     let word = (): void => undefined;
+    const late: string[] = [];
     const r = row('ollama:m', [{ type: 'delta', text: 'ok' }], new Promise<void>((resolve) => { word = resolve; }));
-    expect(await answers(r.c, 1)).toEqual(err('no answer in 1 ms'));
-    expect([r.signals.length, r.signals[0]?.aborted, r.closed()]).toEqual([1, false, 0]);
+    expect(await answers(r.c, 1, { late: (said) => late.push(said) })).toEqual(err('no answer yet in 1 s; it is still asked, and its answer is said when it comes'));
+    expect([r.signals.length, r.signals[0]?.aborted, r.closed(), late]).toEqual([1, false, 0, []]);
     word();
     await vi.waitFor(() => { expect(r.closed()).toBe(1); });
-    expect(r.signals[0]?.aborted).toBe(false);
+    expect([r.signals[0]?.aborted, late]).toEqual([false, [expect.stringMatching(/^answered, after \d+ s$/u)]]);
+  });
+
+  it('says nothing late of a row that answered inside its clock', async () => {
+    const late: string[] = [];
+    expect((await answers(row('ollama:m', [{ type: 'delta', text: 'ok' }]).c, 60_000, { late: (said) => late.push(said) })).ok).toBe(true);
+    expect(late).toEqual([]);
   });
 
   it('asks the installed CLI through its print door, by the model it was picked on', async () => {

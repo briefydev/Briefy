@@ -193,6 +193,7 @@ describe('a codex call on the SDK path, as it runs', () => {
 });
 
 describe('what codex finished with', () => {
+  const HANDOFF = 'Here is the handoff:\n{"kind":"checkpoint","goal":"finish retries","remaining":["check uploads"]}';
   it.each(['claude-code', 'codex', 'codex-native'])('%s applies a report context at its final message', async (source) => {
     const context: ReportContext = { brief: 'current.signed' };
     const cases = [
@@ -208,7 +209,8 @@ describe('what codex finished with', () => {
       { result: '{"summary":', report: context, expected: NO_REPORT_ERROR },
       { result: '', report: context, expected: NO_REPORT_ERROR },
       { result: 'Stopped with checks remaining.', report: { ...context, checkpoint: true }, expected: NO_REPORT_ERROR },
-      { result: 'Here is the handoff:\n{"kind":"checkpoint","goal":"finish retries","remaining":["check uploads"]}', report: { ...context, checkpoint: true }, expected: { type: 'output', source: 'final-message', output: { kind: 'checkpoint', remaining: ['check uploads'] } } },
+      // A checkpoint after a sentence is structured output wherever it starts, read with or without the context.
+      { result: HANDOFF, report: { ...context, checkpoint: true }, expected: { type: 'output', output: { kind: 'checkpoint', remaining: ['check uploads'] } } },
       { result: 'Added retry handling.', report: undefined, expected: NO_REPORT_ERROR },
     ];
     for (const { result, report, expected, failure, warning } of cases) {
@@ -217,7 +219,7 @@ describe('what codex finished with', () => {
       expect(events.at(-1), result).toMatchObject(expected);
       if (warning !== undefined && source === 'codex') expect(events).toContainEqual({ type: 'error', message: warning });
       if (failure !== undefined) expect(events.filter((event) => event.type === 'output'), failure).toEqual([]);
-      if (result === REPORT) expect(events.at(-1)).not.toHaveProperty('source');
+      if (result === REPORT || result === HANDOFF) expect(events.at(-1)).not.toHaveProperty('source');
     }
   });
 

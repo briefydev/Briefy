@@ -1,6 +1,6 @@
 // A worker's durable output: reports and checkpoints.
 import { z } from 'zod';
-import { objectIn, parsed as parseJson } from '../core/json.js';
+import { objectsIn, parsed as parseJson } from '../core/json.js';
 import { isObject, strictJsonSchema, toJsonSchema } from '../core/schema.js';
 import { clipWords } from '../ui/paint/lay.js';
 import { keptWithCommits, workLeft } from './committed.js';
@@ -306,16 +306,18 @@ export const reportRefused = (error: string | null): boolean =>
 /** Words that answer, as opposed to a structured report that failed its schema. */
 const isProse = (text: string): boolean => text !== '' && text !== 'null' && !['{', '[', '```'].some((start) => text.startsWith(start));
 
-const finalSource = (raw: unknown, context: ReportContext | undefined): unknown => {
-  if (typeof raw !== 'string') return raw;
+/** **What a final message may hold, in the order it is read**: the whole of it as JSON; else each object in it wherever
+ *  it starts — a report after "Here is my report:" was read as no report; else, where a report context lets a worker
+ *  finish in prose and it wrote no object at all, its words. */
+function* finalSources(raw: unknown, context: ReportContext | undefined): Generator {
+  if (typeof raw !== 'string') { yield raw; return; }
   const text = raw.trim();
   const json = parseJson(text);
-  if (json !== null) return json;
-  if (text.startsWith('```')) return objectIn(text);
-  if (context === undefined) return null;
-  if (context.checkpoint === true) return objectIn(text);
-  return isProse(text) ? { kind: 'report', summary: headlineOf(text), notes: text } : null;
-};
+  if (json !== null) { yield json; return; }
+  let found = false;
+  for (const value of objectsIn(text)) { found = true; yield value; }
+  if (!found && context !== undefined && context.checkpoint !== true && isProse(text)) yield { kind: 'report', summary: headlineOf(text), notes: text };
+}
 
 const answersContext = (source: Record<string, unknown>, context: ReportContext): boolean => {
   const brief = source['brief'];
@@ -323,8 +325,7 @@ const answersContext = (source: Record<string, unknown>, context: ReportContext)
   return typeof brief === 'string' && (brief.trim() === '' || brief.trim() === context.brief);
 };
 
-const contextualSource = (raw: unknown, context: ReportContext | undefined): unknown => {
-  const source = finalSource(raw, context);
+const contextualSource = (source: unknown, context: ReportContext | undefined): unknown => {
   if (context === undefined || !isObject(source)) return source;
   if (!answersContext(source, context)) return null;
   if (context.checkpoint === true && source['kind'] !== 'checkpoint') return null;
@@ -381,8 +382,8 @@ const required = (said: Record<string, unknown>, kind: WorkerOutput['kind']): { 
   return typeof said[field] === 'string' || alone ? { value: said, dropped: [] } : { value: { ...said, [field]: standIn }, dropped: [`${field}: left out`] };
 };
 
-/** Structured SDK output keeps its schema. Only a report context lets a worker finish with prose; no runner path supplies one since the lean loop was removed. */
-export const parseWorkerOutput = (raw: unknown, context?: ReportContext): WorkerOutput | null => {
+/** One source read against the schema: its output, or null where it does not fit. */
+const outputOf = (raw: unknown, context: ReportContext | undefined): WorkerOutput | null => {
   const source = withChecks(contextualSource(raw, context));
   const findingsValid = isObject(source) && Array.isArray(source['findings'])
     && source['findings'].every((item: unknown) => findingSchema.safeParse(item).success)
@@ -393,6 +394,15 @@ export const parseWorkerOutput = (raw: unknown, context?: ReportContext): Worker
   const said = required(defined(wire.data), wire.data.kind);
   const parsed = salvaged(workerOutputSchema, { ...said.value, ...(wire.data.kind === 'report' && !findingsValid ? { findingsSourceValid: false } : {}), ...unheldIn(source) });
   return parsed === null ? null : contextualOutput(noted(parsed.data, [...wire.dropped, ...said.dropped, ...parsed.dropped]), context);
+};
+/** Structured SDK output keeps its schema. Only a report context lets a worker finish with prose; no runner path supplies
+ *  one since the lean loop was removed. The first of a final message's sources that fits the schema is its output. */
+export const parseWorkerOutput = (raw: unknown, context?: ReportContext): WorkerOutput | null => {
+  for (const source of finalSources(raw, context)) {
+    const output = outputOf(source, context);
+    if (output !== null) return output;
+  }
+  return null;
 };
 
 // The worker owns its words; the daemon supplies the committed file list (`committed.ts`).

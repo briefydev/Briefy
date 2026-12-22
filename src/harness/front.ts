@@ -297,7 +297,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   };
   const requests = keptLines({ get store() { return o.store; }, get repo() { return o.repo; } }, frontRequestAnswer, frontRequestValue);
   const proved = async (c: Candidate): Promise<void> => {
-    const proof = await o.answers?.(c);
+    const proof = await o.answers?.(c, (said) => { if (session.candidate.id === c.id) o.bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: `${calledOf(c)} ${said}` }); });
     // The person may have moved on while it was asked: nothing is said of a row no longer picked.
     if (proof === undefined || proof.ok || session.candidate.id !== c.id) return;
     const logins = c.signIn === undefined ? {} : await cliLoginStatuses({ cli: cli.binary(), plan: planInstallation.binary(), acp: acp.binary });

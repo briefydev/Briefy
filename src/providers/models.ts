@@ -1,7 +1,8 @@
 // R23: vendor facts are dated options. Code reads this table; evals assert it; nobody hard-codes it.
 import { summarize } from '../core/stats.js';
 import { priceOf, type Vendor } from './prices.js';
-import type { Effort } from './types.js';
+import type { Effort, Provider } from './types.js';
+import { RAW } from '../core/budgets.js';
 export type ModelCapability = {
   readonly provider: Vendor;
   /** Prefixes shorter than this silently never cache — the counter, not this number, is the proof. */
@@ -177,6 +178,16 @@ export const outputRoom = (model: string): number | null => {
   const max = capabilityOf(model)?.maxOutput ?? null;
   return max === null ? null : Math.min(AGENTIC_OUTPUT, max);
 };
+
+/** **The room one round asks**: the table's (`outputRoom`), else what the model's server says one answer there may hold
+ *  (a local server's window), else Briefy's own small cap — said where an answer stops at it, and the model asked to go
+ *  on (`workers/raw.ts`, `harness/turn.ts`). A local model had 4,000 tokens a round, so a long file never fit one call. */
+export const roundRoom = (model: string, path: Pick<Provider, 'local'>): number => outputRoom(model) ?? path.local?.said(model) ?? RAW.maxOutputTokens;
+/** **An answer that stopped at its round's cap**: what the model is told, once, so it goes on, and what the person is told. */
+export const CAPPED = {
+  told: 'Your answer stopped at the output cap of one reply; what it was still writing, a call included, was not sent. Go on from where it stopped, and write a long file in parts.',
+  said: (cap: number): string => `the answer stopped at its ${cap.toLocaleString('en-US')}-token output cap; what it was still writing was not sent`,
+} as const;
 
 /** **A request that reasons keeps room to reason** (row 53): its cap, or the room the table gives its model where that is
  *  more. Both vendors count reasoning toward the cap — a judge's 8 tokens could end inside it — and a cap is a backstop

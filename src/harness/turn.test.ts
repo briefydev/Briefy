@@ -17,6 +17,8 @@ import { tryAgain, type Fault } from '../core/fault.js';
 import { ok } from '../core/result.js';
 import { FRONT, RAW } from '../core/budgets.js';
 import { MASKED } from '../workers/mask.js';
+import { WAITS_FOR_MODEL } from '../providers/model-turns.js';
+import { CAPPED } from '../providers/models.js';
 
 /** Round 1 calls `recall`, round 2 answers with the result — the shape of every tool-using chat turn. */
 const fakeProvider = (): Provider => {
@@ -342,6 +344,51 @@ describe('a reply said over several rounds', () => {
     const { result, events } = await asked(provider);
     expect(events.flatMap((e) => (e.type === 'turn.delta' ? [e.text] : []))).toEqual(['Reading it.', '\n\nFound', ' it.']);
     expect(result.ok ? result.value.text : result.error).toBe('Found it.');
+  });
+});
+
+// A local model's answer stopped at 4,000 tokens a round, silently, and the turn ended on half of it.
+describe('an answer that stops at its output cap', () => {
+  it('says each stop, and asks the model once a turn to go on from where it stopped', async () => {
+    const sent: ChatRequest[] = [];
+    const capped: StreamEvent = { type: 'done', usage: EMPTY_USAGE, finish: 'length', providerTtftMs: null };
+    const { result, events } = await asked(rounds([[{ type: 'delta', text: 'Part one, ' }, capped], [{ type: 'delta', text: 'part two, ' }, capped], [{ type: 'delta', text: 'never asked' }]], sent));
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.messages.slice(-2)).toEqual([{ role: 'assistant', content: 'Part one, ', toolCalls: [] }, { role: 'user', content: CAPPED.told }]);
+    expect(events.flatMap((e) => (e.type === 'turn.unmodeled' ? [[e.kind, e.text]] : []))).toEqual([['output cap', CAPPED.said(60)], ['output cap', CAPPED.said(60)]]);
+    expect(result.ok && result.value.text).toBe('part two, ');
+  });
+});
+
+// Two conversations on one local model took it in turns request by request, each pushing the other's prompt out of the cache.
+describe('conversations on one local model', () => {
+  it('take turns, the waiting one saying it waits for the model, and another model of the server goes at once', async () => {
+    let answer = (): void => undefined;
+    const heard = new Promise<void>((resolve) => { answer = resolve; });
+    const order: string[] = [];
+    const on = (who: string, wait?: Promise<void>): Provider => ({
+      id: 'openai', toolMode: 'dispatch', keepsHistory: false, close: () => Promise.resolve(), local: { server: 'http://127.0.0.1:11434/v1', window: () => Promise.resolve(null), said: () => null, named: (model) => model },
+      async *stream(): AsyncGenerator<StreamEvent> {
+        order.push(who);
+        await wait;
+        yield { type: 'delta', text: who };
+        yield { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: null };
+        order.push(`${who} done`);
+      },
+    });
+    const turnOn = async (provider: Provider, model: string): Promise<readonly Stamped[]> => {
+      const { bus, events, dispatcher } = stand();
+      await runTurn({ turnId: model, kind: 'chat', input: 'hi', provider, request: { model, prefix: '', tools: [], maxOutputTokens: 60, effort: 'none' }, history: [], dispatcher, bus });
+      return events;
+    };
+    const first = turnOn(on('first', heard), 'qwen3:8b');
+    await vi.waitFor(() => { expect(order).toEqual(['first']); });
+    const second = turnOn(on('second'), 'qwen3:8b');
+    await turnOn(on('other'), 'llama3:8b');
+    answer();
+    const [one, two] = await Promise.all([first, second]);
+    expect(order).toEqual(['first', 'other', 'other done', 'first done', 'second', 'second done']);
+    expect([one, two].map((events) => events.filter((e) => e.type === 'turn.doing').map((e) => e.text))).toEqual([[], [`qwen3:8b: ${WAITS_FOR_MODEL}`]]);
   });
 });
 

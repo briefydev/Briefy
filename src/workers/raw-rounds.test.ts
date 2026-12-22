@@ -2,13 +2,16 @@
 // rounds and told it "This is your last round here". Each request is still held to its task's money room before it is
 // sent. A round that calls nothing and hands nothing back is told once to carry on; a second in a row ends the leg, its
 // words in prose taken as the report, so its work is kept and checked.
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { RAW } from '../core/budgets.js';
+import { WAITS_FOR_MODEL } from '../providers/model-turns.js';
+import { CAPPED } from '../providers/models.js';
 import { standInProvider } from '../harness/request-fixture.js';
 import type { ChatRequest, StreamEvent, ToolCall } from '../providers/types.js';
 import type { WorkerEvent } from './adapter.js';
 import { commitAll, headSha, rawSpawn, tempDir, tempRepo, writeTree } from './fixture.js';
-import { rawAdapter } from './raw.js';
-import { emptyCheckpoint, NO_REPORT_ERROR, reportingEvents } from './report.js';
+import { rawAdapter, STOPPED_WAITING } from './raw.js';
+import { emptyCheckpoint, emptyReport, NO_REPORT_ERROR, reportingEvents } from './report.js';
 
 const USAGE = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
 const LISTS: ToolCall = { id: 'c1', name: 'list_files', input: {} };
@@ -91,4 +94,90 @@ it('says its route refused more usage when its API answered 429, and nothing of 
   for (const error of [{ type: 'error', message: 'expected status 429 but received 200' }, { type: 'error', message: '500 rate limit service is down', status: 500 }] as const) {
     expect(await failing(error)).toEqual([{ type: 'error', message: error.message }]);
   }
+});
+
+const LOCAL = 'http://127.0.0.1:11434/v1';
+const REPORTS: ToolCall = { id: 'r1', name: 'report', input: emptyReport({ summary: 'wrote it' }) };
+
+// A local model had 4,000 tokens a round whatever its server said, so a long file never fit one call, and the cut was silent.
+it('asks the window its local server says, and says a cap a round stopped at, then lets the model go on', async () => {
+  const sent: ChatRequest[] = [];
+  let window: number | null = null;
+  const provider = { ...standInProvider(async function* (request): AsyncGenerator<StreamEvent> {
+    const n = sent.push({ ...request, messages: [...request.messages] });
+    // The server says its window once an answer is in (`auth.ts ollamaWindow`).
+    window = 32_768;
+    yield await Promise.resolve<StreamEvent>(n === 1 ? { type: 'delta', text: 'Writing src/big.ts: ' } : { type: 'tool_call', call: REPORTS });
+    yield { type: 'done', usage: USAGE, finish: n === 1 ? 'length' : 'tool', providerTtftMs: null };
+  }), local: { server: LOCAL, window: () => Promise.resolve(window), said: () => window, named: (model: string) => model } };
+  const worker = rawAdapter({ id: 'raw-ollama', model: 'stand-in', window: 100_000, quota: 'plan', open: () => provider }).spawn(rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }));
+  const events: WorkerEvent[] = [];
+  for await (const e of worker.send('write a long file')) events.push(e);
+  expect(sent.map((r) => r.maxOutputTokens)).toEqual([RAW.maxOutputTokens, 32_768]);
+  expect(events.filter((e) => e.type === 'unmodeled')).toEqual([{ type: 'unmodeled', kind: 'output cap', text: CAPPED.said(RAW.maxOutputTokens) }]);
+  expect(sent[1]?.messages.at(-1)).toEqual({ role: 'user', content: CAPPED.told });
+  expect(events.at(-1)).toMatchObject({ type: 'output', output: { summary: 'wrote it' } });
+});
+
+/** A worker on a local server whose model answers once `heard` settles, saying `who` as its request goes. */
+const localWorker = async (o: { readonly who: string; readonly model: string; readonly order: string[]; readonly heard?: Promise<void> }) => {
+  const provider = { ...standInProvider(async function* (): AsyncGenerator<StreamEvent> {
+    o.order.push(o.who);
+    await o.heard;
+    yield { type: 'tool_call', call: REPORTS };
+    yield { type: 'done', usage: USAGE, finish: 'tool', providerTtftMs: null };
+  }), local: { server: LOCAL, window: () => Promise.resolve(null), said: () => null, named: (model: string) => model.includes(':') ? model : `${model}:latest` } };
+  return rawAdapter({ id: 'raw-ollama', model: o.model, window: 100_000, quota: 'plan', open: () => provider }).spawn(rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }));
+};
+const legEvents = async (worker: Awaited<ReturnType<typeof localWorker>>, signal?: AbortSignal): Promise<WorkerEvent[]> => {
+  const events: WorkerEvent[] = [];
+  for await (const e of worker.send('do a thing', signal)) events.push(e);
+  return events;
+};
+
+/** Three workers on one local server, the first holding its model until `answer` — the legs started after it ask next. */
+const holding = async (models: readonly [string, string, string]) => {
+  const turn = Promise.withResolvers<undefined>();
+  const order: string[] = [];
+  const [a, b, c] = await Promise.all([localWorker({ who: 'a', model: models[0], order, heard: turn.promise }), localWorker({ who: 'b', model: models[1], order }), localWorker({ who: 'c', model: models[2], order })]);
+  const first = legEvents(a);
+  await vi.waitFor(() => { expect(order).toEqual(['a']); });
+  return { b, c, order, first, answer: () => { turn.resolve(undefined); } };
+};
+
+// Two conversations on one local model took it in turns request by request, each pushing the other's prompt out of the cache.
+it('runs one leg at a time on a local model by the name its server reads, the waiting one saying so, another model at once', async () => {
+  const { b, c, order, first, answer } = await holding(['qwen3:latest', 'qwen3', 'llama3:8b']);
+  const [second, third] = [legEvents(b), legEvents(c)];
+  expect((await third).at(-1)).toMatchObject({ type: 'output' });
+  expect([order, b.waitsTurn?.()]).toEqual([['a', 'c'], true]);
+  answer();
+  const [one, two] = await Promise.all([first, second]);
+  expect([order, b.waitsTurn?.()]).toEqual([['a', 'c', 'b'], false]);
+  expect(two[0]).toEqual({ type: 'retry', attempt: null, of: null, inMs: null, reason: WAITS_FOR_MODEL });
+  expect([one, two].map((events) => [events.filter((e) => e.type === 'retry').length, events.at(-1)?.type])).toEqual([[0, 'output'], [1, 'output']]);
+});
+
+it('ends a leg stopped while it waits for the model without sending it, and the model goes on to the next', async () => {
+  const { b, c, order, first, answer } = await holding(['qwen3:8b', 'qwen3:8b', 'qwen3:8b']);
+  const stop = new AbortController();
+  const [stopped, next] = [legEvents(b, stop.signal), legEvents(c)];
+  await vi.waitFor(() => { expect(b.waitsTurn?.()).toBe(true); });
+  stop.abort();
+  expect(await stopped).toEqual([{ type: 'retry', attempt: null, of: null, inMs: null, reason: WAITS_FOR_MODEL }, { type: 'error', message: STOPPED_WAITING }]);
+  answer();
+  await Promise.all([first, next]);
+  expect(order).toEqual(['a', 'c']);
+});
+
+it('gives the model back when a leg waiting for it is closed, so the next leg still runs', async () => {
+  const { b, c, order, first, answer } = await holding(['qwen3:8b', 'qwen3:8b', 'qwen3:8b']);
+  const waiting = b.send('do a thing')[Symbol.asyncIterator]();
+  expect((await waiting.next()).value).toEqual({ type: 'retry', attempt: null, of: null, inMs: null, reason: WAITS_FOR_MODEL });
+  await waiting.return?.(undefined);
+  const next = legEvents(c);
+  answer();
+  expect((await next).at(-1)).toMatchObject({ type: 'output' });
+  await first;
+  expect(order).toEqual(['a', 'c']);
 });

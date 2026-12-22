@@ -44,7 +44,7 @@ describe('a local model whose window the chat does not fit', () => {
   const failed = async (prefix: string): Promise<StreamEvent | undefined> => {
     const stand = await standIn(() => eventStream([{ type: 'response.failed', response: { id: 'r1', model: 'qwen3:8b', output: [], error: { code: 'server_error', message: 'request (5000 tokens) exceeds the available context size (4096 tokens)' } } }]));
     const events: StreamEvent[] = [];
-    for await (const event of openaiProvider('test-key', `${stand.url}/v1`, () => Promise.resolve(4096)).stream({ model: 'qwen3:8b', prefix, messages: [{ role: 'user', content: 'hi' }], tools: [], toolChoice: 'auto', maxOutputTokens: 8, effort: 'none' })) events.push(event);
+    for await (const event of openaiProvider('test-key', `${stand.url}/v1`, { window: () => Promise.resolve(4096), said: () => 4096, named: (model) => model }).stream({ model: 'qwen3:8b', prefix, messages: [{ role: 'user', content: 'hi' }], tools: [], toolChoice: 'auto', maxOutputTokens: 8, effort: 'none' })) events.push(event);
     stand.close();
     return events.find((e) => e.type === 'error');
   };

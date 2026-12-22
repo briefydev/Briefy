@@ -1,7 +1,7 @@
 // The list of front candidates this machine can run right now (R22): keys and logins, never assumptions.
 import { anthropicProvider } from './anthropic.js';
 import { acpCandidates } from './acp.js';
-import { cachedOllamaModels, endpointsNow, keysOf, ollamaV1, ollamaWindow, type AuthStatus, type Endpoint } from './auth.js';
+import { cachedOllamaModels, endpointsNow, keysOf, ollamaServer, ollamaV1, type AuthStatus, type Endpoint } from './auth.js';
 import { wholeHarness } from './claude-own.js';
 import { claudeBinaryCandidates, claudeChatProvider } from './claude-chat.js';
 import type { FrontTools } from './mcp-rpc.js';
@@ -275,7 +275,7 @@ const unpriced = (id: string, model: string, mark: string, o: { readonly short: 
  *  not an emptied machine. */
 const localCandidates = (auth: AuthStatus): Candidate[] => {
   const live = cachedOllamaModels();
-  return (live.length === 0 ? auth.ollamaModels : live).map((model) => unpriced(`ollama:${model}`, model, LOCAL_MARK, { short: model, quota: 'local', open: () => openaiProvider(NO_KEY, ollamaV1(), ollamaWindow) }));
+  return (live.length === 0 ? auth.ollamaModels : live).map((model) => unpriced(`ollama:${model}`, model, LOCAL_MARK, { short: model, quota: 'local', open: () => openaiProvider(NO_KEY, ollamaV1(), ollamaServer) }));
 };
 
 /** Every model an endpoint of the developer's own last listed (`discover.ts`, through the catalog):

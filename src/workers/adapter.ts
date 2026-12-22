@@ -474,6 +474,9 @@ export type Worker = {
   readonly vendorWait?: () => { readonly model: string | null; readonly since: number } | null;
   /** Last startup step observed by this adapter; absence means diagnostics are unavailable. */
   readonly startup?: () => string | null;
+  /** The leg waits its turn on a local model another conversation holds (`providers/model-turns.ts`): it holds the
+   *  leg's clocks, as a card does, for a wait is not silence. */
+  readonly waitsTurn?: () => boolean;
   /** Native shutdown rejects if remote thread retirement cannot be confirmed. */
   close(): Promise<void>;
   /** The supervised native wrapper already drains this leg and propagates uncertain cleanup. */

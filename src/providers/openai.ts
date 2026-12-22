@@ -4,7 +4,7 @@ import type OpenAI from 'openai';
 import { ownNaming, writing, wrote, type Writing, type Wrote } from './calling.js';
 import { once, streamOn, type Step } from './stream.js';
 import { bareModel, capabilityOf, roomToReason, windowIn } from './models.js';
-import { EMPTY_USAGE, parseToolInput, type ReplayBlock, type ChatMessage, type ChatRequest, type Finish, type Image, type Provider, type StreamEvent, type ToolSpec, type Usage } from './types.js';
+import { EMPTY_USAGE, parseToolInput, type ReplayBlock, type ChatMessage, type ChatRequest, type Finish, type Image, type LocalServer, type Provider, type StreamEvent, type ToolSpec, type Usage } from './types.js';
 import { approxTokens } from '../core/tokens.js';
 import { CONTEXT_SETTING } from './local-window.js';
 import type { Fault } from '../core/fault.js';
@@ -138,10 +138,6 @@ async function* streamOpenai(client: () => Promise<Client>, req: ChatRequest, si
   yield* withCoverage(events, observed, (event) => (event.type === 'done' ? { usage: event.usageKnown === false ? null : event.usage, completeness: event.usageKnown === false ? 'unknown' as const : 'complete' as const, terminal: true } : event.usageObservation));
 }
 
-/** What a server says of the window it runs a model at, asked once its answer is in: Ollama says it at a door of
- *  its own (`auth.ts` `ollamaWindow`); the vendor's API says none. */
-type WindowOf = (model: string) => Promise<number | null>;
-
 /** A failed request larger than the window the server says it runs the model at: that, and the fix, in plain words. */
 const unfitted = (window: number | null, req: ChatRequest): Fault | null => {
   const asked = approxTokens(`${req.prefix}${JSON.stringify(req.messages)}${JSON.stringify(req.tools)}`);
@@ -151,7 +147,7 @@ const unfitted = (window: number | null, req: ChatRequest): Fault | null => {
 };
 
 /** The answer's reading with the window the server says, where it says one (task row 52), and a failure the window explains. */
-async function* windowed(events: AsyncIterable<StreamEvent>, windowOf: WindowOf, req: ChatRequest): AsyncGenerator<StreamEvent> {
+async function* windowed(events: AsyncIterable<StreamEvent>, windowOf: LocalServer['window'], req: ChatRequest): AsyncGenerator<StreamEvent> {
   for await (const ev of events) {
     if (ev.type === 'done' && ev.reading !== undefined) yield { ...ev, reading: { ...ev.reading, window: await windowOf(req.model) } };
     else if (ev.type === 'error' && ev.fault === undefined) {
@@ -162,16 +158,17 @@ async function* windowed(events: AsyncIterable<StreamEvent>, windowOf: WindowOf,
 }
 
 /** `baseURL` points the same client at any OpenAI-compatible server: Ollama's `/v1`, an endpoint of the
- *  developer's own, or the vendor's root — always given, never left to the environment. `windowOf`: where that
- *  server says the window it runs a model at. */
-export const openaiProvider = (apiKey: string, baseURL: string, windowOf?: WindowOf): Provider => {
+ *  developer's own, or the vendor's root — always given, never left to the environment. `local`: a server on this
+ *  machine, and what it says of the window it runs a model at (Ollama, `auth.ts ollamaServer`); the vendor's API says none. */
+export const openaiProvider = (apiKey: string, baseURL: string, local?: LocalServer): Provider => {
   const client = once(() => import('openai').then((m) => { const transport = globalThis.fetch; return { client: new m.default({ apiKey, baseURL, fetch: transport, maxRetries: SDK_RETRIES }), fetch: transport }; }));
   return {
     id: 'openai',
     toolMode: 'dispatch',
     keepsHistory: false,
     outputCap: room,
-    stream: (req, signal) => (windowOf === undefined ? streamOpenai(client, req, signal) : windowed(streamOpenai(client, req, signal), windowOf, req)),
+    ...(local === undefined ? {} : { local: { ...local, server: baseURL } }),
+    stream: (req, signal) => (local === undefined ? streamOpenai(client, req, signal) : windowed(streamOpenai(client, req, signal), local.window, req)),
     close: () => Promise.resolve(),
   };
 };

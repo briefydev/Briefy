@@ -380,6 +380,16 @@ describe('raw final message reporting', () => {
     expect(requests[1]?.messages.at(-1)).toEqual({ role: 'user', content: 'Continue with the tools, and call `report` when done.' });
     expect(events.at(-1)).toMatchObject({ type: 'output', output: { summary: 'Tool report' } });
   });
+  // A local model wrote its report as JSON after a sentence, and it was read as no report, then as prose.
+  it.each([
+    `Here is my report: ${JSON.stringify(emptyReport({ summary: 'Added retries' }))}`,
+    `I used {braces} in "a.ts". Report:\n\`\`\`json\n${JSON.stringify(emptyReport({ summary: 'Added retries', notes: 'kept "}" as is' }))}\n\`\`\`\nThat is all {.`,
+    `Example {"kind":"none"} first, then ${JSON.stringify(emptyReport({ summary: 'Added retries' }))} and {"kind":"report","summary":"a later one"}`,
+  ])('reads the first JSON report that fits wherever it starts in the final message: %s', async (text) => {
+    const { events, requests } = await runFinal(text, undefined);
+    expect(requests).toHaveLength(1);
+    expect(events.at(-1)).toMatchObject({ type: 'output', source: 'final-message', output: { kind: 'report', summary: 'Added retries' } });
+  });
   it.each(['', '{"summary":', JSON.stringify(emptyReport({ summary: 'Added retries', brief: 'wrong.signed' }))])('reports unusable final input under a report context to the caller: %s', async (text) => {
     const { events, requests } = await runFinal(text, { brief: 'current.signed' });
     expect(requests).toHaveLength(1);
