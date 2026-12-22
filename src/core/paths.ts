@@ -75,11 +75,13 @@ export const makeHome = async (home: string = HOME_DIR): Promise<void> => {
 
 /** **The one way Briefy writes a file it will read again.** Written beside its name, flushed to the disk, then renamed
  *  onto it: a reader, a crash or a full disk finds the old file or the new one, never half of one. Through a link, the
- *  file it names is the one replaced. `mode` null keeps the mode the file has, or the umask's for a new one. */
+ *  file it names is the one replaced. `mode` null keeps the mode the file has, or the umask's for a new one. A folder
+ *  that is not there yet is made, for the owner alone where the file is. */
 const replaced = async (file: string, data: string | Uint8Array, mode: number | null): Promise<void> => {
   const target = await realpath(file).catch(() => file);
   const temp = `${target}.${String(process.pid)}.${randomUUID()}.tmp`;
   const kept = mode ?? (await stat(target).then((s) => s.mode & MODE_BITS, () => null));
+  await mkdir(dirname(target), { recursive: true, ...(mode === null ? {} : { mode: OWNER_ONLY_DIR }) });
   try {
     await writeFile(temp, data, kept === null ? {} : { mode: kept });
     if (kept !== null) await chmod(temp, kept);

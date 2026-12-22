@@ -11,7 +11,7 @@
 // killed outright left its rows running and the next boot paused and went on with them (`restart.ts cutShort`, E58).
 // At a stop the runner says nothing more of any task, so the store is what that crash leaves, and the boot's one way
 // takes it up.
-import { mkdir, readFile, rm } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { EventBus } from '../core/events.js';
 import { paths, writeOwnerOnly } from '../core/paths.js';
@@ -26,7 +26,6 @@ import { moveTask, rowSaved } from './task-row.js';
 
 const savedReport = z.object({ report: reportSchema, request: z.string().min(1) });
 export type SavedReport = z.infer<typeof savedReport>;
-const PRIVATE_DIR = 0o700;
 const fileOf = (taskId: string, home: string): string => join(home, 'rechecks', `${taskId}.json`);
 
 /** The store and the bus the runner writes through, saying nothing more of a task once it is left. */
@@ -57,10 +56,7 @@ const leaveTask = async (o: { readonly store: Store; readonly bus: EventBus; rea
   // Keep the verifier's report before saying it can be recovered. A refused save leaves the row intact.
   if (checking !== undefined) {
     const file = fileOf(taskId, o.home ?? paths.home);
-    const kept = await tryCatch(async () => {
-      await mkdir(join(file, '..'), { recursive: true, mode: PRIVATE_DIR });
-      await writeOwnerOnly(file, JSON.stringify(checking));
-    });
+    const kept = await tryCatch(() => writeOwnerOnly(file, JSON.stringify(checking)));
     if (!rowSaved(o.bus, taskId, kept)) throw kept.error;
   }
   const saved = moveTask(o, { id: taskId, expectedState: current.state }, { state: 'paused', fromStates: ['queued', 'running', 'verifying', 'paused'], summary: pausedOutcome(why) }, { type: 'task.paused', why, lift: resumeLift(taskId) });

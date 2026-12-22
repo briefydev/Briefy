@@ -1,8 +1,8 @@
 // The single event stream (R16): every state change is one of these; TUI, ledger and evals only ever read it.
 // The zod schema is the source of the type, so the socket client parses events with the same definition (R7).
 import { z } from 'zod';
-import { exactEnum, unreadFrom, wireEnum, type Unknown } from './schema.js';
-export type { Unknown };
+import { exactEnum, isUnknown, rawOf, unreadFrom, wireEnum, type Unknown } from './schema.js';
+export { isUnknown, rawOf, type Unknown };
 import { MEMORY_KINDS, memoryKind as knownKind, provenance } from '../memory/kinds.js';
 
 /** A memory's kind as an event tells it: a newer build may know more kinds. */

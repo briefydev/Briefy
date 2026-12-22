@@ -1,14 +1,13 @@
 // A room's `/done` and the verdict it waits on (rooms P1b and P4, task rows 4 and 6): its checks run, another model
 // reads its work, and one ready card comes — or, for a room in a race, the verdict is held for the race to judge
 // (`room-race.ts`), and only the winner's card comes. Split from `rooms.ts` at the 300-line rule (R6).
-import type { EventBus } from '../core/events.js';
+import { isUnknown, rawOf, type EventBus, type Unknown } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { TaskRow } from '../memory/store.js';
 import type { Leased } from '../workers/pool.js';
 import type { RoomState } from '../workers/room-signals.js';
 import { roomDone, roomReady, type Checked, type DoneDeps, type Read } from './room-done.js';
 import { notReviewed, NOTHING_TO_READ, type Unread } from './review-size.js';
-import { isUnknown, rawOf, type Unknown } from '../core/schema.js';
 
 /** What a verdict needs of a room: its lease, whether it is open and at rest, what its CLI last claimed, and its
  *  checked `/done` that waits on the review. */

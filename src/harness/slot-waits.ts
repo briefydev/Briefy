@@ -5,9 +5,8 @@
 // is on a slot or on memory (a smaller footprint could run it); a repo's own cap, a hold by you, a vendor's window or
 // the tasks it builds on keep it from running whatever is free. An alert written before waits were typed, or waiting
 // work the semaphore counted with no alert in the log, is of unknown kind: said as that, never guessed.
-import type { Stamped } from '../core/events.js';
+import { isUnknown, type Stamped } from '../core/events.js';
 import type { Wait } from '../core/wait.js';
-import { isUnknown } from '../core/schema.js';
 
 /** What held one waiting task: its wait's kind, capacity told apart by what it waits on, or `unknown`. */
 export type Why = 'slot' | 'memory' | 'repo' | 'held' | 'quota' | 'dependency' | 'unknown';

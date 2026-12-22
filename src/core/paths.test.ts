@@ -116,6 +116,12 @@ describe('the home and its token files are the owner’s alone', () => {
     expect((await readdir(at('shared'))).toSorted()).toEqual(['made.txt', 'run.sh']);
   });
 
+  it('makes the folder a file is the first in, for the owner alone where the file is', async () => {
+    await writeOwnerOnly(at('fresh/deeper/state.json'), '{}');
+    await writeWhole(at('open/made.txt'), 'hi');
+    expect([await modeOf(at('fresh/deeper')), await readFile(at('fresh/deeper/state.json'), 'utf8'), await readFile(at('open/made.txt'), 'utf8')]).toEqual([0o700, '{}', 'hi']);
+  });
+
   it('leaves the file as it was, and nothing beside it, when the new one cannot be written', async () => {
     await mkdir(at('full'));
     await writeFile(at('full/state.json'), '{"kept":true}');
