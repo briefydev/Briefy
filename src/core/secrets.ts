@@ -9,6 +9,10 @@
 // key (bugs.md row 4). A count does not stop that happening — "43 files" reads the same whether or not one of
 // them is a key. Naming them does.
 
+import { constants } from 'node:fs';
+import { open, readlink } from 'node:fs/promises';
+import { tryCatch } from './result.js';
+
 /** `bulk` is not dangerous, it is just enormous: the directories that make a first commit take minutes and a
  *  repository unusable. Separate from `secret` because the card says a different sentence about each. */
 export type Risk = 'secret' | 'bulk';
@@ -58,3 +62,31 @@ const SECRET_HIDDEN = '[secret hidden]';
 /** `text` with every credential in it, by its format or as one of `held`, said as `[secret hidden]`; the words stay. */
 export const credentialsHidden = (text: string, held: readonly string[]): string =>
   held.reduce((said, key) => said.replaceAll(key, SECRET_HIDDEN), text).replace(new RegExp(CREDENTIAL, 'gu'), SECRET_HIDDEN);
+
+const PIECE = 65_536;
+/** Whether what git would commit at `path` holds one of `keys`: a link's own text, never what it points at; a plain
+ *  file read a piece at a time, each with the last piece's tail so a key across two is found; nothing else at all. */
+export const fileHolds = async (path: string, keys: readonly string[]): Promise<boolean> => {
+  if (keys.length === 0) return false;
+  const opened = await tryCatch(() => open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK));
+  if (!opened.ok) {
+    const link = await tryCatch(() => readlink(path));
+    return link.ok && keys.some((key) => link.value.includes(key));
+  }
+  const file = opened.value;
+  try {
+    if (!(await file.stat()).isFile()) return false;
+    const tail = Math.max(...keys.map((key) => Buffer.byteLength(key))) - 1;
+    const piece = Buffer.alloc(PIECE + tail);
+    for (let kept = 0; ;) {
+      const { bytesRead } = await file.read(piece, kept, PIECE, null);
+      if (bytesRead === 0) return false;
+      const seen = piece.subarray(0, kept + bytesRead);
+      if (keys.some((key) => seen.includes(key))) return true;
+      kept = Math.min(tail, seen.length);
+      piece.copyWithin(0, seen.length - kept, seen.length);
+    }
+  } finally {
+    await file.close();
+  }
+};
