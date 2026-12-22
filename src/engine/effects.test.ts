@@ -717,11 +717,14 @@ describe('the effects', () => {
   it('says older events are missing where the page is full, and not where it holds them all', async () => {
     const { s, answers, focus } = delayedTranscript();
     const words = (): string => s.state().paged?.flat().map((span) => span.text).join('') ?? '';
-    const page = (n: number): unknown => Array.from({ length: n }, (_, i) => asStamped({ type: 'turn.started', turnId: `t${String(i)}`, kind: 'chat', input: `line ${String(i)}` }, { seq: i + 1 }));
+    // Two lines said, then events that draw none: the screen keeps fewer lines than a page holds events.
+    const page = (n: number): unknown => Array.from({ length: n }, (_, i) => asStamped(i < 2 ? { type: 'turn.started', turnId: `t${String(i)}`, kind: 'chat', input: `line ${String(i)}` } : { type: 'wip.changed', taken: 0, waiting: 0, limit: 1 }, { seq: i + 1 }));
     focus('transcript');
     answers[0]?.(page(2000));
     await tick();
     expect(words()).toContain('earlier conversation not shown');
+    expect(words()).toContain('line 1');
+    expect(words()).not.toContain('line 0');
     focus('input');
     focus('transcript');
     answers[1]?.(page(1999));

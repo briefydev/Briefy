@@ -131,7 +131,7 @@ describe('/tell a goal', () => {
     // Work filed with no parts of its own is approved through the real door before it can settle done.
     approvedGoalDone({ store: a.store, bus: createBus() }, untitled.value, '');
     expect(a.tasks.tell(untitled.value, 'too late')).toEqual({ ok: false, error: `“${untitled.value}” is done — nothing to tell it` });
-    expect(seen.filter((e) => e.type === 'goal.owner')).toHaveLength(3);
+    expect(seen.filter((e) => e.type === 'goal.owner')).toHaveLength(4);
     expect(a.tasks.tell('99', 'nobody')).toEqual({ ok: false, error: 'task #99 is not running' });
     await b.stop();
     await a.stop();

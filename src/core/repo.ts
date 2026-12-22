@@ -22,16 +22,17 @@ export const GIT_ENV: Readonly<Record<string, string>> = { LC_ALL: 'C' };
 
 /** **A git step a stop kills, waited out**: `execFile` with a signal answers the moment it sends the kill, and a `git add`
  *  still dying wrote into the `.git` a stop had just taken back (`init-repo.ts takenBack`). This settles once git has
- *  exited, killed or not — or at once, where it never started. */
+ *  exited, killed or not — or at once, where it never started. Its exit, never its streams' close: one it started may hold
+ *  those open after it. */
 export const gitUntilExit = (folder: string, args: readonly string[], signal?: AbortSignal): Promise<Result<unknown, Error>> => new Promise((settle) => {
   let failed: Error | null = null;
-  let closed = false;
+  let exited = false;
   const git = execFile('git', ['-C', folder, ...args], signal === undefined ? {} : { signal }, (e) => {
-    if (e === null || closed || git.pid === undefined) settle(e === null ? ok(undefined) : err(e));
+    if (e === null || exited || git.pid === undefined) settle(e === null ? ok(undefined) : err(e));
     else failed = e;
   });
-  git.once('close', () => {
-    closed = true;
+  git.once('exit', () => {
+    exited = true;
     if (failed !== null) settle(err(failed));
   });
 });
