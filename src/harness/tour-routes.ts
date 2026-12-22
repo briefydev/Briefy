@@ -1,6 +1,5 @@
-// The first run's calls (task row 54): whether to offer the dry run and what this machine already has ready, then
-// the dry run's start, its end, and "no thanks". Answered by the daemon itself: the dry run is a repo of its own,
-// so no one attachment owns them.
+// The first run's calls: whether to offer the dry run and what is ready, then its start, its end and "no thanks".
+// The daemon answers them: the dry run is a repo of its own, so no one attachment owns them.
 import { homedir } from 'node:os';
 import type { Config } from '../core/config.js';
 import { placeSaid } from '../core/refuse-init.js';
@@ -9,7 +8,7 @@ import { ok, type Result } from '../core/result.js';
 import type { Store } from '../memory/store.js';
 import type { Billing } from '../providers/types.js';
 import { unchosenSaid } from '../providers/front.js';
-import { NO_INSTALLED_CHAT, SIGN_IN_SHORT } from '../providers/logins.js';
+import { SIGN_IN_SHORT } from '../providers/logins.js';
 import { detectJailBackend } from '../workers/jail.js';
 import type { Booted } from './booted.js';
 import { declaredChecks } from './checks.js';
@@ -32,13 +31,16 @@ export type TourDeps = {
 /** What the welcome card offers: the dry run, and what is already ready — or nothing, to anyone past their first run. */
 type Offered = { readonly offer: boolean; readonly found: readonly string[] };
 
+// The card's own short words, so it all fits an 80x24 pane; `briefy doctor` and the first task say them in full.
+const NO_CHAT_YET = 'no chat model yet — `briefy doctor` says the ways to add one; the dry run needs none';
+const NO_CHECKS_YET = 'no checks declared yet — /checks ci has your agent declare them';
+
 const BILLED: Readonly<Record<Billing, string>> = { plan: 'your plan sign-in', api: 'an API key', local: 'a local model' };
 
-/** **No chat model is not "nothing signed in"** (first-run walk, 2026-11-16): CLIs to choose a chat from; with no CLI
- *  ready on its own login, why there is no chat and the two ways on; or, before anything has booted, nothing at all. */
+/** No chat is not "nothing signed in": the CLIs to choose from, else that none is ready, or before boot nothing. */
 const noChatLine = (b: Seen | null, fronts: readonly string[]): string => {
   if (fronts.length > 0) return unchosenSaid(fronts);
-  return b !== null ? NO_INSTALLED_CHAT : `no model signed in yet — ${SIGN_IN_SHORT}; the dry run needs none`;
+  return b !== null ? NO_CHAT_YET : `no model signed in yet — ${SIGN_IN_SHORT}; the dry run needs none`;
 };
 
 const modelLine = (b: Seen | null): string => {
@@ -57,16 +59,14 @@ const NOT_YET = 'not a git repo yet — your first task offers to make it one';
 
 const checksLine = async (b: Seen | null): Promise<string> => {
   if (b === null) return NOT_YET;
-  // **A place no project lives says what happens there** (task row 104; the review of 2026-11-29): home, a disk, one of
-  // home's folders — work asked for there starts a project, so the card says so, never "open briefy somewhere else"; a
-  // synced folder is never offered, as the offer itself would say.
+  // Where no project lives (home, a disk, one of home's folders), the card says what the offer itself would say.
   if (b.repo === '') return placeSaid(b.folder, homedir()) ?? NOT_YET;
   const declared = await declaredChecks(b.folder, '');
+  if (declared.source === 'none') return NO_CHECKS_YET;
   return declared.checks.length === 0 ? declared.note : `checks: ${declared.checks.map((c) => c.name).join(' · ')}`;
 };
 
-/** A first run is one that has never been offered the card and has never run a task. An install with history —
- *  every install from before this card existed — is not shown it. */
+/** A first run has never been offered the card and never run a task: an install with history is not shown it. */
 const firstRun = (d: TourDeps): boolean => {
   const tasks = d.store.tasks();
   return d.config().onboarding.toured === '' && tasks.ok && tasks.value.length === 0;
