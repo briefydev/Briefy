@@ -11,22 +11,24 @@
 // through the git tool. The chat on the plan's own CLI runs its commands here too, the whole session on one caller,
 // through that CLI's command prefix (`harness/own-door.ts`, `workers/jail-prefix.ts`); the Codex chat on a token
 // Briefy holds runs its whole process here (`providers/codex-jail.ts`).
-import { lstat, mkdir, readdir } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { paths } from '../core/paths.js';
+import { mkdir, readdir } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { paths, toolHome } from '../core/paths.js';
 import { repoRoot } from '../core/repo.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { realOf, within } from '../harness/git-programs.js';
-import { configFiles, SHUT } from '../harness/git-shut.js';
+import { SHUT } from '../harness/git-shut.js';
 import { toolCaches } from '../harness/typed-reach.js';
 import { unguardedCodeHost } from '../workers/code-host-door.js';
 import { egressThrough } from '../workers/egress-link.js';
 import { onList, TUNNELS_PER_WORKER, type Egress, type EgressPolicy } from '../workers/egress.js';
 import { detectJailBackend, jailFor, ownLog, type JailBackend } from '../workers/jail.js';
+import { realFoldersAsync } from '../workers/jail-paths.js';
 import type { OwnSandbox, SandboxAlso } from '../providers/types.js';
-import { CONFIG_DIR, FOLDER_SERVERS, FOLDER_SETTINGS } from '../workers/own-config.js';
+import { CONFIG_DIR } from '../workers/own-config.js';
 import { gitIn } from '../workers/worktree.js';
+import { cliFiles, gitHeld } from './held-places.js';
 import type { ToolContext } from './types.js';
 
 /** A line's sandbox: the jail it runs in, what it is told past its own environment — the proxy and the door's trust —
@@ -82,21 +84,6 @@ const reposBelow = (folder: string, o: { readonly self: boolean }): string => `^
 /** Each linked worktree's pointer to its store and its own config, there or made later. */
 const worktreePointers = (common: string): string => `^${literally(common)}/worktrees/[^/]+/(commondir|config\\.worktree)$`;
 
-/** The git folder, the shared store, and the hooks folder git runs from, wherever the config points it: three paths
- *  git names from the repo's root, in one call. */
-const gitPlaces = async (root: string): Promise<Result<{ readonly gitdir: string; readonly common: string; readonly hooks: string }, string>> => {
-  const said = await gitIn(root, ['rev-parse', '--absolute-git-dir', '--git-common-dir', '--git-path', 'hooks']);
-  if (!said.ok) return err(said.error.message);
-  const [gitdir, common, hooks] = said.value.split('\n').map((line) => resolve(root, line.trim()));
-  return gitdir === undefined || common === undefined || hooks === undefined ? err(`git named no store: ${said.value}`) : ok({ gitdir, common, hooks });
-};
-
-/** Every config file the person's git reads here, and every file its includes name, there yet or not. */
-const configsOf = async (root: string): Promise<Result<readonly string[], string>> => {
-  const listed = await gitIn(root, ['config', '--list', '--show-origin', '-z'], { closed: SHUT });
-  return listed.ok ? ok(configFiles(listed.value, root)) : err(listed.error.message);
-};
-
 const GITLINK = '160000';
 /** Each submodule's `.git` in the work tree: the superproject's `status` runs git there, with the config it names.
  *  Needed on bubblewrap alone, which binds what is there: on seatbelt, a pattern holds every `.git` below the root. */
@@ -116,33 +103,26 @@ const submodulesOf = async (root: string, backend: JailBackend): Promise<Result<
  *  worktree's pointer. Bubblewrap binds only paths that are there, and a `commondir` made later points git at a store
  *  of the line's — so there the git store is read-only whole, and a commit goes through the git tool. */
 const repoPlaces = async (root: string, backend: JailBackend): Promise<Result<Places, string>> => {
-  const [git, configs, submodules] = await Promise.all([gitPlaces(root), configsOf(root), submodulesOf(root, backend)]);
+  const [git, submodules] = await Promise.all([gitHeld(root), submodulesOf(root, backend)]);
   if (!git.ok) return git;
-  if (!configs.ok) return configs;
   if (!submodules.ok) return submodules;
-  const { gitdir, common, hooks } = git.value;
-  const pointer = join(root, '.git'), at = await tryCatch(() => lstat(pointer));
-  const file = at.ok && !at.value.isDirectory();
-  const hookDirs = [...new Set([hooks, join(common, 'hooks')])];
+  const { gitdir, common, hooks, held } = git.value;
   const stores = [...new Set([gitdir, common])];
-  const own = [...configs.value, join(gitdir, 'config.worktree'), join(gitdir, 'commondir'), join(common, 'commondir'), join(common, 'modules'), ...submodules.value];
-  const guarded = [...hookDirs, ...own, ...(file ? [pointer] : [])];
-  if (backend !== 'seatbelt') return ok(placesIn(root, { guarded: [...guarded, ...stores], hooks: hookDirs, storeShut: STORE_SHUT }));
+  const guarded = [...held, ...submodules.value];
+  if (backend !== 'seatbelt') return ok(placesIn(root, { guarded: [...guarded, ...stores], hooks, storeShut: STORE_SHUT }));
   const [realRoot, realCommon] = await Promise.all([realOf(root), realOf(common)]);
-  return ok(placesIn(root, { stores, guarded, hooks: hookDirs, unwritten: [reposBelow(realRoot, { self: false }), worktreePointers(realCommon)] }));
+  return ok(placesIn(root, { stores, guarded, hooks, unwritten: [reposBelow(realRoot, { self: false }), worktreePointers(realCommon)] }));
 };
 
 /** **What the plan's own CLI runs from a folder** (`FOLDER_SETTINGS`, `FOLDER_SERVERS`): its settings' `env` and hooks,
  *  and the servers it names, each time it opens there — the chat's own session among them, whose `env` could name
  *  another command prefix, and which reaches a server on the web with headers filled from its own environment. Never a
- *  line's to write. Bubblewrap binds only what is there, so there the settings folder is held whole, by an empty
- *  read-only one where it is not there yet (`JailSpec.blanks`), and a servers file only where it is there. */
+ *  line's to write. The settings folder is held whole, its own path with it, there or not. Bubblewrap binds only what
+ *  is there, so there it is held by an empty read-only one where it is not there yet (`JailSpec.blanks`), and a servers
+ *  file only where it is there. */
 const cliSay = (folders: readonly string[], backend: JailBackend): { readonly guarded: readonly string[]; readonly blanks: readonly string[] } => {
   const at = [...new Set(folders)];
-  const servers = at.map((f) => join(f, FOLDER_SERVERS));
-  if (backend === 'seatbelt') return { guarded: [...at.flatMap((f) => FOLDER_SETTINGS.map((file) => join(f, file))), ...servers], blanks: [] };
-  const held = at.map((f) => join(f, CONFIG_DIR));
-  return { guarded: [...held, ...servers], blanks: held };
+  return { guarded: cliFiles(at), blanks: backend === 'seatbelt' ? [] : at.map((f) => join(f, CONFIG_DIR)) };
 };
 
 const HOME_SHUT = 'it holds your home, whose settings run programs as you';
@@ -205,8 +185,10 @@ export const chatSandbox = async (cwd: string, reach: Reach, given: SandboxAlso 
   const say = cliSay([cwd, root], backend.value);
   if (shut === null) await madeBefore(say.blanks);
   const caches = chatCaches();
+  // The tool home is opened only where it is there; named in `cache`, its tools build there as a worker's do.
+  await realFoldersAsync(paths.home, toolHome());
   const jail = jailFor({
-    backend: backend.value, chat: true, worktree: root, home: homedir(), vendor: also.vendor, pinned: also.vendor, denied: own.denied,
+    backend: backend.value, chat: true, worktree: root, home: homedir(), cache: tmpdir(), vendor: also.vendor, pinned: also.vendor, denied: own.denied,
     writable: [...stores, ...caches], guarded: [...guarded, ...say.guarded], blanks: [...hooks, ...say.blanks], reads: [...own.reads, ...also.reads], unwritten,
     ...(shut === null ? {} : { readOnly: { root, writable: caches.filter((cache) => within(cache, root)) } }),
     ...(also.programs.length === 0 ? {} : { shared: also.programs }),

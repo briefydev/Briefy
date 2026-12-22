@@ -5,11 +5,16 @@ import { lstat, open, readdir } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { log } from '../core/log.js';
 import { ok, tryCatch, type Result } from '../core/result.js';
-import { daemonGit, withEmptyStore } from './daemon-git.js';
+import { daemonGit, LISTING_BYTES, withEmptyStore, type Bounds } from './daemon-git.js';
 import { INSTALLED_FROM } from './deps.js';
 
-/** Everything git ignores, a folder it ignores whole named once with its `/`, an empty one not at all. */
-const LISTING: readonly string[] = ['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory', '--no-empty-directory'];
+/** What git ignores, a folder whose every entry it ignores named once with its `/`, an empty one not at all. It never
+ *  looks inside an untracked folder that also holds a file git does not ignore, so `MATCHED` reads those. */
+const FOLDED: readonly string[] = ['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory', '--no-empty-directory'];
+/** Every path git ignores, inside untracked folders too, a folder a rule ignores whole named once with its `/`. Status
+ *  also names untracked files, which are dropped on the process thread; it takes no lock a checkout's git could meet. */
+const MATCHED: readonly string[] = ['--no-optional-locks', 'status', '--porcelain', '-z', '--ignored=matching', '--untracked-files=all', '--no-renames', '--ignore-submodules=all'];
+const IGNORED_MARK = '!! ';
 /** How many files and folders a folder git ignores whole holds before it is bulk: recorded whole at the cut, and at
  *  the end not kept, and said. */
 export const BULK = 1_000;
@@ -23,17 +28,35 @@ export const bare = (rel: string): string => (isFolder(rel) ? rel.slice(0, -1) :
 
 /** Git over one checkout, answering paths from its root as git wrote them; `committed`, the `ls-files` flags that name
  *  what the checkout's commit holds. */
-export type Git = { readonly run: (args: readonly string[]) => Promise<Result<string, Error>>; readonly committed: readonly string[] };
-export const inCheckout = (path: string): Git => ({ run: (args) => daemonGit(path, args, { raw: true }), committed: ['--cached'] });
+export type Git = { readonly run: (args: readonly string[], bounds?: Bounds) => Promise<Result<string, Error>>; readonly committed: readonly string[] };
+export const inCheckout = (path: string): Git => ({ run: (args, bounds = {}) => daemonGit(path, args, { ...bounds, raw: true }), committed: ['--cached'] });
 
 /** **Git over a checkout whose own git is gone or refused** (`daemon-git.ts withEmptyStore`). Nothing is tracked in an
  *  empty store, so what the checkout holds that git does not ignore stands for its commit. */
 export const inEmptyStore = <T>(path: string, use: (git: Git) => Promise<Result<T, Error>>): Promise<Result<T, Error>> =>
   withEmptyStore(path, (run) => use({ run, committed: ['--others', '--exclude-standard'] }));
 
+const records = (out: string): readonly string[] => out.split('\0').filter((p) => p !== '');
+
+/** A folder listed with each path under it too: the folder alone is enough. */
+const topmost = (listed: readonly string[]): readonly string[] => {
+  const folders = new Set(listed.filter(isFolder));
+  const under = (rel: string): boolean => {
+    for (let cut = bare(rel).lastIndexOf('/'); cut > 0; cut = rel.lastIndexOf('/', cut - 1)) if (folders.has(rel.slice(0, cut + 1))) return true;
+    return false;
+  };
+  return [...new Set(listed)].filter((rel) => !under(rel));
+};
+
+/** Everything git ignores in the checkout, each path once: a folder whose every entry git ignores named whole, and an
+ *  ignored path inside a folder that also holds untracked work named itself. */
 export const ignoredIn = async (git: Git): Promise<Result<readonly string[], Error>> => {
-  const said = await git.run(LISTING);
-  return said.ok ? ok(said.value.split('\0').filter((p) => p !== '')) : said;
+  const folded = await git.run(FOLDED);
+  if (!folded.ok) return folded;
+  const matched = await git.run(MATCHED, { keep: `^${IGNORED_MARK}`, maxBuffer: LISTING_BYTES });
+  if (!matched.ok) return matched;
+  const marked = records(matched.value).filter((r) => r.startsWith(IGNORED_MARK)).map((r) => r.slice(IGNORED_MARK.length));
+  return ok(topmost([...records(folded.value), ...marked]));
 };
 
 /** How a walk ended: every entry seen, stopped past its bound, or a folder could not be read. */

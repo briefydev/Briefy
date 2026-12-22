@@ -32,7 +32,7 @@ const bodyLines = (s: Snapshot): readonly string[] => {
 
 /** A press's payment fact with its frames' (`protocol.ts` `pays`): one that submits a form pays where a frame inside
  *  that form holds a payment field, or could not be read — none answered, or none was asked — as the worker's own
- *  browser holds a press it cannot read; one with no form submits nothing, whatever else the page holds. */
+ *  browser holds a press it cannot read. A press in no form submits the frames no form owns, numbered the same way. */
 const paying = (s: Snapshot | null | undefined): boolean => s === null || s === undefined || s.payment === true;
 const formPays = (r: Ref, frames: ReadonlyMap<number, Snapshot | null>): Ref => (r.form?.some((n) => paying(frames.get(n))) === true ? { ...r, pays: true } : r);
 

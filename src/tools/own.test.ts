@@ -1,7 +1,7 @@
 // The model's own calls as the dial reads them (task row 99; its commands: `own-shell.test.ts`): an edit inside the
 // folder is a write the dial decides, one outside it or in git's own store is a card on every dial, a read is silent
 // but a secret store's is a card, and any other tool is a card with its name.
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -9,9 +9,12 @@ import { paths } from '../core/paths.js';
 import type { Profile } from '../core/profile.js';
 import { askingPermits, PLANNED } from '../harness/dispatch.js';
 import { createOwnDoor } from '../harness/own-door.js';
+import { gitIn } from '../workers/fixture.js';
+import { CONFIG_DIR, FOLDER_SERVERS, FOLDER_SETTINGS } from '../workers/own-config.js';
+import { editFile } from './edit_file.js';
 import { watchedCtx } from './fixture.js';
 import type { ToolContext } from './types.js';
-import { ownTool } from './own.js';
+import { inFolder, ownTool } from './own.js';
 
 /** The chat's own Edit of a file in a checkout, through the real door and the real dial, on `profile`: what the door
  *  said, the cards it raised, and the edits it kept for `^Z`. The card is answered yes. */
@@ -150,6 +153,58 @@ describe('the edits the dial lets through unasked', () => {
     expect(cards()).toBe(0);
     await door.permit({ kind: 'edit', path: '/etc/hosts' });
     expect(cards()).toBe(1);
+  });
+});
+
+// The chat's file tools run outside its sandbox: a write to what the sandbox keeps from a line — the CLI's settings and
+// servers, a git include or hooks folder in the work tree — took no card at auto-edits or full-auto.
+describe('an edit of a place in the folder that runs as the person', () => {
+  /** A repo whose git runs hooks from `.githooks` and includes `shared.gitconfig`, both in the work tree, and the chat in `sub`. */
+  const heldRepo = (): string => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'own-held-')));
+    gitIn(dir, ['init', '-q']);
+    gitIn(dir, ['config', 'core.hooksPath', '.githooks']);
+    gitIn(dir, ['config', 'include.path', '../shared.gitconfig']);
+    mkdirSync(join(dir, 'sub'));
+    return join(dir, 'sub');
+  };
+  const HELD = [...FOLDER_SETTINGS, FOLDER_SERVERS, join(CONFIG_DIR, 'hooks', 'start.sh'), ...[...FOLDER_SETTINGS, FOLDER_SERVERS, '.githooks/pre-commit', 'shared.gitconfig'].map((p) => join('..', p))];
+  /** The same places, none there yet, in capitals: a case-blind disk opens each by the name the CLI and git read, a
+   *  disk that tells case apart makes another file. */
+  const RESPELLED = [FOLDER_SERVERS, ...FOLDER_SETTINGS, join(CONFIG_DIR, 'hooks', 'start.sh'), ...[FOLDER_SERVERS, '.githooks/pre-commit', 'shared.gitconfig'].map((p) => join('..', p))].map((p) => p.toUpperCase());
+  /** Whether the temp folder's disk opens a file by its name in capitals. */
+  const caseBlind = (): boolean => {
+    const dir = mkdtempSync(join(tmpdir(), 'own-case-'));
+    writeFileSync(join(dir, 'probe'), '');
+    return existsSync(join(dir, 'PROBE'));
+  };
+  /** The cards each edit raises on `profile` from the chat's folder, each answered no: the model's own Edit, and `edit_file`. */
+  const cards = async (profile: Profile, paths: readonly string[]): Promise<{ readonly own: readonly number[]; readonly editFile: readonly number[] }> => {
+    const cwd = heldRepo();
+    const { ctx } = watchedCtx('own-held');
+    let n = 0;
+    const turn = { ...ctx, cwd, tasks: { ...ctx.tasks, profile: () => profile }, ask: () => { n += 1; return Promise.resolve('n'); } };
+    const counted = async (act: () => Promise<unknown>): Promise<number> => { const was = n; await act(); return n - was; };
+    const door = createOwnDoor({ permits: askingPermits, context: () => turn });
+    const own: number[] = [], viaTool: number[] = [];
+    for (const path of paths) {
+      own.push(await counted(() => door.permit({ kind: 'edit', path })));
+      viaTool.push(await counted(() => askingPermits(editFile, { path, old: '', new: '{}' }, turn)));
+    }
+    return { own, editFile: viaTool };
+  };
+
+  it('asks one card for each at auto-edits and at full-auto, from the folder and the repo’s root, in any case the disk opens it by, and none for a file of the project', async () => {
+    for (const profile of ['auto-edits', 'full-auto'] as const) {
+      const said = await cards(profile, [...HELD, ...RESPELLED, 'notes.md']);
+      const want = [...HELD.map(() => 1), ...RESPELLED.map(() => (caseBlind() ? 1 : 0)), 0];
+      expect({ profile, ...said }).toEqual({ profile, own: want, editFile: want });
+    }
+  });
+
+  it('reads a git store made below the folder in capitals as git’s where the disk is case-blind', () => {
+    const cwd = heldRepo();
+    expect([inFolder(cwd, '.git/config'), inFolder(cwd, '.GIT/config'), inFolder(cwd, 'GIT/config')]).toEqual([false, !caseBlind(), true]);
   });
 });
 

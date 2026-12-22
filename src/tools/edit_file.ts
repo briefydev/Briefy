@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { attempt, err, type Result } from '../core/result.js';
 import { keepNow } from '../harness/own-door.js';
 import type { UndoableEdit } from '../harness/dispatch.js';
-import { freeEdit, inFolder } from './own.js';
+import { editPermission, freeEdit, inFolder } from './own.js';
 import { defineTool, toolOk, type ToolContext } from './types.js';
 
 /** The file inside the folder, or why it is not one this tool may change. */
@@ -55,6 +55,7 @@ export const editFile: UndoableEdit = { ...defineTool({
   description: `One small change to a file in this folder, as the user. \`old\` is the exact text it replaces, which must stand in the file once; \`new\` is what goes in its place. \`old\` empty makes a new file holding \`new\`. The dial decides it like any write, and ^Z puts it back. NOT for: a file outside this folder · git’s own files (git).`,
   schema: z.object({ path: z.string().min(1), old: z.string(), new: z.string() }),
   permission: 'write',
+  permissionOf: (i, place) => editPermission(i.path, place),
   cost: 'io',
   asked: (i) => `change ${i.path}?`,
   shown: (i) => ({ file_path: i.path, old_string: i.old, new_string: i.new }),

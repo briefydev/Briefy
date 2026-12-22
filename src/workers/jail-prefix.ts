@@ -20,7 +20,7 @@ import { quoted } from '../core/shell.js';
 import { BE_BUN } from '../core/runtime.js';
 import { isObject } from '../core/schema.js';
 import type { Jail, Jailed } from './jail.js';
-import { spawnEnv } from './env.js';
+import { spawnEnv, WORKER_NAMES, type Names } from './env.js';
 import { wholeWritten } from './jail-written.js';
 
 /** The shells the CLI writes its lines for: bash and zsh alone ("Other shells such as fish are not supported"). */
@@ -100,30 +100,55 @@ export const sessionEnded = async (script: string): Promise<void> => {
 };
 
 /** What a jail script is told past the jailed command: `env`, set for what it runs over what the CLI's own environment
- *  says; `unset`, names of that environment it never hands on. */
-type ScriptOptions = { readonly note?: string; readonly session?: boolean; readonly env?: Readonly<Record<string, string>>; readonly unset?: readonly string[] };
+ *  says; `keep`, where that environment is held to a worker's names (`keptOnly`), the names it keeps past those. */
+type ScriptOptions = { readonly note?: string; readonly session?: boolean; readonly env?: Readonly<Record<string, string>>; readonly keep?: Names };
+
+/** A word in any case, anywhere in a name, as a `case` pattern: `KEY` is `*[Kk][Ee][Yy]*`. */
+const anyCase = (word: string): string => `*${Array.from(word, (c) => (c.toLowerCase() === c.toUpperCase() ? c : `[${c.toUpperCase()}${c.toLowerCase()}]`)).join('')}*`;
+const patterns = (n: Names): readonly string[] => [...n.names, ...n.prefixes.map((p) => `${p}*`)];
+
+/** **The CLI's environment held to an allow-list**, read when the line runs: a name its settings or the CLI itself set
+ *  is one Briefy never sees, so no list of names to drop could hold it. Each name `env` shows is kept where it is one of
+ *  `also`'s whole names, the CLI's own, or where a worker's rules (`env.ts WORKER_NAMES`) or `also`'s prefixes keep it
+ *  and it is not shaped like a secret; gathered as the arguments `env -i` starts the command with. A name only a line
+ *  inside another's value spells is not set, so it is not made empty. The line, `$1`, is kept aside first. */
+const keptOnly = (also: Names): string => {
+  const { kept, secret } = WORKER_NAMES;
+  const secretShaped = [...secret.words.map(anyCase), ...secret.prefixes.map((p) => `${p}*`)];
+  const keep = `eval "[ -z \\"\\\${$name+set}\\" ] || set -- \\"\\$@\\" \\"$name=\\\${$name}\\""`;
+  const own = also.names.length === 0 ? '' : `${also.names.join('|')}) ${keep} ;; `;
+  return [
+    'line=$1',
+    'set --',
+    `for name in $(command -p env | command -p sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/\\1/p'); do`,
+    `  case $name in ${own}${secretShaped.join('|')}) ;; ${[...patterns(kept), ...also.prefixes.map((p) => `${p}*`)].join('|')}) ${keep} ;; esac`,
+    'done',
+    '',
+  ].join('\n');
+};
 
 /** **A one-line script that enters the jail** — a CLI's own (`codex.ts`), or the prefix for a CLI's commands — under
- *  Briefy's home, which the jail hides: `exec` of the jailed command, `tail` after it ("$@", or "$1"). */
+ *  Briefy's home, which the jail hides: `exec` of the jailed command, `tail` after it ("$@", or "$1"). One that keeps
+ *  only some names takes the line alone, as `$1`. */
 export const jailScript = (name: string, jailed: Jailed, tail: string, options: ScriptOptions = {}): string => {
-  const { note = '', session = false, env = {}, unset = [] } = options;
+  const { note = '', session = false, env = {}, keep } = options;
   const dir = join(paths.home, 'jails');
   mkdirSync(dir, { recursive: true });
   const script = join(dir, `${name}.sh`);
   const set = Object.entries(env).map(([key, value]) => `${key}=${quoted(value)} `).join('');
   const prefix = `${set}${session ? `${BE_BUN}=1 BRIEFY_SESSION_RECEIPT=${quoted(`${script}.exit`)} ` : ''}`;
-  // `env` unsets first and sets after, so a name set here wins over one dropped.
-  const start = unset.length === 0 ? `${prefix}exec ` : `exec env ${unset.map((key) => `-u ${quoted(key)} `).join('')}${prefix}`;
+  // `env` sets in order, so what is set here wins over a name kept.
+  const start = keep === undefined ? `${prefix}exec ` : `${keptOnly(keep)}exec env -i "$@" ${prefix}`;
   const run = session ? sessionCommand(jailed) : jailed;
   const command = [run.file, ...run.args];
-  writeFileSync(script, `#!/bin/sh\n${note === '' ? '' : `# ${note}\n`}${start}${command.map(quoted).join(' ')} ${tail}\n`, { mode: OWNER_RUNS });
+  writeFileSync(script, `#!/bin/sh\n${note === '' ? '' : `# ${note}\n`}${start}${command.map(quoted).join(' ')} ${keep === undefined ? tail : '"$line"'}\n`, { mode: OWNER_RUNS });
   chmodSync(script, OWNER_RUNS);
   return script;
 };
 
-/** What a CLI's commands alone are told: `env`, such as their proxy; `unset`, what of the CLI's own environment they
- *  never see. */
-type Told = Pick<ScriptOptions, 'env' | 'unset'>;
+/** What a CLI's commands alone are told: `env`, such as their proxy; `keep`, where the CLI's own environment is wider
+ *  than a worker's, the names they keep of it past a worker's. */
+type Told = Pick<ScriptOptions, 'env' | 'keep'>;
 
 /** The prefix for one worker, room or chat: the line the CLI hands it, run by `shell` inside `jail`, every process under
  *  it the jail's. */

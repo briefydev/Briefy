@@ -16,14 +16,14 @@ import { diffOf } from './branch-diff.js';
 import { createGiveBacks, givenBack, landings, reclaimOnMerge, reclaimSpent } from './reclaim.js';
 // The repo, the store and the finished task are the product's own shape, so one fixture builds them and both
 // files that act on a finished task read it (R7, and jscpd is a gate).
-import { bareOrigin, board, git, readyTask, type Ready } from './task-fixture.js';
+import { bareOrigin, board, branchOf, git, readyTask, type Ready } from './task-fixture.js';
 import { DECLARATION } from './checks.js';
 import { approvedGoal, bootPlanned, stoppableWorker } from '../evals/scripted.js';
 import { adapterOf, toolEvent } from '../evals/kit.js';
 import type { WorkerAdapter } from '../workers/adapter.js';
 import { commitFiles, NO_RULES, tempRepo, workedCheckout } from '../workers/fixture.js';
 import { emptyReport } from '../workers/report.js';
-import { worktreeRoot, type Worktree } from '../workers/worktree.js';
+import { removeWorktree, worktreeRoot, type Worktree } from '../workers/worktree.js';
 import { copyIncluded } from '../workers/worktree-include.js';
 import { slotFrom } from '../workers/slots.js';
 import { daemonGit } from '../workers/daemon-git.js';
@@ -1148,6 +1148,20 @@ describe('what git ignores that a task made outlives its checkout', () => {
     const { detail, folder } = await mergedNote(r);
     expect({ kept: readdirSync(folder).toSorted(), said: detail.endsWith(' · not kept: .next/ (a bulk folder, more than 1,000 files and folders), .venv/ (a dependency install, made again from uv.lock), target/ (a cache by its CACHEDIR.TAG)') })
       .toEqual({ kept: KEPT.names, said: true });
+  });
+
+  // Git does not look for what it ignores inside a new folder that also holds a file it does not ignore.
+  it('moves aside what git ignores inside a new folder beside uncommitted work, as a discarding removal takes the checkout', async () => {
+    const r = await madeIgnored(), said: string[] = [];
+    mkdirSync(join(r.path, 'deploy', 'out'), { recursive: true });
+    writeFileSync(join(r.path, 'deploy', 'notes.txt'), 'nobody committed this\n');
+    writeFileSync(join(r.path, 'deploy', '.env'), 'MADE=for the deploy\n');
+    writeFileSync(join(r.path, 'deploy', 'out', 'plan.txt'), 'built');
+    const w: Worktree = { path: r.path, repo: r.repo, branch: branchOf(r), base: '' };
+    expect((await removeWorktree(w, { uncommitted: 'discard', said: (line) => { said.push(line); } })).ok).toBe(true);
+    const [line = ''] = said, folder = line.slice(line.indexOf(' in ') + ' in '.length, line.indexOf(': '));
+    expect({ said: said.length, gone: !existsSync(r.path), deploy: readdirSync(join(folder, 'deploy')).toSorted(), env: readFileSync(join(folder, 'deploy', '.env'), 'utf8'), out: readdirSync(join(folder, 'deploy', 'out')), named: ['deploy/.env', 'deploy/out'].every((p) => line.split(': ')[1]?.split(' · ')[0]?.split(', ').includes(p)) })
+      .toEqual({ said: 1, gone: true, deploy: ['.env', 'out'], env: 'MADE=for the deploy\n', out: ['plan.txt'], named: true });
   });
 
   // A line names a few, says how many of how many, and where all of them are.

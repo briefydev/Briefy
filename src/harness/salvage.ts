@@ -9,6 +9,7 @@ import { secretFiles, type SecretFile } from '../core/secrets.js';
 import { keysHeld, secretsHidden, secretsKnown } from '../providers/keys.js';
 import { taskTrace } from '../workers/coauthor.js';
 import { daemonGit } from '../workers/daemon-git.js';
+import { askedKept } from '../workers/secret-yes.js';
 import { answersOnly, emptyReport, NO_REPORT, type Report } from '../workers/report.js';
 import { ensureCommitIdentity, IDENTITY_FAILED, ownPaths, uncommittedWork } from '../workers/worktree.js';
 import { keepRulesOut, leftAlone } from '../workers/rules-files.js';
@@ -252,7 +253,7 @@ type Found = { readonly changed: readonly string[]; readonly secret: readonly Se
 const leftBy = async (cwd: string, asked: AskedToCommit | undefined, f: Found): Promise<Result<readonly SecretFile[], string>> => {
   const offered = f.secret.filter((s) => s.held !== true);
   if (offered.length === 0) return ok(f.secret);
-  const yes = (await asked?.(offered)) === true, later = await secretFiles(cwd, f.changed.filter((p) => !f.secret.some((s) => s.path === p)), f.values);
+  const yes = await askedKept(cwd, offered.map((s) => s.path), async () => (await asked?.(offered)) === true), later = await secretFiles(cwd, f.changed.filter((p) => !f.secret.some((s) => s.path === p)), f.values);
   return later.keyed.length > 0 ? err(keyedSaid(later.keyed)) : ok([...(yes ? f.secret.filter((s) => s.held === true) : f.secret), ...later.secret]);
 };
 

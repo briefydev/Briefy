@@ -543,7 +543,8 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
   outside that form and names it with `form=`. A field inside a web component, and a frame such as a payment
   provider's, belongs to the form it stands in; a button that stands in no form but names one with `form=` also
   submits every field and frame no form owns. A control that is no form control of its own, such as a box made to
-  act as a button or a button inside a web component, submits the form it stands in. What a page's script does on a
+  act as a button or a button inside a web component, submits the form it stands in. A press in no form at all
+  submits the card fields and frames that stand in no form, as a checkout page whose script collects them. What a page's script does on a
   press is not known before it runs, so every press in a form with a card field counts, a radio or a checkbox too,
   and a frame in that form that Briefy cannot read counts as one holding a card field. A press Briefy cannot place on
   an element, such as a key where the plan never put the focus or code run in the page, is held as a payment on any
@@ -728,16 +729,22 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   runs, with a Codex home Briefy keeps for these chats, one shared by all of them (`~/.briefy/vendor/chat-codex`): your
   `config.toml` copied in, no login, and their threads kept there rather than in `~/.codex`), each command the chat runs is in the same sandbox as a worker's, in the project's folder: it can build, test,
   commit and write the project, your temp folders and the package managers' download caches outside `~/.cache`
-  (npm's, Bun's, Cargo's and Go's, and on macOS pip's, Poetry's, Yarn's and pnpm's in `~/Library/Caches`), and reach the web through the proxy on a worker's
+  (npm's, Bun's, Cargo's and Go's, and on macOS pip's, Poetry's, Yarn's and pnpm's in `~/Library/Caches`) and Briefy's
+  tool home, where Go, Cargo, pip, uv, Bun and Yarn keep their homes as on a worker's, and reach the web through the proxy on a worker's
   terms. A site off the list, a git host or registry of your own or an address by number among them, is a card, once a
   site in a turn; nothing reads what passes there, so the card says a yes lets the command write there too. A code
   host's or registry's write is refused at the request whatever script, alias or program makes it, and no login rides
   there, so a private repo is not fetched either; with the door off (`BRIEFY_CODE_HOST_DOOR=0`) those hosts are cards
   too. Nothing your own git or that CLI runs later is the command's to write: git's settings and every file they
   include, its hooks, the files that point git at another store, a submodule's store, any repo below the project, made
-  later too, and what that CLI loads from the folder (its `settings.json` and `settings.local.json`, and the servers
-  `.mcp.json` names). Of Briefy's own home it reads the logs alone; your home's dot-files and your logins are closed to
-  it, and the keys and tokens in the environment Briefy was started with are taken out of its environment. A folder that is no
+  later too, and what that CLI loads from the folder (its settings folder, whole, and the servers `.mcp.json`
+  names). The chat's own file edits, which run outside the sandbox, ask first for those same files, on every dial,
+  full-auto too, and on a disk that ignores case (the macOS default) also for those names spelled in another case. Of
+  Briefy's own home it reads the logs alone; your home's dot-files and your logins are closed to it.
+  Its environment is a worker's: only the names a worker keeps, and on that CLI the names it sets for what it starts
+  (git's editor, its session, Bun's options), never one shaped like a key or token, whether Briefy's environment or
+  that CLI's settings set it. On that CLI the same holds for its hooks and the servers it starts: a server's own `env`
+  entries reach it only where a worker keeps the name. A folder that is no
   repo is written but for the repos in it; a folder that holds your home is read-only, and the chat is told so. To push,
   pull or fetch a private repo, the chat uses its git tool, which asks first and runs as you. On Briefy's own chat
   shell, a command that must run as you, with your logins (a publish you asked for, a program that reaches your desk
@@ -747,8 +754,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   On Linux (bubblewrap) the sandbox binds paths, not patterns, so it holds those lines another way: the git store is
   read-only, and the chat is told so, so it commits with its git tool and no repo a command makes below the project
   becomes a submodule of it; a folder that is no repo is read-only; a command's `/tmp` is its own, so what a turn keeps
-  goes in its `$TMPDIR`; that CLI's settings folder in the project is read-only whole, made empty where it was not, and its
-  `.mcp.json` where the folder has one; the Codex chat's process runs as you, outside the sandbox, since its model and
+  goes in its `$TMPDIR`; that CLI's settings folder in the project is held by an empty read-only one where it
+  was not there, and its `.mcp.json` is held only where the folder has one; the Codex chat's process runs as you, outside the sandbox, since its model and
   Briefy's tools are on your machine's localhost, which that network does not reach; and a command has a network
   of its own, so a server one command leaves running, or a database on your machine's localhost, is not reached from
   the next one (run such a command with `outside`). Where the machine has no sandbox (Windows, or `BRIEFY_JAIL=off`),

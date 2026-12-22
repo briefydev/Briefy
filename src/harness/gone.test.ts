@@ -250,15 +250,21 @@ describe('the checkouts of a repo that is gone', () => {
     const worktrees = join(mkdtempSync(join(tmpdir(), 'gone-film-')), 'worktrees');
     const at = join(worktrees, 'film-790b9b', 'feat', 'deleted-repo-film');
     checkout(worktrees, 'film-790b9b/feat/deleted-repo-film', join(dirname(worktrees), 'deleted'));
-    writeFileSync(join(at, '.gitignore'), 'out/\nnode_modules/\n');
+    writeFileSync(join(at, '.gitignore'), 'out/\nnode_modules/\n.env\n');
     writeFileSync(join(at, 'package-lock.json'), '{}\n');
     mkdirSync(join(at, 'out'));
     writeFileSync(join(at, 'out', 'demo.mp4'), Buffer.alloc(2048));
     mkdirSync(join(at, 'node_modules', 'left-pad'), { recursive: true });
     writeFileSync(join(at, 'node_modules', 'left-pad', 'index.js'), 'module.exports = 1;\n');
+    // With nothing tracked in the empty store, every source folder is untracked: what git ignores in one is kept too.
+    mkdirSync(join(at, 'packages', 'api'), { recursive: true });
+    writeFileSync(join(at, 'packages', 'api', 'index.ts'), 'export {};\n');
+    writeFileSync(join(at, 'packages', 'api', '.env'), 'MADE=by the task\n');
     expect((await booted(setUp().store, worktrees)).checkouts).toEqual(['film-790b9b']);
     const [folder = ''] = readdirSync(paths.setAside).filter((f) => f.startsWith('deleted-repo-film-'));
-    expect({ gone: !existsSync(at), kept: readdirSync(join(paths.setAside, folder)), film: readdirSync(join(paths.setAside, folder, 'out')) }).toEqual({ gone: true, kept: ['out'], film: ['demo.mp4'] });
+    const kept = join(paths.setAside, folder);
+    expect({ gone: !existsSync(at), kept: readdirSync(kept).toSorted(), film: readdirSync(join(kept, 'out')), api: readdirSync(join(kept, 'packages', 'api')), env: readFileSync(join(kept, 'packages', 'api', '.env'), 'utf8') })
+      .toEqual({ gone: true, kept: ['out', 'packages'], film: ['demo.mp4'], api: ['.env'], env: 'MADE=by the task\n' });
   });
 
   // A removal stopped partway — the daemon quit during a long `git worktree remove` — can take a checkout's `.git` and

@@ -7,6 +7,7 @@
     "src/workers/keeper-snapshot.ts": 1,
     "src/workers/packs.ts": 4,
     "src/workers/proven-versions.ts": 1,
+    "src/workers/secret-yes.ts": 1,
     "src/workers/unfaithful.ts": 1
   },
   "yours: your own CLI's home and settings, your repository, and what a setup copies out of them": {

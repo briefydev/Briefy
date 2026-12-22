@@ -153,9 +153,7 @@ jobs:
   # (`near.mts suite`). On the commit the merge queue would land, on main in a batch, on demand/call, or after each
   # landing with FULL_ON_LANDING='true'.
   # Pull requests that change how the suite runs still run all four shards.
-  # 45 minutes (2026-11-19): shard 3 takes 23-24 min on a good runner, 12-14 of them in `harness/restart.test.ts`, and
-  # was cancelled at the 30-min cap three times in four full runs on slower runners with no test failed, so main's
-  # state could not be read. A stopgap for the signal; the slow file is the thing to cut.
+  # 45 minutes: a slow runner takes twice a good one's time, and a run cancelled at the cap says nothing of main.
   tests:
     needs: [nightly, near]
     if: ${{ !cancelled() && (inputs.ref != '' || (github.event_name == 'push' && vars.FULL_ON_LANDING == 'true') || (github.event_name == 'schedule' && needs.nightly.outputs.run == 'true') || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call' || github.event_name == 'merge_group' || (github.event_name == 'pull_request' && needs.near.outputs.full == 'true')) }}

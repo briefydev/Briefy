@@ -209,8 +209,8 @@ export const withinBudget = (paths: readonly string[], sizes: readonly number[],
   return { read: paths.filter((p) => read.has(p)), unread: bySize.filter((f) => !read.has(f.path)).reverse().map((f) => f.path) };
 };
 
-/** Whether a text holds one of `known` in any of its forms, or a credential by its format. */
-export const holdingSecret = (known: readonly string[]): ((text: string) => boolean) => {
-  const sought = { keys: known.flatMap(formsOf), formats: true };
+/** Whether a text holds one of `known` in any of its forms, or, unless `formats` is false, a credential by its format. */
+export const holdingSecret = (known: readonly string[], { formats = true }: { readonly formats?: boolean } = {}): ((text: string) => boolean) => {
+  const sought = { keys: known.flatMap(formsOf), formats };
   return (text) => found(text, sought);
 };

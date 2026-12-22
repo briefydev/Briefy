@@ -171,7 +171,8 @@ const placeIn = (node: unknown): string => {
  *  frame goes with its own form owner where the platform names one; a frame never has one, nor a field in a shadow
  *  root, so either goes with the form it stands in, shadow roots crossed. A press submits what goes with its form;
  *  one that stands in no form, as a `form=` button may, also anything no form owns, which its script collects. A press
- *  with no form at all submits nothing. Run in the page, so whole in itself. */
+ *  with no form at all submits what no form owns and stands in no form: a checkout's script collects it the same way.
+ *  Run in the page, so whole in itself. */
 const submittedWith = (nodes: readonly unknown[], press: unknown): readonly boolean[] => {
   const formType: unknown = Reflect.get(globalThis, 'HTMLFormElement');
   const isForm = (n: unknown): boolean => typeof formType === 'function' && n instanceof formType;
@@ -181,11 +182,10 @@ const submittedWith = (nodes: readonly unknown[], press: unknown): readonly bool
   };
   const ownerOf = (n: unknown): unknown => { const form: unknown = Reflect.get(Object(n), 'form'); return isForm(form) ? form : null; };
   const around = standsIn(press), owner = ownerOf(press) ?? around;
-  return nodes.map((n) => { const own = ownerOf(n); return owner !== null && (own === owner || (own === null && (around === null || standsIn(n) === owner))); });
+  return nodes.map((n) => { const own = ownerOf(n); return own !== null ? own === owner : (around === null && owner !== null) || standsIn(n) === owner; });
 };
 
-/** Whether a press submits a payment field: one in what goes with its form, or in a frame that does. A press with no
- *  form pays nothing by this fact; what else it does is what its model declared (`drive/simulate.ts`). */
+/** Whether a press submits a payment field: one in what goes with its form, or in a frame that does. */
 const formPays = async (page: Page, press: ElementHandle): Promise<boolean> => {
   if ((await page.locator(PAYMENT_FIELD).evaluateAll(submittedWith, press)).some(Boolean)) return true;
   const frames = page.locator('iframe, frame');

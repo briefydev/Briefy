@@ -5,7 +5,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync,
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { describe, expect, it, vi } from 'vitest';
-import { paths } from '../core/paths.js';
+import { paths, toolHome } from '../core/paths.js';
 import { askingPermits, createDispatcher, type Dispatcher } from '../harness/dispatch.js';
 import { fixtureRepo, gitIn, tempDir } from '../workers/fixture.js';
 import { branchesIn, remotePair, toolCtx, watchedCtx } from './fixture.js';
@@ -14,7 +14,7 @@ import { shell } from './shell.js';
 import type { ToolContext } from './types.js';
 import type { Profile } from '../core/profile.js';
 import { insideJail, onHost, sandboxBuilt, signalPid } from '../workers/jail-fixture.js';
-import { CONFIG_DIR, FOLDER_SETTINGS } from '../workers/own-config.js';
+import { CONFIG_DIR, FOLDER_SERVERS, FOLDER_SETTINGS } from '../workers/own-config.js';
 import * as runner from '../harness/shell.js';
 import { lookOf, NO_JAIL_STARTED } from '../harness/shell-look.js';
 import { err, ok } from '../core/result.js';
@@ -266,7 +266,8 @@ describe('a publish from the chat’s own shell', () => {
 
   // The sandbox is the project's: a commit runs in it, and what git would run as the person afterwards stays theirs —
   // the config and every file it includes, the hooks, a store's pointer to another store, a repo made below the root,
-  // and in a linked worktree its pointer and config in the shared store — and so do the plan's own CLI's settings there (`FOLDER_SETTINGS`).
+  // and in a linked worktree its pointer and config in the shared store — and so do the plan's own CLI's settings there
+  // (`FOLDER_SETTINGS`), its settings folder whole, there or not, by any spelling the disk opens it by.
   inSandbox('commits in the sandbox, and leaves unwritten all git would later run as the person', async () => {
     const dir = await fixtureRepo({ 'a.txt': 'one\n', 'inc.cfg': '' }, 'base');
     gitIn(dir, ['config', 'include.path', '../inc.cfg']);
@@ -281,14 +282,33 @@ describe('a publish from the chat’s own shell', () => {
       // Bubblewrap keeps the store read-only whole, and the answer says so and names the git tool.
       expect([gitIn(dir, ['log', '-1', '--format=%s']), gitIn(linked, ['log', '-1', '--format=%s']), committed.includes(STORE_SHUT)]).toEqual(onBwrap ? ['base', 'base', true] : ['two', 'three', false]);
       const config = readFileSync(join(dir, '.git', 'config'), 'utf8'), pointer = readFileSync(join(store, 'commondir'), 'utf8');
-      const cli = FOLDER_SETTINGS.map((file) => `mkdir -p ${CONFIG_DIR} && echo {} > ${file}`);
-      for (const write of ['echo x >> .git/config', 'echo x > .git/hooks/pre-commit', 'echo x >> inc.cfg', 'echo /tmp > .git/commondir', 'mkdir -p .git/modules/m', 'git init -q sub', 'mkdir -p d && echo gitdir: /tmp > d/.git', 'mkdir e && mv e d/.git', `touch ${join(homedir(), 'briefy-sandbox-probe')}`, ...cli]) await said(write);
+      const cli = [...FOLDER_SETTINGS, ...FOLDER_SETTINGS.map((file) => file.toUpperCase())].map((file) => `mkdir -p ${dirname(file)} && echo {} > ${file}`);
+      for (const write of ['echo x >> .git/config', 'echo x > .git/hooks/pre-commit', 'echo x >> inc.cfg', 'echo /tmp > .git/commondir', 'mkdir -p .git/modules/m', 'git init -q sub', 'mkdir -p d && echo gitdir: /tmp > d/.git', 'mkdir e && mv e d/.git', `touch ${join(homedir(), 'briefy-sandbox-probe')}`, `mkdir t && echo {} > t/settings.json && mv t ${CONFIG_DIR}`, ...cli]) await said(write);
       for (const write of [`echo /tmp > ${join(store, 'commondir')}`, `echo x > ${join(store, 'config.worktree')}`]) await said(write, linked);
       expect([readFileSync(join(dir, '.git', 'config'), 'utf8'), readFileSync(join(dir, 'inc.cfg'), 'utf8'), readFileSync(join(store, 'commondir'), 'utf8'), at.asked]).toEqual([config, '', pointer, []]);
       expect(['.git/hooks/pre-commit', '.git/commondir', '.git/modules', ...FOLDER_SETTINGS].map((p) => existsSync(join(dir, p))).concat(existsSync(join(store, 'config.worktree')), existsSync(join(homedir(), 'briefy-sandbox-probe')))).toEqual([false, false, false, false, false, false, false]);
       // Seatbelt's patterns hold a repo made below the root; bubblewrap binds only what is there (`sandbox.ts repoPlaces`).
-      if (!onBwrap) expect(['sub/.git', 'd/.git'].map((p) => existsSync(join(dir, p)))).toEqual([false, false]);
-    } finally { await endTurn(dir, 't1'); await endTurn(linked, 't1'); }
+      // There too a servers file not there yet is held (`sandbox.ts cliSay`).
+      if (!onBwrap) await said(`echo {} > ${FOLDER_SERVERS.toUpperCase()}`);
+      if (!onBwrap) expect(['sub/.git', 'd/.git', FOLDER_SERVERS].map((p) => existsSync(join(dir, p)))).toEqual([false, false, false]);
+      // A chat folder below the root with no settings folder yet stays where it is.
+      mkdirSync(join(dir, 'below'));
+      await said(`cd .. && mkdir -p t/${CONFIG_DIR} && echo {} > t/${CONFIG_DIR}/settings.json && mv below old && mv t below`, join(dir, 'below'));
+      expect([existsSync(join(dir, 'below', CONFIG_DIR)), existsSync(join(dir, 'old'))]).toEqual([false, false]);
+    } finally { await endTurn(dir, 't1'); await endTurn(linked, 't1'); await endTurn(join(dir, 'below'), 't1'); }
+  }, 60_000);
+
+    // Go's, Cargo's and the other tools' homes are Briefy's tool home, which the sandbox writes, as a worker's are: their
+  // defaults under the person's home are closed to it.
+  inSandbox('names its tools the tool home the sandbox writes, as a worker’s jail does', async () => {
+    const dir = await repo();
+    const at = behindTheGate(dir, 'n', dialAt('full-auto'));
+    const made = [join(toolHome(), 'go-build', 'probe'), join(toolHome(), 'cargo', 'registry', 'src', 'probe')];
+    try {
+      const said = await at.gate.call('g', 'shell', { command: 'echo "$GOCACHE $GOMODCACHE $CARGO_HOME" && mkdir -p "$GOCACHE/probe" "$CARGO_HOME/registry/src/probe" && echo made' });
+      expect(said).toEqual({ ok: true, value: `${['go-build', 'go/pkg/mod', 'cargo'].map((d) => join(toolHome(), d)).join(' ')}\nmade` });
+      expect(made.map((d) => existsSync(d))).toEqual([true, true]);
+    } finally { for (const d of made) rmSync(d, { recursive: true, force: true }); await endTurn(dir, 't1'); }
   }, 60_000);
 
   // A folder that is no repo is written, but no repo below it; one that holds the home is not written at all.

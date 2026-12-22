@@ -13,8 +13,9 @@ import { riskOf } from '../core/secrets.js';
 import type { OwnCall } from '../providers/types.js';
 import { agentShared } from '../workers/agent-homes.js';
 import { keptSecret, secretPlace } from '../workers/jail.js';
-import { onDiskSoFar } from '../workers/jail-paths.js';
-import { defineTool, inWords, type Tool } from './types.js';
+import { matchedOnDisk, onDiskSoFar } from '../workers/jail-paths.js';
+import { heldPlaces } from './held-places.js';
+import { defineTool, inWords, type Permission, type Tool, type ToolContext } from './types.js';
 import type { UndoableEdit } from '../harness/dispatch.js';
 
 /** Why a call may not run before any dial is read: a phone's turn runs no program on this machine. */
@@ -30,9 +31,22 @@ const onPath = z.object({ path: z.string() });
 /** A change carries the call itself where its harness gave it (`OwnCall.change`): its card shows the lines. */
 const onEdit = onPath.extend({ change: z.unknown().optional() });
 
+/** **A place in the folder that runs as the person** (`held-places.ts`): the CLI's settings and servers, git's config,
+ *  its includes and its hooks, in the folder or its repo's root. The sandbox keeps a line from them, so a file tool's
+ *  write there is a card on every dial, as one to git's own files is, in any spelling the disk opens it by
+ *  (`matchedOnDisk`). Where git cannot read the repo, nothing in the folder is said free. */
+export const heldEdit = async (cwd: string, path: string): Promise<boolean> => {
+  const held = await heldPlaces(cwd), at = matchedOnDisk(resolve(cwd, path));
+  return held.ok ? held.value.some((place) => within(matchedOnDisk(place), at)) : inFolder(cwd, path);
+};
+/** An edit's permission in its folder: a write, but a place `heldEdit` names is outward. */
+export const editPermission = async (path: string, place?: Pick<ToolContext, 'cwd'>): Promise<Permission> =>
+  (place !== undefined && (await heldEdit(place.cwd, path)) ? 'outward' : 'write');
+
 /** A change to a file in this folder: git takes it back, and `^Z` too (`harness/own-door.ts`), so the dial decides
  *  it as an edit `^Z` undoes: no card at auto-edits and above, a card at manual, refused at plan (`dispatch.ts`). */
-const asEdit = defineTool({ name: 'edit', description: 'a change to a file in this folder', schema: onEdit, permission: 'write', cost: 'io', asked: (i) => `change ${i.path}?`, shown: (i) => i.change, handler: never });
+const asEdit = defineTool({ name: 'edit', description: 'a change to a file in this folder', schema: onEdit, permission: 'write', cost: 'io', asked: (i) => `change ${i.path}?`, shown: (i) => i.change, handler: never,
+  permissionOf: (i, place) => editPermission(i.path, place) });
 const edit: UndoableEdit = { ...asEdit, undoable: () => true };
 /** A change in this folder that is no project's to make unasked (`freeEdit`): a write as before, a card below full-auto. */
 const editAsked: Tool = asEdit;
@@ -41,7 +55,7 @@ const editAsked: Tool = asEdit;
  *  on every dial. **A new file in the home is a write** (the owner, 2026-12-05): it loses nothing, so the dial decides
  *  it — never one in git's store, Briefy's home, a dot or Library folder of the home, or a secret (`guarded`). */
 const editOutside = defineTool({ name: 'edit', description: 'a change outside this folder', schema: onEdit, permission: 'outward', cost: 'io', asked: (i) => `change ${i.path}, outside this folder?`, shown: (i) => i.change, handler: never,
-  permissionOf: async (i) => (guarded(i.path) || (await tryCatch(() => lstat(i.path))).ok ? 'outward' : 'write') });
+  permissionOf: async (i, place) => (guarded(i.path) || (await tryCatch(() => lstat(i.path))).ok || (place !== undefined && (await heldEdit(place.cwd, i.path))) ? 'outward' : 'write') });
 
 /** A read, silent as `read_file` is. */
 const read = defineTool({ name: 'read_file', description: 'a read', schema: onPath, permission: 'read', cost: 'io', handler: never });
@@ -74,7 +88,7 @@ const other = defineTool({
 /** Whether `path` is inside `root`, by the paths they really have (a link that leads out is out), and in no git store
  *  at any depth, where a change is a repo's history and not a file. */
 export const inFolder = (root: string, path: string): boolean => {
-  const rel = relative(onDiskSoFar(root), onDiskSoFar(resolve(root, path)));
+  const rel = relative(matchedOnDisk(root), matchedOnDisk(resolve(root, path)));
   return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel) && !rel.split(sep).includes('.git');
 };
 
@@ -88,7 +102,7 @@ const homeKept = (at: string, home: string): boolean => {
 /** A place past the folder no new file goes unasked: git's store, Briefy's home, `homeKept`, or a secret. */
 const guarded = (path: string): boolean => {
   const at = onDiskSoFar(path);
-  return at.split(sep).includes('.git') || within(onDiskSoFar(paths.home), at) || homeKept(at, onDiskSoFar(homedir())) || keptSecret(at);
+  return matchedOnDisk(path).split(sep).includes('.git') || within(onDiskSoFar(paths.home), at) || homeKept(at, onDiskSoFar(homedir())) || keptSecret(at);
 };
 
 /** **An edit the dial may let through unasked** (the review of #562): inside a project folder, by real paths — never a

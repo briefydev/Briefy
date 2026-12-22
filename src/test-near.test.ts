@@ -359,6 +359,27 @@ it('keeps the default reporter and records execution, with module start lines on
   }
 });
 
+it('says how many tests a run left out, and nothing where every test ran', async () => {
+  const { default: VitestStartReporter } = await import('../scripts/vitest-start-reporter.js');
+  const module = (ran: number, skipped: number) => ({ children: { allTests: (state?: 'skipped') => Array.from({ length: state === 'skipped' ? skipped : ran + skipped }) } });
+  const output = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+  try {
+    const reporter = new VitestStartReporter();
+    reporter.onTestRunEnd([module(3, 0)]);
+    expect(output.mock.calls).toEqual([]);
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+    reporter.onTestRunEnd([module(3, 1), module(0, 2), module(4, 0)]);
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
+    reporter.onTestRunEnd([module(3, 1)]);
+    expect(output.mock.calls.map(([line]) => line)).toEqual([
+      'briefy-test-left-out 3 of 10 tests did not run on this machine (darwin); CI runs the Linux-only ones\n',
+      'briefy-test-left-out 1 of 4 tests did not run on this machine (linux)\n',
+    ]);
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
+
 /** One function of `scripts/gate.sh`, run in bash on a vitest log: the script itself cds, locks and runs the suite. */
 const GATE = readFileSync(join(import.meta.dirname, '../scripts/gate.sh'), 'utf8');
 const gateFn = (name: string): string => new RegExp(`^${name}\\(\\) \\{(?:.*\\}$|[\\s\\S]*?^\\}$)`, 'm').exec(GATE)?.[0] ?? '';

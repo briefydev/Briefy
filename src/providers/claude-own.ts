@@ -18,7 +18,7 @@ import type { CanUseTool, HookCallback, Options, SDKMessage } from '@anthropic-a
 import { randomUUID } from 'node:crypto';
 import { isObject } from '../core/schema.js';
 import { forbidHook } from '../workers/claude-stream.js';
-import { unkeptOf } from '../workers/env.js';
+import type { Names } from '../workers/env.js';
 import { jailedCommands } from '../workers/jail-prefix.js';
 import { deltaIn, linesIn } from './calling.js';
 import { ownCallOf, shownOf } from './claude-calls.js';
@@ -52,6 +52,16 @@ const HARNESS = [
  *  stdio server each ran through the prefix. The CLI itself runs as the person, on their login. A call of its shell is
  *  then `jailed`, so the door reads no publish off its words: the code-host door refuses one at the request. */
 type Sandboxed = { jailed: boolean; done: () => void };
+/** **What the CLI sets on the commands it starts, past a worker's names**, as its own code sets them on its Bash, its
+ *  hooks and its servers: git's editor, so a commit or a merge never waits on one; its session, effort and agent marks;
+ *  zsh's temp prefix; Bun's options and the name its line reads them back from, without which that line refuses to run;
+ *  the trace a command joins; and under `CLAUDE_` its project folder, process and a plugin's root. A worker's CLI hands
+ *  its commands these too. Each whole name here passes as the CLI set it; a `CLAUDE_` name only where it is not shaped
+ *  like a secret. */
+export const CLI_OWN: Names = {
+  names: ['CLAUDECODE', 'GIT_EDITOR', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ATTENDED', 'AI_AGENT', 'TMPPREFIX', 'BUN_OPTIONS', '__CLAUDE_CC_BUN_OPTIONS', 'TRACEPARENT'],
+  prefixes: ['CLAUDE_'],
+};
 /** The environment the CLI is started with, and what the chat is told of it. */
 export type Shell = { readonly env: Readonly<Record<string, string>>; readonly said: string };
 const sandboxed = (own: OwnDoor, state: Sandboxed) => async (): Promise<Shell> => {
@@ -61,8 +71,8 @@ const sandboxed = (own: OwnDoor, state: Sandboxed) => async (): Promise<Shell> =
   if (!box.ok) return { env: {}, said };
   state.jailed = true;
   state.done = box.value.done;
-  // The CLI starts with the daemon's whole environment; its commands get a worker's, with the proxy over it.
-  return { env: jailedCommands(box.value.jail, `chat-${randomUUID()}`, { env: box.value.env, unset: unkeptOf() }), said };
+  // The CLI runs on the daemon's whole environment and its settings'; its commands get a worker's, the proxy over it.
+  return { env: jailedCommands(box.value.jail, `chat-${randomUUID()}`, { env: box.value.env, keep: CLI_OWN }), said };
 };
 /** A call as the door reads it: a command of the shell marked as run in the sandbox, where it is. */
 const callIn = (state: Sandboxed) => (tool: string, input: Readonly<Record<string, unknown>>): OwnCall => {

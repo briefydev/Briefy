@@ -129,19 +129,25 @@ keeps its uncommitted work the same way, card included, and its end note names a
 also when those were all it changed. The worker can still be writing while the card is up, so the files it cleared are
 read again once the card is answered, and one that took a secret meanwhile is left out without a second card. A file
 that holds a key Briefy holds is never committed: a secret-named one is left out with no choice on the card, and one of
-any other name stops the save with the file named. A secret Briefy knows, or a credential in its format, in the
+any other name stops the save with the file named. A file you said to commit lands with the task, and is read where it
+leaves only for a key Briefy holds; once it changes after your answer it is read as any other file. A secret Briefy knows, or a credential in its format, in the
 worker's commit message or summary is hidden in the message Briefy commits, as in the landing's own message.
 
 A worker's own `git commit` reaches its task's branch with no card, so what would leave is read first: before a merge
 moves your branch (or the merge queue's), and before any push Briefy or its chat makes (a pull request's branch, a fix
 to one, the chat's git tool, and a push git starts from the chat's shell line, where git runs hooks set in config),
 each commit's message and the lines it adds are read for a secret Briefy knows or a credential in its format. A line
-that was already there is not read again; a merge is read for what it adds past the merge git would make itself. A push
+that was already there is not read again; a merge of two is read for what it adds past the merge git would make itself,
+and a merge of more parents against each parent in turn, for every line none of its parents holds. Replace refs are
+not followed, and a first commit is read whatever your git config says. The commits are read in batches, a batch git
+cannot show in one read is read again in halves down to one file of one commit, and any part that still cannot be read
+stops the merge or the push, named with git's reason. A push
 reads every commit past the branches the remote itself lists (`git ls-remote`), fetching the ones this repo lacks as
 objects alone, never past `refs/remotes`, which any fetch writes. One that holds one stops the merge or the push,
-naming the file and the commit; nothing lands. A file git takes for binary is read as text too, so a NUL byte hides
-nothing after it, and a file whose name git quotes is read as any other. A push you typed yourself is yours and is not
-read.
+naming the file and the commit; nothing lands. A file git takes for binary is read as text too, in a merge as in any
+other commit, so a NUL byte hides nothing after it; a file git still shows only as binary is a part that cannot be
+read, and stops the merge or the push. A file whose name git quotes is read as any other. A push you typed yourself
+is yours and is not read.
 A key from your shell counts as held only in its vendor's key format,
 so a placeholder such as `OPENAI_API_KEY=ollama` for a local server is no key. It runs no checkout hooks. Worker-created commits still work; a clean tree adds no commit.
 Review, answer, run, investigate and browse tasks do not save changes. A failed save leaves the files in the worktree and holds
@@ -1210,10 +1216,11 @@ When you open a CLI yourself, more of it is yours:
   `still red, as before: 2 tests already failing on main`. It is still red, so full-auto does not merge it;
   where the run counts no cases, or was stopped at its time limit, it says
   `accepted over red checks: test — the verifier: test failed the same way before this task began`. Where the judge
-  gives no answer, the check is taken as red before, and the row adds why. That happens when the chat is not up yet,
-  when its model has no door without tools (an agent chat such as Cursor or Copilot, or integrated plan chat,
-  `/settings plan-chat on`), when the call fails, or when the answer is neither yes nor no. The row then adds
-  `; the judge could not say whether the task asked for it to pass (test: …)`. A later round asks again.
+  gives no answer, the check stays red and goes back to the agent like any other, and the row says why. That happens
+  when the chat is not up yet, when its model has no door without tools (an agent chat such as Cursor or Copilot, or
+  integrated plan chat, `/settings plan-chat on`), when the call fails, or when the answer is neither yes nor no. The
+  row then says `test failed the same way before this task began, and the judge could not say whether the task asked
+  for it to pass (test: …) — the worker’s to answer`. The next round asks again.
   A check the task was filed to turn green is never set apart this way, and the judge is not asked about it. When the
   chat files a task whose ask is to make a failing check pass, it names that check in the `checks` field of its
   hand-over, on the task or on the one piece of planned work that is to fix it. A name `.briefy.json` does not declare

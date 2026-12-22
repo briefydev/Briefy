@@ -9,6 +9,8 @@ import { changesOf, keep, keptLine, keptOn, salvaged } from './salvage.js';
 import { createAsker } from './ask.js';
 import { createBus } from '../core/events.js';
 import { useKeptOut } from '../core/secrets.js';
+import { git } from '../core/git-output.js';
+import { secretLanding } from '../workers/landed-secrets.js';
 
 
 describe('salvaged', () => {
@@ -223,6 +225,10 @@ describe('keep', () => {
       expect([yes.cards, gitIn(asked.cwd, ['show', '--name-only', '--format=', 'HEAD']).split('\n').sort()]).toEqual([
         ['This task’s commit leaves out config.yml (holds a value of your environment no worker is given). Commit it too? [leave out|commit]'], ['a.txt', 'config.yml'],
       ]);
+      // The yes lands with the task, for that file as it was asked about alone: a change to it after is read again.
+      expect(await secretLanding(git, asked.cwd, [`${asked.base}..HEAD`])).toBeNull();
+      await commitFiles(asked.cwd, { 'config.yml': `password: ${value}\nreplica: ${value}\n` }, 'Add a replica');
+      expect(await secretLanding(git, asked.cwd, [`${asked.base}..HEAD`])).toBe(`config.yml in ${gitIn(asked.cwd, ['rev-parse', '--short', 'HEAD'])} holds a secret Briefy knows or a credential in its vendor’s format — take it out of the commits, or land them yourself`);
       const unasked = await leftWith({ 'a.txt': 'a2\n', 'config.yml': `password: ${value}\n` });
       const ended = await keptOn(err('exit 143'), { cwd: unasked.cwd, taskId: '7', died: true, byYou: new Map() });
       expect([gitIn(unasked.cwd, ['show', '--name-only', '--format=', 'HEAD']), ended.ok ? '' : ended.error]).toEqual([

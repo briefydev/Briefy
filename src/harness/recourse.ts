@@ -228,20 +228,19 @@ const readOf = (o: Deps, p: Task): Result<Read, string> => {
 };
 /** Of the checks red the same way before, those the task did not ask to pass. Each is put to the judge once while what it
  *  reads of the task stands: a yes or no is kept with the refusals under that reading, so a later round reads it and the
- *  outcome never changes partway, and owner's words since ask again. One with no answer stays apart, `unheard` saying why. */
-const setApart = async (o: Deps, p: Task, l: Refusals, before: readonly Before[]): Promise<{ readonly red: readonly Before[]; readonly unheard: string }> => {
-  const judge = o.judge ?? arbiterOn();
-  const read = readOf(o, p);
-  const of = read.ok ? hashOf(JSON.stringify(read.value)) : '';
-  const kept = l.wanted?.of === of ? l.wanted.asked : {};
+ *  outcome never changes partway, and owner's words since ask again. One with no answer stays the worker's, said why. */
+const setApart = async (o: Deps, p: Task, l: Refusals, before: readonly Before[]): Promise<readonly Before[]> => {
+  const judge = o.judge ?? arbiterOn(), read = readOf(o, p);
+  const of = read.ok ? hashOf(JSON.stringify(read.value)) : '', kept = l.wanted?.of === of ? l.wanted.asked : {};
   const fresh = await inSeries(before.filter((r) => kept[r.name] === undefined), async (r) => ({ r, said: read.ok ? await judge.wanted({ taskId: p.taskId, ...read.value, check: r.name, run: r.run }) : read }));
   const heard = fresh.flatMap(({ r, said }): [string, boolean][] => (said.ok ? [[r.name, said.value]] : []));
   const asked = { ...kept, ...Object.fromEntries(heard) };
   if (heard.length > 0) keepRefusals(o, p, l, { wanted: { of, asked } });
-  const told = heard.filter(([, yes]) => yes).map(([name]) => name);
-  if (told.length > 0) o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: `${told.join(', ')} failed the same way before this task began, and the task asked for it to pass — the worker’s to answer` });
-  const unheard = fresh.flatMap(({ r, said }) => (said.ok ? [] : [`${r.name}: ${said.error}`]));
-  return { red: before.filter((r) => asked[r.name] !== true), unheard: unheard.length === 0 ? '' : `; the judge could not say whether the task asked for it to pass (${unheard.join('; ')})` };
+  const unheard = fresh.flatMap(({ r, said }) => (said.ok ? [] : [{ name: r.name, why: said.error }]));
+  const tell = (names: readonly string[], why: string): void => { if (names.length > 0) o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: `${names.join(', ')} failed the same way before this task began, and ${why} — the worker’s to answer` }); };
+  tell(heard.filter(([, yes]) => yes).map(([name]) => name), 'the task asked for it to pass');
+  tell(unheard.map((u) => u.name), `the judge could not say whether the task asked for it to pass (${unheard.map((u) => `${u.name}: ${u.why}`).join('; ')})`);
+  return before.filter((r) => asked[r.name] === false);
 };
 
 /** **The checks already red before the task, and not asked to pass, are set apart, said once; the rest is the worker's.**
@@ -251,11 +250,11 @@ const setApart = async (o: Deps, p: Task, l: Refusals, before: readonly Before[]
 const answered = async (o: Deps, p: Task, refused: Refused, { at, l }: { readonly at: Round; readonly l: Refusals }): Promise<Next> => {
   const reds = refused.v.checks.filter((c) => !c.ok);
   const before = await (o.onBase ?? baseRedOn(o.store))(p.taskId, reds.filter((c) => !onlyLate(c)));
-  const { red, unheard } = await setApart(o, p, l, before.red);
+  const red = await setApart(o, p, l, before.red);
   if (red.length === 0) return judged(o, p, refused, at);
   const apart = new Set(red.map((r) => r.name)), tests = red.reduce((n, r) => n + r.tests, 0);
   const cut = reds.filter((c) => apart.has(c.name) && c.timedOut === true).map((c) => c.name);
-  const why = `${[...apart].join(', ')} failed the same way before this task began${cut.length === 0 ? '' : `; ${cut.join(', ')} stopped at its time limit, so not all of it ran`}${unheard}`;
+  const why = `${[...apart].join(', ')} failed the same way before this task began${cut.length === 0 ? '' : `; ${cut.join(', ')} stopped at its time limit, so not all of it ran`}`;
   // Counted as before only where they are counted and ran to their end; else it is said as taken over a red check.
   const pass = red.every((r) => r.tests > 0) && cut.length === 0 ? { onBase: { tests, branch: before.branch } } : {};
   if (reds.every((c) => apart.has(c.name))) return acted(o, p, refused, { kind: 'accept', why, by: 'verifier', ...pass });
