@@ -6,6 +6,7 @@ import { execOff } from './spawn-off.js';
 import { settle, unfaithfulForgetter } from './unfaithful.js';
 import { asideBefore, atCutForgetter, toLog, type Said } from './ignored-aside.js';
 import { gitIn } from './worktree.js';
+import { repoKey } from '../core/same-path.js';
 
 /** Git in a checkout cut a moment ago, which no worker has run in: outside the repo's line, stopped with the daemon.
  *  Stdout as git wrote it; `input` goes to its stdin. */
@@ -86,4 +87,27 @@ export const removed = (repo: string, path: string, how: readonly string[], said
   });
   leaving.set(path, run.catch(() => undefined).finally(() => { leaving.delete(path); }));
   return run;
+};
+
+/** **Every checkout of `repo` but its own removed, where each is one of `own` and holds no change git sees** — or false,
+ *  and none of them is: those are never removed. Each goes by `removed`, what git ignores that its task made set aside
+ *  and said to `said` first; one that could not go is said, and the rest stay. */
+export const ownCheckoutsRemoved = async (repo: string, own: readonly string[], said: Said): Promise<boolean> => {
+  const listed = await gitIn(repo, ['worktree', 'list', '--porcelain']);
+  if (!listed.ok) return false;
+  const others = listed.value.split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice('worktree '.length)).slice(1);
+  const mine = new Set(own.map(repoKey));
+  if (others.some((at) => !mine.has(repoKey(at)))) return false;
+  for (const at of others) {
+    const changes = await gitIn(at, ['status', '--porcelain']);
+    if (!changes.ok || changes.value.trim() !== '') return false;
+  }
+  for (const at of others) {
+    const gone = await removed(repo, at, ['--force'], said);
+    if (!gone.ok) {
+      said(`${at} could not be removed: ${gone.error.message}`);
+      return false;
+    }
+  }
+  return true;
 };

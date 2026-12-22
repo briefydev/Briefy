@@ -29,6 +29,7 @@ import { lstat, mkdir, readdir, readFile, rename, rm, stat, symlink, writeFile }
 import { platform } from 'node:os';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
+import { LOCK_FILES } from '../core/changes.js';
 import { paths } from '../core/paths.js';
 import { attempt, tryCatch, type Result } from '../core/result.js';
 import type { Compiled } from '../memory/compile.js';
@@ -248,7 +249,12 @@ export const markOf = (dir: string, name: string): number | null => {
   return stat?.ok === true ? stat.value : null;
 };
 
-export const LOCKS: readonly string[] = ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'uv.lock', 'poetry.lock'];
+/** **The installs a clean install makes again from a lockfile in the same folder**, and those lockfiles: npm's, pnpm's,
+ *  yarn's and bun's into `node_modules` (`harness/throwaway.ts FRESH` runs each); uv's into the `.venv` beside it, and
+ *  poetry's where it keeps the environment in the project, which it names `.venv` too. No other installed folder has
+ *  one lockfile that makes it again. */
+export const INSTALLED_FROM: ReadonlyMap<string, readonly string[]> = new Map<string, readonly string[]>([[SPREAD, LOCK_FILES], ['.venv', ['uv.lock', 'poetry.lock']]]);
+export const LOCKS: readonly string[] = [...INSTALLED_FROM.values()].flat();
 
 /** A checkout's lockfile: where it is, and its text. Two installs from the same bytes are the same install. */
 export type Lock = { readonly file: string; readonly text: string };

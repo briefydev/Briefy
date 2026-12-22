@@ -14,6 +14,7 @@ import { repoTextEdited } from '../workers/rules-files.js';
 import { gitDirsOf, ownPaths, worktreeRoot } from '../workers/worktree.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { isInstalledName } from '../workers/deps.js';
+import { asideLast, toLog } from '../workers/ignored-aside.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { taskRows, type Store } from '../memory/store.js';
 import { titleOf, type Titles } from '../ui/work-title.js';
@@ -136,7 +137,8 @@ const sweepUnder = async (dir: string, held: readonly Held[]): Promise<number> =
   for (const e of (await entriesOf(dir)).filter((x) => x.isDirectory())) {
     const path = join(dir, e.name);
     if (!existsSync(join(path, '.git'))) gone += await sweepUnder(path, held);
-    else if (dangles(path) && heldUnder(held, path).length === 0 && (await tryCatch(() => rm(path, { recursive: true, force: true }))).ok) gone += 1;
+    // What git ignores that a task made goes aside first, said to the log: no row holds the checkout (`asideLast`).
+    else if (dangles(path) && heldUnder(held, path).length === 0 && (await asideLast(path, toLog)).ok && (await tryCatch(() => rm(path, { recursive: true, force: true }))).ok) gone += 1;
   }
   await tryCatch(() => rmdir(dir));
   return gone;

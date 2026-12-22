@@ -1045,12 +1045,15 @@ describe('what git ignores that a task made outlives its checkout', () => {
   const TAG = 'Signature: 8a477f597d28d172789f06886806bc55\n# a cache\n';
   /** A finished task in a repo that ignores what tasks make: your `.env` and an install there from the cut (a room's
    *  start copies the one, the cut links the other), and after the work a new `.env.local`, a film in `out/`, a link to
-   *  your `.env`, a package installed into the linked `node_modules`, a new virtualenv and a tagged cache. */
+   *  your `.env`, a package installed into the linked `node_modules`, a virtualenv beside its lockfile, one beside none,
+   *  and a tagged cache. */
   const madeIgnored = async (): Promise<Ready> => {
     const r = await readyTask({ before: (repo) => {
-      writeFileSync(join(repo, '.gitignore'), '.env*\nout/\nnode_modules/\n.venv/\ntarget/\nlatest\n');
+      writeFileSync(join(repo, '.gitignore'), '.env*\nout/\nnode_modules/\n.venv/\nvenv/\ntarget/\nlatest\n');
       writeFileSync(join(repo, '.worktreeinclude'), '.env\n');
-      git(repo, ['add', '.gitignore', '.worktreeinclude']);
+      writeFileSync(join(repo, 'package-lock.json'), '{}\n');
+      writeFileSync(join(repo, 'uv.lock'), 'version = 1\n');
+      git(repo, ['add', '.gitignore', '.worktreeinclude', 'package-lock.json', 'uv.lock']);
       git(repo, ['commit', '-qm', 'ignore what tasks make']);
       writeFileSync(join(repo, '.env'), 'SECRET=yours\n');
       mkdirSync(join(repo, 'node_modules', 'left-pad'), { recursive: true });
@@ -1058,12 +1061,13 @@ describe('what git ignores that a task made outlives its checkout', () => {
     } });
     expect(await copyIncluded(r.repo, r.path)).toEqual(['.env']);
     const at = (rel: string): string => join(r.path, rel);
-    for (const dir of ['out/clips', 'node_modules/new-pkg', '.venv/bin', 'target/debug']) mkdirSync(at(dir), { recursive: true });
+    for (const dir of ['out/clips', 'node_modules/new-pkg', '.venv/bin', 'venv/bin', 'target/debug']) mkdirSync(at(dir), { recursive: true });
     writeFileSync(at('.env.local'), 'MADE=by the task\n');
     writeFileSync(at('out/clips/demo.mp4'), Buffer.alloc(2048));
     symlinkSync(join(r.repo, '.env'), at('latest'));
     writeFileSync(at('node_modules/new-pkg/index.js'), 'module.exports = 2;\n');
     writeFileSync(at('.venv/bin/python'), '');
+    writeFileSync(at('venv/bin/pip'), 'installed by hand');
     writeFileSync(at('target/CACHEDIR.TAG'), TAG);
     writeFileSync(at('target/debug/app'), 'built');
     return r;
@@ -1093,7 +1097,7 @@ describe('what git ignores that a task made outlives its checkout', () => {
     yours: readFileSync(join(repo, '.env'), 'utf8'),
     mode: statSync(folder).mode & 0o777,
   });
-  const KEPT = { names: ['.env.local', 'latest', 'out'], film: 2048, env: 'MADE=by the task\n', link: true, yours: 'SECRET=yours\n', mode: 0o700 };
+  const KEPT = { names: ['.env.local', 'latest', 'out', 'venv'], film: 2048, env: 'MADE=by the task\n', link: true, yours: 'SECRET=yours\n', mode: 0o700 };
 
   it('moves them aside as a merged task’s checkout goes, names them and where, and leaves what was there at the cut and what is remade', async () => {
     const r = await madeIgnored(), { bus, seen } = heard();
@@ -1101,8 +1105,8 @@ describe('what git ignores that a task made outlives its checkout', () => {
     const { detail, folder } = noted(seen, r.id);
     expect(existsSync(r.path)).toBe(false);
     expect(keptIn(folder, r.repo)).toEqual(KEPT);
-    expect(detail.startsWith('kept 3 files git ignores (')).toBe(true);
-    expect(detail.endsWith(`: .env.local, latest, out · not kept: .venv/ (a dependency install, made again from its lockfile), target/ (a cache by its CACHEDIR.TAG)`)).toBe(true);
+    expect(detail.startsWith('kept 4 files git ignores (')).toBe(true);
+    expect(detail.endsWith(`: .env.local, latest, out, venv · not kept: .venv/ (a dependency install, made again from uv.lock), target/ (a cache by its CACHEDIR.TAG)`)).toBe(true);
   });
 
   it('moves them aside as a done task’s checkout becomes the next warm slot', async () => {
@@ -1113,6 +1117,6 @@ describe('what git ignores that a task made outlives its checkout', () => {
     expect(await givenBack(r.store, r.repo, { recycle, bus }, r.id)).toBe('gone');
     expect(keptIn(noted(seen, r.id).folder, r.repo)).toEqual(KEPT);
     // The slot is made, and holds nothing the task made.
-    expect({ slot: existsSync(join(slot, '.gitignore')), made: ['.env.local', 'out', 'latest'].filter((rel) => existsSync(join(slot, rel))) }).toEqual({ slot: true, made: [] });
+    expect({ slot: existsSync(join(slot, '.gitignore')), made: ['.env.local', 'out', 'latest', 'venv'].filter((rel) => existsSync(join(slot, rel))) }).toEqual({ slot: true, made: [] });
   });
 });

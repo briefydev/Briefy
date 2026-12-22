@@ -5,22 +5,25 @@
 // folder of Briefy's home that only its owner can open (`paths.setAside`, beside a room's say files), and the caller
 // says how many files, how big, and where.
 //
-// Not moved, and said: a dependency install, by the names a package manager installs into from a lockfile and Briefy
-// itself links and clones (`deps.ts isInstalledName`: node_modules, .venv, venv, vendor, .bundle, .tox, .gradle), and a
-// folder that declares itself a cache by the Cache Directory Tagging spec's `CACHEDIR.TAG` (cargo's `target/`, pytest's
-// and mypy's caches). Both are made again by the tool that made them. A build's output — `out/`, `dist/`, `build/` — is
-// what a task is often asked to make, and is kept.
+// Not moved, and said: a dependency install with the lockfile that makes it again beside it, tracked by git
+// (`deps.ts INSTALLED_FROM`: `node_modules` beside npm's, pnpm's, yarn's or bun's, `.venv` beside uv's or poetry's), and
+// a folder that declares itself a cache by the Cache Directory Tagging spec's `CACHEDIR.TAG` (cargo's `target/`,
+// pytest's and mypy's caches). Both are made again by the tool that made them. Any other installed folder — `vendor/`,
+// `venv/`, an install with no lockfile — and a build's output — `out/`, `dist/`, `build/` — is kept.
 //
 // The daemon reads here what a worker could write: it lists with git and `lstat`, never through a link (a link is
 // moved as itself), reads no file's bytes but the first line of a cache tag, and stops every walk at a bound.
 import { constants } from 'node:fs';
 import { access, chmod, cp, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join, posix } from 'node:path';
 import { z } from 'zod';
 import type { EventBus } from '../core/events.js';
 import { log } from '../core/log.js';
-import { daemonGit } from './daemon-git.js';
-import { isInstalledName } from './deps.js';
+import { CLOSED, daemonGit } from './daemon-git.js';
+import { INSTALLED_FROM } from './deps.js';
+import { execOff } from './spawn-off.js';
+import { removeTree } from '../core/files.js';
 import { OWN_FILES } from './own-files.js';
 import { checkoutFile } from './unfaithful.js';
 import { paths } from '../core/paths.js';
@@ -39,15 +42,36 @@ const PRIVATE_DIR = 0o700;
 const PRIVATE_FILE = 0o600;
 /** The spec's signature, the first bytes of every `CACHEDIR.TAG` (bford.info/cachedir). */
 const CACHE_SIGNATURE = 'Signature: 8a477f597d28d172789f06886806bc55';
-const INSTALL = 'a dependency install, made again from its lockfile';
 const CACHE = 'a cache by its CACHEDIR.TAG';
 
 /** A path git ignores, from the checkout's root, `/`-joined; a folder ends in `/`. */
 const isFolder = (rel: string): boolean => rel.endsWith('/');
 const bare = (rel: string): string => (isFolder(rel) ? rel.slice(0, -1) : rel);
 
-const ignoredIn = async (path: string): Promise<Result<readonly string[], Error>> => {
-  const said = await daemonGit(path, LISTING, { raw: true });
+/** Git over one checkout, answering paths from its root as git wrote them. */
+type Git = (args: readonly string[]) => Promise<Result<string, Error>>;
+const inCheckout = (path: string): Git => (args) => daemonGit(path, args, { raw: true });
+
+/** **Git over a checkout whose own git is gone** (its repo moved or deleted) or refused: an empty store of Briefy's, so
+ *  what it ignores is read from the checkout's own `.gitignore` files and the owner's global excludes, and nothing in
+ *  it counts as tracked. No config, hook or attribute of the checkout's is read. */
+const withEmptyStore = async <T>(path: string, use: (git: Git) => Promise<Result<T, Error>>): Promise<Result<T, Error>> => {
+  const store = await tryCatch(() => mkdtemp(join(tmpdir(), 'briefy-empty-store-')));
+  if (!store.ok) return store;
+  try {
+    const made = await tryCatch(() => execOff('git', ['init', '--bare', '-q', store.value]));
+    if (!made.ok) return made;
+    return await use(async (args) => {
+      const r = await tryCatch(() => execOff('git', [...CLOSED, `--git-dir=${store.value}`, `--work-tree=${path}`, ...args], { cwd: path }));
+      return r.ok ? ok(r.value.stdout) : r;
+    });
+  } finally {
+    await removeTree(store.value);
+  }
+};
+
+const ignoredIn = async (git: Git): Promise<Result<readonly string[], Error>> => {
+  const said = await git(LISTING);
   return said.ok ? ok(said.value.split('\0').filter((p) => p !== '')) : said;
 };
 
@@ -87,10 +111,26 @@ const cacheTagged = async (dir: string): Promise<boolean> => {
   return read.ok && read.value === CACHE_SIGNATURE;
 };
 
-/** Made again by the tool that made it: an install by its name, or a folder tagged as a cache. Null where neither. */
-const remade = async (root: string, rel: string): Promise<string | null> => {
-  if (bare(rel).split('/').some(isInstalledName)) return INSTALL;
-  return isFolder(rel) && (await cacheTagged(join(root, bare(rel)))) ? CACHE : null;
+/** The lockfile git tracks beside an installed folder, that a clean install makes it again from; null where none. */
+const lockBeside = async (git: Git, rel: string): Promise<string | null> => {
+  const name = bare(rel);
+  const locks = INSTALLED_FROM.get(posix.basename(name));
+  if (locks === undefined) return null;
+  const beside = locks.map((l) => posix.join(posix.dirname(name), l));
+  const tracked = await git(['ls-files', '-z', '--', ...beside.map((p) => `:(literal)${p}`)]);
+  // Unread, it is taken for an install with no lockfile, and kept: the side that loses nothing.
+  if (!tracked.ok) log(`the lockfiles beside ${name} could not be read, so it is kept: ${tracked.error.message}`);
+  const listed = new Set(tracked.ok ? tracked.value.split('\0') : []);
+  return beside.find((p) => listed.has(p)) ?? null;
+};
+
+/** Made again by the tool that made it: an install beside its tracked lockfile, or a folder tagged as a cache. Null
+ *  where neither. */
+const remade = async (root: string, rel: string, git: Git): Promise<string | null> => {
+  if (!isFolder(rel)) return null;
+  const lock = await lockBeside(git, rel);
+  if (lock !== null) return `a dependency install, made again from ${lock}`;
+  return (await cacheTagged(join(root, bare(rel)))) ? CACHE : null;
 };
 
 // --- What was there at the cut ---------------------------------------------------------------------------------
@@ -100,8 +140,8 @@ const recordOf = (dir: string): Promise<string> => checkoutFile(paths.ignoredAtC
 
 /** One path git ignored at the cut, as the record keeps it: a file, a folder whole where it is remade or too large,
  *  or every file under a folder. */
-const atCutOf = async (root: string, rel: string, room: number): Promise<readonly string[]> => {
-  if (!isFolder(rel) || (await remade(root, rel)) !== null) return [rel];
+const atCutOf = async (root: string, rel: string, room: number, git: Git): Promise<readonly string[]> => {
+  if (!isFolder(rel) || (await remade(root, rel, git)) !== null) return [rel];
   const under: string[] = [];
   const whole = await walked(root, bare(rel), room, (p) => { under.push(p); return Promise.resolve(); });
   return whole ? under : [rel];
@@ -109,15 +149,18 @@ const atCutOf = async (root: string, rel: string, room: number): Promise<readonl
 
 /** **What git ignores in a checkout just cut, recorded before anyone works in it** — the installs linked in, the rules
  *  files, what `.worktreeinclude` copies — so none of it is ever taken for a task's. Where it cannot be listed, nothing
- *  is recorded, and everything git ignores at the end is moved aside: the side that loses nothing. */
+ *  is recorded — a record an earlier checkout at this path left goes — and everything git ignores at the end is moved
+ *  aside: the side that loses nothing. */
 export const recordAtCut = async (path: string): Promise<void> => {
-  const listed = await ignoredIn(path);
+  const git = inCheckout(path);
+  const listed = await ignoredIn(git);
   if (!listed.ok) {
     log(`what git ignores in ${path} could not be listed at its cut, so all of it is kept aside when it goes: ${listed.error.message}`);
+    await (await atCutForgetter(path))();
     return;
   }
   const at: string[] = [];
-  for (const rel of listed.value) at.push(...(await atCutOf(path, rel, Math.max(1, AT_CUT_MAX - at.length))));
+  for (const rel of listed.value) at.push(...(await atCutOf(path, rel, Math.max(1, AT_CUT_MAX - at.length), git)));
   await written(path, at);
 };
 
@@ -162,12 +205,16 @@ const holdsCut = (cut: Cut, name: string): boolean => [...cut.exact].some((p) =>
 /** Briefy's own files, which the rules write again at every start, are never a task's. */
 const own = (name: string): boolean => !name.includes('/') && OWN_FILES.includes(name);
 
+/** One checkout being sorted: its root, the record of its cut, and the git that reads it. */
+type Sorting = { readonly root: string; readonly cut: Cut; readonly git: Git };
+
 /** Where one ignored path goes: nowhere (there at the cut, Briefy's own), left with its reason (remade), into the
  *  folders it holds (a folder the cut had files in), or aside. */
-const sortOne = async (root: string, rel: string, cut: Cut, plan: Plan): Promise<void> => {
+const sortOne = async (s: Sorting, rel: string, plan: Plan): Promise<void> => {
+  const { root, cut } = s;
   const name = bare(rel);
   if (own(name) || wasThere(cut, name)) return;
-  const why = await remade(root, rel);
+  const why = await remade(root, rel, s.git);
   if (why !== null) {
     plan.left.push({ path: rel, why });
     return;
@@ -178,7 +225,7 @@ const sortOne = async (root: string, rel: string, cut: Cut, plan: Plan): Promise
   }
   const entries = await tryCatch(() => readdir(join(root, name), { withFileTypes: true }));
   if (!entries.ok) plan.left.push({ path: rel, why: `could not be read: ${entries.error.message}` });
-  else for (const e of entries.value) await sortOne(root, `${name}/${e.name}${e.isDirectory() ? '/' : ''}`, cut, plan);
+  else for (const e of entries.value) await sortOne(s, `${name}/${e.name}${e.isDirectory() ? '/' : ''}`, plan);
 };
 
 /** Git lists a folder whose every file it ignores and each of those files too: the folder alone is enough. */
@@ -240,12 +287,12 @@ const privateFolder = async (path: string): Promise<string> => {
 
 /** **What git ignores in `path` that its task made, moved aside** before the checkout goes. An error where git could
  *  not say what it ignores: then nothing may go, or what it ignores would go unread. */
-const setIgnoredAside = async (path: string): Promise<Result<Aside, Error>> => {
-  const listed = await ignoredIn(path);
+const setIgnoredAside = async (path: string, git: Git): Promise<Result<Aside, Error>> => {
+  const listed = await ignoredIn(git);
   if (!listed.ok) return err(new Error(`what git ignores in it could not be listed: ${listed.error.message}`));
   const cut = cutOf((await atCut(path)) ?? []);
   const plan: Plan = { move: [], left: [] };
-  for (const rel of topmost(listed.value)) await sortOne(path, rel, cut, plan);
+  for (const rel of topmost(listed.value)) await sortOne({ root: path, cut, git }, rel, plan);
   const count: Count = { files: 0, bytes: 0, atLeast: false };
   const went: string[] = [], failed: Left[] = [];
   if (plan.move.length === 0) return ok({ folder: '', moved: [], ...count, left: plan.left, failed });
@@ -281,14 +328,56 @@ export const toLog: Said = (line) => { log(line); };
 export const toTask = (bus: Pick<EventBus, 'emit'> | undefined, taskId: string | null): Said =>
   bus === undefined || taskId === null || taskId === '' ? toLog : (detail) => { bus.emit({ type: 'task.alert', taskId, kind: 'kept', detail }); };
 
-/** Set aside, and what was kept said. An error where something could not be kept, or git could not say what it
- *  ignores: the checkout must stay, and its caller says why. */
-export const asideSaid = async (path: string, said: Said): Promise<Result<Aside, Error>> => {
-  const aside = await setIgnoredAside(path);
+/** What was kept said. An error where something could not be kept, or git could not say what it ignores: the checkout
+ *  must stay, and its caller says why. */
+const saidOf = (aside: Result<Aside, Error>, said: Said): Result<Aside, Error> => {
   if (!aside.ok) return err(new Error(`${aside.error.message}, so the checkout stays`));
   const line = asideLine(aside.value);
   if (line !== null) said(line);
   return aside.value.failed.length === 0 ? aside : err(new Error(`could not keep ${withWhy(aside.value.failed)}, so the checkout stays`));
+};
+
+/** Set aside, as its own git reads the checkout, and what was kept said (`saidOf`). */
+export const asideSaid = async (path: string, said: Said): Promise<Result<Aside, Error>> => saidOf(await setIgnoredAside(path, inCheckout(path)), said);
+
+/** **Set aside before a checkout goes whole, its git with it** (`/repo remove`, the sweep of checkouts git no longer
+ *  knows): read by its own git, else — gone or refused — by an empty store's (`withEmptyStore`). Its record of the cut
+ *  goes once nothing is left to keep. */
+export const asideLast = async (path: string, said: Said): Promise<Result<Aside, Error>> => {
+  const forget = await atCutForgetter(path);
+  const own = await setIgnoredAside(path, inCheckout(path));
+  const aside = saidOf(own.ok ? own : await withEmptyStore(path, (git) => setIgnoredAside(path, git)), said);
+  if (aside.ok) await forget();
+  return aside;
+};
+
+/** How many folders a look for checkouts under one folder opens before it stops and says so. */
+const FOLDERS_MAX = 10_000;
+
+/** The checkouts under `dir` — each folder holding a `.git`, not looked into — never through a link. */
+const checkoutsUnder = async (dir: string): Promise<Result<readonly string[], Error>> => {
+  const found: string[] = [], pending = [dir];
+  for (let at = pending.pop(), opened = 0; at !== undefined; at = pending.pop(), opened += 1) {
+    if (opened >= FOLDERS_MAX) return err(new Error(`more than ${String(FOLDERS_MAX)} folders under ${dir} were looked through for checkouts`));
+    const entries = await tryCatch(() => readdir(at, { withFileTypes: true }));
+    if (!entries.ok) return entries;
+    if (entries.value.some((e) => e.name === '.git')) found.push(at);
+    else pending.push(...entries.value.filter((e) => e.isDirectory()).map((e) => join(at, e.name)));
+  }
+  return ok(found);
+};
+
+/** Every checkout under `dir` set aside before the folder goes whole (`asideLast`); the first that could not be, said and
+ *  handed back. A folder already gone has nothing in it to keep. */
+export const asideUnder = async (dir: string, said: Said): Promise<Result<unknown, Error>> => {
+  if (!(await tryCatch(() => access(dir))).ok) return ok(null);
+  const found = await checkoutsUnder(dir);
+  if (!found.ok) return found;
+  for (const path of found.value) {
+    const aside = await asideLast(path, said);
+    if (!aside.ok) return aside;
+  }
+  return ok(null);
 };
 
 /** Before a checkout's removal: set aside and said, or — where something could not be — the reason said and handed back,
