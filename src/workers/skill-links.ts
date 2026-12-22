@@ -5,7 +5,7 @@
 // real folder that hold no file named as a key or a credential (`agent-homes.ts clearReads`): an entry it does not read
 // is not linked, and is said.
 import { lstat, mkdir, readdir, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { tryCatch } from '../core/result.js';
 import { clearReads } from './agent-homes.js';
 
@@ -40,39 +40,38 @@ const skillsIn = async (roots: readonly string[]): Promise<Listed> => {
 export const skillShares = async (roots: readonly string[]): Promise<readonly string[]> => clearReads((await skillsIn(roots)).found.map((f) => f.real));
 
 /** How a home takes your skills: the jail's own reading of a path; and, for a CLI that runs outside the jail, why a
- *  skill's `SKILL.md` keeps it out (`vet`, null where it comes), and the entries that would switch more of it on. */
-export type Laying = { readonly reads: (path: string) => boolean; readonly vet?: (text: string) => string | null; readonly unlinked?: readonly string[]; /** Whose a skill is, as its lines name it: `your skill` where absent. */ readonly whose?: string };
-
-/** What the disk holds at `path` itself, a link as the link: null where nothing is. The entry the CLI opens by a name is
- *  this one however the disk spells it, so it is matched by what it is, never by how its name is written. */
-const entryAt = async (path: string): Promise<string | null> => {
-  const at = await tryCatch(() => lstat(path));
-  return at.ok ? `${String(at.value.dev)}:${String(at.value.ino)}` : null;
+ *  skill's `SKILL.md` keeps it out (`vet`, null where it comes), the entries that would switch more of it on, and how its
+ *  text is written for that home (`rewrite`), before it is checked. */
+export type Laying = {
+  readonly reads: (path: string) => boolean; readonly vet?: (text: string) => string | null; readonly unlinked?: readonly string[];
+  readonly rewrite?: (text: string) => string;
+  /** Whose a skill is, as its lines name it: `your skill` where absent. */ readonly whose?: string;
 };
 
-/** Whether `path` is the entry the disk opens as `name` beside it, however either is spelled. */
-export const isEntry = async (path: string, name: string): Promise<boolean> => {
-  const [at, named] = await Promise.all([entryAt(path), entryAt(join(dirname(path), name))]);
-  return at !== null && at === named;
+/** **Each of `names` the disk opens in `dir`, removed**; returns those it found. `dir` is one Briefy alone writes, so what
+ *  it holds is matched by what the disk opens there, however either name is spelled, and cannot change under the check. */
+export const heldOut = async (dir: string, names: readonly string[]): Promise<readonly string[]> => {
+  const found = await Promise.all(names.map(async (name) => ((await tryCatch(() => lstat(join(dir, name)))).ok ? [name] : [])));
+  await Promise.all(found.flat().map((name) => rm(join(dir, name), { recursive: true, force: true })));
+  return found.flat();
 };
 
-/** **The entries of the folder `real` linked into `to` where they live**, but those the CLI would open by one of `held`'s
- *  names and those the jail does not read (`reads`). Returns the ones it does not read, and which of `held` are there. */
-export const linkIn = async (real: string, to: string, o: { readonly reads: Laying['reads']; readonly held: readonly string[] }): Promise<{ readonly unread: readonly string[]; readonly held: readonly string[] }> => {
+/** **The entries of the folder `real` linked into `to` where they live**, but those the jail does not read (`reads`), and
+ *  none at any of `held`'s names in `to`. Returns the ones it does not read. */
+const linkIn = async (real: string, to: string, o: { readonly reads: Laying['reads']; readonly held: readonly string[] }): Promise<readonly string[]> => {
   const entries = await readdir(real);
-  const [held, each] = await Promise.all([Promise.all(o.held.map((name) => entryAt(join(real, name)))), Promise.all(entries.map((e) => entryAt(join(real, e))))]);
-  const linked = entries.filter((_, i) => { const at = each[i] ?? null; return at === null || !held.includes(at); });
-  const unread = linked.filter((e) => !o.reads(join(real, e)));
-  await Promise.all(linked.filter((e) => !unread.includes(e)).map((e) => symlink(join(real, e), join(to, e))));
-  return { unread, held: o.held.filter((_, i) => held[i] !== null) };
+  const unread = entries.filter((e) => !o.reads(join(real, e)));
+  await Promise.all(entries.filter((e) => !unread.includes(e)).map((e) => symlink(join(real, e), join(to, e))));
+  await heldOut(to, o.held);
+  return unread;
 };
 
 /** A skill's `SKILL.md`, read here as the CLI opens it; null where it has none, or why it is not read: a link to where
  *  the jail does not read is no part of the skill. */
-const skillText = async (file: string, reads: Laying['reads']): Promise<{ readonly text: string } | { readonly why: string } | null> => {
+const skillText = async (file: string, reads: Laying['reads'], rewrite: (text: string) => string): Promise<{ readonly text: string } | { readonly why: string } | null> => {
   const at = await tryCatch(() => realpath(file));
   if (!at.ok) return missing(at.error) ? null : { why: at.error.message };
-  return at.value !== file && !reads(at.value) ? { why: `its ${SKILL} links to ${at.value}, which the sandbox does not read` } : { text: await readFile(at.value, 'utf8') };
+  return at.value !== file && !reads(at.value) ? { why: `its ${SKILL} links to ${at.value}, which the sandbox does not read` } : { text: rewrite(await readFile(at.value, 'utf8')) };
 };
 
 type Read = Awaited<ReturnType<typeof skillText>>;
@@ -81,13 +80,14 @@ const barred = (read: Read, o: Laying): string | null => (read === null ? null :
 
 /** One skill laid out in `to`; returns what stays out of it, and why. */
 const layOut = async ({ name, real }: Found, to: string, o: Laying): Promise<readonly string[]> => {
-  const read = await skillText(join(real, SKILL), o.reads);
+  const read = await skillText(join(real, SKILL), o.reads, o.rewrite ?? ((text) => text));
   const why = barred(read, o);
   const whose = `${o.whose ?? 'your skill'} ${name}`;
   if (why !== null) return [`${whose} left out: ${why}`];
   await mkdir(join(to, name));
-  if (read !== null && 'text' in read) await writeFile(join(to, name, SKILL), read.text);
-  const { unread } = await linkIn(real, join(to, name), { reads: o.reads, held: [SKILL, ...(o.unlinked ?? [])] });
+  const unread = await linkIn(real, join(to, name), { reads: o.reads, held: [SKILL, ...(o.unlinked ?? [])] });
+  // Written new, never through a link: what the check passed is what the CLI opens.
+  if (read !== null && 'text' in read) await writeFile(join(to, name, SKILL), read.text, { flag: 'wx' });
   return unread.length === 0 ? [] : [`${whose} comes without ${unread.join(', ')}: the sandbox does not read them where they are kept`];
 };
 

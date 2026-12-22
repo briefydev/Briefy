@@ -211,10 +211,11 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   bash and each prompt hook in your settings. Keep their scripts in the `hooks` folder of your CLI's config folder,
   which the sandbox can read; the rest of that folder it cannot. Left out, since they would run outside the sandbox with nobody there: a hook with
   `args`, a PowerShell, http, agent or MCP tool hook, the repo's own hooks (`briefy doctor` lists every one), a skill,
-  command or agent that declares hooks or MCP servers of its own or whose front matter does not parse as YAML, and
-  one the repo links in from outside its checkout. Each plugin you enabled comes as its skills, commands, agents and
-  output styles, under its own name, with the files they use; its hooks, settings, MCP and language servers and the
-  rest of its manifest stay out. Your `env` values and allow rules are left out too, since every command and edit is still
+  command or agent that declares hooks or MCP servers of its own or whose front matter does not read as one YAML
+  mapping, and one the repo links in from outside its checkout. Each plugin you enabled comes as its skills, commands,
+  agents and output styles alone, under its own name; where they name the plugin's own folder, they name the one it is
+  installed in, read where it is. Nothing else of it loads in a worker: its hooks, settings, MCP and language servers and the rest
+  of its manifest stay out. Your `env` values and allow rules are left out too, since every command and edit is still
   Briefy's to rule on. `/context add` names one more server for every worker. Your skills are read where you keep
   them, never copied, in a worker and in a room: each skill's folder is opened to the sandbox to read, never to write,
   and a change you make reaches the next one opened. A file in it named like a key or a login stays closed, with the

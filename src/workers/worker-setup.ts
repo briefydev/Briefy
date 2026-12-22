@@ -14,12 +14,14 @@
 // goes in: a bash command hook with no `args` (`inJail`). One with `args` or run by PowerShell is started directly, and
 // an http, agent or MCP tool hook runs from the CLI's own process, so those stay out and are said. Their scripts in
 // `~/.claude/hooks` are opened to the jail to read (`hookScripts`). A plugin you enabled comes as its skills, commands,
-// agents and output styles, under a manifest of its name alone, with what they use linked where it lives
-// (`carryPlugin`): its hooks, servers and the rest of its manifest would start outside the jail, so they stay out and
-// are said; a room takes it whole (`claude-room.ts`). A plugin kept in your skills folder comes as plain skills, and a
-// skill, command or agent that declares `hooks` or `mcpServers` of its own, or whose head does not parse, stays out and
-// is said: on the worker's first turn (`setup-said.ts`), and in the daemon's log. Of your other settings only `KEPT` is
-// read: the rest can hold a key, name a helper to run, answer a permission for you, or turn Briefy's hooks or jail off.
+// agents and output styles alone, under a manifest of its name alone (`carryPlugin`): its folder holds nothing else,
+// so nothing else the CLI would load from a plugin, today's or a later CLI's, can start outside the jail; what they name
+// by `${CLAUDE_PLUGIN_ROOT}` is read where the plugin is installed. A room takes it whole (`claude-room.ts`). A plugin
+// kept in your skills folder comes as plain skills, and a skill, command or agent that declares `hooks` or `mcpServers`
+// of its own, or whose head does not read as one mapping, stays out and is said: on the worker's first turn
+// (`setup-said.ts`), and in the daemon's log. Each is written from the text checked, never copied after the check. Of
+// your other settings only `KEPT` is read: the rest can hold a key, name a helper to run, answer a permission for you,
+// or turn Briefy's hooks or jail off.
 // Your deny and ask rules come along. A skill can allow its own commands, so `stillAsks` sends every command and edit
 // to Briefy's gate whatever the CLI would have let through, and a command written into its text, which the CLI runs
 // past that gate, is not run (`disableSkillShellExecution`).
@@ -31,7 +33,7 @@
 // jail (`jail-prefix.ts`).
 import type { HookCallback } from '@anthropic-ai/claude-agent-sdk';
 import { constants } from 'node:fs';
-import { cp, mkdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { log } from '../core/log.js';
@@ -40,11 +42,11 @@ import { tryCatch } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import { cliConfig, serversIn, trustedIn, type CliServer } from '../providers/claude-trust.js';
 import { PLANS_DIR } from './claude-home.js';
-import { headKeys } from './front-matter.js';
+import { headKeys, headOf } from './front-matter.js';
 import { CONFIG_DIR, objectAt, objectIn, SETTINGS } from './own-config.js';
 import { enabledPlugins, type OwnPlugin } from './own-plugins.js';
 import { clearReads } from './agent-homes.js';
-import { isEntry, laySkills, linkIn, skillShares } from './skill-links.js';
+import { heldOut, laySkills, skillShares } from './skill-links.js';
 
 const SKILLS = 'skills';
 /** What a plugin folder holds that starts no program, each replaced whole: one you removed goes with the next worker. */
@@ -125,85 +127,114 @@ export const workerShares = async (from: string = homedir()): Promise<readonly s
   return [...hookScripts(from), ...skills, ...kept];
 };
 
-/** The head of a skill, command or agent: what stands between its two `---` lines. */
-const headOf = (text: string): string => (/^﻿?---[ \t]*\r?\n/u.test(text) ? text.split(/^---[ \t]*\r?$/mu)[1] ?? '' : '');
 /** The keys of a head that start a program of their own. */
 const PROGRAM_KEYS: readonly string[] = ['hooks', 'mcpServers'];
 /** **Why a skill's, command's or agent's head keeps it out of a worker**, or null where it comes: it declares a program
- *  of its own, read as YAML, so a key quoted, escaped, in a flow mapping or merged in is the same key; or it does not
- *  parse, an alias bomb among them, and what the CLI makes of it is not known. */
+ *  of its own, read as YAML where the CLI cuts the head, so a key quoted, escaped, in a flow mapping or merged in is the
+ *  same key; or it does not read as one mapping, an alias bomb among them, and what the CLI makes of it is not known. */
 const headBars = (text: string): string | null => {
   const keys = headKeys(headOf(text));
-  if (keys === null) return 'its head does not parse as YAML, so what it would start cannot be read';
+  if (keys === null) return 'its head does not parse as one YAML mapping, so what it would start cannot be read';
   return keys.some((key) => PROGRAM_KEYS.includes(key)) ? 'it starts a program of its own, which would run outside the jail' : null;
 };
 
-/** Each of `names` in `dir` copied into `to`, replaced whole, less what starts a program of its own and, given `within`,
- *  what lies outside it on disk. A link is copied as what it points at, since a worker cannot follow it. Returns what
- *  could not be copied, and what stays out. */
-const copyIn = async (dir: string, to: string, names: readonly string[], o: { readonly whose: string; readonly within?: string }): Promise<readonly string[]> => {
+const missing = (e: Error): boolean => 'code' in e && e.code === 'ENOENT';
+
+/** Each folder of a copy Briefy made, `at` among them; none where `at` is a file or is not there. The copy holds no link. */
+const foldersIn = async (at: string): Promise<readonly string[]> => {
+  const entries = await tryCatch(() => readdir(at, { withFileTypes: true }));
+  if (!entries.ok) {
+    if ('code' in entries.error && (entries.error.code === 'ENOTDIR' || missing(entries.error))) return [];
+    throw entries.error;
+  }
+  const deeper = await Promise.all(entries.value.filter((e) => e.isDirectory()).map((e) => foldersIn(join(at, e.name))));
+  return [at, ...deeper.flat()];
+};
+
+/** How `copyIn` takes a folder: whose it is, as its lines name it; given `within`, what lies outside it on disk stays out;
+ *  `rewrite`, how each file's text is written for the worker, before it is checked. */
+type Copying = { readonly whose: string; readonly within?: string; readonly rewrite?: (text: string) => string };
+
+/** **Each of `names` in `dir` copied into `to`**, replaced whole, less what starts a program of its own and what lies
+ *  outside `within`. A `.md` file is written from the text checked, never copied after it; a link is copied as what it
+ *  points at, since a worker cannot follow it; and the CLI switches on as a plugin any folder of the copy that holds a
+ *  `PLUGIN`, so each is found and removed in the copy, where nothing else writes. Returns what could not be copied, and
+ *  what stays out. */
+const copyIn = async (dir: string, to: string, names: readonly string[], o: Copying): Promise<readonly string[]> => {
   const out: string[] = [];
-  const rides = async (at: string): Promise<boolean> => {
+  const rides = async (at: string, dest: string): Promise<boolean> => {
     const found = await tryCatch(() => stat(at));
-    // The CLI switches on any folder here that holds one, with its hooks and servers.
-    if (!found.ok || await isEntry(at, PLUGIN)) return false;
+    if (!found.ok) return false;
     const real = o.within === undefined ? '' : await realpath(at);
     if (o.within !== undefined && real !== o.within && !real.startsWith(`${o.within}${sep}`)) {
       out.push(`${o.whose}${relative(dir, at)} left out: it links outside the repo`);
       return false;
     }
     // The CLI may read `.MD` as its own: the extension is matched whatever its case.
-    const why = found.value.isFile() && extname(at).toLowerCase() === '.md' ? headBars(await readFile(at, 'utf8')) : null;
-    if (why !== null) out.push(`${o.whose}${relative(dir, at)} left out: ${why}`);
-    return why === null;
+    if (!found.value.isFile() || extname(at).toLowerCase() !== '.md') return true;
+    const text = (o.rewrite ?? ((t: string) => t))(await readFile(at, 'utf8'));
+    const why = headBars(text);
+    if (why === null) await writeFile(dest, text, { flag: 'wx' });
+    else out.push(`${o.whose}${relative(dir, at)} left out: ${why}`);
+    return false;
   };
-  const failed = await Promise.all(names.map(async (name) => {
-    await rm(join(to, name), { recursive: true, force: true });
-    const copied = await tryCatch(() => cp(join(dir, name), join(to, name), { recursive: true, dereference: true, mode: constants.COPYFILE_FICLONE, filter: rides }));
-    return copied.ok || ('code' in copied.error && copied.error.code === 'ENOENT') ? '' : `${o.whose}${name}: ${copied.error.message}`;
+  const copyOne = async (copy: string, name: string): Promise<readonly string[]> => {
+    await rm(copy, { recursive: true, force: true });
+    const copied = await tryCatch(() => cp(join(dir, name), copy, { recursive: true, dereference: true, mode: constants.COPYFILE_FICLONE, filter: rides }));
+    const switched = (await Promise.all((await foldersIn(copy)).map(async (d) => (await heldOut(d, [PLUGIN])).map((e) => `${o.whose}${relative(to, join(d, e))} left out: it would switch its folder on as a plugin`)))).flat();
+    return [...(copied.ok || missing(copied.error) ? [] : [`${o.whose}${name}: ${copied.error.message}`]), ...switched];
+  };
+  const each = await Promise.all(names.map(async (name): Promise<readonly string[]> => {
+    const copy = join(to, name), done = await tryCatch(() => copyOne(copy, name));
+    if (done.ok) return done.value;
+    const gone = await tryCatch(() => rm(copy, { recursive: true, force: true }));
+    return [gone.ok ? `${o.whose}${name} left out: ${done.error.message}` : `${o.whose}${name} stays as an earlier worker left it: ${gone.error.message}`];
   }));
-  return [...failed, ...out];
+  return [...each.flat(), ...out];
 };
 
 /** Where a worker's copies of your plugins go in its home, replaced whole for each worker. */
 const YOUR_PLUGINS = 'your-plugins';
-/** What the CLI loads of a plugin from the top of its folder past `PARTS`, by its own list (2.1.325): each starts a
- *  program of its own or is the CLI's alone, and stays out of a worker. */
-const PLUGIN_LOADS: readonly string[] = ['hooks', 'themes', 'monitors', 'workflows', 'settings.json', 'SKILL.md', '.mcp.json', '.lsp.json'];
 /** A manifest's fields that say what the plugin is and load nothing. */
 const ABOUT: ReadonlySet<string> = new Set(['$schema', 'name', 'version', 'description', 'author', 'homepage', 'repository', 'license', 'keywords']);
 const MANIFEST = 'plugin.json';
+/** The CLI's name, in a plugin's skills, commands and agents, for the folder the plugin is installed in. */
+const PLUGIN_ROOT = '${CLAUDE_PLUGIN_ROOT}';
 
 /** The folder a plugin is laid out in: the CLI names a plugin's skills and commands by its name, the id's first part. */
 const nameOf = (p: OwnPlugin): string => p.id.split('@')[0] ?? '';
 
-/** **One plugin of yours in a worker's home, at `to`**: its skills laid out and its commands, agents and output styles
- *  copied, each held to what a worker takes of yours, every other entry linked where it lives for what they use (a
- *  script beside them), and a manifest of its name alone. Returns what stays out, and why. */
+/** A plugin's text as your own CLI reads it: its root named where the plugin is installed, as the CLI names it there. */
+const rootedAt = (dir: string) => (text: string): string => text.replaceAll(PLUGIN_ROOT, () => dir);
+
+/** **One plugin of yours in a worker's home, at `to`**: a manifest of its name alone, its skills laid out and its commands,
+ *  agents and output styles copied, each held to what a worker takes of yours, and nothing else (see the file comment).
+ *  Returns what stays out, and why. */
 const carryPlugin = async (p: OwnPlugin, to: string, reads: (path: string) => boolean): Promise<readonly string[]> => {
   await mkdir(join(to, PLUGIN), { recursive: true });
   await writeFile(join(to, PLUGIN, MANIFEST), JSON.stringify({ name: nameOf(p) }));
-  const whose = `your plugin ${p.id}`;
-  const [links, copied, skills, manifest] = await Promise.all([
-    linkIn(p.dir, to, { reads, held: [...PARTS, ...PLUGIN_LOADS, PLUGIN] }),
-    copyIn(p.dir, to, PARTS.filter((part) => part !== SKILLS), { whose: `${whose}’s ` }),
-    laySkills(join(p.dir, SKILLS), join(to, SKILLS), { reads, vet: headBars, unlinked: [PLUGIN], whose: `${whose}’s skill` }),
+  const whose = `your plugin ${p.id}`, rewrite = rootedAt(p.dir);
+  const [entries, copied, skills, manifest] = await Promise.all([
+    readdir(p.dir),
+    copyIn(p.dir, to, PARTS.filter((part) => part !== SKILLS), { whose: `${whose}’s `, rewrite }),
+    laySkills(join(p.dir, SKILLS), join(to, SKILLS), { reads, vet: headBars, unlinked: [PLUGIN], whose: `${whose}’s skill`, rewrite }),
     objectIn(join(p.dir, PLUGIN, MANIFEST)),
   ]);
-  const left = [...links.held.filter((e) => PLUGIN_LOADS.includes(e)), ...Object.keys(manifest ?? p.manifest ?? {}).filter((k) => !ABOUT.has(k)).map((k) => `its manifest’s ${k}`)];
+  const rest = entries.filter((e) => !PARTS.includes(e) && e !== PLUGIN).sort(), unread = rest.filter((e) => !reads(join(p.dir, e)));
+  const left = [...rest.filter((e) => !unread.includes(e)), ...Object.keys(manifest ?? p.manifest ?? {}).filter((k) => !ABOUT.has(k)).map((k) => `its manifest’s ${k}`)];
   return [
     ...copied, ...skills,
-    ...(links.unread.length === 0 ? [] : [`${whose} comes without ${links.unread.join(', ')}: the sandbox does not read them where they are kept`]),
-    ...(left.length === 0 ? [] : [`${whose} comes without ${left.join(', ')}: a worker takes its skills, commands, agents and output styles alone, as it takes yours`]),
+    ...(unread.length === 0 ? [] : [`${whose} comes without ${unread.join(', ')}: the sandbox does not read them where they are kept`]),
+    ...(left.length === 0 ? [] : [`${whose} loads its skills, commands, agents and output styles alone in a worker, as yours do; ${left.join(', ')} load nothing there`]),
   ];
 };
 
 /** **Your plugins in a worker's home**, each the plugin of its own name (`carryPlugin`); one whose name is no folder's,
- *  or is another's before it, stays out and is said. */
+ *  or is another's before it, stays out and is said, and all stay out where an earlier worker's copies cannot be cleared. */
 const carryPlugins = async (home: string, reads: (path: string) => boolean, from: string): Promise<Carried> => {
-  const root = join(home, YOUR_PLUGINS);
-  await rm(root, { recursive: true, force: true });
-  const plugins = await yourPlugins(from);
+  const root = join(home, YOUR_PLUGINS), plugins = await yourPlugins(from);
+  const cleared = await tryCatch(() => rm(root, { recursive: true, force: true }));
+  if (!cleared.ok) return { plugins: [], said: plugins.map((p) => `your plugin ${p.id} left out: ${cleared.error.message}`) };
   const each = await Promise.all(plugins.map(async (p, i): Promise<Carried> => {
     const name = nameOf(p), first = plugins.findIndex((q) => nameOf(q) === name) === i;
     if (name === '' || name.startsWith('.') || basename(name) !== name || !first) return { plugins: [], said: [`your plugin ${p.id} left out: ${first ? 'its name is no folder name' : 'a plugin of the same name comes'}`] };
