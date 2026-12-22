@@ -18,7 +18,7 @@ import { quickReview, requestIn, reviewRequest, runReturned, untaken } from './j
 import { awaitReviewer, originalReviewer, reviewerRefusal } from './reviewer-answer.js';
 import { ASIDE, spentOnTask } from './spend.js';
 import { LAND_MARKER } from './land-fix.js';
-import { newestVerdict } from './nothing-ran.js';
+import { newestVerdict, onBaseOf } from './nothing-ran.js';
 import { testsSaid } from './test-files.js';
 import { pinnedNote } from '../workers/check-files.js';
 import { FINDING_CHECK_ASK } from '../workers/review-check.js';
@@ -41,11 +41,16 @@ const clausesOf = (asked: ReturnType<typeof parseBriefLine>, spec: string): read
   ...(spec !== '' || asked.doneWhen.length === 0 ? [] : [`It had to satisfy: ${asked.doneWhen.join(' · ')}`]),
 ];
 /** `suite`: what the verifier said of the tests the change cut (`test-files.ts testsSaid`). */
-export type ReviewAt = { readonly owner?: string; readonly suite?: string; /** What the verifier said of check files the task changed (`workers/check-files.ts pinnedNote`). */ readonly pins?: string; /** What the task's checks kept of its result, and where its sheet is (`kept-shown.ts`). */ readonly kept?: string; readonly previous?: { readonly tip: string; readonly findings: readonly { readonly path: string; readonly line: number; readonly severity: string; readonly claim: string }[] } };
+export type ReviewAt = { readonly owner?: string; readonly suite?: string; /** What the verifier said of check files the task changed (`workers/check-files.ts pinnedNote`). */ readonly pins?: string; /** What the task's checks kept of its result, and where its sheet is (`kept-shown.ts`). */ readonly kept?: string; /** Declared checks the work was taken with still red (`verifiedRed`). */ readonly red?: string; readonly previous?: { readonly tip: string; readonly findings: readonly { readonly path: string; readonly line: number; readonly severity: string; readonly claim: string }[] } };
 
 /** What the verifier said of the tests the change cut, for a review that is not handed the whole verdict. */
 export const verifiedTests = (store: Pick<Store, 'events'>, row: Pick<TaskRow, 'id'>): string => testsSaid(newestVerdict(store, row.id)?.checks ?? []);
 export const verifiedPins = (store: Pick<Store, 'events'>, row: Pick<TaskRow, 'id'>): string => pinnedNote(newestVerdict(store, row.id)?.checks ?? []);
+/** The declared checks a task was taken with still red, and whether they were red the same way before it began. */
+export const verifiedRed = (store: Pick<Store, 'events'>, row: Pick<TaskRow, 'id'>): string => {
+  const v = newestVerdict(store, row.id), red = v?.passed === false ? v.checks.filter((c) => !c.ok && c.warning !== true).map((c) => c.name) : [];
+  return red.length === 0 ? '' : `${red.join(', ')}${onBaseOf(store, row.id) === undefined ? '' : ', red the same way before the task began'}`;
+};
 
 const reviewRange = (row: Pick<TaskRow, 'brief' | 'base'>, at: ReviewAt): string => {
   const resolution = row.brief.startsWith(LAND_MARKER);
@@ -59,7 +64,7 @@ const earlierReview = (at: ReviewAt): readonly string[] => at.previous === undef
   'Review changes since that tip and verify each earlier finding against the current files. Keep any earlier finding that still stands. Exclude changes merely imported from the landing branch. This incremental scope never waives data loss, security holes or broken Done-when requirements on old lines; report those with evidence.',
 ];
 /** What the verifier saw that the reviewer reads in the diff: tests cut, and files of a declared check the task changed. */
-const verifierSaw = (at: ReviewAt): readonly string[] => [...(at.suite === undefined || at.suite === '' ? [] : [`The verifier saw tests cut — ${at.suite}. Read that part of the diff and say whether the request asked for it.`]), ...(at.pins === undefined || at.pins === '' ? [] : [`The verifier saw that ${at.pins}. Read that part of the diff and say whether the request asked for it and whether the check still holds the work to what it held before.`])];
+const verifierSaw = (at: ReviewAt): readonly string[] => [...(at.suite === undefined || at.suite === '' ? [] : [`The verifier saw tests cut — ${at.suite}. Read that part of the diff and say whether the request asked for it.`]), ...(at.pins === undefined || at.pins === '' ? [] : [`The verifier saw that ${at.pins}. Read that part of the diff and say whether the request asked for it and whether the check still holds the work to what it held before.`]), ...(at.red === undefined || at.red === '' ? [] : [`The work was taken with declared checks still red: ${at.red}. Say whether the task asked for them to pass.`])];
 /** Preserve the full review's brief verbatim; short jobs attach their evidence instead of reading git. */
 export const reviewLineOf = (row: Pick<TaskRow, 'id' | 'brief' | 'base'>, diff: 'git' | 'attached' = 'git', at: ReviewAt = {}): string => {
   const { line, spec } = splitSpec(row.brief);
@@ -68,8 +73,7 @@ export const reviewLineOf = (row: Pick<TaskRow, 'id' | 'brief' | 'base'>, diff: 
   return [
     `Review the change task #${row.id} made on this branch: ${asked.task}`,
     ...settledScope(row.id, at.owner),
-    // **What the task made leads, beside the owner's words** (the walk of 2026-11-29): the reviewer compares the two
-    // first (`core/made.ts madeForReview`), and the spec and the diff come after.
+    // What the task made leads, beside the owner's words: the reviewer compares the two first (`core/made.ts madeForReview`).
     ...(at.kept === undefined || at.kept === '' ? [] : [at.kept]),
     ...clausesOf(asked, spec),
     ...line.split('\n').filter((l) => l.startsWith('Scope:')),
@@ -283,14 +287,10 @@ const requestedSession = async (d: SessionDeps, job: ReviewerJob, brief: string)
 const reviewerModel = (d: SessionDeps, wrote: string | undefined): string => d.reviewerFor?.(wrote ?? '') ?? '';
 /** The quick review of a writer whose model it cannot name: the one it still refuses (`sessionAsk`). */
 const unnamedQuick = (job: ReviewerJob, wrote: string | undefined): boolean => job.ownCheck === true && splitIdentity(wrote ?? '').model === '';
-/** The session a bounded job is asked in, with its brief and the job as asked.
- *  **No other model is no review skipped** (the owner's delegate, 2026-11-16, on the plan's "a fresh session can use the
- *  same subscription"): where the reviewer the owner's roles give this writer is the writer's own model, the job runs in
- *  a fresh session on it without the writer exclusion, as the full session already falls back (`review.ts start`).
- *  A fix's re-check and a clean verdict's check were refused there, so one model left its blockers standing for good and
- *  its clean review unrecorded. Another model configured keeps every refusal. The quick review took the same road on
- *  2026-12-03 (`review-state.ts quickReviewer`); it still refuses a writer whose model it cannot name, and its caller
- *  files the full session for that one. */
+/** The session a bounded job is asked in, with its brief and the job as asked. No other model is no review skipped: where
+ *  the owner's roles give this writer its own model as reviewer, the job runs there in a fresh session without the writer
+ *  exclusion, as the full session does (`review.ts start`), or one model's blockers would stand for good. Another model
+ *  keeps every refusal, and a writer whose model it cannot name is still refused: its caller files the full session. */
 const sessionAsk = (job: ReviewerJob, prompt: string, tokens: number): Result<{ readonly d: SessionDeps; readonly brief: string; readonly job: ReviewerJob }, string> => {
   const d = job.session;
   if (d === undefined) return err('no reviewer worker session is available');
