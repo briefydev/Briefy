@@ -8,7 +8,7 @@ import type { PermissionRequest } from '../workers/adapter.js';
 import { startsSubagent } from '../workers/subagents.js';
 import { changesTheWorldOn, isUnjailed, OUTSIDE_TOOL_WIRE, sessionReachOf } from '../workers/describe.js';
 import { gitVerbAt, headOf, masked, oneSpaced, segmentsOf, wordsOf } from './shell-line.js';
-import { readOnlyShell, REDIRECT, runsPlainPrograms } from '../core/shell-reads.js';
+import { readOnlyShell, REDIRECT } from '../core/shell-reads.js';
 
 export type Verdict = 'allow' | 'ask' | 'deny';
 
@@ -98,18 +98,13 @@ const programsOf = (command: string): readonly string[] =>
     return head === '' ? [] : [head === 'git' ? gitProgram(words) : head];
   });
 
-/** A shell line proven read-only (`core/shell-reads.ts readOnlyShell`): no redirection, every program named, and every
- *  segment's program only looks. Anything unproven is not. */
+/** A call that only looks: a read tool, or a shell line that only reads (`core/shell-reads.ts readOnlyShell`). */
 const isReadShell = (req: PermissionRequest): boolean => isShell(req) && readOnlyShell(commandOf(req));
-/** A call that only looks: a read tool, or a shell proven read-only. */
 export const onlyLooks = (req: PermissionRequest): boolean => READ_TOOLS.has(req.tool) || isReadShell(req);
-
-/** **A look with no way to write in it at all**: the one question that lets a call past a rule about changing a file
- *  (`judge.ts looksOnly`). `onlyLooks` answers the dial's question, where a write it misses still lands inside the jail's
- *  own walls; here a miss is a rule not kept. So: a tool that reads files, or a shell line `onlyLooks` passes whose every
- *  program has no writing form and no way to run another (`core/shell-reads.ts runsPlainPrograms`). */
+/** **A look with no way to write in it at all**, the one question that lets a call past a rule about changing a file
+ *  (`judge.ts looksOnly`): a tool that reads files, or a shell line that only reads. */
 const PLAIN_TOOLS: ReadonlySet<string> = new Set(['Read', 'Glob', 'Grep', 'LS']);
-export const plainlyLooks = (req: PermissionRequest): boolean => PLAIN_TOOLS.has(req.tool) || (isReadShell(req) && runsPlainPrograms(commandOf(req)));
+export const plainlyLooks = (req: PermissionRequest): boolean => PLAIN_TOOLS.has(req.tool) || isReadShell(req);
 
 /** What an "always" on a shell card covers: the programs it runs, because the next `grep` of another file is the same
  *  question (R27, the owner, live). A redirect counts as a program of its own, so an "always" on a filter never quietly

@@ -280,7 +280,7 @@ const allCommitted = async (repo: string): Promise<boolean> => {
 const keptRun = async (ctx: ToolContext, commands: readonly (readonly string[])[], run: () => Promise<string>): Promise<Result<string, string>> => {
   if (!commands.some(gitChangesCheckout)) return toolOk(await run());
   const line = commands.map((args) => `git ${args.join(' ')}`).join(' && ');
-  const snap = await takeSnap(ctx.cwd);
+  const snap = await takeSnap(ctx.cwd).then((kept) => (kept.ok ? kept.value : null));
   const unkept = commands.some((args) => verbOf(args).verb === 'clean') || (snap === null && commands.some(discards) && !(await allCommitted(ctx.repo)));
   if (unkept && nobodyAskedFor(ctx.tasks.profile()) && (await ctx.ask(`run “${line}”? ^Z cannot take all of it back.`, ['y', 'n'])) !== 'y') return err('denied by user: git');
   const said = await run();

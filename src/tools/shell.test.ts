@@ -423,7 +423,7 @@ describe('the shell on the dial', () => {
     const writes = ["sed -n 'w tracked.txt' tracked.txt", 'sort -uo tracked.txt tracked.txt', 'uniq tracked.txt out.txt', 'tree -o tracked.txt', 'xxd -r tracked.txt out.bin', 'echo hi > tracked.txt', 'git checkout tracked.txt', "cat > tracked.txt <<'E'\nx\nE", 'find . -name tracked.txt -delete', 'ls | xargs rm', 'git clean -fdx', 'cat a | sh', `awk '{ print > "tracked.txt" }' a`, ...inline];
     const looks = ['cat tracked.txt', 'ls -la', 'git status', 'git log -1', 'grep -n kept tracked.txt'];
     const ran = vi.spyOn(runner, 'runShell').mockImplementation((_cwd, command) => Promise.resolve({ command, ok: true, output: 'done' }));
-    const kept = vi.spyOn(snapshots, 'takeSnap').mockResolvedValue(null);
+    const kept = vi.spyOn(snapshots, 'takeSnap');
     try {
       for (const profile of ['auto-edits', 'full-auto'] as const) {
         kept.mockClear();
@@ -431,11 +431,14 @@ describe('the shell on the dial', () => {
         for (const command of [...writes, ...looks]) await at.gate.call('i', 'shell', { command });
         expect([at.asked.length, kept.mock.calls.length], profile).toEqual([0, writes.length]);
       }
-      // Below auto-edits a line the dial reads as a look takes no card, and is still kept first.
+      // Below auto-edits every line that may write is a card, `sed 'w f'` and `sort -o f` among them, since no reading of
+      // a program's flags is trusted to find each way it writes: a target past the project would have no copy. A line
+      // that only reads is neither asked nor kept.
       kept.mockClear();
       const manual = behindTheGate(dir, 'n', dialAt('manual'));
-      for (const command of ["sed -n 'w tracked.txt' tracked.txt", 'cat tracked.txt']) await manual.gate.call('m', 'shell', { command });
-      expect([manual.asked.length, kept.mock.calls.length]).toEqual([0, 1]);
+      for (const command of [...writes, ...looks]) await manual.gate.call('m', 'shell', { command });
+      expect([manual.asked.length, kept.mock.calls.length]).toEqual([writes.length, 0]);
+      expect(manual.asked[0]).toBe("run “sed -n 'w tracked.txt' tracked.txt”?");
     } finally { ran.mockRestore(); }
     const auto = behindTheGate(dir, 'n', dialAt('auto-edits'));
     expect((await auto.gate.call('p', 'shell', { command: inline[0] ?? '' })).ok).toBe(true);
@@ -609,14 +612,19 @@ describe('an undo snapshot instead of a card', () => {
     expect(await asksFirst({ kind: 'read', path: '.env' }, ctx)).toBe(true);
   });
 
-  onHost('asks nothing past the cap, and once for a delete past the project and for someone else’s line', async () => {
+  // Past the cap there is no copy, so `^Z` could not bring back what a line deletes there: a line that may write is asked
+  // first, on every dial, and the card says no copy was kept.
+  onHost('asks first past the cap, saying no copy was kept, and once for a delete past the project and for someone else’s line', async () => {
     const big = await folder();
     // Past the cap where the disk clones (20,000 entries), and so past the 1,024 where it copies.
     for (let n = 0; n <= 20_000; n += 1) writeFileSync(join(big, `f${String(n)}.txt`), 'x');
     writeFileSync(join(big, 'data.csv'), 'a\na\n');
-    expect([await cardsFor(big, 'auto-edits', { command: 'rm data.csv' }), existsSync(join(big, 'data.csv'))]).toEqual([0, false]);
-    // A program written on the line runs as a script in a file does: no copy, no card.
-    expect(await cardsFor(big, 'full-auto', { command: `python3 -c "print(1)"` })).toBe(0);
+    const at = watched(big, 'auto-edits');
+    expect(await at.gate.call('c', 'shell', { command: 'rm data.csv' })).toEqual({ ok: false, error: 'denied by user: shell' });
+    expect([at.asked, existsSync(join(big, 'data.csv'))]).toEqual([['No copy was kept for ^Z: the project holds more than 20,000 files or 256 MB, or a folder that cannot be read. Run “rm data.csv”?'], true]);
+    expect(await cardsFor(big, 'full-auto', { command: `python3 -c "print(1)"` })).toBe(1);
+    // A line that only reads needs no copy.
+    expect(await cardsFor(big, 'full-auto', { command: 'cat data.csv' })).toBe(0);
     const dir = await folder();
     writeFileSync(join(dir, 'data.csv'), 'a\na\n');
     expect(await cardsFor(dir, 'auto-edits', { command: 'rm /etc/hosts' })).toBe(1);

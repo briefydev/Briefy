@@ -1,7 +1,7 @@
 // **An undo snapshot instead of a card**: the project is kept before a chat's line runs, and `^Z` puts it back
 // (`core/undo.ts`). Every file but the git store and the folders git ignores whole is copied — a clone where the disk
 // makes one (APFS) — under Briefy's home, and once the line has run only the copies of what it changed stay. A project
-// past the cap, a folder that holds a home, or one in Briefy's own home is not kept.
+// past the cap, a folder that holds a home, or one in Briefy's own home is not kept, and the reason is said.
 //
 // **Putting back never follows a link and never takes the person's later work**: every path is checked from the root
 // before anything is written; a folder that became a link or a file is removed as an entry, never followed; and an
@@ -33,7 +33,7 @@ const ignoredDirs = async (root: string): Promise<ReadonlySet<string>> => {
 
 /** **The cap**: where the disk clones a file (APFS), a copy costs next to nothing, so an ordinary repo fits; where it
  *  copies the bytes, the cap a goal's work inputs are staged under (`goal-external-files.ts`). */
-const CLONED = { entries: 20_000, bytes: 268_435_456 } as const;
+const MB = 1_048_576, CLONED = { entries: 20_000, bytes: 268_435_456 } as const;
 const COPIED = { entries: MAX_ENTRIES, bytes: MAX_BYTES } as const;
 /** A snapshot is swept a day on, while the daemon runs (at the next snapshot), and at once when `^Z` spends it. */
 const SNAP_DAY_MS = 86_400_000;
@@ -79,11 +79,13 @@ const listed = async (root: string, from: string, cap: { readonly entries: numbe
   return (await walk(from)) ? found : null;
 };
 
-/** A project root that may be kept and put back: a real folder, none that holds a home, none in Briefy's own home. */
-const keepable = async (root: string): Promise<boolean> => {
+/** Why a project root may not be kept and put back, or null: a real folder, none that holds a home, none in Briefy's own home. */
+const unkeptWhy = async (root: string): Promise<string | null> => {
   const [real, own] = await Promise.all([realOf(root), realOf(paths.home)]);
-  return real === root && (await lstatOr(root))?.isDirectory() === true && !(await holdsAHome(real)) && real !== own && !real.startsWith(`${own}${sep}`);
+  if (real !== root || (await lstatOr(root))?.isDirectory() !== true || real === own || real.startsWith(`${own}${sep}`)) return 'the project is no folder of the user’s own';
+  return (await holdsAHome(real)) ? 'the project holds a home folder' : null;
 };
+const pastCap = (cap: { readonly entries: number; readonly bytes: number }): string => `the project holds more than ${cap.entries.toLocaleString('en-US')} files or ${String(cap.bytes / MB)} MB, or a folder that cannot be read`;
 
 /** **Sweep**: each snapshot older than a day, its copies and its manifest. A `^Z` after that says it is gone. */
 const sweepOld = async (now: number): Promise<void> => {
@@ -98,41 +100,44 @@ const sweepOld = async (now: number): Promise<void> => {
 };
 
 /** A project kept before a line runs: its root, its entries' marks, and where their copies are. */
-type Snap = { readonly id: string; readonly root: string; readonly dir: string; readonly was: ReadonlyMap<string, string>; readonly skip: ReadonlySet<string> };
+export type Snap = { readonly id: string; readonly root: string; readonly dir: string; readonly was: ReadonlyMap<string, string>; readonly skip: ReadonlySet<string> };
 
-/** The copies, made in `dir`: the first file cloned or not says which cap holds. False past it, or where one failed. */
-const copied = async (root: string, dir: string, was: ReadonlyMap<string, string>, skip: ReadonlySet<string>): Promise<boolean> => {
+/** The copies, made in `dir`: the first file cloned or not says which cap holds. Why none were, past it or where one failed. */
+const copied = async (root: string, dir: string, was: ReadonlyMap<string, string>, skip: ReadonlySet<string>): Promise<string | null> => {
   const first = [...was].find(([, mark]) => kindOfMark(mark) === 'file')?.[0];
   const clones = first === undefined || (await tryCatch(async () => {
     await mkdir(dirname(join(dir, first)), { recursive: true });
     await copyFile(join(root, first), join(dir, first), constants.COPYFILE_FICLONE_FORCE);
   })).ok;
-  if (!clones && (await listed(root, '', COPIED, skip)) === null) return false;
-  return (await tryCatch(async () => {
+  if (!clones && (await listed(root, '', COPIED, skip)) === null) return pastCap(COPIED);
+  const made = await tryCatch(async () => {
+    await mkdir(dir, { recursive: true });
     for (const [rel, mark] of was) {
       const kind = kindOfMark(mark);
       if (kind === 'dir') await mkdir(join(dir, rel), { recursive: true });
       else if (kind === 'link') await symlink(await readlink(join(root, rel)), join(dir, rel));
       else if (kind === 'file' && (rel !== first || !clones)) await copyFile(join(root, rel), join(dir, rel), constants.COPYFILE_FICLONE);
     }
-  })).ok;
+  });
+  return made.ok ? null : `the copy failed: ${made.error.message}`;
 };
 
-/** **The project kept before a line runs**, or null: past the cap, a folder that holds a home, or a copy that failed —
- *  and then the line takes its card. The project is the checkout `cwd` is in, or `cwd` where there is none. */
-export const takeSnap = async (cwd: string, now = Date.now()): Promise<Snap | null> => {
+/** **The project kept before a line runs**, or why it was not: past the cap, a folder that holds a home, or a copy that
+ *  failed — and then the line takes its card. The project is the checkout `cwd` is in, or `cwd` where there is none. */
+export const takeSnap = async (cwd: string, now = Date.now()): Promise<Result<Snap, string>> => {
   await sweepOld(now);
   const top = await repoRoot(cwd);
   const root = await realOf(top.ok && top.value !== '' ? top.value : cwd);
-  if (!(await keepable(root))) return null;
+  const unkept = await unkeptWhy(root);
+  if (unkept !== null) return err(unkept);
   const skip = await ignoredDirs(root);
   const was = await listed(root, '', CLONED, skip);
-  if (was === null) return null;
-  const id = randomUUID();
-  const dir = join(editsDir(), id);
-  if (await tryCatch(() => mkdir(dir, { recursive: true })).then((r) => r.ok) && (await copied(root, dir, was, skip))) return { id, root, dir, was, skip };
+  if (was === null) return err(pastCap(CLONED));
+  const id = randomUUID(), dir = join(editsDir(), id);
+  const failed = await copied(root, dir, was, skip);
+  if (failed === null) return ok({ id, root, dir, was, skip });
   await rm(dir, { recursive: true, force: true });
-  return null;
+  return err(failed);
 };
 
 /** What `^Z` reads to put a project back, kept beside the copies, never taken from the request that asks: each entry
@@ -244,7 +249,7 @@ export const putProjectBack = async (params: unknown, bus: EventBus): Promise<Re
   const read = await tryCatch(async () => manifest.parse(JSON.parse(await readFile(manifestOf(id.data.id), 'utf8'))));
   if (!read.ok) return err('the snapshot of that line is gone, so it cannot be put back');
   const { root, entries } = read.value;
-  if (!(await keepable(root))) return err(`${root} is no project Briefy puts back`);
+  if ((await unkeptWhy(root)) !== null) return err(`${root} is no project Briefy puts back`);
   const dir = join(editsDir(), id.data.id);
   const { steps, kept } = await planOf(root, entries);
   const done = await tryCatch(async () => { for (const s of steps) if (!kept.has(s.e.path)) await putOne(root, dir, s); });

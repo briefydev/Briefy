@@ -109,7 +109,7 @@ describe('the git tool runs nothing a shell line planted', () => {
 // `gh pr create --fill` reads the commits through a git it starts, as the person: with the git tool's settings.
 describe('a checkout change in a project too large to keep for ^Z', () => {
   it('is a card only where it can throw away what nobody committed, a new file among it', async () => {
-    const kept = vi.spyOn(snapshots, 'takeSnap').mockResolvedValue(null);
+    const kept = vi.spyOn(snapshots, 'takeSnap').mockResolvedValue(err('the project holds more than 20,000 files'));
     const repo = await tempRepo(), base = toolCtx(repo), asked: string[] = [];
     const ctx = { ...base, tasks: { ...base.tasks, profile: () => 'full-auto' as const }, ask: (text: string) => { asked.push(text); return Promise.resolve('n'); } };
     await git.invoke({ args: ['reset', '--hard', 'HEAD'] }, ctx);

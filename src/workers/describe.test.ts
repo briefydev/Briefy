@@ -197,17 +197,17 @@ describe("a worker's assigned scratch under Briefy's home", () => {
   });
 });
 
-// The read of PR #563: `ffprobe` stays a look at the gate (`core/shell-reads.ts readOnlyShell`), so a worker on manual
-// is not asked for a plain one — and is for one that writes a report.
+// `ffprobe` writes a report or a file by some of its flags, and a reading of those flags is no proof it writes nothing
+// (`core/shell-reads.ts readOnlyShell`): a worker on manual is asked for every ffprobe, as for any program that can write.
 describe('ffprobe at the gate on manual', () => {
-  it('asks no card for a plain ffprobe, and one for an ffprobe that writes', async () => {
+  it('asks a card for ffprobe, plain or writing a report', async () => {
     const cwd = '/usr/h/worktrees/coffee/slot-5';
     const cards = async (command: string): Promise<number> => {
       const m = machineGate('manual', 'deny');
       await m.ask(cwd, { workerId: 'claude-code-4', taskId: '5', mode: 'implement' }, describePermission('Bash', { command }, cwd));
       return m.cards().length;
     };
-    expect([await cards('ffprobe -v error -show_format out/final.mp4'), await cards('ffprobe -report out/final.mp4')]).toEqual([0, 1]);
+    expect([await cards('ffprobe -v error -show_format out/final.mp4'), await cards('ffprobe -report out/final.mp4'), await cards('cat out/final.srt')]).toEqual([1, 1, 0]);
   });
 });
 

@@ -630,11 +630,14 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   typed yourself runs as you, as it would in your terminal.
   A card also comes first, on every dial, for a command Briefy reads as one that spends, reads a secret, deletes or
   replaces a file past the project, runs as the administrator, changes the machine's settings or reaches another
-  machine. At manual and plan every command that does more than look is a card; on Briefy's own news, so it is on
-  every dial below full-auto. A line that may lose a project file is kept first where a copy can be made, and `^Z` puts
-  the files back. Temp folders are free to write and delete in. A secret read is a secret's file the line opens, or a
-  variable whose value is a key Briefy holds or a credential in a known format (an API key, a GitHub, Slack or AWS
-  access key, a private key); a word such as `token` on the line is none, and a variable's name alone counts for
+  machine. A command only reads where each program it runs has no way to write a file or run another (`cat`, `grep`,
+  `ls`, `git log`; not `sed`, `sort`, `find` or `rg`, which can, whatever their flags). At manual and plan every other
+  command is a card; on Briefy's own news, so it is on every dial below full-auto. On the other dials every other line
+  is kept first, and `^Z` puts the files back. Where no copy can be kept (a project past 20,000 files or 256 MB, or
+  1,024 files and 64 MB on a disk that cannot clone files, or a folder that holds a home), the line is a card that says
+  no copy was kept, on every dial. Temp folders are free to write and delete in. A secret read is a secret's file the
+  line opens, or a variable whose value is a key Briefy holds or a credential in a known format (an API key, a
+  GitHub, Slack or AWS access key, a private key); a word such as `token` on the line is none, and a variable's name alone counts for
   nothing. Such credentials pasted into what you tell Briefy are hidden before your words reach a brief or a review.
   This is a reading of the command's text: a script can do what its line does not say, and a program written on the
   line runs as a script does. Never from a phone.

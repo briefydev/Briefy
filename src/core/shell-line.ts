@@ -118,9 +118,6 @@ export const grepPager = (word: string): boolean => {
 };
 export const gitReadActs = (verb: string, word: string): boolean => unquoted(word).split('=')[0] === '--output' || (verb === 'grep' && grepPager(word));
 
-/** sed writing in place: `-i`, BSD's `-I`, `--in-place`, or an `i` in a run of short flags (`-Ei`). */
-export const inPlace = (word: string): boolean => /^-(?:[a-z]*i|-in-place)/iu.test(word);
-
 export const ENV_ASSIGN = /^[A-Za-z_]\w*=\S*$/u;
 
 /** A segment's words with env assignments dropped — they carry no verb. */
