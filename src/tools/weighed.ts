@@ -1,11 +1,12 @@
 // **How a command of the chat's is decided, on every route**: a CLI's own shell (`own-shell.ts`) and Briefy's, for a
 // model that has none (`shell.ts`). One reading (`hard-limit.ts hardLimit`): a line that publishes, reads a secret or
-// deletes past the project is a card. Every other line but a plain look is kept first, for `^Z`.
+// deletes past the project is a card. Every other line but one that only reads is kept first, for `^Z`; where no copy
+// can be kept, the card says so.
 import { resolve } from 'node:path';
 import { nobodyAskedFor } from '../harness/never.js';
 import { inForce } from '../harness/shadow.js';
-import { onlyLooks, plainlyLooks } from '../harness/modes.js';
-import { takeSnap } from '../harness/snapshot.js';
+import { plainlyLooks } from '../harness/modes.js';
+import { takeSnap, type Snap } from '../harness/snapshot.js';
 import { turnScratch } from '../harness/turn-scratch.js';
 import type { OwnCall } from '../providers/types.js';
 import { describePermission } from '../workers/describe.js';
@@ -14,7 +15,7 @@ import { secretRead } from './own.js';
 import type { ToolContext } from './types.js';
 
 export type Command = Extract<OwnCall, { readonly kind: 'shell' }>;
-export type Snap = NonNullable<Awaited<ReturnType<typeof takeSnap>>>;
+export type { Snap };
 /** The dial this turn's commands run under, or null where each one that does more than look is a card: manual, a
  *  script's or a phone's line, and Briefy's own news below full-auto. */
 const dialOf = (ctx: ToolContext): 'auto-edits' | 'full-auto' | null => {
@@ -23,24 +24,29 @@ const dialOf = (ctx: ToolContext): 'auto-edits' | 'full-auto' | null => {
   return ctx.turnKind === 'event' && dial !== 'full-auto' ? null : dial;
 };
 
-/** Why this command asks, or null where it runs unasked; `snap` is the project kept for it. `walled`: it runs with
- *  Briefy's own home read-only (`jail.ts ownHomeWall`), so naming that home asks nothing. */
-export const weighed = async (call: Command, ctx: ToolContext, walled = false): Promise<{ readonly why: string | null; readonly snap: Snap | null }> => {
+/** Why this command asks, or null where it runs unasked; `snap` is the project kept for it. A command `jailed` runs in
+ *  Briefy's sandbox (`sandbox.ts`), which decides what it publishes and keeps Briefy's own home from it. A line that may
+ *  write runs unasked only once the project is kept: with no copy, `^Z` could not take it back. */
+export const weighed = async (call: Command, ctx: ToolContext): Promise<{ readonly why: string | null; readonly snap: Snap | null }> => {
   const { command } = call;
   const dial = dialOf(ctx);
-  const limit = await hardLimit(command, ctx, await turnScratch(ctx.cwd, ctx.turnId), walled);
+  const limit = await hardLimit(command, ctx, await turnScratch(ctx.cwd, ctx.turnId), call.jailed === true);
   if (limit !== null) return { why: limit, snap: null };
   const req = describePermission('Bash', { command }, ctx.cwd);
   if (plainlyLooks(req)) return { why: null, snap: null };
-  if (dial === null && !onlyLooks(req)) return { why: '', snap: null };
-  return { why: null, snap: await takeSnap(ctx.cwd) };
+  if (dial === null) return { why: '', snap: null };
+  const snap = await takeSnap(ctx.cwd);
+  return snap.ok ? { why: null, snap: snap.value } : { why: `no copy was kept for ^Z: ${snap.error}`, snap: null };
 };
 
-/** **Whether a call is the person's to answer, whatever the CLI's own settings allow** (2026-12-16): a folder's allow list
- *  let `gh repo create --public` and `cat .env` run with no card. A hard limit, or a secret. */
+/** **Whether a call is Briefy's to decide, whatever the CLI's own settings allow** (2026-12-16): a folder's allow list
+ *  let `gh repo create --public` and `cat .env` run with no card. A hard limit, a secret, or a line that may write on a
+ *  dial that keeps the project for it first (`weighed`): allowed by the CLI alone, it ran with no copy, and with no card
+ *  where none could be kept. On manual the person's own allow list is their yes. */
 export const asksFirst = async (call: OwnCall, ctx: ToolContext): Promise<boolean> => {
-  if (call.kind === 'shell') return (await hardLimit(call.command, ctx, await turnScratch(ctx.cwd, ctx.turnId))) !== null;
-  return call.kind === 'read' && secretRead(resolve(ctx.cwd, call.path));
+  if (call.kind !== 'shell') return call.kind === 'read' && secretRead(resolve(ctx.cwd, call.path));
+  if ((await hardLimit(call.command, ctx, await turnScratch(ctx.cwd, ctx.turnId), call.jailed === true)) !== null) return true;
+  return dialOf(ctx) !== null && !plainlyLooks(describePermission('Bash', { command: call.command }, ctx.cwd));
 };
 
 /** **At a look or a secret on full-auto nobody is asked** (the owner, 2026-12-16: "say so once, carry on. Never sit
@@ -53,7 +59,6 @@ export const skipped = (why: string | null, ctx: ToolContext): string | null => 
 export const skippedRead = (path: string, ctx: ToolContext): string | null =>
   secretRead(resolve(ctx.cwd, path)) && nobodyAskedFor(ctx.tasks.profile()) ? `not read: ${path} holds secrets, and on full-auto nobody is asked. The user can open it themselves. Say so once in your answer and carry on with the rest.` : null;
 
-const SHOWN_CHARS = 160;
-/** The card's question: why it asks, then the command, shortened — a long one filled the card and cut its reason off. */
+/** The card's question: why it asks first, then the whole command, since the yes is to every word of it. */
 export const askedOf = (command: string, why: string | null): string =>
-  `${why === null || why === '' ? 'run' : `${why.charAt(0).toUpperCase()}${why.slice(1)}. Run`} “${command.length <= SHOWN_CHARS ? command : `${command.slice(0, SHOWN_CHARS)}…`}”?`;
+  `${why === null || why === '' ? 'run' : `${why.charAt(0).toUpperCase()}${why.slice(1)}. Run`} “${command}”?`;

@@ -24,6 +24,11 @@ export const CONFIG_DIR = '.claude';
 /** The developer's own file of user-scope MCP servers, beside the config directory rather than in it. */
 const SERVERS_FILE = '.claude.json';
 export const SETTINGS = 'settings.json';
+/** The settings a project folder gives the CLI, each time it opens there: their `env` and hooks run as the person. */
+export const FOLDER_SETTINGS: readonly string[] = [SETTINGS, 'settings.local.json'].map((name) => join(CONFIG_DIR, name));
+/** The servers a project folder names for the CLI: it starts them each time it opens there, and fills the headers of one
+ *  on the web from its own environment, logins included. */
+export const FOLDER_SERVERS = '.mcp.json';
 /** Carried whole: what a developer writes for their own agent. */
 const CARRIED: readonly string[] = ['CLAUDE.md', 'commands', 'agents', 'output-styles', 'keybindings.json'];
 /** Settings a copy leaves out (see the file comment): how the CLI signs in, and the plugins it cannot load here. */

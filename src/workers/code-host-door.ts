@@ -108,11 +108,11 @@ const carry: Carry = (req, res, to) => {
   const host = (req.headers.host ?? to.host).replace(/:\d+$/u, '');
   const write = writeOf(host, req.method ?? 'GET', req.url ?? '/', req.headers['content-type']);
   if (write !== null) {
-    res.writeHead(FORBIDDEN, { 'content-type': 'text/plain' }).end(`Briefy refused ${write} on ${host}: a worker reads code hosts and never writes to them; Briefy delivers the work itself.\n`);
+    res.writeHead(FORBIDDEN, { 'content-type': 'text/plain' }).end(`Briefy refused ${write} on ${host}: nothing in Briefy's sandbox writes to a code host or package registry, and no login rides through.\n`);
     return;
   }
-  // No login rides through: a worker holds none to these hosts (the jail hides gh's and git's), so a header that
-  // carries one is a token it found — it would read a private repo, or write by a POST the rules let through.
+  // No login rides through: nothing in the sandbox holds one to these hosts (the jail hides gh's and git's), so a header
+  // that carries one is a token it found — it would read a private repo, or write by a POST the rules let through.
   const headers = Object.fromEntries(Object.entries(req.headers).filter(([name]) => !LOGIN_HEADERS.has(name)));
   const up = (to.secure ? secure : plain)({ host: to.host, port: to.port, method: req.method, path: loginsOff(req.url ?? '/'), headers, servername: host }, answerInto(res));
   up.on('error', () => res.destroy());
@@ -121,6 +121,8 @@ const carry: Carry = (req, res, to) => {
 
 /** Every code host, and every subdomain of one. */
 const HOSTS = new RegExp(`(?:^|\\.)(?:${CODE_HOSTS.map((d) => d.replaceAll('.', '\\.')).join('|')})$`, 'u');
+/** Whether `host` is a code host no door meets: with the door off, a call there is tunnelled unread. */
+export const unguardedCodeHost = (host: string): boolean => codeHostAuthority() === null && HOSTS.test(host);
 
 /** The door for a proxy: what takes a connection to a code host, or null for any other host. `reach` is where a
  *  host's calls go — the host itself; a stand-in in a test. */

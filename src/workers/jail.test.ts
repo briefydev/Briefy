@@ -9,7 +9,7 @@ import { paths, toolHome } from '../core/paths.js';
 import { declarationOf, scopedWith } from '../harness/checks.js';
 import { commitAll, tempDir } from './fixture.js';
 import { egressBridgeFor } from './forward.js';
-import { bwrapArgs, detectJailBackend, guardedForReview, jailFor, jailForCheckout, jailRules, keptFromWorkers, keptSecret, netFor, ownHome, ownHomeWall, real, seatbeltProfile, secretPlace, unjailed, type Jail, type JailBackend, type JailSpec } from './jail.js';
+import { bwrapArgs, detectJailBackend, guardedForReview, jailFor, jailForCheckout, jailRules, keptFromWorkers, keptSecret, netFor, ownHome, real, seatbeltProfile, secretPlace, unjailed, type Jail, type JailBackend, type JailSpec } from './jail.js';
 import { linkedOf, noteReached } from './deps.js';
 import { daemonGit, pinFromRepo, pinnedDirs } from './daemon-git.js';
 import { gitWritableOf, ownCommonOf } from './checkout-common.js';
@@ -172,22 +172,31 @@ describe('the jail', () => {
   });
 
   // The two halves of what a worker never reads, told apart for the chat's own commands (the owner, 2026-12-16).
-  it('tells a secret place from Briefy’s own home, and walls that home against writes alone', () => {
+  it('tells a secret place from Briefy’s own home, and opens files of that home to reads alone where a jail asks, on both backends', () => {
     const places = ['/Users/dev/.ssh/id_rsa', paths.db, join(paths.worktrees, 'app', 'a.ts'), join(paths.home, 'drops', 'x.png')];
     expect(places.map((p) => [secretPlace(p, '/Users/dev'), ownHome(p), keptFromWorkers(p, '/Users/dev')])).toEqual([[true, false, true], [false, true, true], [false, false, false], [false, false, false]]);
-    const wall = ownHomeWall(), here = detectJailBackend();
-    expect(wall.ok).toBe(here.ok && here.value === 'seatbelt');
-    if (!wall.ok) return;
-    const { file, args } = wall.value.wrap('/bin/sh', ['-c', 'true']);
-    expect([file, args[0], args.slice(-3)]).toEqual(['/usr/bin/sandbox-exec', '-p', ['/bin/sh', '-c', 'true']]);
-    expect(args[1]?.split('\n').slice(0, 3)).toEqual(['(version 1)', '(allow default)', `(deny file-write* (subpath "${real(paths.home)}"))`]);
+    const log = join(paths.home, `jail-test-${String(process.pid)}.log`), record = join(paths.home, 'briefy.sqlite');
+    mkdirSync(paths.home, { recursive: true });
+    writeFileSync(log, '');
+    try {
+      const asked = jailFor(spec({ reads: [log] })).rules;
+      expect([asked.reads(log), asked.writes(log), asked.reads(record)]).toEqual([true, false, false]);
+      const before = seatbeltProfile(spec()).split('\n');
+      const added = seatbeltProfile(spec({ reads: [log] })).split('\n').filter((line) => !before.includes(line));
+      expect(added.map((line) => [line.startsWith('(allow file-read* '), line.includes(`(subpath "${real(log)}")`)])).toEqual([[true, true]]);
+      const bound = bwrapArgs(spec({ backend: 'bwrap', reads: [log] }));
+      expect(bound.some((a, at) => a === '--ro-bind' && bound[at + 1] === real(log) && bound[at + 2] === real(log))).toBe(true);
+    } finally { rmSync(log, { force: true }); }
   });
 
-  onHost('keeps a run’s git config pairs inside the wall, after its own', () => {
-    const wall = ownHomeWall([['hook.briefy-push.event', 'pre-push']]);
-    if (!wall.ok) return;
-    const { file, args } = wall.value.wrap('/bin/sh', ['-c', 'git config --get hook.briefy-push.event; git config --get gc.auto']);
-    expect(execFileSync(file, args, { encoding: 'utf8' })).toBe('pre-push\n0\n');
+  // What no list of paths holds — a `.git` made later at any depth — is held by a pattern, on seatbelt alone.
+  it('never writes a path a pattern names, by the profile and by the rules alike, and binds no pattern on bubblewrap', () => {
+    const nested = '^/wt/task-1/.+/\\.git(/|$)';
+    const rules = jailFor(spec({ unwritten: [nested] })).rules;
+    expect(['/wt/task-1/a.txt', '/wt/task-1/.git/index', '/wt/task-1/sub/.git', '/wt/task-1/sub/.git/config', '/wt/task-1/sub/x.git'].map((p) => rules.writes(p))).toEqual([true, true, false, false, true]);
+    const before = seatbeltProfile(spec()).split('\n');
+    expect(seatbeltProfile(spec({ unwritten: [nested] })).split('\n').filter((line) => !before.includes(line))).toEqual(['(deny file-write* (regex "^/wt/task-1/.+/\\\\.git(/|$)"))']);
+    expect(bwrapArgs(spec({ backend: 'bwrap', unwritten: [nested] }))).toEqual(bwrapArgs(spec({ backend: 'bwrap' })));
   });
 
   it('limits worker sockets to private scratch', () => {
@@ -691,13 +700,14 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     const sb = jailFor(spec()).wrap('/bin/sh', ['-c', 'ls']);
     expect(sb.file).toBe('nice');
     expect(sb.args.slice(0, 4)).toEqual([...step, '/usr/bin/sandbox-exec', '-p']);
-    // git's own upkeep off inside (the third walk: a room's commit printed "error: task 'pack-refs' failed").
-    const upkeep = [['GIT_CONFIG_COUNT', '3'], ['GIT_CONFIG_KEY_0', 'gc.auto'], ['GIT_CONFIG_VALUE_0', '0'], ['GIT_CONFIG_KEY_1', 'maintenance.auto'], ['GIT_CONFIG_VALUE_1', 'false'], ['GIT_CONFIG_KEY_2', 'repack.updateServerInfo'], ['GIT_CONFIG_VALUE_2', 'false']];
+    // git's own upkeep off inside (the third walk: a room's commit printed "error: task 'pack-refs' failed"), and no
+    // credential helper: one printed "fatal: failed to store" after every fetch through the proxy.
+    const upkeep = [['GIT_CONFIG_COUNT', '4'], ['GIT_CONFIG_KEY_0', 'gc.auto'], ['GIT_CONFIG_VALUE_0', '0'], ['GIT_CONFIG_KEY_1', 'maintenance.auto'], ['GIT_CONFIG_VALUE_1', 'false'], ['GIT_CONFIG_KEY_2', 'repack.updateServerInfo'], ['GIT_CONFIG_VALUE_2', 'false'], ['GIT_CONFIG_KEY_3', 'credential.helper'], ['GIT_CONFIG_VALUE_3', '']];
     const xdg = FRESH;
-    expect(sb.args.slice(-16)).toEqual(['/usr/bin/env', 'BRIEFY_JAILED=seatbelt', ...upkeep.map(([k, v]) => `${k ?? ''}=${v ?? ''}`), ...xdg, '/bin/sh', '-c', 'ls']);
+    expect(sb.args.slice(-18)).toEqual(['/usr/bin/env', 'BRIEFY_JAILED=seatbelt', ...upkeep.map(([k, v]) => `${k ?? ''}=${v ?? ''}`), ...xdg, '/bin/sh', '-c', 'ls']);
     const bw = jailFor(spec({ backend: 'bwrap' })).wrap('/bin/sh', ['-c', 'ls']);
     expect(bw.args.slice(0, 3)).toEqual([...step, 'bwrap']);
-    expect(bw.args.slice(-32)).toEqual(['--setenv', 'BRIEFY_JAILED', 'bwrap', ...upkeep.flatMap(([k, v]) => ['--setenv', k, v]), '--', ...xdg, '/bin/sh', '-c', 'ls']);
+    expect(bw.args.slice(-38)).toEqual(['--setenv', 'BRIEFY_JAILED', 'bwrap', ...upkeep.flatMap(([k, v]) => ['--setenv', k, v]), '--', ...xdg, '/bin/sh', '-c', 'ls']);
     expect(jailFor(spec({ backend: 'off' })).wrap('/bin/sh', ['-c', 'ls'])).toEqual({ file: 'nice', args: [...step, ...xdg, '/bin/sh', '-c', 'ls'] });
     // The developer's own shell is theirs, at their own priority.
     expect(unjailed().wrap('git', ['status'])).toEqual({ file: 'git', args: ['status'] });

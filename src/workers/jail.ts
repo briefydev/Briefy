@@ -12,7 +12,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
 import { WORKER } from '../core/budgets.js';
 import { paths, toolHome } from '../core/paths.js';
-import { err, ok, type Result } from '../core/result.js';
+import { ok, type Result } from '../core/result.js';
 import { existing, foldersAbove, notLink, onDiskSoFar, placeOnDisk, real, realBeside, reals, selfMounts, under } from './jail-paths.js';
 import { blankMounts, guardFolders, guardPinMounts, homeMounts, readyBlanks, readOnlyMounts, readOnlyParents, readOnlyRules } from './jail-guards.js';
 export { real, realBeside, detectJailBackend };
@@ -116,6 +116,14 @@ export type JailSpec = {
    *  CLI's held hook files (`held-hooks.ts`). A process of the jail makes and changes what lies in them; the folder itself
    *  stays where the CLI reads it. Seatbelt denies writes to the folder's own path, last; bubblewrap makes each a mount. */
   readonly pinned?: readonly string[];
+  /** **Files of Briefy's own home read and never written**: its logs, which the chat's shell reads as the person does
+   *  (`tools/sandbox.ts`); the rest of that home holds logins, keys and tokens. Files alone, bound read-only on either
+   *  backend. Absent for every other jail. */
+  readonly reads?: readonly string[];
+  /** **Paths never written, by pattern** (regular expressions over the path as the disk has it): what no list of paths
+   *  can hold, such as a `.git` made later at any depth. Seatbelt alone; bubblewrap binds paths, never patterns, so a
+   *  jail that needs these on Linux holds what they cover another way (`tools/sandbox.ts`). */
+  readonly unwritten?: readonly string[];
   /** **Guarded paths bubblewrap holds by an empty read-only folder while they are not there** (task row 124,
    *  `jail-guards.ts`): a room's CLI's say in the checkout, where that CLI reads an empty folder there as nothing. Seatbelt
    *  needs none: its rule on a guarded path holds one made later. */
@@ -182,12 +190,15 @@ const SEATBELT = '/usr/bin/sandbox-exec';
  *  `maintenance.auto=false` keeps commands from running `git maintenance run --auto` (`git help config`), and
  *  `repack.updateServerInfo=false` keeps a repack from rewriting the repo's dumb-HTTP indexes. Briefy's own git, outside
  *  the jail, keeps them. */
-/** git's runtime config variables inside the jail: the upkeep off, then `extra`, in one count, since the wrapper's own
- *  variables replace any the run carried. */
-const gitEnv = (extra: readonly (readonly [string, string])[] = []): readonly (readonly [string, string])[] => [['gc.auto', '0'], ['maintenance.auto', 'false'], ['repack.updateServerInfo', 'false'], ...extra].flatMap(([key, value], n, all): (readonly [string, string])[] => [...(n === 0 ? [['GIT_CONFIG_COUNT', String(all.length)] as const] : []), [`GIT_CONFIG_KEY_${String(n)}`, key], [`GIT_CONFIG_VALUE_${String(n)}`, value]]);
+/** git's runtime config variables inside the jail, in one count, since the wrapper's own variables replace any the run
+ *  carried: the upkeep off, and no credential helper. The jail hides every login a helper reads, so one there could only
+ *  fail aloud — `fatal: failed to store` after each fetch through the proxy — or keep the proxy's password where the
+ *  person's own git reads it (an empty value clears the list, `git help credential`). */
+const JAILED_GIT: readonly (readonly [string, string])[] = [['gc.auto', '0'], ['maintenance.auto', 'false'], ['repack.updateServerInfo', 'false'], ['credential.helper', '']];
+const gitEnv = (): readonly (readonly [string, string])[] => JAILED_GIT.flatMap(([key, value], n, all): (readonly [string, string])[] => [...(n === 0 ? [['GIT_CONFIG_COUNT', String(all.length)] as const] : []), [`GIT_CONFIG_KEY_${String(n)}`, key], [`GIT_CONFIG_VALUE_${String(n)}`, value]]);
 /** The jail's mark on what it runs (`jail-backend.ts JAILED`): sandbox-exec passes no variable, so env(1) sets it inside,
  *  with git's variables. */
-const marked = (git?: readonly (readonly [string, string])[]): readonly string[] => ['/usr/bin/env', `${JAILED}=seatbelt`, ...gitEnv(git).map(([name, value]) => `${name}=${value}`)];
+const marked = (): readonly string[] => ['/usr/bin/env', `${JAILED}=seatbelt`, ...gitEnv().map(([name, value]) => `${name}=${value}`)];
 /** bubblewrap's own session for the confined process: no controlling terminal, so nothing it runs can type into one. */
 const NEW_SESSION = '--new-session';
 /** Stands in the profile for the worker's own tty until the wrapper learns it (`tty(1)`) and writes it in. */
@@ -229,20 +240,6 @@ export const secretPlace = (path: string, home: string = homedir()): boolean => 
 /** Briefy's own home but for its worktrees, the goals' files and what the person dropped: its settings and records. */
 export const ownHome = (path: string): boolean => liesIn(path, [paths.home]) && !liesIn(path, [paths.worktrees, paths.goalFiles, ...dropsIn()]);
 
-/** **Briefy's own home, read-only to one command of the chat's** (the owner, 2026-12-16: a card for every `ls` and
- *  `sqlite3 -readonly` of its own records, on full-auto). A line that names a place in that home runs as the person in
- *  everything else, with the home closed to writes by the system itself: a look passes, and a change is refused whatever
- *  the line's words are — `>>`, `sqlite3 … update`, a script. What `ownHome` leaves out stays open. Seatbelt only, where
- *  it was run and read (macOS, a live WAL database); anywhere else there is no wall, and the caller asks first. */
-export const ownHomeWall = (git: readonly (readonly [string, string])[] = []): Result<Jail, string> => {
-  const backend = detectJailBackend();
-  if (!backend.ok || backend.value !== 'seatbelt') return err('this machine has nothing to keep Briefy’s own folder read-only with');
-  const open = reals(existing([paths.worktrees, paths.goalFiles, ...dropsIn()]));
-  const profile = ['(version 1)', '(allow default)', `(deny file-write* ${subpaths([real(paths.home)])})`, ...(open.length === 0 ? [] : [`(allow file-write* ${subpaths(open)})`])].join('\n');
-  const wrap = (file: string, args: readonly string[]): Jailed => ({ file: SEATBELT, args: ['-p', profile, ...marked(git), file, ...args] });
-  return ok({ ...unjailed(), wrap, wrapWorker: wrap, wrapOnTty: wrap });
-};
-
 /** Briefy's own logs, the one thing of its home a chat may be asked to read: the rest holds logins, keys and tokens. */
 export const ownLog = (path: string): boolean => {
   const at = onDiskSoFar(path);
@@ -259,13 +256,15 @@ const linesOf = (s: JailSpec): { readonly hidden: readonly string[]; readonly se
   const hidden = [...secretsOf(s.home), paths.toolOwners, ...s.denied];
   // A CLI outside the jail keeps its home to read, and only the folders it names in it to write (`cliOutside`).
   const homes = s.cliOutside === undefined ? { own: s.vendor, kept: [] } : { own: s.cliOutside.open, kept: s.vendor };
-  return { line: lineOf(s), hidden, secrets: reals(hidden), own: [s.worktree, ...s.writable, ...homes.own, ...toolHomeOf(s)].map(realBeside), kept: [...homes.kept, ...answersIn(s), ...dropsIn()].map(realBeside), scratch: reals([...(s.temps ?? scratchDirs()), '/dev', ...jailTemps(s, () => existing(under(s.home, VENDOR_DIRS))).vendor]) };
+  return { line: lineOf(s), hidden, secrets: reals(hidden), own: [s.worktree, ...s.writable, ...homes.own, ...toolHomeOf(s)].map(realBeside), kept: [...homes.kept, ...answersIn(s), ...dropsIn(), ...(s.reads ?? [])].map(realBeside), scratch: reals([...(s.temps ?? scratchDirs()), '/dev', ...jailTemps(s, () => existing(under(s.home, VENDOR_DIRS))).vendor]) };
 };
 
 /** **What the person dropped or pasted, read by every worker and written by none** (`ui/drop.ts`, a phone's picture): kept in
  *  Briefy's home, which is closed, so a worker asked to look at a screenshot could not open it (2026-12-13). Read as it
  *  stands at the spawn: one dropped later lands in the same folder. */
 const dropsIn = (): readonly string[] => [join(paths.home, 'drops')];
+/** What the person dropped, and the files of Briefy's home a jail reads (`JailSpec.reads`), bound read-only. */
+const readMounts = (s: JailSpec): readonly string[] => reals(existing([...dropsIn(), ...(s.reads ?? [])]).filter(notLink)).flatMap((d) => ['--ro-bind', d, d]);
 /** The daemon's answers to this jail's hooks, where it has any: read like a kept home, and never written (task row 116). */
 const answersIn = (s: JailSpec): readonly string[] => (s.answers === undefined ? [] : [s.answers]);
 /** What a process of the jail never writes: the guarded paths, and the answers. */
@@ -310,6 +309,7 @@ export const seatbeltProfile = (s: JailSpec): string => {
     // unjailed at the developer's next commit (R20 review, B2) — and the developer's own tags, `packed-refs` and
     // reflog, which stayed writable through the shared store until 2026-09-05 (bugs ledger 1).
     ...(neverWritten(s).length === 0 ? [] : [`(deny file-write* ${subpaths(neverWritten(s))})`]),
+    ...(s.unwritten ?? []).map((pattern) => `(deny file-write* (regex ${sbString(pattern)}))`),
     ...readOnlyRules(s),
     // A pinned folder's own path, never what is in it: a rename, a removal or a link in its place is a write to the folder.
     ...(pinnedIn(s).length === 0 ? [] : [`(deny file-write* ${pinnedIn(s).map((d) => `(literal ${sbString(d)})`).join(' ')})`]),
@@ -348,6 +348,7 @@ export const jailRules = (s: JailSpec): JailRules => {
   const guarded = neverWritten(s);
   const readOnly = s.readOnly === undefined ? null : { root: real(s.readOnly.root), writable: s.readOnly.writable.map(realBeside) };
   const pinned = new Set(pinnedIn(s));
+  const patterns = (s.unwritten ?? []).map((pattern) => new RegExp(pattern, 'u'));
   const inside = (at: string, dirs: readonly string[]): boolean => dirs.some((d) => at === d || at.startsWith(d.endsWith(sep) ? d : `${d}${sep}`));
   recordWritten(readOnly === null ? own : [...own.filter((o) => !inside(o, [readOnly.root])), ...readOnly.writable]);
   const owners = [real(paths.toolOwners)];
@@ -363,7 +364,7 @@ export const jailRules = (s: JailSpec): JailRules => {
   const writes = (path: string): boolean => {
     const { at, through } = placeOnDisk(path);
     const checkout = readOnly === null || !inside(at, [readOnly.root]) || (inside(at, readOnly.writable) && !readOnly.writable.includes(at));
-    return checkout && (inside(at, own) || (inside(at, scratch) && !inside(at, [briefy]))) && [at, ...through].every((p) => !inside(p, secrets) && !homeClosed(p) && !inside(p, guarded) && !pinned.has(p));
+    return checkout && (inside(at, own) || (inside(at, scratch) && !inside(at, [briefy]))) && [at, ...through].every((p) => !inside(p, secrets) && !homeClosed(p) && !inside(p, guarded) && !pinned.has(p) && !patterns.some((re) => re.test(p)));
   };
   // A search from a folder reads every file under it: one that holds a secret, or Briefy's home, is closed to it whole.
   const closedBelow = [...secrets.filter((d) => !inside(d, shared)), briefy];
@@ -495,7 +496,7 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: Bri
     ...vendor,
     ...way,
     ...answersMounts(s),
-    ...reals(existing(dropsIn()).filter(notLink)).flatMap((d) => ['--ro-bind', d, d]),
+    ...readMounts(s),
     ...pinnedMounts(s),
     ...guardedMounts(s),
     ...blankMounts(s),

@@ -24,6 +24,9 @@ export const hostBackend = (): JailBackend => {
   return backend.value;
 };
 
+/** Whether this machine builds Briefy's sandbox: a backend, and not turned off. */
+export const sandboxBuilt = (): boolean => { const here = detectJailBackend(); return here.ok && here.value !== 'off'; };
+
 /** Only a socket fixture using mkdtemp(tmpdir()), with no host process, terminal or nested sandbox. A lease's
  *  scratch opt-in runs it under the real jail; an old jail without that grant keeps it skipped. No permission mock. */
 export const onSocket = it.skipIf(insideJail() && socketScratch() === undefined);

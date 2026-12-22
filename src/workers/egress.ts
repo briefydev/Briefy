@@ -37,7 +37,8 @@ export type DoorOf = (host: string, workerId: string) => Entry | null;
  *  hold open at once (`tunnels`; 0, no limit). */
 export type EgressRules = { readonly tokens: boolean; readonly tunnels: number; /** Each worker held to its own port of the proxy and its own doors (`scale.pinLocal`). */ readonly pin?: boolean;
   /** **No password, no passage** (the review of #572): a caller the proxy does not know reaches nothing, not even the
-   *  list — the registries' proxy of a person's line (`harness/typed-reach.ts`) lets its own lines through alone. */ readonly strict?: boolean };
+   *  list, and is asked for its password (407) — the chat's sandbox's proxy (`tools/sandbox.ts`) lets its own lines
+   *  through alone. */ readonly strict?: boolean };
 /** What the proxy decides by: the policy, the door that answers as a host, and who a request comes from. */
 type Ways = { readonly policy: EgressPolicy; readonly doorOf: DoorOf; readonly who: (req: IncomingMessage) => Who; readonly strict: boolean };
 /** Who a request comes from: a worker the proxy knows by its password, or no one (`known` false), who reaches the list
@@ -105,6 +106,13 @@ const UNREADABLE = 'Request refused: no readable host and port.\n';
 const BAD_TARGET = `HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nContent-Length: ${String(Buffer.byteLength(UNREADABLE))}\r\n\r\n${UNREADABLE}`;
 const OPENED = 'HTTP/1.1 200 Connection Established\r\n\r\n';
 const TOO_MANY = 'HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\n\r\n';
+/** **A strict proxy asks a caller it does not know for its password** (RFC 9110, 407): a client that sends its proxy
+ *  login only once challenged — git, whose default `http.proxyAuthMethod` is `anyauth` — sends it then. */
+const PROXY_AUTH = 407;
+const CHALLENGE = 'Basic realm="briefy"';
+const ASK_LOGIN = `HTTP/1.1 ${String(PROXY_AUTH)} Proxy Authentication Required\r\nProxy-Authenticate: ${CHALLENGE}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`;
+/** Whether the proxy asks this caller for its password rather than deciding: strict, and it gave none it knows. */
+const asksLogin = (ways: Ways, who: Who): boolean => ways.strict && !who.known;
 const LOOPBACK = '127.0.0.1';
 /** A worker's password: 144 random bits, in the characters a URL's userinfo takes as they are. */
 const PASSWORD_BYTES = 18;
@@ -149,7 +157,6 @@ const whoIn =
 const allowed = (ways: Ways, host: string, who: Who, port?: number): Promise<boolean> => {
   const ask = { host, workerId: who.known ? who.workerId : '', ...(port === undefined ? {} : { port }) };
   if (who.known) return ways.policy(ask);
-  if (ways.strict) return Promise.resolve(false);
   const listed = onList(host, port);
   if (listed) void ways.policy(ask).catch(() => false);
   return Promise.resolve(listed);
@@ -182,6 +189,10 @@ const tunnel = async (ways: Ways, req: IncomingMessage, client: Socket, head: Bu
   const host = hostOf(url);
   const port = Number(url.port || HTTPS);
   const who = ways.who(req);
+  if (asksLogin(ways, who)) {
+    client.end(ASK_LOGIN);
+    return;
+  }
   if (port !== HTTPS || !(await allowed(ways, host, who))) {
     client.end(REFUSED);
     return;
@@ -220,6 +231,10 @@ const carry = async (ways: Ways, req: IncomingMessage, res: ServerResponse): Pro
   const host = hostOf(url);
   const port = Number(url.port || HTTP);
   const who = ways.who(req);
+  if (asksLogin(ways, who)) {
+    res.writeHead(PROXY_AUTH, { 'proxy-authenticate': CHALLENGE }).end();
+    return;
+  }
   // A host any door answers as is reached over https alone, whoever asks.
   if (ways.doorOf(host, who.workerId) !== null || !(await allowed(ways, host, who, port))) {
     res.writeHead(FORBIDDEN).end();

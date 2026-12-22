@@ -35,8 +35,9 @@ const HTTP = { ok: 200, accepted: 202, notFound: 404, notAllowed: 405, bad: 400 
 const JSON_TYPE = 'application/json';
 const MAX_BODY = 8_000_000;
 
-/** `headersHelper`: the command the client runs for the headers of every call — it prints the token's file. */
-export type McpHttp = { readonly url: string; readonly headersHelper: string; readonly close: () => Promise<void> };
+/** `headersHelper`: the command the client runs for the headers of every call — it prints the token's file. `port` and
+ *  `file`: what a client run in Briefy's sandbox must reach there, the server's port and the token's file. */
+export type McpHttp = { readonly url: string; readonly headersHelper: string; readonly port: number; readonly file: string; readonly close: () => Promise<void> };
 
 const send = (res: ServerResponse, status: number, body?: unknown): void => {
   if (res.destroyed || res.writableEnded) return;
@@ -102,5 +103,5 @@ export const serveTools = async (tools: readonly ManagedTool[], dispatch: Dispat
     server.close(() => { done(); });
     server.closeAllConnections();
   });
-  return { url: `http://${LOOPBACK}:${String(port)}${path}`, headersHelper: `cat ${quoted(file)}`, close };
+  return { url: `http://${LOOPBACK}:${String(port)}${path}`, headersHelper: `cat ${quoted(file)}`, port, file, close };
 };

@@ -32,6 +32,13 @@ const isKept = (name: string): boolean => KEEP.includes(name) || KEEP_PREFIX.som
 export const workerEnv = (base: NodeJS.ProcessEnv = process.env): Record<string, string> =>
   Object.fromEntries(Object.entries(base).filter((e): e is [string, string] => typeof e[1] === 'string' && isKept(e[0]) && !isSecret(e[0])));
 
+/** The names of `base` a worker's environment drops: what a process started with the whole of it must unset before it
+ *  hands a command on. */
+export const unkeptOf = (base: NodeJS.ProcessEnv = process.env): readonly string[] => {
+  const kept = workerEnv(base);
+  return Object.keys(base).filter((name) => !Object.hasOwn(kept, name));
+};
+
 const commandPath = (env: Readonly<Record<string, string>>): string => env['BRIEFY_WORKER_PATH'] ?? env['PATH'] ?? '/usr/bin:/bin';
 const commandShell = (env: Readonly<Record<string, string>>): string => env['BRIEFY_WORKER_SHELL'] ?? env['SHELL'] ?? '/bin/zsh';
 

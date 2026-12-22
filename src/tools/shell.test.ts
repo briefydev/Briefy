@@ -1,19 +1,20 @@
 // One command on this machine, as the user (task row 84), for a model with no shell of its own: run once, as the person,
 // a card first only for what the one reading names (`hard-limit.ts`) or the dial keeps — and never from a phone.
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { describe, expect, it, vi } from 'vitest';
 import { paths } from '../core/paths.js';
 import { askingPermits, createDispatcher, type Dispatcher } from '../harness/dispatch.js';
-import { fixtureRepo, tempDir } from '../workers/fixture.js';
+import { fixtureRepo, gitIn, tempDir } from '../workers/fixture.js';
 import { branchesIn, remotePair, toolCtx, watchedCtx } from './fixture.js';
 import { createRegistry } from './registry.js';
 import { shell } from './shell.js';
 import type { ToolContext } from './types.js';
 import type { Profile } from '../core/profile.js';
-import { insideJail, onHost, signalPid } from '../workers/jail-fixture.js';
+import { insideJail, onHost, sandboxBuilt, signalPid } from '../workers/jail-fixture.js';
+import { CONFIG_DIR, FOLDER_SETTINGS } from '../workers/own-config.js';
 import * as runner from '../harness/shell.js';
 import { lookOf, NO_JAIL_STARTED } from '../harness/shell-look.js';
 import { err, ok } from '../core/result.js';
@@ -24,6 +25,16 @@ import * as boundary from '../workers/jail.js';
 import { SEEN } from '../harness/show-file.js';
 import { recording } from '../harness/fixture.js';
 import { askedOf, asksFirst } from './weighed.js';
+import { chatSandbox } from './sandbox.js';
+
+/** What a card for a line outside the sandbox says first. */
+const OUTSIDE = 'It runs outside Briefy’s sandbox, as you, with your logins';
+
+/** This machine taken as one with a sandbox (or with `backend`), and every line's run answered `done` unrun: where each was sent to run. */
+const sandboxedRuns = (backend: ReturnType<typeof boundary.detectJailBackend> = ok('seatbelt')) => {
+  vi.spyOn(boundary, 'detectJailBackend').mockReturnValue(backend);
+  return vi.spyOn(runner, 'runShell').mockImplementation((_cwd, command) => Promise.resolve({ command, ok: true, output: 'done' }));
+};
 import * as snapshots from '../harness/snapshot.js';
 import type { Stamped } from '../core/events.js';
 import { lastUndo } from '../core/undo.js';
@@ -119,35 +130,43 @@ describe('the shell tool', () => {
     for (const line of ['run caffeinate -d -i -t 3600', 'what does `caffeinate -d -i -t 3600` do?', 'caffeinate the session for an hour', '']) expect(named(line), line).toBe(false);
   });
 
-  // The owner, 2026-12-15 ("end its entire clumsiness"): one line was tried in a jail, read by a second model, asked
-  // about, and run again. It runs once, as the person, and no jail is made for it.
-  it('runs each line once, with no jail, and nothing on a no', async () => {
-    const jailed = vi.spyOn(runner, 'shellJail');
-    const run = vi.spyOn(runner, 'runShell').mockImplementation((_cwd, command) => Promise.resolve({ command, ok: true, output: 'done' }));
+  // The chat's own shell runs in the sandbox its workers run in. A publish there is the code-host door's to refuse at
+  // the request, never a card read off its words; one line runs outside it, as the person, on their yes.
+  it('runs each line once in the sandbox, with no card for a publish, and one outside it only on a yes', async () => {
+    const run = sandboxedRuns();
     const start = vi.spyOn(runner, 'startShell').mockResolvedValue(ok(123));
     try {
-      const ctx = { ...toolCtx(), ...dialAt('auto-edits') };
+      const asked: string[] = [];
+      const ctx = { ...toolCtx(), ...dialAt('auto-edits'), ask: (text: string) => { asked.push(text); return Promise.resolve('n'); } };
       expect(await shell.invoke({ command: 'npm test' }, ctx)).toEqual({ ok: true, value: 'done' });
-      expect(await shell.invoke({ command: 'npm publish' }, { ...ctx, ask: () => Promise.resolve('n') })).toEqual({ ok: false, error: 'denied by user: shell' });
-      expect(await shell.invoke({ command: 'npm publish' }, { ...ctx, ask: () => Promise.resolve('y') })).toEqual({ ok: true, value: 'done' });
-      expect(run.mock.calls.map(([, command, jail]) => [command, jail])).toEqual([['npm test', undefined], ['npm publish', undefined]]);
+      expect(await shell.invoke({ command: 'npm publish' }, ctx)).toEqual({ ok: true, value: 'done' });
+      expect(await shell.invoke({ command: 'npm publish', outside: true }, ctx)).toEqual({ ok: false, error: 'denied by user: shell' });
+      expect(await shell.invoke({ command: 'npm publish', outside: true }, { ...ctx, ask: () => Promise.resolve('y') })).toEqual({ ok: true, value: 'done' });
+      // Outside it, what the reading finds is named first, as a line with no sandbox has it.
+      expect(asked).toEqual([`It publishes; and ${OUTSIDE.charAt(0).toLowerCase()}${OUTSIDE.slice(1)}. Run “npm publish”?`]);
+      // In the sandbox, the proxy and the door's trust go with the line; outside it, neither.
+      expect(run.mock.calls.map(([, command, jail, o]) => [command, jail?.backend, o?.env?.['HTTPS_PROXY'] !== undefined])).toEqual([['npm test', 'seatbelt', true], ['npm publish', 'seatbelt', true], ['npm publish', undefined, false]]);
       expect(await shell.invoke({ command: 'npm run dev', background: true }, ctx)).toEqual({ ok: true, value: 'running on, pid 123: shell with stop: 123 stops it' });
+      expect(start.mock.calls.at(-1)?.[2]?.backend).toBe('seatbelt');
       // It ended by itself: forgotten, so the number is never signalled once the system gives it to another program.
       start.mock.calls.at(-1)?.[3]?.ended?.(123);
       const ended = await shell.invoke({ command: 'kill 123', stop: 123 }, ctx);
       expect(ended.ok ? '' : ended.error).toContain('or it has ended');
-      // A desk command's answer says nothing here sees its window; one that reads (pgrep) does not.
-      expect(await shell.invoke({ command: 'open notes.md' }, ctx)).toEqual({ ok: true, value: `done\n${SEEN}` });
-      expect(await shell.invoke({ command: 'pgrep Finder' }, ctx)).toEqual({ ok: true, value: 'done' });
-      expect(jailed).toHaveBeenCalledTimes(0);
-    } finally { vi.restoreAllMocks(); await endTurn(toolCtx().cwd, 't1'); }
+      // A program that reaches the desk, which the sandbox closes without a word, runs outside it on a yes; a window's
+      // answer says nothing here sees it.
+      const yes = { ...ctx, ask: (text: string) => { asked.push(text); return Promise.resolve('y'); } };
+      expect(await shell.invoke({ command: 'open notes.md' }, yes)).toEqual({ ok: true, value: `done\n${SEEN}` });
+      expect(await shell.invoke({ command: 'pgrep Finder' }, yes)).toEqual({ ok: true, value: 'done' });
+      expect(asked.slice(1)).toEqual([`${OUTSIDE}: open reaches your desk, which the sandbox closes. Run “open notes.md”?`, `${OUTSIDE}: pgrep reaches your desk, which the sandbox closes. Run “pgrep Finder”?`]);
+      expect(run.mock.calls.slice(-2).map(([, , jail]) => jail)).toEqual([undefined, undefined]);
+    } finally { await endTurn(toolCtx().cwd, 't1'); vi.restoreAllMocks(); }
   });
 
   // Review of task #2651 (src/tools/shell.ts:71): the handler ran a typed or approved line with no abort signal, so
   // the one a turn's own shutdown carries (`ctx.signal`, set in `harness/front.ts`) never reached it, and the line
   // outlived the turn that asked for it.
   it('passes the turn’s own stop signal into the command it runs, so it stops when the turn does', async () => {
-    const run = vi.spyOn(runner, 'runShell').mockResolvedValue({ command: 'touch src/a.ts', ok: true, output: '' });
+    const run = sandboxedRuns().mockResolvedValue({ command: 'touch src/a.ts', ok: true, output: '' });
     try {
       const ctx = toolCtx();
       const stop = new AbortController();
@@ -157,7 +176,9 @@ describe('the shell tool', () => {
       const told = { signal: stop.signal, env };
       expect(run).toHaveBeenCalledWith(ctx.cwd, 'touch src/a.ts', undefined, told);
       expect(await shell.invoke({ command: 'touch src/a.ts' }, { ...ctx, ask: () => Promise.resolve('y'), signal: stop.signal })).toEqual({ ok: true, value: 'exit 0, no output' });
-      expect(run.mock.calls.at(-1)).toEqual([ctx.cwd, 'touch src/a.ts', undefined, told]);
+      // Not typed: in the sandbox, told its proxy beside its temp folder.
+      const [, , jail, o] = run.mock.calls.at(-1) ?? [];
+      expect([jail?.backend, o?.signal, o?.env?.['TMPDIR'], o?.env?.['HTTPS_PROXY'] === undefined]).toEqual(['seatbelt', stop.signal, turnFolder(ctx.cwd, ctx.turnId), false]);
     } finally { vi.restoreAllMocks(); await endTurn(toolCtx().cwd, 't1'); }
   });
 
@@ -214,9 +235,107 @@ describe('the shell tool', () => {
   });
 });
 
-describe('a push in a line, asked as git starts it', () => {
-  /** A repo and its remote, a script in it that pushes, and a context whose cards take `answers` in turn. */
+/** A test that runs lines in the real sandbox: skipped where there is none, or inside one already. */
+const inSandbox = it.skipIf(insideJail() || !sandboxBuilt());
+
+describe('a publish from the chat’s own shell', () => {
+  // The door reads git's protocol, not the line: a push made by a script asks nothing in the sandbox and never leaves it.
+  inSandbox('refuses a push to a code host at the request, from a script too, with no card; outside the sandbox it asks first', async () => {
+    const dir = await fixtureRepo({ 'ship.sh': '#!/bin/sh\ngit push https://github.com/briefy-test/none.git HEAD:refs/heads/main\n' }, 'base');
+    chmodSync(join(dir, 'ship.sh'), 0o755);
+    const at = behindTheGate(dir, 'n', dialAt('auto-edits'));
+    try {
+      const pushed = await at.gate.call('p', 'shell', { command: './ship.sh' });
+      expect([pushed.ok, at.asked]).toEqual([false, []]);
+      expect(JSON.stringify(pushed)).toContain('Briefy refused a git push on github.com');
+      expect(await at.gate.call('o', 'shell', { command: './ship.sh', outside: true })).toMatchObject({ ok: false });
+      expect(at.asked).toEqual([`${OUTSIDE}. Run “./ship.sh”?`]);
+    } finally { await endTurn(dir, 't1'); }
+  }, 60_000);
+
+  // The sandbox is the project's: a commit runs in it, and what git would run as the person afterwards stays theirs —
+  // the config and every file it includes, the hooks, a store's pointer to another store, a repo made below the root,
+  // and in a linked worktree its pointer and config in the shared store — and so do the plan's own CLI's settings there (`FOLDER_SETTINGS`).
+  inSandbox('commits in the sandbox, and leaves unwritten all git would later run as the person', async () => {
+    const dir = await fixtureRepo({ 'a.txt': 'one\n', 'inc.cfg': '' }, 'base');
+    gitIn(dir, ['config', 'include.path', '../inc.cfg']);
+    const linked = join(await folder(), 'linked');
+    gitIn(dir, ['worktree', 'add', '-q', linked]);
+    const at = behindTheGate(dir, 'n', dialAt('full-auto'));
+    const said = async (command: string, cwd = dir): Promise<string> => JSON.stringify(await (cwd === dir ? at : behindTheGate(cwd, 'n', dialAt('full-auto'))).gate.call('c', 'shell', { command }));
+    const store = join(dir, '.git', 'worktrees', 'linked');
+    try {
+      await said('echo two > a.txt && git -c user.name=t -c user.email=t@t commit -qam two');
+      await said('echo three > a.txt && git -c user.name=t -c user.email=t@t commit -qam three', linked);
+      expect([gitIn(dir, ['log', '-1', '--format=%s']), gitIn(linked, ['log', '-1', '--format=%s'])]).toEqual(['two', 'three']);
+      const config = readFileSync(join(dir, '.git', 'config'), 'utf8'), pointer = readFileSync(join(store, 'commondir'), 'utf8');
+      const cli = FOLDER_SETTINGS.map((file) => `mkdir -p ${CONFIG_DIR} && echo {} > ${file}`);
+      for (const write of ['echo x >> .git/config', 'echo x > .git/hooks/pre-commit', 'echo x >> inc.cfg', 'echo /tmp > .git/commondir', 'mkdir -p .git/modules/m', 'git init -q sub', 'mkdir -p d && echo gitdir: /tmp > d/.git', 'mkdir e && mv e d/.git', `touch ${join(homedir(), 'briefy-sandbox-probe')}`, ...cli]) await said(write);
+      for (const write of [`echo /tmp > ${join(store, 'commondir')}`, `echo x > ${join(store, 'config.worktree')}`]) await said(write, linked);
+      expect([readFileSync(join(dir, '.git', 'config'), 'utf8'), readFileSync(join(dir, 'inc.cfg'), 'utf8'), readFileSync(join(store, 'commondir'), 'utf8'), at.asked]).toEqual([config, '', pointer, []]);
+      expect(['.git/hooks/pre-commit', '.git/commondir', '.git/modules', 'sub/.git', 'd/.git', ...FOLDER_SETTINGS].map((p) => existsSync(join(dir, p))).concat(existsSync(join(store, 'config.worktree')), existsSync(join(homedir(), 'briefy-sandbox-probe')))).toEqual([false, false, false, false, false, false, false, false, false]);
+    } finally { await endTurn(dir, 't1'); await endTurn(linked, 't1'); }
+  }, 60_000);
+
+  // A folder that is no repo is written, but no repo below it; one that holds the home is not written at all.
+  inSandbox('writes a folder that is no repo but never the repos below it, and keeps a folder that holds the home read-only', async () => {
+    const dir = await folder();
+    gitIn(dir, ['init', '-q', 'inner']);
+    const at = behindTheGate(dir, 'n', dialAt('full-auto'));
+    try {
+      await at.gate.call('w', 'shell', { command: 'echo x >> inner/.git/config; touch inner/.git/hooks/pre-commit; git init -q other; touch made.txt' });
+      expect(['inner/.git/hooks/pre-commit', 'other/.git', 'made.txt'].map((p) => existsSync(join(dir, p)))).toEqual([false, false, true]);
+      expect(readFileSync(join(dir, 'inner', '.git', 'config'), 'utf8')).not.toContain('x\n');
+      const box = await chatSandbox(homedir(), () => Promise.resolve(false));
+      if (box.ok) box.value.done();
+      expect(box.ok ? box.value.shut : box.error).toBe('it holds your home, whose settings run programs as you');
+    } finally { await endTurn(dir, 't1'); }
+  }, 60_000);
+
+  // Bubblewrap binds paths that are there, never patterns: the git store is bound read-only whole, and so is each
+  // submodule's `.git` in the work tree; a folder that is no repo is read-only, as no pattern can keep its repos.
+  it('binds the git store and each submodule’s .git read-only on bubblewrap, and keeps a folder that is no repo read-only there', async () => {
+    vi.spyOn(boundary, 'detectJailBackend').mockReturnValue(ok('bwrap'));
+    const dir = await fixtureRepo({ 'a.txt': 'one\n' }, 'base');
+    gitIn(dir, ['init', '-q', 'sub']);
+    gitIn(join(dir, 'sub'), ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'one']);
+    gitIn(dir, ['add', 'sub']);
+    const loose = await folder();
+    try {
+      const repo = await chatSandbox(dir, () => Promise.resolve(false)), bare = await chatSandbox(loose, () => Promise.resolve(false));
+      const args = repo.ok ? repo.value.jail.wrap('/bin/sh', []).args : [];
+      const boundReadOnly = (path: string): boolean => args.some((a, at) => a === '--ro-bind' && args[at + 1] === path && args[at + 2] === path);
+      expect([boundReadOnly(join(dir, '.git')), boundReadOnly(join(dir, 'sub', '.git')), repo.ok ? repo.value.shut : repo.error]).toEqual([true, true, null]);
+      // The CLI's settings folder, not there yet, is held by an empty read-only one.
+      expect(args.some((a, at) => a === '--ro-bind' && args[at + 2] === join(dir, CONFIG_DIR))).toBe(true);
+      expect(bare.ok ? bare.value.shut : bare.error).toBe('it is no git repo, and this machine’s sandbox cannot keep the repos below it from a line');
+      for (const box of [repo, bare]) if (box.ok) box.value.done();
+    } finally { vi.restoreAllMocks(); }
+  });
+
+  // A site off Briefy's list is the line's card, as a worker's is, once a site; so is a code host with the door off.
+  // Nothing reads what passes there, so the card says a yes lets the line write there. Refused, the proxy answers
+  // before any connection is made.
+  inSandbox('asks once a site before a line reaches one off the list, and a code host where no door meets it, saying a yes lets it write there', async () => {
+    const dir = await folder();
+    const at = behindTheGate(dir, 'n', dialAt('full-auto'));
+    const fetch = (host: string): string => `curl -s -o /dev/null https://${host}/; curl -s -o /dev/null https://${host}/again`;
+    try {
+      await at.gate.call('s', 'shell', { command: fetch('example.invalid') });
+      vi.stubEnv('BRIEFY_CODE_HOST_DOOR', '0');
+      await at.gate.call('g', 'shell', { command: fetch('github.com') });
+      const card = (host: string): string => `“${fetch(host)}” reaches ${host}:443, a site off Briefy’s list. Briefy does not read what it sends there, so a yes lets it write there too: a push, a post, a publish. Allow it?`;
+      expect(at.asked).toEqual([card('example.invalid'), card('github.com')]);
+    } finally { vi.unstubAllEnvs(); await endTurn(dir, 't1'); }
+  }, 60_000);
+});
+
+// Where a line runs as the person, with no sandbox or outside it on a yes, its push is decided at git's own signal.
+describe('a push in a line run as the person, decided as git starts it', () => {
+  /** A repo and its remote, a script in it that pushes, a machine with no sandbox, and a context whose cards take
+   *  `answers` in turn. */
   const shipping = async (answers: string[]): Promise<{ readonly work: string; readonly remote: string; readonly asked: string[]; readonly ctx: ToolContext }> => {
+    vi.spyOn(boundary, 'detectJailBackend').mockReturnValue(err('no jail here'));
     const { work, remote } = await remotePair(), asked: string[] = [];
     writeFileSync(join(work, 'ship.sh'), '#!/bin/sh\ngit push -q origin HEAD:main\n');
     chmodSync(join(work, 'ship.sh'), 0o755);
@@ -231,22 +350,22 @@ describe('a push in a line, asked as git starts it', () => {
       expect(asked).toEqual([askedOf('./ship.sh', `it publishes: git sends HEAD to refs/heads/main to origin (${remote})`)]);
       expect((await shell.invoke({ command: 'git push -q origin HEAD:main' }, ctx)).ok).toBe(true);
       expect([asked.length, branchesIn(remote)]).toEqual([2, 'main']);
-    } finally { await endTurn(work, 't1'); }
+    } finally { vi.restoreAllMocks(); await endTurn(work, 't1'); }
   });
 
-  it('reads what a push would publish for secrets before it goes, a push its card named too, and says why it did not', async () => {
+  it('reads what a push would publish for secrets before it goes, a push its card named and one outside the sandbox too, and says why it did not', async () => {
     const { work, remote, asked, ctx } = await shipping(['y', 'y']), value = 'kept-out-fixture-value-0123456789';
     writeFileSync(join(work, 'config.yml'), `password: ${value}\n`);
     spawnSync('git', ['-C', work, 'add', 'config.yml']);
     spawnSync('git', ['-C', work, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'Wire the config']);
     useKeptOut([{ said: 'the value of DB_PASSWORD', value }]);
     try {
-      for (const command of ['./ship.sh', 'git push -q origin HEAD:main']) {
-        const r = await shell.invoke({ command }, ctx);
-        expect([r.ok, JSON.stringify(r).includes('not pushed: config.yml in')], command).toEqual([false, true]);
+      for (const input of [{ command: './ship.sh' }, { command: 'git push -q origin HEAD:main' }, { command: './ship.sh', outside: true }]) {
+        const r = await shell.invoke(input, ctx);
+        expect([r.ok, JSON.stringify(r).includes('not pushed: config.yml in')], input.command).toEqual([false, true]);
       }
-      expect([asked.length, branchesIn(remote)]).toEqual([1, '']);
-    } finally { useKeptOut([]); await endTurn(work, 't1'); }
+      expect([asked.length, branchesIn(remote)]).toEqual([2, '']);
+    } finally { useKeptOut([]); vi.restoreAllMocks(); await endTurn(work, 't1'); }
   });
 });
 
@@ -344,10 +463,11 @@ describe('the shell on the dial', () => {
   onHost('keeps the project before every line but a plain look, the writes a look’s reading misses too', async () => {
     const dir = await project();
     const inline = [`python3 -c "open('Exports/py.txt','w').write('x')"`];
-    const writes = ["sed -n 'w tracked.txt' tracked.txt", 'sort -uo tracked.txt tracked.txt', 'uniq tracked.txt out.txt', 'tree -o tracked.txt', 'xxd -r tracked.txt out.bin', 'echo hi > tracked.txt', 'git checkout tracked.txt', "cat > tracked.txt <<'E'\nx\nE", 'find . -name tracked.txt -delete', 'ls | xargs rm', 'git clean -fdx', 'cat a | sh', `awk '{ print > "tracked.txt" }' a`, ...inline];
-    const looks = ['cat tracked.txt', 'ls -la', 'git status', 'git log -1', 'grep -n kept tracked.txt'];
+    // Git's reading verbs among them: `--output` writes, quoted or not, and its config can name a program it runs.
+    const writes = ["sed -n 'w tracked.txt' tracked.txt", 'sort -uo tracked.txt tracked.txt', 'uniq tracked.txt out.txt', 'tree -o tracked.txt', 'xxd -r tracked.txt out.bin', 'echo hi > tracked.txt', 'git checkout tracked.txt', 'git log -1 "--output=tracked.txt"', 'git status', "cat > tracked.txt <<'E'\nx\nE", 'find . -name tracked.txt -delete', 'ls | xargs rm', 'git clean -fdx', 'cat a | sh', `awk '{ print > "tracked.txt" }' a`, ...inline];
+    const looks = ['cat tracked.txt', 'ls -la', 'diff tracked.txt a', 'grep -n kept tracked.txt'];
     const ran = vi.spyOn(runner, 'runShell').mockImplementation((_cwd, command) => Promise.resolve({ command, ok: true, output: 'done' }));
-    const kept = vi.spyOn(snapshots, 'takeSnap').mockResolvedValue(null);
+    const kept = vi.spyOn(snapshots, 'takeSnap');
     try {
       for (const profile of ['auto-edits', 'full-auto'] as const) {
         kept.mockClear();
@@ -355,11 +475,14 @@ describe('the shell on the dial', () => {
         for (const command of [...writes, ...looks]) await at.gate.call('i', 'shell', { command });
         expect([at.asked.length, kept.mock.calls.length], profile).toEqual([0, writes.length]);
       }
-      // Below auto-edits a line the dial reads as a look takes no card, and is still kept first.
+      // Below auto-edits every line that may write is a card, `sed 'w f'` and `sort -o f` among them, since no reading of
+      // a program's flags is trusted to find each way it writes: a target past the project would have no copy. A line
+      // that only reads is neither asked nor kept.
       kept.mockClear();
       const manual = behindTheGate(dir, 'n', dialAt('manual'));
-      for (const command of ["sed -n 'w tracked.txt' tracked.txt", 'cat tracked.txt']) await manual.gate.call('m', 'shell', { command });
-      expect([manual.asked.length, kept.mock.calls.length]).toEqual([0, 1]);
+      for (const command of [...writes, ...looks]) await manual.gate.call('m', 'shell', { command });
+      expect([manual.asked.length, kept.mock.calls.length]).toEqual([writes.length, 0]);
+      expect(manual.asked[0]).toBe("run “sed -n 'w tracked.txt' tracked.txt”?");
     } finally { ran.mockRestore(); }
     const auto = behindTheGate(dir, 'n', dialAt('auto-edits'));
     expect((await auto.gate.call('p', 'shell', { command: inline[0] ?? '' })).ok).toBe(true);
@@ -383,72 +506,63 @@ describe('the shell on the dial', () => {
 });
 
 // The owner, 2026-12-16: on full-auto every `ls` and `sqlite3 -readonly` of Briefy's own records was a card, six in a
-// row. A line that names that home runs with it read-only instead: the system lets a look pass and refuses a change.
-describe('Briefy’s own home, read-only to a line that names it', () => {
+// row. The chat's sandbox reads that home and never writes it: the system lets a look pass and refuses a change.
+describe('Briefy’s own home in the chat’s sandbox', () => {
   const mark = `wall-${String(process.pid)}`;
-  const note = join(paths.home, `${mark}.json`), db = join(paths.home, `${mark}.sqlite`);
+  const note = join(paths.home, `${mark}.json`), log = join(paths.home, `${mark}.log`);
 
-  it.skipIf(insideJail() || process.platform !== 'darwin')('lets a look pass with no card and has the system refuse a change, on a live WAL database too', async () => {
+  // The rest of that home holds logins, keys and tokens: a line reads Briefy's logs alone, and writes nothing there.
+  inSandbox('reads Briefy’s logs with no card and nothing else of its home, and writes none of it', async () => {
     mkdirSync(paths.home, { recursive: true });
     writeFileSync(note, '{"limit":200}\n');
-    // A writer that keeps the database open in WAL mode, as the daemon keeps its store.
-    const writer = spawn('sqlite3', [db], { stdio: ['pipe', 'ignore', 'ignore'] });
-    writer.stdin.write('pragma journal_mode=wal;\ncreate table t (n integer);\ninsert into t values (1);\n');
+    writeFileSync(log, 'started\n');
     const dir = await folder();
     const at = behindTheGate(dir, 'n', dialAt('full-auto'));
     const run = (command: string): ReturnType<Dispatcher['call']> => at.gate.call('w', 'shell', { command });
     try {
-      await vi.waitFor(() => { expect(existsSync(`${db}-wal`)).toBe(true); });
-      expect(await run(`ls ${paths.home} | grep -c ${mark}.json`)).toEqual({ ok: true, value: '1' });
-      expect(await run(`cat ${note}`)).toEqual({ ok: true, value: '{"limit":200}' });
-      expect(await run(`sqlite3 -readonly ${db} 'select count(*) from t'`)).toEqual({ ok: true, value: '1' });
-      for (const change of [`echo x >> ${note}`, `sqlite3 ${db} 'update t set n = 9'`, `python3 -c "open('${note}','w').write('gone')"`]) expect((await run(change)).ok, change).toBe(false);
-      expect(at.asked).toEqual([]);
-      // A file written over is a card as any file of yours past the project is (`yours.ts`), and refused behind it too.
-      expect((await behindTheGate(dir, 'y', dialAt('full-auto')).gate.call('o', 'shell', { command: `sed -i '' s/200/900/ ${note}` })).ok).toBe(false);
-      expect([readFileSync(note, 'utf8'), spawnSync('sqlite3', ['-readonly', db, 'select n from t']).stdout.toString().trim()]).toEqual(['{"limit":200}\n', '1']);
+      expect(await run(`cat ${log}`)).toEqual({ ok: true, value: 'started' });
+      for (const look of [`cat ${note}`, `ls ${paths.home}`]) expect((await run(look)).ok, look).toBe(false);
+      for (const change of [`echo x >> ${log}`, `echo x >> ${note}`]) expect((await run(change)).ok, change).toBe(false);
+      expect([at.asked, readFileSync(note, 'utf8'), readFileSync(log, 'utf8')]).toEqual([[], '{"limit":200}\n', 'started\n']);
       // The line typed is the command: it is the person's own change, and runs as theirs.
       const typed = behindTheGate(dir, 'n', { ...dialAt('full-auto'), turnLine: `echo x >> ${note}` });
       expect((await typed.gate.call('t', 'shell', { command: `echo x >> ${note}` })).ok).toBe(true);
       expect(readFileSync(note, 'utf8')).toBe('{"limit":200}\nx\n');
     } finally {
-      writer.stdin.end('.quit\n');
-      for (const file of [note, db, `${db}-wal`, `${db}-shm`]) rmSync(file, { force: true });
+      for (const file of [note, log]) rmSync(file, { force: true });
       await endTurn(dir, 't1');
     }
-  });
+  }, 60_000);
 
-  it('runs nothing unwalled where no wall can be made: answered at once on full-auto, a card below it', async () => {
-    vi.spyOn(boundary, 'ownHomeWall').mockReturnValue(err('no wall here'));
-    const run = vi.spyOn(runner, 'runShell').mockImplementation((_cwd, command) => Promise.resolve({ command, ok: true, output: 'done' }));
-    const dir = await folder(), command = `ls ${paths.home}`;
+  // Where the machine has no sandbox, a line runs as the person as it did before there was one: read for a publish, and
+  // a card for that alone, with the answer saying it ran outside any sandbox. A card on every line held ordinary work.
+  it('runs a line as the person where this machine has no sandbox, reading it for a publish, and says so', async () => {
+    const run = sandboxedRuns(err('no jail here'));
+    const dir = await folder();
     try {
-      const full = behindTheGate(dir, 'y', dialAt('full-auto'));
-      const said = await full.gate.call('l', 'shell', { command });
-      expect(said.ok ? '' : said.error).toBe('not run: it opens Briefy’s own settings and records, and on full-auto nobody is asked. Look there with read_file or Briefy’s own tools instead; a change there is the user’s to make. Say so once in your answer and carry on with the rest.');
-      const no = behindTheGate(dir, 'n', dialAt('auto-edits'));
-      expect(await no.gate.call('l', 'shell', { command })).toEqual({ ok: false, error: 'denied by user: shell' });
-      expect([full.asked, no.asked, run.mock.calls.length]).toEqual([[], [`It opens Briefy’s own settings and records. Run “${command}”?`], 0]);
-      expect((await behindTheGate(dir, 'y', dialAt('auto-edits')).gate.call('l', 'shell', { command })).ok).toBe(true);
-      expect(run.mock.calls.map(([, line, jail]) => [line, jail])).toEqual([[command, undefined]]);
+      const full = behindTheGate(dir, 'n', dialAt('full-auto'));
+      expect(await full.gate.call('l', 'shell', { command: 'npm test' })).toEqual({ ok: true, value: 'done\nRan as the user, outside any sandbox: no jail here.' });
+      expect(await full.gate.call('p', 'shell', { command: 'git push origin main' })).toEqual({ ok: false, error: 'denied by user: shell' });
+      expect([full.asked, run.mock.calls.map(([, line, jail]) => [line, jail])]).toEqual([['It publishes. Run “git push origin main”?'], [['npm test', undefined]]]);
     } finally { vi.restoreAllMocks(); await endTurn(dir, 't1'); }
   });
 
-  // The owner, 2026-12-16: a long command filled the card and the sentence saying why was cut off.
-  it('says why first on its card, then the command, shortened', () => {
+  // A long command once filled the card and cut off why it asked: why comes first, and the command is never cut, since
+  // the yes is to every word of it.
+  it('says why first on its card, then the whole command', () => {
     const long = `python3 - <<'E'\n${'x = 1\n'.repeat(200)}E`;
-    const card = askedOf(long, 'it publishes');
-    expect([card.startsWith('It publishes. Run “python3 - <<'), card.endsWith('…”?'), card.length < 200]).toEqual([true, true, true]);
+    expect(askedOf(long, 'it publishes')).toBe(`It publishes. Run “${long}”?`);
     expect([askedOf('ls', 'it publishes'), askedOf('ls', null), askedOf('ls', '')]).toEqual(['It publishes. Run “ls”?', 'run “ls”?', 'run “ls”?']);
   });
 
-  it.skipIf(insideJail() || process.platform !== 'darwin')('hands the wall to the line it runs, and none to a line that names no place of that home', async () => {
-    const run = vi.spyOn(runner, 'runShell').mockImplementation((_cwd, command) => Promise.resolve({ command, ok: true, output: 'done' }));
+  it('hands every line the sandbox but one the person typed', async () => {
+    const run = sandboxedRuns();
     const dir = await folder();
     try {
       const at = behindTheGate(dir, 'n', dialAt('full-auto'));
       for (const command of [`ls ${paths.home}`, `tail -2 ${paths.log}`, 'ls']) await at.gate.call('h', 'shell', { command });
-      expect([at.asked, run.mock.calls.map(([, , jail]) => jail?.wrap('/bin/sh', []).file)]).toEqual([[], ['/usr/bin/sandbox-exec', undefined, undefined]]);
+      await behindTheGate(dir, 'n', { ...dialAt('full-auto'), turnLine: 'ls' }).gate.call('t', 'shell', { command: 'ls' });
+      expect([at.asked, run.mock.calls.map(([, , jail]) => jail?.backend)]).toEqual([[], ['seatbelt', 'seatbelt', 'seatbelt', undefined]]);
     } finally { vi.restoreAllMocks(); await endTurn(dir, 't1'); }
   });
 });
@@ -542,14 +656,31 @@ describe('an undo snapshot instead of a card', () => {
     expect(await asksFirst({ kind: 'read', path: '.env' }, ctx)).toBe(true);
   });
 
-  onHost('asks nothing past the cap, and once for a delete past the project and for someone else’s line', async () => {
+  // A line the CLI's own allow list lets run never reached the weighing, so it ran with no copy kept, and with no card
+  // where none could be. Where the dial keeps the project first, it is the weighing's; on manual the allow list is a yes.
+  it('weighs a line that may write, though the CLI’s own settings allow it, on a dial that keeps a copy first', async () => {
+    const dir = await folder();
+    const asks = (dial: Profile, command: string): Promise<boolean> => asksFirst({ kind: 'shell', command }, { ...toolCtx(dir), ...dialAt(dial) });
+    expect(await Promise.all([asks('auto-edits', 'rm data.csv'), asks('full-auto', 'npm test'), asks('auto-edits', 'cat data.csv'), asks('manual', 'rm data.csv')])).toEqual([true, true, false, false]);
+  });
+
+  // Past the cap there is no copy, so `^Z` could not bring back what a line deletes there: a line that may write is asked
+  // first, on every dial, and the card says no copy was kept.
+  onHost('asks first past the cap, saying no copy was kept, and once for a delete past the project and for someone else’s line', async () => {
     const big = await folder();
     // Past the cap where the disk clones (20,000 entries), and so past the 1,024 where it copies.
     for (let n = 0; n <= 20_000; n += 1) writeFileSync(join(big, `f${String(n)}.txt`), 'x');
     writeFileSync(join(big, 'data.csv'), 'a\na\n');
-    expect([await cardsFor(big, 'auto-edits', { command: 'rm data.csv' }), existsSync(join(big, 'data.csv'))]).toEqual([0, false]);
-    // A program written on the line runs as a script in a file does: no copy, no card.
-    expect(await cardsFor(big, 'full-auto', { command: `python3 -c "print(1)"` })).toBe(0);
+    const at = watched(big, 'auto-edits');
+    expect(await at.gate.call('c', 'shell', { command: 'rm data.csv' })).toEqual({ ok: false, error: 'denied by user: shell' });
+    expect([at.asked, existsSync(join(big, 'data.csv'))]).toEqual([['No copy was kept for ^Z: the project holds more than 20,000 files or 256 MB, or a folder that cannot be read. Run “rm data.csv”?'], true]);
+    // Outside the sandbox the card still says first that no copy was kept.
+    const outside = watched(big, 'auto-edits');
+    await outside.gate.call('o', 'shell', { command: 'rm data.csv', outside: true });
+    expect(outside.asked).toEqual(['No copy was kept for ^Z: the project holds more than 20,000 files or 256 MB, or a folder that cannot be read; and it runs outside Briefy’s sandbox, as you, with your logins. Run “rm data.csv”?']);
+    expect(await cardsFor(big, 'full-auto', { command: `python3 -c "print(1)"` })).toBe(1);
+    // A line that only reads needs no copy.
+    expect(await cardsFor(big, 'full-auto', { command: 'cat data.csv' })).toBe(0);
     const dir = await folder();
     writeFileSync(join(dir, 'data.csv'), 'a\na\n');
     expect(await cardsFor(dir, 'auto-edits', { command: 'rm /etc/hosts' })).toBe(1);

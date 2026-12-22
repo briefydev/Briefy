@@ -659,19 +659,20 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   Linux. The kernel refuses its writes outside the worktree, temp folders, package caches and the agent's own home and
   git files. Some agents' own process runs outside it
   ([the table](how-it-works.md#what-briefy-can-control-on-each-route) says which).
-- **The proxy.** A worker's sandboxed commands reach the web only through Briefy's proxy; the chat's own commands
-  reach the web directly. A host passes if it is on a short
+- **The proxy.** A worker's sandboxed commands, and those of Briefy's own chat shell, reach the web only through
+  Briefy's proxy. A host passes if it is on a short
   list (model APIs, package registries, git hosts), allowed for this repo, or allowed on a card you answered.
   On the git hosts and the registries a package is published to (npm, PyPI's upload hosts, crates.io, RubyGems), a
-  worker only reads: a push, a publish, a package taken down or any other write is refused at the request, whatever
-  command made it, and no login the worker sends is passed on. Briefy delivers the work itself.
+  sandboxed command only reads: a push, a publish, a package taken down or any other write is refused at the request,
+  whatever command made it, and no login it sends is passed on. Briefy delivers a task's work itself.
   HTTP cards name the URL's host and port; approvals cover that port only, and the list covers HTTP 80 and HTTPS 443.
   Unreadable request authorities are refused without a permission card.
 - **Your MCP servers in the chat.** The chat on the Codex CLI you installed starts the MCP servers your own Codex
   config names, outside the sandbox as your CLI does. Each of their tool calls goes to Briefy's permission gate and its card
   first, as in the other chats, whatever approval your config gives that server or tool, on your ChatGPT login as on
   the installed CLI, and in whichever form your Codex version asks it. The servers the folder's own
-  `.codex/config.toml` names stay off, and so do all of yours on a chat that has nobody to answer their asks.
+  `.codex/config.toml` names stay off, and so do all of yours on a chat that has nobody to answer their asks. The Codex
+  chat on Briefy's ChatGPT plan or your OpenAI key starts them inside its sandbox, with a worker's environment.
 - **Your logins, never Briefy's.** See [Your agents](#your-agents). Your own CLIs' login
   files are hidden inside the sandbox. A sign-in you make inside an agent's tab can stay in that agent's own home.
 - **Your home is closed.** Everything in your home is hidden from a worker, `~/Documents`, `~/Downloads` and files at
@@ -717,13 +718,46 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   identity at all, `briefy <briefy@localhost>`. A repository that names its own identity is left as it is. The copy
   stays if you later change your global identity: `git config --local --unset user.name` and the same for `user.email`
   remove it.
-- **The chat's own commands run as you, with no sandbox.** They run once, with your full reach, as a terminal agent
-  runs them; only tasks' workers are in the sandbox. A card comes first, on every dial, for a command Briefy reads as
-  one that publishes, reads a secret, deletes or replaces a file past the project, runs as the administrator, changes
-  the machine's settings or reaches another machine. No command is read as one that pays: nothing on a line shows
-  that it does, and a URL that says *pay* is no proof. At manual and plan every command that does more than look is a card; on Briefy's own news, so it is on every
-  dial below full-auto. A line that may lose a project file is kept first where a copy can be made, and `^Z` puts the
-  files back. Temp folders are free to write and delete in. A secret read is a secret's file the line opens, a variable
+- **The chat's commands run in the sandbox.** On a chat with an API key or a local model (Briefy's own chat shell), on
+  the chat on your plan's own CLI (its shell, and the hooks and servers it starts, through that CLI's own command
+  prefix), and on the Codex chat on Briefy's ChatGPT plan or your OpenAI key (its whole Codex process, as a Codex worker
+  runs, with a Codex home of the chat's own: your `config.toml` copied in, no login, and its threads kept there rather
+  than in `~/.codex`), each command the chat runs is in the same sandbox as a worker's, in the project's folder: it can build, test,
+  commit and write the project, your temp folders and package caches, and reach the web through the proxy on a worker's
+  terms. A site off the list, a git host or registry of your own or an address by number among them, is a card, once a
+  site in a turn; nothing reads what passes there, so the card says a yes lets the command write there too. A code
+  host's or registry's write is refused at the request whatever script, alias or program makes it, and no login rides
+  there, so a private repo is not fetched either; with the door off (`BRIEFY_CODE_HOST_DOOR=0`) those hosts are cards
+  too. Nothing your own git or that CLI runs later is the command's to write: git's settings and every file they
+  include, its hooks, the files that point git at another store, a submodule's store, any repo below the project, made
+  later too, and what that CLI loads from the folder (its `settings.json` and `settings.local.json`, and the servers
+  `.mcp.json` names). Of Briefy's own home it reads the logs alone; your home's dot-files and your logins are closed to
+  it, and the keys and tokens in the environment Briefy was started with are taken out of its environment. A folder that is no
+  repo is written but for the repos in it; a folder that holds your home is read-only, and the chat is told so. To push,
+  pull or fetch a private repo, the chat uses its git tool, which asks first and runs as you. On Briefy's own chat
+  shell, a command that must run as you, with your logins (a publish you asked for, a program that reaches your desk
+  such as `open`, `osascript` or `pgrep`), runs outside the sandbox once you say yes on a card, on every dial,
+  full-auto too; the card shows the whole command. That CLI's chat runs its commands without your shell's aliases
+  and functions, which your shell's startup files hold.
+  On Linux (bubblewrap) the sandbox binds paths, not patterns, so it holds those lines another way: the git store is
+  read-only, so the chat commits with its git tool and no repo a command makes below the project becomes a submodule
+  of it; a folder that is no repo is read-only; that CLI's settings folder in the project is read-only whole, and its
+  `.mcp.json` where the folder has one; the Codex chat's process runs as you, outside the sandbox, since its model and
+  Briefy's tools are on your machine's localhost, which that network does not reach; and a command has a network
+  of its own, so a server one command leaves running, or a database on your machine's localhost, is not reached from
+  the next one (run such a command with `outside`). Where the machine has no sandbox (Windows, or `BRIEFY_JAIL=off`),
+  a command runs as you, read as a signed-in CLI's are below, and its answer says it ran outside any sandbox. A line you
+  typed yourself runs as you, as it would in your terminal.
+  A card also comes first, on every dial, for a command Briefy reads as one that reads a secret, deletes or replaces a
+  file past the project, runs as the administrator, changes the machine's settings or reaches another machine. No
+  command is read as one that pays: nothing on a line shows that it does, and a URL that says *pay* is no proof. A command only reads where each program it runs has no way to write a file or run another (`cat`, `grep`,
+  `ls`, `diff`; not `sed`, `sort`, `find`, `rg`, `printf` or git, which can, whatever their flags). The git tool only reads
+  in git's own reading forms: `log`, `diff`, `status` and the like, or a branch, tag, stash or remote listed; a file named
+  by `--output`, any other subcommand or option of those, and `help`, which starts a program, are writes. At manual and plan every other
+  command is a card; on Briefy's own news, so it is on every dial below full-auto. On the other dials every other line
+  is kept first, and `^Z` puts the files back. Where no copy can be kept (a project past 20,000 files or 256 MB, or
+  1,024 files and 64 MB on a disk that cannot clone files, or a folder that holds a home), the line is a card that says
+  no copy was kept, on every dial. Temp folders are free to write and delete in. A secret read is a secret's file the line opens, a variable
   whose value is a secret known by where it came from or a credential in its vendor's published format (an `sk-ant-`
   API key or OAuth token, an OpenAI, OpenRouter or DeepSeek key, a GitHub or Slack token, an AWS access key id, a
   private key, each with its real length and characters: `sk-learn-pipeline-v2` is none), or a secret known by where its value came from anywhere on the line,
@@ -747,12 +781,18 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   hidden from what the chat and Briefy's own workers read back, and a worker's output that holds one, or a credential
   in its format, taints its task as a read would. Briefy's own worker may not write `[secret hidden]` back over a file
   that holds the secret it stands for; it changes the lines around it instead. These secrets and credentials pasted into what you tell Briefy are
-  hidden before your words reach a brief or a review. This is a reading of the command's text: a script can do what its line does not say, and
-  a program written on the line runs as a script does. A git push is the exception on Briefy's own shell (a chat on an
-  API key or a local model): git asks at the push itself, so one from a script, an alias or another program takes the
-  card too, naming what it sends and where. That needs a git that runs hooks set in its config (git 2.55 does, Apple's
-  git 2.50 does not; `briefy doctor` says so on its git line), and a push with `--no-verify` skips it. Never from a phone. On Cursor and Copilot the card comes only
-  for the calls their CLI asks about; what it allows by itself, Briefy shows and does not hold.
+  hidden before your words reach a brief or a review. This is a reading of the command's text: a script can do what its line does not say, and a program written on the
+  line runs as a script does. A git push from a line of Briefy's own shell that runs as you (outside the sandbox, or on
+  a machine with none) is the exception: git asks at the push itself, so one from a script, an alias or another program
+  is read for a secret in what it would publish, and takes the card unless its line's card already named the push,
+  naming what it sends and where. That needs a git that runs hooks set in its config (git 2.55 does, Apple's git 2.50
+  does not; `briefy doctor` says so on its git line), and a push with `--no-verify` skips it. Never from a phone.
+- **A chat on your own Codex login, Cursor or Copilot runs its own shell.** Their CLI holds your own sign-in, which a
+  sandbox around the whole process would hand to every command in it, so their commands run as you, as in that CLI;
+  Briefy reads each one first and holds one that publishes, reads a secret or deletes past the project for your
+  card. That is a
+  reading of the command's text, as above. On Cursor and Copilot the card comes only for the calls their CLI asks
+  about; what it allows by itself, Briefy shows and does not hold.
 - **The chat does not wait on its workers.** It hands work out and ends its answer. On full-auto, once all the work it
   handed out has ended, it takes one turn by itself: it goes on with what you asked, or says how the work ended. What
   a turn handed out is every task and goal it filed, so a goal still being planned is waited on too. Below

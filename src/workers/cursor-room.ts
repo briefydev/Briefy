@@ -26,6 +26,7 @@ import type { HookDialect } from './hooks.js';
 import { firstPrompt, type RoomVersions } from './room-cli.js';
 import { heldFile, asRoom, type EventMap, hooksFor, keptIn, reasonOf, textField, withoutSay, writeAboveWorktree, writeMade } from './room-home.js';
 import { roomDoor, type Readied } from './room-door.js';
+import { FOLDER_SETTINGS } from './own-config.js';
 
 /** Its name as the installer links it; `cursor-agent` is its older one, which `/room` takes too. */
 const CLI = 'agent';
@@ -97,7 +98,7 @@ const hookFileIn = (home: string): string => join(home, PLUGIN, 'hooks', 'hooks.
 
 /** What Cursor reads as your say in the checkout: its permissions, hooks, MCP servers and sandbox, and the first CLI's
  *  project hooks, which it runs as its own. */
-const REPO_SAY: RepoSay = { files: [...['cli.json', 'hooks.json', 'mcp.json', 'sandbox.json'].map((name) => join('.cursor', name)), join('.claude', 'settings.json'), join('.claude', 'settings.local.json')] };
+const REPO_SAY: RepoSay = { files: [...['cli.json', 'hooks.json', 'mcp.json', 'sandbox.json'].map((name) => join('.cursor', name)), ...FOLDER_SETTINGS] };
 
 export const cursorRoom = roomDoor({
   held: heldFile(hookFileIn),

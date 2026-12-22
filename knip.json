@@ -31,7 +31,6 @@
     "bwrap",
     "ffmpeg",
     "plutil",
-    "sqlite3",
     "xdg-settings",
     "mkfifo",
     "openssl",

@@ -63,7 +63,7 @@ export const pushAsks = async (decide: (push: Push) => Promise<string | null>): 
 };
 
 const PROBED = 'briefy-hook-ran';
-export const NO_PUSH_SIGNAL = 'this git runs no hook set in config (git help config: hook.<name>.command), so a push a script or alias makes on the chat’s own shell is not asked; a line that names the push still is';
+export const NO_PUSH_SIGNAL = 'this git runs no hook set in config (git help config: hook.<name>.command), so a push a script or alias makes on the chat’s own shell outside the sandbox is neither read for secrets nor asked; a line that names the push still asks';
 /** Whether `git` runs a hook set in config, as the push signal is: run once in an empty repository with the person's own
  *  git config left out. The mark is printed only by a shell running the hook, never by git saying its arguments back. */
 export const runsConfigHooks = async (git: string): Promise<boolean> => {

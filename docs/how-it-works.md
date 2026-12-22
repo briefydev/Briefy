@@ -713,7 +713,8 @@ control a route lacks is stated here rather than silently doing nothing.
   `none` means no universal Briefy permission gate. The other vendor's CLI still applies Briefy's forbid hook and file
   walls, and can ask permission, but allowed reads and vendor auto decisions bypass those permission prompts. This
   declaration does not change its sandbox or permission mode. A worker's shell command that only reads (no write, no
-  redirect into a file, no delete, move, push or install, and no program Briefy cannot tell only looks) is never called
+  redirect into a file, and only programs with no way to write a file or run another: `cat`, `grep`, `ls`, `diff`,
+  but not `sed`, `sort`, `find`, `rg`, `printf` or git, whatever their flags) is never called
   irreversible on its card, and one that reads past the worktree says it reads there.
 - **Usage**: when spend reaches Briefy's ledger. `after-turn` means a long turn is counted only once it ends;
   `none` means Briefy does not meter the CLI at all.

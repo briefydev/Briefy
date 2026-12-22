@@ -211,6 +211,15 @@ describe('the git tool (know and act)', () => {
     expect(git.permissionOf({ args: ['status'] })).toBe('read');
   });
 
+  // Each shape measured on git 2.55: the listings of a stash, a reflog and a note take log options and wrote the file
+  // `--output` named; `remote set-branches` set the config; `branch --edit-description` and `help` run a program.
+  it('reads only in the shapes git lists in, and a file named by --output is written whatever the verb', () => {
+    const writes = [['stash', 'list', '--output=x'], ['stash', 'show', '--output=x'], ['reflog', 'show', '--output=x'], ['notes', 'show', '--output=x'], ['remote', 'set-branches', 'o', 'main'], ['remote', 'set-head', 'o', '-a'], ['branch', '--edit-description'], ['tag', '-v', 'v1'], ['help', '-w', 'log'], ['stash']];
+    expect(writes.filter((args) => gitPermission(args) === 'read')).toEqual([]);
+    const reads = [['branch', '-vv'], ['branch', '-a', '--sort=-committerdate'], ['tag', '-l', 'v*'], ['remote', '-v'], ['remote', 'get-url', 'o'], ['reflog'], ['stash', 'show', '-p'], ['worktree', 'list'], ['notes'], ['submodule', 'status'], ['config', '--get', 'user.name']];
+    expect(reads.filter((args) => gitPermission(args) !== 'read')).toEqual([]);
+  });
+
   // Security pass 2026-09-25: `git grep -O<cmd>` ran <cmd> through the shell as a silent read, on every dial and on
   // turns nobody typed; `config core.fsmonitor <cmd>` then `status` did it in two reads. Measured on git 2.50.
   it('reads only what only looks; a line that hands git a program is a card on every dial', () => {
