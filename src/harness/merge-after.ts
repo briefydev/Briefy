@@ -26,7 +26,7 @@ import { homedir } from 'node:os';
 import { checkLimitMs, covered, type DeclaredCheck } from './checks.js';
 import { err, ok, type Result } from '../core/result.js';
 import { detectJailBackend, jailFor } from '../workers/jail.js';
-import { gitWritableOf } from '../workers/worktree.js';
+import { gitWritableOf } from '../workers/checkout-common.js';
 import { checkoutAt } from './throwaway.js';
 import { clean, command, touchedIn, type Check } from './verify.js';
 import { ownChanged, pinnedCheck } from '../workers/check-files.js';

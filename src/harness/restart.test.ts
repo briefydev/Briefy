@@ -31,7 +31,8 @@ import { waitFor } from '../core/wait.js';
 import type { Rank } from '../core/semaphore.js';
 import { join } from 'node:path';
 import { commitFiles, decoyGit, gitIn, tempDir, tempRepo, until } from '../workers/fixture.js';
-import { gitWritableOf, uncommittedWork } from '../workers/worktree.js';
+import { uncommittedWork } from '../workers/worktree.js';
+import { gitWritableOf } from '../workers/checkout-common.js';
 import { adapterOf, capabilityNamed, checkpointEvent, mustBoot, NO_AUTH, runningRows, toolEvent, untilEvent } from '../evals/kit.js';
 import { reportEvent, SCRIPTED, SCRIPTED_MACHINE, scriptedWorker } from '../evals/scripted.js';
 import { type AdapterId, type Worker, type WorkerAdapter, type WorkerEvent } from '../workers/adapter.js';
@@ -39,7 +40,7 @@ import { takenUp } from '../workers/session-carry.js';
 import { REOPENED, resumeControls } from './reopen.js';
 import { AWAITING_FEEDBACK, keptOn } from './kept-session.js';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { attachRepo, bootShared, type Booted, type Shared } from './boot.js';
 import type { BootOptions } from './booted.js';
 import { createSwitcher, type Wanted } from './task-switch.js';
@@ -1333,10 +1334,15 @@ describe('the checkouts a restart finds on the board', () => {
     if (!g.ok) throw g.error;
     store.updateGoal(g.value, { worktree: goal });
 
-    afterRestart(store, recording().bus, repo, undefined);
+    const found = afterRestart(store, recording().bus, repo, undefined);
 
-    expect((await uncommittedWork(honest)).ok).toBe(true);
+    // Until its git folder is laid out a jail built there writes no git and keeps its guards; once the boot's wait is
+    // over, it is granted its own.
+    expect(gitWritableOf(honest).writable).toEqual([]);
+    expect(gitWritableOf(honest).guarded).toContain(join(realpathSync(join(repo, '.git')), 'refs'));
+    await found.laidOut;
     expect(gitWritableOf(honest).writable).not.toEqual([]);
+    expect((await uncommittedWork(honest)).ok).toBe(true);
     for (const wt of [bent, goal]) expect((await uncommittedWork(wt)).ok).toBe(false);
     expect(gitWritableOf(bent)).toEqual({ writable: [], guarded: [] });
     expect(d.fired()).toBe(false);

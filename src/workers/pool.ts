@@ -23,7 +23,8 @@ import { guardedForReview, jailFor, netFor, type Jail, type JailBackend } from '
 import { answersFor, factsHeld, vendorHomeFor } from './vendor-home.js';
 import { existsSync } from 'node:fs';
 import { bornWithConsent } from './born.js';
-import { createWorktree, gitIn, gitWritableOf, movedHead, rebaseWorktree, removeWorktree, renameBranch, worktreeRoot, type Worktree } from './worktree.js';
+import { createWorktree, gitIn, movedHead, rebaseWorktree, removeWorktree, renameBranch, worktreeRoot, type Worktree } from './worktree.js';
+import { gitWritableOf } from './checkout-common.js';
 import { join } from 'node:path';
 import { pruneSlots, slotFrom, slotNames, type Prune } from './slots.js'; import { toTask, type Said } from './ignored-aside.js';
 import type { Warmth } from './warmth.js';
@@ -236,8 +237,8 @@ export const createPool = (o: PoolOptions): Pool => {
     const workerId = workerIdOf({ room, taskId, id }, () => `${adapter.capability.id}-${String(workers)}`);
     if (taskId !== null) tasks.set(workerId, { taskId, mode }); const leg = legMark(), policy = sessionAuthorityOf(o.sessionAuthority, () => refOf(workerId)), ownership = nativeOwner({ adapter: adapter.capability.id, read: o.nativeOwner, ref: () => refOf(workerId), policy, cleanup: (close) => endNativeLeg(leg, workerId, close, o.sweeper), denied: () => { tasks.delete(workerId); forget(workerId); if (allocated !== null) track(allocated.close().catch(() => undefined)); }, room, start: { workerId, leg } });
     const channels = holds.channels(workerId, { decided, ask: { onPermission: (req, signal) => o.onPermission(refOf(workerId), req, signal), onAsk: (question, options, signal) => o.onAsk(refOf(workerId), question, options, signal) } });
-    // A linked worktree writes its objects, refs and logs under the main repo's .git: the jail opens exactly
-    // those and guards the rest (hooks, config, HEAD, index). **Its own branch is not among them** (1.40): the
+    // A linked worktree writes its own gitdir, its objects to its own store, and none of the main repo's .git
+    // (`checkout-common.ts gitWritableOf`). **Not even its own branch** (1.40): the
     // worker's HEAD is detached, so its commits land in this worktree's gitdir and the daemon moves the branch from
     // out here (`head.ts`). The vendor CLI gets a private home with only its login in it; the shared one is a secret
     // to every worker (R20 review, B2 and B3) — but the one folder of it a room shares: your own CLI's memory for the

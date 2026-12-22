@@ -159,19 +159,22 @@ export const fromHome = (path: string, home: string): string => (path.startsWith
  *
  *  **`commondir` is read only behind a `.git` file.** git itself honours one inside a `.git` directory too
  *  (measured 2026-09-16, 2.50.1), and no checkout of its own ever writes one there — so a `commondir` in a main
- *  checkout's `.git` is a file somebody else put there. On Linux the jail opens that directory for new names
- *  (`packed-refs.lock`, `worktree.ts` OWN), and a worker can be that somebody: one file, and the id read here
- *  was whatever repo the worker named, on which the next attach dropped every worker, set the developer's
+ *  checkout's `.git` is a file somebody else put there, and once a worker could be that somebody: one file, and the
+ *  id read here was whatever repo the worker named, on which the next attach dropped every worker, set the developer's
  *  memory aside and removed every sibling checkout (R20 review of repo-identity, row 5). The main checkout's
  *  own `.git` is what is read, and a linked worktree's `commondir` is followed only to a store that actually
- *  holds its git dir (`.git/worktrees/<name>` lies inside `.git`): a worker's own gitdir is writable, and a
- *  `commondir` pointed anywhere else is not followed — it is refused, and the caller reads "cannot tell". */
+ *  holds its git dir (`.git/worktrees/<name>` lies inside `.git`): a `commondir` pointed anywhere else is not
+ *  followed — it is refused, and the caller reads "cannot tell". One naming a folder inside the git dir itself — the
+ *  common folder of its own a checkout Briefy cut has (`checkout-common.ts`) — answers with the store that holds the
+ *  git dir, whose links that folder is made of. */
 export const commonDirOf = (repo: string): Result<string, Error> => {
   const { dir, linked } = gitDirOf(repo);
   if (!linked) return ok(dir);
   const common = attempt(() => readFileSync(join(dir, 'commondir'), 'utf8'));
   if (!common.ok) return ok(dir);
   const at = resolve(dir, common.value.trim());
+  const holder = dirname(dirname(dir));
+  if (at.startsWith(`${dir}${sep}`) && basename(dirname(dir)) === 'worktrees') return ok(holder);
   return dir.startsWith(`${at}${sep}`) ? ok(at) : err(new Error(`${dir} names a commondir outside itself, ${at} — not followed`));
 };
 

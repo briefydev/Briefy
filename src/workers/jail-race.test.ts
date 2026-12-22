@@ -1,8 +1,8 @@
 // 1.43 — the instant a lock file vanishes between two syscalls.
 //
 // `jail.ts`'s `real()` asked `existsSync` and then `realpathSync`: two calls with a gap. One of the paths every
-// spawn resolves is `packed-refs.lock`, which exists only while a git command holds it — which is the very reason
-// `gitWritableOf` grants it. A worker spawning as any git process dropped that lock saw the file, then failed to
+// spawn resolves is `packed-refs.lock`, which exists only while a git command holds it — granted then, guarded now
+// (`gitWritableOf`), resolved either way. A worker spawning as any git process dropped that lock saw the file, then failed to
 // resolve it, and the ENOENT left `realpathSync` uncaught:
 //
 //   Error: ENOENT: no such file or directory, lstat '…/.git/packed-refs.lock'

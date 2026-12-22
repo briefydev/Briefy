@@ -78,7 +78,7 @@ describe('a project made for a line, taken back with it', () => {
     const { made } = madeProject();
     const checkout = join(realpathSync(join(made.folder, '..')), 'task-7');
     execFileSync('git', ['-C', made.folder, 'worktree', 'add', '-q', '--detach', checkout]);
-    pinCheckout(checkout, execFileSync('git', ['-C', checkout, 'rev-parse', '--absolute-git-dir'], { encoding: 'utf8' }).trim(), join(realpathSync(made.folder), '.git'), made.folder);
+    pinCheckout(checkout, execFileSync('git', ['-C', checkout, 'rev-parse', '--absolute-git-dir'], { encoding: 'utf8' }).trim(), join(realpathSync(made.folder), '.git'), { from: made.folder });
     // The checkout's `.git` gone, and a store there whose config names a program for a file it holds.
     const marker = join(made.folder, '..', 'FIRED');
     writeFileSync(`${marker}.sh`, `#!/bin/sh\ntouch ${marker}\ncat\n`, { mode: 0o755 });

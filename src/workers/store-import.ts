@@ -1,8 +1,9 @@
 // **A worker's git objects reach the shared store re-hashed.** Inside the jail git writes objects to the checkout's own
-// store (`gitWritableOf`), never to the shared one: git believes a file in an object store is the object its name
+// store (`checkout-common.ts`), never to the shared one: git believes a file in an object store is the object its name
 // says, without hashing it, so a file a worker could put there would stand in for any object of your repo. Before the
-// daemon reads a checkout, the objects of its own store that the shared store lacks are packed by a git confined as
-// its worker is — so no link the worker left leads the daemon anywhere a worker cannot read — and taken in by
+// daemon reads a checkout, the objects of its own store — its loose objects and what each of its packs indexes, never
+// what it reads behind it through `info/alternates` — that the shared store lacks are listed and packed by processes
+// confined as its worker is, so no link the worker left leads the daemon anywhere a worker cannot read, and taken in by
 // `git index-pack`, which names each object by its own hash.
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -41,6 +42,29 @@ const stampOf = async (dir: string): Promise<string> => {
 
 const quoted = (word: string): string => `'${word.replaceAll("'", "'\\''")}'`;
 
+/** The objects the store in `$1` holds itself, one line each in `git show-index`'s shape, the name second: each loose
+ *  object, named by its two-character folder and its file, and every entry of a pack's index. A file not named as an
+ *  object is git's own (`tmp_obj_…`) and left out; an index git cannot read fails the listing. */
+const OWN_OBJECTS = [
+  'cd "$1" || exit 1',
+  'for d in [0-9a-f][0-9a-f]; do [ -d "$d" ] || continue; for f in "$d"/*; do n="${f#*/}"; case "$n" in *[!0-9a-f]*|"") ;; *) echo "- $d$n" ;; esac; done; done',
+  'for i in pack/*.idx; do [ -f "$i" ] || continue; git show-index < "$i" || exit 1; done',
+].join('\n');
+
+/** The object names of such a listing. */
+const namesIn = (listing: string): string => listing.split('\n').flatMap((line) => {
+  const name = line.split(' ').at(1);
+  return name === undefined ? [] : [`${name}\n`];
+}).join('');
+
+/** An import that failed, with the objects of the checkout's own store your store lacked, where the listing got that
+ *  far; null where it did not. */
+export class ImportFailed extends Error {
+  constructor(message: string, readonly lacked: readonly string[] | null) {
+    super(message);
+  }
+}
+
 const takeIn = async (at: string, pin: Pin, closed: readonly string[]): Promise<Result<void, Error>> => {
   const own = join(pin.gitdir, 'objects');
   const stamp = await stampOf(own);
@@ -48,21 +72,23 @@ const takeIn = async (at: string, pin: Pin, closed: readonly string[]): Promise<
   // It reads the checkout's git dirs as its worker reads them (`gitWritableOf`), and writes nothing: the gitdir its
   // worker writes resolved beside itself, never through a link put in its place (`jail-home.ts Owned`).
   const reader = jailForCheckout(backendNow(), at, { writable: [], guarded: [], linked: [realBeside(pin.gitdir), real(pin.common)] });
-  // The checkout's own store alone: no shared store behind it, so `--local` leaves out whatever an alternate lends.
+  // The checkout's own store, for the pack: `--local` leaves out whatever its alternate lends.
   const view = { GIT_DIR: pin.gitdir, GIT_COMMON_DIR: pin.common, GIT_OBJECT_DIRECTORY: own };
-  const listing = reader.wrap('git', [...closed, 'cat-file', '--batch-all-objects', '--batch-check=%(objectname)']);
+  const listing = reader.wrap('/bin/sh', ['-c', OWN_OBJECTS, 'sh', own]);
+  let lacked: readonly string[] | null = null;
   const run = await tryCatch(async () => {
-    const held = (await execOff(listing.file, listing.args, { cwd: at, env: { ...process.env, ...view }, timeout: IMPORT_MS, maxBuffer: LISTING_BYTES })).stdout;
-    if (held.trim() === '') return;
+    const held = namesIn((await execOff(listing.file, listing.args, { cwd: at, env: { ...process.env, ...view }, timeout: IMPORT_MS, maxBuffer: LISTING_BYTES })).stdout);
+    if (held === '') return;
     const known = (await execOff('git', ['--git-dir', pin.common, 'cat-file', '--batch-check=%(objectname)'], { input: held, timeout: IMPORT_MS, maxBuffer: LISTING_BYTES })).stdout;
     const missing = known.split('\n').filter((line) => line.endsWith(' missing')).map((line) => line.slice(0, -' missing'.length));
+    lacked = missing;
     if (missing.length === 0) return;
     const pack = reader.wrap('git', [...closed, 'pack-objects', '--local', '-q', '--stdout']);
     const packed = ['env', ...Object.entries(view).map(([name, value]) => `${name}=${value}`), pack.file, ...pack.args].map(quoted).join(' ');
     // A pack cut short, or none, is refused by index-pack, so the line fails wherever either side does.
     await execOff('/bin/sh', ['-c', `${packed} | git --git-dir=${quoted(pin.common)} index-pack --stdin`], { cwd: at, input: `${missing.join('\n')}\n`, timeout: IMPORT_MS });
   });
-  if (!run.ok) return err(new Error(`the checkout's git objects could not be taken into the shared store: ${run.error.message}`));
+  if (!run.ok) return err(new ImportFailed(`the checkout's git objects could not be taken into the shared store: ${run.error.message}`, lacked));
   taken.set(pin.gitdir, stamp);
   return ok(undefined);
 };

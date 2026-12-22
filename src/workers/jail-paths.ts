@@ -49,7 +49,7 @@ export const existing = (dirs: readonly string[]): readonly string[] => dirs.fil
  *  rule written for the symlink matches nothing (E55 found it: ten escapes through a tmp-rooted "outside").
  *  **Asked once, never `existsSync` and then `realpathSync`** (1.43): those are two syscalls with a gap, and one
  *  of the paths every spawn resolves is `packed-refs.lock` — a file that exists only while a git command holds
- *  it, which is the very reason `gitWritableOf` grants it. A worker spawning as any git process dropped that
+ *  it, and which `gitWritableOf` guards. A worker spawning as any git process dropped that
  *  lock saw the file, then failed to resolve it, and the ENOENT left `realpathSync` uncaught: the daemon, or the
  *  eval, died over a lock file that had done its job. A path that will not resolve is used as written — what the
  *  `existsSync` arm already meant — so what the profile says is unchanged. */

@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { gitSync as git, refStoreOf, workedCheckout as worked } from './fixture.js';
 import { refRootOf } from '../core/branch.js';
 import { advanceBranch, followHead } from './head.js';
-import { gitDirsOf, gitWritableOf, removeWorktree, type Worktree } from './worktree.js';
+import { gitDirsOf, removeWorktree, type Worktree } from './worktree.js';
+import { gitWritableOf } from './checkout-common.js';
 
 /** `merge-base --is-ancestor` answers with its exit status, which `execFileSync` turns into a throw. */
 const isAncestor = (repo: string, older: string, newer: string): boolean => {
@@ -87,18 +88,17 @@ describe('a worker does not write the shared ref store', () => {
     const { repo, w } = await worked();
     const { writable, guarded } = gitWritableOf(w.path);
     const [gitdir] = gitDirsOf(w.path);
-    // The grant this item gives back: the worktree's own gitdir — where a detached commit's HEAD and reflog
-    // land — and the shared object store. **Not the directory this task's branch lives in**, which is the whole
-    // of 1.40 and the half E5 had to open. `refs/heads/briefy` is still granted and is meant to be: it is
-    // Briefy's own namespace, it holds only unclaimed warm slots, and `gitWritableOf` is deliberately exactly
-    // what it was before E5.
+    // The grant this item gives back: the worktree's own gitdir — where a detached commit's HEAD and reflog land,
+    // and its own object store. **Not the directory this task's branch lives in**, which is the whole of 1.40, and
+    // no other ref directory either: Briefy's own `refs/heads/briefy` and the remotes' refs are not a worker's.
     expect(writable).toContain(gitdir);
     for (const type of ['feat', 'fix', 'refactor', 'docs', 'test', 'chore', 'goal']) {
       expect(writable.some((p) => p.endsWith(join('refs', 'heads', type)))).toBe(false);
       expect(writable.some((p) => p.endsWith(join('logs', 'refs', 'heads', type)))).toBe(false);
     }
     expect(writable.some((p) => p.endsWith(join('refs', 'heads', refRootOf(w.branch))))).toBe(false);
-    expect(guarded.some((p) => p.endsWith(join('logs', 'HEAD')))).toBe(true);
+    expect(writable.filter((p) => p.includes(`${sep}refs`) || p.includes(`${sep}logs`))).toEqual([]);
+    expect(guarded.some((p) => p.endsWith(join('.git', 'logs')))).toBe(true);
     await removeWorktree(w);
     expect(git(repo, ['rev-parse', '--verify', w.branch]).length).toBe(40);
   });

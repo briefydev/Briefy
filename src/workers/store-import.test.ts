@@ -1,20 +1,21 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { gitSync as git, NO_RULES, tempRepo } from './fixture.js';
 import { daemonGit, pinnedDirs } from './daemon-git.js';
-import { createWorktree, gitWritableOf } from './worktree.js';
+import { createWorktree } from './worktree.js';
 
-/** A pinned checkout with its own store, and git run in it as its worker's git is: objects to the own store alone. */
+/** A pinned checkout with its own store, and git run in it as its worker's git is: plain, from the checkout. */
 const workerCheckout = async () => {
   const repo = await tempRepo();
   const cut = await createWorktree(repo, 'feat/store', NO_RULES, { fresh: true, detach: true });
   if (!cut.ok) throw cut.error;
-  const { store } = gitWritableOf(cut.value.path);
-  if (store === undefined) throw new Error('a linked checkout has its own store');
+  const pin = pinnedDirs(cut.value.path);
+  if (pin === undefined) throw new Error('a checkout Briefy cut is pinned');
+  const store = { own: join(pin.gitdir, 'objects'), shared: join(pin.common, 'objects') };
   const asWorker = (args: readonly string[], input?: string): string =>
-    execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: cut.value.path, encoding: 'utf8', env: { ...process.env, GIT_OBJECT_DIRECTORY: store.own, GIT_ALTERNATE_OBJECT_DIRECTORIES: store.shared }, ...(input === undefined ? {} : { input }) }).trim();
+    execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: cut.value.path, encoding: 'utf8', ...(input === undefined ? {} : { input }) }).trim();
   const shared = (id: string): boolean => {
     try {
       git(repo, ['cat-file', '-e', id]);
@@ -42,6 +43,25 @@ describe("a worker's own object store", () => {
     const packs = packsIn(store.shared);
     await daemonGit(wt, ['status', '--porcelain']);
     expect(packsIn(store.shared)).toEqual(packs);
+  });
+
+  it('takes in what the own store packed, and lists only that store, never yours behind it', async () => {
+    const { wt, store, asWorker, shared } = await workerCheckout();
+    writeFileSync(join(wt, 'c.txt'), 'c');
+    asWorker(['add', 'c.txt']);
+    asWorker(['commit', '-qm', 'packed']);
+    asWorker(['repack', '-q', '-a', '-d', '-l']);
+    const head = asWorker(['rev-parse', 'HEAD']);
+    expect([packsIn(store.own).length, readdirSync(store.own).filter((name) => /^[0-9a-f]{2}$/u.test(name))]).toEqual([1, []]);
+    expect(shared(head)).toBe(false);
+    const packs = packsIn(store.shared);
+    expect(await daemonGit(wt, ['log', '-1', '--format=%s'])).toEqual({ ok: true, value: 'packed' });
+    expect(shared(head)).toBe(true);
+    // One pack came in, holding the commit, its tree and its blob, and nothing the shared store already had.
+    const added = packsIn(store.shared).filter((name) => !packs.includes(name));
+    expect(added).toHaveLength(1);
+    const listed = execFileSync('git', ['--git-dir', join(store.shared, '..'), 'show-index'], { input: readFileSync(join(store.shared, 'pack', added[0] ?? '')), encoding: 'utf8' });
+    expect(listed.trim().split('\n')).toHaveLength(3);
   });
 
   it('names each object by its own hash, so a file under another object’s name stands for nothing', async () => {

@@ -12,7 +12,7 @@ import { checkoutAt, reinstallIn } from './throwaway.js';
 import { onHost } from '../workers/jail-fixture.js';
 import * as verifier from './verify.js';
 import { installsFor, keyOf, MADE_FROM } from '../workers/deps.js';
-import { gitWritableOf } from '../workers/worktree.js';
+import { gitWritableOf } from '../workers/checkout-common.js';
 
 /** A throwaway checkout of the repo's HEAD, or the test stops. */
 const cutAt = async (repo: string): Promise<{ readonly value: { readonly dir: string; readonly drop: () => Promise<void> } }> => {

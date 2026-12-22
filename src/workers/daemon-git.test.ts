@@ -12,7 +12,8 @@ import * as spawnOff from './spawn-off.js';
 import { gitSync as git, NO_RULES, tempDir, tempRepo, until, workedCheckout as worked } from './fixture.js';
 import { cutClosed, daemonGit, SIGNPOST_MOVED, uncut, workerTree } from './daemon-git.js';
 import { advanceBranch, followHead } from './head.js';
-import { createWorktree, gitDirsOf, gitWritableOf, uncommittedWork } from './worktree.js';
+import { createWorktree, gitDirsOf, uncommittedWork } from './worktree.js';
+import { gitWritableOf } from './checkout-common.js';
 import { onHost } from './jail-fixture.js';
 
 /** A second repo the worker would like the daemon's git to run in instead. */
@@ -167,6 +168,9 @@ describe('daemon-git: a tree every jail writes', () => {
     // Its jail writes none of its git dir, and reads the store it shares as a task's checkout does.
     const given = gitWritableOf(dir), common = realpathSync(join(repo, '.git'));
     expect([given.writable, given.guarded, given.linked?.[0], await workerTree(dir)]).toEqual([[], [], common, true]);
+    // Its store is yours: what the daemon's git commits there, a merge's trial, outlives the tree.
+    const made = await daemonGit(dir, ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit-tree', 'HEAD^{tree}', '-m', 'trial']);
+    expect(made.ok && git(repo, ['cat-file', '-t', made.value.trim()])).toBe('commit');
     // The tree's own `.git` gone, a store in its place whose config names a program: plain git there runs it.
     rmSync(join(dir, '.git'));
     for (const name of ['held.txt', '.gitattributes']) rmSync(join(dir, name), { force: true });
