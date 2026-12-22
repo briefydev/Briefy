@@ -131,18 +131,20 @@ export const savedConfig = (over: Partial<Config>): { readonly config: () => Con
 };
 
 /** What the judge at the gates was asked, per gate (fix 3, `arbiter.ts`). */
-export type JudgeAsked = { readonly recourse: Parameters<Arbiter['recourse']>[0][]; readonly depth: Parameters<Arbiter['depth']>[0][] };
+export type JudgeAsked = { readonly recourse: Parameters<Arbiter['recourse']>[0][]; readonly wanted: Parameters<Arbiter['wanted']>[0][]; readonly depth: Parameters<Arbiter['depth']>[0][] };
 
 /** A judge that answers each gate with one word — or, for a refusal, with a function of what it was asked — and
- *  keeps every ask, so a test can read what the gate showed it. The recourse and review tests both drive it (R7). */
-export const judgeSaying = (said: { readonly depth?: Awaited<ReturnType<Arbiter['depth']>>; readonly recourse?: Recourse | ((ask: Parameters<Arbiter['recourse']>[0]) => Recourse) }): { readonly judge: Arbiter; readonly asked: JudgeAsked } => {
-  const asked: JudgeAsked = { recourse: [], depth: [] };
+ *  keeps every ask, so a test can read what the gate showed it. The recourse and review tests both drive it (R7).
+ *  `wanted` unsaid, no task asked for a red-before check to pass. */
+export const judgeSaying = (said: { readonly depth?: Awaited<ReturnType<Arbiter['depth']>>; readonly recourse?: Recourse | ((ask: Parameters<Arbiter['recourse']>[0]) => Recourse); readonly wanted?: Awaited<ReturnType<Arbiter['wanted']>> }): { readonly judge: Arbiter; readonly asked: JudgeAsked } => {
+  const asked: JudgeAsked = { recourse: [], wanted: [], depth: [] };
   const recourse = said.recourse ?? { kind: 'kill', why: 'a test judge' };
   return {
     asked,
     judge: {
       depth: (ask) => { asked.depth.push(ask); return Promise.resolve(said.depth ?? 'session'); },
       recourse: (ask) => { asked.recourse.push(ask); return Promise.resolve(typeof recourse === 'function' ? recourse(ask) : recourse); },
+      wanted: (ask) => { asked.wanted.push(ask); return Promise.resolve(said.wanted ?? ok(false)); },
     },
   };
 };

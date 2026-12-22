@@ -1,6 +1,7 @@
-// The judge at its two gates, in code (fix 3): what stands on each, with no model asked.
+// The judge at its gates (fix 3): what stands on each, and the one question put to its model.
 import { describe, expect, it } from 'vitest';
 import { KILL } from '../core/budgets.js';
+import { err, ok, type Result } from '../core/result.js';
 import { arbiterOn, failureKey } from './arbiter.js';
 
 const refusal = { repeated: false, retries: 0, canAsk: true };
@@ -22,6 +23,35 @@ describe('gate (a): a report the verifier refused', () => {
       expect(await judge.recourse({ ...refusal, ...ended })).toEqual({ kind: 'ask' });
       expect(await judge.recourse({ ...refusal, ...ended, canAsk: false })).toEqual({ kind: 'kill', why: 'repeated' in ended ? 'the same check refused it twice with the same output' : 'the retries are spent' });
     }
+  });
+});
+
+describe('gate (b): a declared check red the same way before the task began', () => {
+  const RED = { taskId: '1', task: 'make the sum test pass', owner: '', check: 'test', run: 'node --test sum.test.mjs' };
+  const saying = (said: Result<string, string>): { readonly judge: ReturnType<typeof arbiterOn>; readonly prompts: string[] } => {
+    const prompts: string[] = [];
+    return { prompts, judge: arbiterOn(() => (prompt) => { prompts.push(prompt); return Promise.resolve(said); }) };
+  };
+
+  it('asks its model once, with the task and the check, and reads its yes or no', async () => {
+    const yes = saying(ok('{"asked": true}')), no = saying(ok('Here it is: {"asked": false}'));
+    expect([await yes.judge.wanted(RED), await no.judge.wanted(RED)]).toEqual([ok(true), ok(false)]);
+    expect(yes.prompts).toHaveLength(1);
+    expect(yes.prompts[0]).toContain('The task, as it was filed:\nmake the sum test pass');
+    expect(yes.prompts[0]).toContain('The check: test, which runs `node --test sum.test.mjs`');
+    expect(yes.prompts[0]).not.toContain('its owner has said');
+  });
+
+  it('shows its model what the owner has said to the task since it was filed, as the words that win', async () => {
+    const { judge, prompts } = saying(ok('{"asked": true}'));
+    await judge.wanted({ ...RED, task: 'fix the parser bug', owner: '- 10:02 you said: also make the failing test suite green' });
+    expect(prompts[0]).toContain('What its owner has said to it since, which wins over the filed words:\n- 10:02 you said: also make the failing test suite green');
+  });
+
+  it('gives no answer, and says why, where there is no model, the model fails or answers anything else', async () => {
+    expect(await arbiterOn().wanted(RED)).toEqual(err('no model is set up for the judge'));
+    expect(await saying(err('no answer in 20000 ms')).judge.wanted(RED)).toEqual(err('no answer in 20000 ms'));
+    expect(await saying(ok('yes, it did')).judge.wanted(RED)).toEqual(err('its model answered something other than {"asked": true} or {"asked": false}'));
   });
 });
 

@@ -47,7 +47,7 @@ describe('the same red', () => {
 describe('the starting commit', () => {
   it('is asked of the failing files alone, and says the red was there', async () => {
     const t = await taskPast('a.ts', () => red(FAILS));
-    expect(await t.ask(red(FAILS, { failing: ['a.test.ts'] }))).toEqual({ branch: 'main', red: [{ name: 'test', tests: 1 }] });
+    expect(await t.ask(red(FAILS, { failing: ['a.test.ts'] }))).toEqual({ branch: 'main', red: [{ name: 'test', run: "npx vitest run 'a.test.ts'", tests: 1 }] });
     expect(t.ran).toHaveLength(1);
     expect(t.ran[0]).toContain('a.test.ts');
   });
@@ -58,11 +58,11 @@ describe('the starting commit', () => {
   });
 
   // What the task was filed to turn green is the filer's own word, a Done when that is the declared check's name or its
-  // command, whole: such a check is never set apart as red before the task, and one the words only mention still is.
+  // command, whole: such a check is never set apart as red before the task, and one the words only mention is put to the judge.
   it.each([
     ['its name is the task’s to turn green, and nothing is run', 'make it pass\nDone when: test', []],
     ['its command is the task’s to turn green, and nothing is run', 'make it pass\nDone when: npx vitest run\nSpec:\nSize: small', []],
-    ['neither is asked of the starting commit as any other is', 'make the test pass\nDone when: the test suite passes', [{ name: 'test', tests: 1 }]],
+    ['neither is asked of the starting commit as any other is', 'make the test pass\nDone when: the test suite passes', [{ name: 'test', run: "npx vitest run 'a.test.ts'", tests: 1 }]],
   ] as const)('a check the task’s Done when names by %s', async (_what, brief, apart) => {
     const t = await taskPast('a.ts', () => red(FAILS), brief);
     expect((await t.ask(red(FAILS, { failing: ['a.test.ts'] }))).red).toEqual(apart);

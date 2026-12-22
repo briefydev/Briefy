@@ -196,9 +196,11 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   change to do its work, such as `package.json` for a new dependency, does not belong in it. Unnamed, a script such as
   `package.json`'s `test` is the worker's copy, so read an edit to it before you merge.
   A check that was already failing before a task began is not held against that task: the row says
-  `still red, as before`, and the merge waits for you. Where you ask the chat to fix such a check ("make `npm test`
-  pass"), it files the task with that check named in its done-when, by the name or command `.briefy.json` has for it.
-  A red in that check then goes back to the agent until it is green or the tries are spent.
+  `still red, as before`, and the merge waits for you. The exception is a task that asked for that check to pass
+  ("make `npm test` pass"). The chat files such a task with the check named in its done-when, by the name or command
+  `.briefy.json` has for it. For a check not named there, Briefy asks your chat's model once whether the task, with what
+  you told it since, asked for it to pass. Either way, a red in that check goes back to the agent until it is green or
+  the tries are spent.
   A repo that declares no checks has no gate, and the task says so: `no checks declared in .briefy.json, so Briefy ran
   none of this project’s tests`. Where the task changed code and none of the checks declared where it lands ran on
   that change, the work goes back once, asking the agent to declare the check that proves it; the task then finishes
@@ -283,7 +285,7 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   nothing to merge. Where its report lists changed files, it goes back at once. Where it lists none, your declared
   checks run on the tree as it stands, and the task ends `nothing to do here` only where they all pass. A check red
   there as it was before the task holds the task on a card for you, on full-auto too: **retry** sends it back,
-  **accept** takes it as done. A check the task was filed to fix, or one that was not red before, goes back to the agent.
+  **accept** takes it as done. A check the task asked to pass, or one that was not red before, goes back to the agent.
   Finished work with nothing a review reads —
   a lock file alone, a merge that changed no file — says `review: none · no changes to review`. Automatic reviews,
   `/review` and reviews resumed after a restart all skip it.

@@ -11,7 +11,7 @@ import { EMPTY_USAGE, lastUserContent, type ChatMessage, type ChatRequest, type 
 import { tools } from '../tools/index.js';
 import { askingPermits, createDispatcher } from './dispatch.js';
 import { FRONT, RAW } from '../core/budgets.js';
-import { managedDoor, modelTurn, readied, resumed, settled, type Session, type Turn } from './front-session.js';
+import { asideFor, managedDoor, modelTurn, readied, resumed, settled, type Session, type Turn } from './front-session.js';
 import type { SuggestMode } from './suggest-mode.js';
 import { noTasks } from './fixture.js';
 
@@ -276,6 +276,13 @@ describe('a turn on a plan whose usage is spent', () => {
     expect([reasons(seen), seen.some((e) => e.type === 'login.lapsed')]).toEqual([[], false]);
   });
 
+  it('holds a question asked for a task too: never put to the plan, told in the one sentence', async () => {
+    const { streamed, s } = spentOn();
+    s.o.store.ensureTask('1', 'fix the parser', 'implement');
+    const r = await asideFor(s, '1')('q', 64, 1000);
+    expect([r.ok ? '' : r.error.includes(SENTENCE), streamed()]).toEqual([true, 0]);
+  });
+
   it('is put to the plan again past its reset, and the limit is cleared on its answer', async () => {
     const { streamed, s } = spentOn(Date.now() - 1000);
     const r = await modelTurn(s, TURN);
@@ -504,5 +511,13 @@ describe('the front chat’s ledger row', () => {
     expect((await modelTurn(s, typed('hi'))).ok).toBe(true);
     const rows = s.o.store.usage({});
     expect(rows.ok && rows.value.map((r) => [r.workerId, r.path, r.model])).toEqual([['front', 'plan-a:model-a', 'model-a']]);
+  });
+
+  it('books a question asked for a task on that task, through the model’s sealed door', async () => {
+    const { s } = session(candidate('plan-a:model-a', () => answering('{"asked": true}')));
+    s.o.store.ensureTask('1', 'fix the parser', 'implement');
+    expect(await asideFor(s, '1')('q', 64, 1000)).toEqual(ok('{"asked": true}'));
+    const rows = s.o.store.usage({});
+    expect(rows.ok && rows.value.map((r) => [r.taskId, r.workerId, r.path, r.model])).toEqual([['1', 'front', 'plan-a:model-a', 'model-a']]);
   });
 });

@@ -432,7 +432,8 @@ export const verifyWorktree = async ({ cwd, base, mode, report, jail, briefId = 
   if (mode === 'review') return reviewed({ cwd, base, report, repo, sentBack });
   if (mode !== 'implement') return reported(mode, browse);
   const log = await committedSince({ cwd, base, wants: 'a commit', claimed: claimedBy(report) });
-  const bare = await bareRefusal({ cwd, repo, report }, log); if (bare !== null) return { passed: false, checks: [...answers, bare] };
+  const bare = await bareRefusal({ cwd, repo, report }, log);
+  if (bare !== null) return { passed: false, checks: [...answers, bare] };
   // A worker that added a package changed the lockfile under the packages the checkout was cut with: the right ones
   // first, or the checks run on the old (`kept-install.ts freshenedFor`). A receipt names the install it ran on.
   const installed = await installedFor(cwd, repo, ownInstall);

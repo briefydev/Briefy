@@ -10,6 +10,8 @@ import { adapterOf, mustBoot, NO_AUTH, rowOf } from '../evals/kit.js';
 import type { WorkerAdapter, WorkerEvent } from '../workers/adapter.js';
 import { commitAll, fixtureRepo, GREEN, RED_TEST, redRepo } from '../workers/fixture.js';
 import { emptyReport, type Report } from '../workers/report.js';
+import { ok } from '../core/result.js';
+import type { JudgeModel } from './arbiter.js';
 
 /** A worker that keeps every line it is sent, calls `heard`, and reports at once. */
 const recording = (sent: string[], heard: () => void): WorkerAdapter =>
@@ -37,8 +39,9 @@ const fixesWhenSentBack: Work = async (cwd, round) => (round === 1 ? { summary: 
 /** Commits a note beside the red test each time it is sent, and reports that change. */
 const notesBeside: Work = async (cwd, round) => ({ summary: 'done: the sum test passes', changes: await committed(cwd, 'note.txt', `${String(round)}\n`) });
 
-/** `goal`: task 1 filed as the one part of a running goal. `work`: what its worker does; absent, it reports no change. */
-type Held = { readonly goal?: true; readonly work?: Work };
+/** `goal`: task 1 filed as the one part of a running goal. `work`: what its worker does; absent, it reports no change.
+ *  `asked`: the judge's model's answer to whether the task asked for a check red before it began to pass; absent, no. */
+type Held = { readonly goal?: true; readonly work?: Work; readonly asked?: boolean };
 
 /** Where `held` says so, task 1 filed first as the one part of a running goal of `line`. */
 const asGoalPart = (store: Pick<Store, 'addGoal' | 'updateGoal' | 'ensureTask' | 'updateTask'>, line: string, held: Held | undefined): void => {
@@ -51,10 +54,12 @@ const asGoalPart = (store: Pick<Store, 'addGoal' | 'updateGoal' | 'ensureTask' |
 };
 
 /** `line` run as task 1 in `repo` (absent, one that declares no check): what the worker was sent, where the row ended and what was said on it. */
-const ranWith = async (line: string, held?: Held, repo?: Promise<string>): Promise<{ readonly sent: readonly string[]; readonly state: string; readonly summary: string; readonly brief: string; readonly failedChecks: readonly string[]; readonly notes: readonly string[]; readonly cards: readonly string[] }> => {
+const ranWith = async (line: string, held?: Held, repo?: Promise<string>): Promise<{ readonly sent: readonly string[]; readonly state: string; readonly summary: string; readonly brief: string; readonly failedChecks: readonly string[]; readonly notes: readonly string[]; readonly cards: readonly string[]; readonly judged: number }> => {
   const cwd = await (repo ?? fixtureRepo({ 'a.txt': 'a\n' }, 'base'));
   const sent: string[] = [], notes: string[] = [], cards: string[] = [];
-  const b = await mustBoot({ adapters: [held?.work === undefined ? recording(sent, () => undefined) : working(sent, held.work)], cwd, db: ':memory:', auth: NO_AUTH, preferred: null, workers: 'cold' });
+  let judged = 0;
+  const judgeModel: JudgeModel = () => () => { judged += 1; return Promise.resolve(ok(JSON.stringify({ asked: held?.asked ?? false }))); };
+  const b = await mustBoot({ adapters: [held?.work === undefined ? recording(sent, () => undefined) : working(sent, held.work)], cwd, db: ':memory:', auth: NO_AUTH, preferred: null, workers: 'cold', judgeModel });
   const failedChecks: string[] = [];
   b.bus.subscribe((e) => { if (e.type === 'task.verified') failedChecks.push(...e.checks.filter((c) => !c.ok).map((c) => c.evidence)); if (e.type === 'task.alert') notes.push(e.detail); });
   // A card nobody would answer is answered as a task that was stopped while it stood.
@@ -65,7 +70,7 @@ const ranWith = async (line: string, held?: Held, repo?: Promise<string>): Promi
   const row = rowOf(b, '1');
   await b.stop();
   if (row === null) throw new Error('the run left no task row');
-  return { sent, state: row.state, summary: row.summary, brief: row.brief, failedChecks, notes, cards };
+  return { sent, state: row.state, summary: row.summary, brief: row.brief, failedChecks, notes, cards, judged };
 };
 
 describe('a line that asks for no change', () => {
@@ -95,26 +100,28 @@ describe('a line that asks for no change', () => {
   }, 30_000);
 
   // A worker that changes nothing and reports done proves nothing by saying so: the declared checks run on the tree as it
-  // stands. A red one the task's own Done when names is the task's to turn green, so the report goes back, and the worker
-  // that still changes nothing ends failed on that check.
-  it('sends a no-change report back where a check its Done when names is red, and never ends it done', async () => {
-    const out = await ranWith('make the sum test pass\nDone when: test', undefined, redRepo('named'));
+  // stands. A red one the task asked to pass is the task's to turn green, so the report goes back, and the worker that
+  // still changes nothing ends failed on that check. The judge's model is asked that once.
+  it('sends a no-change report back where a check the task asked to pass is red, and never ends it done', async () => {
+    const out = await ranWith('make the sum test pass', { asked: true }, redRepo('named'));
     expect(out.state).toBe('failed');
+    expect(out.judged).toBe(1);
     expect(out.summary).toContain('verifier: committed, test failed');
     expect(out.sent).toHaveLength(2);
     expect(out.sent[1]).toContain('- test: $ node --test sum.test.mjs');
   }, 60_000);
 
-  it('takes the work of a worker that turns the named check green once its no-change report came back', async () => {
-    const out = await ranWith('make the sum test pass\nDone when: test', { work: fixesWhenSentBack }, redRepo('fixed'));
+  it('takes the work of a worker that turns the check it was asked to pass green once its no-change report came back', async () => {
+    const out = await ranWith('make the sum test pass', { work: fixesWhenSentBack, asked: true }, redRepo('fixed'));
     expect([out.state, out.sent.length, out.summary]).toEqual(['done', 2, 'fixed the expectation']);
     expect(out.sent[1]).toContain('The verifier rejected the report');
   }, 60_000);
 
   // A red declared check holds: with no change and a check red as before the task, the task waits on the person's card,
   // on the dial a folder starts on too, and no further worker round is spent.
-  it('holds a no-change report for the person where a check its Done when does not name is red, and never ends it done', async () => {
+  it('holds a no-change report for the person where a check the task did not ask to pass is red, and never ends it done', async () => {
     const out = await ranWith('Hello', undefined, redRepo('unnamed'));
+    expect(out.judged).toBe(1);
     expect(out.cards).toEqual(['finished with no change — test failed the same way before this task began']);
     expect([out.state === 'done', out.sent.length]).toEqual([false, 1]);
     expect(out.summary).toContain('held: finished with no change — test failed the same way before this task began');
@@ -135,19 +142,19 @@ describe('a line that asks for no change', () => {
 
 });
 
-// A check red before the task began is set apart from the work, unless the task was filed to turn it green: its own Done
-// when names the check. Then work that leaves it red goes back, and ends failed on that check when it comes back the same.
+// A check red before the task began is set apart from the work, unless the judge's model says the task asked for it to
+// pass. Then work that leaves it red goes back, and ends failed on that check when it comes back the same.
 describe('work that leaves a check red that was red before the task began', () => {
-  it('is taken, said still red as before, where the task’s Done when does not name the check', async () => {
+  it('is taken, said still red as before, where the task did not ask for the check to pass', async () => {
     const out = await ranWith('add a note', { work: notesBeside }, redRepo('beside'));
-    expect([out.state, out.sent.length]).toEqual(['done', 1]);
+    expect([out.state, out.sent.length, out.judged]).toEqual(['done', 1, 1]);
     expect(out.notes).toContainEqual(expect.stringContaining('the verifier: test failed the same way before this task began'));
   }, 60_000);
 
-  it('goes back, and ends failed on the check, where the task’s Done when names it', async () => {
-    const out = await ranWith('make the sum test pass\nDone when: test', { work: notesBeside }, redRepo('asked'));
-    expect([out.state, out.sent.length]).toEqual(['failed', 2]);
+  it('goes back, and ends failed on the check, where the task asked for it to pass, the judge asked once', async () => {
+    const out = await ranWith('make the sum test pass', { work: notesBeside, asked: true }, redRepo('asked'));
+    expect([out.state, out.sent.length, out.judged]).toEqual(['failed', 2, 1]);
     expect(out.summary).toContain('verifier: test failed — the same check refused it twice with the same output');
-    expect(out.notes).not.toContainEqual(expect.stringContaining('before this task began'));
+    expect(out.notes.filter((n) => n.includes('before this task began'))).toEqual(['test failed the same way before this task began, and the task asked for it to pass — the worker’s to answer']);
   }, 60_000);
 });

@@ -2,7 +2,8 @@
 // is shown, and the card an `ask` raises.
 import { describe, expect, it } from 'vitest';
 import { UNASKED, WITHDRAWN } from './ask.js';
-import { answering, bootHarness, judgeSaying } from './fixture.js';
+import { answering, bootHarness, judgeSaying, recordedHarness } from './fixture.js';
+import { arbiterOn, type Arbiter } from './arbiter.js';
 import type { ReadBase } from './base-red.js';
 import { afterRefusal, type Refusals } from './recourse.js';
 import type { Report } from '../workers/report.js';
@@ -249,21 +250,37 @@ describe('a verdict refused by timeouts alone', () => {
 
 /** A refused test check, and what the starting commit says of it. */
 const RED: Check = { name: 'test', ok: false, tests: true, evidence: 'FAIL sum.test.mjs > adds', failing: ['sum.test.mjs'] };
+const TEST_RUN = { name: 'test', run: 'node --test sum.test.mjs' };
 const onBase = (red: Awaited<ReturnType<ReadBase>>['red']): ReadBase => () => Promise.resolve({ branch: 'main', red });
 const alerts = (h: ReturnType<typeof bootHarness>): readonly string[] => h.seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : []));
+/** `RED` sent back once with what it said, and the same red again ending the task failed with its words. */
+const backThenFailed = async (deps: Parameters<typeof afterRefusal>[0]): Promise<void> => {
+  const l = fresh(), refused = { v: { passed: false, checks: [RED] }, report: REPORT };
+  const back = await afterRefusal(deps, TASK, refused, l);
+  expect('retry' in back ? back.retry : '').toContain('- test: FAIL sum.test.mjs > adds');
+  expect(l.retries).toBe(1);
+  expect(await afterRefusal(deps, TASK, refused, l)).toEqual({ outcome: err('verifier: test failed — the same check refused it twice with the same output — it said last: FAIL sum.test.mjs > adds') });
+};
 
 describe('a check already red before the task began', () => {
-  it('is set apart: the report is taken, said still red as before, with no retry and no judge', async () => {
+  /** The judge as the daemon builds it, its model answering whether the task asked for the check to pass: `asked` in
+   *  turn, the last one for every later call. `asks` counts the calls. */
+  const judgeOn = ({ asked }: { readonly asked: boolean | readonly boolean[] }): { readonly judge: Arbiter; readonly asks: () => number } => {
+    let n = 0;
+    const said = typeof asked === 'boolean' ? [asked] : asked;
+    return { judge: arbiterOn(() => () => { n += 1; return Promise.resolve(ok(JSON.stringify({ asked: said[Math.min(n, said.length) - 1] }))); }), asks: () => n };
+  };
+  it('is set apart where the task did not ask for it to pass: the report is taken, said still red as before, with no retry', async () => {
     const h = bootHarness(), { judge, asked } = judgeSaying({ recourse: { kind: 'kill', why: 'not asked' } }), l = fresh();
-    const next = await afterRefusal({ ...h, judge, onBase: onBase([{ name: 'test', tests: 1 }]) }, TASK, { v: { passed: false, checks: [RED] }, report: REPORT }, l);
+    const next = await afterRefusal({ ...h, judge, onBase: onBase([{ ...TEST_RUN, tests: 1 }]) }, TASK, { v: { passed: false, checks: [RED] }, report: REPORT }, l);
     expect(next).toEqual({ outcome: ok(REPORT) });
-    expect([l.retries, asked.recourse]).toEqual([0, []]);
+    expect([l.retries, asked.recourse, asked.wanted]).toEqual([0, [], [{ taskId: '1', task: TASK.line, owner: '', check: 'test', run: 'node --test sum.test.mjs' }]]);
     expect(alerts(h)).toEqual(['still red, as before: 1 test already failing on main — the verifier: test failed the same way before this task began']);
   });
 
   it('beside a red of the task’s own, only that one goes back to the worker', async () => {
     const h = bootHarness(), types: Check = { name: 'typecheck', ok: false, evidence: 'TS2322: expected number' };
-    const next = await afterRefusal({ ...h, onBase: onBase([{ name: 'test', tests: 1 }]) }, TASK, { v: { passed: false, checks: [RED, types] }, report: REPORT }, fresh());
+    const next = await afterRefusal({ ...h, judge: judgeOn({ asked: false }).judge, onBase: onBase([{ ...TEST_RUN, tests: 1 }]) }, TASK, { v: { passed: false, checks: [RED, types] }, report: REPORT }, fresh());
     expect('retry' in next ? next.retry : '').toContain('TS2322: expected number');
     expect('retry' in next ? next.retry : '').not.toContain('sum.test.mjs');
     expect(alerts(h)).toEqual(['test failed the same way before this task began — not sent back to the worker']);
@@ -274,9 +291,45 @@ describe('a check already red before the task began', () => {
     ['was stopped at its time limit', { tests: 1 }, { timedOut: true }, '; test stopped at its time limit, so not all of it ran'],
   ] as const)('is never said as a pass where its run %s', async (_what, red, check, more) => {
     const h = bootHarness();
-    const next = await afterRefusal({ ...h, onBase: onBase([{ name: 'test', ...red }]) }, TASK, { v: { passed: false, checks: [{ ...RED, ...check }] }, report: REPORT }, fresh());
+    const next = await afterRefusal({ ...h, judge: judgeSaying({}).judge, onBase: onBase([{ ...TEST_RUN, ...red }]) }, TASK, { v: { passed: false, checks: [{ ...RED, ...check }] }, report: REPORT }, fresh());
     expect(next).toEqual({ outcome: ok(REPORT) });
     expect(alerts(h)).toEqual([`accepted over red checks: test — the verifier: test failed the same way before this task began${more}`]);
+  });
+
+  it('goes back to the worker where the task asked for it to pass, and the same red again ends the task failed with what it said', async () => {
+    // Its model would say no the second time: the answer kept from the first round is the one every later round reads.
+    const h = bootHarness(), { judge, asks } = judgeOn({ asked: [true, false] });
+    await backThenFailed({ ...h, judge, onBase: onBase([{ ...TEST_RUN, tests: 1 }]), nobodyAsked: () => true });
+    expect(asks()).toBe(1);
+    expect(alerts(h)).toEqual(['test failed the same way before this task began, and the task asked for it to pass — the worker’s to answer']);
+  });
+
+  it('is asked again once the owner has spoken to the task since, their words shown, and goes back where they asked for it', async () => {
+    const h = recordedHarness(), { judge, asked } = judgeSaying({ wanted: ok(false) }), l = fresh();
+    const deps = { ...h, judge, onBase: onBase([{ ...TEST_RUN, tests: 1 }]), nobodyAsked: () => true }, refused = { v: { passed: false, checks: [RED] }, report: REPORT };
+    expect(await afterRefusal(deps, TASK, refused, l)).toEqual({ outcome: ok(REPORT) });
+    expect(await afterRefusal(deps, TASK, refused, l)).toEqual({ outcome: ok(REPORT) });
+    h.bus.emit({ type: 'task.told', taskId: '1', text: 'also make the failing test suite green' });
+    const again = { ...refused, v: { passed: false, checks: [{ ...RED, evidence: 'FAIL sum.test.mjs > adds two' }] } };
+    const back = await afterRefusal({ ...deps, judge: arbiterOn(() => () => Promise.resolve(ok('{"asked": true}'))) }, TASK, again, l);
+    expect('retry' in back ? back.retry : '').toContain('- test: FAIL sum.test.mjs > adds two');
+    expect(asked.wanted.map((a) => a.owner)).toEqual(['']);
+    expect(l.wanted?.asked).toEqual({ test: true });
+  });
+
+  it('shows the judge what the owner has said to the task', async () => {
+    const h = recordedHarness(), { judge, asked } = judgeSaying({ wanted: ok(false) });
+    h.bus.emit({ type: 'task.told', taskId: '1', text: 'also make the failing test suite green' });
+    await afterRefusal({ ...h, judge, onBase: onBase([{ ...TEST_RUN, tests: 1 }]) }, TASK, { v: { passed: false, checks: [RED] }, report: REPORT }, fresh());
+    expect(asked.wanted[0]?.owner).toContain('you said: also make the failing test suite green');
+  });
+
+  it('stays apart, said why, where the judge’s model gives no answer', async () => {
+    const h = bootHarness(), l = fresh();
+    const next = await afterRefusal({ ...h, onBase: onBase([{ ...TEST_RUN, tests: 1 }]) }, TASK, { v: { passed: false, checks: [RED] }, report: REPORT }, l);
+    // Nothing is kept for a check with no answer, so a later round asks again.
+    expect([next, l.retries, l.wanted]).toEqual([{ outcome: ok(REPORT) }, 0, undefined]);
+    expect(alerts(h)).toEqual(['still red, as before: 1 test already failing on main — the verifier: test failed the same way before this task began; the judge could not say whether the task asked for it to pass (test: no model is set up for the judge)']);
   });
 });
 
@@ -287,15 +340,15 @@ describe('an empty branch whose report claims no change, beside what its checks 
   const NOTE = 'nothing to do here: “It is there already” — finished with no change';
 
   // A red declared check holds: red on the unchanged tree as before the task, it is the person's to take or send back,
-  // on full-auto too. No judge is asked, and no worker round is spent until they say so.
+  // on full-auto too, where the task did not ask for it to pass. No recourse is judged, and no worker round is spent until they say so.
   it.each([
     ['accept', { outcome: ok(IDLE) }, [`${NOTE}; test failed the same way before this task began — ${OWNER_ACCEPTED}`]],
     [WITHDRAWN, { outcome: err('held: finished with no change — test failed the same way before this task began — the task was stopped') }, []],
   ] as const)('is held on the owner’s card where a check is red as before the task, whatever the dial: %s', async (answer, ending, notes) => {
     const h = answering(bootHarness(), answer), { judge, asked } = judgeSaying({ recourse: { kind: 'kill', why: 'not asked' } }), l = fresh();
-    const next = await afterRefusal({ ...h, judge, nobodyAsked: () => true, onBase: onBase([{ name: 'test', tests: 1 }]) }, TASK, { v: { passed: false, checks: [BARE, RED] }, report: IDLE }, l);
+    const next = await afterRefusal({ ...h, judge, nobodyAsked: () => true, onBase: onBase([{ ...TEST_RUN, tests: 1 }]) }, TASK, { v: { passed: false, checks: [BARE, RED] }, report: IDLE }, l);
     expect(next).toEqual(ending);
-    expect([l.retries, asked.recourse]).toEqual([0, []]);
+    expect([l.retries, asked.recourse, asked.wanted.length]).toEqual([0, [], 1]);
     const card = h.seen.find((e) => e.type === 'question.asked');
     expect(card?.type === 'question.asked' && [card.text, card.options]).toEqual(['finished with no change — test failed the same way before this task began', ['retry', 'accept']]);
     expect(alerts(h)).toEqual(notes);
@@ -303,7 +356,7 @@ describe('an empty branch whose report claims no change, beside what its checks 
 
   it('goes back with both rows where the owner sends it back from that card', async () => {
     const h = answering(bootHarness(), 'retry');
-    const next = await afterRefusal({ ...h, onBase: onBase([{ name: 'test', tests: 1 }]) }, TASK, { v: { passed: false, checks: [BARE, RED] }, report: IDLE }, fresh());
+    const next = await afterRefusal({ ...h, judge: judgeSaying({}).judge, onBase: onBase([{ ...TEST_RUN, tests: 1 }]) }, TASK, { v: { passed: false, checks: [BARE, RED] }, report: IDLE }, fresh());
     expect('retry' in next ? next.retry : '').toContain('- committed: nothing was committed — the branch is exactly its base, so there is nothing to merge\n- test: FAIL sum.test.mjs > adds');
   });
 
@@ -333,10 +386,5 @@ describe('an empty branch whose report claims no change, beside what its checks 
 });
 
 it('a failure that is new goes back to the worker that made it, and the same one again ends the task with its words', async () => {
-  const h = bootHarness(), deps = { ...h, onBase: onBase([]), nobodyAsked: () => true }, l = fresh();
-  const refused = { v: { passed: false, checks: [RED] }, report: REPORT };
-  const back = await afterRefusal(deps, TASK, refused, l);
-  expect('retry' in back ? back.retry : '').toContain('- test: FAIL sum.test.mjs > adds');
-  expect(l.retries).toBe(1);
-  expect(await afterRefusal(deps, TASK, refused, l)).toEqual({ outcome: err('verifier: test failed — the same check refused it twice with the same output — it said last: FAIL sum.test.mjs > adds') });
+  await backThenFailed({ ...bootHarness(), onBase: onBase([]), nobodyAsked: () => true });
 });
