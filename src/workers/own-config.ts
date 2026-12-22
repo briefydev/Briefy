@@ -13,11 +13,11 @@
 // (`vendor-home.ts`), never on a helper of the developer's that the jail would stop anyway.
 import { randomUUID } from 'node:crypto';
 import { constants, cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { readdir, rm, stat } from 'node:fs/promises';
+import { readdir, readFile, rm, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { OWNER_ONLY, paths } from '../core/paths.js';
-import { attempt, tryCatch } from '../core/result.js';
+import { attempt, tryCatch, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 
 export const CONFIG_DIR = '.claude';
@@ -30,10 +30,11 @@ const CARRIED: readonly string[] = ['CLAUDE.md', 'commands', 'agents', 'output-s
 const LEFT_OUT: ReadonlySet<string> = new Set(['apiKeyHelper', 'awsAuthRefresh', 'awsCredentialExport', 'enabledPlugins', 'extraKnownMarketplaces']);
 
 /** A JSON file as an object, or null where it is missing or is not one. */
-export const objectAt = (path: string): Record<string, unknown> | null => {
-  const read = attempt((): unknown => JSON.parse(readFileSync(path, 'utf8')));
-  return read.ok && isObject(read.value) ? read.value : null;
-};
+export const objectAt = (path: string): Record<string, unknown> | null => objectOf(attempt((): unknown => JSON.parse(readFileSync(path, 'utf8'))));
+/** `objectAt`, off the daemon's loop. */
+export const objectIn = async (path: string): Promise<Record<string, unknown> | null> => objectOf(await tryCatch(async (): Promise<unknown> => JSON.parse(await readFile(path, 'utf8'))));
+/** What a file read as JSON holds, where it is an object. */
+const objectOf = (read: Result<unknown, Error>): Record<string, unknown> | null => (read.ok && isObject(read.value) ? read.value : null);
 
 /** One setting of the developer's own, as their settings file has it, or undefined. */
 export const ownSetting = (key: string, from: string = homedir()): unknown => objectAt(join(from, CONFIG_DIR, SETTINGS))?.[key];

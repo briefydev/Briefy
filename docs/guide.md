@@ -210,16 +210,19 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   agents too, each name led by the repo's config folder. Your hooks run inside the sandbox: each command hook run by
   bash and each prompt hook in your settings. Keep their scripts in the `hooks` folder of your CLI's config folder,
   which the sandbox can read; the rest of that folder it cannot. Left out, since they would run outside the sandbox with nobody there: a hook with
-  `args`, a PowerShell, http, agent or MCP tool hook, the repo's own hooks (`briefy doctor` lists every one), your
-  plugins, a skill, command or agent that declares hooks or MCP servers of its own, and one the repo links in from
-  outside its checkout. Your `env` values and allow rules are left out too, since every command and edit is still
+  `args`, a PowerShell, http, agent or MCP tool hook, the repo's own hooks (`briefy doctor` lists every one), a skill,
+  command or agent that declares hooks or MCP servers of its own or whose front matter does not parse as YAML, and
+  one the repo links in from outside its checkout. Each plugin you enabled comes as its skills, commands, agents and
+  output styles, under its own name, with the files they use; its hooks, settings, MCP and language servers and the
+  rest of its manifest stay out. Your `env` values and allow rules are left out too, since every command and edit is still
   Briefy's to rule on. `/context add` names one more server for every worker. Your skills are read where you keep
   them, never copied, in a worker and in a room: each skill's folder is opened to the sandbox to read, never to write,
   and a change you make reaches the next one opened. A file in it named like a key or a login stays closed, with the
-  files beside it, and the log names what a skill comes without. A worker loads the `SKILL.md` it checked when it
-  started, so a skill that later gains hooks does not run them there.
+  files beside it. A worker loads the `SKILL.md` it checked when it started, so a skill that later gains hooks does
+  not run them there. What a worker leaves out of your setup, and why, is the first row of its first turn in the
+  task's pane, and is in the log.
 - **The Codex worker reads your own skills** where you keep them (your Codex home's `skills` folder, and
-  `.agents/skills` in your home), in the same way.
+  `.agents/skills` in your home), in the same way, and says on its first turn what it could not take.
 - **Packs hand a worker the know-how its work needs.** You may have no skill for a film, a workbook or a deck. Every
   worker started on that same CLI gets Briefy's packs (`video`, `excel`, `presentations`) as that CLI's own skills, with no setup. A repo narrows them (`"packs": ["video"]` in
   `.briefy.json`) or turns them off (`"packs": []`). Packs are Briefy's own, shipped with it and never fetched. [The detail](how-it-works.md#packs).

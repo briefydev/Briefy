@@ -80,12 +80,14 @@ const linkPacks = async (skills: string, packs: readonly string[]): Promise<void
 
 /** **The repo's packs and your own skills, as skills of a Codex worker's home**: `<home>/skills/briefy-<pack>` links to
  *  each pack's `skills` folder, and your skills are laid out beside them as its jail reads them (`reads`). What cannot be
- *  handed is said in the daemon's log and the turn goes on without it, as a plugin folder the first CLI cannot read would. */
-export const handSkills = async (home: string | null, packs: readonly string[], o: Pick<Laying, 'reads'> & { readonly from?: string }): Promise<void> => {
-  if (home === null) return;
+ *  handed is returned, to be said on the worker's first turn (`setup-said.ts`) as well as in the daemon's log, and the
+ *  turn goes on without it, as a plugin folder the first CLI cannot read would. */
+export const handSkills = async (home: string | null, packs: readonly string[], o: Pick<Laying, 'reads'> & { readonly from?: string }): Promise<readonly string[]> => {
+  if (home === null) return [];
   const skills = join(home, 'skills');
   const linked = await tryCatch(() => linkPacks(skills, packs));
-  if (!linked.ok) log(`packs: ${home} could not be handed its skills — ${linked.error.message}`);
   const laid = await Promise.all([...yourSkills(o.from ?? homedir())].map(([name, root]) => laySkills(root, join(skills, name), { reads: o.reads })));
-  for (const line of laid.flat()) log(`skills, in a Codex worker: ${line}`);
+  const lines = [...(linked.ok ? [] : [`the repo’s packs left out: ${linked.error.message}`]), ...laid.flat()];
+  for (const line of lines) log(`skills, in a Codex worker: ${line}`);
+  return lines;
 };

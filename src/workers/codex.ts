@@ -12,6 +12,7 @@ import { gitDirsOf } from './worktree.js';
 import { hooksFileIn, holdCodexCalls, type HeldCalls } from './codex-hooks.js';
 import { carryInstructions, untrustedLine } from './codex-checkout.js';
 import { codexShares, handSkills } from './codex-skills.js';
+import { saidFirst } from './setup-said.js';
 import { heldFile, writeMade } from './room-home.js';
 import { attempt, ok, tryCatch, type Result } from '../core/result.js';
 import { WORKER } from '../core/budgets.js';
@@ -383,13 +384,16 @@ export const codexAdapterFor = (defaultModel: string | null): WorkerAdapter => (
     };
     let gate: Promise<string | null> | null = null;
     let catalog: Promise<string | null> | null = null;
+    /** What handing it your skills left out, said on its first turn (`setup-said.ts`). */
+    let handed: Promise<readonly string[]> = Promise.resolve([]);
+    const told = saidFirst(() => handed);
     const refusal = (): Promise<string | null> => {
       gate ??= calls.ok ? o.onPermission(codexApproval(o)).then(denialOf) : Promise.resolve(calls.error);
       // The checkout's instructions, carried into the home before every turn, the task's rules as they now stand.
       return gate.then(async (refused) => {
         if (refused !== null) return refused;
         // The repo's packs and your own skills as skills of its home (`codex-skills.ts handSkills`), before its first turn.
-        catalog ??= prepareCatalog(file, o.vendorHome).then(async (problem) => { if (problem === null) await handSkills(o.vendorHome, o.packs ?? [], { reads: o.jail.rules.reads }); return problem; });
+        catalog ??= prepareCatalog(file, o.vendorHome).then(async (problem) => { if (problem === null) await (handed = handSkills(o.vendorHome, o.packs ?? [], { reads: o.jail.rules.reads })); return problem; });
         return await catalog ?? carryInstructions(o.vendorHome, o.cwd);
       });
     };
@@ -407,7 +411,7 @@ export const codexAdapterFor = (defaultModel: string | null): WorkerAdapter => (
         const own = codexTurn((stopped) => send(thread, input, { report, home: o.vendorHome }, stopped), signal, () => sessionEnded(script));
         turn = own;
         try {
-          yield* own.events;
+          yield* told(own.events);
         } finally {
           await own.interrupt();
           if (turn === own) turn = null;

@@ -53,8 +53,8 @@ describe('your plugins', () => {
 
   it('are the ones your settings enable and the registry installs for you, with the manifest a marketplace holds', async () => {
     const h = await home();
-    expect(enabledPlugins(h.dir)).toEqual([{ id: 'a@m', dir: h.a }, { id: 'gate@m', dir: h.gate }, { id: 'lsp@m', dir: h.lsp, manifest: LSP_MANIFEST }]);
-    expect(enabledPlugins(await tempDir())).toEqual([]);
+    expect(await enabledPlugins(h.dir)).toEqual([{ id: 'a@m', dir: h.a }, { id: 'gate@m', dir: h.gate }, { id: 'lsp@m', dir: h.lsp, manifest: LSP_MANIFEST }]);
+    expect(await enabledPlugins(await tempDir())).toEqual([]);
   });
 
   it('stay out where a hook would answer a tool call — the CLI’s word, or a command hook of their own — and only then', () => {

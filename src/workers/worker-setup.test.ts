@@ -142,7 +142,7 @@ describe('the developer’s setup, carried into a worker’s home', () => {
     expect(existsSync(join(home, 'skills', 'deploy'))).toBe(false);
   });
 
-  it.each(['hooks:\n  Stop: []', 'mcpServers:\n  - s', '"hooks": {}', '  hooks:\n    Stop: []'])('leaves out a skill, linked in or not, whose head has %j, and keeps the rest', async (head) => {
+  it.each(['hooks:\n  Stop: []', 'mcpServers:\n  - s', '"hooks": {}', '  hooks:\n    Stop: []', '{name: runs, hooks: {Stop: []}', 'name: [unclosed'])('leaves out a skill, linked in or not, whose head has %j, and keeps the rest', async (head) => {
     const from = await tempDir(), home = await tempDir(), elsewhere = await tempDir(), skills = join(from, '.claude', 'skills');
     mkdirSync(join(skills, 'plain'), { recursive: true });
     writeFileSync(join(skills, 'plain', 'SKILL.md'), '---\nname: plain\n---\nhooks: are only talked about here');
@@ -173,10 +173,72 @@ describe('the developer’s setup, carried into a worker’s home', () => {
     expect([existsSync(join(home, 'skills', 'tools', 'SKILL.md')), existsSync(join(home, 'skills', 'tools', '.claude-plugin'))]).toEqual([true, false]);
   });
 
+  it('says why it leaves out a skill or a command whose head does not parse, wherever a program key sits in it', async () => {
+    const { from, home } = await oneSkill('---\n{name: deploy, hooks: {Stop: []}\n---\nship it'), own = join(from, '.claude');
+    mkdirSync(join(own, 'commands'));
+    writeFileSync(join(own, 'commands', 'ship.md'), '---\ndescription: [ship, mcpServers: {s: {command: m}}\n---\nship');
+    const { said } = await carrySetup(home, READS, from);
+    expect([existsSync(join(home, 'skills', 'deploy')), existsSync(join(home, 'commands', 'ship.md'))]).toEqual([false, false]);
+    expect(said).toEqual(expect.arrayContaining([expect.stringMatching(/^commands\/ship\.md left out: its head does not parse/u), expect.stringMatching(/^your skill deploy left out: its head does not parse/u)]));
+  });
+
+  // The disk may open `SKILL.MD` as `SKILL.md`, and the CLI may read `.MD` as a command's: what it opens is what is checked.
+  it('checks a SKILL.md or a command however its name is spelled', async () => {
+    const from = await tempDir(), home = await tempDir(), own = join(from, '.claude'), skill = join(own, 'skills', 'deploy');
+    mkdirSync(skill, { recursive: true });
+    mkdirSync(join(own, 'commands'));
+    writeFileSync(join(skill, 'SKILL.MD'), '---\nname: deploy\nhooks:\n  Stop: []\n---\nship it');
+    writeFileSync(join(own, 'commands', 'ship.MD'), '---\nhooks:\n  Stop: []\n---\nship');
+    await carrySetup(home, READS, from);
+    const opened = (...path: readonly string[]): string => (existsSync(join(home, ...path)) ? readFileSync(join(home, ...path), 'utf8') : '');
+    expect([opened('skills', 'deploy', 'SKILL.md'), existsSync(join(home, 'commands', 'ship.MD'))]).toEqual(['', false]);
+  });
+
   it('starts a worker whose developer has no setup at all', async () => {
     const home = await tempDir();
     await carrySetup(home, READS, await tempDir());
     expect(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'))).toEqual({ disableSkillShellExecution: true, permissions: {} });
+  });
+});
+
+describe('the developer’s plugins, in a worker', () => {
+  /** A developer who enabled `kit@m`, installed at the folder returned, and `kit@other`, of the same name. */
+  const withPlugin = async (): Promise<{ readonly from: string; readonly kit: string }> => {
+    const from = await tempDir(), kit = realpathSync(await tempDir()), twin = await tempDir(), own = join(from, '.claude');
+    for (const dir of ['.claude-plugin', 'skills/review', 'skills/runs', 'commands', 'agents', 'hooks', 'scripts']) mkdirSync(join(kit, dir), { recursive: true });
+    writeFileSync(join(kit, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'kit', version: '1.0.0', mcpServers: { s: { command: 'serve' } } }));
+    writeFileSync(join(kit, 'skills', 'review', 'SKILL.md'), '---\nname: review\n---\nrun scripts/check.sh');
+    writeFileSync(join(kit, 'skills', 'runs', 'SKILL.md'), '---\nhooks:\n  Stop: []\n---\nrun it');
+    writeFileSync(join(kit, 'commands', 'ship.md'), '# ship');
+    writeFileSync(join(kit, 'agents', 'critic.md'), '---\nmcpServers: {s: {command: m}}\n---\ncritic');
+    writeFileSync(join(kit, 'hooks', 'hooks.json'), JSON.stringify({ hooks: { Stop: hook } }));
+    writeFileSync(join(kit, '.mcp.json'), '{"mcpServers":{}}');
+    writeFileSync(join(kit, 'settings.json'), JSON.stringify({ agent: 'critic' }));
+    writeFileSync(join(kit, 'scripts', 'check.sh'), 'echo checked');
+    mkdirSync(join(own, 'plugins'), { recursive: true });
+    writeFileSync(join(own, 'settings.json'), JSON.stringify({ enabledPlugins: { 'kit@m': true, 'kit@other': true } }));
+    writeFileSync(join(own, 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'kit@m': [{ scope: 'user', installPath: kit }], 'kit@other': [{ scope: 'user', installPath: twin }] } }));
+    return { from, kit };
+  };
+
+  it('come as their skills, commands, agents and output styles, with what those use, and say what stays out', async () => {
+    const { from, kit } = await withPlugin(), home = await tempDir(), at = join(home, 'your-plugins', 'kit');
+    const { plugins, said } = await carrySetup(home, () => true, from);
+    expect(plugins).toEqual([at]);
+    expect(JSON.parse(readFileSync(join(at, '.claude-plugin', 'plugin.json'), 'utf8'))).toEqual({ name: 'kit' });
+    const there = ['skills/review/SKILL.md', 'commands/ship.md', 'scripts/check.sh', 'skills/runs', 'agents/critic.md', 'hooks', '.mcp.json', 'settings.json'];
+    expect(there.map((p) => existsSync(join(at, p)))).toEqual([true, true, true, false, false, false, false, false]);
+    expect(lstatSync(join(at, 'scripts')).isSymbolicLink()).toBe(true);
+    expect(said).toEqual(expect.arrayContaining([
+      'your plugin kit@m comes without hooks, settings.json, .mcp.json, its manifest’s mcpServers: a worker takes its skills, commands, agents and output styles alone, as it takes yours',
+      'your plugin kit@m’s skill runs left out: it starts a program of its own, which would run outside the jail',
+      'your plugin kit@m’s agents/critic.md left out: it starts a program of its own, which would run outside the jail',
+      'your plugin kit@other left out: a plugin of the same name comes',
+    ]));
+    // …read where it lives: the jail reads the plugin's folders and never writes them, all but one beside a file that
+    // can hold a key.
+    const shares = await workerShares(from);
+    expect([shares.includes(join(kit, 'scripts')), shares.includes(join(kit, 'skills', 'review')), shares.includes(kit)]).toEqual([true, true, false]);
   });
 });
 

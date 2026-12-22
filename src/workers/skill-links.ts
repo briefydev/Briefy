@@ -4,8 +4,8 @@
 // after, and every other entry a link to where it lives. The jail reads, and never writes, the parts of each skill's
 // real folder that hold no file named as a key or a credential (`agent-homes.ts clearReads`): an entry it does not read
 // is not linked, and is said.
-import { mkdir, readdir, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { lstat, mkdir, readdir, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { tryCatch } from '../core/result.js';
 import { clearReads } from './agent-homes.js';
 
@@ -41,28 +41,54 @@ export const skillShares = async (roots: readonly string[]): Promise<readonly st
 
 /** How a home takes your skills: the jail's own reading of a path; and, for a CLI that runs outside the jail, why a
  *  skill's `SKILL.md` keeps it out (`vet`, null where it comes), and the entries that would switch more of it on. */
-export type Laying = { readonly reads: (path: string) => boolean; readonly vet?: (text: string) => string | null; readonly unlinked?: readonly string[] };
+export type Laying = { readonly reads: (path: string) => boolean; readonly vet?: (text: string) => string | null; readonly unlinked?: readonly string[]; /** Whose a skill is, as its lines name it: `your skill` where absent. */ readonly whose?: string };
 
-/** A skill's `SKILL.md`, read here, or why it is not: a link to where the jail does not read is no part of the skill. */
-const skillText = async (file: string, reads: Laying['reads']): Promise<{ readonly text: string } | { readonly why: string }> => {
-  const at = await realpath(file);
-  return at !== file && !reads(at) ? { why: `its ${SKILL} links to ${at}, which the sandbox does not read` } : { text: await readFile(at, 'utf8') };
+/** What the disk holds at `path` itself, a link as the link: null where nothing is. The entry the CLI opens by a name is
+ *  this one however the disk spells it, so it is matched by what it is, never by how its name is written. */
+const entryAt = async (path: string): Promise<string | null> => {
+  const at = await tryCatch(() => lstat(path));
+  return at.ok ? `${String(at.value.dev)}:${String(at.value.ino)}` : null;
 };
+
+/** Whether `path` is the entry the disk opens as `name` beside it, however either is spelled. */
+export const isEntry = async (path: string, name: string): Promise<boolean> => {
+  const [at, named] = await Promise.all([entryAt(path), entryAt(join(dirname(path), name))]);
+  return at !== null && at === named;
+};
+
+/** **The entries of the folder `real` linked into `to` where they live**, but those the CLI would open by one of `held`'s
+ *  names and those the jail does not read (`reads`). Returns the ones it does not read, and which of `held` are there. */
+export const linkIn = async (real: string, to: string, o: { readonly reads: Laying['reads']; readonly held: readonly string[] }): Promise<{ readonly unread: readonly string[]; readonly held: readonly string[] }> => {
+  const entries = await readdir(real);
+  const [held, each] = await Promise.all([Promise.all(o.held.map((name) => entryAt(join(real, name)))), Promise.all(entries.map((e) => entryAt(join(real, e))))]);
+  const linked = entries.filter((_, i) => { const at = each[i] ?? null; return at === null || !held.includes(at); });
+  const unread = linked.filter((e) => !o.reads(join(real, e)));
+  await Promise.all(linked.filter((e) => !unread.includes(e)).map((e) => symlink(join(real, e), join(to, e))));
+  return { unread, held: o.held.filter((_, i) => held[i] !== null) };
+};
+
+/** A skill's `SKILL.md`, read here as the CLI opens it; null where it has none, or why it is not read: a link to where
+ *  the jail does not read is no part of the skill. */
+const skillText = async (file: string, reads: Laying['reads']): Promise<{ readonly text: string } | { readonly why: string } | null> => {
+  const at = await tryCatch(() => realpath(file));
+  if (!at.ok) return missing(at.error) ? null : { why: at.error.message };
+  return at.value !== file && !reads(at.value) ? { why: `its ${SKILL} links to ${at.value}, which the sandbox does not read` } : { text: await readFile(at.value, 'utf8') };
+};
+
+type Read = Awaited<ReturnType<typeof skillText>>;
+/** Why a skill read so stays out, or null where it comes. */
+const barred = (read: Read, o: Laying): string | null => (read === null ? null : 'why' in read ? read.why : (o.vet?.(read.text) ?? null));
 
 /** One skill laid out in `to`; returns what stays out of it, and why. */
 const layOut = async ({ name, real }: Found, to: string, o: Laying): Promise<readonly string[]> => {
-  const entries = await readdir(real);
-  const read = entries.includes(SKILL) ? await skillText(join(real, SKILL), o.reads) : null;
-  const why = read === null ? null : 'why' in read ? read.why : (o.vet?.(read.text) ?? null);
-  if (why !== null) return [`your skill ${name} left out: ${why}`];
-  const linked = entries.filter((e) => e !== SKILL && !(o.unlinked ?? []).includes(e));
-  const unread = linked.filter((e) => !o.reads(join(real, e)));
+  const read = await skillText(join(real, SKILL), o.reads);
+  const why = barred(read, o);
+  const whose = `${o.whose ?? 'your skill'} ${name}`;
+  if (why !== null) return [`${whose} left out: ${why}`];
   await mkdir(join(to, name));
-  await Promise.all([
-    ...(read === null || 'why' in read ? [] : [writeFile(join(to, name, SKILL), read.text)]),
-    ...linked.filter((e) => !unread.includes(e)).map((e) => symlink(join(real, e), join(to, name, e))),
-  ]);
-  return unread.length === 0 ? [] : [`your skill ${name} comes without ${unread.join(', ')}: the sandbox does not read them where they are kept`];
+  if (read !== null && 'text' in read) await writeFile(join(to, name, SKILL), read.text);
+  const { unread } = await linkIn(real, join(to, name), { reads: o.reads, held: [SKILL, ...(o.unlinked ?? [])] });
+  return unread.length === 0 ? [] : [`${whose} comes without ${unread.join(', ')}: the sandbox does not read them where they are kept`];
 };
 
 /** **Your skills in `root`, laid out again in `to`** (see the file comment): one you removed goes, one you changed is
@@ -76,7 +102,7 @@ export const laySkills = async (root: string, to: string, o: Laying): Promise<re
   if (!made.ok) return [`your skills left out: ${made.error.message}`];
   const lines = await Promise.all(listed.found.map(async (found) => {
     const laid = await tryCatch(() => layOut(found, to, o));
-    return laid.ok ? laid.value : [`your skill ${found.name} left out: ${laid.error.message}`];
+    return laid.ok ? laid.value : [`${o.whose ?? 'your skill'} ${found.name} left out: ${laid.error.message}`];
   }));
   return [...listed.out, ...lines.flat()];
 };

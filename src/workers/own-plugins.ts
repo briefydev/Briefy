@@ -20,16 +20,17 @@
 // `validate` passes it, and "Loaded 1 LSP server(s) from plugin: swift-lsp". Each install is made ready once, in
 // Briefy's own home (`your-plugins/`), and vetted there; every room clones it from there.
 import { execFile } from 'node:child_process';
-import { constants, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { constants, cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { paths } from '../core/paths.js';
 import { isObject } from '../core/schema.js';
-import { attempt } from '../core/result.js';
+import { attempt, tryCatch } from '../core/result.js';
 import { claudeHome } from '../providers/login-homes.js';
 import { notLink } from './jail-paths.js';
 import { workerEnv } from './env.js';
-import { objectAt } from './own-config.js';
+import { objectAt, objectIn } from './own-config.js';
 
 /** A plugin you enabled: its id (`name@marketplace`), where it is installed, and — where its folder has none — the
  *  manifest its marketplace holds for it. */
@@ -57,34 +58,35 @@ const MANIFEST = join('.claude-plugin', 'plugin.json');
 const MARKETPLACE_ONLY: ReadonlySet<string> = new Set(['source', 'category', 'strict']);
 
 /** The manifest a marketplace holds for `name@marketplace`: its entry, less what only a marketplace reads — or null. */
-const listedManifest = (dir: string, id: string): Readonly<Record<string, unknown>> | null => {
+const listedManifest = async (dir: string, id: string): Promise<Readonly<Record<string, unknown>> | null> => {
   const [name, market] = id.split('@');
-  const where = objectAt(join(dir, 'plugins', 'known_marketplaces.json'))?.[market ?? ''];
+  const where = (await objectIn(join(dir, 'plugins', 'known_marketplaces.json')))?.[market ?? ''];
   const location = isObject(where) ? where['installLocation'] : undefined;
-  const listing = typeof location === 'string' ? objectAt(join(location, '.claude-plugin', 'marketplace.json')) : null;
+  const listing = typeof location === 'string' ? await objectIn(join(location, '.claude-plugin', 'marketplace.json')) : null;
   const entry = listed(listing?.['plugins']).find((e) => isObject(e) && e['name'] === name);
   return isObject(entry) ? Object.fromEntries(Object.entries(entry).filter(([key]) => !MARKETPLACE_ONLY.has(key))) : null;
 };
 
 /** Where a plugin is installed for you — the registry's user-scope entry — or null. */
-const installedAt = (entries: unknown): string | null => {
+const installedAt = async (entries: unknown): Promise<string | null> => {
   const mine = listed(entries).find((e) => isObject(e) && e['scope'] === 'user');
   const path = isObject(mine) ? mine['installPath'] : undefined;
-  return typeof path === 'string' && existsSync(path) ? path : null;
+  return typeof path === 'string' && (await tryCatch(() => stat(path))).ok ? path : null;
 };
 
 /** Each plugin you enabled for yourself, where it is installed: your settings say which, the registry says where — in
  *  the home your own CLI keeps (`login-homes.ts claudeHome`: `CLAUDE_CONFIG_DIR`, else `~/.claude`). */
-export const enabledPlugins = (dir: string = claudeHome()): readonly OwnPlugin[] => {
-  const enabled = objectAt(join(dir, 'settings.json'))?.['enabledPlugins'];
-  const installed = objectAt(join(dir, 'plugins', 'installed_plugins.json'))?.['plugins'];
+export const enabledPlugins = async (dir: string = claudeHome()): Promise<readonly OwnPlugin[]> => {
+  const [settings, registry] = await Promise.all([objectIn(join(dir, 'settings.json')), objectIn(join(dir, 'plugins', 'installed_plugins.json'))]);
+  const enabled = settings?.['enabledPlugins'], installed = registry?.['plugins'];
   if (!isObject(enabled) || !isObject(installed)) return [];
-  return Object.entries(enabled).flatMap(([id, on]) => {
-    const at = on === true ? installedAt(installed[id]) : null;
+  const each = await Promise.all(Object.entries(enabled).map(async ([id, on]): Promise<readonly OwnPlugin[]> => {
+    const at = on === true ? await installedAt(installed[id]) : null;
     if (at === null) return [];
-    const manifest = existsSync(join(at, MANIFEST)) ? null : listedManifest(dir, id);
+    const manifest = (await tryCatch(() => stat(join(at, MANIFEST)))).ok ? null : await listedManifest(dir, id);
     return [manifest === null ? { id, dir: at } : { id, dir: at, manifest }];
-  });
+  }));
+  return each.flat();
 };
 
 /** What `validate --json` printed — on a refusal too, which it prints and exits non-zero on. */
@@ -153,7 +155,7 @@ let last: Vetted = { carried: [], out: [] };
  *  `dir`: your CLI's home; `root`: where each install is made ready. */
 export const vetPlugins = async (cli: string, o: { readonly dir?: string; readonly root?: string } = {}): Promise<Vetted> => {
   const root = o.root ?? join(paths.home, COPIES);
-  const verdict = await Promise.all(enabledPlugins(o.dir).map(async (p) => ({ id: p.id, ...(await vet(cli, p, root)) })));
+  const verdict = await Promise.all((await enabledPlugins(o.dir)).map(async (p) => ({ id: p.id, ...(await vet(cli, p, root)) })));
   last = { carried: verdict.flatMap((v) => (v.why === null ? [{ id: v.id, dir: v.dir }] : [])), out: verdict.flatMap((v) => (v.why === null ? [] : [{ id: v.id, why: v.why }])) };
   return last;
 };
