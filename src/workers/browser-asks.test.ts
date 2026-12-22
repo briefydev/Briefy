@@ -1,15 +1,15 @@
 import { NO_CLOCK } from '../drive/clock.js';
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { PTY } from '../core/budgets.js';
 import { ok } from '../core/result.js';
-import { answerAsk, askThroughDir, STILL_ON_IT, watchAsks, type BrowserAsk } from './browser-asks.js';
+import { ANSWERS_ENV, answerAsk, askThroughDir, FACTS_ENV, factsEnv, STILL_ON_IT, watchAsks, type BrowserAsk } from './browser-asks.js';
 import type { BrowserAccess } from './browser-tool.js';
 import { fakeSession, tempDir, until } from './fixture.js';
 import { NO_GOALS } from './goal-tools.js';
 import { workerDrive } from '../drive/worker.js';
-import { writeWhole } from './hooks.js';
+import { answersOf, writeWhole } from './hooks.js';
 import { stoodInPlace, workerFolders } from './jail-written-fixture.js';
 import * as hooks from './hooks.js';
 import type { Goals } from '../browser/goals.js';
@@ -26,9 +26,9 @@ const withAnswerEvents = async (run: (relay: AnswerRelay) => Promise<void>): Pro
   const dir = await tempDir();
   const events: AnswerEvents[] = [];
   const pending: WaitingAsk[] = [];
-  const watched = vi.spyOn(hooks, 'watchNamed').mockImplementation((root, list, handle) => {
+  const watched = vi.spyOn(hooks, 'watchNamed').mockImplementation((_root, list, handle) => {
     const close = vi.fn();
-    events.push({ published: readdirSync(root), emit: async () => { for (const name of await list()) await handle(name); }, close });
+    events.push({ published: readdirSync(dir), emit: async () => { for (const name of await list()) await handle(name); }, close });
     return { close };
   });
   const start: AnswerRelay['start'] = (text, options) => {
@@ -40,7 +40,8 @@ const withAnswerEvents = async (run: (relay: AnswerRelay) => Promise<void>): Pro
     const request = readdirSync(dir).find((name) => !before.has(name));
     if (request === undefined) throw new Error('the ask was not published');
     const held = { result, done, stop, request, answer: (reply: string): void => {
-      writeWhole(join(dir, request.replace(/\.json$/, '.answer.json')), reply);
+      mkdirSync(answersOf(dir), { recursive: true });
+      writeWhole(join(answersOf(dir), request.replace(/\.json$/, '.answer.json')), reply);
       rmSync(join(dir, request));
     } };
     pending.push(held);
@@ -131,7 +132,7 @@ describe('askThroughDir · watchAsks', () => {
     } finally { watch.close(); }
   });
 
-  it('carries an ask into the directory and the answer back beside it, and leaves nothing behind', async () => {
+  it('carries an ask into the directory and the answer back from the folder its jail only reads, and leaves nothing in its own', async () => {
     const dir = await tempDir();
     const heard: BrowserAsk[] = [];
     const watch = watchAsks(dir, (ask) => { heard.push(ask); return Promise.resolve(`done: ${ask.text}`); });
@@ -143,12 +144,28 @@ describe('askThroughDir · watchAsks', () => {
     watch.close();
   });
 
+  it('takes its answer from the folder its jail only reads, never from a file left beside the ask', async () => {
+    const dir = await tempDir(), answers = await tempDir();
+    const watch = watchAsks(dir, (ask) => {
+      const beside = String(ask.replyTo).replace(/\.json$/u, '.answer.json');
+      writeFileSync(join(dir, beside), 'left there');
+      return Promise.resolve('the daemon’s');
+    });
+    try {
+      expect(await askThroughDir(dir, { hands: 'browser', kind: 'read', text: 'http://x' }, { waitMs: WAIT_MS })).toEqual(ok('the daemon’s'));
+      // The folder is the one its environment names.
+      expect((await askThroughDir(dir, { hands: 'browser', kind: 'read', text: 'http://x' }, { waitMs: 300, answers })).ok).toBe(false);
+      expect(factsEnv(dir)).toEqual({ [FACTS_ENV]: dir, [ANSWERS_ENV]: answersOf(dir) });
+    } finally { watch.close(); }
+  });
+
   it('answers a file it cannot read with the usage, and times out without a daemon', async () => {
     const dir = await tempDir();
     const watch = watchAsks(dir, () => Promise.resolve('never'));
     writeFileSync(join(dir, 'browser-bad.json'), '{"kind":"fly"}');
-    await until(() => readdirSync(dir).some((n) => n.endsWith('.answer.json')), WAIT_MS);
-    expect(readdirSync(dir)).toEqual(['browser-bad.answer.json']);
+    const answer = join(answersOf(dir), 'browser-bad.answer.json');
+    expect(await until(() => existsSync(answer) && readdirSync(dir).length === 0, WAIT_MS)).toBe(true);
+    expect(readFileSync(answer, 'utf8')).toContain('briefy could not read the ask');
     watch.close();
     const alone = await tempDir();
     const late = await askThroughDir(alone, { hands: 'browser', kind: 'read', text: 'http://x' }, { waitMs: 120 });
@@ -157,6 +174,22 @@ describe('askThroughDir · watchAsks', () => {
     // A run outside the sandbox has no browser or extension in it, and is not told it does.
     const outside = await askThroughDir(alone, { hands: 'outside', kind: 'do', text: 'swift build' }, { waitMs: 120 });
     expect(outside).toEqual({ ok: false, error: 'the daemon did not answer the outside run in time — is it running?' });
+  });
+
+  it('is not taken down by an answer it cannot write: that ask goes, and the next is answered', async () => {
+    const dir = await tempDir();
+    const heard: string[] = [];
+    const watch = watchAsks(dir, (ask) => { heard.push(ask.text); return Promise.resolve('done'); });
+    try {
+      rmSync(answersOf(dir), { recursive: true });
+      writeFileSync(answersOf(dir), 'no folder');
+      writeFileSync(join(dir, 'browser-aaaaaa.json'), JSON.stringify({ kind: 'read', text: 'first' }));
+      expect(await until(() => heard.length === 1 && !existsSync(join(dir, 'browser-aaaaaa.json')), WAIT_MS)).toBe(true);
+      rmSync(answersOf(dir));
+      mkdirSync(answersOf(dir));
+      expect(await askThroughDir(dir, { hands: 'browser', kind: 'read', text: 'second' }, { waitMs: WAIT_MS })).toEqual(ok('done'));
+      expect(heard).toEqual(['first', 'second']);
+    } finally { watch.close(); }
   });
 
   it('leaves a worker’s folder alone while it, or its home, is a link: no ask there is read, no answer written there, and it answers on once the folder is its own', async () => {
@@ -245,7 +278,7 @@ describe('askThroughDir · watchAsks', () => {
       const freshSignal = await second.promise;
       old.resolve('obsolete answer');
       fresh.resolve('fresh answer');
-      const output = join(dir, 'browser-reused.answer.json');
+      const output = join(answersOf(dir), 'browser-reused.answer.json');
       expect(await until(() => existsSync(output), WAIT_MS)).toBe(true);
       expect(readFileSync(output, 'utf8')).toBe('fresh answer');
       expect(freshSignal.aborted).toBe(false);

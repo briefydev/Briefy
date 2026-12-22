@@ -43,6 +43,7 @@ import { importedBy } from './harness/portable.js';
 import { phoneAttaches } from './harness/phone-attach.js';
 import { phoneModels } from './harness/phone-models.js';
 import { log } from './core/log.js';
+import { logTasks } from './core/task-log.js';
 import { guardCrashes } from './core/crash.js';
 import { closeSlack, ensureSlack, slackDepsOf } from './clients/slack.js';
 import { IDLE_MS, idleServer, type Holds } from './harness/idle.js';
@@ -131,6 +132,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   if (!shared.ok) return shared;
   // The daemon's checks wait in the machine's one line and are weighed into its one budget (`check-lane.ts`).
   ownCheckLane(shared.value); const { bus, asker } = shared.value;
+  logTasks(bus, log);
   sayAside = (detail) => { bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail }); };
   aside.forEach(sayAside);
   // Which of those values are settings: the chat model's kept answers and your word, then the names not yet answered asked.

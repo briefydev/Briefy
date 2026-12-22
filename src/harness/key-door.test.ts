@@ -24,7 +24,7 @@ const probes: Probes = {
   pick: () => Promise.resolve(null),
   session: () => Promise.resolve([]),
   codex: () => Promise.resolve(''),
-  messagesKey: (key) => (key === GOOD ? Promise.resolve(['model-a', 'model-b']) : Promise.reject(new Error('401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}'))),
+  messagesKey: (key) => (key === GOOD ? Promise.resolve(['model-a', 'model-b']) : Promise.reject(Object.assign(new Error('no'), { status: 401 }))),
   responsesKey: () => Promise.reject(new Error('Connection error.')),
 };
 

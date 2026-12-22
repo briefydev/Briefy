@@ -7,7 +7,6 @@ import { describe, expect, it } from 'vitest';
 import { compileIntent } from '../core/intent.js';
 import { route } from '../core/router.js';
 import { keep } from '../memory/keep.js';
-import { needsBrowser } from './delegated.js';
 import { bootHarness } from './fixture.js';
 import { phoneRefusal } from './front-commands.js';
 import { pictured } from './front-images.js';
@@ -24,7 +23,6 @@ const READERS: Readonly<Record<string, () => Read>> = {
     return (line) => keep(h.curator, { text: line, kind: 'feedback', source: 'turn:t1' });
   },
   'compileIntent (a task turn)': () => compileIntent,
-  'needsBrowser (a task turn)': () => needsBrowser,
 };
 
 /** The shapes, and what each one caught on 2026-10-01. */

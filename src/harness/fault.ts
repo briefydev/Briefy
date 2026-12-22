@@ -9,7 +9,6 @@
 import { homedir } from 'node:os';
 import { paths } from '../core/paths.js';
 import type { Fault } from '../core/fault.js';
-import { offline } from '../workers/reach.js';
 import { COMMANDS, commandNamed, requiredArgs } from '../core/commands.js';
 import { KEYS } from '../providers/keys.js';
 
@@ -33,9 +32,7 @@ const bug = (m: RegExpExecArray): Said => ({
 const TAUGHT: readonly (readonly [RegExp, Taught])[] = [
   [new RegExp(`^(${BUG.daemon}|${BUG.client}): ([\\s\\S]+)$`, 'u'), bug],
   [/^push failed: '([^']+)' does not appear to be a git repository/u, (m) => ({ what: 'Couldn’t push the branch', why: `This repo has no remote named ${m[1] ?? 'origin'}.`, next: `\`git remote add ${m[1] ?? 'origin'} <url>\`, then try again` })],
-  [/^gh pr create failed[^:]*: ([\s\S]+)$/u, (m) => (offline(m[1] ?? '') ? { what: 'Couldn’t open the pull request', why: 'GitHub could not be reached.', next: 'It goes again by itself once you’re back online' } : { what: 'Couldn’t open the pull request', why: sentence(m[1] ?? ''), next: '`gh auth status` says whether gh is signed in' })],
   [/^verifier: ([\s\S]+)$/u, (m, task) => ({ what: 'The work didn’t pass its checks', why: sentence(m[1] ?? ''), next: task === null ? '' : `/report ${task} says what failed` })],
-  [/hit your (?:\w+ )?limit · resets (.+)$/u, (m) => ({ what: 'You’ve hit your plan’s limit', why: `It resets ${m[1] ?? 'soon'}.`, next: 'Pick another model with /model, or wait for the reset' })],
 ];
 
 /** The marks a line wears for a machine and not for a person: the refusal's word, a path's id (`codex-thread: …`). */

@@ -8,7 +8,7 @@ import { chatOn } from './chat-fixture.js';
 import { listeningModel, onlyModel } from './model-fixture.js';
 import type { Provider, StreamEvent } from '../providers/types.js';
 import { EMPTY_USAGE } from '../providers/types.js';
-import { ANSWERS, FOLLOWS } from './front-follow.js';
+import { FOLLOWS } from './front-follow.js';
 import { taskIn, type Store } from '../memory/store.js';
 import { withRetryOwner } from './retry-fixture.js';
 import { keepRefusals } from './retry-limits.js';
@@ -22,6 +22,8 @@ const MODEL_SAID = 'the model reported it';
 const MODEL = 'plan-b:model-b';
 /** …or, where a test says so, one whose tools Briefy runs: it hands a job out on its first round, and answers on the rest. */
 let handsOut = false;
+/** The task it tells `commas` once a worker's question is put to it; '' to say it does not know. */
+let answersWith = '';
 const delegating = (): Provider => ({
   ...listeningModel(sent, () => MODEL_SAID), toolMode: 'dispatch', keepsHistory: false,
   // eslint-disable-next-line @typescript-eslint/require-await
@@ -29,6 +31,7 @@ const delegating = (): Provider => ({
     const last = req.messages.at(-1);
     sent.push(last?.role === 'user' ? last.content : (last?.role ?? ''));
     if (sent.length === 1) yield { type: 'tool_call', call: { id: 'c1', name: 'delegate', input: { task: 'add split', mode: 'implement' } } };
+    else if (answersWith !== '' && last?.role === 'user' && last.content.includes('asks: “')) yield { type: 'tool_call', call: { id: 'c2', name: 'act', input: { verb: 'tell', id: answersWith, text: 'commas' } } };
     else yield { type: 'delta', text: MODEL_SAID };
     yield { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 };
   },
@@ -79,17 +82,22 @@ describe('the front on a model, woken by news', () => {
     return [origin?.kind, store.workFrom(origin?.ref ?? '')];
   };
 
+  /** A chat on `dial` that has handed out one job, and that job's id. */
+  const handing = async (dial: 'full-auto' | 'manual'): Promise<{ readonly b: Awaited<ReturnType<typeof chatOn>>; readonly id: string }> => {
+    const b = await chatOn(await tempRepo(), MODEL);
+    sent.length = 0;
+    const ran = await b.front.run('add split');
+    expect(ran.ok && ran.value.filed).toHaveLength(1);
+    if (dial === 'manual') await b.front.run('/mode manual');
+    return { b, id: (ran.ok ? ran.value.filed[0] : undefined) ?? '' };
+  };
+
   /** On full-auto and on manual: the front hands out one job, now running; `news` lands on its bus — first what must not
    *  wake it, then what may — and `said` is checked against what the model was sent after, on full-auto alone. */
   const onBothDials = async (news: (b: Awaited<ReturnType<typeof chatOn>>, id: string) => { readonly quiet: () => void; readonly landed: () => void }, said: (line: string, id: string) => boolean): Promise<void> => {
     handsOut = true;
     for (const dial of ['full-auto', 'manual'] as const) {
-      const b = await chatOn(await tempRepo(), MODEL);
-      sent.length = 0;
-      const ran = await b.front.run('add split');
-      expect(ran.ok && ran.value.filed).toHaveLength(1);
-      if (dial === 'manual') await b.front.run('/mode manual');
-      const before = sent.length, id = (ran.ok ? ran.value.filed[0] : undefined) ?? '';
+      const { b, id } = await handing(dial), before = sent.length;
       expect(handedBy(b.store, id)).toEqual(['delegated', { ok: true, value: [id] }]);
       b.store.updateTask(id, { state: 'running' });
       const lands = news(b, id);
@@ -116,9 +124,32 @@ describe('the front on a model, woken by news', () => {
     }), (line, id) => line.includes(FOLLOWS) && line.includes(`task #${id} failed`));
   });
 
-  it('answers a worker’s question that only Briefy’s safe line met, while the work runs, on full-auto alone', async () => {
-    const asked = (from: 'user' | 'supervisor', b: Awaited<ReturnType<typeof chatOn>>, id: string): void => { b.bus.emit({ type: 'task.answered', taskId: id, question: 'split on commas or tabs?', answer: 'take the option…', from }); };
-    await onBothDials((b, id) => ({ quiet: () => { asked('user', b, id); }, landed: () => { asked('supervisor', b, id); } }),
-      (line, id) => line.includes(ANSWERS) && line.includes(`#${id} asked “split on commas or tabs?”`) && line.includes(`/tell ${id}`));
+  /** A chat that filed one task on `dial`, and what it does with the turn a worker's question takes. */
+  const asked = async (dial: 'full-auto' | 'manual', does: 'tells' | 'says'): ReturnType<typeof handing> => {
+    handsOut = true;
+    const chat = await handing(dial);
+    answersWith = does === 'tells' ? chat.id : '';
+    return chat;
+  };
+
+  it.each(['full-auto', 'manual'] as const)('puts a worker’s question to the chat that filed its task, on %s, and takes what it tells that task as the answer', async (dial) => {
+    const { b, id } = await asked(dial, 'tells');
+    const told: string[] = [];
+    b.bus.subscribe((e) => { if (e.type === 'task.told' || e.type === 'question.asked') told.push(e.text); });
+    expect(await b.front.asked({ taskId: id, question: 'split on commas or tabs?', options: ['commas', 'tabs'] })).toBe('commas');
+    expect(sent.some((line) => line.includes(`#${id} asks: “split on commas or tabs?”`) && line.includes('commas | tabs'))).toBe(true);
+    // It is handed to the worker that asked, never sent beside that as a message, and no card asks the person first.
+    expect(told).toEqual([]);
+    await b.stop();
+  });
+
+  it('has no answer where the chat tells the task none, and takes no turn for work it did not file', async () => {
+    const { b, id } = await asked('full-auto', 'says');
+    expect(await b.front.asked({ taskId: id, question: 'split on commas or tabs?', options: [] })).toBeNull();
+    const before = sent.length;
+    const typed = b.store.addTaskFrom({ kind: 'typed', ref: 't1' }, 'mine', 'implement');
+    expect(await b.front.asked({ taskId: typed.ok ? typed.value : '', question: 'tabs?', options: [] })).toBeUndefined();
+    expect(sent).toHaveLength(before);
+    await b.stop();
   });
 });

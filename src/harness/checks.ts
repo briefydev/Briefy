@@ -23,6 +23,7 @@ import { ensureCommitIdentity, IDENTITY_FAILED } from '../workers/worktree.js';
 import { BRIEFY_COAUTHOR, coauthorLine } from '../workers/coauthor.js';
 import { isObject } from '../core/schema.js';
 import { gitSaid } from '../core/sentences.js';
+import { execOff } from '../workers/spawn-off.js';
 import { daemonGit, defaultBranch, workerTree } from '../workers/daemon-git.js';
 import { globOf } from '../workers/check-files.js';
 import { landedAfter } from './check-words.js';
@@ -416,6 +417,9 @@ export const commitDeclaration = async (cwd: string, message: string): Promise<R
   return committed.ok ? committed : err(`${DECLARATION} is written but not committed (${committed.error}) — commit it`);
 };
 
+/** Paths handed to git on stdin: thousands of them do not fit on a command line. */
+export const ON_STDIN = ['--pathspec-from-file=-', '--pathspec-file-nul'];
+
 /** These paths, and only these, committed on the checkout's HEAD through the repo's own hooks (none in a worker's), under the name
  *  `ensureCommitIdentity` set: the commit's sha, or git's words — a hook's refusal among them. One way to commit for
  *  the declaration, a stopped task's kept work (`salvage.ts keep`, R7) and files dropped into a project
@@ -424,46 +428,36 @@ export const commitOnly = async (cwd: string, paths: readonly string[], message:
   // Only a path still on disk is added: `add` refuses one a staged rename took out of the index, and `commit --only`
   // takes a deletion on its own. None at all adds nothing, never `add -A` with no path, which is every path.
   const present = paths.filter((p) => attempt(() => lstatSync(join(cwd, p))).ok);
-  const git = async (args: readonly string[]): Promise<string> => {
-    if (o.worker !== true && !(await workerTree(cwd))) return (await run('git', ['-C', cwd, ...args])).stdout;
-    const r = await daemonGit(cwd, args);
+  const git = async (args: readonly string[], of: readonly string[] = []): Promise<string> => {
+    const input = of.join('\0');
+    if (o.worker !== true && !(await workerTree(cwd))) return (await execOff('git', ['-C', cwd, ...args], { input })).stdout;
+    const r = await daemonGit(cwd, args, { input });
     if (!r.ok) throw r.error;
     return r.value;
   };
   const committed = await tryCatch(async () => {
-    if (present.length > 0) await git(['--literal-pathspecs', 'add', '-A', ...(o.force === true ? ['-f'] : []), '--', ...present]);
-    await git(['--literal-pathspecs', 'commit', '-q', '--only', '-m', message, '--', ...paths]);
+    if (present.length > 0) await git(['--literal-pathspecs', 'add', '-A', ...(o.force === true ? ['-f'] : []), ...ON_STDIN], present);
+    await git(['--literal-pathspecs', 'commit', '-q', '--only', '-m', message, ...ON_STDIN], paths);
     return (await git(['rev-parse', 'HEAD'])).trim();
   });
   return committed.ok ? ok(committed.value) : err(gitSaid(committed.error.message));
 };
 
 /** **A check GitHub taught** (row 1, step 5): red CI named a check this repo's local gate was missing, and the
- *  fix named the command that reproduces it here. Added to the declaration and committed; a name already declared is
- *  left as the owner wrote it. */
+ *  fix named the command that reproduces it here. Added to the declaration and committed on its own; every other key
+ *  stays as it is, and a name already declared is left as the owner wrote it. A declaration that cannot be read, or
+ *  holds changes not yet committed, is the owner's to settle first: nothing is written over it. */
 export const addDeclaredCheck = async (cwd: string, check: DeclaredCheck): Promise<Result<string, string>> => {
-  const held = await declaredToGrow(cwd);
-  if (!held.ok) return held;
-  const d = held.value;
-  if (d.checks.some((c) => c.name === check.name)) return ok(`${check.name} is already declared`);
-  const committed = await patchDeclaration(cwd, (kept) => ({ ...kept, checks: [...d.checks, check] }), `Declare the check CI taught: ${check.name}`);
-  return committed.ok ? ok(`${check.name} (${check.run}) now runs before every PR — ${DECLARATION}`) : committed;
-};
-
-/** The declaration as HEAD holds it, to grow — or what to fix first: one that cannot be read is the owner's to fix. */
-const declaredToGrow = async (cwd: string): Promise<Result<Declared, string>> => {
   const d = await declaredChecks(cwd, 'HEAD');
-  return d.source === 'malformed' ? err(`${d.note} — fix it and commit it`) : ok(d);
-};
-
-/** The declaration with one key moved, written and committed on its own (R7): the owner's other keys (`policy`, `ask`,
- *  `merge` …) stay as they are. The sha is the commit it landed in. */
-const patchDeclaration = async (cwd: string, patch: (kept: Readonly<Record<string, unknown>>) => Record<string, unknown>, message: string): Promise<Result<string, string>> => {
-  const kept = onDisk(cwd);
+  if (d.source === 'malformed') return err(`${d.note} — fix it and commit it`);
+  if (d.checks.some((c) => c.name === check.name)) return ok(`${check.name} is already declared`);
+  const kept = onDisk(cwd), edited = await daemonGit(cwd, ['status', '--porcelain', '--', DECLARATION]);
   if (!kept.ok) return kept;
-  const written = await tryCatch(() => writeWhole(join(cwd, DECLARATION), `${JSON.stringify(patch(kept.value), null, INDENT)}\n`));
-  if (!written.ok) return err(written.error.message);
-  return commitDeclaration(cwd, message);
+  if (edited.ok && edited.value !== '') return err(`${DECLARATION} has changes not yet committed, so ${check.name} (${check.run}) was not added — commit them, then add it to checks`);
+  const checks: readonly unknown[] = Array.isArray(kept.value['checks']) ? kept.value['checks'] : [];
+  const written = await tryCatch(() => writeWhole(join(cwd, DECLARATION), `${JSON.stringify({ ...kept.value, checks: [...checks, check] }, null, INDENT)}\n`));
+  const committed = written.ok ? await commitDeclaration(cwd, `Declare the check CI taught: ${check.name}`) : err(written.error.message);
+  return committed.ok ? ok(`${check.name} (${check.run}) now runs before every PR — ${DECLARATION}`) : committed;
 };
 
 /** The declaration as it stands in the checkout, or an empty one where there is none; one that cannot be read is the owner's to fix. */

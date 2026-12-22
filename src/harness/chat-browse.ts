@@ -61,7 +61,7 @@ const chatTurn = (d: ChatDeps, turn: ChatTurn, lease: Leased, nativeRequest?: Na
         if (event.type === 'error') return err(event.message);
         if (event.type === 'tool') tools += 1;
         if (event.type === 'usage') {
-          const booked = d.store.addUsage({ taskId: null, workerId: lease.worker.id, path: `chat-browse:${turn.turnId}`, role: 'chat', ...event.usage, ...(event.sourceKey === undefined ? {} : { sourceKey: event.sourceKey }), ...(event.settlement === undefined ? {} : { settlement: event.settlement }), costUsd: event.costUsd, model: event.model ?? '', toolCalls: tools });
+          const booked = d.store.addUsage({ taskId: null, workerId: lease.worker.id, path: `chat-browse:${turn.turnId}`, role: 'chat', ...event.usage, ...(event.sourceKey === undefined ? {} : { sourceKey: event.sourceKey }), ...(event.settlement === undefined ? {} : { settlement: event.settlement }), costUsd: event.costUsd, model: event.model ?? '', askedModel: lease.model, toolCalls: tools });
           if (!booked.ok) return err(`cannot count chat browse usage: ${booked.error.message}`);
           tools = 0;
         }

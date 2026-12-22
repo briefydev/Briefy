@@ -2408,15 +2408,17 @@ describe('the answer shape (T19 row 6, D12) and what a reply’s rows stand for 
   });
   // A new folder's chat answered five turns on a local model, then on a paid one, and no reply said which.
   it('names the model that served each reply once under it: on the end row where it fits, else on a quiet row of its own', () => {
-    const turn = (totalMs: number, model?: string): readonly Parameters<typeof reduce>[1][] => [
+    const turn = (totalMs: number, model?: string, asked?: string): readonly Parameters<typeof reduce>[1][] => [
       { type: 'turn.started', turnId: 't1', kind: 'chat', input: 'hi', seq: 1, at: 0, repo: '' },
       { type: 'turn.delta', turnId: 't1', text: 'Hello.', seq: 2, at: 0, repo: '' },
-      { type: 'turn.done', turnId: 't1', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs, ...(model === undefined ? {} : { model }), seq: 3, at: 0, repo: '' },
+      { type: 'turn.done', turnId: 't1', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs, ...(model === undefined ? {} : { model }), ...(asked === undefined ? {} : { asked }), seq: 3, at: 0, repo: '' },
     ];
-    const drawn = (totalMs: number, width: number, model?: string): readonly string[] => text(transcriptLines(turn(totalMs, model).reduce(reduce, initial('x')), width, [], { look }));
+    const drawn = (totalMs: number, width: number, model?: string, asked?: string): readonly string[] => text(transcriptLines(turn(totalMs, model, asked).reduce(reduce, initial('x')), width, [], { look }));
     expect(drawn(2_000, 80, 'qwen3:8b').slice(-3)).toEqual(['⏺ Hello.', '', '  answered by qwen3:8b']);
     expect(drawn(12_000, 80, 'qwen3:8b').slice(-3)).toEqual(['⏺ Hello.', '', expect.stringMatching(/^✻ Worked for 12s · done \d\d:\d\d · answered by qwen3:8b$/u)]);
     expect(drawn(12_000, 40, 'hosted-large').slice(-2)).toEqual([expect.stringMatching(/^✻ Worked for 12s · done \d\d:\d\d$/u), '  answered by hosted-large']);
+    // A vendor that named none is not said to have served what it was asked for.
+    expect(drawn(2_000, 80, undefined, 'hosted-large').at(-1)).toBe('  answered by hosted-large (asked for)');
     // Briefy's own answer, which no model served, names none.
     expect(drawn(2_000, 80).at(-1)).toBe('⏺ Hello.');
   });

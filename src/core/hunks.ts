@@ -14,7 +14,7 @@ export type Hunk = {
   readonly removed: number;
 };
 
-const FILE = /^\+\+\+ b\/(.+)$/u;
+const FILE = /^(?:---|\+\+\+) [ab]\/(.+?)\t?$/u;
 const HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/u;
 
 /** How many lines this hunk claims on each side: the only reliable way to know where it ends. A removed line
@@ -57,10 +57,16 @@ export const hunksOf = (diff: string): readonly Hunk[] => {
       budget = budgetOf(line);
       continue;
     }
+    // Git's own `\ No newline at end of file` counts on neither side, and may follow a hunk's last line.
+    if (current !== null && line.startsWith('\\')) {
+      withLine(current, line);
+      continue;
+    }
     if (current === null || budget.old + budget.next <= 0) {
       close();
-      const named = FILE.exec(line);
-      if (named) file = named[1] ?? '';
+      // A removed file has a name only on its old side.
+      if (line.startsWith('diff --git ')) file = '';
+      file = FILE.exec(line)?.[1] ?? file;
       continue;
     }
     budget = spend(budget, line);

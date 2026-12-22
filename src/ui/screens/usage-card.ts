@@ -7,6 +7,7 @@ import { bold, c, p, type Cell } from '../paint/model.js';
 import { clipWords, cellsWide } from '../paint/lay.js';
 import { cacheWords, contextPercent, contextWords, lengthSince, lengthWords, levelOf, limitName, limitUsed, resetWords, type Level } from '../usage.js';
 import { lastWorkerOf, type WorkerNode } from '../tree.js';
+import { modelOf } from '../worker-model.js';
 import type { FrameInput } from './frame.js';
 import type { Modal } from './cockpit.js';
 import type { Key } from './dialog.js';
@@ -151,7 +152,7 @@ const keysBilled = (f: FrameInput, width: number): Rows =>
 const titleRow = (f: FrameInput, a: About, width: number): readonly Cell[] => {
   const w = a.w;
   // A task removed while its card was open is named by its number, never by the chat's model.
-  const model = w?.meter?.label ?? (w !== null ? (w.model === '' ? w.adapter : w.model) : a.taskId === null ? chatTitle(f) : `#${a.taskId}`);
+  const model = w?.meter?.label ?? (w !== null ? (w.model === '' ? w.adapter : modelOf(w)) : a.taskId === null ? chatTitle(f) : `#${a.taskId}`);
   return [bold(c('t1', clipWords(model, width)))];
 };
 

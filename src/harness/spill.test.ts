@@ -210,7 +210,7 @@ describe('a plan whose vendor asks for its own page first', () => {
     planOut();
     await settled();
     expect([d.told, spentHold(onPlan)]).toEqual([['its reset now'], null]);
-    d.emit({ type: 'turn.error', turnId: 't1', message: SPENT_PLAN });
+    planOut();
     expect(spentHold(onPlan)).toContain(spentSaid(SECOND).what);
     await settled();
     expect([d.asked.length, d.told]).toEqual([2, ['its reset now', 'try it again']]);
@@ -260,30 +260,17 @@ describe('a plan whose vendor asks for its own page first', () => {
     expect([a.lent, a.withdrawn, b.lent]).toEqual([[`${SECOND.family}:m1`, null], [`usage:${SECOND.vendor}`], []]);
   });
 
-  it('holds no plan on a task whose own words quote the limit, and holds it on a vendor’s error that says it', async () => {
+  it('holds no plan on words that quote the limit, a task’s or a turn’s: only the vendor’s code does', async () => {
     holdingPlan();
     const d = daemon({ spec: SECOND });
-    d.emit({ type: 'task.failed', taskId: '1', message: `the model answered: ${SPENT_PLAN}` });
-    await settled();
-    expect([planSpent(SECOND.plan.adapter), d.asked]).toEqual([null, []]);
-    d.emit({ type: 'task.failed', taskId: '2', message: SPENT_PLAN, fault: spentSaid(SECOND) });
+    for (const quoting of [{ type: 'task.failed', taskId: '1', message: `the model answered: ${SPENT_PLAN}` }, { type: 'turn.error', turnId: 't1', message: SPENT_PLAN }] as const) {
+      d.emit(quoting);
+      await settled();
+      expect([planSpent(SECOND.plan.adapter), d.asked], quoting.type).toEqual([null, []]);
+    }
+    planOut();
     await settled();
     expect([planSpent(SECOND.plan.adapter) !== null, d.asked.length]).toEqual([true, 1]);
-  });
-
-  it('hears the limit in a turn’s own words, where the forwarder never saw a code — never re-armed by its sentence', async () => {
-    holdingPlan();
-    const d = daemon({ spec: SECOND });
-    d.emit({ type: 'turn.error', turnId: 't1', message: SPENT_PLAN });
-    await settled();
-    expect(d.asked).toHaveLength(1);
-    const first = planSpent(SECOND.plan.adapter);
-    expect(first).not.toBeNull();
-    await new Promise((r) => { setTimeout(r, 5); });
-    d.emit({ type: 'turn.error', turnId: 't2', message: spentHold(`${SECOND.plan.family}:m1`) ?? '' });
-    await settled();
-    expect(planSpent(SECOND.plan.adapter)).toEqual(first);
-    expect(d.asked).toHaveLength(1);
   });
 });
 

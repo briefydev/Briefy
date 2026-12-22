@@ -2,7 +2,7 @@
 // once; what it teaches is kept for this repo — at once on full-auto, on the owner's `y` on every other dial — and the
 // next review reads it.
 import { describe, expect, it } from 'vitest';
-import { ok, type Result } from '../core/result.js';
+import { err, ok, type Result } from '../core/result.js';
 import { createCurator } from '../memory/curator.js';
 import type { Gh } from './gh.js';
 import { answering, bootHarness } from './fixture.js';
@@ -48,7 +48,20 @@ describe('a reply in a thread Briefy started', () => {
     for (let look = 0; look < 2; look += 1) await expect(unposted.talk.look({ number: 5 })).rejects.toThrow('PR thread reply did not post: HTTP 502');
     await unposted.talk.look({ number: 5 });
     expect(unposted.r.starts).toHaveLength(2);
-    expect(unposted.r.h.seen.flatMap((e) => (e.type === 'pr.replied' ? [[e.reply, e.said]] : []))).toEqual([[11, 'gave up: PR thread reply did not post: HTTP 502']]);
+    expect(unposted.r.h.seen.flatMap((e) => (e.type === 'pr.replied' ? [[e.reply, e.said]] : []))).toEqual([[11, 'PR thread reply did not post: HTTP 502'], [11, 'PR thread reply did not post: HTTP 502']]);
+  });
+
+  it('never asks again about a reply done with, however many came after it, nor where the log cannot be read; and a restart is no new retry', async () => {
+    const r = reviewerHarness({ answer: '{}', failure: 'reviewer unavailable' });
+    const pages = [[ROOT], [reply(11, 'why?')]].map((page) => JSON.stringify(page)).join('\n');
+    const gh: Gh = () => Promise.resolve(ok(pages));
+    const talk = (store: Pick<typeof r.h.store, 'aboutPr'> = r.h.store): ReturnType<typeof reviewTalk> => reviewTalk({ gh, cwd: '/r', job: r.job, curator: r.h.curator, auto: () => true, asker: r.h.asker, store, bus: r.h.bus });
+    await expect(talk({ aboutPr: () => err(new Error('disk I/O error')) }).look({ number: 5 })).rejects.toThrow('disk I/O error');
+    expect(r.starts).toHaveLength(0);
+    for (let life = 0; life < 2; life += 1) await expect(talk().look({ number: 5 })).rejects.toThrow('reviewer unavailable');
+    for (let i = 0; i < 501; i += 1) r.h.bus.emit({ type: 'pr.replied', number: 6, reply: 1000 + i, said: 'answered' });
+    await talk().look({ number: 5 });
+    expect(r.starts).toHaveLength(2);
   });
   it('is open until Briefy answers after it — and only from someone with a say in the repo', () => {
     expect(unanswered([ROOT, reply(11, 'the API wants cents')]).map((o) => o.reply.id)).toEqual([11]);

@@ -8,7 +8,7 @@ import { offlineCandidate } from './offline.js';
 import * as cliBins from './cli-bins.js';
 import * as cliStatus from './claude-status.js';
 import { NOTHING_SIGNED_IN } from './auth.js';
-import { err } from '../core/result.js';
+import { faulted } from '../core/fault.js';
 import { NO_QUOTA, recordedHarness } from '../harness/fixture.js';
 import { createRouteRefusals, workerLoginCheck } from '../harness/login-refused.js';
 import { announce } from '../harness/legs.js';
@@ -31,7 +31,7 @@ it.each([true, false])('refreshes session admission and recovery after boot sign
     expect(await holds.check({ taskId: '1', pick, mode: 'investigate' })).toBeNull();
     expect(status).toHaveBeenCalledExactlyOnceWith('/stand-in/claude');
     status.mockResolvedValue({ signedIn: false, how: null, plan: null });
-    for (const [taskId, mode, last] of [['1', 'investigate', err('OAuth token expired')], ['2', 'review', undefined]] as const) {
+    for (const [taskId, mode, last] of [['1', 'investigate', faulted('OAuth token expired', { cause: { kind: 'login' } })], ['2', 'review', undefined]] as const) {
       h.store.ensureTask(taskId, 'inspect the failure', mode);
       const refused = await holds.check({ taskId, pick, mode, ...(last === undefined ? {} : { last }) });
       if (refused === null) throw new Error('the refused session must hold its task');

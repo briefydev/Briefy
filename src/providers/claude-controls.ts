@@ -8,19 +8,17 @@ const permission = z.object({
   mcp_server: z.object({ name: z.string(), source: z.string() }).optional(),
 });
 const hookInput = z.object({ hook_event_name: z.literal('PreToolUse'), session_id: z.string(), transcript_path: z.string(), cwd: z.string(), tool_name: z.string(), tool_input: z.unknown(), tool_use_id: z.string() }).loose();
-const stopInput = z.object({ hook_event_name: z.literal('Stop'), session_id: z.string(), transcript_path: z.string(), cwd: z.string(), stop_hook_active: z.boolean() }).loose();
 const afterInput = z.object({ hook_event_name: z.literal('PostToolUse'), session_id: z.string(), transcript_path: z.string(), cwd: z.string(), tool_name: z.string(), tool_input: z.unknown(), tool_response: z.unknown(), tool_use_id: z.string() }).loose();
-type Matchers = NonNullable<Options['hooks']>['Stop'];
-type Parse = (input: unknown) => Parameters<NonNullable<Matchers>[number]['hooks'][number]>[0];
+type Matchers = NonNullable<Options['hooks']>['PostToolUse'];
 
-/** **A hook the chat's harness sets, forwarded** under its own callback ids, apart from the tools' ones: a turn's end
- *  (`claude-checked.ts`) and a call's answer (`claude-own.ts measuredHook`). Only PreToolUse reached the installed CLI
- *  until 2026-12-03, so the after-call hooks never ran on it. Sent only where one is set: a worker sets none. */
-const forwarded = (event: 'Stop' | 'PostToolUse', matchers: Matchers, parse: Parse): NonNullable<BinaryControls['hooks']> => (matchers === undefined || matchers.length === 0 ? {} : {
-  [event]: matchers.map((matcher, index) => ({
+/** **The after-call hook the chat's harness sets, forwarded** (`claude-own.ts measuredHook`) under its own callback ids,
+ *  apart from the tools' ones: only PreToolUse reached the installed CLI, so it never ran there. Sent only where one is
+ *  set: a worker sets none. */
+const afterCall = (matchers: Matchers): NonNullable<BinaryControls['hooks']> => (matchers === undefined || matchers.length === 0 ? {} : {
+  PostToolUse: matchers.map((matcher, index) => ({
     ...(matcher.matcher === undefined ? {} : { matcher: matcher.matcher }),
     ...(matcher.timeout === undefined ? {} : { timeout: matcher.timeout }),
-    callbacks: Object.fromEntries(matcher.hooks.map((hook, i) => [`${event}-${String(index)}-${String(i)}`, async (input: unknown, signal: AbortSignal) => ({ ...await hook(parse(input), undefined, { signal }) })])),
+    callbacks: Object.fromEntries(matcher.hooks.map((hook, i) => [`PostToolUse-${String(index)}-${String(i)}`, async (input: unknown, signal: AbortSignal) => ({ ...await hook(afterInput.parse(input), undefined, { signal }) })])),
   })),
 });
 
@@ -51,7 +49,6 @@ export const claudeControls = (options: Pick<Options, 'canUseTool' | 'hooks'>): 
       ...(matcher.matcher === undefined ? {} : { matcher: matcher.matcher }),
       callbacks: Object.fromEntries(matcher.hooks.map((hook, i) => [`worker-${String(index)}-${String(i)}`, async (input: unknown, signal: AbortSignal) => ({ ...await hook(hookInput.parse(input), undefined, { signal }) })])),
     })),
-    ...forwarded('Stop', options.hooks?.Stop, (i) => stopInput.parse(i)),
-    ...forwarded('PostToolUse', options.hooks?.PostToolUse, (i) => afterInput.parse(i)),
+    ...afterCall(options.hooks?.PostToolUse),
   },
 });

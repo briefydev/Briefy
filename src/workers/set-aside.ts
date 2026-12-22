@@ -17,6 +17,7 @@ import { attempt } from '../core/result.js';
 import type { RepoSay } from './adapter.js';
 import { CLOSED } from './daemon-git.js';
 import type { Worktree } from './worktree.js';
+import { shortWritten } from './jail-written.js';
 
 /** One say file as the base has it: its mode and its blob. */
 type Kept = { readonly mode: string; readonly blob: string };
@@ -69,14 +70,14 @@ const keptAt = (w: Worktree, say: RepoSay): ReadonlyMap<string, Kept> | null => 
   }));
 };
 
-/** The bytes git names an entry by: a link's target, a file's own. */
-const bytesOf = (path: string): Buffer => (kindOf(path) === 'link' ? Buffer.from(readlinkSync(path)) : readFileSync(path));
+/** The bytes git names an entry by: a link's target, a file's own; null for anything else. */
+const bytesOf = (path: string): Buffer | null => (kindOf(path) === 'link' ? Buffer.from(readlinkSync(path)) : shortWritten(path));
 const blobOf = (bytes: Buffer, like: string): string => createHash(like.length === SHA256_HEX ? 'sha256' : 'sha1').update(`blob ${String(bytes.length)}\0`).update(bytes).digest('hex');
 
 /** Whether the checkout's entry is the say's own: the base's blob, or — where the base has none — your checkout's copy. */
 const ownSay = (w: Worktree, rel: string, kept: Kept | undefined): boolean => {
   const here = attempt(() => bytesOf(join(w.path, rel)));
-  if (!here.ok) return false;
+  if (!here.ok || here.value === null) return false;
   if (kept !== undefined) return blobOf(here.value, kept.blob) === kept.blob;
   const yours = attempt(() => (kindOf(join(w.repo, rel)) === 'file' ? readFileSync(join(w.repo, rel)) : null));
   return yours.ok && yours.value?.equals(here.value) === true;

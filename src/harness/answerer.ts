@@ -1,6 +1,5 @@
-// Where nobody is asked, a worker's question gets one safe line at once, so a path that raises no card never hangs:
-// take the option that still finishes the task with the least that cannot be undone. The chat, which knows the request,
-// then answers it on top (`front-follow.ts ANSWERS`).
+// Where nobody is asked and the chat has no answer, a worker's question gets one safe line, so a path that raises no card
+// never hangs: take the option that still finishes the task with the least that cannot be undone.
 import { WORKER } from '../core/budgets.js';
 import { log } from '../core/log.js';
 import type { EventBus, Stamped } from '../core/events.js';

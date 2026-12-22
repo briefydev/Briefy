@@ -6,10 +6,11 @@
 // So this takes only the case it is right for: every conflicted path is a text doc, and every conflict in it is two
 // insertions at one place — the diff3 base empty, nothing changed or deleted on either side. Then the landed side's
 // lines come first and the task's after them, a line both added kept once. Anything else conflicts as before.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { firstFrom } from '../core/ahead.js';
-import { attempt, type Result } from '../core/result.js';
+import type { Result } from '../core/result.js';
+import { shortWritten } from '../workers/jail-written.js';
 import { isTextFile } from './shape.js';
 
 type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
@@ -82,8 +83,8 @@ export const settleDocs = async (git: Git, repo: string): Promise<boolean> => {
   const settled: (readonly [string, string])[] = [];
   for (const file of files) {
     const shown = await git(repo, ['checkout', '--conflict=diff3', '--', file]);
-    const text = shown.ok ? attempt(() => readFileSync(join(repo, file), 'utf8')) : null;
-    const both = text?.ok === true ? bothInsertions(text.value) : null;
+    const text = shown.ok ? shortWritten(join(repo, file)) : null;
+    const both = text === null ? null : bothInsertions(String(text));
     if (both === null) return false;
     settled.push([file, both]);
   }

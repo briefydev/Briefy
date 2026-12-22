@@ -3,7 +3,7 @@ import { relative } from 'node:path';
 import type { z } from 'zod';
 import { inside } from '../core/files.js';
 import type { Result } from '../core/result.js';
-import type { Fault } from '../core/fault.js';
+import type { Cause, Fault } from '../core/fault.js';
 import type { JsonSchema } from '../core/schema.js';
 import type { Jail } from '../workers/jail.js';
 
@@ -147,7 +147,7 @@ export type Finish = 'stop' | 'length' | 'tool' | 'unknown';
  *  its answer, the model's window, and the model that served it — null where the vendor does not say. A `done`'s
  *  usage is the whole turn's, summed over its requests, so it is no context at all; the bar's gauge reads this, never
  *  a default (the owner, 2026-09-24: "check if all data are real and being fetched as per providers"). */
-export type Reading = { readonly context: number; readonly window: number | null; readonly model: string | null };
+export type Reading = { readonly context: number; readonly window: number | null; /** The model the vendor said served it; null where it named none. */ readonly model: string | null; /** What it was asked to run on, where the path knows better than the request. */ readonly asked?: string };
 
 type UsageObservation = { readonly usage: Usage | null; readonly completeness: 'partial' | 'complete' | 'unknown'; readonly terminal?: boolean; readonly coverage?: 'single-observed-fetch'; readonly incompleteReason?: string; /** How often its SDK sent the request again, where every fetch was one try of it (`fetch-observation.ts`). */ readonly retries?: number };
 export type StreamEvent = (
@@ -158,7 +158,7 @@ export type StreamEvent = (
   /** The vendor's request failed and it is trying again by itself (`retry.ts`) — news, never the turn's end.
    *  `attempt`/`of`: its own count, null where it waits for the network with no count; `inMs`: its wait, where said;
    *  `why`: the vendor's own words, where `reason` sums them up in one. */
-  | { readonly type: 'retry'; readonly attempt: number | null; readonly of: number | null; readonly inMs: number | null; readonly reason: string }
+  | { readonly type: 'retry'; readonly attempt: number | null; readonly of: number | null; readonly inMs: number | null; readonly reason: string; readonly cause?: Cause }
   /** What the model says it is doing, which is not its answer (task row 81): a preamble its vendor marks as one ("I'll
    *  check the board first"). The status row's words, never the reply's. */
   | { readonly type: 'doing'; readonly text: string }
@@ -181,8 +181,9 @@ export type StreamEvent = (
   | { readonly type: 'unmodeled'; readonly kind: string; readonly text: string }
   /** `fault`: what failed, why and what to do now, where the code that caught it knows (`core/fault.ts`). `dropped`: the
    *  connection failed with no answer from the API at all, so the same request may well go through again. `status`: the
-   *  HTTP status the API answered with, where its SDK or CLI gives one. */
-  | { readonly type: 'error'; readonly message: string; readonly fault?: Fault; readonly dropped?: true; readonly status?: number }
+   *  HTTP status the API answered with, where its SDK or CLI gives one. `cause`: what ended the call, where the vendor
+   *  says it as data. */
+  | { readonly type: 'error'; readonly message: string; readonly fault?: Fault; readonly cause?: Cause; readonly dropped?: true; readonly status?: number }
 ) & { readonly usageObservation?: UsageObservation };
 
 /** dispatch: the harness runs tools between rounds · managed: the vendor loop runs them and we only observe · none. */
@@ -265,6 +266,12 @@ export type ModelTotals = Readonly<Record<string, {
   readonly inputTokens: number; readonly outputTokens: number;
   readonly cacheReadInputTokens: number; readonly cacheCreationInputTokens: number;
 }>>;
+
+/** What a turn that failed is known to have used: no count at all is unknown, never zero. */
+export const failedUsage = (usage: Usage): UsageObservation => {
+  const unknown = usage.input === 0 && usage.output === 0 && usage.cacheRead === 0 && usage.cacheWrite === 0;
+  return { usage: unknown ? null : usage, completeness: unknown ? 'unknown' : 'partial', terminal: true };
+};
 
 /** One reading for the installed driver and worker: difference each model, including a /clear reset, once. */
 export const modelUsageDelta = (now: ModelTotals, previous: ModelTotals): Parameters<typeof vendorUsage>[0] => {

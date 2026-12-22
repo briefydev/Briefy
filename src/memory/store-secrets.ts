@@ -6,8 +6,8 @@
 // A store with no file beside it — `:memory:`, a test's — seals under a key it made for itself and forgets.
 // A door's token — Linear's key, Slack's two (plan step 2c) — is sealed the same way, under the same key, in a table
 // of its own: the planner reads which sites have a login, and a door is not a site anyone signs in to.
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { attempt, type Result } from '../core/result.js';
 import { OWNER_ONLY } from '../core/paths.js';
@@ -42,13 +42,17 @@ export const SECRETS_V26: readonly string[] = ['CREATE TABLE IF NOT EXISTS secre
 /** v33 (plan step 2c): a door's token, sealed. */
 export const DOORS_V33: readonly string[] = ['CREATE TABLE IF NOT EXISTS doors (name TEXT PRIMARY KEY, at INTEGER NOT NULL, token BLOB NOT NULL)'];
 
-/** The key beside the store: read when it is there, made — and kept for the owner alone — when it is not. */
+/** The key beside the store: read when it is there, made — and kept for the owner alone — when it is not. Named only once
+ *  it is whole: half a key would open nothing sealed under it, at every start after. */
 const keyAt = (file: string | null): Buffer => {
   if (file === null) return randomBytes(KEY_BYTES);
-  if (existsSync(file)) return readFileSync(file);
-  const key = randomBytes(KEY_BYTES);
+  const kept = attempt(() => readFileSync(file));
+  if (kept.ok) return kept.value;
+  if (!('code' in kept.error) || kept.error.code !== 'ENOENT') throw kept.error;
+  const key = randomBytes(KEY_BYTES), made = `${file}.${randomUUID()}.new`;
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, key, { mode: OWNER_ONLY });
+  writeFileSync(made, key, { mode: OWNER_ONLY, flag: 'wx', flush: true });
+  renameSync(made, file);
   return key;
 };
 

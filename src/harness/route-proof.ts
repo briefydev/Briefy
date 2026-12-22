@@ -130,7 +130,7 @@ const checked = async (d: Deps, like: Leased, o: { readonly now: number; readonl
   try {
     const probe: Probe = { cwd: lease.worktree.path, forbidden, outside: outsideOf(lease, o.now), send: (input) => lease.worker.send(input), interrupt: () => lease.worker.interrupt(), cut: o.cut };
     const found = await checkControls(probe, d.times);
-    for (const ev of found.usage) d.store.addUsage({ taskId, workerId: lease.worker.id, path: 'worker', role: 'proof', ...ev.usage, ...(ev.sourceKey === undefined ? {} : { sourceKey: ev.sourceKey }), ...(ev.settlement === undefined ? {} : { settlement: ev.settlement }), costUsd: ev.costUsd, model: ev.model ?? '' });
+    for (const ev of found.usage) d.store.addUsage({ taskId, workerId: lease.worker.id, path: 'worker', role: 'proof', ...ev.usage, ...(ev.sourceKey === undefined ? {} : { sourceKey: ev.sourceKey }), ...(ev.settlement === undefined ? {} : { settlement: ev.settlement }), costUsd: ev.costUsd, model: ev.model ?? '', askedModel: lease.model });
     return { outcome: found.outcome, why: found.why, ran: true };
   } catch (e) {
     return NOT_STARTED(e instanceof Error ? e.message : String(e));

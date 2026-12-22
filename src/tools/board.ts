@@ -3,6 +3,7 @@
 // files and memory, and the board lived in the sidebar. This is the board as data — every task, its state, its
 // stage, what it cost, which branch holds it, and every goal — read straight off the store the sidebar reads.
 import { z } from 'zod';
+import { MENU_COMMANDS } from '../core/commands.js';
 import { taskWord } from '../core/words.js';
 import type { GoalRow, Store, TaskRow } from '../memory/store.js';
 import { DONE_STATES, TERMINAL } from '../harness/landing.js';
@@ -90,6 +91,9 @@ export const liveText = (store: Pick<Store, 'tasks' | 'goals' | 'events'>): stri
   ].join('\n');
 };
 
+/** Said so an answer to "what now?" names commands that exist. */
+const TYPED = `every command the user can type: ${MENU_COMMANDS.map((c) => c.name).join(' ')}`;
+
 export const board = defineTool({
   name: 'board',
   description:
@@ -100,6 +104,6 @@ export const board = defineTool({
   // The model, the dial, the limits and the spend are `/status details`' own words: said here when asked, not on every line.
   handler: async (input, ctx) => {
     const now = await ctx.command('/status details');
-    return toolOk([boardText(ctx.store, { all: input.all }), now.ok ? now.value : now.error].join('\n\n'));
+    return toolOk([boardText(ctx.store, { all: input.all }), now.ok ? now.value : now.error, TYPED].join('\n\n'));
   },
 });

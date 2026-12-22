@@ -1,12 +1,13 @@
 // **A task that lost the network waits for it, then carries on by itself** (the owner, 2026-09-25: "it should work
-// automatically when internet is back"). A leg that ended on a network error (`workers/reach.ts offline`) is not the
+// automatically when internet is back"). A leg that met no answer from its vendor (`core/fault.ts Cause`) is not the
 // worker's failure: the row says the task is offline and since when, the vendor's API is asked every few seconds,
 // and when it answers the same session is told to carry on — the goal never closes on it and nobody types `/resume`.
 // Nothing is asked while the network works: this runs only after a leg that already failed on one.
 import { stopWords } from '../core/words.js';
 import { err, type Result } from '../core/result.js';
 import { sleep } from '../core/time.js';
-import { offline, reachable } from '../workers/reach.js';
+import type { Cause } from '../core/fault.js';
+import { reachable } from '../workers/reach.js';
 import { waiting, type TaskRunnerOptions } from './legs.js';
 
 export const BACK_ONLINE = 'The network dropped in the middle of your turn and is back now. Carry on from where you were — the work in this checkout is as you left it.';
@@ -49,8 +50,8 @@ const waitedOut = async (o: TaskRunnerOptions, p: Riding, killed: () => string |
 
 /** Waited out: the same session carries on; stopped while it waited: the kill; not the network (null): the leg's
  *  failure stands. */
-export const rideOut = async <P extends Riding>(o: TaskRunnerOptions, p: P, x: { readonly error: string | null; readonly killed: () => string | undefined }): Promise<Ridden<P> | null> => {
-  if (x.error === null || !offline(x.error)) return null;
+export const rideOut = async <P extends Riding>(o: TaskRunnerOptions, p: P, x: { readonly cause: Cause | undefined; readonly killed: () => string | undefined }): Promise<Ridden<P> | null> => {
+  if (x.cause?.kind !== 'offline') return null;
   const down = await waitedOut(o, p, x.killed);
   if (typeof down === 'string') return { outcome: err(stopWords(down, `killed by you: ${down}`)) };
   const key = `${o.repo}#${p.taskId}`;

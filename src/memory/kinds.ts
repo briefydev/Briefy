@@ -46,7 +46,7 @@ export const DECISION_SHAPE = '<X> over <Y> because <Z> on <metric>, <N> runs (<
 export const ONE_FACT = 'a memory is one fact, not a file; keep the file in the repo and remember where it is';
 
 /** Read from the first space of a run only: tried from inside a run of spaces it cost the square of the run. */
-const WHY = /(?<!\s)\s+(?:because|since|so that)\s+/iu;
+const WHY = /(?<!\s)\s+because\s+/iu;
 
 /** "use X because Y" → decision "use X", why "Y"; a text with no because keeps its why empty. */
 export const splitWhy = (text: string): { readonly text: string; readonly why: string } => {

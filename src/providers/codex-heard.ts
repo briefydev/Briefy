@@ -5,7 +5,9 @@
 // the answer ("I’ll check the board’s current items.The board has one running task"). A message the server does not
 // mark is an answer, as every message was before.
 import { isObject } from '../core/schema.js';
-import { spentPlanIn } from './keys.js';
+import { withCause, type Cause } from '../core/fault.js';
+import { spentOn } from './keys.js';
+import { causedBy, codexCause, codexCut, codexUnclassed } from './cause.js';
 import { codexRetry } from './retry.js';
 import { failedEvent } from './stream.js';
 import { EMPTY_USAGE, type Reading, type StreamEvent, type Usage } from './types.js';
@@ -28,16 +30,21 @@ export type Heard = {
   /** Whether the reply has words yet: a second answer in one turn opens a paragraph of its own. */
   readonly answered: boolean;
   readonly usage: ThreadUsage | null;
+  /** What the server's last try failed on, until the turn moves again. */
+  readonly trying?: Cause | undefined;
+  /** The model the server said it moved the turn to (`model/rerouted`), the one notice that names what served it: a
+   *  thread's own `model` is its setting, never what one turn ran on. */
+  readonly served: string | null;
   /** The turn's own line has come back as its first message: every later one is a line steered in. */
   readonly asked: boolean;
   /** Each reasoning item open now: its summary part so far and the heading it last said (`thinkingStep`). */
   readonly thoughts?: Readonly<Record<string, { readonly part: number; readonly text: string; readonly subject: string }>>;
 };
-export const HEARD_NOTHING: Heard = { phases: {}, said: {}, answered: false, usage: null, asked: false };
+export const HEARD_NOTHING: Heard = { phases: {}, said: {}, answered: false, usage: null, served: null, asked: false };
 
-/** What the turn is: its id, the model the thread answers on, and the thread's usage before it — null where nobody
+/** What the turn is: its id, the model it was asked to run on, and the thread's usage before it — null where nobody
  *  knows (a thread taken up again after its process went), so the turn is priced by its own last request. */
-export type TurnOf = { readonly turnId: string; readonly model: string | null; readonly before: Breakdown | null };
+export type TurnOf = { readonly turnId: string; readonly asked: string | null; readonly before: Breakdown | null; /** The CLI whose shared plan the turn runs on, where it runs on one (`plan-limits.ts planSpent`). */ readonly plan?: string };
 type Step = { readonly heard: Heard; readonly out: readonly StreamEvent[]; readonly ended: boolean };
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -67,7 +74,7 @@ export const minus = (a: Breakdown, b: Breakdown): Breakdown => ({
 /** The turn's end: what it cost (the thread's sum since the turn began) and what its last request held. */
 export const codexTurnUsage = (h: Heard, t: TurnOf): Extract<StreamEvent, { type: 'done' }> => {
   const u = h.usage;
-  const reading: Reading | null = u === null ? null : { context: u.last.inputTokens + u.last.outputTokens, window: u.window, model: t.model };
+  const reading: Reading | null = u === null ? null : { context: u.last.inputTokens + u.last.outputTokens, window: u.window, model: h.served, ...(t.asked === null ? {} : { asked: t.asked }) };
   const usage = u === null ? { ...EMPTY_USAGE, ...unknownCache } : asUsage(t.before === null ? u.last : minus(u.total, t.before));
   return { type: 'done', usage, ...(u === null ? { usageKnown: false as const } : {}), finish: 'unknown', providerTtftMs: null, ...(reading === null ? {} : { reading }) };
 };
@@ -115,25 +122,38 @@ const itemStep = (n: Notice, h: Heard): Step => {
   return full.length > prior.length && full.startsWith(prior) ? spoke(phased, id, full.slice(prior.length)) : nothing(phased);
 };
 
-/** The turn's end, as the server says it: done, stopped, or failed in its own words. */
+/** The turn's end, as the server says it: done, stopped, or failed in its own words. One Codex does not class ended on
+ *  what its last try met. */
 const endStep = (n: Notice, h: Heard, t: TurnOf): Step => {
   const turn = n.params['turn'];
   if (!isObject(turn) || turn['id'] !== t.turnId) return nothing(h);
   const status = text(turn['status']);
   if (status === 'completed') return ending(h, codexTurnUsage(h, t));
   if (status === 'interrupted') return ending(h, { type: 'error', message: 'interrupted' });
-  const why = isObject(turn['error']) ? text(turn['error']['message']) : '';
-  return ending(h, failedEvent(why === '' ? `the turn ${status}` : why));
+  return ending(h, failedEnd(isObject(turn['error']) ? turn['error'] : {}, `the turn ${status}`, h, t));
+};
+const failedEnd = (error: Readonly<Record<string, unknown>>, ended: string, h: Heard, t: TurnOf): StreamEvent => {
+  const why = text(error['message']), info = error['codexErrorInfo'];
+  const cause = codexCause(info) ?? (codexUnclassed(info) ? h.trying : undefined);
+  return (codexCut(info) ? spentEnd(t, why) : null) ?? { ...failedEvent(why === '' ? ended : why), ...causedBy(cause) };
+};
+/** Codex has no word for a shared plan whose usage is spent: it says a cut stream. The daemon's forwarder heard the code
+ *  itself (`workers/openai-usage.ts`), so while that holds, a turn on the plan fails for it. */
+const spentEnd = (t: TurnOf, message: string): StreamEvent | null => {
+  const spent = spentOn(t.plan);
+  return spent === null ? null : { type: 'error', message, ...spent };
 };
 
 /** A try the server makes again by itself is news; one it gives up on, the turn's own end says. A plan whose usage is
  *  spent ends the turn at once (S206): another try is refused the same way, and the thread stops making them. */
-const retryStep = (n: Notice, h: Heard): Step => {
+const retryStep = (n: Notice, h: Heard, t: TurnOf): Step => {
   if (n.params['willRetry'] !== true) return nothing(h);
   const error = isObject(n.params['error']) ? n.params['error'] : {};
   const said = text(error['message']);
-  if (spentPlanIn(said) !== undefined) return ending(h, failedEvent(said));
-  return { heard: h, out: [codexRetry(said, text(error['additionalDetails'])) ?? { type: 'retry', attempt: null, of: null, inMs: null, reason: said }], ended: false };
+  const details = text(error['additionalDetails']), spent = spentEnd(t, details === '' ? said : details);
+  if (spent !== null) return ending(h, spent);
+  const trying = codexCause(error['codexErrorInfo']), retry = codexRetry(said, details) ?? { type: 'retry' as const, attempt: null, of: null, inMs: null, reason: said };
+  return { heard: { ...h, trying }, out: [{ ...retry, ...withCause(trying) }], ended: false };
 };
 
 /** An item begun: a line of the person's, a stretch of thought, or a message of the model's. */
@@ -186,6 +206,7 @@ const STEPS: Readonly<Record<string, (n: Notice, h: Heard, t: TurnOf) => Step>> 
     const heard = { ...h, usage: usageOf(n.params['tokenUsage']) ?? h.usage };
     return { heard, ended: false, out: [partialUsage(codexTurnUsage(heard, t))] };
   },
+  'model/rerouted': (n, h, t) => nothing(n.params['turnId'] === t.turnId ? { ...h, served: text(n.params['toModel']) || h.served } : h),
   error: retryStep,
   'turn/completed': endStep,
   [GONE]: (n, h) => ending(h, { type: 'error', message: text(n.params['reason']) }),
@@ -193,4 +214,7 @@ const STEPS: Readonly<Record<string, (n: Notice, h: Heard, t: TurnOf) => Step>> 
 };
 
 /** One notification about the thread, read: what it changes of the turn, what it says, and whether the turn is over. */
-export const heardOf = (n: Notice, h: Heard, t: TurnOf): Step => (STEPS[n.method] ?? ((_n, was) => nothing(was)))(n, h, t);
+export const heardOf = (n: Notice, h: Heard, t: TurnOf): Step => {
+  const was = h.trying !== undefined && n.method.startsWith('item/') ? { ...h, trying: undefined } : h;
+  return (STEPS[n.method] ?? ((_n, same) => nothing(same)))(n, was, t);
+};

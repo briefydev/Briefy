@@ -23,7 +23,7 @@ import { KILL } from '../core/budgets.js';
 describe('what a light worker may not take', () => {
   it('refuses anything reaching past this machine, because its jail has no network', () => {
     expect(needsOutward('open http://localhost:3000 and check the header', 'implement')).toBe(true);
-    expect(needsOutward('npm install zod and use it in src/a.ts', 'implement')).toBe(true);
+    expect(needsOutward('fix the download button and the deploy docs', 'implement')).toBe(false);
     expect(needsOutward('report what the page says', 'browse')).toBe(true);
     expect(needsOutward('rename the export in src/a.ts', 'implement')).toBe(false);
   });

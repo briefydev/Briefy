@@ -78,6 +78,17 @@ describe('forgetting tasks', () => {
     store.close();
   });
 
+  it('leaves no asked model for the next call booked under a freed number', () => {
+    const store = opened();
+    const call = { workerId: 'w', path: 'worker', role: 'worker', input: 1, output: 1, cacheRead: 0, cacheWrite: 0, costUsd: 0 } as const;
+    const demo = store.ensureTask('demo', 'a task', 'implement'), mine = store.ensureTask('mine', 'a task', 'implement');
+    store.addUsage({ ...call, taskId: 'demo', askedModel: 'gpt-x' });
+    expect([demo.ok, mine.ok, kept(store.usage({ taskId: 'demo' }))[0]?.askedModel, store.forgetTasks(['demo']).ok]).toEqual([true, true, 'gpt-x', true]);
+    store.addUsage({ ...call, taskId: 'mine' });
+    expect(kept(store.usage({ taskId: 'mine' })).map((u) => u.askedModel)).toEqual([undefined]);
+    store.close();
+  });
+
   // The first-time walk (2026-11-28): the tour's task was #18, its rows were forgotten when the tour ended, and the next
   // agent opened was #18 as well — one number, two tasks, both shown to the person.
   it('never hands a forgotten id out again, nor one a named filing took', () => {

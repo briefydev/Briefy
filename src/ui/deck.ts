@@ -72,7 +72,7 @@ const rowItems = (rows: readonly DeckRow[], context = rows): readonly DeckItem[]
   // Older callers have no projected titles. Give the same resolver all their rows, so helper work can
   // still name its subject; current sessions already project titles with the complete naming context.
   const titles: Titles = {
-    tasks: Object.fromEntries(context.map((r) => [r.taskId, { brief: r.brief, name: r.title ?? '', reviewOf: null, goal: r.goalId ?? '' }])),
+    tasks: Object.fromEntries(context.map((r) => [r.taskId, { brief: r.brief, name: r.title ?? '', reviewOf: null, goal: r.goalId ?? '', mode: '' }])),
     goals: undefined,
   };
   return rows.map((r) => ({

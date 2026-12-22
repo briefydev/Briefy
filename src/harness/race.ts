@@ -16,11 +16,12 @@ import { fixesOf } from './review.js';
 import { REVIEW_FEEDBACK } from './kept-session.js';
 import type { EventBus, Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
-import { briefLine, compileIntent, RACE_LINE as MARK } from '../core/intent.js';
+import { briefLine, compileIntent } from '../core/intent.js';
 import type { TaskControls } from '../tools/types.js';
 import type { Profile } from './modes.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { fileChild, fileUnder } from './accounting-parent.js';
+import { filedAs } from '../memory/work-origin.js';
 import { looksOf, pickCard } from './kept-shown.js';
 
 const MIN_ATTEMPTS = 2;
@@ -58,16 +59,16 @@ export const startRace = async (d: Racing, line: string): Promise<Result<string,
   const intent = compileIntent(line.trim());
   const filed: string[] = [];
   let first: string | undefined;
-  adapters.forEach((adapter, i) => {
-    const brief = `${briefLine(intent)}\nRace ${id} · attempt ${String(i + 1)} of ${String(adapters.length)} · ${adapter}`;
-    const task = attemptFiled(d, () => d.store.addTaskFrom({ kind: 'race', ref: id }, brief, intent.mode), first);
-    if (!task.ok) return;
+  const brief = briefLine(intent);
+  for (const adapter of adapters) {
+    const task = attemptFiled(d, () => d.store.addTaskFrom({ kind: 'race', ref: id, facts: { attempts: adapters.length, by: adapter } }, brief, intent.mode), first);
+    if (!task.ok) continue;
     first ??= task.value;
     d.tasks.pin(task.value, adapter);
-    d.bus.emit({ type: 'task.created', taskId: task.value, brief, compiled: null });
+    d.bus.emit({ type: 'task.created', taskId: task.value, brief, compiled: null, ...filedAs(taskIn(d.store, task.value)) });
     d.tasks.start(task.value, brief, intent.mode);
     filed.push(`#${task.value} on ${adapter}`);
-  });
+  }
   return ok(`race ${id}: ${filed.join(' · ')} — the best by evidence goes out, the rest are told why they lost; where each makes a result to look at, you pick`);
 };
 
@@ -115,7 +116,7 @@ export const createRaces = (d: { readonly store: Store; readonly bus: EventBus; 
   const sentBack = (r: TaskRow): boolean => r.lastAction.startsWith(`${REVIEW_FEEDBACK} pending`);
   /** Every attempt ended, each done one read, none sent back to its session, and no fix of one still running. */
   const settledIn = (attempts: readonly TaskRow[]): boolean => {
-    const expected = Number(MARK.exec(attempts[0]?.brief ?? '')?.[3] ?? '0');
+    const expected = attempts[0]?.origin?.facts?.attempts ?? 0;
     const one = (r: TaskRow): boolean => WORK_OVER.has(r.state) && !sentBack(r) && (r.state !== 'done' || blocking.has(r.id)) && fixesOf(d.store, r.id).every((f) => WORK_OVER.has(f.state));
     return attempts.length === expected && attempts.every(one);
   };
@@ -130,8 +131,8 @@ export const createRaces = (d: { readonly store: Store; readonly bus: EventBus; 
    *  says the card went up, `picked` is the attempt you named — '' where you named none, and the evidence stands.
    *  Never on full-auto, which asks nobody: there the evidence decides, as it always has. */
   const yours = async (race: string, done: readonly Standing[]): Promise<{ readonly asked: boolean; readonly picked: string }> => {
-    // Who made each is the worker model its attempt is pinned to, as the race's own mark on its brief says it.
-    const each = done.map((s) => ({ taskId: s.row.id, by: MARK.exec(s.row.brief)?.[4] ?? 'a worker', looks: looksOf(d.store, s.row.id), note: `${String(s.blocking)} must-fix left` }));
+    // Who made each is the worker its attempt was filed for.
+    const each = done.map((s) => ({ taskId: s.row.id, by: s.row.origin?.facts?.by ?? 'a worker', looks: looksOf(d.store, s.row.id), note: `${String(s.blocking)} must-fix left` }));
     if (d.pick === undefined || d.profile?.() === 'full-auto' || each.length < MIN_ATTEMPTS || each.some((one) => one.looks.length === 0)) return { asked: false, picked: '' };
     const card = pickCard(race, each);
     return { asked: true, picked: card.picked(await d.pick(card.text, card.options).catch(() => '')) ?? '' };

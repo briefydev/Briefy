@@ -18,11 +18,12 @@ import { moreToCome, overAt, steeredIn, steersInto, type Steered } from './claud
 import { spokenWords } from './claude-unasked.js';
 import { writingStep, type Writing } from './calling.js';
 import { userBlocks } from './anthropic.js';
+import { causedBy, claudeCause, claudeHeard, type ClaudeHeard } from './cause.js';
 import { claudeRetry } from './retry.js';
 import { failedEvent } from './stream.js';
 import { planHeard, planLimitOf } from './plan-limits.js';
 import { plainIn, working } from './claude-plain.js';
-import { fixedToolsRefusal, lastUserContent, lastUserImages, modelUsageDelta, vendorUsage, type ModelTotals, type ChatRequest, type Dispatch, type Effort, type ManagedTool, type Provider, type StreamEvent } from './types.js';
+import { failedUsage, fixedToolsRefusal, lastUserContent, lastUserImages, modelUsageDelta, vendorUsage, type ModelTotals, type ChatRequest, type Dispatch, type Effort, type ManagedTool, type Provider, type StreamEvent, type Usage } from './types.js';
 
 export type SessionOptions = {
   readonly model: string;
@@ -81,7 +82,7 @@ const mcpTools = (opts: SessionOptions, { createSdkMcpServer, tool }: typeof imp
 type Last = { readonly context: number; readonly model: string };
 /** The thinking block open now, by its place in the message, and the CLI's estimate of it so far. */
 export type Thought = { readonly index: number; readonly tokens: number };
-type Seen = { readonly sawDelta: boolean; readonly last: Last | null; readonly thought: Thought | null; /** The call the model is writing (task row 100). */ readonly writing: Writing | null; /** A text block opened after words were said: its first word starts a paragraph. */ readonly apart?: boolean };
+type Seen = { readonly heard: ClaudeHeard; readonly sawDelta: boolean; readonly last: Last | null; readonly thought: Thought | null; /** The call the model is writing (task row 100). */ readonly writing: Writing | null; /** A text block opened after words were said: its first word starts a paragraph. */ readonly apart?: boolean };
 
 /** **A text block opened after words were already said** — the model's answer after a call, in the next message — is a
  *  paragraph of its own: each block's words ran straight on from the last (the first-time walk, 2026-11-28: "…and I will
@@ -108,21 +109,16 @@ export const windowOf = (m: { readonly modelUsage: Readonly<Record<string, { rea
 const lastOf = (m: SDKMessage, last: Last | null): Last | null =>
   m.type === 'assistant' && m.parent_tool_use_id === null ? { context: contextOf(m.message.usage) + m.message.usage.output_tokens, model: m.message.model } : last;
 
-const failedUsage = (m: Extract<SDKMessage, { type: 'result' }>, totals?: ModelTotals): NonNullable<StreamEvent['usageObservation']> => {
-  const usage = vendorUsage(totals === undefined ? m.usage : modelUsageDelta(m.modelUsage, totals)).usage;
-  const unknown = usage.input === 0 && usage.output === 0 && usage.cacheRead === 0 && usage.cacheWrite === 0;
-  return { usage: unknown ? null : usage, completeness: unknown ? 'unknown' : 'partial', terminal: true };
-};
-
-const fromResult = (m: Extract<SDKMessage, { type: 'result' }>, last: Last | null, totals?: ModelTotals): StreamEvent => {
-  if (m.subtype !== 'success') return { ...failedEvent(`${m.subtype}: ${m.errors.join('; ')}`), usageObservation: failedUsage(m, totals) };
-  if (m.is_error) return { ...failedEvent(m.result, { status: m.api_error_status }), usageObservation: failedUsage(m, totals) };
+const usageOf = (m: Extract<SDKMessage, { type: 'result' }>, totals?: ModelTotals): Usage => vendorUsage(totals === undefined ? m.usage : modelUsageDelta(m.modelUsage, totals)).usage;
+const fromResult = (m: Extract<SDKMessage, { type: 'result' }>, { last, heard }: Pick<Seen, 'last' | 'heard'>, totals?: ModelTotals): StreamEvent => {
+  if (m.subtype !== 'success') return { ...failedEvent(`${m.subtype}: ${m.errors.join('; ')}`), ...causedBy(claudeCause(heard, null)), usageObservation: failedUsage(usageOf(m, totals)) };
+  if (m.is_error) return { ...failedEvent(m.result, { status: m.api_error_status }), ...causedBy(claudeCause(heard, m.api_error_status)), usageObservation: failedUsage(usageOf(m, totals)) };
   return {
     type: 'done',
     finish: m.stop_reason === 'max_tokens' ? 'length' : 'stop',
     providerTtftMs: m.ttft_ms ?? null,
     // Result usage covers the main loop only. The binary catalog includes subagents, cumulatively.
-    usage: vendorUsage(totals === undefined ? m.usage : modelUsageDelta(m.modelUsage, totals)).usage,
+    usage: usageOf(m, totals),
     ...(last === null ? {} : { reading: { context: last.context, window: windowOf(m, last.model), model: last.model } }),
   };
 };
@@ -169,12 +165,14 @@ const fromMessage = (m: SDKMessage, seen: Seen, totals?: ModelTotals): StreamEve
   if (text !== null) return [{ type: 'delta', text }];
   if (m.type === 'system' && m.subtype === 'api_retry') return [claudeRetry(m)];
   if (m.type !== 'result') return [];
-  const done = fromResult(m, seen.last, totals);
+  const done = fromResult(m, seen, totals);
   const fallback = resultText(m, totals);
   return !seen.sawDelta && fallback !== '' ? [{ type: 'delta', text: fallback }, done] : [done];
 };
 
 type Turn = {
+  /** The plan's window as it was last heard shut: the CLI says it on a change, not on every turn. */
+  window?: ClaudeHeard['shut'];
   /** The CLI's version, as its first message says it: what its plain output is counted under. */
   version?: string;
   readonly session: ClaudeQuery;
@@ -200,8 +198,6 @@ type Turn = {
   hear: ((line: string) => void) | null;
   /** What the whole harness hears in the stream: the answers to its own calls (`claude-own.ts`). */
   readonly heard: (m: SDKMessage) => void;
-  /** A turn starts (`claude-own.ts Harness.began`). */
-  readonly began: () => void;
   /** The folder the session works in: a call being written is named from it (`calling.ts`). */
   readonly cwd: string;
   /** Opt-in for the binary's cumulative model counters; the SDK branch retains its original result bytes. */
@@ -336,10 +332,9 @@ const counted = (out: StreamEvent, requests: ReadonlySet<string>): StreamEvent =
 
 async function* replies(t: Turn, req: ChatRequest, signal?: AbortSignal): AsyncGenerator<StreamEvent> {
   t.turns += 1;
-  t.began();
   t.steered.clear(); t.ended = false;
   t.inbox.push({ type: 'user', message: { role: 'user', content: userBlocks(lastUserContent(req.messages), lastUserImages(req.messages)) }, parent_tool_use_id: null, uuid: randomUUID() });
-  let seen: Seen = { sawDelta: false, last: null, thought: null, writing: null };
+  let seen: Seen = { heard: { shut: t.window }, sawDelta: false, last: null, thought: null, writing: null };
   // **The model requests of the turn**: one message id each (a message comes a block at a time). The result's `num_turns`
   // is not this: one request with one call read 3 there (CLI 2.1.335, 2026-12-03).
   const requests = new Set<string>();
@@ -348,7 +343,9 @@ async function* replies(t: Turn, req: ChatRequest, signal?: AbortSignal): AsyncG
     if (message === null) { yield error ?? { type: 'error', message: 'claude-session: no message' }; return; }
     noted(t, requests, message);
     const news = newsIn(message, { ...seen, last: lastOf(message, seen.last) }, t.cwd);
-    seen = { ...news.seen, ...(opensText(message) ? { apart: news.seen.sawDelta } : {}) };
+    const heard = claudeHeard(message, seen.heard);
+    t.window = heard.shut;
+    seen = { ...news.seen, heard, ...(opensText(message) ? { apart: news.seen.sawDelta } : {}) };
     yield* news.out;
     yield* plainIn(message, t);
     yield* steeredIn(t.steered, message);
@@ -389,7 +386,7 @@ export const claudeSessionProvider = (opts: SessionOptions, binary?: (inbox: Cha
   const shut = new AbortController();
   /** The CLI's id for this session, once a message said it: its temp folders go when it closes (`cli-temp.ts`). */
   const named: { id?: string } = {};
-  const t: Turn = { session, inbox, prefix: opts.prefix, tooled: opts.tools.length > 0 || opts.harness !== undefined, poisoned: false, ended: false, inflight: null, idle: Promise.resolve(), shut: shut.signal, turns: 0, steered: new Map(), hear: null, began: () => { opts.harness?.began?.(); }, heard: (m) => { if ('session_id' in m && typeof m.session_id === 'string') named.id = m.session_id; opts.harness?.heard(m); }, cwd: opts.cwd, ...(binary === undefined ? {} : { totals: {} }) };
+  const t: Turn = { session, inbox, prefix: opts.prefix, tooled: opts.tools.length > 0 || opts.harness !== undefined, poisoned: false, ended: false, inflight: null, idle: Promise.resolve(), shut: shut.signal, turns: 0, steered: new Map(), hear: null, heard: (m) => { if ('session_id' in m && typeof m.session_id === 'string') named.id = m.session_id; opts.harness?.heard(m); }, cwd: opts.cwd, ...(binary === undefined ? {} : { totals: {} }) };
   return {
     id: 'claude-session',
     toolMode: 'managed',

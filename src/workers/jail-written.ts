@@ -1,17 +1,17 @@
 // What the daemon does in a folder a jail writes: a worker's hook requests (`hooks.ts`), its browser asks
-// (`browser-asks.ts`). The jail's agent can leave anything there — a link where the folder or one above it stood, a
-// link, a pipe or a second name where a file goes, a file of any size. So every look, read and write here first finds
-// each folder down to it a folder of its own, opens what it reads never following a link, takes only a plain file with
-// one name, and reads no more than a bound. A folder found otherwise is not read or written at all, and the log says
-// so once. A worker's jail pins that folder and its home (`vendor-home.ts factsHeld`), so neither changes from inside
+// (`browser-asks.ts`), its report, the sessions and settings its CLI keeps in its home, the files of its checkout. The
+// jail's agent can leave anything there — a link where the folder or one above it stood, a link, a pipe or a second name
+// where a file goes, a file of any size. So every look, read and write here first finds each folder down to it a folder
+// of its own, opens what it reads never following a link, and takes only a plain file with one name; a channel's file
+// is read up to a bound. A folder found otherwise is not read or written at all, and a channel's says so once in the log. A worker's jail pins that folder and its home (`vendor-home.ts factsHeld`), so neither changes from inside
 // between a check here and its use.
 import { randomBytes } from 'node:crypto';
-import { constants, mkdirSync, renameSync, rmSync, type Stats } from 'node:fs';
-import { lstat, lutimes, open, opendir, rename, rm, type FileHandle } from 'node:fs/promises';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, type Dirent, type Stats } from 'node:fs';
+import { lstat, lutimes, open, opendir, readdir, rename, rm, type FileHandle } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { log } from '../core/log.js';
 import { paths } from '../core/paths.js';
-import { tryCatch, type Result } from '../core/result.js';
+import { attempt, tryCatch, type Result } from '../core/result.js';
 import { foldersDown, realFolders } from './jail-paths.js';
 
 /** The most one file here is read: a hook's request carries a tool call's whole input, and nothing larger is one. */
@@ -39,9 +39,98 @@ export const foldersMade = (dir: string): void => {
   else realFolders(vendor, dir);
 };
 
-/** The folders that decide where `dir` is: every one from `root` down — in a worker's home, its vendor root — and
- *  elsewhere `dir`. */
-const downTo = (dir: string, root: string | null): readonly string[] => (root === null ? [dir] : foldersDown(root, dir));
+/** Whether `path` lies in the folder every checkout is cut in. */
+const inCheckouts = (path: string): boolean => path.startsWith(`${paths.worktrees}${sep}`);
+
+/** The folders that decide where `dir` is: every one from `root` down — in a worker's home, its vendor root — in a
+ *  checkout every one below the folder they are cut in, elsewhere `dir`. */
+const downTo = (dir: string, root: string | null = vendorOf(dir)): readonly string[] => {
+  if (root !== null) return foldersDown(root, dir);
+  return inCheckouts(dir) ? foldersDown(paths.worktrees, dir).slice(1) : [dir];
+};
+
+/** Opened never following a link, and never waiting on a pipe's other end. */
+const READING = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+const NOT_PLAIN = 'is not a plain file with one name';
+/** Whether an open file is a plain one with one name, and still what its folder holds under that name. */
+const plain = (stat: Stats): boolean => stat.isFile() && stat.nlink === 1;
+const stillThere = (stat: Stats, there: Stats): boolean => there.ino === stat.ino && there.dev === stat.dev && there.nlink === stat.nlink;
+/** The same of a file by its path: one of yours, in neither a home nor a checkout, may have a second name. */
+const ownFile = (path: string, stat: Stats, there: Stats): boolean =>
+  stillThere(stat, there) && (plain(stat) || (stat.isFile() && vendorOf(path) === null && !inCheckouts(path)));
+const notOwn = (dir: string): Error => new Error(`${dir} is not a folder of its own`);
+const eachOwn = async (dir: string): Promise<void> => {
+  for (const folder of downTo(dir)) if (!(await lstat(folder)).isDirectory()) throw notOwn(folder);
+};
+const eachOwnSync = (dir: string): void => {
+  for (const folder of downTo(dir)) if (!lstatSync(folder).isDirectory()) throw notOwn(folder);
+};
+
+/** One file a worker can write, open for reading: for one too long to read whole, or followed as it grows. */
+export const openWritten = async (path: string): Promise<FileHandle> => {
+  await eachOwn(dirname(path));
+  const file = await open(path, READING);
+  const checked = await tryCatch(async () => {
+    const stat = await file.stat();
+    if (!ownFile(path, stat, await lstat(path))) throw new Error(`${path} ${NOT_PLAIN}`);
+    await eachOwn(dirname(path));
+  });
+  if (checked.ok) return file;
+  await file.close();
+  throw checked.error;
+};
+
+/** One read whole; it fails as a read does where the file is missing, and where it is not a plain file or longer than
+ *  `most`: only a CLI's own log is read at any length. */
+export const wholeWritten = async (path: string, most: number = WRITTEN_BYTES): Promise<Buffer> => {
+  const file = await openWritten(path);
+  try {
+    const { size } = await file.stat();
+    if (size > most) throw new Error(`${path} is ${String(size)} bytes, and no more than ${String(most)} is read`);
+    return await file.readFile();
+  } finally {
+    await file.close();
+  }
+};
+
+/** The last `most` bytes of one, for a caller that cannot wait; null where it is missing or not a plain file. */
+export const lastWritten = (path: string, most: number = WRITTEN_BYTES): Buffer | null => {
+  const read = attempt(() => {
+    eachOwnSync(dirname(path));
+    const fd = openSync(path, READING);
+    try {
+      const stat = fstatSync(fd);
+      if (!ownFile(path, stat, lstatSync(path))) throw new Error(`${path} ${NOT_PLAIN}`);
+      eachOwnSync(dirname(path));
+      const bytes = Buffer.alloc(Math.min(stat.size, most));
+      return bytes.subarray(0, readSync(fd, bytes, 0, bytes.length, stat.size - bytes.length));
+    } finally {
+      closeSync(fd);
+    }
+  });
+  return read.ok ? read.value : null;
+};
+
+/** One read whole, for a caller that cannot wait; null too where it is longer than is read. */
+export const shortWritten = (path: string): Buffer | null => {
+  const bytes = lastWritten(path, WRITTEN_BYTES + 1);
+  return bytes === null || bytes.length > WRITTEN_BYTES ? null : bytes;
+};
+
+/** The text of a short one, whole; null where it is missing, blank, not a plain file, or too long to be one. */
+export const writtenText = (path: string): string | null => {
+  const text = shortWritten(path)?.toString('utf8') ?? '';
+  return text.trim() === '' ? null : text;
+};
+
+/** The paths of the files under `dir`, a folder of a worker's home; none where it, or a folder above it, is no folder. */
+export const writtenUnder = async (dir: string): Promise<readonly string[]> => {
+  return filesOf(await tryCatch(async () => { await eachOwn(dir); return readdir(dir, { recursive: true, withFileTypes: true }); }));
+};
+export const writtenUnderSync = (dir: string): readonly string[] =>
+  filesOf(attempt(() => { eachOwnSync(dir); return readdirSync(dir, { recursive: true, withFileTypes: true }); }));
+const filesOf = (listed: Result<readonly Dirent[], Error>): readonly string[] =>
+  (listed.ok ? listed.value : []).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));
 
 /** A file here as it was read: its bytes, and what the open file said of itself. */
 type ReadWritten = { readonly bytes: Buffer; readonly stat: Stats };
@@ -63,9 +152,8 @@ export type JailWritten = {
   /** Its plain files `matches` names, oldest first; none while the folder is not one of its own. */
   readonly names: (matches: (name: string) => boolean) => Promise<readonly string[]>;
   readonly read: (name: string) => Promise<Result<ReadWritten, Error>>;
-  /** Written whole: to a new pending file, then renamed over the name. `answers`: the file this one answers, which goes
-   *  the moment this one lands. */
-  readonly write: (name: string, text: string | Uint8Array, answers?: string) => Promise<Result<void, Error>>;
+  /** Written whole: to a new pending file, then renamed over the name. */
+  readonly write: (name: string, text: string | Uint8Array) => Promise<Result<void, Error>>;
   readonly remove: (name: string) => Promise<void>;
   /** The file's times set to now; one that has gone is left gone. */
   readonly touch: (name: string) => Promise<void>;
@@ -77,8 +165,10 @@ export const jailWritten = (dir: string, root: string | null = vendorOf(dir)): J
   const at = (name: string): string => join(dir, name);
   /** Said once for as long as it stays so. */
   let said = false;
+  let last = '';
   const refused = (why: string): Error => {
-    log(`${dir} (a folder a jail writes) is left alone: ${why}`);
+    if (why !== last) log(`${dir} (a folder a jail writes) is left alone: ${why}`);
+    last = why;
     return new Error(why);
   };
   /** Whether every folder down to `dir` is a folder of its own now. A missing one is a folder not made or taken away. */
@@ -94,7 +184,7 @@ export const jailWritten = (dir: string, root: string | null = vendorOf(dir)): J
     return true;
   };
   const held = async (): Promise<void> => {
-    if (!(await own())) throw new Error(`${dir} is not a folder of its own`);
+    if (!(await own())) throw notOwn(dir);
   };
   const names: JailWritten['names'] = async (matches) => {
     const listed = await tryCatch(async () => {
@@ -112,22 +202,22 @@ export const jailWritten = (dir: string, root: string | null = vendorOf(dir)): J
   };
   const read: JailWritten['read'] = (name) => tryCatch(async () => {
     await held();
-    const file = await open(at(name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const file = await open(at(name), READING);
     try {
       const stat = await file.stat();
-      if (!stat.isFile() || stat.nlink !== 1) throw refused(`${name} is not a plain file with one name`);
+      if (!plain(stat)) throw refused(`${name} ${NOT_PLAIN}`);
       if (stat.size > WRITTEN_BYTES) throw refused(`${name} is ${String(stat.size)} bytes, and no more than ${String(WRITTEN_BYTES)} is read`);
       const bytes = await bytesOf(file, stat.size);
       // What was opened must be what the folder itself holds under that name once it is read.
       const there = await lstat(at(name));
       await held();
-      if (there.ino !== stat.ino || there.dev !== stat.dev || there.nlink !== 1) throw refused(`${name} was changed as it was read`);
+      if (!stillThere(stat, there)) throw refused(`${name} was changed as it was read`);
       return { bytes, stat };
     } finally {
       await file.close();
     }
   });
-  const write: JailWritten['write'] = (name, text, answers) => tryCatch(async () => {
+  const write: JailWritten['write'] = (name, text) => tryCatch(async () => {
     await held();
     const pending = pendingOf(at(name));
     const file = await open(pending, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW);
@@ -136,13 +226,7 @@ export const jailWritten = (dir: string, root: string | null = vendorOf(dir)): J
     } finally {
       await file.close();
     }
-    const placed = await tryCatch(async () => {
-      if (answers === undefined) return rename(pending, at(name));
-      // The two with no turn of the loop between: whoever waits on the answer reads its clock from the request, and
-      // must find neither the answer beside a request still standing nor the request gone with no answer.
-      renameSync(pending, at(name));
-      rmSync(at(answers), { force: true });
-    });
+    const placed = await tryCatch(() => rename(pending, at(name)));
     if (placed.ok) return;
     await rm(pending, { force: true });
     throw placed.error;
@@ -171,4 +255,11 @@ export const jailWritten = (dir: string, root: string | null = vendorOf(dir)): J
       return found.ok && found.value;
     },
   };
+};
+
+/** A one-line file of the daemon's in a folder a jail writes, rewritten as its value moves: the newest is the one left. */
+export const lineWritten = (path: string): ((text: string) => void) => {
+  const into = jailWritten(dirname(path)), name = basename(path);
+  let last: Promise<unknown> = Promise.resolve();
+  return (text) => { last = last.then(() => into.write(name, text)); };
 };

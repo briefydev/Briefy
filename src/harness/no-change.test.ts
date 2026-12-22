@@ -40,8 +40,9 @@ const fixesWhenSentBack: Work = async (cwd, round) => (round === 1 ? { summary: 
 const notesBeside: Work = async (cwd, round) => ({ summary: 'done: the sum test passes', changes: await committed(cwd, 'note.txt', `${String(round)}\n`) });
 
 /** `goal`: task 1 filed as the one part of a running goal. `work`: what its worker does; absent, it reports no change.
- *  `asked`: the judge's model's answer to whether the task asked for a check red before it began to pass; absent, no. */
-type Held = { readonly goal?: true; readonly work?: Work; readonly asked?: boolean };
+ *  `asked`: the judge's model's answer to whether the task asked for a check red before it began to pass; absent, no.
+ *  `mustPass`: the declared checks task 1 is filed to turn green. */
+type Held = { readonly goal?: true; readonly work?: Work; readonly asked?: boolean; readonly mustPass?: readonly string[] };
 
 /** Where `held` says so, task 1 filed first as the one part of a running goal of `line`. */
 const asGoalPart = (store: Pick<Store, 'addGoal' | 'updateGoal' | 'ensureTask' | 'updateTask'>, line: string, held: Held | undefined): void => {
@@ -66,6 +67,7 @@ const ranWith = async (line: string, held?: Held, repo?: Promise<string>): Promi
   b.bus.subscribe((e) => { if (e.type === 'question.asked') { cards.push(e.text); b.asker.answer(e.questionId, WITHDRAWN); } });
   if (b.runner === null) throw new Error('this boot has no runner');
   asGoalPart(b.store, line, held);
+  if (held?.mustPass !== undefined) b.store.addTaskFrom({ kind: 'delegated', ref: 't1' }, line, 'implement', { mustPass: held.mustPass });
   await b.runner.run('1', line, 'implement');
   const row = rowOf(b, '1');
   await b.stop();
@@ -156,5 +158,10 @@ describe('work that leaves a check red that was red before the task began', () =
     expect([out.state, out.sent.length, out.judged]).toEqual(['failed', 2, 1]);
     expect(out.summary).toContain('verifier: test failed — the same check refused it twice with the same output');
     expect(out.notes.filter((n) => n.includes('before this task began'))).toEqual(['test failed the same way before this task began, and the task asked for it to pass — the worker’s to answer']);
+  }, 60_000);
+
+  it('goes back, and ends failed on the check, where the task was filed to turn it green, and no judge is asked', async () => {
+    const out = await ranWith('make the sum test pass', { work: notesBeside, mustPass: ['test'] }, redRepo('filed'));
+    expect([out.state, out.sent.length, out.judged]).toEqual(['failed', 2, 0]);
   }, 60_000);
 });

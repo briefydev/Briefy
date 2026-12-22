@@ -24,8 +24,6 @@ const CONSTRAINT_PREFIX = 'Constraint: ';
 const DONE_PREFIX = 'Done when: ';
 /** The generated spec ends the task's own clauses; shared with its writer in harness/spec.ts. */
 export const SPEC_HEAD = 'Spec:';
-/** The line a raced attempt's brief ends with (`race.ts`): Briefy's own mark, never part of the task, clauses or not. */
-export const RACE_LINE = /^Race (r\d+) · attempt (\d+) of (\d+) · (\S+)$/mu;
 
 /** Markdown-style continuation framing: only marked lines belong to the preceding field. Escaping every
  *  continuation also protects reserved headings and literal markers without changing the words read back. */
@@ -100,7 +98,7 @@ export const parseBriefLine = (brief: string): Pick<Intent, 'task' | 'constraint
   // always task, so a task that itself begins "Constraint: " is still one task, not a constraint.
   const body: string[] = [];
   for (const line of rest) {
-    if (prefixOf(line) !== null || line === SPEC_HEAD || RACE_LINE.test(line)) break;
+    if (prefixOf(line) !== null || line === SPEC_HEAD) break;
     body.push(line);
   }
   const clauses = rest.slice(body.length);

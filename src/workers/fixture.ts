@@ -197,8 +197,8 @@ export const tempRepo = async (at = ''): Promise<string> => {
   execFileSync('git', ['-C', dir, 'init', '-q', '-b', 'main']);
   // The identity belongs to the repo, not to the machine: a runner with no global git config could not commit at
   // all, and a commit made *inside* the jail cannot read a global one anyway — $HOME is not the worker's (CI).
-  execFileSync('git', ['-C', dir, 'config', 'user.email', 't@t']);
-  execFileSync('git', ['-C', dir, 'config', 'user.name', 't']);
+  // And a commit leaves git's own upkeep running behind it, whose lock comes and goes under a test that reads the folder.
+  for (const [key, value] of [['user.email', 't@t'], ['user.name', 't'], ['maintenance.auto', 'false']] as const) execFileSync('git', ['-C', dir, 'config', key, value]);
   // A test repo says out loud that it has no checks (M11.3), so what gates it is what the test wrote, and every fixture
   // that has checks to run overwrites this with its own declaration (`fixtureRepo`).
   await writeFile(join(dir, '.briefy.json'), '{"checks":[]}\n');

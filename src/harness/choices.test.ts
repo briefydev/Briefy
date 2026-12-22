@@ -6,7 +6,6 @@ import { resolve, join } from 'node:path';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 import * as configFile from '../core/config.js';
 import { carriedFrom, chatChoice, choices, liveConfig, roleChooser, roleSaid, roleWord, type ConfigPatch } from './choices.js';
-import { isFixLine, fixLineOf } from './fix-line.js';
 import { workerModelOf } from './worker-model.js';
 import { roleRows, roleRunsSaid, type RoleInput, type RoleRow } from './roles.js';
 import { ADAPTER_IDS, familyOfAdapter, identityOf, rowOfWorker, workerOfFront } from '../workers/adapter.js';
@@ -276,17 +275,6 @@ describe('a key chosen for a role, routed by the worker model', () => {
       'reviewer: x-sonnet-5-5 — you chose it',
     ]);
     expect(routesSaid(on({ worker: KEY, reviewer: identityOf(KEY, 'x-haiku-5-5') }))[1]).toBe('reviewer: x-haiku-5-5 — you chose it');
-  });
-});
-
-describe('a fix round, read back off its line', () => {
-  const blockers = [{ path: 'a.ts', line: 1, severity: 'must-fix', claim: 'wrong' }];
-
-  it('is the opening a fix line is built with, or the one an earlier version built, and nothing else', () => {
-    expect(isFixLine(fixLineOf({ id: '3', brief: 'add a file' }, blockers))).toBe(true);
-    expect(isFixLine("Fix what still stands after fix #4 of task #3: its re-check proved these on the fix's own commit.")).toBe(true);
-    expect(isFixLine('add a file')).toBe(false);
-    expect(isFixLine('make the fix what the review of task #3 found')).toBe(false);
   });
 });
 

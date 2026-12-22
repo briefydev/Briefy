@@ -15,14 +15,14 @@ import { denialOf, type RouteControls, type SendOptions, type Worker, type Worke
 import { answerAsk, FACTS_DIR, watchAsks } from './browser-asks.js';
 import { CODEX_MODELS } from './roles.js';
 import { discovered, mergeModels, newestOf } from '../providers/catalog.js';
-import { modelCapacity } from '../providers/retry.js';
+import { causeIn, withCause, type Cause } from '../core/fault.js';
 import { NO_REPORT } from './report.js';
 import { NATIVE_REFUSED } from '../core/words.js';
 import type { NativeAssignmentRecorder } from '../core/native-assignment.js';
 import type { NativeUsageSink } from '../core/native-usage.js';
 
 const NOT_OPENED = 'Codex has not opened a session yet.';
-const reportProblem = (error: string, options?: SendOptions): void => { if (!error.startsWith(NATIVE_REFUSED.authority) && !modelCapacity(error) && (error !== NO_REPORT || options?.noReport !== 'defer')) nativeProblem(error); };
+const reportProblem = ({ message: error, cause }: { readonly message: string; readonly cause?: Cause }, options?: SendOptions): void => { if (!error.startsWith(NATIVE_REFUSED.authority) && cause?.kind !== 'capacity' && (error !== NO_REPORT || options?.noReport !== 'defer')) nativeProblem(error); };
 const turnError = (cause: unknown, signal: AbortSignal): WorkerEvent => ({ type: 'error', message: signal.aborted ? 'interrupted' : toError(cause).message });
 const capacityRetry = (reason: string, prior: { readonly interrupted: boolean } | null): { readonly reason: string; interrupted: boolean } => ({ reason, interrupted: prior?.interrupted ?? false });
 
@@ -110,10 +110,10 @@ export const codexNativeAdapterFor = (defaultModel: string | null): WorkerAdapte
       retirementHeld = false;
       return ok(undefined);
     };
-    const denied = async (message: string): Promise<WorkerEvent> => {
+    const denied = async (message: string, cause: Cause | undefined): Promise<WorkerEvent> => {
       facts?.close(); facts = null;
       const released = await releaseLease();
-      return { type: 'error', message: released.ok ? message : `${message}\nNative executor cleanup: ${released.error}` };
+      return { type: 'error', message: released.ok ? message : `${message}\nNative executor cleanup: ${released.error}`, ...withCause(cause) };
     };
     const retire = async (current: NativeLease): Promise<void> => {
       retirementHeld = true;
@@ -126,8 +126,8 @@ export const codexNativeAdapterFor = (defaultModel: string | null): WorkerAdapte
     const accountingFailure = (event: WorkerEvent): WorkerEvent | null => event.type === 'error' && metered?.meter.unsettled() === true ? { ...event, message: `${NATIVE_REFUSED.authority} Native usage could not be committed; restore accounting before another turn.` } : null;
     const recovered = (event: WorkerEvent, signal: AbortSignal): WorkerEvent => {
       const failure = accountingFailure(event); if (failure !== null) return failure;
-      if (event.type === 'retry' && modelCapacity(event.reason)) retry = capacityRetry(event.reason, retry);
-      if (event.type === 'error' && event.message === 'interrupted' && retry?.interrupted === true && !signal.aborted) return { type: 'error', message: retry.reason };
+      if (event.type === 'retry' && event.cause?.kind === 'capacity') retry = capacityRetry(event.reason, retry);
+      if (event.type === 'error' && event.message === 'interrupted' && retry?.interrupted === true && !signal.aborted) return { type: 'error', message: retry.reason, cause: { kind: 'capacity' } };
       return event;
     };
     const retarget = (next: string): Promise<Result<string, string>> => {
@@ -175,7 +175,7 @@ export const codexNativeAdapterFor = (defaultModel: string | null): WorkerAdapte
       if (!beforeOpen.ok) return beforeOpen;
       starting = starting === null ? ready(cut, expected) : starting.then(() => ready(cut, expected));
       const opened = await withAbort(starting, cut);
-      if (!opened.ok) { reportProblem(opened.error); return opened; }
+      if (!opened.ok) { reportProblem({ message: opened.error, ...withCause(causeIn(opened)) }); return opened; }
       const current = authority();
       return current.ok ? opened : current;
     };
@@ -196,7 +196,7 @@ export const codexNativeAdapterFor = (defaultModel: string | null): WorkerAdapte
       if (sink === undefined || home === null) return undefined;
       if (metered !== null && metered.lease !== current) throw new Error(`${NATIVE_REFUSED.authority} Prior native accounting listener has not retired.`);
       metered ??= { lease: current, meter: nativeMeter(current, home, sink, (counted) => { before = counted; }) };
-      return { profile: home, started: metered.meter.begin(sink, { before, fresh: !resumed, model: model ?? null }, () => { before = null; void active?.interrupt().catch(() => { retirementHeld = true; }); }), ended: metered.meter.finish };
+      return { profile: home, started: metered.meter.begin(sink, { before, fresh: !resumed, askedModel: model ?? null }, () => { before = null; void active?.interrupt().catch(() => { retirementHeld = true; }); }), ended: metered.meter.finish };
     };
     const worker: Worker = {
       id: o.workerId, capability,
@@ -208,7 +208,7 @@ export const codexNativeAdapterFor = (defaultModel: string | null): WorkerAdapte
         const cut = signal === undefined ? cancel.signal : AbortSignal.any([signal, cancel.signal]);
         try {
           const opened = await prepare(cut, options.nativeRequest);
-          if (!opened.ok) { yield await denied(opened.error); return; }
+          if (!opened.ok) { yield await denied(opened.error, causeIn(opened)); return; }
           startFacts(cut);
           startup = 'thread opened; awaiting first turn event';
           let reportedRates = false;
@@ -217,7 +217,7 @@ export const codexNativeAdapterFor = (defaultModel: string | null): WorkerAdapte
           resumed = true;
           for await (const raw of withQuota(active.send(input, cut), () => reportedRates, cut)) {
             const event = recovered(raw, cut);
-            if (event.type === 'error') reportProblem(event.message, options);
+            if (event.type === 'error') reportProblem(event, options);
             yield event;
           }
         } catch (cause) {

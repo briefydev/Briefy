@@ -143,6 +143,6 @@ describe('a key the Messages API refuses', () => {
     const body = JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } });
     const refused = { status: 401, type: 'application/json', body };
     const said = await saidOn(refused);
-    expect(said.filter((e) => e.type === 'error')).toEqual([{ type: 'error', message: await sdkSays(refused), fault: { what: 'The API key was refused', why: 'The model’s API answered 401: invalid x-api-key.', next: 'Paste a working key with /key', fix: { line: '/key' } }, status: 401 }]);
+    expect(said.filter((e) => e.type === 'error')).toEqual([{ type: 'error', message: await sdkSays(refused), fault: { what: 'The API key was refused', why: 'The model’s API answered 401: invalid x-api-key.', next: 'Paste a working key with /key', fix: { line: '/key' } }, cause: { kind: 'login' }, status: 401 }]);
   });
 });

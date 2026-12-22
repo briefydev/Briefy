@@ -3,7 +3,7 @@ import { WORKER } from '../core/budgets.js';
 import { alsoAnswers, createAsker, UNASKED } from './ask.js';
 import { createAnswerer, ownersWord, steeringAtInput } from './answers.js';
 import { SUPERVISED, type Supervisor } from './answerer.js';
-import type { Stamped } from '../core/events.js';
+import type { Stamped, TellBy } from '../core/events.js';
 import { seedStore } from '../memory/fixture.js';
 import { forRepo } from '../memory/store-repo.js';
 import { err, ok, type Result } from '../core/result.js';
@@ -40,7 +40,7 @@ const cardUp = async (b: ReturnType<typeof boot>, answerer = createAnswerer(b)):
 };
 
 /** What a case adds to the answerer: the dial, and the supervisor it runs. */
-type Extra = Partial<Pick<Parameters<typeof createAnswerer>[0], 'dial' | 'supervisor'>>;
+type Extra = Partial<Pick<Parameters<typeof createAnswerer>[0], 'dial' | 'supervisor' | 'askChat'>>;
 
 /** Task 3 asking a question mid-turn, the way a worker does, and what it is handed. `vendor`: the call's own cancel, as
  *  the worker's stream hands it over. */
@@ -262,6 +262,42 @@ describe('a question whose task was stopped under its card', () => {
 
   // The owner, 2026-09-14: full-auto asks nobody, confirmed or not. Shadow used to put this card up with the
   // supervisor's would-be answer on it and wait for the owner; the dial as asked for is what the answerer reads now.
+  it.each(['full-auto', 'auto-edits'] as const)('goes to the chat first, on %s: its answer is the one the worker reads, with no card and no default', async (dial) => {
+    const b = boot();
+    const asked: unknown[] = [];
+    const { said } = midTurn(b, { dial: () => dial, askChat: (q) => { asked.push(q); return Promise.resolve('/v2, the request says so'); } });
+    expect(await said).toBe('the chat that filed this task answered: /v2, the request says so');
+    expect([asked, raised(b), sources(b), b.seen.some((e) => e.type === 'decision.made')]).toEqual([[{ taskId: '3', question: QUESTION, options: ['/v1', '/v2'] }], 0, ['chat'], false]);
+  });
+
+  it.each([['full-auto', 0, ['supervisor']], ['auto-edits', 1, []]] as const)('goes on where the chat has no answer, on %s: the card where somebody is asked, else the default — and never before the chat has said so', async (dial, cards, said) => {
+    const b = boot();
+    let unknown: (answer: null) => void = () => undefined;
+    let turns = 0;
+    const { answerer } = midTurn(b, { dial: () => dial, askChat: () => { turns += 1; return new Promise((resolve) => { unknown = resolve; }); } });
+    await tick();
+    expect([raised(b), sources(b)]).toEqual([0, []]);
+    unknown(null);
+    await tick();
+    expect([raised(b), sources(b)]).toEqual([cards, said]);
+    // The chat has said it does not know: its news does not ask it again.
+    expect(b.seen.flatMap((e) => (e.type === 'task.answered' ? [e.chatAsked] : []))).toEqual(said.map(() => true));
+    // Asked again while its card is up, it is the owner's: the chat takes no second turn.
+    if (cards === 1) await answerer.ask(by('3'), QUESTION, ['/v1', '/v2']);
+    expect(turns).toBe(1);
+  });
+
+  it('goes to the person and never to the chat where only they can say: a code sent to them, a CAPTCHA', async () => {
+    const b = boot();
+    let turns = 0;
+    const { answerer } = midTurn(b, { dial: () => 'auto-edits', askChat: () => { turns += 1; return Promise.resolve('123456'); } });
+    await tick();
+    const before = [turns, raised(b)];
+    void answerer.ask({ ...by('3'), whose: 'owner' }, 'the code sent to your phone', []);
+    await tick();
+    expect([before, turns, raised(b)]).toEqual([[1, 0], 1, 1]);
+  });
+
   it('is never a card at all on the full-auto dial: the supervisor answers it, and says the dial is why', async () => {
     const b = boot();
     const { said } = midTurn(b, { dial: () => 'full-auto', supervisor: () => Promise.resolve({ text: '/v2', reason: 'the routes are public' }) });
@@ -596,7 +632,7 @@ describe('ownersWord', () => {
   const at = (hour: number, minute: number): number => new Date(2026, 9, 15, hour, minute).getTime();
   type From = 'memory' | 'user' | 'supervisor' | 'parked';
   const answered = (taskId: string, qa: readonly [string, string], from: From, when: number): Stamped => ({ type: 'task.answered', taskId, question: qa[0], answer: qa[1], from, seq: ++seq, at: when, repo: '/r' });
-  const told = (taskId: string, text: string, when: number, by?: 'briefy'): Stamped => ({ type: 'task.told', taskId, text, ...(by === undefined ? {} : { by }), seq: ++seq, at: when, repo: '/r' });
+  const told = (taskId: string, text: string, when: number, by?: TellBy): Stamped => ({ type: 'task.told', taskId, text, ...(by === 'briefy' ? { by } : by), seq: ++seq, at: when, repo: '/r' });
   const storeOf = (events: readonly Stamped[]): ReturnType<typeof seedStore> => {
     const store = seedStore([]);
     for (const e of events) store.appendEvent(e);
@@ -612,6 +648,14 @@ describe('ownersWord', () => {
     store.updateTask(task.value, { goalId: goal.value, repo: '/r' });
     return { taskId: task.value, goalId: goal.value };
   };
+
+  it('reads the line you typed first, and what the chat passed it on as', () => {
+    const store = seedStore([]);
+    const { taskId } = inGoal(store, '');
+    store.appendEvent(told(taskId, 'Switch the package manager to pnpm', at(8, 0), { typed: 'tell 4 to use pnpm, not npm' }));
+    const output = ownersWord(store, taskId);
+    expect(output).toContain('you said: tell 4 to use pnpm, not npm (passed on as: Switch the package manager to pnpm)');
+  });
 
   it.each([0, 8, 205])('keeps whole multiline goal decisions alongside %i local events, independently of their caps', (count) => {
     const store = seedStore([]);

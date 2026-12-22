@@ -1368,14 +1368,15 @@ describe('work a restart interrupted', () => {
   ])('ends short jobs with %s, preserves owner holds, and asks the review again', (summary) => {
     const store = freshStore();
     const { bus, seen } = recording();
+    const answerOf = (goalId: string | null) => ({ operation: 'answer', originalRequest: 'plan it', goalId, targetId: null, fixId: null, repo: null, evidence: 'plan it', inputState: {} } as const);
     const { reviewed, brief } = readmeReview(store);
     const job = filed(store, brief, { state: 'paused', reviewOf: reviewed, summary });
     // …and a goal's planner (g188, 10:56 the same day: resumed beside the planner the goal's own boot started).
-    const planner = store.addTask('Read the code and plan goal g188', 'investigate');
+    const planner = store.addTask('Read the code and plan goal g188', 'investigate', answerOf('g188'));
     if (!planner.ok) throw planner.error;
-    store.updateTask(planner.value, { repo: REPO, base: 'abc123', state: 'paused', summary });
+    store.updateTask(planner.value, { repo: REPO, base: 'abc123', state: 'paused', summary, workerId: 'w1' });
     const ownerReview = filed(store, brief, { state: 'paused', reviewOf: reviewed, summary: pausedOutcome('by you') });
-    const ownerAnswer = store.addTask('Read the code and plan held work', 'investigate');
+    const ownerAnswer = store.addTask('Read the code and plan held work', 'investigate', answerOf(null));
     if (!ownerAnswer.ok) throw ownerAnswer.error;
     store.updateTask(ownerAnswer.value, { repo: REPO, base: 'abc123', state: 'paused', summary: pausedOutcome('by you') });
     const held = [ownerReview, ownerAnswer.value].map((id) => store.task(id));

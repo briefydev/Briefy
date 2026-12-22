@@ -2,10 +2,11 @@
 // its size and bytes so the terminal can draw it inline where it admits to images and as braille where it does
 // not. Never outside the repo (`inside`), never more than a screenful of bytes.
 import type { Stats } from 'node:fs';
-import { open, realpath, stat } from 'node:fs/promises';
+import { realpath, stat } from 'node:fs/promises';
 import { sep } from 'node:path';
 import { inside } from '../core/files.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { openWritten } from '../workers/jail-written.js';
 
 export type Preview = {
   readonly path: string;
@@ -69,7 +70,7 @@ const HEAD_BYTES = IMAGE_BYTES + 1;
 
 const readHead = async (file: string, bytes: number): Promise<Result<Buffer, string>> =>
   tryCatch(async () => {
-    const handle = await open(file, 'r');
+    const handle = await openWritten(file);
     try {
       const want = Math.min(bytes, HEAD_BYTES);
       const buffer = Buffer.alloc(want);

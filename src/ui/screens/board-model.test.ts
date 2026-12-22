@@ -926,7 +926,8 @@ describe('a worker you named, on the board', () => {
   // retained row input (goal g193) dropped this title when it met main's.
   it('titles unnamed work by what it does, not by its prompt', () => {
     const f = frameOf();
-    const tree = run('91', 'Fix what the review of task #84 found. Blockers:\n- one').reduce(reduceTree, f.live.tree);
+    const filed = ev({ type: 'task.created', taskId: '91', brief: 'Fix what the review of task #84 found. Blockers:\n- one', compiled: null, origin: { kind: 'review', ref: '84' }, mode: 'implement' });
+    const tree = [filed, started('91')].reduce(reduceTree, f.live.tree);
     expect(boardOf({ ...f, live: { ...f.live, tree } }, { focused: false }).rows.find((r) => r.key === '91')?.title).toBe('Fix review notes · Add valtio as the state management layer');
   });
 });
@@ -999,8 +1000,12 @@ describe('the inspector metadata', () => {
     expect(boardRowCells(row, 65, { selected: false }).map((cell) => cell.text)).toContain('code a');
   });
 
-  const served = (model: string): Stamped => ev({ type: 'worker.usage', taskId: '90', workerId: 'w90', usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, contextTokens: 2, costUsd: 0, model });
+  const served = (model: string | null): Stamped => ev({ type: 'worker.usage', taskId: '90', workerId: 'w90', usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, contextTokens: 2, costUsd: 0, model });
   const retarget = (model: string, effort = ''): Stamped => ev({ type: 'worker.retargeted', taskId: '90', workerId: 'w90', model, effort });
+
+  it('says a model no answer named as the one asked for', () => {
+    expect(headOf(withEvents([created('90', 'add a settings page'), on('x-opus-5-5'), served(null)]), '90')).toBe('#90 · codex x-opus-5-5 (asked for) · 13m');
+  });
 
   it('names the served model again once a live switch has served a turn', () => {
     expect(headOf(withEvents([created('90', 'add a settings page'), on('x-opus-5-5'), retarget('gpt-6-astra'), served('gpt-6-astra'), served('x-sonnet-5')]), '90')).toBe('#90 · codex x-sonnet-5 · 13m');

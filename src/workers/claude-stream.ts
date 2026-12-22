@@ -31,7 +31,8 @@ import { pngSizeOf } from '../ui/paint/png.js';
 import { NO_REPORT_ERROR, parseWorkerOutput, type ReportContext } from './report.js';
 import { plainly } from './plainly.js';
 import { claudeSpeaker, unreadKind, type Kind } from '../providers/claude-plain.js';
-import { SESSION_ENDED } from '../core/fault.js';
+import { SESSION_ENDED, withCause } from '../core/fault.js';
+import { claudeCause, claudeHeard, type ClaudeHeard } from '../providers/cause.js';
 import type { ClaudeQuery } from '../providers/claude-protocol.js';
 import { guardRefusal } from './tool-calls.js';
 /** The vendor's own question tool: it exists to hand the screen to a developer, and there is no screen. The
@@ -44,6 +45,8 @@ const askInput = z.object({ questions: z.array(z.object({ question: z.string(), 
  *  the session itself — the one thing `--resume` needs to open a real terminal on this conversation — and the
  *  context of the last request the worker itself made, which is what a turn's `usage` says its context is. */
 export type Marks = {
+  /** What the CLI has said that a failure is read with (`providers/cause.ts`). */
+  heard?: ClaudeHeard;
   readonly usageSeen?: WorkerUsageLookup | undefined;
   costSoFar: number;
   sessionId: string;
@@ -204,10 +207,12 @@ const apiTime = (m: Extract<SDKMessage, { type: 'result' }>): WorkerEvent[] =>
   Number.isFinite(m.duration_api_ms) && m.duration_api_ms > 0
     ? [{ type: 'modelTime', source: 'api', sampleId: m.uuid, ms: m.duration_api_ms }] : [];
 
+const NOTHING_HEARD: ClaudeHeard = {};
 const fromResult = (m: Extract<SDKMessage, { type: 'result' }>, s: Marks, report?: ReportContext): WorkerEvent[] => {
   const accounting = [usageEvent(m, s), ...apiTime(m)];
-  if (m.subtype !== 'success') return [...accounting, { type: 'error', message: filterOutput(`${m.subtype}: ${m.errors.join('; ')}`, WORKER.relayedTextChars) }];
-  if (m.is_error) return [...accounting, ...rateLimited(m.api_error_status), { type: 'error', message: filterOutput(m.result, WORKER.relayedTextChars) }];
+  const failed = (said: string, status: number | null | undefined): WorkerEvent => ({ type: 'error', message: filterOutput(said, WORKER.relayedTextChars), ...withCause(claudeCause(s.heard ?? {}, status ?? null)) });
+  if (m.subtype !== 'success') return [...accounting, failed(`${m.subtype}: ${m.errors.join('; ')}`, null)];
+  if (m.is_error) return [...accounting, ...rateLimited(m.api_error_status), failed(m.result, m.api_error_status)];
   const raw = m.structured_output ?? m.result;
   const structured = parseWorkerOutput(raw);
   // Preserve a structured mismatch for reportingEvents to diagnose against the current turn.
@@ -237,8 +242,14 @@ const named = (m: SDKMessage, s: Marks): void => {
   if (s.sessionId === '' && 'session_id' in m && m.session_id !== '') s.sessionId = m.session_id;
 };
 
+const hears = (m: SDKMessage, s: Marks): void => {
+  const heard = claudeHeard(m, s.heard ?? NOTHING_HEARD);
+  if (heard !== NOTHING_HEARD) s.heard = heard;
+};
+
 export const fromMessage = (m: SDKMessage, s: Marks, report?: ReportContext): readonly WorkerEvent[] => {
   named(m, s);
+  hears(m, s);
   const text = textDelta(m);
   // Deltas are fragments of one message: filtering them one by one would trim the newline that joins them.
   // What arrives whole — an error dump — goes through the same filter a raw tool result does (pain 16).

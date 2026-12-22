@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { ok } from './result.js';
 import { refusal, withoutGit } from './git-fixture.js';
-import { asideFolder, asideLabel, folderState, fromHome, GIT_ENV, gitUntilExit, goneFrom, leftBriefy, mainCheckoutOf, previousKey, renewedLine, repoIdOf, repoRoot, underHome } from './repo.js';
+import { asideFolder, asideLabel, folderState, fromHome, GIT_ENV, gitUntilExit, goneFrom, headOf, leftBriefy, mainCheckoutOf, previousKey, renewedLine, repoIdOf, repoRoot, underHome } from './repo.js';
 
 describe('underHome', () => {
   it('is a tilde under the home, the home itself, or the path as it is', () => {
@@ -178,6 +178,18 @@ describe('repoIdOf', () => {
     const steered = repoIdOf(wt);
     expect(steered.ok).toBe(false);
     expect(!steered.ok && steered.error.message).toContain('commondir');
+  });
+
+  it('knows a branch checked out in a linked worktree has commits, loose or packed, and tells it from a longer name', () => {
+    const repo = marked('born');
+    execFileSync('git', ['-C', repo, 'commit', '-q', '--allow-empty', '-m', 'second'], { env: COMMIT_ENV });
+    const { wt } = linked(repo);
+    execFileSync('git', ['-C', wt, 'checkout', '-q', '-b', 'feat/login']);
+    expect(headOf(wt)).toEqual({ branch: 'feat/login', born: true });
+    execFileSync('git', ['-C', repo, 'pack-refs', '--all']);
+    expect(headOf(wt)).toEqual({ branch: 'feat/login', born: true });
+    execFileSync('git', ['-C', wt, 'checkout', '-q', '--orphan', 'feat/log']);
+    expect(headOf(wt)).toEqual({ branch: 'feat/log', born: false });
   });
 
   // S156: a probe's throwaway is cut from the main checkout, never from the task's, whose packages the jail cannot read.

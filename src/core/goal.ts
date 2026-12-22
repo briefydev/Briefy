@@ -29,12 +29,13 @@ const plannedSchema = z.object({
    *  12, wait before a test run", how many workers run — word for word. They reach the brief as constraints, never as
    *  lines of done, so none becomes an acceptance line a review then blocks on. */
   rules: z.array(z.string()).optional().catch(undefined),
+  /** The declared checks the task is to turn green, by name (`tools/delegate.ts`): kept with its row when it is filed. */
+  checks: z.array(z.string()).optional().catch(undefined),
   /** A worker a plan asks for by name; the assignment policy decides when it is null. */
   adapter: z.string().nullish(),
 });
 
-/** `notes`: what Briefy saw beside the plan, said on its card — never a reason to refuse it. A plan
- *  longer than `PLAN.maxTasks` is one of them, no longer a parse failure (the owner, 2026-12-05). */
+/** `notes`: what Briefy saw beside the plan, said on its card — never a reason to refuse it. */
 const planSchema = z.object({ tasks: z.array(plannedSchema), notes: z.array(z.string()).optional().catch(undefined),
   /** `full` where the person asked for the work to be reviewed in depth (`delegate` `review`): each part's review is a session. */
   review: z.literal('full').optional().catch(undefined) });
@@ -49,14 +50,17 @@ const WORKER_RULE = 'how you work, never what you build: ';
 const nonempty = (items: readonly string[] | undefined): readonly string[] => (items ?? []).filter((s) => s.trim() !== '');
 
 /** A planned task as its brief is written from it: the line and mode, and what it carries of the goal's own words. */
-export type Briefed = { readonly line: string; readonly mode: Mode; readonly carries?: readonly string[] | undefined; readonly rules?: readonly string[] | undefined };
+export type Briefed = { readonly line: string; readonly mode: Mode; readonly carries?: readonly string[] | undefined; readonly rules?: readonly string[] | undefined; readonly checks?: readonly string[] | undefined };
+
+/** A declared check the work is to turn green, as its worker and its reviewer read it. */
+export const turnedGreen = (check: string): string => `the project’s declared check \`${check}\` passes`;
 
 /** The brief of a planned task: the same compiled intent a typed line gets, with the plan's mode (R7, R14), its
  *  carried words each a line of done and its worker rules each a constraint (S200, S145). One spelling, because a task
  *  is filed under it and its spec is drafted under it before it is filed (row 59). */
 export const briefOf = (t: Briefed): string => {
   const i = compileIntent(t.line, t.mode);
-  return briefLine({ ...i, constraints: [...i.constraints, ...nonempty(t.rules).map((r) => `${WORKER_RULE}${r}`)], doneWhen: [...i.doneWhen, ...nonempty(t.carries).map((c) => `${CARRIED}${c}`)] });
+  return briefLine({ ...i, constraints: [...i.constraints, ...nonempty(t.rules).map((r) => `${WORKER_RULE}${r}`)], doneWhen: [...i.doneWhen, ...nonempty(t.carries).map((c) => `${CARRIED}${c}`), ...(t.checks ?? []).map(turnedGreen)] });
 };
 
 /** The files a planned task names, for its diff pane before the first change (S205); nothing where it named none. */
@@ -74,23 +78,23 @@ const jsonOf = (text: string): unknown => {
   }
 };
 
-/** What may start now: a task whose every dependency is already in the order (Kahn, R10 — the plan is ≤ 8 nodes). */
-const topoOrder = (tasks: readonly Planned[]): readonly number[] => {
-  const done = new Set<number>();
-  const out: number[] = [];
-  for (;;) {
-    const next = tasks.findIndex((t, i) => !done.has(i) && t.depends_on.every((d) => done.has(d)));
-    if (next < 0) return out;
-    done.add(next);
-    out.push(next);
+/** Every task that must be done before task `i`, however far back. */
+const neededBy = (tasks: readonly Planned[], i: number): ReadonlySet<number> => {
+  const needed = new Set<number>();
+  const next = [...(tasks[i]?.depends_on ?? [])];
+  for (let d = next.pop(); d !== undefined; d = next.pop()) {
+    if (needed.has(d)) continue;
+    needed.add(d);
+    next.push(...(tasks[d]?.depends_on ?? []));
   }
+  return needed;
 };
 
-/** A dependency on a task that is not in the plan, on itself, or inside a cycle is dropped: a plan must be runnable. */
+/** A dependency on a task that is not in the plan, on itself, or that needs this one in turn is dropped: a plan must be
+ *  runnable. A task after such a loop keeps its waits. */
 const sanitizePlan = (plan: Plan): Plan => {
   const bounded = plan.tasks.map((t, i) => ({ ...t, depends_on: [...new Set(t.depends_on.filter((d) => d !== i && d < plan.tasks.length))] }));
-  const order = new Set(topoOrder(bounded));
-  return { ...plan, tasks: bounded.map((t, i) => sharesKept(order.has(i) ? t : { ...t, depends_on: [] })) };
+  return { ...plan, tasks: bounded.map((t, i) => sharesKept({ ...t, depends_on: t.depends_on.filter((d) => !neededBy(bounded, d).has(i)) })) };
 };
 
 /** A shared-file wait is one of the task's own waits: one no longer in its depends_on is dropped, and an empty list

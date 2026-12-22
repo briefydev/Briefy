@@ -17,8 +17,8 @@ import { log } from '../core/log.js';
 import { tryCatch } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
 import { settingIn } from '../core/setting.js';
-import { taskIn, taskRows, type Store } from '../memory/store.js';
-import { isFrom } from '../memory/work-origin.js';
+import { taskIn, taskRows, type Origin, type Store } from '../memory/store.js';
+import { filedAs, isFrom } from '../memory/work-origin.js';
 import type { TaskControls } from '../tools/types.js';
 import { fixBrief } from './integrate.js';
 import { idsOf, TERMINAL } from './landing.js';
@@ -48,7 +48,6 @@ export const conflictsIn = async (repo: string, onto: string, branch: string): P
 
 /** A fix's first words, for its worker: what it is, and the work it is for, are its row's origin (`fileFix`). */
 const markerOf = (row: Landable): string => `Bring your branch into this work (${label(row)})`;
-const AT = /` \(at ([0-9a-f]+)\) in this checkout conflicts/u;
 
 /** A goal's fix that finished has landed on the goal's branch; a task's is the way its work lands until it is merged. */
 const onItsWay = (row: Landable, state: string): boolean => (row.kind === 'goal' ? !TERMINAL.has(state) : state === 'done' || !TERMINAL.has(state));
@@ -63,7 +62,7 @@ const nextFix = (store: Pick<Store, 'tasks'>, row: Work, tip: string): Next => {
   const going = fixes.find((f) => onItsWay(row, f.state));
   if (going !== undefined) return { kind: 'going', id: going.id };
   const last = fixes.at(-1);
-  return fixes.length < FIX_LIMIT && (last === undefined || AT.exec(last.brief)?.[1] !== tip.slice(0, SHORT)) ? { kind: 'file' } : { kind: 'yours' };
+  return fixes.length < FIX_LIMIT && (last === undefined || last.origin?.facts?.tip !== tip) ? { kind: 'file' } : { kind: 'yours' };
 };
 
 /** Who settles the conflict, in the words the refusal ends on. */
@@ -112,16 +111,17 @@ const fileFix = (d: LandFixDeps, e: Of<'merge.conflicted'>): void => {
   const row = workOf(d.store, e.workId);
   if (e.yours === true || row === null || nextFix(d.store, row, e.tip).kind !== 'file') return;
   const brief = fixBrief({ goalId: row.kind === 'goal' ? row.id : '', taskId: row.id, branch: e.into, files: e.files, intent: parseBriefLine(row.brief).task, was: row.kind === 'task' ? row.brief : '', marker: markerOf(row), whose: label(row), at: e.tip.slice(0, SHORT) });
+  const origin: Origin = { kind: 'land', ref: row.id, facts: { tip: e.tip, files: e.files } };
   if (row.kind === 'goal') {
-    d.tasks.join(row.id, brief, 'implement', { dependsOn: [], origin: { kind: 'land', ref: row.id } });
+    d.tasks.join(row.id, brief, 'implement', { dependsOn: [], origin });
     return;
   }
   // It brings the branch the work was going into into it, and lands there (task row 123).
   // It spends the request of the work it brings in (`accounting-parent.ts fileChild`).
-  const filed = fileChild(d.store, row, () => d.store.addTaskFrom({ kind: 'land', ref: row.id }, brief, 'implement'));
+  const filed = fileChild(d.store, row, () => d.store.addTaskFrom(origin, brief, 'implement'));
   if (!filed.ok) return;
   d.store.updateTask(filed.value, { dependsOn: JSON.stringify([row.id]), base: e.from, landsOn: e.into });
-  d.bus.emit({ type: 'task.created', taskId: filed.value, brief, compiled: null });
+  d.bus.emit({ type: 'task.created', taskId: filed.value, brief, compiled: null, ...filedAs(taskIn(d.store, filed.value)) });
   d.tasks.start(filed.value, brief, 'implement', { from: e.from });
 };
 

@@ -36,7 +36,7 @@ import { dialStill, roundOver, retryOver, type AutoMerge } from './merge-wait.js
 import { watchClean } from './merge-card.js';
 import { heldInShadow } from './shadow.js';
 import { isGoalId } from '../core/goal.js';
-import type { Mode } from '../core/intent.js';
+import type { JoinTask } from './goal-stack.js';
 import { decidedAgain } from './decided-again.js';
 
 export type DispositionInput = {
@@ -153,7 +153,7 @@ export type DispositionOptions = {
   /** Merge host failures carry their exact evidence through the normal task resume door. */
   readonly resume?: (taskId: string, evidence: string, by: 'briefy') => Promise<Result<string, string>>;
   /** One more task on a goal (`goal-stack.ts joinGoal`): what a goal the queue sent back goes back to work with. */
-  readonly join?: (goalId: string, brief: string, mode: Mode) => Result<string, string>;
+  readonly join?: JoinTask;
   /** The repo whose reviews a restart reads back (`resumeFinished`); absent — a test — and nothing is read. */
   readonly repo?: string;
 };
@@ -422,7 +422,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
    *  more task that carries them — a goal is no task to resume, and g161, sent back at 00:58 and 03:26 (2026-10-28), sat
    *  done under "Briefy resumes it with the queue's red lines" with nothing resumed. */
   const sentBack = (id: string, why: string): void => {
-    if (isGoalId(id)) o.join?.(id, `Fix what the merge queue found with goal ${id} on main, so the whole suite passes with it:\n${why}`, 'implement');
+    if (isGoalId(id)) o.join?.(id, `Fix what the merge queue found with goal ${id} on main, so the whole suite passes with it:\n${why}`, 'implement', { dependsOn: [], origin: { kind: 'queue-fix', ref: id } });
     else void o.resume?.(id, why, 'briefy');
   };
   const unsubscribe = o.bus.subscribe((e) => {

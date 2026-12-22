@@ -18,7 +18,7 @@ import { openPage } from '../core/open-page.js';
 import { localHour } from '../core/time.js';
 import { onPlanLimit, planTry, USAGE_LIMIT } from '../providers/plan-limits.js';
 import { API_USAGE_LIMIT } from '../providers/key-limits.js';
-import { apiLimits, workersOn, heardSpent, KEYS, onKeysChanged, planNameOf, spentSaid, type KeySpec } from '../providers/keys.js';
+import { apiLimits, workersOn, KEYS, onKeysChanged, planNameOf, spentSaid, type KeySpec } from '../providers/keys.js';
 import { NO_CLIENT, UNASKED, WITHDRAWN, type Asker } from './ask.js';
 import type { KeyDoor } from './key-door.js';
 
@@ -200,12 +200,10 @@ export const spill = (d: SpillDeps): { readonly stop: () => void } => {
     else usageBack(spec);
   };
 
-  /** A turn or a task that failed on a key's credit gone, or on a plan's usage spent where a vendor's error said it: a
-   *  task's own words, a model's answer among them, never hold a plan. */
-  const failed = (message: string, { vendor }: { readonly vendor: boolean }): void => {
+  /** A turn or a task that failed on a key's credit gone. */
+  const failed = (message: string): void => {
     const broke = KEYS.find((k) => k.broke.test(message));
     if (broke !== undefined) void creditOut(broke);
-    if (vendor) heardSpent(message);
   };
 
   // The chat's own word on its plan goes where every worker's does: the bus, which the quota reads too.
@@ -214,7 +212,7 @@ export const spill = (d: SpillDeps): { readonly stop: () => void } => {
   });
   const unsubscribed = d.bus.subscribe((e) => {
     if (e.type === 'worker.quota') heard(e);
-    if (e.type === 'turn.error' || e.type === 'task.failed') failed(e.message, { vendor: e.type === 'turn.error' || e.fault !== undefined });
+    if (e.type === 'turn.error' || e.type === 'task.failed') failed(e.message);
   });
   for (const spec of KEYS) {
     const cap = apiLimits.get(spec.worker);

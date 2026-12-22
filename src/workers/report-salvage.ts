@@ -24,9 +24,11 @@ export const salvaged = <T>(schema: z.ZodType<T>, value: Record<string, unknown>
     current = next;
   }
 };
-/** What was dropped, kept in the report's notes, so the trace says why a field the worker wrote is not there. */
+/** The paragraph a report's notes carry for what was dropped, or ''. */
+export const droppedNote = (dropped: readonly string[] = []): string => (dropped.length === 0 ? '' : `Briefy dropped what the report schema refused — ${dropped.join('; ')}`);
+/** What was dropped, kept with the report and in its notes, so the trace says why a field the worker wrote is not there. */
 export const noted = (output: WorkerOutput, dropped: readonly string[]): WorkerOutput =>
-  dropped.length === 0 || output.kind !== 'report' ? output : { ...output, notes: [output.notes ?? '', `Briefy dropped what the report schema refused — ${dropped.join('; ')}`].filter((n) => n !== '').join('\n\n') };
+  dropped.length === 0 || output.kind !== 'report' ? output : { ...output, dropped: [...dropped], notes: [output.notes ?? '', droppedNote(dropped)].filter((n) => n !== '').join('\n\n') };
 
 /** What stands for the one field a kind cannot be read without, where its worker left it out. */
 export const NO_SUMMARY = 'no headline: the report had no summary';

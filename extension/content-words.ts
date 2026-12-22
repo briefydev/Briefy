@@ -1,4 +1,5 @@
-// The words (T4, `get_text`): the page's own text without its chrome — no nav, no header, no footer, no aside —
+// The words (T4, `get_text`): the page's own text without its chrome — no nav, and no header, footer or aside of the
+// page's own; one inside the content (an article's title and byline, a note beside its text) is content —
 // line by line as a reader would see it, a table's row as its cells, a code block's lines as they are, and the
 // one table when the content is one — an open shadow root's words where the host stands, a slot's where the
 // slot does (T39). Beside the mirror (`content-mirror.ts`) in the isolated world, answering its own question on
@@ -12,11 +13,13 @@ export const installWords = (): void => {
   const MARK = '__briefyWords';
   if (Reflect.has(globalThis, MARK)) return;
   Reflect.set(globalThis, MARK, true);
-  const CHROME = 'nav, header, footer, aside, [role="navigation"], [role="banner"], [role="contentinfo"], [role="complementary"]';
+  const NAV = 'nav, [role="navigation"]';
+  /** The page's own chrome, as HTML scopes it: a header, footer or aside inside sectioning content is that content's. */
+  const CHROME = `${NAV}, :is(header, footer, aside, [role="banner"], [role="contentinfo"], [role="complementary"]):not(:is(article, section, main, [role="article"], [role="main"]) *)`;
   /** What is never words, drawn or not; `NOISE` adds the screen reader's hidden mark. */
   const DRAWN_NOISE = 'script, style, noscript, template, svg, [hidden]';
   const NOISE = `${DRAWN_NOISE}, [aria-hidden="true"]`;
-  const BLOCK = new Set(['P', 'DIV', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BR', 'SECTION', 'ARTICLE', 'BLOCKQUOTE', 'DT', 'DD', 'DL', 'UL', 'OL', 'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'HR', 'DETAILS', 'SUMMARY', 'FIGURE', 'FIGCAPTION', 'MAIN', 'HEADER', 'FOOTER', 'FORM', 'FIELDSET']);
+  const BLOCK = new Set(['P', 'DIV', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BR', 'SECTION', 'ARTICLE', 'BLOCKQUOTE', 'DT', 'DD', 'DL', 'UL', 'OL', 'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'HR', 'DETAILS', 'SUMMARY', 'FIGURE', 'FIGCAPTION', 'MAIN', 'HEADER', 'FOOTER', 'ASIDE', 'FORM', 'FIELDSET']);
   /** Inline, and a word of its own: two buttons side by side are two words, whatever the markup put between them. */
   const SPACED = new Set(['A', 'BUTTON', 'LABEL', 'INPUT', 'SELECT', 'TEXTAREA', 'IMG', 'TD', 'TH', 'OPTION']);
 
@@ -77,7 +80,7 @@ export const installWords = (): void => {
   const getText = (): Answer => {
     const main = document.querySelector('main, [role="main"]');
     const root = modal(main) ?? main ?? document.body;
-    const chrome = root === document.body ? CHROME : 'nav, aside, [role="navigation"], [role="complementary"]';
+    const chrome = root === document.body ? CHROME : NAV;
     const skip = `${NOISE}, ${chrome}`;
     const heeded = linesOf(root, skip);
     const lines = heeded.length > 0 || !hidden(root) ? heeded : linesOf(root, `${DRAWN_NOISE}, ${chrome}`);

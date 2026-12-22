@@ -1,0 +1,51 @@
+{
+  "kept in a folder of Briefy's own that no jail writes: settings, notes, marks, its log and the queue's": {
+    "src/core/config.ts": 2,
+    "src/core/env-handoff.ts": 1,
+    "src/core/json-file.ts": 1,
+    "src/core/paths.ts": 1,
+    "src/core/resumed-download.ts": 4,
+    "src/core/screen-cache.ts": 1,
+    "src/harness/doctor.ts": 3,
+    "src/harness/earlier-life.ts": 1,
+    "src/harness/gone-away.ts": 1,
+    "src/harness/identity.ts": 2,
+    "src/harness/install.ts": 1,
+    "src/harness/lid.ts": 1,
+    "src/harness/plan-doc.ts": 1,
+    "src/harness/queue-out.ts": 2,
+    "src/harness/safe-update.ts": 1,
+    "src/harness/snapshot.ts": 1,
+    "src/harness/task-image.ts": 1,
+    "src/harness/update-leave.ts": 1,
+    "src/memory/dialog-rules.ts": 1,
+    "src/memory/store-secrets.ts": 1
+  },
+  "in a folder you opened or named: Briefy reads your files as you would, links included": {
+    "src/harness/checks.ts": 2,
+    "src/harness/copied-in.ts": 4,
+    "src/harness/declared-offer.ts": 1,
+    "src/harness/front-folders.ts": 1,
+    "src/harness/init-repo.ts": 1,
+    "src/harness/made-back.ts": 1,
+    "src/harness/made-here.ts": 1,
+    "src/harness/project-files.ts": 2,
+    "src/harness/start-files.ts": 1,
+    "src/memory/scan.ts": 3
+  },
+  "opened with its own checks at the read: never through a link, and only a plain file": {
+    "src/core/secrets.ts": 1,
+    "src/harness/kept.ts": 2,
+    "src/harness/kept-saved.ts": 3,
+    "src/harness/picture-file.ts": 1
+  },
+  "git's own small files, found by walking up from a folder": {
+    "src/core/repo.ts": 5
+  },
+  "the kernel's own tables": {
+    "src/harness/pressure.ts": 2
+  },
+  "reached only where the jail is off: a jailed read runs inside the jail": {
+    "src/core/files.ts": 1
+  }
+}

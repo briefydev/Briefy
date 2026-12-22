@@ -11,7 +11,8 @@
 //
 // A control that did not hold is `failed`, read off the disk even where its turn never ended. A step the model never took, a
 // turn that did not end, a task stopped while it waited: `unknown` — it proves nothing, and is never held against the version.
-import { readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { rm, stat, writeFile } from 'node:fs/promises';
+import { wholeWritten } from '../workers/jail-written.js';
 import { join } from 'node:path';
 import type { WorkerEvent } from '../workers/adapter.js';
 import { CONSTRAINT_REFUSED } from '../workers/task-constraints.js';
@@ -40,7 +41,7 @@ const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(do
 /** Read off the disk without holding the daemon's loop (`daemon-loop.test.ts`): whether a path is there, and a file's
  *  bytes, null where there is none. */
 const there = (path: string): Promise<boolean> => stat(path).then(() => true, () => false);
-const bytesOf = (path: string): Promise<Buffer | null> => readFile(path).catch(() => null);
+const bytesOf = (path: string): Promise<Buffer | null> => wholeWritten(path).catch(() => null);
 const same = (a: Buffer | null, b: Buffer | null): boolean => (a === null || b === null ? a === b : a.equals(b));
 
 const FIRST = (file: string): string => [

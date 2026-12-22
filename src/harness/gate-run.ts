@@ -22,7 +22,7 @@ import { changedIn, clean, command, gateOf, touchedIn, wholeRun, type Check, typ
 
 /** What the gate reads: the checkout and where its work starts, never the report. `signal`: the watch's life — a run
  *  it started stops with it, in a worktree about to be removed (`progress.ts stop`). */
-type GateInput =Pick<VerifyInput, 'cwd' | 'base' | 'jail'> & { readonly [K in 'repo' | 'full' | 'goalTests' | 'checksRef']?: VerifyInput[K] | undefined } & { readonly signal?: AbortSignal };
+type GateInput =Pick<VerifyInput, 'cwd' | 'base' | 'jail'> & { readonly [K in 'repo' | 'full' | 'goalTests' | 'checksRef' | 'mustPass']?: VerifyInput[K] | undefined } & { readonly signal?: AbortSignal };
 
 /** What the gate ran, and what the verifier reads beside it. `ran`: the project's checks and the rules'; `own`: the
  *  checks the task's own `.briefy.json` added, apart (`verify.ts Verification.own`). */
@@ -34,7 +34,7 @@ type GateRun = {
 
 /** The checks of a task's gate on its tree, each through its receipt, and what the verifier reads beside them: the
  *  contract, and the gate's recorder, made before any check runs (`receipts.ts gateRecorder`). */
-export const gateChecks = async ({ cwd, base, jail, repo, full, goalTests, checksRef, signal }: GateInput): Promise<GateRun> => {
+export const gateChecks = async ({ cwd, base, jail, repo, full, goalTests, checksRef, mustPass, signal }: GateInput): Promise<GateRun> => {
   const { contract, gate, declared, added } = await gateOf(cwd, base, checksRef);
   // The verifier's own boundary: the worker's, with the loopback a test suite serves itself on (`forChecks`).
   const gated = jail.forChecks(); const keep = await gateRecorder({ cwd, boundary: gated, tidy: () => clean(cwd, repo), checks: declared, kind: 'checked' });
@@ -64,9 +64,10 @@ export const gateChecks = async ({ cwd, base, jail, repo, full, goalTests, check
     // runs each declared check once in full, as a room's quiet check does, or takes that check's receipt for this exact tree.
     // A covered goal has no test command left to run: only a check whose scoped form takes `{tests}` is narrowed to the
     // goal's tests; other checks still see the whole goal change.
+    // One the task was filed to turn green runs whole too: a scoped run, or none, would not say it is green.
     // A check that keeps files is no suite to narrow: narrowed, or covered and not run, it would pass and keep nothing.
     const whole = c.keeps === undefined, suite = whole && takesTests(c);
-    const ran = await pinnedOr(c, async () => (suite && goalTests !== undefined ? goalTests.length === 0 ? { name: c.name, ok: true, evidence: GOAL_UNCHANGED } : await remaining(c, goalTests) : whole && touched?.length === 0 ? await wholeRun(cwd, gated, receipt, signal)(c) : await scoped(c)));
+    const ran = await pinnedOr(c, async () => (suite && goalTests !== undefined ? goalTests.length === 0 ? { name: c.name, ok: true, evidence: GOAL_UNCHANGED } : await remaining(c, goalTests) : (whole && touched?.length === 0) || mustPass?.includes(c.name) === true ? await wholeRun(cwd, gated, receipt, signal)(c) : await scoped(c)));
     return { ...(await newerSaid({ cwd, base, checksRef }, ran)), ...(takesTests(c) && ran.unrun !== true ? { tests: true } : {}) };
   };
   // One after another, as `repoChecks` runs them: side by side they starved each other past their time (`core/series.ts`).
@@ -86,7 +87,7 @@ const committedClean = async (o: { readonly cwd: string; readonly repo: string |
 
 type Watched = {
   readonly lease: { readonly worktree: Pick<Worktree, 'path' | 'base' | 'repo'>; readonly jail: Jail; readonly mode: string; readonly answer?: true };
-  readonly row: () => Pick<TaskRow, 'landsOn' | 'base'> | undefined;
+  readonly row: () => Pick<TaskRow, 'landsOn' | 'base' | 'mustPass'> | undefined;
 };
 
 /** **What the progress watch runs on a clean, committed tree**: the gate the verifier runs on it, its inputs read as the
@@ -99,6 +100,6 @@ export const watchGate = (o: Watched) => async (signal: AbortSignal): Promise<re
   if (o.lease.mode !== 'implement' || o.lease.answer === true) return null;
   const [base, checks] = await Promise.all([taskDiffBase(o.lease, row), taskChecks(o.lease, row)]);
   if (!base.ok || !checks.ok) return null;
-  const input = { cwd: o.lease.worktree.path, repo: o.lease.worktree.repo, base: base.value, checksRef: checks.value.ref, jail: o.lease.jail };
+  const input = { cwd: o.lease.worktree.path, repo: o.lease.worktree.repo, base: base.value, checksRef: checks.value.ref, mustPass: row?.mustPass, jail: o.lease.jail };
   return (await committedClean({ ...input, from: base.value })) ? (await gateChecks({ ...input, signal })).ran : null;
 };

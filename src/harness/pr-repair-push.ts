@@ -10,6 +10,7 @@ import { pushChecked } from '../workers/landed-secrets.js';
 import { ensureCommitIdentity } from '../workers/worktree.js';
 import { landingMessage, worded } from './merge-way.js';
 import { creditOf, withCredit } from './credit.js';
+import { remoteErr } from './pr-offline.js';
 import { RepairRefused } from './pr-repair-error.js';
 
 const SHORT = 8;
@@ -34,7 +35,7 @@ const commitRepair = async (d: PrFixDeps, tree: string, merge: RepairMerge): Pro
 const remoteHead = async (d: PrFixDeps, pr: PrRow): Promise<Result<string, string>> => {
   const remote = `refs/remotes/origin/${pr.branch}`;
   const fetched = await git(d.cwd, ['fetch', '--quiet', 'origin', `+refs/heads/${pr.branch}:${remote}`]);
-  if (!fetched.ok) return err(`remote read failed: ${fetched.error}`);
+  if (!fetched.ok) return remoteErr(`remote read failed: ${fetched.error}`);
   const head = await git(d.cwd, ['rev-parse', '--verify', `${remote}^{commit}`]);
   return head.ok ? ok(head.value.trim()) : head;
 };
@@ -108,5 +109,5 @@ export const pushFix = async (d: PrFixDeps, pr: PrRow, fix: PrRepair): Promise<R
     sha = resumed.value.sha;
   }
   const pushed = await pushChecked(git, d.cwd, { remote: 'origin', sha, branch: pr.branch });
-  return pushed.ok ? ok(sha) : err(`push failed: ${pushed.error}`);
+  return pushed.ok ? ok(sha) : remoteErr(`push failed: ${pushed.error}`);
 };

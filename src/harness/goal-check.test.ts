@@ -1,5 +1,6 @@
 // A goal finishes on its declared checks, never on a model's opinion (wave 7): its tasks, its branch's own checks and
 // its accepted parts decide; a red branch is one more task, once, then the goal fails with the red said.
+import { joinOptions, type JoinTask } from './goal-stack.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
@@ -7,7 +8,7 @@ import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { singlePlan, type Plan } from '../core/goal.js';
 import { requestHandlers } from './request-look.js';
-import { attempt, ok, type Result } from '../core/result.js';
+import { attempt, ok } from '../core/result.js';
 import { goalIn, taskRows } from '../memory/store.js';
 import * as diffBase from './diff-base.js';
 import { bootHarness, recordedHarness, type TestHarness } from './fixture.js';
@@ -57,7 +58,7 @@ const runningGoal = (line: string, owner: string): { readonly h: TestHarness; re
 
 /** How the goal finishes, on what Briefy holds: its rows, its failures, its branch's red check, and the one task a gap
  *  may file. No model is handed anything: there is no judge to hand it to. */
-const finished = (h: TestHarness, goalId: string, o: { readonly failed?: number; readonly red?: string; readonly join?: (goalId: string, brief: string) => Result<string, string> } = {}) => {
+const finished = (h: TestHarness, goalId: string, o: { readonly failed?: number; readonly red?: string; readonly join?: JoinTask } = {}) => {
   const rows = h.store.goalTasks(goalId), notes: string[] = [];
   if (!rows.ok) throw rows.error;
   const state = goalCompletion({ store: h.store, bus: h.bus, rows: rows.value, failed: o.failed ?? 0, red: o.red ?? '', noted: (gap) => notes.push(gap), ...(o.join === undefined ? {} : { join: o.join }) }, goalIn(h.store, goalId) ?? null);
@@ -407,9 +408,9 @@ describe('how a goal finishes, with no judge (wave 7)', () => {
   };
   const joinedOn = (h: TestHarness) => {
     const briefs: string[] = [];
-    const join = (goalId: string, brief: string): Result<string, string> => {
+    const join: JoinTask = (goalId, brief, mode, after) => {
       briefs.push(brief);
-      const id = h.store.addTask(brief, 'implement');
+      const id = h.store.addTaskFrom(joinOptions(after).origin ?? { kind: 'goal', ref: goalId }, brief, mode);
       if (!id.ok) throw id.error;
       expect(h.store.updateTask(id.value, { goalId }).ok).toBe(true);
       return ok(`→ implement #${id.value} on goal ${goalId}`);

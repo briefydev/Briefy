@@ -6,7 +6,6 @@ import { tempDir } from './fixture.js';
 import { codexTurnUsage } from './codex-usage.js';
 import type { Relayed } from './codex.js';
 import { workerEvents } from './codex.js';
-import { modelCapacity } from '../providers/retry.js';
 
 const first: Usage = { input_tokens: 100, output_tokens: 7, cached_input_tokens: 30, cache_write_input_tokens: 2, reasoning_output_tokens: 0 };
 const second: Usage = { input_tokens: 260, output_tokens: 11, cached_input_tokens: 70, cache_write_input_tokens: 3, reasoning_output_tokens: 0 };
@@ -14,11 +13,11 @@ const total: Usage = { input_tokens: 360, output_tokens: 18, cached_input_tokens
 const session = 'test-session';
 const folder = (home: string): string => join(home, 'sessions', '2026', '11', '18');
 const file = (home: string, id = session): string => join(folder(home), `rollout-${id}.jsonl`);
-const saved = (home: string, turn: string, usage: unknown, { served, id = session }: { readonly served?: string; readonly id?: string } = {}): void => {
+const saved = (home: string, turn: string, usage: unknown, { asked, id = session }: { readonly asked?: string; readonly id?: string } = {}): void => {
   mkdirSync(folder(home), { recursive: true });
   writeFileSync(file(home, id), [
     { type: 'event_msg', payload: { type: 'task_started', turn_id: turn } },
-    ...(served === undefined ? [] : [{ type: 'turn_context', payload: { turn_id: turn, model: served } }]),
+    ...(asked === undefined ? [] : [{ type: 'turn_context', payload: { turn_id: turn, model: asked } }]),
     { type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: usage } } },
   ].map((line) => JSON.stringify(line)).join('\n'));
 };
@@ -71,9 +70,42 @@ describe('Codex exec usage across turns and recovery', () => {
       { type: 'error', message: 'Codex usage is unknown for this turn; its spend must not be treated as zero.' },
       { type: 'error', message: reason },
     ]);
-    const last = seen.at(-1);
-    expect(last?.type === 'error' && modelCapacity(last.message)).toBe(modelCapacity(reason));
     expect(seen.filter((event) => event.type === 'usage')).toHaveLength(0);
+  });
+
+  // The log is written as the CLI 0.177.1 leaves it: the class only once the turn's stream has ended.
+  it('reads what ended a failed turn off its session log, never off its words', async () => {
+    const end = (info: unknown, used = 100) => [
+      { type: 'event_msg', payload: { type: 'task_started', turn_id: 't' } },
+      { type: 'event_msg', payload: { type: 'token_count', info: null, rate_limits: { primary: { used_percent: used, window_minutes: 300, resets_at: 1_800_000_000 }, secondary: null } } },
+      { type: 'event_msg', payload: { type: 'task_complete', turn_id: 't', error: { message: 'x', codex_error_info: info } } },
+    ].map((line) => JSON.stringify(line)).join('\n');
+    const failedWith = async (info: unknown, tried = false) => {
+      const home = await tempDir();
+      async function* events(): AsyncGenerator<ThreadEvent> {
+        yield await started();
+        if (tried) yield { type: 'error', message: 'Reconnecting... 1/5 (stream disconnected before completion)' };
+        yield { type: 'turn.failed', error: { message: 'model at capacity, usage limit, 401' } };
+        mkdirSync(folder(home), { recursive: true });
+        writeFileSync(file(home), end(info));
+      }
+      const seen = [];
+      for await (const event of workerEvents((await metered(home, null))(events()))) seen.push(event);
+      const last = seen.at(-1);
+      return last?.type === 'error' ? last.cause : 'no error came last';
+    };
+    expect(await failedWith('usage_limit_exceeded')).toEqual({ kind: 'limit', resetsAt: 1_800_000_000_000 });
+    expect(await failedWith('server_overloaded')).toEqual({ kind: 'capacity' });
+    expect(await failedWith('other')).toBeUndefined();
+    expect(await failedWith('other', true)).toEqual({ kind: 'offline' });
+    // A turn that failed before its log began says nothing: the last line there is the turn before it.
+    const home = await tempDir();
+    mkdirSync(folder(home), { recursive: true });
+    writeFileSync(file(home), end('usage_limit_exceeded'));
+    async function* early(): AsyncGenerator<ThreadEvent> { yield await started(); throw new Error('no such model'); }
+    const seen = [];
+    for await (const event of workerEvents((await metered(home))(early()))) seen.push(event);
+    expect(seen.at(-1)).toEqual({ type: 'error', message: 'no such model' });
   });
 
   it.each(['session', 'turn'])('books distinct turns once when completion reports %s totals, including a new home', async (shape) => {
@@ -110,7 +142,7 @@ describe('Codex exec usage across turns and recovery', () => {
     }, first);
     expect(one.flatMap((event) => event.events)).toMatchObject([
       { type: 'usage', sourceKey: JSON.stringify(['codex-exec-turn', session, 'turn-1']) },
-      { type: 'usage', usage: { input: 260, output: 11, cacheRead: 70, cacheWrite: 3 }, sourceKey: JSON.stringify(['codex-exec-subagent', 'kid', 'turn-1']), model: 'child-model' },
+      { type: 'usage', usage: { input: 260, output: 11, cacheRead: 70, cacheWrite: 3 }, sourceKey: JSON.stringify(['codex-exec-subagent', 'kid', 'turn-1']), model: null, asked: 'child-model' },
       { type: 'usage', usage: { input: 100, output: 7, cacheRead: 30, cacheWrite: 2 }, sourceKey: JSON.stringify(['codex-exec-subagent', 'grandkid', 'turn-1']) },
       { type: 'error' },
     ]);
@@ -121,13 +153,15 @@ describe('Codex exec usage across turns and recovery', () => {
     expect(two.flatMap((event) => event.events)).toHaveLength(1);
   });
 
-  it('names the model the CLI served, and none where its log names none: never the one the spawn asked for', async () => {
+  it('says the model its log was set to as the one asked for, never as the one that served, and nothing where it holds none', async () => {
     const home = await tempDir();
-    const one = await run(metered(home, null), () => { saved(home, 'turn-1', first, { served: 'served-model' }); }, first);
+    const one = await run(metered(home, null), () => { saved(home, 'turn-1', first, { asked: 'set-model' }); }, first);
     const two = await run(metered(home, session), () => { saved(home, 'turn-2', total); }, total);
-    // The second log names no model for its turn: the row says unknown rather than the earlier turn's model, and the
-    // meter is not told what was asked for, so it has nothing else to say.
-    expect([...one, ...two].flatMap((event) => event.events)).toMatchObject([{ type: 'usage', model: 'served-model' }, { type: 'usage', model: null }]);
+    // The second log holds no model for its turn, and the earlier turn's is not said for it.
+    const usages = (r: typeof one) => r.flatMap((event) => event.events);
+    expect(usages(one)).toMatchObject([{ type: 'usage', model: null, asked: 'set-model' }]);
+    expect(usages(two)).toMatchObject([{ type: 'usage', model: null }]);
+    expect(usages(two)[0]).not.toHaveProperty('asked');
   });
 
   // another: only a session whose id ends with this one's left a log.

@@ -32,21 +32,59 @@ export const inbound = z.union([response, notification]);
 
 export const encode = (message: Request | Response | { method: 'event'; params: unknown }): string => `${JSON.stringify(message)}\n`;
 
+/** The start of a dropped line: enough to read which call it answered. */
+const CUT_CHARS = 64;
+/** The id a line asked with or answers, read without parsing it: a line refused whole is still named by it. -1: none. */
+export const idOf = (line: string): number => Number(/"id"\s*:\s*(\d+)/u.exec(line)?.[1] ?? -1);
+
 /** What one chunk yielded: the complete lines in it, and whether the unfinished remainder grew past what a
- *  request may be — a line nobody ever ends. */
-export type Split = { readonly lines: readonly string[]; readonly overflowed: boolean };
+ *  request may be — a line nobody ever ends. `cut`: how that line began, '' where none was dropped. */
+export type Split = { readonly lines: readonly string[]; readonly overflowed: boolean; readonly cut: string };
 
 /** Splits a byte stream into complete lines; the remainder waits for the next chunk, up to `HOST.lineChars`.
  *  Past that the remainder is not a request and is dropped: it was unbounded, so one connection that never sent
- *  a newline grew the shared daemon without limit and slowed every other client on it (R27, 2026-09-04). */
+ *  a newline grew the shared daemon without limit and slowed every other client on it (R27, 2026-09-04). What is left
+ *  of a dropped line goes with it, up to its newline: read as a line of its own it was garbage. */
 export const lineSplitter = (max: number = HOST.lineChars): ((chunk: string) => Split) => {
-  let rest = '';
+  const { take, size, start, clear } = pieces();
+  let dropping = false;
   return (chunk) => {
-    const parts = (rest + chunk).split('\n');
-    rest = parts.pop() ?? '';
-    const overflowed = rest.length > max;
-    if (overflowed) rest = '';
-    return { lines: parts.filter((l) => l !== ''), overflowed };
+    const lines = take(chunk);
+    if (dropping && lines.length > 0) {
+      lines.shift();
+      dropping = false;
+    }
+    const overflowed = !dropping && size() > max;
+    const cut = overflowed ? start() : '';
+    dropping ||= overflowed;
+    if (dropping) clear();
+    return { lines: lines.filter((l) => l !== ''), overflowed, cut };
+  };
+};
+
+/** The unfinished line in the pieces it came in, joined once at its newline: joined at each piece, a long line cost its
+ *  length squared where a socket hands over a few KB at a time. */
+const pieces = (): { readonly take: (chunk: string) => string[]; readonly size: () => number; readonly start: () => string; readonly clear: () => void } => {
+  let held: string[] = [];
+  let size = 0;
+  const hold = (rest: string): void => {
+    held = [rest];
+    size = rest.length;
+  };
+  return {
+    take: (chunk) => {
+      if (!chunk.includes('\n')) {
+        held.push(chunk);
+        size += chunk.length;
+        return [];
+      }
+      const lines = [...held, chunk].join('').split('\n');
+      hold(lines.pop() ?? '');
+      return lines;
+    },
+    size: () => size,
+    start: () => held.join('').slice(0, CUT_CHARS),
+    clear: () => { hold(''); },
   };
 };
 
@@ -305,6 +343,8 @@ export const grantParams = z.object({ id: z.number().int().positive() });
 
 /** `goal.recheck`: the goal whose own checks run again — whether it is one, and failed, the runner says (`goal-stack.ts`). */
 export const goalParams = z.object({ goalId: z.string().min(1) });
+/** `plan.file`: the plan of the goal on screen, or of the first one waiting. */
+export const planFileParams = goalParams.partial().default({});
 export const goalStatusResult = z.object({ id: z.string(), state: z.string(), text: z.string(), branch: z.string(), card: pendingQuestion.nullable() }).nullable();
 export const pinParams = z.object({ target: z.string().min(1), adapter: z.string().default('') });
 /** `again`: run a fresh review over one already on record. Without it the record is read and nothing is spent

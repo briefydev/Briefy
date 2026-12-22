@@ -5,7 +5,6 @@ import { tryCatch, type Result } from '../core/result.js';
 import type { Config } from '../core/config.js';
 import { discovered, factsOf, isSignIn, newestOf } from '../providers/catalog.js';
 import { bareModel } from '../providers/models.js';
-import { modelCapacity } from '../providers/retry.js';
 import { familyOfAdapter, type AdapterId } from '../workers/adapter.js';
 import { asEffort, levelFor } from './effort.js';
 import { pausedOutcome, waiting, type Leg, type Progress, type TaskRunnerOptions } from './legs.js';
@@ -60,9 +59,6 @@ const consentOf = (o: Kept, say: (taskId: string, text: string) => void): Consen
 export const taskCapacity = (o: Pick<TaskRunnerOptions, 'store' | 'bus'> & Kept & { readonly assign?: Pick<TaskRunnerOptions['assign'], 'allowsModel'> }, switcher: Switcher<Leased>, stopped: (taskId: string) => boolean): ReturnType<typeof createCapacity<Progress>> => {
   const say = (taskId: string, text: string): void => { waiting(o, taskId, text); };
   const consent = consentOf(o, say);
-  o.bus.subscribe((e) => {
-    if (e.type === 'task.alert' && e.kind === 'no-start' && modelCapacity(e.detail)) consent.ask(e.taskId, e.detail);
-  });
   return createCapacity<Progress>({
     stopped, consent, say, held: (p) => {
       const current = switcher.held(p);
@@ -126,6 +122,7 @@ export const createCapacity = <P extends Going>(d: Deps<P>): {
   readonly run: (p: P, input: string, turn: (p: P, input: string) => Promise<Leg>) => Promise<{ readonly p: P; readonly leg: Leg }>;
   /** A turn's vendor is retrying or waiting: the model is down for the next spawn, and the owner is asked once. */
   readonly down: (p: P, reason: string) => void;
+  readonly crowded: (p: P, reason: string) => void;
   /** Where a fresh session goes after its own model went down: the next model, said on the row, or null to stay. */
   readonly instead: (p: P) => Wanted | null;
 } => {
@@ -192,15 +189,16 @@ export const createCapacity = <P extends Going>(d: Deps<P>): {
     await sleep(wait);
     return d.stopped(s.p.taskId) ? { p: s.p, leg: total } : null;
   };
+  const crowded = (p: P, reason: string): void => { d.consent?.ask(p.taskId, `${p.lease.model ?? 'selected model'}: ${reason}`); };
   const down = (p: P, reason: string): void => {
     hold(p.lease.adapter, p.lease.model, 'unreachable');
-    d.consent?.ask(p.taskId, `${p.lease.model ?? 'selected model'}: ${reason}`);
+    crowded(p, reason);
   };
   const instead = (p: P): Wanted | null => {
     const to = downTo(p.lease.adapter, p.lease.model, p.taskId);
     return to === null ? null : { adapter: p.lease.adapter, model: taken(p.taskId, p.lease.adapter, p.lease.model, to) };
   };
-  return { model, down, instead, forget: (taskId) => { routes.delete(taskId); }, run: async (start, input, turn) => {
+  return { model, down, crowded, instead, forget: (taskId) => { routes.delete(taskId); }, run: async (start, input, turn) => {
     const s: Trying<P> = { p: start, input, asked: input, retry: 0, names: namesOf(start) };
     let total: Leg | null = null;
     let refused = false;
@@ -208,7 +206,7 @@ export const createCapacity = <P extends Going>(d: Deps<P>): {
       refresh(s);
       const r = await turn(s.p, s.asked);
       total = combined(total, r);
-      if (r.error === null || !modelCapacity(r.error)) {
+      if (r.cause?.kind !== 'capacity') {
         if (r.error === null) holds.delete(key(s.p.lease.adapter, s.p.lease.model));
         return { p: s.p, leg: { ...total, touched: total.touched || refused } };
       }

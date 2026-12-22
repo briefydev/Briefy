@@ -49,6 +49,8 @@ export const reportSchema = z.object({
   findings: z.array(finding).default([]),
   /** Internal provenance survives storage; a defaulted or filtered list is not an explicit empty verdict. */
   findingsSourceValid: z.literal(false).optional(),
+  /** What its reader could not use of it, each part named with why (`report-salvage.ts`): never the worker's to say. */
+  dropped: z.array(z.string()).optional(),
   /** The brief this report answers, copied from the brief itself (§5). Empty is not a claim — a worker on a
    *  terminal is handed no schema at all — but a report that names the wrong one is refused by the verifier.
    *  Optional rather than defaulted, so the dozens of report literals the evals and the surfaces already write by

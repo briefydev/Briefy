@@ -113,6 +113,19 @@ export const onFirstUse = <T extends object>(prepare: () => T): (() => T) => {
   return () => (made ??= prepare());
 };
 
+/** A change to the tables themselves, whole or not at all, under the write lock from its start: another process opening
+ *  the same store waits, then reads what this one made. */
+export const schemaChange = (db: Db, work: () => void): void => {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    work();
+    db.exec('COMMIT');
+  } catch (cause: unknown) {
+    db.exec('ROLLBACK');
+    throw cause;
+  }
+};
+
 /** Nested work uses SQLite savepoints. Successful inner work joins the outer commit; failed inner work
  *  discards its publications and restores memory in reverse write order. Callers must use this helper,
  *  rather than raw BEGIN/COMMIT, when they need commit/rollback hooks. Work is synchronous. */

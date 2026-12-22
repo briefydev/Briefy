@@ -6,14 +6,14 @@ import { z } from 'zod';
 import { FRONT, LATENCY, RAW } from '../core/budgets.js';
 import type { EventBus, Stamped, TurnKind } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
-import { tryAgain, type Fault } from '../core/fault.js';
+import { faulted, tryAgain, withCause, type Cause, type Fault } from '../core/fault.js';
 import type { ChatMessage, ChatRequest, Finish, Image, Provider, Reading, ReplayBlock, StreamEvent, ToolCall, Usage } from '../providers/types.js';
 import { bareModel, CAPPED, shortOf } from '../providers/models.js';
 import { WAITS_FOR_MODEL, type ModelTurn } from '../providers/model-turns.js';
 import { addUsage, EMPTY_USAGE } from '../providers/types.js';
 import { CANCELLED, type Dispatcher } from './dispatch.js';
-import { receiptOf, receiptWatch, type Receipt } from './turn-checked.js';
-import { declaredChecks } from './checks.js';
+import { turnEnd, type TurnEnd } from '../providers/turn-check.js';
+import { receiptOf } from './turn-checked.js';
 import { cut, unfinished } from './turn-ending.js';
 import { heldByCards, type HeldByCards } from './turn-cards.js';
 import { fuller, shownLess } from '../workers/mask.js';
@@ -54,7 +54,8 @@ export type TurnOptions = {
   readonly cut?: (messages: readonly ChatMessage[]) => void;
   /** What the thread holds after this turn, where the path keeps one (`Provider.heldTokens`): `turn.done` carries it. */
   readonly held?: (u: Usage) => number;
-  /** The folder whose declared checks say which shell line was a test run, for the receipt (`turn-checked.ts`). */
+  /** The folder whose declared checks the turn's end runs on code it changed (`providers/turn-check.ts`), and which say
+   *  which shell line was a test run, for the receipt (`turn-checked.ts`). */
   readonly cwd?: string;
   /** The conversation's turn on the model (`model-turns.ts`), held past this turn for its restart account: waited for here. */
   readonly turn?: ModelTurn;
@@ -74,7 +75,7 @@ export type TurnResult = {
   readonly limit?: number;
 };
 
-type Round = { readonly text: string; readonly calls: readonly ToolCall[]; readonly usage: Usage; readonly finish: Finish; readonly error: string | null; /** The error's fault, while the error is its maker's words. */ readonly fault?: Fault | undefined; readonly dropped?: boolean; readonly reading: Reading | null; readonly replay: readonly ReplayBlock[] | undefined; readonly requests: number | null };
+type Round = { readonly text: string; readonly calls: readonly ToolCall[]; readonly usage: Usage; readonly finish: Finish; readonly error: string | null; /** The error's fault, while the error is its maker's words. */ readonly fault?: Fault | undefined; /** What ended it, where its vendor said so as data. */ readonly cause?: Cause | undefined; readonly dropped?: boolean; readonly reading: Reading | null; readonly replay: readonly ReplayBlock[] | undefined; readonly requests: number | null };
 
 /** The clock is per round, not per turn: a permission card answered slowly must not abort the next round. */
 const clockMs = (t: TurnOptions): number => (t.provider.toolMode === 'managed' ? LATENCY.managedRoundTimeoutMs : LATENCY.turnTimeoutMs);
@@ -140,7 +141,7 @@ const runRound = async (t: TurnOptions, messages: readonly ChatMessage[], round:
   const calls: ToolCall[] = [];
   let usage = EMPTY_USAGE;
   let finish: Finish = 'unknown';
-  let error: string | null = null, fault: Fault | undefined, dropped = false;
+  let error: string | null = null, fault: Fault | undefined, cause: Cause | undefined, dropped = false;
   let reading: Reading | null = null;
   let replay: readonly ReplayBlock[] | undefined;
   let requests: number | undefined;
@@ -173,13 +174,13 @@ const runRound = async (t: TurnOptions, messages: readonly ChatMessage[], round:
         ({ requests } = ev);
         break;
       case 'error':
-        ({ message: error, fault } = ev);
+        ({ message: error, fault, cause } = ev);
         dropped = ev.dropped === true;
         break;
     }
   }
   clock.stop();
-  return { text, calls, usage, finish, ...roundError(error, fault, (e) => gaveUp(e, trying, signal, t)), dropped, reading, replay, requests: requestsOf(t, requests) };
+  return { text, calls, usage, finish, ...roundError(error, fault, (e) => gaveUp(e, trying, signal, t)), ...withCause(cause), dropped, reading, replay, requests: requestsOf(t, requests) };
 };
 /** A round whose connection dropped before it said a word is sent once more, the reason shown; its calls had not run.
  *  Dropped again, it says so in plain words. Each round has its one resend. */
@@ -250,7 +251,7 @@ const keepCut = (t: TurnOptions, at: Cut, why: string): void => {
 
 /** A turn that ended on an error, said on the bus. One the person stopped says so: the vendor's "The operation
  *  was aborted." read as a failure (2026-09-23). */
-const failed = (t: TurnOptions, { error, fault }: { readonly error: string; readonly fault?: Fault | undefined }, so: SoFar, at: Cut): Result<TurnResult, string> => {
+const failed = (t: TurnOptions, { error, fault, cause }: { readonly error: string; readonly fault?: Fault | undefined; readonly cause?: Cause | undefined }, so: SoFar, at: Cut): Result<TurnResult, string> => {
   // A stop with a reason of its own says it; Esc's has none, and is the owner's. A line gone on elsewhere (a folder
   // born mid-turn, `repos.ts`) is `moved`: not a failure, and not drawn as one.
   const reason: unknown = t.signal?.aborted === true ? t.signal.reason : undefined;
@@ -258,15 +259,18 @@ const failed = (t: TurnOptions, { error, fault }: { readonly error: string; read
   const message = moved.success ? moved.data.moved : cutOr(t, reason, error, so);
   if (!moved.success) keepCut(t, at, message);
   t.bus.emit({ type: 'turn.error', turnId: t.turnId, message, ...(moved.success ? { moved: true } : message === error && fault !== undefined ? { fault } : {}) });
-  return err(message);
+  return message === error ? faulted(message, { fault, cause }) : err(message);
 };
 const MOVED = z.object({ moved: z.string() });
 
+/** What the turn asked to run on; `default` is a CLI's own choice, which names no model. */
+const askedOf = (model: string): { readonly asked?: string } => (model === 'default' ? {} : { asked: shortOf(bareModel(model)) });
 /** What the thread holds now, for the bar's gauge: the last request as its vendor measured it, with the window and
- *  the model it named — else the path's own sum (`Provider.heldTokens`), which reads high. Nothing a vendor did not say. */
-const heldOf = (t: TurnOptions, usage: Usage, r: Reading | null): { readonly held?: number; readonly window?: number; readonly model?: string } => {
-  if (r === null) return t.held === undefined ? {} : { held: t.held(usage) };
-  return { held: r.context, ...(r.window === null ? {} : { window: r.window }), ...(r.model === null ? {} : { model: shortOf(bareModel(r.model)) }) };
+ *  the model it named, or the one asked for where it named none — else the path's own sum (`Provider.heldTokens`), which reads high. */
+const heldOf = (t: TurnOptions, usage: Usage, r: Reading | null): { readonly held?: number; readonly window?: number; readonly model?: string; readonly asked?: string } => {
+  const model = r?.model ?? null, named = model === null ? askedOf(r?.asked ?? t.request.model) : { model: shortOf(bareModel(model)) };
+  if (r === null) return { ...named, ...(t.held === undefined ? {} : { held: t.held(usage) }) };
+  return { held: r.context, ...(r.window === null ? {} : { window: r.window }), ...named };
 };
 
 /** Where a thread restarts: at a share of its model's own window, and at the old fixed size where nothing says one. */
@@ -343,14 +347,15 @@ const saidSince = (t: TurnOptions): readonly ChatMessage[] => (t.signal?.aborted
 /** **What the model hears between two rounds**: what a card it left behind came to, what landed, and what was said. */
 const heardSince = (t: TurnOptions, cards: HeldByCards): readonly ChatMessage[] =>
   t.provider.toolMode !== 'dispatch' ? [] : [...[...cards.since(), ...(t.landed?.() ?? [])].map((content) => ({ role: 'user' as const, content })), ...saidSince(t)];
+/** The turn going on past an answer, what it said and then what it is told; null where it is told nothing. */
+const goingOn = (r: Round, messages: readonly ChatMessage[], lines: readonly ChatMessage[]): ChatMessage[] | null => lines.length === 0 ? null : [...messages, ...(r.text.trim() === '' ? [] : [{ role: 'assistant' as const, content: r.text, toolCalls: [] }]), ...lines];
 /** The messages of the round after one that made no call, or null where the turn ends there. A call still waiting on its
  *  card is waited for here, where nothing else is left to do. */
 const another = async (t: TurnOptions, r: Round, messages: readonly ChatMessage[], cards: HeldByCards): Promise<ChatMessage[] | null> => {
   if (t.provider.toolMode !== 'dispatch') return null;
   await cards.next();
   const lines = [...cards.since().map((content) => ({ role: 'user' as const, content })), ...saidSince(t), ...goesOn(t, r, messages)];
-  if (lines.length > 0) return [...messages, ...(r.text.trim() === '' ? [] : [{ role: 'assistant' as const, content: r.text, toolCalls: [] }]), ...lines];
-  return r.text.trim() === '' && t.kind === 'chat' && !messages.slice(t.history.length).includes(NO_WORDS) ? [...messages, NO_WORDS] : null;
+  return goingOn(r, messages, lines) ?? (r.text.trim() === '' && t.kind === 'chat' && !messages.slice(t.history.length).includes(NO_WORDS) ? [...messages, NO_WORDS] : null);
 };
 
 /** **A thread that is full lets go of its oldest tool outputs while its answer runs** (2026-12-16): its size was read only
@@ -361,7 +366,7 @@ const lighten = (t: TurnOptions, r: Reading | null, messages: readonly ChatMessa
 /** Why the turn ends at this round, or null. A key's stream that is stopped just ends, with no error and no finish of its
  *  own: half an answer was then kept as a whole one. */
 const brokeOff = (t: TurnOptions, r: Round): string | null => r.error ?? (t.signal?.aborted === true && r.calls.length === 0 && (r.finish === 'unknown' || r.text.trim() === '') ? STOPPED : null);
-const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readonly string[], checked: () => Receipt): Promise<Result<TurnResult, string>> => {
+const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readonly string[], end: TurnEnd): Promise<Result<TurnResult, string>> => {
   const started = performance.now();
   let ttftMs: number | null = null;
   const onFirstToken = (): void => { ttftMs ??= performance.now() - started; };
@@ -384,10 +389,10 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
     finish = r.finish;
     reading = r.reading ?? reading;
     const broke = brokeOff(t, r);
-    if (broke !== null) return failed(t, { error: broke, fault: r.fault }, soFar(ran, open(), started, [r.text, ...messages.slice(asked).map((m) => (m.role === 'assistant' ? m.content : ''))]), { messages, taken, asked, text: r.text });
+    if (broke !== null) return failed(t, { error: broke, fault: r.fault, cause: r.cause }, soFar(ran, open(), started, [r.text, ...messages.slice(asked).map((m) => (m.role === 'assistant' ? m.content : ''))]), { messages, taken, asked, text: r.text });
     taken = messages;
     if (endsOn(t, r)) {
-      const next = await another(t, r, messages, cards);
+      const next = (await another(t, r, messages, cards)) ?? goingOn(r, messages, await end.due(t.signal));
       if (next !== null) { messages = next; continue; }
       ({ text, replay } = r);
       break;
@@ -399,17 +404,17 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
   ({ text, messages } = closing(t, text, { messages, asked, ran, replay }));
   const totalMs = performance.now() - started;
   const held = heldOf(t, usage, reading);
-  t.bus.emit({ type: 'turn.done', turnId: t.turnId, usage, ttftMs, totalMs, ...held, ...policyOf(t, held.window), ...requestsField(asks), ...receiptOf(checked()) });
+  t.bus.emit({ type: 'turn.done', turnId: t.turnId, usage, ttftMs, totalMs, ...held, ...policyOf(t, held.window), ...requestsField(asks), ...receiptOf(end.take()) });
   return ok({ text, finish, usage, messages, ttftMs, totalMs, ...sizeOf(held) });
 };
 
 export const runTurn = async (t: TurnOptions): Promise<Result<TurnResult, string>> => {
   const calls = ranOf(t);
-  const checked = receiptWatch(t.bus, t.turnId, t.cwd === undefined ? undefined : declaredChecks(t.cwd, 'HEAD').then((d) => d.checks));
+  const end = turnEnd(t);
   try {
     t.bus.emit(startedOf(t));
     if (t.turn?.busy === true) t.bus.emit({ type: 'turn.doing', turnId: t.turnId, text: `${t.request.model}: ${WAITS_FOR_MODEL}` });
     await t.turn?.taken;
-    return await turnOf(t, calls.ran, calls.open, checked.take);
-  } finally { calls.off(); checked.off(); }
+    return await turnOf(t, calls.ran, calls.open, end);
+  } finally { calls.off(); end.off(); }
 };

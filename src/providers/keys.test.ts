@@ -4,7 +4,7 @@ import * as processes from 'node:child_process';
 import { keyAuth, keyIn, keysOf, NOTHING_SIGNED_IN } from './auth.js';
 import { workerFaces } from './index.js';
 import { err, ok, type Result } from '../core/result.js';
-import { apiLimits, cliLogin, cliLoginStatuses, handShellKeys, heardSpent, keyNow, keyRows, KEYS, keysAsked, keysChanged, keysFromSaid, keysHeld, keysHere, keyVariables, secretsHidden, secretsKnown, keySource, type KeyVendor, keyVendorOf, onKeysChanged, onPlan, parkedWorkers, planBackSaid, sharedKeyFor, specOf, heldFault, spentHold, spentSaid, takeShellKeys, useKeyRing, useSessionPlan } from './keys.js';
+import { apiLimits, cliLogin, cliLoginStatuses, handShellKeys, keyNow, keyRows, KEYS, keysAsked, keysChanged, keysFromSaid, keysHeld, keysHere, keyVariables, secretsHidden, secretsKnown, keySource, type KeyVendor, keyVendorOf, onKeysChanged, onPlan, parkedWorkers, planBackSaid, sharedKeyFor, specOf, heldFault, spentHold, spentSaid, takeShellKeys, useKeyRing, useSessionPlan } from './keys.js';
 import { useKeptOut } from '../core/secrets.js';
 import * as claudeStatus from './claude-status.js';
 import { planOut, plansBack, SPENT_PLAN, SPENT_SPEC } from './openai-fixture.js';
@@ -283,7 +283,7 @@ describe('a shell\'s keys, handed to the daemon already running', () => {
     const [claude] = KEYS;
     if (claude === undefined) throw new Error('a vendor takes a key');
     ring({ [claude.door]: CLAUDE_KEY });
-    keysAsked({ answered: [], failed: [`${claude.family}: 401 invalid x-api-key`] });
+    keysAsked({ answered: [], noes: { [claude.family]: 'refused' } });
     expect(keyRows()[0]?.refused).toBe(true);
     handShellKeys({ ANTHROPIC_API_KEY: SHELL_KEY });
     expect(keyRows()[0]?.refused).toBeUndefined();
@@ -335,16 +335,16 @@ describe('a key its vendor refuses', () => {
     expect(refusedNow()).toEqual([undefined, undefined]);
     // Each landing also says who is refused now, for the catalog file `briefy doctor` reads: [that, the rows].
     const landed = (asked: Parameters<typeof keysAsked>[0]): readonly unknown[] => [keysAsked(asked), refusedNow()];
-    expect(landed({ answered: [second.family], failed: [`${first.family}: 401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}`] })).toEqual([[first.vendor], [true, undefined]]);
+    expect(landed({ answered: [second.family], noes: { [first.family]: 'refused' } })).toEqual([[first.vendor], [true, undefined]]);
     // Not reached: nothing is known about the key, so nothing changes.
-    expect(landed({ answered: [], failed: [`${first.family}: fetch failed`, `${second.family}: fetch failed`] })).toEqual([[first.vendor], [true, undefined]]);
-    expect(landed({ answered: [first.family], failed: [] })).toEqual([[], [undefined, undefined]]);
+    expect(landed({ answered: [], noes: { [first.family]: 'silent', [second.family]: 'silent' } })).toEqual([[first.vendor], [true, undefined]]);
+    expect(landed({ answered: [first.family], noes: {} })).toEqual([[], [undefined, undefined]]);
   });
 
   it('is said only of a key that is on: switched off, its row says off', () => {
     process.env[first.env] = '';
     ring({ [first.door]: CLAUDE_KEY }, [first.vendor]);
-    keysAsked({ answered: [], failed: [`${first.family}: 403 permission denied`] });
+    keysAsked({ answered: [], noes: { [first.family]: 'refused' } });
     expect(keyRows().find((r) => r.vendor === first.vendor)).toMatchObject({ state: 'off' });
     expect(keyRows().find((r) => r.vendor === first.vendor)?.refused).toBeUndefined();
   });
@@ -390,42 +390,34 @@ describe('a plan whose usage is spent', () => {
     expect([heldFault(`${SPENT_SPEC.family}:m1`), heldFault(ON_PLAN, resets + 1)]).toEqual([{}, {}]);
   });
 
-  it('is heard once from its own words, never re-armed by the sentence a held call was told', () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(1_000_000);
-    heardSpent('rate limited');
-    expect(planSpent(SPENT_SPEC.plan.adapter)).toBeNull();
-    heardSpent(SPENT_PLAN);
-    expect(planSpent(SPENT_SPEC.plan.adapter)).toEqual({ resetsAt: null, until: 1_300_000 });
-    vi.setSystemTime(1_060_000);
-    heardSpent(spentHold(ON_PLAN) ?? '');
-    expect(planSpent(SPENT_SPEC.plan.adapter)).toEqual({ resetsAt: null, until: 1_300_000 });
-  });
+  const counting = (): { made: number; readonly call: () => Promise<ReturnType<typeof ok<string>>> } => { const c = { made: 0, call: () => { c.made += 1; return Promise.resolve(ok('yes')); } }; return c; };
+  /** One more call goes through, and the plan is held no longer. */
+  const answersAgain = async (c: ReturnType<typeof counting>): Promise<void> => {
+    expect(await onPlan(ON_PLAN, c.call)).toEqual(ok('yes'));
+    expect([c.made, planSpent(SPENT_SPEC.plan.adapter)]).toEqual([1, null]);
+  };
+  const refusing = (): Promise<ReturnType<typeof err<string>>> => { planOut(); return Promise.resolve(err(SPENT_PLAN)); };
 
   it('refuses a call while held without making it, and an answer clears the limit', async () => {
-    let calls = 0;
-    const call = (): Promise<ReturnType<typeof ok<string>>> => { calls += 1; return Promise.resolve(ok('yes')); };
+    const c = counting();
     planOut();
-    const held = await onPlan(ON_PLAN, call);
-    expect([held.ok, calls]).toEqual([false, 0]);
+    const held = await onPlan(ON_PLAN, c.call);
+    expect([held.ok, c.made]).toEqual([false, 0]);
     planOut(Date.now() - 1);
-    expect(await onPlan(ON_PLAN, call)).toEqual(ok('yes'));
-    expect([calls, planSpent(SPENT_SPEC.plan.adapter)]).toEqual([1, null]);
-    expect(await onPlan(ON_PLAN, () => Promise.resolve(err(SPENT_PLAN)))).toEqual(err(SPENT_PLAN));
+    await answersAgain(c);
+    // The daemon's forwarder hears the plan's code before the call it refused ends.
+    expect(await onPlan(ON_PLAN, refusing)).toEqual(err(SPENT_PLAN));
     expect(planSpent(SPENT_SPEC.plan.adapter)).not.toBeNull();
   });
 
   // The owner, 22:01: "its reset now", typed on the limit's card just after ChatGPT's own reset.
   it('is tried once on your word, past a reset still to come: held again on a refusal, cleared on an answer', async () => {
-    let calls = 0;
-    const answering = (): Promise<ReturnType<typeof ok<string>>> => { calls += 1; return Promise.resolve(ok('yes')); };
     planOut(Date.now() + 86_400_000);
     planTry(SPENT_SPEC.plan.adapter);
-    expect(await onPlan(ON_PLAN, () => Promise.resolve(err(SPENT_PLAN)))).toEqual(err(SPENT_PLAN));
+    expect(await onPlan(ON_PLAN, refusing)).toEqual(err(SPENT_PLAN));
     expect(spentHold(ON_PLAN)).toContain('ChatGPT plan: subscription sharing limit reached');
     planTry(SPENT_SPEC.plan.adapter);
-    expect(await onPlan(ON_PLAN, answering)).toEqual(ok('yes'));
-    expect([calls, planSpent(SPENT_SPEC.plan.adapter)]).toEqual([1, null]);
+    await answersAgain(counting());
   });
 
   it('says the plan is back only for its own usage limit answering again', () => {

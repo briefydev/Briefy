@@ -514,7 +514,7 @@ describe('the repo’s explicit CLI chat choice', () => {
           requests.push(req);
           if (recovering && requests.length === 1) {
             failedTurn(signal);
-            yield { type: 'error', message: 'Failed to authenticate: OAuth session expired and could not be refreshed' };
+            yield { type: 'error', message: 'Failed to authenticate: OAuth session expired and could not be refreshed', cause: { kind: 'login' } };
             return;
           }
           await recoveringTurn(signal);

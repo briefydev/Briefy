@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { TaskRow } from '../memory/store.js';
 import { goalIn, taskRows } from '../memory/store.js';
 import { freshStore, noTasks, recording } from './fixture.js';
-import { CARRIES_ON, createGoalConflicts, leftOn, predecessors, unblock, unblockable, waitLine, waitShort, waitsOn } from './goal-block.js';
+import { createGoalConflicts, leftOn, predecessors, unblock, unblockable, waitLine, waitShort, waitsOn } from './goal-block.js';
 import { err, ok } from '../core/result.js';
 import { waitFor } from '../core/wait.js';
 import { createAsker } from './ask.js';
@@ -38,10 +38,11 @@ describe('unblockable', () => {
   });
 });
 
+// Rows an earlier version filed, their link made a fact as the store was opened (`work-origin.ts`).
 describe('what waited on a task handed on', () => {
-  /** #1 capped and carried on by #2 and #3, and #4 waiting on it — only for a file it shares, where `shares` says so. */
+  /** #1 stopped and carried on by #2 and #3, and #4 waiting on it — only for a file it shares, where `shares` says so. */
   const carriedOn = (states: readonly [string, string], waiter: Partial<TaskRow> = {}): readonly TaskRow[] => board([['failed', []], [states[0], []], [states[1], []], ['blocked', ['1']]])
-    .map((r) => (['2', '3'].includes(r.id) ? { ...r, brief: `its rest\n\n${CARRIES_ON}1, stopped at its cap` } : r.id === '4' ? { ...r, ...waiter } : r));
+    .map((r) => (['2', '3'].includes(r.id) ? { ...r, origin: { kind: 'goal', ref: 'g1', facts: { carries: '1' } } } : r.id === '4' ? { ...r, ...waiter } : r));
   const freed = (rows: readonly TaskRow[], doneId: string): readonly string[] => ids(unblockable(rows, doneId, state));
   const waits = (rows: readonly TaskRow[]): readonly string[] => rows.flatMap((r) => (r.id === '4' ? ids(predecessors(rows, r, state)) : []));
   it('is freed by a task carrying it on, past another that failed on its own, and kept while another is held', () => {
@@ -55,6 +56,14 @@ describe('what waited on a task handed on', () => {
     ]).toEqual([['2'], ['2', '3'], ['2', '3', '3']]);
     expect([freed(carriedOn(['done', 'blocked'], shared), '2'), freed(carriedOn(['done', 'blocked'], { ...shared, dependsOn: '["1","3"]' }), '2')]).toEqual([['4'], []]);
   });
+});
+
+it('waits on a task that stopped for its result, and not where only a shared file made it wait', () => {
+  const waits = (waiter: Partial<TaskRow>): readonly string[] => {
+    const rows = board([['failed', []], ['running', []], ['blocked', ['1', '2']]]).map((r) => (r.id === '3' ? { ...r, ...waiter } : r));
+    return ids(predecessors(rows, rows.find((r) => r.id === '3') ?? expect.fail('no waiter'), state));
+  };
+  expect([waits({}), waits({ sharesOn: '["1"]' }), waits({ sharesOn: '["1","2"]' })]).toEqual([['1', '2'], ['2'], ['2']]);
 });
 
 it('unblocks later siblings after one refusal, forgetting only saved rows and resuming their goal', () => {

@@ -9,7 +9,7 @@ import { createConnection, type Socket } from 'node:net';
 import { z } from 'zod';
 import { CLIENT, HOST } from '../core/budgets.js';
 import { readStamped, stampedSchema, type Stamped } from '../core/events.js';
-import { encode, inbound, lineSplitter } from '../core/rpc.js';
+import { encode, idOf, inbound, lineSplitter } from '../core/rpc.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { logClient, UNKNOWN_TYPE, unappliedLine } from '../core/stalls.js';
 import type { Program } from './handover.js';
@@ -224,8 +224,17 @@ export const connect = (socketPath: string, clocks: Clocks = CLIENT, behind: (()
     socket.on('data', (chunk: string) => {
       heardAt = Date.now();
       quiet();
-      for (const line of lines(chunk).lines) handle(line);
+      const read = lines(chunk);
+      for (const line of read.lines) handle(line);
+      if (read.overflowed) tooLong(read.cut);
     });
+    /** An answer past what one may be is dropped, and its caller is told: it would wait for ever. */
+    const tooLong = (cut: string): void => {
+      const id = cut.startsWith('{"id"') ? idOf(cut) : -1;
+      const waiter = pending.get(id);
+      pending.delete(id);
+      waiter?.(err(`the answer was longer than ${String(HOST.answerChars)} characters, the most one may be, and was not read`));
+    };
     const handle = (line: string): void => {
       readLine(line, {
         answer: (id, r) => {

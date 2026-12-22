@@ -1,11 +1,19 @@
-// S206: Codex said a ChatGPT plan's usage limit as `stream disconnected before completion: …` — never a lost network.
-import { describe, expect, it } from 'vitest';
-import { SPENT_PLAN } from '../providers/openai-fixture.js';
-import { offline } from './reach.js';
+// A vendor that answers anything is reached; a git host that answers it is down is not (a push would only fail again).
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { reachable } from './reach.js';
 
-describe('a network that never answered', () => {
-  it('is read from a disconnect, but never from a plan’s usage limit riding one', () => {
-    expect(offline('stream disconnected before completion: failed to lookup address information')).toBe(true);
-    expect(offline(SPENT_PLAN)).toBe(false);
+const answering = (status: number | null): void => {
+  vi.stubGlobal('fetch', () => (status === null ? Promise.reject(new TypeError('fetch failed')) : Promise.resolve(new Response(null, { status }))));
+};
+afterEach(() => { vi.unstubAllGlobals(); });
+
+describe('whether a host answers', () => {
+  it('takes any answer of a vendor’s API, and an answer below 500 of a git host', async () => {
+    const seen: (readonly [number | null, boolean, boolean])[] = [];
+    for (const status of [200, 404, 503, null]) {
+      answering(status);
+      seen.push([status, await reachable('codex'), await reachable('https://github.com')]);
+    }
+    expect(seen).toEqual([[200, true, true], [404, true, true], [503, true, false], [null, false, false]]);
   });
 });

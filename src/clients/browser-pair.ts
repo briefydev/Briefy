@@ -14,7 +14,7 @@ import type { Readable, Writable } from 'node:stream';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { objectIn } from '../core/json.js';
 import type { Client } from '../ui/client.js';
-import { askThroughDir, FACTS_ENV, type BrowserAsk } from '../workers/browser-asks.js';
+import { ANSWERS_ENV, askThroughDir, FACTS_ENV, type BrowserAsk } from '../workers/browser-asks.js';
 import { browserReplySchema, type BrowserReply } from '../workers/browser-schema.js';
 
 const USAGE: Readonly<Record<BrowserAsk['hands'], string>> = {
@@ -75,9 +75,11 @@ const actionReply = (facts: string, said: string): Promise<Result<string, string
   return reply.success ? delivered(facts, reply.data) : Promise.resolve(err('the daemon returned an unreadable browser act result; the action may have run — report this failure rather than repeat it'));
 };
 
-const taskFacts = (hands: BrowserAsk['hands'], env: NodeJS.ProcessEnv): Result<string, string> => {
-  const facts = env[FACTS_ENV];
-  return facts === undefined || facts === '' ? err(notAWorker(hands)) : ok(facts);
+/** The worker's folders: where its asks go, and where they are answered. */
+type TaskFolders = { readonly facts: string; readonly answers?: string };
+const taskFolders = (hands: BrowserAsk['hands'], env: NodeJS.ProcessEnv): Result<TaskFolders, string> => {
+  const facts = env[FACTS_ENV], answers = env[ANSWERS_ENV];
+  return facts === undefined || facts === '' ? err(notAWorker(hands)) : ok({ facts, ...(answers === undefined ? {} : { answers }) });
 };
 
 /** Stop the active ask when the shell takes its command back, including between streamed actions. */
@@ -96,8 +98,8 @@ const untilStopped = async <T>(run: (signal: AbortSignal) => Promise<T>): Promis
 
 /** Both shell forms publish once through the same task relay and decode the same checked reply; an outside run's
  *  reply is the same shape, so its failure exits 1. */
-const relay = async (facts: string, ask: BrowserAsk, signal: AbortSignal): Promise<Result<string, string>> => {
-  const reply = await askThroughDir(facts, ask, { signal, said: (line) => process.stderr.write(`${line}\n`), handoff: (value) => delivered(facts, value) });
+const relay = async ({ facts, answers }: TaskFolders, ask: BrowserAsk, signal: AbortSignal): Promise<Result<string, string>> => {
+  const reply = await askThroughDir(facts, ask, { signal, ...(answers === undefined ? {} : { answers }), said: (line) => process.stderr.write(`${line}\n`), handoff: (value) => delivered(facts, value) });
   return reply.ok && (ask.kind === 'act' || ask.hands === 'outside') ? actionReply(facts, reply.value) : reply;
 };
 
@@ -110,15 +112,15 @@ const outsideAsk = (args: readonly string[]): BrowserAsk | null => {
 const asked = async (hands: BrowserAsk['hands'], args: readonly string[], env: NodeJS.ProcessEnv): Promise<Result<string, string>> => {
   const ask = hands === 'outside' ? outsideAsk(args) : askOf(hands, args);
   if (ask === null) return err(USAGE[hands]);
-  const facts = taskFacts(hands, env);
-  return facts.ok ? untilStopped((signal) => relay(facts.value, ask, signal)) : facts;
+  const at = taskFolders(hands, env);
+  return at.ok ? untilStopped((signal) => relay(at.value, ask, signal)) : at;
 };
 
 export const browserStdio = async (input: Readable, output: Writable, env: NodeJS.ProcessEnv = process.env): Promise<Result<void, string>> => {
-  const facts = taskFacts('browser', env);
-  if (!facts.ok) return facts;
+  const at = taskFolders('browser', env);
+  if (!at.ok) return at;
   const { streamActions } = await import('./browser-stdio.js');
-  return untilStopped((signal) => streamActions(input, output, (text, active) => relay(facts.value, { hands: 'browser', kind: 'act', text }, active), signal));
+  return untilStopped((signal) => streamActions(input, output, (text, active) => relay(at.value, { hands: 'browser', kind: 'act', text }, active), signal));
 };
 
 export const browserVerb = (args: readonly string[], connect: () => Promise<Result<Client, string>>, env: NodeJS.ProcessEnv = process.env): Promise<Result<string, string>> => (args[0] === 'pair' && args.length === 1 ? pair(connect) : asked('browser', args, env));

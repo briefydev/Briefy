@@ -1,16 +1,16 @@
 import { managedTargets } from './rules-targets.js';
 // The compiled rules, written under every vendor's file name into a worktree at spawn (R15, R18 §6b) — beside the repo's
 // own text, where the checkout keeps a file of that name (row 52).
-import { lstatSync, readFileSync } from 'node:fs';
-import { constants, lstat, mkdir, open, readFile, rm, writeFile } from 'node:fs/promises';
+import { constants, lstat, mkdir, open, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
+import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { hashOf } from '../core/prefix.js';
 import { refRootOf } from '../core/branch.js';
 import { BRIEFY_COAUTHOR } from './coauthor.js';
 import type { Compiled } from '../memory/compile.js';
 import { daemonGit, pinnedGitdir } from './daemon-git.js';
 import { recentSubjects, styleOf, UNKNOWN_STYLE, type SubjectStyle } from './subject-style.js';
+import { shortWritten, wholeWritten } from './jail-written.js';
 
 /** Written into every worktree at spawn — Briefy's own file, or Briefy's block in the repo's own — and never committed:
  *  an untracked one is in the repo's `info/exclude`, a tracked one git is told to leave alone (`keepRulesOut`). */
@@ -225,9 +225,9 @@ const sealed = (text: string): { readonly seal: string; readonly body: string } 
 const asWritten = async (file: string): Promise<boolean> => {
   const stat = await tryCatch(() => lstat(file));
   if (!stat.ok || !stat.value.isFile()) return true;
-  const text = await tryCatch(() => readFile(file, 'utf8'));
+  const text = await tryCatch(() => wholeWritten(file));
   if (!text.ok) return false;
-  const own = sealed(text.value);
+  const own = sealed(String(text.value));
   return own === null || digestOf(own.body) === own.seal;
 };
 
@@ -251,10 +251,7 @@ const indexed = async (dir: string): Promise<readonly Indexed[]> => {
 };
 
 /** A regular file's text; null for one that is missing, a link or unreadable — a link is never followed. */
-export const regularText = (file: string): string | null => {
-  const read = attempt(() => (lstatSync(file).isFile() ? readFileSync(file, 'utf8') : null));
-  return read.ok ? read.value : null;
-};
+export const regularText = (file: string): string | null => shortWritten(file)?.toString('utf8') ?? null;
 
 /** The repo's own text of a rules file, as the worker left it: Briefy's block taken back out, and — where the repo's
  *  file had a managed section of its own (`/export`), which the block stands in for — that section put back. `merged`

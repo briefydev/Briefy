@@ -7,7 +7,8 @@ import { bareModel, capabilityOf, roomToReason, windowIn } from './models.js';
 import { EMPTY_USAGE, parseToolInput, type ReplayBlock, type ChatMessage, type ChatRequest, type Finish, type Image, type LocalServer, type Provider, type StreamEvent, type ToolSpec, type Usage } from './types.js';
 import { approxTokens } from '../core/tokens.js';
 import { windowOr, type ServedWindow } from './local-window.js';
-import type { Fault } from '../core/fault.js';
+import { withCause, type Fault } from '../core/fault.js';
+import { openaiCause } from './cause.js';
 
 /** One cache key per user keeps OpenAI's automatic prefix cache routed to the same shard. */
 const CACHE_KEY = 'briefy-front';
@@ -65,7 +66,7 @@ const done = (r: OpenAI.Responses.Response, finish: Finish): StreamEvent => {
 /** A failed response's error, with whatever usage it still reports. */
 const failed = (r: OpenAI.Responses.Response): StreamEvent => {
   const usage = usageOf(r.usage);
-  return { type: 'error', message: r.error?.message ?? 'response failed', usageObservation: { usage, completeness: usage ? 'complete' : 'unknown', terminal: true } };
+  return { type: 'error', message: r.error?.message ?? 'response failed', ...withCause(openaiCause(r.error?.code)), usageObservation: { usage, completeness: usage ? 'complete' : 'unknown', terminal: true } };
 };
 
 /** An answer that wrote its whole cap stopped there: a server on this machine says `completed` then, never `incomplete`
@@ -80,7 +81,7 @@ const onFinish = (ev: OpenAI.Responses.ResponseStreamEvent): StreamEvent | null 
   if (ev.type === 'response.completed') return done(ev.response, finishOf(ev.response));
   if (ev.type === 'response.incomplete') return done(ev.response, 'length');
   if (ev.type === 'response.failed') return failed(ev.response);
-  if (ev.type === 'error') return { type: 'error', message: ev.message };
+  if (ev.type === 'error') return { type: 'error', message: ev.message, ...withCause(openaiCause(ev.code)) };
   return null;
 };
 

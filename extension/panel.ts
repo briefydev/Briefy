@@ -44,8 +44,9 @@ const ready = (): boolean => socket !== null && socket === trusted && socket.rea
 const send = (m: FromPanel): void => {
   if (ready()) socket?.send(JSON.stringify(m));
 };
-const lines = installLines((questionId, answer) => {
-  send({ type: 'answer', questionId, answer });
+const lines = installLines({
+  onAnswer: (questionId, answer) => { send({ type: 'answer', questionId, answer }); },
+  onMore: (rows) => { send({ type: 'finished', rows }); },
 });
 
 const state = (word: string, cls: 'on' | 'off' | ''): void => {
@@ -55,6 +56,7 @@ const state = (word: string, cls: 'on' | 'off' | ''): void => {
 
 const str = (p: Record<string, unknown>, key: string): string => (typeof p[key] === 'string' ? p[key] : '');
 const isRow = (v: unknown): v is { id: string; state: string; brief: string } => isRecord(v) && typeof v['id'] === 'string' && typeof v['state'] === 'string' && typeof v['brief'] === 'string';
+const isShare = (v: unknown): v is { shown: number; total: number } => isRecord(v) && typeof v['shown'] === 'number' && typeof v['total'] === 'number';
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 
 /** Each message off the wire read field by field: the shapes are the contract's, but the panel cannot import a
@@ -65,7 +67,7 @@ const READ: Readonly<Record<string, (p: Record<string, unknown>) => ToPanel | nu
   turn: (p) => (typeof p['input'] === 'string' ? { type: 'turn', turnId: str(p, 'turnId'), kind: str(p, 'kind'), input: p['input'] } : null),
   delta: (p) => ({ type: 'delta', turnId: str(p, 'turnId'), text: str(p, 'text') }),
   done: (p) => ({ type: 'done', turnId: str(p, 'turnId') }),
-  rows: (p) => (Array.isArray(p['rows']) ? { type: 'rows', rows: p['rows'].filter(isRow) } : null),
+  rows: (p) => (Array.isArray(p['rows']) ? { type: 'rows', rows: p['rows'].filter(isRow), ...(isShare(p['finished']) ? { finished: p['finished'] } : {}) } : null),
   error: (p) => ({ type: 'error', code: str(p, 'code'), text: str(p, 'text') }),
 };
 
@@ -114,7 +116,7 @@ const hear = (m: ToPanel): void => {
     lines.push({ who: 'briefy', text: '', turnId: m.turnId, open: true });
   } else if (m.type === 'delta') replied(m.turnId, m.text);
   else if (m.type === 'done') replied(m.turnId, null);
-  else if (m.type === 'rows') lines.rows(m.rows);
+  else if (m.type === 'rows') lines.rows(m);
   else state(`the daemon says: ${m.text}`, 'off');
 };
 

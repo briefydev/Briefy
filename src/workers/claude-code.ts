@@ -10,12 +10,11 @@ import { contextForClaude, OWN_SERVER, workerMcpBridge } from './context-servers
 import { reachFlags, textOnlyReach } from './claude-reach.js';
 import type { PermissionMode, Query, SDKUserMessage, SpawnedProcess, Options as SdkOptions, SpawnOptions as SdkSpawn } from '@anthropic-ai/claude-agent-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { WORKER } from '../core/budgets.js';
 import { paths } from '../core/paths.js';
 import { channel, type Channel } from '../core/channel.js';
-import { attempt, err, ok, tryCatch } from '../core/result.js';
+import { err, ok, tryCatch } from '../core/result.js';
 import { sleep } from '../core/time.js';
 import { isObject } from '../core/schema.js';
 import type { Capability, SpawnOptions, Worker, WorkerAdapter, WorkerEvent, WorkerScreen } from './adapter.js';
@@ -28,7 +27,7 @@ import { ptyWorker, ROOM_TERMINAL } from './pty-worker.js';
 import { cuttable, exited } from './parking.js';
 import { attachable } from './terminal-attach.js';
 import { BROWSER_TOOL, BROWSER_TOOL_DESCRIPTION, browserToolShape, runBrowserTool, type BrowserAccess } from './browser-tool.js';
-import { answerAsk, FACTS_ENV, watchAsks } from './browser-asks.js';
+import { answerAsk, factsEnv, watchAsks } from './browser-asks.js';
 import { GOAL_SPECS, goalInputOf, runGoalTool } from './goal-tools.js';
 import { OUTSIDE_SPEC, runOutside } from './outside.js'; import { workerOutputJsonSchema } from './report.js';
 import { claudeCodeWindow, CLAUDE_CODE_MODELS } from './roles.js';
@@ -44,6 +43,7 @@ import { claudeHome, sharedLogin } from '../providers/login-homes.js';
 import { outside, type Jail } from './jail.js';
 import { jailedCommands } from './jail-prefix.js';
 import { wallHook } from './wall-hook.js';
+import { lineWritten } from './jail-written.js';
 import { claudeBinaryDriver, claudeWorkerTransport } from '../providers/claude-binary.js';
 import { claudeWorkerQuery, lazyClaudeQuery, loadClaudeSdk, sdkClaudeQuery, type ClaudeQuery } from '../providers/claude-protocol.js';
 import { claudeControls } from '../providers/claude-controls.js';
@@ -156,7 +156,7 @@ const statusLine = (facts: string): Readonly<Record<string, unknown>> => ({ type
  *  CLI's own switch (`sharedLogin`) points it at the login your own `claude` keeps — nothing of it copied, masked or read
  *  here. `commands`: its every command in the jail (`jail-prefix.ts`), the CLI itself outside it. `login`: on your key, the
  *  placeholder and the forwarder instead, and no sign-in of yours in reach (task row 126). */
-const cliEnv = (o: SpawnOptions, w: { readonly home: string; readonly facts: string; readonly commands: Readonly<Record<string, string>> }, login: Readonly<Record<string, string>> = sharedLogin()): Record<string, string> => ({ ...spawnEnv(o), ...INSTRUCTIONS_ONLY, ...QUIET_CLI, ...NO_MARKETPLACE, CLAUDE_CONFIG_DIR: w.home, ...login, [FACTS_ENV]: w.facts, ...w.commands });
+const cliEnv = (o: SpawnOptions, w: { readonly home: string; readonly facts: string; readonly commands: Readonly<Record<string, string>> }, login: Readonly<Record<string, string>> = sharedLogin()): Record<string, string> => ({ ...spawnEnv(o), ...INSTRUCTIONS_ONLY, ...QUIET_CLI, ...NO_MARKETPLACE, CLAUDE_CONFIG_DIR: w.home, ...login, ...factsEnv(w.facts), ...w.commands });
 
 /** The one process the SDK starts: the CLI itself outside the jail, so it reads its own login (task row 106), every
  *  command it runs inside it through its prefix (`cliEnv`). `started` hands the process back, so a park can wait for it
@@ -345,11 +345,8 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
     const commands = jailedCommands(jail, o.workerId);
     // `briefy browser do` from the attach terminal, or a shell the worker runs, lands its ask here (T5).
     const asks = watchAsks(facts, (ask, signal) => answerAsk(o.browser, ask, signal));
-    const dial = (profile: Profile): void => {
-      attempt(() => {
-        writeFileSync(join(facts, DIAL_FILE), dialLine(profile));
-      });
-    };
+    const redial = lineWritten(join(facts, DIAL_FILE));
+    const dial = (profile: Profile): void => { redial(dialLine(profile)); };
     dial(o.profile);
     // The two channels a person answers through, cuttable by a park (P15), and the process a park waits out.
     const held = cuttable(o);

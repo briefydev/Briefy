@@ -15,13 +15,14 @@
 // is a new one. Where the disk cannot clone, a clean install is the checkout's own and nothing is kept.
 //
 // Nothing is installed where no installer is set (a test, an eval): there a checkout is given what it was before.
-import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { LOCK_FILES } from '../core/changes.js';
 import { tryCatch } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
 import { cloned, installedIn, keyOf, MADE_FROM, madeFor, madeFrom, outOfTheWay, sharedRule, siblingOr, SPREAD, type Git, type Ignored, type Installed, type Lock } from './deps.js';
 import { resealed, RULES_FILES, writeOwnFile } from './rules-files.js';
+import { wholeWritten } from './jail-written.js';
 
 /** The lockfiles a clean install is known for, in the order a checkout is asked for one (`harness/throwaway.ts FRESH`
  *  says how each is installed, and is typed to hold exactly these): the one list of them (`core/changes.ts`). */
@@ -37,7 +38,7 @@ export const installsWith = (run: Install | null): void => { installer = run; fa
 /** Every file call here is off the daemon's loop (`daemon-loop.test.ts`): a checkout is furnished while others run. */
 const there = async (path: string): Promise<boolean> => (await tryCatch(() => stat(path))).ok;
 const lockIn = async (dir: string): Promise<Lock | null> => {
-  const read = await Promise.all(PACKAGE_LOCKS.map(async (name) => ({ file: join(dir, name), text: await tryCatch(() => readFile(join(dir, name), 'utf8')) })));
+  const read = await Promise.all(PACKAGE_LOCKS.map(async (name) => ({ file: join(dir, name), text: await tryCatch(async () => String(await wholeWritten(join(dir, name)))) })));
   const first = read.find((r) => r.text.ok);
   return first?.text.ok === true ? { file: first.file, text: first.text.value } : null;
 };
@@ -160,9 +161,8 @@ const rewordRules = async (dir: string, from: string, to: string): Promise<void>
   if (from === '' || from === to) return;
   await Promise.all(RULES_FILES.map(async (name) => {
     const file = join(dir, name);
-    const at = await tryCatch(() => lstat(file));
-    const text = at.ok && at.value.isFile() ? await tryCatch(() => readFile(file, 'utf8')) : null;
-    const said = text?.ok === true ? resealed(text.value, from, to) : null;
+    const text = await tryCatch(() => wholeWritten(file));
+    const said = text.ok ? resealed(String(text.value), from, to) : null;
     if (said !== null) await writeOwnFile(file, said);
   }));
 };

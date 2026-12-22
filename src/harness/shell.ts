@@ -214,10 +214,10 @@ export const segmentLoses = async (cwd: string, all: readonly string[]): Promise
   return loses === undefined ? false : loses(cwd, words.slice(1));
 };
 /** A command run in the read-only jail: the project's own check, after the chat's change. */
-export const lookFirst = async (cwd: string, command: string): Promise<ShellRun> => {
+export const lookFirst = async (cwd: string, command: string, signal?: AbortSignal): Promise<ShellRun> => {
   const jail = await shellJail(cwd);
   if (!jail.ok) return { command, output: jail.error, ok: false };
-  return lookOf(command, await runCommand(cwd, command, jail.value, { env: { ...workerEnv(), ...LOOK_ENV } }));
+  return lookOf(command, await runCommand(cwd, command, jail.value, { env: { ...workerEnv(), ...LOOK_ENV }, signal }));
 };
 
 /** What a run says: its output, or how it ended where it printed nothing. */
