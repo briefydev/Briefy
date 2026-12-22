@@ -9,7 +9,7 @@ import { taskRequest } from '../memory/task-completion.js';
 import type { Usage } from '../providers/types.js';
 import { SDK_RETRIES } from '../providers/fetch-observation.js';
 import { cachedInputRatio, outputRoom } from '../providers/models.js';
-import { dayStart, dayTokens, spentOf } from './spend.js';
+import { dayStart, dayTokens, dayUsdOf, spentOf } from './spend.js';
 import { billedAKey, unpricedOnKey, workerOnAKey } from './key-spend.js';
 import { humanTokens } from './front-format.js';
 
@@ -66,7 +66,8 @@ export const callsToday = (store: Store, now: number): number => {
   if (!calls.ok) throw calls.error;
   return calls.value.filter(billedAKey).reduce((total, call) => total + tokensHeld(call), 0);
 };
-type Room = { readonly room: number; readonly over: string };
+/** `holding`: the tokens spent and claimed that the day's line must pass, every claim not yet settled among them. */
+type Room = { readonly room: number; readonly over: string; readonly holding: number };
 /** One leg's slice of its day (250k weighted, above the p90 leg measured, 210,735 weighted, `estimate.ts budgetCap`,
  *  2026-11-03): a leg may spend past it — its rows count — but one leg never holds a whole day while its siblings wait
  *  (2026-12-13: on a key each leg claimed 3,000,000 tokens, and two of a goal's tasks never started). */
@@ -78,34 +79,46 @@ const dayRoom = (store: Store, claims: Claims, at: Day): Room => {
   if (!rows.ok) throw rows.error;
   const spent = rows.value.filter(unpricedOnKey).reduce((total, row) => total + spentOf(row, cachedInputRatio(null)).weighted, 0);
   const others = lostTokens(store, [...claims.open.filter((row) => row.id !== claims.current?.id), ...claims.lost.filter((row) => row.at >= dayStart(at.now))].filter((row) => workerOnAKey(row.workerId))) + callsToday(store, at.now);
-  return { room: dayTokens(at.dayUsd) - spent - others, over: `${String(spent)} tokens spent and ${String(others)} reserved by unresolved dispatches; nothing of the day's token limit on a key is left` };
+  return { room: dayTokens(at.dayUsd) - spent - others, holding: spent + others, over: `${String(spent)} tokens spent and ${String(others)} reserved by unresolved dispatches; nothing of the day's token limit on a key is left` };
 };
+/** A claim's answer: `held` '' where it was granted; `needUsd`, on a refusal by the day, the ceiling past which the day
+ *  holds every open claim and this one too, so the lift offered lets the work on (`gate.ts dayRule`). */
+type Claimed<Id> = { readonly held: string; readonly id: Id; readonly needUsd?: number };
+/** A refused claim. `needUsd` is set only where the day's room refused it: any other refusal is not the day's, and no
+ *  ceiling lifts it. */
+const refused = (held: string, needUsd: number | undefined): Claimed<null> => (needUsd === undefined ? { held, id: null } : { held, id: null, needUsd });
 
 /** Every unresolved claim stays in the balance, irrespective of its age. Exact source receipts alone credit it. A claim
  *  closed as unknown stays in the day it was made. */
-export const reserveDayTokens = (store: Store, ask: Ask, dayUsd: number, now: number): Result<{ readonly held: string; readonly id: number | null }, Error> => {
+export const reserveDayTokens = (store: Store, ask: Ask, dayUsd: number, now: number): Result<Claimed<number | null>, Error> => {
   // A claim this task's last leg left open is settled first, or closed as unknown where nothing can prove it any more.
   const prior = store.spendReservations();
   for (const row of prior.ok ? prior.value.filter((r) => r.taskId === ask.taskId && r.dispatchId !== ask.dispatchId) : []) settleReservation(store, row);
+  let needUsd: number | undefined;
   const saved = store.reserveSpend(ask, (open, current, lost) => {
     const request = taskRequest(store, ask.taskId);
     if (!request.ok) throw request.error;
     if (request.value !== ask.requestHash) throw new Error('spend request authority changed before dispatch');
     const day = dayRoom(store, { open, lost, current }, { dayUsd, now });
-    return day.room < 1 ? day.over : Math.min(day.room, current === undefined ? LEG_SLICE : outstanding(store, current));
+    if (day.room >= 1) return Math.min(day.room, current === undefined ? LEG_SLICE : outstanding(store, current));
+    needUsd = dayUsdOf(day.holding + 1);
+    return day.over;
   });
-  return saved.ok ? ok(typeof saved.value === 'string' ? { held: saved.value, id: null } : { held: '', id: saved.value.id }) : saved;
+  return saved.ok ? ok(typeof saved.value === 'string' ? refused(saved.value, needUsd) : { held: '', id: saved.value.id }) : saved;
 };
 
 /** **One call of a running leg, on a route that bounds each call** (`workers/raw.ts`): `call`, its most input and output,
  *  must fit what the day has left beside every other leg and call, its own leg's claim aside, or it is not sent. The
  *  claim is raised to hold it, so every other leg and call counts it until its usage is proven. */
-export const callFit = (store: Store, ask: Ask, call: number, at: Day): Result<{ readonly held: string; readonly id: null }, Error> => {
+export const callFit = (store: Store, ask: Ask, call: number, at: Day): Result<Claimed<null>, Error> => {
+  let needUsd: number | undefined;
   const saved = store.growSpend(ask, (open, current, lost) => {
     const day = dayRoom(store, { open, lost, current }, at);
-    return day.room < call ? day.over : current.tokens - outstanding(store, current) + call;
+    if (day.room >= call) return current.tokens - outstanding(store, current) + call;
+    needUsd = dayUsdOf(day.holding + call);
+    return day.over;
   });
-  return saved.ok ? ok({ held: typeof saved.value === 'string' ? saved.value : '', id: null }) : saved;
+  return saved.ok ? ok(typeof saved.value === 'string' ? refused(saved.value, needUsd) : { held: '', id: null }) : saved;
 };
 
 /** **A ledger claim closes when its leg ends**: settled where the leg booked rows under its dispatch, each with its cache

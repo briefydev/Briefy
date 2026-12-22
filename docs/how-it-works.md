@@ -676,7 +676,8 @@ control a route lacks is stated here rather than silently doing nothing.
   with its work kept. `advisory` means the day's limit stops new work once reported usage reaches it, and a turn already
   running can pass it. Dollar ceilings are advisory on every route. On a plan with nothing billed, no count of tokens
   stops anything. A task the day's limit pauses says the command that lifts it: `/budget day` with a whole dollar past
-  what the day already spent, its tokens counted in dollars as Briefy scales them.
+  what holds the day, its tokens counted in dollars as Briefy scales them: what it already spent, and on a key the
+  tokens other work has reserved and not yet settled plus what the paused work asks, so keeping it lets the task start.
 
 Headless workers keep missing cache counts marked as unknown, including when a turn is interrupted. Reports
 show those totals as partial. Missing

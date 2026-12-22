@@ -214,6 +214,30 @@ describe('a freed slot, by rank', () => {
     } finally { store.close(); }
   });
 
+  // A day its unsettled claims filled offered the ceiling and a dollar, which still left no room for the claim asked.
+  it('holds a day its unsettled claims fill, and the lift it offers lets that work on', () => {
+    const billed: GateOptions['assign']['rank'] = () => [{ adapter: 'raw-openai', model: null, billed: true }];
+    const { gate, store } = oneSlot({ rank: billed });
+    onTestFinished(() => { holdSettings({}); });
+    const dispatch = (taskId: string) => ({ ...reservationIdentity(store, taskId), adapter: 'raw-openai', billed: true });
+    const gateAt = (dayUsd: number): Gate => {
+      holdSettings({ '': { dayUsd } });
+      const fleet = createFleet({ global: () => ({ workers: 1 }), machine: { totalBytes: 2 ** 34, cores: 32 } });
+      fleet.attach(REPO, {});
+      return createGate({ store, bus: recording().bus, slots: createSemaphore(fleet.caps), quota: NO_QUOTA, repo: REPO, limits: () => fleet.of(REPO), holds: fleet.holds, assign: { rank: billed }, doors: DOORS });
+    };
+    try {
+      const [one, two, three] = [dispatch('1'), dispatch('2'), dispatch('3')];
+      expect([gate.reserveToday(asked('1'), one.workerId, one), gate.reserveToday(asked('2'), two.workerId, two)]).toEqual(['', '']);
+      store.addUsage({ taskId: null, workerId: 'raw-openai-9', path: 'worker', role: '', input: 7_900_000, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 });
+      expect(gate.reserveToday(asked('3'), three.workerId, three)).toBe('— held by the day’s ceiling: 7900000 tokens spent and 500000 reserved by unresolved dispatches; nothing of the day\'s token limit on a key is left, on work that bills money (“/budget day 53” raises it, or /resume once a day has passed)');
+      // The ceiling and a dollar still holds it; the dollar offered is the first that does not.
+      expect(gateAt(51).reserveToday(asked('3'), three.workerId, three)).toContain('“/budget day 53” raises it');
+      expect(gateAt(52).reserveToday(asked('3'), three.workerId, three)).toContain('“/budget day 53” raises it');
+      expect(gateAt(53).reserveToday(asked('3'), three.workerId, three)).toBe('');
+    } finally { store.close(); }
+  });
+
   /** A review's findings sent back into a task's own session, as the runner asks for its slot (`tell-card.ts`). */
   const repairing = (gate: Gate, id: string): Promise<void> => gate.slotFor(asked(id), 'review', undefined, { kept: true });
 

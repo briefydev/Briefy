@@ -227,6 +227,8 @@ export const spentToday = (store: Store, now: number, on?: readonly string[]): n
  *  `/budget day <usd>` raises both, so the held words, and the line `/budget` says, stay true. It is held against the
  *  tokens that billed a key (`key-spend.ts billedAKey`), never a plan's: the limit that scales it lifts it. */
 export const dayTokens = (dayUsd: number): number => Math.round((BUDGET.perDayTokens * dayUsd) / BUDGET.perDayUsd);
+/** The day's dollars whose token line is `tokens`: what a ceiling must pass for that many tokens to fit (`gate.ts dayRule`). */
+export const dayUsdOf = (tokens: number): number => (tokens * BUDGET.perDayUsd) / BUDGET.perDayTokens;
 
 /** Everything this daemon has run today, against the two ceilings a day has: dollars where a vendor prices them, tokens
  *  where nothing does. `over`: '' while both hold; `needUsd`: what a ceiling must pass to let the work on.
@@ -265,7 +267,7 @@ export const dayHeld = (store: Store, dayUsd: number, now: number, plan?: readon
   const usd = mine.reduce((sum, row) => sum + row.costUsd, 0);
   if (usd > dayUsd || plan !== undefined) return ok({ over: usd > dayUsd ? `$${usd.toFixed(USD_DECIMALS)} spent today, of a $${String(dayUsd)} daily ceiling` : '', needUsd: usd });
   const tokens = rows.value.filter(unpricedOnKey).reduce((sum, row) => sum + spentOf(row, cachedInputRatio(null)).weighted, held.value), ceiling = dayTokens(dayUsd);
-  return ok({ over: tokens > ceiling ? `${thousands(tokens)} tokens on a key today, of a ${thousands(ceiling)} daily ceiling` : '', needUsd: Math.max(usd, (tokens * BUDGET.perDayUsd) / BUDGET.perDayTokens) });
+  return ok({ over: tokens > ceiling ? `${thousands(tokens)} tokens on a key today, of a ${thousands(ceiling)} daily ceiling` : '', needUsd: Math.max(usd, dayUsdOf(tokens)) });
 };
 
 export { reserveDayTokens, settleReservation, reconcileReservations, type SpendDispatch } from './spend-reservations.js';
